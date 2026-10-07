@@ -1136,6 +1136,35 @@
       (return -1))
     (return (bp-at 0 row 4))))
 
+;; L4 FOR THE PAIRED BRACKETS (bidi S2). `bd-mirrored` says WHEN a character
+;; is drawn mirrored; which character it becomes is `Bidi_Mirroring_Glyph`, in a
+;; file this checkout does not vendor (D744). For every pair in
+;; `BidiBrackets.txt` the two are the same thing -- a bracket's mirror is the
+;; bracket it pairs with -- so the brackets can be mirrored now and the rest of
+;; the Bidi_Mirrored characters (`<`, `>`, the maths operators) wait for the
+;; file. A SHAPER MIRRORS BY SUBSTITUTION BEFORE SHAPING, as HarfBuzz does: the
+;; character handed to the shaper is the mirror, the cluster is the original.
+
+(defn ^:pub ^I32 bd-mirror-brackets [^Cells cps ^Cells levels ^I32 from
+                                     ^I32 to ^:mut ^Cells out]
+  (comment "`cps[from, to)` onto `out`, each paired bracket at an ODD level")
+  (comment "replaced by the bracket it pairs with. `levels` is indexed as")
+  (comment "`cps` is. Answers how many were replaced.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 n 0]
+    (while (< i to)
+      (do (let [^I32 cp (cells-at cps i)
+                ^:mut ^I32 put cp]
+            (if (== (bd-mirrored cp (cells-at levels i)) 1)
+              (let [^I32 pair (bp-raw-pair cp)]
+                (if (>= pair 0)
+                  (do (set put pair)
+                      (set n (+ n 1))))))
+            (cells-push out put))
+          (set i (+ i 1))))
+    (return n)))
+
 (defn ^I32 bd-resolve-pair [^:mut ^Cells types ^Cells original ^Cells seq
                             ^I32 open ^I32 shut ^I32 m ^I32 sos ^I32 e
                             ^I32 o]

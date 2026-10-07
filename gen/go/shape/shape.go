@@ -3222,11 +3222,15 @@ func shHide(b []byte, buf *port.Cells) int32 {
 	return 0
 }
 
-func shReverse(buf *port.Cells) int32 {
+func ShReverse(buf *port.Cells) int32 {
 	// The buffer into VISUAL order. A right-to-left run is shaped in
 	// logical order -- the lookups are written that way -- and reversed
 	// at the very end, which is what `hb-shape` prints and what a
 	// renderer draws.
+	//
+	// AND BACK AGAIN: it is its own inverse, which is how
+	// `sh-shape-logical` stores a right-to-left run in logical order for
+	// a paragraph that reorders at draw time (bidi S2).
 	//
 	// ONLY WHAT SURVIVES THE REVERSAL IS SWAPPED. The mask and the
 	// attachment are spent by now -- GSUB is over and the offsets have
@@ -3330,7 +3334,18 @@ func ShShape(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cel
 	ShPropagate(buf, rtl)
 	shHide(b, buf)
 	if rtl == 1 {
-		shReverse(buf)
+		ShReverse(buf)
+	}
+	return 0
+}
+
+func ShShapeLogical(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32) int32 {
+	// `sh-shape`, with a right-to-left run's glyphs left in LOGICAL
+	// order: every glyph's cluster non-decreasing, whichever the
+	// direction.
+	ShShape(b, cps, script, lang, want, buf, norm, work, plan, rtl)
+	if rtl == 1 {
+		ShReverse(buf)
 	}
 	return 0
 }

@@ -3108,6 +3108,10 @@ public final class Shape {
         // at the very end, which is what `hb-shape` prints and what a
         // renderer draws.
         // 
+        // AND BACK AGAIN: it is its own inverse, which is how
+        // `sh-shape-logical` stores a right-to-left run in logical order for
+        // a paragraph that reorders at draw time (bidi S2).
+        // 
         // ONLY WHAT SURVIVES THE REVERSAL IS SWAPPED. The mask and the
         // attachment are spent by now -- GSUB is over and the offsets have
         // been summed -- but the unsafe flag is an ANSWER, and it belongs
@@ -3208,6 +3212,16 @@ public final class Shape {
         shZeroMarks(b, buf);
         shPropagate(buf, rtl);
         shHide(b, buf);
+        if (rtl == 1) {
+            shReverse(buf);
+        }
+        return 0;
+    }
+    public static int shShapeLogical(byte[] b, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int rtl) {
+        // `sh-shape`, with a right-to-left run's glyphs left in LOGICAL
+        // order: every glyph's cluster non-decreasing, whichever the
+        // direction.
+        shShape(b, cps, script, lang, want, buf, norm, work, plan, rtl);
         if (rtl == 1) {
             shReverse(buf);
         }

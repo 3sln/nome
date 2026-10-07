@@ -933,6 +933,28 @@ public final class Para {
         }
         return count;
     }
+    public static int paLevelRunEnd(nome.Port.Cells levels, int from, int to) {
+        // Where the run of one DIRECTION starting at `from` ends, before
+        // `to`: the first character whose level's parity differs (bidi S2).
+        // The host shapes a paragraph in pieces of one face AND one
+        // direction, an odd piece right to left with `sh-shape-logical`;
+        // empty `levels` is one left-to-right piece.
+        if (nome.Port.cellsLen(levels) == 0) {
+            return to;
+        }
+        if (from >= to) {
+            return to;
+        }
+        int odd = nome.Port.cellsAt(levels, from) % 2;
+        int i = from + 1;
+        while (i < to) {
+            if ((nome.Port.cellsAt(levels, i) % 2) != odd) {
+                return i;
+            }
+            i += 1;
+        }
+        return to;
+    }
     public static int paVisualGlyphs(nome.Port.Cells buf, nome.Port.Cells text, nome.Port.Cells out, int line, nome.Port.Cells levels, nome.Port.Cells glevels, nome.Port.Cells vis) {
         // Line `line`'s drawn glyphs in VISUAL order, as glyph indices onto
         // `vis` -- UAX #9's L2 over the glyphs. Answers how many.

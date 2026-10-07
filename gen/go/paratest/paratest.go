@@ -5,6 +5,7 @@ package paratest
 
 import (
 	"nome/adjoin"
+	"nome/bidi"
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/display"
@@ -1733,4 +1734,60 @@ func TestPlaintextAndOverrideChooseTheLevels(t *testing.T) {
 	bidiLevels(latin, 1, 0, 1, levels)
 	port.AssertEq(t, port.CellsAt(levels, 0), 1, "an override makes Latin right-to-left")
 	port.AssertEq(t, port.CellsAt(levels, 1), 1, "every character of it")
+}
+
+func TestAParagraphSplitsWhereTheDirectionChanges(t *testing.T) {
+	var levels *port.Cells = port.NewCells()
+	port.CellsPush(levels, 0)
+	port.CellsPush(levels, 0)
+	port.CellsPush(levels, 1)
+	port.CellsPush(levels, 1)
+	port.CellsPush(levels, 2)
+	port.CellsPush(levels, 1)
+	port.AssertEq(t, para.PaLevelRunEnd(levels, 0, 6), 2, "two left-to-right characters")
+	port.AssertEq(t, para.PaLevelRunEnd(levels, 2, 6), 4, "two right-to-left ones")
+	port.AssertEq(t, para.PaLevelRunEnd(levels, 4, 6), 5, "level two is left to right again")
+	port.AssertEq(t, para.PaLevelRunEnd(levels, 5, 6), 6, "and the last runs to the end")
+	port.AssertEq(t, para.PaLevelRunEnd(levels, 0, 1), 1, "never past `to`")
+	port.AssertEq(t, para.PaLevelRunEnd(port.NewCells(), 0, 6), 6, "no levels, one left-to-right piece")
+}
+
+func TestReversingARunTwiceIsWhereItStarted(t *testing.T) {
+	var buf *port.Cells = port.NewCells()
+	pushGlyph(buf, 7, 0, 0, 10, 1, 0)
+	pushGlyph(buf, 8, 1, 0, 20, 2, 0)
+	pushGlyph(buf, 9, 2, 0, 30, 3, 0)
+	shape.ShReverse(buf)
+	port.AssertEq(t, shape.ShClusterAt(buf, 0), 2, "visual: the last character first")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 0), 30, "with its own advance")
+	port.AssertEq(t, shape.ShXOffsetAt(buf, 2), 1, "and the first last, with its offset")
+	shape.ShReverse(buf)
+	port.AssertEq(t, shape.ShClusterAt(buf, 0), 0, "logical again")
+	port.AssertEq(t, shape.ShGlyphAt(buf, 1), 8, "the middle stays")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 2), 30, "every row back in place")
+}
+
+func TestABracketAtAnOddLevelIsItsPair(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	var levels *port.Cells = port.NewCells()
+	var cps *port.Cells = port.NewCells()
+	var latin *port.Cells = port.NewCells()
+	port.CellsPush(text, 1488)
+	port.CellsPush(text, 40)
+	port.CellsPush(text, 1489)
+	port.CellsPush(text, 41)
+	bidiLevels(text, 0, 0, 0, levels)
+	port.AssertEq(t, port.CellsAt(levels, 1), 1, "the opening bracket is level one")
+	port.AssertEq(t, bidi.BdMirrorBrackets(text, levels, 0, 4, cps), 2, "two mirrored")
+	port.AssertEq(t, port.CellsAt(cps, 0), 1488, "alef is alef")
+	port.AssertEq(t, port.CellsAt(cps, 1), 41, "the opening bracket is shaped as closing")
+	port.AssertEq(t, port.CellsAt(cps, 3), 40, "and the closing as opening")
+	port.AssertEq(t, bidi.BdMirrorBrackets(text, levels, 1, 3, cps), 1, "a range is a range")
+	port.AssertEq(t, port.CellsAt(cps, 0), 41, "starting at its own first character")
+	port.CellsPush(latin, 40)
+	port.CellsPush(latin, 97)
+	port.CellsPush(latin, 41)
+	bidiLevels(latin, 0, 0, 0, levels)
+	port.AssertEq(t, bidi.BdMirrorBrackets(latin, levels, 0, 3, cps), 0, "left-to-right brackets are themselves")
+	port.AssertEq(t, port.CellsAt(cps, 0), 40, "unchanged")
 }

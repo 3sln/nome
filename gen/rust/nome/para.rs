@@ -947,6 +947,28 @@ pub fn pa_bidi_levels(text: &mut crate::port::Cells, para_level: i32, plaintext:
     }
     return count;
 }
+pub fn pa_level_run_end(levels: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // Where the run of one DIRECTION starting at `from` ends, before
+    // `to`: the first character whose level's parity differs (bidi S2).
+    // The host shapes a paragraph in pieces of one face AND one
+    // direction, an odd piece right to left with `sh-shape-logical`;
+    // empty `levels` is one left-to-right piece.
+    if crate::port::cells_len(levels) == 0 {
+        return to;
+    }
+    if from >= to {
+        return to;
+    }
+    let odd: i32 = crate::port::cells_at(levels, from) % 2;
+    let mut i: i32 = from + 1;
+    while i < to {
+        if (crate::port::cells_at(levels, i) % 2) != odd {
+            return i;
+        }
+        i += 1;
+    }
+    return to;
+}
 pub fn pa_visual_glyphs(buf: &mut crate::port::Cells, text: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32, levels: &mut crate::port::Cells, mut glevels: &mut crate::port::Cells, mut vis: &mut crate::port::Cells) -> i32 {
     // Line `line`'s drawn glyphs in VISUAL order, as glyph indices onto
     // `vis` -- UAX #9's L2 over the glyphs. Answers how many.

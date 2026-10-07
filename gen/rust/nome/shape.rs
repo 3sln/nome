@@ -3105,11 +3105,15 @@ pub(crate) fn sh_hide(b: &[u8], mut buf: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(buf, write * 12);
     return 0;
 }
-pub(crate) fn sh_reverse(mut buf: &mut crate::port::Cells) -> i32 {
+pub fn sh_reverse(mut buf: &mut crate::port::Cells) -> i32 {
     // The buffer into VISUAL order. A right-to-left run is shaped in
     // logical order -- the lookups are written that way -- and reversed
     // at the very end, which is what `hb-shape` prints and what a
     // renderer draws.
+    // 
+    // AND BACK AGAIN: it is its own inverse, which is how
+    // `sh-shape-logical` stores a right-to-left run in logical order for
+    // a paragraph that reorders at draw time (bidi S2).
     // 
     // ONLY WHAT SURVIVES THE REVERSAL IS SWAPPED. The mask and the
     // attachment are spent by now -- GSUB is over and the offsets have
@@ -3211,6 +3215,16 @@ pub fn sh_shape(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, 
     sh_zero_marks(b, buf);
     sh_propagate(buf, rtl);
     sh_hide(b, buf);
+    if rtl == 1 {
+        sh_reverse(buf);
+    }
+    return 0;
+}
+pub fn sh_shape_logical(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32) -> i32 {
+    // `sh-shape`, with a right-to-left run's glyphs left in LOGICAL
+    // order: every glyph's cluster non-decreasing, whichever the
+    // direction.
+    sh_shape(b, cps, script, lang, want, buf, norm, work, plan, rtl);
     if rtl == 1 {
         sh_reverse(buf);
     }

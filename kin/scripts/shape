@@ -20,7 +20,8 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-shape.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in shape cmap metrics normalize nztable igtable jntable cells limits lu; do
+for m in shape cmap metrics normalize nztable igtable jntable cells limits lu \
+         bidi bctable bptable mirrortable; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

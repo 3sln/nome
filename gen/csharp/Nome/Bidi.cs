@@ -1229,6 +1229,28 @@ public static class Bidi {
         }
         return Bptable.BpRows[row * 5 + 4];
     }
+    public static int BdMirrorBrackets(nome.Port.Cells cps, nome.Port.Cells levels, int from, int to, nome.Port.Cells @out) {
+        // `cps[from, to)` onto `out`, each paired bracket at an ODD level
+        // replaced by the bracket it pairs with. `levels` is indexed as
+        // `cps` is. Answers how many were replaced.
+        nome.Port.CellsDrop(@out, 0);
+        int i = from;
+        int n = 0;
+        while (i < to) {
+            int cp = nome.Port.CellsAt(cps, i);
+            int put = cp;
+            if (BdMirrored(cp, nome.Port.CellsAt(levels, i)) == 1) {
+                int pair = BpRawPair(cp);
+                if (pair >= 0) {
+                    put = pair;
+                    n += 1;
+                }
+            }
+            nome.Port.CellsPush(@out, put);
+            i += 1;
+        }
+        return n;
+    }
     internal static int BdResolvePair(nome.Port.Cells types, nome.Port.Cells original, nome.Port.Cells seq, int open, int shut, int m, int sos, int e, int o) {
         // N0 for one pair, in the logical order of the OPENING brackets --
         // which is the order the spec states and not the order closers

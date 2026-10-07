@@ -1701,4 +1701,60 @@ public static class Paratest {
         nome.Port.AssertEq(nome.Port.CellsAt(levels, 0), 1, "an override makes Latin right-to-left");
         nome.Port.AssertEq(nome.Port.CellsAt(levels, 1), 1, "every character of it");
     }
+    [Xunit.Fact]
+    public static void TestAParagraphSplitsWhereTheDirectionChanges() {
+        nome.Port.Cells levels = nome.Port.NewCells();
+        nome.Port.CellsPush(levels, 0);
+        nome.Port.CellsPush(levels, 0);
+        nome.Port.CellsPush(levels, 1);
+        nome.Port.CellsPush(levels, 1);
+        nome.Port.CellsPush(levels, 2);
+        nome.Port.CellsPush(levels, 1);
+        nome.Port.AssertEq(Para.PaLevelRunEnd(levels, 0, 6), 2, "two left-to-right characters");
+        nome.Port.AssertEq(Para.PaLevelRunEnd(levels, 2, 6), 4, "two right-to-left ones");
+        nome.Port.AssertEq(Para.PaLevelRunEnd(levels, 4, 6), 5, "level two is left to right again");
+        nome.Port.AssertEq(Para.PaLevelRunEnd(levels, 5, 6), 6, "and the last runs to the end");
+        nome.Port.AssertEq(Para.PaLevelRunEnd(levels, 0, 1), 1, "never past `to`");
+        nome.Port.AssertEq(Para.PaLevelRunEnd(nome.Port.NewCells(), 0, 6), 6, "no levels, one left-to-right piece");
+    }
+    [Xunit.Fact]
+    public static void TestReversingARunTwiceIsWhereItStarted() {
+        nome.Port.Cells buf = nome.Port.NewCells();
+        PushGlyph(buf, 7, 0, 0, 10, 1, 0);
+        PushGlyph(buf, 8, 1, 0, 20, 2, 0);
+        PushGlyph(buf, 9, 2, 0, 30, 3, 0);
+        Shape.ShReverse(buf);
+        nome.Port.AssertEq(Shape.ShClusterAt(buf, 0), 2, "visual: the last character first");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 0), 30, "with its own advance");
+        nome.Port.AssertEq(Shape.ShXOffsetAt(buf, 2), 1, "and the first last, with its offset");
+        Shape.ShReverse(buf);
+        nome.Port.AssertEq(Shape.ShClusterAt(buf, 0), 0, "logical again");
+        nome.Port.AssertEq(Shape.ShGlyphAt(buf, 1), 8, "the middle stays");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 2), 30, "every row back in place");
+    }
+    [Xunit.Fact]
+    public static void TestABracketAtAnOddLevelIsItsPair() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells levels = nome.Port.NewCells();
+        nome.Port.Cells cps = nome.Port.NewCells();
+        nome.Port.Cells latin = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 1488);
+        nome.Port.CellsPush(text, 40);
+        nome.Port.CellsPush(text, 1489);
+        nome.Port.CellsPush(text, 41);
+        BidiLevels(text, 0, 0, 0, levels);
+        nome.Port.AssertEq(nome.Port.CellsAt(levels, 1), 1, "the opening bracket is level one");
+        nome.Port.AssertEq(Bidi.BdMirrorBrackets(text, levels, 0, 4, cps), 2, "two mirrored");
+        nome.Port.AssertEq(nome.Port.CellsAt(cps, 0), 1488, "alef is alef");
+        nome.Port.AssertEq(nome.Port.CellsAt(cps, 1), 41, "the opening bracket is shaped as closing");
+        nome.Port.AssertEq(nome.Port.CellsAt(cps, 3), 40, "and the closing as opening");
+        nome.Port.AssertEq(Bidi.BdMirrorBrackets(text, levels, 1, 3, cps), 1, "a range is a range");
+        nome.Port.AssertEq(nome.Port.CellsAt(cps, 0), 41, "starting at its own first character");
+        nome.Port.CellsPush(latin, 40);
+        nome.Port.CellsPush(latin, 97);
+        nome.Port.CellsPush(latin, 41);
+        BidiLevels(latin, 0, 0, 0, levels);
+        nome.Port.AssertEq(Bidi.BdMirrorBrackets(latin, levels, 0, 3, cps), 0, "left-to-right brackets are themselves");
+        nome.Port.AssertEq(nome.Port.CellsAt(cps, 0), 40, "unchanged");
+    }
 }

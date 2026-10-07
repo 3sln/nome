@@ -2494,11 +2494,15 @@
     (cells-drop buf (* write 12)))
   (return 0))
 
-(defn ^I32 sh-reverse [^:mut ^Cells buf]
+(defn ^:pub ^I32 sh-reverse [^:mut ^Cells buf]
   (comment "The buffer into VISUAL order. A right-to-left run is shaped in")
   (comment "logical order -- the lookups are written that way -- and reversed")
   (comment "at the very end, which is what `hb-shape` prints and what a")
   (comment "renderer draws.")
+  (comment "")
+  (comment "AND BACK AGAIN: it is its own inverse, which is how")
+  (comment "`sh-shape-logical` stores a right-to-left run in logical order for")
+  (comment "a paragraph that reorders at draw time (bidi S2).")
   (comment "")
   (comment "ONLY WHAT SURVIVES THE REVERSAL IS SWAPPED. The mask and the")
   (comment "attachment are spent by now -- GSUB is over and the offsets have")
@@ -2601,6 +2605,25 @@
   (sh-zero-marks b buf)
   (sh-propagate buf rtl)
   (sh-hide b buf)
+  (if (== rtl 1)
+    (sh-reverse buf))
+  (return 0))
+
+;; A PARAGRAPH IS STORED IN LOGICAL ORDER AND DRAWN IN VISUAL ORDER (bidi S2).
+;; Lines break over the characters, and `nome.para` reorders each line's glyphs
+;; with UAX #9's L2 as it draws -- so a right-to-left run is shaped right to
+;; left, which is what its lookups and its GPOS expect, and then turned back.
+;; L2 at an odd level reverses the run again, which gives exactly what
+;; `sh-shape` gives: `bb shape` checks the round trip against `hb-shape`.
+
+(defn ^:pub ^I32 sh-shape-logical [^Blob b ^Cells cps ^I32 script ^I32 lang
+                                   ^Cells want ^:mut ^Cells buf
+                                   ^:mut ^Cells norm ^:mut ^Cells work
+                                   ^:mut ^Cells plan ^I32 rtl]
+  (comment "`sh-shape`, with a right-to-left run's glyphs left in LOGICAL")
+  (comment "order: every glyph's cluster non-decreasing, whichever the")
+  (comment "direction.")
+  (sh-shape b cps script lang want buf norm work plan rtl)
   (if (== rtl 1)
     (sh-reverse buf))
   (return 0))

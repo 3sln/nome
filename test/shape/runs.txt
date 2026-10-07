@@ -38,6 +38,9 @@ Cyrl dflt - 0430 0431 0432
 # Hebrew, consonants, right to left
 Hebr dflt - 05D0 05D1 05D2
 Hebr dflt - 05E9 05DC 05D5 05DD
+# Hebrew with paired brackets -- L4: at an odd level each is shaped as its pair
+Hebr dflt - 05D0 0028 05D1 0029
+Hebr dflt - 05D0 005B 05D1 005D 0020 007B 05D2 007D
 # Hebrew with points -- ccmp has a chaining lookup for these
 Hebr dflt - 05D0 05B7
 Hebr dflt - 05E9 05C1 05B8

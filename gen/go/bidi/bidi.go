@@ -1320,6 +1320,29 @@ func BpRawPair(cp int32) int32 {
 	return bptable.BpRows[row*5+4]
 }
 
+func BdMirrorBrackets(cps *port.Cells, levels *port.Cells, from int32, to int32, out *port.Cells) int32 {
+	// `cps[from, to)` onto `out`, each paired bracket at an ODD level
+	// replaced by the bracket it pairs with. `levels` is indexed as
+	// `cps` is. Answers how many were replaced.
+	port.CellsDrop(out, 0)
+	var i int32 = from
+	var n int32 = 0
+	for i < to {
+		var cp int32 = port.CellsAt(cps, i)
+		var put int32 = cp
+		if BdMirrored(cp, port.CellsAt(levels, i)) == 1 {
+			var pair int32 = BpRawPair(cp)
+			if pair >= 0 {
+				put = pair
+				n += 1
+			}
+		}
+		port.CellsPush(out, put)
+		i += 1
+	}
+	return n
+}
+
 func bdResolvePair(types *port.Cells, original *port.Cells, seq *port.Cells, open int32, shut int32, m int32, sos int32, e int32, o int32) int32 {
 	// N0 for one pair, in the logical order of the OPENING brackets --
 	// which is the order the spec states and not the order closers

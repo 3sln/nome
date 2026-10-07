@@ -991,6 +991,29 @@ func PaBidiLevels(text *port.Cells, paraLevel int32, plaintext int32, forced int
 	return count
 }
 
+func PaLevelRunEnd(levels *port.Cells, from int32, to int32) int32 {
+	// Where the run of one DIRECTION starting at `from` ends, before
+	// `to`: the first character whose level's parity differs (bidi S2).
+	// The host shapes a paragraph in pieces of one face AND one
+	// direction, an odd piece right to left with `sh-shape-logical`;
+	// empty `levels` is one left-to-right piece.
+	if port.CellsLen(levels) == 0 {
+		return to
+	}
+	if from >= to {
+		return to
+	}
+	var odd int32 = port.CellsAt(levels, from) % 2
+	var i int32 = from + 1
+	for i < to {
+		if (port.CellsAt(levels, i) % 2) != odd {
+			return i
+		}
+		i += 1
+	}
+	return to
+}
+
 func PaVisualGlyphs(buf *port.Cells, text *port.Cells, out *port.Cells, line int32, levels *port.Cells, glevels *port.Cells, vis *port.Cells) int32 {
 	// Line `line`'s drawn glyphs in VISUAL order, as glyph indices onto
 	// `vis` -- UAX #9's L2 over the glyphs. Answers how many.

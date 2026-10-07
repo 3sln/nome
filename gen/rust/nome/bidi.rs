@@ -1229,6 +1229,28 @@ pub fn bp_raw_pair(cp: i32) -> i32 {
     }
     return BP_ROWS[(row * 5 + 4) as usize];
 }
+pub fn bd_mirror_brackets(cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, from: i32, to: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `cps[from, to)` onto `out`, each paired bracket at an ODD level
+    // replaced by the bracket it pairs with. `levels` is indexed as
+    // `cps` is. Answers how many were replaced.
+    crate::port::cells_drop(out, 0);
+    let mut i: i32 = from;
+    let mut n: i32 = 0;
+    while i < to {
+        let cp: i32 = crate::port::cells_at(cps, i);
+        let mut put: i32 = cp;
+        if bd_mirrored(cp, crate::port::cells_at(levels, i)) == 1 {
+            let pair: i32 = bp_raw_pair(cp);
+            if pair >= 0 {
+                put = pair;
+                n += 1;
+            }
+        }
+        crate::port::cells_push(out, put);
+        i += 1;
+    }
+    return n;
+}
 pub(crate) fn bd_resolve_pair(mut types: &mut crate::port::Cells, original: &mut crate::port::Cells, seq: &mut crate::port::Cells, open: i32, shut: i32, m: i32, sos: i32, e: i32, o: i32) -> i32 {
     // N0 for one pair, in the logical order of the OPENING brackets --
     // which is the order the spec states and not the order closers

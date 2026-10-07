@@ -2,6 +2,7 @@
 // source: nome.paratest
 
 use crate::nome::adjoin::*;
+use crate::nome::bidi::*;
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::display::*;
@@ -1712,4 +1713,60 @@ fn test_plaintext_and_override_choose_the_levels() {
     bidi_levels(latin, 1, 0, 1, levels);
     crate::port::assert_eq(crate::port::cells_at(levels, 0), 1, "an override makes Latin right-to-left");
     crate::port::assert_eq(crate::port::cells_at(levels, 1), 1, "every character of it");
+}
+#[test]
+fn test_a_paragraph_splits_where_the_direction_changes() {
+    let levels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(levels, 0);
+    crate::port::cells_push(levels, 0);
+    crate::port::cells_push(levels, 1);
+    crate::port::cells_push(levels, 1);
+    crate::port::cells_push(levels, 2);
+    crate::port::cells_push(levels, 1);
+    crate::port::assert_eq(pa_level_run_end(levels, 0, 6), 2, "two left-to-right characters");
+    crate::port::assert_eq(pa_level_run_end(levels, 2, 6), 4, "two right-to-left ones");
+    crate::port::assert_eq(pa_level_run_end(levels, 4, 6), 5, "level two is left to right again");
+    crate::port::assert_eq(pa_level_run_end(levels, 5, 6), 6, "and the last runs to the end");
+    crate::port::assert_eq(pa_level_run_end(levels, 0, 1), 1, "never past `to`");
+    crate::port::assert_eq(pa_level_run_end(&mut crate::port::Cells::new(), 0, 6), 6, "no levels, one left-to-right piece");
+}
+#[test]
+fn test_reversing_a_run_twice_is_where_it_started() {
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_glyph(buf, 7, 0, 0, 10, 1, 0);
+    push_glyph(buf, 8, 1, 0, 20, 2, 0);
+    push_glyph(buf, 9, 2, 0, 30, 3, 0);
+    sh_reverse(buf);
+    crate::port::assert_eq(sh_cluster_at(buf, 0), 2, "visual: the last character first");
+    crate::port::assert_eq(sh_advance_at(buf, 0), 30, "with its own advance");
+    crate::port::assert_eq(sh_x_offset_at(buf, 2), 1, "and the first last, with its offset");
+    sh_reverse(buf);
+    crate::port::assert_eq(sh_cluster_at(buf, 0), 0, "logical again");
+    crate::port::assert_eq(sh_glyph_at(buf, 1), 8, "the middle stays");
+    crate::port::assert_eq(sh_advance_at(buf, 2), 30, "every row back in place");
+}
+#[test]
+fn test_a_bracket_at_an_odd_level_is_its_pair() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let levels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let latin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 1488);
+    crate::port::cells_push(text, 40);
+    crate::port::cells_push(text, 1489);
+    crate::port::cells_push(text, 41);
+    bidi_levels(text, 0, 0, 0, levels);
+    crate::port::assert_eq(crate::port::cells_at(levels, 1), 1, "the opening bracket is level one");
+    crate::port::assert_eq(bd_mirror_brackets(text, levels, 0, 4, cps), 2, "two mirrored");
+    crate::port::assert_eq(crate::port::cells_at(cps, 0), 1488, "alef is alef");
+    crate::port::assert_eq(crate::port::cells_at(cps, 1), 41, "the opening bracket is shaped as closing");
+    crate::port::assert_eq(crate::port::cells_at(cps, 3), 40, "and the closing as opening");
+    crate::port::assert_eq(bd_mirror_brackets(text, levels, 1, 3, cps), 1, "a range is a range");
+    crate::port::assert_eq(crate::port::cells_at(cps, 0), 41, "starting at its own first character");
+    crate::port::cells_push(latin, 40);
+    crate::port::cells_push(latin, 97);
+    crate::port::cells_push(latin, 41);
+    bidi_levels(latin, 0, 0, 0, levels);
+    crate::port::assert_eq(bd_mirror_brackets(latin, levels, 0, 3, cps), 0, "left-to-right brackets are themselves");
+    crate::port::assert_eq(crate::port::cells_at(cps, 0), 40, "unchanged");
 }

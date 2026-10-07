@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 
+	"nome/bidi"
 	"nome/port"
 	"nome/shape"
 )
@@ -248,7 +249,7 @@ func show(v []int32) string {
 func main() {
 	repo := os.Args[1]
 	verbose := len(os.Args) > 3 && os.Args[3] == "-v"
-	pass, fail, cuts, held := 0, 0, 0, 0
+	pass, fail, cuts, held, logical := 0, 0, 0, 0, 0
 	var shown []string
 	note := func(what string) {
 		fail++
@@ -520,13 +521,32 @@ func main() {
 		}
 		for i, row := range batch {
 			wanted(row.features, want)
-			cps := port.NewCells()
+			raw := port.NewCells()
+			odd := port.NewCells()
 			for _, cp := range row.cps {
-				port.CellsPush(cps, cp)
+				port.CellsPush(raw, cp)
+				port.CellsPush(odd, 1)
 			}
 			rtl := int32(0)
 			if row.script == "Hebr" || row.script == "Arab" {
 				rtl = 1
+			}
+			// L4 BEFORE SHAPING, AS THE HOST DOES IT (bidi S2): a right-to-
+			// left case is all at level one, so every paired bracket is
+			// handed to the shaper as its pair -- which is what HarfBuzz does
+			// for itself with a right-to-left direction, so `hb-shape` is
+			// given the text as written.
+			cps := port.NewCells()
+			if rtl == 1 {
+				bidi.BdMirrorBrackets(raw, odd, 0, int32(len(row.cps)), cps)
+			} else {
+				for _, cp := range row.cps {
+					port.CellsPush(cps, cp)
+				}
+			}
+			src := make([]int32, port.CellsLen(cps))
+			for j := range src {
+				src[j] = port.CellsAt(cps, int32(j))
 			}
 			shape.ShShape(blob, cps, otScript(row.script), tag(row.lang),
 				want, buf, norm, work, plan, rtl)
@@ -544,18 +564,54 @@ func main() {
 			}
 			pass++
 
+			// STORED LOGICAL, DRAWN VISUAL (bidi S2): `sh-shape-logical`
+			// turns a right-to-left run back into logical order, and L2 at
+			// level one -- `bd-reorder` over one level per glyph -- has to
+			// give back exactly the visual run HarfBuzz printed.
+			if rtl == 1 {
+				shape.ShShapeLogical(blob, cps, otScript(row.script),
+					tag(row.lang), want, lbuf, lnorm, lwork, lplan, rtl)
+				n := shape.ShBufferLen(lbuf)
+				glv, order := port.NewCells(), port.NewCells()
+				ordered := true
+				for j := int32(0); j < n; j++ {
+					port.CellsPush(glv, 1)
+					if j > 0 && shape.ShClusterAt(lbuf, j) <
+						shape.ShClusterAt(lbuf, j-1) {
+						ordered = false
+					}
+				}
+				bidi.BdReorder(glv, order, 0, n)
+				var vis []int32
+				for j := int32(0); j < n; j++ {
+					g := port.CellsAt(order, j)
+					vis = append(vis, shape.ShGlyphAt(lbuf, g),
+						shape.ShClusterAt(lbuf, g), shape.ShAdvanceAt(lbuf, g),
+						shape.ShXOffsetAt(lbuf, g), shape.ShYOffsetAt(lbuf, g),
+						shape.ShUnsafeAt(lbuf, g))
+				}
+				if !ordered || show(vis) != show(got) {
+					note(fmt.Sprintf("%s (line %d): stored logical and "+
+						"reordered gives %s, shaped visual %s", row.name,
+						row.line, show(vis), show(got)))
+					continue
+				}
+				logical++
+				pass++
+			}
+
 			// SHAPE ONCE, SLICE PER LINE -- and the flag says where that is
 			// allowed. So for every cut the shaper calls SAFE, shaping the
 			// two halves has to give what slicing the whole gives; that is
 			// what the flag MEANS, and it is checked rather than assumed.
-			for k := int32(1); k < int32(len(row.cps)); k++ {
+			for k := int32(1); k < int32(len(src)); k++ {
 				if shape.ShCutSafe(buf, k) != 1 {
 					held++
 					continue
 				}
 				fill := func(cells *port.Cells, from, to int) {
 					port.CellsDrop(cells, 0)
-					for _, cp := range row.cps[from:to] {
+					for _, cp := range src[from:to] {
 						port.CellsPush(cells, cp)
 					}
 				}
@@ -568,7 +624,7 @@ func main() {
 						shape.ShClusterAt(lbuf, j), shape.ShAdvanceAt(lbuf, j),
 						shape.ShXOffsetAt(lbuf, j), shape.ShYOffsetAt(lbuf, j))
 				}
-				fill(half, int(k), len(row.cps))
+				fill(half, int(k), len(src))
 				shape.ShShape(blob, half, otScript(row.script), tag(row.lang),
 					want, rbuf, rnorm, rwork, rplan, rtl)
 				var right []int32
@@ -608,7 +664,7 @@ func main() {
 					}
 					return w
 				}
-				n := int32(len(row.cps))
+				n := int32(len(src))
 				if shape.ShSliceWidth(buf, 0, k) != sum(lo) ||
 					shape.ShSliceWidth(buf, k, n) != sum(hi) {
 					note(fmt.Sprintf("%s (line %d): the slice at %d measures "+
@@ -625,6 +681,8 @@ func main() {
 	fmt.Printf("  %d cases against hb-shape\n", len(rows))
 	fmt.Printf("  %d safe cuts sliced and reshaped, %d the flag held back\n",
 		cuts, held)
+	fmt.Printf("  %d right-to-left runs stored logical and reordered\n",
+		logical)
 	if len(rows) < 20 {
 		fmt.Printf("  FAIL only %d cases\n", len(rows))
 		fail++

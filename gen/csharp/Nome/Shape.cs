@@ -3102,11 +3102,15 @@ public static class Shape {
         nome.Port.CellsDrop(buf, write * 12);
         return 0;
     }
-    internal static int ShReverse(nome.Port.Cells buf) {
+    public static int ShReverse(nome.Port.Cells buf) {
         // The buffer into VISUAL order. A right-to-left run is shaped in
         // logical order -- the lookups are written that way -- and reversed
         // at the very end, which is what `hb-shape` prints and what a
         // renderer draws.
+        // 
+        // AND BACK AGAIN: it is its own inverse, which is how
+        // `sh-shape-logical` stores a right-to-left run in logical order for
+        // a paragraph that reorders at draw time (bidi S2).
         // 
         // ONLY WHAT SURVIVES THE REVERSAL IS SWAPPED. The mask and the
         // attachment are spent by now -- GSUB is over and the offsets have
@@ -3208,6 +3212,16 @@ public static class Shape {
         ShZeroMarks(b, buf);
         ShPropagate(buf, rtl);
         ShHide(b, buf);
+        if (rtl == 1) {
+            ShReverse(buf);
+        }
+        return 0;
+    }
+    public static int ShShapeLogical(byte[] b, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int rtl) {
+        // `sh-shape`, with a right-to-left run's glyphs left in LOGICAL
+        // order: every glyph's cluster non-decreasing, whichever the
+        // direction.
+        ShShape(b, cps, script, lang, want, buf, norm, work, plan, rtl);
         if (rtl == 1) {
             ShReverse(buf);
         }
