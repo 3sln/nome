@@ -102,6 +102,13 @@ public final class Document {
     /// Each element's computed `font-size` (D901), dropped when the cascade
     /// runs again (D902).
     private final java.util.HashMap<Integer, Integer> fsizes = new java.util.HashMap<>();
+    /// The computed-text table `nome.usedtext` reads (D1034): interned texts,
+    /// a start and a length per (node, slot), and the intern map. Dropped
+    /// with `fsizes`.
+    private final java.io.ByteArrayOutputStream utBuf = new java.io.ByteArrayOutputStream();
+    private byte[] utText = new byte[0];
+    private final nome.Port.Cells utRows = nome.Port.newCells();
+    private final java.util.HashMap<String, Integer> utSeen = new java.util.HashMap<>();
 
     Document(nome.Port.Cells nodes, nome.Port.Cells attrs,
              nome.Port.Cells text, nome.Port.Cells slotOf, int root,
@@ -1389,17 +1396,9 @@ public final class Document {
             int uel = nome.Boxtree.bxAt(boxes, ub, nome.Boxtree.bfEl());
             if (uel >= 0 && nome.Boxtree.bxAt(boxes, ub, nome.Boxtree.bfOuter()) == nome.Display.otInline()
                     && nome.Dom.nodeAt(nodes, uel, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
-                switch (value(uel, "unicode-bidi").trim()) {
-                    case "embed": kind = nome.Para.paUbEmbed(); break;
-                    case "isolate": kind = nome.Para.paUbIsolate(); break;
-                    case "bidi-override": kind = nome.Para.paUbBidiOverride(); break;
-                    case "isolate-override": kind = nome.Para.paUbIsolateOverride(); break;
-                    case "plaintext": kind = nome.Para.paUbPlaintext(); break;
-                    default: break;
-                }
-                if (value(uel, "direction").trim().equals("rtl")) {
-                    rtl = 1;
-                }
+                used();
+                kind = nome.Usedtext.utUnicodeBidi(utText, utRows, uel);
+                rtl = nome.Usedtext.utRtl(utText, utRows, uel);
             }
             nome.Port.cellsPush(ubidi, kind);
             nome.Port.cellsPush(ubidi, rtl);
@@ -1491,12 +1490,11 @@ public final class Document {
             {
                 int plevel = textAlign(el)[1];
                 int plain = 0, forced = 0;
-                switch (value(el, "unicode-bidi").trim()) {
-                    case "plaintext": plain = 1; break;
-                    case "bidi-override":
-                    case "isolate-override": forced = 1; break;
-                    default: break;
-                }
+                used();
+                int ub = nome.Usedtext.utUnicodeBidi(utText, utRows, el);
+                if (ub == nome.Para.paUbPlaintext()) plain = 1;
+                if (ub == nome.Para.paUbBidiOverride()
+                        || ub == nome.Para.paUbIsolateOverride()) forced = 1;
                 // AND EACH INLINE'S OWN `unicode-bidi` (bidi S4), as virtual
                 // explicit controls mapped back to the text.
                 nome.Para.paBidiLevelsInline(cps, owner, boxes, nodes, bparents, ubidi,
@@ -5149,15 +5147,9 @@ public final class Document {
     /// `text-align` as `pa-line-offset`'s logical code and whether the
     /// direction is right to left, `left` and `right` resolved (D866).
     private int[] textAlign(int el) {
-        int rtl = value(el, "direction").trim().equals("rtl") ? 1 : 0;
-        String t = value(el, "text-align").trim();
-        int a = nome.Lines.lnStart();
-        if (t.equals("end")) a = nome.Lines.lnEnd();
-        if (t.equals("center")) a = nome.Lines.lnCenter();
-        if (t.equals("justify")) a = nome.Lines.lnJustify();
-        if (t.equals("left") && rtl == 1) a = nome.Lines.lnEnd();
-        if (t.equals("right") && rtl == 0) a = nome.Lines.lnEnd();
-        return new int[] {a, rtl};
+        used();
+        return new int[] {nome.Usedtext.utTextAlign(utText, utRows, el),
+                          nome.Usedtext.utRtl(utText, utRows, el)};
     }
 
     /// `white-space` as `pa-white-space`'s mode, read from its two longhands:
@@ -5464,65 +5456,24 @@ public final class Document {
 
     /** `hyphens` as `nome.lines`' mode; `manual` is the initial value (D894). */
     private int hyphensMode(int el) {
-        String h = value(el, "hyphens").trim();
-        if (h.equals("none")) return nome.Lines.lnHyNone();
-        if (h.equals("auto")) return nome.Lines.lnHyAuto();
-        return nome.Lines.lnHyManual();
+        used();
+        return nome.Usedtext.utHyphens(utText, utRows, el);
     }
 
     /** Whether an element's language -- its nearest `lang` -- is English (D894). */
     private boolean englishAt(int el) {
-        for (int e = el; e >= 0; e = nome.Dom.nodeAt(nodes, e, nome.Dom.nfParent())) {
-            if (nome.Dom.nodeAt(nodes, e, nome.Dom.nfKind()) == nome.Dom.nkElement()
-                    && hasAttr(e, "lang")) {
-                String l = attr(e, "lang").trim().toLowerCase(java.util.Locale.ROOT);
-                return l.equals("en") || l.startsWith("en-");
-            }
-        }
-        return false;
+        return nome.Usedtext.utEnglish(nodes, attrs, text, el) == 1;
     }
 
     /** `text-transform` as `nome.casemap`'s mode (D890). */
     private int textTransform(int el) {
-        // AND `full-width` AND `full-size-kana`, bits above the case (D910).
-        int mode = nome.Casemap.ttNone();
-        String t = value(el, "text-transform").trim();
-        if (t.isEmpty()) return mode;
-        for (String w : t.split("\\s+")) {
-            if (w.equals("uppercase")) mode += nome.Casemap.ttUppercase();
-            if (w.equals("lowercase")) mode += nome.Casemap.ttLowercase();
-            if (w.equals("capitalize")) mode += nome.Casemap.ttCapitalize();
-            if (w.equals("full-width")) mode += nome.Casemap.ttFullWidth();
-            if (w.equals("full-size-kana")) mode += nome.Casemap.ttFullSizeKana();
-        }
-        // AND THE LANGUAGE (D911); see the Go host.
-        if (mode % 4 != 0) {
-            String l = langOf(el);
-            if (l.equals("tr") || l.equals("az")) mode += nome.Casemap.ttLangTr();
-            if (l.equals("lt")) mode += nome.Casemap.ttLangLt();
-        }
-        return mode;
-    }
-
-    /** The primary subtag of an element's nearest `lang`, lowercased (D911). */
-    private String langOf(int el) {
-        for (int e = el; e >= 0; e = nome.Dom.nodeAt(nodes, e, nome.Dom.nfParent())) {
-            if (nome.Dom.nodeAt(nodes, e, nome.Dom.nfKind()) == nome.Dom.nkElement()
-                    && hasAttr(e, "lang")) {
-                String l = attr(e, "lang").trim().toLowerCase(java.util.Locale.ROOT);
-                int dash = l.indexOf('-');
-                return dash >= 0 ? l.substring(0, dash) : l;
-            }
-        }
-        return "";
+        used();
+        return nome.Usedtext.utTextTransform(utText, utRows, nodes, attrs, text, el);
     }
 
     private int whiteSpace(int el) {
-        String c = value(el, "white-space-collapse").trim();
-        int collapse = c.equals("preserve") ? 1 : c.equals("preserve-breaks") ? 2
-            : c.equals("break-spaces") ? 3 : 0;
-        int wrap = value(el, "text-wrap-mode").trim().equals("nowrap") ? 1 : 0;
-        return nome.Para.paWsMode(collapse, wrap);
+        used();
+        return nome.Usedtext.utWhiteSpace(utText, utRows, el);
     }
 
     /// css-lists-3 §3.2's third condition (D862): `list-style-type` as the
@@ -5554,7 +5505,8 @@ public final class Document {
         if (row < 0) {
             row = 0;
         }
-        int rtl = value(el, "direction").trim().equals("rtl") ? 1 : 0;
+        used();
+        int rtl = nome.Usedtext.utRtl(utText, utRows, el);
         nome.Port.Cells outc = nome.Port.newCells();
         // AND ITS WRITING MODE, which a disclosure triangle points by (D873).
         int mode = wmCode(value(el, "writing-mode"));
@@ -6028,8 +5980,13 @@ public final class Document {
         if (want < 0) {
             nome.Port.cellsDrop(style, 0);
             nome.Port.cellsDrop(styleIndex, 0);
-            // AND THE FONT SIZES THE OLD ARENA ANSWERED (D902).
+            // AND THE FONT SIZES THE OLD ARENA ANSWERED (D902), and the
+            // computed texts (D1034).
             fsizes.clear();
+            utBuf.reset();
+            utText = new byte[0];
+            nome.Port.cellsDrop(utRows, 0);
+            utSeen.clear();
             // AND THE INLINE STORE WITH THEM, for the same reason: the indices
             // in the style arena point into it.
             inline.clear();
@@ -6956,6 +6913,36 @@ public final class Document {
         if (row == NO_ROW) {
             return "";
         }
+        return valueRow(el, row);
+    }
+
+    /// The computed-text table `nome.usedtext` reads (D1034), extended to
+    /// every node made since it was last asked; see the Go host's `used`.
+    private void used() {
+        int slots = nome.Usedtext.utSlotCount();
+        int el = nome.Port.cellsLen(utRows) / (slots * nome.Usedtext.utStride());
+        if (el >= nome.Dom.nodeCount(nodes)) {
+            return;
+        }
+        for (; el < nome.Dom.nodeCount(nodes); el++) {
+            for (int s = 0; s < slots; s++) {
+                String v = valueRow(el, nome.Usedtext.utSlotRow(s));
+                byte[] b = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                Integer at = utSeen.get(v);
+                if (at == null) {
+                    at = utBuf.size();
+                    utBuf.write(b, 0, b.length);
+                    utSeen.put(v, at);
+                }
+                nome.Port.cellsPush(utRows, at);
+                nome.Port.cellsPush(utRows, b.length);
+            }
+        }
+        utText = utBuf.toByteArray();
+    }
+
+    /// `value` for a property already looked up.
+    private String valueRow(int el, int row) {
         nome.Resolver.Resolved v = resolver().value(el, row, 0);
         if (!v.initial) {
             return new String(v.text,

@@ -1,0 +1,138 @@
+;; Keyword tables: which word of a list a span of text is (D1034).
+;;
+;; KIN HAS NO STRING LITERAL FOR ENGINE CODE, so every CSS keyword `switch`
+;; had stayed in the four hosts -- the same eight-way `switch` on
+;; `unicode-bidi`, written four times and compared by nothing (D1033). The
+;; words live here instead, written as words: `nome.lang/keywords` lays them
+;; out as numbers when the module is generated, and `kw-index` reads them.
+;;
+;; A TABLE'S ID IS ITS POSITION IN `kw-words`, and a word's index is its
+;; position in its table. The `kwt-*` functions name the tables so no caller
+;; types a position; `kwtabletest` has a law per table that pins each name to
+;; the table it means, so a reordering here goes red there.
+;;
+;; THE COMPARISON IS CSS'S: ASCII case-insensitive and nothing wider, after
+;; trimming ASCII white space -- `direction: RTL` is `rtl`. Every host had
+;; compared exactly, which made `RTL` a left-to-right paragraph; folding
+;; agrees with the hosts on every input they matched and with CSS on the
+;; rest. Escapes are NOT decoded: the text is a computed value's, and
+;; `nome.leader`'s `kw-is` is the token-side reader for a stylesheet.
+(ns nome.kwtable
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-u8 cells-at]]
+            [kin.lang :refer [defn defdata return let set while if do comment
+                              + - * < > <= >= == != and or]]))
+
+(defdata ^:pub kw-words
+  :emitter nome.lang/keywords
+  :data [[white-space-collapse "collapse" "preserve" "preserve-breaks"
+          "break-spaces"]
+         [text-wrap-mode "wrap" "nowrap"]
+         [text-align "start" "end" "left" "right" "center" "justify"]
+         [direction "ltr" "rtl"]
+         [hyphens "none" "manual" "auto"]
+         [text-transform "none" "uppercase" "lowercase" "capitalize"
+          "full-width" "full-size-kana"]
+         [unicode-bidi "normal" "embed" "isolate" "bidi-override"
+          "isolate-override" "plaintext"]
+         [special-casing "tr" "az" "lt"]
+         [english "en"]
+         [lang-attr "lang"]]
+  :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
+
+(defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
+(defn ^:pub ^I32 kwt-text-wrap-mode [] (return 1))
+(defn ^:pub ^I32 kwt-text-align [] (return 2))
+(defn ^:pub ^I32 kwt-direction [] (return 3))
+(defn ^:pub ^I32 kwt-hyphens [] (return 4))
+(defn ^:pub ^I32 kwt-text-transform [] (return 5))
+(defn ^:pub ^I32 kwt-unicode-bidi [] (return 6))
+;; `tr` and `az` take SpecialCasing's Turkish rules, `lt` its Lithuanian
+;; ones (D911).
+(defn ^:pub ^I32 kwt-special-casing [] (return 7))
+(defn ^:pub ^I32 kwt-english [] (return 8))
+(defn ^:pub ^I32 kwt-lang-attr [] (return 9))
+
+(defn ^:pub ^I32 kw-count [^I32 table]
+  (comment "How many words a table has.")
+  (return (kw-words-at 0 (kw-words-at 0 (+ 1 table)))))
+
+(defn ^I32 kw-head [^I32 table]
+  (return (kw-words-at 0 (+ 1 table))))
+
+(defn ^:pub ^I32 kw-word-len [^I32 table ^I32 w]
+  (comment "The length of word `w` of a table.")
+  (return (kw-words-at 0 (+ (+ (kw-head table) 2) (* w 2)))))
+
+(defn ^:pub ^I32 kw-word-byte [^I32 table ^I32 w ^I32 k]
+  (comment "Byte `k` of word `w` of a table.")
+  (return (kw-words-at 0 (+ (kw-words-at 0 (+ (+ (kw-head table) 1) (* w 2)))
+                            k))))
+
+(defn ^:pub ^I32 kw-space [^I32 c]
+  (comment "ASCII white space as CSS and HTML both define it: tab, line feed,")
+  (comment "form feed, carriage return and space.")
+  (if (== c 32) (return 1))
+  (if (== c 9) (return 1))
+  (if (== c 10) (return 1))
+  (if (== c 12) (return 1))
+  (if (== c 13) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 kw-fold [^I32 c]
+  (comment "ASCII lowercase, and nothing wider.")
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^:pub ^I32 kw-index [^Blob b ^I32 at ^I32 end ^I32 table]
+  (comment "Which word of `table` the bytes `at` to `end` of `b` are, after")
+  (comment "trimming ASCII white space from both ends and folding ASCII case;")
+  (comment "-1 for none. An empty span is no word.")
+  (let [^:mut ^I32 from at
+        ^:mut ^I32 to end]
+    (while (and (< from to) (== (kw-space (blob-u8 b from)) 1))
+      (set from (+ from 1)))
+    (while (and (< from to) (== (kw-space (blob-u8 b (- to 1))) 1))
+      (set to (- to 1)))
+    (let [^I32 n (kw-count table)
+          ^:mut ^I32 w 0]
+      (while (< w n)
+        (do (if (== (kw-word-len table w) (- to from))
+              (let [^:mut ^I32 k 0
+                    ^:mut ^I32 same 1]
+                (while (and (== same 1) (< k (- to from)))
+                  (do (if (!= (kw-fold (blob-u8 b (+ from k)))
+                              (kw-word-byte table w k))
+                        (set same 0))
+                      (set k (+ k 1))))
+                (if (== same 1)
+                  (return w))))
+            (set w (+ w 1))))
+      (return -1))))
+
+(defn ^:pub ^I32 kw-index-cells [^Cells c ^I32 at ^I32 end ^I32 table
+                                 ^I32 fold]
+  (comment "`kw-index` over code points in an arena -- the document's text,")
+  (comment "where an attribute's name and value are -- folding ASCII case")
+  (comment "only when `fold` is 1. NOTHING IS TRIMMED: a caller that wants")
+  (comment "white space gone says where the word is.")
+  (let [^I32 n (kw-count table)
+        ^:mut ^I32 w 0]
+    (while (< w n)
+      (do (if (== (kw-word-len table w) (- end at))
+            (let [^:mut ^I32 k 0
+                  ^:mut ^I32 same 1]
+              (while (and (== same 1) (< k (- end at)))
+                (do (let [^I32 raw (cells-at c (+ at k))
+                          ^:mut ^I32 ch raw]
+                      (if (== fold 1)
+                        (set ch (kw-fold raw)))
+                      (if (!= ch (kw-word-byte table w k))
+                        (set same 0)))
+                    (set k (+ k 1))))
+              (if (== same 1)
+                (return w))))
+          (set w (+ w 1))))
+    (return -1)))

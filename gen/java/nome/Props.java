@@ -1808,4 +1808,25 @@ public final class Props {
     public static int propGridTemplate() {
         return 233;
     }
+    public static int propWhiteSpaceCollapse() {
+        return 496;
+    }
+    public static int propTextWrapMode() {
+        return 462;
+    }
+    public static int propTextAlign() {
+        return 431;
+    }
+    public static int propDirection() {
+        return 167;
+    }
+    public static int propHyphens() {
+        return 241;
+    }
+    public static int propTextTransform() {
+        return 458;
+    }
+    public static int propUnicodeBidi() {
+        return 487;
+    }
 }

@@ -1715,6 +1715,13 @@ public sealed class Document {
     // Each element's computed `font-size` (D901), dropped when the cascade runs
     // again (D902).
     private readonly System.Collections.Generic.Dictionary<int, int> fsizes = new();
+    // The computed-text table `nome.usedtext` reads (D1034): interned texts, a
+    // start and a length per (node, slot), and the intern map. Dropped with
+    // `fsizes`.
+    private readonly System.IO.MemoryStream utBuf = new();
+    private byte[] utText = new byte[0];
+    private readonly nome.Port.Cells utRows = nome.Port.NewCells();
+    private readonly System.Collections.Generic.Dictionary<string, int> utSeen = new();
 
     // Every `@font-face` the document declares, fetched and unwrapped, in the
     // order it declared them.
@@ -2183,17 +2190,9 @@ public sealed class Document {
             int uel = nome.Boxtree.BxAt(boxes, ub, nome.Boxtree.BfEl());
             if (uel >= 0 && nome.Boxtree.BxAt(boxes, ub, nome.Boxtree.BfOuter()) == nome.Display.OtInline()
                     && nome.Dom.NodeAt(Nodes, uel, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
-                switch (Value(uel, "unicode-bidi").Trim()) {
-                    case "embed": kind = nome.Para.PaUbEmbed(); break;
-                    case "isolate": kind = nome.Para.PaUbIsolate(); break;
-                    case "bidi-override": kind = nome.Para.PaUbBidiOverride(); break;
-                    case "isolate-override": kind = nome.Para.PaUbIsolateOverride(); break;
-                    case "plaintext": kind = nome.Para.PaUbPlaintext(); break;
-                    default: break;
-                }
-                if (Value(uel, "direction").Trim() == "rtl") {
-                    rtl = 1;
-                }
+                Used();
+                kind = nome.Usedtext.UtUnicodeBidi(utText, utRows, uel);
+                rtl = nome.Usedtext.UtRtl(utText, utRows, uel);
             }
             nome.Port.CellsPush(ubidi, kind);
             nome.Port.CellsPush(ubidi, rtl);
@@ -2285,12 +2284,11 @@ public sealed class Document {
             {
                 int plevel = TextAlign(el)[1];
                 int plain = 0, forced = 0;
-                switch (Value(el, "unicode-bidi").Trim()) {
-                    case "plaintext": plain = 1; break;
-                    case "bidi-override":
-                    case "isolate-override": forced = 1; break;
-                    default: break;
-                }
+                Used();
+                int ub = nome.Usedtext.UtUnicodeBidi(utText, utRows, el);
+                if (ub == nome.Para.PaUbPlaintext()) plain = 1;
+                if (ub == nome.Para.PaUbBidiOverride()
+                        || ub == nome.Para.PaUbIsolateOverride()) forced = 1;
                 // AND EACH INLINE'S OWN `unicode-bidi` (bidi S4), as virtual
                 // explicit controls mapped back to the text.
                 nome.Para.PaBidiLevelsInline(cps, owner, boxes, Nodes, bparents, ubidi,
@@ -4823,8 +4821,13 @@ public sealed class Document {
         if (want < 0) {
             nome.Port.CellsDrop(Style, 0);
             nome.Port.CellsDrop(StyleIndex, 0);
-            // AND THE FONT SIZES THE OLD ARENA ANSWERED (D902).
+            // AND THE FONT SIZES THE OLD ARENA ANSWERED (D902), and the
+            // computed texts (D1034).
             fsizes.Clear();
+            utBuf.SetLength(0);
+            utText = new byte[0];
+            nome.Port.CellsDrop(utRows, 0);
+            utSeen.Clear();
             // AND THE INLINE STORE WITH THEM, for the same reason: the indices in
             // the style arena point into it.
             Inline.Clear();
@@ -5601,6 +5604,35 @@ public sealed class Document {
         if (row == NO_ROW) {
             return "";
         }
+        return ValueRow(el, row);
+    }
+
+    /// The computed-text table `nome.usedtext` reads (D1034), extended to
+    /// every node made since it was last asked; see the Go host's `used`.
+    private void Used() {
+        int slots = nome.Usedtext.UtSlotCount();
+        int el = nome.Port.CellsLen(utRows) / (slots * nome.Usedtext.UtStride());
+        if (el >= nome.Dom.NodeCount(Nodes)) {
+            return;
+        }
+        for (; el < nome.Dom.NodeCount(Nodes); el++) {
+            for (int s = 0; s < slots; s++) {
+                string v = ValueRow(el, nome.Usedtext.UtSlotRow(s));
+                byte[] b = System.Text.Encoding.UTF8.GetBytes(v);
+                if (!utSeen.TryGetValue(v, out int at)) {
+                    at = (int) utBuf.Length;
+                    utBuf.Write(b, 0, b.Length);
+                    utSeen[v] = at;
+                }
+                nome.Port.CellsPush(utRows, at);
+                nome.Port.CellsPush(utRows, b.Length);
+            }
+        }
+        utText = utBuf.ToArray();
+    }
+
+    /// `Value` for a property already looked up.
+    private string ValueRow(int el, int row) {
         nome.Resolver.Resolved v = Resolver_().Value(el, row, 0);
         if (!v.Initial) {
             return System.Text.Encoding.UTF8.GetString(v.Text);
@@ -6068,15 +6100,9 @@ public sealed class Document {
     /// `text-align` as `pa-line-offset`'s logical code and whether the
     /// direction is right to left, `left` and `right` resolved (D866).
     private int[] TextAlign(int el) {
-        int rtl = Value(el, "direction").Trim() == "rtl" ? 1 : 0;
-        string t = Value(el, "text-align").Trim();
-        int a = nome.Lines.LnStart();
-        if (t == "end") a = nome.Lines.LnEnd();
-        if (t == "center") a = nome.Lines.LnCenter();
-        if (t == "justify") a = nome.Lines.LnJustify();
-        if (t == "left" && rtl == 1) a = nome.Lines.LnEnd();
-        if (t == "right" && rtl == 0) a = nome.Lines.LnEnd();
-        return new int[] {a, rtl};
+        Used();
+        return new int[] {nome.Usedtext.UtTextAlign(utText, utRows, el),
+                          nome.Usedtext.UtRtl(utText, utRows, el)};
     }
 
     /// `white-space` as `pa-white-space`'s mode, read from its two longhands:
@@ -6387,66 +6413,25 @@ public sealed class Document {
     /// <summary>`hyphens` as `nome.lines`' mode; `manual` is the initial value
     /// (D894).</summary>
     private int HyphensMode(int el) {
-        string h = Value(el, "hyphens").Trim();
-        if (h == "none") return nome.Lines.LnHyNone();
-        if (h == "auto") return nome.Lines.LnHyAuto();
-        return nome.Lines.LnHyManual();
+        Used();
+        return nome.Usedtext.UtHyphens(utText, utRows, el);
     }
 
     /// <summary>Whether an element's language -- its nearest `lang` -- is
     /// English (D894).</summary>
     private bool EnglishAt(int el) {
-        for (int e = el; e >= 0; e = nome.Dom.NodeAt(Nodes, e, nome.Dom.NfParent())) {
-            if (nome.Dom.NodeAt(Nodes, e, nome.Dom.NfKind()) == nome.Dom.NkElement()
-                    && HasAttr(e, "lang")) {
-                string l = Attr(e, "lang").Trim().ToLowerInvariant();
-                return l == "en" || l.StartsWith("en-");
-            }
-        }
-        return false;
+        return nome.Usedtext.UtEnglish(Nodes, Attrs, Text, el) == 1;
     }
 
     /// <summary>`text-transform` as `nome.casemap`'s mode (D890).</summary>
     private int TextTransform(int el) {
-        // AND `full-width` AND `full-size-kana`, bits above the case (D910).
-        int mode = nome.Casemap.TtNone();
-        foreach (string w in Value(el, "text-transform").Split(
-                     (char[]) null, System.StringSplitOptions.RemoveEmptyEntries)) {
-            if (w == "uppercase") mode += nome.Casemap.TtUppercase();
-            if (w == "lowercase") mode += nome.Casemap.TtLowercase();
-            if (w == "capitalize") mode += nome.Casemap.TtCapitalize();
-            if (w == "full-width") mode += nome.Casemap.TtFullWidth();
-            if (w == "full-size-kana") mode += nome.Casemap.TtFullSizeKana();
-        }
-        // AND THE LANGUAGE (D911); see the Go host.
-        if (mode % 4 != 0) {
-            string l = LangOf(el);
-            if (l == "tr" || l == "az") mode += nome.Casemap.TtLangTr();
-            if (l == "lt") mode += nome.Casemap.TtLangLt();
-        }
-        return mode;
-    }
-
-    /// <summary>The primary subtag of an element's nearest `lang`, lowercased
-    /// (D911).</summary>
-    private string LangOf(int el) {
-        for (int e = el; e >= 0; e = nome.Dom.NodeAt(Nodes, e, nome.Dom.NfParent())) {
-            if (nome.Dom.NodeAt(Nodes, e, nome.Dom.NfKind()) == nome.Dom.NkElement()
-                    && HasAttr(e, "lang")) {
-                string l = Attr(e, "lang").Trim().ToLowerInvariant();
-                int dash = l.IndexOf('-');
-                return dash >= 0 ? l.Substring(0, dash) : l;
-            }
-        }
-        return "";
+        Used();
+        return nome.Usedtext.UtTextTransform(utText, utRows, Nodes, Attrs, Text, el);
     }
 
     private int WhiteSpace(int el) {
-        string c = Value(el, "white-space-collapse").Trim();
-        int collapse = c == "preserve" ? 1 : c == "preserve-breaks" ? 2
-            : c == "break-spaces" ? 3 : 0;
-        int wrap = Value(el, "text-wrap-mode").Trim() == "nowrap" ? 1 : 0;
-        return nome.Para.PaWsMode(collapse, wrap);
+        Used();
+        return nome.Usedtext.UtWhiteSpace(utText, utRows, el);
     }
 
     /// css-lists-3 §3.2's third condition (D862): `list-style-type` as the
@@ -6478,7 +6463,8 @@ public sealed class Document {
         if (row < 0) {
             row = 0;
         }
-        int rtl = Value(el, "direction").Trim() == "rtl" ? 1 : 0;
+        Used();
+        int rtl = nome.Usedtext.UtRtl(utText, utRows, el);
         nome.Port.Cells outc = nome.Port.NewCells();
         // AND ITS WRITING MODE, which a disclosure triangle points by (D873).
         int mode = WmCode(Value(el, "writing-mode"));

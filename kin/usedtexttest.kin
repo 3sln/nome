@@ -1,0 +1,137 @@
+;; Laws for `nome.usedtext` (D1034): the keyword properties a host used to
+;; decode four times, read out of a computed-text table built here by hand.
+;;
+;; THE TABLE: node 0 has an answer in every slot, node 1 has none (every span
+;; empty, which is what a host writes for nothing), node 2 has only
+;; `text-align: Left` and `direction: rtl`, and node 3 is past the rows.
+(ns nome.usedtexttest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-push]]
+            [nome.usedtext :refer [ut-white-space ut-text-align ut-rtl
+                                   ut-hyphens ut-unicode-bidi
+                                   ut-text-transform ut-english ut-slot-count
+                                   ut-slot-row us-direction us-unicode-bidi]]
+            [nome.props :refer [prop-direction prop-unicode-bidi]]
+            [nome.para :refer [pa-ws-mode pa-ub-normal pa-ub-bidi-override]]
+            [nome.lines :refer [ln-start ln-end ln-hy-auto ln-hy-manual]]
+            [nome.casemap :refer [tt-none tt-uppercase tt-full-width
+                                  tt-lang-tr]]
+            [nome.dom :refer [new-node append-child add-attr nk-element]]
+            [kin.lang :refer [defn return let set while if do comment + <]]))
+
+(defn ^I32 span [^:mut ^Cells rows ^I32 at ^I32 n]
+  (cells-push rows at)
+  (cells-push rows n)
+  (return 0))
+
+(defn ^I32 table [^:mut ^Cells rows]
+  (comment "preserve|nowrap|right|rtl|auto|uppercase full-width|")
+  (comment "bidi-override|Left -- 0, 8, 14, 19, 22, 26, 46, 59.")
+  (span rows 0 8) (span rows 8 6) (span rows 14 5) (span rows 19 3)
+  (span rows 22 4) (span rows 26 20) (span rows 46 13)
+  (let [^:mut ^I32 s 0]
+    (while (< s (ut-slot-count))
+      (do (span rows 0 0)
+          (set s (+ s 1)))))
+  (span rows 0 0) (span rows 0 0) (span rows 59 4) (span rows 19 3)
+  (span rows 0 0) (span rows 0 0) (span rows 0 0)
+  (return 0))
+
+(defn ^I32 ws [^Cells rows ^I32 el]
+  (return (ut-white-space
+           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")
+           rows el)))
+
+(defn ^I32 align [^Cells rows ^I32 el]
+  (return (ut-text-align
+           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")
+           rows el)))
+
+(defn ^I32 rtl [^Cells rows ^I32 el]
+  (return (ut-rtl
+           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")
+           rows el)))
+
+(defn ^I32 hy [^Cells rows ^I32 el]
+  (return (ut-hyphens
+           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")
+           rows el)))
+
+(defn ^I32 ub [^Cells rows ^I32 el]
+  (return (ut-unicode-bidi
+           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")
+           rows el)))
+
+(defn ^I32 tt [^Cells rows ^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (return (ut-text-transform
+           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")
+           rows nodes attrs text el)))
+
+(deftest test-the-slots-name-their-properties
+  (assert-eq (ut-slot-row (us-direction)) (prop-direction) "direction")
+  (assert-eq (ut-slot-row (us-unicode-bidi)) (prop-unicode-bidi)
+             "unicode-bidi"))
+
+(deftest test-white-space-from-its-two-longhands
+  (let [^Cells rows (new-cells)]
+    (table rows)
+    (assert-eq (ws rows 0) (pa-ws-mode 1 1) "preserve nowrap")
+    (assert-eq (ws rows 1) (pa-ws-mode 0 0) "nothing is collapse wrap")
+    (assert-eq (ws rows 3) (pa-ws-mode 0 0) "and so is a node past the rows")
+    (assert-eq (ws rows -1) (pa-ws-mode 0 0) "and the anonymous parent")))
+
+;; `left` AND `right` ARE PHYSICAL and the codes are logical, so each is
+;; `end` in exactly one direction -- and `Left` is `left`.
+(deftest test-text-align-against-the-direction
+  (let [^Cells rows (new-cells)]
+    (table rows)
+    (assert-eq (rtl rows 0) 1 "node 0 is rtl")
+    (assert-eq (align rows 0) (ln-start) "right in rtl is start")
+    (assert-eq (align rows 2) (ln-end) "Left in rtl is end")
+    (assert-eq (rtl rows 1) 0 "nothing is ltr")
+    (assert-eq (align rows 1) (ln-start) "and nothing is start")))
+
+(deftest test-hyphens-and-unicode-bidi
+  (let [^Cells rows (new-cells)]
+    (table rows)
+    (assert-eq (hy rows 0) (ln-hy-auto) "auto")
+    (assert-eq (hy rows 1) (ln-hy-manual) "manual is the initial value")
+    (assert-eq (ub rows 0) (pa-ub-bidi-override) "bidi-override")
+    (assert-eq (ub rows 2) (pa-ub-normal) "normal is the initial value")))
+
+(defn ^I32 push4 [^:mut ^Cells c ^I32 a ^I32 b ^I32 d ^I32 e]
+  (cells-push c a) (cells-push c b) (cells-push c d) (cells-push c e)
+  (return 0))
+
+;; THE LANGUAGE IS THE NEAREST `lang`'s PRIMARY SUBTAG, trimmed and folded:
+;; ` TR-x ` on node 0 makes its uppercase Turkish. Text arena: `lang` 0-4,
+;; ` TR-x ` 4-10, `en-GB` 10-15, `eng` 15-18.
+(deftest test-text-transform-and-the-language
+  (let [^Cells rows (new-cells)
+        ^Cells nodes (new-cells)
+        ^Cells attrs (new-cells)
+        ^Cells text (new-cells)]
+    (table rows)
+    (push4 text 108 97 110 103)
+    (push4 text 32 84 82 45)
+    (cells-push text 120) (cells-push text 32)
+    (push4 text 101 110 45 71)
+    (cells-push text 66)
+    (cells-push text 101) (cells-push text 110) (cells-push text 103)
+    (let [^I32 n0 (new-node nodes (nk-element) 0 0)
+          ^I32 n1 (new-node nodes (nk-element) 0 0)
+          ^I32 n2 (new-node nodes (nk-element) 0 0)
+          ^I32 n3 (new-node nodes (nk-element) 0 0)]
+      (append-child nodes n0 n1)
+      (add-attr nodes attrs n0 0 4 4 6)
+      (add-attr nodes attrs n2 0 4 10 5)
+      (add-attr nodes attrs n3 0 4 15 3)
+      (assert-eq (tt rows nodes attrs text n0)
+                 (+ (+ (tt-uppercase) (tt-full-width)) (tt-lang-tr))
+                 "uppercase full-width, in Turkish")
+      (assert-eq (tt rows nodes attrs text n1) (tt-none)
+                 "no case asked, so no language either")
+      (assert-eq (ut-english nodes attrs text n1) 0 "TR is not English")
+      (assert-eq (ut-english nodes attrs text n2) 1 "en-GB is")
+      (assert-eq (ut-english nodes attrs text n3) 0 "eng is not"))))

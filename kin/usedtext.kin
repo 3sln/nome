@@ -1,0 +1,224 @@
+;; The computed-text table, and the keyword properties read out of it (D1034).
+;;
+;; WHY A TABLE. Every host read a computed value as a host string --
+;; `Value(el, "white-space-collapse")` -- trimmed it and switched on it, and
+;; did so four times in four languages that do not even agree on what
+;; trimming means (Go's `TrimSpace` is Unicode white space, Java's `trim` is
+;; every character up to U+0020). SPEC §5.6: the host now hands the TEXTS in,
+;; and kin decides what they mean. Data in, no callback -- the core still
+;; calls nothing of the host's (§6).
+;;
+;; THE SHAPE, filled by each host from its own `Value`, once per cascade:
+;;
+;;     text   a Blob of every answer's bytes, identical answers interned
+;;     rows   a Cells, `ut-stride` cells per (node, slot): the answer's start
+;;            in `text` and its length, in node order and slot order
+;;
+;; A SLOT IS A PROPERTY ROW, and the list is this module's: a host asks
+;; `ut-slot-count` and `ut-slot-row` and spells no property name. A node past
+;; the rows the host filled -- or -1, the anonymous parent -- reads as an
+;; empty answer, which every decoder here maps to its property's initial
+;; value: exactly what `Value` answers for an element the cascade never saw.
+(ns nome.usedtext
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-at cells-len blob-u8]]
+            [nome.props :refer [prop-white-space-collapse prop-text-wrap-mode
+                                prop-text-align prop-direction prop-hyphens
+                                prop-text-transform prop-unicode-bidi]]
+            [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold
+                                  kwt-white-space-collapse kwt-text-wrap-mode
+                                  kwt-text-align kwt-direction kwt-hyphens
+                                  kwt-text-transform kwt-unicode-bidi
+                                  kwt-special-casing kwt-english
+                                  kwt-lang-attr]]
+            [nome.dom :refer [node-at nf-parent nf-kind nk-element nf-attrs
+                              attr-at af-next af-name af-name-span af-value
+                              af-value-span]]
+            [nome.para :refer [pa-ws-mode pa-ub-normal pa-ub-embed
+                               pa-ub-isolate pa-ub-bidi-override
+                               pa-ub-isolate-override pa-ub-plaintext]]
+            [nome.lines :refer [ln-start ln-end ln-center ln-justify
+                                ln-hy-none ln-hy-manual ln-hy-auto]]
+            [nome.casemap :refer [tt-none tt-uppercase tt-lowercase
+                                  tt-capitalize tt-full-width
+                                  tt-full-size-kana tt-lang-tr tt-lang-lt]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != and or rem]]))
+
+;; ------------------------------------------------------------------ slots
+
+(defn ^:pub ^I32 us-white-space-collapse [] (return 0))
+(defn ^:pub ^I32 us-text-wrap-mode [] (return 1))
+(defn ^:pub ^I32 us-text-align [] (return 2))
+(defn ^:pub ^I32 us-direction [] (return 3))
+(defn ^:pub ^I32 us-hyphens [] (return 4))
+(defn ^:pub ^I32 us-text-transform [] (return 5))
+(defn ^:pub ^I32 us-unicode-bidi [] (return 6))
+
+(defn ^:pub ^I32 ut-slot-count [] (return 7))
+
+(defn ^:pub ^I32 ut-stride []
+  (comment "Cells per (node, slot): the answer's start, then its length.")
+  (return 2))
+
+(defn ^:pub ^I32 ut-slot-row [^I32 slot]
+  (comment "The property row a slot holds the computed value of.")
+  (if (== slot (us-white-space-collapse)) (return (prop-white-space-collapse)))
+  (if (== slot (us-text-wrap-mode)) (return (prop-text-wrap-mode)))
+  (if (== slot (us-text-align)) (return (prop-text-align)))
+  (if (== slot (us-direction)) (return (prop-direction)))
+  (if (== slot (us-hyphens)) (return (prop-hyphens)))
+  (if (== slot (us-text-transform)) (return (prop-text-transform)))
+  (return (prop-unicode-bidi)))
+
+(defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
+  (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")
+  (comment "for a node the host filled no row for.")
+  (if (< el 0)
+    (return -1))
+  (let [^I32 i (* (+ (* el (ut-slot-count)) slot) (ut-stride))]
+    (if (>= (+ i 1) (cells-len rows))
+      (return -1))
+    (return i)))
+
+(defn ^:pub ^I32 ut-word [^Blob t ^Cells rows ^I32 el ^I32 slot ^I32 table]
+  (comment "Which word of `table` node `el`'s answer for `slot` is, or -1.")
+  (let [^I32 i (ut-at rows el slot)]
+    (if (< i 0)
+      (return -1))
+    (let [^I32 at (cells-at rows i)
+          ^I32 span (cells-at rows (+ i 1))]
+      (return (kw-index t at (+ at span) table)))))
+
+;; --------------------------------------------------------------- decoders
+
+(defn ^:pub ^I32 ut-white-space [^Blob t ^Cells rows ^I32 el]
+  (comment "`white-space` as `pa-ws-mode`'s code, from its two longhands --")
+  (comment "the cascade expands the shorthand into them (D869), so `pre` is")
+  (comment "`preserve` and `nowrap` by the time it is asked. The collapse")
+  (comment "table is in `pa-ws-mode`'s order, so its index IS the code.")
+  (let [^I32 c (ut-word t rows el (us-white-space-collapse)
+                        (kwt-white-space-collapse))
+        ^:mut ^I32 collapse 0
+        ^:mut ^I32 wrap 0]
+    (if (> c 0)
+      (set collapse c))
+    (if (== (ut-word t rows el (us-text-wrap-mode) (kwt-text-wrap-mode)) 1)
+      (set wrap 1))
+    (return (pa-ws-mode collapse wrap))))
+
+(defn ^:pub ^I32 ut-rtl [^Blob t ^Cells rows ^I32 el]
+  (comment "1 when `direction` is `rtl`.")
+  (if (== (ut-word t rows el (us-direction) (kwt-direction)) 1)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ut-text-align [^Blob t ^Cells rows ^I32 el]
+  (comment "`text-align` as `pa-line-offset`'s logical code, `left` and")
+  (comment "`right` resolved against the element's own `direction` (D866).")
+  (let [^I32 w (ut-word t rows el (us-text-align) (kwt-text-align))
+        ^I32 rtl (ut-rtl t rows el)]
+    (if (== w 1) (return (ln-end)))
+    (if (== w 4) (return (ln-center)))
+    (if (== w 5) (return (ln-justify)))
+    (if (== w 2)
+      (if (== rtl 1)
+        (return (ln-end))))
+    (if (== w 3)
+      (if (== rtl 0)
+        (return (ln-end))))
+    (return (ln-start))))
+
+(defn ^:pub ^I32 ut-hyphens [^Blob t ^Cells rows ^I32 el]
+  (comment "`hyphens` as `nome.lines`' mode; `manual` is the initial value")
+  (comment "(D894).")
+  (let [^I32 w (ut-word t rows el (us-hyphens) (kwt-hyphens))]
+    (if (== w 0) (return (ln-hy-none)))
+    (if (== w 2) (return (ln-hy-auto)))
+    (return (ln-hy-manual))))
+
+(defn ^:pub ^I32 ut-unicode-bidi [^Blob t ^Cells rows ^I32 el]
+  (comment "`unicode-bidi` as `nome.para`'s `pa-ub-*` kind (D1023).")
+  (let [^I32 w (ut-word t rows el (us-unicode-bidi) (kwt-unicode-bidi))]
+    (if (== w 1) (return (pa-ub-embed)))
+    (if (== w 2) (return (pa-ub-isolate)))
+    (if (== w 3) (return (pa-ub-bidi-override)))
+    (if (== w 4) (return (pa-ub-isolate-override)))
+    (if (== w 5) (return (pa-ub-plaintext)))
+    (return (pa-ub-normal))))
+
+;; ------------------------------------------------------------ the language
+
+(defn ^:pub ^I32 ut-lang-attr [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (comment "The attribute record of the nearest `lang` on `el` or an")
+  (comment "ancestor element, or -1 where none says. The name is compared")
+  (comment "exactly: the parser has already lowercased an HTML attribute's.")
+  (let [^:mut ^I32 e el]
+    (while (>= e 0)
+      (do (if (== (node-at nodes e (nf-kind)) (nk-element))
+            (let [^:mut ^I32 a (node-at nodes e (nf-attrs))]
+              (while (>= a 0)
+                (do (let [^I32 nat (attr-at attrs a (af-name))
+                          ^I32 nspan (attr-at attrs a (af-name-span))]
+                      (if (== (kw-index-cells text nat (+ nat nspan)
+                                              (kwt-lang-attr) 0) 0)
+                        (return a)))
+                    (set a (attr-at attrs a (af-next)))))))
+          (set e (node-at nodes e (nf-parent)))))
+    (return -1)))
+
+(defn ^:pub ^I32 ut-primary-lang [^Cells nodes ^Cells attrs ^Cells text ^I32 el
+                                  ^I32 table]
+  (comment "Which word of `table` the PRIMARY SUBTAG of the nearest `lang`")
+  (comment "is -- trimmed, ASCII case-folded, up to the first `-` -- or -1,")
+  (comment "including where no ancestor says (D894, D911).")
+  (let [^I32 a (ut-lang-attr nodes attrs text el)]
+    (if (< a 0)
+      (return -1))
+    (let [^:mut ^I32 from (attr-at attrs a (af-value))
+          ^:mut ^I32 to (+ from (attr-at attrs a (af-value-span)))]
+      (while (and (< from to) (== (kw-space (cells-at text from)) 1))
+        (set from (+ from 1)))
+      (while (and (< from to) (== (kw-space (cells-at text (- to 1))) 1))
+        (set to (- to 1)))
+      (let [^:mut ^I32 cut from]
+        (while (and (< cut to) (!= (cells-at text cut) 45))
+          (set cut (+ cut 1)))
+        (return (kw-index-cells text from cut table 1))))))
+
+(defn ^:pub ^I32 ut-english [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (comment "1 when the element's language is English, the one language the")
+  (comment "checkout carries hyphenation patterns for (D894).")
+  (if (== (ut-primary-lang nodes attrs text el (kwt-english)) 0)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ut-text-transform [^Blob t ^Cells rows ^Cells nodes
+                                    ^Cells attrs ^Cells text ^I32 el]
+  (comment "`text-transform` as `nome.casemap`'s mode: a case, plus")
+  (comment "`full-width` and `full-size-kana` as bits above it (D910), plus")
+  (comment "the language's SpecialCasing rules where a case changes (D911).")
+  (let [^I32 i (ut-at rows el (us-text-transform))
+        ^:mut ^I32 mode (tt-none)]
+    (if (>= i 0)
+      (let [^I32 end (+ (cells-at rows i) (cells-at rows (+ i 1)))
+            ^:mut ^I32 j (cells-at rows i)]
+        (while (< j end)
+          (do (while (and (< j end) (== (kw-space (blob-u8 t j)) 1))
+                (set j (+ j 1)))
+              (let [^I32 ws j]
+                (while (and (< j end) (== (kw-space (blob-u8 t j)) 0))
+                  (set j (+ j 1)))
+                (let [^I32 w (kw-index t ws j (kwt-text-transform))]
+                  (if (== w 1) (set mode (+ mode (tt-uppercase))))
+                  (if (== w 2) (set mode (+ mode (tt-lowercase))))
+                  (if (== w 3) (set mode (+ mode (tt-capitalize))))
+                  (if (== w 4) (set mode (+ mode (tt-full-width))))
+                  (if (== w 5) (set mode (+ mode (tt-full-size-kana))))))))))
+    (if (!= (rem mode 4) 0)
+      (let [^I32 lang (ut-primary-lang nodes attrs text el
+                                       (kwt-special-casing))]
+        (if (== lang 0) (set mode (+ mode (tt-lang-tr))))
+        (if (== lang 1) (set mode (+ mode (tt-lang-tr))))
+        (if (== lang 2) (set mode (+ mode (tt-lang-lt))))))
+    (return mode)))

@@ -1194,3 +1194,31 @@ func PropBackgroundOrigin() int32 {
 func PropGridTemplate() int32 {
 	return 233
 }
+
+func PropWhiteSpaceCollapse() int32 {
+	return 496
+}
+
+func PropTextWrapMode() int32 {
+	return 462
+}
+
+func PropTextAlign() int32 {
+	return 431
+}
+
+func PropDirection() int32 {
+	return 167
+}
+
+func PropHyphens() int32 {
+	return 241
+}
+
+func PropTextTransform() int32 {
+	return 458
+}
+
+func PropUnicodeBidi() int32 {
+	return 487
+}

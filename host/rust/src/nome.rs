@@ -71,6 +71,7 @@ use crate::nome::exclusion;
 use crate::nome::custom;
 use crate::nome::docurl;
 use crate::nome::dom;
+use crate::nome::usedtext;
 use crate::nome::fontface;
 use crate::nome::imageset;
 use crate::nome::expand;
@@ -1171,6 +1172,12 @@ pub struct Document {
     /// Each element's computed `font-size` (D901), dropped when the cascade
     /// runs again (D902).
     fsizes: HashMap<i32, i32>,
+    /// The computed-text table `nome.usedtext` reads (D1034): interned texts,
+    /// a start and a length per (node, slot), and the intern map. Dropped
+    /// with `fsizes`.
+    ut_text: Vec<u8>,
+    ut_rows: port::Cells,
+    ut_seen: HashMap<String, i32>,
     /// The `list-item` counter's values and the predefined symbols, made the
     /// first time a marker asks (D862).
     li_values: Option<HashMap<i32, i32>>,
@@ -1494,6 +1501,9 @@ impl Document {
     fn empty(cfg: Config) -> Document {
         Document {
             fsizes: HashMap::new(),
+            ut_text: Vec::new(),
+            ut_rows: port::Cells::new(),
+            ut_seen: HashMap::new(),
             was: port::Cells::new(),
             deferred: 0,
             res: None,
@@ -3676,8 +3686,12 @@ impl Engine {
         if want < 0 {
             port::cells_drop(&mut d.style, 0);
             port::cells_drop(&mut d.style_index, 0);
-            // AND THE FONT SIZES THE OLD ARENA ANSWERED (D902).
+            // AND THE FONT SIZES THE OLD ARENA ANSWERED (D902), and the
+            // computed texts (D1034).
             d.fsizes.clear();
+            d.ut_text.clear();
+            port::cells_drop(&mut d.ut_rows, 0);
+            d.ut_seen.clear();
             d.inline.clear();
         }
         for i in 0..d.lys.len() {
@@ -6400,17 +6414,9 @@ impl Document {
             let uel = self.box_at(e, ub, boxtree::bf_el());
             if uel >= 0 && self.box_at(e, ub, boxtree::bf_outer()) == display::ot_inline()
                 && dom::node_at(&mut self.nodes, uel, dom::nf_kind()) == dom::nk_element() {
-                match self.value(uel, "unicode-bidi").trim() {
-                    "embed" => kind = para::pa_ub_embed(),
-                    "isolate" => kind = para::pa_ub_isolate(),
-                    "bidi-override" => kind = para::pa_ub_bidi_override(),
-                    "isolate-override" => kind = para::pa_ub_isolate_override(),
-                    "plaintext" => kind = para::pa_ub_plaintext(),
-                    _ => {}
-                }
-                if self.value(uel, "direction").trim() == "rtl" {
-                    rtl = 1;
-                }
+                self.used();
+                kind = usedtext::ut_unicode_bidi(&self.ut_text, &mut self.ut_rows, uel);
+                rtl = usedtext::ut_rtl(&self.ut_text, &mut self.ut_rows, uel);
             }
             port::cells_push(&mut ubidi, kind);
             port::cells_push(&mut ubidi, rtl);
@@ -6525,10 +6531,13 @@ impl Document {
             {
                 let (_, plevel) = self.text_align(el);
                 let (mut plain, mut forced) = (0, 0);
-                match self.value(el, "unicode-bidi").trim() {
-                    "plaintext" => plain = 1,
-                    "bidi-override" | "isolate-override" => forced = 1,
-                    _ => {}
+                self.used();
+                let ub = usedtext::ut_unicode_bidi(&self.ut_text, &mut self.ut_rows, el);
+                if ub == para::pa_ub_plaintext() {
+                    plain = 1;
+                } else if ub == para::pa_ub_bidi_override()
+                    || ub == para::pa_ub_isolate_override() {
+                    forced = 1;
                 }
                 // AND EACH INLINE'S OWN `unicode-bidi` (bidi S4), as virtual
                 // explicit controls mapped back to the text.
@@ -8635,20 +8644,12 @@ impl Document {
     /// cannot resolve contributes nothing and closes no run, and the image
     /// INDEX is the resolve phase's -- so an `<image>` that names no url takes
     /// no key.
-    /// `text-align` as `pa_line_offset`'s logical code, `left` and `right`
-    /// resolved against the direction, and whether that is right to left
-    /// (D866).
+    /// `text-align` as `pa_line_offset`'s logical code, and whether the
+    /// direction is right to left -- both decoded by `nome.usedtext` (D1034).
     fn text_align(&mut self, el: i32) -> (i32, i32) {
-        let rtl = if self.value(el, "direction").trim() == "rtl" { 1 } else { 0 };
-        let a = match self.value(el, "text-align").trim() {
-            "end" => lines::ln_end(),
-            "center" => lines::ln_center(),
-            "justify" => lines::ln_justify(),
-            "left" if rtl == 1 => lines::ln_end(),
-            "right" if rtl == 0 => lines::ln_end(),
-            _ => lines::ln_start(),
-        };
-        (a, rtl)
+        self.used();
+        (usedtext::ut_text_align(&self.ut_text, &mut self.ut_rows, el),
+         usedtext::ut_rtl(&self.ut_text, &mut self.ut_rows, el))
     }
 
     /// `white-space` as `pa_white_space`'s mode, read from its two longhands:
@@ -9049,79 +9050,26 @@ impl Document {
 
     /// `hyphens` as `nome.lines`' mode; `manual` is the initial value (D894).
     fn hyphens_mode(&mut self, el: i32) -> i32 {
-        match self.value(el, "hyphens").trim() {
-            "none" => lines::ln_hy_none(),
-            "auto" => lines::ln_hy_auto(),
-            _ => lines::ln_hy_manual(),
-        }
+        self.used();
+        usedtext::ut_hyphens(&self.ut_text, &mut self.ut_rows, el)
     }
 
     /// Whether an element's language -- its nearest `lang` -- is English (D894).
     fn english_at(&mut self, el: i32) -> bool {
-        let mut e = el;
-        while e >= 0 {
-            if dom::node_at(&mut self.nodes, e, dom::nf_kind()) == dom::nk_element()
-                && self.has_attr(e, "lang")
-            {
-                let l = self.attr(e, "lang").trim().to_lowercase();
-                return l == "en" || l.starts_with("en-");
-            }
-            e = dom::node_at(&mut self.nodes, e, dom::nf_parent());
-        }
-        false
+        usedtext::ut_english(&mut self.nodes, &mut self.attrs, &mut self.text, el) == 1
     }
 
-    /// `text-transform` as `nome.casemap`'s mode (D890); `full-width` and
-    /// `full-size-kana` are not implemented.
+    /// `text-transform` as `nome.casemap`'s mode, with the nearest `lang`'s
+    /// SpecialCasing bits (D890, D910, D911, D1034).
     fn text_transform(&mut self, el: i32) -> i32 {
-        // AND `full-width` AND `full-size-kana`, bits above the case (D910).
-        let v = self.value(el, "text-transform");
-        let mut mode = casemap::tt_none();
-        for w in v.split_whitespace() {
-            mode += match w {
-                "uppercase" => casemap::tt_uppercase(),
-                "lowercase" => casemap::tt_lowercase(),
-                "capitalize" => casemap::tt_capitalize(),
-                "full-width" => casemap::tt_full_width(),
-                "full-size-kana" => casemap::tt_full_size_kana(),
-                _ => 0,
-            };
-        }
-        // AND THE LANGUAGE (D911); see the Go host.
-        if mode % 4 != 0 {
-            match self.lang_of(el).as_str() {
-                "tr" | "az" => mode += casemap::tt_lang_tr(),
-                "lt" => mode += casemap::tt_lang_lt(),
-                _ => {}
-            }
-        }
-        mode
-    }
-
-    /// The primary subtag of an element's nearest `lang`, lowercased (D911).
-    fn lang_of(&mut self, el: i32) -> String {
-        let mut e = el;
-        while e >= 0 {
-            if dom::node_at(&mut self.nodes, e, dom::nf_kind()) == dom::nk_element()
-                && self.has_attr(e, "lang")
-            {
-                let l = self.attr(e, "lang").trim().to_lowercase();
-                return l.split('-').next().unwrap_or("").to_string();
-            }
-            e = dom::node_at(&mut self.nodes, e, dom::nf_parent());
-        }
-        String::new()
+        self.used();
+        usedtext::ut_text_transform(&self.ut_text, &mut self.ut_rows, &mut self.nodes,
+                                    &mut self.attrs, &mut self.text, el)
     }
 
     fn white_space(&mut self, el: i32) -> i32 {
-        let collapse = match self.value(el, "white-space-collapse").trim() {
-            "preserve" => 1,
-            "preserve-breaks" => 2,
-            "break-spaces" => 3,
-            _ => 0,
-        };
-        let wrap = if self.value(el, "text-wrap-mode").trim() == "nowrap" { 1 } else { 0 };
-        para::pa_ws_mode(collapse, wrap)
+        self.used();
+        usedtext::ut_white_space(&self.ut_text, &mut self.ut_rows, el)
     }
 
     /// css-lists-3 §3.2's third condition (D862): `list-style-type` as the
@@ -9156,7 +9104,8 @@ impl Document {
         if row < 0 {
             row = 0;
         }
-        let rtl = if self.value(el, "direction").trim() == "rtl" { 1 } else { 0 };
+        self.used();
+        let rtl = usedtext::ut_rtl(&self.ut_text, &mut self.ut_rows, el);
         let value = self.list_item_value(el);
         let mut out = port::Cells::new();
         // AND ITS WRITING MODE, which a disclosure triangle points by (D873).
@@ -9520,6 +9469,11 @@ impl Document {
         if row == i32::MIN {
             return String::new();
         }
+        self.value_row(el, row)
+    }
+
+    /// `value` for a property already looked up.
+    fn value_row(&mut self, el: i32, row: i32) -> String {
         let v = self.resolved(el, row, 0);
         if !v.initial {
             return v.text;
@@ -9528,6 +9482,30 @@ impl Document {
             return String::new();
         }
         initial_text(row)
+    }
+
+    /// The computed-text table `nome.usedtext` reads (D1034), extended to
+    /// every node made since it was last asked; see the Go host's `used`.
+    fn used(&mut self) {
+        let slots = usedtext::ut_slot_count();
+        let mut el = port::cells_len(&mut self.ut_rows) / (slots * usedtext::ut_stride());
+        while el < dom::node_count(&mut self.nodes) {
+            for s in 0..slots {
+                let v = self.value_row(el, usedtext::ut_slot_row(s));
+                let at = match self.ut_seen.get(&v) {
+                    Some(&a) => a,
+                    None => {
+                        let a = self.ut_text.len() as i32;
+                        self.ut_text.extend_from_slice(v.as_bytes());
+                        self.ut_seen.insert(v.clone(), a);
+                        a
+                    }
+                };
+                port::cells_push(&mut self.ut_rows, at);
+                port::cells_push(&mut self.ut_rows, v.len() as i32);
+            }
+            el += 1;
+        }
     }
 
     /// A property's computed value on an element, with `var()` gone and the

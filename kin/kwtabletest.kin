@@ -1,0 +1,93 @@
+;; Laws for `nome.kwtable` (D1034): the keyword tables `nome.lang/keywords`
+;; lays out, and `kw-index` reading them.
+;;
+;; A LAW PER TABLE PINS EACH `kwt-*` NAME TO ITS TABLE. A table's id is its
+;; position in `kw-words`, so reordering the tables -- or a word within one --
+;; moves every decoder that names it; each law below asks for one table's
+;; first and last word by that table's name, and goes red if either moved.
+(ns nome.kwtabletest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-push]]
+            [nome.kwtable :refer [kw-index kw-index-cells kw-count kw-word-len
+                                  kw-word-byte
+                                  kwt-white-space-collapse kwt-text-wrap-mode
+                                  kwt-text-align kwt-direction kwt-hyphens
+                                  kwt-text-transform kwt-unicode-bidi
+                                  kwt-special-casing kwt-english
+                                  kwt-lang-attr]]
+            [kin.lang :refer [defn return let set while if do comment + <]]))
+
+(deftest test-each-table-is-the-one-its-name-says
+  (assert-eq (kw-index (text-blob "collapse") 0 8 (kwt-white-space-collapse))
+             0 "white-space-collapse starts at collapse")
+  (assert-eq (kw-index (text-blob "break-spaces") 0 12
+                       (kwt-white-space-collapse))
+             3 "and ends at break-spaces")
+  (assert-eq (kw-index (text-blob "nowrap") 0 6 (kwt-text-wrap-mode)) 1
+             "text-wrap-mode")
+  (assert-eq (kw-index (text-blob "start") 0 5 (kwt-text-align)) 0
+             "text-align starts at start")
+  (assert-eq (kw-index (text-blob "justify") 0 7 (kwt-text-align)) 5
+             "and ends at justify")
+  (assert-eq (kw-index (text-blob "rtl") 0 3 (kwt-direction)) 1 "direction")
+  (assert-eq (kw-index (text-blob "auto") 0 4 (kwt-hyphens)) 2 "hyphens")
+  (assert-eq (kw-index (text-blob "full-size-kana") 0 14 (kwt-text-transform))
+             5 "text-transform ends at full-size-kana")
+  (assert-eq (kw-index (text-blob "plaintext") 0 9 (kwt-unicode-bidi)) 5
+             "unicode-bidi ends at plaintext")
+  (assert-eq (kw-index (text-blob "lt") 0 2 (kwt-special-casing)) 2
+             "special casing ends at lt")
+  (assert-eq (kw-index (text-blob "en") 0 2 (kwt-english)) 0 "english")
+  (assert-eq (kw-index (text-blob "lang") 0 4 (kwt-lang-attr)) 0 "lang"))
+
+(deftest test-the-layout-says-its-own-counts
+  (assert-eq (kw-count (kwt-text-align)) 6 "text-align has six words")
+  (assert-eq (kw-word-len (kwt-direction) 1) 3 "rtl is three bytes")
+  (assert-eq (kw-word-byte (kwt-direction) 1 0) 114 "and starts with r"))
+
+;; CSS'S RULE: ASCII case-insensitive, and white space around is not part of
+;; the word.
+(deftest test-case-folds-and-space-trims
+  (assert-eq (kw-index (text-blob "RTL") 0 3 (kwt-direction)) 1
+             "RTL is rtl")
+  (assert-eq (kw-index (text-blob "Pre-Line") 0 8 (kwt-white-space-collapse))
+             -1 "a folded miss is still a miss")
+  (assert-eq (kw-index (text-blob " \t rtl \n") 0 8 (kwt-direction)) 1
+             "white space around is trimmed")
+  (assert-eq (kw-index (text-blob "xrtlx") 1 4 (kwt-direction)) 1
+             "and the span is what is asked, not the blob"))
+
+;; A PREFIX IS NOT A MATCH, nor a word with something after it, nor nothing.
+(deftest test-a-near-word-misses
+  (assert-eq (kw-index (text-blob "preserve") 0 8 (kwt-white-space-collapse))
+             1 "preserve")
+  (assert-eq (kw-index (text-blob "preserve-break") 0 14
+                       (kwt-white-space-collapse))
+             -1 "preserve-break is not preserve-breaks")
+  (assert-eq (kw-index (text-blob "preserves") 0 9 (kwt-white-space-collapse))
+             -1 "nor is preserves preserve")
+  (assert-eq (kw-index (text-blob "rt l") 0 4 (kwt-direction)) -1
+             "inner space is not trimmed")
+  (assert-eq (kw-index (text-blob "   ") 0 3 (kwt-direction)) -1
+             "nothing is no word"))
+
+(defn ^I32 push3 [^:mut ^Cells c ^I32 a ^I32 b ^I32 d]
+  (cells-push c a) (cells-push c b) (cells-push c d)
+  (return 0))
+
+;; OVER CODE POINTS, folding only when asked -- an attribute NAME is compared
+;; exactly and a `lang` VALUE is folded.
+(deftest test-over-code-points
+  (let [^Cells c (new-cells)]
+    (push3 c 76 65 78)
+    (cells-push c 71)
+    (push3 c 108 97 110)
+    (cells-push c 103)
+    (assert-eq (kw-index-cells c 0 4 (kwt-lang-attr) 0) -1
+               "LANG is not lang, exactly")
+    (assert-eq (kw-index-cells c 0 4 (kwt-lang-attr) 1) 0
+               "and is, folded")
+    (assert-eq (kw-index-cells c 4 8 (kwt-lang-attr) 0) 0 "lang is lang")
+    (assert-eq (kw-index-cells c 4 7 (kwt-lang-attr) 0) -1
+               "lan is not")))

@@ -149,6 +149,72 @@
    :types {:rust "i32" :go "int32" :java "int" :csharp "int"}
    :zero {:go "0"}})
 
+;; ------------------------------------------------------------ keyword tables
+;;
+;; KIN HAS NO STRING LITERAL FOR ENGINE CODE, which is why every CSS keyword
+;; `switch` stayed in four hosts (D1033, D1034): a keyword could only be
+;; spelled a code point at a time (`nome.leader`'s `kw-cp`) or as a table of
+;; integers somebody typed (`nome.colornames`). This is the third way, and it
+;; is DATA rather than a form: a `defdata` whose `:emitter` is this function
+;; is written as words and laid out as numbers at generate time --
+;;
+;;     (defdata ^:pub kw-words
+;;       :emitter nome.lang/keywords
+;;       :data [[ws-collapse "collapse" "preserve" "preserve-breaks"]
+;;              [hyphens "none" "manual" "auto"]]
+;;       :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
+;;
+;; -- and `nome.kwtable`'s `kw-index` reads it. Each table is a vector whose
+;; first element is a symbol naming it (for the reader; the layout ignores
+;; it) and whose rest are its words, so a word's index is its position.
+;;
+;; THE LAYOUT, which `nome.kwtable` is the only reader of:
+;;
+;;     [0]            T, the number of tables
+;;     [1 .. T]       where table t's header starts
+;;     header         n, then a start and a length per word
+;;     the rest       every word's bytes, one number each
+;;
+;; A WORD IS LOWERCASE ASCII and that is checked here, because `kw-index`
+;; folds only the TEXT it is asked about: a table word with a capital in it
+;; would match nothing, silently, for ever.
+
+(defn keywords
+  "The `nome.lang/keywords` data emitter: a vector of word tables, laid out
+  as numbers and handed to `kin.lang/flat-array`."
+  [ctx {:keys [data] bound :binding :as decl}]
+  (let [tables (vec data)
+        _ (doseq [tb tables]
+            (when-not (and (sequential? tb) (symbol? (first tb))
+                           (seq (rest tb)) (every? string? (rest tb)))
+              (throw (ex-info (str "nome.lang/keywords: `" bound "` has a table"
+                                   " that is not [name \"word\" ...]: "
+                                   (pr-str tb))
+                              {:binding bound :table tb})))
+            (doseq [w (rest tb)]
+              (when-not (re-matches #"[a-z0-9-]+" w)
+                (throw (ex-info (str "nome.lang/keywords: `" bound "` table `"
+                                     (first tb) "` has the word " (pr-str w)
+                                     ", which is not lowercase ASCII. kw-index"
+                                     " folds the text it is asked about and not"
+                                     " the table, so it could never match.")
+                                {:binding bound :word w})))))
+        words (mapv (comp vec rest) tables)
+        t (count words)
+        heads (reductions + (+ 1 t) (map #(+ 1 (* 2 (count %))) words))
+        bytes-at (last heads)
+        starts (reductions + bytes-at (map count (apply concat words)))
+        spans (partition-all 2 (interleave starts (map count (apply concat words))))
+        out (loop [ws words sp spans acc []]
+              (if (empty? ws)
+                acc
+                (let [w (first ws) n (count w)]
+                  (recur (rest ws) (drop n sp)
+                         (into (conj acc n) (apply concat (take n sp)))))))]
+    (kl/flat-array ctx (assoc decl :data
+                              (vec (concat [t] (butlast heads) out
+                                           (map int (apply str (apply concat words)))))))))
+
 (def vocabulary
   {:namespace 'nome.lang
    :targets #{:rust :go :java :csharp}

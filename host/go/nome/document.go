@@ -36,6 +36,7 @@ import (
 	"nome/dlbuild"
 	"nome/docurl"
 	"nome/dom"
+	"nome/usedtext"
 	"nome/expand"
 	"nome/flexcross"
 	"nome/flexmain"
@@ -53,8 +54,7 @@ import (
 	"nome/link"
 	"nome/multicol"
 	"nome/pagecol"
-	"nome/lines"
-	// AND AGAIN UNDER A NAME `TextPass`'s `lines` parameter does not shadow.
+	// UNDER A NAME `TextPass`'s `lines` parameter does not shadow.
 	lnk "nome/lines"
 	"nome/logical"
 	"nome/lu"
@@ -270,6 +270,12 @@ type Document struct {
 	// fsizes is each element's computed `font-size` (D901), remembered until
 	// the cascade runs again -- which is where it is dropped (D902).
 	fsizes map[int32]int32
+	// utText and utRows are the computed-text table (D1034), filled from
+	// `Value` once per cascade and read by `nome.usedtext`; utSeen interns
+	// identical answers.
+	utText []byte
+	utRows *port.Cells
+	utSeen map[string]int32
 }
 
 // expandResources is the registry `ctx.resource` fetches through, built from
@@ -2820,8 +2826,10 @@ func (e *Engine) cascadeAs(d *Document, want int32, into *port.Cells) {
 	if want < 0 {
 		port.CellsDrop(d.style, 0)
 		port.CellsDrop(d.styleIndex, 0)
-		// AND THE FONT SIZES THE OLD ARENA ANSWERED (D902).
+		// AND THE FONT SIZES THE OLD ARENA ANSWERED (D902), and the
+		// computed texts (D1034).
 		d.fsizes = nil
+		d.utText, d.utRows, d.utSeen = nil, nil, nil
 		// AND THE INLINE STORE WITH THEM, for the same reason: the indices
 		// in the style arena point into it, so a store that survived a
 		// re-cascade would be read through indices the new pass never
@@ -4521,21 +4529,8 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		if el := boxtree.BxAt(d.boxes, b, boxtree.BfEl()); el >= 0 &&
 			boxtree.BxAt(d.boxes, b, boxtree.BfOuter()) == display.OtInline() &&
 			dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkElement() {
-			switch strings.TrimSpace(d.Value(el, "unicode-bidi")) {
-			case "embed":
-				kind = para.PaUbEmbed()
-			case "isolate":
-				kind = para.PaUbIsolate()
-			case "bidi-override":
-				kind = para.PaUbBidiOverride()
-			case "isolate-override":
-				kind = para.PaUbIsolateOverride()
-			case "plaintext":
-				kind = para.PaUbPlaintext()
-			}
-			if strings.TrimSpace(d.Value(el, "direction")) == "rtl" {
-				rtl = 1
-			}
+			t, r := d.used()
+			kind, rtl = usedtext.UtUnicodeBidi(t, r, el), usedtext.UtRtl(t, r, el)
 		}
 		port.CellsPush(ubidi, kind)
 		port.CellsPush(ubidi, rtl)
@@ -4647,10 +4642,11 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		{
 			_, plevel := d.textAlign(el)
 			plain, forced := int32(0), int32(0)
-			switch strings.TrimSpace(d.Value(el, "unicode-bidi")) {
-			case "plaintext":
+			t, r := d.used()
+			switch usedtext.UtUnicodeBidi(t, r, el) {
+			case para.PaUbPlaintext():
 				plain = 1
-			case "bidi-override", "isolate-override":
+			case para.PaUbBidiOverride(), para.PaUbIsolateOverride():
 				forced = 1
 			}
 			// AND EACH INLINE'S OWN `unicode-bidi` (bidi S4), as the
@@ -6588,52 +6584,18 @@ func (d *Document) generateMarker(e *Engine, pgen *port.Cells, el int32) {
 	dom.NodePut(d.Nodes, node, dom.NfNext(), space)
 }
 
-// textAlign is `text-align` as `pa-line-offset`'s logical code, with `left`
-// and `right` resolved against the element's direction -- a CSS keyword is
-// the host's to spell (D518) -- and whether the direction is right to left.
+// textAlign is `text-align` as `pa-line-offset`'s logical code, and whether the
+// direction is right to left -- both decoded by `nome.usedtext` (D1034).
 func (d *Document) textAlign(el int32) (int32, int32) {
-	rtl := int32(0)
-	if strings.TrimSpace(d.Value(el, "direction")) == "rtl" {
-		rtl = 1
-	}
-	switch strings.TrimSpace(d.Value(el, "text-align")) {
-	case "end":
-		return lines.LnEnd(), rtl
-	case "center":
-		return lines.LnCenter(), rtl
-	case "justify":
-		return lines.LnJustify(), rtl
-	case "left":
-		if rtl == 1 {
-			return lines.LnEnd(), rtl
-		}
-	case "right":
-		if rtl == 0 {
-			return lines.LnEnd(), rtl
-		}
-	}
-	return lines.LnStart(), rtl
+	t, r := d.used()
+	return usedtext.UtTextAlign(t, r, el), usedtext.UtRtl(t, r, el)
 }
 
-// whiteSpace is `white-space` as `pa-ws-mode`'s code, read from its two
-// longhands: the cascade expands the shorthand into them (D869), so `pre` is
-// `white-space-collapse: preserve` and `text-wrap-mode: nowrap` by the time it
-// is asked.
+// whiteSpace is `white-space` as `pa-ws-mode`'s code, decoded by
+// `nome.usedtext` from its two longhands (D869, D1034).
 func (d *Document) whiteSpace(el int32) int32 {
-	collapse := int32(0)
-	switch strings.TrimSpace(d.Value(el, "white-space-collapse")) {
-	case "preserve":
-		collapse = 1
-	case "preserve-breaks":
-		collapse = 2
-	case "break-spaces":
-		collapse = 3
-	}
-	wrap := int32(0)
-	if strings.TrimSpace(d.Value(el, "text-wrap-mode")) == "nowrap" {
-		wrap = 1
-	}
-	return para.PaWsMode(collapse, wrap)
+	t, r := d.used()
+	return usedtext.UtWhiteSpace(t, r, el)
 }
 
 // markerString is css-lists-3 §3.2's third condition (D862): `list-style-type`
@@ -6672,10 +6634,8 @@ func (d *Document) markerString(pgen *port.Cells, el, base int32) {
 		d.csSymbols = port.NewCells()
 	}
 	out := port.NewCells()
-	rtl := int32(0)
-	if strings.TrimSpace(d.Value(el, "direction")) == "rtl" {
-		rtl = 1
-	}
+	t, r := d.used()
+	rtl := usedtext.UtRtl(t, r, el)
 	// AND ITS WRITING MODE, which a disclosure triangle points by (D873).
 	mode := wmCode(d.Value(el, "writing-mode"))
 	counterstyle.CsMarker(row, d.listItemValue(el), mode, rtl, out, d.csSymbols,
@@ -7074,6 +7034,11 @@ func (d *Document) Value(el int32, property string) string {
 	if row == noRow {
 		return ""
 	}
+	return d.valueRow(el, row)
+}
+
+// valueRow is `Value` for a property already looked up.
+func (d *Document) valueRow(el, row int32) string {
 	v := d.resolver()(el, row, 0)
 	if !v.Initial {
 		return v.Text
@@ -7082,6 +7047,32 @@ func (d *Document) Value(el int32, property string) string {
 		return ""
 	}
 	return initialText(row)
+}
+
+// used is the computed-text table `nome.usedtext` reads (D1034): every node's
+// `Value` for each of kin's slots, as a blob of interned texts and a start and
+// length per (node, slot). Built on first use after a cascade and EXTENDED to
+// nodes made since -- generated content appends nodes, and a node's answers
+// do not change until the cascade runs again, which is where it is dropped.
+func (d *Document) used() ([]byte, *port.Cells) {
+	if d.utRows == nil {
+		d.utRows, d.utSeen = port.NewCells(), map[string]int32{}
+	}
+	slots := usedtext.UtSlotCount()
+	for el := port.CellsLen(d.utRows) / (slots * usedtext.UtStride()); el < dom.NodeCount(d.Nodes); el++ {
+		for s := int32(0); s < slots; s++ {
+			v := d.valueRow(el, usedtext.UtSlotRow(s))
+			at, ok := d.utSeen[v]
+			if !ok {
+				at = int32(len(d.utText))
+				d.utText = append(d.utText, v...)
+				d.utSeen[v] = at
+			}
+			port.CellsPush(d.utRows, at)
+			port.CellsPush(d.utRows, int32(len(v)))
+		}
+	}
+	return d.utText, d.utRows
 }
 
 // resolver is the substitution bound to this document's arenas.
@@ -7510,80 +7501,21 @@ func (d *Document) weightOf(fs *faceSet, el int32) int32 {
 // hyphensMode is an element's `hyphens` as `nome.lines`' mode; `manual` is the
 // initial value (D894).
 func (d *Document) hyphensMode(el int32) int32 {
-	switch strings.TrimSpace(d.Value(el, "hyphens")) {
-	case "none":
-		return lines.LnHyNone()
-	case "auto":
-		return lines.LnHyAuto()
-	}
-	return lines.LnHyManual()
+	t, r := d.used()
+	return usedtext.UtHyphens(t, r, el)
 }
 
 // englishAt is whether an element's language -- its nearest `lang` attribute --
 // is English, the one language the checkout carries patterns for (D894).
 func (d *Document) englishAt(el int32) bool {
-	for e := el; e >= 0; e = dom.NodeAt(d.Nodes, e, dom.NfParent()) {
-		if dom.NodeAt(d.Nodes, e, dom.NfKind()) != dom.NkElement() {
-			continue
-		}
-		if d.HasAttr(e, "lang") {
-			l := strings.ToLower(strings.TrimSpace(d.Attr(e, "lang")))
-			return l == "en" || strings.HasPrefix(l, "en-")
-		}
-	}
-	return false
+	return usedtext.UtEnglish(d.Nodes, d.Attrs, d.Text, el) == 1
 }
 
-// textTransform is an element's `text-transform` as `nome.casemap`'s mode: the
-// three case keywords, and `none` for anything else -- `full-width` and
-// `full-size-kana` are not implemented (D890).
+// textTransform is an element's `text-transform` as `nome.casemap`'s mode,
+// with the nearest `lang`'s SpecialCasing bits (D890, D910, D911, D1034).
 func (d *Document) textTransform(el int32) int32 {
-	// AND `full-width` AND `full-size-kana`, which combine with a case and are
-	// bits above it (D910).
-	mode := casemap.TtNone()
-	for _, w := range strings.Fields(d.Value(el, "text-transform")) {
-		switch w {
-		case "uppercase":
-			mode += casemap.TtUppercase()
-		case "lowercase":
-			mode += casemap.TtLowercase()
-		case "capitalize":
-			mode += casemap.TtCapitalize()
-		case "full-width":
-			mode += casemap.TtFullWidth()
-		case "full-size-kana":
-			mode += casemap.TtFullSizeKana()
-		}
-	}
-	// AND THE LANGUAGE, for SpecialCasing's conditional rules (D911): the
-	// nearest `lang`'s primary subtag, where a case is being changed at all.
-	if mode%4 != 0 {
-		switch d.langOf(el) {
-		case "tr", "az":
-			mode += casemap.TtLangTr()
-		case "lt":
-			mode += casemap.TtLangLt()
-		}
-	}
-	return mode
-}
-
-// langOf is the primary language subtag of an element's nearest `lang`,
-// lowercased, or "" where no ancestor says (D911).
-func (d *Document) langOf(el int32) string {
-	for e := el; e >= 0; e = dom.NodeAt(d.Nodes, e, dom.NfParent()) {
-		if dom.NodeAt(d.Nodes, e, dom.NfKind()) != dom.NkElement() {
-			continue
-		}
-		if d.HasAttr(e, "lang") {
-			l := strings.ToLower(strings.TrimSpace(d.Attr(e, "lang")))
-			if i := strings.IndexByte(l, '-'); i >= 0 {
-				l = l[:i]
-			}
-			return l
-		}
-	}
-	return ""
+	t, r := d.used()
+	return usedtext.UtTextTransform(t, r, d.Nodes, d.Attrs, d.Text, el)
 }
 
 // pageGeometry is the page box and page area `@page` makes of a medium (D959),

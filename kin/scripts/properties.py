@@ -1484,7 +1484,12 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               # splicing one in, which `sh-expand`'s walk then expands --
               # so it has to name that property, and a shorthand is as
               # nameable here as a longhand. D619.
-              "grid-template"]
+              "grid-template",
+              # THE COMPUTED-TEXT TABLE'S SLOTS (D1034): `nome.usedtext`
+              # names the properties a host fills its table with, and the
+              # host asks kin which rows they are rather than spelling them.
+              "white-space-collapse", "text-wrap-mode", "text-align",
+              "direction", "hyphens", "text-transform", "unicode-bidi"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(
@@ -1533,7 +1538,7 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;;      otherwise -- `grid-row`, `grid-column`, `grid-area`
 ;;   7  ALL, one value to every longhand -- `marker`. Claimed only when
 ;;      every longhand's syntax IS the shorthand's
-;;   8  REPS, a `{1,n}` whose repetition is more than one component, so
+;;   8  REPS, a `{{1,n}}` whose repetition is more than one component, so
 ;;      the repetitions are found by the grammar and the 1-to-n rule
 ;;      runs over THEM -- `contain-intrinsic-size`
 ;;   9  CLIST, `[ <'A'> <'B'>? ]#`, each longhand taking the

@@ -1175,3 +1175,24 @@ pub fn prop_background_origin() -> i32 {
 pub fn prop_grid_template() -> i32 {
     return 233;
 }
+pub fn prop_white_space_collapse() -> i32 {
+    return 496;
+}
+pub fn prop_text_wrap_mode() -> i32 {
+    return 462;
+}
+pub fn prop_text_align() -> i32 {
+    return 431;
+}
+pub fn prop_direction() -> i32 {
+    return 167;
+}
+pub fn prop_hyphens() -> i32 {
+    return 241;
+}
+pub fn prop_text_transform() -> i32 {
+    return 458;
+}
+pub fn prop_unicode_bidi() -> i32 {
+    return 487;
+}

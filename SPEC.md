@@ -1353,7 +1353,7 @@ paragraph's `direction` and `unicode-bidi`, filling each inline's
 by face and by direction -- is still in the host, but only because the text
 pass has not moved yet (ROADMAP HK.3). D208's reason for it -- that kin could
 not index into a sheet -- is a capability gap that §5.6 closes, not a line
-(D1033).
+(D1033). The keyword reads themselves already go through kin (D1034).
 
 **DEFLATE is not in the table either, and was.** `nome.inflate` and
 `nome.deflate` implement RFC 1951 and RFC 1950 in kin. The reason is §7:
