@@ -34,7 +34,8 @@
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box
                                 rd-fp-frag rd-fp-inline rd-fp-block
                                 rd-lw-at rd-lw-holds rd-lw-from rd-lw-to
-                                rd-lw-shift]]
+                                rd-lw-shift rd-lw-rules rd-lw-rule-x
+                                rd-lw-rule-step rd-lw-rule-y rd-lw-rule-h]]
             [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode]]
             [nome.geom :refer [gm-width gm-height]]
             [nome.lu :refer [lu-add lu-sub lu-scale]]
@@ -119,10 +120,15 @@
 
 ;; ------------------------------------------------------------- the borders
 ;;
-;; SIXTEEN CELLS PER BOX: four sides, and four cells a side -- the width, the
+;; TWENTY CELLS PER BOX: five sides, and four cells a side -- the width, the
 ;; style, the colour space and the colour word. The sides are in `bd-top`,
 ;; `bd-right`, `bd-bottom`, `bd-left` order, which is `nome.border`'s, so a side
-;; index travels from this arena into `bd-side` unchanged.
+;; index travels from this arena into `bd-side` unchanged -- and the FIFTH,
+;; `bs-rule`, is a multicol container's COLUMN RULE (D1012): `column-rule-width`
+;; (computed, so nought under `none` and `hidden` as a border's is),
+;; `-style` and `-color` are a border side's three in all but where they are
+;; drawn, so a host fills them with the code it fills a side with. No loop over
+;; `bd-sides` reaches it.
 ;;
 ;; THREE THINGS CAN SILENCE A SIDE AND THEY ARE NOT ONE THING. A width of nought
 ;; is a side the author asked for and gave no room; `bd-none` and `bd-hidden` are
@@ -131,8 +137,9 @@
 ;; three is a different document -- which is the same argument `bg-none` makes
 ;; against `transparent` one section up.
 
-(defn ^:pub ^I32 bs-stride [] (return 16))
+(defn ^:pub ^I32 bs-stride [] (return 20))
 (defn ^:pub ^I32 bs-side-stride [] (return 4))
+(defn ^:pub ^I32 bs-rule [] (return 4))
 
 (defn ^I32 bs-cell [^Cells borders ^I32 box ^I32 side ^I32 field ^I32 absent]
   (comment "One cell of one side, or `absent` for a box or a side the arena")
@@ -142,7 +149,7 @@
     (return absent))
   (if (< side 0)
     (return absent))
-  (if (>= side (bd-sides))
+  (if (> side (bs-rule))
     (return absent))
   (let [^I32 at (+ (+ (* box (bs-stride)) (* side (bs-side-stride))) field)]
     (if (>= at (cells-len borders))
@@ -1308,6 +1315,41 @@
           (set side (+ side 1)))))
     (return wrote)))
 
+;; ------------------------------------------------------- the column rules
+;;
+;; css-multicol-1 §4: `Column rules are painted just above the border of the
+;; multicol container` -- so at its `pa-border` step, after its bands and
+;; before anything inside it. Where they go is the projection's
+;; (`rd-column-rules`, on the placement's window row); what they look like is
+;; the borders arena's fifth side. SOLID ONLY: every other style draws nothing
+;; yet (parked), the safe direction for a rule that would otherwise be drawn
+;; as something it is not.
+
+(defn ^I32 db-rules [^Cells borders ^Cells windows ^I32 p ^I32 box ^I32 x
+                     ^I32 y ^:mut ^Cells path ^:mut ^Cells tape]
+  (comment "Placement `p`'s column rules, one solid fill each, centred on")
+  (comment "the middles its window row holds. Answers how many it wrote.")
+  (let [^I32 count (rd-lw-at windows p (rd-lw-rules))
+        ^I32 width (bs-width borders box (bs-rule))
+        ^:mut ^I32 i 0]
+    (if (<= count 0)
+      (return 0))
+    (if (!= (bs-style borders box (bs-rule)) (bd-solid))
+      (return 0))
+    (if (== (bs-paints borders box (bs-rule)) 0)
+      (return 0))
+    (let [^I32 x0 (- (+ x (rd-lw-at windows p (rd-lw-rule-x))) (quot width 2))
+          ^I32 step (rd-lw-at windows p (rd-lw-rule-step))
+          ^I32 top (+ y (rd-lw-at windows p (rd-lw-rule-y)))
+          ^I32 tall (rd-lw-at windows p (rd-lw-rule-h))
+          ^I32 space (bs-space borders box (bs-rule))
+          ^I32 colour (bs-colour borders box (bs-rule))]
+      (while (< i count)
+        (do (db-rect path (+ x0 (* i step)) top width tall)
+            (dl-put-fill tape (ra-nonzero) space colour path)
+            (set i (+ i 1)))))
+    (return count)))
+
 (defn ^:pub ^I32 db-page [^Cells order ^Cells placed ^Cells windows
                           ^Cells frags
                           ^Cells colours ^Cells borders ^Cells radii
@@ -1368,8 +1410,10 @@
                               (set wrote (+ wrote 1))))))
                     (if (== phase (pa-border))
                       (let [^I32 n (db-bands borders radii box x y w h path
-                                             quad tape)]
-                        (set wrote (+ wrote n))))
+                                             quad tape)
+                            ^I32 nr (db-rules borders windows p box x y path
+                                              tape)]
+                        (set wrote (+ (+ wrote n) nr))))
                     (if (== phase (pa-bg-image))
                       (let [^I32 t (db-lattice lattice colours borders radii
                                                box x y w h path quad tape)]
@@ -1436,8 +1480,15 @@
     (cells-drop colours 0)
     (cells-drop borders 0)
     (cells-drop texts 0)
-    (comment "NO WINDOWS (D987): no paragraph here broke.")
+    (comment "NO LINE WINDOWS (D987): no paragraph here broke. BUT BOX 0 IS A")
+    (comment "MULTICOL CONTAINER WITH TWO COLUMN RULES (D1012), so `db-rules`")
+    (comment "is one of the branches this probe walks: placement 0's row,")
+    (comment "rule middles at 1000 and 3000, 64 down and 1500 tall.")
     (cells-drop windows 0)
+    (cells-push windows 0) (cells-push windows -1) (cells-push windows 0)
+    (cells-push windows 0) (cells-push windows 0)
+    (cells-push windows 2) (cells-push windows 1000) (cells-push windows 2000)
+    (cells-push windows 64) (cells-push windows 1500)
     (cells-drop runs 0)
     (cells-drop images 0)
     (cells-drop lattice 0)
@@ -1508,6 +1559,9 @@
             (cells-push borders 1)
             (cells-push borders (+ 4096 side))
             (set side (+ side 1)))))
+    (comment "and box 0's fifth side, its 3-wide solid column rule (D1012).")
+    (cells-push borders 192) (cells-push borders (bd-solid))
+    (cells-push borders 1) (cells-push borders 8191)
     (cells-push borders 96) (cells-push borders (bd-solid))
     (cells-push borders 1) (cells-push borders 255)
     (cells-push borders 96) (cells-push borders (bd-dashed))
@@ -1516,6 +1570,8 @@
     (cells-push borders 1) (cells-push borders 255)
     (cells-push borders 0) (cells-push borders (bd-solid))
     (cells-push borders 1) (cells-push borders 255)
+    (cells-push borders 0) (cells-push borders (bd-none))
+    (cells-push borders (bg-none)) (cells-push borders 0)
     (comment "AND THE TEXT: box 0 has two lines of two glyphs, box 1 has none,")
     (comment "and box 2 has one line that is EMPTY -- a line of nothing but")
     (comment "spaces, which is a real line with no marks on it and writes no")

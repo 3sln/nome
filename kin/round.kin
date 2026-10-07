@@ -71,6 +71,8 @@
                                       bm-grid-w bm-float bl-line-count
                                       bl-line-first bl-lines-span
                                       bl-lines-stride bl-edge-start
+                                      bl-edge-end bl-content-avail
+                                      bl-mc-columns bl-mc-width bm-mc-gap
                                       bm-anchor-line bm-anchor-before
                                       bm-min-block bm-max-block]]
             [nome.flexcross :refer [ca-stretch ca-flex-end ca-center]]
@@ -1178,12 +1180,22 @@
 ;;
 ;; THE INCOMING TOKEN IS THE PREVIOUS PLACEMENT'S OUTGOING ONE, because
 ;; `rd-placements` places in page order and a box resumes where it stopped.
-(defn ^:pub ^I32 rd-lw-stride [] (return 5))
+(defn ^:pub ^I32 rd-lw-stride [] (return 10))
 (defn ^:pub ^I32 rd-lw-from [] (return 0))
 (defn ^:pub ^I32 rd-lw-to [] (return 1))
 (defn ^:pub ^I32 rd-lw-low [] (return 2))
 (defn ^:pub ^I32 rd-lw-high [] (return 3))
 (defn ^:pub ^I32 rd-lw-shift [] (return 4))
+;; AND THE SAME ROW CARRIES A MULTICOL PLACEMENT'S COLUMN RULES (D1012), five
+;; more cells `rd-column-rules` fills: how many, the x of the LEFTMOST rule's
+;; middle from the border box's left edge, the step to the next, and the top
+;; and height every rule spans -- from the border box's top. Nought rules for
+;; every other placement, and for a row the arena does not hold.
+(defn ^:pub ^I32 rd-lw-rules [] (return 5))
+(defn ^:pub ^I32 rd-lw-rule-x [] (return 6))
+(defn ^:pub ^I32 rd-lw-rule-step [] (return 7))
+(defn ^:pub ^I32 rd-lw-rule-y [] (return 8))
+(defn ^:pub ^I32 rd-lw-rule-h [] (return 9))
 
 (defn ^:pub ^I32 rd-lw-at [^Cells windows ^I32 p ^I32 field]
   (comment "One cell of placement `p`'s window; a row the arena does not")
@@ -1214,7 +1226,8 @@
 (defn ^:pub ^I32 rd-line-windows [^Cells frags ^Cells placed ^Cells lines
                                   ^Cells heights ^Cells model ^Cells brk
                                   ^:mut ^Cells next ^:mut ^Cells windows]
-  (comment "Every placement's window, in `rd-lw-*`'s five cells; `next` is")
+  (comment "Every placement's window, in `rd-lw-*`'s first five cells, the")
+  (comment "rule cells nought for `rd-column-rules`; `next` is")
   (comment "scratch, the line each paragraph resumes at. Answers how many")
   (comment "placements have one.")
   (cells-drop windows 0)
@@ -1262,8 +1275,109 @@
         (cells-push windows low)
         (cells-push windows high)
         (cells-push windows shift)
+        (let [^:mut ^I32 rc 0]
+          (while (< rc 5)
+            (do (cells-push windows 0)
+                (set rc (+ rc 1)))))
         (if (>= to 0)
           (set got (+ got 1)))
+        (set p (+ p 1))))
+    (return got)))
+
+;; ------------------------------------------------------ the column rules
+;;
+;; css-multicol-1 §4: A COLUMN RULE IS DRAWN IN THE MIDDLE OF THE COLUMN GAP,
+;; WITH ITS ENDPOINTS AT OPPOSING CONTENT EDGES OF THE MULTICOL CONTAINER, and
+;; ONLY BETWEEN TWO COLUMNS THAT BOTH HAVE CONTENT. Layout does not record which
+;; columns it filled, and need not: `bl-multicol` places a child of column c at
+;; c(W + gap) past the content's inline-start edge plus its own inline offset in
+;; a column of W, so a child's column is read back off its link -- the start
+;; offset over W + gap, floored. And columns fill in order (a forced column
+;; break starts the NEXT column, never one past it), so the columns with content
+;; are 0 to the highest one found, and its index is the number of rules.
+;;
+;; MIRRORED WITH THE COLUMNS (D1007): a link holds the LINE-LEFT offset, so an
+;; `rtl` container's start offset is measured from its content's right edge,
+;; and the rules are drawn from there. Horizontal only -- multicol under a
+;; vertical writing mode is a parked leaf, and gets no rules until it runs.
+;;
+;; PER FRAGMENT: a page-broken container's fragments each span their own
+;; content height, the start edge carried only where `bl-edge-start` says.
+
+(defn ^:pub ^I32 rd-column-rules [^Cells frags ^Cells links ^Cells facts
+                                  ^Cells model ^Cells brk ^Cells placed
+                                  ^:mut ^Cells windows]
+  (comment "Fill each multicol placement's rule cells in `windows`, which")
+  (comment "`rd-line-windows` sized. Answers how many placements have rules.")
+  (let [^I32 n (rd-fp-count placed)
+        ^:mut ^I32 p 0
+        ^:mut ^I32 got 0]
+    (while (< p n)
+      (let [^I32 box (rd-fp-at placed p (rd-fp-box))
+            ^I32 f (rd-fp-at placed p (rd-fp-frag))
+            ^I32 isize (fr-at frags f (ff-inline-size))
+            ^I32 inner (bl-content-avail model box isize)
+            ^I32 ncol (bl-mc-columns model box inner)
+            ^I32 at (* p (rd-lw-stride))]
+        (if (>= ncol 2)
+          (if (== (fr-at frags f (ff-mode)) (wm-horizontal-tb))
+            (if (< (+ at (rd-lw-rule-h)) (cells-len windows))
+              (let [^I32 colw (bl-mc-width model box inner)
+                    ^I32 gap (lu-clamp (bm-at model box (bm-mc-gap)))
+                    ^I32 pitch (+ colw gap)
+                    ^I32 eis (lu-clamp (bm-at model box (bm-edges-inline-start)))
+                    ^I32 kids (fr-at frags f (ff-count))
+                    ^:mut ^I32 rtl 0
+                    ^:mut ^I32 left eis
+                    ^:mut ^I32 last 0
+                    ^:mut ^I32 k 0]
+                (if (!= (af-at facts box (af-dir)) (wm-ltr))
+                  (do (set rtl 1)
+                      (set left (- (- isize eis) inner))))
+                (while (< k kids)
+                  (let [^I32 kf (fr-child frags links f k)
+                        ^I32 kx (fr-child-inline frags links f k)
+                        ^:mut ^I32 off (- kx left)
+                        ^:mut ^I32 col 0]
+                    (if (== rtl 1)
+                      (set off (- (+ left inner)
+                                  (+ kx (fr-at frags kf (ff-inline-size))))))
+                    (if (> off 0)
+                      (if (> pitch 0)
+                        (set col (quot off pitch))))
+                    (if (>= col ncol)
+                      (set col (- ncol 1)))
+                    (if (> col last)
+                      (set last col))
+                    (set k (+ k 1))))
+                (if (> last 0)
+                  (let [^:mut ^I32 resumed 0
+                        ^:mut ^I32 q 0
+                        ^:mut ^I32 mid (- (+ left pitch) (quot gap 2))]
+                    (comment "RESUMED when an earlier placement holds an")
+                    (comment "earlier fragment of the box: placements are in")
+                    (comment "page order (`rd-line-windows` leans on the same).")
+                    (while (< q p)
+                      (do (if (== (rd-fp-at placed q (rd-fp-box)) box)
+                            (if (!= (rd-fp-at placed q (rd-fp-frag)) f)
+                              (set resumed 1)))
+                          (set q (+ q 1))))
+                    (if (== rtl 1)
+                      (set mid (+ (- (+ left inner) (* last pitch))
+                                  (quot gap 2))))
+                    (let [^I32 ebs (bl-edge-start model brk box resumed)
+                          ^I32 ebe (bl-edge-end model brk box
+                                                (fr-at frags f (ff-break)))
+                          ^:mut ^I32 tall (- (- (fr-at frags f (ff-block-size))
+                                                ebs) ebe)]
+                      (if (< tall 0)
+                        (set tall 0))
+                      (cells-set windows (+ at (rd-lw-rules)) last)
+                      (cells-set windows (+ at (rd-lw-rule-x)) mid)
+                      (cells-set windows (+ at (rd-lw-rule-step)) pitch)
+                      (cells-set windows (+ at (rd-lw-rule-y)) ebs)
+                      (cells-set windows (+ at (rd-lw-rule-h)) tall)
+                      (set got (+ got 1)))))))))
         (set p (+ p 1))))
     (return got)))
 

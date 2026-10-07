@@ -594,6 +594,8 @@ public final class Engine {
         nome.Port.Cells windows = nome.Port.newCells();
         nome.Round.rdLineWindows(frags, placed, lines, heights, model, brk,
             nome.Port.newCells(), windows);
+        // AND EACH MULTICOL PLACEMENT'S COLUMN RULES, on the same row (D1012).
+        nome.Round.rdColumnRules(frags, links, facts, model, brk, placed, windows);
         // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
         nome.Round.rdPlaceAtomics(frags, placed, atomics, d.boxesArena(), model,
             windows);

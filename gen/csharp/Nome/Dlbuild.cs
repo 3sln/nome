@@ -65,9 +65,12 @@ public static class Dlbuild {
         return nome.Port.CellsAt(colours, at);
     }
     public static int BsStride() {
-        return 16;
+        return 20;
     }
     public static int BsSideStride() {
+        return 4;
+    }
+    public static int BsRule() {
         return 4;
     }
     internal static int BsCell(nome.Port.Cells borders, int box, int side, int field, int absent) {
@@ -80,7 +83,7 @@ public static class Dlbuild {
         if (side < 0) {
             return absent;
         }
-        if (side >= Border.BdSides()) {
+        if (side > BsRule()) {
             return absent;
         }
         int at = ((box * BsStride()) + (side * BsSideStride())) + field;
@@ -1232,6 +1235,34 @@ public static class Dlbuild {
         }
         return wrote;
     }
+    internal static int DbRules(nome.Port.Cells borders, nome.Port.Cells windows, int p, int box, int x, int y, nome.Port.Cells path, nome.Port.Cells tape) {
+        // Placement `p`'s column rules, one solid fill each, centred on
+        // the middles its window row holds. Answers how many it wrote.
+        int count = Round.RdLwAt(windows, p, Round.RdLwRules());
+        int width = BsWidth(borders, box, BsRule());
+        int i = 0;
+        if (count <= 0) {
+            return 0;
+        }
+        if (BsStyle(borders, box, BsRule()) != Border.BdSolid()) {
+            return 0;
+        }
+        if (BsPaints(borders, box, BsRule()) == 0) {
+            return 0;
+        }
+        int x0 = (x + Round.RdLwAt(windows, p, Round.RdLwRuleX())) - (width / 2);
+        int step = Round.RdLwAt(windows, p, Round.RdLwRuleStep());
+        int top = y + Round.RdLwAt(windows, p, Round.RdLwRuleY());
+        int tall = Round.RdLwAt(windows, p, Round.RdLwRuleH());
+        int space = BsSpace(borders, box, BsRule());
+        int colour = BsColour(borders, box, BsRule());
+        while (i < count) {
+            DbRect(path, x0 + (i * step), top, width, tall);
+            Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, path);
+            i += 1;
+        }
+        return count;
+    }
     public static int DbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
@@ -1284,7 +1315,8 @@ public static class Dlbuild {
                     }
                     if (phase == Paint.PaBorder()) {
                         int n = DbBands(borders, radii, box, x, y, w, h, path, quad, tape);
-                        wrote += n;
+                        int nr = DbRules(borders, windows, p, box, x, y, path, tape);
+                        wrote = (wrote + n) + nr;
                     }
                     if (phase == Paint.PaBgImage()) {
                         int t = DbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape);
@@ -1342,8 +1374,21 @@ public static class Dlbuild {
         nome.Port.CellsDrop(colours, 0);
         nome.Port.CellsDrop(borders, 0);
         nome.Port.CellsDrop(texts, 0);
-        // NO WINDOWS (D987): no paragraph here broke.
+        // NO LINE WINDOWS (D987): no paragraph here broke. BUT BOX 0 IS A
+        // MULTICOL CONTAINER WITH TWO COLUMN RULES (D1012), so `db-rules`
+        // is one of the branches this probe walks: placement 0's row,
+        // rule middles at 1000 and 3000, 64 down and 1500 tall.
         nome.Port.CellsDrop(windows, 0);
+        nome.Port.CellsPush(windows, 0);
+        nome.Port.CellsPush(windows, -1);
+        nome.Port.CellsPush(windows, 0);
+        nome.Port.CellsPush(windows, 0);
+        nome.Port.CellsPush(windows, 0);
+        nome.Port.CellsPush(windows, 2);
+        nome.Port.CellsPush(windows, 1000);
+        nome.Port.CellsPush(windows, 2000);
+        nome.Port.CellsPush(windows, 64);
+        nome.Port.CellsPush(windows, 1500);
         nome.Port.CellsDrop(runs, 0);
         nome.Port.CellsDrop(images, 0);
         nome.Port.CellsDrop(lattice, 0);
@@ -1450,6 +1495,11 @@ public static class Dlbuild {
             nome.Port.CellsPush(borders, 4096 + side);
             side += 1;
         }
+        // and box 0's fifth side, its 3-wide solid column rule (D1012).
+        nome.Port.CellsPush(borders, 192);
+        nome.Port.CellsPush(borders, Border.BdSolid());
+        nome.Port.CellsPush(borders, 1);
+        nome.Port.CellsPush(borders, 8191);
         nome.Port.CellsPush(borders, 96);
         nome.Port.CellsPush(borders, Border.BdSolid());
         nome.Port.CellsPush(borders, 1);
@@ -1466,6 +1516,10 @@ public static class Dlbuild {
         nome.Port.CellsPush(borders, Border.BdSolid());
         nome.Port.CellsPush(borders, 1);
         nome.Port.CellsPush(borders, 255);
+        nome.Port.CellsPush(borders, 0);
+        nome.Port.CellsPush(borders, Border.BdNone());
+        nome.Port.CellsPush(borders, BgNone());
+        nome.Port.CellsPush(borders, 0);
         // AND THE TEXT: box 0 has two lines of two glyphs, box 1 has none,
         // and box 2 has one line that is EMPTY -- a line of nothing but
         // spaces, which is a real line with no marks on it and writes no

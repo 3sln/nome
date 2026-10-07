@@ -2076,8 +2076,16 @@ Carried into `ROADMAP.md` rather than guessed at here.
    breaking it, as for any block; on a child it is a no-op, since a child is
    atomic in its column anyway. `avoid` values BETWEEN children are not
    honoured (the column filling knows only forced breaks). A right-to-left
-   container's columns run from the right (D1007). **Not yet:** a container
+   container's columns run from the right (D1007). **Column rules**
+   (D1012, css-multicol-1 §4): a `column-rule` is drawn centred in the gap
+   between each two adjacent columns that both have content, from the
+   container fragment's content-box top to its content-box bottom (each
+   fragment its own), mirrored with the columns in `rtl`, and painted just
+   above the container's border — after its own border, before anything
+   inside it. Only `solid` is drawn; a computed width of nought (`none`,
+   `hidden`, or `0`) draws none. **Not yet:** a container
    whose own content is lines (text directly inside it, with no block
    sibling) is laid out as one block at its full width; `column-span`,
    columns overflowing past N, nested multicol, floats, absolute boxes and
-   footnotes in columns, vertical writing modes, and `column-rule` (S5).
+   footnotes in columns, vertical writing modes (no rules there either),
+   and non-solid column rules (drawn as nothing).

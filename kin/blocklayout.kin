@@ -1084,7 +1084,7 @@
 
 ;; ------------------------------------------------------------- the walk
 
-(defn ^I32 bl-content-avail [^Cells model ^I32 box ^I32 isize]
+(defn ^:pub ^I32 bl-content-avail [^Cells model ^I32 box ^I32 isize]
   (comment "What a box offers its children on the inline axis: its own used")
   (comment "inline size less its inline edges -- the content box.")
   (return (lu-sub (lu-sub isize
@@ -1405,7 +1405,7 @@
       (return edge))
     (return 0)))
 
-(defn ^I32 bl-edge-end [^Cells model ^Cells brk ^I32 box ^I32 stopped]
+(defn ^:pub ^I32 bl-edge-end [^Cells model ^Cells brk ^I32 box ^I32 stopped]
   (comment "And the block-end border and padding, which a fragment that did")
   (comment "not finish the box does not have unless the box is cloned.")
   (let [^I32 edge (lu-clamp (bm-at model box (bm-edges-block-end)))]

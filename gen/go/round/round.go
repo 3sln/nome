@@ -941,7 +941,7 @@ func RdFpAt(placed *port.Cells, i int32, field int32) int32 {
 }
 
 func RdLwStride() int32 {
-	return 5
+	return 10
 }
 
 func RdLwFrom() int32 {
@@ -962,6 +962,26 @@ func RdLwHigh() int32 {
 
 func RdLwShift() int32 {
 	return 4
+}
+
+func RdLwRules() int32 {
+	return 5
+}
+
+func RdLwRuleX() int32 {
+	return 6
+}
+
+func RdLwRuleStep() int32 {
+	return 7
+}
+
+func RdLwRuleY() int32 {
+	return 8
+}
+
+func RdLwRuleH() int32 {
+	return 9
 }
 
 func RdLwAt(windows *port.Cells, p int32, field int32) int32 {
@@ -999,7 +1019,8 @@ func RdLwHolds(windows *port.Cells, p int32, at int32, size int32) int32 {
 }
 
 func RdLineWindows(frags *port.Cells, placed *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, next *port.Cells, windows *port.Cells) int32 {
-	// Every placement's window, in `rd-lw-*`'s five cells; `next` is
+	// Every placement's window, in `rd-lw-*`'s first five cells, the
+	// rule cells nought for `rd-column-rules`; `next` is
 	// scratch, the line each paragraph resumes at. Answers how many
 	// placements have one.
 	port.CellsDrop(windows, 0)
@@ -1055,8 +1076,102 @@ func RdLineWindows(frags *port.Cells, placed *port.Cells, lines *port.Cells, hei
 		port.CellsPush(windows, low)
 		port.CellsPush(windows, high)
 		port.CellsPush(windows, shift)
+		var rc int32 = 0
+		for rc < 5 {
+			port.CellsPush(windows, 0)
+			rc += 1
+		}
 		if to >= 0 {
 			got += 1
+		}
+		p += 1
+	}
+	return got
+}
+
+func RdColumnRules(frags *port.Cells, links *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, placed *port.Cells, windows *port.Cells) int32 {
+	// Fill each multicol placement's rule cells in `windows`, which
+	// `rd-line-windows` sized. Answers how many placements have rules.
+	var n int32 = RdFpCount(placed)
+	var p int32 = 0
+	var got int32 = 0
+	for p < n {
+		var box int32 = RdFpAt(placed, p, RdFpBox())
+		var f int32 = RdFpAt(placed, p, RdFpFrag())
+		var isize int32 = fragment.FrAt(frags, f, fragment.FfInlineSize())
+		var inner int32 = blocklayout.BlContentAvail(model, box, isize)
+		var ncol int32 = blocklayout.BlMcColumns(model, box, inner)
+		var at int32 = p * RdLwStride()
+		if ncol >= 2 {
+			if fragment.FrAt(frags, f, fragment.FfMode()) == wm.WmHorizontalTb() {
+				if (at + RdLwRuleH()) < port.CellsLen(windows) {
+					var colw int32 = blocklayout.BlMcWidth(model, box, inner)
+					var gap int32 = lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmMcGap()))
+					var pitch int32 = colw + gap
+					var eis int32 = lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()))
+					var kids int32 = fragment.FrAt(frags, f, fragment.FfCount())
+					var rtl int32 = 0
+					var left int32 = eis
+					var last int32 = 0
+					var k int32 = 0
+					if adjoin.AfAt(facts, box, adjoin.AfDir()) != wm.WmLtr() {
+						rtl = 1
+						left = (isize - eis) - inner
+					}
+					for k < kids {
+						var kf int32 = fragment.FrChild(frags, links, f, k)
+						var kx int32 = fragment.FrChildInline(frags, links, f, k)
+						var off int32 = kx - left
+						var col int32 = 0
+						if rtl == 1 {
+							off = (left + inner) - (kx + fragment.FrAt(frags, kf, fragment.FfInlineSize()))
+						}
+						if off > 0 {
+							if pitch > 0 {
+								col = off / pitch
+							}
+						}
+						if col >= ncol {
+							col = ncol - 1
+						}
+						if col > last {
+							last = col
+						}
+						k += 1
+					}
+					if last > 0 {
+						var resumed int32 = 0
+						var q int32 = 0
+						var mid int32 = (left + pitch) - (gap / 2)
+						// RESUMED when an earlier placement holds an
+						// earlier fragment of the box: placements are in
+						// page order (`rd-line-windows` leans on the same).
+						for q < p {
+							if RdFpAt(placed, q, RdFpBox()) == box {
+								if RdFpAt(placed, q, RdFpFrag()) != f {
+									resumed = 1
+								}
+							}
+							q += 1
+						}
+						if rtl == 1 {
+							mid = ((left + inner) - (last * pitch)) + (gap / 2)
+						}
+						var ebs int32 = blocklayout.BlEdgeStart(model, brk, box, resumed)
+						var ebe int32 = blocklayout.BlEdgeEnd(model, brk, box, fragment.FrAt(frags, f, fragment.FfBreak()))
+						var tall int32 = (fragment.FrAt(frags, f, fragment.FfBlockSize()) - ebs) - ebe
+						if tall < 0 {
+							tall = 0
+						}
+						port.CellsSet(windows, at+RdLwRules(), last)
+						port.CellsSet(windows, at+RdLwRuleX(), mid)
+						port.CellsSet(windows, at+RdLwRuleStep(), pitch)
+						port.CellsSet(windows, at+RdLwRuleY(), ebs)
+						port.CellsSet(windows, at+RdLwRuleH(), tall)
+						got += 1
+					}
+				}
+			}
 		}
 		p += 1
 	}

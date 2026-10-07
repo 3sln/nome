@@ -927,7 +927,7 @@ public static class Blocklayout {
         }
         return Sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmUsedInline(model, box, avail), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), adjust, which);
     }
-    internal static int BlContentAvail(nome.Port.Cells model, int box, int isize) {
+    public static int BlContentAvail(nome.Port.Cells model, int box, int isize) {
         // What a box offers its children on the inline axis: its own used
         // inline size less its inline edges -- the content box.
         return Lu.LuSub(Lu.LuSub(isize, Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), Lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())));
@@ -1132,7 +1132,7 @@ public static class Blocklayout {
         }
         return 0;
     }
-    internal static int BlEdgeEnd(nome.Port.Cells model, nome.Port.Cells brk, int box, int stopped) {
+    public static int BlEdgeEnd(nome.Port.Cells model, nome.Port.Cells brk, int box, int stopped) {
         // And the block-end border and padding, which a fragment that did
         // not finish the box does not have unless the box is cloned.
         int edge = Lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()));

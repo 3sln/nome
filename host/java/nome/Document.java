@@ -3131,7 +3131,9 @@ public final class Document {
 
     public int borders(nome.Engine e, nome.Port.Cells out) {
         int n = boxCount(e);
-        String[] sides = new String[] {"top", "right", "bottom", "left"};
+        // AND A FIFTH SIDE, the COLUMN RULE (D1012).
+        String[] sides = new String[] {"border-top", "border-right",
+            "border-bottom", "border-left", "column-rule"};
         nome.Port.cellsDrop(out, 0);
         for (int b = 0; b < n; b++) {
             int el = boxAt(e, b, nome.Boxtree.bfEl());
@@ -3141,9 +3143,9 @@ public final class Document {
                 int space = nome.Dlbuild.bgNone();
                 int word = 0;
                 if (el >= 0 && !hidden(el)) {
-                    style = borderStyle(value(el, "border-" + side + "-style"));
-                    width = borderWidth(el, side);
-                    long got = colourOf(el, "border-" + side + "-color");
+                    style = borderStyle(value(el, side + "-style"));
+                    width = lineWidth(el, side);
+                    long got = colourOf(el, side + "-color");
                     if (got != NO_COLOUR) {
                         space = nome.Displaylist.dlSrgb();
                         word = (int) got;
@@ -3165,13 +3167,18 @@ public final class Document {
      */
     /** The computed `border-<side>-width` (D920); see the Go host's `borderWidth`. */
     private int borderWidth(int el, String side) {
-        String prop = "border-" + side + "-width";
+        return lineWidth(el, "border-" + side);
+    }
+
+    /** `<prefix>-width` against `<prefix>-style`, a side's or a column rule's (D1012). */
+    private int lineWidth(int el, String prefix) {
+        String prop = prefix + "-width";
         String v = value(el, prop).trim();
         if (v.equals("thin")) v = "1px";
         else if (v.equals("medium")) v = "3px";
         else if (v.equals("thick")) v = "5px";
         return nome.Border.bdComputedWidth(
-            borderStyle(value(el, "border-" + side + "-style")),
+            borderStyle(value(el, prefix + "-style")),
             lengthIn(el, prop, v));
     }
 

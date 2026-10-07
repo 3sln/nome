@@ -89,10 +89,14 @@ func BgColour(colours *port.Cells, box int32) int32 {
 }
 
 func BsStride() int32 {
-	return 16
+	return 20
 }
 
 func BsSideStride() int32 {
+	return 4
+}
+
+func BsRule() int32 {
 	return 4
 }
 
@@ -106,7 +110,7 @@ func bsCell(borders *port.Cells, box int32, side int32, field int32, absent int3
 	if side < 0 {
 		return absent
 	}
-	if side >= border.BdSides() {
+	if side > BsRule() {
 		return absent
 	}
 	var at int32 = ((box * BsStride()) + (side * BsSideStride())) + field
@@ -1322,6 +1326,35 @@ func dbBands(borders *port.Cells, radii *port.Cells, box int32, x int32, y int32
 	return wrote
 }
 
+func dbRules(borders *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, path *port.Cells, tape *port.Cells) int32 {
+	// Placement `p`'s column rules, one solid fill each, centred on
+	// the middles its window row holds. Answers how many it wrote.
+	var count int32 = round.RdLwAt(windows, p, round.RdLwRules())
+	var width int32 = BsWidth(borders, box, BsRule())
+	var i int32 = 0
+	if count <= 0 {
+		return 0
+	}
+	if BsStyle(borders, box, BsRule()) != border.BdSolid() {
+		return 0
+	}
+	if BsPaints(borders, box, BsRule()) == 0 {
+		return 0
+	}
+	var x0 int32 = (x + round.RdLwAt(windows, p, round.RdLwRuleX())) - (width / 2)
+	var step int32 = round.RdLwAt(windows, p, round.RdLwRuleStep())
+	var top int32 = y + round.RdLwAt(windows, p, round.RdLwRuleY())
+	var tall int32 = round.RdLwAt(windows, p, round.RdLwRuleH())
+	var space int32 = BsSpace(borders, box, BsRule())
+	var colour int32 = BsColour(borders, box, BsRule())
+	for i < count {
+		dbRect(path, x0+(i*step), top, width, tall)
+		displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, path)
+		i += 1
+	}
+	return count
+}
+
 func DbPage(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	// One page's display list, in PAINT ORDER. Answers how many
 	// commands it wrote.
@@ -1374,7 +1407,8 @@ func DbPage(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *p
 				}
 				if phase == paint.PaBorder() {
 					var n int32 = dbBands(borders, radii, box, x, y, w, h, path, quad, tape)
-					wrote += n
+					var nr int32 = dbRules(borders, windows, p, box, x, y, path, tape)
+					wrote = (wrote + n) + nr
 				}
 				if phase == paint.PaBgImage() {
 					var t int32 = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape)
@@ -1433,8 +1467,21 @@ func Probe(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *po
 	port.CellsDrop(colours, 0)
 	port.CellsDrop(borders, 0)
 	port.CellsDrop(texts, 0)
-	// NO WINDOWS (D987): no paragraph here broke.
+	// NO LINE WINDOWS (D987): no paragraph here broke. BUT BOX 0 IS A
+	// MULTICOL CONTAINER WITH TWO COLUMN RULES (D1012), so `db-rules`
+	// is one of the branches this probe walks: placement 0's row,
+	// rule middles at 1000 and 3000, 64 down and 1500 tall.
 	port.CellsDrop(windows, 0)
+	port.CellsPush(windows, 0)
+	port.CellsPush(windows, -1)
+	port.CellsPush(windows, 0)
+	port.CellsPush(windows, 0)
+	port.CellsPush(windows, 0)
+	port.CellsPush(windows, 2)
+	port.CellsPush(windows, 1000)
+	port.CellsPush(windows, 2000)
+	port.CellsPush(windows, 64)
+	port.CellsPush(windows, 1500)
 	port.CellsDrop(runs, 0)
 	port.CellsDrop(images, 0)
 	port.CellsDrop(lattice, 0)
@@ -1541,6 +1588,11 @@ func Probe(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *po
 		port.CellsPush(borders, 4096+side)
 		side += 1
 	}
+	// and box 0's fifth side, its 3-wide solid column rule (D1012).
+	port.CellsPush(borders, 192)
+	port.CellsPush(borders, border.BdSolid())
+	port.CellsPush(borders, 1)
+	port.CellsPush(borders, 8191)
 	port.CellsPush(borders, 96)
 	port.CellsPush(borders, border.BdSolid())
 	port.CellsPush(borders, 1)
@@ -1557,6 +1609,10 @@ func Probe(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *po
 	port.CellsPush(borders, border.BdSolid())
 	port.CellsPush(borders, 1)
 	port.CellsPush(borders, 255)
+	port.CellsPush(borders, 0)
+	port.CellsPush(borders, border.BdNone())
+	port.CellsPush(borders, BgNone())
+	port.CellsPush(borders, 0)
 	// AND THE TEXT: box 0 has two lines of two glyphs, box 1 has none,
 	// and box 2 has one line that is EMPTY -- a line of nothing but
 	// spaces, which is a real line with no marks on it and writes no

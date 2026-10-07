@@ -941,7 +941,7 @@ pub fn bl_inline_offset(model: &mut crate::port::Cells, r#box: i32, avail: i32, 
     }
     return sz_inline_mm(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), bm_used_inline(model, r#box, avail), bm_at(model, r#box, bm_min_inline_size()), bm_max_of(model, r#box), adjust, which);
 }
-pub(crate) fn bl_content_avail(model: &mut crate::port::Cells, r#box: i32, isize: i32) -> i32 {
+pub fn bl_content_avail(model: &mut crate::port::Cells, r#box: i32, isize: i32) -> i32 {
     // What a box offers its children on the inline axis: its own used
     // inline size less its inline edges -- the content box.
     return lu_sub(lu_sub(isize, lu_clamp(bm_at(model, r#box, bm_edges_inline_start()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));
@@ -1146,7 +1146,7 @@ pub fn bl_edge_start(model: &mut crate::port::Cells, brk: &mut crate::port::Cell
     }
     return 0;
 }
-pub(crate) fn bl_edge_end(model: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, stopped: i32) -> i32 {
+pub fn bl_edge_end(model: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, stopped: i32) -> i32 {
     // And the block-end border and padding, which a fragment that did
     // not finish the box does not have unless the box is cloned.
     let edge: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_end()));

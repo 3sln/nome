@@ -6072,7 +6072,10 @@ func bgRepeatHalf(text string, axis int) int32 {
 func (d *Document) Borders(e *Engine, out *port.Cells) int32 {
 	d.BoxTree(e)
 	n := boxtree.BxCount(d.boxes)
-	sides := []string{"top", "right", "bottom", "left"}
+	// AND A FIFTH SIDE, the COLUMN RULE (D1012): `column-rule-*` are a border
+	// side's three longhands under another prefix, read the same way.
+	sides := []string{"border-top", "border-right", "border-bottom", "border-left",
+		"column-rule"}
 	port.CellsDrop(out, 0)
 	for b := int32(0); b < n; b++ {
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
@@ -6080,9 +6083,9 @@ func (d *Document) Borders(e *Engine, out *port.Cells) int32 {
 			width, style := int32(0), border.BdNone()
 			space, word := dlbuild.BgNone(), int32(0)
 			if el >= 0 && !d.hidden(el) {
-				style = borderStyle(d.Value(el, "border-"+side+"-style"))
-				width = d.borderWidth(el, side)
-				if w, ok := d.colourOf(el, "border-"+side+"-color"); ok {
+				style = borderStyle(d.Value(el, side+"-style"))
+				width = d.lineWidth(el, side)
+				if w, ok := d.colourOf(el, side+"-color"); ok {
 					space, word = displaylist.DlSrgb(), w
 				}
 			}
@@ -6144,7 +6147,14 @@ func (d *Document) Radii(e *Engine, out *port.Cells) int32 {
 // nought, so `border: solid` in its initial `medium` painted nothing, and layout
 // kept the width of a side whose style was `none`.
 func (d *Document) borderWidth(el int32, side string) int32 {
-	prop := "border-" + side + "-width"
+	return d.lineWidth(el, "border-"+side)
+}
+
+// lineWidth is `<prefix>-width` computed against `<prefix>-style`: a border
+// side's (`border-top`) or a column rule's (`column-rule`, D1012), whose
+// `<line-width>` keywords and §3.1 nought are the same.
+func (d *Document) lineWidth(el int32, prefix string) int32 {
+	prop := prefix + "-width"
 	v := strings.TrimSpace(d.Value(el, prop))
 	switch v {
 	case "thin":
@@ -6154,7 +6164,7 @@ func (d *Document) borderWidth(el int32, side string) int32 {
 	case "thick":
 		v = "5px"
 	}
-	return border.BdComputedWidth(borderStyle(d.Value(el, "border-"+side+"-style")),
+	return border.BdComputedWidth(borderStyle(d.Value(el, prefix+"-style")),
 		d.lengthIn(el, prop, v))
 }
 
@@ -8891,6 +8901,8 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	windows := port.NewCells()
 	round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(),
 		windows)
+	// AND EACH MULTICOL PLACEMENT'S COLUMN RULES, on the same row (D1012).
+	round.RdColumnRules(frags, links, facts, model, brk, placed, windows)
 	// AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
 	round.RdPlaceAtomics(frags, placed, atomics, d.boxes, model, windows)
 	// AND EVERY INLINE-BLOCK'S, laid out in its own width and placed with its

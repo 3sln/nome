@@ -65,9 +65,12 @@ public final class Dlbuild {
         return nome.Port.cellsAt(colours, at);
     }
     public static int bsStride() {
-        return 16;
+        return 20;
     }
     public static int bsSideStride() {
+        return 4;
+    }
+    public static int bsRule() {
         return 4;
     }
     public static int bsCell(nome.Port.Cells borders, int box, int side, int field, int absent) {
@@ -80,7 +83,7 @@ public final class Dlbuild {
         if (side < 0) {
             return absent;
         }
-        if (side >= Border.bdSides()) {
+        if (side > bsRule()) {
             return absent;
         }
         int at = ((box * bsStride()) + (side * bsSideStride())) + field;
@@ -1232,6 +1235,34 @@ public final class Dlbuild {
         }
         return wrote;
     }
+    public static int dbRules(nome.Port.Cells borders, nome.Port.Cells windows, int p, int box, int x, int y, nome.Port.Cells path, nome.Port.Cells tape) {
+        // Placement `p`'s column rules, one solid fill each, centred on
+        // the middles its window row holds. Answers how many it wrote.
+        int count = Round.rdLwAt(windows, p, Round.rdLwRules());
+        int width = bsWidth(borders, box, bsRule());
+        int i = 0;
+        if (count <= 0) {
+            return 0;
+        }
+        if (bsStyle(borders, box, bsRule()) != Border.bdSolid()) {
+            return 0;
+        }
+        if (bsPaints(borders, box, bsRule()) == 0) {
+            return 0;
+        }
+        int x0 = (x + Round.rdLwAt(windows, p, Round.rdLwRuleX())) - (width / 2);
+        int step = Round.rdLwAt(windows, p, Round.rdLwRuleStep());
+        int top = y + Round.rdLwAt(windows, p, Round.rdLwRuleY());
+        int tall = Round.rdLwAt(windows, p, Round.rdLwRuleH());
+        int space = bsSpace(borders, box, bsRule());
+        int colour = bsColour(borders, box, bsRule());
+        while (i < count) {
+            dbRect(path, x0 + (i * step), top, width, tall);
+            Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, path);
+            i += 1;
+        }
+        return count;
+    }
     public static int dbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
@@ -1284,7 +1315,8 @@ public final class Dlbuild {
                     }
                     if (phase == Paint.paBorder()) {
                         int n = dbBands(borders, radii, box, x, y, w, h, path, quad, tape);
-                        wrote += n;
+                        int nr = dbRules(borders, windows, p, box, x, y, path, tape);
+                        wrote = (wrote + n) + nr;
                     }
                     if (phase == Paint.paBgImage()) {
                         int t = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape);
@@ -1342,8 +1374,21 @@ public final class Dlbuild {
         nome.Port.cellsDrop(colours, 0);
         nome.Port.cellsDrop(borders, 0);
         nome.Port.cellsDrop(texts, 0);
-        // NO WINDOWS (D987): no paragraph here broke.
+        // NO LINE WINDOWS (D987): no paragraph here broke. BUT BOX 0 IS A
+        // MULTICOL CONTAINER WITH TWO COLUMN RULES (D1012), so `db-rules`
+        // is one of the branches this probe walks: placement 0's row,
+        // rule middles at 1000 and 3000, 64 down and 1500 tall.
         nome.Port.cellsDrop(windows, 0);
+        nome.Port.cellsPush(windows, 0);
+        nome.Port.cellsPush(windows, -1);
+        nome.Port.cellsPush(windows, 0);
+        nome.Port.cellsPush(windows, 0);
+        nome.Port.cellsPush(windows, 0);
+        nome.Port.cellsPush(windows, 2);
+        nome.Port.cellsPush(windows, 1000);
+        nome.Port.cellsPush(windows, 2000);
+        nome.Port.cellsPush(windows, 64);
+        nome.Port.cellsPush(windows, 1500);
         nome.Port.cellsDrop(runs, 0);
         nome.Port.cellsDrop(images, 0);
         nome.Port.cellsDrop(lattice, 0);
@@ -1450,6 +1495,11 @@ public final class Dlbuild {
             nome.Port.cellsPush(borders, 4096 + side);
             side += 1;
         }
+        // and box 0's fifth side, its 3-wide solid column rule (D1012).
+        nome.Port.cellsPush(borders, 192);
+        nome.Port.cellsPush(borders, Border.bdSolid());
+        nome.Port.cellsPush(borders, 1);
+        nome.Port.cellsPush(borders, 8191);
         nome.Port.cellsPush(borders, 96);
         nome.Port.cellsPush(borders, Border.bdSolid());
         nome.Port.cellsPush(borders, 1);
@@ -1466,6 +1516,10 @@ public final class Dlbuild {
         nome.Port.cellsPush(borders, Border.bdSolid());
         nome.Port.cellsPush(borders, 1);
         nome.Port.cellsPush(borders, 255);
+        nome.Port.cellsPush(borders, 0);
+        nome.Port.cellsPush(borders, Border.bdNone());
+        nome.Port.cellsPush(borders, bgNone());
+        nome.Port.cellsPush(borders, 0);
         // AND THE TEXT: box 0 has two lines of two glyphs, box 1 has none,
         // and box 2 has one line that is EMPTY -- a line of nothing but
         // spaces, which is a real line with no marks on it and writes no

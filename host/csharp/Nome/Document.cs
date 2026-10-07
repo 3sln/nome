@@ -3892,7 +3892,9 @@ public sealed class Document {
 
     public int Borders(nome.Engine e, nome.Port.Cells outp) {
         int n = BoxCount(e);
-        string[] sides = new string[] {"top", "right", "bottom", "left"};
+        // AND A FIFTH SIDE, the COLUMN RULE (D1012).
+        string[] sides = new string[] {"border-top", "border-right",
+            "border-bottom", "border-left", "column-rule"};
         nome.Port.CellsDrop(outp, 0);
         for (int b = 0; b < n; b++) {
             int el = BoxAt(e, b, nome.Boxtree.BfEl());
@@ -3902,9 +3904,9 @@ public sealed class Document {
                 int space = nome.Dlbuild.BgNone();
                 int word = 0;
                 if (el >= 0 && !Hidden(el)) {
-                    style = BorderStyle(Value(el, "border-" + side + "-style"));
-                    width = BorderWidth(el, side);
-                    long got = ColourOf(el, "border-" + side + "-color");
+                    style = BorderStyle(Value(el, side + "-style"));
+                    width = LineWidth(el, side);
+                    long got = ColourOf(el, side + "-color");
                     if (got != NoColour) {
                         space = nome.Displaylist.DlSrgb();
                         word = (int) got;
@@ -3925,13 +3927,19 @@ public sealed class Document {
     /// <summary>The computed `border-&lt;side&gt;-width` (D920); see the Go
     /// host's `borderWidth`.</summary>
     private int BorderWidth(int el, string side) {
-        string prop = "border-" + side + "-width";
+        return LineWidth(el, "border-" + side);
+    }
+
+    /// <summary>`&lt;prefix&gt;-width` against `&lt;prefix&gt;-style`, a
+    /// side's or a column rule's (D1012).</summary>
+    private int LineWidth(int el, string prefix) {
+        string prop = prefix + "-width";
         string v = Value(el, prop).Trim();
         if (v == "thin") v = "1px";
         else if (v == "medium") v = "3px";
         else if (v == "thick") v = "5px";
         return nome.Border.BdComputedWidth(
-            BorderStyle(Value(el, "border-" + side + "-style")),
+            BorderStyle(Value(el, prefix + "-style")),
             LengthIn(el, prop, v));
     }
 

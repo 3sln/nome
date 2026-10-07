@@ -730,6 +730,8 @@ public sealed class Engine {
         nome.Port.Cells windows = nome.Port.NewCells();
         nome.Round.RdLineWindows(frags, placed, lines, heights, model, brk,
             nome.Port.NewCells(), windows);
+        // AND EACH MULTICOL PLACEMENT'S COLUMN RULES, on the same row (D1012).
+        nome.Round.RdColumnRules(frags, links, facts, model, brk, placed, windows);
         // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
         nome.Round.RdPlaceAtomics(frags, placed, atomics, d.BoxesArena(), model,
             windows);

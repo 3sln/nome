@@ -873,7 +873,7 @@ pub fn rd_fp_at(placed: &mut crate::port::Cells, i: i32, field: i32) -> i32 {
     return crate::port::cells_at(placed, (i * rd_fp_stride()) + field);
 }
 pub fn rd_lw_stride() -> i32 {
-    return 5;
+    return 10;
 }
 pub fn rd_lw_from() -> i32 {
     return 0;
@@ -889,6 +889,21 @@ pub fn rd_lw_high() -> i32 {
 }
 pub fn rd_lw_shift() -> i32 {
     return 4;
+}
+pub fn rd_lw_rules() -> i32 {
+    return 5;
+}
+pub fn rd_lw_rule_x() -> i32 {
+    return 6;
+}
+pub fn rd_lw_rule_step() -> i32 {
+    return 7;
+}
+pub fn rd_lw_rule_y() -> i32 {
+    return 8;
+}
+pub fn rd_lw_rule_h() -> i32 {
+    return 9;
 }
 pub fn rd_lw_at(windows: &mut crate::port::Cells, p: i32, field: i32) -> i32 {
     // One cell of placement `p`'s window; a row the arena does not
@@ -923,7 +938,8 @@ pub fn rd_lw_holds(windows: &mut crate::port::Cells, p: i32, at: i32, size: i32)
     return 1;
 }
 pub fn rd_line_windows(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
-    // Every placement's window, in `rd-lw-*`'s five cells; `next` is
+    // Every placement's window, in `rd-lw-*`'s first five cells, the
+    // rule cells nought for `rd-column-rules`; `next` is
     // scratch, the line each paragraph resumes at. Answers how many
     // placements have one.
     crate::port::cells_drop(windows, 0);
@@ -979,8 +995,101 @@ pub fn rd_line_windows(frags: &mut crate::port::Cells, placed: &mut crate::port:
         crate::port::cells_push(windows, low);
         crate::port::cells_push(windows, high);
         crate::port::cells_push(windows, shift);
+        let mut rc: i32 = 0;
+        while rc < 5 {
+            crate::port::cells_push(windows, 0);
+            rc += 1;
+        }
         if to >= 0 {
             got += 1;
+        }
+        p += 1;
+    }
+    return got;
+}
+pub fn rd_column_rules(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
+    // Fill each multicol placement's rule cells in `windows`, which
+    // `rd-line-windows` sized. Answers how many placements have rules.
+    let n: i32 = rd_fp_count(placed);
+    let mut p: i32 = 0;
+    let mut got: i32 = 0;
+    while p < n {
+        let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
+        let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+        let isize: i32 = fr_at(frags, f, ff_inline_size());
+        let inner: i32 = bl_content_avail(model, r#box, isize);
+        let ncol: i32 = bl_mc_columns(model, r#box, inner);
+        let at: i32 = p * rd_lw_stride();
+        if ncol >= 2 {
+            if fr_at(frags, f, ff_mode()) == wm_horizontal_tb() {
+                if (at + rd_lw_rule_h()) < crate::port::cells_len(windows) {
+                    let colw: i32 = bl_mc_width(model, r#box, inner);
+                    let gap: i32 = lu_clamp(bm_at(model, r#box, bm_mc_gap()));
+                    let pitch: i32 = colw + gap;
+                    let eis: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start()));
+                    let kids: i32 = fr_at(frags, f, ff_count());
+                    let mut rtl: i32 = 0;
+                    let mut left: i32 = eis;
+                    let mut last: i32 = 0;
+                    let mut k: i32 = 0;
+                    if af_at(facts, r#box, af_dir()) != wm_ltr() {
+                        rtl = 1;
+                        left = (isize - eis) - inner;
+                    }
+                    while k < kids {
+                        let kf: i32 = fr_child(frags, links, f, k);
+                        let kx: i32 = fr_child_inline(frags, links, f, k);
+                        let mut off: i32 = kx - left;
+                        let mut col: i32 = 0;
+                        if rtl == 1 {
+                            off = (left + inner) - (kx + fr_at(frags, kf, ff_inline_size()));
+                        }
+                        if off > 0 {
+                            if pitch > 0 {
+                                col = off / pitch;
+                            }
+                        }
+                        if col >= ncol {
+                            col = ncol - 1;
+                        }
+                        if col > last {
+                            last = col;
+                        }
+                        k += 1;
+                    }
+                    if last > 0 {
+                        let mut resumed: i32 = 0;
+                        let mut q: i32 = 0;
+                        let mut mid: i32 = (left + pitch) - (gap / 2);
+                        // RESUMED when an earlier placement holds an
+                        // earlier fragment of the box: placements are in
+                        // page order (`rd-line-windows` leans on the same).
+                        while q < p {
+                            if rd_fp_at(placed, q, rd_fp_box()) == r#box {
+                                if rd_fp_at(placed, q, rd_fp_frag()) != f {
+                                    resumed = 1;
+                                }
+                            }
+                            q += 1;
+                        }
+                        if rtl == 1 {
+                            mid = ((left + inner) - (last * pitch)) + (gap / 2);
+                        }
+                        let ebs: i32 = bl_edge_start(model, brk, r#box, resumed);
+                        let ebe: i32 = bl_edge_end(model, brk, r#box, fr_at(frags, f, ff_break()));
+                        let mut tall: i32 = (fr_at(frags, f, ff_block_size()) - ebs) - ebe;
+                        if tall < 0 {
+                            tall = 0;
+                        }
+                        crate::port::cells_set(windows, at + rd_lw_rules(), last);
+                        crate::port::cells_set(windows, at + rd_lw_rule_x(), mid);
+                        crate::port::cells_set(windows, at + rd_lw_rule_step(), pitch);
+                        crate::port::cells_set(windows, at + rd_lw_rule_y(), ebs);
+                        crate::port::cells_set(windows, at + rd_lw_rule_h(), tall);
+                        got += 1;
+                    }
+                }
+            }
         }
         p += 1;
     }

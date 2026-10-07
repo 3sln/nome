@@ -2680,6 +2680,9 @@ impl Engine {
         round::rd_line_windows(&mut frags, &mut placed, &mut lines, &mut heights,
                                &mut model, &mut brk, &mut port::Cells::new(),
                                &mut windows);
+        // AND EACH MULTICOL PLACEMENT'S COLUMN RULES, on the same row (D1012).
+        round::rd_column_rules(&mut frags, &mut links, &mut facts, &mut model,
+                               &mut brk, &mut placed, &mut windows);
         // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
         round::rd_place_atomics(&mut frags, &mut placed, &mut atomics, &mut boxes,
                                 &mut model, &mut windows);
@@ -8082,17 +8085,19 @@ impl Document {
         port::cells_drop(out, 0);
         for b in 0..n {
             let el = self.box_at(e, b, boxtree::bf_el());
-            for side in ["top", "right", "bottom", "left"] {
+            // AND A FIFTH SIDE, the COLUMN RULE (D1012).
+            for side in ["border-top", "border-right", "border-bottom", "border-left",
+                         "column-rule"] {
                 let mut width = 0;
                 let mut style = border::bd_none();
                 let mut space = dlbuild::bg_none();
                 let mut word = 0;
                 if el >= 0 && !self.hidden(el) {
                     style = Document::border_style(
-                        &self.value(el, &format!("border-{}-style", side)));
-                    width = self.border_width(el, side);
+                        &self.value(el, &format!("{}-style", side)));
+                    width = self.line_width(el, side);
                     if let Some(w) = self.colour_of(
-                            el, &format!("border-{}-color", side)) {
+                            el, &format!("{}-color", side)) {
                         space = displaylist::dl_srgb();
                         word = w;
                     }
@@ -8156,7 +8161,13 @@ impl Document {
     /// The computed `border-<side>-width` (D920); see the Go host's
     /// `borderWidth`.
     fn border_width(&mut self, el: i32, side: &str) -> i32 {
-        let prop = format!("border-{}-width", side);
+        self.line_width(el, &format!("border-{}", side))
+    }
+
+    /// `<prefix>-width` computed against `<prefix>-style`: a border side's or
+    /// a column rule's (D1012); see the Go host's `lineWidth`.
+    fn line_width(&mut self, el: i32, prefix: &str) -> i32 {
+        let prop = format!("{}-width", prefix);
         let v = self.value(el, &prop).trim().to_string();
         let v = match v.as_str() {
             "thin" => "1px".to_string(),
@@ -8165,7 +8176,7 @@ impl Document {
             _ => v,
         };
         let style = Document::border_style(
-            &self.value(el, &format!("border-{}-style", side)));
+            &self.value(el, &format!("{}-style", prefix)));
         border::bd_computed_width(style, self.length_in(el, &prop, &v))
     }
 

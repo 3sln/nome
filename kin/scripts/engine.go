@@ -7483,6 +7483,84 @@ func main() {
 			check("and break-inside: avoid on a child in a column is a no-op",
 				paged(mc("column-count:2", mi+mi+`<div style="height:40px;background-color:#00ff00;break-inside:avoid"></div>`+mi+mi+mi)),
 				"F0,0 F0,2560 F6400,0 F6400,2560 | F0,0 F6400,0")
+			// --- P4.8 MULTICOL S5: COLUMN RULES (css-multicol-1 §4). A rule is
+			// drawn in the middle of the gap between two adjacent columns that
+			// BOTH have content, from the container's content edge to its
+			// opposing one, and "just above the border of the multicol
+			// container" -- after its own border, before its children. With a
+			// 20px gap in 200px, W = 90px = 5760: the gap's middle is 100px =
+			// 6400, so a 2px (128) rule's left edge is 6400 - 64 = 6336.
+			// Before this no rule was drawn at all (`F0,0 F7040,0`).
+			rule := ";column-gap:20px;column-rule:2px solid #000"
+			check("a column rule is drawn centred in the gap, before the children",
+				paged(mc("column-count:2"+rule, mi+mi)),
+				"F6336,0 F0,0 F7040,0")
+			check("and none where only one column has content",
+				paged(mc("column-count:2"+rule, mi)),
+				"F0,0")
+			// THREE COLUMNS, 10px GAPS: W = (200 - 20)/3 = 60px, the gaps'
+			// middles at 65px and 135px (4160, 8640), a 2px rule 64 left of each.
+			check("and three full columns have two rules",
+				paged(mc("column-count:3;column-gap:10px;column-rule:2px solid #000", mi+mi+mi)),
+				"F4096,0 F8576,0 F0,0 F4480,0 F8960,0")
+			check("and three columns of which two have content have one",
+				paged(mc("column-count:3;column-gap:10px;column-rule:2px solid #000", mi+mi)),
+				"F4096,0 F0,0 F4480,0")
+			check("and column-rule-style: none draws none",
+				paged(mc("column-count:2;column-gap:20px;column-rule:2px none #000", mi+mi)),
+				"F0,0 F7040,0")
+			// SOLID ONLY (D1012): a non-solid rule draws nothing yet -- parked,
+			// rather than drawn as a solid line it is not.
+			check("and a double column rule is not drawn yet",
+				paged(mc("column-count:2;column-gap:20px;column-rule:6px double #000", mi+mi)),
+				"F0,0 F7040,0")
+			check("and a zero column-rule-width draws none",
+				paged(mc("column-count:2;column-gap:20px;column-rule:0 solid #000", mi+mi)),
+				"F0,0 F7040,0")
+			// RTL MIRRORS THE RULES WITH THE COLUMNS (D1007): column one is the
+			// right-hand 60px at 140px, column two at 70px, and the one rule
+			// between them is at 135px -- where the ltr twin's is at 65px.
+			check("and an rtl container's rules mirror with its columns",
+				paged(`<div style="direction:rtl;width:200px;column-count:3;column-gap:10px;column-rule:2px solid #000">`+mi+mi+`</div>`),
+				"F8576,0 F8960,0 F4480,0")
+			// THE RULE'S HEIGHT IS THE FRAGMENT'S CONTENT HEIGHT, each fragment
+			// its own: six children fill page one's 100px columns, and page
+			// two's last two are balanced to 40px. `R x,y,w,h` per fill.
+			rects := func(body string) string {
+				d := g.Expand(`<html><head><style>` + fontCSS +
+					`body{margin:0;display:contents}div{margin:0}` +
+					`</style></head><body>` + body + `</body></html>`)
+				d.Resolve(g)
+				pr := g.Project(d, nomeapi.Medium{
+					Inline: 40800, FirstRoom: 6400, NextRoom: 6400,
+					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+				})
+				var pages []string
+				for pg := int32(0); pg < pr.Pages(); pg++ {
+					tape := port.NewCells()
+					pr.DisplayList(g, d, pg, tape)
+					var ops []string
+					for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+						if displaylist.DlOp(tape, at) == displaylist.DlFill() {
+							pa := displaylist.DlFillPathAt(tape, at)
+							x, y := port.CellsAt(tape, pa+2), port.CellsAt(tape, pa+3)
+							ops = append(ops, fmt.Sprint("R", x, ",", y, ",",
+								port.CellsAt(tape, pa+6)-x, ",", port.CellsAt(tape, pa+7)-y))
+						}
+					}
+					pages = append(pages, strings.Join(ops, " "))
+				}
+				return strings.Join(pages, " | ")
+			}
+			check("and a page-broken multicol container has a rule per fragment, at that fragment's height",
+				rects(mc("column-count:2"+rule, mi4+mi+mi)),
+				"R6336,0,128,6400 R0,0,5760,2560 R0,2560,5760,2560 R7040,0,5760,2560 R7040,2560,5760,2560"+
+					" | R6336,0,128,2560 R0,0,5760,2560 R7040,0,5760,2560")
+			// AND FROM THE CONTENT EDGE: 10px of padding moves the rule 10px
+			// right and 10px down, and it is the content box's 40px tall.
+			check("and a rule runs between the container's content edges",
+				rects(mc("column-count:2;padding:10px"+rule, mi+mi)),
+				"R6976,640,128,2560 R640,640,5760,2560 R7680,640,5760,2560")
 			// --- P3.1 (D1005's gap, closed here): TEXT IN AN ANONYMOUS BLOCK IS
 			// LAID OUT AND DRAWN. `bt-build` wraps a run of inline siblings
 			// beside a block one in an anonymous block (CSS 2.1 §9.2.1.1), and

@@ -1057,7 +1057,7 @@ func BlInlineOffset(model *port.Cells, box int32, avail int32, flip int32) int32
 	return sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmUsedInline(model, box, avail), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), adjust, which)
 }
 
-func blContentAvail(model *port.Cells, box int32, isize int32) int32 {
+func BlContentAvail(model *port.Cells, box int32, isize int32) int32 {
 	// What a box offers its children on the inline axis: its own used
 	// inline size less its inline edges -- the content box.
 	return lu.LuSub(lu.LuSub(isize, lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())))
@@ -1280,7 +1280,7 @@ func BlEdgeStart(model *port.Cells, brk *port.Cells, box int32, resumed int32) i
 	return 0
 }
 
-func blEdgeEnd(model *port.Cells, brk *port.Cells, box int32, stopped int32) int32 {
+func BlEdgeEnd(model *port.Cells, brk *port.Cells, box int32, stopped int32) int32 {
 	// And the block-end border and padding, which a fragment that did
 	// not finish the box does not have unless the box is cloned.
 	var edge int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()))
@@ -2199,7 +2199,7 @@ func blPendPara(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	var qin int32 = blKidInline(model, para, pavail, BlFlip(facts, box, para))
 	var bmark int32 = port.CellsLen(kidbuf)
 	var psize int32 = BlInlineSize(model, para, pavail, dir)
-	var cavail int32 = blContentAvail(model, para, psize)
+	var cavail int32 = BlContentAvail(model, para, psize)
 	var total int32 = BlLineCount(lines, para)
 	var koff int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, para, pavail, BlFlip(facts, box, para))
 	var at int32 = bmark
@@ -2354,7 +2354,7 @@ func blFlexCrossCands(cands *port.Cells, frags *port.Cells, kidbuf *port.Cells, 
 
 func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32, reverse int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
-	var inner int32 = blContentAvail(model, box, isize)
+	var inner int32 = BlContentAvail(model, box, isize)
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var kmark int32 = port.CellsLen(kidbuf)
 	var gap int32 = BmAt(model, box, BmColGap())
@@ -2651,7 +2651,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		}
 	}
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
-	var ebe int32 = blEdgeEnd(model, brk, box, lout)
+	var ebe int32 = BlEdgeEnd(model, brk, box, lout)
 	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, linked, fragment.FrNoBaseline(), fragment.FrNoBaseline(), lout)
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
 	return frag
@@ -2877,7 +2877,7 @@ func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *
 
 func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, mode int32, dir int32, reverse int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
-	var inner int32 = blContentAvail(model, box, isize)
+	var inner int32 = BlContentAvail(model, box, isize)
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var kmark int32 = port.CellsLen(kidbuf)
 	var gap int32 = BmAt(model, box, BmColGap())
@@ -3171,7 +3171,7 @@ func blGridRowCollapsed(model *port.Cells, gtab int32, gexp int32, row int32) in
 
 func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
-	var inner int32 = blContentAvail(model, box, isize)
+	var inner int32 = BlContentAvail(model, box, isize)
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var kmark int32 = port.CellsLen(kidbuf)
 	var rgap int32 = BmAt(model, box, BmCrossGap())
@@ -3563,7 +3563,7 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 		}
 	}
 	var span int32 = blFlush(links, kidbuf, ibase, frags, facts, box, isize)
-	var ebe int32 = blEdgeEnd(model, brk, box, out)
+	var ebe int32 = BlEdgeEnd(model, brk, box, out)
 	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, linked, fragment.FrNoBaseline(), fragment.FrNoBaseline(), out)
 	port.CellsDrop(kidbuf, kmark)
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
@@ -3572,7 +3572,7 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 
 func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32, kind int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
-	var inner int32 = blContentAvail(model, box, isize)
+	var inner int32 = BlContentAvail(model, box, isize)
 	var ncol int32 = BlMcColumns(model, box, inner)
 	var colw int32 = BlMcWidth(model, box, inner)
 	var gap int32 = lu.LuClamp(BmAt(model, box, BmMcGap()))
@@ -3881,7 +3881,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		port.CellsDrop(kidbuf, dbase)
 	}
 	var span int32 = blFlush(links, kidbuf, ibase, frags, facts, box, isize)
-	var ebe int32 = blEdgeEnd(model, brk, box, out)
+	var ebe int32 = BlEdgeEnd(model, brk, box, out)
 	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, count, fragment.FrNoBaseline(), fragment.FrNoBaseline(), out)
 	port.CellsDrop(kidbuf, kmark)
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
@@ -3956,7 +3956,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	if k > 0 {
 		if BlLineCount(lines, box) == 0 {
 			if pageroom != lu.LuNone() {
-				var pavail int32 = blContentAvail(model, box, isize)
+				var pavail int32 = BlContentAvail(model, box, isize)
 				var pend int32 = k
 				var pj int32 = 0
 				if pend > n {
@@ -4019,7 +4019,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 			k = n
 		} else if boxtree.BxAt(boxes, kid, boxtree.BfOuter()) != display.OtInline() {
 			if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
-				var innerAvail int32 = blContentAvail(model, box, isize)
+				var innerAvail int32 = BlContentAvail(model, box, isize)
 				var fmark int32 = port.CellsLen(frags)
 				var rmark int32 = port.CellsLen(results)
 				var lmark int32 = port.CellsLen(links)
@@ -4218,7 +4218,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 				}
 				prev = kid
 			} else if BmAt(model, kid, BmFloat()) != 0 {
-				var favail int32 = blContentAvail(model, box, isize)
+				var favail int32 = BlContentAvail(model, box, isize)
 				var ftop int32 = content
 				if escaping == 0 {
 					ftop = lu.LuAdd(content, strut.StValue(struts, inner))
@@ -4254,7 +4254,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	}
 	if BlLineCount(lines, box) > 0 {
 		var qtotal int32 = BlLineCount(lines, box)
-		var qavail int32 = blContentAvail(model, box, isize)
+		var qavail int32 = BlContentAvail(model, box, isize)
 		var qfrom int32 = BlResume(tokens, box)
 		var qcount int32 = 0
 		if paralines < 0 {
@@ -4288,7 +4288,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 		}
 	}
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
-	var endEdge int32 = blPendEdge(boxes, lines, tokens, box, blEdgeEnd(model, brk, box, stopped))
+	var endEdge int32 = blPendEdge(boxes, lines, tokens, box, BlEdgeEnd(model, brk, box, stopped))
 	var rawSize int32 = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines)
 	var bsize int32 = blContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ/5)
 	var through int32 = adjoin.AjThrough(boxes, kids, facts, box)

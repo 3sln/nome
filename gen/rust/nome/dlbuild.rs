@@ -76,9 +76,12 @@ pub fn bg_colour(colours: &mut crate::port::Cells, r#box: i32) -> i32 {
     return crate::port::cells_at(colours, at);
 }
 pub fn bs_stride() -> i32 {
-    return 16;
+    return 20;
 }
 pub fn bs_side_stride() -> i32 {
+    return 4;
+}
+pub fn bs_rule() -> i32 {
     return 4;
 }
 pub(crate) fn bs_cell(borders: &mut crate::port::Cells, r#box: i32, side: i32, field: i32, absent: i32) -> i32 {
@@ -91,7 +94,7 @@ pub(crate) fn bs_cell(borders: &mut crate::port::Cells, r#box: i32, side: i32, f
     if side < 0 {
         return absent;
     }
-    if side >= bd_sides() {
+    if side > bs_rule() {
         return absent;
     }
     let at: i32 = ((r#box * bs_stride()) + (side * bs_side_stride())) + field;
@@ -1243,6 +1246,34 @@ pub(crate) fn db_bands(borders: &mut crate::port::Cells, radii: &mut crate::port
     }
     return wrote;
 }
+pub(crate) fn db_rules(borders: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, mut path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // Placement `p`'s column rules, one solid fill each, centred on
+    // the middles its window row holds. Answers how many it wrote.
+    let count: i32 = rd_lw_at(windows, p, rd_lw_rules());
+    let width: i32 = bs_width(borders, r#box, bs_rule());
+    let mut i: i32 = 0;
+    if count <= 0 {
+        return 0;
+    }
+    if bs_style(borders, r#box, bs_rule()) != bd_solid() {
+        return 0;
+    }
+    if bs_paints(borders, r#box, bs_rule()) == 0 {
+        return 0;
+    }
+    let x0: i32 = (x + rd_lw_at(windows, p, rd_lw_rule_x())) - (width / 2);
+    let step: i32 = rd_lw_at(windows, p, rd_lw_rule_step());
+    let top: i32 = y + rd_lw_at(windows, p, rd_lw_rule_y());
+    let tall: i32 = rd_lw_at(windows, p, rd_lw_rule_h());
+    let space: i32 = bs_space(borders, r#box, bs_rule());
+    let colour: i32 = bs_colour(borders, r#box, bs_rule());
+    while i < count {
+        db_rect(path, x0 + (i * step), top, width, tall);
+        dl_put_fill(tape, ra_nonzero(), space, colour, path);
+        i += 1;
+    }
+    return count;
+}
 pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One page's display list, in PAINT ORDER. Answers how many
     // commands it wrote.
@@ -1295,7 +1326,8 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
                 }
                 if phase == pa_border() {
                     let n: i32 = db_bands(borders, radii, r#box, x, y, w, h, path, quad, tape);
-                    wrote += n;
+                    let nr: i32 = db_rules(borders, windows, p, r#box, x, y, path, tape);
+                    wrote = (wrote + n) + nr;
                 }
                 if phase == pa_bg_image() {
                     let t: i32 = db_lattice(lattice, colours, borders, radii, r#box, x, y, w, h, path, quad, tape);
@@ -1353,8 +1385,21 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_drop(colours, 0);
     crate::port::cells_drop(borders, 0);
     crate::port::cells_drop(texts, 0);
-    // NO WINDOWS (D987): no paragraph here broke.
+    // NO LINE WINDOWS (D987): no paragraph here broke. BUT BOX 0 IS A
+    // MULTICOL CONTAINER WITH TWO COLUMN RULES (D1012), so `db-rules`
+    // is one of the branches this probe walks: placement 0's row,
+    // rule middles at 1000 and 3000, 64 down and 1500 tall.
     crate::port::cells_drop(windows, 0);
+    crate::port::cells_push(windows, 0);
+    crate::port::cells_push(windows, -1);
+    crate::port::cells_push(windows, 0);
+    crate::port::cells_push(windows, 0);
+    crate::port::cells_push(windows, 0);
+    crate::port::cells_push(windows, 2);
+    crate::port::cells_push(windows, 1000);
+    crate::port::cells_push(windows, 2000);
+    crate::port::cells_push(windows, 64);
+    crate::port::cells_push(windows, 1500);
     crate::port::cells_drop(runs, 0);
     crate::port::cells_drop(images, 0);
     crate::port::cells_drop(lattice, 0);
@@ -1461,6 +1506,11 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
         crate::port::cells_push(borders, 4096 + side);
         side += 1;
     }
+    // and box 0's fifth side, its 3-wide solid column rule (D1012).
+    crate::port::cells_push(borders, 192);
+    crate::port::cells_push(borders, bd_solid());
+    crate::port::cells_push(borders, 1);
+    crate::port::cells_push(borders, 8191);
     crate::port::cells_push(borders, 96);
     crate::port::cells_push(borders, bd_solid());
     crate::port::cells_push(borders, 1);
@@ -1477,6 +1527,10 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_push(borders, bd_solid());
     crate::port::cells_push(borders, 1);
     crate::port::cells_push(borders, 255);
+    crate::port::cells_push(borders, 0);
+    crate::port::cells_push(borders, bd_none());
+    crate::port::cells_push(borders, bg_none());
+    crate::port::cells_push(borders, 0);
     // AND THE TEXT: box 0 has two lines of two glyphs, box 1 has none,
     // and box 2 has one line that is EMPTY -- a line of nothing but
     // spaces, which is a real line with no marks on it and writes no
