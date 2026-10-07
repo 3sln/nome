@@ -1775,6 +1775,32 @@
             (set take (- take 1)))))
     (return fits)))
 
+(defn ^I32 bl-illegal-within [^Cells frags ^Cells brk ^Cells lines
+                             ^Cells tokens ^I32 from ^I32 to ^I32 kind]
+  (comment "Whether any paragraph among fragment rows `from` to `to` -- a")
+  (comment "child's whole subtree, its own row last -- stopped at a line its")
+  (comment "orphans and widows refuse. `bl-lines-take` breaks there anyway")
+  (comment "where nothing is legal, its LAST RESORT, which is right only where")
+  (comment "no earlier break exists: a paragraph at the top of every box")
+  (comment "around it. The first box up that has something before the child")
+  (comment "has the earlier break -- the class A one before the child -- and")
+  (comment "css-break-3 §4.4 takes it: the child moves whole (D1017).")
+  (let [^:mut ^I32 r from]
+    (while (<= r to)
+      (do (let [^I32 rb (fr-at frags r (ff-box))
+                ^I32 rs (fr-at frags r (ff-break))
+                ^I32 rtotal (bl-line-count lines rb)]
+            (if (> rtotal 0)
+              (if (>= rs 0)
+                (if (< rs rtotal)
+                  (let [^I32 rfrom (bl-resume tokens rb)]
+                    (if (== (bl-lines-legal brk rb (- rs rfrom) rfrom rtotal
+                                            kind 0)
+                            (bk-no))
+                      (return 1)))))))
+          (set r (+ r 1))))
+    (return 0)))
+
 (defn ^I32 bl-capped [^I32 upto ^I32 k ^I32 attached]
   (comment "Whether the walk ends here because a SECOND PASS was told to end")
   (comment "it here. `upto` is a child index the first pass chose by")
@@ -4583,6 +4609,7 @@
                         ^I32 lmark (cells-len links)
                         ^I32 bmark (cells-len kidbuf)
                         ^I32 qmark (cells-len flts)
+                        ^:mut ^I32 illegal 0
                         ^I32 qin (bl-kid-inline model kid inner-avail (bl-flip facts box kid))
                         ^:mut ^I32 qtop (bl-not-above
                                           (bl-top-of struts inner content
@@ -4896,9 +4923,24 @@
                                                             (ff-break)))
                                           1)
                                     (set pending 1)
-                                    (set broke 1))))))))
-                      (if (== (bl-defer struts inner kidroom content escaping
-                                        cleared kstart ksize attached broke) 1)
+                                    (set broke 1)))
+                                (comment "A LAST-RESORT BREAK BELOW A CHILD")
+                                (comment "THAT HAS SOMETHING BEFORE IT: the")
+                                (comment "break before it is legal, so the")
+                                (comment "child goes whole (D1017).")
+                                (if (== broke 1)
+                                  (if (> attached 0)
+                                    (if (== (bl-illegal-within
+                                              frags brk lines tokens
+                                              (quot fmark (fr-stride))
+                                              kidfrag kind)
+                                            1)
+                                      (do (set broke 0)
+                                          (set illegal 1))))))))))
+                      (if (>= (+ illegal
+                                 (bl-defer struts inner kidroom content escaping
+                                           cleared kstart ksize attached broke))
+                              1)
                         (do (cells-drop frags fmark)
                             (cells-drop results rmark)
                             (cells-drop links lmark)

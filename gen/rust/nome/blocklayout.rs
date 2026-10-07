@@ -1466,6 +1466,34 @@ pub fn bl_lines_take(brk: &mut crate::port::Cells, lines: &mut crate::port::Cell
     }
     return fits;
 }
+pub(crate) fn bl_illegal_within(frags: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, from: i32, to: i32, kind: i32) -> i32 {
+    // Whether any paragraph among fragment rows `from` to `to` -- a
+    // child's whole subtree, its own row last -- stopped at a line its
+    // orphans and widows refuse. `bl-lines-take` breaks there anyway
+    // where nothing is legal, its LAST RESORT, which is right only where
+    // no earlier break exists: a paragraph at the top of every box
+    // around it. The first box up that has something before the child
+    // has the earlier break -- the class A one before the child -- and
+    // css-break-3 §4.4 takes it: the child moves whole (D1017).
+    let mut r: i32 = from;
+    while r <= to {
+        let rb: i32 = fr_at(frags, r, ff_box());
+        let rs: i32 = fr_at(frags, r, ff_break());
+        let rtotal: i32 = bl_line_count(lines, rb);
+        if rtotal > 0 {
+            if rs >= 0 {
+                if rs < rtotal {
+                    let rfrom: i32 = bl_resume(tokens, rb);
+                    if bl_lines_legal(brk, rb, rs - rfrom, rfrom, rtotal, kind, 0) == bk_no() {
+                        return 1;
+                    }
+                }
+            }
+        }
+        r += 1;
+    }
+    return 0;
+}
 pub(crate) fn bl_capped(upto: i32, k: i32, attached: i32) -> i32 {
     // Whether the walk ends here because a SECOND PASS was told to end
     // it here. `upto` is a child index the first pass chose by
@@ -3988,6 +4016,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                 let lmark: i32 = crate::port::cells_len(links);
                 let bmark: i32 = crate::port::cells_len(kidbuf);
                 let qmark: i32 = crate::port::cells_len(flts);
+                let mut illegal: i32 = 0;
                 let qin: i32 = bl_kid_inline(model, kid, inner_avail, bl_flip(facts, r#box, kid));
                 let mut qtop: i32 = bl_not_above(bl_top_of(struts, inner, content, escaping, 0, bl_after_break(bl_margin(bm_at(model, kid, bm_margin_block_start())), resumed, attached, bl_forced(brk, r#box, prev, kid, kind))), resumed);
                 let mut kidfrag: i32 = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, lu_none(), -1, kind, mode, dir, qin, qtop);
@@ -4105,9 +4134,21 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                                 broke = 1;
                             }
                         }
+                        // A LAST-RESORT BREAK BELOW A CHILD
+                        // THAT HAS SOMETHING BEFORE IT: the
+                        // break before it is legal, so the
+                        // child goes whole (D1017).
+                        if broke == 1 {
+                            if attached > 0 {
+                                if bl_illegal_within(frags, brk, lines, tokens, fmark / fr_stride(), kidfrag, kind) == 1 {
+                                    broke = 0;
+                                    illegal = 1;
+                                }
+                            }
+                        }
                     }
                 }
-                if bl_defer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached, broke) == 1 {
+                if (illegal + bl_defer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached, broke)) >= 1 {
                     crate::port::cells_drop(frags, fmark);
                     crate::port::cells_drop(results, rmark);
                     crate::port::cells_drop(links, lmark);

@@ -7660,12 +7660,15 @@ func main() {
 				paged(mc("column-count:2"+mtx, `<div><span style="float:left;width:20px;height:40px;background-color:#00ff00"></span>`+
 					strings.TrimSpace(strings.Repeat("aaaaaaaa ", 6))+`</div>`)),
 				"F0,0 G1280,995 G1280,2275 G0,3555 G6400,995 G6400,2275 G6400,3555")
-			// AND BALANCED, a float in the middle of column one: three lines,
-			// the float at 60px, and the next paragraph's first two lines
-			// beside it.
+			// AND BALANCED, a float between two paragraphs: three lines fill
+			// a 60px column one, the float goes to column two's top and the
+			// next paragraph's first two lines wrap it there. It was 100px
+			// columns with the float under the first paragraph and the second
+			// split two and ONE, a widow the balancing search had to accept
+			// because the walk broke there anyway (D1017).
 			check("and a float between two paragraphs in balanced columns",
 				paged(mc("column-count:2"+mtx, mp(3, "")+mfl("20px", "40px")+mp(3, ""))),
-				"F0,3840 G0,995 G0,2275 G0,3555 G1280,4835 G1280,6115 G6400,995")
+				"F6400,0 G0,995 G0,2275 G0,3555 G7680,995 G7680,2275 G6400,3555")
 			// A FLOAT TOO TALL FOR THE REST OF COLUMN ONE goes to column two's
 			// top (60px columns; at 40px it would end at 80px), the paragraph
 			// after it staying behind unnarrowed and its lines in column two
@@ -7686,15 +7689,15 @@ func main() {
 			check("and a later float follows a float deferred to the next column",
 				paged(mc("column-count:2;column-fill:auto;height:60px"+mtx, mp(2, "")+mfl("20px", "40px")+mfl("20px", "10px")+mp(1, ""))),
 				"F6400,0 F7680,0 G0,995 G0,2275 G0,3555")
-			// BALANCED WITH A DEFERRED FLOAT: 60px columns would leave one
-			// orphan line of the second paragraph in column one, so the search
-			// settles at 80px, both paragraphs in column one and the 60px float
-			// at column two's top -- and the second paragraph, in column one,
-			// is not narrowed by a float in column two. It was lost
-			// (`G0,995 G0,2275 G0,3555 G0,4835`).
+			// BALANCED WITH A DEFERRED FLOAT: at 60px the 60px float goes to
+			// column two's top, and the second paragraph -- one line of room
+			// left in column one, which its orphans refuse -- goes after it
+			// WHOLE and wraps it (D1017; it settled at 80px before, both
+			// paragraphs in column one, because the walk broke the second one
+			// line and one). It was lost (`G0,995 G0,2275 G0,3555 G0,4835`).
 			check("and balanced columns keep a float that moves to column two",
 				paged(mc("column-count:2"+mtx, mp(2, "")+mfl("20px", "60px")+mp(2, ""))),
-				"F6400,0 G0,995 G0,2275 G0,3555 G0,4835")
+				"F6400,0 G0,995 G0,2275 G7680,995 G7680,2275")
 			// A FLOAT TALLER THAN A COLUMN stays where it is and overflows it
 			// (D986's taller-than-a-page rule, a column for a page): 80px in
 			// 60px columns, at 40px in column one. Only the line beside it
@@ -7720,9 +7723,47 @@ func main() {
 			// wraps a float deferred there (bands are read placement by
 			// placement now, not at the first only). It was `F0,0 G0,995`.
 			// The first three rows here, and the rtl row, passed before too.
+			// `orphans: 1; widows: 1` lets it split one and one (D1017).
 			check("and a paragraph continued on the next page wraps a float deferred there",
-				paged(`<div style="width:100px`+mtx+`"><div style="height:40px"></div>`+mp(2, "")+mfl("20px", "40px")+mp(2, "")+`</div>`),
+				paged(`<div style="width:100px`+mtx+`"><div style="height:40px"></div>`+mp(2, "")+mfl("20px", "40px")+mp(2, "orphans:1;widows:1")+`</div>`),
 				"G0,3555 G0,4835 G0,6115 | F0,0 G1280,995")
+			// --- ORPHANS AND WIDOWS WHERE THE ROOM IS SHORT (D1017). A
+			// paragraph with no legal break in the room left moves WHOLE when
+			// something precedes it -- the break before it is legal -- rather
+			// than taking `bl-lines-take`'s last resort, which is right only
+			// at a fragmentainer's top. 100px pages, 20px lines; every one of
+			// these split one and one, one and two, or two and one before.
+			ow := func(spacer string, n int) string {
+				return `<div style="width:100px` + mtx + `"><div style="height:` + spacer + `"></div>` + mp(n, "") + `</div>`
+			}
+			check("a two-line paragraph with room for one line moves whole to the next page",
+				paged(ow("80px", 2)), " | G0,995 G0,2275")
+			check("and inside a block, the block moves whole with it",
+				paged(`<div style="width:100px`+mtx+`"><div style="height:80px"></div><div>`+mp(2, "")+`</div></div>`),
+				" | G0,995 G0,2275")
+			check("and a three-line paragraph with room for one moves whole",
+				paged(ow("80px", 3)), " | G0,995 G0,2275 G0,3555")
+			check("and a three-line paragraph with room for two moves whole (two and one leaves a widow)",
+				paged(ow("60px", 3)), " | G0,995 G0,2275 G0,3555")
+			check("and a four-line paragraph with room for one moves whole",
+				paged(ow("80px", 4)), " | G0,995 G0,2275 G0,3555 G0,4835")
+			check("and a four-line paragraph with room for three splits two and two (the control)",
+				paged(ow("40px", 4)), "G0,3555 G0,4835 | G0,995 G0,2275")
+			check("and orphans: 1 and widows: 1 let it split one and one (the control)",
+				paged(`<div style="width:100px`+mtx+`"><div style="height:80px"></div>`+mp(2, "orphans:1;widows:1")+`</div>`),
+				"G0,6115 | G0,995")
+			check("and a paragraph at a page's top with no legal break still breaks (the last resort)",
+				paged(`<div style="width:100px`+mtx+`">`+mp(7, "orphans:6")+`</div>`),
+				"G0,995 G0,2275 G0,3555 G0,4835 G0,6115 | G0,995 G0,2275")
+			check("and with column-fill: auto a two-line paragraph moves whole to column two",
+				paged(mc("column-count:2;column-fill:auto;height:80px"+mtx, `<div style="height:60px"></div>`+mp(2, ""))),
+				"G6400,995 G6400,2275")
+			check("and with column-fill: auto a three-line paragraph moves whole to column two",
+				paged(mc("column-count:2;column-fill:auto;height:80px"+mtx, `<div style="height:60px"></div>`+mp(3, ""))),
+				"G6400,995 G6400,2275 G6400,3555")
+			check("and balanced, a paragraph after a 60px block goes whole to column two at 60px",
+				paged(mc("column-count:2"+mtx, `<div style="height:60px;background-color:#00ff00"></div>`+mp(2, ""))),
+				"F0,0 G6400,995 G6400,2275")
 			// --- TEXT DIRECTLY IN A MULTICOL CONTAINER (D1016) is a paragraph
 			// child of it -- an anonymous block -- and breaks across the columns
 			// like one. Six lines balance three a column; it was three
@@ -7744,10 +7785,12 @@ func main() {
 				"F0,0 G1280,995 G1280,2275 G0,3555 G6400,995 G6400,2275 G6400,3555")
 			// MIXED WITH A BLOCK CHILD: the runs either side were anonymous
 			// blocks already (D1006) and split the same way -- the control.
-			// Box order paints the block first.
+			// Box order paints the block first. The second run's two lines
+			// stay together in column two (one and one was an orphan and a
+			// widow, D1017).
 			check("and bare text beside a block child splits as anonymous blocks",
 				paged(mc("column-count:2"+mtx, `aaaaaaaa aaaaaaaa`+mi+`aaaaaaaa aaaaaaaa`)),
-				"F0,2560 G0,995 G0,2275 G0,6115 G6400,995")
+				"F0,2560 G0,995 G0,2275 G6400,995 G6400,2275")
 			// --- P3.1 (D1005's gap, closed here): TEXT IN AN ANONYMOUS BLOCK IS
 			// LAID OUT AND DRAWN. `bt-build` wraps a run of inline siblings
 			// beside a block one in an anonymous block (CSS 2.1 §9.2.1.1), and

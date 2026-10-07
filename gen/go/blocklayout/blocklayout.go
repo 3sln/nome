@@ -1620,6 +1620,35 @@ func BlLinesTake(brk *port.Cells, lines *port.Cells, heights *port.Cells, box in
 	return fits
 }
 
+func blIllegalWithin(frags *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, from int32, to int32, kind int32) int32 {
+	// Whether any paragraph among fragment rows `from` to `to` -- a
+	// child's whole subtree, its own row last -- stopped at a line its
+	// orphans and widows refuse. `bl-lines-take` breaks there anyway
+	// where nothing is legal, its LAST RESORT, which is right only where
+	// no earlier break exists: a paragraph at the top of every box
+	// around it. The first box up that has something before the child
+	// has the earlier break -- the class A one before the child -- and
+	// css-break-3 §4.4 takes it: the child moves whole (D1017).
+	var r int32 = from
+	for r <= to {
+		var rb int32 = fragment.FrAt(frags, r, fragment.FfBox())
+		var rs int32 = fragment.FrAt(frags, r, fragment.FfBreak())
+		var rtotal int32 = BlLineCount(lines, rb)
+		if rtotal > 0 {
+			if rs >= 0 {
+				if rs < rtotal {
+					var rfrom int32 = BlResume(tokens, rb)
+					if BlLinesLegal(brk, rb, rs-rfrom, rfrom, rtotal, kind, 0) == breaks.BkNo() {
+						return 1
+					}
+				}
+			}
+		}
+		r += 1
+	}
+	return 0
+}
+
 func blCapped(upto int32, k int32, attached int32) int32 {
 	// Whether the walk ends here because a SECOND PASS was told to end
 	// it here. `upto` is a child index the first pass chose by
@@ -4210,6 +4239,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 				var lmark int32 = port.CellsLen(links)
 				var bmark int32 = port.CellsLen(kidbuf)
 				var qmark int32 = port.CellsLen(flts)
+				var illegal int32 = 0
 				var qin int32 = blKidInline(model, kid, innerAvail, BlFlip(facts, box, kid))
 				var qtop int32 = BlNotAbove(blTopOf(struts, inner, content, escaping, 0, BlAfterBreak(BlMargin(BmAt(model, kid, BmMarginBlockStart())), resumed, attached, BlForced(brk, box, prev, kid, kind))), resumed)
 				var kidfrag int32 = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), -1, kind, mode, dir, qin, qtop)
@@ -4327,9 +4357,21 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 								broke = 1
 							}
 						}
+						// A LAST-RESORT BREAK BELOW A CHILD
+						// THAT HAS SOMETHING BEFORE IT: the
+						// break before it is legal, so the
+						// child goes whole (D1017).
+						if broke == 1 {
+							if attached > 0 {
+								if blIllegalWithin(frags, brk, lines, tokens, fmark/fragment.FrStride(), kidfrag, kind) == 1 {
+									broke = 0
+									illegal = 1
+								}
+							}
+						}
 					}
 				}
-				if blDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached, broke) == 1 {
+				if (illegal + blDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached, broke)) >= 1 {
 					port.CellsDrop(frags, fmark)
 					port.CellsDrop(results, rmark)
 					port.CellsDrop(links, lmark)

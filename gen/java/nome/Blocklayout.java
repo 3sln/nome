@@ -1452,6 +1452,34 @@ public final class Blocklayout {
         }
         return fits;
     }
+    public static int blIllegalWithin(nome.Port.Cells frags, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, int from, int to, int kind) {
+        // Whether any paragraph among fragment rows `from` to `to` -- a
+        // child's whole subtree, its own row last -- stopped at a line its
+        // orphans and widows refuse. `bl-lines-take` breaks there anyway
+        // where nothing is legal, its LAST RESORT, which is right only where
+        // no earlier break exists: a paragraph at the top of every box
+        // around it. The first box up that has something before the child
+        // has the earlier break -- the class A one before the child -- and
+        // css-break-3 §4.4 takes it: the child moves whole (D1017).
+        int r = from;
+        while (r <= to) {
+            int rb = Fragment.frAt(frags, r, Fragment.ffBox());
+            int rs = Fragment.frAt(frags, r, Fragment.ffBreak());
+            int rtotal = blLineCount(lines, rb);
+            if (rtotal > 0) {
+                if (rs >= 0) {
+                    if (rs < rtotal) {
+                        int rfrom = blResume(tokens, rb);
+                        if (blLinesLegal(brk, rb, rs - rfrom, rfrom, rtotal, kind, 0) == Breaks.bkNo()) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            r += 1;
+        }
+        return 0;
+    }
     public static int blCapped(int upto, int k, int attached) {
         // Whether the walk ends here because a SECOND PASS was told to end
         // it here. `upto` is a child index the first pass chose by
@@ -3974,6 +4002,7 @@ public final class Blocklayout {
                     int lmark = nome.Port.cellsLen(links);
                     int bmark = nome.Port.cellsLen(kidbuf);
                     int qmark = nome.Port.cellsLen(flts);
+                    int illegal = 0;
                     int qin = blKidInline(model, kid, innerAvail, blFlip(facts, box, kid));
                     int qtop = blNotAbove(blTopOf(struts, inner, content, escaping, 0, blAfterBreak(blMargin(bmAt(model, kid, bmMarginBlockStart())), resumed, attached, blForced(brk, box, prev, kid, kind))), resumed);
                     int kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, Lu.luNone(), -1, kind, mode, dir, qin, qtop);
@@ -4091,9 +4120,21 @@ public final class Blocklayout {
                                     broke = 1;
                                 }
                             }
+                            // A LAST-RESORT BREAK BELOW A CHILD
+                            // THAT HAS SOMETHING BEFORE IT: the
+                            // break before it is legal, so the
+                            // child goes whole (D1017).
+                            if (broke == 1) {
+                                if (attached > 0) {
+                                    if (blIllegalWithin(frags, brk, lines, tokens, fmark / Fragment.frStride(), kidfrag, kind) == 1) {
+                                        broke = 0;
+                                        illegal = 1;
+                                    }
+                                }
+                            }
                         }
                     }
-                    if (blDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached, broke) == 1) {
+                    if ((illegal + blDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached, broke)) >= 1) {
                         nome.Port.cellsDrop(frags, fmark);
                         nome.Port.cellsDrop(results, rmark);
                         nome.Port.cellsDrop(links, lmark);
