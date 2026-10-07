@@ -7561,6 +7561,86 @@ func main() {
 			check("and a rule runs between the container's content edges",
 				rects(mc("column-count:2;padding:10px"+rule, mi+mi)),
 				"R6976,640,128,2560 R640,640,5760,2560 R7680,640,5760,2560")
+			// --- PARAGRAPHS SPLIT ACROSS COLUMNS (D1013). A column is a
+			// fragmentainer: the container's block walk runs once per column,
+			// and a paragraph breaks between two lines at a column's foot as it
+			// does at a page's. `mp(n)` is n lines of 20px in a 100px column
+			// (each 64px word on a line of its own). orphans and widows are 2,
+			// their initial values. Before this every paragraph here was ONE
+			// atomic block in column one, overflowing it (six lines:
+			// `G0,995 G0,2275 G0,3555 G0,4835 G0,6115 G0,7395`).
+			mtx := ";font:16px A;line-height:20px"
+			mp := func(n int, style string) string {
+				return `<div style="` + style + `">` + strings.TrimSpace(strings.Repeat("aaaaaaaa ", n)) + `</div>`
+			}
+			check("a six-line paragraph in two balanced columns is three lines a column",
+				paged(mc("column-count:2"+mtx, mp(6, ""))),
+				"G0,995 G0,2275 G0,3555 G6400,995 G6400,2275 G6400,3555")
+			// AND EACH PIECE IS ITS OWN LINES TALL: before the last column's
+			// resumed paragraph took only its own lines with no room, its
+			// background was the whole paragraph's 120px.
+			check("and each column's piece of the paragraph is only its own lines tall",
+				rects(mc("column-count:2"+mtx, mp(6, "background-color:#0000ff"))),
+				"R0,0,6400,3840 R6400,0,6400,3840")
+			check("and five lines balance three and two",
+				paged(mc("column-count:2"+mtx, mp(5, ""))),
+				"G0,995 G0,2275 G0,3555 G6400,995 G6400,2275")
+			// AND `widows: 3` MOVES A LINE: three and two would leave two
+			// widows, so the shortest height that fits legally is two and three.
+			check("and widows: 3 moves a line into the second column",
+				paged(mc("column-count:2"+mtx, mp(5, "widows:3"))),
+				"G0,995 G0,2275 G6400,995 G6400,2275 G6400,3555")
+			// AND THREE LINES HAVE NO LEGAL BREAK AT ALL (two and one leaves a
+			// widow, one and two an orphan), so the shortest height that fits
+			// legally is all three in column one.
+			check("and a three-line paragraph with no legal break stays in one column",
+				paged(mc("column-count:2"+mtx, mp(3, ""))),
+				"G0,995 G0,2275 G0,3555")
+			// AND `column-fill: auto` FILLS: 80px of column one is four lines.
+			check("and column-fill: auto fills the first column with lines",
+				paged(mc("column-count:2;column-fill:auto;height:80px"+mtx, mp(6, ""))),
+				"G0,995 G0,2275 G0,3555 G0,4835 G6400,995 G6400,2275")
+			// AND A PARAGRAPH SPANS A PAGE BREAK INSIDE COLUMNS: twelve lines,
+			// five a column on page one (only the last fragment is balanced),
+			// and the last two on page two stay together (one and one would be
+			// an orphan and a widow).
+			check("and a paragraph runs through both columns of a page and on to the next",
+				paged(mc("column-count:2"+mtx, mp(12, ""))),
+				"G0,995 G0,2275 G0,3555 G0,4835 G0,6115 G6400,995 G6400,2275 G6400,3555 G6400,4835 G6400,6115 | G0,995 G0,2275")
+			// AND `break-inside: avoid` KEEPS IT WHOLE: after a 40px block it
+			// goes to column two entire, where it would otherwise split.
+			check("and break-inside: avoid on the paragraph keeps it in one column",
+				paged(mc("column-count:2"+mtx, mi+mp(4, "break-inside:avoid"))),
+				"F0,0 G6400,995 G6400,2275 G6400,3555 G6400,4835")
+			// AND MIXED WITH AN ATOMIC BLOCK: 40px and four lines balance at
+			// 80px, two lines under the block (one would be an orphan) ...
+			check("and a block and a paragraph share the columns, the paragraph split",
+				paged(mc("column-count:2"+mtx, mi+mp(4, ""))),
+				"F0,0 G0,3555 G0,4835 G6400,995 G6400,2275")
+			// ... and with `orphans: 1` one line under it is legal: 60px.
+			check("and orphans: 1 lets one line stay under the block",
+				paged(mc("column-count:2"+mtx, mi+mp(4, "orphans:1"))),
+				"F0,0 G0,3555 G6400,995 G6400,2275 G6400,3555")
+			// AND `break-before: avoid` BETWEEN TWO CHILDREN IS THE BLOCK
+			// WALK'S CLASS A RETREAT: three children balance two and one
+			// (`F0,0 F0,2560 F6400,0`), but the break before the third refuses,
+			// so column one retreats to the first and the other two share
+			// column two at the same 80px.
+			check("and break-before: avoid between two children in a column is honoured",
+				paged(mc("column-count:2", mi+mi+`<div style="height:40px;background-color:#00ff00;break-before:avoid"></div>`)),
+				"F0,0 F6400,0 F6400,2560")
+			// AND IN AN rtl CONTAINER the first column, and the paragraph's first
+			// lines, are on the right.
+			check("and an rtl container's paragraph starts in the right-hand column",
+				paged(`<div style="direction:rtl;width:200px;column-gap:0;column-count:2`+mtx+`">`+mp(6, "direction:ltr")+`</div>`),
+				"G6400,995 G6400,2275 G6400,3555 G0,995 G0,2275 G0,3555")
+			// AND A BLOCK HOLDING THE PARAGRAPH BREAKS INSIDE TOO: 10px of
+			// padding above and below and four lines balance at 50px, the
+			// block's background once a column, its top padding only in the
+			// first (slice).
+			check("and a padded block holding a paragraph breaks across the columns with it",
+				paged(mc("column-count:2"+mtx, `<div style="padding:10px 0;background-color:#0000ff">`+mp(4, "")+`</div>`)),
+				"F0,0 F6400,0 G0,1635 G0,2915 G6400,995 G6400,2275")
 			// --- P3.1 (D1005's gap, closed here): TEXT IN AN ANONYMOUS BLOCK IS
 			// LAID OUT AND DRAWN. `bt-build` wraps a run of inline siblings
 			// beside a block one in an anonymous block (CSS 2.1 §9.2.1.1), and

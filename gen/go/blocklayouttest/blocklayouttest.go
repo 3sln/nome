@@ -2608,3 +2608,18 @@ func TestTheTokenOverlayIsUndone(t *testing.T) {
 	port.AssertEq(t, blocklayout.BlTokenAt(tokens, 1), fragment.FrComplete(), "and every write is undone")
 	port.AssertEq(t, port.CellsLen(tokens), mark, "its pairs dropped")
 }
+
+func TestAMulticolLayoutLeavesTheTokenArenaAsItFoundIt(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	pushMulticol(boxes, facts, model, kids, 6, 2560, 0)
+	var r int32 = layMc(frags, links, results, boxes, kids, facts, model, port.NewCells(), tokens, 6400)
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), 4, "a page of four, as before")
+	port.AssertEq(t, port.CellsLen(tokens), 0, "and the arena is empty again")
+}

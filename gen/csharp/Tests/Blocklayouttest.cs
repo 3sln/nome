@@ -2558,4 +2558,19 @@ public static class Blocklayouttest {
         nome.Port.AssertEq(Blocklayout.BlTokenAt(tokens, 1), Fragment.FrComplete(), "and every write is undone");
         nome.Port.AssertEq(nome.Port.CellsLen(tokens), mark, "its pairs dropped");
     }
+    [Xunit.Fact]
+    public static void TestAMulticolLayoutLeavesTheTokenArenaAsItFoundIt() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        PushMulticol(boxes, facts, model, kids, 6, 2560, 0);
+        int r = LayMc(frags, links, results, boxes, kids, facts, model, nome.Port.NewCells(), tokens, 6400);
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), 4, "a page of four, as before");
+        nome.Port.AssertEq(nome.Port.CellsLen(tokens), 0, "and the arena is empty again");
+    }
 }

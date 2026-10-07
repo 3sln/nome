@@ -823,9 +823,12 @@ This stage owns:
   have more rows than items, so nothing may read a grid's cell as a child
   count (D1000). A wrapping flex row's is a **line index** the same way —
   the first flex line of the next fragment's window (D1002). A **multicol
-  container's** is a child index like a block container's (D1004, D1005): its
-  children are poured into columns as atomic blocks, so a fragment's window is
-  a run of children and the token is the first child of the next one.
+  container's** is a child index like a block container's (D1004, D1005): the
+  child its next fragment starts at, with that child's own cell (a paragraph's
+  line) where its last column stopped inside it (D1014). Within one call the
+  container's columns hand each other the same path through a **token
+  overlay** -- the arena is written and every write undone before the call
+  returns (D1013) -- so the token stays an argument and an answer.
 
   **Immutability is affordable because layout is bottom-up.** A parent's size
   depends on its children's, so every child is complete before its parent
@@ -2047,14 +2050,19 @@ Carried into `ROADMAP.md` rather than guessed at here.
    intermediate one. Needs a decision against observed behaviour with P6.4's
    implementation in hand — and §2.2.1 is written so that the loop's
    correctness does not depend on which is chosen, only its starting point.
-10. ~~**Multicol on the page**~~ — **decided**, D326/D327/D330, landed D1003-D1005 and D1011.
-   A multicol container's in-flow children are poured into its columns as
-   **atomic blocks**: a child never splits across two columns (a paragraph
-   splitting across columns is the next leaf, since a `bl-layout` token is
-   immutable and a paragraph's line breaks are not known until the column
-   width is). The column count and width are css-multicol-1 §3.4's;
+10. ~~**Multicol on the page**~~ — **decided**, D326/D327/D330, landed D1003-D1005, D1011 and D1014.
+   **A column is a fragmentainer filled as a page is** (D1014): the
+   container's in-flow content is laid out column by column by the block walk
+   itself, against a room of the column height, so a paragraph breaks between
+   two lines at a column's end with its `orphans` and `widows` honoured, a
+   block holding paragraphs breaks inside as it would at a page, and a child
+   that cannot break goes to the next column whole or, at a column's top,
+   overflows it. The column count and width are css-multicol-1 §3.4's;
    `column-gap: normal` is **1em**. Balancing (`column-fill: balance`, the
-   initial value) is §13.3's smallest height at which the blocks fit, and only
+   initial value) is §13.3's smallest column height at which the columns take
+   all the content with no column overflowing and no paragraph broken where its
+   orphans or widows refuse -- found by halving the interval, each candidate
+   laid out for real; where no height qualifies, the room's. Only
    the container's **last fragment** is balanced — every earlier one fills its
    page; `column-fill: auto` fills each column in turn up to a definite block
    size. Down a column sibling margins collapse as in a block; a column's
@@ -2073,9 +2081,9 @@ Carried into `ROADMAP.md` rather than guessed at here.
    its room's full height and is not balanced. Forced breaks are honoured
    only where there is a room (a paginated layout), as a block's are.
    `break-inside: avoid` on the container moves it whole rather than
-   breaking it, as for any block; on a child it is a no-op, since a child is
-   atomic in its column anyway. `avoid` values BETWEEN children are not
-   honoured (the column filling knows only forced breaks). A right-to-left
+   breaking it, as for any block; on a child it keeps the child in one
+   column. `avoid` values BETWEEN children are the block walk's class A
+   retreat, as at a page. A right-to-left
    container's columns run from the right (D1007). **Column rules**
    (D1012, css-multicol-1 §4): a `column-rule` is drawn centred in the gap
    between each two adjacent columns that both have content, from the

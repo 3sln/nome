@@ -2567,3 +2567,18 @@ fn test_the_token_overlay_is_undone() {
     crate::port::assert_eq(bl_token_at(tokens, 1), fr_complete(), "and every write is undone");
     crate::port::assert_eq(crate::port::cells_len(tokens), mark, "its pairs dropped");
 }
+#[test]
+fn test_a_multicol_layout_leaves_the_token_arena_as_it_found_it() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_multicol(boxes, facts, model, kids, 6, 2560, 0);
+    let r: i32 = lay_mc(frags, links, results, boxes, kids, facts, model, &mut crate::port::Cells::new(), tokens, 6400);
+    crate::port::assert_eq(fr_at(frags, r, ff_break()), 4, "a page of four, as before");
+    crate::port::assert_eq(crate::port::cells_len(tokens), 0, "and the arena is empty again");
+}

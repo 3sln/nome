@@ -2970,3 +2970,19 @@
       (bl-tok-undo tokens mark)
       (assert-eq (bl-token-at tokens 1) (fr-complete) "and every write is undone")
       (assert-eq (cells-len tokens) mark "its pairs dropped"))))
+
+;; AND A MULTICOL LAYOUT LEAVES THE TOKEN ARENA AS IT FOUND IT (D1014): its
+;; columns write the overlay and undo it, and the arena it opened is cut back --
+;; an empty one stays empty, so the caller's next box reads `from the
+;; beginning` everywhere. This is the law the "arena not cut back" mutation
+;; fails.
+(deftest test-a-multicol-layout-leaves-the-token-arena-as-it-found-it
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells tokens (new-cells)]
+    (push-multicol boxes facts model kids 6 2560 0)
+    (let [^I32 r (lay-mc frags links results boxes kids facts model
+                         (new-cells) tokens 6400)]
+      (assert-eq (fr-at frags r (ff-break)) 4 "a page of four, as before")
+      (assert-eq (cells-len tokens) 0 "and the arena is empty again"))))
