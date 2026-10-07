@@ -30,11 +30,23 @@ public static class Script {
     public static int ScKatakana() {
         return 22;
     }
+    public static int ScLao() {
+        return 24;
+    }
     public static int ScLatin() {
         return 25;
     }
+    public static int ScYi() {
+        return 41;
+    }
     public static int ScHrkt() {
         return 54;
+    }
+    public static int ScNko() {
+        return 87;
+    }
+    public static int ScVai() {
+        return 99;
     }
     public static int ScUnknown() {
         return 103;
@@ -81,6 +93,60 @@ public static class Script {
             return ScHiragana();
         }
         return s;
+    }
+    public static int ScTagDflt() {
+        return 1145457748;
+    }
+    public static int ScOtTag(int icu) {
+        // The OpenType script tag a SHAPER would ask for, from the ISO
+        // 15924 short name `nome.sctable` carries per ICU script number
+        // (`sc-iso-tag-at`, packed big-endian exactly as `uscript.h`'s own
+        // comment spells it, case preserved). THE GENERAL RULE is that tag
+        // folded to lower case -- the top byte's bit 0x20 turns an ASCII
+        // upper-case letter lower, and every ISO short name starts with
+        // one -- which is the OpenType registry's rule for every script
+        // with no entry of its own; THE `dev2`-STYLE INDIC TAGS a few
+        // scripts also have are a second, better answer and are PARKED.
+        // FIVE SCRIPTS ARE NOT their own name lower-cased: Hiragana,
+        // Katakana and Katakana_Or_Hiragana share one tag, `kana`, because
+        // HarfBuzz does (`sc-ot-script`'s same merge, repeated here rather
+        // than shared, since this takes the ICU number raw and that takes
+        // a code point); Lao, Yi and N'Ko and Vai are shorter than four
+        // letters and the registry pads them with trailing spaces rather
+        // than repeating a letter. Common, Inherited and Unknown have no
+        // script of their own to shape, so they ask for `DFLT` UNCHANGED
+        // -- lower-casing it would ask a font for a tag it does not have.
+        if (icu == ScCommon()) {
+            return ScTagDflt();
+        }
+        if (icu == ScInherited()) {
+            return ScTagDflt();
+        }
+        if (icu == ScUnknown()) {
+            return ScTagDflt();
+        }
+        if (icu == ScHiragana()) {
+            return 1801547361;
+        }
+        if (icu == ScKatakana()) {
+            return 1801547361;
+        }
+        if (icu == ScHrkt()) {
+            return 1801547361;
+        }
+        if (icu == ScLao()) {
+            return 1818324768;
+        }
+        if (icu == ScYi()) {
+            return 2036932640;
+        }
+        if (icu == ScNko()) {
+            return 1852534560;
+        }
+        if (icu == ScVai()) {
+            return 1986095392;
+        }
+        return Sctable.ScIsoTag[icu] | 536870912;
     }
     internal static int ScExtOffset(int cp) {
         // Where this code point's Script_Extensions set starts in the pool,

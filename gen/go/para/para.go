@@ -18,6 +18,7 @@ import (
 	"nome/lu"
 	"nome/metrics"
 	"nome/port"
+	"nome/script"
 	"nome/shape"
 	"nome/sizing"
 	"nome/tags"
@@ -1066,6 +1067,48 @@ func PaLevelRunEnd(levels *port.Cells, from int32, to int32) int32 {
 		i += 1
 	}
 	return to
+}
+
+func PaScriptRuns(cps *port.Cells, meta *port.Cells, setoff *port.Cells, setpool *port.Cells, hanset *port.Cells, cur *port.Cells, nxt *port.Cells, ahd *port.Cells, brackets *port.Cells, st *port.Cells, runs *port.Cells) int32 {
+	// `nome.script`'s itemizer over one paragraph's text, with every
+	// scratch arena `sc-runs` needs supplied by the caller -- kin holds
+	// no collection of arenas (D208), the same reason `pa-bidi-levels`
+	// takes as many. `runs` comes back holding `sc-itemize`'s own
+	// pairs: the index one past the last character of a run, and its
+	// ICU script number (`nome.script`'s numbering, NOT an OpenType
+	// tag -- `sc-ot-tag` is what a shaper asks instead, per run).
+	// Answers the run count.
+	script.ScRuns(cps, meta, setoff, setpool, hanset, cur, nxt, ahd, brackets, st, runs)
+	return port.CellsLen(runs) / 2
+}
+
+func PaScriptRunEnd(runs *port.Cells, from int32, to int32) int32 {
+	// Where the run of one SCRIPT containing `from` ends, before `to`:
+	// the first of `pa-script-runs`' pairs whose end is past `from`,
+	// clipped to `to` (bidi S2's `pa-level-run-end` is the same
+	// question over levels rather than scripts). Runs are pushed in
+	// increasing order of their end, so the first qualifying one is
+	// the right one and nothing later can improve on it -- `found`
+	// stops moving once it has left `to`. Empty `runs` is one piece
+	// the whole way, as empty `levels` is for `pa-level-run-end`.
+	var n int32 = port.CellsLen(runs) / 2
+	if n == 0 {
+		return to
+	}
+	var i int32 = 0
+	var found int32 = to
+	for i < n {
+		var e int32 = port.CellsAt(runs, i*2)
+		if e > from {
+			if found == to {
+				if e < to {
+					found = e
+				}
+			}
+		}
+		i += 1
+	}
+	return found
 }
 
 func PaUbNormal() int32 {

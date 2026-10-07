@@ -433,3 +433,27 @@ Han ")"
 # Script_Extensions Runic. Keeping Common at the front of its list is what
 # lets it join a run of anything; it says what it prefers without insisting.
 Latin "A\u{16EB}A"
+
+# script itemization S1 (plan 2026-10-07): real text over the merge and
+# bracket-fixup rules P3.8a's own mutations already covered with mock
+# characters (D289), now with the real scripts S2's shaper will see.
+
+# SpaceJoinsThePrecedingRun -- a trailing Common character (the space) stays
+# in the run before it rather than starting the Hebrew run after it; Blink's
+# merge keeps `cur` until the NEXT character disjoins it, so the space is
+# resolved before the alef is even looked at.
+Latin "ab "
+Hebrew "\u{05D0}\u{05D1}"
+
+# ArabicBracketsStayInOneRun -- a paired bracket around Arabic text resolves
+# to Arabic once the run it opened in is known, so it never splits the run
+# the way an unresolved Common bracket would.
+Arabic "\u{0628}(\u{0628})"
+
+# BracketsOutsideAScriptJoinTheOuterRun -- the same brackets around a single
+# Arabic character inside Latin text each resolve to the OUTER (Latin) run
+# that encloses them, splitting the text into three runs rather than
+# widening the Arabic one to cover the brackets.
+Latin "a("
+Arabic "\u{0628}"
+Latin ")"

@@ -77,6 +77,7 @@
                                 sh-slice-first sh-slice-last sh-cluster-at
                                 sh-buffer-len sh-set-advance
                                 sh-slice-width]]
+            [nome.script :refer [sc-runs]]
             [kin.lang :refer [defn return let set while if comment do
                               and or + - * < > <= >= == != quot rem
                               bit-or]]))
@@ -1074,6 +1075,57 @@
             (return i))
           (set i (+ i 1))))
     (return to)))
+
+;; --------------------------------------------- script runs (P3.8a/P3.9d S1)
+;;
+;; DORMANT: nothing in `nome.para` calls either function below yet. They are
+;; the same two-piece shape as the bidi pair just above -- `pa-script-runs`
+;; is `pa-bidi-levels`' twin for SCRIPT, filling a scratch arena once per
+;; paragraph, and `pa-script-run-end` is `pa-level-run-end`'s twin, answering
+;; where the run of one SCRIPT containing a position ends. S2 (host
+;; activation, not this slice) is where a shaping run's end becomes the
+;; least of face, level AND script (`pa-level-run-end` ends it at a face or
+;; level boundary today; script is a third boundary nothing asks about yet).
+
+(defn ^:pub ^I32 pa-script-runs [^Cells cps ^:mut ^Cells meta
+                                 ^:mut ^Cells setoff ^:mut ^Cells setpool
+                                 ^:mut ^Cells hanset ^:mut ^Cells cur
+                                 ^:mut ^Cells nxt ^:mut ^Cells ahd
+                                 ^:mut ^Cells brackets ^:mut ^Cells st
+                                 ^:mut ^Cells runs]
+  (comment "`nome.script`'s itemizer over one paragraph's text, with every")
+  (comment "scratch arena `sc-runs` needs supplied by the caller -- kin holds")
+  (comment "no collection of arenas (D208), the same reason `pa-bidi-levels`")
+  (comment "takes as many. `runs` comes back holding `sc-itemize`'s own")
+  (comment "pairs: the index one past the last character of a run, and its")
+  (comment "ICU script number (`nome.script`'s numbering, NOT an OpenType")
+  (comment "tag -- `sc-ot-tag` is what a shaper asks instead, per run).")
+  (comment "Answers the run count.")
+  (sc-runs cps meta setoff setpool hanset cur nxt ahd brackets st runs)
+  (return (quot (cells-len runs) 2)))
+
+(defn ^:pub ^I32 pa-script-run-end [^Cells runs ^I32 from ^I32 to]
+  (comment "Where the run of one SCRIPT containing `from` ends, before `to`:")
+  (comment "the first of `pa-script-runs`' pairs whose end is past `from`,")
+  (comment "clipped to `to` (bidi S2's `pa-level-run-end` is the same")
+  (comment "question over levels rather than scripts). Runs are pushed in")
+  (comment "increasing order of their end, so the first qualifying one is")
+  (comment "the right one and nothing later can improve on it -- `found`")
+  (comment "stops moving once it has left `to`. Empty `runs` is one piece")
+  (comment "the whole way, as empty `levels` is for `pa-level-run-end`.")
+  (let [^I32 n (quot (cells-len runs) 2)]
+    (if (== n 0)
+      (return to))
+    (let [^:mut ^I32 i 0
+          ^:mut ^I32 found to]
+      (while (< i n)
+        (do (let [^I32 e (cells-at runs (* i 2))]
+              (if (> e from)
+                (if (== found to)
+                  (if (< e to)
+                    (set found e)))))
+            (set i (+ i 1))))
+      (return found))))
 
 ;; ------------------------------------------- inline `unicode-bidi` (bidi S4)
 ;;

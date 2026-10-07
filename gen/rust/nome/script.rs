@@ -29,11 +29,23 @@ pub fn sc_hiragana() -> i32 {
 pub fn sc_katakana() -> i32 {
     return 22;
 }
+pub fn sc_lao() -> i32 {
+    return 24;
+}
 pub fn sc_latin() -> i32 {
     return 25;
 }
+pub fn sc_yi() -> i32 {
+    return 41;
+}
 pub fn sc_hrkt() -> i32 {
     return 54;
+}
+pub fn sc_nko() -> i32 {
+    return 87;
+}
+pub fn sc_vai() -> i32 {
+    return 99;
 }
 pub fn sc_unknown() -> i32 {
     return 103;
@@ -80,6 +92,60 @@ pub fn sc_ot_script(cp: i32) -> i32 {
         return sc_hiragana();
     }
     return s;
+}
+pub fn sc_tag_dflt() -> i32 {
+    return 1145457748;
+}
+pub fn sc_ot_tag(icu: i32) -> i32 {
+    // The OpenType script tag a SHAPER would ask for, from the ISO
+    // 15924 short name `nome.sctable` carries per ICU script number
+    // (`sc-iso-tag-at`, packed big-endian exactly as `uscript.h`'s own
+    // comment spells it, case preserved). THE GENERAL RULE is that tag
+    // folded to lower case -- the top byte's bit 0x20 turns an ASCII
+    // upper-case letter lower, and every ISO short name starts with
+    // one -- which is the OpenType registry's rule for every script
+    // with no entry of its own; THE `dev2`-STYLE INDIC TAGS a few
+    // scripts also have are a second, better answer and are PARKED.
+    // FIVE SCRIPTS ARE NOT their own name lower-cased: Hiragana,
+    // Katakana and Katakana_Or_Hiragana share one tag, `kana`, because
+    // HarfBuzz does (`sc-ot-script`'s same merge, repeated here rather
+    // than shared, since this takes the ICU number raw and that takes
+    // a code point); Lao, Yi and N'Ko and Vai are shorter than four
+    // letters and the registry pads them with trailing spaces rather
+    // than repeating a letter. Common, Inherited and Unknown have no
+    // script of their own to shape, so they ask for `DFLT` UNCHANGED
+    // -- lower-casing it would ask a font for a tag it does not have.
+    if icu == sc_common() {
+        return sc_tag_dflt();
+    }
+    if icu == sc_inherited() {
+        return sc_tag_dflt();
+    }
+    if icu == sc_unknown() {
+        return sc_tag_dflt();
+    }
+    if icu == sc_hiragana() {
+        return 1801547361;
+    }
+    if icu == sc_katakana() {
+        return 1801547361;
+    }
+    if icu == sc_hrkt() {
+        return 1801547361;
+    }
+    if icu == sc_lao() {
+        return 1818324768;
+    }
+    if icu == sc_yi() {
+        return 2036932640;
+    }
+    if icu == sc_nko() {
+        return 1852534560;
+    }
+    if icu == sc_vai() {
+        return 1986095392;
+    }
+    return SC_ISO_TAG[(icu) as usize] | 536870912;
 }
 pub(crate) fn sc_ext_offset(cp: i32) -> i32 {
     // Where this code point's Script_Extensions set starts in the pool,

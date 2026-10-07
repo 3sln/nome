@@ -10,18 +10,28 @@ so a different numbering gives different runs for the same text, and nome's
 goal is parity. The numbers are read out of `uscript.h`, which is vendored
 beside the UCD files for exactly that reason.
 
-Four tables, and each one is a different shape because the property is:
+Five tables, and each one is a different shape because the property is:
 
-    sc-rows    first, last, script     the Script property, as ranges
-    sx-rows    first, last, offset     Script_Extensions, into a pool
-    sx-pool    count, s1 .. sn         the sets themselves, sorted
-    eaw-rows   first, last             East_Asian_Width in {W, F, H}
+    sc-rows      first, last, script     the Script property, as ranges
+    sx-rows      first, last, offset     Script_Extensions, into a pool
+    sx-pool      count, s1 .. sn         the sets themselves, sorted
+    eaw-rows     first, last             East_Asian_Width in {W, F, H}
+    iso-tag-rows one row per ICU number  ISO 15924 short name, packed
 
 `sc-rows` DOES NOT USE THE `class 0 is the default` CONVENTION the other
 generated tables share (D281). Their default is class 0; this one's is
 `Unknown`, which ICU numbers 103, and renumbering to make the convention fit
 would break the tie-break above. So the lookup answers `Unknown` when no
 range matches, and the table carries no `Unknown` rows.
+
+`iso-tag-rows` IS DENSE AND INDEXED DIRECTLY BY ICU NUMBER, not a range
+table -- there are only a few hundred scripts rather than 1114112 code
+points, so a binary search buys nothing. Each entry is the four-byte ISO
+15924 short name `uscript.h`'s own comment carries (`Latn`, `Arab`, ...),
+packed big-endian exactly as `kin/scripts/shape.go`'s `tag()` packs an
+OpenType tag, CASE PRESERVED -- `nome.script`'s `sc-ot-tag` is what
+lower-cases it (and special-cases the few scripts whose OpenType tag is not
+simply their own name folded), not this table.
 """
 import sys
 import os
@@ -46,6 +56,25 @@ if (COMMON, INHERITED) != (0, 1):
     raise SystemExit("scripts.py: Common and Inherited are %d and %d, and the "
                      "itemizer's `<= INHERITED` tests need 0 and 1"
                      % (COMMON, INHERITED))
+
+# --- the ISO 15924 short name per ICU number, for `sc-ot-tag` ----------------
+#
+# `codes` is ISO short name -> ICU number; inverted, and checked DENSE, so a
+# gap cannot silently leave a row holding the previous script's name.
+iso_by_number = {v: k for k, v in codes.items()}
+MAX_SCRIPT = max(iso_by_number)
+if sorted(iso_by_number) != list(range(MAX_SCRIPT + 1)):
+    raise SystemExit("scripts.py: ICU script numbers are not dense 0..%d, "
+                     "and the ISO-tag table is indexed by number" % MAX_SCRIPT)
+
+def pack_tag(s):
+    s = (s + "    ")[:4]
+    v = 0
+    for c in s:
+        v = v * 256 + ord(c)
+    return v
+
+iso_tag_rows = [[pack_tag(iso_by_number[i])] for i in range(MAX_SCRIPT + 1)]
 
 # --- long name to short code, from the aliases --------------------------------
 short = {}
@@ -143,8 +172,10 @@ print(";; default is not 0 and renumbering would change the tie-break.")
 print(";;")
 print(";; %d ranges over %d assigned code points, %d Script_Extensions ranges"
       % (len(sc_rows), assigned, len(sx_rows)))
-print(";; over %d distinct sets, and %d East_Asian_Width ranges."
+print(";; over %d distinct sets, %d East_Asian_Width ranges, and an ISO"
       % (len(offsets), len(eaw_rows)))
+print(";; 15924 short name for each of the %d ICU script numbers."
+      % (MAX_SCRIPT + 1))
 print("(ns nome.sctable")
 print("  (:require [nome.lang :refer [I32]]")
 print("            [kin.lang :refer [defdata]]))")
@@ -181,3 +212,9 @@ emit("eaw-ranges", 2, [[a, b] for a, b, _ in eaw_rows],
      "^I32 eaw-range-count [^I32 ignored]\n"
      "              ^I32 eaw-range-at [^I32 ignored ^I32 row ^I32 field]",
      "first, last -- East_Asian_Width is W, F or H")
+emit("sc-iso-tag", None, iso_tag_rows,
+     "^I32 sc-iso-tag-len [^I32 ignored]\n"
+     "              ^I32 sc-iso-tag-at [^I32 ignored ^I32 icu]",
+     "ISO 15924 short name per ICU script number, indexed directly and not "
+     "ranged -- a few hundred scripts, not 1114112 code points -- packed "
+     "big-endian ASCII, case preserved")

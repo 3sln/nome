@@ -41,12 +41,28 @@ func ScKatakana() int32 {
 	return 22
 }
 
+func ScLao() int32 {
+	return 24
+}
+
 func ScLatin() int32 {
 	return 25
 }
 
+func ScYi() int32 {
+	return 41
+}
+
 func ScHrkt() int32 {
 	return 54
+}
+
+func ScNko() int32 {
+	return 87
+}
+
+func ScVai() int32 {
+	return 99
 }
 
 func ScUnknown() int32 {
@@ -98,6 +114,62 @@ func ScOtScript(cp int32) int32 {
 		return ScHiragana()
 	}
 	return s
+}
+
+func ScTagDflt() int32 {
+	return 1145457748
+}
+
+func ScOtTag(icu int32) int32 {
+	// The OpenType script tag a SHAPER would ask for, from the ISO
+	// 15924 short name `nome.sctable` carries per ICU script number
+	// (`sc-iso-tag-at`, packed big-endian exactly as `uscript.h`'s own
+	// comment spells it, case preserved). THE GENERAL RULE is that tag
+	// folded to lower case -- the top byte's bit 0x20 turns an ASCII
+	// upper-case letter lower, and every ISO short name starts with
+	// one -- which is the OpenType registry's rule for every script
+	// with no entry of its own; THE `dev2`-STYLE INDIC TAGS a few
+	// scripts also have are a second, better answer and are PARKED.
+	// FIVE SCRIPTS ARE NOT their own name lower-cased: Hiragana,
+	// Katakana and Katakana_Or_Hiragana share one tag, `kana`, because
+	// HarfBuzz does (`sc-ot-script`'s same merge, repeated here rather
+	// than shared, since this takes the ICU number raw and that takes
+	// a code point); Lao, Yi and N'Ko and Vai are shorter than four
+	// letters and the registry pads them with trailing spaces rather
+	// than repeating a letter. Common, Inherited and Unknown have no
+	// script of their own to shape, so they ask for `DFLT` UNCHANGED
+	// -- lower-casing it would ask a font for a tag it does not have.
+	if icu == ScCommon() {
+		return ScTagDflt()
+	}
+	if icu == ScInherited() {
+		return ScTagDflt()
+	}
+	if icu == ScUnknown() {
+		return ScTagDflt()
+	}
+	if icu == ScHiragana() {
+		return 1801547361
+	}
+	if icu == ScKatakana() {
+		return 1801547361
+	}
+	if icu == ScHrkt() {
+		return 1801547361
+	}
+	if icu == ScLao() {
+		return 1818324768
+	}
+	if icu == ScYi() {
+		return 2036932640
+	}
+	if icu == ScNko() {
+		return 1852534560
+	}
+	if icu == ScVai() {
+		return 1986095392
+	}
+	return sctable.ScIsoTag[icu] | 536870912
 }
 
 func scExtOffset(cp int32) int32 {

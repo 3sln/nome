@@ -1007,6 +1007,46 @@ public static class Para {
         }
         return to;
     }
+    public static int PaScriptRuns(nome.Port.Cells cps, nome.Port.Cells meta, nome.Port.Cells setoff, nome.Port.Cells setpool, nome.Port.Cells hanset, nome.Port.Cells cur, nome.Port.Cells nxt, nome.Port.Cells ahd, nome.Port.Cells brackets, nome.Port.Cells st, nome.Port.Cells runs) {
+        // `nome.script`'s itemizer over one paragraph's text, with every
+        // scratch arena `sc-runs` needs supplied by the caller -- kin holds
+        // no collection of arenas (D208), the same reason `pa-bidi-levels`
+        // takes as many. `runs` comes back holding `sc-itemize`'s own
+        // pairs: the index one past the last character of a run, and its
+        // ICU script number (`nome.script`'s numbering, NOT an OpenType
+        // tag -- `sc-ot-tag` is what a shaper asks instead, per run).
+        // Answers the run count.
+        Script.ScRuns(cps, meta, setoff, setpool, hanset, cur, nxt, ahd, brackets, st, runs);
+        return nome.Port.CellsLen(runs) / 2;
+    }
+    public static int PaScriptRunEnd(nome.Port.Cells runs, int from, int to) {
+        // Where the run of one SCRIPT containing `from` ends, before `to`:
+        // the first of `pa-script-runs`' pairs whose end is past `from`,
+        // clipped to `to` (bidi S2's `pa-level-run-end` is the same
+        // question over levels rather than scripts). Runs are pushed in
+        // increasing order of their end, so the first qualifying one is
+        // the right one and nothing later can improve on it -- `found`
+        // stops moving once it has left `to`. Empty `runs` is one piece
+        // the whole way, as empty `levels` is for `pa-level-run-end`.
+        int n = nome.Port.CellsLen(runs) / 2;
+        if (n == 0) {
+            return to;
+        }
+        int i = 0;
+        int found = to;
+        while (i < n) {
+            int e = nome.Port.CellsAt(runs, i * 2);
+            if (e > from) {
+                if (found == to) {
+                    if (e < to) {
+                        found = e;
+                    }
+                }
+            }
+            i += 1;
+        }
+        return found;
+    }
     public static int PaUbNormal() {
         return 0;
     }

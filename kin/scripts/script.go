@@ -259,6 +259,56 @@ func checkTables(repo string, names map[string]int32, pass *int,
 		"and EastAsianWidth.txt\n", maxCP)
 }
 
+// tag packs a 4-byte OpenType tag big-endian, space-padded -- the same
+// packing `kin/scripts/shape.go`'s own `tag` does, kept separate because each
+// harness here is a self-contained `main` package.
+func tag(s string) int32 {
+	var v int32
+	for i := 0; i < 4; i++ {
+		c := byte(' ')
+		if i < len(s) {
+			c = s[i]
+		}
+		v = v*256 + int32(c)
+	}
+	return v
+}
+
+// checkOtTags is script itemization S1's law: `sc-ot-tag` against the
+// OpenType script tag registry, by ICU number read out of the same
+// `uscript.h` the tables come from -- Common, Inherited and Unknown fold to
+// `DFLT`; Hiragana, Katakana and the "or" code fold to one tag, `kana`; Lao,
+// Yi, N'Ko and Vai are shorter than four letters and trail spaces rather
+// than repeat a letter; everything else is its own ISO 15924 name, lower
+// case.
+func checkOtTags(names map[string]int32, pass *int, note func(string)) {
+	cases := []struct {
+		name, want string
+	}{
+		{"Zyyy", "DFLT"}, {"Zinh", "DFLT"}, {"Zzzz", "DFLT"},
+		{"Arab", "arab"}, {"Hebr", "hebr"}, {"Latn", "latn"}, {"Grek", "grek"},
+		{"Hani", "hani"}, {"Hira", "kana"}, {"Kana", "kana"}, {"Hrkt", "kana"},
+		{"Laoo", "lao "}, {"Yiii", "yi  "}, {"Nkoo", "nko "}, {"Vaii", "vai "},
+	}
+	for _, c := range cases {
+		icu, ok := names[c.name]
+		if !ok {
+			note(fmt.Sprintf("ScOtTag: %q is not a script uscript.h knows", c.name))
+			continue
+		}
+		got := script.ScOtTag(icu)
+		want := tag(c.want)
+		if got == want {
+			*pass++
+		} else {
+			note(fmt.Sprintf("ScOtTag(%d %s): %d, want %q (%d)",
+				icu, c.name, got, c.want, want))
+		}
+	}
+	fmt.Printf("  %d OpenType script tags against the registry's own special "+
+		"cases\n", len(cases))
+}
+
 func sortInts(v []int32) {
 	for i := 1; i < len(v); i++ {
 		for j := i; j > 0 && v[j] < v[j-1]; j-- {
@@ -621,6 +671,7 @@ func main() {
 		os.Exit(1)
 	}
 	checkTables(repo, names, &pass, note)
+	checkOtTags(names, &pass, note)
 
 	path := filepath.Join(repo, "test", "script", "runs.txt")
 	fixtures, err := readFixtures(path, names)

@@ -40,10 +40,11 @@
             [nome.sctable :refer [sc-range-count sc-range-at
                                   sx-range-count sx-range-at
                                   sx-pool-len sx-pool-at
-                                  eaw-range-count eaw-range-at]]
+                                  eaw-range-count eaw-range-at
+                                  sc-iso-tag-at]]
             [nome.bidi :refer [bp-kind bp-raw-pair]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot bit-or]]))
 
 ;; ------------------------------------------------------------- the constants
 ;;
@@ -62,8 +63,12 @@
   (return 18))
 (defn ^:pub ^I32 sc-hiragana [] (return 20))
 (defn ^:pub ^I32 sc-katakana [] (return 22))
+(defn ^:pub ^I32 sc-lao [] (return 24))
 (defn ^:pub ^I32 sc-latin [] (return 25))
+(defn ^:pub ^I32 sc-yi [] (return 41))
 (defn ^:pub ^I32 sc-hrkt [] (return 54))
+(defn ^:pub ^I32 sc-nko [] (return 87))
+(defn ^:pub ^I32 sc-vai [] (return 99))
 (defn ^:pub ^I32 sc-unknown [] (return 103))
 
 (defn ^:pub ^I32 sc-max-brackets [] (return 32))
@@ -103,6 +108,39 @@
     (if (== s (sc-hrkt))
       (return (sc-hiragana)))
     (return s)))
+
+(defn ^:pub ^I32 sc-tag-dflt [] (return 1145457748))
+
+(defn ^:pub ^I32 sc-ot-tag [^I32 icu]
+  (comment "The OpenType script tag a SHAPER would ask for, from the ISO")
+  (comment "15924 short name `nome.sctable` carries per ICU script number")
+  (comment "(`sc-iso-tag-at`, packed big-endian exactly as `uscript.h`'s own")
+  (comment "comment spells it, case preserved). THE GENERAL RULE is that tag")
+  (comment "folded to lower case -- the top byte's bit 0x20 turns an ASCII")
+  (comment "upper-case letter lower, and every ISO short name starts with")
+  (comment "one -- which is the OpenType registry's rule for every script")
+  (comment "with no entry of its own; THE `dev2`-STYLE INDIC TAGS a few")
+  (comment "scripts also have are a second, better answer and are PARKED.")
+  (comment "FIVE SCRIPTS ARE NOT their own name lower-cased: Hiragana,")
+  (comment "Katakana and Katakana_Or_Hiragana share one tag, `kana`, because")
+  (comment "HarfBuzz does (`sc-ot-script`'s same merge, repeated here rather")
+  (comment "than shared, since this takes the ICU number raw and that takes")
+  (comment "a code point); Lao, Yi and N'Ko and Vai are shorter than four")
+  (comment "letters and the registry pads them with trailing spaces rather")
+  (comment "than repeating a letter. Common, Inherited and Unknown have no")
+  (comment "script of their own to shape, so they ask for `DFLT` UNCHANGED")
+  (comment "-- lower-casing it would ask a font for a tag it does not have.")
+  (if (== icu (sc-common)) (return (sc-tag-dflt)))
+  (if (== icu (sc-inherited)) (return (sc-tag-dflt)))
+  (if (== icu (sc-unknown)) (return (sc-tag-dflt)))
+  (if (== icu (sc-hiragana)) (return 1801547361))   ; kana
+  (if (== icu (sc-katakana)) (return 1801547361))   ; kana
+  (if (== icu (sc-hrkt)) (return 1801547361))       ; kana
+  (if (== icu (sc-lao)) (return 1818324768))        ; lao␠
+  (if (== icu (sc-yi)) (return 2036932640))         ; yi␠␠
+  (if (== icu (sc-nko)) (return 1852534560))        ; nko␠
+  (if (== icu (sc-vai)) (return 1986095392))        ; vai␠
+  (return (bit-or (sc-iso-tag-at 0 icu) 536870912)))
 
 (defn ^I32 sc-ext-offset [^I32 cp]
   (comment "Where this code point's Script_Extensions set starts in the pool,")
