@@ -1736,6 +1736,20 @@ public sealed class Document {
         boxRoot = nome.Boxtree.BtBuild(boxes, boxKids, nome.Port.NewCells(),
             nome.Port.NewCells(), nome.Port.NewCells(), Nodes, SlotOf, Text,
             d, g, DocumentElement());
+        // A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text
+        // directly in one is moved into an anonymous block child, which the
+        // column walk breaks across the columns like any paragraph child.
+        nome.Port.Cells probe = nome.Port.NewCells();
+        nome.Blocklayout.BmPush(probe, 0, 0, 0, 0, 0, 0, 0, 0, nome.Sizing.SzAuto(),
+            nome.Sizing.SzAuto());
+        int nb = nome.Boxtree.BxCount(boxes);
+        for (int b = 0; b < nb; b++) {
+            int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
+            if (el >= 0 && MulticolCells(el, nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfInner()),
+                    nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfOuter()), 0, probe)) {
+                nome.Boxtree.BtWrapInline(boxes, boxKids, b);
+            }
+        }
         boxBuilt = true;
         return boxRoot;
     }
@@ -3176,11 +3190,42 @@ public sealed class Document {
         int n = nome.Boxtree.BxCount(boxes);
         // THE LEGACY `page-break-*` ARE EXPANDED INTO THESE (D937).
         string[] props = {"break-before", "break-after", "break-inside"};
+        int[] parent = new int[System.Math.Max(n, 0)];
+        for (int p = 0; p < parent.Length; p++) parent[p] = -1;
+        for (int p = 0; p < n; p++) {
+            int pc = nome.Boxtree.BxAt(boxes, p, nome.Boxtree.BfCount());
+            for (int k = 0; k < pc; k++) {
+                int kid = nome.Boxtree.BxKid(boxes, boxKids, p, k);
+                if (kid >= 0 && kid < n) {
+                    parent[kid] = p;
+                }
+            }
+        }
         for (int b = 0; b < n; b++) {
             int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
             if (el < 0 || nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()) {
+                // BUT `orphans` AND `widows` ARE INHERITED (D1016): an
+                // anonymous block's are its nearest styled ancestor's.
+                int[] ow = {2, 2};
+                if (el < 0) {
+                    int a = b;
+                    while (a >= 0 && nome.Boxtree.BxAt(boxes, a, nome.Boxtree.BfEl()) < 0) {
+                        a = parent[a];
+                    }
+                    if (a >= 0) {
+                        int ae = nome.Boxtree.BxAt(boxes, a, nome.Boxtree.BfEl());
+                        if (nome.Dom.NodeAt(Nodes, ae, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
+                            string[] ip = {"orphans", "widows"};
+                            for (int i = 0; i < 2; i++) {
+                                int ik;
+                                if (!int.TryParse(Value(ae, ip[i]).Trim(), out ik) || ik < 1) ik = 2;
+                                ow[i] = ik;
+                            }
+                        }
+                    }
+                }
                 int[] row = {nome.Breaks.BkAuto(), nome.Breaks.BkAuto(), nome.Breaks.BkAuto(),
-                    2, 2, nome.Breaks.BkSlice()};
+                    ow[0], ow[1], nome.Breaks.BkSlice()};
                 foreach (int v in row) nome.Port.CellsPush(outc, v);
                 continue;
             }

@@ -743,6 +743,42 @@ public final class Boxtree {
         bxSet(boxes, box, bfCount(), own + n);
         return 0;
     }
+    public static int btWrapInline(nome.Port.Cells boxes, nome.Port.Cells kids, int b) {
+        // Every child of box `b` moved into ONE anonymous block box, `b`'s
+        // only child, where every child is inline-level -- `b` would
+        // otherwise hold its lines itself. Answers the new box, or -1 for
+        // a box with no children or with a block-level one (whose inline
+        // runs `bt-build` already wrapped, CSS 2.1 §9.2.1.1).
+        // 
+        // FOR A MULTI-COLUMN CONTAINER (D1016), which the host asks about
+        // after the tree is built, since only the cascade knows `column-*`:
+        // css-multicol-1 §2 puts a multicol container's content in column
+        // boxes, never in the container's own lines, and the block walk
+        // fills columns with CHILDREN -- so text directly in one becomes a
+        // paragraph child that breaks across them like any other (D1014).
+        // The new box is appended, so its id is past its children's, as
+        // every anonymous block `wrap-run` makes is (D1006).
+        int n = bxAt(boxes, b, bfCount());
+        int first = bxAt(boxes, b, bfFirst());
+        int k = 0;
+        if (n <= 0) {
+            return -1;
+        }
+        while (k < n) {
+            if (bxAt(boxes, nome.Port.cellsAt(kids, first + k), bfOuter()) != Display.otInline()) {
+                return -1;
+            }
+            k += 1;
+        }
+        int a = bxAdd(boxes, -1, Display.otBlock(), Display.itFlow(), 0);
+        int at = nome.Port.cellsLen(kids);
+        bxSet(boxes, a, bfFirst(), first);
+        bxSet(boxes, a, bfCount(), n);
+        nome.Port.cellsPush(kids, a);
+        bxSet(boxes, b, bfFirst(), at);
+        bxSet(boxes, b, bfCount(), 1);
+        return a;
+    }
     public static int splitsAround(nome.Port.Cells disp, int n) {
         // Does a block-level child BREAK this box rather than sit inside
         // it? Only a real inline box -- outer inline and inner flow.

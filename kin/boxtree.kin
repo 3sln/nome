@@ -811,6 +811,41 @@
     (bx-set boxes box (bf-count) (+ own n)))
   (return 0))
 
+(defn ^:pub ^I32 bt-wrap-inline [^:mut ^Cells boxes ^:mut ^Cells kids
+                                  ^I32 b]
+  (comment "Every child of box `b` moved into ONE anonymous block box, `b`'s")
+  (comment "only child, where every child is inline-level -- `b` would")
+  (comment "otherwise hold its lines itself. Answers the new box, or -1 for")
+  (comment "a box with no children or with a block-level one (whose inline")
+  (comment "runs `bt-build` already wrapped, CSS 2.1 §9.2.1.1).")
+  (comment "")
+  (comment "FOR A MULTI-COLUMN CONTAINER (D1016), which the host asks about")
+  (comment "after the tree is built, since only the cascade knows `column-*`:")
+  (comment "css-multicol-1 §2 puts a multicol container's content in column")
+  (comment "boxes, never in the container's own lines, and the block walk")
+  (comment "fills columns with CHILDREN -- so text directly in one becomes a")
+  (comment "paragraph child that breaks across them like any other (D1014).")
+  (comment "The new box is appended, so its id is past its children's, as")
+  (comment "every anonymous block `wrap-run` makes is (D1006).")
+  (let [^I32 n (bx-at boxes b (bf-count))
+        ^I32 first (bx-at boxes b (bf-first))
+        ^:mut ^I32 k 0]
+    (if (<= n 0)
+      (return -1))
+    (while (< k n)
+      (do (if (!= (bx-at boxes (cells-at kids (+ first k)) (bf-outer))
+                  (ot-inline))
+            (return -1))
+          (set k (+ k 1))))
+    (let [^I32 a (bx-add boxes -1 (ot-block) (it-flow) 0)
+          ^I32 at (cells-len kids)]
+      (bx-set boxes a (bf-first) first)
+      (bx-set boxes a (bf-count) n)
+      (cells-push kids a)
+      (bx-set boxes b (bf-first) at)
+      (bx-set boxes b (bf-count) 1)
+      (return a))))
+
 (defn ^I32 splits-around [^Cells disp ^I32 n]
   (comment "Does a block-level child BREAK this box rather than sit inside")
   (comment "it? Only a real inline box -- outer inline and inner flow.")

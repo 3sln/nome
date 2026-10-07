@@ -2502,7 +2502,7 @@ impl Engine {
         let mut flts = port::Cells::new();
         let mut brk = port::Cells::new();
         // AND THE BREAK VALUES (D887), which went in empty.
-        d.break_values(&mut boxes, &mut brk);
+        d.break_values(&mut boxes, &mut kids, &mut brk);
         let mut lines = port::Cells::new();
         let mut history = port::Cells::new();
         // THE PAGE SIZES, an arena rather than two numbers because
@@ -5883,6 +5883,24 @@ impl Document {
                                      &mut self.nodes, &mut self.slot_of,
                                      &mut self.text, &mut disp, &mut pgen,
                                      doc_el);
+        // A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text
+        // directly in one is moved into an anonymous block child, which the
+        // column walk breaks across the columns like any paragraph child.
+        let mut probe = port::Cells::new();
+        blocklayout::bm_push(&mut probe, 0, 0, 0, 0, 0, 0, 0, 0, sizing::sz_auto(),
+                             sizing::sz_auto());
+        let nb = boxtree::bx_count(&mut boxes);
+        for b in 0..nb {
+            let el = boxtree::bx_at(&mut boxes, b, boxtree::bf_el());
+            if el < 0 {
+                continue;
+            }
+            let inner = boxtree::bx_at(&mut boxes, b, boxtree::bf_inner());
+            let outer = boxtree::bx_at(&mut boxes, b, boxtree::bf_outer());
+            if self.multicol_cells(el, inner, outer, 0, &mut probe) {
+                boxtree::bt_wrap_inline(&mut boxes, &mut kids, b);
+            }
+        }
         self.boxes = Some((boxes, kids, root));
         root
     }
@@ -9269,13 +9287,41 @@ impl Document {
 
     /// `nome.blocklayout`'s `brk` arena, six cells a box (D887); see the Go
     /// host's `BreakValues`. `boxes` is passed because the projection holds it.
-    fn break_values(&mut self, boxes: &mut port::Cells, out: &mut port::Cells) {
+    fn break_values(&mut self, boxes: &mut port::Cells, kids: &mut port::Cells,
+                    out: &mut port::Cells) {
         port::cells_drop(out, 0);
         let n = boxtree::bx_count(boxes);
+        let mut parent = vec![-1i32; n.max(0) as usize];
+        for p in 0..n {
+            for k in 0..boxtree::bx_at(boxes, p, boxtree::bf_count()) {
+                let kid = boxtree::bx_kid(boxes, kids, p, k);
+                if kid >= 0 && kid < n {
+                    parent[kid as usize] = p;
+                }
+            }
+        }
         for b in 0..n {
             let el = boxtree::bx_at(boxes, b, boxtree::bf_el());
             if el < 0 || dom::node_at(&mut self.nodes, el, dom::nf_kind()) != dom::nk_element() {
-                for v in [breaks::bk_auto(), breaks::bk_auto(), breaks::bk_auto(), 2, 2,
+                // BUT `orphans` AND `widows` ARE INHERITED (D1016): an
+                // anonymous block's are its nearest styled ancestor's.
+                let mut ow = [2, 2];
+                if el < 0 {
+                    let mut a = b;
+                    while a >= 0 && boxtree::bx_at(boxes, a, boxtree::bf_el()) < 0 {
+                        a = parent[a as usize];
+                    }
+                    if a >= 0 {
+                        let ae = boxtree::bx_at(boxes, a, boxtree::bf_el());
+                        if dom::node_at(&mut self.nodes, ae, dom::nf_kind()) == dom::nk_element() {
+                            for (i, prop) in ["orphans", "widows"].iter().enumerate() {
+                                let k = self.value(ae, prop).trim().parse::<i32>().unwrap_or(2);
+                                ow[i] = if k < 1 { 2 } else { k };
+                            }
+                        }
+                    }
+                }
+                for v in [breaks::bk_auto(), breaks::bk_auto(), breaks::bk_auto(), ow[0], ow[1],
                           breaks::bk_slice()] {
                     port::cells_push(out, v);
                 }

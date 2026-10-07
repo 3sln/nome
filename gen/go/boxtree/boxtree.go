@@ -801,6 +801,43 @@ func attachRun(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, from in
 	return 0
 }
 
+func BtWrapInline(boxes *port.Cells, kids *port.Cells, b int32) int32 {
+	// Every child of box `b` moved into ONE anonymous block box, `b`'s
+	// only child, where every child is inline-level -- `b` would
+	// otherwise hold its lines itself. Answers the new box, or -1 for
+	// a box with no children or with a block-level one (whose inline
+	// runs `bt-build` already wrapped, CSS 2.1 §9.2.1.1).
+	//
+	// FOR A MULTI-COLUMN CONTAINER (D1016), which the host asks about
+	// after the tree is built, since only the cascade knows `column-*`:
+	// css-multicol-1 §2 puts a multicol container's content in column
+	// boxes, never in the container's own lines, and the block walk
+	// fills columns with CHILDREN -- so text directly in one becomes a
+	// paragraph child that breaks across them like any other (D1014).
+	// The new box is appended, so its id is past its children's, as
+	// every anonymous block `wrap-run` makes is (D1006).
+	var n int32 = BxAt(boxes, b, BfCount())
+	var first int32 = BxAt(boxes, b, BfFirst())
+	var k int32 = 0
+	if n <= 0 {
+		return -1
+	}
+	for k < n {
+		if BxAt(boxes, port.CellsAt(kids, first+k), BfOuter()) != display.OtInline() {
+			return -1
+		}
+		k += 1
+	}
+	var a int32 = bxAdd(boxes, -1, display.OtBlock(), display.ItFlow(), 0)
+	var at int32 = port.CellsLen(kids)
+	bxSet(boxes, a, BfFirst(), first)
+	bxSet(boxes, a, BfCount(), n)
+	port.CellsPush(kids, a)
+	bxSet(boxes, b, BfFirst(), at)
+	bxSet(boxes, b, BfCount(), 1)
+	return a
+}
+
 func splitsAround(disp *port.Cells, n int32) int32 {
 	// Does a block-level child BREAK this box rather than sit inside
 	// it? Only a real inline box -- outer inline and inner flow.

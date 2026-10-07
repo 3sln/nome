@@ -2050,7 +2050,7 @@ Carried into `ROADMAP.md` rather than guessed at here.
    intermediate one. Needs a decision against observed behaviour with P6.4's
    implementation in hand — and §2.2.1 is written so that the loop's
    correctness does not depend on which is chosen, only its starting point.
-10. ~~**Multicol on the page**~~ — **decided**, D326/D327/D330, landed D1003-D1005, D1011, D1014 and D1015.
+10. ~~**Multicol on the page**~~ — **decided**, D326/D327/D330, landed D1003-D1005, D1011 and D1014-D1016.
    **A column is a fragmentainer filled as a page is** (D1014): the
    container's in-flow content is laid out column by column by the block walk
    itself, against a room of the column height, so a paragraph breaks between
@@ -2098,9 +2098,11 @@ Carried into `ROADMAP.md` rather than guessed at here.
    than a column stays and overflows it, and every later float of the
    container's formatting context in that column follows a deferred one
    (§9.5.1 rule 6). A paragraph split across columns or pages is banded
-   piece by piece, each by the floats beside that piece. **Not yet:** a container
-   whose own content is lines (text directly inside it, with no block
-   sibling) is laid out as one block at its full width; `column-span`,
+   piece by piece, each by the floats beside that piece. **Text directly in
+   a multicol container** (D1016) is an anonymous block child of it, which
+   breaks across the columns like any paragraph; an anonymous block's
+   `orphans` and `widows` are its nearest styled ancestor's. **Not yet:**
+   `column-span`,
    columns overflowing past N, nested multicol, absolute boxes and
    footnotes in columns, vertical writing modes (no rules there either),
    and non-solid column rules (drawn as nothing).

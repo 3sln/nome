@@ -931,6 +931,20 @@ public final class Document {
         boxRoot = nome.Boxtree.btBuild(boxes, boxKids, nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nodes, slotOf, text,
             d, g, documentElement());
+        // A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text
+        // directly in one is moved into an anonymous block child, which the
+        // column walk breaks across the columns like any paragraph child.
+        nome.Port.Cells probe = nome.Port.newCells();
+        nome.Blocklayout.bmPush(probe, 0, 0, 0, 0, 0, 0, 0, 0, nome.Sizing.szAuto(),
+            nome.Sizing.szAuto());
+        int nb = nome.Boxtree.bxCount(boxes);
+        for (int b = 0; b < nb; b++) {
+            int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
+            if (el >= 0 && multicolCells(el, nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfInner()),
+                    nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfOuter()), 0, probe)) {
+                nome.Boxtree.btWrapInline(boxes, boxKids, b);
+            }
+        }
         boxBuilt = true;
         return boxRoot;
     }
@@ -2399,11 +2413,42 @@ public final class Document {
         int n = nome.Boxtree.bxCount(boxes);
         // THE LEGACY `page-break-*` ARE EXPANDED INTO THESE (D937).
         String[] props = {"break-before", "break-after", "break-inside"};
+        int[] parent = new int[Math.max(n, 0)];
+        java.util.Arrays.fill(parent, -1);
+        for (int p = 0; p < n; p++) {
+            int pc = nome.Boxtree.bxAt(boxes, p, nome.Boxtree.bfCount());
+            for (int k = 0; k < pc; k++) {
+                int kid = nome.Boxtree.bxKid(boxes, boxKids, p, k);
+                if (kid >= 0 && kid < n) {
+                    parent[kid] = p;
+                }
+            }
+        }
         for (int b = 0; b < n; b++) {
             int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
             if (el < 0 || nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) != nome.Dom.nkElement()) {
+                // BUT `orphans` AND `widows` ARE INHERITED (D1016): an
+                // anonymous block's are its nearest styled ancestor's.
+                int[] ow = {2, 2};
+                if (el < 0) {
+                    int a = b;
+                    while (a >= 0 && nome.Boxtree.bxAt(boxes, a, nome.Boxtree.bfEl()) < 0) {
+                        a = parent[a];
+                    }
+                    if (a >= 0) {
+                        int ae = nome.Boxtree.bxAt(boxes, a, nome.Boxtree.bfEl());
+                        if (nome.Dom.nodeAt(nodes, ae, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
+                            String[] ip = {"orphans", "widows"};
+                            for (int i = 0; i < 2; i++) {
+                                int k = 2;
+                                try { k = Integer.parseInt(value(ae, ip[i]).trim()); } catch (NumberFormatException x) { k = 2; }
+                                ow[i] = k < 1 ? 2 : k;
+                            }
+                        }
+                    }
+                }
                 int[] row = {nome.Breaks.bkAuto(), nome.Breaks.bkAuto(), nome.Breaks.bkAuto(),
-                    2, 2, nome.Breaks.bkSlice()};
+                    ow[0], ow[1], nome.Breaks.bkSlice()};
                 for (int v : row) nome.Port.cellsPush(out, v);
                 continue;
             }

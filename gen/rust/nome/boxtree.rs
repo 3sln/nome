@@ -745,6 +745,42 @@ pub(crate) fn attach_run(mut boxes: &mut crate::port::Cells, mut kids: &mut crat
     bx_set(boxes, r#box, bf_count(), own + n);
     return 0;
 }
+pub fn bt_wrap_inline(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, b: i32) -> i32 {
+    // Every child of box `b` moved into ONE anonymous block box, `b`'s
+    // only child, where every child is inline-level -- `b` would
+    // otherwise hold its lines itself. Answers the new box, or -1 for
+    // a box with no children or with a block-level one (whose inline
+    // runs `bt-build` already wrapped, CSS 2.1 §9.2.1.1).
+    // 
+    // FOR A MULTI-COLUMN CONTAINER (D1016), which the host asks about
+    // after the tree is built, since only the cascade knows `column-*`:
+    // css-multicol-1 §2 puts a multicol container's content in column
+    // boxes, never in the container's own lines, and the block walk
+    // fills columns with CHILDREN -- so text directly in one becomes a
+    // paragraph child that breaks across them like any other (D1014).
+    // The new box is appended, so its id is past its children's, as
+    // every anonymous block `wrap-run` makes is (D1006).
+    let n: i32 = bx_at(boxes, b, bf_count());
+    let first: i32 = bx_at(boxes, b, bf_first());
+    let mut k: i32 = 0;
+    if n <= 0 {
+        return -1;
+    }
+    while k < n {
+        if bx_at(boxes, crate::port::cells_at(kids, first + k), bf_outer()) != ot_inline() {
+            return -1;
+        }
+        k += 1;
+    }
+    let a: i32 = bx_add(boxes, -1, ot_block(), it_flow(), 0);
+    let at: i32 = crate::port::cells_len(kids);
+    bx_set(boxes, a, bf_first(), first);
+    bx_set(boxes, a, bf_count(), n);
+    crate::port::cells_push(kids, a);
+    bx_set(boxes, b, bf_first(), at);
+    bx_set(boxes, b, bf_count(), 1);
+    return a;
+}
 pub(crate) fn splits_around(disp: &mut crate::port::Cells, n: i32) -> i32 {
     // Does a block-level child BREAK this box rather than sit inside
     // it? Only a real inline box -- outer inline and inner flow.

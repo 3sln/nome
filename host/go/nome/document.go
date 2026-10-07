@@ -3525,6 +3525,21 @@ func (d *Document) BoxTree(e *Engine) int32 {
 	d.boxRoot = boxtree.BtBuild(d.boxes, d.boxKids, port.NewCells(),
 		port.NewCells(), port.NewCells(), d.Nodes, d.SlotOf, d.Text,
 		disp, pgen, d.DocumentElement())
+	// A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text
+	// directly in one is moved into an anonymous block child, which the
+	// column walk breaks across the columns like any paragraph child. Asked
+	// here because only the cascade knows `column-*`; a scratch model row
+	// takes `multicolCells`' cells.
+	probe := port.NewCells()
+	blocklayout.BmPush(probe, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(),
+		sizing.SzAuto())
+	for b, n := int32(0), boxtree.BxCount(d.boxes); b < n; b++ {
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		if el >= 0 && d.multicolCells(el, boxtree.BxAt(d.boxes, b, boxtree.BfInner()),
+			boxtree.BxAt(d.boxes, b, boxtree.BfOuter()), 0, probe) {
+			boxtree.BtWrapInline(d.boxes, d.boxKids, b)
+		}
+	}
 	d.boxBuilt = true
 	return d.boxRoot
 }
@@ -7508,14 +7523,25 @@ func (d *Document) breakValues(out *port.Cells) {
 		return int32(n)
 	}
 	n := boxtree.BxCount(d.boxes)
+	parent := boxParents(d.boxes, d.boxKids)
 	for b := int32(0); b < n; b++ {
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
 		if el < 0 || dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
 			port.CellsPush(out, breaks.BkAuto())
 			port.CellsPush(out, breaks.BkAuto())
 			port.CellsPush(out, breaks.BkAuto())
-			port.CellsPush(out, 2)
-			port.CellsPush(out, 2)
+			// BUT `orphans` AND `widows` ARE INHERITED (D1016): an anonymous
+			// block's are its nearest styled ancestor's (§9.2.1.1, as the
+			// text pass reads its inherited properties, D1006).
+			orphans, widows := int32(2), int32(2)
+			if el < 0 {
+				if a := ancestorEl(d.boxes, parent, b); a >= 0 &&
+					dom.NodeAt(d.Nodes, a, dom.NfKind()) == dom.NkElement() {
+					orphans, widows = count(a, "orphans"), count(a, "widows")
+				}
+			}
+			port.CellsPush(out, orphans)
+			port.CellsPush(out, widows)
 			port.CellsPush(out, breaks.BkSlice())
 			continue
 		}

@@ -7440,13 +7440,14 @@ func main() {
 					`<div style="column-count:2;margin:20px 0"></div>`+
 					`<div style="height:10px;background-color:#00ff00"></div>`),
 				"F0,0 F0,3200")
-			// AND A CONTAINER WHOSE OWN CONTENT IS LINES (a known gap: lines
-			// do not split across columns yet) stays an ordinary block at its
-			// full 200px, its text kept: one line, where a 100px column would
-			// break it in two (`G0,995 G0,2275`).
-			check("and a multicol container holding text directly keeps it, one block at full width",
+			// AND A CONTAINER HOLDING TEXT DIRECTLY breaks it at the column
+			// width (D1016: the text is an anonymous block child): two lines
+			// of three words in a 100px column, which balanced stay in column
+			// one (no break leaves two lines either side). It was one line at
+			// the full 200px (`G0,995`).
+			check("and a multicol container holding text directly breaks it at the column width",
 				paged(mc("column-count:2;font:16px A;line-height:20px", `aa bb cc dd ee ff`)),
-				"G0,995")
+				"G0,995 G0,2275")
 			// --- P4.8 MULTICOL S4: FORCED PAGE BREAKS INSIDE A MULTICOL
 			// CONTAINER. A forced `page` break between two children caps the
 			// page fragment there (`pc-page-end`), and a page CUT SHORT is not
@@ -7722,6 +7723,31 @@ func main() {
 			check("and a paragraph continued on the next page wraps a float deferred there",
 				paged(`<div style="width:100px`+mtx+`"><div style="height:40px"></div>`+mp(2, "")+mfl("20px", "40px")+mp(2, "")+`</div>`),
 				"G0,3555 G0,4835 G0,6115 | F0,0 G1280,995")
+			// --- TEXT DIRECTLY IN A MULTICOL CONTAINER (D1016) is a paragraph
+			// child of it -- an anonymous block -- and breaks across the columns
+			// like one. Six lines balance three a column; it was three
+			// two-word lines at the full 200px, in column one
+			// (`G0,995 G0,2275 G0,3555`).
+			bare6 := strings.TrimSpace(strings.Repeat("aaaaaaaa ", 6))
+			check("text directly in a multicol container breaks across the columns",
+				paged(mc("column-count:2"+mtx, bare6)),
+				"G0,995 G0,2275 G0,3555 G6400,995 G6400,2275 G6400,3555")
+			// ... ITS OWN STYLE CARRIED: `widows: 3` on the container is the
+			// anonymous block's (inherited, D1006), so five lines go two and
+			// three.
+			check("and the container's own widows apply to it",
+				paged(mc("column-count:2;widows:3"+mtx, strings.TrimSpace(strings.Repeat("aaaaaaaa ", 5)))),
+				"G0,995 G0,2275 G6400,995 G6400,2275 G6400,3555")
+			// ... AND A FLOAT IN IT, inline, wraps it in its column.
+			check("and an inline float in it is placed in its column",
+				paged(mc("column-count:2"+mtx, `<span style="float:left;width:20px;height:40px;background-color:#00ff00"></span>`+bare6)),
+				"F0,0 G1280,995 G1280,2275 G0,3555 G6400,995 G6400,2275 G6400,3555")
+			// MIXED WITH A BLOCK CHILD: the runs either side were anonymous
+			// blocks already (D1006) and split the same way -- the control.
+			// Box order paints the block first.
+			check("and bare text beside a block child splits as anonymous blocks",
+				paged(mc("column-count:2"+mtx, `aaaaaaaa aaaaaaaa`+mi+`aaaaaaaa aaaaaaaa`)),
+				"F0,2560 G0,995 G0,2275 G0,6115 G6400,995")
 			// --- P3.1 (D1005's gap, closed here): TEXT IN AN ANONYMOUS BLOCK IS
 			// LAID OUT AND DRAWN. `bt-build` wraps a run of inline siblings
 			// beside a block one in an anonymous block (CSS 2.1 §9.2.1.1), and
