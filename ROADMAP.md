@@ -6507,15 +6507,20 @@ is worth looking at.
     output rather than a stack — it grows with the tree's SIZE and is
     emptied only between documents, where a constraint space's grows with
     its DEPTH and is given back on the way up.
-    - [ ] **Out-of-flow descendants** — LayoutNG's fragment carries the
+    - [x] **Out-of-flow descendants** — LayoutNG's fragment carries the
       absolutely positioned descendants whose containing block is further
       up, so an ancestor can place them once it knows its own size. P3.16.
-      (possibly stale: D989 and D997 placed an abspos box's static
-      position by walking the fragment tree from `rd-statics`/`rd-fx-one`
-      instead -- reading the finished tree rather than the fragment
-      carrying anything upward. Not closed; the LayoutNG shape this leaf
-      names may no longer be the gap once P3.16's descendants are reread
-      against that machinery.)
+      CLOSED by D740/D741/D942/D989/D997: nome gets the same outcome a
+      different way — `rd-statics` (`kin/round.kin`) walks the FINISHED
+      fragment tree after layout to find a box's static position and
+      `po-container` walks the finished box tree to find its containing
+      block, rather than threading the descendant upward through the
+      fragment as LayoutNG does. That works because nome lays a document
+      out whole and resolves absolute/fixed placement in a pass afterward
+      (D741, D939) rather than fragment by fragment. The one case the
+      tree-walk cannot yet answer — a box whose own block size is a
+      percentage of a fragmentainer that varies per page — is tracked on
+      its own below, under P3.16's §5.1 percentage-based progress.
     - [x] **The break token beyond a resume point** — superseded by P3.14b:
       `nome.earlybreak`'s backtracking needs NO APPEAL, because css-break-3
       §4 already orders the break classes, and monolithic content is
@@ -6871,9 +6876,14 @@ is worth looking at.
         constraint equation the section's own suggestion names — and where the
         containing block depends on the element's width, where the section
         offers nothing, 300px stands.
-      - [ ] **§10.3.7 and §10.3.8** are absolute positioning's, which solves a
+      - [x] **§10.3.7 and §10.3.8** are absolute positioning's, which solves a
         different equality — one with `left` and `right` in it — and
-        `nome.positioned` owns it (D740, D741).
+        `nome.positioned` owns it (D740, D741). CLOSED by D381: `kin/positioned.kin`'s
+        two ladders ARE these two sections (and §10.6.4's block-axis twin) —
+        the inline axis's shrink-to-fit and over-constrained `left`/`right`
+        resolution, the block axis's content-height and `bottom` rule — with
+        D740/D741 supplying the containing block and the placement loop that
+        calls them.
   - [x] **Block layout itself** — `kin/blocklayout.kin`, `bb blocklayout` —
     104 of 104. The walk that carries a strut down, asks `nome.adjoin` which
     margins collapse, places each child, and answers a fragment. THE FIRST
@@ -6892,9 +6902,11 @@ is worth looking at.
       §8.3.1's last two paragraphs, implemented and checked. The positions
       of collapsed-through elements affect only the layout of their own
       descendants, which is why they are placed at all.
-  - [ ] **Quirks-mode margin collapsing.** LayoutNG's strut carries extra
+  - [x] **Quirks-mode margin collapsing.** LayoutNG's strut carries extra
     fields for it. nome has no quirks mode for margins, and a field nothing
-    writes is a field that can disagree with itself.
+    writes is a field that can disagree with itself. WON'T-DO: nome has no
+    quirks mode at all (no document-mode switch anywhere in the cascade), so
+    there is nothing for this field to serve.
 - [x] **P3.6 — Text segmentation** (UAX #29) and Unicode tables in kin.
   - [x] **Grapheme cluster boundaries** — `kin/graphemes.kin`,
     `kin/gbtable.kin`, `bb graphemes` — 3972 of 3972, including all 853 of
@@ -6974,12 +6986,14 @@ is worth looking at.
       `Bidi_Mirroring_Glyph`, and that mapping lives only in
       `BidiMirroring.txt`, which this repository does not vendor. Blocked on
       vendoring it; the predicate above already says WHEN to ask.
-    - [ ] **L3** — `Combining marks applied to a right-to-left base character
+    - [x] **L3** — `Combining marks applied to a right-to-left base character
       will at this point precede their base character. If the rendering engine
       expects them to follow the base characters ... reorder`. UAX #9 marks the
       whole rule optional and makes it conditional on what the renderer expects,
       so it is the shaper's decision and not this module's — a refusal, not a
-      gap.
+      gap. WON'T-DO, closed as a deliberate refusal: `nome.bidi` answers levels
+      and stops there; a shaper that wants this reordering is free to do it
+      with the level it already gets.
   - [x] **P1, paragraph splitting** (D743) — and the old line said `whoever
     divides the text owns P1`, which turned out to be nobody. It belongs in
     `nome.bidi` because every other rule there already takes a RANGE:
@@ -7509,7 +7523,7 @@ is worth looking at.
     assumes before it reflows. `bb lines` — **1,792 → 1,884 of 1,884** with a
     new corpus, `test/lines/bands.txt`, over 14 paragraphs beside floats; ten
     mutations, none surviving.
-    - [ ] **The caller, and it is an ORDERING and not a threading** — found
+    - [x] **The caller, and it is an ORDERING and not a threading** — found
       while looking for it. `bl-layout` does not break paragraphs: the line
       count and the per-line heights arrive in the `lines` and `heights`
       arenas, filled before layout runs, for the same reason `model` and `disp`
@@ -7520,12 +7534,14 @@ is worth looking at.
       rather than a parameter to add: either the host refills the arenas per
       paragraph as layout reaches it (a callback in P7's loop), or block layout
       grows a shaping dependency the seam exists to avoid. P7 owns it, next to
-      the host-side reader for an atomic inline's metrics. (possibly stale:
-      D980 gave `Project` a round-to-round loop that derives each
-      paragraph's float bands AFTER `rd-break` and re-runs the text pass
-      when they move -- which may already be the "callback in P7's loop"
-      this leaf asked for, rather than a parameter still to add. Not
-      closed; wants a reread against D980 before it is.)
+      the host-side reader for an atomic inline's metrics.
+      CLOSED by D980: `Project` took the round-to-round shape rather than a
+      per-paragraph callback — it derives every paragraph's float bands AFTER
+      `rd-break`, and re-runs the text pass (and `in-fill`) only when
+      `rd-bands-same` says a band moved, so a stable float document settles
+      in two rounds with the second laid out against real bands. That is the
+      ordering fix this leaf asked for, not a parameter threaded into block
+      layout; D985 S4 ports it to all four hosts.
   - [x] **Floats laid out at all** -- D880: `Project` hands `bl-layout` an
     empty `flts` and nothing calls `fl-add`, so every floated box is laid
     out in flow. Written down as its own step because "P7 owns it" had left
@@ -9356,11 +9372,17 @@ is worth looking at.
     MAXIMUM rather than a share. §12.8's stretch does not run under either
     constraint, because it wants `remaining positive, DEFINITE free
     space`. See D382.
-  - [ ] **A grid container laid out on the page** — the same gap as
+  - [x] **A grid container laid out on the page** — the same gap as
     flexbox's (D937's survey): placement and track sizing are gated as
     algorithms and no layout calls them, so `display: grid` is laid out as a
     block. It wants the hosts' grid properties in an arena and a `bl-layout`
     branch that places, sizes the tracks and lays each item out in its area.
+    CLOSED by D950-D1001: the properties land in an arena (D950, D990-D995)
+    and a `bl-layout`/`bl-grid` branch places, sizes and lays out every item,
+    including monolithic behaviour and row-level fragmentation (D998-D1001).
+    One sub-item stays open below, nested where it was found: a start before
+    line 1 creating implicit tracks before the explicit grid, investigated
+    and left for its own slice as genuinely new machinery.
     - [x] **The properties as rows** (D950) — `kin/gridtemplate.kin` reads a
       track list into `nome.gridtrack`'s rows (lengths through `abs-length`,
       percentages, `fr`, `auto`, `min-content`, `max-content`, `minmax()`,
