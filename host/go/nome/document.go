@@ -3964,12 +3964,22 @@ func (d *Document) positionedRows(fixed, abs, posn, rel, relpct *port.Cells) {
 			continue
 		}
 		mode := d.wmOf[el]
-		used := wm.WmUsedDir(mode, d.dirOf[el], wm.WmMixed())
+		// PHYSICAL, NOT THE BOX'S OWN DIRECTION (found at D1009): `left`/
+		// `right`/`top`/`bottom` are physical CSS properties, and
+		// `rd-fx-one`'s ladder (`nome.positioned`'s `po-inline`) expects
+		// these four cells physical always -- only the over-constrained/
+		// auto resolution is direction-aware, and that reads the
+		// CONTAINING BLOCK's direction (`rd-fx-dir`, D997), not this
+		// box's own. `WmLtr()` here is not "assume ltr": it picks the
+		// direction-INVARIANT column of the physical table, which for
+		// the inline axis is the same column CSS literally names `left`
+		// (or the vertical-mode equivalent) -- block-start/-end never
+		// vary by direction in the table, so this is a no-op for them.
 		port.CellsPush(into, b)
 		var props []string
 		for _, term := range []int32{wm.LgInlineStart(), wm.LgInlineEnd(),
 			wm.LgBlockStart(), wm.LgBlockEnd()} {
-			prop := sideName(wm.WmPhysical(term, mode, used))
+			prop := sideName(wm.WmPhysical(term, mode, wm.WmLtr()))
 			props = append(props, prop)
 			port.CellsPush(into, inset(el, prop))
 		}

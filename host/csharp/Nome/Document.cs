@@ -2814,13 +2814,20 @@ public sealed class Document {
             }
             nome.Port.Cells into = pos == "absolute" ? absRows : fixedRows;
             int mode = wmOfEl.ContainsKey(el) ? wmOfEl[el] : 0;
-            int dir = dirOfEl.ContainsKey(el) ? dirOfEl[el] : 0;
-            int used = nome.Wm.WmUsedDir(mode, dir, nome.Wm.WmMixed());
+            // PHYSICAL, NOT THE BOX'S OWN DIRECTION (found at D1009):
+            // `left`/`right`/`top`/`bottom` are physical CSS properties, and
+            // `rd-fx-one`'s ladder expects these four cells physical always
+            // -- only the over-constrained/auto resolution is direction-
+            // aware, and that reads the CONTAINING BLOCK's direction
+            // (`rd-fx-dir`, D997), not this box's own. `WmLtr()` here picks
+            // the direction-invariant column of the physical table; the
+            // block-start/-end pair never varies by direction in that
+            // table, so this is a no-op for them.
             nome.Port.CellsPush(into, b);
             var props = new System.Collections.Generic.List<string>();
             foreach (int term in new int[] {nome.Wm.LgInlineStart(), nome.Wm.LgInlineEnd(),
                     nome.Wm.LgBlockStart(), nome.Wm.LgBlockEnd()}) {
-                string prop = SideName(nome.Wm.WmPhysical(term, mode, used));
+                string prop = SideName(nome.Wm.WmPhysical(term, mode, nome.Wm.WmLtr()));
                 props.Add(prop);
                 nome.Port.CellsPush(into, Inset(el, prop));
             }

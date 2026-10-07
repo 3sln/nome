@@ -2031,13 +2031,20 @@ public final class Document {
             }
             nome.Port.Cells into = pos.equals("absolute") ? abs : fixed;
             int mode = wmOfEl.containsKey(el) ? wmOfEl.get(el) : 0;
-            int dir = dirOfEl.containsKey(el) ? dirOfEl.get(el) : 0;
-            int used = nome.Wm.wmUsedDir(mode, dir, nome.Wm.wmMixed());
+            // PHYSICAL, NOT THE BOX'S OWN DIRECTION (found at D1009):
+            // `left`/`right`/`top`/`bottom` are physical CSS properties, and
+            // `rd-fx-one`'s ladder expects these four cells physical always
+            // -- only the over-constrained/auto resolution is direction-
+            // aware, and that reads the CONTAINING BLOCK's direction
+            // (`rd-fx-dir`, D997), not this box's own. `wmLtr()` here picks
+            // the direction-invariant column of the physical table; the
+            // block-start/-end pair never varies by direction in that
+            // table, so this is a no-op for them.
             nome.Port.cellsPush(into, b);
             java.util.List<String> props = new java.util.ArrayList<>();
             for (int term : new int[] {nome.Wm.lgInlineStart(), nome.Wm.lgInlineEnd(),
                     nome.Wm.lgBlockStart(), nome.Wm.lgBlockEnd()}) {
-                String prop = sideName(nome.Wm.wmPhysical(term, mode, used));
+                String prop = sideName(nome.Wm.wmPhysical(term, mode, nome.Wm.wmLtr()));
                 props.add(prop);
                 nome.Port.cellsPush(into, inset(el, prop));
             }

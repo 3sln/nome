@@ -7058,13 +7058,20 @@ impl Document {
                 continue;
             }
             let mode = *self.wm_of.get(&el).unwrap_or(&0);
-            let dir = *self.dir_of.get(&el).unwrap_or(&0);
-            let used = wm::wm_used_dir(mode, dir, wm::wm_mixed());
+            // PHYSICAL, NOT THE BOX'S OWN DIRECTION (found at D1009):
+            // `left`/`right`/`top`/`bottom` are physical CSS properties, and
+            // `rd-fx-one`'s ladder expects these four cells physical always
+            // -- only the over-constrained/auto resolution is direction-
+            // aware, and that reads the CONTAINING BLOCK's direction
+            // (`rd-fx-dir`, D997), not this box's own. `wm_ltr()` here picks
+            // the direction-invariant column of the physical table; the
+            // block-start/-end pair never varies by direction in that
+            // table, so this is a no-op for them.
             let mut row = vec![b];
             let mut props: Vec<&str> = Vec::new();
             for term in [wm::lg_inline_start(), wm::lg_inline_end(),
                          wm::lg_block_start(), wm::lg_block_end()] {
-                let prop = match wm::wm_physical(term, mode, used) {
+                let prop = match wm::wm_physical(term, mode, wm::wm_ltr()) {
                     s if s == wm::px_top() => "top",
                     s if s == wm::px_right() => "right",
                     s if s == wm::px_bottom() => "bottom",

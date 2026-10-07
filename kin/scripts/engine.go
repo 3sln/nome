@@ -3190,6 +3190,47 @@ func main() {
 				`<div style="position:absolute;left:0;width:50px;text-align:left">`+
 				`<p style="width:auto">y</p></div></div>`)),
 			"7.5")
+		// AND `POSITIONEDROWS` READS AN EXPLICIT INSET PHYSICALLY (the gap
+		// recorded above, found at D1009 and closed here): it filled
+		// `rd-fx-inline-start`/`-end` from `wm-physical(lg-inline-start/end,
+		// mode, dirOf[el])` -- the POSITIONED BOX'S OWN direction -- but
+		// `left`/`right` are physical CSS properties and `rd-fx-one`'s
+		// ladder (`po-inline`) expects those two cells physical always; only
+		// the over-constrained/auto resolution is direction-aware, and that
+		// reads the CONTAINING BLOCK's `rd-fx-dir` (D997), not the box's
+		// own. A 200px `ltr` containing block, a 50px `direction: rtl`
+		// abspos box inside it: before this fix, a box's own `rtl` swapped
+		// which raw property landed in which cell, so `left: 10px` alone
+		// read as if `right: 10px` had been written (and vice versa).
+		check("an rtl box's left: 10px is 10px from its ltr containing block's own left edge",
+			fmt.Sprint(firstX(`<div style="position:relative;width:200px">`+
+				`<div style="position:absolute;direction:rtl;left:10px;width:50px;text-align:left">`+
+				`<p style="width:auto">y</p></div></div>`)),
+			"7.5")
+		check("and its right: 10px is 10px from the same containing block's own right edge",
+			fmt.Sprint(firstX(`<div style="position:relative;width:200px">`+
+				`<div style="position:absolute;direction:rtl;right:10px;width:50px;text-align:left">`+
+				`<p style="width:auto">y</p></div></div>`)),
+			"105")
+		check("and an ltr box's left: 10px, as a control, lands the same place",
+			fmt.Sprint(firstX(`<div style="position:relative;width:200px">`+
+				`<div style="position:absolute;direction:ltr;left:10px;width:50px;text-align:left">`+
+				`<p style="width:auto">y</p></div></div>`)),
+			"7.5")
+		// AND OVER-CONSTRAINED STILL FOLLOWS THE CONTAINING BLOCK'S OWN
+		// DIRECTION (D997/D1007), not the box's: `left: 10px` and
+		// `right: 20px` both set on a 50px `direction: rtl` box, inside a
+		// 200px `ltr` containing block -- §10.3.7 has the containing
+		// block's `ltr` ignore `right`, so `left` wins at 10px, 7.5pt.
+		// Before this fix, the swapped cells fed the ladder 20 (misread as
+		// `left`) and 10 (misread as `right`), so the box's own `left: 10px`
+		// never reached the computation at all and the box landed at 15pt.
+		check("an over-constrained rtl box still honors its ltr containing block's left",
+			fmt.Sprint(firstX(`<div style="position:relative;width:200px">`+
+				`<div style="position:absolute;direction:rtl;left:10px;right:20px;`+
+				`width:50px;margin:0;text-align:left">`+
+				`<p style="width:auto">y</p></div></div>`)),
+			"7.5")
 	}
 	// AND AN INLINE-BLOCK IS LAID OUT AND DRAWN (D944): its text was never
 	// drawn at `width: auto` and drawn two million points off the page at a
