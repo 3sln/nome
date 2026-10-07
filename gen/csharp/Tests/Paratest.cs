@@ -1506,4 +1506,199 @@ public static class Paratest {
         nome.Port.AssertEq(Para.PaAnchorBefore(buf, @out, 7), 30, "measured from its own line and not the paragraph's");
         nome.Port.AssertEq(Para.PaAnchorBefore(buf, none, 3), 0, "and no lines, nothing");
     }
+    internal static int BidiLevels(nome.Port.Cells text, int plevel, int plaintext, int forced, nome.Port.Cells levels) {
+        return Para.PaBidiLevels(text, plevel, plaintext, forced, levels, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+    }
+    [Xunit.Fact]
+    public static void TestARightToLeftWordIsDrawnBackwards() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells levels = nome.Port.NewCells();
+        nome.Port.Cells gl = nome.Port.NewCells();
+        nome.Port.Cells vis = nome.Port.NewCells();
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 1488);
+        nome.Port.CellsPush(text, 1489);
+        nome.Port.CellsPush(text, 1490);
+        nome.Port.AssertEq(BidiLevels(text, 1, 0, 0, levels), 1, "one paragraph");
+        nome.Port.AssertEq(nome.Port.CellsAt(levels, 0), 1, "alef at level one");
+        nome.Port.AssertEq(nome.Port.CellsAt(levels, 2), 1, "gimel at level one");
+        ShapeEvenly(buf, text, 10);
+        Para.PaLines(text, buf, 1000, @out);
+        nome.Port.AssertEq(Para.PaVisualGlyphs(buf, text, @out, 0, levels, gl, vis), 3, "three glyphs");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 0), 2, "gimel first");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 1), 1, "bet second");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 2), 0, "alef last");
+        nome.Port.AssertEq(Para.PaRunOfV(text, buf, @out, nome.Port.NewCells(), -1, 0, 0, 0, -1, vis, run), 3, "three drawn");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 0), 1490, "gimel drawn first");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 1), 0, "at the line's left");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 6), 1488, "alef drawn last");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 7), 20, "two advances along");
+    }
+    [Xunit.Fact]
+    public static void TestLeftToRightTextAtLevelTwoKeepsItsOrder() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells levels = nome.Port.NewCells();
+        nome.Port.Cells gl = nome.Port.NewCells();
+        nome.Port.Cells vis = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 98);
+        BidiLevels(text, 1, 0, 0, levels);
+        nome.Port.AssertEq(nome.Port.CellsAt(levels, 0), 2, "Latin in a right-to-left paragraph is level two");
+        ShapeEvenly(buf, text, 10);
+        Para.PaLines(text, buf, 1000, @out);
+        nome.Port.AssertEq(Para.PaVisualGlyphs(buf, text, @out, 0, levels, gl, vis), 2, "two glyphs");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 0), 0, "a first");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 1), 1, "b second: reversed twice");
+    }
+    [Xunit.Fact]
+    public static void TestANumberInRightToLeftTextReadsLeftToRight() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells levels = nome.Port.NewCells();
+        nome.Port.Cells gl = nome.Port.NewCells();
+        nome.Port.Cells vis = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 1488);
+        nome.Port.CellsPush(text, 32);
+        nome.Port.CellsPush(text, 49);
+        nome.Port.CellsPush(text, 49);
+        BidiLevels(text, 1, 0, 0, levels);
+        nome.Port.AssertEq(nome.Port.CellsAt(levels, 1), 1, "the space between R and EN is R");
+        nome.Port.AssertEq(nome.Port.CellsAt(levels, 2), 2, "a digit at odd level goes up one");
+        ShapeEvenly(buf, text, 10);
+        Para.PaLines(text, buf, 1000, @out);
+        nome.Port.AssertEq(Para.PaVisualGlyphs(buf, text, @out, 0, levels, gl, vis), 4, "four glyphs");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 0), 2, "the first digit leftmost");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 1), 3, "then the second");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 2), 1, "then the space");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 3), 0, "alef rightmost");
+    }
+    [Xunit.Fact]
+    public static void TestARightToLeftSpaceEndingALineMovesNothing() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells levels = nome.Port.NewCells();
+        nome.Port.Cells gl = nome.Port.NewCells();
+        nome.Port.Cells vis = nome.Port.NewCells();
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 1488);
+        nome.Port.CellsPush(text, 32);
+        nome.Port.CellsPush(text, 1489);
+        nome.Port.CellsPush(text, 1490);
+        BidiLevels(text, 0, 0, 0, levels);
+        nome.Port.AssertEq(nome.Port.CellsAt(levels, 1), 1, "the space is level one");
+        ShapeEvenly(buf, text, 10);
+        Para.PaLines(text, buf, 25, @out);
+        nome.Port.AssertEq(Lines.LnLineEnd(@out, 0), 2, "the first line keeps its space");
+        nome.Port.AssertEq(Para.PaVisualGlyphs(buf, text, @out, 0, levels, gl, vis), 1, "one glyph drawn on it");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 0), 0, "the alef");
+        Para.PaRunOfV(text, buf, @out, nome.Port.NewCells(), -1, 0, 0, 0, -1, vis, run);
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 1), 0, "at the line's left, not past the space");
+        nome.Port.AssertEq(Para.PaVisualGlyphs(buf, text, @out, 1, levels, gl, vis), 2, "two on the second");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 0), 3, "gimel leftmost");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 1), 2, "bet after it");
+    }
+    [Xunit.Fact]
+    public static void TestNoLevelsIsTheLogicalOrder() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells gl = nome.Port.NewCells();
+        nome.Port.Cells vis = nome.Port.NewCells();
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells old = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 1488);
+        nome.Port.CellsPush(text, 32);
+        nome.Port.CellsPush(text, 97);
+        ShapeEvenly(buf, text, 10);
+        Para.PaLines(text, buf, 1000, @out);
+        nome.Port.AssertEq(Para.PaVisualGlyphs(buf, text, @out, 0, nome.Port.NewCells(), gl, vis), 3, "three glyphs");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 0), 0, "in buffer order");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 2), 2, "to the end");
+        nome.Port.AssertEq(Para.PaRunOfV(text, buf, @out, nome.Port.NewCells(), -1, 0, 5, 7, -1, vis, run), Para.PaRunOf(text, buf, @out, nome.Port.NewCells(), -1, 0, 5, 7, -1, old), "the same count");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 3), nome.Port.CellsAt(old, 3), "the same second glyph");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 7), nome.Port.CellsAt(old, 7), "the same third x");
+    }
+    [Xunit.Fact]
+    public static void TestAGlyphIsReorderedByItsCharacter() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells levels = nome.Port.NewCells();
+        nome.Port.Cells gl = nome.Port.NewCells();
+        nome.Port.Cells vis = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 98);
+        nome.Port.CellsPush(text, 1488);
+        nome.Port.CellsPush(text, 1489);
+        BidiLevels(text, 0, 0, 0, levels);
+        PushGlyph(buf, 500, 0, 0, 10, 0, 0);
+        PushGlyph(buf, 1488, 2, 0, 10, 0, 0);
+        PushGlyph(buf, 1489, 3, 0, 10, 0, 0);
+        PushLine(@out, 0, 4, 30);
+        nome.Port.AssertEq(Para.PaVisualGlyphs(buf, text, @out, 0, levels, gl, vis), 3, "three glyphs");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 0), 0, "the ligature first");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 1), 2, "then bet");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 2), 1, "then alef");
+    }
+    [Xunit.Fact]
+    public static void TestJustificationFollowsTheVisualOrder() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells levels = nome.Port.NewCells();
+        nome.Port.Cells gl = nome.Port.NewCells();
+        nome.Port.Cells vis = nome.Port.NewCells();
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells ext = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 1488);
+        nome.Port.CellsPush(text, 32);
+        nome.Port.CellsPush(text, 1489);
+        nome.Port.CellsPush(text, 32);
+        nome.Port.CellsPush(text, 1490);
+        nome.Port.CellsPush(owner, 1);
+        nome.Port.CellsPush(owner, 1);
+        nome.Port.CellsPush(owner, 2);
+        nome.Port.CellsPush(owner, 1);
+        nome.Port.CellsPush(owner, 3);
+        BidiLevels(text, 1, 0, 0, levels);
+        ShapeEvenly(buf, text, 10);
+        PushLine(@out, 0, 5, 50);
+        Para.PaVisualGlyphs(buf, text, @out, 0, levels, gl, vis);
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 0), 4, "gimel leftmost");
+        Para.PaRunOfV(text, buf, @out, owner, -1, 0, 0, 0, 53, vis, run);
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 7), 22, "bet after a separator widened by two");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 13), 43, "alef after one widened by one");
+        nome.Port.AssertEq(Para.PaRunExtentV(text, buf, @out, owner, 2, 0, 0, 53, vis, ext), 1, "bet's box is on the line");
+        nome.Port.AssertEq(nome.Port.CellsAt(ext, 0), 22, "and its extent starts where it is drawn");
+        nome.Port.AssertEq(nome.Port.CellsAt(ext, 1), 32, "and ends one advance on");
+    }
+    [Xunit.Fact]
+    public static void TestPlaintextAndOverrideChooseTheLevels() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells levels = nome.Port.NewCells();
+        nome.Port.Cells latin = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 1488);
+        nome.Port.CellsPush(text, 1489);
+        nome.Port.CellsPush(text, 10);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 98);
+        nome.Port.AssertEq(BidiLevels(text, 0, 1, 0, levels), 2, "a line feed ends a paragraph");
+        nome.Port.AssertEq(nome.Port.CellsAt(levels, 0), 1, "the first paragraph finds R");
+        nome.Port.AssertEq(nome.Port.CellsAt(levels, 2), 1, "and keeps its separator");
+        nome.Port.AssertEq(nome.Port.CellsAt(levels, 3), 0, "the second finds L");
+        nome.Port.AssertEq(BidiLevels(text, 0, 0, 0, levels), 2, "two paragraphs at level nought");
+        nome.Port.AssertEq(nome.Port.CellsAt(levels, 2), 0, "the separator at the given level");
+        nome.Port.CellsPush(latin, 97);
+        nome.Port.CellsPush(latin, 98);
+        BidiLevels(latin, 1, 0, 1, levels);
+        nome.Port.AssertEq(nome.Port.CellsAt(levels, 0), 1, "an override makes Latin right-to-left");
+        nome.Port.AssertEq(nome.Port.CellsAt(levels, 1), 1, "every character of it");
+    }
 }

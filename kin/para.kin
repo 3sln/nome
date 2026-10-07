@@ -53,6 +53,9 @@
                                 ln-line-shift ln-line-break-at ln-band-to
                                 ln-width ln-spot-top]]
             [nome.floats :refer [fl-band-width fl-band-start]]
+            [nome.bidi :refer [bc-class bc-b bc-bn bc-l bc-r bd-paragraphs
+                               bd-para-start bd-para-end bd-paragraph-level
+                               bd-resolve bd-reorder]]
             [nome.linebreak :refer [lb-tailor lb-wb-break-word]]
             [nome.blocklayout :refer [bm-at bm-inline-size bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
@@ -930,9 +933,142 @@
 ;; questions about a shaped paragraph, and the producer's job is to place the
 ;; ANSWER on a page.
 
-(defn ^:pub ^I32 pa-run-of [^Cells text ^Cells buf ^Cells out ^Cells owner
-                            ^I32 who ^I32 line ^I32 x0 ^I32 y0 ^I32 stretch
-                            ^:mut ^Cells run]
+;; ------------------------------------------------- the levels (bidi S1)
+;;
+;; UAX #9 OVER ONE GATHERED PARAGRAPH, BEFORE IT IS SHAPED OR BROKEN. The text
+;; stage's paragraph is an inline formatting context, which may hold several of
+;; UAX #9's paragraphs -- a `<br>` is already LF here, and LF is class B -- so
+;; P1 splits it with `bd-paragraphs` and each piece is resolved on its own.
+;; `bd-resolve` runs over a WHOLE arena, so each piece is copied out, resolved
+;; and its levels copied back.
+;;
+;; THE HIGHER-LEVEL PROTOCOL IS CSS'S (UAX #9 §4.3 HL1): `para-level` is the
+;; paragraph's `direction`, used as given unless `plaintext` asks for P2 and P3
+;; per piece; `forced` is `unicode-bidi: bidi-override` on the paragraph
+;; itself, which forces every character but a separator and a boundary neutral
+;; to the paragraph's own strong class -- what an RLO or LRO round the whole
+;; paragraph would do. The classes need nothing of the paragraph's own: an
+;; atomic inline's U+FFFC is ON, a `<wbr>`'s U+200B and the edge character are
+;; BN.
+;;
+;; LINES BREAK IN LOGICAL ORDER AND ARE REORDERED WHEN DRAWN, which is UAX #9
+;; §3.4's order of operations: `pa-visual-glyphs` answers one line's glyphs in
+;; visual order, and the `-v` walks below draw them so.
+
+(defn ^:pub ^I32 pa-bidi-levels [^Cells text ^I32 para-level ^I32 plaintext
+                                 ^I32 forced ^:mut ^Cells levels
+                                 ^:mut ^Cells types ^:mut ^Cells ranges
+                                 ^:mut ^Cells sub ^:mut ^Cells cps
+                                 ^:mut ^Cells original ^:mut ^Cells explicit
+                                 ^:mut ^Cells stack ^:mut ^Cells seq
+                                 ^:mut ^Cells pairs]
+  (comment "Each character's resolved embedding level onto `levels`, one cell")
+  (comment "a character of `text`. `para-level` is 0 or 1; `plaintext` and")
+  (comment "`forced` (bidi-override) are 0 or 1. Every other arena is")
+  (comment "scratch. Answers how many UAX #9 paragraphs the text held.")
+  (cells-drop levels 0)
+  (cells-drop types 0)
+  (let [^I32 n (cells-len text)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push types (bc-class (cells-at text i)))
+          (cells-push levels para-level)
+          (set i (+ i 1)))))
+  (let [^I32 count (bd-paragraphs text types ranges)
+        ^:mut ^I32 k 0]
+    (while (< k count)
+      (let [^I32 from (bd-para-start ranges k)
+            ^I32 to (bd-para-end ranges k)
+            ^:mut ^I32 j from
+            ^:mut ^I32 level para-level]
+        (comment "THE CLASSES ARE TAKEN AGAIN PER PIECE rather than kept,")
+        (comment "because `bd-resolve` writes its types in place and the")
+        (comment "ranges are all the whole-text classes were needed for.")
+        (cells-drop types 0)
+        (cells-drop cps 0)
+        (while (< j to)
+          (do (let [^I32 cp (cells-at text j)
+                    ^:mut ^I32 t (bc-class cp)]
+                (if (== forced 1)
+                  (if (!= t (bc-b))
+                    (if (!= t (bc-bn))
+                      (if (== (rem para-level 2) 1)
+                        (set t (bc-r))
+                        (set t (bc-l))))))
+                (cells-push types t)
+                (cells-push cps cp))
+              (set j (+ j 1))))
+        (if (== plaintext 1)
+          (set level (bd-paragraph-level types 0 (- to from))))
+        (cells-drop sub 0)
+        (set j from)
+        (while (< j to)
+          (do (cells-push sub level)
+              (set j (+ j 1))))
+        (bd-resolve types sub original explicit stack seq pairs cps level)
+        (set j from)
+        (while (< j to)
+          (do (cells-set levels j (cells-at sub (- j from)))
+              (set j (+ j 1))))
+        (set k (+ k 1))))
+    (return count)))
+
+(defn ^:pub ^I32 pa-visual-glyphs [^Cells buf ^Cells text ^Cells out
+                                   ^I32 line ^Cells levels
+                                   ^:mut ^Cells glevels ^:mut ^Cells vis]
+  (comment "Line `line`'s drawn glyphs in VISUAL order, as glyph indices onto")
+  (comment "`vis` -- UAX #9's L2 over the glyphs. Answers how many.")
+  (comment "")
+  (comment "A GLYPH TAKES ITS CLUSTER'S LEVEL, which is the character it came")
+  (comment "from (its first, for a ligature), so a ligature is reordered as")
+  (comment "the one thing it is and never split; the shaper already keeps a")
+  (comment "run's glyphs in logical order.")
+  (comment "")
+  (comment "ONLY UP TO THE VISIBLE END, which is L1's line-end clause for")
+  (comment "free: the trailing white space a line does not draw is not")
+  (comment "reordered either, so a level-1 space ending a line cannot move")
+  (comment "the glyphs before it. A tab or separator inside the line is")
+  (comment "already at the paragraph level, by `bd-l1`.")
+  (comment "")
+  (comment "EMPTY `levels` IS THE IDENTITY, which is every paragraph today.")
+  (cells-drop vis 0)
+  (cells-drop glevels 0)
+  (let [^I32 from (ln-line-start out line)
+        ^I32 to (ln-visible-end text from (ln-line-end out line))]
+    (let [^I32 first (sh-slice-first buf from to)
+          ^I32 last (sh-slice-last buf from to)
+          ^:mut ^I32 g 0]
+      (if (< first 0)
+        (return 0))
+      (if (== (cells-len levels) 0)
+        (do (set g first)
+            (while (< g last)
+              (do (cells-push vis g)
+                  (set g (+ g 1))))
+            (return (- last first))))
+      (comment "INDEXED FROM THE LINE'S FIRST GLYPH, so a line costs its own")
+      (comment "length and not the paragraph's.")
+      (set g first)
+      (while (< g last)
+        (do (cells-push glevels (cells-at levels (sh-cluster-at buf g)))
+            (set g (+ g 1))))
+      (let [^I32 m (bd-reorder glevels vis 0 (- last first))
+            ^:mut ^I32 v 0]
+        (while (< v m)
+          (do (cells-set vis v (+ first (cells-at vis v)))
+              (set v (+ v 1))))
+        (return m)))))
+
+(defn ^I32 pa-step [^Cells vis ^I32 ordered ^I32 first ^I32 k]
+  (comment "The `k`th glyph a walk visits: `vis`'s, or the next in the")
+  (comment "buffer when the walk is in logical order and `vis` is not read.")
+  (if (== ordered 1)
+    (return (cells-at vis k)))
+  (return (+ first k)))
+
+(defn ^I32 pa-run-walk [^Cells text ^Cells buf ^Cells owner ^I32 who
+                        ^I32 lfrom ^I32 lto ^I32 lwidth ^I32 x0 ^I32 y0
+                        ^I32 stretch ^Cells vis ^I32 ordered ^:mut ^Cells run]
   (comment "AND ONLY THE GLYPHS BOX `who` OWNS, where `who` is not negative")
   (comment "(D893): each character's box is `owner`'s cell, so a paragraph's")
   (comment "line can be written once per TEXT BOX -- each drawn in its own")
@@ -948,7 +1084,11 @@
   (comment "first ones, added to the pen after the separator's own advance --")
   (comment "once per CLUSTER, so a separator shaped as two glyphs is not")
   (comment "widened twice, and in LOGICAL order, which is the order")
-  (comment "`ln-expansion` numbers them in (D867).")
+  (comment "`ln-expansion` numbers them in (D867) -- in the order the WALK")
+  (comment "visits them, which is VISUAL order on the `-v` walk (bidi S1): the")
+  (comment "remainder goes to the leftmost separators as drawn, and")
+  (comment "`pa-extent-walk` numbers them the same way or a decoration would")
+  (comment "end a unit away from its glyphs.")
   (comment "")
   (comment "A BASELINE AND NOT A LINE TOP, because that is where a glyph's")
   (comment "origin is: every outline in a font is drawn from the baseline, so")
@@ -961,8 +1101,8 @@
   (comment "buffer that had not been rescaled would put the glyphs a")
   (comment "thousandfold too far apart rather than slightly wrong.")
   (cells-drop run 0)
-  (let [^I32 from (ln-line-start out line)
-        ^I32 to (ln-visible-end text from (ln-line-end out line))]
+  (let [^I32 from lfrom
+        ^I32 to lto]
     (comment "THE TRAILING SPACES ARE NOT DRAWN, which is the same")
     (comment "`ln-visible-end` the WIDTH uses -- a line that measured without")
     (comment "its trailing spaces and drew them would draw past its own end.")
@@ -973,12 +1113,14 @@
       (let [^:mut ^I32 pen x0
             ^:mut ^I32 n 0
             ^:mut ^I32 i first
+            ^:mut ^I32 k 0
             ^:mut ^I32 which 0
             ^:mut ^I32 seen -1
-            ^I32 width (ln-line-width out line)
+            ^I32 width lwidth
             ^I32 opps (ln-opportunities text from to)]
-        (while (< i last)
-          (do (if (== (sh-hidden-at buf i) 0)
+        (while (< k (- last first))
+          (do (set i (pa-step vis ordered first k))
+              (if (== (sh-hidden-at buf i) 0)
                 (if (or (< who 0)
                         (== (cells-at owner (sh-cluster-at buf i)) who))
                   (do (cells-push run (sh-glyph-at buf i))
@@ -1002,12 +1144,40 @@
                                                              opps which)))
                           (set which (+ which 1))))))
                 (set seen c))
-              (set i (+ i 1))))
+              (set k (+ k 1))))
         (return n)))))
 
-(defn ^:pub ^I32 pa-run-extent [^Cells text ^Cells buf ^Cells out ^Cells owner
-                                ^I32 who ^I32 line ^I32 x0 ^I32 stretch
-                                ^:mut ^Cells ext]
+(defn ^:pub ^I32 pa-run-of [^Cells text ^Cells buf ^Cells out ^Cells owner
+                            ^I32 who ^I32 line ^I32 x0 ^I32 y0 ^I32 stretch
+                            ^:mut ^Cells run]
+  (comment "`pa-run-of-v` in logical order, which is the visual order of a")
+  (comment "paragraph with no right-to-left text.")
+  (comment "")
+  (comment "`out` STANDS IN FOR THE VISUAL ORDER, which a logical walk never")
+  (comment "reads: the walk takes the line as numbers so that `out` is free to")
+  (comment "be passed, because Rust lends every arena mutably and refuses one")
+  (comment "arena twice in a call -- and library kin allocates no other.")
+  (let [^I32 from (ln-line-start out line)
+        ^I32 to (ln-visible-end text from (ln-line-end out line))
+        ^I32 width (ln-line-width out line)]
+    (return (pa-run-walk text buf owner who from to width x0 y0 stretch out 0
+                         run))))
+
+(defn ^:pub ^I32 pa-run-of-v [^Cells text ^Cells buf ^Cells out ^Cells owner
+                              ^I32 who ^I32 line ^I32 x0 ^I32 y0
+                              ^I32 stretch ^Cells vis ^:mut ^Cells run]
+  (comment "One line's glyphs drawn in VISUAL order: `vis` is")
+  (comment "`pa-visual-glyphs`' answer for the same line.")
+  (let [^I32 from (ln-line-start out line)
+        ^I32 to (ln-visible-end text from (ln-line-end out line))
+        ^I32 width (ln-line-width out line)]
+    (return (pa-run-walk text buf owner who from to width x0 y0 stretch vis 1
+                         run))))
+
+(defn ^I32 pa-extent-walk [^Cells text ^Cells buf ^Cells owner ^I32 who
+                           ^I32 lfrom ^I32 lto ^I32 lwidth ^I32 x0
+                           ^I32 stretch ^Cells vis ^I32 ordered
+                           ^:mut ^Cells ext]
   (comment "Where box `who`'s glyphs on one line BEGIN AND END, as two cells")
   (comment "onto `ext` -- the pen before its first glyph and after its last --")
   (comment "in the same coordinates `pa-run-of` draws them in. Answers 1, or")
@@ -1021,8 +1191,8 @@
   (comment "line's expansion inside the box counts; the expansion after its")
   (comment "last glyph does not, so the stroke stops at the ink.")
   (cells-drop ext 0)
-  (let [^I32 from (ln-line-start out line)
-        ^I32 to (ln-visible-end text from (ln-line-end out line))]
+  (let [^I32 from lfrom
+        ^I32 to lto]
     (let [^I32 first (sh-slice-first buf from to)
           ^I32 last (sh-slice-last buf from to)]
       (if (< first 0)
@@ -1032,12 +1202,14 @@
             ^:mut ^I32 hi -1
             ^:mut ^I32 got 0
             ^:mut ^I32 i first
+            ^:mut ^I32 k 0
             ^:mut ^I32 which 0
             ^:mut ^I32 seen -1
-            ^I32 width (ln-line-width out line)
+            ^I32 width lwidth
             ^I32 opps (ln-opportunities text from to)]
-        (while (< i last)
-          (do (let [^:mut ^I32 mine 0]
+        (while (< k (- last first))
+          (do (set i (pa-step vis ordered first k))
+              (let [^:mut ^I32 mine 0]
                 (if (== (sh-hidden-at buf i) 0)
                   (if (or (< who 0)
                           (== (cells-at owner (sh-cluster-at buf i)) who))
@@ -1057,12 +1229,37 @@
                                                              opps which)))
                           (set which (+ which 1))))))
                 (set seen c))
-              (set i (+ i 1))))
+              (set k (+ k 1))))
         (if (== got 0)
           (return 0))
         (cells-push ext lo)
         (cells-push ext hi)
         (return 1)))))
+
+(defn ^:pub ^I32 pa-run-extent [^Cells text ^Cells buf ^Cells out ^Cells owner
+                                ^I32 who ^I32 line ^I32 x0 ^I32 stretch
+                                ^:mut ^Cells ext]
+  (comment "`pa-run-extent-v` in logical order; `out` stands in for the")
+  (comment "visual order, as in `pa-run-of`.")
+  (let [^I32 from (ln-line-start out line)
+        ^I32 to (ln-visible-end text from (ln-line-end out line))
+        ^I32 width (ln-line-width out line)]
+    (return (pa-extent-walk text buf owner who from to width x0 stretch out 0
+                            ext))))
+
+(defn ^:pub ^I32 pa-run-extent-v [^Cells text ^Cells buf ^Cells out
+                                  ^Cells owner ^I32 who ^I32 line ^I32 x0
+                                  ^I32 stretch ^Cells vis ^:mut ^Cells ext]
+  (comment "Box `who`'s extent on one line, walked in VISUAL order (`vis` is")
+  (comment "`pa-visual-glyphs`' for the line): from the pen before its")
+  (comment "leftmost drawn glyph to the pen after its rightmost. A box whose")
+  (comment "glyphs reordering split apart gets one extent across the gap,")
+  (comment "which is bidi S5's to cut into pieces.")
+  (let [^I32 from (ln-line-start out line)
+        ^I32 to (ln-visible-end text from (ln-line-end out line))
+        ^I32 width (ln-line-width out line)]
+    (return (pa-extent-walk text buf owner who from to width x0 stretch vis 1
+                            ext))))
 
 (defn ^:pub ^I32 pa-line-stretch [^Cells text ^Cells out ^I32 i ^I32 align
                                   ^I32 avail ^I32 indent]
@@ -1704,6 +1901,68 @@
                   (+ (bm-at model box (bm-margin-inline-start))
                      (bm-at model box 3)))))))
 
+(defn ^I32 pa-place-line [^Cells text ^Cells buf ^Cells out ^Cells owner
+                          ^Cells metrics ^Cells boxes ^Cells model ^I32 box
+                          ^I32 y0 ^I32 i ^I32 lx ^I32 stretch ^Cells cum
+                          ^Cells vis ^I32 ordered ^:mut ^Cells lbs
+                          ^:mut ^Cells ext ^:mut ^Cells atomics]
+  (comment "Line `i`'s atomic inlines onto `atomics`, the line starting at")
+  (comment "`lx`; `pa-place-atomics`' rows, walked as `pa-step` says.")
+  (let [^I32 end (ln-line-end out i)
+        ^:mut ^I32 c (ln-line-start out i)
+        ^I32 lfrom (ln-line-start out i)
+        ^I32 lto (ln-visible-end text lfrom end)
+        ^I32 lwidth (ln-line-width out i)
+        ^:mut ^I32 got 0]
+    (while (< c end)
+      (do (if (== (cells-at text c) (pa-object))
+            (let [^I32 ab (cells-at owner c)]
+              (comment "NOT A FLOAT'S PLACEHOLDER, NOR AN ABSPOS BOX'S")
+              (comment "(P3.13 inline floats S3, P3.16): each is placed")
+              (comment "by someone else -- `bl-inline-floats` for a")
+              (comment "float, `rd-absolute`/`rd-fixed` for an abspos box")
+              (comment "-- and its line holds nothing of it. Both are")
+              (comment "anchored (`bm-anchor-line` past its `-1` default)")
+              (comment "and an ordinary atomic never is, which is one")
+              (comment "test for both rather than two.")
+              (if (== (pa-atomic-box boxes ab) 1)
+               (if (== (bm-at model ab (bm-anchor-line)) -1)
+                (if (> (pa-outer-inline model ab) 0)
+                  (if (== (pa-extent-walk text buf owner ab lfrom lto lwidth lx
+                                          stretch vis ordered ext) 1)
+                    (let [^I32 x (+ (cells-at ext 0)
+                                    (bm-at model ab (bm-margin-inline-start)))
+                          ^I32 w (+ (bm-at model ab (bm-inline-size))
+                                    (+ (bm-at model ab (bm-edges-inline-start))
+                                       (bm-at model ab (bm-edges-inline-end))))
+                          ^I32 mt (bm-at model ab (bm-margin-block-start))
+                          ^I32 h (- (pa-metric-at metrics ab 2)
+                                    (+ mt (bm-at model ab (bm-margin-block-end))))
+                          ^I32 base (+ (+ (+ y0 (pa-line-top-of out owner metrics
+                                                                 box lbs i))
+                                           (pa-box-baseline-of out owner metrics
+                                                               box i ab lbs))
+                                       (cells-at cum i))]
+                      (comment "THE BORDER BOX FROM THE BOX'S OWN METRICS ROW")
+                      (comment "(D944): its margin box is the row's line")
+                      (comment "height and its baseline sits the row's ascent")
+                      (comment "below the margin box's top. An image's ascent")
+                      (comment "is its whole margin box, so this is the old")
+                      (comment "`base - margin-bottom - height`; an inline")
+                      (comment "block's is its last line's baseline -- and its")
+                      (comment "block size is `auto` in the model, which the")
+                      (comment "old sum read as a height.")
+                      (cells-push atomics ab)
+                      (cells-push atomics box)
+                      (cells-push atomics x)
+                      (cells-push atomics (+ (- base (pa-metric-at metrics ab 0))
+                                             mt))
+                      (cells-push atomics w)
+                      (cells-push atomics h)
+                      (set got (+ got 1)))))))))
+          (set c (+ c 1))))
+    (return got)))
+
 (defn ^:pub ^I32 pa-place-atomics [^Cells text ^Cells buf ^Cells out
                                    ^Cells owner ^Cells metrics ^Cells boxes
                                    ^Cells model ^I32 box ^I32 x0 ^I32 y0
@@ -1736,56 +1995,40 @@
       (let [^I32 lavail (cells-at band-avail i)
             ^I32 lx (+ (+ x0 (cells-at band-start i))
                        (pa-line-offset text out i align rtl lavail indent))
-            ^I32 stretch (pa-line-stretch text out i align lavail indent)
-            ^I32 end (ln-line-end out i)
-            ^:mut ^I32 c (ln-line-start out i)]
-        (while (< c end)
-          (do (if (== (cells-at text c) (pa-object))
-                (let [^I32 ab (cells-at owner c)]
-                  (comment "NOT A FLOAT'S PLACEHOLDER, NOR AN ABSPOS BOX'S")
-                  (comment "(P3.13 inline floats S3, P3.16): each is placed")
-                  (comment "by someone else -- `bl-inline-floats` for a")
-                  (comment "float, `rd-absolute`/`rd-fixed` for an abspos box")
-                  (comment "-- and its line holds nothing of it. Both are")
-                  (comment "anchored (`bm-anchor-line` past its `-1` default)")
-                  (comment "and an ordinary atomic never is, which is one")
-                  (comment "test for both rather than two.")
-                  (if (== (pa-atomic-box boxes ab) 1)
-                   (if (== (bm-at model ab (bm-anchor-line)) -1)
-                    (if (> (pa-outer-inline model ab) 0)
-                      (if (== (pa-run-extent text buf out owner ab i lx stretch
-                                             ext) 1)
-                        (let [^I32 x (+ (cells-at ext 0)
-                                        (bm-at model ab (bm-margin-inline-start)))
-                              ^I32 w (+ (bm-at model ab (bm-inline-size))
-                                        (+ (bm-at model ab (bm-edges-inline-start))
-                                           (bm-at model ab (bm-edges-inline-end))))
-                              ^I32 mt (bm-at model ab (bm-margin-block-start))
-                              ^I32 h (- (pa-metric-at metrics ab 2)
-                                        (+ mt (bm-at model ab (bm-margin-block-end))))
-                              ^I32 base (+ (+ (+ y0 (pa-line-top-of out owner metrics
-                                                                     box lbs i))
-                                               (pa-box-baseline-of out owner metrics
-                                                                   box i ab lbs))
-                                           (cells-at cum i))]
-                          (comment "THE BORDER BOX FROM THE BOX'S OWN METRICS ROW")
-                          (comment "(D944): its margin box is the row's line")
-                          (comment "height and its baseline sits the row's ascent")
-                          (comment "below the margin box's top. An image's ascent")
-                          (comment "is its whole margin box, so this is the old")
-                          (comment "`base - margin-bottom - height`; an inline")
-                          (comment "block's is its last line's baseline -- and its")
-                          (comment "block size is `auto` in the model, which the")
-                          (comment "old sum read as a height.")
-                          (cells-push atomics ab)
-                          (cells-push atomics box)
-                          (cells-push atomics x)
-                          (cells-push atomics (+ (- base (pa-metric-at metrics ab 0))
-                                                 mt))
-                          (cells-push atomics w)
-                          (cells-push atomics h)
-                          (set got (+ got 1)))))))))
-              (set c (+ c 1))))
+            ^I32 stretch (pa-line-stretch text out i align lavail indent)]
+        (comment "`band-start` STANDS IN FOR THE VISUAL ORDER, which a")
+        (comment "logical walk never reads -- see `pa-run-of`.")
+        (set got (+ got (pa-place-line text buf out owner metrics boxes model
+                                       box y0 i lx stretch cum band-start 0
+                                       lbs ext atomics)))
+        (set i (+ i 1))))
+    (return got)))
+
+(defn ^:pub ^I32 pa-place-atomics-v [^Cells text ^Cells buf ^Cells out
+                                     ^Cells owner ^Cells metrics ^Cells boxes
+                                     ^Cells model ^I32 box ^I32 x0 ^I32 y0
+                                     ^I32 align ^I32 rtl ^I32 avail ^I32 indent
+                                     ^Cells band-start ^Cells band-avail
+                                     ^Cells cum ^Cells levels
+                                     ^:mut ^Cells glevels ^:mut ^Cells vis
+                                     ^:mut ^Cells lbs
+                                     ^:mut ^Cells ext ^:mut ^Cells atomics]
+  (comment "`pa-place-atomics` with each line walked in VISUAL order: `levels`")
+  (comment "is `pa-bidi-levels`' answer, and `glevels` and `vis` are scratch")
+  (comment "for `pa-visual-glyphs`, once a line -- so an atomic inline in")
+  (comment "right-to-left text lands where `pa-run-of-v` leaves room for it.")
+  (let [^I32 count (ln-line-count out)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 got 0]
+    (while (< i count)
+      (let [^I32 lavail (cells-at band-avail i)
+            ^I32 lx (+ (+ x0 (cells-at band-start i))
+                       (pa-line-offset text out i align rtl lavail indent))
+            ^I32 stretch (pa-line-stretch text out i align lavail indent)]
+        (pa-visual-glyphs buf text out i levels glevels vis)
+        (set got (+ got (pa-place-line text buf out owner metrics boxes model
+                                       box y0 i lx stretch cum vis 1 lbs ext
+                                       atomics)))
         (set i (+ i 1))))
     (return got)))
 

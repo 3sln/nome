@@ -47,7 +47,9 @@
                                pa-text-overflow pa-lines-box
                                pa-unicode pa-unicode-faced pa-uni-face pa-box-baseline-of pa-line-baseline-of pa-run-extent pa-tabs pa-trim-spacing pa-spacing
                                pa-line-boxes pa-retab
-                               pa-anchor-line pa-anchor-before]]
+                               pa-anchor-line pa-anchor-before
+                               pa-bidi-levels pa-visual-glyphs pa-run-of-v
+                               pa-run-extent-v]]
             [nome.linebreak :refer [lb-tailor lb-auto lb-loose lb-strict
                                     lb-wb-normal lb-wb-keep-all
                                     lb-wb-break-all lb-wb-break-word]]
@@ -1694,3 +1696,166 @@
     (assert-eq (pa-anchor-before buf out 7) 30
                "measured from its own line and not the paragraph's")
     (assert-eq (pa-anchor-before buf none 3) 0 "and no lines, nothing")))
+
+;; ------------------------------------------------- bidi S1: the visual walk
+;;
+;; LEVELS FROM `pa-bidi-levels` AND ORDER FROM `pa-visual-glyphs`, over the
+;; same evenly shaped buffers as everything above: `shape-evenly` makes each
+;; character its own glyph, so a glyph's id is its code point and every pen
+;; position is a multiple of ten.
+
+(defn ^I32 bidi-levels [^Cells text ^I32 plevel ^I32 plaintext
+                        ^I32 forced ^:mut ^Cells levels]
+  (return (pa-bidi-levels text plevel plaintext forced levels (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells))))
+
+(deftest test-a-right-to-left-word-is-drawn-backwards
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells out (new-cells)
+        ^Cells levels (new-cells) ^Cells gl (new-cells) ^Cells vis (new-cells)
+        ^Cells run (new-cells)]
+    (cells-push text 1488) (cells-push text 1489) (cells-push text 1490)
+    (assert-eq (bidi-levels text 1 0 0 levels) 1 "one paragraph")
+    (assert-eq (cells-at levels 0) 1 "alef at level one")
+    (assert-eq (cells-at levels 2) 1 "gimel at level one")
+    (shape-evenly buf text 10)
+    (pa-lines text buf 1000 out)
+    (assert-eq (pa-visual-glyphs buf text out 0 levels gl vis) 3 "three glyphs")
+    (assert-eq (cells-at vis 0) 2 "gimel first")
+    (assert-eq (cells-at vis 1) 1 "bet second")
+    (assert-eq (cells-at vis 2) 0 "alef last")
+    (assert-eq (pa-run-of-v text buf out (new-cells) -1 0 0 0 -1 vis run) 3
+               "three drawn")
+    (assert-eq (cells-at run 0) 1490 "gimel drawn first")
+    (assert-eq (cells-at run 1) 0 "at the line's left")
+    (assert-eq (cells-at run 6) 1488 "alef drawn last")
+    (assert-eq (cells-at run 7) 20 "two advances along")))
+
+(deftest test-left-to-right-text-at-level-two-keeps-its-order
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells out (new-cells)
+        ^Cells levels (new-cells) ^Cells gl (new-cells) ^Cells vis (new-cells)]
+    (cells-push text 97) (cells-push text 98)
+    (bidi-levels text 1 0 0 levels)
+    (assert-eq (cells-at levels 0) 2 "Latin in a right-to-left paragraph is level two")
+    (shape-evenly buf text 10)
+    (pa-lines text buf 1000 out)
+    (assert-eq (pa-visual-glyphs buf text out 0 levels gl vis) 2 "two glyphs")
+    (assert-eq (cells-at vis 0) 0 "a first")
+    (assert-eq (cells-at vis 1) 1 "b second: reversed twice")))
+
+(deftest test-a-number-in-right-to-left-text-reads-left-to-right
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells out (new-cells)
+        ^Cells levels (new-cells) ^Cells gl (new-cells) ^Cells vis (new-cells)]
+    (cells-push text 1488) (cells-push text 32)
+    (cells-push text 49) (cells-push text 49)
+    (bidi-levels text 1 0 0 levels)
+    (assert-eq (cells-at levels 1) 1 "the space between R and EN is R")
+    (assert-eq (cells-at levels 2) 2 "a digit at odd level goes up one")
+    (shape-evenly buf text 10)
+    (pa-lines text buf 1000 out)
+    (assert-eq (pa-visual-glyphs buf text out 0 levels gl vis) 4 "four glyphs")
+    (assert-eq (cells-at vis 0) 2 "the first digit leftmost")
+    (assert-eq (cells-at vis 1) 3 "then the second")
+    (assert-eq (cells-at vis 2) 1 "then the space")
+    (assert-eq (cells-at vis 3) 0 "alef rightmost")))
+
+;; A LEVEL-1 SPACE ENDING A LINE DOES NOT MOVE THE PEN: `א בג` at avail 25
+;; breaks after the space, which is level one (between two R) and would be
+;; drawn LEFT of the alef if the line were reordered through its end rather
+;; than its visible end.
+(deftest test-a-right-to-left-space-ending-a-line-moves-nothing
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells out (new-cells)
+        ^Cells levels (new-cells) ^Cells gl (new-cells) ^Cells vis (new-cells)
+        ^Cells run (new-cells)]
+    (cells-push text 1488) (cells-push text 32)
+    (cells-push text 1489) (cells-push text 1490)
+    (bidi-levels text 0 0 0 levels)
+    (assert-eq (cells-at levels 1) 1 "the space is level one")
+    (shape-evenly buf text 10)
+    (pa-lines text buf 25 out)
+    (assert-eq (ln-line-end out 0) 2 "the first line keeps its space")
+    (assert-eq (pa-visual-glyphs buf text out 0 levels gl vis) 1
+               "one glyph drawn on it")
+    (assert-eq (cells-at vis 0) 0 "the alef")
+    (pa-run-of-v text buf out (new-cells) -1 0 0 0 -1 vis run)
+    (assert-eq (cells-at run 1) 0 "at the line's left, not past the space")
+    (assert-eq (pa-visual-glyphs buf text out 1 levels gl vis) 2
+               "two on the second")
+    (assert-eq (cells-at vis 0) 3 "gimel leftmost")
+    (assert-eq (cells-at vis 1) 2 "bet after it")))
+
+(deftest test-no-levels-is-the-logical-order
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells out (new-cells)
+        ^Cells gl (new-cells) ^Cells vis (new-cells)
+        ^Cells run (new-cells) ^Cells old (new-cells)]
+    (cells-push text 1488) (cells-push text 32) (cells-push text 97)
+    (shape-evenly buf text 10)
+    (pa-lines text buf 1000 out)
+    (assert-eq (pa-visual-glyphs buf text out 0 (new-cells) gl vis) 3
+               "three glyphs")
+    (assert-eq (cells-at vis 0) 0 "in buffer order")
+    (assert-eq (cells-at vis 2) 2 "to the end")
+    (assert-eq (pa-run-of-v text buf out (new-cells) -1 0 5 7 -1 vis run)
+               (pa-run-of text buf out (new-cells) -1 0 5 7 -1 old)
+               "the same count")
+    (assert-eq (cells-at run 3) (cells-at old 3) "the same second glyph")
+    (assert-eq (cells-at run 7) (cells-at old 7) "the same third x")))
+
+;; A GLYPH TAKES ITS CLUSTER'S LEVEL AND NOT ITS OWN INDEX'S: `ab` as one
+;; ligature glyph, then alef and bet. Glyph 1 is alef (cluster 2), and reading
+;; the levels by glyph index would give it `b`'s level nought.
+(deftest test-a-glyph-is-reordered-by-its-character
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells out (new-cells)
+        ^Cells levels (new-cells) ^Cells gl (new-cells) ^Cells vis (new-cells)]
+    (cells-push text 97) (cells-push text 98)
+    (cells-push text 1488) (cells-push text 1489)
+    (bidi-levels text 0 0 0 levels)
+    (push-glyph buf 500 0 0 10 0 0)
+    (push-glyph buf 1488 2 0 10 0 0)
+    (push-glyph buf 1489 3 0 10 0 0)
+    (push-line out 0 4 30)
+    (assert-eq (pa-visual-glyphs buf text out 0 levels gl vis) 3 "three glyphs")
+    (assert-eq (cells-at vis 0) 0 "the ligature first")
+    (assert-eq (cells-at vis 1) 2 "then bet")
+    (assert-eq (cells-at vis 2) 1 "then alef")))
+
+;; JUSTIFICATION NUMBERS SEPARATORS IN VISUAL ORDER, IN BOTH WALKS: `א ב ג`
+;; stretched from 50 to 53 gives the first separator 2 and the second 1. Drawn
+;; right to left the first is the one after gimel, so bet lands at 22 -- and
+;; the extent of bet's box has to say 22 too.
+(deftest test-justification-follows-the-visual-order
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells out (new-cells)
+        ^Cells levels (new-cells) ^Cells gl (new-cells) ^Cells vis (new-cells)
+        ^Cells run (new-cells) ^Cells ext (new-cells) ^Cells owner (new-cells)]
+    (cells-push text 1488) (cells-push text 32) (cells-push text 1489)
+    (cells-push text 32) (cells-push text 1490)
+    (cells-push owner 1) (cells-push owner 1) (cells-push owner 2)
+    (cells-push owner 1) (cells-push owner 3)
+    (bidi-levels text 1 0 0 levels)
+    (shape-evenly buf text 10)
+    (push-line out 0 5 50)
+    (pa-visual-glyphs buf text out 0 levels gl vis)
+    (assert-eq (cells-at vis 0) 4 "gimel leftmost")
+    (pa-run-of-v text buf out owner -1 0 0 0 53 vis run)
+    (assert-eq (cells-at run 7) 22 "bet after a separator widened by two")
+    (assert-eq (cells-at run 13) 43 "alef after one widened by one")
+    (assert-eq (pa-run-extent-v text buf out owner 2 0 0 53 vis ext) 1
+               "bet's box is on the line")
+    (assert-eq (cells-at ext 0) 22 "and its extent starts where it is drawn")
+    (assert-eq (cells-at ext 1) 32 "and ends one advance on")))
+
+(deftest test-plaintext-and-override-choose-the-levels
+  (let [^Cells text (new-cells) ^Cells levels (new-cells)
+        ^Cells latin (new-cells)]
+    (cells-push text 1488) (cells-push text 1489) (cells-push text 10)
+    (cells-push text 97) (cells-push text 98)
+    (assert-eq (bidi-levels text 0 1 0 levels) 2 "a line feed ends a paragraph")
+    (assert-eq (cells-at levels 0) 1 "the first paragraph finds R")
+    (assert-eq (cells-at levels 2) 1 "and keeps its separator")
+    (assert-eq (cells-at levels 3) 0 "the second finds L")
+    (assert-eq (bidi-levels text 0 0 0 levels) 2 "two paragraphs at level nought")
+    (assert-eq (cells-at levels 2) 0 "the separator at the given level")
+    (cells-push latin 97) (cells-push latin 98)
+    (bidi-levels latin 1 0 1 levels)
+    (assert-eq (cells-at levels 0) 1 "an override makes Latin right-to-left")
+    (assert-eq (cells-at levels 1) 1 "every character of it")))

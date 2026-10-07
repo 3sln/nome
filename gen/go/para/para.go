@@ -5,6 +5,7 @@ package para
 
 import (
 	"nome/adjoin"
+	"nome/bidi"
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/cmap"
@@ -926,7 +927,130 @@ func PaLineTop(out *port.Cells, lineHeight int32, line int32) int32 {
 	return lu.LuMul(PaLineHeight(lineHeight), line)
 }
 
-func PaRunOf(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, x0 int32, y0 int32, stretch int32, run *port.Cells) int32 {
+func PaBidiLevels(text *port.Cells, paraLevel int32, plaintext int32, forced int32, levels *port.Cells, types *port.Cells, ranges *port.Cells, sub *port.Cells, cps *port.Cells, original *port.Cells, explicit *port.Cells, stack *port.Cells, seq *port.Cells, pairs *port.Cells) int32 {
+	// Each character's resolved embedding level onto `levels`, one cell
+	// a character of `text`. `para-level` is 0 or 1; `plaintext` and
+	// `forced` (bidi-override) are 0 or 1. Every other arena is
+	// scratch. Answers how many UAX #9 paragraphs the text held.
+	port.CellsDrop(levels, 0)
+	port.CellsDrop(types, 0)
+	var n int32 = port.CellsLen(text)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(types, bidi.BcClass(port.CellsAt(text, i)))
+		port.CellsPush(levels, paraLevel)
+		i += 1
+	}
+	var count int32 = bidi.BdParagraphs(text, types, ranges)
+	var k int32 = 0
+	for k < count {
+		var from int32 = bidi.BdParaStart(ranges, k)
+		var to int32 = bidi.BdParaEnd(ranges, k)
+		var j int32 = from
+		var level int32 = paraLevel
+		// THE CLASSES ARE TAKEN AGAIN PER PIECE rather than kept,
+		// because `bd-resolve` writes its types in place and the
+		// ranges are all the whole-text classes were needed for.
+		port.CellsDrop(types, 0)
+		port.CellsDrop(cps, 0)
+		for j < to {
+			var cp int32 = port.CellsAt(text, j)
+			var t int32 = bidi.BcClass(cp)
+			if forced == 1 {
+				if t != bidi.BcB() {
+					if t != bidi.BcBn() {
+						if (paraLevel % 2) == 1 {
+							t = bidi.BcR()
+						} else {
+							t = bidi.BcL()
+						}
+					}
+				}
+			}
+			port.CellsPush(types, t)
+			port.CellsPush(cps, cp)
+			j += 1
+		}
+		if plaintext == 1 {
+			level = bidi.BdParagraphLevel(types, 0, to-from)
+		}
+		port.CellsDrop(sub, 0)
+		j = from
+		for j < to {
+			port.CellsPush(sub, level)
+			j += 1
+		}
+		bidi.BdResolve(types, sub, original, explicit, stack, seq, pairs, cps, level)
+		j = from
+		for j < to {
+			port.CellsSet(levels, j, port.CellsAt(sub, j-from))
+			j += 1
+		}
+		k += 1
+	}
+	return count
+}
+
+func PaVisualGlyphs(buf *port.Cells, text *port.Cells, out *port.Cells, line int32, levels *port.Cells, glevels *port.Cells, vis *port.Cells) int32 {
+	// Line `line`'s drawn glyphs in VISUAL order, as glyph indices onto
+	// `vis` -- UAX #9's L2 over the glyphs. Answers how many.
+	//
+	// A GLYPH TAKES ITS CLUSTER'S LEVEL, which is the character it came
+	// from (its first, for a ligature), so a ligature is reordered as
+	// the one thing it is and never split; the shaper already keeps a
+	// run's glyphs in logical order.
+	//
+	// ONLY UP TO THE VISIBLE END, which is L1's line-end clause for
+	// free: the trailing white space a line does not draw is not
+	// reordered either, so a level-1 space ending a line cannot move
+	// the glyphs before it. A tab or separator inside the line is
+	// already at the paragraph level, by `bd-l1`.
+	//
+	// EMPTY `levels` IS THE IDENTITY, which is every paragraph today.
+	port.CellsDrop(vis, 0)
+	port.CellsDrop(glevels, 0)
+	var from int32 = lines.LnLineStart(out, line)
+	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var first int32 = shape.ShSliceFirst(buf, from, to)
+	var last int32 = shape.ShSliceLast(buf, from, to)
+	var g int32 = 0
+	if first < 0 {
+		return 0
+	}
+	if port.CellsLen(levels) == 0 {
+		g = first
+		for g < last {
+			port.CellsPush(vis, g)
+			g += 1
+		}
+		return last - first
+	}
+	// INDEXED FROM THE LINE'S FIRST GLYPH, so a line costs its own
+	// length and not the paragraph's.
+	g = first
+	for g < last {
+		port.CellsPush(glevels, port.CellsAt(levels, shape.ShClusterAt(buf, g)))
+		g += 1
+	}
+	var m int32 = bidi.BdReorder(glevels, vis, 0, last-first)
+	var v int32 = 0
+	for v < m {
+		port.CellsSet(vis, v, first+port.CellsAt(vis, v))
+		v += 1
+	}
+	return m
+}
+
+func paStep(vis *port.Cells, ordered int32, first int32, k int32) int32 {
+	// The `k`th glyph a walk visits: `vis`'s, or the next in the
+	// buffer when the walk is in logical order and `vis` is not read.
+	if ordered == 1 {
+		return port.CellsAt(vis, k)
+	}
+	return first + k
+}
+
+func paRunWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int32, lfrom int32, lto int32, lwidth int32, x0 int32, y0 int32, stretch int32, vis *port.Cells, ordered int32, run *port.Cells) int32 {
 	// AND ONLY THE GLYPHS BOX `who` OWNS, where `who` is not negative
 	// (D893): each character's box is `owner`'s cell, so a paragraph's
 	// line can be written once per TEXT BOX -- each drawn in its own
@@ -942,7 +1066,11 @@ func PaRunOf(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cel
 	// first ones, added to the pen after the separator's own advance --
 	// once per CLUSTER, so a separator shaped as two glyphs is not
 	// widened twice, and in LOGICAL order, which is the order
-	// `ln-expansion` numbers them in (D867).
+	// `ln-expansion` numbers them in (D867) -- in the order the WALK
+	// visits them, which is VISUAL order on the `-v` walk (bidi S1): the
+	// remainder goes to the leftmost separators as drawn, and
+	// `pa-extent-walk` numbers them the same way or a decoration would
+	// end a unit away from its glyphs.
 	//
 	// A BASELINE AND NOT A LINE TOP, because that is where a glyph's
 	// origin is: every outline in a font is drawn from the baseline, so
@@ -955,8 +1083,8 @@ func PaRunOf(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cel
 	// buffer that had not been rescaled would put the glyphs a
 	// thousandfold too far apart rather than slightly wrong.
 	port.CellsDrop(run, 0)
-	var from int32 = lines.LnLineStart(out, line)
-	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var from int32 = lfrom
+	var to int32 = lto
 	// THE TRAILING SPACES ARE NOT DRAWN, which is the same
 	// `ln-visible-end` the WIDTH uses -- a line that measured without
 	// its trailing spaces and drew them would draw past its own end.
@@ -968,11 +1096,13 @@ func PaRunOf(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cel
 	var pen int32 = x0
 	var n int32 = 0
 	var i int32 = first
+	var k int32 = 0
 	var which int32 = 0
 	var seen int32 = -1
-	var width int32 = lines.LnLineWidth(out, line)
+	var width int32 = lwidth
 	var opps int32 = lines.LnOpportunities(text, from, to)
-	for i < last {
+	for k < (last - first) {
+		i = paStep(vis, ordered, first, k)
 		if shape.ShHiddenAt(buf, i) == 0 {
 			if (who < 0) || (port.CellsAt(owner, shape.ShClusterAt(buf, i)) == who) {
 				port.CellsPush(run, shape.ShGlyphAt(buf, i))
@@ -1000,12 +1130,35 @@ func PaRunOf(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cel
 			}
 		}
 		seen = c
-		i += 1
+		k += 1
 	}
 	return n
 }
 
-func PaRunExtent(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, x0 int32, stretch int32, ext *port.Cells) int32 {
+func PaRunOf(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, x0 int32, y0 int32, stretch int32, run *port.Cells) int32 {
+	// `pa-run-of-v` in logical order, which is the visual order of a
+	// paragraph with no right-to-left text.
+	//
+	// `out` STANDS IN FOR THE VISUAL ORDER, which a logical walk never
+	// reads: the walk takes the line as numbers so that `out` is free to
+	// be passed, because Rust lends every arena mutably and refuses one
+	// arena twice in a call -- and library kin allocates no other.
+	var from int32 = lines.LnLineStart(out, line)
+	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var width int32 = lines.LnLineWidth(out, line)
+	return paRunWalk(text, buf, owner, who, from, to, width, x0, y0, stretch, out, 0, run)
+}
+
+func PaRunOfV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, x0 int32, y0 int32, stretch int32, vis *port.Cells, run *port.Cells) int32 {
+	// One line's glyphs drawn in VISUAL order: `vis` is
+	// `pa-visual-glyphs`' answer for the same line.
+	var from int32 = lines.LnLineStart(out, line)
+	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var width int32 = lines.LnLineWidth(out, line)
+	return paRunWalk(text, buf, owner, who, from, to, width, x0, y0, stretch, vis, 1, run)
+}
+
+func paExtentWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int32, lfrom int32, lto int32, lwidth int32, x0 int32, stretch int32, vis *port.Cells, ordered int32, ext *port.Cells) int32 {
 	// Where box `who`'s glyphs on one line BEGIN AND END, as two cells
 	// onto `ext` -- the pen before its first glyph and after its last --
 	// in the same coordinates `pa-run-of` draws them in. Answers 1, or
@@ -1019,8 +1172,8 @@ func PaRunExtent(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port
 	// line's expansion inside the box counts; the expansion after its
 	// last glyph does not, so the stroke stops at the ink.
 	port.CellsDrop(ext, 0)
-	var from int32 = lines.LnLineStart(out, line)
-	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var from int32 = lfrom
+	var to int32 = lto
 	var first int32 = shape.ShSliceFirst(buf, from, to)
 	var last int32 = shape.ShSliceLast(buf, from, to)
 	if first < 0 {
@@ -1031,11 +1184,13 @@ func PaRunExtent(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port
 	var hi int32 = -1
 	var got int32 = 0
 	var i int32 = first
+	var k int32 = 0
 	var which int32 = 0
 	var seen int32 = -1
-	var width int32 = lines.LnLineWidth(out, line)
+	var width int32 = lwidth
 	var opps int32 = lines.LnOpportunities(text, from, to)
-	for i < last {
+	for k < (last - first) {
+		i = paStep(vis, ordered, first, k)
 		var mine int32 = 0
 		if shape.ShHiddenAt(buf, i) == 0 {
 			if (who < 0) || (port.CellsAt(owner, shape.ShClusterAt(buf, i)) == who) {
@@ -1062,7 +1217,7 @@ func PaRunExtent(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port
 			}
 		}
 		seen = c
-		i += 1
+		k += 1
 	}
 	if got == 0 {
 		return 0
@@ -1070,6 +1225,27 @@ func PaRunExtent(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port
 	port.CellsPush(ext, lo)
 	port.CellsPush(ext, hi)
 	return 1
+}
+
+func PaRunExtent(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, x0 int32, stretch int32, ext *port.Cells) int32 {
+	// `pa-run-extent-v` in logical order; `out` stands in for the
+	// visual order, as in `pa-run-of`.
+	var from int32 = lines.LnLineStart(out, line)
+	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var width int32 = lines.LnLineWidth(out, line)
+	return paExtentWalk(text, buf, owner, who, from, to, width, x0, stretch, out, 0, ext)
+}
+
+func PaRunExtentV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, x0 int32, stretch int32, vis *port.Cells, ext *port.Cells) int32 {
+	// Box `who`'s extent on one line, walked in VISUAL order (`vis` is
+	// `pa-visual-glyphs`' for the line): from the pen before its
+	// leftmost drawn glyph to the pen after its rightmost. A box whose
+	// glyphs reordering split apart gets one extent across the gap,
+	// which is bidi S5's to cut into pieces.
+	var from int32 = lines.LnLineStart(out, line)
+	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var width int32 = lines.LnLineWidth(out, line)
+	return paExtentWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, ext)
 }
 
 func PaLineStretch(text *port.Cells, out *port.Cells, i int32, align int32, avail int32, indent int32) int32 {
@@ -1726,6 +1902,61 @@ func PaOuterInline(model *port.Cells, box int32) int32 {
 	return (size + blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())) + (blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()) + (blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()) + blocklayout.BmAt(model, box, 3)))
 }
 
+func paPlaceLine(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, metrics *port.Cells, boxes *port.Cells, model *port.Cells, box int32, y0 int32, i int32, lx int32, stretch int32, cum *port.Cells, vis *port.Cells, ordered int32, lbs *port.Cells, ext *port.Cells, atomics *port.Cells) int32 {
+	// Line `i`'s atomic inlines onto `atomics`, the line starting at
+	// `lx`; `pa-place-atomics`' rows, walked as `pa-step` says.
+	var end int32 = lines.LnLineEnd(out, i)
+	var c int32 = lines.LnLineStart(out, i)
+	var lfrom int32 = lines.LnLineStart(out, i)
+	var lto int32 = lines.LnVisibleEnd(text, lfrom, end)
+	var lwidth int32 = lines.LnLineWidth(out, i)
+	var got int32 = 0
+	for c < end {
+		if port.CellsAt(text, c) == PaObject() {
+			var ab int32 = port.CellsAt(owner, c)
+			// NOT A FLOAT'S PLACEHOLDER, NOR AN ABSPOS BOX'S
+			// (P3.13 inline floats S3, P3.16): each is placed
+			// by someone else -- `bl-inline-floats` for a
+			// float, `rd-absolute`/`rd-fixed` for an abspos box
+			// -- and its line holds nothing of it. Both are
+			// anchored (`bm-anchor-line` past its `-1` default)
+			// and an ordinary atomic never is, which is one
+			// test for both rather than two.
+			if PaAtomicBox(boxes, ab) == 1 {
+				if blocklayout.BmAt(model, ab, blocklayout.BmAnchorLine()) == -1 {
+					if PaOuterInline(model, ab) > 0 {
+						if paExtentWalk(text, buf, owner, ab, lfrom, lto, lwidth, lx, stretch, vis, ordered, ext) == 1 {
+							var x int32 = port.CellsAt(ext, 0) + blocklayout.BmAt(model, ab, blocklayout.BmMarginInlineStart())
+							var w int32 = blocklayout.BmAt(model, ab, blocklayout.BmInlineSize()) + (blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineEnd()))
+							var mt int32 = blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockStart())
+							var h int32 = PaMetricAt(metrics, ab, 2) - (mt + blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockEnd()))
+							var base int32 = ((y0 + PaLineTopOf(out, owner, metrics, box, lbs, i)) + PaBoxBaselineOf(out, owner, metrics, box, i, ab, lbs)) + port.CellsAt(cum, i)
+							// THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
+							// (D944): its margin box is the row's line
+							// height and its baseline sits the row's ascent
+							// below the margin box's top. An image's ascent
+							// is its whole margin box, so this is the old
+							// `base - margin-bottom - height`; an inline
+							// block's is its last line's baseline -- and its
+							// block size is `auto` in the model, which the
+							// old sum read as a height.
+							port.CellsPush(atomics, ab)
+							port.CellsPush(atomics, box)
+							port.CellsPush(atomics, x)
+							port.CellsPush(atomics, (base-PaMetricAt(metrics, ab, 0))+mt)
+							port.CellsPush(atomics, w)
+							port.CellsPush(atomics, h)
+							got += 1
+						}
+					}
+				}
+			}
+		}
+		c += 1
+	}
+	return got
+}
+
 func PaPlaceAtomics(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, metrics *port.Cells, boxes *port.Cells, model *port.Cells, box int32, x0 int32, y0 int32, align int32, rtl int32, avail int32, indent int32, bandStart *port.Cells, bandAvail *port.Cells, cum *port.Cells, lbs *port.Cells, ext *port.Cells, atomics *port.Cells) int32 {
 	// Where each atomic inline on paragraph `box`'s lines is, as
 	// `rd-place-atomics`' six-cell rows (D927): the box, the paragraph,
@@ -1752,51 +1983,28 @@ func PaPlaceAtomics(text *port.Cells, buf *port.Cells, out *port.Cells, owner *p
 		var lavail int32 = port.CellsAt(bandAvail, i)
 		var lx int32 = (x0 + port.CellsAt(bandStart, i)) + PaLineOffset(text, out, i, align, rtl, lavail, indent)
 		var stretch int32 = PaLineStretch(text, out, i, align, lavail, indent)
-		var end int32 = lines.LnLineEnd(out, i)
-		var c int32 = lines.LnLineStart(out, i)
-		for c < end {
-			if port.CellsAt(text, c) == PaObject() {
-				var ab int32 = port.CellsAt(owner, c)
-				// NOT A FLOAT'S PLACEHOLDER, NOR AN ABSPOS BOX'S
-				// (P3.13 inline floats S3, P3.16): each is placed
-				// by someone else -- `bl-inline-floats` for a
-				// float, `rd-absolute`/`rd-fixed` for an abspos box
-				// -- and its line holds nothing of it. Both are
-				// anchored (`bm-anchor-line` past its `-1` default)
-				// and an ordinary atomic never is, which is one
-				// test for both rather than two.
-				if PaAtomicBox(boxes, ab) == 1 {
-					if blocklayout.BmAt(model, ab, blocklayout.BmAnchorLine()) == -1 {
-						if PaOuterInline(model, ab) > 0 {
-							if PaRunExtent(text, buf, out, owner, ab, i, lx, stretch, ext) == 1 {
-								var x int32 = port.CellsAt(ext, 0) + blocklayout.BmAt(model, ab, blocklayout.BmMarginInlineStart())
-								var w int32 = blocklayout.BmAt(model, ab, blocklayout.BmInlineSize()) + (blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineEnd()))
-								var mt int32 = blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockStart())
-								var h int32 = PaMetricAt(metrics, ab, 2) - (mt + blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockEnd()))
-								var base int32 = ((y0 + PaLineTopOf(out, owner, metrics, box, lbs, i)) + PaBoxBaselineOf(out, owner, metrics, box, i, ab, lbs)) + port.CellsAt(cum, i)
-								// THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
-								// (D944): its margin box is the row's line
-								// height and its baseline sits the row's ascent
-								// below the margin box's top. An image's ascent
-								// is its whole margin box, so this is the old
-								// `base - margin-bottom - height`; an inline
-								// block's is its last line's baseline -- and its
-								// block size is `auto` in the model, which the
-								// old sum read as a height.
-								port.CellsPush(atomics, ab)
-								port.CellsPush(atomics, box)
-								port.CellsPush(atomics, x)
-								port.CellsPush(atomics, (base-PaMetricAt(metrics, ab, 0))+mt)
-								port.CellsPush(atomics, w)
-								port.CellsPush(atomics, h)
-								got += 1
-							}
-						}
-					}
-				}
-			}
-			c += 1
-		}
+		// `band-start` STANDS IN FOR THE VISUAL ORDER, which a
+		// logical walk never reads -- see `pa-run-of`.
+		got += paPlaceLine(text, buf, out, owner, metrics, boxes, model, box, y0, i, lx, stretch, cum, bandStart, 0, lbs, ext, atomics)
+		i += 1
+	}
+	return got
+}
+
+func PaPlaceAtomicsV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, metrics *port.Cells, boxes *port.Cells, model *port.Cells, box int32, x0 int32, y0 int32, align int32, rtl int32, avail int32, indent int32, bandStart *port.Cells, bandAvail *port.Cells, cum *port.Cells, levels *port.Cells, glevels *port.Cells, vis *port.Cells, lbs *port.Cells, ext *port.Cells, atomics *port.Cells) int32 {
+	// `pa-place-atomics` with each line walked in VISUAL order: `levels`
+	// is `pa-bidi-levels`' answer, and `glevels` and `vis` are scratch
+	// for `pa-visual-glyphs`, once a line -- so an atomic inline in
+	// right-to-left text lands where `pa-run-of-v` leaves room for it.
+	var count int32 = lines.LnLineCount(out)
+	var i int32 = 0
+	var got int32 = 0
+	for i < count {
+		var lavail int32 = port.CellsAt(bandAvail, i)
+		var lx int32 = (x0 + port.CellsAt(bandStart, i)) + PaLineOffset(text, out, i, align, rtl, lavail, indent)
+		var stretch int32 = PaLineStretch(text, out, i, align, lavail, indent)
+		PaVisualGlyphs(buf, text, out, i, levels, glevels, vis)
+		got += paPlaceLine(text, buf, out, owner, metrics, boxes, model, box, y0, i, lx, stretch, cum, vis, 1, lbs, ext, atomics)
 		i += 1
 	}
 	return got

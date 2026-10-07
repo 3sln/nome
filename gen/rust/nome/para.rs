@@ -2,6 +2,7 @@
 // source: nome.para
 
 use crate::nome::adjoin::*;
+use crate::nome::bidi::*;
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::cmap::*;
@@ -883,7 +884,127 @@ pub fn pa_line_top(out: &mut crate::port::Cells, line_height: i32, line: i32) ->
     }
     return lu_mul(pa_line_height(line_height), line);
 }
-pub fn pa_run_of(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, line: i32, x0: i32, y0: i32, stretch: i32, mut run: &mut crate::port::Cells) -> i32 {
+pub fn pa_bidi_levels(text: &mut crate::port::Cells, para_level: i32, plaintext: i32, forced: i32, mut levels: &mut crate::port::Cells, mut types: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut sub: &mut crate::port::Cells, mut cps: &mut crate::port::Cells, mut original: &mut crate::port::Cells, mut explicit: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut seq: &mut crate::port::Cells, mut pairs: &mut crate::port::Cells) -> i32 {
+    // Each character's resolved embedding level onto `levels`, one cell
+    // a character of `text`. `para-level` is 0 or 1; `plaintext` and
+    // `forced` (bidi-override) are 0 or 1. Every other arena is
+    // scratch. Answers how many UAX #9 paragraphs the text held.
+    crate::port::cells_drop(levels, 0);
+    crate::port::cells_drop(types, 0);
+    let n: i32 = crate::port::cells_len(text);
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(types, bc_class(crate::port::cells_at(text, i)));
+        crate::port::cells_push(levels, para_level);
+        i += 1;
+    }
+    let count: i32 = bd_paragraphs(text, types, ranges);
+    let mut k: i32 = 0;
+    while k < count {
+        let from: i32 = bd_para_start(ranges, k);
+        let to: i32 = bd_para_end(ranges, k);
+        let mut j: i32 = from;
+        let mut level: i32 = para_level;
+        // THE CLASSES ARE TAKEN AGAIN PER PIECE rather than kept,
+        // because `bd-resolve` writes its types in place and the
+        // ranges are all the whole-text classes were needed for.
+        crate::port::cells_drop(types, 0);
+        crate::port::cells_drop(cps, 0);
+        while j < to {
+            let cp: i32 = crate::port::cells_at(text, j);
+            let mut t: i32 = bc_class(cp);
+            if forced == 1 {
+                if t != bc_b() {
+                    if t != bc_bn() {
+                        if (para_level % 2) == 1 {
+                            t = bc_r();
+                        } else {
+                            t = bc_l();
+                        }
+                    }
+                }
+            }
+            crate::port::cells_push(types, t);
+            crate::port::cells_push(cps, cp);
+            j += 1;
+        }
+        if plaintext == 1 {
+            level = bd_paragraph_level(types, 0, to - from);
+        }
+        crate::port::cells_drop(sub, 0);
+        j = from;
+        while j < to {
+            crate::port::cells_push(sub, level);
+            j += 1;
+        }
+        bd_resolve(types, sub, original, explicit, stack, seq, pairs, cps, level);
+        j = from;
+        while j < to {
+            crate::port::cells_set(levels, j, crate::port::cells_at(sub, j - from));
+            j += 1;
+        }
+        k += 1;
+    }
+    return count;
+}
+pub fn pa_visual_glyphs(buf: &mut crate::port::Cells, text: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32, levels: &mut crate::port::Cells, mut glevels: &mut crate::port::Cells, mut vis: &mut crate::port::Cells) -> i32 {
+    // Line `line`'s drawn glyphs in VISUAL order, as glyph indices onto
+    // `vis` -- UAX #9's L2 over the glyphs. Answers how many.
+    // 
+    // A GLYPH TAKES ITS CLUSTER'S LEVEL, which is the character it came
+    // from (its first, for a ligature), so a ligature is reordered as
+    // the one thing it is and never split; the shaper already keeps a
+    // run's glyphs in logical order.
+    // 
+    // ONLY UP TO THE VISIBLE END, which is L1's line-end clause for
+    // free: the trailing white space a line does not draw is not
+    // reordered either, so a level-1 space ending a line cannot move
+    // the glyphs before it. A tab or separator inside the line is
+    // already at the paragraph level, by `bd-l1`.
+    // 
+    // EMPTY `levels` IS THE IDENTITY, which is every paragraph today.
+    crate::port::cells_drop(vis, 0);
+    crate::port::cells_drop(glevels, 0);
+    let from: i32 = ln_line_start(out, line);
+    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let first: i32 = sh_slice_first(buf, from, to);
+    let last: i32 = sh_slice_last(buf, from, to);
+    let mut g: i32 = 0;
+    if first < 0 {
+        return 0;
+    }
+    if crate::port::cells_len(levels) == 0 {
+        g = first;
+        while g < last {
+            crate::port::cells_push(vis, g);
+            g += 1;
+        }
+        return last - first;
+    }
+    // INDEXED FROM THE LINE'S FIRST GLYPH, so a line costs its own
+    // length and not the paragraph's.
+    g = first;
+    while g < last {
+        crate::port::cells_push(glevels, crate::port::cells_at(levels, sh_cluster_at(buf, g)));
+        g += 1;
+    }
+    let m: i32 = bd_reorder(glevels, vis, 0, last - first);
+    let mut v: i32 = 0;
+    while v < m {
+        crate::port::cells_set(vis, v, first + crate::port::cells_at(vis, v));
+        v += 1;
+    }
+    return m;
+}
+pub(crate) fn pa_step(vis: &mut crate::port::Cells, ordered: i32, first: i32, k: i32) -> i32 {
+    // The `k`th glyph a walk visits: `vis`'s, or the next in the
+    // buffer when the walk is in logical order and `vis` is not read.
+    if ordered == 1 {
+        return crate::port::cells_at(vis, k);
+    }
+    return first + k;
+}
+pub(crate) fn pa_run_walk(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, lfrom: i32, lto: i32, lwidth: i32, x0: i32, y0: i32, stretch: i32, vis: &mut crate::port::Cells, ordered: i32, mut run: &mut crate::port::Cells) -> i32 {
     // AND ONLY THE GLYPHS BOX `who` OWNS, where `who` is not negative
     // (D893): each character's box is `owner`'s cell, so a paragraph's
     // line can be written once per TEXT BOX -- each drawn in its own
@@ -899,7 +1020,11 @@ pub fn pa_run_of(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, ou
     // first ones, added to the pen after the separator's own advance --
     // once per CLUSTER, so a separator shaped as two glyphs is not
     // widened twice, and in LOGICAL order, which is the order
-    // `ln-expansion` numbers them in (D867).
+    // `ln-expansion` numbers them in (D867) -- in the order the WALK
+    // visits them, which is VISUAL order on the `-v` walk (bidi S1): the
+    // remainder goes to the leftmost separators as drawn, and
+    // `pa-extent-walk` numbers them the same way or a decoration would
+    // end a unit away from its glyphs.
     // 
     // A BASELINE AND NOT A LINE TOP, because that is where a glyph's
     // origin is: every outline in a font is drawn from the baseline, so
@@ -912,8 +1037,8 @@ pub fn pa_run_of(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, ou
     // buffer that had not been rescaled would put the glyphs a
     // thousandfold too far apart rather than slightly wrong.
     crate::port::cells_drop(run, 0);
-    let from: i32 = ln_line_start(out, line);
-    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let from: i32 = lfrom;
+    let to: i32 = lto;
     // THE TRAILING SPACES ARE NOT DRAWN, which is the same
     // `ln-visible-end` the WIDTH uses -- a line that measured without
     // its trailing spaces and drew them would draw past its own end.
@@ -925,11 +1050,13 @@ pub fn pa_run_of(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, ou
     let mut pen: i32 = x0;
     let mut n: i32 = 0;
     let mut i: i32 = first;
+    let mut k: i32 = 0;
     let mut which: i32 = 0;
     let mut seen: i32 = -1;
-    let width: i32 = ln_line_width(out, line);
+    let width: i32 = lwidth;
     let opps: i32 = ln_opportunities(text, from, to);
-    while i < last {
+    while k < (last - first) {
+        i = pa_step(vis, ordered, first, k);
         if sh_hidden_at(buf, i) == 0 {
             if (who < 0) || (crate::port::cells_at(owner, sh_cluster_at(buf, i)) == who) {
                 crate::port::cells_push(run, sh_glyph_at(buf, i));
@@ -957,11 +1084,32 @@ pub fn pa_run_of(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, ou
             }
         }
         seen = c;
-        i += 1;
+        k += 1;
     }
     return n;
 }
-pub fn pa_run_extent(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, line: i32, x0: i32, stretch: i32, mut ext: &mut crate::port::Cells) -> i32 {
+pub fn pa_run_of(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, line: i32, x0: i32, y0: i32, stretch: i32, mut run: &mut crate::port::Cells) -> i32 {
+    // `pa-run-of-v` in logical order, which is the visual order of a
+    // paragraph with no right-to-left text.
+    // 
+    // `out` STANDS IN FOR THE VISUAL ORDER, which a logical walk never
+    // reads: the walk takes the line as numbers so that `out` is free to
+    // be passed, because Rust lends every arena mutably and refuses one
+    // arena twice in a call -- and library kin allocates no other.
+    let from: i32 = ln_line_start(out, line);
+    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let width: i32 = ln_line_width(out, line);
+    return pa_run_walk(text, buf, owner, who, from, to, width, x0, y0, stretch, out, 0, run);
+}
+pub fn pa_run_of_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, line: i32, x0: i32, y0: i32, stretch: i32, vis: &mut crate::port::Cells, mut run: &mut crate::port::Cells) -> i32 {
+    // One line's glyphs drawn in VISUAL order: `vis` is
+    // `pa-visual-glyphs`' answer for the same line.
+    let from: i32 = ln_line_start(out, line);
+    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let width: i32 = ln_line_width(out, line);
+    return pa_run_walk(text, buf, owner, who, from, to, width, x0, y0, stretch, vis, 1, run);
+}
+pub(crate) fn pa_extent_walk(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, lfrom: i32, lto: i32, lwidth: i32, x0: i32, stretch: i32, vis: &mut crate::port::Cells, ordered: i32, mut ext: &mut crate::port::Cells) -> i32 {
     // Where box `who`'s glyphs on one line BEGIN AND END, as two cells
     // onto `ext` -- the pen before its first glyph and after its last --
     // in the same coordinates `pa-run-of` draws them in. Answers 1, or
@@ -975,8 +1123,8 @@ pub fn pa_run_extent(text: &mut crate::port::Cells, buf: &mut crate::port::Cells
     // line's expansion inside the box counts; the expansion after its
     // last glyph does not, so the stroke stops at the ink.
     crate::port::cells_drop(ext, 0);
-    let from: i32 = ln_line_start(out, line);
-    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let from: i32 = lfrom;
+    let to: i32 = lto;
     let first: i32 = sh_slice_first(buf, from, to);
     let last: i32 = sh_slice_last(buf, from, to);
     if first < 0 {
@@ -987,11 +1135,13 @@ pub fn pa_run_extent(text: &mut crate::port::Cells, buf: &mut crate::port::Cells
     let mut hi: i32 = -1;
     let mut got: i32 = 0;
     let mut i: i32 = first;
+    let mut k: i32 = 0;
     let mut which: i32 = 0;
     let mut seen: i32 = -1;
-    let width: i32 = ln_line_width(out, line);
+    let width: i32 = lwidth;
     let opps: i32 = ln_opportunities(text, from, to);
-    while i < last {
+    while k < (last - first) {
+        i = pa_step(vis, ordered, first, k);
         let mut mine: i32 = 0;
         if sh_hidden_at(buf, i) == 0 {
             if (who < 0) || (crate::port::cells_at(owner, sh_cluster_at(buf, i)) == who) {
@@ -1018,7 +1168,7 @@ pub fn pa_run_extent(text: &mut crate::port::Cells, buf: &mut crate::port::Cells
             }
         }
         seen = c;
-        i += 1;
+        k += 1;
     }
     if got == 0 {
         return 0;
@@ -1026,6 +1176,25 @@ pub fn pa_run_extent(text: &mut crate::port::Cells, buf: &mut crate::port::Cells
     crate::port::cells_push(ext, lo);
     crate::port::cells_push(ext, hi);
     return 1;
+}
+pub fn pa_run_extent(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, line: i32, x0: i32, stretch: i32, mut ext: &mut crate::port::Cells) -> i32 {
+    // `pa-run-extent-v` in logical order; `out` stands in for the
+    // visual order, as in `pa-run-of`.
+    let from: i32 = ln_line_start(out, line);
+    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let width: i32 = ln_line_width(out, line);
+    return pa_extent_walk(text, buf, owner, who, from, to, width, x0, stretch, out, 0, ext);
+}
+pub fn pa_run_extent_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, line: i32, x0: i32, stretch: i32, vis: &mut crate::port::Cells, mut ext: &mut crate::port::Cells) -> i32 {
+    // Box `who`'s extent on one line, walked in VISUAL order (`vis` is
+    // `pa-visual-glyphs`' for the line): from the pen before its
+    // leftmost drawn glyph to the pen after its rightmost. A box whose
+    // glyphs reordering split apart gets one extent across the gap,
+    // which is bidi S5's to cut into pieces.
+    let from: i32 = ln_line_start(out, line);
+    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let width: i32 = ln_line_width(out, line);
+    return pa_extent_walk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, ext);
 }
 pub fn pa_line_stretch(text: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, avail: i32, indent: i32) -> i32 {
     // The width line `i` is stretched to, or -1 when it is not: css-
@@ -1648,6 +1817,60 @@ pub fn pa_outer_inline(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return (size + bm_at(model, r#box, bm_edges_inline_start())) + (bm_at(model, r#box, bm_edges_inline_end()) + (bm_at(model, r#box, bm_margin_inline_start()) + bm_at(model, r#box, 3)));
 }
+pub(crate) fn pa_place_line(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, y0: i32, i: i32, lx: i32, stretch: i32, cum: &mut crate::port::Cells, vis: &mut crate::port::Cells, ordered: i32, mut lbs: &mut crate::port::Cells, mut ext: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells) -> i32 {
+    // Line `i`'s atomic inlines onto `atomics`, the line starting at
+    // `lx`; `pa-place-atomics`' rows, walked as `pa-step` says.
+    let end: i32 = ln_line_end(out, i);
+    let mut c: i32 = ln_line_start(out, i);
+    let lfrom: i32 = ln_line_start(out, i);
+    let lto: i32 = ln_visible_end(text, lfrom, end);
+    let lwidth: i32 = ln_line_width(out, i);
+    let mut got: i32 = 0;
+    while c < end {
+        if crate::port::cells_at(text, c) == pa_object() {
+            let ab: i32 = crate::port::cells_at(owner, c);
+            // NOT A FLOAT'S PLACEHOLDER, NOR AN ABSPOS BOX'S
+            // (P3.13 inline floats S3, P3.16): each is placed
+            // by someone else -- `bl-inline-floats` for a
+            // float, `rd-absolute`/`rd-fixed` for an abspos box
+            // -- and its line holds nothing of it. Both are
+            // anchored (`bm-anchor-line` past its `-1` default)
+            // and an ordinary atomic never is, which is one
+            // test for both rather than two.
+            if pa_atomic_box(boxes, ab) == 1 {
+                if bm_at(model, ab, bm_anchor_line()) == -1 {
+                    if pa_outer_inline(model, ab) > 0 {
+                        if pa_extent_walk(text, buf, owner, ab, lfrom, lto, lwidth, lx, stretch, vis, ordered, ext) == 1 {
+                            let x: i32 = crate::port::cells_at(ext, 0) + bm_at(model, ab, bm_margin_inline_start());
+                            let w: i32 = bm_at(model, ab, bm_inline_size()) + (bm_at(model, ab, bm_edges_inline_start()) + bm_at(model, ab, bm_edges_inline_end()));
+                            let mt: i32 = bm_at(model, ab, bm_margin_block_start());
+                            let h: i32 = pa_metric_at(metrics, ab, 2) - (mt + bm_at(model, ab, bm_margin_block_end()));
+                            let base: i32 = ((y0 + pa_line_top_of(out, owner, metrics, r#box, lbs, i)) + pa_box_baseline_of(out, owner, metrics, r#box, i, ab, lbs)) + crate::port::cells_at(cum, i);
+                            // THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
+                            // (D944): its margin box is the row's line
+                            // height and its baseline sits the row's ascent
+                            // below the margin box's top. An image's ascent
+                            // is its whole margin box, so this is the old
+                            // `base - margin-bottom - height`; an inline
+                            // block's is its last line's baseline -- and its
+                            // block size is `auto` in the model, which the
+                            // old sum read as a height.
+                            crate::port::cells_push(atomics, ab);
+                            crate::port::cells_push(atomics, r#box);
+                            crate::port::cells_push(atomics, x);
+                            crate::port::cells_push(atomics, (base - pa_metric_at(metrics, ab, 0)) + mt);
+                            crate::port::cells_push(atomics, w);
+                            crate::port::cells_push(atomics, h);
+                            got += 1;
+                        }
+                    }
+                }
+            }
+        }
+        c += 1;
+    }
+    return got;
+}
 pub fn pa_place_atomics(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, x0: i32, y0: i32, align: i32, rtl: i32, avail: i32, indent: i32, band_start: &mut crate::port::Cells, band_avail: &mut crate::port::Cells, cum: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut ext: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells) -> i32 {
     // Where each atomic inline on paragraph `box`'s lines is, as
     // `rd-place-atomics`' six-cell rows (D927): the box, the paragraph,
@@ -1674,51 +1897,27 @@ pub fn pa_place_atomics(text: &mut crate::port::Cells, buf: &mut crate::port::Ce
         let lavail: i32 = crate::port::cells_at(band_avail, i);
         let lx: i32 = (x0 + crate::port::cells_at(band_start, i)) + pa_line_offset(text, out, i, align, rtl, lavail, indent);
         let stretch: i32 = pa_line_stretch(text, out, i, align, lavail, indent);
-        let end: i32 = ln_line_end(out, i);
-        let mut c: i32 = ln_line_start(out, i);
-        while c < end {
-            if crate::port::cells_at(text, c) == pa_object() {
-                let ab: i32 = crate::port::cells_at(owner, c);
-                // NOT A FLOAT'S PLACEHOLDER, NOR AN ABSPOS BOX'S
-                // (P3.13 inline floats S3, P3.16): each is placed
-                // by someone else -- `bl-inline-floats` for a
-                // float, `rd-absolute`/`rd-fixed` for an abspos box
-                // -- and its line holds nothing of it. Both are
-                // anchored (`bm-anchor-line` past its `-1` default)
-                // and an ordinary atomic never is, which is one
-                // test for both rather than two.
-                if pa_atomic_box(boxes, ab) == 1 {
-                    if bm_at(model, ab, bm_anchor_line()) == -1 {
-                        if pa_outer_inline(model, ab) > 0 {
-                            if pa_run_extent(text, buf, out, owner, ab, i, lx, stretch, ext) == 1 {
-                                let x: i32 = crate::port::cells_at(ext, 0) + bm_at(model, ab, bm_margin_inline_start());
-                                let w: i32 = bm_at(model, ab, bm_inline_size()) + (bm_at(model, ab, bm_edges_inline_start()) + bm_at(model, ab, bm_edges_inline_end()));
-                                let mt: i32 = bm_at(model, ab, bm_margin_block_start());
-                                let h: i32 = pa_metric_at(metrics, ab, 2) - (mt + bm_at(model, ab, bm_margin_block_end()));
-                                let base: i32 = ((y0 + pa_line_top_of(out, owner, metrics, r#box, lbs, i)) + pa_box_baseline_of(out, owner, metrics, r#box, i, ab, lbs)) + crate::port::cells_at(cum, i);
-                                // THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
-                                // (D944): its margin box is the row's line
-                                // height and its baseline sits the row's ascent
-                                // below the margin box's top. An image's ascent
-                                // is its whole margin box, so this is the old
-                                // `base - margin-bottom - height`; an inline
-                                // block's is its last line's baseline -- and its
-                                // block size is `auto` in the model, which the
-                                // old sum read as a height.
-                                crate::port::cells_push(atomics, ab);
-                                crate::port::cells_push(atomics, r#box);
-                                crate::port::cells_push(atomics, x);
-                                crate::port::cells_push(atomics, (base - pa_metric_at(metrics, ab, 0)) + mt);
-                                crate::port::cells_push(atomics, w);
-                                crate::port::cells_push(atomics, h);
-                                got += 1;
-                            }
-                        }
-                    }
-                }
-            }
-            c += 1;
-        }
+        // `band-start` STANDS IN FOR THE VISUAL ORDER, which a
+        // logical walk never reads -- see `pa-run-of`.
+        got += pa_place_line(text, buf, out, owner, metrics, boxes, model, r#box, y0, i, lx, stretch, cum, band_start, 0, lbs, ext, atomics);
+        i += 1;
+    }
+    return got;
+}
+pub fn pa_place_atomics_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, x0: i32, y0: i32, align: i32, rtl: i32, avail: i32, indent: i32, band_start: &mut crate::port::Cells, band_avail: &mut crate::port::Cells, cum: &mut crate::port::Cells, levels: &mut crate::port::Cells, mut glevels: &mut crate::port::Cells, mut vis: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut ext: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells) -> i32 {
+    // `pa-place-atomics` with each line walked in VISUAL order: `levels`
+    // is `pa-bidi-levels`' answer, and `glevels` and `vis` are scratch
+    // for `pa-visual-glyphs`, once a line -- so an atomic inline in
+    // right-to-left text lands where `pa-run-of-v` leaves room for it.
+    let count: i32 = ln_line_count(out);
+    let mut i: i32 = 0;
+    let mut got: i32 = 0;
+    while i < count {
+        let lavail: i32 = crate::port::cells_at(band_avail, i);
+        let lx: i32 = (x0 + crate::port::cells_at(band_start, i)) + pa_line_offset(text, out, i, align, rtl, lavail, indent);
+        let stretch: i32 = pa_line_stretch(text, out, i, align, lavail, indent);
+        pa_visual_glyphs(buf, text, out, i, levels, glevels, vis);
+        got += pa_place_line(text, buf, out, owner, metrics, boxes, model, r#box, y0, i, lx, stretch, cum, vis, 1, lbs, ext, atomics);
         i += 1;
     }
     return got;

@@ -1518,3 +1518,198 @@ fn test_an_anchor_is_its_line_and_what_precedes_it() {
     crate::port::assert_eq(pa_anchor_before(buf, out, 7), 30, "measured from its own line and not the paragraph's");
     crate::port::assert_eq(pa_anchor_before(buf, none, 3), 0, "and no lines, nothing");
 }
+pub(crate) fn bidi_levels(text: &mut crate::port::Cells, plevel: i32, plaintext: i32, forced: i32, mut levels: &mut crate::port::Cells) -> i32 {
+    return pa_bidi_levels(text, plevel, plaintext, forced, levels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+}
+#[test]
+fn test_a_right_to_left_word_is_drawn_backwards() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let levels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let gl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vis: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 1488);
+    crate::port::cells_push(text, 1489);
+    crate::port::cells_push(text, 1490);
+    crate::port::assert_eq(bidi_levels(text, 1, 0, 0, levels), 1, "one paragraph");
+    crate::port::assert_eq(crate::port::cells_at(levels, 0), 1, "alef at level one");
+    crate::port::assert_eq(crate::port::cells_at(levels, 2), 1, "gimel at level one");
+    shape_evenly(buf, text, 10);
+    pa_lines(text, buf, 1000, out);
+    crate::port::assert_eq(pa_visual_glyphs(buf, text, out, 0, levels, gl, vis), 3, "three glyphs");
+    crate::port::assert_eq(crate::port::cells_at(vis, 0), 2, "gimel first");
+    crate::port::assert_eq(crate::port::cells_at(vis, 1), 1, "bet second");
+    crate::port::assert_eq(crate::port::cells_at(vis, 2), 0, "alef last");
+    crate::port::assert_eq(pa_run_of_v(text, buf, out, &mut crate::port::Cells::new(), -1, 0, 0, 0, -1, vis, run), 3, "three drawn");
+    crate::port::assert_eq(crate::port::cells_at(run, 0), 1490, "gimel drawn first");
+    crate::port::assert_eq(crate::port::cells_at(run, 1), 0, "at the line's left");
+    crate::port::assert_eq(crate::port::cells_at(run, 6), 1488, "alef drawn last");
+    crate::port::assert_eq(crate::port::cells_at(run, 7), 20, "two advances along");
+}
+#[test]
+fn test_left_to_right_text_at_level_two_keeps_its_order() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let levels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let gl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vis: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 98);
+    bidi_levels(text, 1, 0, 0, levels);
+    crate::port::assert_eq(crate::port::cells_at(levels, 0), 2, "Latin in a right-to-left paragraph is level two");
+    shape_evenly(buf, text, 10);
+    pa_lines(text, buf, 1000, out);
+    crate::port::assert_eq(pa_visual_glyphs(buf, text, out, 0, levels, gl, vis), 2, "two glyphs");
+    crate::port::assert_eq(crate::port::cells_at(vis, 0), 0, "a first");
+    crate::port::assert_eq(crate::port::cells_at(vis, 1), 1, "b second: reversed twice");
+}
+#[test]
+fn test_a_number_in_right_to_left_text_reads_left_to_right() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let levels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let gl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vis: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 1488);
+    crate::port::cells_push(text, 32);
+    crate::port::cells_push(text, 49);
+    crate::port::cells_push(text, 49);
+    bidi_levels(text, 1, 0, 0, levels);
+    crate::port::assert_eq(crate::port::cells_at(levels, 1), 1, "the space between R and EN is R");
+    crate::port::assert_eq(crate::port::cells_at(levels, 2), 2, "a digit at odd level goes up one");
+    shape_evenly(buf, text, 10);
+    pa_lines(text, buf, 1000, out);
+    crate::port::assert_eq(pa_visual_glyphs(buf, text, out, 0, levels, gl, vis), 4, "four glyphs");
+    crate::port::assert_eq(crate::port::cells_at(vis, 0), 2, "the first digit leftmost");
+    crate::port::assert_eq(crate::port::cells_at(vis, 1), 3, "then the second");
+    crate::port::assert_eq(crate::port::cells_at(vis, 2), 1, "then the space");
+    crate::port::assert_eq(crate::port::cells_at(vis, 3), 0, "alef rightmost");
+}
+#[test]
+fn test_a_right_to_left_space_ending_a_line_moves_nothing() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let levels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let gl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vis: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 1488);
+    crate::port::cells_push(text, 32);
+    crate::port::cells_push(text, 1489);
+    crate::port::cells_push(text, 1490);
+    bidi_levels(text, 0, 0, 0, levels);
+    crate::port::assert_eq(crate::port::cells_at(levels, 1), 1, "the space is level one");
+    shape_evenly(buf, text, 10);
+    pa_lines(text, buf, 25, out);
+    crate::port::assert_eq(ln_line_end(out, 0), 2, "the first line keeps its space");
+    crate::port::assert_eq(pa_visual_glyphs(buf, text, out, 0, levels, gl, vis), 1, "one glyph drawn on it");
+    crate::port::assert_eq(crate::port::cells_at(vis, 0), 0, "the alef");
+    pa_run_of_v(text, buf, out, &mut crate::port::Cells::new(), -1, 0, 0, 0, -1, vis, run);
+    crate::port::assert_eq(crate::port::cells_at(run, 1), 0, "at the line's left, not past the space");
+    crate::port::assert_eq(pa_visual_glyphs(buf, text, out, 1, levels, gl, vis), 2, "two on the second");
+    crate::port::assert_eq(crate::port::cells_at(vis, 0), 3, "gimel leftmost");
+    crate::port::assert_eq(crate::port::cells_at(vis, 1), 2, "bet after it");
+}
+#[test]
+fn test_no_levels_is_the_logical_order() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let gl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vis: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let old: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 1488);
+    crate::port::cells_push(text, 32);
+    crate::port::cells_push(text, 97);
+    shape_evenly(buf, text, 10);
+    pa_lines(text, buf, 1000, out);
+    crate::port::assert_eq(pa_visual_glyphs(buf, text, out, 0, &mut crate::port::Cells::new(), gl, vis), 3, "three glyphs");
+    crate::port::assert_eq(crate::port::cells_at(vis, 0), 0, "in buffer order");
+    crate::port::assert_eq(crate::port::cells_at(vis, 2), 2, "to the end");
+    crate::port::assert_eq(pa_run_of_v(text, buf, out, &mut crate::port::Cells::new(), -1, 0, 5, 7, -1, vis, run), pa_run_of(text, buf, out, &mut crate::port::Cells::new(), -1, 0, 5, 7, -1, old), "the same count");
+    crate::port::assert_eq(crate::port::cells_at(run, 3), crate::port::cells_at(old, 3), "the same second glyph");
+    crate::port::assert_eq(crate::port::cells_at(run, 7), crate::port::cells_at(old, 7), "the same third x");
+}
+#[test]
+fn test_a_glyph_is_reordered_by_its_character() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let levels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let gl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vis: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 98);
+    crate::port::cells_push(text, 1488);
+    crate::port::cells_push(text, 1489);
+    bidi_levels(text, 0, 0, 0, levels);
+    push_glyph(buf, 500, 0, 0, 10, 0, 0);
+    push_glyph(buf, 1488, 2, 0, 10, 0, 0);
+    push_glyph(buf, 1489, 3, 0, 10, 0, 0);
+    push_line(out, 0, 4, 30);
+    crate::port::assert_eq(pa_visual_glyphs(buf, text, out, 0, levels, gl, vis), 3, "three glyphs");
+    crate::port::assert_eq(crate::port::cells_at(vis, 0), 0, "the ligature first");
+    crate::port::assert_eq(crate::port::cells_at(vis, 1), 2, "then bet");
+    crate::port::assert_eq(crate::port::cells_at(vis, 2), 1, "then alef");
+}
+#[test]
+fn test_justification_follows_the_visual_order() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let levels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let gl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vis: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ext: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 1488);
+    crate::port::cells_push(text, 32);
+    crate::port::cells_push(text, 1489);
+    crate::port::cells_push(text, 32);
+    crate::port::cells_push(text, 1490);
+    crate::port::cells_push(owner, 1);
+    crate::port::cells_push(owner, 1);
+    crate::port::cells_push(owner, 2);
+    crate::port::cells_push(owner, 1);
+    crate::port::cells_push(owner, 3);
+    bidi_levels(text, 1, 0, 0, levels);
+    shape_evenly(buf, text, 10);
+    push_line(out, 0, 5, 50);
+    pa_visual_glyphs(buf, text, out, 0, levels, gl, vis);
+    crate::port::assert_eq(crate::port::cells_at(vis, 0), 4, "gimel leftmost");
+    pa_run_of_v(text, buf, out, owner, -1, 0, 0, 0, 53, vis, run);
+    crate::port::assert_eq(crate::port::cells_at(run, 7), 22, "bet after a separator widened by two");
+    crate::port::assert_eq(crate::port::cells_at(run, 13), 43, "alef after one widened by one");
+    crate::port::assert_eq(pa_run_extent_v(text, buf, out, owner, 2, 0, 0, 53, vis, ext), 1, "bet's box is on the line");
+    crate::port::assert_eq(crate::port::cells_at(ext, 0), 22, "and its extent starts where it is drawn");
+    crate::port::assert_eq(crate::port::cells_at(ext, 1), 32, "and ends one advance on");
+}
+#[test]
+fn test_plaintext_and_override_choose_the_levels() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let levels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let latin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 1488);
+    crate::port::cells_push(text, 1489);
+    crate::port::cells_push(text, 10);
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 98);
+    crate::port::assert_eq(bidi_levels(text, 0, 1, 0, levels), 2, "a line feed ends a paragraph");
+    crate::port::assert_eq(crate::port::cells_at(levels, 0), 1, "the first paragraph finds R");
+    crate::port::assert_eq(crate::port::cells_at(levels, 2), 1, "and keeps its separator");
+    crate::port::assert_eq(crate::port::cells_at(levels, 3), 0, "the second finds L");
+    crate::port::assert_eq(bidi_levels(text, 0, 0, 0, levels), 2, "two paragraphs at level nought");
+    crate::port::assert_eq(crate::port::cells_at(levels, 2), 0, "the separator at the given level");
+    crate::port::cells_push(latin, 97);
+    crate::port::cells_push(latin, 98);
+    bidi_levels(latin, 1, 0, 1, levels);
+    crate::port::assert_eq(crate::port::cells_at(levels, 0), 1, "an override makes Latin right-to-left");
+    crate::port::assert_eq(crate::port::cells_at(levels, 1), 1, "every character of it");
+}

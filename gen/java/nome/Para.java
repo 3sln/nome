@@ -870,7 +870,127 @@ public final class Para {
         }
         return Lu.luMul(paLineHeight(lineHeight), line);
     }
-    public static int paRunOf(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells owner, int who, int line, int x0, int y0, int stretch, nome.Port.Cells run) {
+    public static int paBidiLevels(nome.Port.Cells text, int paraLevel, int plaintext, int forced, nome.Port.Cells levels, nome.Port.Cells types, nome.Port.Cells ranges, nome.Port.Cells sub, nome.Port.Cells cps, nome.Port.Cells original, nome.Port.Cells explicit, nome.Port.Cells stack, nome.Port.Cells seq, nome.Port.Cells pairs) {
+        // Each character's resolved embedding level onto `levels`, one cell
+        // a character of `text`. `para-level` is 0 or 1; `plaintext` and
+        // `forced` (bidi-override) are 0 or 1. Every other arena is
+        // scratch. Answers how many UAX #9 paragraphs the text held.
+        nome.Port.cellsDrop(levels, 0);
+        nome.Port.cellsDrop(types, 0);
+        int n = nome.Port.cellsLen(text);
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(types, Bidi.bcClass(nome.Port.cellsAt(text, i)));
+            nome.Port.cellsPush(levels, paraLevel);
+            i += 1;
+        }
+        int count = Bidi.bdParagraphs(text, types, ranges);
+        int k = 0;
+        while (k < count) {
+            int from = Bidi.bdParaStart(ranges, k);
+            int to = Bidi.bdParaEnd(ranges, k);
+            int j = from;
+            int level = paraLevel;
+            // THE CLASSES ARE TAKEN AGAIN PER PIECE rather than kept,
+            // because `bd-resolve` writes its types in place and the
+            // ranges are all the whole-text classes were needed for.
+            nome.Port.cellsDrop(types, 0);
+            nome.Port.cellsDrop(cps, 0);
+            while (j < to) {
+                int cp = nome.Port.cellsAt(text, j);
+                int t = Bidi.bcClass(cp);
+                if (forced == 1) {
+                    if (t != Bidi.bcB()) {
+                        if (t != Bidi.bcBn()) {
+                            if ((paraLevel % 2) == 1) {
+                                t = Bidi.bcR();
+                            } else {
+                                t = Bidi.bcL();
+                            }
+                        }
+                    }
+                }
+                nome.Port.cellsPush(types, t);
+                nome.Port.cellsPush(cps, cp);
+                j += 1;
+            }
+            if (plaintext == 1) {
+                level = Bidi.bdParagraphLevel(types, 0, to - from);
+            }
+            nome.Port.cellsDrop(sub, 0);
+            j = from;
+            while (j < to) {
+                nome.Port.cellsPush(sub, level);
+                j += 1;
+            }
+            Bidi.bdResolve(types, sub, original, explicit, stack, seq, pairs, cps, level);
+            j = from;
+            while (j < to) {
+                nome.Port.cellsSet(levels, j, nome.Port.cellsAt(sub, j - from));
+                j += 1;
+            }
+            k += 1;
+        }
+        return count;
+    }
+    public static int paVisualGlyphs(nome.Port.Cells buf, nome.Port.Cells text, nome.Port.Cells out, int line, nome.Port.Cells levels, nome.Port.Cells glevels, nome.Port.Cells vis) {
+        // Line `line`'s drawn glyphs in VISUAL order, as glyph indices onto
+        // `vis` -- UAX #9's L2 over the glyphs. Answers how many.
+        // 
+        // A GLYPH TAKES ITS CLUSTER'S LEVEL, which is the character it came
+        // from (its first, for a ligature), so a ligature is reordered as
+        // the one thing it is and never split; the shaper already keeps a
+        // run's glyphs in logical order.
+        // 
+        // ONLY UP TO THE VISIBLE END, which is L1's line-end clause for
+        // free: the trailing white space a line does not draw is not
+        // reordered either, so a level-1 space ending a line cannot move
+        // the glyphs before it. A tab or separator inside the line is
+        // already at the paragraph level, by `bd-l1`.
+        // 
+        // EMPTY `levels` IS THE IDENTITY, which is every paragraph today.
+        nome.Port.cellsDrop(vis, 0);
+        nome.Port.cellsDrop(glevels, 0);
+        int from = Lines.lnLineStart(out, line);
+        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        int first = Shape.shSliceFirst(buf, from, to);
+        int last = Shape.shSliceLast(buf, from, to);
+        int g = 0;
+        if (first < 0) {
+            return 0;
+        }
+        if (nome.Port.cellsLen(levels) == 0) {
+            g = first;
+            while (g < last) {
+                nome.Port.cellsPush(vis, g);
+                g += 1;
+            }
+            return last - first;
+        }
+        // INDEXED FROM THE LINE'S FIRST GLYPH, so a line costs its own
+        // length and not the paragraph's.
+        g = first;
+        while (g < last) {
+            nome.Port.cellsPush(glevels, nome.Port.cellsAt(levels, Shape.shClusterAt(buf, g)));
+            g += 1;
+        }
+        int m = Bidi.bdReorder(glevels, vis, 0, last - first);
+        int v = 0;
+        while (v < m) {
+            nome.Port.cellsSet(vis, v, first + nome.Port.cellsAt(vis, v));
+            v += 1;
+        }
+        return m;
+    }
+    public static int paStep(nome.Port.Cells vis, int ordered, int first, int k) {
+        // The `k`th glyph a walk visits: `vis`'s, or the next in the
+        // buffer when the walk is in logical order and `vis` is not read.
+        if (ordered == 1) {
+            return nome.Port.cellsAt(vis, k);
+        }
+        return first + k;
+    }
+    public static int paRunWalk(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells owner, int who, int lfrom, int lto, int lwidth, int x0, int y0, int stretch, nome.Port.Cells vis, int ordered, nome.Port.Cells run) {
         // AND ONLY THE GLYPHS BOX `who` OWNS, where `who` is not negative
         // (D893): each character's box is `owner`'s cell, so a paragraph's
         // line can be written once per TEXT BOX -- each drawn in its own
@@ -886,7 +1006,11 @@ public final class Para {
         // first ones, added to the pen after the separator's own advance --
         // once per CLUSTER, so a separator shaped as two glyphs is not
         // widened twice, and in LOGICAL order, which is the order
-        // `ln-expansion` numbers them in (D867).
+        // `ln-expansion` numbers them in (D867) -- in the order the WALK
+        // visits them, which is VISUAL order on the `-v` walk (bidi S1): the
+        // remainder goes to the leftmost separators as drawn, and
+        // `pa-extent-walk` numbers them the same way or a decoration would
+        // end a unit away from its glyphs.
         // 
         // A BASELINE AND NOT A LINE TOP, because that is where a glyph's
         // origin is: every outline in a font is drawn from the baseline, so
@@ -899,8 +1023,8 @@ public final class Para {
         // buffer that had not been rescaled would put the glyphs a
         // thousandfold too far apart rather than slightly wrong.
         nome.Port.cellsDrop(run, 0);
-        int from = Lines.lnLineStart(out, line);
-        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        int from = lfrom;
+        int to = lto;
         // THE TRAILING SPACES ARE NOT DRAWN, which is the same
         // `ln-visible-end` the WIDTH uses -- a line that measured without
         // its trailing spaces and drew them would draw past its own end.
@@ -912,11 +1036,13 @@ public final class Para {
         int pen = x0;
         int n = 0;
         int i = first;
+        int k = 0;
         int which = 0;
         int seen = -1;
-        int width = Lines.lnLineWidth(out, line);
+        int width = lwidth;
         int opps = Lines.lnOpportunities(text, from, to);
-        while (i < last) {
+        while (k < (last - first)) {
+            i = paStep(vis, ordered, first, k);
             if (Shape.shHiddenAt(buf, i) == 0) {
                 if ((who < 0) || (nome.Port.cellsAt(owner, Shape.shClusterAt(buf, i)) == who)) {
                     nome.Port.cellsPush(run, Shape.shGlyphAt(buf, i));
@@ -944,11 +1070,32 @@ public final class Para {
                 }
             }
             seen = c;
-            i += 1;
+            k += 1;
         }
         return n;
     }
-    public static int paRunExtent(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells owner, int who, int line, int x0, int stretch, nome.Port.Cells ext) {
+    public static int paRunOf(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells owner, int who, int line, int x0, int y0, int stretch, nome.Port.Cells run) {
+        // `pa-run-of-v` in logical order, which is the visual order of a
+        // paragraph with no right-to-left text.
+        // 
+        // `out` STANDS IN FOR THE VISUAL ORDER, which a logical walk never
+        // reads: the walk takes the line as numbers so that `out` is free to
+        // be passed, because Rust lends every arena mutably and refuses one
+        // arena twice in a call -- and library kin allocates no other.
+        int from = Lines.lnLineStart(out, line);
+        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        int width = Lines.lnLineWidth(out, line);
+        return paRunWalk(text, buf, owner, who, from, to, width, x0, y0, stretch, out, 0, run);
+    }
+    public static int paRunOfV(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells owner, int who, int line, int x0, int y0, int stretch, nome.Port.Cells vis, nome.Port.Cells run) {
+        // One line's glyphs drawn in VISUAL order: `vis` is
+        // `pa-visual-glyphs`' answer for the same line.
+        int from = Lines.lnLineStart(out, line);
+        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        int width = Lines.lnLineWidth(out, line);
+        return paRunWalk(text, buf, owner, who, from, to, width, x0, y0, stretch, vis, 1, run);
+    }
+    public static int paExtentWalk(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells owner, int who, int lfrom, int lto, int lwidth, int x0, int stretch, nome.Port.Cells vis, int ordered, nome.Port.Cells ext) {
         // Where box `who`'s glyphs on one line BEGIN AND END, as two cells
         // onto `ext` -- the pen before its first glyph and after its last --
         // in the same coordinates `pa-run-of` draws them in. Answers 1, or
@@ -962,8 +1109,8 @@ public final class Para {
         // line's expansion inside the box counts; the expansion after its
         // last glyph does not, so the stroke stops at the ink.
         nome.Port.cellsDrop(ext, 0);
-        int from = Lines.lnLineStart(out, line);
-        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        int from = lfrom;
+        int to = lto;
         int first = Shape.shSliceFirst(buf, from, to);
         int last = Shape.shSliceLast(buf, from, to);
         if (first < 0) {
@@ -974,11 +1121,13 @@ public final class Para {
         int hi = -1;
         int got = 0;
         int i = first;
+        int k = 0;
         int which = 0;
         int seen = -1;
-        int width = Lines.lnLineWidth(out, line);
+        int width = lwidth;
         int opps = Lines.lnOpportunities(text, from, to);
-        while (i < last) {
+        while (k < (last - first)) {
+            i = paStep(vis, ordered, first, k);
             int mine = 0;
             if (Shape.shHiddenAt(buf, i) == 0) {
                 if ((who < 0) || (nome.Port.cellsAt(owner, Shape.shClusterAt(buf, i)) == who)) {
@@ -1005,7 +1154,7 @@ public final class Para {
                 }
             }
             seen = c;
-            i += 1;
+            k += 1;
         }
         if (got == 0) {
             return 0;
@@ -1013,6 +1162,25 @@ public final class Para {
         nome.Port.cellsPush(ext, lo);
         nome.Port.cellsPush(ext, hi);
         return 1;
+    }
+    public static int paRunExtent(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells owner, int who, int line, int x0, int stretch, nome.Port.Cells ext) {
+        // `pa-run-extent-v` in logical order; `out` stands in for the
+        // visual order, as in `pa-run-of`.
+        int from = Lines.lnLineStart(out, line);
+        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        int width = Lines.lnLineWidth(out, line);
+        return paExtentWalk(text, buf, owner, who, from, to, width, x0, stretch, out, 0, ext);
+    }
+    public static int paRunExtentV(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells owner, int who, int line, int x0, int stretch, nome.Port.Cells vis, nome.Port.Cells ext) {
+        // Box `who`'s extent on one line, walked in VISUAL order (`vis` is
+        // `pa-visual-glyphs`' for the line): from the pen before its
+        // leftmost drawn glyph to the pen after its rightmost. A box whose
+        // glyphs reordering split apart gets one extent across the gap,
+        // which is bidi S5's to cut into pieces.
+        int from = Lines.lnLineStart(out, line);
+        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        int width = Lines.lnLineWidth(out, line);
+        return paExtentWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, ext);
     }
     public static int paLineStretch(nome.Port.Cells text, nome.Port.Cells out, int i, int align, int avail, int indent) {
         // The width line `i` is stretched to, or -1 when it is not: css-
@@ -1635,6 +1803,60 @@ public final class Para {
         }
         return (size + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart())) + (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()) + (Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()) + Blocklayout.bmAt(model, box, 3)));
     }
+    public static int paPlaceLine(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells owner, nome.Port.Cells metrics, nome.Port.Cells boxes, nome.Port.Cells model, int box, int y0, int i, int lx, int stretch, nome.Port.Cells cum, nome.Port.Cells vis, int ordered, nome.Port.Cells lbs, nome.Port.Cells ext, nome.Port.Cells atomics) {
+        // Line `i`'s atomic inlines onto `atomics`, the line starting at
+        // `lx`; `pa-place-atomics`' rows, walked as `pa-step` says.
+        int end = Lines.lnLineEnd(out, i);
+        int c = Lines.lnLineStart(out, i);
+        int lfrom = Lines.lnLineStart(out, i);
+        int lto = Lines.lnVisibleEnd(text, lfrom, end);
+        int lwidth = Lines.lnLineWidth(out, i);
+        int got = 0;
+        while (c < end) {
+            if (nome.Port.cellsAt(text, c) == paObject()) {
+                int ab = nome.Port.cellsAt(owner, c);
+                // NOT A FLOAT'S PLACEHOLDER, NOR AN ABSPOS BOX'S
+                // (P3.13 inline floats S3, P3.16): each is placed
+                // by someone else -- `bl-inline-floats` for a
+                // float, `rd-absolute`/`rd-fixed` for an abspos box
+                // -- and its line holds nothing of it. Both are
+                // anchored (`bm-anchor-line` past its `-1` default)
+                // and an ordinary atomic never is, which is one
+                // test for both rather than two.
+                if (paAtomicBox(boxes, ab) == 1) {
+                    if (Blocklayout.bmAt(model, ab, Blocklayout.bmAnchorLine()) == -1) {
+                        if (paOuterInline(model, ab) > 0) {
+                            if (paExtentWalk(text, buf, owner, ab, lfrom, lto, lwidth, lx, stretch, vis, ordered, ext) == 1) {
+                                int x = nome.Port.cellsAt(ext, 0) + Blocklayout.bmAt(model, ab, Blocklayout.bmMarginInlineStart());
+                                int w = Blocklayout.bmAt(model, ab, Blocklayout.bmInlineSize()) + (Blocklayout.bmAt(model, ab, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, ab, Blocklayout.bmEdgesInlineEnd()));
+                                int mt = Blocklayout.bmAt(model, ab, Blocklayout.bmMarginBlockStart());
+                                int h = paMetricAt(metrics, ab, 2) - (mt + Blocklayout.bmAt(model, ab, Blocklayout.bmMarginBlockEnd()));
+                                int base = ((y0 + paLineTopOf(out, owner, metrics, box, lbs, i)) + paBoxBaselineOf(out, owner, metrics, box, i, ab, lbs)) + nome.Port.cellsAt(cum, i);
+                                // THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
+                                // (D944): its margin box is the row's line
+                                // height and its baseline sits the row's ascent
+                                // below the margin box's top. An image's ascent
+                                // is its whole margin box, so this is the old
+                                // `base - margin-bottom - height`; an inline
+                                // block's is its last line's baseline -- and its
+                                // block size is `auto` in the model, which the
+                                // old sum read as a height.
+                                nome.Port.cellsPush(atomics, ab);
+                                nome.Port.cellsPush(atomics, box);
+                                nome.Port.cellsPush(atomics, x);
+                                nome.Port.cellsPush(atomics, (base - paMetricAt(metrics, ab, 0)) + mt);
+                                nome.Port.cellsPush(atomics, w);
+                                nome.Port.cellsPush(atomics, h);
+                                got += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            c += 1;
+        }
+        return got;
+    }
     public static int paPlaceAtomics(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells owner, nome.Port.Cells metrics, nome.Port.Cells boxes, nome.Port.Cells model, int box, int x0, int y0, int align, int rtl, int avail, int indent, nome.Port.Cells bandStart, nome.Port.Cells bandAvail, nome.Port.Cells cum, nome.Port.Cells lbs, nome.Port.Cells ext, nome.Port.Cells atomics) {
         // Where each atomic inline on paragraph `box`'s lines is, as
         // `rd-place-atomics`' six-cell rows (D927): the box, the paragraph,
@@ -1661,51 +1883,27 @@ public final class Para {
             int lavail = nome.Port.cellsAt(bandAvail, i);
             int lx = (x0 + nome.Port.cellsAt(bandStart, i)) + paLineOffset(text, out, i, align, rtl, lavail, indent);
             int stretch = paLineStretch(text, out, i, align, lavail, indent);
-            int end = Lines.lnLineEnd(out, i);
-            int c = Lines.lnLineStart(out, i);
-            while (c < end) {
-                if (nome.Port.cellsAt(text, c) == paObject()) {
-                    int ab = nome.Port.cellsAt(owner, c);
-                    // NOT A FLOAT'S PLACEHOLDER, NOR AN ABSPOS BOX'S
-                    // (P3.13 inline floats S3, P3.16): each is placed
-                    // by someone else -- `bl-inline-floats` for a
-                    // float, `rd-absolute`/`rd-fixed` for an abspos box
-                    // -- and its line holds nothing of it. Both are
-                    // anchored (`bm-anchor-line` past its `-1` default)
-                    // and an ordinary atomic never is, which is one
-                    // test for both rather than two.
-                    if (paAtomicBox(boxes, ab) == 1) {
-                        if (Blocklayout.bmAt(model, ab, Blocklayout.bmAnchorLine()) == -1) {
-                            if (paOuterInline(model, ab) > 0) {
-                                if (paRunExtent(text, buf, out, owner, ab, i, lx, stretch, ext) == 1) {
-                                    int x = nome.Port.cellsAt(ext, 0) + Blocklayout.bmAt(model, ab, Blocklayout.bmMarginInlineStart());
-                                    int w = Blocklayout.bmAt(model, ab, Blocklayout.bmInlineSize()) + (Blocklayout.bmAt(model, ab, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, ab, Blocklayout.bmEdgesInlineEnd()));
-                                    int mt = Blocklayout.bmAt(model, ab, Blocklayout.bmMarginBlockStart());
-                                    int h = paMetricAt(metrics, ab, 2) - (mt + Blocklayout.bmAt(model, ab, Blocklayout.bmMarginBlockEnd()));
-                                    int base = ((y0 + paLineTopOf(out, owner, metrics, box, lbs, i)) + paBoxBaselineOf(out, owner, metrics, box, i, ab, lbs)) + nome.Port.cellsAt(cum, i);
-                                    // THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
-                                    // (D944): its margin box is the row's line
-                                    // height and its baseline sits the row's ascent
-                                    // below the margin box's top. An image's ascent
-                                    // is its whole margin box, so this is the old
-                                    // `base - margin-bottom - height`; an inline
-                                    // block's is its last line's baseline -- and its
-                                    // block size is `auto` in the model, which the
-                                    // old sum read as a height.
-                                    nome.Port.cellsPush(atomics, ab);
-                                    nome.Port.cellsPush(atomics, box);
-                                    nome.Port.cellsPush(atomics, x);
-                                    nome.Port.cellsPush(atomics, (base - paMetricAt(metrics, ab, 0)) + mt);
-                                    nome.Port.cellsPush(atomics, w);
-                                    nome.Port.cellsPush(atomics, h);
-                                    got += 1;
-                                }
-                            }
-                        }
-                    }
-                }
-                c += 1;
-            }
+            // `band-start` STANDS IN FOR THE VISUAL ORDER, which a
+            // logical walk never reads -- see `pa-run-of`.
+            got += paPlaceLine(text, buf, out, owner, metrics, boxes, model, box, y0, i, lx, stretch, cum, bandStart, 0, lbs, ext, atomics);
+            i += 1;
+        }
+        return got;
+    }
+    public static int paPlaceAtomicsV(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells owner, nome.Port.Cells metrics, nome.Port.Cells boxes, nome.Port.Cells model, int box, int x0, int y0, int align, int rtl, int avail, int indent, nome.Port.Cells bandStart, nome.Port.Cells bandAvail, nome.Port.Cells cum, nome.Port.Cells levels, nome.Port.Cells glevels, nome.Port.Cells vis, nome.Port.Cells lbs, nome.Port.Cells ext, nome.Port.Cells atomics) {
+        // `pa-place-atomics` with each line walked in VISUAL order: `levels`
+        // is `pa-bidi-levels`' answer, and `glevels` and `vis` are scratch
+        // for `pa-visual-glyphs`, once a line -- so an atomic inline in
+        // right-to-left text lands where `pa-run-of-v` leaves room for it.
+        int count = Lines.lnLineCount(out);
+        int i = 0;
+        int got = 0;
+        while (i < count) {
+            int lavail = nome.Port.cellsAt(bandAvail, i);
+            int lx = (x0 + nome.Port.cellsAt(bandStart, i)) + paLineOffset(text, out, i, align, rtl, lavail, indent);
+            int stretch = paLineStretch(text, out, i, align, lavail, indent);
+            paVisualGlyphs(buf, text, out, i, levels, glevels, vis);
+            got += paPlaceLine(text, buf, out, owner, metrics, boxes, model, box, y0, i, lx, stretch, cum, vis, 1, lbs, ext, atomics);
             i += 1;
         }
         return got;
