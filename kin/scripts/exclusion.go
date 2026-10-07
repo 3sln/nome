@@ -1038,10 +1038,21 @@ func main() {
 			0, 6400, 3000, 3400, 1) == 2200, "an end float's take is not the shape's start")
 		says(exclusion.ExRecTaken(rec, 0, exclusion.ExSideEnd(), 0, 0, 6400, 6400,
 			0, 6400, 100, 200, 0) == 0, "a band the shape misses was taken")
+		// INSETS THAT CROSS MEET (§3.1, Backgrounds 3 §4.5): across, a
+		// vertical line where they meet -- 8000 : 4000 of 6400 -- which
+		// narrows; down, a horizontal one, which is empty.
 		head(exclusion.ExFnInset(), exclusion.ExRefMargin(), 0,
-			0, 0, 4000, 0, 0, 0, 4000, 0)
+			0, 0, 0, 4000, 0, 0, 0, 8000)
+		says(exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, 0, 6400, 0) == 1 &&
+			exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, 0, 6400, 1) == 4267 &&
+			exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, 0, 6400, 2) == 4267,
+			fmt.Sprint("insets that cross across did not meet where they are in proportion: ",
+				exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, 0, 6400, 1), " ",
+				exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, 0, 6400, 2)))
+		head(exclusion.ExFnInset(), exclusion.ExRefMargin(), 0,
+			0, 5000, 0, 0, 0, 5000, 0, 0)
 		says(exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, 0, 6400, 0) == 0,
-			"insets that cross enclosed an area")
+			"insets that cross down enclosed an area")
 
 		// --------------------------------------------------- and the parser
 		ctx := port.NewCells()

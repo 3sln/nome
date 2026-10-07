@@ -8250,6 +8250,96 @@ func main() {
 			check("and an ltr paragraph in an rtl multicol container wraps its column's float:left",
 				paged(`<div style="direction:rtl;width:400px;column-count:2;column-gap:0`+mtx+`"><div style="float:left;width:100px;height:40px;background-color:#00ff00"></div><div style="direction:ltr">aaaaaaaa</div></div>`),
 				"F12800,0 G19200,995")
+			// --- `shape-outside` (D1031): A FLOAT'S LINES WRAP ITS SHAPE and
+			// not its margin box (css-shapes-1 §3, §4). `sfl` is a 100px
+			// float -- the page's whole height -- beside a 400px paragraph of
+			// 20px lines, so five lines sit beside it; `xs` is each line's
+			// first run's x on the first page, which is where a line's band
+			// begins. Every value comes from the shape's geometry: a
+			// `circle(50%)` is 50px about (50, 50), so the line [0, 20)
+			// meets it at the row 30px from the centre and its edge is
+			// 50 + sqrt(50^2 - 30^2) = 90px (5760); the second line's
+			// nearest row is 10px off, 50 + 48.99 CEILED in LayoutUnits
+			// (6336); the third holds the centre (6400, the margin box).
+			sfl := func(side, shape, extra string) string {
+				return `<div style="width:400px` + mtx + `"><div style="float:` + side +
+					`;width:100px;height:100px;` + shape + `;` + extra + `"></div><div>` +
+					strings.TrimSpace(strings.Repeat("aaaaaaaa ", 30)) + `</div></div>`
+			}
+			xs := func(page string) string {
+				pg := strings.Split(page, " | ")[0]
+				var out []string
+				last := ""
+				for _, op := range strings.Fields(pg) {
+					if !strings.HasPrefix(op, "G") {
+						continue
+					}
+					xy := strings.SplitN(op[1:], ",", 2)
+					if xy[1] != last {
+						out = append(out, xy[0])
+						last = xy[1]
+					}
+				}
+				return strings.Join(out, " ")
+			}
+			check("a float's margin box narrows every line beside it (the control)",
+				xs(paged(sfl("left", "", ""))), "6400 6400 6400 6400 6400")
+			check("shape-outside: circle(50%) narrows each line to the circle at its band",
+				xs(paged(sfl("left", "shape-outside:circle(50%)", ""))),
+				"5760 6336 6400 6336 5760")
+			check("and shape-outside: inset(10px) starts every line 10px earlier",
+				xs(paged(sfl("left", "shape-outside:inset(10px)", ""))),
+				"5760 5760 5760 5760 5760")
+			check("and a triangle's edge is read at each line's top",
+				xs(paged(sfl("left", "shape-outside:polygon(0 0, 100% 0, 0 100%)", ""))),
+				"6400 5120 3840 2560 1280")
+			check("and shape-margin grows the shape: circle(40%) and 10px is circle(50%)",
+				xs(paged(sfl("left", "shape-outside:circle(40%);shape-margin:10px", ""))),
+				"5760 6336 6400 6336 5760")
+			check("and circle(40%) alone is narrower",
+				xs(paged(sfl("left", "shape-outside:circle(40%)", ""))),
+				"4894 5679 5760 5679 4894")
+			check("and content-box is the box inside the padding",
+				xs(paged(sfl("left", "shape-outside:content-box", "width:80px;height:80px;padding:10px"))),
+				"5760 5760 5760 5760 5760")
+			check("and a content-box circle is of the content box",
+				xs(paged(sfl("left", "shape-outside:circle(50%) content-box", "width:80px;height:80px;padding:10px"))),
+				"4894 5679 5760 5679 4894")
+			check("and a value it does not read wraps the margin box",
+				xs(paged(sfl("left", "shape-outside:circle(10px 20px)", ""))),
+				"6400 6400 6400 6400 6400")
+			// A RIGHT FLOAT IS THE MIRROR: a right-aligned line ends where the
+			// circle begins, 300 + 50 - 40 = 310px (19840) at the first line,
+			// so its run starts there less the word's 71.25px (4560).
+			check("and a right float's line ends at the circle",
+				paged(`<div style="width:400px`+mtx+`"><div style="float:right;width:100px;height:100px;shape-outside:circle(50%)"></div><div style="text-align:right">aaaaaaaa</div></div>`),
+				"G15280,995")
+			// AND IN AN rtl CONTAINER (D1018: the sides are physical), the
+			// same circle on a float:left, and on a float:right with rtl text.
+			// A 100px by 40px float's `circle(50%)` is of radius half of
+			// sqrt((100^2 + 40^2) / 2) -- 2437 LayoutUnits -- about (50, 20),
+			// and the first line holds its centre row: 3200 + 2437.
+			check("and in an rtl container a float:left's ltr lines wrap its circle",
+				paged(`<div style="direction:rtl;width:400px`+mtx+`"><div style="float:left;width:100px;height:40px;shape-outside:circle(50%)"></div><div style="direction:ltr">aaaaaaaa</div></div>`),
+				"G5637,995")
+			check("and an rtl paragraph beside a float:right wraps its circle",
+				paged(`<div style="direction:rtl;width:400px`+mtx+`"><div style="float:right;width:100px;height:100px;shape-outside:circle(50%)"></div><div>aaaaaaaa</div></div>`),
+				"G15280,995")
+			// AND THE REFERENCE BOX IS PHYSICAL: an rtl float's
+			// `padding-left` is its inline END, and `content-box` is still the
+			// box inside it -- [320px, 400px], so the rtl line ends at 320px
+			// (20480 - 4560). Read as inline-start it would be [300, 380].
+			check("and an rtl float's content-box keeps its padding where it is drawn",
+				paged(`<div style="direction:rtl;width:400px`+mtx+`"><div style="float:right;width:80px;height:80px;padding-left:20px;shape-outside:content-box"></div><div>aaaaaaaa</div></div>`),
+				"G15920,995")
+			// A SHAPE THAT LEAVES NO ROOM: a 100px column beside a 100px
+			// triangle has none at the top, and the line drops a strip at a
+			// time until the band holds its first character (570, §9.5's
+			// rule, D709) -- the strip at 9px (576), where the triangle's
+			// edge is at 100 - 9px (5824).
+			check("and a line the shape leaves no room for drops until it fits",
+				paged(`<div style="width:100px`+mtx+`"><div style="float:left;width:100px;height:100px;shape-outside:polygon(0 0, 100% 0, 0 100%)"></div><div>aaaaaaaa</div></div>`),
+				"G5824,1571")
 			// --- TEXT DIRECTLY IN A MULTICOL CONTAINER (D1016) is a paragraph
 			// child of it -- an anonymous block -- and breaks across the columns
 			// like one. Six lines balance three a column; it was three

@@ -1380,16 +1380,28 @@ pub fn ex_rec_span(shapes: &mut crate::port::Cells, at: i32, rx: i32, ry: i32, r
         return ex_rect_span(rx, ry, lu_add(rx, rw), lu_add(ry, rh), m, from, to, which);
     }
     if shapefn == ex_fn_inset() {
-        let t: i32 = ex_res(ex_val(shapes, at, 0), ex_val(shapes, at, 1), rh);
-        let r: i32 = ex_res(ex_val(shapes, at, 2), ex_val(shapes, at, 3), rw);
-        let bt: i32 = ex_res(ex_val(shapes, at, 4), ex_val(shapes, at, 5), rh);
-        let l: i32 = ex_res(ex_val(shapes, at, 6), ex_val(shapes, at, 7), rw);
-        // INSETS THAT CROSS ENCLOSE NOTHING, and the float area is
-        // empty: §3.1 `a pair of insets in either dimension that add
-        // up to more than the used dimension ... define a shape
-        // enclosing no area`.
+        let mut t: i32 = ex_res(ex_val(shapes, at, 0), ex_val(shapes, at, 1), rh);
+        let mut r: i32 = ex_res(ex_val(shapes, at, 2), ex_val(shapes, at, 3), rw);
+        let mut bt: i32 = ex_res(ex_val(shapes, at, 4), ex_val(shapes, at, 5), rh);
+        let mut l: i32 = ex_res(ex_val(shapes, at, 6), ex_val(shapes, at, 7), rw);
+        // INSETS THAT CROSS ARE REDUCED UNTIL THEY MEET (§3.1: `a pair
+        // of insets in either dimension that add up to more than the
+        // used dimension ... use the CSS Backgrounds 3 §4.5 Overlapping
+        // Curves rules to proportionally reduce the inset effect to
+        // 100%`), as `cp-inset` does for a clip -- so two that meet
+        // across leave a VERTICAL LINE, which still narrows (§2), and
+        // two that meet down leave a horizontal one, which is empty.
+        if lu_add(l, r) > rw {
+            if lu_add(l, r) > 0 {
+                l = lu_scale(l, rw, lu_add(l, r));
+                r = lu_sub(rw, l);
+            }
+        }
         if lu_add(t, bt) > rh {
-            return 0;
+            if lu_add(t, bt) > 0 {
+                t = lu_scale(t, rh, lu_add(t, bt));
+                bt = lu_sub(rh, t);
+            }
         }
         return ex_rect_span(lu_add(rx, l), lu_add(ry, t), lu_sub(lu_add(rx, rw), r), lu_sub(lu_add(ry, rh), bt), m, from, to, which);
     }

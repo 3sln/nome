@@ -29,6 +29,7 @@ import (
 	"nome/cmap"
 	"nome/csstokens"
 	"nome/cssvalues"
+	"nome/exclusion"
 	"nome/custom"
 	"nome/display"
 	"nome/displaylist"
@@ -7096,6 +7097,46 @@ func (d *Document) resolver() func(el, row int32, depth int) Resolved {
 		}, nil)
 }
 
+// floatShapes is `nome.exclusion`'s `shapes` arena (D1031): one record per
+// floated box whose `shape-outside` is not `none`, read by `ex-parse-outside`
+// from the computed value's tokens in the element's own length context, with
+// its `shape-margin` in LayoutUnits. A percentage `shape-margin` keeps only
+// its length part (parked: it is of the containing block's inline size). A
+// value the parser does not read writes nothing, and the float wraps its
+// margin box as one with `none` does.
+func (d *Document) floatShapes(model *port.Cells) *port.Cells {
+	out := port.NewCells()
+	n := boxtree.BxCount(d.boxes)
+	for b := int32(0); b < n; b++ {
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		if el < 0 || blocklayout.BmAt(model, b, blocklayout.BmFloat()) == 0 {
+			continue
+		}
+		v := strings.TrimSpace(d.Value(el, "shape-outside"))
+		if v == "" || v == "none" {
+			continue
+		}
+		margin := int32(0)
+		if mv := strings.TrimSpace(d.Value(el, "shape-margin")); strings.Contains(mv, "%") {
+			if _, add, ok := d.lengthSplit(el, "shape-margin", mv); ok {
+				margin = add
+			}
+		} else {
+			margin = d.lengthIn(el, "shape-margin", mv)
+		}
+		src := []byte(v)
+		toks := port.NewCells()
+		csstokens.CssTokenize(toks, src)
+		ctx := port.NewCells()
+		cssvalues.CtxFill(ctx, d.fontSizeOf(d.writerOf(el, "shape-outside")),
+			d.cfg.RootFontSize, 0, 0, 0, 0, d.cfg.ViewportWidth,
+			d.cfg.ViewportHeight, 0)
+		exclusion.ExParseOutside(out, port.NewCells(), port.NewCells(),
+			port.NewCells(), ctx, src, toks, b, margin)
+	}
+	return out
+}
+
 // lineMetrics is `nome.linebox`'s arena, one seven-cell row per box (D896):
 // the ascent and descent of the box's own face (D898) scaled to its `font-size`, its
 // used `line-height` -- the content area for `normal`, which this measures no
@@ -8860,6 +8901,9 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	facts, model := port.NewCells(), port.NewCells()
 	d.LayoutFacts(e, facts, model)
 	rootBox := d.BoxTree(e)
+	// EACH FLOAT'S `shape-outside` (D1031), read once: `rd-para-bands` cuts
+	// a float with a record into strips that follow the shape.
+	shapes := d.floatShapes(model)
 
 	frags, links, results := port.NewCells(), port.NewCells(), port.NewCells()
 	struts, pagefrags := port.NewCells(), port.NewCells()
@@ -8976,7 +9020,7 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		round.RdLineWindows(frags, rplaced, lines, heights, model, brk,
 			port.NewCells(), rwindows)
 		round.RdParaBands(frags, rplaced, d.boxes, d.boxKids, facts, model, lines,
-			rwindows, port.NewCells(), bands)
+			rwindows, shapes, bands)
 		round.RdPushBandDigests(bands, boxtree.BxCount(d.boxes), state)
 		if width == 0 {
 			width = port.CellsLen(state)

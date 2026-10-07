@@ -368,6 +368,20 @@ def webref(dir):
             walk(a.get("values"))
             for dd in a.get("descriptors", []):
                 walk(dd.get("values"))
+    # `circle()` AND `ellipse()` ARE css-shapes-1's OLDER GRAMMAR (D1031).
+    # The current draft writes both as `<radial-size>`, which css-images-4
+    # widened to `<length-percentage>{1,2}` -- but css-images-4 publishes
+    # that only as a WARNING ("Missing definition"), so the merge took
+    # css-images-3's `<length [0,inf]> | <length-percentage>{2}` and
+    # `circle(50%)`, the commonest shape there is, was INVALID and dropped by
+    # the cascade. Chrome implements `<shape-radius>` -- one length-percentage
+    # or `closest-side` / `farthest-side` per axis, `test/clip/README.md`
+    # records it drawing `ellipse(closest-side farthest-side)` -- and so does
+    # this, until a published `<radial-size>` says the same.
+    vals["shape-radius"] = ("<length-percentage [0,\u221e]> | closest-side"
+                            " | farthest-side")
+    vals["circle()"] = "circle( <shape-radius>? [ at <position> ]? )"
+    vals["ellipse()"] = "ellipse( [ <shape-radius>{2} ]? [ at <position> ]? )"
     return props, vals, news
 
 

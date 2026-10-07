@@ -1384,12 +1384,24 @@ public static class Exclusion {
             int r = ExRes(ExVal(shapes, at, 2), ExVal(shapes, at, 3), rw);
             int bt = ExRes(ExVal(shapes, at, 4), ExVal(shapes, at, 5), rh);
             int l = ExRes(ExVal(shapes, at, 6), ExVal(shapes, at, 7), rw);
-            // INSETS THAT CROSS ENCLOSE NOTHING, and the float area is
-            // empty: §3.1 `a pair of insets in either dimension that add
-            // up to more than the used dimension ... define a shape
-            // enclosing no area`.
+            // INSETS THAT CROSS ARE REDUCED UNTIL THEY MEET (§3.1: `a pair
+            // of insets in either dimension that add up to more than the
+            // used dimension ... use the CSS Backgrounds 3 §4.5 Overlapping
+            // Curves rules to proportionally reduce the inset effect to
+            // 100%`), as `cp-inset` does for a clip -- so two that meet
+            // across leave a VERTICAL LINE, which still narrows (§2), and
+            // two that meet down leave a horizontal one, which is empty.
+            if (Lu.LuAdd(l, r) > rw) {
+                if (Lu.LuAdd(l, r) > 0) {
+                    l = Lu.LuScale(l, rw, Lu.LuAdd(l, r));
+                    r = Lu.LuSub(rw, l);
+                }
+            }
             if (Lu.LuAdd(t, bt) > rh) {
-                return 0;
+                if (Lu.LuAdd(t, bt) > 0) {
+                    t = Lu.LuScale(t, rh, Lu.LuAdd(t, bt));
+                    bt = Lu.LuSub(rh, t);
+                }
             }
             return ExRectSpan(Lu.LuAdd(rx, l), Lu.LuAdd(ry, t), Lu.LuSub(Lu.LuAdd(rx, rw), r), Lu.LuSub(Lu.LuAdd(ry, rh), bt), m, from, to, which);
         }

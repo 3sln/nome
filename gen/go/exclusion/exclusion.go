@@ -1473,12 +1473,24 @@ func ExRecSpan(shapes *port.Cells, at int32, rx int32, ry int32, rw int32, rh in
 		var r int32 = exRes(exVal(shapes, at, 2), exVal(shapes, at, 3), rw)
 		var bt int32 = exRes(exVal(shapes, at, 4), exVal(shapes, at, 5), rh)
 		var l int32 = exRes(exVal(shapes, at, 6), exVal(shapes, at, 7), rw)
-		// INSETS THAT CROSS ENCLOSE NOTHING, and the float area is
-		// empty: §3.1 `a pair of insets in either dimension that add
-		// up to more than the used dimension ... define a shape
-		// enclosing no area`.
+		// INSETS THAT CROSS ARE REDUCED UNTIL THEY MEET (§3.1: `a pair
+		// of insets in either dimension that add up to more than the
+		// used dimension ... use the CSS Backgrounds 3 §4.5 Overlapping
+		// Curves rules to proportionally reduce the inset effect to
+		// 100%`), as `cp-inset` does for a clip -- so two that meet
+		// across leave a VERTICAL LINE, which still narrows (§2), and
+		// two that meet down leave a horizontal one, which is empty.
+		if lu.LuAdd(l, r) > rw {
+			if lu.LuAdd(l, r) > 0 {
+				l = lu.LuScale(l, rw, lu.LuAdd(l, r))
+				r = lu.LuSub(rw, l)
+			}
+		}
 		if lu.LuAdd(t, bt) > rh {
-			return 0
+			if lu.LuAdd(t, bt) > 0 {
+				t = lu.LuScale(t, rh, lu.LuAdd(t, bt))
+				bt = lu.LuSub(rh, t)
+			}
 		}
 		return ExRectSpan(lu.LuAdd(rx, l), lu.LuAdd(ry, t), lu.LuSub(lu.LuAdd(rx, rw), r), lu.LuSub(lu.LuAdd(ry, rh), bt), m, from, to, which)
 	}
