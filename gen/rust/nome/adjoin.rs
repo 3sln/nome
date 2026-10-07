@@ -288,6 +288,24 @@ pub fn aj_new_bfc(plainflow: i32, floated: i32, scrolls: i32, outofflow: i32) ->
     }
     return 0;
 }
+pub fn aj_in_lines(facts: &mut crate::port::Cells, r#box: i32, kid: i32) -> i32 {
+    // Whether in-flow child `kid` is INLINE CONTENT whose lines the
+    // text stage has already judged (D1019): an inline-level child of a
+    // box whose `af-line-box` is 2. Such a child is not one of 8.3.1's
+    // in-flow BLOCK children -- it has no margins to collapse -- and
+    // the box's lines, which are where it sits, were found not to
+    // count, so it separates nothing. Where nobody classified the
+    // lines (`af-line-box` nought) the child still stops the collapse,
+    // which was every inline child's answer before: text with no
+    // font measured is still text.
+    if af_at(facts, r#box, af_line_box()) != 2 {
+        return 0;
+    }
+    if af_at(facts, kid, af_block()) == 1 {
+        return 0;
+    }
+    return 1;
+}
 pub fn aj_through(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32) -> i32 {
     // PAIR FOUR, and the recursive rule 8.3.1's note list states:
     // a box's own top and bottom margins are adjoining -- margins
@@ -331,8 +349,10 @@ pub fn aj_through(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
         if af_at(facts, kid, af_flow()) == 1 {
-            if aj_through(boxes, kids, facts, kid) == 0 {
-                all = 0;
+            if aj_in_lines(facts, r#box, kid) == 0 {
+                if aj_through(boxes, kids, facts, kid) == 0 {
+                    all = 0;
+                }
             }
         }
         k += 1;

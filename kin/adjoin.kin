@@ -59,8 +59,14 @@
 ;; exception of its own.
 (defn ^:pub ^I32 af-clearance [] (return 8))
 ;; CONTAINING A LINE BOX. 9.4.2's zero-height line boxes are ignored for this
-;; purpose, which is a judgement about inline content the host makes -- so
-;; this field means "contains a line box that counts".
+;; purpose, which is a judgement about inline content -- so this field means
+;; "contains a line box that counts". THREE VALUES SINCE D1019, written by
+;; `nome.para`'s `pa-settle` for every paragraph the text stage classifies:
+;; 1, its lines count; 2, it has none that do -- an empty `<span>`, white
+;; space that collapsed away, a `<wbr>`; and nought, which is what `af-push`
+;; writes and what a paragraph the text stage did not measure keeps. Every
+;; reader asks `== 1`, so a 2 reads as no line box everywhere, and only
+;; `aj-through` tells it from nought.
 (defn ^:pub ^I32 af-line-box [] (return 9))
 ;; THE ROOT'S MARGINS DO NOT COLLAPSE, 8.3.1's first exception, and it is a
 ;; field rather than a comparison against a root index because a fragment
@@ -321,6 +327,22 @@
     (return 1))
   (return 0))
 
+(defn ^:pub ^I32 aj-in-lines [^Cells facts ^I32 box ^I32 kid]
+  (comment "Whether in-flow child `kid` is INLINE CONTENT whose lines the")
+  (comment "text stage has already judged (D1019): an inline-level child of a")
+  (comment "box whose `af-line-box` is 2. Such a child is not one of 8.3.1's")
+  (comment "in-flow BLOCK children -- it has no margins to collapse -- and")
+  (comment "the box's lines, which are where it sits, were found not to")
+  (comment "count, so it separates nothing. Where nobody classified the")
+  (comment "lines (`af-line-box` nought) the child still stops the collapse,")
+  (comment "which was every inline child's answer before: text with no")
+  (comment "font measured is still text.")
+  (if (!= (af-at facts box (af-line-box)) 2)
+    (return 0))
+  (if (== (af-at facts kid (af-block)) 1)
+    (return 0))
+  (return 1))
+
 (defn ^:pub ^I32 aj-through [^Cells boxes ^Cells kids ^Cells facts ^I32 box]
   (comment "PAIR FOUR, and the recursive rule 8.3.1's note list states:")
   (comment "a box's own top and bottom margins are adjoining -- margins")
@@ -356,8 +378,9 @@
     (while (< k n)
       (do (let [^I32 kid (bx-kid boxes kids box k)]
             (if (== (af-at facts kid (af-flow)) 1)
-              (if (== (aj-through boxes kids facts kid) 0)
-                (set all 0))))
+              (if (== (aj-in-lines facts box kid) 0)
+                (if (== (aj-through boxes kids facts kid) 0)
+                  (set all 0)))))
           (set k (+ k 1))))
     (return all)))
 

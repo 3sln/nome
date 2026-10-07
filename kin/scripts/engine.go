@@ -2458,6 +2458,81 @@ func main() {
 				after(`<div style="height:50px"></div>`)), "true")
 		check("and a percentage min-height is of the containing block",
 			fmt.Sprint(after(`<div style="min-height:25%"></div>`) == y25), "true")
+		// AND §9.4.2's ZERO-HEIGHT LINE BOXES (D1019): a line holding no
+		// text, no preserved white space, no inline with a non-zero
+		// INLINE-AXIS margin, border or padding (css-inline-3's wording, and
+		// Blink's and Gecko's test) and no other in-flow content, and not
+		// ending in a forced break, is zero-height and does not exist for
+		// §8.3.1 -- so a block holding only such a line collapses its margins
+		// through itself. `zlGap` is the distance in px between the
+		// baselines of two `x` paragraphs with 10px margins and `mid`
+		// between them: 30 when `mid` is nothing at all.
+		zlYs := func(body string) []float64 {
+			var out []float64
+			for _, m := range regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(renderText(
+				`<html><head><style>`+fontCSS+`body{margin:0;display:contents}`+
+					`p,div{font:16px A;line-height:20px}p{margin:10px 0}</style></head><body>`+body+`</body></html>`), -1) {
+				v, _ := strconv.ParseFloat(string(m[1]), 64)
+				out = append(out, v)
+			}
+			return out
+		}
+		zlGap := func(mid string) string {
+			ys := zlYs(`<p>x</p>` + mid + `<p>x</p>`)
+			if len(ys) != 2 {
+				return fmt.Sprint("glyphs ", len(ys))
+			}
+			return fmt.Sprint((ys[0] - ys[1]) / 0.75)
+		}
+		check("two paragraphs' margins collapse to 10px (the control)", zlGap(``), "30")
+		check("a paragraph holding only an empty span has no line, and margins collapse through it",
+			zlGap(`<p><span></span></p>`), "30")
+		check("and so does one holding only white space",
+			zlGap(`<p>   </p>`), "30")
+		check("and one holding only a <wbr>, which is a break opportunity and not content",
+			zlGap(`<p><wbr></p>`), "30")
+		check("and an empty <p> (the control)", zlGap(`<p></p>`), "30")
+		check("but an empty span with inline padding keeps its line",
+			zlGap(`<p><span style="padding:1px"></span></p>`), "60")
+		check("and so does one with only an inline-axis margin",
+			zlGap(`<p><span style="margin-left:1px"></span></p>`), "60")
+		check("and one with a border and only collapsible white space inside",
+			zlGap(`<p><span style="border-left:1px solid"> </span></p>`), "60")
+		check("and block-axis padding alone does not (css-inline-3: inline-axis)",
+			zlGap(`<p><span style="padding:1px 0"></span></p>`), "30")
+		check("and a <br> forces a line, which ends in a forced break",
+			zlGap(`<p><br></p>`), "60")
+		check("and preserved white space is a line",
+			zlGap(`<p style="white-space:pre"> </p>`), "60")
+		// AND CLEARANCE IS ONE OF §8.3.1's SEPARATORS (D1019): a box holding a
+		// child that got clearance does not collapse its margins through
+		// itself -- it was taken as collapsed-through and the paragraph after
+		// it drew at 10px, over the cleared child -- and a cleared child
+		// that collapses through keeps its margin from reaching its parent's
+		// bottom: 40px of float, the child's 20px inside, the parent's 10px
+		// below (escaping, it would have collapsed with the 10px, 60). `zlTop`
+		// is the first `x`'s baseline drop in px.
+		zlTop := func(body string) string {
+			ref, ys := zlYs(`<div>x</div>`), zlYs(body+`<div>x</div>`)
+			if len(ref) != 1 || len(ys) != 1 {
+				return "no glyph"
+			}
+			return fmt.Sprint((ref[0] - ys[0]) / 0.75)
+		}
+		zlFloat := `<div style="float:left;width:10px;height:40px"></div>`
+		check("a box with a cleared child does not collapse through itself",
+			zlTop(zlFloat+`<div style="margin:10px 0"><div style="clear:left"></div></div>`), "50")
+		check("and a cleared collapsed-through last child's margin stays inside its parent",
+			zlTop(zlFloat+`<div style="margin-bottom:10px"><div style="clear:left;margin-bottom:20px"></div></div>`), "70")
+		check("and a cleared child with a height lets its margin escape (the control)",
+			zlTop(zlFloat+`<div style="margin-bottom:10px"><div style="clear:left;height:1px;margin-bottom:10px"></div></div>`), "51")
+		// AND AN IGNORED LINE IS ZERO-HEIGHT, not only non-existent for
+		// §8.3.1: a `<wbr>` alone in a box with a top border, which does not
+		// collapse through, leaves the box one pixel tall -- it was 21.
+		check("and a line holding only a <wbr> takes no height in a box that does not collapse through",
+			zlTop(`<div style="border-top:1px solid"><wbr></div>`), "1")
+		check("and an empty block's margins still collapse through it (the control)",
+			zlTop(`<div style="margin:10px 0"></div>`), "10")
 		// AND A `calc()` WITH A PERCENTAGE IN THE BLOCK AXIS (D908): the size and
 		// both clamps are the percentage of the definite height plus the length
 		// -- 20px is 15pt further down than 25% alone.

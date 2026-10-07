@@ -2179,10 +2179,10 @@ public sealed class Document {
             }
             nome.Port.Cells cps = nome.Port.NewCells();
             nome.Port.Cells owner = nome.Port.NewCells();
-            if (nome.Para.PaGatherFloats(boxes, boxKids, facts, model, Nodes, Text, b, cps,
-                    owner) == 0) {
-                continue;
-            }
+            // AN EMPTY GATHER IS NOT SKIPPED HERE (D1019): `pa-settle` below
+            // still has to say its lines do not count.
+            nome.Para.PaGatherFloats(boxes, boxKids, facts, model, Nodes, Text, b, cps,
+                    owner);
             // AND ITS WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1, EACH
             // CHARACTER BY ITS OWN INLINE'S `white-space` (D868).
             var modes = nome.Port.NewCells();
@@ -2195,8 +2195,10 @@ public sealed class Document {
                 }
                 nome.Port.CellsPush(modes, mode);
             }
-            if (nome.Para.PaWhiteSpace(modes, cps, owner, nome.Port.NewCells(),
-                    nome.Port.NewCells(), nome.Port.NewCells()) == 0) {
+            nome.Para.PaWhiteSpace(modes, cps, owner, nome.Port.NewCells(),
+                    nome.Port.NewCells(), nome.Port.NewCells());
+            // AND §9.4.2 DECIDES WHETHER ITS LINES COUNT (D1019).
+            if (nome.Para.PaSettle(boxes, boxKids, facts, model, Nodes, cps, owner, b) == 0) {
                 continue;
             }
             // AND `text-transform` (D890), each character by its own inline's.
@@ -2485,7 +2487,7 @@ public sealed class Document {
             // EACH LINE'S OWN HEIGHT (D896).
             int total = 0;
             for (int i = 0; i < count; i++) {
-                int hi = nome.Para.PaLineBoxHeight(outp, owner, lmetrics, b, i, lbs) + drop[i];
+                int hi = nome.Para.PaCountedHeight(outp, owner, lmetrics, b, i, lbs, facts) + drop[i];
                 nome.Port.CellsPush(heights, hi);
                 total += hi;
             }

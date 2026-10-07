@@ -42,7 +42,7 @@
             [nome.boxtree :refer [bx-at bx-kid bx-count bf-el bf-count
                                   bf-outer bf-inner]]
             [nome.display :refer [ot-inline it-flow]]
-            [nome.adjoin :refer [af-at af-flow]]
+            [nome.adjoin :refer [af-at af-flow af-set af-line-box]]
             [nome.lines :refer [ln-fit ln-fit-t ln-line-count ln-line-start
                                 ln-line-end ln-line-width ln-ow-normal
                                 ln-ow-anywhere ln-visible-end
@@ -57,11 +57,13 @@
             [nome.blocklayout :refer [bm-at bm-inline-size bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start bm-edges-block-end
-                                      bm-margin-inline-start
+                                      bm-margin-inline-start bm-margin-inline-end
                                       bm-margin-block-start bm-margin-block-end
                                       bm-float bm-anchor-line]]
             [nome.sizing :refer [sz-is-auto]]
-            [nome.linebox :refer [lb-stride lb-count lb-height
+            [nome.linebox :refer [zl-ignored zl-text zl-space zl-inline-box
+                                  zl-in-flow zl-newline
+                                  lb-stride lb-count lb-height
                                   lb-baseline-from-top
                                   lb-row-baseline-from-top]]
             [nome.lu :refer [lu-mul lu-add lu-sub lu-scale]]
@@ -73,7 +75,8 @@
                                 sh-buffer-len sh-set-advance
                                 sh-slice-width]]
             [kin.lang :refer [defn return let set while if comment do
-                              and or + - * < > <= >= == != quot rem]]))
+                              and or + - * < > <= >= == != quot rem
+                              bit-or]]))
 
 ;; ------------------------------------------------- is this box a paragraph
 
@@ -123,6 +126,14 @@
   (comment "out of the same table as every other opportunity.")
   (return 65532))
 
+(defn ^:pub ^I32 pa-edge-char []
+  (comment "U+2060 WORD JOINER: the character an EMPTY inline with a non-zero")
+  (comment "inline-axis margin, border or padding is on its line, so the line")
+  (comment "exists and is as tall as the inline makes it. Default-ignorable --")
+  (comment "the shaper hides it -- and `pa-object-widths` gives it no advance;")
+  (comment "UAX #14's class WJ, so it opens no break either side of itself.")
+  (return 8288))
+
 (defn ^:pub ^I32 pa-object-widths [^Cells text ^:mut ^Cells buf ^Cells owner
                                    ^Cells widths]
   (comment "Each atomic inline's U+FFFC as wide as its box (D927): `widths`")
@@ -139,6 +150,10 @@
         ^:mut ^I32 got 0]
     (while (< i n)
       (do (let [^I32 c (sh-cluster-at buf i)]
+            (comment "AND THE EDGE CHARACTER NONE (D1019): it stands for an")
+            (comment "empty inline's line and not for any width of its own.")
+            (if (== (cells-at text c) (pa-edge-char))
+              (sh-set-advance buf i 0))
             (if (== (cells-at text c) (pa-object))
               (let [^I32 box (cells-at owner c)
                     ^:mut ^I32 w 0]
@@ -1809,3 +1824,167 @@
       (if (<= at start)
         (return 0))
       (return (sh-slice-width buf start at)))))
+
+;; ------------------------------------------- §9.4.2's zero-height line boxes
+;;
+;; CSS 2.1 §9.4.2, css-inline-3 §2: "line boxes that contain no text, no
+;; preserved white space, no inline elements with non-zero margins, padding,
+;; or borders or other in-flow content (such as images, inline blocks or
+;; inline tables), and do not end with a preserved newline must be treated as
+;; zero-height line boxes for the purposes of determining the positions of any
+;; elements inside of them, and must be treated as not existing for any other
+;; purpose." `nome.linebox`'s `zl-ignored` is that sentence as a predicate over
+;; five bits, and until D1019 nothing filled the bits (D753's leftover).
+;;
+;; THE BITS ARE FILLED HERE, ONCE, out of the paragraph the host already
+;; gathered and collapsed -- the text, the owner of each character, and the
+;; box tree -- and both consequences follow from the one answer: the lines'
+;; heights (`pa-counted-height`) and `af-line-box`, which `aj-through` reads
+;; for §8.3.1's `contains no line box`. ONE ANSWER A PARAGRAPH AND NOT A LINE:
+;; the five facts are about what a line holds, and a paragraph holding any of
+;; them puts it on a line of its own -- the case a per-line answer would add
+;; (a paragraph whose LATER lines hold only an out-of-flow placeholder) does
+;; not arise from a document, since such a placeholder sits on the line its
+;; neighbouring text is on.
+
+(defn ^I32 pa-text-owned [^Cells boxes ^Cells nodes ^I32 box]
+  (comment "Whether `box` is a TEXT box -- whose characters are the")
+  (comment "document's -- rather than an element that stands for one: a")
+  (comment "`<br>`'s newline, a `<wbr>`'s zero-width space, an edge.")
+  (if (< box 0)
+    (return 0))
+  (let [^I32 el (bx-at boxes box (bf-el))]
+    (if (< el 0)
+      (return 0))
+    (if (== (node-at nodes el (nf-kind)) (nk-text))
+      (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 pa-holds [^Cells boxes ^Cells nodes ^Cells facts
+                           ^Cells text ^Cells owner]
+  (comment "`zl-ignored`'s bitset for a gathered, collapsed paragraph.")
+  (comment "")
+  (comment "AN OBJECT is other in-flow content when its owner is in flow --")
+  (comment "an image or an inline-block -- and nothing when it is a float's")
+  (comment "or an abspos box's placeholder, which are out of flow. A NEWLINE")
+  (comment "is a `<br>` or a preserved one. A ZERO-WIDTH SPACE is text when a")
+  (comment "text box owns it and nothing when a `<wbr>` does: a break")
+  (comment "opportunity holds nothing. The edge character is an inline box's")
+  (comment "edge. ANY SPACE that survived collapsing counts as preserved:")
+  (comment "the trimming took the collapsible ones at the paragraph's ends,")
+  (comment "so a collapsible one left is between two things that already set")
+  (comment "a bit -- except between two out-of-flow placeholders, a line that")
+  (comment "had a height before this and keeps it.")
+  (let [^I32 n (cells-len text)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 holds 0]
+    (while (< i n)
+      (do (let [^I32 cp (cells-at text i)
+                ^I32 o (cells-at owner i)]
+            (if (== cp (pa-object))
+              (if (== (af-at facts o (af-flow)) 1)
+                (set holds (bit-or holds (zl-in-flow)))))
+            (if (== cp 10)
+              (set holds (bit-or holds (zl-newline))))
+            (if (== cp 32)
+              (set holds (bit-or holds (zl-space))))
+            (if (== cp 9)
+              (set holds (bit-or holds (zl-space))))
+            (if (== cp 8203)
+              (if (== (pa-text-owned boxes nodes o) 1)
+                (set holds (bit-or holds (zl-text)))))
+            (if (== cp (pa-edge-char))
+              (if (== (pa-text-owned boxes nodes o) 1)
+                (set holds (bit-or holds (zl-text)))
+                (set holds (bit-or holds (zl-inline-box)))))
+            (if (> cp 32)
+              (if (!= cp (pa-object))
+                (if (!= cp 8203)
+                  (if (!= cp (pa-edge-char))
+                    (set holds (bit-or holds (zl-text))))))))
+          (set i (+ i 1))))
+    (return holds)))
+
+(defn ^:pub ^I32 pa-has-edge [^Cells model ^I32 box]
+  (comment "Whether an inline box has a non-zero margin, border or padding")
+  (comment "on the INLINE axis -- css-inline-3's wording of §9.4.2's third")
+  (comment "condition, and the axis an empty inline takes room on. An `auto`")
+  (comment "margin computes to nought on an inline.")
+  (if (> (bm-at model box (bm-edges-inline-start)) 0)
+    (return 1))
+  (if (> (bm-at model box (bm-edges-inline-end)) 0)
+    (return 1))
+  (let [^I32 ms (bm-at model box (bm-margin-inline-start))
+        ^I32 me (bm-at model box (bm-margin-inline-end))]
+    (if (== (sz-is-auto ms) 0)
+      (if (!= ms 0)
+        (return 1)))
+    (if (== (sz-is-auto me) 0)
+      (if (!= me 0)
+        (return 1))))
+  (return 0))
+
+(defn ^:pub ^I32 pa-edged [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                           ^Cells nodes ^I32 box]
+  (comment "The first in-flow inline ELEMENT box inside `box` -- not a text")
+  (comment "box, not an atomic one, whose contents are its own context -- with")
+  (comment "an inline-axis edge, or -1.")
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 k 0
+        ^:mut ^I32 found -1]
+    (while (< k n)
+      (do (if (== found -1)
+            (let [^I32 kid (bx-kid boxes kids box k)]
+              (if (== (af-at facts kid (af-flow)) 1)
+                (if (== (pa-inline-box boxes kid) 1)
+                  (if (== (pa-atomic-box boxes kid) 0)
+                    (if (== (pa-text-owned boxes nodes kid) 0)
+                      (if (== (pa-has-edge model kid) 1)
+                        (set found kid)
+                        (set found (pa-edged boxes kids facts model nodes
+                                             kid)))))))))
+          (set k (+ k 1))))
+    (return found)))
+
+(defn ^:pub ^I32 pa-settle [^Cells boxes ^Cells kids ^:mut ^Cells facts
+                            ^Cells model ^Cells nodes ^:mut ^Cells text
+                            ^:mut ^Cells owner ^I32 box]
+  (comment "§9.4.2 for paragraph `box`, after `pa-white-space`: whether its")
+  (comment "line boxes count, written to `af-line-box` -- 1 they do, 2 they")
+  (comment "are all zero-height and do not exist. Nought is a box nobody")
+  (comment "classified (no font, or `line-height: normal`, which the text")
+  (comment "stage does not measure), and `aj-through` keeps its old answer")
+  (comment "for one. Answers the paragraph's length, which is what the host")
+  (comment "asks before shaping it.")
+  (comment "")
+  (comment "AN EMPTY INLINE WITH AN EDGE IS ON A LINE, and nothing was")
+  (comment "gathered for it -- the walk copies characters, and it has none.")
+  (comment "Where the paragraph holds nothing else that counts, its edge")
+  (comment "character is appended, owned by the inline, so the host shapes")
+  (comment "and breaks it like any paragraph and the line is as tall as the")
+  (comment "inline's own metrics make it. Where it holds something that")
+  (comment "counts there is a line anyway, and the text is left alone.")
+  (let [^:mut ^I32 holds (pa-holds boxes nodes facts text owner)]
+    (if (== (zl-ignored holds) 1)
+      (let [^I32 edged (pa-edged boxes kids facts model nodes box)]
+        (if (>= edged 0)
+          (do (cells-push text (pa-edge-char))
+              (cells-push owner edged)
+              (set holds (bit-or holds (zl-inline-box)))))))
+    (if (== (zl-ignored holds) 1)
+      (af-set facts box (af-line-box) 2)
+      (af-set facts box (af-line-box) 1))
+    (return (cells-len text))))
+
+(defn ^:pub ^I32 pa-counted-height [^Cells out ^Cells owner ^Cells metrics
+                                    ^I32 box ^I32 line ^Cells lbs
+                                    ^Cells facts]
+  (comment "`pa-line-box-height`, or nought for a line §9.4.2 ignores --")
+  (comment "which `pa-settle` recorded as `af-line-box` 2. ZERO-HEIGHT FOR")
+  (comment "POSITIONING, the first of the section's two consequences: a")
+  (comment "paragraph holding only a `<wbr>` or an out-of-flow placeholder")
+  (comment "keeps its line, so the placeholder still anchors its float, and")
+  (comment "the line takes no room.")
+  (if (== (af-at facts box (af-line-box)) 2)
+    (return 0))
+  (return (pa-line-box-height out owner metrics box line lbs)))

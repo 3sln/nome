@@ -3914,6 +3914,8 @@ public static class Blocklayout {
         int escaping = Adjoin.AjParentFirst(boxes, kids, facts, box);
         int lastborder = -1;
         int lastbottom = -1;
+        int kidclear = 0;
+        int clrheld = 0;
         int stopped = Fragment.FrComplete();
         int emarkF = nome.Port.CellsLen(frags);
         int emarkL = nome.Port.CellsLen(links);
@@ -4013,6 +4015,7 @@ public static class Blocklayout {
                     int koff = Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, kid, innerAvail, BlFlip(facts, box, kid));
                     int cw = Adjoin.AfAt(facts, kid, Adjoin.AfClear());
                     int cleared = 0;
+                    int hasclear = 0;
                     if (cw > 0) {
                         int hyp = content;
                         if (escaping == 0) {
@@ -4024,6 +4027,8 @@ public static class Blocklayout {
                             escaping = 0;
                             Strut.StReset(struts, inner);
                             cleared = 1;
+                            hasclear = 1;
+                            kidclear = 1;
                         }
                     }
                     if (Adjoin.AfAt(facts, kid, Adjoin.AfBfc()) == 1) {
@@ -4133,6 +4138,11 @@ public static class Blocklayout {
                                 }
                             }
                         }
+                    }
+                    if (hasclear == 1) {
+                        clrheld = kthrough;
+                    } else if (kthrough == 0) {
+                        clrheld = 0;
                     }
                     if ((illegal + BlDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached, broke)) >= 1) {
                         nome.Port.CellsDrop(frags, fmark);
@@ -4283,17 +4293,22 @@ public static class Blocklayout {
                 return BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, retreat, kind, mode, dir);
             }
         }
+        if (clrheld == 1) {
+            lastborder = lastbottom;
+        }
         if (stopped == Fragment.FrComplete()) {
-            if (Adjoin.AjLastParent(boxes, kids, facts, box) == 1) {
-                int left = Strut.StValue(struts, inner);
-                Strut.StAppend(struts, oend, left);
+            if (clrheld == 0) {
+                if (Adjoin.AjLastParent(boxes, kids, facts, box) == 1) {
+                    int left = Strut.StValue(struts, inner);
+                    Strut.StAppend(struts, oend, left);
+                }
             }
         }
         int span = BlFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int endEdge = BlWalkPick(BlPendEdge(boxes, lines, tokens, box, BlEdgeEnd(model, brk, box, stopped)), 0, walking);
         int rawSize = BlParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines);
         int bsize = BlContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ / 5);
-        int through = Adjoin.AjThrough(boxes, kids, facts, box);
+        int through = Adjoin.AjThrough(boxes, kids, facts, box) * (1 - kidclear);
         int frag = Fragment.FrPush(frags, box, isize, bsize, mode, span, attached + floated, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), BlFinalStop(boxes, lines, box, stopped, pending));
         // AND ITS BASELINES (D968), which a flex line aligns on.
         BlBaselines(frags, links, model, lines, frag, box, topEdge, BlWholePara(parafrom, stopped));

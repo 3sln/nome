@@ -3914,6 +3914,8 @@ public final class Blocklayout {
         int escaping = Adjoin.ajParentFirst(boxes, kids, facts, box);
         int lastborder = -1;
         int lastbottom = -1;
+        int kidclear = 0;
+        int clrheld = 0;
         int stopped = Fragment.frComplete();
         int emarkF = nome.Port.cellsLen(frags);
         int emarkL = nome.Port.cellsLen(links);
@@ -4013,6 +4015,7 @@ public final class Blocklayout {
                     int koff = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())) + blInlineOffset(model, kid, innerAvail, blFlip(facts, box, kid));
                     int cw = Adjoin.afAt(facts, kid, Adjoin.afClear());
                     int cleared = 0;
+                    int hasclear = 0;
                     if (cw > 0) {
                         int hyp = content;
                         if (escaping == 0) {
@@ -4024,6 +4027,8 @@ public final class Blocklayout {
                             escaping = 0;
                             Strut.stReset(struts, inner);
                             cleared = 1;
+                            hasclear = 1;
+                            kidclear = 1;
                         }
                     }
                     if (Adjoin.afAt(facts, kid, Adjoin.afBfc()) == 1) {
@@ -4133,6 +4138,11 @@ public final class Blocklayout {
                                 }
                             }
                         }
+                    }
+                    if (hasclear == 1) {
+                        clrheld = kthrough;
+                    } else if (kthrough == 0) {
+                        clrheld = 0;
                     }
                     if ((illegal + blDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached, broke)) >= 1) {
                         nome.Port.cellsDrop(frags, fmark);
@@ -4283,17 +4293,22 @@ public final class Blocklayout {
                 return blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, retreat, kind, mode, dir);
             }
         }
+        if (clrheld == 1) {
+            lastborder = lastbottom;
+        }
         if (stopped == Fragment.frComplete()) {
-            if (Adjoin.ajLastParent(boxes, kids, facts, box) == 1) {
-                int left = Strut.stValue(struts, inner);
-                Strut.stAppend(struts, oend, left);
+            if (clrheld == 0) {
+                if (Adjoin.ajLastParent(boxes, kids, facts, box) == 1) {
+                    int left = Strut.stValue(struts, inner);
+                    Strut.stAppend(struts, oend, left);
+                }
             }
         }
         int span = blFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int endEdge = blWalkPick(blPendEdge(boxes, lines, tokens, box, blEdgeEnd(model, brk, box, stopped)), 0, walking);
         int rawSize = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines);
         int bsize = blContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ / 5);
-        int through = Adjoin.ajThrough(boxes, kids, facts, box);
+        int through = Adjoin.ajThrough(boxes, kids, facts, box) * (1 - kidclear);
         int frag = Fragment.frPush(frags, box, isize, bsize, mode, span, attached + floated, Fragment.frNoBaseline(), Fragment.frNoBaseline(), blFinalStop(boxes, lines, box, stopped, pending));
         // AND ITS BASELINES (D968), which a flex line aligns on.
         blBaselines(frags, links, model, lines, frag, box, topEdge, blWholePara(parafrom, stopped));

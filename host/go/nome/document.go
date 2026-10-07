@@ -4556,11 +4556,12 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			// is `normal` is not measured.
 			continue
 		}
+		// AN EMPTY GATHER IS NOT SKIPPED HERE (D1019): `pa-settle` below
+		// still has to say its lines do not count, and an empty inline with
+		// an edge still has one.
 		cps, owner := port.NewCells(), port.NewCells()
-		if para.PaGatherFloats(d.boxes, d.boxKids, facts, model, d.Nodes, d.Text, b,
-			cps, owner) == 0 {
-			continue
-		}
+		para.PaGatherFloats(d.boxes, d.boxKids, facts, model, d.Nodes, d.Text, b,
+			cps, owner)
 		// AND ITS WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1 -- which
 		// nothing did, so a newline in the source was a forced break. It is
 		// also where `<br>` becomes one. EACH CHARACTER BY ITS OWN INLINE'S
@@ -4576,8 +4577,12 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			}
 			port.CellsPush(modes, mode)
 		}
-		if para.PaWhiteSpace(modes, cps, owner, port.NewCells(),
-			port.NewCells(), port.NewCells()) == 0 {
+		para.PaWhiteSpace(modes, cps, owner, port.NewCells(),
+			port.NewCells(), port.NewCells())
+		// AND §9.4.2 DECIDES WHETHER ITS LINES COUNT (D1019), into
+		// `af-line-box`; an empty inline with an edge gets its character.
+		if para.PaSettle(d.boxes, d.boxKids, facts, model, d.Nodes, cps, owner,
+			b) == 0 {
 			continue
 		}
 		// AND `text-transform` (D890), which no host read: each character by
@@ -4894,7 +4899,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			port.CellsLen(heights))
 		total := int32(0)
 		for i := int32(0); i < count; i++ {
-			hi := para.PaLineBoxHeight(out, owner, lmetrics, b, i, lbs) + drop[i]
+			hi := para.PaCountedHeight(out, owner, lmetrics, b, i, lbs, facts) + drop[i]
 			port.CellsPush(heights, hi)
 			total += hi
 		}

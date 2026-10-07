@@ -4434,6 +4434,18 @@
         ^:mut ^I32 escaping (aj-parent-first boxes kids facts box)
         ^:mut ^I32 lastborder -1
         ^:mut ^I32 lastbottom -1
+        ;; §8.3.1 AND CLEARANCE, two consequences this walk is the only one
+        ;; to see (D1019): `kidclear`, whether any in-flow child got
+        ;; clearance -- which separates this box's top margin from its
+        ;; bottom one, so its margins do not collapse through it -- and
+        ;; `clrheld`, whether the margin left in `inner` came from a cleared
+        ;; child that collapses through itself, with nothing but more such
+        ;; children after it, which `does not collapse with the bottom
+        ;; margin of the parent block`. `af-clearance` is the host's push
+        ;; and `facts` is read-only here, so neither is persisted; both are
+        ;; answered where `aj-through` and the escape are asked.
+        ^:mut ^I32 kidclear 0
+        ^:mut ^I32 clrheld 0
         ^:mut ^I32 stopped (fr-complete)
         ;; THE ENTRY MARKS, for the second pass. A stop the break rules refuse
         ;; is answered by laying the box out AGAIN with a upto -- everything
@@ -4658,7 +4670,8 @@
                       ;; compares against the position the box WOULD have
                       ;; had rather than simply moving it.
                       (let [^I32 cw (af-at facts kid (af-clear))
-                            ^:mut ^I32 cleared 0]
+                            ^:mut ^I32 cleared 0
+                            ^:mut ^I32 hasclear 0]
                         (if (> cw 0)
                           (let [^:mut ^I32 hyp content]
                             ;; THE HYPOTHETICAL POSITION IS WHERE THE BOX
@@ -4684,7 +4697,9 @@
                                 (do (set content low)
                                     (set escaping 0)
                                     (st-reset struts inner)
-                                    (set cleared 1))))))
+                                    (set cleared 1)
+                                    (set hasclear 1)
+                                    (set kidclear 1))))))
                       ;; AND A BOX THAT ESTABLISHES A BFC MUST NOT OVERLAP A
                       ;; FLOAT, which is §9.5's own sentence and the same
                       ;; decision in a different cause: `its border box must
@@ -4937,6 +4952,15 @@
                                             1)
                                       (do (set broke 0)
                                           (set illegal 1))))))))))
+                      ;; A CLEARED CHILD THAT COLLAPSES THROUGH HOLDS THE RUN
+                      ;; (D1019, §8.3.1's second exception), and the run stays
+                      ;; held past further collapsed-through siblings, whose
+                      ;; margins join it; any child that does not collapse
+                      ;; through ends it.
+                      (if (== hasclear 1)
+                        (set clrheld kthrough)
+                        (if (== kthrough 0)
+                          (set clrheld 0)))
                       (if (>= (+ illegal
                                  (bl-defer struts inner kidroom content escaping
                                            cleared kstart ksize attached broke))
@@ -5194,12 +5218,18 @@
     ;; Resetting `oend` at the stop is not enough on its own -- this append
     ;; comes after the walk and would put it back, which is what a law about a
     ;; box that is not the root found.
+    ;; AND NOT A RUN A CLEARED, COLLAPSED-THROUGH CHILD HOLDS (D1019): it
+    ;; stays inside, so the box measures to the bottom of it -- `lastbottom`,
+    ;; which `bl-block-size-raw`'s case three then reads as its last border.
+    (if (== clrheld 1)
+      (set lastborder lastbottom))
     (if (== stopped (fr-complete))
-      (if (== (aj-last-parent boxes kids facts box) 1)
+      (if (== clrheld 0)
+       (if (== (aj-last-parent boxes kids facts box) 1)
         ;; Bound to a local: `st-append` borrows the arena mutably and
         ;; `st-value` borrows it again, which Rust refuses in one call.
         (let [^I32 left (st-value struts inner)]
-          (st-append struts oend left))))
+          (st-append struts oend left)))))
     ;; Bound to a local: Rust refuses to borrow `model` for the edge and for
     ;; the size in one call, which is the same E0499 the strut has to dodge.
     (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
@@ -5214,7 +5244,10 @@
                                       paralines)
           ^I32 bsize (bl-contain facts model flts box raw-size top-edge
                                  end-edge (quot emark-q 5))
-          ^I32 through (aj-through boxes kids facts box)
+          ;; AND A CHILD WITH CLEARANCE STOPS IT (D1019): clearance is one
+          ;; of 8.3.1's separators, between this box's top margin and that
+          ;; child's, so the box's own two margins are not adjoining.
+          ^I32 through (* (aj-through boxes kids facts box) (- 1 kidclear))
           ^I32 frag (fr-push frags box isize bsize mode span
                              (+ attached floated)
                              (fr-no-baseline) (fr-no-baseline)

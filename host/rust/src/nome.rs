@@ -6391,13 +6391,12 @@ impl Document {
             let mut cps = port::Cells::new();
             let mut owner = port::Cells::new();
             let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
-            let got = para::pa_gather_floats(&mut boxes, &mut kids, facts, model,
-                                      &mut self.nodes, &mut self.text, b,
-                                      &mut cps, &mut owner);
+            // AN EMPTY GATHER IS NOT SKIPPED HERE (D1019): `pa-settle` below
+            // still has to say its lines do not count.
+            para::pa_gather_floats(&mut boxes, &mut kids, facts, model,
+                                   &mut self.nodes, &mut self.text, b,
+                                   &mut cps, &mut owner);
             self.boxes = Some((boxes, kids, root));
-            if got == 0 {
-                continue;
-            }
             // AND ITS WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1, EACH
             // CHARACTER BY ITS OWN INLINE'S `white-space` (D868).
             let mut modes = port::Cells::new();
@@ -6413,10 +6412,16 @@ impl Document {
                 }
                 port::cells_push(&mut modes, mode);
             }
-            if para::pa_white_space(&mut modes, &mut cps, &mut owner,
-                                    &mut port::Cells::new(),
-                                    &mut port::Cells::new(),
-                                    &mut port::Cells::new()) == 0 {
+            para::pa_white_space(&mut modes, &mut cps, &mut owner,
+                                 &mut port::Cells::new(),
+                                 &mut port::Cells::new(),
+                                 &mut port::Cells::new());
+            // AND §9.4.2 DECIDES WHETHER ITS LINES COUNT (D1019).
+            let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
+            let settled = para::pa_settle(&mut boxes, &mut kids, facts, model,
+                                          &mut self.nodes, &mut cps, &mut owner, b);
+            self.boxes = Some((boxes, kids, root));
+            if settled == 0 {
                 continue;
             }
             // AND `text-transform` (D890), each character by its own inline's
@@ -6757,8 +6762,8 @@ impl Document {
             // EACH LINE'S OWN HEIGHT (D896).
             let mut total = 0;
             for i in 0..count {
-                let hi = para::pa_line_box_height(&mut out, &mut owner, &mut lmetrics, b, i,
-                                                  &mut lbs) + drop[i as usize];
+                let hi = para::pa_counted_height(&mut out, &mut owner, &mut lmetrics, b, i,
+                                                 &mut lbs, facts) + drop[i as usize];
                 port::cells_push(heights, hi);
                 total += hi;
             }

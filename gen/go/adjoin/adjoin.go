@@ -319,6 +319,25 @@ func AjNewBfc(plainflow int32, floated int32, scrolls int32, outofflow int32) in
 	return 0
 }
 
+func AjInLines(facts *port.Cells, box int32, kid int32) int32 {
+	// Whether in-flow child `kid` is INLINE CONTENT whose lines the
+	// text stage has already judged (D1019): an inline-level child of a
+	// box whose `af-line-box` is 2. Such a child is not one of 8.3.1's
+	// in-flow BLOCK children -- it has no margins to collapse -- and
+	// the box's lines, which are where it sits, were found not to
+	// count, so it separates nothing. Where nobody classified the
+	// lines (`af-line-box` nought) the child still stops the collapse,
+	// which was every inline child's answer before: text with no
+	// font measured is still text.
+	if AfAt(facts, box, AfLineBox()) != 2 {
+		return 0
+	}
+	if AfAt(facts, kid, AfBlock()) == 1 {
+		return 0
+	}
+	return 1
+}
+
 func AjThrough(boxes *port.Cells, kids *port.Cells, facts *port.Cells, box int32) int32 {
 	// PAIR FOUR, and the recursive rule 8.3.1's note list states:
 	// a box's own top and bottom margins are adjoining -- margins
@@ -362,8 +381,10 @@ func AjThrough(boxes *port.Cells, kids *port.Cells, facts *port.Cells, box int32
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
 		if AfAt(facts, kid, AfFlow()) == 1 {
-			if AjThrough(boxes, kids, facts, kid) == 0 {
-				all = 0
+			if AjInLines(facts, box, kid) == 0 {
+				if AjThrough(boxes, kids, facts, kid) == 0 {
+					all = 0
+				}
 			}
 		}
 		k += 1

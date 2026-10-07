@@ -4151,6 +4151,8 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	var escaping int32 = adjoin.AjParentFirst(boxes, kids, facts, box)
 	var lastborder int32 = -1
 	var lastbottom int32 = -1
+	var kidclear int32 = 0
+	var clrheld int32 = 0
 	var stopped int32 = fragment.FrComplete()
 	var emarkF int32 = port.CellsLen(frags)
 	var emarkL int32 = port.CellsLen(links)
@@ -4250,6 +4252,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 				var koff int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, kid, innerAvail, BlFlip(facts, box, kid))
 				var cw int32 = adjoin.AfAt(facts, kid, adjoin.AfClear())
 				var cleared int32 = 0
+				var hasclear int32 = 0
 				if cw > 0 {
 					var hyp int32 = content
 					if escaping == 0 {
@@ -4261,6 +4264,8 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 						escaping = 0
 						strut.StReset(struts, inner)
 						cleared = 1
+						hasclear = 1
+						kidclear = 1
 					}
 				}
 				if adjoin.AfAt(facts, kid, adjoin.AfBfc()) == 1 {
@@ -4370,6 +4375,11 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 							}
 						}
 					}
+				}
+				if hasclear == 1 {
+					clrheld = kthrough
+				} else if kthrough == 0 {
+					clrheld = 0
 				}
 				if (illegal + blDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached, broke)) >= 1 {
 					port.CellsDrop(frags, fmark)
@@ -4520,17 +4530,22 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 			return BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, retreat, kind, mode, dir)
 		}
 	}
+	if clrheld == 1 {
+		lastborder = lastbottom
+	}
 	if stopped == fragment.FrComplete() {
-		if adjoin.AjLastParent(boxes, kids, facts, box) == 1 {
-			var left int32 = strut.StValue(struts, inner)
-			strut.StAppend(struts, oend, left)
+		if clrheld == 0 {
+			if adjoin.AjLastParent(boxes, kids, facts, box) == 1 {
+				var left int32 = strut.StValue(struts, inner)
+				strut.StAppend(struts, oend, left)
+			}
 		}
 	}
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
 	var endEdge int32 = blWalkPick(blPendEdge(boxes, lines, tokens, box, BlEdgeEnd(model, brk, box, stopped)), 0, walking)
 	var rawSize int32 = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines)
 	var bsize int32 = blContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ/5)
-	var through int32 = adjoin.AjThrough(boxes, kids, facts, box)
+	var through int32 = adjoin.AjThrough(boxes, kids, facts, box) * (1 - kidclear)
 	var frag int32 = fragment.FrPush(frags, box, isize, bsize, mode, span, attached+floated, fragment.FrNoBaseline(), fragment.FrNoBaseline(), blFinalStop(boxes, lines, box, stopped, pending))
 	// AND ITS BASELINES (D968), which a flex line aligns on.
 	BlBaselines(frags, links, model, lines, frag, box, topEdge, blWholePara(parafrom, stopped))

@@ -65,6 +65,15 @@ func PaObject() int32 {
 	return 65532
 }
 
+func PaEdgeChar() int32 {
+	// U+2060 WORD JOINER: the character an EMPTY inline with a non-zero
+	// inline-axis margin, border or padding is on its line, so the line
+	// exists and is as tall as the inline makes it. Default-ignorable --
+	// the shaper hides it -- and `pa-object-widths` gives it no advance;
+	// UAX #14's class WJ, so it opens no break either side of itself.
+	return 8288
+}
+
 func PaObjectWidths(text *port.Cells, buf *port.Cells, owner *port.Cells, widths *port.Cells) int32 {
 	// Each atomic inline's U+FFFC as wide as its box (D927): `widths`
 	// is every box's MARGIN-BOX inline size, by box, and the object's
@@ -80,6 +89,11 @@ func PaObjectWidths(text *port.Cells, buf *port.Cells, owner *port.Cells, widths
 	var got int32 = 0
 	for i < n {
 		var c int32 = shape.ShClusterAt(buf, i)
+		// AND THE EDGE CHARACTER NONE (D1019): it stands for an
+		// empty inline's line and not for any width of its own.
+		if port.CellsAt(text, c) == PaEdgeChar() {
+			shape.ShSetAdvance(buf, i, 0)
+		}
 		if port.CellsAt(text, c) == PaObject() {
 			var box int32 = port.CellsAt(owner, c)
 			var w int32 = 0
@@ -1821,4 +1835,182 @@ func PaAnchorBefore(buf *port.Cells, out *port.Cells, at int32) int32 {
 		return 0
 	}
 	return shape.ShSliceWidth(buf, start, at)
+}
+
+func paTextOwned(boxes *port.Cells, nodes *port.Cells, box int32) int32 {
+	// Whether `box` is a TEXT box -- whose characters are the
+	// document's -- rather than an element that stands for one: a
+	// `<br>`'s newline, a `<wbr>`'s zero-width space, an edge.
+	if box < 0 {
+		return 0
+	}
+	var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+	if el < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText() {
+		return 1
+	}
+	return 0
+}
+
+func PaHolds(boxes *port.Cells, nodes *port.Cells, facts *port.Cells, text *port.Cells, owner *port.Cells) int32 {
+	// `zl-ignored`'s bitset for a gathered, collapsed paragraph.
+	//
+	// AN OBJECT is other in-flow content when its owner is in flow --
+	// an image or an inline-block -- and nothing when it is a float's
+	// or an abspos box's placeholder, which are out of flow. A NEWLINE
+	// is a `<br>` or a preserved one. A ZERO-WIDTH SPACE is text when a
+	// text box owns it and nothing when a `<wbr>` does: a break
+	// opportunity holds nothing. The edge character is an inline box's
+	// edge. ANY SPACE that survived collapsing counts as preserved:
+	// the trimming took the collapsible ones at the paragraph's ends,
+	// so a collapsible one left is between two things that already set
+	// a bit -- except between two out-of-flow placeholders, a line that
+	// had a height before this and keeps it.
+	var n int32 = port.CellsLen(text)
+	var i int32 = 0
+	var holds int32 = 0
+	for i < n {
+		var cp int32 = port.CellsAt(text, i)
+		var o int32 = port.CellsAt(owner, i)
+		if cp == PaObject() {
+			if adjoin.AfAt(facts, o, adjoin.AfFlow()) == 1 {
+				holds |= linebox.ZlInFlow()
+			}
+		}
+		if cp == 10 {
+			holds |= linebox.ZlNewline()
+		}
+		if cp == 32 {
+			holds |= linebox.ZlSpace()
+		}
+		if cp == 9 {
+			holds |= linebox.ZlSpace()
+		}
+		if cp == 8203 {
+			if paTextOwned(boxes, nodes, o) == 1 {
+				holds |= linebox.ZlText()
+			}
+		}
+		if cp == PaEdgeChar() {
+			if paTextOwned(boxes, nodes, o) == 1 {
+				holds |= linebox.ZlText()
+			} else {
+				holds |= linebox.ZlInlineBox()
+			}
+		}
+		if cp > 32 {
+			if cp != PaObject() {
+				if cp != 8203 {
+					if cp != PaEdgeChar() {
+						holds |= linebox.ZlText()
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	return holds
+}
+
+func PaHasEdge(model *port.Cells, box int32) int32 {
+	// Whether an inline box has a non-zero margin, border or padding
+	// on the INLINE axis -- css-inline-3's wording of §9.4.2's third
+	// condition, and the axis an empty inline takes room on. An `auto`
+	// margin computes to nought on an inline.
+	if blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()) > 0 {
+		return 1
+	}
+	if blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()) > 0 {
+		return 1
+	}
+	var ms int32 = blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart())
+	var me int32 = blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd())
+	if sizing.SzIsAuto(ms) == 0 {
+		if ms != 0 {
+			return 1
+		}
+	}
+	if sizing.SzIsAuto(me) == 0 {
+		if me != 0 {
+			return 1
+		}
+	}
+	return 0
+}
+
+func PaEdged(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, nodes *port.Cells, box int32) int32 {
+	// The first in-flow inline ELEMENT box inside `box` -- not a text
+	// box, not an atomic one, whose contents are its own context -- with
+	// an inline-axis edge, or -1.
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var k int32 = 0
+	var found int32 = -1
+	for k < n {
+		if found == -1 {
+			var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+			if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+				if PaInlineBox(boxes, kid) == 1 {
+					if PaAtomicBox(boxes, kid) == 0 {
+						if paTextOwned(boxes, nodes, kid) == 0 {
+							if PaHasEdge(model, kid) == 1 {
+								found = kid
+							} else {
+								found = PaEdged(boxes, kids, facts, model, nodes, kid)
+							}
+						}
+					}
+				}
+			}
+		}
+		k += 1
+	}
+	return found
+}
+
+func PaSettle(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, nodes *port.Cells, text *port.Cells, owner *port.Cells, box int32) int32 {
+	// §9.4.2 for paragraph `box`, after `pa-white-space`: whether its
+	// line boxes count, written to `af-line-box` -- 1 they do, 2 they
+	// are all zero-height and do not exist. Nought is a box nobody
+	// classified (no font, or `line-height: normal`, which the text
+	// stage does not measure), and `aj-through` keeps its old answer
+	// for one. Answers the paragraph's length, which is what the host
+	// asks before shaping it.
+	//
+	// AN EMPTY INLINE WITH AN EDGE IS ON A LINE, and nothing was
+	// gathered for it -- the walk copies characters, and it has none.
+	// Where the paragraph holds nothing else that counts, its edge
+	// character is appended, owned by the inline, so the host shapes
+	// and breaks it like any paragraph and the line is as tall as the
+	// inline's own metrics make it. Where it holds something that
+	// counts there is a line anyway, and the text is left alone.
+	var holds int32 = PaHolds(boxes, nodes, facts, text, owner)
+	if linebox.ZlIgnored(holds) == 1 {
+		var edged int32 = PaEdged(boxes, kids, facts, model, nodes, box)
+		if edged >= 0 {
+			port.CellsPush(text, PaEdgeChar())
+			port.CellsPush(owner, edged)
+			holds |= linebox.ZlInlineBox()
+		}
+	}
+	if linebox.ZlIgnored(holds) == 1 {
+		adjoin.AfSet(facts, box, adjoin.AfLineBox(), 2)
+	} else {
+		adjoin.AfSet(facts, box, adjoin.AfLineBox(), 1)
+	}
+	return port.CellsLen(text)
+}
+
+func PaCountedHeight(out *port.Cells, owner *port.Cells, metrics *port.Cells, box int32, line int32, lbs *port.Cells, facts *port.Cells) int32 {
+	// `pa-line-box-height`, or nought for a line §9.4.2 ignores --
+	// which `pa-settle` recorded as `af-line-box` 2. ZERO-HEIGHT FOR
+	// POSITIONING, the first of the section's two consequences: a
+	// paragraph holding only a `<wbr>` or an out-of-flow placeholder
+	// keeps its line, so the placeholder still anchors its float, and
+	// the line takes no room.
+	if adjoin.AfAt(facts, box, adjoin.AfLineBox()) == 2 {
+		return 0
+	}
+	return PaLineBoxHeight(out, owner, metrics, box, line, lbs)
 }

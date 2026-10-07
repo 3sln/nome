@@ -289,6 +289,24 @@ public final class Adjoin {
         }
         return 0;
     }
+    public static int ajInLines(nome.Port.Cells facts, int box, int kid) {
+        // Whether in-flow child `kid` is INLINE CONTENT whose lines the
+        // text stage has already judged (D1019): an inline-level child of a
+        // box whose `af-line-box` is 2. Such a child is not one of 8.3.1's
+        // in-flow BLOCK children -- it has no margins to collapse -- and
+        // the box's lines, which are where it sits, were found not to
+        // count, so it separates nothing. Where nobody classified the
+        // lines (`af-line-box` nought) the child still stops the collapse,
+        // which was every inline child's answer before: text with no
+        // font measured is still text.
+        if (afAt(facts, box, afLineBox()) != 2) {
+            return 0;
+        }
+        if (afAt(facts, kid, afBlock()) == 1) {
+            return 0;
+        }
+        return 1;
+    }
     public static int ajThrough(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, int box) {
         // PAIR FOUR, and the recursive rule 8.3.1's note list states:
         // a box's own top and bottom margins are adjoining -- margins
@@ -332,8 +350,10 @@ public final class Adjoin {
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
             if (afAt(facts, kid, afFlow()) == 1) {
-                if (ajThrough(boxes, kids, facts, kid) == 0) {
-                    all = 0;
+                if (ajInLines(facts, box, kid) == 0) {
+                    if (ajThrough(boxes, kids, facts, kid) == 0) {
+                        all = 0;
+                    }
                 }
             }
             k += 1;

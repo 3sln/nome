@@ -3928,6 +3928,8 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     let mut escaping: i32 = aj_parent_first(boxes, kids, facts, r#box);
     let mut lastborder: i32 = -1;
     let mut lastbottom: i32 = -1;
+    let mut kidclear: i32 = 0;
+    let mut clrheld: i32 = 0;
     let mut stopped: i32 = fr_complete();
     let emark_f: i32 = crate::port::cells_len(frags);
     let emark_l: i32 = crate::port::cells_len(links);
@@ -4027,6 +4029,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                 let mut koff: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + bl_inline_offset(model, kid, inner_avail, bl_flip(facts, r#box, kid));
                 let cw: i32 = af_at(facts, kid, af_clear());
                 let mut cleared: i32 = 0;
+                let mut hasclear: i32 = 0;
                 if cw > 0 {
                     let mut hyp: i32 = content;
                     if escaping == 0 {
@@ -4038,6 +4041,8 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                         escaping = 0;
                         st_reset(struts, inner);
                         cleared = 1;
+                        hasclear = 1;
+                        kidclear = 1;
                     }
                 }
                 if af_at(facts, kid, af_bfc()) == 1 {
@@ -4147,6 +4152,11 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                             }
                         }
                     }
+                }
+                if hasclear == 1 {
+                    clrheld = kthrough;
+                } else if kthrough == 0 {
+                    clrheld = 0;
                 }
                 if (illegal + bl_defer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached, broke)) >= 1 {
                     crate::port::cells_drop(frags, fmark);
@@ -4297,17 +4307,22 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
             return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, retreat, kind, mode, dir);
         }
     }
+    if clrheld == 1 {
+        lastborder = lastbottom;
+    }
     if stopped == fr_complete() {
-        if aj_last_parent(boxes, kids, facts, r#box) == 1 {
-            let left: i32 = st_value(struts, inner);
-            st_append(struts, oend, left);
+        if clrheld == 0 {
+            if aj_last_parent(boxes, kids, facts, r#box) == 1 {
+                let left: i32 = st_value(struts, inner);
+                st_append(struts, oend, left);
+            }
         }
     }
     let span: i32 = bl_flush(links, kidbuf, kmark, frags, facts, r#box, isize);
     let end_edge: i32 = bl_walk_pick(bl_pend_edge(boxes, lines, tokens, r#box, bl_edge_end(model, brk, r#box, stopped)), 0, walking);
     let raw_size: i32 = bl_para_size(boxes, kids, facts, model, lines, heights, r#box, content, lastborder, lastbottom, top_edge, end_edge, escaping, parafrom, paralines);
     let bsize: i32 = bl_contain(facts, model, flts, r#box, raw_size, top_edge, end_edge, emark_q / 5);
-    let through: i32 = aj_through(boxes, kids, facts, r#box);
+    let through: i32 = aj_through(boxes, kids, facts, r#box) * (1 - kidclear);
     let frag: i32 = fr_push(frags, r#box, isize, bsize, mode, span, attached + floated, fr_no_baseline(), fr_no_baseline(), bl_final_stop(boxes, lines, r#box, stopped, pending));
     // AND ITS BASELINES (D968), which a flex line aligns on.
     bl_baselines(frags, links, model, lines, frag, r#box, top_edge, bl_whole_para(parafrom, stopped));

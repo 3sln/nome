@@ -57,6 +57,14 @@ pub fn pa_object() -> i32 {
     // out of the same table as every other opportunity.
     return 65532;
 }
+pub fn pa_edge_char() -> i32 {
+    // U+2060 WORD JOINER: the character an EMPTY inline with a non-zero
+    // inline-axis margin, border or padding is on its line, so the line
+    // exists and is as tall as the inline makes it. Default-ignorable --
+    // the shaper hides it -- and `pa-object-widths` gives it no advance;
+    // UAX #14's class WJ, so it opens no break either side of itself.
+    return 8288;
+}
 pub fn pa_object_widths(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, owner: &mut crate::port::Cells, widths: &mut crate::port::Cells) -> i32 {
     // Each atomic inline's U+FFFC as wide as its box (D927): `widths`
     // is every box's MARGIN-BOX inline size, by box, and the object's
@@ -72,6 +80,11 @@ pub fn pa_object_widths(text: &mut crate::port::Cells, mut buf: &mut crate::port
     let mut got: i32 = 0;
     while i < n {
         let c: i32 = sh_cluster_at(buf, i);
+        // AND THE EDGE CHARACTER NONE (D1019): it stands for an
+        // empty inline's line and not for any width of its own.
+        if crate::port::cells_at(text, c) == pa_edge_char() {
+            sh_set_advance(buf, i, 0);
+        }
         if crate::port::cells_at(text, c) == pa_object() {
             let r#box: i32 = crate::port::cells_at(owner, c);
             let mut w: i32 = 0;
@@ -1742,4 +1755,176 @@ pub fn pa_anchor_before(buf: &mut crate::port::Cells, out: &mut crate::port::Cel
         return 0;
     }
     return sh_slice_width(buf, start, at);
+}
+pub(crate) fn pa_text_owned(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Whether `box` is a TEXT box -- whose characters are the
+    // document's -- rather than an element that stands for one: a
+    // `<br>`'s newline, a `<wbr>`'s zero-width space, an edge.
+    if r#box < 0 {
+        return 0;
+    }
+    let el: i32 = bx_at(boxes, r#box, bf_el());
+    if el < 0 {
+        return 0;
+    }
+    if node_at(nodes, el, nf_kind()) == nk_text() {
+        return 1;
+    }
+    return 0;
+}
+pub fn pa_holds(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, text: &mut crate::port::Cells, owner: &mut crate::port::Cells) -> i32 {
+    // `zl-ignored`'s bitset for a gathered, collapsed paragraph.
+    // 
+    // AN OBJECT is other in-flow content when its owner is in flow --
+    // an image or an inline-block -- and nothing when it is a float's
+    // or an abspos box's placeholder, which are out of flow. A NEWLINE
+    // is a `<br>` or a preserved one. A ZERO-WIDTH SPACE is text when a
+    // text box owns it and nothing when a `<wbr>` does: a break
+    // opportunity holds nothing. The edge character is an inline box's
+    // edge. ANY SPACE that survived collapsing counts as preserved:
+    // the trimming took the collapsible ones at the paragraph's ends,
+    // so a collapsible one left is between two things that already set
+    // a bit -- except between two out-of-flow placeholders, a line that
+    // had a height before this and keeps it.
+    let n: i32 = crate::port::cells_len(text);
+    let mut i: i32 = 0;
+    let mut holds: i32 = 0;
+    while i < n {
+        let cp: i32 = crate::port::cells_at(text, i);
+        let o: i32 = crate::port::cells_at(owner, i);
+        if cp == pa_object() {
+            if af_at(facts, o, af_flow()) == 1 {
+                holds |= zl_in_flow();
+            }
+        }
+        if cp == 10 {
+            holds |= zl_newline();
+        }
+        if cp == 32 {
+            holds |= zl_space();
+        }
+        if cp == 9 {
+            holds |= zl_space();
+        }
+        if cp == 8203 {
+            if pa_text_owned(boxes, nodes, o) == 1 {
+                holds |= zl_text();
+            }
+        }
+        if cp == pa_edge_char() {
+            if pa_text_owned(boxes, nodes, o) == 1 {
+                holds |= zl_text();
+            } else {
+                holds |= zl_inline_box();
+            }
+        }
+        if cp > 32 {
+            if cp != pa_object() {
+                if cp != 8203 {
+                    if cp != pa_edge_char() {
+                        holds |= zl_text();
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    return holds;
+}
+pub fn pa_has_edge(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Whether an inline box has a non-zero margin, border or padding
+    // on the INLINE axis -- css-inline-3's wording of §9.4.2's third
+    // condition, and the axis an empty inline takes room on. An `auto`
+    // margin computes to nought on an inline.
+    if bm_at(model, r#box, bm_edges_inline_start()) > 0 {
+        return 1;
+    }
+    if bm_at(model, r#box, bm_edges_inline_end()) > 0 {
+        return 1;
+    }
+    let ms: i32 = bm_at(model, r#box, bm_margin_inline_start());
+    let me: i32 = bm_at(model, r#box, bm_margin_inline_end());
+    if sz_is_auto(ms) == 0 {
+        if ms != 0 {
+            return 1;
+        }
+    }
+    if sz_is_auto(me) == 0 {
+        if me != 0 {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub fn pa_edged(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, nodes: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The first in-flow inline ELEMENT box inside `box` -- not a text
+    // box, not an atomic one, whose contents are its own context -- with
+    // an inline-axis edge, or -1.
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut k: i32 = 0;
+    let mut found: i32 = -1;
+    while k < n {
+        if found == -1 {
+            let kid: i32 = bx_kid(boxes, kids, r#box, k);
+            if af_at(facts, kid, af_flow()) == 1 {
+                if pa_inline_box(boxes, kid) == 1 {
+                    if pa_atomic_box(boxes, kid) == 0 {
+                        if pa_text_owned(boxes, nodes, kid) == 0 {
+                            if pa_has_edge(model, kid) == 1 {
+                                found = kid;
+                            } else {
+                                found = pa_edged(boxes, kids, facts, model, nodes, kid);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        k += 1;
+    }
+    return found;
+}
+pub fn pa_settle(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, model: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // §9.4.2 for paragraph `box`, after `pa-white-space`: whether its
+    // line boxes count, written to `af-line-box` -- 1 they do, 2 they
+    // are all zero-height and do not exist. Nought is a box nobody
+    // classified (no font, or `line-height: normal`, which the text
+    // stage does not measure), and `aj-through` keeps its old answer
+    // for one. Answers the paragraph's length, which is what the host
+    // asks before shaping it.
+    // 
+    // AN EMPTY INLINE WITH AN EDGE IS ON A LINE, and nothing was
+    // gathered for it -- the walk copies characters, and it has none.
+    // Where the paragraph holds nothing else that counts, its edge
+    // character is appended, owned by the inline, so the host shapes
+    // and breaks it like any paragraph and the line is as tall as the
+    // inline's own metrics make it. Where it holds something that
+    // counts there is a line anyway, and the text is left alone.
+    let mut holds: i32 = pa_holds(boxes, nodes, facts, text, owner);
+    if zl_ignored(holds) == 1 {
+        let edged: i32 = pa_edged(boxes, kids, facts, model, nodes, r#box);
+        if edged >= 0 {
+            crate::port::cells_push(text, pa_edge_char());
+            crate::port::cells_push(owner, edged);
+            holds |= zl_inline_box();
+        }
+    }
+    if zl_ignored(holds) == 1 {
+        af_set(facts, r#box, af_line_box(), 2);
+    } else {
+        af_set(facts, r#box, af_line_box(), 1);
+    }
+    return crate::port::cells_len(text);
+}
+pub fn pa_counted_height(out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, r#box: i32, line: i32, lbs: &mut crate::port::Cells, facts: &mut crate::port::Cells) -> i32 {
+    // `pa-line-box-height`, or nought for a line §9.4.2 ignores --
+    // which `pa-settle` recorded as `af-line-box` 2. ZERO-HEIGHT FOR
+    // POSITIONING, the first of the section's two consequences: a
+    // paragraph holding only a `<wbr>` or an out-of-flow placeholder
+    // keeps its line, so the placeholder still anchors its float, and
+    // the line takes no room.
+    if af_at(facts, r#box, af_line_box()) == 2 {
+        return 0;
+    }
+    return pa_line_box_height(out, owner, metrics, r#box, line, lbs);
 }

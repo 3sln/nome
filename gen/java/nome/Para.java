@@ -44,6 +44,14 @@ public final class Para {
         // out of the same table as every other opportunity.
         return 65532;
     }
+    public static int paEdgeChar() {
+        // U+2060 WORD JOINER: the character an EMPTY inline with a non-zero
+        // inline-axis margin, border or padding is on its line, so the line
+        // exists and is as tall as the inline makes it. Default-ignorable --
+        // the shaper hides it -- and `pa-object-widths` gives it no advance;
+        // UAX #14's class WJ, so it opens no break either side of itself.
+        return 8288;
+    }
     public static int paObjectWidths(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells owner, nome.Port.Cells widths) {
         // Each atomic inline's U+FFFC as wide as its box (D927): `widths`
         // is every box's MARGIN-BOX inline size, by box, and the object's
@@ -59,6 +67,11 @@ public final class Para {
         int got = 0;
         while (i < n) {
             int c = Shape.shClusterAt(buf, i);
+            // AND THE EDGE CHARACTER NONE (D1019): it stands for an
+            // empty inline's line and not for any width of its own.
+            if (nome.Port.cellsAt(text, c) == paEdgeChar()) {
+                Shape.shSetAdvance(buf, i, 0);
+            }
             if (nome.Port.cellsAt(text, c) == paObject()) {
                 int box = nome.Port.cellsAt(owner, c);
                 int w = 0;
@@ -1729,5 +1742,177 @@ public final class Para {
             return 0;
         }
         return Shape.shSliceWidth(buf, start, at);
+    }
+    public static int paTextOwned(nome.Port.Cells boxes, nome.Port.Cells nodes, int box) {
+        // Whether `box` is a TEXT box -- whose characters are the
+        // document's -- rather than an element that stands for one: a
+        // `<br>`'s newline, a `<wbr>`'s zero-width space, an edge.
+        if (box < 0) {
+            return 0;
+        }
+        int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int paHolds(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells text, nome.Port.Cells owner) {
+        // `zl-ignored`'s bitset for a gathered, collapsed paragraph.
+        // 
+        // AN OBJECT is other in-flow content when its owner is in flow --
+        // an image or an inline-block -- and nothing when it is a float's
+        // or an abspos box's placeholder, which are out of flow. A NEWLINE
+        // is a `<br>` or a preserved one. A ZERO-WIDTH SPACE is text when a
+        // text box owns it and nothing when a `<wbr>` does: a break
+        // opportunity holds nothing. The edge character is an inline box's
+        // edge. ANY SPACE that survived collapsing counts as preserved:
+        // the trimming took the collapsible ones at the paragraph's ends,
+        // so a collapsible one left is between two things that already set
+        // a bit -- except between two out-of-flow placeholders, a line that
+        // had a height before this and keeps it.
+        int n = nome.Port.cellsLen(text);
+        int i = 0;
+        int holds = 0;
+        while (i < n) {
+            int cp = nome.Port.cellsAt(text, i);
+            int o = nome.Port.cellsAt(owner, i);
+            if (cp == paObject()) {
+                if (Adjoin.afAt(facts, o, Adjoin.afFlow()) == 1) {
+                    holds |= Linebox.zlInFlow();
+                }
+            }
+            if (cp == 10) {
+                holds |= Linebox.zlNewline();
+            }
+            if (cp == 32) {
+                holds |= Linebox.zlSpace();
+            }
+            if (cp == 9) {
+                holds |= Linebox.zlSpace();
+            }
+            if (cp == 8203) {
+                if (paTextOwned(boxes, nodes, o) == 1) {
+                    holds |= Linebox.zlText();
+                }
+            }
+            if (cp == paEdgeChar()) {
+                if (paTextOwned(boxes, nodes, o) == 1) {
+                    holds |= Linebox.zlText();
+                } else {
+                    holds |= Linebox.zlInlineBox();
+                }
+            }
+            if (cp > 32) {
+                if (cp != paObject()) {
+                    if (cp != 8203) {
+                        if (cp != paEdgeChar()) {
+                            holds |= Linebox.zlText();
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return holds;
+    }
+    public static int paHasEdge(nome.Port.Cells model, int box) {
+        // Whether an inline box has a non-zero margin, border or padding
+        // on the INLINE axis -- css-inline-3's wording of §9.4.2's third
+        // condition, and the axis an empty inline takes room on. An `auto`
+        // margin computes to nought on an inline.
+        if (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()) > 0) {
+            return 1;
+        }
+        if (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()) > 0) {
+            return 1;
+        }
+        int ms = Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart());
+        int me = Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd());
+        if (Sizing.szIsAuto(ms) == 0) {
+            if (ms != 0) {
+                return 1;
+            }
+        }
+        if (Sizing.szIsAuto(me) == 0) {
+            if (me != 0) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int paEdged(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells nodes, int box) {
+        // The first in-flow inline ELEMENT box inside `box` -- not a text
+        // box, not an atomic one, whose contents are its own context -- with
+        // an inline-axis edge, or -1.
+        int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int k = 0;
+        int found = -1;
+        while (k < n) {
+            if (found == -1) {
+                int kid = Boxtree.bxKid(boxes, kids, box, k);
+                if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
+                    if (paInlineBox(boxes, kid) == 1) {
+                        if (paAtomicBox(boxes, kid) == 0) {
+                            if (paTextOwned(boxes, nodes, kid) == 0) {
+                                if (paHasEdge(model, kid) == 1) {
+                                    found = kid;
+                                } else {
+                                    found = paEdged(boxes, kids, facts, model, nodes, kid);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            k += 1;
+        }
+        return found;
+    }
+    public static int paSettle(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells owner, int box) {
+        // §9.4.2 for paragraph `box`, after `pa-white-space`: whether its
+        // line boxes count, written to `af-line-box` -- 1 they do, 2 they
+        // are all zero-height and do not exist. Nought is a box nobody
+        // classified (no font, or `line-height: normal`, which the text
+        // stage does not measure), and `aj-through` keeps its old answer
+        // for one. Answers the paragraph's length, which is what the host
+        // asks before shaping it.
+        // 
+        // AN EMPTY INLINE WITH AN EDGE IS ON A LINE, and nothing was
+        // gathered for it -- the walk copies characters, and it has none.
+        // Where the paragraph holds nothing else that counts, its edge
+        // character is appended, owned by the inline, so the host shapes
+        // and breaks it like any paragraph and the line is as tall as the
+        // inline's own metrics make it. Where it holds something that
+        // counts there is a line anyway, and the text is left alone.
+        int holds = paHolds(boxes, nodes, facts, text, owner);
+        if (Linebox.zlIgnored(holds) == 1) {
+            int edged = paEdged(boxes, kids, facts, model, nodes, box);
+            if (edged >= 0) {
+                nome.Port.cellsPush(text, paEdgeChar());
+                nome.Port.cellsPush(owner, edged);
+                holds |= Linebox.zlInlineBox();
+            }
+        }
+        if (Linebox.zlIgnored(holds) == 1) {
+            Adjoin.afSet(facts, box, Adjoin.afLineBox(), 2);
+        } else {
+            Adjoin.afSet(facts, box, Adjoin.afLineBox(), 1);
+        }
+        return nome.Port.cellsLen(text);
+    }
+    public static int paCountedHeight(nome.Port.Cells out, nome.Port.Cells owner, nome.Port.Cells metrics, int box, int line, nome.Port.Cells lbs, nome.Port.Cells facts) {
+        // `pa-line-box-height`, or nought for a line §9.4.2 ignores --
+        // which `pa-settle` recorded as `af-line-box` 2. ZERO-HEIGHT FOR
+        // POSITIONING, the first of the section's two consequences: a
+        // paragraph holding only a `<wbr>` or an out-of-flow placeholder
+        // keeps its line, so the placeholder still anchors its float, and
+        // the line takes no room.
+        if (Adjoin.afAt(facts, box, Adjoin.afLineBox()) == 2) {
+            return 0;
+        }
+        return paLineBoxHeight(out, owner, metrics, box, line, lbs);
     }
 }
