@@ -2520,4 +2520,42 @@ public static class Blocklayouttest {
         nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), 2, "and child 2 next");
         nome.Port.AssertEq(Bsize(frags, r), 2000, "the edge and the room's columns");
     }
+    [Xunit.Fact]
+    public static void TestAResumedParagraphWithNoRoomIsItsRemainingLines() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        OneParagraph(boxes, facts, model, brk, lines, heights, 4, 1, 1);
+        int r = LayLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, heights, Lu.LuNone(), 2);
+        nome.Port.AssertEq(Bsize(frags, r), 2048, "the two lines it has left");
+        nome.Port.AssertEq(Fragment.FrIsComplete(frags, r), 1, "and it finishes");
+    }
+    [Xunit.Fact]
+    public static void TestTheTokenOverlayIsUndone() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        PushMulticol(boxes, facts, model, kids, 2, 2560, 0);
+        nome.Port.AssertEq(Blocklayout.BlTokOpen(tokens, boxes), 0, "it was empty");
+        nome.Port.AssertEq(nome.Port.CellsLen(tokens), 5, "three boxes, the room and the marker");
+        nome.Port.AssertEq(nome.Port.CellsAt(tokens, 3), Lu.LuNone(), "no page room");
+        nome.Port.AssertEq(nome.Port.CellsAt(tokens, 4), -1, "and no box walked as a column");
+        int mark = nome.Port.CellsLen(tokens);
+        Blocklayout.BlTokSet(tokens, 1, 7);
+        Blocklayout.BlTokSet(tokens, 1, 9);
+        nome.Port.AssertEq(Blocklayout.BlTokenAt(tokens, 1), 9, "the last write wins");
+        Blocklayout.BlTokUndo(tokens, mark);
+        nome.Port.AssertEq(Blocklayout.BlTokenAt(tokens, 1), Fragment.FrComplete(), "and every write is undone");
+        nome.Port.AssertEq(nome.Port.CellsLen(tokens), mark, "its pairs dropped");
+    }
 }

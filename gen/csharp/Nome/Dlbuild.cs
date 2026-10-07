@@ -320,15 +320,16 @@ public static class Dlbuild {
         }
         return 0;
     }
-    internal static int DbPlacementOf(nome.Port.Cells placed, int page, int box) {
-        // The first placement of `box` on `page`, or -1.
+    internal static int DbPlacementOf(nome.Port.Cells placed, int page, int box, int from) {
+        // The first placement of `box` on `page` at or past `from`, or -1.
         // 
-        // THE FIRST AND NOT THE ONLY, because a box that broke has a
-        // fragment on each page it reaches -- and this asks about one page,
-        // so on that page it has one. A box with two fragments on ONE page
-        // is a column and is P4's, not this walk's.
+        // A BOX MAY HAVE SEVERAL ON ONE PAGE (D1013): a paragraph that
+        // broke at the foot of one column carries on in the next, so the
+        // walk asks again past each one it painted -- in placement order,
+        // which is the columns' order, and which `rd-line-windows` leans on
+        // to give each its own lines.
         int n = Round.RdFpCount(placed);
-        int i = 0;
+        int i = from;
         while (i < n) {
             if (Round.RdFpAt(placed, i, Round.RdFpPage()) == page) {
                 if (Round.RdFpAt(placed, i, Round.RdFpBox()) == box) {
@@ -1293,8 +1294,9 @@ public static class Dlbuild {
             int box = Paint.PaBoxAt(order, i);
             int phase = Paint.PaPhaseAt(order, i);
             if (DbAnswers(phase) == 1) {
-                int p = DbPlacementOf(placed, page, DbTarget(texts, box, phase));
-                if (p >= 0) {
+                int target = DbTarget(texts, box, phase);
+                int p = DbPlacementOf(placed, page, target, 0);
+                while (p >= 0) {
                     int f = Round.RdFpAt(placed, p, Round.RdFpFrag());
                     int isize = Fragment.FrAt(frags, f, Fragment.FfInlineSize());
                     int bsize = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
@@ -1349,6 +1351,16 @@ public static class Dlbuild {
                             int g = DbGlyphs(texts, runs, windows, p, box, x, y, quad, tape);
                             wrote += g;
                         }
+                    }
+                    // A GROUP IS OPENED AND CLOSED ONCE A PAGE, at
+                    // its first placement, so its opacity is
+                    // applied once.
+                    if (phase == Paint.PaGroupBegin()) {
+                        p = -1;
+                    } else if (phase == Paint.PaGroupEnd()) {
+                        p = -1;
+                    } else {
+                        p = DbPlacementOf(placed, page, target, p + 1);
                     }
                 }
             }

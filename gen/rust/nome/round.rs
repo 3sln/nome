@@ -630,7 +630,7 @@ pub fn rd_lead_blanks(brk: &mut crate::port::Cells, rootbox: i32, progression: i
     }
     return 2;
 }
-pub(crate) fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mark: i32, boxes: i32) -> i32 {
+pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mark: i32, boxes: i32) -> i32 {
     // The token for the NEXT page, read off the page just laid out:
     // every fragment row this call added that STOPPED names where its
     // box carries on, and a row that finished names nothing. One cell
@@ -657,6 +657,18 @@ pub(crate) fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::
         let r#box: i32 = fr_at(frags, r, ff_box());
         let stop: i32 = fr_at(frags, r, ff_break());
         if stop >= 0 {
+            if r#box < boxes {
+                crate::port::cells_set(tokens, r#box, stop);
+            }
+        }
+        // AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT
+        // STOPPED (D1013): a paragraph that broke at the foot of
+        // one column and ended in the next has both on this page,
+        // and the later says it is done -- left as the earlier
+        // row's line, the next page would resume a finished
+        // paragraph. The last row of a box is its placement:
+        // measure passes are dropped before the real one.
+        if stop == fr_complete() {
             if r#box < boxes {
                 crate::port::cells_set(tokens, r#box, stop);
             }

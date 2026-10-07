@@ -74,11 +74,13 @@
                                    fr-child fr-child-block ff-block-size
                                    ff-inline-size ff-break ff-box fr-stride
                                    ff-count ff-baseline-first ff-baseline-last
-                                   fr-has-baseline fr-deferred]]
+                                   fr-has-baseline fr-deferred fl-at fl-stride
+                                   fl-frag fl-inline-offset fl-block-offset
+                                   ff-first]]
             [nome.multicol :refer [mu-auto mu-count mu-width mu-is-multicol
                                    mu-total]]
             [nome.pagecol :refer [pc-step pc-auto pc-balance-last
-                                  pc-page-end]]
+                                  pc-balance-all pc-page-end]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot bit-and]]))
 
@@ -2019,7 +2021,7 @@
                         ^Cells boxes ^Cells kids ^Cells facts
                         ^:mut ^Cells cands
                         ^Cells model ^:mut ^Cells flts ^Cells brk
-                        ^Cells lines ^Cells tokens ^Cells intr
+                        ^Cells lines ^:mut ^Cells tokens ^Cells intr
                         ^Cells heights
                         ^I32 kid ^I32 avail ^I32 room ^I32 upto ^I32 kind
                         ^I32 mode ^I32 dir]
@@ -2053,7 +2055,7 @@
                    ^Cells boxes ^Cells kids ^Cells facts
                    ^:mut ^Cells cands
                    ^Cells model ^:mut ^Cells flts ^Cells brk
-                   ^Cells lines ^Cells tokens ^Cells intr
+                   ^Cells lines ^:mut ^Cells tokens ^Cells intr
                    ^Cells heights
                    ^I32 kid ^I32 avail ^I32 room ^I32 upto ^I32 kind
                    ^I32 mode ^I32 dir ^I32 dinline ^I32 dblock]
@@ -2293,7 +2295,7 @@
                          ^Cells boxes ^Cells kids ^Cells facts
                          ^:mut ^Cells cands
                          ^Cells model ^:mut ^Cells flts ^Cells brk
-                         ^Cells lines ^Cells tokens ^Cells intr
+                         ^Cells lines ^:mut ^Cells tokens ^Cells intr
                          ^Cells heights
                          ^I32 box ^I32 kid ^I32 avail ^I32 top ^I32 room
                          ^I32 pageroom ^I32 kind
@@ -2356,7 +2358,7 @@
                                 ^Cells boxes ^Cells kids ^Cells facts
                                 ^:mut ^Cells cands
                                 ^Cells model ^:mut ^Cells flts ^Cells brk
-                                ^Cells lines ^Cells tokens ^Cells intr
+                                ^Cells lines ^:mut ^Cells tokens ^Cells intr
                                 ^Cells heights
                                 ^I32 box ^I32 parent ^I32 avail ^I32 top
                                 ^I32 from ^I32 count ^I32 room ^I32 pageroom
@@ -2426,7 +2428,7 @@
                              ^Cells boxes ^Cells kids ^Cells facts
                              ^:mut ^Cells cands
                              ^Cells model ^:mut ^Cells flts ^Cells brk
-                             ^Cells lines ^Cells tokens ^Cells intr
+                             ^Cells lines ^:mut ^Cells tokens ^Cells intr
                              ^Cells heights
                              ^I32 box ^I32 avail ^I32 top ^I32 from
                              ^I32 count ^I32 room ^I32 pageroom
@@ -2449,7 +2451,7 @@
                          ^Cells boxes ^Cells kids ^Cells facts
                          ^:mut ^Cells cands
                          ^Cells model ^:mut ^Cells flts ^Cells brk
-                         ^Cells lines ^Cells tokens ^Cells intr
+                         ^Cells lines ^:mut ^Cells tokens ^Cells intr
                          ^Cells heights
                          ^I32 box ^I32 para ^I32 pavail ^I32 top ^I32 kind
                          ^I32 mode ^I32 dir]
@@ -2607,7 +2609,7 @@
                         ^Cells boxes ^Cells kids ^Cells facts
                         ^:mut ^Cells cands
                         ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
-                        ^Cells tokens ^Cells intr ^Cells heights
+                        ^:mut ^Cells tokens ^Cells intr ^Cells heights
                         ^I32 box ^I32 avail ^I32 room ^I32 mode ^I32 dir
                         ^I32 reverse]
   (let [^I32 isize (bl-inline-size model box avail dir)
@@ -3138,7 +3140,7 @@
                         ^Cells boxes ^Cells kids ^Cells facts
                         ^:mut ^Cells cands
                         ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
-                        ^Cells tokens ^Cells intr ^Cells heights
+                        ^:mut ^Cells tokens ^Cells intr ^Cells heights
                         ^I32 box ^I32 avail ^I32 mode ^I32 dir ^I32 reverse]
   (let [^I32 isize (bl-inline-size model box avail dir)
         ^I32 inner (bl-content-avail model box isize)
@@ -3451,7 +3453,7 @@
                     ^Cells boxes ^Cells kids ^Cells facts
                     ^:mut ^Cells cands
                     ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
-                    ^Cells tokens ^Cells intr ^Cells heights
+                    ^:mut ^Cells tokens ^Cells intr ^Cells heights
                     ^I32 box ^I32 avail ^I32 room ^I32 mode ^I32 dir]
   (let [^I32 isize (bl-inline-size model box avail dir)
         ^I32 inner (bl-content-avail model box isize)
@@ -3809,6 +3811,81 @@
                 (bl-margin (bm-at model box (bm-margin-block-end))) 0)
         (return frag)))))
 
+;; ------------------------------------------ the token overlay (D1013)
+;;
+;; A COLUMN WILL BE A FRAGMENTAINER filled the way a page is -- the multicol
+;; container's own block walk, once per column -- and a column that ends inside a
+;; paragraph has to hand the next column a token with that paragraph's line in it,
+;; in the middle of one `bl-multicol` call, where `rd-tokens` builds the page's
+;; only between calls. So `tokens` is MUTABLE through the walk and an OVERLAY
+;; writes into it: `bl-tok-set` pushes the old value as a pair past the arena's
+;; end and `bl-tok-undo` puts every write back, newest first, so nested
+;; containers stack. Past the box cells the arena holds the page's room
+;; (`bl-page-room`) and then the MARKER: the box whose column is being walked,
+;; which makes `bl-layout` run the block walk for it at the column width and with
+;; none of the container's edges (`bl-mc-walking`). DORMANT: nothing sets the
+;; marker yet.
+
+(defn ^:pub ^I32 bl-mc-walking [^Cells model ^Cells tokens ^Cells boxes
+                                ^I32 box]
+  (comment "Whether `box`'s block walk is one COLUMN of its own multicol")
+  (comment "container: the overlay's marker cell, one past the page room,")
+  (comment "names it.")
+  (let [^I32 at (+ (bx-count boxes) 1)]
+    (if (>= at (cells-len tokens))
+      (return 0))
+    (if (!= (cells-at tokens at) box)
+      (return 0))
+    (return (mu-is-multicol (bm-at model box (bm-mc-width))
+                            (bm-at model box (bm-mc-count))))))
+
+(defn ^I32 bl-walk-pick [^I32 plain ^I32 walked ^I32 walking]
+  (comment "`plain` for an ordinary walk, `walked` for a column's.")
+  (if (== walking 1)
+    (return walked))
+  (return plain))
+
+(defn ^I32 bl-walk-avail [^Cells model ^Cells tokens ^Cells boxes ^I32 box
+                          ^I32 isize]
+  (comment "The width a walk lays its children out at: the content box's,")
+  (comment "or for a column the column's, W.")
+  (let [^I32 u (bl-content-avail model box isize)]
+    (if (== (bl-mc-walking model tokens boxes box) 1)
+      (return (bl-mc-width model box u)))
+    (return u)))
+
+(defn ^:pub ^I32 bl-tok-open [^:mut ^Cells tokens ^Cells boxes]
+  (comment "Make the arena long enough to overlay: a cell per box (`from")
+  (comment "the beginning`), the page room (none), the marker (none). Answers")
+  (comment "its length before, which `bl-tok-close` puts back.")
+  (let [^I32 had (cells-len tokens)
+        ^I32 nb (bx-count boxes)]
+    (while (< (cells-len tokens) nb)
+      (cells-push tokens (fr-complete)))
+    (if (== (cells-len tokens) nb)
+      (cells-push tokens (lu-none)))
+    (if (== (cells-len tokens) (+ nb 1))
+      (cells-push tokens -1))
+    (return had)))
+
+(defn ^:pub ^I32 bl-tok-set [^:mut ^Cells tokens ^I32 at ^I32 v]
+  (comment "Overlay one cell, its old value pushed past the end with it.")
+  (let [^I32 old (cells-at tokens at)]
+    (cells-push tokens at)
+    (cells-push tokens old)
+    (cells-set tokens at v)
+    (return 0)))
+
+(defn ^:pub ^I32 bl-tok-undo [^:mut ^Cells tokens ^I32 mark]
+  (comment "Undo every overlay write since `mark`, newest first.")
+  (while (> (cells-len tokens) mark)
+    (let [^I32 un (cells-len tokens)
+          ^I32 uat (cells-at tokens (- un 2))
+          ^I32 uold (cells-at tokens (- un 1))]
+      (cells-drop tokens (- un 2))
+      (cells-set tokens uat uold)))
+  (return 0))
+
 ;; ------------------------------------------- a multicol container (P4.9 S2)
 ;;
 ;; css-multicol-1 on the page, first landing (D326's model): the in-flow
@@ -3862,7 +3939,7 @@
                               ^Cells boxes ^Cells kids ^Cells facts
                               ^:mut ^Cells cands
                               ^Cells model ^:mut ^Cells flts ^Cells brk
-                              ^Cells lines ^Cells tokens ^Cells intr
+                              ^Cells lines ^:mut ^Cells tokens ^Cells intr
                               ^Cells heights
                               ^I32 box ^I32 avail ^I32 room ^I32 mode
                               ^I32 dir ^I32 kind]
@@ -4148,7 +4225,7 @@
                             ^Cells boxes ^Cells kids ^Cells facts
                             ^:mut ^Cells cands
                             ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
-                            ^Cells tokens ^Cells intr ^Cells heights
+                            ^:mut ^Cells tokens ^Cells intr ^Cells heights
                             ^I32 box ^I32 avail ^I32 room
                             ^I32 upto ^I32 kind ^I32 mode ^I32 dir]
   (comment "A FLEX ROW IS ITS OWN ALGORITHM (D946).")
@@ -4167,15 +4244,17 @@
                              cands model flts brk lines tokens intr heights box
                              avail mode dir (- fdir 2))))))
   (comment "AND A MULTICOL CONTAINER (P4.9 S2), a block container whose")
-  (comment "children are poured into columns -- dormant until a host writes")
-  (comment "`bm-set-multicol`. A box holding LINES directly is not taken:")
-  (comment "its paragraph does not split across columns yet.")
+  (comment "children are poured into columns. A box holding LINES directly")
+  (comment "is not taken: its own lines are not broken at the column width.")
+  (comment "AND NOT ONE `bl-multicol` IS WALKING AS A COLUMN (the overlay's")
+  (comment "marker, `bl-mc-walking`): that call is the block walk below.")
   (if (== (mu-is-multicol (bm-at model box (bm-mc-width))
                           (bm-at model box (bm-mc-count))) 1)
     (if (== (bl-line-count lines box) 0)
-      (return (bl-multicol frags links results struts kidbuf boxes kids facts
-                           cands model flts brk lines tokens intr heights box
-                           avail room mode dir kind))))
+      (if (== (bl-mc-walking model tokens boxes box) 0)
+        (return (bl-multicol frags links results struts kidbuf boxes kids
+                             facts cands model flts brk lines tokens intr
+                             heights box avail room mode dir kind)))))
   (comment "Lay `box` out against an available inline size, and answer its")
   (comment "fragment row. Its escaping margins land in `results` at the")
   (comment "same row.")
@@ -4186,15 +4265,22 @@
   (comment "`results` grow with its SIZE, because they are the output.")
   (let [^I32 isize (bl-inline-size model box avail dir)
         ^I32 resumed (bl-resumed tokens box)
+        ;; A COLUMN OF A MULTICOL CONTAINER (the overlay's marker): the walk
+        ;; is one column's, so it carries no edge of the container's -- the
+        ;; container has them once, round all its columns -- and its
+        ;; children are laid out at the column width.
+        ^I32 walking (bl-mc-walking model tokens boxes box)
         ;; THE EDGES THIS FRAGMENT CARRIES AND NOT THE BOX'S, which is
         ;; css-break-3 §4.3 (D692): a continuation has no block-start border
         ;; and a fragment that stopped has no block-end one, unless the box is
         ;; `clone`. The end one is asked for again after the walk, because
         ;; whether this fragment finished the box is not known until then.
-        ^I32 top-edge (bl-edge-start model brk box resumed)
+        ^I32 top-edge (bl-walk-pick (bl-edge-start model brk box resumed) 0
+                                    walking)
         ;; AND THE ROOM THE CONTENT HAS, which is the fragment's less what a
         ;; cloned box keeps back for the end decoration it repeats.
-        ^I32 kidroom (bl-clone-room model brk box room)
+        ^I32 kidroom (bl-walk-pick (bl-clone-room model brk box room) room
+                                   walking)
         ^I32 own-start (bl-margin (bm-at model box (bm-margin-block-start)))
         ^I32 own-end (bl-margin (bm-at model box (bm-margin-block-end)))
         ^I32 mark (st-count struts)
@@ -4268,7 +4354,7 @@
     (if (> k 0)
       (if (== (bl-line-count lines box) 0)
         (if (!= pageroom (lu-none))
-          (let [^I32 pavail (bl-content-avail model box isize)
+          (let [^I32 pavail (bl-walk-avail model tokens boxes box isize)
                 ^:mut ^I32 pend k
                 ^:mut ^I32 pj 0]
             (if (> pend n)
@@ -4366,7 +4452,8 @@
               ;; THE CONTENT WIDTH IS A LOCAL because Rust refuses to borrow
               ;; the arena twice in one call -- `bl-content-avail` reads
               ;; `model` and so does `bl-layout`.
-              (do (let [^I32 inner-avail (bl-content-avail model box isize)]
+              (do (let [^I32 inner-avail (bl-walk-avail model tokens boxes box
+                                                        isize)]
                   ;; A CHILD IS LAID OUT TWICE AT MOST, AND THE FIRST TIME IS
                   ;; TO MEASURE IT. No room and no cap: the child reports how
                   ;; tall the rest of it is and what escapes above it, and
@@ -4847,7 +4934,7 @@
               ;; `attached`: it is a link row like any other child, but not a
               ;; sibling a class A break or a truncated margin is about.
               (if (!= (bm-at model kid (bm-float)) 0)
-                (let [^I32 favail (bl-content-avail model box isize)
+                (let [^I32 favail (bl-walk-avail model tokens boxes box isize)
                       ^:mut ^I32 ftop content]
                   (if (== escaping 0)
                     (set ftop (lu-add content (st-value struts inner))))
@@ -4901,6 +4988,19 @@
         (if (>= (bl-resume tokens box) (bl-line-count lines box))
           (do (set parafrom (bl-line-count lines box))
               (set paralines 0)))))
+    ;; AND A RESUMED PARAGRAPH WITH NO ROOM TAKES THE LINES IT HAS LEFT, not
+    ;; the box model's every line (D1013). The over-report above was harmless
+    ;; while only a measure pass met it; a multicol container's LAST column is
+    ;; laid out with no room and kept, so a paragraph carried into it from the
+    ;; column before was as tall as the whole paragraph.
+    (if (> (bl-line-count lines box) 0)
+      (if (== room (lu-none))
+        (let [^I32 rstart (bl-resume tokens box)
+              ^I32 rtotal (bl-line-count lines box)]
+          (if (> rstart 0)
+            (if (< rstart rtotal)
+              (do (set parafrom rstart)
+                  (set paralines (- rtotal rstart))))))))
     ;; AND THE FLOATS ANCHORED ON THOSE LINES (P3.13 inline floats S1), now
     ;; that the lines this fragment takes are known: an unbounded fragment
     ;; takes every line from the resume point. Placed BEFORE the size, so
@@ -4957,8 +5057,10 @@
     ;; Bound to a local: Rust refuses to borrow `model` for the edge and for
     ;; the size in one call, which is the same E0499 the strut has to dodge.
     (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
-          ^I32 end-edge (bl-pend-edge boxes lines tokens box
-                                      (bl-edge-end model brk box stopped))
+          ^I32 end-edge (bl-walk-pick (bl-pend-edge boxes lines tokens box
+                                                    (bl-edge-end model brk box
+                                                                 stopped))
+                                      0 walking)
           ;; AND A FORMATTING CONTEXT'S ROOT HOLDS ITS FLOATS (D978, §10.6.7).
           ^I32 raw-size (bl-para-size boxes kids facts model lines heights
                                       box content lastborder lastbottom

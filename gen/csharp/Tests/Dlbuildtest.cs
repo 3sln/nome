@@ -1599,4 +1599,29 @@ public static class Dlbuildtest {
         // top edge, are not at one height.
         nome.Port.AssertThat(Displaylist.DlArg(wave, 0, wp + 1) != Displaylist.DlArg(wave, 0, wp + 5), "the top edge swings");
     }
+    [Xunit.Fact]
+    public static void TestABoxPlacedTwiceOnAPageIsPaintedAtBoth() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        PushFrag(frags, 6400, 3200);
+        PushFrag(frags, 6400, 1600);
+        PushStep(order, 0, Paint.PaBgColor());
+        PushPlace(placed, 0, 0, 0, 0, 0);
+        PushPlace(placed, 0, 0, 1, 6400, 0);
+        PushBg(colours, 1, 99);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, nome.Port.NewCells(), frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 2, "two placements are two fills");
+        int second = Displaylist.DlNext(tape, 0);
+        int at = Displaylist.DlFillPathAt(tape, second);
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, at), 6400, "the second at the second column");
+    }
 }

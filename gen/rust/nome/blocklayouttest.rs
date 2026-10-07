@@ -1095,7 +1095,7 @@ fn test_break_inside_avoid_on_a_paragraph_still_breaks() {
     crate::port::assert_eq(bsize(frags, r), 2048, "it breaks after the two that fit");
     crate::port::assert_eq(fr_resume_at(frags, r), 2, "and resumes at the third");
 }
-pub(crate) fn lay_deep(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, heights: &mut crate::port::Cells, room: i32) -> i32 {
+pub(crate) fn lay_deep(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, heights: &mut crate::port::Cells, room: i32) -> i32 {
     let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -2142,7 +2142,7 @@ pub(crate) fn push_grid(mut boxes: &mut crate::port::Cells, mut facts: &mut crat
     }
     return 0;
 }
-pub(crate) fn lay_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, room: i32) -> i32 {
+pub(crate) fn lay_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, room: i32) -> i32 {
     let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -2380,7 +2380,7 @@ pub(crate) fn push_multicol(mut boxes: &mut crate::port::Cells, mut facts: &mut 
     }
     return 0;
 }
-pub(crate) fn lay_mc(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, room: i32) -> i32 {
+pub(crate) fn lay_mc(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, room: i32) -> i32 {
     let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -2528,4 +2528,42 @@ fn test_a_multicol_container_at_the_page_top_takes_a_kid_a_column() {
     crate::port::assert_eq(fr_at(frags, r, ff_count()), 2, "one kid a column");
     crate::port::assert_eq(fr_at(frags, r, ff_break()), 2, "and child 2 next");
     crate::port::assert_eq(bsize(frags, r), 2000, "the edge and the room's columns");
+}
+#[test]
+fn test_a_resumed_paragraph_with_no_room_is_its_remaining_lines() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    one_paragraph(boxes, facts, model, brk, lines, heights, 4, 1, 1);
+    let r: i32 = lay_lines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, heights, lu_none(), 2);
+    crate::port::assert_eq(bsize(frags, r), 2048, "the two lines it has left");
+    crate::port::assert_eq(fr_is_complete(frags, r), 1, "and it finishes");
+}
+#[test]
+fn test_the_token_overlay_is_undone() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_multicol(boxes, facts, model, kids, 2, 2560, 0);
+    crate::port::assert_eq(bl_tok_open(tokens, boxes), 0, "it was empty");
+    crate::port::assert_eq(crate::port::cells_len(tokens), 5, "three boxes, the room and the marker");
+    crate::port::assert_eq(crate::port::cells_at(tokens, 3), lu_none(), "no page room");
+    crate::port::assert_eq(crate::port::cells_at(tokens, 4), -1, "and no box walked as a column");
+    let mark: i32 = crate::port::cells_len(tokens);
+    bl_tok_set(tokens, 1, 7);
+    bl_tok_set(tokens, 1, 9);
+    crate::port::assert_eq(bl_token_at(tokens, 1), 9, "the last write wins");
+    bl_tok_undo(tokens, mark);
+    crate::port::assert_eq(bl_token_at(tokens, 1), fr_complete(), "and every write is undone");
+    crate::port::assert_eq(crate::port::cells_len(tokens), mark, "its pairs dropped");
 }

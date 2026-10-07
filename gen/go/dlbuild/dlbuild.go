@@ -383,15 +383,16 @@ func dbRing(path *port.Cells, quad *port.Cells) int32 {
 	return 0
 }
 
-func dbPlacementOf(placed *port.Cells, page int32, box int32) int32 {
-	// The first placement of `box` on `page`, or -1.
+func dbPlacementOf(placed *port.Cells, page int32, box int32, from int32) int32 {
+	// The first placement of `box` on `page` at or past `from`, or -1.
 	//
-	// THE FIRST AND NOT THE ONLY, because a box that broke has a
-	// fragment on each page it reaches -- and this asks about one page,
-	// so on that page it has one. A box with two fragments on ONE page
-	// is a column and is P4's, not this walk's.
+	// A BOX MAY HAVE SEVERAL ON ONE PAGE (D1013): a paragraph that
+	// broke at the foot of one column carries on in the next, so the
+	// walk asks again past each one it painted -- in placement order,
+	// which is the columns' order, and which `rd-line-windows` leans on
+	// to give each its own lines.
 	var n int32 = round.RdFpCount(placed)
-	var i int32 = 0
+	var i int32 = from
 	for i < n {
 		if round.RdFpAt(placed, i, round.RdFpPage()) == page {
 			if round.RdFpAt(placed, i, round.RdFpBox()) == box {
@@ -1385,8 +1386,9 @@ func DbPage(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *p
 		var box int32 = paint.PaBoxAt(order, i)
 		var phase int32 = paint.PaPhaseAt(order, i)
 		if dbAnswers(phase) == 1 {
-			var p int32 = dbPlacementOf(placed, page, dbTarget(texts, box, phase))
-			if p >= 0 {
+			var target int32 = dbTarget(texts, box, phase)
+			var p int32 = dbPlacementOf(placed, page, target, 0)
+			for p >= 0 {
 				var f int32 = round.RdFpAt(placed, p, round.RdFpFrag())
 				var isize int32 = fragment.FrAt(frags, f, fragment.FfInlineSize())
 				var bsize int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
@@ -1441,6 +1443,16 @@ func DbPage(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *p
 						var g int32 = dbGlyphs(texts, runs, windows, p, box, x, y, quad, tape)
 						wrote += g
 					}
+				}
+				// A GROUP IS OPENED AND CLOSED ONCE A PAGE, at
+				// its first placement, so its opacity is
+				// applied once.
+				if phase == paint.PaGroupBegin() {
+					p = -1
+				} else if phase == paint.PaGroupEnd() {
+					p = -1
+				} else {
+					p = dbPlacementOf(placed, page, target, p+1)
 				}
 			}
 		}

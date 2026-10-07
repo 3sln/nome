@@ -2991,3 +2991,14 @@ func TestRdParaBandsOwnFloats(t *testing.T) {
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsInlineStart()), 250, "")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsInlineEnd()), 300, "")
 }
+
+func TestAFinishedRowUndoesAnEarlierStopOnTheSamePage(t *testing.T) {
+	var frags *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	fragment.FrPush(frags, 1, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), 3)
+	fragment.FrPush(frags, 1, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	fragment.FrPush(frags, 2, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), 5)
+	round.RdTokens(frags, tokens, 0, 3)
+	port.AssertEq(t, port.CellsAt(tokens, 1), fragment.FrComplete(), "the paragraph that finished")
+	port.AssertEq(t, port.CellsAt(tokens, 2), 5, "and the one that only stopped")
+}

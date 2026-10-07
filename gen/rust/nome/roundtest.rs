@@ -2974,3 +2974,14 @@ fn test_rd_para_bands_own_floats() {
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_inline_start()), 250, "");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_inline_end()), 300, "");
 }
+#[test]
+fn test_a_finished_row_undoes_an_earlier_stop_on_the_same_page() {
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fr_push(frags, 1, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 3);
+    fr_push(frags, 1, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 2, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 5);
+    rd_tokens(frags, tokens, 0, 3);
+    crate::port::assert_eq(crate::port::cells_at(tokens, 1), fr_complete(), "the paragraph that finished");
+    crate::port::assert_eq(crate::port::cells_at(tokens, 2), 5, "and the one that only stopped");
+}

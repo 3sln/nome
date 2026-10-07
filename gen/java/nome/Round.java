@@ -644,6 +644,18 @@ public final class Round {
                     nome.Port.cellsSet(tokens, box, stop);
                 }
             }
+            // AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT
+            // STOPPED (D1013): a paragraph that broke at the foot of
+            // one column and ended in the next has both on this page,
+            // and the later says it is done -- left as the earlier
+            // row's line, the next page would resume a finished
+            // paragraph. The last row of a box is its placement:
+            // measure passes are dropped before the real one.
+            if (stop == Fragment.frComplete()) {
+                if (box < boxes) {
+                    nome.Port.cellsSet(tokens, box, stop);
+                }
+            }
             // AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
             // own cell: place me at the next page's top.
             if (stop == Fragment.frDeferred()) {

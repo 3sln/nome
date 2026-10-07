@@ -613,7 +613,7 @@ public static class Round {
         }
         return 2;
     }
-    internal static int RdTokens(nome.Port.Cells frags, nome.Port.Cells tokens, int mark, int boxes) {
+    public static int RdTokens(nome.Port.Cells frags, nome.Port.Cells tokens, int mark, int boxes) {
         // The token for the NEXT page, read off the page just laid out:
         // every fragment row this call added that STOPPED names where its
         // box carries on, and a row that finished names nothing. One cell
@@ -640,6 +640,18 @@ public static class Round {
             int box = Fragment.FrAt(frags, r, Fragment.FfBox());
             int stop = Fragment.FrAt(frags, r, Fragment.FfBreak());
             if (stop >= 0) {
+                if (box < boxes) {
+                    nome.Port.CellsSet(tokens, box, stop);
+                }
+            }
+            // AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT
+            // STOPPED (D1013): a paragraph that broke at the foot of
+            // one column and ended in the next has both on this page,
+            // and the later says it is done -- left as the earlier
+            // row's line, the next page would resume a finished
+            // paragraph. The last row of a box is its placement:
+            // measure passes are dropped before the real one.
+            if (stop == Fragment.FrComplete()) {
                 if (box < boxes) {
                     nome.Port.CellsSet(tokens, box, stop);
                 }

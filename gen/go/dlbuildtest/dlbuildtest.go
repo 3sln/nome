@@ -1628,3 +1628,28 @@ func TestADecorationIsDrawnInItsStyle(t *testing.T) {
 	// top edge, are not at one height.
 	port.AssertThat(t, displaylist.DlArg(wave, 0, wp+1) != displaylist.DlArg(wave, 0, wp+5), "the top edge swings")
 }
+
+func TestABoxPlacedTwiceOnAPageIsPaintedAtBoth(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var lattice *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	pushFrag(frags, 6400, 3200)
+	pushFrag(frags, 6400, 1600)
+	pushStep(order, 0, paint.PaBgColor())
+	pushPlace(placed, 0, 0, 0, 0, 0)
+	pushPlace(placed, 0, 0, 1, 6400, 0)
+	pushBg(colours, 1, 99)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, port.NewCells(), frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 2, "two placements are two fills")
+	var second int32 = displaylist.DlNext(tape, 0)
+	var at int32 = displaylist.DlFillPathAt(tape, second)
+	port.AssertEq(t, displaylist.DlArg(tape, 0, at), 6400, "the second at the second column")
+}

@@ -1588,3 +1588,27 @@
       (comment "top edge, are not at one height.")
       (assert-that (!= (dl-arg wave 0 (+ wp 1)) (dl-arg wave 0 (+ wp 5)))
                    "the top edge swings"))))
+
+;; A BOX PLACED TWICE ON ONE PAGE IS PAINTED TWICE (D1013): a paragraph that
+;; broke at the foot of one column carries on in the next, so the walk asks for
+;; every placement of the box on the page, not the first. This is the law the
+;; "first placement only" mutation fails.
+(deftest test-a-box-placed-twice-on-a-page-is-painted-at-both
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells lattice (new-cells) ^Cells path (new-cells)
+        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-frag frags 6400 1600)
+    (push-step order 0 (pa-bg-color))
+    (push-place placed 0 0 0 0 0)
+    (push-place placed 0 0 1 6400 0)
+    (push-bg colours 1 99)
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb)
+                        path quad tape) 2
+               "two placements are two fills")
+    (let [^I32 second (dl-next tape 0)
+          ^I32 at (dl-fill-path-at tape second)]
+      (assert-eq (dl-arg tape 0 at) 6400 "the second at the second column"))))

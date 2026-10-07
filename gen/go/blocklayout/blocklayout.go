@@ -3570,6 +3570,77 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	return frag
 }
 
+func BlMcWalking(model *port.Cells, tokens *port.Cells, boxes *port.Cells, box int32) int32 {
+	// Whether `box`'s block walk is one COLUMN of its own multicol
+	// container: the overlay's marker cell, one past the page room,
+	// names it.
+	var at int32 = boxtree.BxCount(boxes) + 1
+	if at >= port.CellsLen(tokens) {
+		return 0
+	}
+	if port.CellsAt(tokens, at) != box {
+		return 0
+	}
+	return multicol.MuIsMulticol(BmAt(model, box, BmMcWidth()), BmAt(model, box, BmMcCount()))
+}
+
+func blWalkPick(plain int32, walked int32, walking int32) int32 {
+	// `plain` for an ordinary walk, `walked` for a column's.
+	if walking == 1 {
+		return walked
+	}
+	return plain
+}
+
+func blWalkAvail(model *port.Cells, tokens *port.Cells, boxes *port.Cells, box int32, isize int32) int32 {
+	// The width a walk lays its children out at: the content box's,
+	// or for a column the column's, W.
+	var u int32 = BlContentAvail(model, box, isize)
+	if BlMcWalking(model, tokens, boxes, box) == 1 {
+		return BlMcWidth(model, box, u)
+	}
+	return u
+}
+
+func BlTokOpen(tokens *port.Cells, boxes *port.Cells) int32 {
+	// Make the arena long enough to overlay: a cell per box (`from
+	// the beginning`), the page room (none), the marker (none). Answers
+	// its length before, which `bl-tok-close` puts back.
+	var had int32 = port.CellsLen(tokens)
+	var nb int32 = boxtree.BxCount(boxes)
+	for port.CellsLen(tokens) < nb {
+		port.CellsPush(tokens, fragment.FrComplete())
+	}
+	if port.CellsLen(tokens) == nb {
+		port.CellsPush(tokens, lu.LuNone())
+	}
+	if port.CellsLen(tokens) == (nb + 1) {
+		port.CellsPush(tokens, -1)
+	}
+	return had
+}
+
+func BlTokSet(tokens *port.Cells, at int32, v int32) int32 {
+	// Overlay one cell, its old value pushed past the end with it.
+	var old int32 = port.CellsAt(tokens, at)
+	port.CellsPush(tokens, at)
+	port.CellsPush(tokens, old)
+	port.CellsSet(tokens, at, v)
+	return 0
+}
+
+func BlTokUndo(tokens *port.Cells, mark int32) int32 {
+	// Undo every overlay write since `mark`, newest first.
+	for port.CellsLen(tokens) > mark {
+		var un int32 = port.CellsLen(tokens)
+		var uat int32 = port.CellsAt(tokens, un-2)
+		var uold int32 = port.CellsAt(tokens, un-1)
+		port.CellsDrop(tokens, un-2)
+		port.CellsSet(tokens, uat, uold)
+	}
+	return 0
+}
+
 func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32, kind int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = BlContentAvail(model, box, isize)
@@ -3903,12 +3974,15 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 		}
 	}
 	// AND A MULTICOL CONTAINER (P4.9 S2), a block container whose
-	// children are poured into columns -- dormant until a host writes
-	// `bm-set-multicol`. A box holding LINES directly is not taken:
-	// its paragraph does not split across columns yet.
+	// children are poured into columns. A box holding LINES directly
+	// is not taken: its own lines are not broken at the column width.
+	// AND NOT ONE `bl-multicol` IS WALKING AS A COLUMN (the overlay's
+	// marker, `bl-mc-walking`): that call is the block walk below.
 	if multicol.MuIsMulticol(BmAt(model, box, BmMcWidth()), BmAt(model, box, BmMcCount())) == 1 {
 		if BlLineCount(lines, box) == 0 {
-			return BlMulticol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, kind)
+			if BlMcWalking(model, tokens, boxes, box) == 0 {
+				return BlMulticol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, kind)
+			}
 		}
 	}
 	// Lay `box` out against an available inline size, and answer its
@@ -3921,8 +3995,9 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	// `results` grow with its SIZE, because they are the output.
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var resumed int32 = BlResumed(tokens, box)
-	var topEdge int32 = BlEdgeStart(model, brk, box, resumed)
-	var kidroom int32 = blCloneRoom(model, brk, box, room)
+	var walking int32 = BlMcWalking(model, tokens, boxes, box)
+	var topEdge int32 = blWalkPick(BlEdgeStart(model, brk, box, resumed), 0, walking)
+	var kidroom int32 = blWalkPick(blCloneRoom(model, brk, box, room), room, walking)
 	var ownStart int32 = BlMargin(BmAt(model, box, BmMarginBlockStart()))
 	var ownEnd int32 = BlMargin(BmAt(model, box, BmMarginBlockEnd()))
 	var mark int32 = strut.StCount(struts)
@@ -3956,7 +4031,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	if k > 0 {
 		if BlLineCount(lines, box) == 0 {
 			if pageroom != lu.LuNone() {
-				var pavail int32 = BlContentAvail(model, box, isize)
+				var pavail int32 = blWalkAvail(model, tokens, boxes, box, isize)
 				var pend int32 = k
 				var pj int32 = 0
 				if pend > n {
@@ -4019,7 +4094,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 			k = n
 		} else if boxtree.BxAt(boxes, kid, boxtree.BfOuter()) != display.OtInline() {
 			if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
-				var innerAvail int32 = BlContentAvail(model, box, isize)
+				var innerAvail int32 = blWalkAvail(model, tokens, boxes, box, isize)
 				var fmark int32 = port.CellsLen(frags)
 				var rmark int32 = port.CellsLen(results)
 				var lmark int32 = port.CellsLen(links)
@@ -4218,7 +4293,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 				}
 				prev = kid
 			} else if BmAt(model, kid, BmFloat()) != 0 {
-				var favail int32 = BlContentAvail(model, box, isize)
+				var favail int32 = blWalkAvail(model, tokens, boxes, box, isize)
 				var ftop int32 = content
 				if escaping == 0 {
 					ftop = lu.LuAdd(content, strut.StValue(struts, inner))
@@ -4249,6 +4324,18 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 			if BlResume(tokens, box) >= BlLineCount(lines, box) {
 				parafrom = BlLineCount(lines, box)
 				paralines = 0
+			}
+		}
+	}
+	if BlLineCount(lines, box) > 0 {
+		if room == lu.LuNone() {
+			var rstart int32 = BlResume(tokens, box)
+			var rtotal int32 = BlLineCount(lines, box)
+			if rstart > 0 {
+				if rstart < rtotal {
+					parafrom = rstart
+					paralines = rtotal - rstart
+				}
 			}
 		}
 	}
@@ -4288,7 +4375,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 		}
 	}
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
-	var endEdge int32 = blPendEdge(boxes, lines, tokens, box, BlEdgeEnd(model, brk, box, stopped))
+	var endEdge int32 = blWalkPick(blPendEdge(boxes, lines, tokens, box, BlEdgeEnd(model, brk, box, stopped)), 0, walking)
 	var rawSize int32 = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines)
 	var bsize int32 = blContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ/5)
 	var through int32 = adjoin.AjThrough(boxes, kids, facts, box)

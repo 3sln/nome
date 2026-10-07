@@ -2961,4 +2961,15 @@ public static class Roundtest {
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsInlineStart()), 250, "");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsInlineEnd()), 300, "");
     }
+    [Xunit.Fact]
+    public static void TestAFinishedRowUndoesAnEarlierStopOnTheSamePage() {
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        Fragment.FrPush(frags, 1, 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), 3);
+        Fragment.FrPush(frags, 1, 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        Fragment.FrPush(frags, 2, 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), 5);
+        Round.RdTokens(frags, tokens, 0, 3);
+        nome.Port.AssertEq(nome.Port.CellsAt(tokens, 1), Fragment.FrComplete(), "the paragraph that finished");
+        nome.Port.AssertEq(nome.Port.CellsAt(tokens, 2), 5, "and the one that only stopped");
+    }
 }

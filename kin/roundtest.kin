@@ -43,7 +43,7 @@
             [nome.fragmentainer :refer [fg-count fg-blocks fg-start]]
             [nome.settle :refer [se-push se-status se-winner se-check-cap
                                  se-rounds se-running se-settled se-same]]
-            [nome.round :refer [rd-run rd-boxes rd-blocks rd-pages rd-page-of
+            [nome.round :refer [rd-tokens rd-run rd-boxes rd-blocks rd-pages rd-page-of
                                 rd-pages-used rd-last-page rd-defined
                                 rd-inlines rd-sheets rd-sheet-sides
                                 rd-page-on rd-break rd-page-frags
@@ -3208,3 +3208,17 @@
     (assert-eq (rd-bands-at out 0 (rd-bands-side)) 1 "the end float inside it")
     (assert-eq (rd-bands-at out 0 (rd-bands-inline-start)) 250 "")
     (assert-eq (rd-bands-at out 0 (rd-bands-inline-end)) 300 "")))
+
+;; THE NEXT PAGE'S TOKEN IS EACH BOX'S LAST ROW ON THIS ONE (D1013): a paragraph
+;; that stopped at the foot of one column and finished in the next has both rows
+;; on the page, and the later says it is done -- left as the earlier's line, the
+;; next page would resume a finished paragraph. A box that only stopped keeps
+;; its stop. This is the law the "a finished row writes nothing" mutation fails.
+(deftest test-a-finished-row-undoes-an-earlier-stop-on-the-same-page
+  (let [^Cells frags (new-cells) ^Cells tokens (new-cells)]
+    (fr-push frags 1 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) 3)
+    (fr-push frags 1 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) (fr-complete))
+    (fr-push frags 2 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) 5)
+    (rd-tokens frags tokens 0 3)
+    (assert-eq (cells-at tokens 1) (fr-complete) "the paragraph that finished")
+    (assert-eq (cells-at tokens 2) 5 "and the one that only stopped")))

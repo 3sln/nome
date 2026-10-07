@@ -3346,6 +3346,71 @@ public static class Blocklayout {
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         return frag;
     }
+    public static int BlMcWalking(nome.Port.Cells model, nome.Port.Cells tokens, nome.Port.Cells boxes, int box) {
+        // Whether `box`'s block walk is one COLUMN of its own multicol
+        // container: the overlay's marker cell, one past the page room,
+        // names it.
+        int at = Boxtree.BxCount(boxes) + 1;
+        if (at >= nome.Port.CellsLen(tokens)) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(tokens, at) != box) {
+            return 0;
+        }
+        return Multicol.MuIsMulticol(BmAt(model, box, BmMcWidth()), BmAt(model, box, BmMcCount()));
+    }
+    internal static int BlWalkPick(int plain, int walked, int walking) {
+        // `plain` for an ordinary walk, `walked` for a column's.
+        if (walking == 1) {
+            return walked;
+        }
+        return plain;
+    }
+    internal static int BlWalkAvail(nome.Port.Cells model, nome.Port.Cells tokens, nome.Port.Cells boxes, int box, int isize) {
+        // The width a walk lays its children out at: the content box's,
+        // or for a column the column's, W.
+        int u = BlContentAvail(model, box, isize);
+        if (BlMcWalking(model, tokens, boxes, box) == 1) {
+            return BlMcWidth(model, box, u);
+        }
+        return u;
+    }
+    public static int BlTokOpen(nome.Port.Cells tokens, nome.Port.Cells boxes) {
+        // Make the arena long enough to overlay: a cell per box (`from
+        // the beginning`), the page room (none), the marker (none). Answers
+        // its length before, which `bl-tok-close` puts back.
+        int had = nome.Port.CellsLen(tokens);
+        int nb = Boxtree.BxCount(boxes);
+        while (nome.Port.CellsLen(tokens) < nb) {
+            nome.Port.CellsPush(tokens, Fragment.FrComplete());
+        }
+        if (nome.Port.CellsLen(tokens) == nb) {
+            nome.Port.CellsPush(tokens, Lu.LuNone());
+        }
+        if (nome.Port.CellsLen(tokens) == (nb + 1)) {
+            nome.Port.CellsPush(tokens, -1);
+        }
+        return had;
+    }
+    public static int BlTokSet(nome.Port.Cells tokens, int at, int v) {
+        // Overlay one cell, its old value pushed past the end with it.
+        int old = nome.Port.CellsAt(tokens, at);
+        nome.Port.CellsPush(tokens, at);
+        nome.Port.CellsPush(tokens, old);
+        nome.Port.CellsSet(tokens, at, v);
+        return 0;
+    }
+    public static int BlTokUndo(nome.Port.Cells tokens, int mark) {
+        // Undo every overlay write since `mark`, newest first.
+        while (nome.Port.CellsLen(tokens) > mark) {
+            int un = nome.Port.CellsLen(tokens);
+            int uat = nome.Port.CellsAt(tokens, un - 2);
+            int uold = nome.Port.CellsAt(tokens, un - 1);
+            nome.Port.CellsDrop(tokens, un - 2);
+            nome.Port.CellsSet(tokens, uat, uold);
+        }
+        return 0;
+    }
     public static int BlMulticol(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir, int kind) {
         int isize = BlInlineSize(model, box, avail, dir);
         int inner = BlContentAvail(model, box, isize);
@@ -3678,12 +3743,15 @@ public static class Blocklayout {
             }
         }
         // AND A MULTICOL CONTAINER (P4.9 S2), a block container whose
-        // children are poured into columns -- dormant until a host writes
-        // `bm-set-multicol`. A box holding LINES directly is not taken:
-        // its paragraph does not split across columns yet.
+        // children are poured into columns. A box holding LINES directly
+        // is not taken: its own lines are not broken at the column width.
+        // AND NOT ONE `bl-multicol` IS WALKING AS A COLUMN (the overlay's
+        // marker, `bl-mc-walking`): that call is the block walk below.
         if (Multicol.MuIsMulticol(BmAt(model, box, BmMcWidth()), BmAt(model, box, BmMcCount())) == 1) {
             if (BlLineCount(lines, box) == 0) {
-                return BlMulticol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, kind);
+                if (BlMcWalking(model, tokens, boxes, box) == 0) {
+                    return BlMulticol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, kind);
+                }
             }
         }
         // Lay `box` out against an available inline size, and answer its
@@ -3696,8 +3764,9 @@ public static class Blocklayout {
         // `results` grow with its SIZE, because they are the output.
         int isize = BlInlineSize(model, box, avail, dir);
         int resumed = BlResumed(tokens, box);
-        int topEdge = BlEdgeStart(model, brk, box, resumed);
-        int kidroom = BlCloneRoom(model, brk, box, room);
+        int walking = BlMcWalking(model, tokens, boxes, box);
+        int topEdge = BlWalkPick(BlEdgeStart(model, brk, box, resumed), 0, walking);
+        int kidroom = BlWalkPick(BlCloneRoom(model, brk, box, room), room, walking);
         int ownStart = BlMargin(BmAt(model, box, BmMarginBlockStart()));
         int ownEnd = BlMargin(BmAt(model, box, BmMarginBlockEnd()));
         int mark = Strut.StCount(struts);
@@ -3731,7 +3800,7 @@ public static class Blocklayout {
         if (k > 0) {
             if (BlLineCount(lines, box) == 0) {
                 if (pageroom != Lu.LuNone()) {
-                    int pavail = BlContentAvail(model, box, isize);
+                    int pavail = BlWalkAvail(model, tokens, boxes, box, isize);
                     int pend = k;
                     int pj = 0;
                     if (pend > n) {
@@ -3794,7 +3863,7 @@ public static class Blocklayout {
                 k = n;
             } else if (Boxtree.BxAt(boxes, kid, Boxtree.BfOuter()) != Display.OtInline()) {
                 if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
-                    int innerAvail = BlContentAvail(model, box, isize);
+                    int innerAvail = BlWalkAvail(model, tokens, boxes, box, isize);
                     int fmark = nome.Port.CellsLen(frags);
                     int rmark = nome.Port.CellsLen(results);
                     int lmark = nome.Port.CellsLen(links);
@@ -3993,7 +4062,7 @@ public static class Blocklayout {
                     }
                     prev = kid;
                 } else if (BmAt(model, kid, BmFloat()) != 0) {
-                    int favail = BlContentAvail(model, box, isize);
+                    int favail = BlWalkAvail(model, tokens, boxes, box, isize);
                     int ftop = content;
                     if (escaping == 0) {
                         ftop = Lu.LuAdd(content, Strut.StValue(struts, inner));
@@ -4024,6 +4093,18 @@ public static class Blocklayout {
                 if (BlResume(tokens, box) >= BlLineCount(lines, box)) {
                     parafrom = BlLineCount(lines, box);
                     paralines = 0;
+                }
+            }
+        }
+        if (BlLineCount(lines, box) > 0) {
+            if (room == Lu.LuNone()) {
+                int rstart = BlResume(tokens, box);
+                int rtotal = BlLineCount(lines, box);
+                if (rstart > 0) {
+                    if (rstart < rtotal) {
+                        parafrom = rstart;
+                        paralines = rtotal - rstart;
+                    }
                 }
             }
         }
@@ -4063,7 +4144,7 @@ public static class Blocklayout {
             }
         }
         int span = BlFlush(links, kidbuf, kmark, frags, facts, box, isize);
-        int endEdge = BlPendEdge(boxes, lines, tokens, box, BlEdgeEnd(model, brk, box, stopped));
+        int endEdge = BlWalkPick(BlPendEdge(boxes, lines, tokens, box, BlEdgeEnd(model, brk, box, stopped)), 0, walking);
         int rawSize = BlParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines);
         int bsize = BlContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ / 5);
         int through = Adjoin.AjThrough(boxes, kids, facts, box);

@@ -331,15 +331,16 @@ pub(crate) fn db_ring(mut path: &mut crate::port::Cells, quad: &mut crate::port:
     }
     return 0;
 }
-pub(crate) fn db_placement_of(placed: &mut crate::port::Cells, page: i32, r#box: i32) -> i32 {
-    // The first placement of `box` on `page`, or -1.
+pub(crate) fn db_placement_of(placed: &mut crate::port::Cells, page: i32, r#box: i32, from: i32) -> i32 {
+    // The first placement of `box` on `page` at or past `from`, or -1.
     // 
-    // THE FIRST AND NOT THE ONLY, because a box that broke has a
-    // fragment on each page it reaches -- and this asks about one page,
-    // so on that page it has one. A box with two fragments on ONE page
-    // is a column and is P4's, not this walk's.
+    // A BOX MAY HAVE SEVERAL ON ONE PAGE (D1013): a paragraph that
+    // broke at the foot of one column carries on in the next, so the
+    // walk asks again past each one it painted -- in placement order,
+    // which is the columns' order, and which `rd-line-windows` leans on
+    // to give each its own lines.
     let n: i32 = rd_fp_count(placed);
-    let mut i: i32 = 0;
+    let mut i: i32 = from;
     while i < n {
         if rd_fp_at(placed, i, rd_fp_page()) == page {
             if rd_fp_at(placed, i, rd_fp_box()) == r#box {
@@ -1304,8 +1305,9 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
         let r#box: i32 = pa_box_at(order, i);
         let phase: i32 = pa_phase_at(order, i);
         if db_answers(phase) == 1 {
-            let p: i32 = db_placement_of(placed, page, db_target(texts, r#box, phase));
-            if p >= 0 {
+            let target: i32 = db_target(texts, r#box, phase);
+            let mut p: i32 = db_placement_of(placed, page, target, 0);
+            while p >= 0 {
                 let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
                 let isize: i32 = fr_at(frags, f, ff_inline_size());
                 let bsize: i32 = fr_at(frags, f, ff_block_size());
@@ -1360,6 +1362,16 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
                         let g: i32 = db_glyphs(texts, runs, windows, p, r#box, x, y, quad, tape);
                         wrote += g;
                     }
+                }
+                // A GROUP IS OPENED AND CLOSED ONCE A PAGE, at
+                // its first placement, so its opacity is
+                // applied once.
+                if phase == pa_group_begin() {
+                    p = -1;
+                } else if phase == pa_group_end() {
+                    p = -1;
+                } else {
+                    p = db_placement_of(placed, page, target, p + 1);
                 }
             }
         }

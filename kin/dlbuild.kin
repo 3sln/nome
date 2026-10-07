@@ -446,15 +446,16 @@
 
 ;; --------------------------------------------------------------- the walk
 
-(defn ^I32 db-placement-of [^Cells placed ^I32 page ^I32 box]
-  (comment "The first placement of `box` on `page`, or -1.")
+(defn ^I32 db-placement-of [^Cells placed ^I32 page ^I32 box ^I32 from]
+  (comment "The first placement of `box` on `page` at or past `from`, or -1.")
   (comment "")
-  (comment "THE FIRST AND NOT THE ONLY, because a box that broke has a")
-  (comment "fragment on each page it reaches -- and this asks about one page,")
-  (comment "so on that page it has one. A box with two fragments on ONE page")
-  (comment "is a column and is P4's, not this walk's.")
+  (comment "A BOX MAY HAVE SEVERAL ON ONE PAGE (D1013): a paragraph that")
+  (comment "broke at the foot of one column carries on in the next, so the")
+  (comment "walk asks again past each one it painted -- in placement order,")
+  (comment "which is the columns' order, and which `rd-line-windows` leans on")
+  (comment "to give each its own lines.")
   (let [^I32 n (rd-fp-count placed)
-        ^:mut ^I32 i 0]
+        ^:mut ^I32 i from]
     (while (< i n)
       (do (if (== (rd-fp-at placed i (rd-fp-page)) page)
             (if (== (rd-fp-at placed i (rd-fp-box)) box)
@@ -1387,10 +1388,10 @@
       (do (let [^I32 box (pa-box-at order i)
                 ^I32 phase (pa-phase-at order i)]
             (if (== (db-answers phase) 1)
-              (let [^I32 p (db-placement-of placed page
-                                           (db-target texts box phase))]
-                (if (>= p 0)
-                  (let [^I32 f (rd-fp-at placed p (rd-fp-frag))
+              (let [^I32 target (db-target texts box phase)
+                    ^:mut ^I32 p (db-placement-of placed page target 0)]
+                (while (>= p 0)
+                  (do (let [^I32 f (rd-fp-at placed p (rd-fp-frag))
                         ^I32 isize (fr-at frags f (ff-inline-size))
                         ^I32 bsize (fr-at frags f (ff-block-size))
                         ^I32 x (rd-fp-at placed p (rd-fp-inline))
@@ -1444,7 +1445,16 @@
                             (if (== pic 0)
                               (let [^I32 g (db-glyphs texts runs windows p
                                                       box x y quad tape)]
-                                (set wrote (+ wrote g)))))))))))) 
+                                (set wrote (+ wrote g))))))))
+                      (comment "A GROUP IS OPENED AND CLOSED ONCE A PAGE, at")
+                      (comment "its first placement, so its opacity is")
+                      (comment "applied once.")
+                      (if (== phase (pa-group-begin))
+                        (set p -1)
+                        (if (== phase (pa-group-end))
+                          (set p -1)
+                          (set p (db-placement-of placed page target
+                                                  (+ p 1))))))))))
           (set i (+ i 1))))
     (return wrote)))
 

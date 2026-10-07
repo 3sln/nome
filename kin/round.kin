@@ -879,7 +879,7 @@
 ;; terminates -- and a loop whose termination is an argument rather than a bound
 ;; is a loop that hangs the day the argument is wrong.
 
-(defn ^I32 rd-tokens [^Cells frags ^:mut ^Cells tokens ^I32 mark ^I32 boxes]
+(defn ^:pub ^I32 rd-tokens [^Cells frags ^:mut ^Cells tokens ^I32 mark ^I32 boxes]
   (comment "The token for the NEXT page, read off the page just laid out:")
   (comment "every fragment row this call added that STOPPED names where its")
   (comment "box carries on, and a row that finished names nothing. One cell")
@@ -905,6 +905,16 @@
       (do (let [^I32 box (fr-at frags r (ff-box))
                 ^I32 stop (fr-at frags r (ff-break))]
             (if (>= stop 0)
+              (if (< box boxes)
+                (cells-set tokens box stop)))
+            (comment "AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT")
+            (comment "STOPPED (D1013): a paragraph that broke at the foot of")
+            (comment "one column and ended in the next has both on this page,")
+            (comment "and the later says it is done -- left as the earlier")
+            (comment "row's line, the next page would resume a finished")
+            (comment "paragraph. The last row of a box is its placement:")
+            (comment "measure passes are dropped before the real one.")
+            (if (== stop (fr-complete))
               (if (< box boxes)
                 (cells-set tokens box stop)))
             (comment "AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its")

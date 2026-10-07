@@ -1606,3 +1606,28 @@ fn test_a_decoration_is_drawn_in_its_style() {
     // top edge, are not at one height.
     crate::port::assert_that(dl_arg(wave, 0, wp + 1) != dl_arg(wave, 0, wp + 5), "the top edge swings");
 }
+#[test]
+fn test_a_box_placed_twice_on_a_page_is_painted_at_both() {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lattice: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_frag(frags, 6400, 3200);
+    push_frag(frags, 6400, 1600);
+    push_step(order, 0, pa_bg_color());
+    push_place(placed, 0, 0, 0, 0, 0);
+    push_place(placed, 0, 0, 1, 6400, 0);
+    push_bg(colours, 1, 99);
+    crate::port::assert_eq(db_page(order, placed, &mut crate::port::Cells::new(), frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 2, "two placements are two fills");
+    let second: i32 = dl_next(tape, 0);
+    let at: i32 = dl_fill_path_at(tape, second);
+    crate::port::assert_eq(dl_arg(tape, 0, at), 6400, "the second at the second column");
+}

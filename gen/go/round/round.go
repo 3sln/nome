@@ -669,7 +669,7 @@ func RdLeadBlanks(brk *port.Cells, rootbox int32, progression int32) int32 {
 	return 2
 }
 
-func rdTokens(frags *port.Cells, tokens *port.Cells, mark int32, boxes int32) int32 {
+func RdTokens(frags *port.Cells, tokens *port.Cells, mark int32, boxes int32) int32 {
 	// The token for the NEXT page, read off the page just laid out:
 	// every fragment row this call added that STOPPED names where its
 	// box carries on, and a row that finished names nothing. One cell
@@ -696,6 +696,18 @@ func rdTokens(frags *port.Cells, tokens *port.Cells, mark int32, boxes int32) in
 		var box int32 = fragment.FrAt(frags, r, fragment.FfBox())
 		var stop int32 = fragment.FrAt(frags, r, fragment.FfBreak())
 		if stop >= 0 {
+			if box < boxes {
+				port.CellsSet(tokens, box, stop)
+			}
+		}
+		// AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT
+		// STOPPED (D1013): a paragraph that broke at the foot of
+		// one column and ended in the next has both on this page,
+		// and the later says it is done -- left as the earlier
+		// row's line, the next page would resume a finished
+		// paragraph. The last row of a box is its placement:
+		// measure passes are dropped before the real one.
+		if stop == fragment.FrComplete() {
 			if box < boxes {
 				port.CellsSet(tokens, box, stop)
 			}
@@ -783,7 +795,7 @@ func RdPageFrags(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 		if fragment.FrIsComplete(frags, frag) == 1 {
 			going = 0
 		} else {
-			rdTokens(frags, tokens, mark, boxtree.BxCount(boxes))
+			RdTokens(frags, tokens, mark, boxtree.BxCount(boxes))
 			// AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
 			// (D721): `break-before: left` forces `one or two
 			// page breaks`, and the second one is a page with

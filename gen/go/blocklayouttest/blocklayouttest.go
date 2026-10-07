@@ -2570,3 +2570,41 @@ func TestAMulticolContainerAtThePageTopTakesAKidAColumn(t *testing.T) {
 	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), 2, "and child 2 next")
 	port.AssertEq(t, bsize(frags, r), 2000, "the edge and the room's columns")
 }
+
+func TestAResumedParagraphWithNoRoomIsItsRemainingLines(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	oneParagraph(boxes, facts, model, brk, lines, heights, 4, 1, 1)
+	var r int32 = layLines(frags, links, results, boxes, kids, facts, model, flts, brk, lines, heights, lu.LuNone(), 2)
+	port.AssertEq(t, bsize(frags, r), 2048, "the two lines it has left")
+	port.AssertEq(t, fragment.FrIsComplete(frags, r), 1, "and it finishes")
+}
+
+func TestTheTokenOverlayIsUndone(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	pushMulticol(boxes, facts, model, kids, 2, 2560, 0)
+	port.AssertEq(t, blocklayout.BlTokOpen(tokens, boxes), 0, "it was empty")
+	port.AssertEq(t, port.CellsLen(tokens), 5, "three boxes, the room and the marker")
+	port.AssertEq(t, port.CellsAt(tokens, 3), lu.LuNone(), "no page room")
+	port.AssertEq(t, port.CellsAt(tokens, 4), -1, "and no box walked as a column")
+	var mark int32 = port.CellsLen(tokens)
+	blocklayout.BlTokSet(tokens, 1, 7)
+	blocklayout.BlTokSet(tokens, 1, 9)
+	port.AssertEq(t, blocklayout.BlTokenAt(tokens, 1), 9, "the last write wins")
+	blocklayout.BlTokUndo(tokens, mark)
+	port.AssertEq(t, blocklayout.BlTokenAt(tokens, 1), fragment.FrComplete(), "and every write is undone")
+	port.AssertEq(t, port.CellsLen(tokens), mark, "its pairs dropped")
+}

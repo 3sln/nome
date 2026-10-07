@@ -51,7 +51,8 @@
                                       bl-grid-forced-stop
                                       bm-set-grid-lines
                                       bm-set-multicol bl-mc-columns
-                                      bl-mc-width bl-content-inline]]
+                                      bl-mc-width bl-content-inline
+                                      bl-tok-open bl-tok-set bl-tok-undo]]
             [nome.boxtree :refer [bf-count bf-inner]]
             [nome.display :refer [ot-inline it-flow it-flow-root it-grid]]
             [nome.breaks :refer [bk-auto bk-page bk-avoid bk-avoid-column
@@ -1342,7 +1343,7 @@
 (defn ^I32 lay-deep [^:mut ^Cells frags ^:mut ^Cells links
                      ^:mut ^Cells results ^Cells boxes ^Cells kids
                      ^Cells facts ^Cells model ^:mut ^Cells flts ^Cells brk
-                     ^Cells lines ^Cells tokens ^Cells heights ^I32 room]
+                     ^Cells lines ^:mut ^Cells tokens ^Cells heights ^I32 room]
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)
         ^Cells cands (new-cells)]
@@ -2503,7 +2504,7 @@
 
 (defn ^I32 lay-grid [^:mut ^Cells frags ^:mut ^Cells links
                      ^:mut ^Cells results ^Cells boxes ^Cells kids
-                     ^Cells facts ^Cells model ^Cells tokens ^I32 room]
+                     ^Cells facts ^Cells model ^:mut ^Cells tokens ^I32 room]
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)
         ^Cells flts (new-cells)]
@@ -2775,7 +2776,7 @@
 
 (defn ^I32 lay-mc [^:mut ^Cells frags ^:mut ^Cells links
                    ^:mut ^Cells results ^Cells boxes ^Cells kids
-                   ^Cells facts ^Cells model ^Cells brk ^Cells tokens
+                   ^Cells facts ^Cells model ^Cells brk ^:mut ^Cells tokens
                    ^I32 room]
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)
@@ -2928,3 +2929,44 @@
       (assert-eq (fr-at frags r (ff-count)) 2 "one kid a column")
       (assert-eq (fr-at frags r (ff-break)) 2 "and child 2 next")
       (assert-eq (bsize frags r) 2000 "the edge and the room's columns"))))
+
+;; ------------------------------------------------ the token overlay (D1013)
+;;
+;; A RESUMED PARAGRAPH WITH NO ROOM IS THE LINES IT HAS LEFT. A multicol
+;; container's last column is laid out with no room and KEPT, so a paragraph
+;; carried into it from the column before cannot be the box model's every line:
+;; four lines resumed at the third are two lines tall, and it finishes. This is
+;; the law the "a resumed paragraph with no room asks the box model" mutation
+;; fails.
+(deftest test-a-resumed-paragraph-with-no-room-is-its-remaining-lines
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells brk (new-cells) ^Cells lines (new-cells)
+        ^Cells heights (new-cells)]
+    (one-paragraph boxes facts model brk lines heights 4 1 1)
+    (let [^I32 r (lay-lines frags links results boxes kids facts model flts
+                            brk lines heights (lu-none) 2)]
+      (assert-eq (bsize frags r) 2048 "the two lines it has left")
+      (assert-eq (fr-is-complete frags r) 1 "and it finishes"))))
+
+;; AND THE OVERLAY PUTS BACK WHAT IT WROTE. An empty arena is opened to a cell
+;; per box, no page room and no marker; two writes to one cell read the last,
+;; and undoing to the mark restores the cell and drops the pairs.
+(deftest test-the-token-overlay-is-undone
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells tokens (new-cells)]
+    (push-multicol boxes facts model kids 2 2560 0)
+    (assert-eq (bl-tok-open tokens boxes) 0 "it was empty")
+    (assert-eq (cells-len tokens) 5 "three boxes, the room and the marker")
+    (assert-eq (cells-at tokens 3) (lu-none) "no page room")
+    (assert-eq (cells-at tokens 4) -1 "and no box walked as a column")
+    (let [^I32 mark (cells-len tokens)]
+      (bl-tok-set tokens 1 7)
+      (bl-tok-set tokens 1 9)
+      (assert-eq (bl-token-at tokens 1) 9 "the last write wins")
+      (bl-tok-undo tokens mark)
+      (assert-eq (bl-token-at tokens 1) (fr-complete) "and every write is undone")
+      (assert-eq (cells-len tokens) mark "its pairs dropped"))))

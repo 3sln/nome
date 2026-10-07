@@ -3346,6 +3346,71 @@ public final class Blocklayout {
         brSet(results, frag, blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())), 0);
         return frag;
     }
+    public static int blMcWalking(nome.Port.Cells model, nome.Port.Cells tokens, nome.Port.Cells boxes, int box) {
+        // Whether `box`'s block walk is one COLUMN of its own multicol
+        // container: the overlay's marker cell, one past the page room,
+        // names it.
+        int at = Boxtree.bxCount(boxes) + 1;
+        if (at >= nome.Port.cellsLen(tokens)) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(tokens, at) != box) {
+            return 0;
+        }
+        return Multicol.muIsMulticol(bmAt(model, box, bmMcWidth()), bmAt(model, box, bmMcCount()));
+    }
+    public static int blWalkPick(int plain, int walked, int walking) {
+        // `plain` for an ordinary walk, `walked` for a column's.
+        if (walking == 1) {
+            return walked;
+        }
+        return plain;
+    }
+    public static int blWalkAvail(nome.Port.Cells model, nome.Port.Cells tokens, nome.Port.Cells boxes, int box, int isize) {
+        // The width a walk lays its children out at: the content box's,
+        // or for a column the column's, W.
+        int u = blContentAvail(model, box, isize);
+        if (blMcWalking(model, tokens, boxes, box) == 1) {
+            return blMcWidth(model, box, u);
+        }
+        return u;
+    }
+    public static int blTokOpen(nome.Port.Cells tokens, nome.Port.Cells boxes) {
+        // Make the arena long enough to overlay: a cell per box (`from
+        // the beginning`), the page room (none), the marker (none). Answers
+        // its length before, which `bl-tok-close` puts back.
+        int had = nome.Port.cellsLen(tokens);
+        int nb = Boxtree.bxCount(boxes);
+        while (nome.Port.cellsLen(tokens) < nb) {
+            nome.Port.cellsPush(tokens, Fragment.frComplete());
+        }
+        if (nome.Port.cellsLen(tokens) == nb) {
+            nome.Port.cellsPush(tokens, Lu.luNone());
+        }
+        if (nome.Port.cellsLen(tokens) == (nb + 1)) {
+            nome.Port.cellsPush(tokens, -1);
+        }
+        return had;
+    }
+    public static int blTokSet(nome.Port.Cells tokens, int at, int v) {
+        // Overlay one cell, its old value pushed past the end with it.
+        int old = nome.Port.cellsAt(tokens, at);
+        nome.Port.cellsPush(tokens, at);
+        nome.Port.cellsPush(tokens, old);
+        nome.Port.cellsSet(tokens, at, v);
+        return 0;
+    }
+    public static int blTokUndo(nome.Port.Cells tokens, int mark) {
+        // Undo every overlay write since `mark`, newest first.
+        while (nome.Port.cellsLen(tokens) > mark) {
+            int un = nome.Port.cellsLen(tokens);
+            int uat = nome.Port.cellsAt(tokens, un - 2);
+            int uold = nome.Port.cellsAt(tokens, un - 1);
+            nome.Port.cellsDrop(tokens, un - 2);
+            nome.Port.cellsSet(tokens, uat, uold);
+        }
+        return 0;
+    }
     public static int blMulticol(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir, int kind) {
         int isize = blInlineSize(model, box, avail, dir);
         int inner = blContentAvail(model, box, isize);
@@ -3678,12 +3743,15 @@ public final class Blocklayout {
             }
         }
         // AND A MULTICOL CONTAINER (P4.9 S2), a block container whose
-        // children are poured into columns -- dormant until a host writes
-        // `bm-set-multicol`. A box holding LINES directly is not taken:
-        // its paragraph does not split across columns yet.
+        // children are poured into columns. A box holding LINES directly
+        // is not taken: its own lines are not broken at the column width.
+        // AND NOT ONE `bl-multicol` IS WALKING AS A COLUMN (the overlay's
+        // marker, `bl-mc-walking`): that call is the block walk below.
         if (Multicol.muIsMulticol(bmAt(model, box, bmMcWidth()), bmAt(model, box, bmMcCount())) == 1) {
             if (blLineCount(lines, box) == 0) {
-                return blMulticol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, kind);
+                if (blMcWalking(model, tokens, boxes, box) == 0) {
+                    return blMulticol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, kind);
+                }
             }
         }
         // Lay `box` out against an available inline size, and answer its
@@ -3696,8 +3764,9 @@ public final class Blocklayout {
         // `results` grow with its SIZE, because they are the output.
         int isize = blInlineSize(model, box, avail, dir);
         int resumed = blResumed(tokens, box);
-        int topEdge = blEdgeStart(model, brk, box, resumed);
-        int kidroom = blCloneRoom(model, brk, box, room);
+        int walking = blMcWalking(model, tokens, boxes, box);
+        int topEdge = blWalkPick(blEdgeStart(model, brk, box, resumed), 0, walking);
+        int kidroom = blWalkPick(blCloneRoom(model, brk, box, room), room, walking);
         int ownStart = blMargin(bmAt(model, box, bmMarginBlockStart()));
         int ownEnd = blMargin(bmAt(model, box, bmMarginBlockEnd()));
         int mark = Strut.stCount(struts);
@@ -3731,7 +3800,7 @@ public final class Blocklayout {
         if (k > 0) {
             if (blLineCount(lines, box) == 0) {
                 if (pageroom != Lu.luNone()) {
-                    int pavail = blContentAvail(model, box, isize);
+                    int pavail = blWalkAvail(model, tokens, boxes, box, isize);
                     int pend = k;
                     int pj = 0;
                     if (pend > n) {
@@ -3794,7 +3863,7 @@ public final class Blocklayout {
                 k = n;
             } else if (Boxtree.bxAt(boxes, kid, Boxtree.bfOuter()) != Display.otInline()) {
                 if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
-                    int innerAvail = blContentAvail(model, box, isize);
+                    int innerAvail = blWalkAvail(model, tokens, boxes, box, isize);
                     int fmark = nome.Port.cellsLen(frags);
                     int rmark = nome.Port.cellsLen(results);
                     int lmark = nome.Port.cellsLen(links);
@@ -3993,7 +4062,7 @@ public final class Blocklayout {
                     }
                     prev = kid;
                 } else if (bmAt(model, kid, bmFloat()) != 0) {
-                    int favail = blContentAvail(model, box, isize);
+                    int favail = blWalkAvail(model, tokens, boxes, box, isize);
                     int ftop = content;
                     if (escaping == 0) {
                         ftop = Lu.luAdd(content, Strut.stValue(struts, inner));
@@ -4024,6 +4093,18 @@ public final class Blocklayout {
                 if (blResume(tokens, box) >= blLineCount(lines, box)) {
                     parafrom = blLineCount(lines, box);
                     paralines = 0;
+                }
+            }
+        }
+        if (blLineCount(lines, box) > 0) {
+            if (room == Lu.luNone()) {
+                int rstart = blResume(tokens, box);
+                int rtotal = blLineCount(lines, box);
+                if (rstart > 0) {
+                    if (rstart < rtotal) {
+                        parafrom = rstart;
+                        paralines = rtotal - rstart;
+                    }
                 }
             }
         }
@@ -4063,7 +4144,7 @@ public final class Blocklayout {
             }
         }
         int span = blFlush(links, kidbuf, kmark, frags, facts, box, isize);
-        int endEdge = blPendEdge(boxes, lines, tokens, box, blEdgeEnd(model, brk, box, stopped));
+        int endEdge = blWalkPick(blPendEdge(boxes, lines, tokens, box, blEdgeEnd(model, brk, box, stopped)), 0, walking);
         int rawSize = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines);
         int bsize = blContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ / 5);
         int through = Adjoin.ajThrough(boxes, kids, facts, box);
