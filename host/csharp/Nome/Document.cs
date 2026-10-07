@@ -1761,6 +1761,36 @@ public sealed class Document {
     /// logical-to-physical mapping is ASKED, not copied: `wm-physical` turns a
     /// logical term plus a mode into a side, because writing 6.4's table out here
     /// would be a fifth copy of a table kin owns.
+    /// <summary>`nome.exclusion`'s `shapes` arena (D1032); see the Go host's
+    /// `floatShapes`.</summary>
+    public nome.Port.Cells FloatShapes(nome.Engine e, nome.Port.Cells model) {
+        var outs = nome.Port.NewCells();
+        int n = BoxCount(e);
+        for (int b = 0; b < n; b++) {
+            int el = BoxAt(e, b, nome.Boxtree.BfEl());
+            if (el < 0 || nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmFloat()) == 0) continue;
+            string v = Value(el, "shape-outside").Trim();
+            if (v.Length == 0 || v == "none") continue;
+            string mv = Value(el, "shape-margin").Trim();
+            int margin;
+            if (mv.Contains("%")) {
+                int[] sp = LengthSplit(el, "shape-margin", mv);
+                margin = sp == null ? 0 : sp[1];
+            } else {
+                margin = LengthIn(el, "shape-margin", mv);
+            }
+            byte[] src = System.Text.Encoding.UTF8.GetBytes(v);
+            var toks = nome.Port.NewCells();
+            nome.Csstokens.CssTokenize(toks, src);
+            var ctx = nome.Port.NewCells();
+            nome.Cssvalues.CtxFill(ctx, FontSizeOf(WriterOf(el, "shape-outside")), Cfg.RootFontSize,
+                0, 0, 0, 0, Cfg.ViewportWidth, Cfg.ViewportHeight, 0);
+            nome.Exclusion.ExParseOutside(outs, nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), ctx, src, toks, b, margin);
+        }
+        return outs;
+    }
+
     public int LayoutFacts(nome.Engine e, nome.Port.Cells facts,
                            nome.Port.Cells model) {
         BoxTree(e);

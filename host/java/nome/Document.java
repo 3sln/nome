@@ -959,6 +959,35 @@ public final class Document {
      * turns a logical term plus a mode into a side, because writing §6.4's table
      * out here would be a fifth copy of a table kin owns.
      */
+    /** `nome.exclusion`'s `shapes` arena (D1032); see the Go host's `floatShapes`. */
+    nome.Port.Cells floatShapes(nome.Engine e, nome.Port.Cells model) {
+        nome.Port.Cells out = nome.Port.newCells();
+        int n = boxCount(e);
+        for (int b = 0; b < n; b++) {
+            int el = boxAt(e, b, nome.Boxtree.bfEl());
+            if (el < 0 || nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmFloat()) == 0) continue;
+            String v = value(el, "shape-outside").trim();
+            if (v.isEmpty() || v.equals("none")) continue;
+            String mv = value(el, "shape-margin").trim();
+            int margin;
+            if (mv.contains("%")) {
+                int[] sp = lengthSplit(el, "shape-margin", mv);
+                margin = sp == null ? 0 : sp[1];
+            } else {
+                margin = lengthIn(el, "shape-margin", mv);
+            }
+            byte[] src = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            nome.Port.Cells toks = nome.Port.newCells();
+            nome.Csstokens.cssTokenize(toks, src);
+            nome.Port.Cells ctx = nome.Port.newCells();
+            nome.Cssvalues.ctxFill(ctx, fontSizeOf(writerOf(el, "shape-outside")), cfg.rootFontSize,
+                0, 0, 0, 0, cfg.viewportWidth, cfg.viewportHeight, 0);
+            nome.Exclusion.exParseOutside(out, nome.Port.newCells(), nome.Port.newCells(),
+                nome.Port.newCells(), ctx, src, toks, b, margin);
+        }
+        return out;
+    }
+
     public int layoutFacts(nome.Engine e, nome.Port.Cells facts,
                            nome.Port.Cells model) {
         boxTree(e);

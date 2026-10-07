@@ -67,6 +67,7 @@ use crate::nome::fontmatch;
 use crate::nome::fontpick;
 use crate::nome::pdfwrite;
 use crate::nome::cssvalues;
+use crate::nome::exclusion;
 use crate::nome::custom;
 use crate::nome::docurl;
 use crate::nome::dom;
@@ -2483,6 +2484,8 @@ impl Engine {
         let mut facts = port::Cells::new();
         let mut model = port::Cells::new();
         d.layout_facts(self, &mut facts, &mut model);
+        // EACH FLOAT'S `shape-outside` (D1032); see the Go host's `Project`.
+        let mut shapes = d.float_shapes(self, &mut model);
         let root_box = d.box_tree(self);
         let (mut boxes, mut kids, _) = d.boxes.take().unwrap();
 
@@ -2624,7 +2627,7 @@ impl Engine {
                                    &mut rwindows);
             round::rd_para_bands(&mut frags, &mut rplaced, &mut boxes, &mut kids,
                                  &mut facts, &mut model, &mut lines, &mut rwindows,
-                                 &mut port::Cells::new(), &mut bands);
+                                 &mut shapes, &mut bands);
             round::rd_push_band_digests(&mut bands, boxtree::bx_count(&mut boxes),
                                         &mut state);
             if width == 0 {
@@ -5918,6 +5921,41 @@ impl Document {
     /// `wm_physical` is asked which side a logical term names in this box's mode.
     /// A host that wrote §6.4's table out would be a fifth copy of a table kin
     /// owns, which is what D593 removed from `bb logical`.
+    /// `nome.exclusion`'s `shapes` arena (D1032); see the Go host's
+    /// `floatShapes`.
+    pub fn float_shapes(&mut self, e: &Engine, model: &mut port::Cells) -> port::Cells {
+        let mut out = port::Cells::new();
+        let n = self.box_count(e);
+        for b in 0..n {
+            let el = self.box_at(e, b, boxtree::bf_el());
+            if el < 0 || blocklayout::bm_at(model, b, blocklayout::bm_float()) == 0 {
+                continue;
+            }
+            let v = self.value(el, "shape-outside").trim().to_string();
+            if v.is_empty() || v == "none" {
+                continue;
+            }
+            let mv = self.value(el, "shape-margin").trim().to_string();
+            let margin = if mv.contains('%') {
+                self.length_split(el, "shape-margin", &mv).map(|(_, add)| add).unwrap_or(0)
+            } else {
+                self.length_in(el, "shape-margin", &mv)
+            };
+            let src = v.as_bytes().to_vec();
+            let mut toks = port::Cells::new();
+            csstokens::css_tokenize(&mut toks, &src);
+            let at = self.writer_of(el, "shape-outside");
+            let em = self.font_size_of(at);
+            let mut ctx = port::Cells::new();
+            cssvalues::ctx_fill(&mut ctx, em, self.cfg.root_font_size, 0, 0, 0, 0,
+                                self.cfg.viewport_width, self.cfg.viewport_height, 0);
+            exclusion::ex_parse_outside(&mut out, &mut port::Cells::new(),
+                                        &mut port::Cells::new(), &mut port::Cells::new(),
+                                        &mut ctx, &src, &mut toks, b, margin);
+        }
+        out
+    }
+
     pub fn layout_facts(&mut self, e: &Engine, facts: &mut port::Cells,
                         model: &mut port::Cells) -> i32 {
         self.box_tree(e);

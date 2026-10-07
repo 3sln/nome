@@ -438,6 +438,8 @@ public final class Engine {
         nome.Port.Cells facts = nome.Port.newCells();
         nome.Port.Cells model = nome.Port.newCells();
         d.layoutFacts(this, facts, model);
+        // EACH FLOAT'S `shape-outside` (D1032); see the Go host's `Project`.
+        nome.Port.Cells shapes = d.floatShapes(this, model);
         int rootBox = d.boxTree(this);
 
         nome.Port.Cells frags = nome.Port.newCells();
@@ -544,7 +546,7 @@ public final class Engine {
             nome.Round.rdLineWindows(frags, rplaced, lines, heights, model, brk,
                 nome.Port.newCells(), rwindows);
             nome.Round.rdParaBands(frags, rplaced, d.boxesArena(), d.boxKidsArena(),
-                facts, model, lines, rwindows, nome.Port.newCells(), bands);
+                facts, model, lines, rwindows, shapes, bands);
             nome.Round.rdPushBandDigests(bands, nome.Boxtree.bxCount(d.boxesArena()),
                 state);
             if (width == 0) {
