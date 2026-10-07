@@ -918,6 +918,33 @@ public static class Para {
         }
         return 1;
     }
+    internal static int PaFillRemoved(nome.Port.Cells levels, nome.Port.Cells text, int from, int to) {
+        int prev = -1;
+        int first = -1;
+        int j = from;
+        while (j < to) {
+            if (Bidi.BcRemovedByX9(Bidi.BcClass(nome.Port.CellsAt(text, j))) == 1) {
+                if (prev >= 0) {
+                    nome.Port.CellsSet(levels, j, prev);
+                }
+            } else {
+                prev = nome.Port.CellsAt(levels, j);
+                if (first < 0) {
+                    first = j;
+                }
+            }
+            j += 1;
+        }
+        if (first > from) {
+            int lead = nome.Port.CellsAt(levels, first);
+            int m = from;
+            while (m < first) {
+                nome.Port.CellsSet(levels, m, lead);
+                m += 1;
+            }
+        }
+        return 0;
+    }
     public static int PaBidiLevels(nome.Port.Cells text, int paraLevel, int plaintext, int forced, nome.Port.Cells free, nome.Port.Cells levels, nome.Port.Cells types, nome.Port.Cells ranges, nome.Port.Cells sub, nome.Port.Cells cps, nome.Port.Cells original, nome.Port.Cells @explicit, nome.Port.Cells stack, nome.Port.Cells seq, nome.Port.Cells pairs) {
         // Each character's resolved embedding level onto `levels`, one cell
         // a character of `text`. `para-level` is 0 or 1; `plaintext` and
@@ -981,6 +1008,7 @@ public static class Para {
                 nome.Port.CellsSet(levels, j, nome.Port.CellsAt(sub, j - from));
                 j += 1;
             }
+            PaFillRemoved(levels, text, from, to);
             k += 1;
         }
         return count;

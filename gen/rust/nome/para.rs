@@ -933,6 +933,33 @@ pub(crate) fn pa_forces(forced: i32, free: &mut crate::port::Cells, i: i32) -> i
     }
     return 1;
 }
+pub(crate) fn pa_fill_removed(mut levels: &mut crate::port::Cells, text: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    let mut prev: i32 = -1;
+    let mut first: i32 = -1;
+    let mut j: i32 = from;
+    while j < to {
+        if bc_removed_by_x9(bc_class(crate::port::cells_at(text, j))) == 1 {
+            if prev >= 0 {
+                crate::port::cells_set(levels, j, prev);
+            }
+        } else {
+            prev = crate::port::cells_at(levels, j);
+            if first < 0 {
+                first = j;
+            }
+        }
+        j += 1;
+    }
+    if first > from {
+        let lead: i32 = crate::port::cells_at(levels, first);
+        let mut m: i32 = from;
+        while m < first {
+            crate::port::cells_set(levels, m, lead);
+            m += 1;
+        }
+    }
+    return 0;
+}
 pub fn pa_bidi_levels(text: &mut crate::port::Cells, para_level: i32, plaintext: i32, forced: i32, free: &mut crate::port::Cells, mut levels: &mut crate::port::Cells, mut types: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut sub: &mut crate::port::Cells, mut cps: &mut crate::port::Cells, mut original: &mut crate::port::Cells, mut explicit: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut seq: &mut crate::port::Cells, mut pairs: &mut crate::port::Cells) -> i32 {
     // Each character's resolved embedding level onto `levels`, one cell
     // a character of `text`. `para-level` is 0 or 1; `plaintext` and
@@ -996,6 +1023,7 @@ pub fn pa_bidi_levels(text: &mut crate::port::Cells, para_level: i32, plaintext:
             crate::port::cells_set(levels, j, crate::port::cells_at(sub, j - from));
             j += 1;
         }
+        pa_fill_removed(levels, text, from, to);
         k += 1;
     }
     return count;

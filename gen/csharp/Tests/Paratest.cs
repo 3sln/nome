@@ -1561,6 +1561,25 @@ public static class Paratest {
         nome.Port.AssertEq(nome.Port.CellsAt(run, 7), 20, "two advances along");
     }
     [Xunit.Fact]
+    public static void TestARemovedCharacterTakesItsNeighboursLevel() {
+        // A joiner is BN, removed by X9: it takes the resolved level of
+        // the character before it, else after, so it never splits a run.
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells levels = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 1576);
+        nome.Port.CellsPush(text, 8205);
+        BidiLevels(text, 0, 0, 0, levels);
+        nome.Port.AssertEq(nome.Port.CellsAt(levels, 0), 1, "beh at level one");
+        nome.Port.AssertEq(nome.Port.CellsAt(levels, 1), 1, "the joiner after it too");
+        nome.Port.CellsDrop(text, 0);
+        nome.Port.CellsPush(text, 8205);
+        nome.Port.CellsPush(text, 1576);
+        nome.Port.CellsPush(text, 97);
+        BidiLevels(text, 0, 0, 0, levels);
+        nome.Port.AssertEq(nome.Port.CellsAt(levels, 0), 1, "a leading joiner takes the beh's level");
+        nome.Port.AssertEq(nome.Port.CellsAt(levels, 2), 0, "and a stays at nought");
+    }
+    [Xunit.Fact]
     public static void TestLeftToRightTextAtLevelTwoKeepsItsOrder() {
         nome.Port.Cells text = nome.Port.NewCells();
         nome.Port.Cells buf = nome.Port.NewCells();

@@ -1749,6 +1749,20 @@
     (assert-eq (cells-at run 6) 1488 "alef drawn last")
     (assert-eq (cells-at run 7) 20 "two advances along")))
 
+(deftest test-a-removed-character-takes-its-neighbours-level
+  (comment "A joiner is BN, removed by X9: it takes the resolved level of")
+  (comment "the character before it, else after, so it never splits a run.")
+  (let [^Cells text (new-cells) ^Cells levels (new-cells)]
+    (cells-push text 1576) (cells-push text 8205)
+    (bidi-levels text 0 0 0 levels)
+    (assert-eq (cells-at levels 0) 1 "beh at level one")
+    (assert-eq (cells-at levels 1) 1 "the joiner after it too")
+    (cells-drop text 0)
+    (cells-push text 8205) (cells-push text 1576) (cells-push text 97)
+    (bidi-levels text 0 0 0 levels)
+    (assert-eq (cells-at levels 0) 1 "a leading joiner takes the beh's level")
+    (assert-eq (cells-at levels 2) 0 "and a stays at nought")))
+
 (deftest test-left-to-right-text-at-level-two-keeps-its-order
   (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells out (new-cells)
         ^Cells levels (new-cells) ^Cells gl (new-cells) ^Cells vis (new-cells)]

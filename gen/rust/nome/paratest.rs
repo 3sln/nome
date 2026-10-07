@@ -1574,6 +1574,25 @@ fn test_a_right_to_left_word_is_drawn_backwards() {
     crate::port::assert_eq(crate::port::cells_at(run, 7), 20, "two advances along");
 }
 #[test]
+fn test_a_removed_character_takes_its_neighbours_level() {
+    // A joiner is BN, removed by X9: it takes the resolved level of
+    // the character before it, else after, so it never splits a run.
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let levels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 1576);
+    crate::port::cells_push(text, 8205);
+    bidi_levels(text, 0, 0, 0, levels);
+    crate::port::assert_eq(crate::port::cells_at(levels, 0), 1, "beh at level one");
+    crate::port::assert_eq(crate::port::cells_at(levels, 1), 1, "the joiner after it too");
+    crate::port::cells_drop(text, 0);
+    crate::port::cells_push(text, 8205);
+    crate::port::cells_push(text, 1576);
+    crate::port::cells_push(text, 97);
+    bidi_levels(text, 0, 0, 0, levels);
+    crate::port::assert_eq(crate::port::cells_at(levels, 0), 1, "a leading joiner takes the beh's level");
+    crate::port::assert_eq(crate::port::cells_at(levels, 2), 0, "and a stays at nought");
+}
+#[test]
 fn test_left_to_right_text_at_level_two_keeps_its_order() {
     let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();

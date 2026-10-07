@@ -978,6 +978,34 @@ func paForces(forced int32, free *port.Cells, i int32) int32 {
 	return 1
 }
 
+func paFillRemoved(levels *port.Cells, text *port.Cells, from int32, to int32) int32 {
+	var prev int32 = -1
+	var first int32 = -1
+	var j int32 = from
+	for j < to {
+		if bidi.BcRemovedByX9(bidi.BcClass(port.CellsAt(text, j))) == 1 {
+			if prev >= 0 {
+				port.CellsSet(levels, j, prev)
+			}
+		} else {
+			prev = port.CellsAt(levels, j)
+			if first < 0 {
+				first = j
+			}
+		}
+		j += 1
+	}
+	if first > from {
+		var lead int32 = port.CellsAt(levels, first)
+		var m int32 = from
+		for m < first {
+			port.CellsSet(levels, m, lead)
+			m += 1
+		}
+	}
+	return 0
+}
+
 func PaBidiLevels(text *port.Cells, paraLevel int32, plaintext int32, forced int32, free *port.Cells, levels *port.Cells, types *port.Cells, ranges *port.Cells, sub *port.Cells, cps *port.Cells, original *port.Cells, explicit *port.Cells, stack *port.Cells, seq *port.Cells, pairs *port.Cells) int32 {
 	// Each character's resolved embedding level onto `levels`, one cell
 	// a character of `text`. `para-level` is 0 or 1; `plaintext` and
@@ -1041,6 +1069,7 @@ func PaBidiLevels(text *port.Cells, paraLevel int32, plaintext int32, forced int
 			port.CellsSet(levels, j, port.CellsAt(sub, j-from))
 			j += 1
 		}
+		paFillRemoved(levels, text, from, to)
 		k += 1
 	}
 	return count

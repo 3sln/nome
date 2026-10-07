@@ -7532,6 +7532,22 @@ func main() {
 			// drawn.
 			check("script: a zero-width joiner after a beh makes it initial",
 				arGlyphs(`direction:rtl`, "\u0628\u200d"), "214@63 14@0")
+			// AND IN A LEFT-TO-RIGHT PARAGRAPH TOO: the joiner is BN, removed
+			// by X9, so its level is the implementation's to assign (UAX #9
+			// 5.2) -- nome gives a removed character the resolved level of
+			// the one before it (else after), so it no longer resolves to
+			// nought, splits the run and leaves the beh isolated. Was
+			// `214@840 10@0`.
+			check("script: a zero-width joiner joins in a left-to-right paragraph",
+				arGlyphs(``, "\u0628\u200d"), "214@63 14@0")
+			// A ZERO-WIDTH NON-JOINER BREAKS THE JOIN, in either direction:
+			// two isolated behs, the second (logical) one leftmost.
+			check("script: a zero-width non-joiner leaves both behs isolated",
+				arGlyphs(``, "\u0628\u200c\u0628"),
+				"214@840 10@0 214@2874 10@2034")
+			check("script: a zero-width non-joiner breaks the join right to left",
+				arGlyphs(`direction:rtl`, "\u0628\u200c\u0628"),
+				"214@840 10@0 214@2874 10@2034")
 			// LAM-ALEF: `rlig` substitutes both (6, 63; without `rlig` they
 			// are 5 and 62). Was `4@0 58@487`.
 			check("script: lam-alef takes its required ligature forms",

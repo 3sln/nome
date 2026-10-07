@@ -1595,6 +1595,25 @@ func TestARightToLeftWordIsDrawnBackwards(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(run, 7), 20, "two advances along")
 }
 
+func TestARemovedCharacterTakesItsNeighboursLevel(t *testing.T) {
+	// A joiner is BN, removed by X9: it takes the resolved level of
+	// the character before it, else after, so it never splits a run.
+	var text *port.Cells = port.NewCells()
+	var levels *port.Cells = port.NewCells()
+	port.CellsPush(text, 1576)
+	port.CellsPush(text, 8205)
+	bidiLevels(text, 0, 0, 0, levels)
+	port.AssertEq(t, port.CellsAt(levels, 0), 1, "beh at level one")
+	port.AssertEq(t, port.CellsAt(levels, 1), 1, "the joiner after it too")
+	port.CellsDrop(text, 0)
+	port.CellsPush(text, 8205)
+	port.CellsPush(text, 1576)
+	port.CellsPush(text, 97)
+	bidiLevels(text, 0, 0, 0, levels)
+	port.AssertEq(t, port.CellsAt(levels, 0), 1, "a leading joiner takes the beh's level")
+	port.AssertEq(t, port.CellsAt(levels, 2), 0, "and a stays at nought")
+}
+
 func TestLeftToRightTextAtLevelTwoKeepsItsOrder(t *testing.T) {
 	var text *port.Cells = port.NewCells()
 	var buf *port.Cells = port.NewCells()

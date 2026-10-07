@@ -55,7 +55,7 @@
             [nome.floats :refer [fl-band-width fl-band-start]]
             [nome.bidi :refer [bc-class bc-b bc-bn bc-l bc-r bd-paragraphs
                                bd-para-start bd-para-end bd-paragraph-level
-                               bd-resolve bd-reorder]]
+                               bd-resolve bd-reorder bc-removed-by-x9]]
             [nome.linebreak :refer [lb-tailor lb-wb-break-word]]
             [nome.blocklayout :refer [bm-at bm-inline-size bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
@@ -996,6 +996,39 @@
     (return 0))
   (return 1))
 
+;; THE LEVEL OF A CHARACTER X9 REMOVED is the implementation's to assign
+;; (UAX #9 5.2, "Retaining BNs and Explicit Formatting Characters"):
+;; `bd-resolve` keeps the conformance files' answer, the EXPLICIT level of the
+;; character before it, which W/N/I never raise. Read by the shaper's run
+;; split, that answer cut `ب` + ZWJ in a left-to-right paragraph into a
+;; level-one beh and a level-nought joiner, so the joiner never reached the
+;; Arabic shaper and the beh stayed isolated. Here a removed character takes
+;; the RESOLVED level of the nearest one before it in its own UAX #9
+;; paragraph that was not removed -- or, with none before, the nearest after
+;; -- so a joiner, a non-joiner or any other BN rides inside its neighbour's
+;; run and never splits one.
+
+(defn ^I32 pa-fill-removed [^:mut ^Cells levels ^Cells text ^I32 from
+                            ^I32 to]
+  (let [^:mut ^I32 prev -1
+        ^:mut ^I32 first -1
+        ^:mut ^I32 j from]
+    (while (< j to)
+      (do (if (== (bc-removed-by-x9 (bc-class (cells-at text j))) 1)
+            (if (>= prev 0)
+              (cells-set levels j prev))
+            (do (set prev (cells-at levels j))
+                (if (< first 0)
+                  (set first j))))
+          (set j (+ j 1))))
+    (if (> first from)
+      (let [^I32 lead (cells-at levels first)
+            ^:mut ^I32 m from]
+        (while (< m first)
+          (do (cells-set levels m lead)
+              (set m (+ m 1))))))
+    (return 0)))
+
 (defn ^:pub ^I32 pa-bidi-levels [^Cells text ^I32 para-level ^I32 plaintext
                                  ^I32 forced ^Cells free ^:mut ^Cells levels
                                  ^:mut ^Cells types ^:mut ^Cells ranges
@@ -1055,6 +1088,7 @@
         (while (< j to)
           (do (cells-set levels j (cells-at sub (- j from)))
               (set j (+ j 1))))
+        (pa-fill-removed levels text from to)
         (set k (+ k 1))))
     (return count)))
 
