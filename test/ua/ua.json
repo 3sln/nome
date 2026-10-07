@@ -119,6 +119,24 @@
       "html": "<article headingoffset=x><h1>a</h1></article><article headingoffset><h2>b</h2></article>",
       "prop": "font-size",
       "want": "html=medium head=medium style=medium body=medium article=medium h1=2.00em article=medium h2=1.50em"
+    },
+    {
+      "name": "dir=ltr/rtl sets direction (D1024), ascii-case-insensitively",
+      "html": "<p dir=rtl>x</p><p dir=RTL>y</p><p dir=ltr>z</p><p>w</p>",
+      "prop": "direction",
+      "want": "html=ltr head=ltr style=ltr body=ltr p=rtl p=rtl p=ltr p=ltr"
+    },
+    {
+      "name": "dir=auto sets unicode-bidi:plaintext, overriding the plain isolate (D1024)",
+      "html": "<p dir=auto>x</p><p>y</p>",
+      "prop": "unicode-bidi",
+      "want": "html=normal head=normal style=normal body=normal p=plaintext p=isolate"
+    },
+    {
+      "name": "and dir=auto alone does not set direction, which :dir() still would",
+      "html": "<p dir=auto>x</p>",
+      "prop": "direction",
+      "want": "html=ltr head=ltr style=ltr body=ltr p=ltr"
     }
   ],
   "unparsed": [

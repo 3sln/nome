@@ -6977,29 +6977,36 @@ impl Document {
                                                           &mut owner, tb, i, x0 + off,
                                                           y0 + top + above + cum[i as usize], stretch,
                                                           &mut vis[i as usize], &mut run);
-                        // AND WHERE A LINK'S TEXT IS (D956); the Go host has the rest.
-                        if link >= 0
-                            && para::pa_run_extent_v(&mut cps, &mut buf, &mut out, &mut owner,
-                                                   tb, i, x0 + off, stretch, &mut vis[i as usize],
-                                                   &mut lext) == 1
-                        {
+                        // AND WHERE A LINK'S TEXT IS (D956); the Go host has the
+                        // rest. ONE RECTANGLE A VISUAL PIECE (bidi S5), not one
+                        // across whatever a reorder put between two of its own.
+                        if link >= 0 {
+                            let np = para::pa_run_pieces_v(&mut cps, &mut buf, &mut out,
+                                                           &mut owner, tb, i, x0 + off, stretch,
+                                                           &mut vis[i as usize], &mut lext);
                             let asc = para::pa_metric_at(&mut lmetrics, tb, 0);
                             let desc = para::pa_metric_at(&mut lmetrics, tb, 1);
-                            let (lo, hi) = (port::cells_at(&lext, 0), port::cells_at(&lext, 1));
-                            for v in [link, b, lo, y0 + top + above + cum[i as usize] - asc,
-                                     hi - lo, asc + desc] {
-                                port::cells_push(&mut self.link_rows, v);
+                            for pi in 0..np {
+                                let (lo, hi) = (port::cells_at(&lext, pi * 2),
+                                               port::cells_at(&lext, pi * 2 + 1));
+                                for v in [link, b, lo, y0 + top + above + cum[i as usize] - asc,
+                                         hi - lo, asc + desc] {
+                                    port::cells_push(&mut self.link_rows, v);
+                                }
                             }
                         }
-                        if !decs.is_empty()
-                            && para::pa_run_extent_v(&mut cps, &mut buf, &mut out, &mut owner,
-                                                   tb, i, x0 + off, stretch, &mut vis[i as usize],
-                                                   &mut ext) == 1
-                        {
-                            let (lo, hi) = (port::cells_at(&ext, 0), port::cells_at(&ext, 1));
-                            for dec in &decs {
-                                push_strokes(&mut strokes, dec, &dface, dupem, tsize, lo, hi,
-                                             y0 + top + above + cum[i as usize]);
+                        // AND A DECORATION'S STROKE, the same reason.
+                        if !decs.is_empty() {
+                            let np = para::pa_run_pieces_v(&mut cps, &mut buf, &mut out,
+                                                           &mut owner, tb, i, x0 + off, stretch,
+                                                           &mut vis[i as usize], &mut ext);
+                            for pi in 0..np {
+                                let (lo, hi) = (port::cells_at(&ext, pi * 2),
+                                               port::cells_at(&ext, pi * 2 + 1));
+                                for dec in &decs {
+                                    push_strokes(&mut strokes, dec, &dface, dupem, tsize, lo, hi,
+                                                 y0 + top + above + cum[i as usize]);
+                                }
                             }
                         }
                         // THE HYPHEN IS THE LAST CHARACTER'S BOX'S (D894).

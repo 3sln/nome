@@ -180,7 +180,37 @@ def main():
     # spec has to stand alone. One sheet needs it once. Keeping all nineteen
     # would report eighteen dropped at-rules that the spec never wrote.
     body = "\n".join(l for l in "\n".join(taken).splitlines() if l.strip() != NS)
-    css = NS + "\n" + body.strip() + "\n"
+
+    # DIR_SUPPLEMENT is the one piece of this sheet NOT extracted from the
+    # spec: 15.3.5's own rules for the `dir` attribute --
+    #   [dir]:dir(ltr), bdi:dir(ltr), input[type=tel i]:dir(ltr) { direction: ltr; }
+    #   [dir]:dir(rtl), bdi:dir(rtl) { direction: rtl; }
+    # -- use `:dir()`, which nome does not parse (nome computes no element's
+    # directionality; see `test/ua/ua.json`'s `unparsed` entries for both,
+    # kept there on purpose), so the whole rule is invalid and `direction`
+    # never moves for a `dir` attribute at all -- `<p dir=rtl>` stays `ltr`.
+    # What IS expressible without `:dir()` is the literal attribute value:
+    # an explicit `dir=ltr`/`dir=rtl` sets `direction` exactly the way
+    # `:dir(ltr)`/`:dir(rtl)` would have resolved for THAT explicit value.
+    # (An auto-detected or inherited `bdi`/`input[type=tel]` direction is
+    # not covered -- that needs the directionality algorithm `:dir()`
+    # itself is parked on.) `dir=auto` has no literal value to copy, so it
+    # takes HTML's own documented approximation instead: the directionality
+    # algorithm's strong-character scan (UAX #9 P2/P3) is exactly what
+    # `unicode-bidi: plaintext` already runs per paragraph (D1020/D1022),
+    # so mapping `auto` to it reproduces the auto-detected TEXT order. It
+    # does not set `direction` itself, so block-level placement (float
+    # side, `af-dir`, D1007) still defaults to `ltr` for a `dir=auto`
+    # element carrying no OTHER literal `dir`. Appended last, so a tie in
+    # specificity against the isolate rule above (`[dir=auto i]` is in
+    # both) goes to this one, which is what makes `plaintext` win over the
+    # bare `isolate` for an auto element.
+    DIR_SUPPLEMENT = (
+        "[dir=ltr i] { direction: ltr; }\n"
+        "[dir=rtl i] { direction: rtl; }\n"
+        "[dir=auto i] { unicode-bidi: plaintext; }\n"
+    )
+    css = NS + "\n" + body.strip() + "\n" + DIR_SUPPLEMENT
 
     qbody = "\n".join(l for l in "\n".join(quirks).splitlines()
                       if l.strip() != NS)
@@ -220,6 +250,12 @@ def main():
 ;; invalidates its rule and a property nome does not know is dropped, both by
 ;; the rules CSS already states for a sheet from anywhere. `bb ua` counts
 ;; what survives, so the gap is a number and not a belief.
+;;
+;; The sheet's last three rules are the one exception: not extracted, but a
+;; nome-authored supplement for the `dir` attribute, appended because the
+;; spec's own rules for it use `:dir()`, which nome does not parse (see
+;; `uasheet.py`'s `DIR_SUPPLEMENT` for why, and `test/ua/ua.json`'s
+;; `unparsed` entries for the two rules it replaces).
 (ns nome.uasheet
   (:require [nome.lang :refer [I32]]
             [kin.lang :refer [defdata]]))

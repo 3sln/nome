@@ -1878,22 +1878,33 @@ public final class Document {
                         int stretch = nome.Para.paLineStretch(cps, out, i, ta[0], bandAvail[i], indent);
                         int ng = nome.Para.paRunOfV(cps, buf, out, owner, tb, i, lx, ly, stretch,
                             vis[i], run);
-                        // AND WHERE A LINK'S TEXT IS (D956); the Go host has the rest.
+                        // AND WHERE A LINK'S TEXT IS (D956); the Go host has the
+                        // rest. ONE RECTANGLE A VISUAL PIECE (bidi S5), not one
+                        // across whatever a reorder put between two of its own.
                         int link = linkOf(tel, el);
-                        if (link >= 0 && nome.Para.paRunExtentV(cps, buf, out, owner, tb, i, lx,
-                                stretch, vis[i], lext) == 1) {
+                        if (link >= 0) {
+                            int np = nome.Para.paRunPiecesV(cps, buf, out, owner, tb, i, lx,
+                                stretch, vis[i], lext);
                             int asc = nome.Para.paMetricAt(lmetrics, tb, 0);
                             int desc = nome.Para.paMetricAt(lmetrics, tb, 1);
-                            int lo = nome.Port.cellsAt(lext, 0), hi = nome.Port.cellsAt(lext, 1);
-                            for (int v : new int[] {link, b, lo, ly - asc, hi - lo, asc + desc}) {
-                                nome.Port.cellsPush(linkRows, v);
+                            for (int pi = 0; pi < np; pi++) {
+                                int lo = nome.Port.cellsAt(lext, pi * 2),
+                                    hi = nome.Port.cellsAt(lext, pi * 2 + 1);
+                                for (int v : new int[] {link, b, lo, ly - asc, hi - lo, asc + desc}) {
+                                    nome.Port.cellsPush(linkRows, v);
+                                }
                             }
                         }
-                        if (!decs.isEmpty() && nome.Para.paRunExtentV(cps, buf, out, owner, tb, i, lx,
-                                stretch, vis[i], ext) == 1) {
-                            for (int[] dec : decs) {
-                                pushStrokes(strokes, dec, dface, dupem, tsize,
-                                    nome.Port.cellsAt(ext, 0), nome.Port.cellsAt(ext, 1), ly);
+                        // AND A DECORATION'S STROKE, the same reason.
+                        if (!decs.isEmpty()) {
+                            int np = nome.Para.paRunPiecesV(cps, buf, out, owner, tb, i, lx,
+                                stretch, vis[i], ext);
+                            for (int pi = 0; pi < np; pi++) {
+                                int lo = nome.Port.cellsAt(ext, pi * 2),
+                                    hi = nome.Port.cellsAt(ext, pi * 2 + 1);
+                                for (int[] dec : decs) {
+                                    pushStrokes(strokes, dec, dface, dupem, tsize, lo, hi, ly);
+                                }
                             }
                         }
                         // THE HYPHEN IS THE LAST CHARACTER'S BOX'S (D894).

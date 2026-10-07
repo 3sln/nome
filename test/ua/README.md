@@ -6,7 +6,7 @@ renders, `<div>` is inline, `<li>` is not a list item, and the box tree is
 one long run of text. Every other gap in this engine makes an answer worse;
 this one made it meaningless, which is why the roadmap put it first in P3.
 
-`bb ua` exits non-zero on any failure. 22 cases and 10 accounted deferrals.
+`bb ua` exits non-zero on any failure. 25 cases and 10 accounted deferrals.
 
 ## Where the sheet comes from
 
@@ -35,6 +35,17 @@ belong in a sheet every document gets — the section holds six kinds of CSS:
 | `select` | 6 | scoped to `<select>`'s user-agent shadow tree, and conditional on an appearance mode |
 | `shadow` | 1 | `<details>`'s user-agent shadow tree |
 | `encoding` | 1 | **taken**, on `Config.Encoding` — see below |
+
+And a seventh kind that is not a spec block at all: three rules appended to
+the `ua` sheet, written by hand in `uasheet.py` rather than extracted. 15.3.5's
+own `dir`-attribute rules use `:dir()`, which nome does not parse (still on
+the `unparsed` list below), so the whole rule is invalid and `direction`
+never moves for a `dir` attribute — `<p dir=rtl>` stayed `ltr`. The
+supplement reads the literal attribute VALUE instead: `[dir=ltr i]`/
+`[dir=rtl i]` set `direction` directly, and `[dir=auto i]` sets
+`unicode-bidi: plaintext` (HTML's own documented approximation — the P2/P3
+strong-character scan `plaintext` already runs per paragraph, D1020/D1022,
+IS the directionality algorithm `:dir()` itself would otherwise run). D1024.
 
 Each deferral has a cause readable off the code:
 
@@ -92,8 +103,10 @@ would report eighteen dropped at-rules the spec never wrote.
 
 **The shape**, printed every run: the sheet's size, its rule and declaration
 counts, and how many of its style rules carry a selector nome could not
-compile. 10086 bytes, 122 rules, 119 of them style rules, 10 unparsed, 182
-declarations.
+compile. 10312 bytes, 131 rules, 128 of them style rules, 10 unparsed, 191
+declarations -- the last 3 style rules and 3 declarations are nome's own
+supplement for the `dir` attribute (see "Which blocks, and why not the
+others", below), not from the spec's own blocks.
 
 A style rule nome could not compile a selector for has `rf-sel` of -1 and
 `cc-collect` skips it, which is what CSS says to do with a rule anywhere — an

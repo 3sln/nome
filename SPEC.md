@@ -812,7 +812,11 @@ This stage owns:
   `Bidi_Mirroring_Glyph` for every one of them); other mirrored characters
   wait on `BidiMirroring.txt`. Justification numbers a line's separators, and
   a box's extent and an atomic inline's place are measured, in VISUAL order;
-  a stretched line is as wide as it is stretched to, from either edge.
+  a stretched line is as wide as it is stretched to, from either edge. A
+  reorder can put a character that is not a box's own between two that are,
+  in visual order, without moving it out of the box's own logical run -- so a
+  text decoration's stroke and a link's rectangle are drawn once PER
+  VISUALLY CONTIGUOUS PIECE of the box's glyphs, not once across the gap.
 
   **Normalization comes first and it is not optional.** HarfBuzz normalizes a
   buffer before it applies a single lookup, so `e` followed by U+0301 shapes as

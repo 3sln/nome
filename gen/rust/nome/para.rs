@@ -1583,12 +1583,111 @@ pub fn pa_run_extent_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cel
     // Box `who`'s extent on one line, walked in VISUAL order (`vis` is
     // `pa-visual-glyphs`' for the line): from the pen before its
     // leftmost drawn glyph to the pen after its rightmost. A box whose
-    // glyphs reordering split apart gets one extent across the gap,
-    // which is bidi S5's to cut into pieces.
+    // glyphs reordering split apart gets one extent across the gap --
+    // `pa-run-pieces-v`, below, is the one that cuts it into pieces.
     let from: i32 = ln_line_start(out, line);
     let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
     let width: i32 = ln_line_width(out, line);
     return pa_extent_walk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, ext);
+}
+pub(crate) fn pa_pieces_walk(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, lfrom: i32, lto: i32, lwidth: i32, x0: i32, stretch: i32, vis: &mut crate::port::Cells, ordered: i32, mut pieces: &mut crate::port::Cells) -> i32 {
+    // Bidi S5: where box `who`'s glyphs on one line begin and end, as
+    // pairs of cells onto `pieces` -- one PER VISUALLY CONTIGUOUS RUN
+    // rather than one across the whole box. A reorder (bidi S1/S4) can
+    // put a character that is NOT `who`'s between two that ARE, in
+    // visual order, without moving it out of `who`'s OWN logical run --
+    // a decoration or a link rectangle drawn once per visual piece
+    // stops short of covering glyphs that are not its own.
+    // 
+    // THE SAME WALK AS `pa-extent-walk`'s, with one difference: that one
+    // never CLOSES `got`, so `lo` is the first mine glyph's pen and
+    // `hi` the last's whatever lies between; this one closes a piece
+    // the moment a glyph that is not `who`'s interrupts an open run, and
+    // opens a new one at the next glyph that is. On a line with no
+    // interruption the two answer the same single pair.
+    crate::port::cells_drop(pieces, 0);
+    let from: i32 = lfrom;
+    let to: i32 = lto;
+    let first: i32 = sh_slice_first(buf, from, to);
+    let last: i32 = sh_slice_last(buf, from, to);
+    if first < 0 {
+        return 0;
+    }
+    let mut pen: i32 = x0;
+    let mut lo: i32 = -1;
+    let mut hi: i32 = -1;
+    let mut open: i32 = 0;
+    let mut n: i32 = 0;
+    let mut i: i32 = first;
+    let mut k: i32 = 0;
+    let mut which: i32 = 0;
+    let mut seen: i32 = -1;
+    let width: i32 = lwidth;
+    let opps: i32 = ln_opportunities(text, from, to);
+    while k < (last - first) {
+        i = pa_step(vis, ordered, first, k);
+        let mut mine: i32 = 0;
+        if sh_hidden_at(buf, i) == 0 {
+            if (who < 0) || (crate::port::cells_at(owner, sh_cluster_at(buf, i)) == who) {
+                mine = 1;
+            }
+        }
+        if mine == 1 {
+            if open == 0 {
+                lo = pen;
+                open = 1;
+            }
+        }
+        if mine == 0 {
+            if open == 1 {
+                crate::port::cells_push(pieces, lo);
+                crate::port::cells_push(pieces, hi);
+                n += 1;
+                open = 0;
+            }
+        }
+        pen = lu_add(pen, sh_advance_at(buf, i));
+        if mine == 1 {
+            hi = pen;
+        }
+        let c: i32 = sh_cluster_at(buf, i);
+        if stretch >= 0 {
+            if c != seen {
+                if ln_word_separator(crate::port::cells_at(text, c)) == 1 {
+                    pen = lu_add(pen, ln_expansion(stretch, width, opps, which));
+                    which += 1;
+                }
+            }
+        }
+        seen = c;
+        k += 1;
+    }
+    if open == 1 {
+        crate::port::cells_push(pieces, lo);
+        crate::port::cells_push(pieces, hi);
+        n += 1;
+    }
+    return n;
+}
+pub fn pa_run_pieces(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, line: i32, x0: i32, stretch: i32, mut pieces: &mut crate::port::Cells) -> i32 {
+    // `pa-run-pieces-v` in logical order: a box's own characters are a
+    // contiguous RANGE of the buffer by construction, so a logical walk
+    // never splits one -- this answers one piece, equal to
+    // `pa-run-extent`'s, or none.
+    let from: i32 = ln_line_start(out, line);
+    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let width: i32 = ln_line_width(out, line);
+    return pa_pieces_walk(text, buf, owner, who, from, to, width, x0, stretch, out, 0, pieces);
+}
+pub fn pa_run_pieces_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, line: i32, x0: i32, stretch: i32, vis: &mut crate::port::Cells, mut pieces: &mut crate::port::Cells) -> i32 {
+    // Box `who`'s glyphs on one line, walked in VISUAL order and cut at
+    // every interruption: one (lo, hi) pair per visually contiguous
+    // run, in the pen coordinates `pa-run-of-v` draws in. Answers how
+    // many pieces; `cells-len pieces` is twice that.
+    let from: i32 = ln_line_start(out, line);
+    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let width: i32 = ln_line_width(out, line);
+    return pa_pieces_walk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, pieces);
 }
 pub(crate) fn pa_has_glyph(uni: &mut crate::port::Cells, g: i32) -> i32 {
     let n: i32 = crate::port::cells_len(uni) / 2;

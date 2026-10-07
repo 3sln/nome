@@ -7355,12 +7355,48 @@ func main() {
 			check("bidi: an isolate wrapped across two lines",
 				p(`width:60px;`+l, `א`+span(`unicode-bidi:isolate`, `b c`)+`ג`),
 				"1280@1251 69@0 70@981 1282@0")
-			// THE UA SHEET'S `bdi` IS `isolate`, and `bdo` `isolate-override`
-			// (its `dir` attribute is not mapped: `:dir()` is not supported).
+			// THE UA SHEET'S `bdi` IS `isolate`, and `bdo` `isolate-override`.
 			check("bidi: bdi isolates",
 				p(l, `א<bdi>b</bdi>ג`), "1280@2232 69@981 1282@0")
 			check("bidi: bdo overrides",
 				p(l, `<bdo style="direction:rtl">ab</bdo> c`), "69@0 68@1251 3@2390 70@2959")
+			// THE `dir` ATTRIBUTE NOW MAPS TO `direction` (D1024): the UA
+			// sheet's own two `:dir()` rules still do not parse -- nome
+			// computes no element's directionality, so `:dir()` stays on
+			// `bb ua`'s unparsed list -- but an explicit `dir=ltr`/`dir=rtl`
+			// is a literal VALUE `[dir=ltr i]`/`[dir=rtl i]` reads without
+			// it, and `dir=auto` maps to `unicode-bidi: plaintext`, HTML's
+			// own documented approximation: the strong-character scan
+			// `plaintext` already runs per paragraph (D1020/D1022) IS the
+			// directionality algorithm's P2/P3.
+			pd := func(dir, text string) string {
+				return glyphsAt(`<p dir="` + dir + `" style="` + l + `">` + text + `</p>`)
+			}
+			check("bidi: a dir=rtl paragraph matches its direction:rtl equivalent",
+				pd("rtl", `אבג ab`), p(rl, `אבג ab`))
+			check("bidi: dir is compared ascii-case-insensitively, like the rest of the sheet",
+				pd("RTL", `אבג ab`), p(rl, `אבג ab`))
+			// A LONE STRONG CHARACTER'S own level converges to the same
+			// value whether its isolate is forced ltr or rtl (X5a/X5b/X6:
+			// the least odd integer greater than an even OR an odd base
+			// below it is the same odd number), so `isolate` alone cannot
+			// tell `dir=rtl` apart from no `dir` at all -- this row is
+			// confirmation, not a regression test for this commit: the
+			// mapping does not disturb it either way.
+			check("bidi: a dir=rtl span still isolates (unaffected, like plain unicode-bidi:isolate)",
+				p(l, `א-<span dir="rtl">ב</span>`), "1280@0 16@1397 1281@2079")
+			// `unicode-bidi: embed` (unlike `isolate`) LEAKS its direction
+			// to a neutral neighbor, which IS sensitive to `direction` --
+			// so overriding the sheet's isolate default back to `embed`
+			// isolates (so to speak) exactly what `dir="rtl"` contributes:
+			// matches the existing `direction:rtl;unicode-bidi:embed` row.
+			check("bidi: a dir=rtl embed leaks its direction through the dir attribute",
+				p(l, `א-<span dir="rtl" style="unicode-bidi:embed">ב</span>`),
+				"16@1311 1280@1993 1281@0")
+			check("bidi: bdo's own dir attribute reverses, like its explicit direction:rtl twin",
+				p(l, `<bdo dir="rtl">ab</bdo>`), "69@0 68@1251")
+			check("bidi: dir=auto picks its direction from the text, like unicode-bidi:plaintext",
+				pd("auto", `אב ab`), p(l+`;unicode-bidi:plaintext`, `אב ab`))
 			// `plaintext` ON AN INLINE is FSI ... PDI: bet makes it rtl.
 			check("bidi: plaintext on an inline takes its direction from its text",
 				p(l, `a `+span(`unicode-bidi:plaintext`, `ב c`)),
@@ -7373,6 +7409,47 @@ func main() {
 			check("bidi: a paragraph's override does not reach into an isolate",
 				p(rl+`;unicode-bidi:bidi-override`, `a`+span(`direction:ltr;unicode-bidi:isolate`, `bc`)),
 				"68@2390 69@0 70@1251")
+		}
+
+		// --- BIDI S5: A DECORATION OR A LINK IS DRAWN ONCE PER VISUAL
+		// PIECE, not once across the whole box. `pa-run-pieces-v` cuts a
+		// box's glyphs at every visual interruption -- bidi S1/S4 can put
+		// a character that is NOT the box's own between two that ARE,
+		// without moving it out of the box's own LOGICAL run -- where
+		// `pa-run-extent-v`'s single extent used to draw one stroke or one
+		// rectangle across the gap, covering glyphs that are not the
+		// box's own.
+		{
+			// א IS NOT IN THE `<u>`: the box owns `ב`, the space and `c`.
+			// Levels 1,1,0,0 reorder the line to `ב א` [space] `c` (the
+			// level-one run reverses, the level-zero run does not), so the
+			// underline's own glyphs -- `ב`, then the space and `c` -- are
+			// split by `א` into two visually contiguous pieces.
+			strokeXs := func(pdf []byte) []string {
+				var xs []string
+				for _, m := range regexp.MustCompile(
+					`([0-9.]+) [0-9.]+ m\n[0-9.]+ [0-9.]+ l\n([0-9.]+) [0-9.]+ l\n`).
+					FindAllSubmatch(pdf, -1) {
+					xs = append(xs, string(m[1])+".."+string(m[2]))
+				}
+				return xs
+			}
+			xs := strokeXs(dtDoc(`<p>א<u>ב c</u></p>`))
+			check("bidi: a decoration is drawn once per visual piece, not spanning the gap",
+				fmt.Sprint(len(xs)), "2")
+			check("bidi: and the two pieces do not touch -- א's glyph sits in the gap",
+				fmt.Sprint(xs[0] != xs[1]), "true")
+			check("bidi: and an ltr control still draws a single stroke",
+				fmt.Sprint(len(strokeXs(dtDoc(`<p>ab <u>cd</u></p>`)))), "1")
+			// THE SAME SPLIT, A LINK: `<a>`'s own glyphs are `ב c`, split by
+			// `א` the same way, so it is two `/Subtype /Link` rectangles
+			// and not one spanning a character that is not its own.
+			check("bidi: a link is drawn as two rectangles when a reorder splits its text",
+				fmt.Sprint(bytes.Count(dtDoc(`<p>א<a href="x">ב c</a></p>`),
+					[]byte("/Subtype /Link"))), "2")
+			check("bidi: and an ltr control still draws a single link rectangle",
+				fmt.Sprint(bytes.Count(dtDoc(`<p>ab <a href="x">cd</a></p>`),
+					[]byte("/Subtype /Link"))), "1")
 		}
 
 		// --- P3.13 b-lite: A FLOAT THAT DOES NOT FIT MOVES TO THE NEXT PAGE.
@@ -8150,6 +8227,14 @@ func main() {
 			}
 			check("an rtl container places a 100px block child at its right edge",
 				paged(rtl("", rb("width:100px"))), "F6400,0")
+			// THE `dir` ATTRIBUTE PLACES A CHILD THE SAME WAY (D1024): a
+			// `<div dir="rtl">` now computes `direction: rtl` off the UA
+			// sheet's supplement, and `af-dir` reads the computed value,
+			// not the literal attribute -- so this is the same placement
+			// as the `style="direction:rtl"` row above, from the markup
+			// HTML authors actually write.
+			check("and dir=rtl on the container alone also places its child at the right",
+				paged(`<div dir="rtl" style="width:200px">`+rb("width:100px")+`</div>`), "F6400,0")
 			check("and an ltr container still places it at the left",
 				paged(`<div style="width:200px">`+rb("width:100px")+`</div>`), "F0,0")
 			check("and in an rtl container margin-right:auto puts it at the left",

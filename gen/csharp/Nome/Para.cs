@@ -1569,12 +1569,111 @@ public static class Para {
         // Box `who`'s extent on one line, walked in VISUAL order (`vis` is
         // `pa-visual-glyphs`' for the line): from the pen before its
         // leftmost drawn glyph to the pen after its rightmost. A box whose
-        // glyphs reordering split apart gets one extent across the gap,
-        // which is bidi S5's to cut into pieces.
+        // glyphs reordering split apart gets one extent across the gap --
+        // `pa-run-pieces-v`, below, is the one that cuts it into pieces.
         int from = Lines.LnLineStart(@out, line);
         int to = Lines.LnVisibleEnd(text, from, Lines.LnLineEnd(@out, line));
         int width = Lines.LnLineWidth(@out, line);
         return PaExtentWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, ext);
+    }
+    internal static int PaPiecesWalk(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells owner, int who, int lfrom, int lto, int lwidth, int x0, int stretch, nome.Port.Cells vis, int ordered, nome.Port.Cells pieces) {
+        // Bidi S5: where box `who`'s glyphs on one line begin and end, as
+        // pairs of cells onto `pieces` -- one PER VISUALLY CONTIGUOUS RUN
+        // rather than one across the whole box. A reorder (bidi S1/S4) can
+        // put a character that is NOT `who`'s between two that ARE, in
+        // visual order, without moving it out of `who`'s OWN logical run --
+        // a decoration or a link rectangle drawn once per visual piece
+        // stops short of covering glyphs that are not its own.
+        // 
+        // THE SAME WALK AS `pa-extent-walk`'s, with one difference: that one
+        // never CLOSES `got`, so `lo` is the first mine glyph's pen and
+        // `hi` the last's whatever lies between; this one closes a piece
+        // the moment a glyph that is not `who`'s interrupts an open run, and
+        // opens a new one at the next glyph that is. On a line with no
+        // interruption the two answer the same single pair.
+        nome.Port.CellsDrop(pieces, 0);
+        int from = lfrom;
+        int to = lto;
+        int first = Shape.ShSliceFirst(buf, from, to);
+        int last = Shape.ShSliceLast(buf, from, to);
+        if (first < 0) {
+            return 0;
+        }
+        int pen = x0;
+        int lo = -1;
+        int hi = -1;
+        int open = 0;
+        int n = 0;
+        int i = first;
+        int k = 0;
+        int which = 0;
+        int seen = -1;
+        int width = lwidth;
+        int opps = Lines.LnOpportunities(text, from, to);
+        while (k < (last - first)) {
+            i = PaStep(vis, ordered, first, k);
+            int mine = 0;
+            if (Shape.ShHiddenAt(buf, i) == 0) {
+                if ((who < 0) || (nome.Port.CellsAt(owner, Shape.ShClusterAt(buf, i)) == who)) {
+                    mine = 1;
+                }
+            }
+            if (mine == 1) {
+                if (open == 0) {
+                    lo = pen;
+                    open = 1;
+                }
+            }
+            if (mine == 0) {
+                if (open == 1) {
+                    nome.Port.CellsPush(pieces, lo);
+                    nome.Port.CellsPush(pieces, hi);
+                    n += 1;
+                    open = 0;
+                }
+            }
+            pen = Lu.LuAdd(pen, Shape.ShAdvanceAt(buf, i));
+            if (mine == 1) {
+                hi = pen;
+            }
+            int c = Shape.ShClusterAt(buf, i);
+            if (stretch >= 0) {
+                if (c != seen) {
+                    if (Lines.LnWordSeparator(nome.Port.CellsAt(text, c)) == 1) {
+                        pen = Lu.LuAdd(pen, Lines.LnExpansion(stretch, width, opps, which));
+                        which += 1;
+                    }
+                }
+            }
+            seen = c;
+            k += 1;
+        }
+        if (open == 1) {
+            nome.Port.CellsPush(pieces, lo);
+            nome.Port.CellsPush(pieces, hi);
+            n += 1;
+        }
+        return n;
+    }
+    public static int PaRunPieces(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells owner, int who, int line, int x0, int stretch, nome.Port.Cells pieces) {
+        // `pa-run-pieces-v` in logical order: a box's own characters are a
+        // contiguous RANGE of the buffer by construction, so a logical walk
+        // never splits one -- this answers one piece, equal to
+        // `pa-run-extent`'s, or none.
+        int from = Lines.LnLineStart(@out, line);
+        int to = Lines.LnVisibleEnd(text, from, Lines.LnLineEnd(@out, line));
+        int width = Lines.LnLineWidth(@out, line);
+        return PaPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, @out, 0, pieces);
+    }
+    public static int PaRunPiecesV(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells owner, int who, int line, int x0, int stretch, nome.Port.Cells vis, nome.Port.Cells pieces) {
+        // Box `who`'s glyphs on one line, walked in VISUAL order and cut at
+        // every interruption: one (lo, hi) pair per visually contiguous
+        // run, in the pen coordinates `pa-run-of-v` draws in. Answers how
+        // many pieces; `cells-len pieces` is twice that.
+        int from = Lines.LnLineStart(@out, line);
+        int to = Lines.LnVisibleEnd(text, from, Lines.LnLineEnd(@out, line));
+        int width = Lines.LnLineWidth(@out, line);
+        return PaPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, pieces);
     }
     internal static int PaHasGlyph(nome.Port.Cells uni, int g) {
         int n = nome.Port.CellsLen(uni) / 2;

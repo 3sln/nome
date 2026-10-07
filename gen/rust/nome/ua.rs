@@ -22,7 +22,7 @@ pub fn ua_fill(mut out: &mut crate::port::Cells) -> i32 {
     // APPENDS rather than replaces. A caller with a user sheet to add
     // after it needs the arena to still hold this one, and a caller
     // that wanted an empty arena had one.
-    let n: i32 = 10086;
+    let n: i32 = 10192;
     let m: i32 = 120;
     let mut i: i32 = 0;
     while i < n {

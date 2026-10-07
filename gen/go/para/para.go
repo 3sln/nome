@@ -1651,12 +1651,114 @@ func PaRunExtentV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *por
 	// Box `who`'s extent on one line, walked in VISUAL order (`vis` is
 	// `pa-visual-glyphs`' for the line): from the pen before its
 	// leftmost drawn glyph to the pen after its rightmost. A box whose
-	// glyphs reordering split apart gets one extent across the gap,
-	// which is bidi S5's to cut into pieces.
+	// glyphs reordering split apart gets one extent across the gap --
+	// `pa-run-pieces-v`, below, is the one that cuts it into pieces.
 	var from int32 = lines.LnLineStart(out, line)
 	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
 	var width int32 = lines.LnLineWidth(out, line)
 	return paExtentWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, ext)
+}
+
+func paPiecesWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int32, lfrom int32, lto int32, lwidth int32, x0 int32, stretch int32, vis *port.Cells, ordered int32, pieces *port.Cells) int32 {
+	// Bidi S5: where box `who`'s glyphs on one line begin and end, as
+	// pairs of cells onto `pieces` -- one PER VISUALLY CONTIGUOUS RUN
+	// rather than one across the whole box. A reorder (bidi S1/S4) can
+	// put a character that is NOT `who`'s between two that ARE, in
+	// visual order, without moving it out of `who`'s OWN logical run --
+	// a decoration or a link rectangle drawn once per visual piece
+	// stops short of covering glyphs that are not its own.
+	//
+	// THE SAME WALK AS `pa-extent-walk`'s, with one difference: that one
+	// never CLOSES `got`, so `lo` is the first mine glyph's pen and
+	// `hi` the last's whatever lies between; this one closes a piece
+	// the moment a glyph that is not `who`'s interrupts an open run, and
+	// opens a new one at the next glyph that is. On a line with no
+	// interruption the two answer the same single pair.
+	port.CellsDrop(pieces, 0)
+	var from int32 = lfrom
+	var to int32 = lto
+	var first int32 = shape.ShSliceFirst(buf, from, to)
+	var last int32 = shape.ShSliceLast(buf, from, to)
+	if first < 0 {
+		return 0
+	}
+	var pen int32 = x0
+	var lo int32 = -1
+	var hi int32 = -1
+	var open int32 = 0
+	var n int32 = 0
+	var i int32 = first
+	var k int32 = 0
+	var which int32 = 0
+	var seen int32 = -1
+	var width int32 = lwidth
+	var opps int32 = lines.LnOpportunities(text, from, to)
+	for k < (last - first) {
+		i = paStep(vis, ordered, first, k)
+		var mine int32 = 0
+		if shape.ShHiddenAt(buf, i) == 0 {
+			if (who < 0) || (port.CellsAt(owner, shape.ShClusterAt(buf, i)) == who) {
+				mine = 1
+			}
+		}
+		if mine == 1 {
+			if open == 0 {
+				lo = pen
+				open = 1
+			}
+		}
+		if mine == 0 {
+			if open == 1 {
+				port.CellsPush(pieces, lo)
+				port.CellsPush(pieces, hi)
+				n += 1
+				open = 0
+			}
+		}
+		pen = lu.LuAdd(pen, shape.ShAdvanceAt(buf, i))
+		if mine == 1 {
+			hi = pen
+		}
+		var c int32 = shape.ShClusterAt(buf, i)
+		if stretch >= 0 {
+			if c != seen {
+				if lines.LnWordSeparator(port.CellsAt(text, c)) == 1 {
+					pen = lu.LuAdd(pen, lines.LnExpansion(stretch, width, opps, which))
+					which += 1
+				}
+			}
+		}
+		seen = c
+		k += 1
+	}
+	if open == 1 {
+		port.CellsPush(pieces, lo)
+		port.CellsPush(pieces, hi)
+		n += 1
+	}
+	return n
+}
+
+func PaRunPieces(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, x0 int32, stretch int32, pieces *port.Cells) int32 {
+	// `pa-run-pieces-v` in logical order: a box's own characters are a
+	// contiguous RANGE of the buffer by construction, so a logical walk
+	// never splits one -- this answers one piece, equal to
+	// `pa-run-extent`'s, or none.
+	var from int32 = lines.LnLineStart(out, line)
+	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var width int32 = lines.LnLineWidth(out, line)
+	return paPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, out, 0, pieces)
+}
+
+func PaRunPiecesV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, x0 int32, stretch int32, vis *port.Cells, pieces *port.Cells) int32 {
+	// Box `who`'s glyphs on one line, walked in VISUAL order and cut at
+	// every interruption: one (lo, hi) pair per visually contiguous
+	// run, in the pen coordinates `pa-run-of-v` draws in. Answers how
+	// many pieces; `cells-len pieces` is twice that.
+	var from int32 = lines.LnLineStart(out, line)
+	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var width int32 = lines.LnLineWidth(out, line)
+	return paPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, pieces)
 }
 
 func paHasGlyph(uni *port.Cells, g int32) int32 {

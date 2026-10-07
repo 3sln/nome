@@ -28,7 +28,7 @@ func UaFill(out *port.Cells) int32 {
 	// APPENDS rather than replaces. A caller with a user sheet to add
 	// after it needs the arena to still hold this one, and a caller
 	// that wanted an empty arena had one.
-	var n int32 = 10086
+	var n int32 = 10192
 	var m int32 = 120
 	var i int32 = 0
 	for i < n {

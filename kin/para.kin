@@ -1616,13 +1616,110 @@
   (comment "Box `who`'s extent on one line, walked in VISUAL order (`vis` is")
   (comment "`pa-visual-glyphs`' for the line): from the pen before its")
   (comment "leftmost drawn glyph to the pen after its rightmost. A box whose")
-  (comment "glyphs reordering split apart gets one extent across the gap,")
-  (comment "which is bidi S5's to cut into pieces.")
+  (comment "glyphs reordering split apart gets one extent across the gap --")
+  (comment "`pa-run-pieces-v`, below, is the one that cuts it into pieces.")
   (let [^I32 from (ln-line-start out line)
         ^I32 to (ln-visible-end text from (ln-line-end out line))
         ^I32 width (ln-line-width out line)]
     (return (pa-extent-walk text buf owner who from to width x0 stretch vis 1
                             ext))))
+
+(defn ^I32 pa-pieces-walk [^Cells text ^Cells buf ^Cells owner ^I32 who
+                           ^I32 lfrom ^I32 lto ^I32 lwidth ^I32 x0
+                           ^I32 stretch ^Cells vis ^I32 ordered
+                           ^:mut ^Cells pieces]
+  (comment "Bidi S5: where box `who`'s glyphs on one line begin and end, as")
+  (comment "pairs of cells onto `pieces` -- one PER VISUALLY CONTIGUOUS RUN")
+  (comment "rather than one across the whole box. A reorder (bidi S1/S4) can")
+  (comment "put a character that is NOT `who`'s between two that ARE, in")
+  (comment "visual order, without moving it out of `who`'s OWN logical run --")
+  (comment "a decoration or a link rectangle drawn once per visual piece")
+  (comment "stops short of covering glyphs that are not its own.")
+  (comment "")
+  (comment "THE SAME WALK AS `pa-extent-walk`'s, with one difference: that one")
+  (comment "never CLOSES `got`, so `lo` is the first mine glyph's pen and")
+  (comment "`hi` the last's whatever lies between; this one closes a piece")
+  (comment "the moment a glyph that is not `who`'s interrupts an open run, and")
+  (comment "opens a new one at the next glyph that is. On a line with no")
+  (comment "interruption the two answer the same single pair.")
+  (cells-drop pieces 0)
+  (let [^I32 from lfrom
+        ^I32 to lto]
+    (let [^I32 first (sh-slice-first buf from to)
+          ^I32 last (sh-slice-last buf from to)]
+      (if (< first 0)
+        (return 0))
+      (let [^:mut ^I32 pen x0
+            ^:mut ^I32 lo -1
+            ^:mut ^I32 hi -1
+            ^:mut ^I32 open 0
+            ^:mut ^I32 n 0
+            ^:mut ^I32 i first
+            ^:mut ^I32 k 0
+            ^:mut ^I32 which 0
+            ^:mut ^I32 seen -1
+            ^I32 width lwidth
+            ^I32 opps (ln-opportunities text from to)]
+        (while (< k (- last first))
+          (do (set i (pa-step vis ordered first k))
+              (let [^:mut ^I32 mine 0]
+                (if (== (sh-hidden-at buf i) 0)
+                  (if (or (< who 0)
+                          (== (cells-at owner (sh-cluster-at buf i)) who))
+                    (set mine 1)))
+                (if (== mine 1)
+                  (if (== open 0)
+                    (do (set lo pen)
+                        (set open 1))))
+                (if (== mine 0)
+                  (if (== open 1)
+                    (do (cells-push pieces lo)
+                        (cells-push pieces hi)
+                        (set n (+ n 1))
+                        (set open 0))))
+                (set pen (lu-add pen (sh-advance-at buf i)))
+                (if (== mine 1)
+                  (set hi pen)))
+              (let [^I32 c (sh-cluster-at buf i)]
+                (if (>= stretch 0)
+                  (if (!= c seen)
+                    (if (== (ln-word-separator (cells-at text c)) 1)
+                      (do (set pen (lu-add pen (ln-expansion stretch width
+                                                             opps which)))
+                          (set which (+ which 1))))))
+                (set seen c))
+              (set k (+ k 1))))
+        (if (== open 1)
+          (do (cells-push pieces lo)
+              (cells-push pieces hi)
+              (set n (+ n 1))))
+        (return n)))))
+
+(defn ^:pub ^I32 pa-run-pieces [^Cells text ^Cells buf ^Cells out ^Cells owner
+                                ^I32 who ^I32 line ^I32 x0 ^I32 stretch
+                                ^:mut ^Cells pieces]
+  (comment "`pa-run-pieces-v` in logical order: a box's own characters are a")
+  (comment "contiguous RANGE of the buffer by construction, so a logical walk")
+  (comment "never splits one -- this answers one piece, equal to")
+  (comment "`pa-run-extent`'s, or none.")
+  (let [^I32 from (ln-line-start out line)
+        ^I32 to (ln-visible-end text from (ln-line-end out line))
+        ^I32 width (ln-line-width out line)]
+    (return (pa-pieces-walk text buf owner who from to width x0 stretch out 0
+                            pieces))))
+
+(defn ^:pub ^I32 pa-run-pieces-v [^Cells text ^Cells buf ^Cells out
+                                  ^Cells owner ^I32 who ^I32 line ^I32 x0
+                                  ^I32 stretch ^Cells vis ^:mut ^Cells pieces]
+  (comment "Box `who`'s glyphs on one line, walked in VISUAL order and cut at")
+  (comment "every interruption: one (lo, hi) pair per visually contiguous")
+  (comment "run, in the pen coordinates `pa-run-of-v` draws in. Answers how")
+  (comment "many pieces; `cells-len pieces` is twice that.")
+  (let [^I32 from (ln-line-start out line)
+        ^I32 to (ln-visible-end text from (ln-line-end out line))
+        ^I32 width (ln-line-width out line)]
+    (return (pa-pieces-walk text buf owner who from to width x0 stretch vis 1
+                            pieces))))
 
 ;; -------------------------------------------------- what a glyph stands for
 ;;

@@ -5120,21 +5120,32 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 					// AND WHERE A LINK'S TEXT IS (D956): the pen before its first
 					// glyph and after its last on this line, its own ascent above
 					// the baseline and descent below -- the content area a reader
-					// highlights, one rectangle a text box a line.
-					if a := d.linkOf(tel, el); a >= 0 && para.PaRunExtentV(cps, buf, out,
-						owner, tb, i, lx, stretch, vis[i], lext) == 1 {
+					// highlights, ONE RECTANGLE A VISUAL PIECE (bidi S5): a
+					// reorder (D1022/D1023) can put a character that is not the
+					// link's between two that are, and a single rectangle across
+					// that gap would highlight glyphs the link does not own.
+					if a := d.linkOf(tel, el); a >= 0 {
+						np := para.PaRunPiecesV(cps, buf, out, owner, tb, i, lx,
+							stretch, vis[i], lext)
 						asc := para.PaMetricAt(lmetrics, tb, 0)
 						desc := para.PaMetricAt(lmetrics, tb, 1)
-						lo, hi := port.CellsAt(lext, 0), port.CellsAt(lext, 1)
-						for _, v := range []int32{a, b, lo, ly - asc, hi - lo, asc + desc} {
-							port.CellsPush(d.linkRows, v)
+						for pi := int32(0); pi < np; pi++ {
+							lo, hi := port.CellsAt(lext, pi*2), port.CellsAt(lext, pi*2+1)
+							for _, v := range []int32{a, b, lo, ly - asc, hi - lo, asc + desc} {
+								port.CellsPush(d.linkRows, v)
+							}
 						}
 					}
-					if len(decs) > 0 && para.PaRunExtentV(cps, buf, out, owner, tb, i, lx,
-						stretch, vis[i], ext) == 1 {
-						for _, dec := range decs {
-							d.pushStrokes(strokes, dec, dface, dupem, tsize,
-								port.CellsAt(ext, 0), port.CellsAt(ext, 1), ly)
+					// AND A DECORATION'S STROKE, the same reason: one per
+					// visual piece, not one across whatever sits in the gap.
+					if len(decs) > 0 {
+						np := para.PaRunPiecesV(cps, buf, out, owner, tb, i, lx,
+							stretch, vis[i], ext)
+						for pi := int32(0); pi < np; pi++ {
+							lo, hi := port.CellsAt(ext, pi*2), port.CellsAt(ext, pi*2+1)
+							for _, dec := range decs {
+								d.pushStrokes(strokes, dec, dface, dupem, tsize, lo, hi, ly)
+							}
 						}
 					}
 					// THE HYPHEN IS THE LAST CHARACTER'S BOX'S, drawn where the

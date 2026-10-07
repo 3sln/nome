@@ -2664,22 +2664,33 @@ public sealed class Document {
                         int lstretch = nome.Para.PaLineStretch(cps, outp, i, ta[0], bandAvail[i], indent);
                         int ng = nome.Para.PaRunOfV(cps, buf, outp, owner, tb, i, lx, ly, lstretch,
                             vis[i], run);
-                        // AND WHERE A LINK'S TEXT IS (D956); the Go host has the rest.
+                        // AND WHERE A LINK'S TEXT IS (D956); the Go host has the
+                        // rest. ONE RECTANGLE A VISUAL PIECE (bidi S5), not one
+                        // across whatever a reorder put between two of its own.
                         int link = LinkOf(tel, el);
-                        if (link >= 0 && nome.Para.PaRunExtentV(cps, buf, outp, owner, tb, i, lx,
-                                lstretch, vis[i], lext) == 1) {
+                        if (link >= 0) {
+                            int np = nome.Para.PaRunPiecesV(cps, buf, outp, owner, tb, i, lx,
+                                lstretch, vis[i], lext);
                             int asc = nome.Para.PaMetricAt(lmetrics, tb, 0);
                             int desc = nome.Para.PaMetricAt(lmetrics, tb, 1);
-                            int lo = nome.Port.CellsAt(lext, 0), hi = nome.Port.CellsAt(lext, 1);
-                            foreach (int v in new int[] {link, b, lo, ly - asc, hi - lo, asc + desc}) {
-                                nome.Port.CellsPush(LinkRows, v);
+                            for (int pi = 0; pi < np; pi++) {
+                                int lo = nome.Port.CellsAt(lext, pi * 2),
+                                    hi = nome.Port.CellsAt(lext, pi * 2 + 1);
+                                foreach (int v in new int[] {link, b, lo, ly - asc, hi - lo, asc + desc}) {
+                                    nome.Port.CellsPush(LinkRows, v);
+                                }
                             }
                         }
-                        if (decs.Count > 0 && nome.Para.PaRunExtentV(cps, buf, outp, owner, tb, i, lx,
-                                lstretch, vis[i], dext) == 1) {
-                            foreach (int[] dec in decs) {
-                                PushStrokes(strokes, dec, dface, dupem, tsize,
-                                    nome.Port.CellsAt(dext, 0), nome.Port.CellsAt(dext, 1), ly);
+                        // AND A DECORATION'S STROKE, the same reason.
+                        if (decs.Count > 0) {
+                            int np = nome.Para.PaRunPiecesV(cps, buf, outp, owner, tb, i, lx,
+                                lstretch, vis[i], dext);
+                            for (int pi = 0; pi < np; pi++) {
+                                int lo = nome.Port.CellsAt(dext, pi * 2),
+                                    hi = nome.Port.CellsAt(dext, pi * 2 + 1);
+                                foreach (int[] dec in decs) {
+                                    PushStrokes(strokes, dec, dface, dupem, tsize, lo, hi, ly);
+                                }
                             }
                         }
                         // THE HYPHEN IS THE LAST CHARACTER'S BOX'S (D894).

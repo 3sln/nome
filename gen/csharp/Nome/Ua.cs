@@ -24,7 +24,7 @@ public static class Ua {
         // APPENDS rather than replaces. A caller with a user sheet to add
         // after it needs the arena to still hold this one, and a caller
         // that wanted an empty arena had one.
-        int n = 10086;
+        int n = 10192;
         int m = 120;
         int i = 0;
         while (i < n) {
