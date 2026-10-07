@@ -1179,6 +1179,20 @@ pub(crate) fn sh_set_unsafe(mut buf: &mut crate::port::Cells, i: i32, v: i32) ->
     crate::port::cells_set(buf, (i * 12) + 11, v);
     return 0;
 }
+pub(crate) fn sh_least_cluster(buf: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    let n: i32 = sh_buffer_len(buf);
+    let mut least: i32 = sh_cluster_at(buf, from);
+    let mut i: i32 = from + 1;
+    while i < to {
+        if i < n {
+            if sh_cluster_at(buf, i) < least {
+                least = sh_cluster_at(buf, i);
+            }
+        }
+        i += 1;
+    }
+    return least;
+}
 pub(crate) fn sh_mark_unsafe(mut buf: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
     // A lookup matched over `from` to `to` exclusive, so every boundary
     // INSIDE that range is unsafe. The one in front of `from` is not:
@@ -1197,8 +1211,14 @@ pub(crate) fn sh_mark_unsafe(mut buf: &mut crate::port::Cells, from: i32, to: i3
     // AND THE FLAG IS PER CLUSTER, so it goes on every glyph of one,
     // including the ones past the end of the match -- a decomposed
     // letter is several glyphs of one cluster and they answer alike.
+    // 
+    // THE HEAD IS THE LEAST CLUSTER IN THE RANGE, as HarfBuzz's
+    // `unsafe_to_break` has it, not the first glyph's: the same in
+    // logical order, and the LAST glyph's for a run shaped visually --
+    // Latin at an odd level, its graphemes reversed
+    // (`sh-script-direction`), where the clusters fall.
     let n: i32 = sh_buffer_len(buf);
-    let head: i32 = sh_cluster_at(buf, from);
+    let head: i32 = sh_least_cluster(buf, from, to);
     let mut i: i32 = from;
     while i < to {
         if i < n {
@@ -3151,17 +3171,184 @@ pub fn sh_reverse(mut buf: &mut crate::port::Cells) -> i32 {
     }
     return 0;
 }
-pub fn sh_shape(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32) -> i32 {
-    // Characters to glyphs: normalize with the font in hand, map
-    // through `cmap`, run the GSUB plan, and reverse a right-to-left
-    // run into visual order.
+pub fn sh_script_direction(tag: i32) -> i32 {
+    // HarfBuzz's `hb_script_get_horizontal_direction` over OpenType
+    // tags: 1 for a script written right to left, -1 for one that may
+    // go either way or none in particular (`DFLT` -- Common, Inherited,
+    // Unknown -- and Old Hungarian, Old Italic, Runic), which is shaped
+    // in whatever direction it is given, and 0 for every other script.
+    if tag == 1634885986 {
+        return 1;
+    }
+    if tag == 1751474802 {
+        return 1;
+    }
+    if tag == 1937338979 {
+        return 1;
+    }
+    if tag == 1952997729 {
+        return 1;
+    }
+    if tag == 1668313716 {
+        return 1;
+    }
+    if tag == 1802002802 {
+        return 1;
+    }
+    if tag == 1885892216 {
+        return 1;
+    }
+    if tag == 1819894889 {
+        return 1;
+    }
+    if tag == 1635152756 {
+        return 1;
+    }
+    if tag == 1634889065 {
+        return 1;
+    }
+    if tag == 1885891689 {
+        return 1;
+    }
+    if tag == 1886549097 {
+        return 1;
+    }
+    if tag == 1935766114 {
+        return 1;
+    }
+    if tag == 1869769576 {
+        return 1;
+    }
+    if tag == 1935764850 {
+        return 1;
+    }
+    if tag == 1835101796 {
+        return 1;
+    }
+    if tag == 1835364963 {
+        return 1;
+    }
+    if tag == 1835364975 {
+        return 1;
+    }
+    if tag == 1835101801 {
+        return 1;
+    }
+    if tag == 1835363940 {
+        return 1;
+    }
+    if tag == 1851941236 {
+        return 1;
+    }
+    if tag == 1851880034 {
+        return 1;
+    }
+    if tag == 1885432941 {
+        return 1;
+    }
+    if tag == 1885891696 {
+        return 1;
+    }
+    if tag == 1751217266 {
+        return 1;
+    }
+    if tag == 1633971309 {
+        return 1;
+    }
+    if tag == 1919903847 {
+        return 1;
+    }
+    if tag == 1936680815 {
+        return 1;
+    }
+    if tag == 1936680804 {
+        return 1;
+    }
+    if tag == 1701607789 {
+        return 1;
+    }
+    if tag == 1667789427 {
+        return 1;
+    }
+    if tag == 2036693609 {
+        return 1;
+    }
+    if tag == 1869965170 {
+        return 1;
+    }
+    if tag == 1852534560 {
+        return 1;
+    }
+    if tag == 1145457748 {
+        return -1;
+    }
+    if tag == 1752526439 {
+        return -1;
+    }
+    if tag == 1769234796 {
+        return -1;
+    }
+    if tag == 1920298610 {
+        return -1;
+    }
+    return 0;
+}
+pub fn sh_flips(script: i32, rtl: i32) -> i32 {
+    // 1 where a right-to-left run of `script` is shaped left to right,
+    // its graphemes reversed: a script whose own direction is left to
+    // right.
+    if rtl != 1 {
+        return 0;
+    }
+    if sh_script_direction(script) == 0 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn sh_native_index(norm: &mut crate::port::Cells, n: i32, i: i32, flip: i32) -> i32 {
+    // The `i`th of `n` normalized (code point, cluster) pairs in the
+    // order the shaper takes them: as they are, or with `flip` the
+    // graphemes reversed and each kept in its own order. A grapheme is
+    // a run of one cluster -- `sh-form-clusters` gave a base's marks
+    // its cluster already. Quadratic in a grapheme's length, which is
+    // a letter and its marks.
+    if flip == 0 {
+        return i;
+    }
+    let mut hi: i32 = n;
+    let mut seen: i32 = 0;
+    let mut found: i32 = -1;
+    while found < 0 {
+        let cl: i32 = crate::port::cells_at(norm, ((hi - 1) * 2) + 1);
+        let mut lo: i32 = hi - 1;
+        let mut going: i32 = 1;
+        while going == 1 {
+            if lo == 0 {
+                going = 0;
+            } else if crate::port::cells_at(norm, ((lo - 1) * 2) + 1) == cl {
+                lo -= 1;
+            } else {
+                going = 0;
+            }
+        }
+        if i < (seen + (hi - lo)) {
+            found = lo + (i - seen);
+        } else {
+            seen += hi - lo;
+            hi = lo;
+        }
+    }
+    return found;
+}
+pub(crate) fn sh_shape_native(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, flip: i32) -> i32 {
     sh_normalize(b, cps, norm, work);
     crate::port::cells_drop(buf, 0);
     let n: i32 = crate::port::cells_len(norm) / 2;
     let mut i: i32 = 0;
     while i < n {
-        let cp: i32 = crate::port::cells_at(norm, i * 2);
-        let cl: i32 = crate::port::cells_at(norm, (i * 2) + 1);
+        let at: i32 = sh_native_index(norm, n, i, flip);
+        let cp: i32 = crate::port::cells_at(norm, at * 2);
+        let cl: i32 = crate::port::cells_at(norm, (at * 2) + 1);
         crate::port::cells_push(buf, glyph_for(b, cp));
         crate::port::cells_push(buf, cl);
         crate::port::cells_push(buf, sh_ignorable(cp));
@@ -3219,6 +3406,16 @@ pub fn sh_shape(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, 
         sh_reverse(buf);
     }
     return 0;
+}
+pub fn sh_shape(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, dir: i32) -> i32 {
+    // Characters to glyphs: normalize with the font in hand, map
+    // through `cmap`, run the GSUB plan, and reverse a right-to-left
+    // run into visual order. A right-to-left run of a left-to-right
+    // script is shaped left to right with its graphemes reversed
+    // (`sh-script-direction`), which leaves it in visual order too.
+    let flip: i32 = sh_flips(script, dir);
+    let rtl: i32 = dir - flip;
+    return sh_shape_native(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip);
 }
 pub fn sh_shape_logical(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32) -> i32 {
     // `sh-shape`, with a right-to-left run's glyphs left in LOGICAL

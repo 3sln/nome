@@ -830,6 +830,17 @@
   (cells-set buf (+ (* i 12) 11) v)
   (return 0))
 
+(defn ^I32 sh-least-cluster [^Cells buf ^I32 from ^I32 to]
+  (let [^I32 n (sh-buffer-len buf)
+        ^:mut ^I32 least (sh-cluster-at buf from)
+        ^:mut ^I32 i (+ from 1)]
+    (while (< i to)
+      (do (if (< i n)
+            (if (< (sh-cluster-at buf i) least)
+              (set least (sh-cluster-at buf i))))
+          (set i (+ i 1))))
+    (return least)))
+
 (defn ^I32 sh-mark-unsafe [^:mut ^Cells buf ^I32 from ^I32 to]
   (comment "A lookup matched over `from` to `to` exclusive, so every boundary")
   (comment "INSIDE that range is unsafe. The one in front of `from` is not:")
@@ -848,8 +859,14 @@
   (comment "AND THE FLAG IS PER CLUSTER, so it goes on every glyph of one,")
   (comment "including the ones past the end of the match -- a decomposed")
   (comment "letter is several glyphs of one cluster and they answer alike.")
+  (comment "")
+  (comment "THE HEAD IS THE LEAST CLUSTER IN THE RANGE, as HarfBuzz's")
+  (comment "`unsafe_to_break` has it, not the first glyph's: the same in")
+  (comment "logical order, and the LAST glyph's for a run shaped visually --")
+  (comment "Latin at an odd level, its graphemes reversed")
+  (comment "(`sh-script-direction`), where the clusters fall.")
   (let [^I32 n (sh-buffer-len buf)
-        ^I32 head (sh-cluster-at buf from)
+        ^I32 head (sh-least-cluster buf from to)
         ^:mut ^I32 i from]
     (while (< i to)
       (do (if (< i n)
@@ -2540,19 +2557,111 @@
   (return 0))
 
 
-(defn ^:pub ^I32 sh-shape [^Blob b ^Cells cps ^I32 script ^I32 lang
-                           ^Cells want ^:mut ^Cells buf ^:mut ^Cells norm
-                           ^:mut ^Cells work ^:mut ^Cells plan ^I32 rtl]
-  (comment "Characters to glyphs: normalize with the font in hand, map")
-  (comment "through `cmap`, run the GSUB plan, and reverse a right-to-left")
-  (comment "run into visual order.")
+;; A SCRIPT SHAPED AGAINST ITS OWN DIRECTION is shaped IN its own direction,
+;; its graphemes reversed: HarfBuzz's `hb_ensure_native_direction`. Latin at an
+;; odd level -- a `bidi-override`, digits forced right to left -- reaches the
+;; shaper as a right-to-left run, and HarfBuzz reverses its graphemes and
+;; shapes them LEFT TO RIGHT, so the pair a kern table sees is the VISUAL pair
+;; (`VA` for logical `AV`) and its adjustment lands on the visual first glyph.
+;; Shaped in logical order with the right-to-left flag, nome kerned `AV` and
+;; put the kern on the other glyph.
+
+(defn ^:pub ^I32 sh-script-direction [^I32 tag]
+  (comment "HarfBuzz's `hb_script_get_horizontal_direction` over OpenType")
+  (comment "tags: 1 for a script written right to left, -1 for one that may")
+  (comment "go either way or none in particular (`DFLT` -- Common, Inherited,")
+  (comment "Unknown -- and Old Hungarian, Old Italic, Runic), which is shaped")
+  (comment "in whatever direction it is given, and 0 for every other script.")
+  (if (== tag 1634885986) (return 1))   ; arab
+  (if (== tag 1751474802) (return 1))   ; hebr
+  (if (== tag 1937338979) (return 1))   ; syrc
+  (if (== tag 1952997729) (return 1))   ; thaa
+  (if (== tag 1668313716) (return 1))   ; cprt
+  (if (== tag 1802002802) (return 1))   ; khar
+  (if (== tag 1885892216) (return 1))   ; phnx
+  (if (== tag 1819894889) (return 1))   ; lydi
+  (if (== tag 1635152756) (return 1))   ; avst
+  (if (== tag 1634889065) (return 1))   ; armi
+  (if (== tag 1885891689) (return 1))   ; phli
+  (if (== tag 1886549097) (return 1))   ; prti
+  (if (== tag 1935766114) (return 1))   ; sarb
+  (if (== tag 1869769576) (return 1))   ; orkh
+  (if (== tag 1935764850) (return 1))   ; samr
+  (if (== tag 1835101796) (return 1))   ; mand
+  (if (== tag 1835364963) (return 1))   ; merc
+  (if (== tag 1835364975) (return 1))   ; mero
+  (if (== tag 1835101801) (return 1))   ; mani
+  (if (== tag 1835363940) (return 1))   ; mend
+  (if (== tag 1851941236) (return 1))   ; nbat
+  (if (== tag 1851880034) (return 1))   ; narb
+  (if (== tag 1885432941) (return 1))   ; palm
+  (if (== tag 1885891696) (return 1))   ; phlp
+  (if (== tag 1751217266) (return 1))   ; hatr
+  (if (== tag 1633971309) (return 1))   ; adlm
+  (if (== tag 1919903847) (return 1))   ; rohg
+  (if (== tag 1936680815) (return 1))   ; sogo
+  (if (== tag 1936680804) (return 1))   ; sogd
+  (if (== tag 1701607789) (return 1))   ; elym
+  (if (== tag 1667789427) (return 1))   ; chrs
+  (if (== tag 2036693609) (return 1))   ; yezi
+  (if (== tag 1869965170) (return 1))   ; ougr
+  (if (== tag 1852534560) (return 1))   ; nko
+  (if (== tag 1145457748) (return -1))   ; DFLT
+  (if (== tag 1752526439) (return -1))   ; hung
+  (if (== tag 1769234796) (return -1))   ; ital
+  (if (== tag 1920298610) (return -1))   ; runr
+  (return 0))
+
+(defn ^:pub ^I32 sh-flips [^I32 script ^I32 rtl]
+  (comment "1 where a right-to-left run of `script` is shaped left to right,")
+  (comment "its graphemes reversed: a script whose own direction is left to")
+  (comment "right.")
+  (if (!= rtl 1)
+    (return 0))
+  (if (== (sh-script-direction script) 0)
+    (return 1))
+  (return 0))
+
+(defn ^I32 sh-native-index [^Cells norm ^I32 n ^I32 i ^I32 flip]
+  (comment "The `i`th of `n` normalized (code point, cluster) pairs in the")
+  (comment "order the shaper takes them: as they are, or with `flip` the")
+  (comment "graphemes reversed and each kept in its own order. A grapheme is")
+  (comment "a run of one cluster -- `sh-form-clusters` gave a base's marks")
+  (comment "its cluster already. Quadratic in a grapheme's length, which is")
+  (comment "a letter and its marks.")
+  (if (== flip 0)
+    (return i))
+  (let [^:mut ^I32 hi n
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 found -1]
+    (while (< found 0)
+      (let [^I32 cl (cells-at norm (+ (* (- hi 1) 2) 1))
+            ^:mut ^I32 lo (- hi 1)
+            ^:mut ^I32 going 1]
+        (while (== going 1)
+          (if (== lo 0)
+            (set going 0)
+            (if (== (cells-at norm (+ (* (- lo 1) 2) 1)) cl)
+              (set lo (- lo 1))
+              (set going 0))))
+        (if (< i (+ seen (- hi lo)))
+          (set found (+ lo (- i seen)))
+          (do (set seen (+ seen (- hi lo)))
+              (set hi lo)))))
+    (return found)))
+
+(defn ^I32 sh-shape-native [^Blob b ^Cells cps ^I32 script ^I32 lang
+                            ^Cells want ^:mut ^Cells buf ^:mut ^Cells norm
+                            ^:mut ^Cells work ^:mut ^Cells plan ^I32 rtl
+                            ^I32 flip]
   (sh-normalize b cps norm work)
   (cells-drop buf 0)
   (let [^I32 n (quot (cells-len norm) 2)
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (let [^I32 cp (cells-at norm (* i 2))
-                ^I32 cl (cells-at norm (+ (* i 2) 1))]
+      (do (let [^I32 at (sh-native-index norm n i flip)
+                ^I32 cp (cells-at norm (* at 2))
+                ^I32 cl (cells-at norm (+ (* at 2) 1))]
             (cells-push buf (glyph-for b cp))
             (cells-push buf cl)
             (cells-push buf (sh-ignorable cp))
@@ -2608,6 +2717,19 @@
   (if (== rtl 1)
     (sh-reverse buf))
   (return 0))
+
+(defn ^:pub ^I32 sh-shape [^Blob b ^Cells cps ^I32 script ^I32 lang
+                           ^Cells want ^:mut ^Cells buf ^:mut ^Cells norm
+                           ^:mut ^Cells work ^:mut ^Cells plan ^I32 dir]
+  (comment "Characters to glyphs: normalize with the font in hand, map")
+  (comment "through `cmap`, run the GSUB plan, and reverse a right-to-left")
+  (comment "run into visual order. A right-to-left run of a left-to-right")
+  (comment "script is shaped left to right with its graphemes reversed")
+  (comment "(`sh-script-direction`), which leaves it in visual order too.")
+  (let [^I32 flip (sh-flips script dir)
+        ^I32 rtl (- dir flip)]
+    (return (sh-shape-native b cps script lang want buf norm work plan rtl
+                             flip))))
 
 ;; A PARAGRAPH IS STORED IN LOGICAL ORDER AND DRAWN IN VISUAL ORDER (bidi S2).
 ;; Lines break over the characters, and `nome.para` reorders each line's glyphs

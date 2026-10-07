@@ -7563,6 +7563,18 @@ func main() {
 			check("script: a script boundary alone ends a shaping run",
 				arGlyphs(`font-family:A;direction:ltr;unicode-bidi:bidi-override`,
 					"\u05d0a11"), "1280@0 68@1397 20@2536 20@3562")
+			// LATIN FORCED RIGHT TO LEFT IS SHAPED IN ITS OWN DIRECTION, ITS
+			// GRAPHEMES REVERSED, as HarfBuzz's `hb_ensure_native_direction`
+			// does: `hb-shape --script=latn --direction=rtl` on `AV` kerns the
+			// VISUAL pair `VA` and puts the kern on V (1214, A unkerned 1479).
+			// Was `57@0 36@1366`, the logical pair kerned on A.
+			check("script: Latin forced right to left kerns its visual pair",
+				arGlyphs(`font-family:A;direction:rtl;unicode-bidi:bidi-override`,
+					"AV"), "57@0 36@1214")
+			// and `a11` (D1027's finding): `1026,1139` and not `1139,1026`.
+			check("script: digits forced right to left kern as HarfBuzz does",
+				arGlyphs(`font-family:A;direction:rtl;unicode-bidi:bidi-override`,
+					"a11"), "20@0 20@1026 68@2165")
 		}
 
 		// --- P3.13 b-lite: A FLOAT THAT DOES NOT FIT MOVES TO THE NEXT PAGE.

@@ -982,6 +982,17 @@ Hebr dflt - 05D0 05B7 05D1 05B8 05D2
 Hebr dflt +dlig 05D0 05DC 05BC
 Hebr dflt +dlig 05D0 05DC 05B8 05D1
 Hebr dflt +dlig 05D1 05D0 05DC 05BC 05D2
+# Latin forced right to left, kerned: HarfBuzz shapes a script against its
+# own direction in that script's direction, the graphemes reversed, so the
+# pair kerned is the VISUAL pair (`VA`, not `AV`) and its kern lands on the
+# visual first glyph
+Latn:rtl dflt - 0041 0056
+Latn:rtl dflt - 0054 006F
+Latn:rtl dflt - 0031 0031
+Latn:rtl dflt - 0061 0031 0031
+# and a grapheme is reversed as one, its mark kept after its base
+Latn:rtl dflt - 0041 0301 0056
+Latn:rtl dflt - 0062 0301 0041 0056
 
 @font SubsetLatin.ttf
 

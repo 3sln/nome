@@ -30,6 +30,7 @@ type caseRow struct {
 	name     string
 	font     string // the file under test/fonts, switched by an `@font` line
 	script   string // the ISO 15924 tag, as hb-shape wants it
+	dir      string // `rtl` from a `Latn:rtl` field, forcing the direction
 	lang     string
 	features string
 	cps      []int32
@@ -86,7 +87,12 @@ func readCases(path string) ([]caseRow, error) {
 		if len(fields) < 4 {
 			return nil, fmt.Errorf("line %d: %q has too few fields", line, s)
 		}
-		row := caseRow{name: name, font: font, script: fields[0],
+		// A SCRIPT FIELD MAY FORCE A DIRECTION: `Latn:rtl` is Latin shaped
+		// right to left, which is how a bidi-override or an odd level hands
+		// it to the shaper -- `hb-shape --direction=rtl` then shapes it in
+		// the script's own direction, the graphemes reversed.
+		script, dir, _ := strings.Cut(fields[0], ":")
+		row := caseRow{name: name, font: font, script: script, dir: dir,
 			lang: fields[1], features: fields[2], line: line}
 		for _, w := range fields[3:] {
 			v, err := strconv.ParseInt(w, 16, 32)
@@ -166,6 +172,9 @@ func harfbuzz(font string, dir string, key string, rows []caseRow) ([][]int32,
 		"--text-file=" + path, font}
 	if first.features != "-" {
 		args = append([]string{"--features=" + first.features}, args...)
+	}
+	if first.dir != "" {
+		args = append([]string{"--direction=" + first.dir}, args...)
 	}
 	out, err := exec.Command("hb-shape", args...).Output()
 	if err != nil {
@@ -504,7 +513,8 @@ func main() {
 	var keys []string
 	groups := map[string][]caseRow{}
 	for _, row := range rows {
-		k := row.font + "|" + row.script + "|" + row.lang + "|" + row.features
+		k := row.font + "|" + row.script + ":" + row.dir + "|" + row.lang +
+			"|" + row.features
 		if _, seen := groups[k]; !seen {
 			keys = append(keys, k)
 		}
@@ -528,7 +538,7 @@ func main() {
 				port.CellsPush(odd, 1)
 			}
 			rtl := int32(0)
-			if row.script == "Hebr" || row.script == "Arab" {
+			if row.script == "Hebr" || row.script == "Arab" || row.dir == "rtl" {
 				rtl = 1
 			}
 			// L4 BEFORE SHAPING, AS THE HOST DOES IT (bidi S2): a right-to-

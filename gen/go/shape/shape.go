@@ -1245,6 +1245,21 @@ func shSetUnsafe(buf *port.Cells, i int32, v int32) int32 {
 	return 0
 }
 
+func shLeastCluster(buf *port.Cells, from int32, to int32) int32 {
+	var n int32 = ShBufferLen(buf)
+	var least int32 = ShClusterAt(buf, from)
+	var i int32 = from + 1
+	for i < to {
+		if i < n {
+			if ShClusterAt(buf, i) < least {
+				least = ShClusterAt(buf, i)
+			}
+		}
+		i += 1
+	}
+	return least
+}
+
 func shMarkUnsafe(buf *port.Cells, from int32, to int32) int32 {
 	// A lookup matched over `from` to `to` exclusive, so every boundary
 	// INSIDE that range is unsafe. The one in front of `from` is not:
@@ -1263,8 +1278,14 @@ func shMarkUnsafe(buf *port.Cells, from int32, to int32) int32 {
 	// AND THE FLAG IS PER CLUSTER, so it goes on every glyph of one,
 	// including the ones past the end of the match -- a decomposed
 	// letter is several glyphs of one cluster and they answer alike.
+	//
+	// THE HEAD IS THE LEAST CLUSTER IN THE RANGE, as HarfBuzz's
+	// `unsafe_to_break` has it, not the first glyph's: the same in
+	// logical order, and the LAST glyph's for a run shaped visually --
+	// Latin at an odd level, its graphemes reversed
+	// (`sh-script-direction`), where the clusters fall.
 	var n int32 = ShBufferLen(buf)
-	var head int32 = ShClusterAt(buf, from)
+	var head int32 = shLeastCluster(buf, from, to)
 	var i int32 = from
 	for i < to {
 		if i < n {
@@ -3269,17 +3290,187 @@ func ShReverse(buf *port.Cells) int32 {
 	return 0
 }
 
-func ShShape(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32) int32 {
-	// Characters to glyphs: normalize with the font in hand, map
-	// through `cmap`, run the GSUB plan, and reverse a right-to-left
-	// run into visual order.
+func ShScriptDirection(tag int32) int32 {
+	// HarfBuzz's `hb_script_get_horizontal_direction` over OpenType
+	// tags: 1 for a script written right to left, -1 for one that may
+	// go either way or none in particular (`DFLT` -- Common, Inherited,
+	// Unknown -- and Old Hungarian, Old Italic, Runic), which is shaped
+	// in whatever direction it is given, and 0 for every other script.
+	if tag == 1634885986 {
+		return 1
+	}
+	if tag == 1751474802 {
+		return 1
+	}
+	if tag == 1937338979 {
+		return 1
+	}
+	if tag == 1952997729 {
+		return 1
+	}
+	if tag == 1668313716 {
+		return 1
+	}
+	if tag == 1802002802 {
+		return 1
+	}
+	if tag == 1885892216 {
+		return 1
+	}
+	if tag == 1819894889 {
+		return 1
+	}
+	if tag == 1635152756 {
+		return 1
+	}
+	if tag == 1634889065 {
+		return 1
+	}
+	if tag == 1885891689 {
+		return 1
+	}
+	if tag == 1886549097 {
+		return 1
+	}
+	if tag == 1935766114 {
+		return 1
+	}
+	if tag == 1869769576 {
+		return 1
+	}
+	if tag == 1935764850 {
+		return 1
+	}
+	if tag == 1835101796 {
+		return 1
+	}
+	if tag == 1835364963 {
+		return 1
+	}
+	if tag == 1835364975 {
+		return 1
+	}
+	if tag == 1835101801 {
+		return 1
+	}
+	if tag == 1835363940 {
+		return 1
+	}
+	if tag == 1851941236 {
+		return 1
+	}
+	if tag == 1851880034 {
+		return 1
+	}
+	if tag == 1885432941 {
+		return 1
+	}
+	if tag == 1885891696 {
+		return 1
+	}
+	if tag == 1751217266 {
+		return 1
+	}
+	if tag == 1633971309 {
+		return 1
+	}
+	if tag == 1919903847 {
+		return 1
+	}
+	if tag == 1936680815 {
+		return 1
+	}
+	if tag == 1936680804 {
+		return 1
+	}
+	if tag == 1701607789 {
+		return 1
+	}
+	if tag == 1667789427 {
+		return 1
+	}
+	if tag == 2036693609 {
+		return 1
+	}
+	if tag == 1869965170 {
+		return 1
+	}
+	if tag == 1852534560 {
+		return 1
+	}
+	if tag == 1145457748 {
+		return -1
+	}
+	if tag == 1752526439 {
+		return -1
+	}
+	if tag == 1769234796 {
+		return -1
+	}
+	if tag == 1920298610 {
+		return -1
+	}
+	return 0
+}
+
+func ShFlips(script int32, rtl int32) int32 {
+	// 1 where a right-to-left run of `script` is shaped left to right,
+	// its graphemes reversed: a script whose own direction is left to
+	// right.
+	if rtl != 1 {
+		return 0
+	}
+	if ShScriptDirection(script) == 0 {
+		return 1
+	}
+	return 0
+}
+
+func shNativeIndex(norm *port.Cells, n int32, i int32, flip int32) int32 {
+	// The `i`th of `n` normalized (code point, cluster) pairs in the
+	// order the shaper takes them: as they are, or with `flip` the
+	// graphemes reversed and each kept in its own order. A grapheme is
+	// a run of one cluster -- `sh-form-clusters` gave a base's marks
+	// its cluster already. Quadratic in a grapheme's length, which is
+	// a letter and its marks.
+	if flip == 0 {
+		return i
+	}
+	var hi int32 = n
+	var seen int32 = 0
+	var found int32 = -1
+	for found < 0 {
+		var cl int32 = port.CellsAt(norm, ((hi-1)*2)+1)
+		var lo int32 = hi - 1
+		var going int32 = 1
+		for going == 1 {
+			if lo == 0 {
+				going = 0
+			} else if port.CellsAt(norm, ((lo-1)*2)+1) == cl {
+				lo -= 1
+			} else {
+				going = 0
+			}
+		}
+		if i < (seen + (hi - lo)) {
+			found = lo + (i - seen)
+		} else {
+			seen += hi - lo
+			hi = lo
+		}
+	}
+	return found
+}
+
+func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, flip int32) int32 {
 	ShNormalize(b, cps, norm, work)
 	port.CellsDrop(buf, 0)
 	var n int32 = port.CellsLen(norm) / 2
 	var i int32 = 0
 	for i < n {
-		var cp int32 = port.CellsAt(norm, i*2)
-		var cl int32 = port.CellsAt(norm, (i*2)+1)
+		var at int32 = shNativeIndex(norm, n, i, flip)
+		var cp int32 = port.CellsAt(norm, at*2)
+		var cl int32 = port.CellsAt(norm, (at*2)+1)
 		port.CellsPush(buf, cmap.GlyphFor(b, cp))
 		port.CellsPush(buf, cl)
 		port.CellsPush(buf, ShIgnorable(cp))
@@ -3337,6 +3528,17 @@ func ShShape(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cel
 		ShReverse(buf)
 	}
 	return 0
+}
+
+func ShShape(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, dir int32) int32 {
+	// Characters to glyphs: normalize with the font in hand, map
+	// through `cmap`, run the GSUB plan, and reverse a right-to-left
+	// run into visual order. A right-to-left run of a left-to-right
+	// script is shaped left to right with its graphemes reversed
+	// (`sh-script-direction`), which leaves it in visual order too.
+	var flip int32 = ShFlips(script, dir)
+	var rtl int32 = dir - flip
+	return shShapeNative(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip)
 }
 
 func ShShapeLogical(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32) int32 {
