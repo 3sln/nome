@@ -2047,7 +2047,7 @@ Carried into `ROADMAP.md` rather than guessed at here.
    intermediate one. Needs a decision against observed behaviour with P6.4's
    implementation in hand — and §2.2.1 is written so that the loop's
    correctness does not depend on which is chosen, only its starting point.
-10. ~~**Multicol on the page**~~ — **decided**, D326/D327, landed D1003-D1005.
+10. ~~**Multicol on the page**~~ — **decided**, D326/D327/D330, landed D1003-D1005 and D1011.
    A multicol container's in-flow children are poured into its columns as
    **atomic blocks**: a child never splits across two columns (a paragraph
    splitting across columns is the next leaf, since a `bl-layout` token is
@@ -2062,10 +2062,22 @@ Carried into `ROADMAP.md` rather than guessed at here.
    the break was forced or there is none (the first column of the first
    fragment). A container nothing of which fits below other content moves to
    the next page whole. A multicol container establishes a block formatting
-   context. **Not yet:** a container whose own content is lines (text directly
-   inside it, with no block sibling) is laid out as one block at its full
-   width; `column-span`, columns overflowing past N, nested multicol, floats,
-   absolute boxes and footnotes in columns, vertical writing modes, a
-   right-to-left container's mirrored column order (no block-level inline
-   offset is mirrored yet), `column-rule` and the break values inside a
-   container (S4, S5).
+   context. **Forced breaks between its children are asked twice, once a
+   kind** (D330, D1011): the value between two children (the earlier's
+   `break-after` combined with the later's `break-before`) forces a COLUMN
+   break if it is `column` or any page value, and a PAGE break only if it is a
+   page value (`page`, `left`, `right`, `recto`, `verso`). A forced page
+   break ends the container's fragment there — the children after it go to
+   the next page, whatever room the columns had left — and a fragment cut
+   short that way is **not the last fragment**, so under `balance` it keeps
+   its room's full height and is not balanced. Forced breaks are honoured
+   only where there is a room (a paginated layout), as a block's are.
+   `break-inside: avoid` on the container moves it whole rather than
+   breaking it, as for any block; on a child it is a no-op, since a child is
+   atomic in its column anyway. `avoid` values BETWEEN children are not
+   honoured (the column filling knows only forced breaks). A right-to-left
+   container's columns run from the right (D1007). **Not yet:** a container
+   whose own content is lines (text directly inside it, with no block
+   sibling) is laid out as one block at its full width; `column-span`,
+   columns overflowing past N, nested multicol, floats, absolute boxes and
+   footnotes in columns, vertical writing modes, and `column-rule` (S5).

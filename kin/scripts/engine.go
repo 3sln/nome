@@ -7447,6 +7447,42 @@ func main() {
 			check("and a multicol container holding text directly keeps it, one block at full width",
 				paged(mc("column-count:2;font:16px A;line-height:20px", `aa bb cc dd ee ff`)),
 				"G0,995")
+			// --- P4.8 MULTICOL S4: FORCED PAGE BREAKS INSIDE A MULTICOL
+			// CONTAINER. A forced `page` break between two children caps the
+			// page fragment there (`pc-page-end`), and a page CUT SHORT is not
+			// the last page (D330): under `balance` it keeps the page's height,
+			// so the two children before the break stay in column one. Before
+			// this, the page value read only as a column break and all four
+			// stayed on page one (`F0,0 F0,2560 F6400,0 F6400,2560`).
+			mbp := `<div style="height:40px;background-color:#00ff00;break-before:page"></div>`
+			mbc := `<div style="height:40px;background-color:#00ff00;break-before:column"></div>`
+			check("a forced page break inside a multicol container ends the page there, unbalanced",
+				paged(mc("column-count:2", mi+mi+mbp+mi)),
+				"F0,0 F0,2560 | F0,0 F6400,0")
+			check("and break-after: page on a child does the same",
+				paged(mc("column-count:2", mi+`<div style="height:40px;background-color:#00ff00;break-after:page"></div>`+mi+mi)),
+				"F0,0 F0,2560 | F0,0 F6400,0")
+			// AND THE TWO KINDS STAY DISTINCT: five children, a page break
+			// before the third, a column break before the fourth. Page one is
+			// the first two, unbalanced; page two's column break only starts
+			// column two, the third alone in column one (balanced without it:
+			// `F0,0 F0,2560 F6400,0`). Before this, both read as column
+			// breaks and page one took the third child in column two.
+			check("and a column break and a page break in one container are different breaks",
+				paged(mc("column-count:2", mi+mi+mbp+mbc+mi)),
+				"F0,0 F0,2560 | F0,0 F6400,0 F6400,2560")
+			// AND `break-inside: avoid` ON THE CONTAINER moves it whole: below
+			// 50px of content its four children would otherwise take one a
+			// column there (`F0,3200 F6400,3200 | F0,0 F6400,0`).
+			check("and break-inside: avoid on a multicol container moves it whole to the next page",
+				paged(`<div style="height:50px"></div>`+mc("column-count:2;break-inside:avoid", mi4)),
+				" | F0,0 F0,2560 F6400,0 F6400,2560")
+			// AND `break-inside: avoid` ON A CHILD changes nothing: a child in
+			// a column is atomic and never splits (D326) -- the six-children
+			// row's answer exactly.
+			check("and break-inside: avoid on a child in a column is a no-op",
+				paged(mc("column-count:2", mi+mi+`<div style="height:40px;background-color:#00ff00;break-inside:avoid"></div>`+mi+mi+mi)),
+				"F0,0 F0,2560 F6400,0 F6400,2560 | F0,0 F6400,0")
 			// --- P3.1 (D1005's gap, closed here): TEXT IN AN ANONYMOUS BLOCK IS
 			// LAID OUT AND DRAWN. `bt-build` wraps a run of inline siblings
 			// beside a block one in an anonymous block (CSS 2.1 §9.2.1.1), and

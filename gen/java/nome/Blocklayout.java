@@ -3346,7 +3346,7 @@ public final class Blocklayout {
         brSet(results, frag, blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())), 0);
         return frag;
     }
-    public static int blMulticol(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir) {
+    public static int blMulticol(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir, int kind) {
         int isize = blInlineSize(model, box, avail, dir);
         int inner = blContentAvail(model, box, isize);
         int ncol = blMcColumns(model, box, inner);
@@ -3379,6 +3379,7 @@ public final class Blocklayout {
         int tallest = 0;
         int out = Fragment.frComplete();
         int fill = bmAt(model, box, bmMcFill());
+        int edge = 0;
         int k = 0;
         if (ncol < 1) {
             ncol = 1;
@@ -3395,7 +3396,10 @@ public final class Blocklayout {
             }
             k += 1;
         }
-        // THE BLOCKS, on `cands`: height and forced-column flag each;
+        // THE BLOCKS, on `cands`: height and the BREAK VALUE before
+        // each -- the earlier sibling's `break-after` combined with the
+        // later's `break-before` (`bk-combine`, which `bk-class-a` agrees
+        // with on what it forces) -- read twice below, once a kind (D330);
         // `from` is the first block at or past the token's child.
         nome.Port.cellsDrop(cands, 0);
         int bi = 0;
@@ -3407,12 +3411,12 @@ public final class Blocklayout {
             int bkid = Fragment.frAt(frags, bf, Fragment.ffBox());
             int bms = brAt(results, bf, brMarginStart());
             int bh = Strut.stCollapse(prevend, bms) + Fragment.frAt(frags, bf, Fragment.ffBlockSize());
-            int bflag = 0;
+            int bflag = Breaks.bkAuto();
             if (bh < 0) {
                 bh = 0;
             }
             if (prevkid >= 0) {
-                bflag = blForced(brk, box, prevkid, bkid, Breaks.bkTypeColumn());
+                bflag = Breaks.bkCombine(blBreakAt(brk, prevkid, blAfter()), blBreakAt(brk, bkid, blBefore()));
             }
             nome.Port.cellsPush(cands, bh);
             nome.Port.cellsPush(cands, bflag);
@@ -3450,6 +3454,31 @@ public final class Blocklayout {
         }
         if (whole == 1) {
             colroom = Lu.luNone();
+        }
+        // THE OUTER QUESTION (D330): where a forced break of the kind
+        // this fragment is -- a page -- already ends it. Only where there
+        // is a room to honour it in, as `bl-stops` asks of a block.
+        edge = Pagecol.pcPageEnd(cands, from, kind);
+        if (colroom == Lu.luNone()) {
+            edge = m;
+        }
+        // THE INNER QUESTION: each value becomes the forced-COLUMN flag
+        // `nome.fragmentainer` fills with -- a page value answers yes
+        // too, since leaving the page leaves its column.
+        int vi = 0;
+        while (vi < m) {
+            nome.Port.cellsSet(cands, (vi * 2) + 1, Breaks.bkForces(nome.Port.cellsAt(cands, (vi * 2) + 1), Breaks.bkTypeColumn()));
+            vi += 1;
+        }
+        // A PAGE CUT SHORT IS NOT THE LAST PAGE (D330, §7.1): the blocks
+        // past the break are dropped from what `pc-step` sees, and under
+        // `balance` the fragment keeps its room's height -- the content
+        // was interrupted, not run out, so there is nothing to balance.
+        if (edge < m) {
+            nome.Port.cellsDrop(cands, edge * 2);
+            if (fill == Pagecol.pcBalanceLast()) {
+                fill = Pagecol.pcAuto();
+            }
         }
         if (colroom == Lu.luNone()) {
             unlimited = 1;
@@ -3654,7 +3683,7 @@ public final class Blocklayout {
         // its paragraph does not split across columns yet.
         if (Multicol.muIsMulticol(bmAt(model, box, bmMcWidth()), bmAt(model, box, bmMcCount())) == 1) {
             if (blLineCount(lines, box) == 0) {
-                return blMulticol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir);
+                return blMulticol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, kind);
             }
         }
         // Lay `box` out against an available inline size, and answer its

@@ -3570,7 +3570,7 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	return frag
 }
 
-func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32) int32 {
+func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32, kind int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = blContentAvail(model, box, isize)
 	var ncol int32 = BlMcColumns(model, box, inner)
@@ -3603,6 +3603,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	var tallest int32 = 0
 	var out int32 = fragment.FrComplete()
 	var fill int32 = BmAt(model, box, BmMcFill())
+	var edge int32 = 0
 	var k int32 = 0
 	if ncol < 1 {
 		ncol = 1
@@ -3619,7 +3620,10 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		}
 		k += 1
 	}
-	// THE BLOCKS, on `cands`: height and forced-column flag each;
+	// THE BLOCKS, on `cands`: height and the BREAK VALUE before
+	// each -- the earlier sibling's `break-after` combined with the
+	// later's `break-before` (`bk-combine`, which `bk-class-a` agrees
+	// with on what it forces) -- read twice below, once a kind (D330);
 	// `from` is the first block at or past the token's child.
 	port.CellsDrop(cands, 0)
 	var bi int32 = 0
@@ -3631,12 +3635,12 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		var bkid int32 = fragment.FrAt(frags, bf, fragment.FfBox())
 		var bms int32 = BrAt(results, bf, BrMarginStart())
 		var bh int32 = strut.StCollapse(prevend, bms) + fragment.FrAt(frags, bf, fragment.FfBlockSize())
-		var bflag int32 = 0
+		var bflag int32 = breaks.BkAuto()
 		if bh < 0 {
 			bh = 0
 		}
 		if prevkid >= 0 {
-			bflag = BlForced(brk, box, prevkid, bkid, breaks.BkTypeColumn())
+			bflag = breaks.BkCombine(BlBreakAt(brk, prevkid, BlAfter()), BlBreakAt(brk, bkid, BlBefore()))
 		}
 		port.CellsPush(cands, bh)
 		port.CellsPush(cands, bflag)
@@ -3674,6 +3678,31 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	}
 	if whole == 1 {
 		colroom = lu.LuNone()
+	}
+	// THE OUTER QUESTION (D330): where a forced break of the kind
+	// this fragment is -- a page -- already ends it. Only where there
+	// is a room to honour it in, as `bl-stops` asks of a block.
+	edge = pagecol.PcPageEnd(cands, from, kind)
+	if colroom == lu.LuNone() {
+		edge = m
+	}
+	// THE INNER QUESTION: each value becomes the forced-COLUMN flag
+	// `nome.fragmentainer` fills with -- a page value answers yes
+	// too, since leaving the page leaves its column.
+	var vi int32 = 0
+	for vi < m {
+		port.CellsSet(cands, (vi*2)+1, breaks.BkForces(port.CellsAt(cands, (vi*2)+1), breaks.BkTypeColumn()))
+		vi += 1
+	}
+	// A PAGE CUT SHORT IS NOT THE LAST PAGE (D330, §7.1): the blocks
+	// past the break are dropped from what `pc-step` sees, and under
+	// `balance` the fragment keeps its room's height -- the content
+	// was interrupted, not run out, so there is nothing to balance.
+	if edge < m {
+		port.CellsDrop(cands, edge*2)
+		if fill == pagecol.PcBalanceLast() {
+			fill = pagecol.PcAuto()
+		}
 	}
 	if colroom == lu.LuNone() {
 		unlimited = 1
@@ -3879,7 +3908,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	// its paragraph does not split across columns yet.
 	if multicol.MuIsMulticol(BmAt(model, box, BmMcWidth()), BmAt(model, box, BmMcCount())) == 1 {
 		if BlLineCount(lines, box) == 0 {
-			return BlMulticol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir)
+			return BlMulticol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, kind)
 		}
 	}
 	// Lay `box` out against an available inline size, and answer its

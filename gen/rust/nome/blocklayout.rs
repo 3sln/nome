@@ -3360,7 +3360,7 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
     return frag;
 }
-pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, mode: i32, dir: i32, kind: i32) -> i32 {
     let isize: i32 = bl_inline_size(model, r#box, avail, dir);
     let inner: i32 = bl_content_avail(model, r#box, isize);
     let mut ncol: i32 = bl_mc_columns(model, r#box, inner);
@@ -3393,6 +3393,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     let mut tallest: i32 = 0;
     let mut out: i32 = fr_complete();
     let mut fill: i32 = bm_at(model, r#box, bm_mc_fill());
+    let mut edge: i32 = 0;
     let mut k: i32 = 0;
     if ncol < 1 {
         ncol = 1;
@@ -3409,7 +3410,10 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
         }
         k += 1;
     }
-    // THE BLOCKS, on `cands`: height and forced-column flag each;
+    // THE BLOCKS, on `cands`: height and the BREAK VALUE before
+    // each -- the earlier sibling's `break-after` combined with the
+    // later's `break-before` (`bk-combine`, which `bk-class-a` agrees
+    // with on what it forces) -- read twice below, once a kind (D330);
     // `from` is the first block at or past the token's child.
     crate::port::cells_drop(cands, 0);
     let mut bi: i32 = 0;
@@ -3421,12 +3425,12 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
         let bkid: i32 = fr_at(frags, bf, ff_box());
         let bms: i32 = br_at(results, bf, br_margin_start());
         let mut bh: i32 = st_collapse(prevend, bms) + fr_at(frags, bf, ff_block_size());
-        let mut bflag: i32 = 0;
+        let mut bflag: i32 = bk_auto();
         if bh < 0 {
             bh = 0;
         }
         if prevkid >= 0 {
-            bflag = bl_forced(brk, r#box, prevkid, bkid, bk_type_column());
+            bflag = bk_combine(bl_break_at(brk, prevkid, bl_after()), bl_break_at(brk, bkid, bl_before()));
         }
         crate::port::cells_push(cands, bh);
         crate::port::cells_push(cands, bflag);
@@ -3464,6 +3468,31 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     }
     if whole == 1 {
         colroom = lu_none();
+    }
+    // THE OUTER QUESTION (D330): where a forced break of the kind
+    // this fragment is -- a page -- already ends it. Only where there
+    // is a room to honour it in, as `bl-stops` asks of a block.
+    edge = pc_page_end(cands, from, kind);
+    if colroom == lu_none() {
+        edge = m;
+    }
+    // THE INNER QUESTION: each value becomes the forced-COLUMN flag
+    // `nome.fragmentainer` fills with -- a page value answers yes
+    // too, since leaving the page leaves its column.
+    let mut vi: i32 = 0;
+    while vi < m {
+        crate::port::cells_set(cands, (vi * 2) + 1, bk_forces(crate::port::cells_at(cands, (vi * 2) + 1), bk_type_column()));
+        vi += 1;
+    }
+    // A PAGE CUT SHORT IS NOT THE LAST PAGE (D330, §7.1): the blocks
+    // past the break are dropped from what `pc-step` sees, and under
+    // `balance` the fragment keeps its room's height -- the content
+    // was interrupted, not run out, so there is nothing to balance.
+    if edge < m {
+        crate::port::cells_drop(cands, edge * 2);
+        if fill == pc_balance_last() {
+            fill = pc_auto();
+        }
     }
     if colroom == lu_none() {
         unlimited = 1;
@@ -3668,7 +3697,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     // its paragraph does not split across columns yet.
     if mu_is_multicol(bm_at(model, r#box, bm_mc_width()), bm_at(model, r#box, bm_mc_count())) == 1 {
         if bl_line_count(lines, r#box) == 0 {
-            return bl_multicol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, mode, dir);
+            return bl_multicol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, mode, dir, kind);
         }
     }
     // Lay `box` out against an available inline size, and answer its
