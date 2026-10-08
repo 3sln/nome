@@ -2027,4 +2027,7 @@ public final class Props {
     public static int propColumnRuleColor() {
         return 125;
     }
+    public static int propBackgroundRepeat() {
+        return 32;
+    }
 }

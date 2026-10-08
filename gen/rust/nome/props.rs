@@ -1394,3 +1394,6 @@ pub fn prop_border_left_color() -> i32 {
 pub fn prop_column_rule_color() -> i32 {
     return 125;
 }
+pub fn prop_background_repeat() -> i32 {
+    return 32;
+}

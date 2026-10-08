@@ -227,8 +227,11 @@ public final class Usedtext {
     public static int usColumnRuleColor() {
         return 73;
     }
-    public static int utSlotCount() {
+    public static int usBackgroundRepeat() {
         return 74;
+    }
+    public static int utSlotCount() {
+        return 75;
     }
     public static int utStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -456,7 +459,10 @@ public final class Usedtext {
         if (slot == usBorderLeftColor()) {
             return Props.propBorderLeftColor();
         }
-        return Props.propColumnRuleColor();
+        if (slot == usColumnRuleColor()) {
+            return Props.propColumnRuleColor();
+        }
+        return Props.propBackgroundRepeat();
     }
     public static int utAt(nome.Port.Cells rows, int el, int slot) {
         // Where node `el`'s answer for `slot` starts in the rows, or -1
@@ -906,5 +912,87 @@ public final class Usedtext {
         Csstokens.cssTokenizeRange(toks, t, from, to);
         nome.Port.cellsDrop(out, 0);
         return Cssvalues.parseColor(out, prog, ops, stack, ctx, t, toks);
+    }
+    public static int utBgRepeatWord(int w, int axis) {
+        // `kwt-bg-repeat`'s index as `nome.background`'s code. `repeat-x`
+        // (word 0) and `repeat-y` (word 1) are the two-value shorthand
+        // written as one word, each axis the other's `repeat`/`no-repeat`
+        // pair; ANYTHING ELSE UNRECOGNISED (including no match, and word 5
+        // `repeat` itself) is `bg-repeat`, the initial value and the same
+        // fallthrough D1034's tables use.
+        if (w == 0) {
+            if (axis == 0) {
+                return Background.bgRepeat();
+            } else {
+                return Background.bgNoRepeat();
+            }
+        }
+        if (w == 1) {
+            if (axis == 0) {
+                return Background.bgNoRepeat();
+            } else {
+                return Background.bgRepeat();
+            }
+        }
+        if (w == 2) {
+            return Background.bgNoRepeat();
+        }
+        if (w == 3) {
+            return Background.bgSpace();
+        }
+        if (w == 4) {
+            return Background.bgRound();
+        }
+        return Background.bgRepeat();
+    }
+    public static int utBgRepeatHalf(byte[] t, nome.Port.Cells rows, nome.Port.Cells item, int el, int layer, int axis) {
+        // One axis of `background-repeat`'s `layer`-th entry (D1042,
+        // css-backgrounds-3 S3.8), `layer` reduced modulo the list's own
+        // length by `vl-item` -- the layer-list read over the table's
+        // own bytes, in place of every host's `listItems`/`layerItem`
+        // plus a fresh `bgRepeatHalf`. `item` is scratch: `vl-item`'s
+        // own two cells, not kept between calls.
+        int i = utAt(rows, el, usBackgroundRepeat());
+        if (i < 0) {
+            return Background.bgRepeat();
+        }
+        int from = nome.Port.cellsAt(rows, i);
+        int to = from + nome.Port.cellsAt(rows, i + 1);
+        Valuelist.vlItem(t, from, to, layer, item);
+        int ifrom = nome.Port.cellsAt(item, 0);
+        int ito = nome.Port.cellsAt(item, 1);
+        if (ifrom >= ito) {
+            return Background.bgRepeat();
+        }
+        int whole = Kwtable.kwIndex(t, ifrom, ito, Kwtable.kwtBgRepeat());
+        if (whole == 0) {
+            if (axis == 0) {
+                return Background.bgRepeat();
+            } else {
+                return Background.bgNoRepeat();
+            }
+        }
+        if (whole == 1) {
+            if (axis == 0) {
+                return Background.bgNoRepeat();
+            } else {
+                return Background.bgRepeat();
+            }
+        }
+        int sp = ifrom;
+        while ((sp < ito) && (Kwtable.kwSpace(nome.Port.blobU8(t, sp)) != 1)) {
+            sp += 1;
+        }
+        if (sp >= ito) {
+            return utBgRepeatWord(Kwtable.kwIndex(t, ifrom, ito, Kwtable.kwtBgRepeat()), axis);
+        }
+        if (axis == 0) {
+            return utBgRepeatWord(Kwtable.kwIndex(t, ifrom, sp, Kwtable.kwtBgRepeat()), axis);
+        }
+        int sp2 = sp;
+        while ((sp2 < ito) && (Kwtable.kwSpace(nome.Port.blobU8(t, sp2)) == 1)) {
+            sp2 += 1;
+        }
+        return utBgRepeatWord(Kwtable.kwIndex(t, sp2, ito, Kwtable.kwtBgRepeat()), axis);
     }
 }

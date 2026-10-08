@@ -4,6 +4,7 @@
 package usedtext
 
 import (
+	"nome/background"
 	"nome/border"
 	"nome/breaks"
 	"nome/casemap"
@@ -16,6 +17,7 @@ import (
 	"nome/para"
 	"nome/port"
 	"nome/props"
+	"nome/valuelist"
 	"nome/wm"
 )
 
@@ -315,8 +317,12 @@ func UsColumnRuleColor() int32 {
 	return 73
 }
 
-func UtSlotCount() int32 {
+func UsBackgroundRepeat() int32 {
 	return 74
+}
+
+func UtSlotCount() int32 {
+	return 75
 }
 
 func UtStride() int32 {
@@ -546,7 +552,10 @@ func UtSlotRow(slot int32) int32 {
 	if slot == UsBorderLeftColor() {
 		return props.PropBorderLeftColor()
 	}
-	return props.PropColumnRuleColor()
+	if slot == UsColumnRuleColor() {
+		return props.PropColumnRuleColor()
+	}
+	return props.PropBackgroundRepeat()
 }
 
 func UtAt(rows *port.Cells, el int32, slot int32) int32 {
@@ -1020,4 +1029,88 @@ func UtColourWord(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cells
 	csstokens.CssTokenizeRange(toks, t, from, to)
 	port.CellsDrop(out, 0)
 	return cssvalues.ParseColor(out, prog, ops, stack, ctx, t, toks)
+}
+
+func utBgRepeatWord(w int32, axis int32) int32 {
+	// `kwt-bg-repeat`'s index as `nome.background`'s code. `repeat-x`
+	// (word 0) and `repeat-y` (word 1) are the two-value shorthand
+	// written as one word, each axis the other's `repeat`/`no-repeat`
+	// pair; ANYTHING ELSE UNRECOGNISED (including no match, and word 5
+	// `repeat` itself) is `bg-repeat`, the initial value and the same
+	// fallthrough D1034's tables use.
+	if w == 0 {
+		if axis == 0 {
+			return background.BgRepeat()
+		} else {
+			return background.BgNoRepeat()
+		}
+	}
+	if w == 1 {
+		if axis == 0 {
+			return background.BgNoRepeat()
+		} else {
+			return background.BgRepeat()
+		}
+	}
+	if w == 2 {
+		return background.BgNoRepeat()
+	}
+	if w == 3 {
+		return background.BgSpace()
+	}
+	if w == 4 {
+		return background.BgRound()
+	}
+	return background.BgRepeat()
+}
+
+func UtBgRepeatHalf(t []byte, rows *port.Cells, item *port.Cells, el int32, layer int32, axis int32) int32 {
+	// One axis of `background-repeat`'s `layer`-th entry (D1042,
+	// css-backgrounds-3 S3.8), `layer` reduced modulo the list's own
+	// length by `vl-item` -- the layer-list read over the table's
+	// own bytes, in place of every host's `listItems`/`layerItem`
+	// plus a fresh `bgRepeatHalf`. `item` is scratch: `vl-item`'s
+	// own two cells, not kept between calls.
+	var i int32 = UtAt(rows, el, UsBackgroundRepeat())
+	if i < 0 {
+		return background.BgRepeat()
+	}
+	var from int32 = port.CellsAt(rows, i)
+	var to int32 = from + port.CellsAt(rows, i+1)
+	valuelist.VlItem(t, from, to, layer, item)
+	var ifrom int32 = port.CellsAt(item, 0)
+	var ito int32 = port.CellsAt(item, 1)
+	if ifrom >= ito {
+		return background.BgRepeat()
+	}
+	var whole int32 = kwtable.KwIndex(t, ifrom, ito, kwtable.KwtBgRepeat())
+	if whole == 0 {
+		if axis == 0 {
+			return background.BgRepeat()
+		} else {
+			return background.BgNoRepeat()
+		}
+	}
+	if whole == 1 {
+		if axis == 0 {
+			return background.BgNoRepeat()
+		} else {
+			return background.BgRepeat()
+		}
+	}
+	var sp int32 = ifrom
+	for (sp < ito) && (kwtable.KwSpace(port.BlobU8(t, sp)) != 1) {
+		sp += 1
+	}
+	if sp >= ito {
+		return utBgRepeatWord(kwtable.KwIndex(t, ifrom, ito, kwtable.KwtBgRepeat()), axis)
+	}
+	if axis == 0 {
+		return utBgRepeatWord(kwtable.KwIndex(t, ifrom, sp, kwtable.KwtBgRepeat()), axis)
+	}
+	var sp2 int32 = sp
+	for (sp2 < ito) && (kwtable.KwSpace(port.BlobU8(t, sp2)) == 1) {
+		sp2 += 1
+	}
+	return utBgRepeatWord(kwtable.KwIndex(t, sp2, ito, kwtable.KwtBgRepeat()), axis)
 }

@@ -4,6 +4,7 @@
 package usedtexttest
 
 import (
+	"nome/background"
 	"nome/border"
 	"nome/breaks"
 	"nome/casemap"
@@ -326,7 +327,7 @@ func colourtable(rows *port.Cells) int32 {
 	// background-color currentcolor (a kind, not a triple),
 	// border-top-color #336699, and the rest empty (also no
 	// colour).
-	pad(rows, usedtext.UtSlotCount()-8)
+	pad(rows, 66)
 	span(rows, 0, 3)
 	span(rows, 22, 5)
 	span(rows, 3, 12)
@@ -335,6 +336,7 @@ func colourtable(rows *port.Cells) int32 {
 	span(rows, 0, 0)
 	span(rows, 0, 0)
 	span(rows, 0, 0)
+	pad(rows, usedtext.UtSlotCount()-74)
 	return 0
 }
 
@@ -359,4 +361,25 @@ func TestColourWord(t *testing.T) {
 	port.AssertEq(t, cw(rows, toks, prog, ops, stack, ctx, out, 0, usedtext.UsTextDecorationColor()), cssvalues.CkNone(), "bogus is no colour")
 	port.AssertEq(t, cw(rows, toks, prog, ops, stack, ctx, out, 0, usedtext.UsBorderRightColor()), cssvalues.CkNone(), "and so is nothing")
 	port.AssertEq(t, cw(rows, toks, prog, ops, stack, ctx, out, -1, usedtext.UsColor()), cssvalues.CkNone(), "and no node")
+}
+
+func TestBackgroundRepeatSlotNamesItsProperty(t *testing.T) {
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBackgroundRepeat()), props.PropBackgroundRepeat(), "background-repeat")
+}
+
+func TestBgRepeatHalf(t *testing.T) {
+	var rows *port.Cells = port.NewCells()
+	var item *port.Cells = port.NewCells()
+	var text []byte = port.TextBlob("repeat-x, no-repeat space, round")
+	pad(rows, usedtext.UtSlotCount()-1)
+	span(rows, 0, 32)
+	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, 0, 0, 0), background.BgRepeat(), "repeat-x's x axis repeats")
+	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, 0, 0, 1), background.BgNoRepeat(), "repeat-x's y axis does not")
+	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, 0, 1, 0), background.BgNoRepeat(), "no-repeat space's first word, its x axis")
+	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, 0, 1, 1), background.BgSpace(), "and its second, the y axis")
+	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, 0, 2, 0), background.BgRound(), "round answers both axes")
+	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, 0, 2, 1), background.BgRound(), "both")
+	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, 0, 3, 0), background.BgRepeat(), "layer 3 wraps modulo 3 back to layer 0")
+	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, 1, 0, 0), background.BgRepeat(), "past the rows is the initial value")
+	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, -1, 0, 0), background.BgRepeat(), "and so is no node")
 }

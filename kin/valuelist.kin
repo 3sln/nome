@@ -1,0 +1,108 @@
+;; The layer-list read (D1042, HK.1's last item): a comma-separated value's
+;; items, read over a span of the computed-text table's own bytes rather
+;; than a host string split.
+;;
+;; WHY THIS EXISTS. `background-repeat`, `background-size`,
+;; `background-position`, `background-origin` and `background-clip` are all
+;; css-values-4 S2.1 LISTS, one entry per `background-image` layer, and a
+;; shorter list REPEATS -- `background-size: 10px, 20px` on three layers
+;; reads its first entry again for the third (css-backgrounds-3 S3.8). The
+;; computed-text table holds one span per (node, slot): a whole list as one
+;; text, not a list of them. This module is the door onto one item of it,
+;; so a decoder reads the Nth item the way `css-tokenize-range` reads a
+;; range: over the table's own bytes, no string copied out first.
+;;
+;; A COMMA INSIDE PARENTHESES OR QUOTES DOES NOT SPLIT -- `url("a,b.png")`
+;; and `rgb(0, 0, 0)` are one item each -- which is why this walks bytes and
+;; tracks quote and paren depth rather than asking `css-tokenize` to find
+;; the commas: a quoted comma is still one string token, but a `url(...)`
+;; with no quotes is a single `ct-url` token whose own parentheses this
+;; would have to look inside anyway, so there is nothing a token view saves
+;; here that a byte scan does not already answer directly.
+;;
+;; THE ITEM COUNT IS AN INPUT TO THE ITEM READ, not a separate step a
+;; caller must remember to do in order: `vl-item` takes the layer index
+;; UNREDUCED and does the modulo itself, which is what `layerItem`'s
+;; `k % len(items)` was in every host.
+(ns nome.valuelist
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-u8 cells-push cells-drop]]
+            [nome.kwtable :refer [kw-space]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != and or rem]]))
+
+(defn ^:pub ^I32 vl-count [^Blob b ^I32 from ^I32 to]
+  (comment "How many top-level items `[from, to)` has. An empty span, or")
+  (comment "one with no top-level comma, is ONE item -- the whole span, or")
+  (comment "the empty one -- never nought: `vl-item`'s modulo would divide")
+  (comment "by it.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 depth 0
+        ^:mut ^I32 quote 0
+        ^:mut ^I32 n 1]
+    (while (< i to)
+      (do (let [^I32 c (blob-u8 b i)]
+            (if (!= quote 0)
+              (if (== c quote) (set quote 0))
+              (do (if (or (== c 34) (== c 39))
+                    (set quote c))
+                  (if (== c 40)
+                    (set depth (+ depth 1)))
+                  (if (== c 41)
+                    (if (> depth 0)
+                      (set depth (- depth 1))))
+                  (if (and (== c 44) (== depth 0))
+                    (set n (+ n 1))))))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 vl-trim-from [^Blob b ^I32 from ^I32 to]
+  (let [^:mut ^I32 f from]
+    (while (and (< f to) (== (kw-space (blob-u8 b f)) 1))
+      (set f (+ f 1)))
+    (return f)))
+
+(defn ^I32 vl-trim-to [^Blob b ^I32 from ^I32 to]
+  (let [^:mut ^I32 e to]
+    (while (and (> e from) (== (kw-space (blob-u8 b (- e 1))) 1))
+      (set e (- e 1)))
+    (return e)))
+
+(defn ^:pub ^I32 vl-item [^Blob b ^I32 from ^I32 to ^I32 k ^:mut ^Cells out]
+  (comment "Item `k` of `[from, to)`'s top-level comma list, `k` reduced")
+  (comment "modulo the item count the way css-backgrounds-3 S3.8's")
+  (comment "repeating rule asks (`layerItem` in every host) -- pushes its")
+  (comment "trimmed start and end to `out`. Always answers a span, even an")
+  (comment "empty one, which is what an unset value already reads as.")
+  (let [^I32 n (vl-count b from to)
+        ^I32 want (rem k n)
+        ^:mut ^I32 i from
+        ^:mut ^I32 depth 0
+        ^:mut ^I32 quote 0
+        ^:mut ^I32 idx 0
+        ^:mut ^I32 start from
+        ^:mut ^I32 found 0]
+    (cells-drop out 0)
+    (while (and (< i to) (== found 0))
+      (do (let [^I32 c (blob-u8 b i)]
+            (if (!= quote 0)
+              (if (== c quote) (set quote 0))
+              (do (if (or (== c 34) (== c 39))
+                    (set quote c))
+                  (if (== c 40)
+                    (set depth (+ depth 1)))
+                  (if (== c 41)
+                    (if (> depth 0)
+                      (set depth (- depth 1))))
+                  (if (and (== c 44) (== depth 0))
+                    (do (if (== idx want)
+                          (do (cells-push out (vl-trim-from b start i))
+                              (cells-push out (vl-trim-to b start i))
+                              (set found 1)))
+                        (set idx (+ idx 1))
+                        (set start (+ i 1)))))))
+          (set i (+ i 1))))
+    (if (== found 0)
+      (do (cells-push out (vl-trim-from b start to))
+          (cells-push out (vl-trim-to b start to))))
+    (return 1)))

@@ -3059,10 +3059,11 @@ public final class Document {
                 continue;
             }
             java.util.List<String> sizes = listItems(value(el, "background-size"));
-            java.util.List<String> repeats = listItems(value(el, "background-repeat"));
             java.util.List<String> positions = listItems(value(el, "background-position"));
             java.util.List<String> origins = listItems(value(el, "background-origin"));
             java.util.List<String> clips = listItems(value(el, "background-clip"));
+            used();
+            nome.Port.Cells item = nome.Port.newCells();
             for (int j = 0; j < layers.size(); j++) {
                 BgLayer ly = layers.get(j);
                 int id = next;
@@ -3072,9 +3073,8 @@ public final class Document {
                 int nhLu = nome.Lu.luFromPx(ly.nh);
                 int[] sx2 = bgSizeHalf(el, layerItem(sizes, k), 0);
                 int[] sy2 = bgSizeHalf(el, layerItem(sizes, k), 1);
-                String repeat = layerItem(repeats, k);
-                int rx = bgRepeatHalf(repeat, 0);
-                int ry = bgRepeatHalf(repeat, 1);
+                int rx = nome.Usedtext.utBgRepeatHalf(utText, utRows, item, el, k, 0);
+                int ry = nome.Usedtext.utBgRepeatHalf(utText, utRows, item, el, k, 1);
                 int[][] pos = positionAxesOf(el, "background-position", layerItem(positions, k));
                 int link = 0;
                 if (j + 1 < layers.size()) {
@@ -3137,36 +3137,6 @@ public final class Document {
             }
         }
         return new int[] {nome.Background.bgLength(), lengthIn(el, "background-size", p)};
-    }
-
-    /**
-     * One axis of `background-repeat`. `repeat` is the initial value, and
-     * `repeat-x`/`repeat-y` are the two-value form written as one word.
-     */
-    private static int bgRepeatHalf(String text, int axis) {
-        String t = text.trim();
-        if (t.equals("repeat-x")) {
-            return axis == 0 ? nome.Background.bgRepeat()
-                             : nome.Background.bgNoRepeat();
-        }
-        if (t.equals("repeat-y")) {
-            return axis == 0 ? nome.Background.bgNoRepeat()
-                             : nome.Background.bgRepeat();
-        }
-        String[] parts = t.isEmpty() ? new String[0] : t.split("\\s+");
-        if (parts.length == 0) {
-            return nome.Background.bgRepeat();
-        }
-        int at = parts.length == 1 ? 0 : axis;
-        if (at >= parts.length) {
-            return nome.Background.bgRepeat();
-        }
-        switch (parts[at]) {
-            case "no-repeat": return nome.Background.bgNoRepeat();
-            case "space": return nome.Background.bgSpace();
-            case "round": return nome.Background.bgRound();
-            default: return nome.Background.bgRepeat();
-        }
     }
 
     /**

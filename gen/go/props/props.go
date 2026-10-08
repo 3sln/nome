@@ -1486,3 +1486,7 @@ func PropBorderLeftColor() int32 {
 func PropColumnRuleColor() int32 {
 	return 125
 }
+
+func PropBackgroundRepeat() int32 {
+	return 32
+}

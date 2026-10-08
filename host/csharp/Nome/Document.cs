@@ -3815,10 +3815,11 @@ public sealed class Document {
                 continue;
             }
             var sizes = ListItems(Value(el, "background-size"));
-            var repeats = ListItems(Value(el, "background-repeat"));
             var positions = ListItems(Value(el, "background-position"));
             var origins = ListItems(Value(el, "background-origin"));
             var clips = ListItems(Value(el, "background-clip"));
+            Used();
+            nome.Port.Cells item = nome.Port.NewCells();
             for (int j = 0; j < layers.Count; j++) {
                 BgLayer ly = layers[j];
                 int id = next;
@@ -3828,9 +3829,8 @@ public sealed class Document {
                 int nhLu = nome.Lu.LuFromPx(ly.Nh);
                 int[] sz0 = BgSizeHalf(el, LayerItem(sizes, k), 0);
                 int[] sz1 = BgSizeHalf(el, LayerItem(sizes, k), 1);
-                string repeat = LayerItem(repeats, k);
-                int rx = BgRepeatHalf(repeat, 0);
-                int ry = BgRepeatHalf(repeat, 1);
+                int rx = nome.Usedtext.UtBgRepeatHalf(utText, utRows, item, el, k, 0);
+                int ry = nome.Usedtext.UtBgRepeatHalf(utText, utRows, item, el, k, 1);
                 int[][] pos = PositionAxesOf(el, "background-position", LayerItem(positions, k));
                 int link = 0;
                 if (j + 1 < layers.Count) {
@@ -3894,36 +3894,6 @@ public sealed class Document {
             return new int[] {nome.Background.BgAuto(), 0};
         }
         return new int[] {nome.Background.BgLength(), LengthIn(el, "background-size", p)};
-    }
-
-    /// <summary>One axis of `background-repeat`. `repeat` is the initial value,
-    /// and `repeat-x`/`repeat-y` are the two-value form written as one
-    /// word.</summary>
-    private static int BgRepeatHalf(string text, int axis) {
-        string t = text.Trim();
-        if (t == "repeat-x") {
-            return axis == 0 ? nome.Background.BgRepeat()
-                             : nome.Background.BgNoRepeat();
-        }
-        if (t == "repeat-y") {
-            return axis == 0 ? nome.Background.BgNoRepeat()
-                             : nome.Background.BgRepeat();
-        }
-        string[] parts = t.Split((char[]) null,
-            System.StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 0) {
-            return nome.Background.BgRepeat();
-        }
-        int at = parts.Length == 1 ? 0 : axis;
-        if (at >= parts.Length) {
-            return nome.Background.BgRepeat();
-        }
-        switch (parts[at]) {
-            case "no-repeat": return nome.Background.BgNoRepeat();
-            case "space": return nome.Background.BgSpace();
-            case "round": return nome.Background.BgRound();
-            default: return nome.Background.BgRepeat();
-        }
     }
 
     /// <summary>`nome.dlbuild`'s border arena -- four sides a box and four cells

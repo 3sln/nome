@@ -299,7 +299,7 @@ public static class Usedtexttest {
         // background-color currentcolor (a kind, not a triple),
         // border-top-color #336699, and the rest empty (also no
         // colour).
-        Pad(rows, Usedtext.UtSlotCount() - 8);
+        Pad(rows, 66);
         Span(rows, 0, 3);
         Span(rows, 22, 5);
         Span(rows, 3, 12);
@@ -308,6 +308,7 @@ public static class Usedtexttest {
         Span(rows, 0, 0);
         Span(rows, 0, 0);
         Span(rows, 0, 0);
+        Pad(rows, Usedtext.UtSlotCount() - 74);
         return 0;
     }
     internal static int Cw(nome.Port.Cells rows, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells @out, int el, int slot) {
@@ -331,5 +332,26 @@ public static class Usedtexttest {
         nome.Port.AssertEq(Cw(rows, toks, prog, ops, stack, ctx, @out, 0, Usedtext.UsTextDecorationColor()), Cssvalues.CkNone(), "bogus is no colour");
         nome.Port.AssertEq(Cw(rows, toks, prog, ops, stack, ctx, @out, 0, Usedtext.UsBorderRightColor()), Cssvalues.CkNone(), "and so is nothing");
         nome.Port.AssertEq(Cw(rows, toks, prog, ops, stack, ctx, @out, -1, Usedtext.UsColor()), Cssvalues.CkNone(), "and no node");
+    }
+    [Xunit.Fact]
+    public static void TestBackgroundRepeatSlotNamesItsProperty() {
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBackgroundRepeat()), Props.PropBackgroundRepeat(), "background-repeat");
+    }
+    [Xunit.Fact]
+    public static void TestBgRepeatHalf() {
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells item = nome.Port.NewCells();
+        byte[] text = nome.Port.TextBlob("repeat-x, no-repeat space, round");
+        Pad(rows, Usedtext.UtSlotCount() - 1);
+        Span(rows, 0, 32);
+        nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, 0, 0, 0), Background.BgRepeat(), "repeat-x's x axis repeats");
+        nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, 0, 0, 1), Background.BgNoRepeat(), "repeat-x's y axis does not");
+        nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, 0, 1, 0), Background.BgNoRepeat(), "no-repeat space's first word, its x axis");
+        nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, 0, 1, 1), Background.BgSpace(), "and its second, the y axis");
+        nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, 0, 2, 0), Background.BgRound(), "round answers both axes");
+        nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, 0, 2, 1), Background.BgRound(), "both");
+        nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, 0, 3, 0), Background.BgRepeat(), "layer 3 wraps modulo 3 back to layer 0");
+        nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, 1, 0, 0), Background.BgRepeat(), "past the rows is the initial value");
+        nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, -1, 0, 0), Background.BgRepeat(), "and so is no node");
     }
 }

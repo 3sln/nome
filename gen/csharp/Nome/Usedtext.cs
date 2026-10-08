@@ -227,8 +227,11 @@ public static class Usedtext {
     public static int UsColumnRuleColor() {
         return 73;
     }
-    public static int UtSlotCount() {
+    public static int UsBackgroundRepeat() {
         return 74;
+    }
+    public static int UtSlotCount() {
+        return 75;
     }
     public static int UtStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -456,7 +459,10 @@ public static class Usedtext {
         if (slot == UsBorderLeftColor()) {
             return Props.PropBorderLeftColor();
         }
-        return Props.PropColumnRuleColor();
+        if (slot == UsColumnRuleColor()) {
+            return Props.PropColumnRuleColor();
+        }
+        return Props.PropBackgroundRepeat();
     }
     public static int UtAt(nome.Port.Cells rows, int el, int slot) {
         // Where node `el`'s answer for `slot` starts in the rows, or -1
@@ -906,5 +912,87 @@ public static class Usedtext {
         Csstokens.CssTokenizeRange(toks, t, from, to);
         nome.Port.CellsDrop(@out, 0);
         return Cssvalues.ParseColor(@out, prog, ops, stack, ctx, t, toks);
+    }
+    internal static int UtBgRepeatWord(int w, int axis) {
+        // `kwt-bg-repeat`'s index as `nome.background`'s code. `repeat-x`
+        // (word 0) and `repeat-y` (word 1) are the two-value shorthand
+        // written as one word, each axis the other's `repeat`/`no-repeat`
+        // pair; ANYTHING ELSE UNRECOGNISED (including no match, and word 5
+        // `repeat` itself) is `bg-repeat`, the initial value and the same
+        // fallthrough D1034's tables use.
+        if (w == 0) {
+            if (axis == 0) {
+                return Background.BgRepeat();
+            } else {
+                return Background.BgNoRepeat();
+            }
+        }
+        if (w == 1) {
+            if (axis == 0) {
+                return Background.BgNoRepeat();
+            } else {
+                return Background.BgRepeat();
+            }
+        }
+        if (w == 2) {
+            return Background.BgNoRepeat();
+        }
+        if (w == 3) {
+            return Background.BgSpace();
+        }
+        if (w == 4) {
+            return Background.BgRound();
+        }
+        return Background.BgRepeat();
+    }
+    public static int UtBgRepeatHalf(byte[] t, nome.Port.Cells rows, nome.Port.Cells item, int el, int layer, int axis) {
+        // One axis of `background-repeat`'s `layer`-th entry (D1042,
+        // css-backgrounds-3 S3.8), `layer` reduced modulo the list's own
+        // length by `vl-item` -- the layer-list read over the table's
+        // own bytes, in place of every host's `listItems`/`layerItem`
+        // plus a fresh `bgRepeatHalf`. `item` is scratch: `vl-item`'s
+        // own two cells, not kept between calls.
+        int i = UtAt(rows, el, UsBackgroundRepeat());
+        if (i < 0) {
+            return Background.BgRepeat();
+        }
+        int from = nome.Port.CellsAt(rows, i);
+        int to = from + nome.Port.CellsAt(rows, i + 1);
+        Valuelist.VlItem(t, from, to, layer, item);
+        int ifrom = nome.Port.CellsAt(item, 0);
+        int ito = nome.Port.CellsAt(item, 1);
+        if (ifrom >= ito) {
+            return Background.BgRepeat();
+        }
+        int whole = Kwtable.KwIndex(t, ifrom, ito, Kwtable.KwtBgRepeat());
+        if (whole == 0) {
+            if (axis == 0) {
+                return Background.BgRepeat();
+            } else {
+                return Background.BgNoRepeat();
+            }
+        }
+        if (whole == 1) {
+            if (axis == 0) {
+                return Background.BgNoRepeat();
+            } else {
+                return Background.BgRepeat();
+            }
+        }
+        int sp = ifrom;
+        while ((sp < ito) && (Kwtable.KwSpace(nome.Port.BlobU8(t, sp)) != 1)) {
+            sp += 1;
+        }
+        if (sp >= ito) {
+            return UtBgRepeatWord(Kwtable.KwIndex(t, ifrom, ito, Kwtable.KwtBgRepeat()), axis);
+        }
+        if (axis == 0) {
+            return UtBgRepeatWord(Kwtable.KwIndex(t, ifrom, sp, Kwtable.KwtBgRepeat()), axis);
+        }
+        int sp2 = sp;
+        while ((sp2 < ito) && (Kwtable.KwSpace(nome.Port.BlobU8(t, sp2)) == 1)) {
+            sp2 += 1;
+        }
+        return UtBgRepeatWord(Kwtable.KwIndex(t, sp2, ito, Kwtable.KwtBgRepeat()), axis);
     }
 }

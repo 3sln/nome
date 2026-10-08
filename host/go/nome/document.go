@@ -5889,10 +5889,11 @@ func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 			continue
 		}
 		sizes := listItems(d.Value(el, "background-size"))
-		repeats := listItems(d.Value(el, "background-repeat"))
 		positions := listItems(d.Value(el, "background-position"))
 		origins := listItems(d.Value(el, "background-origin"))
 		clips := listItems(d.Value(el, "background-clip"))
+		t, r, _, _ := d.lens()
+		item := port.NewCells()
 		for j, ly := range layers {
 			id := next
 			next++
@@ -5902,8 +5903,8 @@ func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 			nwLu, nhLu := lu.LuFromPx(ly.nw), lu.LuFromPx(ly.nh)
 			kx, vx := d.bgSizeHalf(el, layerItem(sizes, k), 0)
 			ky, vy := d.bgSizeHalf(el, layerItem(sizes, k), 1)
-			rx := bgRepeatHalf(layerItem(repeats, k), 0)
-			ry := bgRepeatHalf(layerItem(repeats, k), 1)
+			rx := usedtext.UtBgRepeatHalf(t, r, item, el, int32(k), 0)
+			ry := usedtext.UtBgRepeatHalf(t, r, item, el, int32(k), 1)
 			pos := d.positionAxesOf(el, "background-position", layerItem(positions, k))
 			link := int32(0)
 			if j+1 < len(layers) {
@@ -5975,43 +5976,6 @@ func (d *Document) bgSizeHalf(el int32, text string, axis int) (int32, int32) {
 	return background.BgLength(), d.lengthIn(el, "background-size", p)
 }
 
-// bgRepeatHalf is one axis of `background-repeat`. `repeat` IS THE INITIAL VALUE,
-// and `repeat-x`/`repeat-y` are the two-value shorthand written as one word.
-func bgRepeatHalf(text string, axis int) int32 {
-	t := strings.TrimSpace(text)
-	switch t {
-	case "repeat-x":
-		if axis == 0 {
-			return background.BgRepeat()
-		}
-		return background.BgNoRepeat()
-	case "repeat-y":
-		if axis == 0 {
-			return background.BgNoRepeat()
-		}
-		return background.BgRepeat()
-	}
-	parts := strings.Fields(t)
-	if len(parts) == 0 {
-		return background.BgRepeat()
-	}
-	at := axis
-	if len(parts) == 1 {
-		at = 0
-	}
-	if at >= len(parts) {
-		return background.BgRepeat()
-	}
-	switch parts[at] {
-	case "no-repeat":
-		return background.BgNoRepeat()
-	case "space":
-		return background.BgSpace()
-	case "round":
-		return background.BgRound()
-	}
-	return background.BgRepeat()
-}
 
 // Borders fills `nome.dlbuild`'s border arena -- four sides a box and four cells
 // a side, the width, the style, the colour space and the word -- from the

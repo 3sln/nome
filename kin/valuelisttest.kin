@@ -1,0 +1,48 @@
+;; Laws for `nome.valuelist` (D1042): the layer-list read.
+(ns nome.valuelisttest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-at]]
+            [nome.valuelist :refer [vl-count vl-item]]
+            [kin.lang :refer [defn return let if do comment]]))
+
+(deftest test-vl-count
+  (comment "`10px, 20px, 30px` is three items; a text with no comma at all")
+  (comment "is one; an empty span is one, never nought.")
+  (let [^I32 n1 (vl-count (text-blob "10px, 20px, 30px") 0 16)]
+    (assert-eq n1 3 "three comma-separated items"))
+  (let [^I32 n2 (vl-count (text-blob "10px") 0 4)]
+    (assert-eq n2 1 "no comma is one item"))
+  (let [^I32 n3 (vl-count (text-blob "") 0 0)]
+    (assert-eq n3 1 "an empty span is one item, not nought")))
+
+(deftest test-vl-count-nested-commas
+  (comment "A comma inside parentheses or quotes does not split --")
+  (comment "`rgb(0, 0, 0), url(\"a,b.png\")` is two items, not five.")
+  (let [^I32 n (vl-count (text-blob "rgb(0, 0, 0), url(\"a,b.png\")") 0 28)]
+    (assert-eq n 2 "nested commas do not split")))
+
+(deftest test-vl-item
+  (let [^Cells out (new-cells)]
+    (vl-item (text-blob "10px, 20px, 30px") 0 16 1 out)
+    (assert-eq (cells-at out 0) 6 "the second item starts after the comma and space")
+    (assert-eq (cells-at out 1) 10 "and ends before the next comma")
+    (vl-item (text-blob "10px, 20px, 30px") 0 16 0 out)
+    (assert-eq (cells-at out 0) 0 "the first item starts at 0")
+    (assert-eq (cells-at out 1) 4 "and ends at its own comma")
+    (vl-item (text-blob "10px, 20px, 30px") 0 16 3 out)
+    (assert-eq (cells-at out 0) 0
+               "item 3 wraps modulo the count of 3, back to item 0")
+    (assert-eq (cells-at out 1) 4 "same span as item 0")))
+
+(deftest test-vl-item-trims
+  (let [^Cells out (new-cells)]
+    (vl-item (text-blob "  cover , contain ") 0 18 1 out)
+    (assert-eq (cells-at out 0) 10 "white space before the item is trimmed")
+    (assert-eq (cells-at out 1) 17 "and after it")))
+
+(deftest test-vl-item-single
+  (let [^Cells out (new-cells)]
+    (vl-item (text-blob "auto") 0 4 5 out)
+    (assert-eq (cells-at out 0) 0 "a single item answers itself for any k")
+    (assert-eq (cells-at out 1) 4 "the whole span")))

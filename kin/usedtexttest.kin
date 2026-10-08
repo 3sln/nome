@@ -33,7 +33,9 @@
                                    us-border-right-color
                                    us-border-bottom-color
                                    us-border-left-color
-                                   us-column-rule-color]]
+                                   us-column-rule-color
+                                   us-background-repeat
+                                   ut-bg-repeat-half]]
             [nome.props :refer [prop-direction prop-unicode-bidi prop-top
                                 prop-right prop-bottom prop-left
                                 prop-flex-basis prop-row-gap prop-column-gap
@@ -47,8 +49,11 @@
                                 prop-border-right-color
                                 prop-border-bottom-color
                                 prop-border-left-color
-                                prop-column-rule-color]]
+                                prop-column-rule-color
+                                prop-background-repeat]]
             [nome.cssvalues :refer [ck-none ck-rgba ck-current]]
+            [nome.background :refer [bg-repeat bg-no-repeat bg-space
+                                     bg-round]]
             [nome.para :refer [pa-ws-mode pa-ub-normal pa-ub-bidi-override]]
             [nome.lines :refer [ln-start ln-end ln-hy-auto ln-hy-manual]]
             [nome.casemap :refer [tt-none tt-uppercase tt-full-width
@@ -383,7 +388,7 @@
   (comment "background-color currentcolor (a kind, not a triple),")
   (comment "border-top-color #336699, and the rest empty (also no")
   (comment "colour).")
-  (pad rows (- (ut-slot-count) 8))
+  (pad rows 66)
   (span rows 0 3)
   (span rows 22 5)
   (span rows 3 12)
@@ -392,6 +397,7 @@
   (span rows 0 0)
   (span rows 0 0)
   (span rows 0 0)
+  (pad rows (- (ut-slot-count) 74))
   (return 0))
 
 (defn ^I32 cw [^Cells rows ^:mut ^Cells toks ^:mut ^Cells prog
@@ -424,3 +430,37 @@
                (ck-none) "and so is nothing")
     (assert-eq (cw rows toks prog ops stack ctx out -1 (us-color)) (ck-none)
                "and no node")))
+
+(deftest test-background-repeat-slot-names-its-property
+  (assert-eq (ut-slot-row (us-background-repeat)) (prop-background-repeat)
+             "background-repeat"))
+
+;; THE LAYER-LIST TABLE (D1042), over `repeat-x, no-repeat space, round`:
+;; repeat-x 0, no-repeat space 10, round 27. Layer 0 is `repeat-x` (the
+;; two-axis shorthand), layer 1 is `no-repeat space` (one word an axis),
+;; layer 2 is `round` (one word, both axes) -- and layer 3 wraps modulo 3
+;; back to layer 0, `vl-item`'s own rule.
+(deftest test-bg-repeat-half
+  (let [^Cells rows (new-cells)
+        ^Cells item (new-cells)
+        ^Blob text (text-blob "repeat-x, no-repeat space, round")]
+    (pad rows (- (ut-slot-count) 1))
+    (span rows 0 32)
+    (assert-eq (ut-bg-repeat-half text rows item 0 0 0) (bg-repeat)
+               "repeat-x's x axis repeats")
+    (assert-eq (ut-bg-repeat-half text rows item 0 0 1) (bg-no-repeat)
+               "repeat-x's y axis does not")
+    (assert-eq (ut-bg-repeat-half text rows item 0 1 0) (bg-no-repeat)
+               "no-repeat space's first word, its x axis")
+    (assert-eq (ut-bg-repeat-half text rows item 0 1 1) (bg-space)
+               "and its second, the y axis")
+    (assert-eq (ut-bg-repeat-half text rows item 0 2 0) (bg-round)
+               "round answers both axes")
+    (assert-eq (ut-bg-repeat-half text rows item 0 2 1) (bg-round)
+               "both")
+    (assert-eq (ut-bg-repeat-half text rows item 0 3 0) (bg-repeat)
+               "layer 3 wraps modulo 3 back to layer 0")
+    (assert-eq (ut-bg-repeat-half text rows item 1 0 0) (bg-repeat)
+               "past the rows is the initial value")
+    (assert-eq (ut-bg-repeat-half text rows item -1 0 0) (bg-repeat)
+               "and so is no node")))

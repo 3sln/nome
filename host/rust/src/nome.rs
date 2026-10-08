@@ -8082,10 +8082,11 @@ impl Document {
                 continue;
             }
             let sizes = list_items(&self.value(el, "background-size"));
-            let repeats = list_items(&self.value(el, "background-repeat"));
             let positions = list_items(&self.value(el, "background-position"));
             let origins = list_items(&self.value(el, "background-origin"));
             let clips = list_items(&self.value(el, "background-clip"));
+            self.used();
+            let mut item = port::Cells::new();
             for (j, ly) in layers.iter().enumerate() {
                 let id = next;
                 next += 1;
@@ -8095,9 +8096,10 @@ impl Document {
                 let size = layer_item(&sizes, k);
                 let (kx, vx) = self.bg_size_half(el, &size, 0);
                 let (ky, vy) = self.bg_size_half(el, &size, 1);
-                let repeat = layer_item(&repeats, k);
-                let rx = Document::bg_repeat_half(&repeat, 0);
-                let ry = Document::bg_repeat_half(&repeat, 1);
+                let rx = usedtext::ut_bg_repeat_half(&self.ut_text, &mut self.ut_rows,
+                    &mut item, el, k as i32, 0);
+                let ry = usedtext::ut_bg_repeat_half(&self.ut_text, &mut self.ut_rows,
+                    &mut item, el, k as i32, 1);
                 let pos = self.position_axes_of(el, "background-position",
                                                 &layer_item(&positions, k));
                 let mut link = 0;
@@ -8167,40 +8169,6 @@ impl Document {
         }
         let l = self.length_in(el, "background-size", p);
         (background::bg_length(), l)
-    }
-
-    /// One axis of `background-repeat`. `repeat` is the initial value, and
-    /// `repeat-x`/`repeat-y` are the two-value form written as one word.
-    fn bg_repeat_half(text: &str, axis: usize) -> i32 {
-        let t = text.trim();
-        if t == "repeat-x" {
-            return if axis == 0 {
-                background::bg_repeat()
-            } else {
-                background::bg_no_repeat()
-            };
-        }
-        if t == "repeat-y" {
-            return if axis == 0 {
-                background::bg_no_repeat()
-            } else {
-                background::bg_repeat()
-            };
-        }
-        let parts: Vec<&str> = t.split_whitespace().collect();
-        if parts.is_empty() {
-            return background::bg_repeat();
-        }
-        let at = if parts.len() == 1 { 0 } else { axis };
-        if at >= parts.len() {
-            return background::bg_repeat();
-        }
-        match parts[at] {
-            "no-repeat" => background::bg_no_repeat(),
-            "space" => background::bg_space(),
-            "round" => background::bg_round(),
-            _ => background::bg_repeat(),
-        }
     }
 
     /// `nome.dlbuild`'s border arena -- four sides a box and four cells a side,

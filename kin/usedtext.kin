@@ -62,7 +62,8 @@
                                 prop-border-right-color
                                 prop-border-bottom-color
                                 prop-border-left-color
-                                prop-column-rule-color]]
+                                prop-column-rule-color
+                                prop-background-repeat]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
@@ -72,7 +73,7 @@
                                   kwt-out-of-flow kwt-flex-or-grid
                                   kwt-border-style kwt-flex-align
                                   kwt-writing-mode
-                                  kwt-box-decoration-break]]
+                                  kwt-box-decoration-break kwt-bg-repeat]]
             [nome.dom :refer [node-at nf-parent nf-kind nk-element nf-attrs
                               attr-at af-next af-name af-name-span af-value
                               af-value-span]]
@@ -94,6 +95,9 @@
             [nome.breaks :refer [bk-slice bk-clone]]
             [nome.csstokens :refer [css-tokenize-range]]
             [nome.cssvalues :refer [parse-color ck-none]]
+            [nome.valuelist :refer [vl-item]]
+            [nome.background :refer [bg-repeat bg-no-repeat bg-space
+                                     bg-round]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == != and or rem]]))
 
@@ -184,8 +188,13 @@
 (defn ^:pub ^I32 us-border-bottom-color [] (return 71))
 (defn ^:pub ^I32 us-border-left-color [] (return 72))
 (defn ^:pub ^I32 us-column-rule-color [] (return 73))
+;; THE LAYER-LIST READ'S FIRST CONSUMER (D1042): `background-repeat` is a
+;; COMMA-SEPARATED LIST, one entry a `background-image` layer -- the table
+;; still holds the whole list as one span, and `nome.valuelist`'s `vl-item`
+;; is the door onto one layer of it.
+(defn ^:pub ^I32 us-background-repeat [] (return 74))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 74))
+(defn ^:pub ^I32 ut-slot-count [] (return 75))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, its length, and the")
@@ -271,7 +280,8 @@
   (if (== slot (us-border-right-color)) (return (prop-border-right-color)))
   (if (== slot (us-border-bottom-color)) (return (prop-border-bottom-color)))
   (if (== slot (us-border-left-color)) (return (prop-border-left-color)))
-  (return (prop-column-rule-color)))
+  (if (== slot (us-column-rule-color)) (return (prop-column-rule-color)))
+  (return (prop-background-repeat)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
   (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")
@@ -625,8 +635,72 @@
       (cells-drop out 0)
       (return (parse-color out prog ops stack ctx t toks)))))
 
-;; `background-repeat` IS NOT HERE: css-backgrounds-3 §3.8's value is a
-;; COMMA-SEPARATED LIST, one entry per layer, and this table has one span
-;; per (node, slot) -- a single text, not a list of them. A layered
-;; property needs a layer-list primitive this track has not built yet, so
-;; `bgRepeatHalf` stays the host's; see the ROADMAP and the decision log.
+;; ------------------------------------------------------------ layer lists
+
+(defn ^I32 ut-bg-repeat-word [^I32 w ^I32 axis]
+  (comment "`kwt-bg-repeat`'s index as `nome.background`'s code. `repeat-x`")
+  (comment "(word 0) and `repeat-y` (word 1) are the two-value shorthand")
+  (comment "written as one word, each axis the other's `repeat`/`no-repeat`")
+  (comment "pair; ANYTHING ELSE UNRECOGNISED (including no match, and word 5")
+  (comment "`repeat` itself) is `bg-repeat`, the initial value and the same")
+  (comment "fallthrough D1034's tables use.")
+  (if (== w 0)
+    (if (== axis 0) (return (bg-repeat)) (return (bg-no-repeat))))
+  (if (== w 1)
+    (if (== axis 0) (return (bg-no-repeat)) (return (bg-repeat))))
+  (if (== w 2) (return (bg-no-repeat)))
+  (if (== w 3) (return (bg-space)))
+  (if (== w 4) (return (bg-round)))
+  (return (bg-repeat)))
+
+(defn ^:pub ^I32 ut-bg-repeat-half [^Blob t ^Cells rows ^:mut ^Cells item
+                                    ^I32 el ^I32 layer ^I32 axis]
+  (comment "One axis of `background-repeat`'s `layer`-th entry (D1042,")
+  (comment "css-backgrounds-3 S3.8), `layer` reduced modulo the list's own")
+  (comment "length by `vl-item` -- the layer-list read over the table's")
+  (comment "own bytes, in place of every host's `listItems`/`layerItem`")
+  (comment "plus a fresh `bgRepeatHalf`. `item` is scratch: `vl-item`'s")
+  (comment "own two cells, not kept between calls.")
+  (let [^I32 i (ut-at rows el (us-background-repeat))]
+    (if (< i 0)
+      (return (bg-repeat)))
+    (let [^I32 from (cells-at rows i)
+          ^I32 to (+ from (cells-at rows (+ i 1)))]
+      (vl-item t from to layer item)
+      (let [^I32 ifrom (cells-at item 0)
+            ^I32 ito (cells-at item 1)]
+        (if (>= ifrom ito)
+          (return (bg-repeat)))
+        (let [^I32 whole (kw-index t ifrom ito (kwt-bg-repeat))]
+          (if (== whole 0)
+            (if (== axis 0) (return (bg-repeat)) (return (bg-no-repeat))))
+          (if (== whole 1)
+            (if (== axis 0) (return (bg-no-repeat)) (return (bg-repeat))))
+          ;; NOT A WHOLE-ITEM SPECIAL FORM: ONE OR TWO SPACE-SEPARATED
+          ;; WORDS, the second only if `axis` is 1 and there is one --
+          ;; otherwise the first word answers for both axes, the same
+          ;; "one value sizes both" rule every length-pair property uses.
+          (let [^:mut ^I32 sp ifrom]
+            (while (and (< sp ito) (!= (kw-space (blob-u8 t sp)) 1))
+              (set sp (+ sp 1)))
+            (if (>= sp ito)
+              (return (ut-bg-repeat-word (kw-index t ifrom ito (kwt-bg-repeat))
+                                         axis)))
+            (if (== axis 0)
+              (return (ut-bg-repeat-word (kw-index t ifrom sp (kwt-bg-repeat))
+                                         axis)))
+            (let [^:mut ^I32 sp2 sp]
+              (while (and (< sp2 ito) (== (kw-space (blob-u8 t sp2)) 1))
+                (set sp2 (+ sp2 1)))
+              (return (ut-bg-repeat-word (kw-index t sp2 ito (kwt-bg-repeat))
+                                         axis)))))))))
+
+;; `background-size` IS STILL THE HOST'S. `bgSizeHalf` wants the same
+;; `vl-item` layer read `ut-bg-repeat-half` uses, plus `cover`/`contain` (a
+;; two-word keyword table this track has not added), plus a length or a
+;; bare percentage in the WRITER's context (`ut-writer` and `ul-font-size`,
+;; D1040's own trick, over `css-tokenize-range` and `abs-length` -- no new
+;; primitive) -- and a SCALE CONVERSION besides: `sz-pct-of-range` answers
+;; 64ths of a percent, `bg-whole` is 100ths (`v * 25 / 16` converts exactly,
+;; since 10000/6400 reduces to that ratio). Left for the slice that spends
+;; it; see the ROADMAP and the decision log.
