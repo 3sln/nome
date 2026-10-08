@@ -35,8 +35,50 @@ public static class Usedtext {
     public static int UsDisplay() {
         return 9;
     }
-    public static int UtSlotCount() {
+    public static int UsBorderTopStyle() {
         return 10;
+    }
+    public static int UsBorderRightStyle() {
+        return 11;
+    }
+    public static int UsBorderBottomStyle() {
+        return 12;
+    }
+    public static int UsBorderLeftStyle() {
+        return 13;
+    }
+    public static int UsColumnRuleStyle() {
+        return 14;
+    }
+    public static int UsAlignSelf() {
+        return 15;
+    }
+    public static int UsAlignItems() {
+        return 16;
+    }
+    public static int UsWritingMode() {
+        return 17;
+    }
+    public static int UsBreakBefore() {
+        return 18;
+    }
+    public static int UsBreakAfter() {
+        return 19;
+    }
+    public static int UsBreakInside() {
+        return 20;
+    }
+    public static int UsBoxDecorationBreak() {
+        return 21;
+    }
+    public static int UsOrphans() {
+        return 22;
+    }
+    public static int UsWidows() {
+        return 23;
+    }
+    public static int UtSlotCount() {
+        return 24;
     }
     public static int UtStride() {
         // Cells per (node, slot): the answer's start, then its length.
@@ -71,7 +113,49 @@ public static class Usedtext {
         if (slot == UsPosition()) {
             return Props.PropPosition();
         }
-        return Props.PropDisplay();
+        if (slot == UsDisplay()) {
+            return Props.PropDisplay();
+        }
+        if (slot == UsBorderTopStyle()) {
+            return Props.PropBorderTopStyle();
+        }
+        if (slot == UsBorderRightStyle()) {
+            return Props.PropBorderRightStyle();
+        }
+        if (slot == UsBorderBottomStyle()) {
+            return Props.PropBorderBottomStyle();
+        }
+        if (slot == UsBorderLeftStyle()) {
+            return Props.PropBorderLeftStyle();
+        }
+        if (slot == UsColumnRuleStyle()) {
+            return Props.PropColumnRuleStyle();
+        }
+        if (slot == UsAlignSelf()) {
+            return Props.PropAlignSelf();
+        }
+        if (slot == UsAlignItems()) {
+            return Props.PropAlignItems();
+        }
+        if (slot == UsWritingMode()) {
+            return Props.PropWritingMode();
+        }
+        if (slot == UsBreakBefore()) {
+            return Props.PropBreakBefore();
+        }
+        if (slot == UsBreakAfter()) {
+            return Props.PropBreakAfter();
+        }
+        if (slot == UsBreakInside()) {
+            return Props.PropBreakInside();
+        }
+        if (slot == UsBoxDecorationBreak()) {
+            return Props.PropBoxDecorationBreak();
+        }
+        if (slot == UsOrphans()) {
+            return Props.PropOrphans();
+        }
+        return Props.PropWidows();
     }
     public static int UtAt(nome.Port.Cells rows, int el, int slot) {
         // Where node `el`'s answer for `slot` starts in the rows, or -1
@@ -316,5 +400,175 @@ public static class Usedtext {
             }
         }
         return 1;
+    }
+    public static int UtBorderStyleWord(int w) {
+        // `kwt-border-style`'s index as `nome.border`'s code. ANYTHING
+        // UNRECOGNISED (including no match) is `none`, which is the
+        // initial value and the safe direction: a keyword this does not
+        // know must not paint.
+        if (w == 0) {
+            return Border.BdHidden();
+        }
+        if (w == 1) {
+            return Border.BdDotted();
+        }
+        if (w == 2) {
+            return Border.BdDashed();
+        }
+        if (w == 3) {
+            return Border.BdSolid();
+        }
+        if (w == 4) {
+            return Border.BdDouble();
+        }
+        if (w == 5) {
+            return Border.BdGroove();
+        }
+        if (w == 6) {
+            return Border.BdRidge();
+        }
+        if (w == 7) {
+            return Border.BdInset();
+        }
+        if (w == 8) {
+            return Border.BdOutset();
+        }
+        return Border.BdNone();
+    }
+    public static int UtBorderStyle(byte[] t, nome.Port.Cells rows, int el, int slot) {
+        // One `border-*-style` or `column-rule-style` keyword, as
+        // `ut-border-style-word`. `slot` NAMES THE SIDE -- one of the
+        // five `us-*-style` slots -- so one decoder serves every side
+        // and a caller threads the side index through rather than this
+        // file naming five near-identical functions.
+        return UtBorderStyleWord(UtWord(t, rows, el, slot, Kwtable.KwtBorderStyle()));
+    }
+    public static int UtFlexAlignWord(int w) {
+        // `kwt-flex-align`'s index as `nome.flexcross`'s code; `normal`
+        // (word 8) is `stretch` for a flex item, css-align-3 §6.1 -- the
+        // one keyword this table answers directly rather than by
+        // falling through, because `ut-flex-align` below treats EVERY
+        // other miss as `auto` and goes looking at the parent.
+        if (w == 0) {
+            return Flexcross.CaFlexStart();
+        }
+        if (w == 1) {
+            return Flexcross.CaFlexStart();
+        }
+        if (w == 2) {
+            return Flexcross.CaFlexStart();
+        }
+        if (w == 3) {
+            return Flexcross.CaFlexEnd();
+        }
+        if (w == 4) {
+            return Flexcross.CaFlexEnd();
+        }
+        if (w == 5) {
+            return Flexcross.CaFlexEnd();
+        }
+        if (w == 6) {
+            return Flexcross.CaCenter();
+        }
+        if (w == 7) {
+            return Flexcross.CaBaseline();
+        }
+        return Flexcross.CaStretch();
+    }
+    internal static int UtEndsInBaseline(byte[] t, nome.Port.Cells rows, int el, int slot) {
+        // 1 when the slot's trimmed answer is `first baseline` or `last
+        // baseline`. `nome.lang/keywords` refuses a table word with a
+        // space in it, so the phrase is not a `kwt-flex-align` entry --
+        // it is found here instead, by the one SPACE css-align-3 §8 puts
+        // eight bytes from the end, with `baseline` after it. The word
+        // before the space is not checked: the grammar allows only
+        // `first`/`last` there and the cascade has already refused
+        // anything else.
+        int i = UtAt(rows, el, slot);
+        if (i < 0) {
+            return 0;
+        }
+        int from = nome.Port.CellsAt(rows, i);
+        int to = nome.Port.CellsAt(rows, i) + nome.Port.CellsAt(rows, i + 1);
+        while ((from < to) && (Kwtable.KwSpace(nome.Port.BlobU8(t, from)) == 1)) {
+            from += 1;
+        }
+        while ((from < to) && (Kwtable.KwSpace(nome.Port.BlobU8(t, to - 1)) == 1)) {
+            to -= 1;
+        }
+        if ((to - from) < 9) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(t, to - 9) != 32) {
+            return 0;
+        }
+        if (Kwtable.KwIndex(t, to - 8, to, Kwtable.KwtFlexAlign()) == 7) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int UtFlexAlign(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, int el) {
+        // `align-self` as `nome.flexcross` counts it (D946): `auto`
+        // resolved against the parent's `align-items`, both as
+        // `ut-flex-align-word` or, for `first baseline`/`last baseline`,
+        // `ut-ends-in-baseline`. `kw-index` answers -1 for EMPTY and for
+        // `auto` alike -- neither is a word `kwt-flex-align` lists -- so
+        // a miss on the element's own value is what sends this looking
+        // at the parent, exactly where `auto` was always headed; the
+        // same miss on an unparsable value does too, which the cascade
+        // does not let through in practice.
+        int own = UtWord(t, rows, el, UsAlignSelf(), Kwtable.KwtFlexAlign());
+        if (own >= 0) {
+            return UtFlexAlignWord(own);
+        }
+        if (UtEndsInBaseline(t, rows, el, UsAlignSelf()) == 1) {
+            return Flexcross.CaBaseline();
+        }
+        int p = Dom.NodeAt(nodes, el, Dom.NfParent());
+        if (p >= 0) {
+            if (Dom.NodeAt(nodes, p, Dom.NfKind()) == Dom.NkElement()) {
+                if (UtEndsInBaseline(t, rows, p, UsAlignItems()) == 1) {
+                    return Flexcross.CaBaseline();
+                }
+                return UtFlexAlignWord(UtWord(t, rows, p, UsAlignItems(), Kwtable.KwtFlexAlign()));
+            }
+        }
+        return Flexcross.CaStretch();
+    }
+    public static int UtWritingModeOf(byte[] b, int at, int end) {
+        // A `writing-mode` keyword straight off a span of text, as
+        // `nome.wm`'s code -- used both for an element's own computed
+        // value (below) and for the mid-cascade logical fold, which
+        // needs this before any node has a row in the table at all
+        // (D561): the fold decides which PHYSICAL property a logical
+        // one means, so it has to run before a winner is even asked
+        // for. `kwt-writing-mode`'s table is ordered so a word's index
+        // is its mode minus one -- `horizontal-tb` is what a miss, index
+        // -1, already answers.
+        return Kwtable.KwIndex(b, at, end, Kwtable.KwtWritingMode()) + 1;
+    }
+    public static int UtWritingMode(byte[] t, nome.Port.Cells rows, int el) {
+        // An element's computed `writing-mode`, from the table.
+        int i = UtAt(rows, el, UsWritingMode());
+        if (i < 0) {
+            return Wm.WmHorizontalTb();
+        }
+        return UtWritingModeOf(t, nome.Port.CellsAt(rows, i), nome.Port.CellsAt(rows, i) + nome.Port.CellsAt(rows, i + 1));
+    }
+    public static int UtDirectionOf(byte[] b, int at, int end) {
+        // A `direction` keyword straight off a span of text, as
+        // `nome.wm`'s `wm-ltr`/`wm-rtl` -- the mid-cascade logical fold's
+        // other half (D561), paired with `ut-writing-mode-of` above.
+        // `kwt-direction`'s two words are already in `wm-ltr`/`wm-rtl`
+        // order, so this does not need `ut-rtl`'s node-table form.
+        return Wm.WmRtl();
+    }
+    public static int UtBoxDecorationBreak(byte[] t, nome.Port.Cells rows, int el) {
+        // `box-decoration-break` as `nome.breaks`' code: `clone`, or
+        // `slice`, the initial value and the only other word there is.
+        if (UtWord(t, rows, el, UsBoxDecorationBreak(), Kwtable.KwtBoxDecorationBreak()) == 0) {
+            return Breaks.BkClone();
+        }
+        return Breaks.BkSlice();
     }
 }

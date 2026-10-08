@@ -1490,7 +1490,12 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               # host asks kin which rows they are rather than spelling them.
               "white-space-collapse", "text-wrap-mode", "text-align",
               "direction", "hyphens", "text-transform", "unicode-bidi",
-              "float", "position", "display"]
+              "float", "position", "display",
+              "border-top-style", "border-right-style",
+              "border-bottom-style", "border-left-style",
+              "column-rule-style", "align-self", "align-items",
+              "writing-mode", "break-before", "break-after", "break-inside",
+              "box-decoration-break", "orphans", "widows"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

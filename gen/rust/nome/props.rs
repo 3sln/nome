@@ -1205,3 +1205,45 @@ pub fn prop_position() -> i32 {
 pub fn prop_display() -> i32 {
     return 168;
 }
+pub fn prop_border_top_style() -> i32 {
+    return 99;
+}
+pub fn prop_border_right_style() -> i32 {
+    return 88;
+}
+pub fn prop_border_bottom_style() -> i32 {
+    return 57;
+}
+pub fn prop_border_left_style() -> i32 {
+    return 83;
+}
+pub fn prop_column_rule_style() -> i32 {
+    return 126;
+}
+pub fn prop_align_self() -> i32 {
+    return 3;
+}
+pub fn prop_align_items() -> i32 {
+    return 2;
+}
+pub fn prop_writing_mode() -> i32 {
+    return 503;
+}
+pub fn prop_break_before() -> i32 {
+    return 107;
+}
+pub fn prop_break_after() -> i32 {
+    return 106;
+}
+pub fn prop_break_inside() -> i32 {
+    return 108;
+}
+pub fn prop_box_decoration_break() -> i32 {
+    return 103;
+}
+pub fn prop_orphans() -> i32 {
+    return 324;
+}
+pub fn prop_widows() -> i32 {
+    return 497;
+}

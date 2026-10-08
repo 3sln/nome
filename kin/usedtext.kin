@@ -25,14 +25,24 @@
             [nome.props :refer [prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
                                 prop-text-transform prop-unicode-bidi
-                                prop-float prop-position prop-display]]
+                                prop-float prop-position prop-display
+                                prop-border-top-style prop-border-right-style
+                                prop-border-bottom-style prop-border-left-style
+                                prop-column-rule-style prop-align-self
+                                prop-align-items prop-writing-mode
+                                prop-break-before prop-break-after
+                                prop-break-inside prop-box-decoration-break
+                                prop-orphans prop-widows]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
                                   kwt-text-transform kwt-unicode-bidi
                                   kwt-special-casing kwt-english
                                   kwt-lang-attr kwt-float-side
-                                  kwt-out-of-flow kwt-flex-or-grid]]
+                                  kwt-out-of-flow kwt-flex-or-grid
+                                  kwt-border-style kwt-flex-align
+                                  kwt-writing-mode
+                                  kwt-box-decoration-break]]
             [nome.dom :refer [node-at nf-parent nf-kind nk-element nf-attrs
                               attr-at af-next af-name af-name-span af-value
                               af-value-span]]
@@ -44,6 +54,14 @@
             [nome.casemap :refer [tt-none tt-uppercase tt-lowercase
                                   tt-capitalize tt-full-width
                                   tt-full-size-kana tt-lang-tr tt-lang-lt]]
+            [nome.border :refer [bd-none bd-hidden bd-dotted bd-dashed
+                                 bd-solid bd-double bd-groove bd-ridge
+                                 bd-inset bd-outset]]
+            [nome.flexcross :refer [ca-flex-start ca-flex-end ca-center
+                                    ca-baseline ca-stretch]]
+            [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-sideways-rl
+                             wm-vertical-lr wm-sideways-lr wm-ltr wm-rtl]]
+            [nome.breaks :refer [bk-slice bk-clone]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == != and or rem]]))
 
@@ -59,8 +77,22 @@
 (defn ^:pub ^I32 us-float [] (return 7))
 (defn ^:pub ^I32 us-position [] (return 8))
 (defn ^:pub ^I32 us-display [] (return 9))
+(defn ^:pub ^I32 us-border-top-style [] (return 10))
+(defn ^:pub ^I32 us-border-right-style [] (return 11))
+(defn ^:pub ^I32 us-border-bottom-style [] (return 12))
+(defn ^:pub ^I32 us-border-left-style [] (return 13))
+(defn ^:pub ^I32 us-column-rule-style [] (return 14))
+(defn ^:pub ^I32 us-align-self [] (return 15))
+(defn ^:pub ^I32 us-align-items [] (return 16))
+(defn ^:pub ^I32 us-writing-mode [] (return 17))
+(defn ^:pub ^I32 us-break-before [] (return 18))
+(defn ^:pub ^I32 us-break-after [] (return 19))
+(defn ^:pub ^I32 us-break-inside [] (return 20))
+(defn ^:pub ^I32 us-box-decoration-break [] (return 21))
+(defn ^:pub ^I32 us-orphans [] (return 22))
+(defn ^:pub ^I32 us-widows [] (return 23))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 10))
+(defn ^:pub ^I32 ut-slot-count [] (return 24))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, then its length.")
@@ -77,7 +109,22 @@
   (if (== slot (us-unicode-bidi)) (return (prop-unicode-bidi)))
   (if (== slot (us-float)) (return (prop-float)))
   (if (== slot (us-position)) (return (prop-position)))
-  (return (prop-display)))
+  (if (== slot (us-display)) (return (prop-display)))
+  (if (== slot (us-border-top-style)) (return (prop-border-top-style)))
+  (if (== slot (us-border-right-style)) (return (prop-border-right-style)))
+  (if (== slot (us-border-bottom-style)) (return (prop-border-bottom-style)))
+  (if (== slot (us-border-left-style)) (return (prop-border-left-style)))
+  (if (== slot (us-column-rule-style)) (return (prop-column-rule-style)))
+  (if (== slot (us-align-self)) (return (prop-align-self)))
+  (if (== slot (us-align-items)) (return (prop-align-items)))
+  (if (== slot (us-writing-mode)) (return (prop-writing-mode)))
+  (if (== slot (us-break-before)) (return (prop-break-before)))
+  (if (== slot (us-break-after)) (return (prop-break-after)))
+  (if (== slot (us-break-inside)) (return (prop-break-inside)))
+  (if (== slot (us-box-decoration-break))
+    (return (prop-box-decoration-break)))
+  (if (== slot (us-orphans)) (return (prop-orphans)))
+  (return (prop-widows)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
   (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")
@@ -263,3 +310,140 @@
         (if (>= (ut-word t rows p (us-display) (kwt-flex-or-grid)) 0)
           (return 0))))
     (return 1)))
+
+(defn ^:pub ^I32 ut-border-style-word [^I32 w]
+  (comment "`kwt-border-style`'s index as `nome.border`'s code. ANYTHING")
+  (comment "UNRECOGNISED (including no match) is `none`, which is the")
+  (comment "initial value and the safe direction: a keyword this does not")
+  (comment "know must not paint.")
+  (if (== w 0) (return (bd-hidden)))
+  (if (== w 1) (return (bd-dotted)))
+  (if (== w 2) (return (bd-dashed)))
+  (if (== w 3) (return (bd-solid)))
+  (if (== w 4) (return (bd-double)))
+  (if (== w 5) (return (bd-groove)))
+  (if (== w 6) (return (bd-ridge)))
+  (if (== w 7) (return (bd-inset)))
+  (if (== w 8) (return (bd-outset)))
+  (return (bd-none)))
+
+(defn ^:pub ^I32 ut-border-style [^Blob t ^Cells rows ^I32 el ^I32 slot]
+  (comment "One `border-*-style` or `column-rule-style` keyword, as")
+  (comment "`ut-border-style-word`. `slot` NAMES THE SIDE -- one of the")
+  (comment "five `us-*-style` slots -- so one decoder serves every side")
+  (comment "and a caller threads the side index through rather than this")
+  (comment "file naming five near-identical functions.")
+  (return (ut-border-style-word (ut-word t rows el slot (kwt-border-style)))))
+
+(defn ^:pub ^I32 ut-flex-align-word [^I32 w]
+  (comment "`kwt-flex-align`'s index as `nome.flexcross`'s code; `normal`")
+  (comment "(word 8) is `stretch` for a flex item, css-align-3 §6.1 -- the")
+  (comment "one keyword this table answers directly rather than by")
+  (comment "falling through, because `ut-flex-align` below treats EVERY")
+  (comment "other miss as `auto` and goes looking at the parent.")
+  (if (== w 0) (return (ca-flex-start)))
+  (if (== w 1) (return (ca-flex-start)))
+  (if (== w 2) (return (ca-flex-start)))
+  (if (== w 3) (return (ca-flex-end)))
+  (if (== w 4) (return (ca-flex-end)))
+  (if (== w 5) (return (ca-flex-end)))
+  (if (== w 6) (return (ca-center)))
+  (if (== w 7) (return (ca-baseline)))
+  (return (ca-stretch)))
+
+(defn ^I32 ut-ends-in-baseline [^Blob t ^Cells rows ^I32 el ^I32 slot]
+  (comment "1 when the slot's trimmed answer is `first baseline` or `last")
+  (comment "baseline`. `nome.lang/keywords` refuses a table word with a")
+  (comment "space in it, so the phrase is not a `kwt-flex-align` entry --")
+  (comment "it is found here instead, by the one SPACE css-align-3 §8 puts")
+  (comment "eight bytes from the end, with `baseline` after it. The word")
+  (comment "before the space is not checked: the grammar allows only")
+  (comment "`first`/`last` there and the cascade has already refused")
+  (comment "anything else.")
+  (let [^I32 i (ut-at rows el slot)]
+    (if (< i 0)
+      (return 0))
+    (let [^:mut ^I32 from (cells-at rows i)
+          ^:mut ^I32 to (+ (cells-at rows i) (cells-at rows (+ i 1)))]
+      (while (and (< from to) (== (kw-space (blob-u8 t from)) 1))
+        (set from (+ from 1)))
+      (while (and (< from to) (== (kw-space (blob-u8 t (- to 1))) 1))
+        (set to (- to 1)))
+      (if (< (- to from) 9)
+        (return 0))
+      (if (!= (blob-u8 t (- to 9)) 32)
+        (return 0))
+      (if (== (kw-index t (- to 8) to (kwt-flex-align)) 7)
+        (return 1))
+      (return 0))))
+
+(defn ^:pub ^I32 ut-flex-align [^Blob t ^Cells rows ^Cells nodes ^I32 el]
+  (comment "`align-self` as `nome.flexcross` counts it (D946): `auto`")
+  (comment "resolved against the parent's `align-items`, both as")
+  (comment "`ut-flex-align-word` or, for `first baseline`/`last baseline`,")
+  (comment "`ut-ends-in-baseline`. `kw-index` answers -1 for EMPTY and for")
+  (comment "`auto` alike -- neither is a word `kwt-flex-align` lists -- so")
+  (comment "a miss on the element's own value is what sends this looking")
+  (comment "at the parent, exactly where `auto` was always headed; the")
+  (comment "same miss on an unparsable value does too, which the cascade")
+  (comment "does not let through in practice.")
+  (let [^I32 own (ut-word t rows el (us-align-self) (kwt-flex-align))]
+    (if (>= own 0)
+      (return (ut-flex-align-word own)))
+    (if (== (ut-ends-in-baseline t rows el (us-align-self)) 1)
+      (return (ca-baseline)))
+    (let [^I32 p (node-at nodes el (nf-parent))]
+      (if (>= p 0)
+        (if (== (node-at nodes p (nf-kind)) (nk-element))
+          (do (if (== (ut-ends-in-baseline t rows p (us-align-items)) 1)
+                (return (ca-baseline)))
+              (return (ut-flex-align-word
+                       (ut-word t rows p (us-align-items)
+                                (kwt-flex-align)))))))
+      (return (ca-stretch)))))
+
+;; --------------------------------------------------------- writing-mode
+
+(defn ^:pub ^I32 ut-writing-mode-of [^Blob b ^I32 at ^I32 end]
+  (comment "A `writing-mode` keyword straight off a span of text, as")
+  (comment "`nome.wm`'s code -- used both for an element's own computed")
+  (comment "value (below) and for the mid-cascade logical fold, which")
+  (comment "needs this before any node has a row in the table at all")
+  (comment "(D561): the fold decides which PHYSICAL property a logical")
+  (comment "one means, so it has to run before a winner is even asked")
+  (comment "for. `kwt-writing-mode`'s table is ordered so a word's index")
+  (comment "is its mode minus one -- `horizontal-tb` is what a miss, index")
+  (comment "-1, already answers.")
+  (return (+ (kw-index b at end (kwt-writing-mode)) 1)))
+
+(defn ^:pub ^I32 ut-writing-mode [^Blob t ^Cells rows ^I32 el]
+  (comment "An element's computed `writing-mode`, from the table.")
+  (let [^I32 i (ut-at rows el (us-writing-mode))]
+    (if (< i 0)
+      (return (wm-horizontal-tb)))
+    (return (ut-writing-mode-of t (cells-at rows i)
+                                (+ (cells-at rows i) (cells-at rows (+ i 1)))))))
+
+(defn ^:pub ^I32 ut-direction-of [^Blob b ^I32 at ^I32 end]
+  (comment "A `direction` keyword straight off a span of text, as")
+  (comment "`nome.wm`'s `wm-ltr`/`wm-rtl` -- the mid-cascade logical fold's")
+  (comment "other half (D561), paired with `ut-writing-mode-of` above.")
+  (comment "`kwt-direction`'s two words are already in `wm-ltr`/`wm-rtl`")
+  (comment "order, so this does not need `ut-rtl`'s node-table form.")
+  (return (wm-rtl)))
+
+;; ------------------------------------------------------------ fragmentation
+
+(defn ^:pub ^I32 ut-box-decoration-break [^Blob t ^Cells rows ^I32 el]
+  (comment "`box-decoration-break` as `nome.breaks`' code: `clone`, or")
+  (comment "`slice`, the initial value and the only other word there is.")
+  (if (== (ut-word t rows el (us-box-decoration-break)
+                   (kwt-box-decoration-break)) 0)
+    (return (bk-clone)))
+  (return (bk-slice)))
+
+;; `background-repeat` IS NOT HERE: css-backgrounds-3 §3.8's value is a
+;; COMMA-SEPARATED LIST, one entry per layer, and this table has one span
+;; per (node, slot) -- a single text, not a list of them. A layered
+;; property needs a layer-list primitive this track has not built yet, so
+;; `bgRepeatHalf` stays the host's; see the ROADMAP and the decision log.

@@ -22,6 +22,14 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("right"), 0, 5, Kwtable.KwtFloatSide()), 1, "float ends at right");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("fixed"), 0, 5, Kwtable.KwtOutOfFlow()), 1, "out of flow ends at fixed");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("inline-grid"), 0, 11, Kwtable.KwtFlexOrGrid()), 3, "flex or grid ends at inline-grid");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("hidden"), 0, 6, Kwtable.KwtBorderStyle()), 0, "border-style starts at hidden");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("dotted"), 0, 6, Kwtable.KwtBorderStyle()), 1, "and dotted is second");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("dashed"), 0, 6, Kwtable.KwtBorderStyle()), 2, "and dashed is third");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("outset"), 0, 6, Kwtable.KwtBorderStyle()), 8, "border-style ends at outset");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("normal"), 0, 6, Kwtable.KwtFlexAlign()), 8, "flex-align ends at normal");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("sideways-lr"), 0, 11, Kwtable.KwtWritingMode()), 3, "writing-mode ends at sideways-lr");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("repeat"), 0, 6, Kwtable.KwtBgRepeat()), 5, "bg-repeat ends at repeat");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("clone"), 0, 5, Kwtable.KwtBoxDecorationBreak()), 0, "box-decoration-break has one word, clone");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

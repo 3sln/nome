@@ -25,6 +25,14 @@ func TestEachTableIsTheOneItsNameSays(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("right"), 0, 5, kwtable.KwtFloatSide()), 1, "float ends at right")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("fixed"), 0, 5, kwtable.KwtOutOfFlow()), 1, "out of flow ends at fixed")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("inline-grid"), 0, 11, kwtable.KwtFlexOrGrid()), 3, "flex or grid ends at inline-grid")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("hidden"), 0, 6, kwtable.KwtBorderStyle()), 0, "border-style starts at hidden")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("dotted"), 0, 6, kwtable.KwtBorderStyle()), 1, "and dotted is second")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("dashed"), 0, 6, kwtable.KwtBorderStyle()), 2, "and dashed is third")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("outset"), 0, 6, kwtable.KwtBorderStyle()), 8, "border-style ends at outset")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("normal"), 0, 6, kwtable.KwtFlexAlign()), 8, "flex-align ends at normal")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("sideways-lr"), 0, 11, kwtable.KwtWritingMode()), 3, "writing-mode ends at sideways-lr")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("repeat"), 0, 6, kwtable.KwtBgRepeat()), 5, "bg-repeat ends at repeat")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("clone"), 0, 5, kwtable.KwtBoxDecorationBreak()), 0, "box-decoration-break has one word, clone")
 }
 
 func TestTheLayoutSaysItsOwnCounts(t *testing.T) {

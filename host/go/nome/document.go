@@ -4073,16 +4073,9 @@ func (d *Document) flexCells(el, row int32, model *port.Cells) {
 	default:
 		basis = d.lengthIn(el, "flex-basis", v)
 	}
-	align := strings.TrimSpace(d.Value(el, "align-self"))
-	if align == "" || align == "auto" {
-		align = "stretch"
-		if p := dom.NodeAt(d.Nodes, el, dom.NfParent()); p >= 0 &&
-			dom.NodeAt(d.Nodes, p, dom.NfKind()) == dom.NkElement() {
-			align = strings.TrimSpace(d.Value(p, "align-items"))
-		}
-	}
+	t, r := d.used()
 	blocklayout.BmSetFlexItem(model, row, num("flex-grow", 0), num("flex-shrink", 1000),
-		basis, flexAlign(align))
+		basis, usedtext.UtFlexAlign(t, r, d.Nodes, el))
 	dir := int32(0)
 	switch strings.TrimSpace(d.Value(el, "flex-direction")) {
 	case "row-reverse":
@@ -4383,22 +4376,6 @@ func (d *Document) gridColumns() *port.Cells {
 		}
 	}
 	return out
-}
-
-// flexAlign is an `align-self` or `align-items` keyword as `nome.flexcross`
-// counts them; `normal` is `stretch` for a flex item, css-align-3 §6.1.
-func flexAlign(v string) int32 {
-	switch v {
-	case "flex-start", "start", "self-start":
-		return flexcross.CaFlexStart()
-	case "flex-end", "end", "self-end":
-		return flexcross.CaFlexEnd()
-	case "center":
-		return flexcross.CaCenter()
-	case "baseline", "first baseline", "last baseline":
-		return flexcross.CaBaseline()
-	}
-	return flexcross.CaStretch()
 }
 
 // The OpenType LANGUAGE tag every run is shaped with, `dflt`. The SCRIPT tag is
@@ -6186,15 +6163,19 @@ func (d *Document) Borders(e *Engine, out *port.Cells) int32 {
 	// side's three longhands under another prefix, read the same way.
 	sides := []string{"border-top", "border-right", "border-bottom", "border-left",
 		"column-rule"}
+	slots := []int32{usedtext.UsBorderTopStyle(), usedtext.UsBorderRightStyle(),
+		usedtext.UsBorderBottomStyle(), usedtext.UsBorderLeftStyle(),
+		usedtext.UsColumnRuleStyle()}
+	t, r := d.used()
 	port.CellsDrop(out, 0)
 	for b := int32(0); b < n; b++ {
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		for _, side := range sides {
+		for i, side := range sides {
 			width, style := int32(0), border.BdNone()
 			space, word := dlbuild.BgNone(), int32(0)
 			if el >= 0 && !d.hidden(el) {
-				style = borderStyle(d.Value(el, side+"-style"))
-				width = d.lineWidth(el, side)
+				style = usedtext.UtBorderStyle(t, r, el, slots[i])
+				width = d.lineWidth(el, side, slots[i])
 				if w, ok := d.colourOf(el, side+"-color"); ok {
 					space, word = displaylist.DlSrgb(), w
 				}
@@ -6257,13 +6238,31 @@ func (d *Document) Radii(e *Engine, out *port.Cells) int32 {
 // nought, so `border: solid` in its initial `medium` painted nothing, and layout
 // kept the width of a side whose style was `none`.
 func (d *Document) borderWidth(el int32, side string) int32 {
-	return d.lineWidth(el, "border-"+side)
+	return d.lineWidth(el, "border-"+side, borderStyleSlot(side))
+}
+
+// borderStyleSlot is the `us-border-*-style` slot a physical side (`top`,
+// `right`, `bottom`, `left`) reads: `edgeLen`'s side name, which is never
+// `column-rule`'s.
+func borderStyleSlot(side string) int32 {
+	switch side {
+	case "top":
+		return usedtext.UsBorderTopStyle()
+	case "right":
+		return usedtext.UsBorderRightStyle()
+	case "bottom":
+		return usedtext.UsBorderBottomStyle()
+	}
+	return usedtext.UsBorderLeftStyle()
 }
 
 // lineWidth is `<prefix>-width` computed against `<prefix>-style`: a border
 // side's (`border-top`) or a column rule's (`column-rule`, D1012), whose
-// `<line-width>` keywords and §3.1 nought are the same.
-func (d *Document) lineWidth(el int32, prefix string) int32 {
+// `<line-width>` keywords and §3.1 nought are the same. `slot` NAMES THE
+// SIDE'S STYLE IN THE COMPUTED-TEXT TABLE -- `Borders` has already decoded it
+// once for the arena's own `style` cell, and threads it through here rather
+// than asking `ut-border-style` a second time for the same node and slot.
+func (d *Document) lineWidth(el int32, prefix string, slot int32) int32 {
 	prop := prefix + "-width"
 	v := strings.TrimSpace(d.Value(el, prop))
 	switch v {
@@ -6274,35 +6273,9 @@ func (d *Document) lineWidth(el int32, prefix string) int32 {
 	case "thick":
 		v = "5px"
 	}
-	return border.BdComputedWidth(borderStyle(d.Value(el, prefix+"-style")),
+	t, r := d.used()
+	return border.BdComputedWidth(usedtext.UtBorderStyle(t, r, el, slot),
 		d.lengthIn(el, prop, v))
-}
-
-// borderStyle is one `border-*-style` keyword as `nome.border`'s code. ANYTHING
-// UNRECOGNISED IS `none`, which is the initial value and the safe direction: a
-// keyword this does not know must not paint.
-func borderStyle(text string) int32 {
-	switch strings.TrimSpace(text) {
-	case "hidden":
-		return border.BdHidden()
-	case "dotted":
-		return border.BdDotted()
-	case "dashed":
-		return border.BdDashed()
-	case "solid":
-		return border.BdSolid()
-	case "double":
-		return border.BdDouble()
-	case "groove":
-		return border.BdGroove()
-	case "ridge":
-		return border.BdRidge()
-	case "inset":
-		return border.BdInset()
-	case "outset":
-		return border.BdOutset()
-	}
-	return border.BdNone()
 }
 
 // colourOf is one computed colour as `0xAARRGGBB`, and whether there is one to
@@ -6613,7 +6586,7 @@ func (d *Document) markerString(pgen *port.Cells, el, base int32) {
 	t, r := d.used()
 	rtl := usedtext.UtRtl(t, r, el)
 	// AND ITS WRITING MODE, which a disclosure triangle points by (D873).
-	mode := wmCode(d.Value(el, "writing-mode"))
+	mode := usedtext.UtWritingMode(t, r, el)
 	counterstyle.CsMarker(row, d.listItemValue(el), mode, rtl, out, d.csSymbols,
 		port.NewCells(), port.NewCells())
 	at := port.CellsLen(d.Text)
@@ -7581,13 +7554,26 @@ func (d *Document) pageGeometry(m Medium, geo *port.Cells) {
 // the LEGACY `page-break-*` reaching them as the shorthands css-break-3 §3.4 makes
 // them, expanded by the cascade so that the later of the two wins (D937) -- then
 // `orphans`, `widows` and `box-decoration-break`.
+// textAt is the bytes the computed-text table holds for `el`'s `slot`, a
+// sub-slice of the SAME interned blob every decoder in this file reads --
+// no copy, the way `kw-index`'s every other caller hands bytes in.
+func (d *Document) textAt(t []byte, r *port.Cells, el, slot int32) []byte {
+	i := usedtext.UtAt(r, el, slot)
+	if i < 0 {
+		return nil
+	}
+	at := port.CellsAt(r, i)
+	return t[at : at+port.CellsAt(r, i+1)]
+}
+
 func (d *Document) breakValues(out *port.Cells) {
 	port.CellsDrop(out, 0)
-	value := func(el int32, prop string) int32 {
-		return breaks.BkValueOf([]byte(d.Value(el, prop)))
+	t, r := d.used()
+	value := func(el, slot int32) int32 {
+		return breaks.BkValueOf(d.textAt(t, r, el, slot))
 	}
-	count := func(el int32, prop string) int32 {
-		n, err := strconv.Atoi(strings.TrimSpace(d.Value(el, prop)))
+	count := func(el, slot int32) int32 {
+		n, err := strconv.Atoi(strings.TrimSpace(string(d.textAt(t, r, el, slot))))
 		if err != nil || n < 1 {
 			return 2
 		}
@@ -7608,7 +7594,8 @@ func (d *Document) breakValues(out *port.Cells) {
 			if el < 0 {
 				if a := ancestorEl(d.boxes, parent, b); a >= 0 &&
 					dom.NodeAt(d.Nodes, a, dom.NfKind()) == dom.NkElement() {
-					orphans, widows = count(a, "orphans"), count(a, "widows")
+					orphans = count(a, usedtext.UsOrphans())
+					widows = count(a, usedtext.UsWidows())
 				}
 			}
 			port.CellsPush(out, orphans)
@@ -7616,45 +7603,27 @@ func (d *Document) breakValues(out *port.Cells) {
 			port.CellsPush(out, breaks.BkSlice())
 			continue
 		}
-		port.CellsPush(out, value(el, "break-before"))
-		port.CellsPush(out, value(el, "break-after"))
-		port.CellsPush(out, value(el, "break-inside"))
-		port.CellsPush(out, count(el, "orphans"))
-		port.CellsPush(out, count(el, "widows"))
-		dec := breaks.BkSlice()
-		if strings.TrimSpace(d.Value(el, "box-decoration-break")) == "clone" {
-			dec = breaks.BkClone()
-		}
-		port.CellsPush(out, dec)
+		port.CellsPush(out, value(el, usedtext.UsBreakBefore()))
+		port.CellsPush(out, value(el, usedtext.UsBreakAfter()))
+		port.CellsPush(out, value(el, usedtext.UsBreakInside()))
+		port.CellsPush(out, count(el, usedtext.UsOrphans()))
+		port.CellsPush(out, count(el, usedtext.UsWidows()))
+		port.CellsPush(out, usedtext.UtBoxDecorationBreak(t, r, el))
 	}
 }
 
-// wmCode and dirCode read the two keywords the logical fold needs. THE
-// HOST SPELLS THE KEYWORD AND KIN OWNS THE CODE, which is the division D518
-// settled for a medium: a position typed by hand drifts when a table is
-// reordered, a CSS keyword does not. The same two functions are in
-// `kin/scripts/absolute.go`, because that gate runs its own cascade -- when
-// layout needs `writing-mode`'s computed value (P3.4) the spelling should
-// move to one place. D561.
+// wmCode and dirCode read the two keywords the logical fold needs -- off a
+// Go string, because the mid-cascade fold above has one before any node has
+// a row in the computed-text table. `nome.usedtext`'s `UtWritingModeOf`/
+// `UtDirectionOf` own the keyword, as every other decoder in this file
+// does (D1034); this is the byte-conversion shim §5.6 still leaves the
+// host, same as `kw-index`'s every other caller.
 func wmCode(v string) int32 {
-	switch strings.TrimSpace(v) {
-	case "vertical-rl":
-		return wm.WmVerticalRl()
-	case "vertical-lr":
-		return wm.WmVerticalLr()
-	case "sideways-rl":
-		return wm.WmSidewaysRl()
-	case "sideways-lr":
-		return wm.WmSidewaysLr()
-	}
-	return wm.WmHorizontalTb()
+	return usedtext.UtWritingModeOf([]byte(v), 0, int32(len(v)))
 }
 
 func dirCode(v string) int32 {
-	if strings.TrimSpace(v) == "rtl" {
-		return wm.WmRtl()
-	}
-	return wm.WmLtr()
+	return usedtext.UtDirectionOf([]byte(v), 0, int32(len(v)))
 }
 
 func (s *Sheet) declText(decl int32) string {

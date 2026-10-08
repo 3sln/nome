@@ -1208,4 +1208,46 @@ public static class Props {
     public static int PropDisplay() {
         return 168;
     }
+    public static int PropBorderTopStyle() {
+        return 99;
+    }
+    public static int PropBorderRightStyle() {
+        return 88;
+    }
+    public static int PropBorderBottomStyle() {
+        return 57;
+    }
+    public static int PropBorderLeftStyle() {
+        return 83;
+    }
+    public static int PropColumnRuleStyle() {
+        return 126;
+    }
+    public static int PropAlignSelf() {
+        return 3;
+    }
+    public static int PropAlignItems() {
+        return 2;
+    }
+    public static int PropWritingMode() {
+        return 503;
+    }
+    public static int PropBreakBefore() {
+        return 107;
+    }
+    public static int PropBreakAfter() {
+        return 106;
+    }
+    public static int PropBreakInside() {
+        return 108;
+    }
+    public static int PropBoxDecorationBreak() {
+        return 103;
+    }
+    public static int PropOrphans() {
+        return 324;
+    }
+    public static int PropWidows() {
+        return 497;
+    }
 }

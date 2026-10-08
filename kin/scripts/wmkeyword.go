@@ -1,9 +1,7 @@
 package main
 
 import (
-	"strings"
-
-	"nome/wm"
+	"nome/usedtext"
 )
 
 // wmCode and dirCode read the two keywords a logical fold needs from the
@@ -18,24 +16,16 @@ import (
 // THE HOST SPELLS THE KEYWORD AND KIN OWNS THE CODE, which is the division
 // D518 settled for a medium: a POSITION typed by hand drifts when a table is
 // reordered, and a CSS keyword does not. What was worth removing is the
-// SECOND and third copy of the spelling, not the spelling itself. D563.
+// SECOND and third copy of the spelling, not the spelling itself -- and now
+// (HK.1) the spelling itself too: `nome.usedtext`'s `UtWritingModeOf`/
+// `UtDirectionOf` read the keyword straight off the declaration's own bytes,
+// the same primitive the host's `wmCode`/`dirCode` call. D563, D1034.
 func wmCode(v string) int32 {
-	switch strings.TrimSpace(v) {
-	case "vertical-rl":
-		return wm.WmVerticalRl()
-	case "vertical-lr":
-		return wm.WmVerticalLr()
-	case "sideways-rl":
-		return wm.WmSidewaysRl()
-	case "sideways-lr":
-		return wm.WmSidewaysLr()
-	}
-	return wm.WmHorizontalTb()
+	b := []byte(v)
+	return usedtext.UtWritingModeOf(b, 0, int32(len(b)))
 }
 
 func dirCode(v string) int32 {
-	if strings.TrimSpace(v) == "rtl" {
-		return wm.WmRtl()
-	}
-	return wm.WmLtr()
+	b := []byte(v)
+	return usedtext.UtDirectionOf(b, 0, int32(len(b)))
 }

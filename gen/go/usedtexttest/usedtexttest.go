@@ -4,13 +4,17 @@
 package usedtexttest
 
 import (
+	"nome/border"
+	"nome/breaks"
 	"nome/casemap"
 	"nome/dom"
+	"nome/flexcross"
 	"nome/lines"
 	"nome/para"
 	"nome/port"
 	"nome/props"
 	"nome/usedtext"
+	"nome/wm"
 	"testing"
 )
 
@@ -20,10 +24,26 @@ func span(rows *port.Cells, at int32, n int32) int32 {
 	return 0
 }
 
+func pad(rows *port.Cells, n int32) int32 {
+	// `n` empty spans, for the slots `table` below does not name --
+	// it only grows as `ut-slot-count` does.
+	var s int32 = 0
+	for s < n {
+		span(rows, 0, 0)
+		s += 1
+	}
+	return 0
+}
+
 func table(rows *port.Cells) int32 {
 	// preserve|nowrap|right|rtl|auto|uppercase full-width|
 	// bidi-override|Left|inline-flex|absolute -- 0, 8, 14, 19, 22,
 	// 26, 46, 59, 63, 74.
+	// NODE 0 IS TWO SLOT-WIDTHS WIDE ON PURPOSE: its ten real answers
+	// plus `2 * ut-slot-count - 10` zero spans, so its own trailing
+	// padding doubles as node 1 (`el` 1 reads the second half, every
+	// span empty) and each later node's explicit block only has to be
+	// ONE slot-width, not two.
 	span(rows, 0, 8)
 	span(rows, 8, 6)
 	span(rows, 14, 5)
@@ -34,11 +54,7 @@ func table(rows *port.Cells) int32 {
 	span(rows, 14, 5)
 	span(rows, 0, 0)
 	span(rows, 63, 11)
-	var s int32 = 0
-	for s < usedtext.UtSlotCount() {
-		span(rows, 0, 0)
-		s += 1
-	}
+	pad(rows, (2*usedtext.UtSlotCount())-10)
 	span(rows, 0, 0)
 	span(rows, 0, 0)
 	span(rows, 59, 4)
@@ -49,6 +65,7 @@ func table(rows *port.Cells) int32 {
 	span(rows, 59, 4)
 	span(rows, 74, 8)
 	span(rows, 0, 0)
+	pad(rows, usedtext.UtSlotCount()-10)
 	span(rows, 0, 0)
 	span(rows, 0, 0)
 	span(rows, 0, 0)
@@ -59,6 +76,7 @@ func table(rows *port.Cells) int32 {
 	span(rows, 14, 5)
 	span(rows, 0, 0)
 	span(rows, 0, 0)
+	pad(rows, usedtext.UtSlotCount()-10)
 	return 0
 }
 
@@ -181,4 +199,90 @@ func TestFloatsAndOutOfFlow(t *testing.T) {
 	port.AssertEq(t, oof(rows, nodes, n0), 0, "where node 0 is not")
 	port.AssertEq(t, fl(rows, nodes, n3), 0, "nor does a flex item")
 	port.AssertEq(t, fl(rows, nodes, -1), 0, "nor nothing")
+}
+
+func node24(rows *port.Cells, bts int32, btn int32, bls int32, bln int32, as int32, asn int32, ai int32, ain int32, wm int32, wmn int32, bdb int32, bdbn int32) int32 {
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, bts, btn)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, bls, bln)
+	span(rows, 0, 0)
+	span(rows, as, asn)
+	span(rows, ai, ain)
+	span(rows, wm, wmn)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, bdb, bdbn)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	return 0
+}
+
+func TestBorderStyle(t *testing.T) {
+	var rows *port.Cells = port.NewCells()
+	var text []byte = port.TextBlob("solidbogus")
+	node24(rows, 0, 5, 5, 5, 0, 0, 0, 0, 0, 0, 0, 0)
+	port.AssertEq(t, usedtext.UtBorderStyle(text, rows, 0, usedtext.UsBorderTopStyle()), border.BdSolid(), "solid")
+	port.AssertEq(t, usedtext.UtBorderStyle(text, rows, 0, usedtext.UsBorderLeftStyle()), border.BdNone(), "an unrecognised word is none")
+	port.AssertEq(t, usedtext.UtBorderStyle(text, rows, 0, usedtext.UsColumnRuleStyle()), border.BdNone(), "an empty slot is none too")
+	port.AssertEq(t, usedtext.UtBorderStyle(text, rows, 1, usedtext.UsBorderTopStyle()), border.BdNone(), "and so is a node past the rows")
+}
+
+func TestFlexAlign(t *testing.T) {
+	var rows *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	var text []byte = port.TextBlob("first baselinecenternormal")
+	var c0 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var c1 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var c2 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var c3 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var c4 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+	node24(rows, 0, 0, 0, 0, 0, 0, 0, 14, 0, 0, 0, 0)
+	node24(rows, 0, 0, 0, 0, 14, 6, 0, 0, 0, 0, 0, 0)
+	node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+	node24(rows, 0, 0, 0, 0, 20, 6, 0, 0, 0, 0, 0, 0)
+	dom.AppendChild(nodes, c1, c0)
+	dom.AppendChild(nodes, c1, c4)
+	port.AssertEq(t, usedtext.UtFlexAlign(text, rows, nodes, c0), flexcross.CaBaseline(), "an empty align-self looks at the parent's align-items")
+	port.AssertEq(t, usedtext.UtFlexAlign(text, rows, nodes, c2), flexcross.CaCenter(), "center is the element's own")
+	port.AssertEq(t, usedtext.UtFlexAlign(text, rows, nodes, c3), flexcross.CaStretch(), "no value and no parent is stretch")
+	port.AssertEq(t, usedtext.UtFlexAlign(text, rows, nodes, c4), flexcross.CaStretch(), "normal is stretch outright, not the parent's baseline")
+}
+
+func TestWritingModeAndBoxDecorationBreak(t *testing.T) {
+	var rows *port.Cells = port.NewCells()
+	var text []byte = port.TextBlob("vertical-rlsideways-lrbogusclone")
+	node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11, 0, 0)
+	node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 11, 11, 27, 5)
+	node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 22, 5, 0, 0)
+	port.AssertEq(t, usedtext.UtWritingMode(text, rows, 0), wm.WmVerticalRl(), "vertical-rl")
+	port.AssertEq(t, usedtext.UtWritingMode(text, rows, 1), wm.WmSidewaysLr(), "sideways-lr")
+	port.AssertEq(t, usedtext.UtWritingMode(text, rows, 2), wm.WmHorizontalTb(), "an unrecognised word is horizontal-tb")
+	port.AssertEq(t, usedtext.UtWritingMode(text, rows, 3), wm.WmHorizontalTb(), "and so is a node past the rows")
+	port.AssertEq(t, usedtext.UtBoxDecorationBreak(text, rows, 0), breaks.BkSlice(), "an empty slot is slice")
+	port.AssertEq(t, usedtext.UtBoxDecorationBreak(text, rows, 1), breaks.BkClone(), "clone")
+}
+
+func TestWritingModeOfText(t *testing.T) {
+	var text []byte = port.TextBlob("vertical-lrbogus")
+	port.AssertEq(t, usedtext.UtWritingModeOf(text, 0, 11), wm.WmVerticalLr(), "vertical-lr")
+	port.AssertEq(t, usedtext.UtWritingModeOf(text, 11, 16), wm.WmHorizontalTb(), "an unrecognised word is horizontal-tb")
+}
+
+func TestDirectionOfText(t *testing.T) {
+	var text []byte = port.TextBlob("rtlbogus")
+	port.AssertEq(t, usedtext.UtDirectionOf(text, 0, 3), wm.WmRtl(), "rtl")
+	port.AssertEq(t, usedtext.UtDirectionOf(text, 3, 8), wm.WmLtr(), "an unrecognised word is ltr")
 }

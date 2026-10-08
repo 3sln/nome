@@ -4,13 +4,17 @@
 package usedtext
 
 import (
+	"nome/border"
+	"nome/breaks"
 	"nome/casemap"
 	"nome/dom"
+	"nome/flexcross"
 	"nome/kwtable"
 	"nome/lines"
 	"nome/para"
 	"nome/port"
 	"nome/props"
+	"nome/wm"
 )
 
 func UsWhiteSpaceCollapse() int32 {
@@ -53,8 +57,64 @@ func UsDisplay() int32 {
 	return 9
 }
 
-func UtSlotCount() int32 {
+func UsBorderTopStyle() int32 {
 	return 10
+}
+
+func UsBorderRightStyle() int32 {
+	return 11
+}
+
+func UsBorderBottomStyle() int32 {
+	return 12
+}
+
+func UsBorderLeftStyle() int32 {
+	return 13
+}
+
+func UsColumnRuleStyle() int32 {
+	return 14
+}
+
+func UsAlignSelf() int32 {
+	return 15
+}
+
+func UsAlignItems() int32 {
+	return 16
+}
+
+func UsWritingMode() int32 {
+	return 17
+}
+
+func UsBreakBefore() int32 {
+	return 18
+}
+
+func UsBreakAfter() int32 {
+	return 19
+}
+
+func UsBreakInside() int32 {
+	return 20
+}
+
+func UsBoxDecorationBreak() int32 {
+	return 21
+}
+
+func UsOrphans() int32 {
+	return 22
+}
+
+func UsWidows() int32 {
+	return 23
+}
+
+func UtSlotCount() int32 {
+	return 24
 }
 
 func UtStride() int32 {
@@ -91,7 +151,49 @@ func UtSlotRow(slot int32) int32 {
 	if slot == UsPosition() {
 		return props.PropPosition()
 	}
-	return props.PropDisplay()
+	if slot == UsDisplay() {
+		return props.PropDisplay()
+	}
+	if slot == UsBorderTopStyle() {
+		return props.PropBorderTopStyle()
+	}
+	if slot == UsBorderRightStyle() {
+		return props.PropBorderRightStyle()
+	}
+	if slot == UsBorderBottomStyle() {
+		return props.PropBorderBottomStyle()
+	}
+	if slot == UsBorderLeftStyle() {
+		return props.PropBorderLeftStyle()
+	}
+	if slot == UsColumnRuleStyle() {
+		return props.PropColumnRuleStyle()
+	}
+	if slot == UsAlignSelf() {
+		return props.PropAlignSelf()
+	}
+	if slot == UsAlignItems() {
+		return props.PropAlignItems()
+	}
+	if slot == UsWritingMode() {
+		return props.PropWritingMode()
+	}
+	if slot == UsBreakBefore() {
+		return props.PropBreakBefore()
+	}
+	if slot == UsBreakAfter() {
+		return props.PropBreakAfter()
+	}
+	if slot == UsBreakInside() {
+		return props.PropBreakInside()
+	}
+	if slot == UsBoxDecorationBreak() {
+		return props.PropBoxDecorationBreak()
+	}
+	if slot == UsOrphans() {
+		return props.PropOrphans()
+	}
+	return props.PropWidows()
 }
 
 func UtAt(rows *port.Cells, el int32, slot int32) int32 {
@@ -349,4 +451,183 @@ func UtFloats(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 {
 		}
 	}
 	return 1
+}
+
+func UtBorderStyleWord(w int32) int32 {
+	// `kwt-border-style`'s index as `nome.border`'s code. ANYTHING
+	// UNRECOGNISED (including no match) is `none`, which is the
+	// initial value and the safe direction: a keyword this does not
+	// know must not paint.
+	if w == 0 {
+		return border.BdHidden()
+	}
+	if w == 1 {
+		return border.BdDotted()
+	}
+	if w == 2 {
+		return border.BdDashed()
+	}
+	if w == 3 {
+		return border.BdSolid()
+	}
+	if w == 4 {
+		return border.BdDouble()
+	}
+	if w == 5 {
+		return border.BdGroove()
+	}
+	if w == 6 {
+		return border.BdRidge()
+	}
+	if w == 7 {
+		return border.BdInset()
+	}
+	if w == 8 {
+		return border.BdOutset()
+	}
+	return border.BdNone()
+}
+
+func UtBorderStyle(t []byte, rows *port.Cells, el int32, slot int32) int32 {
+	// One `border-*-style` or `column-rule-style` keyword, as
+	// `ut-border-style-word`. `slot` NAMES THE SIDE -- one of the
+	// five `us-*-style` slots -- so one decoder serves every side
+	// and a caller threads the side index through rather than this
+	// file naming five near-identical functions.
+	return UtBorderStyleWord(UtWord(t, rows, el, slot, kwtable.KwtBorderStyle()))
+}
+
+func UtFlexAlignWord(w int32) int32 {
+	// `kwt-flex-align`'s index as `nome.flexcross`'s code; `normal`
+	// (word 8) is `stretch` for a flex item, css-align-3 §6.1 -- the
+	// one keyword this table answers directly rather than by
+	// falling through, because `ut-flex-align` below treats EVERY
+	// other miss as `auto` and goes looking at the parent.
+	if w == 0 {
+		return flexcross.CaFlexStart()
+	}
+	if w == 1 {
+		return flexcross.CaFlexStart()
+	}
+	if w == 2 {
+		return flexcross.CaFlexStart()
+	}
+	if w == 3 {
+		return flexcross.CaFlexEnd()
+	}
+	if w == 4 {
+		return flexcross.CaFlexEnd()
+	}
+	if w == 5 {
+		return flexcross.CaFlexEnd()
+	}
+	if w == 6 {
+		return flexcross.CaCenter()
+	}
+	if w == 7 {
+		return flexcross.CaBaseline()
+	}
+	return flexcross.CaStretch()
+}
+
+func utEndsInBaseline(t []byte, rows *port.Cells, el int32, slot int32) int32 {
+	// 1 when the slot's trimmed answer is `first baseline` or `last
+	// baseline`. `nome.lang/keywords` refuses a table word with a
+	// space in it, so the phrase is not a `kwt-flex-align` entry --
+	// it is found here instead, by the one SPACE css-align-3 §8 puts
+	// eight bytes from the end, with `baseline` after it. The word
+	// before the space is not checked: the grammar allows only
+	// `first`/`last` there and the cascade has already refused
+	// anything else.
+	var i int32 = UtAt(rows, el, slot)
+	if i < 0 {
+		return 0
+	}
+	var from int32 = port.CellsAt(rows, i)
+	var to int32 = port.CellsAt(rows, i) + port.CellsAt(rows, i+1)
+	for (from < to) && (kwtable.KwSpace(port.BlobU8(t, from)) == 1) {
+		from += 1
+	}
+	for (from < to) && (kwtable.KwSpace(port.BlobU8(t, to-1)) == 1) {
+		to -= 1
+	}
+	if (to - from) < 9 {
+		return 0
+	}
+	if port.BlobU8(t, to-9) != 32 {
+		return 0
+	}
+	if kwtable.KwIndex(t, to-8, to, kwtable.KwtFlexAlign()) == 7 {
+		return 1
+	}
+	return 0
+}
+
+func UtFlexAlign(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 {
+	// `align-self` as `nome.flexcross` counts it (D946): `auto`
+	// resolved against the parent's `align-items`, both as
+	// `ut-flex-align-word` or, for `first baseline`/`last baseline`,
+	// `ut-ends-in-baseline`. `kw-index` answers -1 for EMPTY and for
+	// `auto` alike -- neither is a word `kwt-flex-align` lists -- so
+	// a miss on the element's own value is what sends this looking
+	// at the parent, exactly where `auto` was always headed; the
+	// same miss on an unparsable value does too, which the cascade
+	// does not let through in practice.
+	var own int32 = UtWord(t, rows, el, UsAlignSelf(), kwtable.KwtFlexAlign())
+	if own >= 0 {
+		return UtFlexAlignWord(own)
+	}
+	if utEndsInBaseline(t, rows, el, UsAlignSelf()) == 1 {
+		return flexcross.CaBaseline()
+	}
+	var p int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	if p >= 0 {
+		if dom.NodeAt(nodes, p, dom.NfKind()) == dom.NkElement() {
+			if utEndsInBaseline(t, rows, p, UsAlignItems()) == 1 {
+				return flexcross.CaBaseline()
+			}
+			return UtFlexAlignWord(UtWord(t, rows, p, UsAlignItems(), kwtable.KwtFlexAlign()))
+		}
+	}
+	return flexcross.CaStretch()
+}
+
+func UtWritingModeOf(b []byte, at int32, end int32) int32 {
+	// A `writing-mode` keyword straight off a span of text, as
+	// `nome.wm`'s code -- used both for an element's own computed
+	// value (below) and for the mid-cascade logical fold, which
+	// needs this before any node has a row in the table at all
+	// (D561): the fold decides which PHYSICAL property a logical
+	// one means, so it has to run before a winner is even asked
+	// for. `kwt-writing-mode`'s table is ordered so a word's index
+	// is its mode minus one -- `horizontal-tb` is what a miss, index
+	// -1, already answers.
+	return kwtable.KwIndex(b, at, end, kwtable.KwtWritingMode()) + 1
+}
+
+func UtWritingMode(t []byte, rows *port.Cells, el int32) int32 {
+	// An element's computed `writing-mode`, from the table.
+	var i int32 = UtAt(rows, el, UsWritingMode())
+	if i < 0 {
+		return wm.WmHorizontalTb()
+	}
+	return UtWritingModeOf(t, port.CellsAt(rows, i), port.CellsAt(rows, i)+port.CellsAt(rows, i+1))
+}
+
+func UtDirectionOf(b []byte, at int32, end int32) int32 {
+	// A `direction` keyword straight off a span of text, as
+	// `nome.wm`'s `wm-ltr`/`wm-rtl` -- the mid-cascade logical fold's
+	// other half (D561), paired with `ut-writing-mode-of` above.
+	// `kwt-direction`'s two words are already in `wm-ltr`/`wm-rtl`
+	// order, so this does not need `ut-rtl`'s node-table form.
+	return wm.WmRtl()
+}
+
+func UtBoxDecorationBreak(t []byte, rows *port.Cells, el int32) int32 {
+	// `box-decoration-break` as `nome.breaks`' code: `clone`, or
+	// `slice`, the initial value and the only other word there is.
+	if UtWord(t, rows, el, UsBoxDecorationBreak(), kwtable.KwtBoxDecorationBreak()) == 0 {
+		return breaks.BkClone()
+	}
+	return breaks.BkSlice()
 }

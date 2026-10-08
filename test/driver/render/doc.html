@@ -73,4 +73,18 @@ breaks, centred</p>
 <div style="display: inline-flex"><p style="float: left">a flex item does not float</p></div>
 <p style="float: left; position: fixed; top: 0">fixed, so not a float</p>
 <p>Text beside the one float that takes effect.</p></div>
+<h3>Box keywords read through the computed-text table (HK.1)</h3>
+<div style="border-top-style: GROOVE; border-right-style: ridge; border-bottom-style: inset;
+            border-left-style: outset; border-width: 4px; border-color: #336699">four border styles, folded</div>
+<div style="column-count: 2; column-rule-style: dashed; column-rule-width: 2px">
+<p>Column rule a</p><p>a column rule's own style, not a side's</p></div>
+<div class="flex" style="align-items: first baseline">
+<p style="align-self: baseline">baseline</p>
+<p style="align-self: FIRST BASELINE">first baseline, folded</p>
+<p>no align-self: the parent's first baseline</p></div>
+<p style="align-self: normal">align-self normal outside a flex container is stretch, not a crash</p>
+<div style="writing-mode: VERTICAL-RL; height: 120px">vertical-rl, folded</div>
+<div style="writing-mode: sideways-lr; height: 120px">sideways-lr</div>
+<p style="break-before: column; break-after: avoid; break-inside: avoid; orphans: 3; widows: 3;
+          box-decoration-break: CLONE">break-before/after/inside, orphans, widows and a folded box-decoration-break</p>
 </body></html>

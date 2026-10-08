@@ -4012,20 +4012,14 @@ fn declared_properties(d: &mut Document) -> Vec<i32> {
     seen
 }
 
-/// The two keywords a logical fold needs, read from the text of a winning
-/// declaration. THE HOST SPELLS THE KEYWORD AND KIN OWNS THE CODE, which is
-/// the division D518 settled and `kin/scripts/wmkeyword.go` restates: a
-/// POSITION typed by hand drifts when a table is reordered, a CSS keyword
-/// does not. `wm/wm-mode-of` answers the same question from a `Cells` arena
-/// of computed text, and the cascade has a `String`. D563.
+/// `wm_code` and `dir_code` read the two keywords the logical fold needs --
+/// off a Rust `&str`, because the mid-cascade fold has one before any node
+/// has a row in the computed-text table. `nome.usedtext`'s `ut_writing_mode_of`/
+/// `ut_direction_of` own the keyword, as every other decoder in this file
+/// does (D1034); this is the byte-conversion shim §5.6 still leaves the
+/// host, same as `kw_index`'s every other caller.
 fn wm_code(v: &str) -> i32 {
-    match v.trim() {
-        "vertical-rl" => wm::wm_vertical_rl(),
-        "vertical-lr" => wm::wm_vertical_lr(),
-        "sideways-rl" => wm::wm_sideways_rl(),
-        "sideways-lr" => wm::wm_sideways_lr(),
-        _ => wm::wm_horizontal_tb(),
-    }
+    usedtext::ut_writing_mode_of(v.as_bytes(), 0, v.len() as i32)
 }
 
 /// The code `nome.selectors` gives a pseudo-element's name, and -1 for a name
@@ -4045,11 +4039,38 @@ fn pseudo_code(name: &str) -> i32 {
 }
 
 fn dir_code(v: &str) -> i32 {
-    if v.trim() == "rtl" {
-        wm::wm_rtl()
-    } else {
-        wm::wm_ltr()
+    usedtext::ut_direction_of(v.as_bytes(), 0, v.len() as i32)
+}
+
+/// The `us-border-*-style` slot a physical side (`top`, `right`, `bottom`,
+/// `left`) reads: `edge_len`'s side name, which is never `column-rule`'s.
+fn border_style_slot(side: &str) -> i32 {
+    match side {
+        "top" => usedtext::us_border_top_style(),
+        "right" => usedtext::us_border_right_style(),
+        "bottom" => usedtext::us_border_bottom_style(),
+        _ => usedtext::us_border_left_style(),
     }
+}
+
+/// The slice of the computed-text table one (node, slot) answer is, or an
+/// empty slice for a node the host filled no row for.
+fn text_at<'a>(t: &'a [u8], rows: &mut port::Cells, el: i32, slot: i32) -> &'a [u8] {
+    let i = usedtext::ut_at(rows, el, slot);
+    if i < 0 {
+        return &[];
+    }
+    let at = port::cells_at(rows, i) as usize;
+    let len = port::cells_at(rows, i + 1) as usize;
+    &t[at..at + len]
+}
+
+/// `orphans`/`widows` from the table: a positive integer, or 2.
+fn count_at(t: &[u8], rows: &mut port::Cells, el: i32, slot: i32) -> i32 {
+    let v = text_at(t, rows, el, slot);
+    let s = std::str::from_utf8(v).unwrap_or("").trim();
+    let n: i32 = s.parse().unwrap_or(2);
+    if n < 1 { 2 } else { n }
 }
 
 fn wide_of(d: &mut Document, which: i32, decl: i32) -> i32 {
@@ -7426,21 +7447,9 @@ impl Document {
         } else {
             basis = self.length_in(el, "flex-basis", &v);
         }
-        let mut align = self.value(el, "align-self").trim().to_string();
-        if align.is_empty() || align == "auto" {
-            align = "stretch".to_string();
-            let p = dom::node_at(&mut self.nodes, el, dom::nf_parent());
-            if p >= 0 && dom::node_at(&mut self.nodes, p, dom::nf_kind()) == dom::nk_element() {
-                align = self.value(p, "align-items").trim().to_string();
-            }
-        }
-        let a = match align.as_str() {
-            "flex-start" | "start" | "self-start" => flexcross::ca_flex_start(),
-            "flex-end" | "end" | "self-end" => flexcross::ca_flex_end(),
-            "center" => flexcross::ca_center(),
-            "baseline" | "first baseline" | "last baseline" => flexcross::ca_baseline(),
-            _ => flexcross::ca_stretch(),
-        };
+        self.used();
+        let a = usedtext::ut_flex_align(&self.ut_text, &mut self.ut_rows,
+            &mut self.nodes, el);
         blocklayout::bm_set_flex_item(model, row, grow, shrink, basis, a);
         let dir = match self.value(el, "flex-direction").trim() {
             "row-reverse" => 1,
@@ -8268,20 +8277,29 @@ impl Document {
     /// band that is not there.
     pub fn borders(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
         let n = self.box_count(e);
+        self.used();
         port::cells_drop(out, 0);
         for b in 0..n {
             let el = self.box_at(e, b, boxtree::bf_el());
             // AND A FIFTH SIDE, the COLUMN RULE (D1012).
-            for side in ["border-top", "border-right", "border-bottom", "border-left",
-                         "column-rule"] {
+            let sides = ["border-top", "border-right", "border-bottom",
+                         "border-left", "column-rule"];
+            let slots = [usedtext::us_border_top_style(),
+                         usedtext::us_border_right_style(),
+                         usedtext::us_border_bottom_style(),
+                         usedtext::us_border_left_style(),
+                         usedtext::us_column_rule_style()];
+            for i in 0..sides.len() {
+                let side = sides[i];
+                let slot = slots[i];
                 let mut width = 0;
                 let mut style = border::bd_none();
                 let mut space = dlbuild::bg_none();
                 let mut word = 0;
                 if el >= 0 && !self.hidden(el) {
-                    style = Document::border_style(
-                        &self.value(el, &format!("{}-style", side)));
-                    width = self.line_width(el, side);
+                    style = usedtext::ut_border_style(&self.ut_text,
+                        &mut self.ut_rows, el, slot);
+                    width = self.line_width(el, side, slot);
                     if let Some(w) = self.colour_of(
                             el, &format!("{}-color", side)) {
                         space = displaylist::dl_srgb();
@@ -8341,18 +8359,21 @@ impl Document {
         n
     }
 
-    /// One `border-*-style` keyword as `nome.border`'s code. ANYTHING
-    /// UNRECOGNISED IS `none`, which is the initial value and the safe
-    /// direction: a keyword this does not know must not paint.
     /// The computed `border-<side>-width` (D920); see the Go host's
     /// `borderWidth`.
     fn border_width(&mut self, el: i32, side: &str) -> i32 {
-        self.line_width(el, &format!("border-{}", side))
+        self.used();
+        self.line_width(el, &format!("border-{}", side), border_style_slot(side))
     }
 
+
+
     /// `<prefix>-width` computed against `<prefix>-style`: a border side's or
-    /// a column rule's (D1012); see the Go host's `lineWidth`.
-    fn line_width(&mut self, el: i32, prefix: &str) -> i32 {
+    /// a column rule's (D1012); see the Go host's `lineWidth`. `slot` NAMES
+    /// THE SIDE'S STYLE in the computed-text table -- the caller has usually
+    /// already decoded it once for the arena's own `style` cell, and threads
+    /// it through rather than asking `ut_border_style` a second time.
+    fn line_width(&mut self, el: i32, prefix: &str, slot: i32) -> i32 {
         let prop = format!("{}-width", prefix);
         let v = self.value(el, &prop).trim().to_string();
         let v = match v.as_str() {
@@ -8361,24 +8382,9 @@ impl Document {
             "thick" => "5px".to_string(),
             _ => v,
         };
-        let style = Document::border_style(
-            &self.value(el, &format!("{}-style", prefix)));
+        let style = usedtext::ut_border_style(&self.ut_text, &mut self.ut_rows,
+            el, slot);
         border::bd_computed_width(style, self.length_in(el, &prop, &v))
-    }
-
-    fn border_style(text: &str) -> i32 {
-        match text.trim() {
-            "hidden" => border::bd_hidden(),
-            "dotted" => border::bd_dotted(),
-            "dashed" => border::bd_dashed(),
-            "solid" => border::bd_solid(),
-            "double" => border::bd_double(),
-            "groove" => border::bd_groove(),
-            "ridge" => border::bd_ridge(),
-            "inset" => border::bd_inset(),
-            "outset" => border::bd_outset(),
-            _ => border::bd_none(),
-        }
     }
 
     /// One computed colour as `0xAARRGGBB`, or none.
@@ -9092,7 +9098,7 @@ impl Document {
         let value = self.list_item_value(el);
         let mut out = port::Cells::new();
         // AND ITS WRITING MODE, which a disclosure triangle points by (D873).
-        let mode = wm_code(&self.value(el, "writing-mode"));
+        let mode = usedtext::ut_writing_mode(&self.ut_text, &mut self.ut_rows, el);
         counterstyle::cs_marker(row, value, mode, rtl, &mut out, &mut self.cs_symbols,
                                 &mut port::Cells::new(), &mut port::Cells::new());
         let at = port::cells_len(&mut self.text);
@@ -9391,6 +9397,7 @@ impl Document {
     fn break_values(&mut self, boxes: &mut port::Cells, kids: &mut port::Cells,
                     out: &mut port::Cells) {
         port::cells_drop(out, 0);
+        self.used();
         let n = boxtree::bx_count(boxes);
         let mut parent = vec![-1i32; n.max(0) as usize];
         for p in 0..n {
@@ -9415,9 +9422,10 @@ impl Document {
                     if a >= 0 {
                         let ae = boxtree::bx_at(boxes, a, boxtree::bf_el());
                         if dom::node_at(&mut self.nodes, ae, dom::nf_kind()) == dom::nk_element() {
-                            for (i, prop) in ["orphans", "widows"].iter().enumerate() {
-                                let k = self.value(ae, prop).trim().parse::<i32>().unwrap_or(2);
-                                ow[i] = if k < 1 { 2 } else { k };
+                            for (i, slot) in [usedtext::us_orphans(), usedtext::us_widows()]
+                                    .iter().enumerate() {
+                                let k = count_at(&self.ut_text, &mut self.ut_rows, ae, *slot);
+                                ow[i] = k;
                             }
                         }
                     }
@@ -9429,21 +9437,17 @@ impl Document {
                 continue;
             }
             // THE LEGACY `page-break-*` ARE EXPANDED INTO THESE (D937).
-            for prop in ["break-before", "break-after", "break-inside"] {
-                let mv = self.value(el, prop).into_bytes();
-                let v = breaks::bk_value_of(&mv);
+            for slot in [usedtext::us_break_before(), usedtext::us_break_after(),
+                         usedtext::us_break_inside()] {
+                let v = breaks::bk_value_of(text_at(&self.ut_text, &mut self.ut_rows, el, slot));
                 port::cells_push(out, v);
             }
-            for prop in ["orphans", "widows"] {
-                let n = self.value(el, prop).trim().parse::<i32>().unwrap_or(2);
-                port::cells_push(out, if n < 1 { 2 } else { n });
+            for slot in [usedtext::us_orphans(), usedtext::us_widows()] {
+                let k = count_at(&self.ut_text, &mut self.ut_rows, el, slot);
+                port::cells_push(out, k);
             }
-            let dec = if self.value(el, "box-decoration-break").trim() == "clone" {
-                breaks::bk_clone()
-            } else {
-                breaks::bk_slice()
-            };
-            port::cells_push(out, dec);
+            port::cells_push(out, usedtext::ut_box_decoration_break(&self.ut_text,
+                &mut self.ut_rows, el));
         }
     }
 

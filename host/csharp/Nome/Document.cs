@@ -3109,24 +3109,8 @@ public sealed class Document {
         } else {
             basis = LengthIn(el, "flex-basis", v);
         }
-        string align = Value(el, "align-self").Trim();
-        if (align == "" || align == "auto") {
-            align = "stretch";
-            int p = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent());
-            if (p >= 0 && nome.Dom.NodeAt(Nodes, p, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
-                align = Value(p, "align-items").Trim();
-            }
-        }
-        int a = nome.Flexcross.CaStretch();
-        if (align == "flex-start" || align == "start" || align == "self-start") {
-            a = nome.Flexcross.CaFlexStart();
-        } else if (align == "flex-end" || align == "end" || align == "self-end") {
-            a = nome.Flexcross.CaFlexEnd();
-        } else if (align == "center") {
-            a = nome.Flexcross.CaCenter();
-        } else if (align == "baseline" || align == "first baseline" || align == "last baseline") {
-            a = nome.Flexcross.CaBaseline();
-        }
+        Used();
+        int a = nome.Usedtext.UtFlexAlign(utText, utRows, Nodes, el);
         nome.Blocklayout.BmSetFlexItem(model, row, flexNum(el, "flex-grow", 0),
             flexNum(el, "flex-shrink", 1000), basis, a);
         string fd = Value(el, "flex-direction").Trim();
@@ -3310,9 +3294,8 @@ public sealed class Document {
     /// Go host.</summary>
     internal void BreakValues(nome.Port.Cells outc) {
         nome.Port.CellsDrop(outc, 0);
+        Used();
         int n = nome.Boxtree.BxCount(boxes);
-        // THE LEGACY `page-break-*` ARE EXPANDED INTO THESE (D937).
-        string[] props = {"break-before", "break-after", "break-inside"};
         int[] parent = new int[System.Math.Max(n, 0)];
         for (int p = 0; p < parent.Length; p++) parent[p] = -1;
         for (int p = 0; p < n; p++) {
@@ -3338,11 +3321,9 @@ public sealed class Document {
                     if (a >= 0) {
                         int ae = nome.Boxtree.BxAt(boxes, a, nome.Boxtree.BfEl());
                         if (nome.Dom.NodeAt(Nodes, ae, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
-                            string[] ip = {"orphans", "widows"};
+                            int[] ip = {nome.Usedtext.UsOrphans(), nome.Usedtext.UsWidows()};
                             for (int i = 0; i < 2; i++) {
-                                int ik;
-                                if (!int.TryParse(Value(ae, ip[i]).Trim(), out ik) || ik < 1) ik = 2;
-                                ow[i] = ik;
+                                ow[i] = CountAt(ae, ip[i]);
                             }
                         }
                     }
@@ -3352,18 +3333,42 @@ public sealed class Document {
                 foreach (int v in row) nome.Port.CellsPush(outc, v);
                 continue;
             }
-            foreach (string p in props) {
-                int v = nome.Breaks.BkValueOf(System.Text.Encoding.UTF8.GetBytes(Value(el, p)));
+            // THE LEGACY `page-break-*` ARE EXPANDED INTO THESE (D937).
+            int[] slots = {nome.Usedtext.UsBreakBefore(), nome.Usedtext.UsBreakAfter(),
+                nome.Usedtext.UsBreakInside()};
+            foreach (int slot in slots) {
+                int v = nome.Breaks.BkValueOf(UtTextAt(el, slot));
                 nome.Port.CellsPush(outc, v);
             }
-            foreach (string prop in new[] {"orphans", "widows"}) {
-                int k;
-                if (!int.TryParse(Value(el, prop).Trim(), out k) || k < 1) k = 2;
-                nome.Port.CellsPush(outc, k);
-            }
-            nome.Port.CellsPush(outc, Value(el, "box-decoration-break").Trim() == "clone"
-                ? nome.Breaks.BkClone() : nome.Breaks.BkSlice());
+            nome.Port.CellsPush(outc, CountAt(el, nome.Usedtext.UsOrphans()));
+            nome.Port.CellsPush(outc, CountAt(el, nome.Usedtext.UsWidows()));
+            nome.Port.CellsPush(outc,
+                nome.Usedtext.UtBoxDecorationBreak(utText, utRows, el));
         }
+    }
+
+    /// <summary>The slice of the computed-text table one (node, slot) answer
+    /// is -- <c>UtTextAt</c> and not <c>TextAt</c>, which is the DOCUMENT
+    /// text arena's.</summary>
+    private byte[] UtTextAt(int el, int slot) {
+        int i = nome.Usedtext.UtAt(utRows, el, slot);
+        if (i < 0) {
+            return new byte[0];
+        }
+        int at = nome.Port.CellsAt(utRows, i);
+        int len = nome.Port.CellsAt(utRows, i + 1);
+        byte[] b = new byte[len];
+        System.Array.Copy(utText, at, b, 0, len);
+        return b;
+    }
+
+    /// <summary>`orphans`/`widows` from the table: a positive integer, or
+    /// 2.</summary>
+    private int CountAt(int el, int slot) {
+        int k;
+        string s = System.Text.Encoding.UTF8.GetString(UtTextAt(el, slot)).Trim();
+        if (!int.TryParse(s, out k) || k < 1) k = 2;
+        return k;
     }
 
     /// <summary>And the kid arena beside it.</summary>
@@ -4063,17 +4068,23 @@ public sealed class Document {
         // AND A FIFTH SIDE, the COLUMN RULE (D1012).
         string[] sides = new string[] {"border-top", "border-right",
             "border-bottom", "border-left", "column-rule"};
+        int[] slots = new int[] {nome.Usedtext.UsBorderTopStyle(),
+            nome.Usedtext.UsBorderRightStyle(), nome.Usedtext.UsBorderBottomStyle(),
+            nome.Usedtext.UsBorderLeftStyle(), nome.Usedtext.UsColumnRuleStyle()};
+        Used();
         nome.Port.CellsDrop(outp, 0);
         for (int b = 0; b < n; b++) {
             int el = BoxAt(e, b, nome.Boxtree.BfEl());
-            foreach (string side in sides) {
+            for (int i = 0; i < sides.Length; i++) {
+                string side = sides[i];
+                int slot = slots[i];
                 int width = 0;
                 int style = nome.Border.BdNone();
                 int space = nome.Dlbuild.BgNone();
                 int word = 0;
                 if (el >= 0 && !Hidden(el)) {
-                    style = BorderStyle(Value(el, side + "-style"));
-                    width = LineWidth(el, side);
+                    style = nome.Usedtext.UtBorderStyle(utText, utRows, el, slot);
+                    width = LineWidth(el, side, slot);
                     long got = ColourOf(el, side + "-color");
                     if (got != NoColour) {
                         space = nome.Displaylist.DlSrgb();
@@ -4089,41 +4100,39 @@ public sealed class Document {
         return n;
     }
 
-    /// <summary>One `border-*-style` keyword as `nome.border`'s code. ANYTHING
-    /// UNRECOGNISED IS `none`, which is the initial value and the safe
-    /// direction: a keyword this does not know must not paint.</summary>
     /// <summary>The computed `border-&lt;side&gt;-width` (D920); see the Go
     /// host's `borderWidth`.</summary>
     private int BorderWidth(int el, string side) {
-        return LineWidth(el, "border-" + side);
+        Used();
+        return LineWidth(el, "border-" + side, BorderStyleSlot(side));
+    }
+
+    /// <summary>The `us-border-*-style` slot a physical side (`top`,
+    /// `right`, `bottom`, `left`) reads: `EdgeLen`'s side name, which is
+    /// never `column-rule`'s.</summary>
+    private static int BorderStyleSlot(string side) {
+        switch (side) {
+            case "top": return nome.Usedtext.UsBorderTopStyle();
+            case "right": return nome.Usedtext.UsBorderRightStyle();
+            case "bottom": return nome.Usedtext.UsBorderBottomStyle();
+            default: return nome.Usedtext.UsBorderLeftStyle();
+        }
     }
 
     /// <summary>`&lt;prefix&gt;-width` against `&lt;prefix&gt;-style`, a
-    /// side's or a column rule's (D1012).</summary>
-    private int LineWidth(int el, string prefix) {
+    /// side's or a column rule's (D1012). `slot` NAMES THE SIDE'S STYLE in
+    /// the computed-text table -- the caller has usually already decoded it
+    /// once for the arena's own `style` cell, and threads it through rather
+    /// than asking `UtBorderStyle` a second time.</summary>
+    private int LineWidth(int el, string prefix, int slot) {
         string prop = prefix + "-width";
         string v = Value(el, prop).Trim();
         if (v == "thin") v = "1px";
         else if (v == "medium") v = "3px";
         else if (v == "thick") v = "5px";
         return nome.Border.BdComputedWidth(
-            BorderStyle(Value(el, prefix + "-style")),
+            nome.Usedtext.UtBorderStyle(utText, utRows, el, slot),
             LengthIn(el, prop, v));
-    }
-
-    private static int BorderStyle(string text) {
-        switch (text.Trim()) {
-            case "hidden": return nome.Border.BdHidden();
-            case "dotted": return nome.Border.BdDotted();
-            case "dashed": return nome.Border.BdDashed();
-            case "solid": return nome.Border.BdSolid();
-            case "double": return nome.Border.BdDouble();
-            case "groove": return nome.Border.BdGroove();
-            case "ridge": return nome.Border.BdRidge();
-            case "inset": return nome.Border.BdInset();
-            case "outset": return nome.Border.BdOutset();
-            default: return nome.Border.BdNone();
-        }
     }
 
     /// <summary>One computed colour as `0xAARRGGBB`, or `NoColour`.</summary>
@@ -5012,28 +5021,20 @@ public sealed class Document {
         return System.Text.Encoding.UTF8.GetString(DeclText(which, decl));
     }
 
+    /// <summary><c>WmCode</c> and <c>DirCode</c> read the two keywords the
+    /// logical fold needs -- off a C# string, because the mid-cascade fold
+    /// has one before any node has a row in the computed-text table.
+    /// <c>nome.Usedtext</c>'s <c>UtWritingModeOf</c>/<c>UtDirectionOf</c> own
+    /// the keyword, as every other decoder in this file does (D1034); this
+    /// is the byte-conversion shim §5.6 still leaves the host.</summary>
     private static int WmCode(string v) {
-        string t = v.Trim();
-        if (t == "vertical-rl") {
-            return nome.Wm.WmVerticalRl();
-        }
-        if (t == "vertical-lr") {
-            return nome.Wm.WmVerticalLr();
-        }
-        if (t == "sideways-rl") {
-            return nome.Wm.WmSidewaysRl();
-        }
-        if (t == "sideways-lr") {
-            return nome.Wm.WmSidewaysLr();
-        }
-        return nome.Wm.WmHorizontalTb();
+        byte[] b = System.Text.Encoding.UTF8.GetBytes(v);
+        return nome.Usedtext.UtWritingModeOf(b, 0, b.Length);
     }
 
     private static int DirCode(string v) {
-        if (v.Trim() == "rtl") {
-            return nome.Wm.WmRtl();
-        }
-        return nome.Wm.WmLtr();
+        byte[] b = System.Text.Encoding.UTF8.GetBytes(v);
+        return nome.Usedtext.UtDirectionOf(b, 0, b.Length);
     }
 
     // Every property key any sheet mentions, AND the `style` attributes -- which
@@ -6451,7 +6452,7 @@ public sealed class Document {
         int rtl = nome.Usedtext.UtRtl(utText, utRows, el);
         nome.Port.Cells outc = nome.Port.NewCells();
         // AND ITS WRITING MODE, which a disclosure triangle points by (D873).
-        int mode = WmCode(Value(el, "writing-mode"));
+        int mode = nome.Usedtext.UtWritingMode(utText, utRows, el);
         nome.Counterstyle.CsMarker(row, ListItemValue(el), mode, rtl, outc,
             csSymbols, nome.Port.NewCells(), nome.Port.NewCells());
         int start = nome.Port.CellsLen(Text);

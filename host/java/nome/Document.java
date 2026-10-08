@@ -2340,24 +2340,8 @@ public final class Document {
         } else {
             basis = lengthIn(el, "flex-basis", v);
         }
-        String align = value(el, "align-self").trim();
-        if (align.isEmpty() || align.equals("auto")) {
-            align = "stretch";
-            int p = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent());
-            if (p >= 0 && nome.Dom.nodeAt(nodes, p, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
-                align = value(p, "align-items").trim();
-            }
-        }
-        int a = nome.Flexcross.caStretch();
-        if (align.equals("flex-start") || align.equals("start") || align.equals("self-start")) {
-            a = nome.Flexcross.caFlexStart();
-        } else if (align.equals("flex-end") || align.equals("end") || align.equals("self-end")) {
-            a = nome.Flexcross.caFlexEnd();
-        } else if (align.equals("center")) {
-            a = nome.Flexcross.caCenter();
-        } else if (align.equals("baseline") || align.equals("first baseline") || align.equals("last baseline")) {
-            a = nome.Flexcross.caBaseline();
-        }
+        used();
+        int a = nome.Usedtext.utFlexAlign(utText, utRows, nodes, el);
         nome.Blocklayout.bmSetFlexItem(model, row, flexNum(el, "flex-grow", 0),
             flexNum(el, "flex-shrink", 1000), basis, a);
         String fd = value(el, "flex-direction").trim();
@@ -2547,9 +2531,8 @@ public final class Document {
     /** `nome.blocklayout`'s `brk` arena, six cells a box (D887); see the Go host. */
     void breakValues(nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
+        used();
         int n = nome.Boxtree.bxCount(boxes);
-        // THE LEGACY `page-break-*` ARE EXPANDED INTO THESE (D937).
-        String[] props = {"break-before", "break-after", "break-inside"};
         int[] parent = new int[Math.max(n, 0)];
         java.util.Arrays.fill(parent, -1);
         for (int p = 0; p < n; p++) {
@@ -2575,11 +2558,9 @@ public final class Document {
                     if (a >= 0) {
                         int ae = nome.Boxtree.bxAt(boxes, a, nome.Boxtree.bfEl());
                         if (nome.Dom.nodeAt(nodes, ae, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
-                            String[] ip = {"orphans", "widows"};
+                            int[] ip = {nome.Usedtext.usOrphans(), nome.Usedtext.usWidows()};
                             for (int i = 0; i < 2; i++) {
-                                int k = 2;
-                                try { k = Integer.parseInt(value(ae, ip[i]).trim()); } catch (NumberFormatException x) { k = 2; }
-                                ow[i] = k < 1 ? 2 : k;
+                                ow[i] = countAt(ae, ip[i]);
                             }
                         }
                     }
@@ -2589,19 +2570,41 @@ public final class Document {
                 for (int v : row) nome.Port.cellsPush(out, v);
                 continue;
             }
-            for (String p : props) {
-                int v = nome.Breaks.bkValueOf(value(el, p).getBytes(
-                    java.nio.charset.StandardCharsets.UTF_8));
+            // THE LEGACY `page-break-*` ARE EXPANDED INTO THESE (D937).
+            int[] slots = {nome.Usedtext.usBreakBefore(), nome.Usedtext.usBreakAfter(),
+                nome.Usedtext.usBreakInside()};
+            for (int slot : slots) {
+                int v = nome.Breaks.bkValueOf(utTextAt(el, slot));
                 nome.Port.cellsPush(out, v);
             }
-            for (String prop : new String[] {"orphans", "widows"}) {
-                int k = 2;
-                try { k = Integer.parseInt(value(el, prop).trim()); } catch (NumberFormatException x) { k = 2; }
-                nome.Port.cellsPush(out, k < 1 ? 2 : k);
-            }
-            nome.Port.cellsPush(out, value(el, "box-decoration-break").trim().equals("clone")
-                ? nome.Breaks.bkClone() : nome.Breaks.bkSlice());
+            nome.Port.cellsPush(out, countAt(el, nome.Usedtext.usOrphans()));
+            nome.Port.cellsPush(out, countAt(el, nome.Usedtext.usWidows()));
+            nome.Port.cellsPush(out,
+                nome.Usedtext.utBoxDecorationBreak(utText, utRows, el));
         }
+    }
+
+    /** The slice of the computed-text table one (node, slot) answer is. */
+    private byte[] utTextAt(int el, int slot) {
+        int i = nome.Usedtext.utAt(utRows, el, slot);
+        if (i < 0) {
+            return new byte[0];
+        }
+        int at = nome.Port.cellsAt(utRows, i);
+        int len = nome.Port.cellsAt(utRows, i + 1);
+        return java.util.Arrays.copyOfRange(utText, at, at + len);
+    }
+
+    /** `orphans`/`widows` from the table: a positive integer, or 2. */
+    private int countAt(int el, int slot) {
+        int k = 2;
+        try {
+            k = Integer.parseInt(new String(utTextAt(el, slot),
+                java.nio.charset.StandardCharsets.UTF_8).trim());
+        } catch (NumberFormatException x) {
+            k = 2;
+        }
+        return k < 1 ? 2 : k;
     }
 
     /** And the kid arena beside it. */
@@ -3316,17 +3319,23 @@ public final class Document {
         // AND A FIFTH SIDE, the COLUMN RULE (D1012).
         String[] sides = new String[] {"border-top", "border-right",
             "border-bottom", "border-left", "column-rule"};
+        int[] slots = new int[] {nome.Usedtext.usBorderTopStyle(),
+            nome.Usedtext.usBorderRightStyle(), nome.Usedtext.usBorderBottomStyle(),
+            nome.Usedtext.usBorderLeftStyle(), nome.Usedtext.usColumnRuleStyle()};
+        used();
         nome.Port.cellsDrop(out, 0);
         for (int b = 0; b < n; b++) {
             int el = boxAt(e, b, nome.Boxtree.bfEl());
-            for (String side : sides) {
+            for (int i = 0; i < sides.length; i++) {
+                String side = sides[i];
+                int slot = slots[i];
                 int width = 0;
                 int style = nome.Border.bdNone();
                 int space = nome.Dlbuild.bgNone();
                 int word = 0;
                 if (el >= 0 && !hidden(el)) {
-                    style = borderStyle(value(el, side + "-style"));
-                    width = lineWidth(el, side);
+                    style = nome.Usedtext.utBorderStyle(utText, utRows, el, slot);
+                    width = lineWidth(el, side, slot);
                     long got = colourOf(el, side + "-color");
                     if (got != NO_COLOUR) {
                         space = nome.Displaylist.dlSrgb();
@@ -3342,41 +3351,40 @@ public final class Document {
         return n;
     }
 
-    /**
-     * One `border-*-style` keyword as `nome.border`'s code. ANYTHING
-     * UNRECOGNISED IS `none`, which is the initial value and the safe direction:
-     * a keyword this does not know must not paint.
-     */
     /** The computed `border-<side>-width` (D920); see the Go host's `borderWidth`. */
     private int borderWidth(int el, String side) {
-        return lineWidth(el, "border-" + side);
+        used();
+        return lineWidth(el, "border-" + side, borderStyleSlot(side));
     }
 
-    /** `<prefix>-width` against `<prefix>-style`, a side's or a column rule's (D1012). */
-    private int lineWidth(int el, String prefix) {
+    /**
+     * The `us-border-*-style` slot a physical side (`top`, `right`, `bottom`,
+     * `left`) reads: `edgeLen`'s side name, which is never `column-rule`'s.
+     */
+    private static int borderStyleSlot(String side) {
+        switch (side) {
+            case "top": return nome.Usedtext.usBorderTopStyle();
+            case "right": return nome.Usedtext.usBorderRightStyle();
+            case "bottom": return nome.Usedtext.usBorderBottomStyle();
+            default: return nome.Usedtext.usBorderLeftStyle();
+        }
+    }
+
+    /**
+     * `<prefix>-width` against `<prefix>-style`, a side's or a column rule's
+     * (D1012). `slot` NAMES THE SIDE'S STYLE in the computed-text table -- the
+     * caller has usually already decoded it once for the arena's own `style`
+     * cell, and threads it through rather than asking `utBorderStyle` again.
+     */
+    private int lineWidth(int el, String prefix, int slot) {
         String prop = prefix + "-width";
         String v = value(el, prop).trim();
         if (v.equals("thin")) v = "1px";
         else if (v.equals("medium")) v = "3px";
         else if (v.equals("thick")) v = "5px";
         return nome.Border.bdComputedWidth(
-            borderStyle(value(el, prefix + "-style")),
+            nome.Usedtext.utBorderStyle(utText, utRows, el, slot),
             lengthIn(el, prop, v));
-    }
-
-    private static int borderStyle(String text) {
-        switch (text.trim()) {
-            case "hidden": return nome.Border.bdHidden();
-            case "dotted": return nome.Border.bdDotted();
-            case "dashed": return nome.Border.bdDashed();
-            case "solid": return nome.Border.bdSolid();
-            case "double": return nome.Border.bdDouble();
-            case "groove": return nome.Border.bdGroove();
-            case "ridge": return nome.Border.bdRidge();
-            case "inset": return nome.Border.bdInset();
-            case "outset": return nome.Border.bdOutset();
-            default: return nome.Border.bdNone();
-        }
     }
 
     /**
@@ -5493,7 +5501,7 @@ public final class Document {
         int rtl = nome.Usedtext.utRtl(utText, utRows, el);
         nome.Port.Cells outc = nome.Port.newCells();
         // AND ITS WRITING MODE, which a disclosure triangle points by (D873).
-        int mode = wmCode(value(el, "writing-mode"));
+        int mode = nome.Usedtext.utWritingMode(utText, utRows, el);
         nome.Counterstyle.csMarker(row, listItemValue(el), mode, rtl, outc,
             csSymbols, nome.Port.newCells(), nome.Port.newCells());
         int start = nome.Port.cellsLen(text);
@@ -6173,31 +6181,17 @@ public final class Document {
                           java.nio.charset.StandardCharsets.UTF_8);
     }
 
-    /// THE HOST SPELLS THE KEYWORD AND kin OWNS THE CODE, which is the division
-    /// D518 settled for a medium: a position typed by hand drifts when a table
-    /// is reordered, a CSS keyword does not.
+    /// `nome.Usedtext`'s `utWritingModeOf`/`utDirectionOf` own the keyword, as
+    /// every other decoder in this file does (D1034); this is the byte shim
+    /// §5.6 still leaves the host, same as `kwIndex`'s every other caller.
     private static int wmCode(String v) {
-        String t = v.trim();
-        if (t.equals("vertical-rl")) {
-            return nome.Wm.wmVerticalRl();
-        }
-        if (t.equals("vertical-lr")) {
-            return nome.Wm.wmVerticalLr();
-        }
-        if (t.equals("sideways-rl")) {
-            return nome.Wm.wmSidewaysRl();
-        }
-        if (t.equals("sideways-lr")) {
-            return nome.Wm.wmSidewaysLr();
-        }
-        return nome.Wm.wmHorizontalTb();
+        byte[] b = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return nome.Usedtext.utWritingModeOf(b, 0, b.length);
     }
 
     private static int dirCode(String v) {
-        if (v.trim().equals("rtl")) {
-            return nome.Wm.wmRtl();
-        }
-        return nome.Wm.wmLtr();
+        byte[] b = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return nome.Usedtext.utDirectionOf(b, 0, b.length);
     }
 
     /// Every property key any sheet mentions, AND the `style` attributes --

@@ -6,44 +6,69 @@
 ;; has `text-align: Left`, `direction: rtl`, `float: Left` and `position:
 ;; absolute`, node 3 only `float: right`, and node 4 is past the rows.
 (ns nome.usedtexttest
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Cells Blob]]
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
             [nome.port :refer [cells-push]]
             [nome.usedtext :refer [ut-white-space ut-text-align ut-rtl
                                    ut-hyphens ut-unicode-bidi
                                    ut-text-transform ut-english ut-slot-count
                                    ut-floats ut-out-of-flow
+                                   ut-border-style ut-flex-align
+                                   ut-writing-mode ut-writing-mode-of
+                                   ut-direction-of
+                                   ut-box-decoration-break
+                                   us-border-top-style us-border-left-style
+                                   us-column-rule-style us-writing-mode
+                                   us-box-decoration-break
                                    ut-slot-row us-direction us-unicode-bidi]]
             [nome.props :refer [prop-direction prop-unicode-bidi]]
             [nome.para :refer [pa-ws-mode pa-ub-normal pa-ub-bidi-override]]
             [nome.lines :refer [ln-start ln-end ln-hy-auto ln-hy-manual]]
             [nome.casemap :refer [tt-none tt-uppercase tt-full-width
                                   tt-lang-tr]]
+            [nome.border :refer [bd-solid bd-none]]
+            [nome.flexcross :refer [ca-baseline ca-center ca-stretch]]
+            [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-vertical-lr
+                             wm-sideways-lr wm-ltr wm-rtl]]
+            [nome.breaks :refer [bk-clone bk-slice]]
             [nome.dom :refer [new-node append-child add-attr nk-element]]
-            [kin.lang :refer [defn return let set while if do comment + <]]))
+            [kin.lang :refer [defn return let set while if do comment + - * <]]))
 
 (defn ^I32 span [^:mut ^Cells rows ^I32 at ^I32 n]
   (cells-push rows at)
   (cells-push rows n)
   (return 0))
 
+(defn ^I32 pad [^:mut ^Cells rows ^I32 n]
+  (comment "`n` empty spans, for the slots `table` below does not name --")
+  (comment "it only grows as `ut-slot-count` does.")
+  (let [^:mut ^I32 s 0]
+    (while (< s n)
+      (do (span rows 0 0)
+          (set s (+ s 1)))))
+  (return 0))
+
 (defn ^I32 table [^:mut ^Cells rows]
   (comment "preserve|nowrap|right|rtl|auto|uppercase full-width|")
   (comment "bidi-override|Left|inline-flex|absolute -- 0, 8, 14, 19, 22,")
   (comment "26, 46, 59, 63, 74.")
+  (comment "NODE 0 IS TWO SLOT-WIDTHS WIDE ON PURPOSE: its ten real answers")
+  (comment "plus `2 * ut-slot-count - 10` zero spans, so its own trailing")
+  (comment "padding doubles as node 1 (`el` 1 reads the second half, every")
+  (comment "span empty) and each later node's explicit block only has to be")
+  (comment "ONE slot-width, not two.")
   (span rows 0 8) (span rows 8 6) (span rows 14 5) (span rows 19 3)
   (span rows 22 4) (span rows 26 20) (span rows 46 13)
   (span rows 14 5) (span rows 0 0) (span rows 63 11)
-  (let [^:mut ^I32 s 0]
-    (while (< s (ut-slot-count))
-      (do (span rows 0 0)
-          (set s (+ s 1)))))
+  (pad rows (- (* 2 (ut-slot-count)) 10))
   (span rows 0 0) (span rows 0 0) (span rows 59 4) (span rows 19 3)
   (span rows 0 0) (span rows 0 0) (span rows 0 0)
   (span rows 59 4) (span rows 74 8) (span rows 0 0)
+  (pad rows (- (ut-slot-count) 10))
   (span rows 0 0) (span rows 0 0) (span rows 0 0) (span rows 0 0)
   (span rows 0 0) (span rows 0 0) (span rows 0 0)
   (span rows 14 5) (span rows 0 0) (span rows 0 0)
+  (pad rows (- (ut-slot-count) 10))
   (return 0))
 
 (defn ^I32 ws [^Cells rows ^I32 el]
@@ -173,3 +198,103 @@
       (assert-eq (oof rows nodes n0) 0 "where node 0 is not")
       (assert-eq (fl rows nodes n3) 0 "nor does a flex item")
       (assert-eq (fl rows nodes -1) 0 "nor nothing"))))
+
+;; A FRESH, SELF-CONTAINED TABLE for the box-keyword slots D1034/D1035 left
+;; unused: one node's full `ut-slot-count` spans, written out slot by slot so
+;; a reader can see which of the twenty-four holds the word under test
+;; rather than cross-referencing the shared table's comment above.
+;; `break-before`/`break-after`/`break-inside`/`orphans`/`widows` (18-22)
+;; carry no decoder here -- `nome.breaks`' `bk-value-of` already reads them
+;; straight off the host's sliced text, so they stay empty.
+(defn ^I32 node24 [^:mut ^Cells rows ^I32 bts ^I32 btn ^I32 bls ^I32 bln
+                   ^I32 as ^I32 asn ^I32 ai ^I32 ain ^I32 wm ^I32 wmn
+                   ^I32 bdb ^I32 bdbn]
+  (span rows 0 0) (span rows 0 0) (span rows 0 0) (span rows 0 0)
+  (span rows 0 0) (span rows 0 0) (span rows 0 0) (span rows 0 0)
+  (span rows 0 0) (span rows 0 0)
+  (span rows bts btn) (span rows 0 0) (span rows 0 0) (span rows bls bln)
+  (span rows 0 0) (span rows as asn) (span rows ai ain)
+  (span rows wm wmn) (span rows 0 0) (span rows 0 0) (span rows 0 0)
+  (span rows bdb bdbn) (span rows 0 0) (span rows 0 0)
+  (return 0))
+
+;; `border-top-style: solid`, `border-left-style: bogus` -- the second is a
+;; near miss on no word at all, which is `none`, the safe direction.
+(deftest test-border-style
+  (let [^Cells rows (new-cells)
+        ^Blob text (text-blob "solidbogus")]
+    (node24 rows 0 5 5 5 0 0 0 0 0 0 0 0)
+    (assert-eq (ut-border-style text rows 0 (us-border-top-style)) (bd-solid)
+               "solid")
+    (assert-eq (ut-border-style text rows 0 (us-border-left-style)) (bd-none)
+               "an unrecognised word is none")
+    (assert-eq (ut-border-style text rows 0 (us-column-rule-style)) (bd-none)
+               "an empty slot is none too")
+    (assert-eq (ut-border-style text rows 1 (us-border-top-style)) (bd-none)
+               "and so is a node past the rows")))
+
+;; FOUR ELEMENTS over `first baseline|center|normal` (0, 14, 20, 26): c0's
+;; `align-self` is empty and its parent c1's `align-items` is `first
+;; baseline`; c2's own `align-self` is `center`, with no parent to ask; c3
+;; has neither a value nor a parent; c4's `align-self` is `normal`, which
+;; answers `stretch` directly rather than asking c1, its parent, for
+;; `first baseline`.
+(deftest test-flex-align
+  (let [^Cells rows (new-cells)
+        ^Cells nodes (new-cells)
+        ^Blob text (text-blob "first baselinecenternormal")]
+    (let [^I32 c0 (new-node nodes (nk-element) 0 0)
+          ^I32 c1 (new-node nodes (nk-element) 0 0)
+          ^I32 c2 (new-node nodes (nk-element) 0 0)
+          ^I32 c3 (new-node nodes (nk-element) 0 0)
+          ^I32 c4 (new-node nodes (nk-element) 0 0)]
+      (node24 rows 0 0 0 0 0 0 0 0 0 0 0 0)
+      (node24 rows 0 0 0 0 0 0 0 14 0 0 0 0)
+      (node24 rows 0 0 0 0 14 6 0 0 0 0 0 0)
+      (node24 rows 0 0 0 0 0 0 0 0 0 0 0 0)
+      (node24 rows 0 0 0 0 20 6 0 0 0 0 0 0)
+      (append-child nodes c1 c0)
+      (append-child nodes c1 c4)
+      (assert-eq (ut-flex-align text rows nodes c0) (ca-baseline)
+                 "an empty align-self looks at the parent's align-items")
+      (assert-eq (ut-flex-align text rows nodes c2) (ca-center)
+                 "center is the element's own")
+      (assert-eq (ut-flex-align text rows nodes c3) (ca-stretch)
+                 "no value and no parent is stretch")
+      (assert-eq (ut-flex-align text rows nodes c4) (ca-stretch)
+                 "normal is stretch outright, not the parent's baseline"))))
+
+;; `vertical-rl|sideways-lr|bogus|clone` (0, 11, 22, 27): node 0 is
+;; `vertical-rl`, node 1 `sideways-lr` with `box-decoration-break: clone`,
+;; node 2's `writing-mode` is unrecognised, and node 3 is past the rows --
+;; all three answer `horizontal-tb`/`slice`, the initial values and the
+;; safe miss.
+(deftest test-writing-mode-and-box-decoration-break
+  (let [^Cells rows (new-cells)
+        ^Blob text (text-blob "vertical-rlsideways-lrbogusclone")]
+    (node24 rows 0 0 0 0 0 0 0 0 0 11 0 0)
+    (node24 rows 0 0 0 0 0 0 0 0 11 11 27 5)
+    (node24 rows 0 0 0 0 0 0 0 0 22 5 0 0)
+    (assert-eq (ut-writing-mode text rows 0) (wm-vertical-rl) "vertical-rl")
+    (assert-eq (ut-writing-mode text rows 1) (wm-sideways-lr) "sideways-lr")
+    (assert-eq (ut-writing-mode text rows 2) (wm-horizontal-tb)
+               "an unrecognised word is horizontal-tb")
+    (assert-eq (ut-writing-mode text rows 3) (wm-horizontal-tb)
+               "and so is a node past the rows")
+    (assert-eq (ut-box-decoration-break text rows 0) (bk-slice)
+               "an empty slot is slice")
+    (assert-eq (ut-box-decoration-break text rows 1) (bk-clone) "clone")))
+
+;; `ut-writing-mode-of` straight off a span of text, as the mid-cascade
+;; fold and `kin/scripts`' harnesses use it (D561) -- no row, no node.
+(deftest test-writing-mode-of-text
+  (let [^Blob text (text-blob "vertical-lrbogus")]
+    (assert-eq (ut-writing-mode-of text 0 11) (wm-vertical-lr) "vertical-lr")
+    (assert-eq (ut-writing-mode-of text 11 16) (wm-horizontal-tb)
+               "an unrecognised word is horizontal-tb")))
+
+(deftest test-direction-of-text
+  (let [^Blob text (text-blob "rtlbogus")]
+    (assert-eq (ut-direction-of text 0 3) (wm-rtl) "rtl")
+    (assert-eq (ut-direction-of text 3 8) (wm-ltr)
+               "an unrecognised word is ltr")))

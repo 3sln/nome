@@ -1234,3 +1234,59 @@ func PropPosition() int32 {
 func PropDisplay() int32 {
 	return 168
 }
+
+func PropBorderTopStyle() int32 {
+	return 99
+}
+
+func PropBorderRightStyle() int32 {
+	return 88
+}
+
+func PropBorderBottomStyle() int32 {
+	return 57
+}
+
+func PropBorderLeftStyle() int32 {
+	return 83
+}
+
+func PropColumnRuleStyle() int32 {
+	return 126
+}
+
+func PropAlignSelf() int32 {
+	return 3
+}
+
+func PropAlignItems() int32 {
+	return 2
+}
+
+func PropWritingMode() int32 {
+	return 503
+}
+
+func PropBreakBefore() int32 {
+	return 107
+}
+
+func PropBreakAfter() int32 {
+	return 106
+}
+
+func PropBreakInside() int32 {
+	return 108
+}
+
+func PropBoxDecorationBreak() int32 {
+	return 103
+}
+
+func PropOrphans() int32 {
+	return 324
+}
+
+func PropWidows() int32 {
+	return 497
+}

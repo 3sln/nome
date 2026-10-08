@@ -16,7 +16,10 @@
                                   kwt-text-transform kwt-unicode-bidi
                                   kwt-special-casing kwt-english
                                   kwt-lang-attr kwt-float-side
-                                  kwt-out-of-flow kwt-flex-or-grid]]
+                                  kwt-out-of-flow kwt-flex-or-grid
+                                  kwt-border-style kwt-flex-align
+                                  kwt-writing-mode kwt-bg-repeat
+                                  kwt-box-decoration-break]]
             [kin.lang :refer [defn return let set while if do comment + <]]))
 
 (deftest test-each-table-is-the-one-its-name-says
@@ -46,7 +49,24 @@
   (assert-eq (kw-index (text-blob "fixed") 0 5 (kwt-out-of-flow)) 1
              "out of flow ends at fixed")
   (assert-eq (kw-index (text-blob "inline-grid") 0 11 (kwt-flex-or-grid)) 3
-             "flex or grid ends at inline-grid"))
+             "flex or grid ends at inline-grid")
+  (assert-eq (kw-index (text-blob "hidden") 0 6 (kwt-border-style)) 0
+             "border-style starts at hidden")
+  (assert-eq (kw-index (text-blob "dotted") 0 6 (kwt-border-style)) 1
+             "and dotted is second")
+  (assert-eq (kw-index (text-blob "dashed") 0 6 (kwt-border-style)) 2
+             "and dashed is third")
+  (assert-eq (kw-index (text-blob "outset") 0 6 (kwt-border-style)) 8
+             "border-style ends at outset")
+  (assert-eq (kw-index (text-blob "normal") 0 6 (kwt-flex-align)) 8
+             "flex-align ends at normal")
+  (assert-eq (kw-index (text-blob "sideways-lr") 0 11 (kwt-writing-mode)) 3
+             "writing-mode ends at sideways-lr")
+  (assert-eq (kw-index (text-blob "repeat") 0 6 (kwt-bg-repeat)) 5
+             "bg-repeat ends at repeat")
+  (assert-eq (kw-index (text-blob "clone") 0 5
+                       (kwt-box-decoration-break)) 0
+             "box-decoration-break has one word, clone"))
 
 (deftest test-the-layout-says-its-own-counts
   (assert-eq (kw-count (kwt-text-align)) 6 "text-align has six words")

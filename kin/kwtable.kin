@@ -40,7 +40,16 @@
          [lang-attr "lang"]
          [float-side "left" "right"]
          [out-of-flow "absolute" "fixed"]
-         [flex-or-grid "flex" "inline-flex" "grid" "inline-grid"]]
+         [flex-or-grid "flex" "inline-flex" "grid" "inline-grid"]
+         [border-style "hidden" "dotted" "dashed" "solid" "double" "groove"
+          "ridge" "inset" "outset"]
+         [flex-align "flex-start" "start" "self-start" "flex-end" "end"
+          "self-end" "center" "baseline" "normal"]
+         [writing-mode "vertical-rl" "sideways-rl" "vertical-lr"
+          "sideways-lr"]
+         [bg-repeat "repeat-x" "repeat-y" "no-repeat" "space" "round"
+          "repeat"]
+         [box-decoration-break "clone"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -58,6 +67,14 @@
 (defn ^:pub ^I32 kwt-float-side [] (return 10))
 (defn ^:pub ^I32 kwt-out-of-flow [] (return 11))
 (defn ^:pub ^I32 kwt-flex-or-grid [] (return 12))
+(defn ^:pub ^I32 kwt-border-style [] (return 13))
+(defn ^:pub ^I32 kwt-flex-align [] (return 14))
+;; THE TABLE'S ORDER IS THE CODE MINUS ONE: `nome.wm`'s `horizontal-tb` is
+;; nought and has no word here, because it is what a miss already answers --
+;; so word `w` is mode `w + 1`, and the table need not restate the mapping.
+(defn ^:pub ^I32 kwt-writing-mode [] (return 15))
+(defn ^:pub ^I32 kwt-bg-repeat [] (return 16))
+(defn ^:pub ^I32 kwt-box-decoration-break [] (return 17))
 
 (defn ^:pub ^I32 kw-count [^I32 table]
   (comment "How many words a table has.")
@@ -91,6 +108,32 @@
     (if (<= c 90)
       (return (+ c 32))))
   (return c))
+
+(defn ^:pub ^I32 kw-trim-left [^Blob b ^I32 at ^I32 end]
+  (comment "`at`, moved past any ASCII white space.")
+  (let [^:mut ^I32 i at]
+    (while (and (< i end) (== (kw-space (blob-u8 b i)) 1))
+      (set i (+ i 1)))
+    (return i)))
+
+(defn ^:pub ^I32 kw-trim-right [^Blob b ^I32 at ^I32 end]
+  (comment "`end`, moved back past any ASCII white space.")
+  (let [^:mut ^I32 i end]
+    (while (and (> i at) (== (kw-space (blob-u8 b (- i 1))) 1))
+      (set i (- i 1)))
+    (return i)))
+
+(defn ^:pub ^I32 kw-word-end [^Blob b ^I32 at ^I32 end]
+  (comment "Where the first run of non-white-space bytes from `at` ends --")
+  (comment "`end` itself when there is only one field left. A PROPERTY")
+  (comment "WHOSE GRAMMAR IS A SHORT LIST OF KEYWORDS (`background-repeat`,")
+  (comment "`align-self`'s `first baseline`) asks this to find where its")
+  (comment "first word stops, because `kw-index` itself only ever compares")
+  (comment "a whole span.")
+  (let [^:mut ^I32 i at]
+    (while (and (< i end) (== (kw-space (blob-u8 b i)) 0))
+      (set i (+ i 1)))
+    (return i)))
 
 (defn ^:pub ^I32 kw-index [^Blob b ^I32 at ^I32 end ^I32 table]
   (comment "Which word of `table` the bytes `at` to `end` of `b` are, after")

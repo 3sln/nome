@@ -10,10 +10,25 @@ public static class Usedtexttest {
         nome.Port.CellsPush(rows, n);
         return 0;
     }
+    internal static int Pad(nome.Port.Cells rows, int n) {
+        // `n` empty spans, for the slots `table` below does not name --
+        // it only grows as `ut-slot-count` does.
+        int s = 0;
+        while (s < n) {
+            Span(rows, 0, 0);
+            s += 1;
+        }
+        return 0;
+    }
     internal static int Table(nome.Port.Cells rows) {
         // preserve|nowrap|right|rtl|auto|uppercase full-width|
         // bidi-override|Left|inline-flex|absolute -- 0, 8, 14, 19, 22,
         // 26, 46, 59, 63, 74.
+        // NODE 0 IS TWO SLOT-WIDTHS WIDE ON PURPOSE: its ten real answers
+        // plus `2 * ut-slot-count - 10` zero spans, so its own trailing
+        // padding doubles as node 1 (`el` 1 reads the second half, every
+        // span empty) and each later node's explicit block only has to be
+        // ONE slot-width, not two.
         Span(rows, 0, 8);
         Span(rows, 8, 6);
         Span(rows, 14, 5);
@@ -24,11 +39,7 @@ public static class Usedtexttest {
         Span(rows, 14, 5);
         Span(rows, 0, 0);
         Span(rows, 63, 11);
-        int s = 0;
-        while (s < Usedtext.UtSlotCount()) {
-            Span(rows, 0, 0);
-            s += 1;
-        }
+        Pad(rows, (2 * Usedtext.UtSlotCount()) - 10);
         Span(rows, 0, 0);
         Span(rows, 0, 0);
         Span(rows, 59, 4);
@@ -39,6 +50,7 @@ public static class Usedtexttest {
         Span(rows, 59, 4);
         Span(rows, 74, 8);
         Span(rows, 0, 0);
+        Pad(rows, Usedtext.UtSlotCount() - 10);
         Span(rows, 0, 0);
         Span(rows, 0, 0);
         Span(rows, 0, 0);
@@ -49,6 +61,7 @@ public static class Usedtexttest {
         Span(rows, 14, 5);
         Span(rows, 0, 0);
         Span(rows, 0, 0);
+        Pad(rows, Usedtext.UtSlotCount() - 10);
         return 0;
     }
     internal static int Ws(nome.Port.Cells rows, int el) {
@@ -162,5 +175,90 @@ public static class Usedtexttest {
         nome.Port.AssertEq(Oof(rows, nodes, n0), 0, "where node 0 is not");
         nome.Port.AssertEq(Fl(rows, nodes, n3), 0, "nor does a flex item");
         nome.Port.AssertEq(Fl(rows, nodes, -1), 0, "nor nothing");
+    }
+    internal static int Node24(nome.Port.Cells rows, int bts, int btn, int bls, int bln, int @as, int asn, int ai, int ain, int wm, int wmn, int bdb, int bdbn) {
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, bts, btn);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, bls, bln);
+        Span(rows, 0, 0);
+        Span(rows, @as, asn);
+        Span(rows, ai, ain);
+        Span(rows, wm, wmn);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, bdb, bdbn);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestBorderStyle() {
+        nome.Port.Cells rows = nome.Port.NewCells();
+        byte[] text = nome.Port.TextBlob("solidbogus");
+        Node24(rows, 0, 5, 5, 5, 0, 0, 0, 0, 0, 0, 0, 0);
+        nome.Port.AssertEq(Usedtext.UtBorderStyle(text, rows, 0, Usedtext.UsBorderTopStyle()), Border.BdSolid(), "solid");
+        nome.Port.AssertEq(Usedtext.UtBorderStyle(text, rows, 0, Usedtext.UsBorderLeftStyle()), Border.BdNone(), "an unrecognised word is none");
+        nome.Port.AssertEq(Usedtext.UtBorderStyle(text, rows, 0, Usedtext.UsColumnRuleStyle()), Border.BdNone(), "an empty slot is none too");
+        nome.Port.AssertEq(Usedtext.UtBorderStyle(text, rows, 1, Usedtext.UsBorderTopStyle()), Border.BdNone(), "and so is a node past the rows");
+    }
+    [Xunit.Fact]
+    public static void TestFlexAlign() {
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        byte[] text = nome.Port.TextBlob("first baselinecenternormal");
+        int c0 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int c1 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int c2 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int c3 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int c4 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Node24(rows, 0, 0, 0, 0, 0, 0, 0, 14, 0, 0, 0, 0);
+        Node24(rows, 0, 0, 0, 0, 14, 6, 0, 0, 0, 0, 0, 0);
+        Node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Node24(rows, 0, 0, 0, 0, 20, 6, 0, 0, 0, 0, 0, 0);
+        Dom.AppendChild(nodes, c1, c0);
+        Dom.AppendChild(nodes, c1, c4);
+        nome.Port.AssertEq(Usedtext.UtFlexAlign(text, rows, nodes, c0), Flexcross.CaBaseline(), "an empty align-self looks at the parent's align-items");
+        nome.Port.AssertEq(Usedtext.UtFlexAlign(text, rows, nodes, c2), Flexcross.CaCenter(), "center is the element's own");
+        nome.Port.AssertEq(Usedtext.UtFlexAlign(text, rows, nodes, c3), Flexcross.CaStretch(), "no value and no parent is stretch");
+        nome.Port.AssertEq(Usedtext.UtFlexAlign(text, rows, nodes, c4), Flexcross.CaStretch(), "normal is stretch outright, not the parent's baseline");
+    }
+    [Xunit.Fact]
+    public static void TestWritingModeAndBoxDecorationBreak() {
+        nome.Port.Cells rows = nome.Port.NewCells();
+        byte[] text = nome.Port.TextBlob("vertical-rlsideways-lrbogusclone");
+        Node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11, 0, 0);
+        Node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 11, 11, 27, 5);
+        Node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 22, 5, 0, 0);
+        nome.Port.AssertEq(Usedtext.UtWritingMode(text, rows, 0), Wm.WmVerticalRl(), "vertical-rl");
+        nome.Port.AssertEq(Usedtext.UtWritingMode(text, rows, 1), Wm.WmSidewaysLr(), "sideways-lr");
+        nome.Port.AssertEq(Usedtext.UtWritingMode(text, rows, 2), Wm.WmHorizontalTb(), "an unrecognised word is horizontal-tb");
+        nome.Port.AssertEq(Usedtext.UtWritingMode(text, rows, 3), Wm.WmHorizontalTb(), "and so is a node past the rows");
+        nome.Port.AssertEq(Usedtext.UtBoxDecorationBreak(text, rows, 0), Breaks.BkSlice(), "an empty slot is slice");
+        nome.Port.AssertEq(Usedtext.UtBoxDecorationBreak(text, rows, 1), Breaks.BkClone(), "clone");
+    }
+    [Xunit.Fact]
+    public static void TestWritingModeOfText() {
+        byte[] text = nome.Port.TextBlob("vertical-lrbogus");
+        nome.Port.AssertEq(Usedtext.UtWritingModeOf(text, 0, 11), Wm.WmVerticalLr(), "vertical-lr");
+        nome.Port.AssertEq(Usedtext.UtWritingModeOf(text, 11, 16), Wm.WmHorizontalTb(), "an unrecognised word is horizontal-tb");
+    }
+    [Xunit.Fact]
+    public static void TestDirectionOfText() {
+        byte[] text = nome.Port.TextBlob("rtlbogus");
+        nome.Port.AssertEq(Usedtext.UtDirectionOf(text, 0, 3), Wm.WmRtl(), "rtl");
+        nome.Port.AssertEq(Usedtext.UtDirectionOf(text, 3, 8), Wm.WmLtr(), "an unrecognised word is ltr");
     }
 }
