@@ -17,7 +17,11 @@
                                    ut-writer us-grid-template-columns
                                    us-grid-template-rows us-grid-auto-rows
                                    us-grid-auto-columns us-shape-outside
-                                   us-background-position]]
+                                   us-background-position
+                                   us-border-top-left-radius
+                                   us-border-top-right-radius
+                                   us-border-bottom-right-radius
+                                   us-border-bottom-left-radius]]
             [nome.usedlen :refer [ul-fill ul-font-size ul-used-line-height
                                   ul-alpha ul-tab-width ul-align
                                   ul-align-shift ul-length ul-times
@@ -33,7 +37,7 @@
                                   ul-column-gap ul-column-width
                                   ul-text-decoration-thickness
                                   ul-shape-margin ul-bg-size-half
-                                  ul-bg-position-of]]
+                                  ul-bg-position-of ul-radius-half]]
             [nome.sizing :refer [sz-auto sz-no-max]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr lg-block-start
                              lg-inline-start lg-inline-end]]
@@ -43,6 +47,7 @@
                                   lb-script-shift]]
             [nome.background :refer [bg-auto bg-length bg-percent bg-cover
                                      bg-contain bg-whole]]
+            [nome.radius :refer [rd-length rd-percent]]
             [nome.dom :refer [new-node append-child nk-element nk-text]]
             [kin.lang :refer [defn return let set while if do comment + - *
                               < == quot]]))
@@ -607,3 +612,68 @@
     (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
                        1024 51200 38400 1 (us-background-position) 0 out)
     (assert-eq (cells-at out 2) 0 "past the rows is the initial value too")))
+
+;; THE RADIUS TABLE (HK.1's own close), over `10px 20%15px5%`: top-left
+;; `10px 20%` (a length then a percentage), top-right `15px` (one value, a
+;; circle's), bottom-right blank (no declaration at all), bottom-left `5%`
+;; (one value, a percentage circle's).
+(defn ^I32 radii [^:mut ^Cells rows]
+  (blank rows 80)
+  (slot rows 0 8 -1)
+  (slot rows 8 4 -1)
+  (slot rows 12 0 -1)
+  (slot rows 12 2 -1)
+  (blank rows (- (ut-slot-count) 84))
+  (return 0))
+
+(deftest test-radius-half
+  (let [^Cells rows (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells toks (new-cells)
+        ^Cells prog (new-cells)
+        ^Cells ops (new-cells)
+        ^Cells stack (new-cells)
+        ^Cells ctx (new-cells)
+        ^Cells out (new-cells)
+        ^Blob txt (text-blob "10px 20%15px5%")]
+    (radii rows)
+    (assert-eq (ul-radius-half txt rows sizes toks prog ops stack ctx 1024
+                               51200 38400 0 (us-border-top-left-radius) 0
+                               out)
+               (rd-length) "top-left horizontal: 10px")
+    (assert-eq (cells-at out 0) 640 "is 640 layout units")
+    (assert-eq (ul-radius-half txt rows sizes toks prog ops stack ctx 1024
+                               51200 38400 0 (us-border-top-left-radius) 1
+                               out)
+               (rd-percent) "top-left vertical: 20%")
+    (assert-eq (cells-at out 0) 2000 "is 2000, rd-whole's hundredths")
+    (assert-eq (ul-radius-half txt rows sizes toks prog ops stack ctx 1024
+                               51200 38400 0 (us-border-top-right-radius) 0
+                               out)
+               (rd-length) "top-right horizontal: 15px, the one value")
+    (assert-eq (cells-at out 0) 960 "is 960 layout units")
+    (assert-eq (ul-radius-half txt rows sizes toks prog ops stack ctx 1024
+                               51200 38400 0 (us-border-top-right-radius) 1
+                               out)
+               (rd-length) "top-right vertical: the same 15px, a circle's")
+    (assert-eq (cells-at out 0) 960 "is 960 again")
+    (assert-eq (ul-radius-half txt rows sizes toks prog ops stack ctx 1024
+                               51200 38400 0 (us-border-bottom-right-radius) 0
+                               out)
+               (rd-length) "bottom-right: no declaration at all")
+    (assert-eq (cells-at out 0) 0 "is nought, border-radius's initial value")
+    (assert-eq (ul-radius-half txt rows sizes toks prog ops stack ctx 1024
+                               51200 38400 0 (us-border-bottom-left-radius) 1
+                               out)
+               (rd-percent) "bottom-left vertical: 5%, the one value")
+    (assert-eq (cells-at out 0) 500 "is 500, converted")
+    (assert-eq (ul-radius-half txt rows sizes toks prog ops stack ctx 1024
+                               51200 38400 1 (us-border-top-left-radius) 0
+                               out)
+               (rd-length) "past the rows is the initial value")
+    (assert-eq (cells-at out 0) 0 "nought")
+    (assert-eq (ul-radius-half txt rows sizes toks prog ops stack ctx 1024
+                               51200 38400 -1 (us-border-top-left-radius) 0
+                               out)
+               (rd-length) "and so is no node")
+    (assert-eq (cells-at out 0) 0 "nought")))

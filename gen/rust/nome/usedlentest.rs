@@ -5,6 +5,7 @@ use crate::nome::background::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::linebox::*;
+use crate::nome::radius::*;
 use crate::nome::sizing::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
@@ -489,4 +490,42 @@ fn test_bg_position_of() {
     crate::port::assert_eq(crate::port::cells_at(out, 5), 0, "nor a centred y");
     ul_bg_position_of(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 1, us_background_position(), 0, out);
     crate::port::assert_eq(crate::port::cells_at(out, 2), 0, "past the rows is the initial value too");
+}
+pub(crate) fn radii(mut rows: &mut crate::port::Cells) -> i32 {
+    blank(rows, 80);
+    slot(rows, 0, 8, -1);
+    slot(rows, 8, 4, -1);
+    slot(rows, 12, 0, -1);
+    slot(rows, 12, 2, -1);
+    blank(rows, ut_slot_count() - 84);
+    return 0;
+}
+#[test]
+fn test_radius_half() {
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let txt: &[u8] = &crate::port::text_blob("10px 20%15px5%")[..];
+    radii(rows);
+    crate::port::assert_eq(ul_radius_half(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_border_top_left_radius(), 0, out), rd_length(), "top-left horizontal: 10px");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 640, "is 640 layout units");
+    crate::port::assert_eq(ul_radius_half(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_border_top_left_radius(), 1, out), rd_percent(), "top-left vertical: 20%");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 2000, "is 2000, rd-whole's hundredths");
+    crate::port::assert_eq(ul_radius_half(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_border_top_right_radius(), 0, out), rd_length(), "top-right horizontal: 15px, the one value");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 960, "is 960 layout units");
+    crate::port::assert_eq(ul_radius_half(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_border_top_right_radius(), 1, out), rd_length(), "top-right vertical: the same 15px, a circle's");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 960, "is 960 again");
+    crate::port::assert_eq(ul_radius_half(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_border_bottom_right_radius(), 0, out), rd_length(), "bottom-right: no declaration at all");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "is nought, border-radius's initial value");
+    crate::port::assert_eq(ul_radius_half(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_border_bottom_left_radius(), 1, out), rd_percent(), "bottom-left vertical: 5%, the one value");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 500, "is 500, converted");
+    crate::port::assert_eq(ul_radius_half(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 1, us_border_top_left_radius(), 0, out), rd_length(), "past the rows is the initial value");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "nought");
+    crate::port::assert_eq(ul_radius_half(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, -1, us_border_top_left_radius(), 0, out), rd_length(), "and so is no node");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "nought");
 }

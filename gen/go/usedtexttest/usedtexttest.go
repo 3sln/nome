@@ -377,7 +377,14 @@ func TestTheLastFourLayerSlotsNameTheirProperties(t *testing.T) {
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBackgroundOrigin()), props.PropBackgroundOrigin(), "background-origin")
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBackgroundClip()), props.PropBackgroundClip(), "background-clip")
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsObjectPosition()), props.PropObjectPosition(), "object-position, the same decoder's unlayered twin")
-	port.AssertEq(t, usedtext.UtSlotCount(), 80, "and the table's last slot")
+}
+
+func TestTheRadiusSlotsNameTheirProperties(t *testing.T) {
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBorderTopLeftRadius()), props.PropBorderTopLeftRadius(), "border-top-left-radius")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBorderTopRightRadius()), props.PropBorderTopRightRadius(), "border-top-right-radius")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBorderBottomRightRadius()), props.PropBorderBottomRightRadius(), "border-bottom-right-radius")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBorderBottomLeftRadius()), props.PropBorderBottomLeftRadius(), "border-bottom-left-radius")
+	port.AssertEq(t, usedtext.UtSlotCount(), 84, "and the table's last slot")
 }
 
 func TestBgRepeatHalf(t *testing.T) {

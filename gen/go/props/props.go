@@ -1502,3 +1502,19 @@ func PropBackgroundPosition() int32 {
 func PropObjectPosition() int32 {
 	return 315
 }
+
+func PropBorderTopLeftRadius() int32 {
+	return 97
+}
+
+func PropBorderTopRightRadius() int32 {
+	return 98
+}
+
+func PropBorderBottomRightRadius() int32 {
+	return 56
+}
+
+func PropBorderBottomLeftRadius() int32 {
+	return 55
+}

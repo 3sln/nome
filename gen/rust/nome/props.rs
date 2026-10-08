@@ -1406,3 +1406,15 @@ pub fn prop_background_position() -> i32 {
 pub fn prop_object_position() -> i32 {
     return 315;
 }
+pub fn prop_border_top_left_radius() -> i32 {
+    return 97;
+}
+pub fn prop_border_top_right_radius() -> i32 {
+    return 98;
+}
+pub fn prop_border_bottom_right_radius() -> i32 {
+    return 56;
+}
+pub fn prop_border_bottom_left_radius() -> i32 {
+    return 55;
+}

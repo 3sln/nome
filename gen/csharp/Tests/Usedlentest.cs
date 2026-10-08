@@ -485,4 +485,42 @@ public static class Usedlentest {
         Usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 1, Usedtext.UsBackgroundPosition(), 0, @out);
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 0, "past the rows is the initial value too");
     }
+    internal static int Radii(nome.Port.Cells rows) {
+        Blank(rows, 80);
+        Slot(rows, 0, 8, -1);
+        Slot(rows, 8, 4, -1);
+        Slot(rows, 12, 0, -1);
+        Slot(rows, 12, 2, -1);
+        Blank(rows, Usedtext.UtSlotCount() - 84);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestRadiusHalf() {
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells prog = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        byte[] txt = nome.Port.TextBlob("10px 20%15px5%");
+        Radii(rows);
+        nome.Port.AssertEq(Usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBorderTopLeftRadius(), 0, @out), Radius.RdLength(), "top-left horizontal: 10px");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 640, "is 640 layout units");
+        nome.Port.AssertEq(Usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBorderTopLeftRadius(), 1, @out), Radius.RdPercent(), "top-left vertical: 20%");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 2000, "is 2000, rd-whole's hundredths");
+        nome.Port.AssertEq(Usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBorderTopRightRadius(), 0, @out), Radius.RdLength(), "top-right horizontal: 15px, the one value");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 960, "is 960 layout units");
+        nome.Port.AssertEq(Usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBorderTopRightRadius(), 1, @out), Radius.RdLength(), "top-right vertical: the same 15px, a circle's");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 960, "is 960 again");
+        nome.Port.AssertEq(Usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBorderBottomRightRadius(), 0, @out), Radius.RdLength(), "bottom-right: no declaration at all");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 0, "is nought, border-radius's initial value");
+        nome.Port.AssertEq(Usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBorderBottomLeftRadius(), 1, @out), Radius.RdPercent(), "bottom-left vertical: 5%, the one value");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 500, "is 500, converted");
+        nome.Port.AssertEq(Usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 1, Usedtext.UsBorderTopLeftRadius(), 0, @out), Radius.RdLength(), "past the rows is the initial value");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 0, "nought");
+        nome.Port.AssertEq(Usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, -1, Usedtext.UsBorderTopLeftRadius(), 0, @out), Radius.RdLength(), "and so is no node");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 0, "nought");
+    }
 }

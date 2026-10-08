@@ -45,7 +45,11 @@
                                    us-column-width
                                    us-text-decoration-thickness
                                    us-shape-margin us-background-size
-                                   us-background-position]]
+                                   us-background-position
+                                   us-border-top-left-radius
+                                   us-border-top-right-radius
+                                   us-border-bottom-right-radius
+                                   us-border-bottom-left-radius]]
             [nome.kwtable :refer [kw-index kw-space kwt-vertical-align
                                   kwt-box-length kwt-bg-size kw-trim-left
                                   kw-word-end kwt-position-keyword]]
@@ -53,6 +57,7 @@
             [nome.wm :refer [wm-physical]]
             [nome.border :refer [bd-computed-width]]
             [nome.lu :refer [lu-one]]
+            [nome.radius :refer [rd-length rd-percent]]
             [nome.csstokens :refer [css-tokenize-range]]
             [nome.cssvalues :refer [abs-length abs-length-split abs-font-size
                                     ctx-fill
@@ -895,3 +900,56 @@
     (cells-push out ylen)
     (cells-push out ypct)
     (return 0)))
+
+;; ------------------------------------------------------------ border-radius
+
+(defn ^:pub ^I32 ul-radius-half [^Blob t ^Cells rows ^Cells sizes
+                                 ^:mut ^Cells toks ^:mut ^Cells prog
+                                 ^:mut ^Cells ops ^:mut ^Cells stack
+                                 ^:mut ^Cells ctx ^I32 root ^I32 vw ^I32 vh
+                                 ^I32 el ^I32 slot ^I32 which
+                                 ^:mut ^Cells out]
+  (comment "One `border-*-radius` longhand's horizontal (`which` 0) or")
+  (comment "vertical (1) radius -- css-backgrounds-3 S4.1's `<length-percentage")
+  (comment "[0,inf]>{1,2}`, the second taken from the first when the longhand")
+  (comment "gives only one (`border-radius: 200px` is a circle's), every")
+  (comment "host's `Radii`. A bare percentage is `sz-pct-of-range` converted")
+  (comment "from 64ths of a percent to `rd-whole`'s hundredths (`v * 25 /")
+  (comment "16`, the same ratio D1043's `bg-whole` conversion used, since")
+  (comment "`rd-whole` is `bg-whole` again, 10000); a length is tokenized and")
+  (comment "evaluated against the writer's own `em`. No row, or a blank")
+  (comment "answer, is `rd-length` 0 -- `border-radius`'s own initial value.")
+  (comment "Pushes the value to `out` and answers the kind.")
+  (cells-drop out 0)
+  (let [^I32 i (ut-at rows el slot)]
+    (if (< i 0)
+      (do (cells-push out 0)
+          (return (rd-length))))
+    (let [^I32 from (ul-from t rows i)
+          ^I32 to (ul-to t rows i)]
+      (if (>= from to)
+        (do (cells-push out 0)
+            (return (rd-length))))
+      (let [^I32 w1f (kw-trim-left t from to)
+            ^I32 w1t (kw-word-end t w1f to)
+            ^:mut ^I32 wf w1f
+            ^:mut ^I32 wt w1t]
+        (if (== which 1)
+          (let [^I32 w2f (kw-trim-left t w1t to)]
+            (if (< w2f to)
+              (do (set wf w2f)
+                  (set wt (kw-word-end t w2f to))))))
+        (let [^I32 em (ul-font-size sizes (ut-writer rows el slot) root)
+              ^I32 pct (sz-pct-of-range t wf wt)]
+          (if (!= pct (sz-auto))
+            (do (cells-push out (quot (* pct 25) 16))
+                (return (rd-percent))))
+          (cells-drop toks 0)
+          (css-tokenize-range toks t wf wt)
+          (ctx-fill ctx em root 0 0 0 0 vw vh 0)
+          (let [^:mut ^I32 v 0]
+            (if (== (abs-length prog ops stack ctx t toks 0 (cells-len toks))
+                    (ev-length))
+              (set v (math-value stack)))
+            (cells-push out v)
+            (return (rd-length))))))))

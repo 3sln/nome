@@ -3047,39 +3047,28 @@ public final class Document {
     /** `nome.dlbuild`'s radii arena (D924); see the Go host's `Radii`. */
     public int radii(nome.Engine e, nome.Port.Cells out) {
         int n = boxCount(e);
-        String[] corners = new String[] {"top-left", "top-right", "bottom-right", "bottom-left"};
+        int[] slots = new int[] {nome.Usedtext.usBorderTopLeftRadius(),
+            nome.Usedtext.usBorderTopRightRadius(),
+            nome.Usedtext.usBorderBottomRightRadius(),
+            nome.Usedtext.usBorderBottomLeftRadius()};
         nome.Port.cellsDrop(out, 0);
+        used();
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Port.Cells prog = nome.Port.newCells();
+        nome.Port.Cells ops = nome.Port.newCells();
+        nome.Port.Cells stack = nome.Port.newCells();
+        nome.Port.Cells ctx = nome.Port.newCells();
+        nome.Port.Cells rOut = nome.Port.newCells();
         for (int b = 0; b < n; b++) {
             int el = boxAt(e, b, nome.Boxtree.bfEl());
-            for (String c : corners) {
-                String prop = "border-" + c + "-radius";
-                String[] vals = new String[0];
-                if (el >= 0 && !hidden(el)) {
-                    String t = value(el, prop).trim();
-                    if (!t.isEmpty()) vals = t.split("\\s+");
-                }
-                if (vals.length == 1) vals = new String[] {vals[0], vals[0]};
+            int rEl = (el >= 0 && hidden(el)) ? -1 : el;
+            for (int slot : slots) {
                 for (int k = 0; k < 2; k++) {
-                    int kind = nome.Radius.rdLength();
-                    int val = 0;
-                    if (vals.length == 2) {
-                        if (vals[k].endsWith("%")) {
-                            try {
-                                double f = Double.parseDouble(vals[k].substring(0, vals[k].length() - 1));
-                                if (f > 0) {
-                                    kind = nome.Radius.rdPercent();
-                                    val = (int) Math.round(f * 100);
-                                }
-                            } catch (NumberFormatException ex) {
-                                // not a percentage: no radius
-                            }
-                        } else {
-                            int v = lengthIn(el, prop, vals[k]);
-                            if (v > 0) val = v;
-                        }
-                    }
+                    int kind = nome.Usedlen.ulRadiusHalf(utText, utRows, utSizes, toks,
+                        prog, ops, stack, ctx, cfg.rootFontSize, cfg.viewportWidth,
+                        cfg.viewportHeight, rEl, slot, k, rOut);
                     nome.Port.cellsPush(out, kind);
-                    nome.Port.cellsPush(out, val);
+                    nome.Port.cellsPush(out, nome.Port.cellsAt(rOut, 0));
                 }
             }
         }
@@ -4924,41 +4913,6 @@ public final class Document {
     private int fontSizeOf(int el) {
         used();
         return nome.Usedlen.ulFontSize(utSizes, el, cfg.rootFontSize);
-    }
-
-    /** The element a property's winning declaration was written on (D902); see the Go host's `writerOf`. */
-    private int writerOf(int el, String prop) {
-        if (el < 0) return el;
-        int row = propRow(prop);
-        if (row == NO_ROW) return el;
-        nome.Resolver.Resolved r = resolver().value(el, row, 0);
-        if (!r.initial && r.at >= 0) return r.at;
-        return el;
-    }
-
-    /** One of an element's lengths with `em` its writer's font size (D902); see the Go host's `lengthIn`. */
-    private int lengthIn(int el, String prop, String text) {
-        if (text.trim().isEmpty()) return 0;
-        nome.Port.Cells ctx = nome.Port.newCells();
-        nome.Cssvalues.ctxFill(ctx, fontSizeOf(writerOf(el, prop)), cfg.rootFontSize,
-            0, 0, 0, 0, cfg.viewportWidth, cfg.viewportHeight, 0);
-        return lengthWith(ctx, text);
-    }
-
-    /** A length with a percentage in it, split for layout (D906); see the Go host's `lengthSplit`. */
-    private int[] lengthSplit(int el, String prop, String text) {
-        byte[] b = text.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells toks = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(toks, b);
-        nome.Port.Cells ctx = nome.Port.newCells();
-        nome.Cssvalues.ctxFill(ctx, fontSizeOf(writerOf(el, prop)), cfg.rootFontSize,
-            0, 0, 0, 0, cfg.viewportWidth, cfg.viewportHeight, 0);
-        nome.Port.Cells out = nome.Port.newCells();
-        if (nome.Cssvalues.absLengthSplit(nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), ctx, b, toks, 0, nome.Port.cellsLen(toks), out) != 1) {
-            return null;
-        }
-        return new int[] {nome.Port.cellsAt(out, 0), nome.Port.cellsAt(out, 1)};
     }
 
     /** Whether face `j` can draw `cp` (D916); see the Go host's `covers`. */

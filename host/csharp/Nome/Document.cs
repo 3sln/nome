@@ -3803,37 +3803,28 @@ public sealed class Document {
     /// `Radii`.</summary>
     public int Radii(nome.Engine e, nome.Port.Cells outp) {
         int n = BoxCount(e);
-        string[] corners = new string[] {"top-left", "top-right", "bottom-right", "bottom-left"};
+        int[] slots = new int[] {nome.Usedtext.UsBorderTopLeftRadius(),
+            nome.Usedtext.UsBorderTopRightRadius(),
+            nome.Usedtext.UsBorderBottomRightRadius(),
+            nome.Usedtext.UsBorderBottomLeftRadius()};
         nome.Port.CellsDrop(outp, 0);
+        Used();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells prog = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells rOut = nome.Port.NewCells();
         for (int b = 0; b < n; b++) {
             int el = BoxAt(e, b, nome.Boxtree.BfEl());
-            foreach (string c in corners) {
-                string prop = "border-" + c + "-radius";
-                string[] vals = new string[0];
-                if (el >= 0 && !Hidden(el)) {
-                    vals = Value(el, prop).Split((char[]) null,
-                        System.StringSplitOptions.RemoveEmptyEntries);
-                }
-                if (vals.Length == 1) vals = new string[] {vals[0], vals[0]};
+            int rEl = (el >= 0 && Hidden(el)) ? -1 : el;
+            foreach (int slot in slots) {
                 for (int k = 0; k < 2; k++) {
-                    int kind = nome.Radius.RdLength();
-                    int val = 0;
-                    if (vals.Length == 2) {
-                        if (vals[k].EndsWith("%")) {
-                            if (double.TryParse(vals[k].Substring(0, vals[k].Length - 1),
-                                    System.Globalization.NumberStyles.Float,
-                                    System.Globalization.CultureInfo.InvariantCulture,
-                                    out double f) && f > 0) {
-                                kind = nome.Radius.RdPercent();
-                                val = (int) System.Math.Round(f * 100);
-                            }
-                        } else {
-                            int v = LengthIn(el, prop, vals[k]);
-                            if (v > 0) val = v;
-                        }
-                    }
+                    int kind = nome.Usedlen.UlRadiusHalf(utText, utRows, utSizes, toks,
+                        prog, ops, stack, ctx, Cfg.RootFontSize, Cfg.ViewportWidth,
+                        Cfg.ViewportHeight, rEl, slot, k, rOut);
                     nome.Port.CellsPush(outp, kind);
-                    nome.Port.CellsPush(outp, val);
+                    nome.Port.CellsPush(outp, nome.Port.CellsAt(rOut, 0));
                 }
             }
         }
@@ -5890,44 +5881,6 @@ public sealed class Document {
     private int FontSizeOf(int el) {
         Used();
         return nome.Usedlen.UlFontSize(utSizes, el, Cfg.RootFontSize);
-    }
-
-    /// <summary>The element a property's winning declaration was written on
-    /// (D902); see the Go host's `writerOf`.</summary>
-    private int WriterOf(int el, string prop) {
-        if (el < 0) return el;
-        int row = PropRow(prop);
-        if (row == NO_ROW) return el;
-        nome.Resolver.Resolved r = Resolver_().Value(el, row, 0);
-        if (!r.Initial && r.At >= 0) return r.At;
-        return el;
-    }
-
-    /// <summary>One of an element's lengths with `em` its writer's font size
-    /// (D902); see the Go host's `lengthIn`.</summary>
-    private int LengthIn(int el, string prop, string text) {
-        if (text.Trim().Length == 0) return 0;
-        var ctx = nome.Port.NewCells();
-        nome.Cssvalues.CtxFill(ctx, FontSizeOf(WriterOf(el, prop)), Cfg.RootFontSize,
-            0, 0, 0, 0, Cfg.ViewportWidth, Cfg.ViewportHeight, 0);
-        return LengthWith(ctx, text);
-    }
-
-    /// <summary>A length with a percentage in it, split for layout (D906); see
-    /// the Go host's `lengthSplit`.</summary>
-    private int[] LengthSplit(int el, string prop, string text) {
-        byte[] b = System.Text.Encoding.UTF8.GetBytes(text.Trim());
-        var toks = nome.Port.NewCells();
-        nome.Csstokens.CssTokenize(toks, b);
-        var ctx = nome.Port.NewCells();
-        nome.Cssvalues.CtxFill(ctx, FontSizeOf(WriterOf(el, prop)), Cfg.RootFontSize,
-            0, 0, 0, 0, Cfg.ViewportWidth, Cfg.ViewportHeight, 0);
-        var outs = nome.Port.NewCells();
-        if (nome.Cssvalues.AbsLengthSplit(nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), ctx, b, toks, 0, nome.Port.CellsLen(toks), outs) != 1) {
-            return null;
-        }
-        return new int[] {nome.Port.CellsAt(outs, 0), nome.Port.CellsAt(outs, 1)};
     }
 
     /// <summary>Whether face `j` can draw `cp` (D916); see the Go host's

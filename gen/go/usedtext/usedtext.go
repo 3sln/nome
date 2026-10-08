@@ -342,8 +342,24 @@ func UsObjectPosition() int32 {
 	return 79
 }
 
-func UtSlotCount() int32 {
+func UsBorderTopLeftRadius() int32 {
 	return 80
+}
+
+func UsBorderTopRightRadius() int32 {
+	return 81
+}
+
+func UsBorderBottomRightRadius() int32 {
+	return 82
+}
+
+func UsBorderBottomLeftRadius() int32 {
+	return 83
+}
+
+func UtSlotCount() int32 {
+	return 84
 }
 
 func UtStride() int32 {
@@ -591,7 +607,19 @@ func UtSlotRow(slot int32) int32 {
 	if slot == UsBackgroundClip() {
 		return props.PropBackgroundClip()
 	}
-	return props.PropObjectPosition()
+	if slot == UsObjectPosition() {
+		return props.PropObjectPosition()
+	}
+	if slot == UsBorderTopLeftRadius() {
+		return props.PropBorderTopLeftRadius()
+	}
+	if slot == UsBorderTopRightRadius() {
+		return props.PropBorderTopRightRadius()
+	}
+	if slot == UsBorderBottomRightRadius() {
+		return props.PropBorderBottomRightRadius()
+	}
+	return props.PropBorderBottomLeftRadius()
 }
 
 func UtAt(rows *port.Cells, el int32, slot int32) int32 {

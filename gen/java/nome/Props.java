@@ -2039,4 +2039,16 @@ public final class Props {
     public static int propObjectPosition() {
         return 315;
     }
+    public static int propBorderTopLeftRadius() {
+        return 97;
+    }
+    public static int propBorderTopRightRadius() {
+        return 98;
+    }
+    public static int propBorderBottomRightRadius() {
+        return 56;
+    }
+    public static int propBorderBottomLeftRadius() {
+        return 55;
+    }
 }

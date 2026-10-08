@@ -357,7 +357,14 @@ fn test_the_last_four_layer_slots_name_their_properties() {
     crate::port::assert_eq(ut_slot_row(us_background_origin()), prop_background_origin(), "background-origin");
     crate::port::assert_eq(ut_slot_row(us_background_clip()), prop_background_clip(), "background-clip");
     crate::port::assert_eq(ut_slot_row(us_object_position()), prop_object_position(), "object-position, the same decoder's unlayered twin");
-    crate::port::assert_eq(ut_slot_count(), 80, "and the table's last slot");
+}
+#[test]
+fn test_the_radius_slots_name_their_properties() {
+    crate::port::assert_eq(ut_slot_row(us_border_top_left_radius()), prop_border_top_left_radius(), "border-top-left-radius");
+    crate::port::assert_eq(ut_slot_row(us_border_top_right_radius()), prop_border_top_right_radius(), "border-top-right-radius");
+    crate::port::assert_eq(ut_slot_row(us_border_bottom_right_radius()), prop_border_bottom_right_radius(), "border-bottom-right-radius");
+    crate::port::assert_eq(ut_slot_row(us_border_bottom_left_radius()), prop_border_bottom_left_radius(), "border-bottom-left-radius");
+    crate::port::assert_eq(ut_slot_count(), 84, "and the table's last slot");
 }
 #[test]
 fn test_bg_repeat_half() {

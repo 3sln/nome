@@ -1025,4 +1025,55 @@ public final class Usedlen {
         nome.Port.cellsPush(out, ypct);
         return 0;
     }
+    public static int ulRadiusHalf(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int slot, int which, nome.Port.Cells out) {
+        // One `border-*-radius` longhand's horizontal (`which` 0) or
+        // vertical (1) radius -- css-backgrounds-3 S4.1's `<length-percentage
+        // [0,inf]>{1,2}`, the second taken from the first when the longhand
+        // gives only one (`border-radius: 200px` is a circle's), every
+        // host's `Radii`. A bare percentage is `sz-pct-of-range` converted
+        // from 64ths of a percent to `rd-whole`'s hundredths (`v * 25 /
+        // 16`, the same ratio D1043's `bg-whole` conversion used, since
+        // `rd-whole` is `bg-whole` again, 10000); a length is tokenized and
+        // evaluated against the writer's own `em`. No row, or a blank
+        // answer, is `rd-length` 0 -- `border-radius`'s own initial value.
+        // Pushes the value to `out` and answers the kind.
+        nome.Port.cellsDrop(out, 0);
+        int i = Usedtext.utAt(rows, el, slot);
+        if (i < 0) {
+            nome.Port.cellsPush(out, 0);
+            return Radius.rdLength();
+        }
+        int from = ulFrom(t, rows, i);
+        int to = ulTo(t, rows, i);
+        if (from >= to) {
+            nome.Port.cellsPush(out, 0);
+            return Radius.rdLength();
+        }
+        int w1f = Kwtable.kwTrimLeft(t, from, to);
+        int w1t = Kwtable.kwWordEnd(t, w1f, to);
+        int wf = w1f;
+        int wt = w1t;
+        if (which == 1) {
+            int w2f = Kwtable.kwTrimLeft(t, w1t, to);
+            if (w2f < to) {
+                wf = w2f;
+                wt = Kwtable.kwWordEnd(t, w2f, to);
+            }
+        }
+        int em = ulFontSize(sizes, Usedtext.utWriter(rows, el, slot), root);
+        int pct = Sizing.szPctOfRange(t, wf, wt);
+        if (pct != Sizing.szAuto()) {
+            nome.Port.cellsPush(out, (pct * 25) / 16);
+            return Radius.rdPercent();
+        }
+        nome.Port.cellsDrop(toks, 0);
+        Csstokens.cssTokenizeRange(toks, t, wf, wt);
+        Cssvalues.ctxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+        int v = 0;
+        if (Cssvalues.absLength(prog, ops, stack, ctx, t, toks, 0, nome.Port.cellsLen(toks)) == Cssvalues.evLength()) {
+            v = Cssvalues.mathValue(stack);
+        }
+        nome.Port.cellsPush(out, v);
+        return Radius.rdLength();
+    }
 }

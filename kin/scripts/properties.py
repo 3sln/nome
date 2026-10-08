@@ -1535,7 +1535,13 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               # already, from the shorthand solver's own need). AND
               # `object-position`, a single (unlayered) `<position>` read by
               # the SAME decoder -- the host's `positionAxesOf` served both.
-              "background-position", "object-position"]
+              "background-position", "object-position",
+              # AND THE LAST LAYER-LIST READ (HK.1's own close): the eight
+              # `border-*-radius` longhands, each a space-separated
+              # horizontal/vertical pair rather than a comma list, but read
+              # by the same font-size-chain machinery as every other length.
+              "border-top-left-radius", "border-top-right-radius",
+              "border-bottom-right-radius", "border-bottom-left-radius"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

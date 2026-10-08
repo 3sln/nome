@@ -37,6 +37,10 @@
                                    us-background-repeat us-background-size
                                    us-background-position us-background-origin
                                    us-background-clip us-object-position
+                                   us-border-top-left-radius
+                                   us-border-top-right-radius
+                                   us-border-bottom-right-radius
+                                   us-border-bottom-left-radius
                                    ut-bg-repeat-half ut-box-code
                                    ut-box-code-last]]
             [nome.props :refer [prop-direction prop-unicode-bidi prop-top
@@ -55,7 +59,11 @@
                                 prop-column-rule-color
                                 prop-background-repeat prop-background-size
                                 prop-background-position prop-background-origin
-                                prop-background-clip prop-object-position]]
+                                prop-background-clip prop-object-position
+                                prop-border-top-left-radius
+                                prop-border-top-right-radius
+                                prop-border-bottom-right-radius
+                                prop-border-bottom-left-radius]]
             [nome.cssvalues :refer [ck-none ck-rgba ck-current]]
             [nome.clip :refer [cp-border cp-padding cp-content]]
             [nome.background :refer [bg-repeat bg-no-repeat bg-space
@@ -453,8 +461,18 @@
   (assert-eq (ut-slot-row (us-background-clip)) (prop-background-clip)
              "background-clip")
   (assert-eq (ut-slot-row (us-object-position)) (prop-object-position)
-             "object-position, the same decoder's unlayered twin")
-  (assert-eq (ut-slot-count) 80 "and the table's last slot"))
+             "object-position, the same decoder's unlayered twin"))
+
+(deftest test-the-radius-slots-name-their-properties
+  (assert-eq (ut-slot-row (us-border-top-left-radius))
+             (prop-border-top-left-radius) "border-top-left-radius")
+  (assert-eq (ut-slot-row (us-border-top-right-radius))
+             (prop-border-top-right-radius) "border-top-right-radius")
+  (assert-eq (ut-slot-row (us-border-bottom-right-radius))
+             (prop-border-bottom-right-radius) "border-bottom-right-radius")
+  (assert-eq (ut-slot-row (us-border-bottom-left-radius))
+             (prop-border-bottom-left-radius) "border-bottom-left-radius")
+  (assert-eq (ut-slot-count) 84 "and the table's last slot"))
 
 ;; THE LAYER-LIST TABLE (D1042), over `repeat-x, no-repeat space, round`:
 ;; repeat-x 0, no-repeat space 10, round 27. Layer 0 is `repeat-x` (the

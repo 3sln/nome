@@ -9,6 +9,7 @@ import (
 	"nome/dom"
 	"nome/linebox"
 	"nome/port"
+	"nome/radius"
 	"nome/sizing"
 	"nome/usedlen"
 	"nome/usedtext"
@@ -512,4 +513,43 @@ func TestBgPositionOf(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(out, 5), 0, "nor a centred y")
 	usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 1, usedtext.UsBackgroundPosition(), 0, out)
 	port.AssertEq(t, port.CellsAt(out, 2), 0, "past the rows is the initial value too")
+}
+
+func radii(rows *port.Cells) int32 {
+	blank(rows, 80)
+	slot(rows, 0, 8, -1)
+	slot(rows, 8, 4, -1)
+	slot(rows, 12, 0, -1)
+	slot(rows, 12, 2, -1)
+	blank(rows, usedtext.UtSlotCount()-84)
+	return 0
+}
+
+func TestRadiusHalf(t *testing.T) {
+	var rows *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var txt []byte = port.TextBlob("10px 20%15px5%")
+	radii(rows)
+	port.AssertEq(t, usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, usedtext.UsBorderTopLeftRadius(), 0, out), radius.RdLength(), "top-left horizontal: 10px")
+	port.AssertEq(t, port.CellsAt(out, 0), 640, "is 640 layout units")
+	port.AssertEq(t, usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, usedtext.UsBorderTopLeftRadius(), 1, out), radius.RdPercent(), "top-left vertical: 20%")
+	port.AssertEq(t, port.CellsAt(out, 0), 2000, "is 2000, rd-whole's hundredths")
+	port.AssertEq(t, usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, usedtext.UsBorderTopRightRadius(), 0, out), radius.RdLength(), "top-right horizontal: 15px, the one value")
+	port.AssertEq(t, port.CellsAt(out, 0), 960, "is 960 layout units")
+	port.AssertEq(t, usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, usedtext.UsBorderTopRightRadius(), 1, out), radius.RdLength(), "top-right vertical: the same 15px, a circle's")
+	port.AssertEq(t, port.CellsAt(out, 0), 960, "is 960 again")
+	port.AssertEq(t, usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, usedtext.UsBorderBottomRightRadius(), 0, out), radius.RdLength(), "bottom-right: no declaration at all")
+	port.AssertEq(t, port.CellsAt(out, 0), 0, "is nought, border-radius's initial value")
+	port.AssertEq(t, usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, usedtext.UsBorderBottomLeftRadius(), 1, out), radius.RdPercent(), "bottom-left vertical: 5%, the one value")
+	port.AssertEq(t, port.CellsAt(out, 0), 500, "is 500, converted")
+	port.AssertEq(t, usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 1, usedtext.UsBorderTopLeftRadius(), 0, out), radius.RdLength(), "past the rows is the initial value")
+	port.AssertEq(t, port.CellsAt(out, 0), 0, "nought")
+	port.AssertEq(t, usedlen.UlRadiusHalf(txt, rows, sizes, toks, prog, ops, stack, ctx, 1024, 51200, 38400, -1, usedtext.UsBorderTopLeftRadius(), 0, out), radius.RdLength(), "and so is no node")
+	port.AssertEq(t, port.CellsAt(out, 0), 0, "nought")
 }

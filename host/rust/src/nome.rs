@@ -24,7 +24,6 @@ use crate::nome::casemap;
 use crate::nome::adjoin;
 use crate::nome::blocklayout;
 use crate::nome::clip;
-use crate::nome::radius;
 use crate::nome::border;
 use crate::nome::objectfit;
 use crate::nome::linebox;
@@ -8107,40 +8106,28 @@ impl Document {
     pub fn radii(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
         let n = self.box_count(e);
         port::cells_drop(out, 0);
+        self.used();
+        let mut toks = port::Cells::new();
+        let mut prog = port::Cells::new();
+        let mut ops = port::Cells::new();
+        let mut stack = port::Cells::new();
+        let mut ctx = port::Cells::new();
+        let mut r_out = port::Cells::new();
+        let slots = [usedtext::us_border_top_left_radius(),
+            usedtext::us_border_top_right_radius(),
+            usedtext::us_border_bottom_right_radius(),
+            usedtext::us_border_bottom_left_radius()];
         for b in 0..n {
             let el = self.box_at(e, b, boxtree::bf_el());
-            for c in ["top-left", "top-right", "bottom-right", "bottom-left"] {
-                let prop = format!("border-{}-radius", c);
-                let mut vals: Vec<String> = Vec::new();
-                if el >= 0 && !self.hidden(el) {
-                    vals = self.value(el, &prop).split_whitespace()
-                        .map(|t| t.to_string()).collect();
-                }
-                if vals.len() == 1 {
-                    let v = vals[0].clone();
-                    vals.push(v);
-                }
+            let r_el = if el >= 0 && self.hidden(el) { -1 } else { el };
+            for slot in slots {
                 for k in 0..2 {
-                    let mut kind = radius::rd_length();
-                    let mut value = 0;
-                    if vals.len() == 2 {
-                        let t = vals[k].clone();
-                        if let Some(num) = t.strip_suffix('%') {
-                            if let Ok(f) = num.parse::<f64>() {
-                                if f > 0.0 {
-                                    kind = radius::rd_percent();
-                                    value = (f * 100.0).round() as i32;
-                                }
-                            }
-                        } else {
-                            let v = self.length_in(el, &prop, &t);
-                            if v > 0 {
-                                value = v;
-                            }
-                        }
-                    }
+                    let kind = usedlen::ul_radius_half(&self.ut_text, &mut self.ut_rows,
+                        &mut self.ut_sizes, &mut toks, &mut prog, &mut ops, &mut stack,
+                        &mut ctx, self.cfg.root_font_size, self.cfg.viewport_width,
+                        self.cfg.viewport_height, r_el, slot, k, &mut r_out);
                     port::cells_push(out, kind);
-                    port::cells_push(out, value);
+                    port::cells_push(out, port::cells_at(&r_out, 0));
                 }
             }
         }
@@ -8546,59 +8533,6 @@ impl Document {
     fn font_size_of(&mut self, el: i32) -> i32 {
         self.used();
         usedlen::ul_font_size(&mut self.ut_sizes, el, self.cfg.root_font_size)
-    }
-
-    /// The element a property's winning declaration was written on (D902);
-    /// see the Go host's `writerOf`.
-    fn writer_of(&mut self, el: i32, prop: &str) -> i32 {
-        if el < 0 {
-            return el;
-        }
-        let row = self.prop_row(prop);
-        if row == i32::MIN {
-            return el;
-        }
-        let r = self.resolved(el, row, 0);
-        if r.initial || r.row < 0 {
-            return el;
-        }
-        let at = computed::sv_at(&mut self.style, r.row, computed::vf_el());
-        if at >= 0 { at } else { el }
-    }
-
-    /// One of an element's lengths with `em` its writer's font size (D902);
-    /// see the Go host's `lengthIn`.
-    fn length_in(&mut self, el: i32, prop: &str, text: &str) -> i32 {
-        if text.trim().is_empty() {
-            return 0;
-        }
-        let at = self.writer_of(el, prop);
-        let em = self.font_size_of(at);
-        let mut ctx = port::Cells::new();
-        cssvalues::ctx_fill(&mut ctx, em, self.cfg.root_font_size, 0, 0, 0, 0,
-                            self.cfg.viewport_width, self.cfg.viewport_height, 0);
-        self.length_with(&mut ctx, text)
-    }
-
-    /// A length with a percentage in it, split for layout (D906); see the Go
-    /// host's `lengthSplit`.
-    fn length_split(&mut self, el: i32, prop: &str, text: &str) -> Option<(i32, i32)> {
-        let b = text.trim().as_bytes().to_vec();
-        let mut toks = port::Cells::new();
-        csstokens::css_tokenize(&mut toks, &b);
-        let at = self.writer_of(el, prop);
-        let em = self.font_size_of(at);
-        let mut ctx = port::Cells::new();
-        cssvalues::ctx_fill(&mut ctx, em, self.cfg.root_font_size, 0, 0, 0, 0,
-                            self.cfg.viewport_width, self.cfg.viewport_height, 0);
-        let mut out = port::Cells::new();
-        let n = port::cells_len(&toks);
-        if cssvalues::abs_length_split(&mut port::Cells::new(), &mut port::Cells::new(),
-                                       &mut port::Cells::new(), &mut ctx, &b, &mut toks,
-                                       0, n, &mut out) != 1 {
-            return None;
-        }
-        Some((port::cells_at(&out, 0), port::cells_at(&out, 1)))
     }
 
     /// Whether face `j` can draw `cp` (D916); see the Go host's `covers`.

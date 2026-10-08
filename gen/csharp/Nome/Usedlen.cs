@@ -1025,4 +1025,55 @@ public static class Usedlen {
         nome.Port.CellsPush(@out, ypct);
         return 0;
     }
+    public static int UlRadiusHalf(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int slot, int which, nome.Port.Cells @out) {
+        // One `border-*-radius` longhand's horizontal (`which` 0) or
+        // vertical (1) radius -- css-backgrounds-3 S4.1's `<length-percentage
+        // [0,inf]>{1,2}`, the second taken from the first when the longhand
+        // gives only one (`border-radius: 200px` is a circle's), every
+        // host's `Radii`. A bare percentage is `sz-pct-of-range` converted
+        // from 64ths of a percent to `rd-whole`'s hundredths (`v * 25 /
+        // 16`, the same ratio D1043's `bg-whole` conversion used, since
+        // `rd-whole` is `bg-whole` again, 10000); a length is tokenized and
+        // evaluated against the writer's own `em`. No row, or a blank
+        // answer, is `rd-length` 0 -- `border-radius`'s own initial value.
+        // Pushes the value to `out` and answers the kind.
+        nome.Port.CellsDrop(@out, 0);
+        int i = Usedtext.UtAt(rows, el, slot);
+        if (i < 0) {
+            nome.Port.CellsPush(@out, 0);
+            return Radius.RdLength();
+        }
+        int from = UlFrom(t, rows, i);
+        int to = UlTo(t, rows, i);
+        if (from >= to) {
+            nome.Port.CellsPush(@out, 0);
+            return Radius.RdLength();
+        }
+        int w1f = Kwtable.KwTrimLeft(t, from, to);
+        int w1t = Kwtable.KwWordEnd(t, w1f, to);
+        int wf = w1f;
+        int wt = w1t;
+        if (which == 1) {
+            int w2f = Kwtable.KwTrimLeft(t, w1t, to);
+            if (w2f < to) {
+                wf = w2f;
+                wt = Kwtable.KwWordEnd(t, w2f, to);
+            }
+        }
+        int em = UlFontSize(sizes, Usedtext.UtWriter(rows, el, slot), root);
+        int pct = Sizing.SzPctOfRange(t, wf, wt);
+        if (pct != Sizing.SzAuto()) {
+            nome.Port.CellsPush(@out, (pct * 25) / 16);
+            return Radius.RdPercent();
+        }
+        nome.Port.CellsDrop(toks, 0);
+        Csstokens.CssTokenizeRange(toks, t, wf, wt);
+        Cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+        int v = 0;
+        if (Cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, nome.Port.CellsLen(toks)) == Cssvalues.EvLength()) {
+            v = Cssvalues.MathValue(stack);
+        }
+        nome.Port.CellsPush(@out, v);
+        return Radius.RdLength();
+    }
 }

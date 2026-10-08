@@ -13,6 +13,7 @@ import (
 	"nome/linebox"
 	"nome/lu"
 	"nome/port"
+	"nome/radius"
 	"nome/sizing"
 	"nome/usedtext"
 	"nome/valuelist"
@@ -1105,4 +1106,56 @@ func UlBgPositionOf(t []byte, rows *port.Cells, sizes *port.Cells, item *port.Ce
 	port.CellsPush(out, ylen)
 	port.CellsPush(out, ypct)
 	return 0
+}
+
+func UlRadiusHalf(t []byte, rows *port.Cells, sizes *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, root int32, vw int32, vh int32, el int32, slot int32, which int32, out *port.Cells) int32 {
+	// One `border-*-radius` longhand's horizontal (`which` 0) or
+	// vertical (1) radius -- css-backgrounds-3 S4.1's `<length-percentage
+	// [0,inf]>{1,2}`, the second taken from the first when the longhand
+	// gives only one (`border-radius: 200px` is a circle's), every
+	// host's `Radii`. A bare percentage is `sz-pct-of-range` converted
+	// from 64ths of a percent to `rd-whole`'s hundredths (`v * 25 /
+	// 16`, the same ratio D1043's `bg-whole` conversion used, since
+	// `rd-whole` is `bg-whole` again, 10000); a length is tokenized and
+	// evaluated against the writer's own `em`. No row, or a blank
+	// answer, is `rd-length` 0 -- `border-radius`'s own initial value.
+	// Pushes the value to `out` and answers the kind.
+	port.CellsDrop(out, 0)
+	var i int32 = usedtext.UtAt(rows, el, slot)
+	if i < 0 {
+		port.CellsPush(out, 0)
+		return radius.RdLength()
+	}
+	var from int32 = ulFrom(t, rows, i)
+	var to int32 = ulTo(t, rows, i)
+	if from >= to {
+		port.CellsPush(out, 0)
+		return radius.RdLength()
+	}
+	var w1f int32 = kwtable.KwTrimLeft(t, from, to)
+	var w1t int32 = kwtable.KwWordEnd(t, w1f, to)
+	var wf int32 = w1f
+	var wt int32 = w1t
+	if which == 1 {
+		var w2f int32 = kwtable.KwTrimLeft(t, w1t, to)
+		if w2f < to {
+			wf = w2f
+			wt = kwtable.KwWordEnd(t, w2f, to)
+		}
+	}
+	var em int32 = UlFontSize(sizes, usedtext.UtWriter(rows, el, slot), root)
+	var pct int32 = sizing.SzPctOfRange(t, wf, wt)
+	if pct != sizing.SzAuto() {
+		port.CellsPush(out, (pct*25)/16)
+		return radius.RdPercent()
+	}
+	port.CellsDrop(toks, 0)
+	csstokens.CssTokenizeRange(toks, t, wf, wt)
+	cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0)
+	var v int32 = 0
+	if cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, port.CellsLen(toks)) == cssvalues.EvLength() {
+		v = cssvalues.MathValue(stack)
+	}
+	port.CellsPush(out, v)
+	return radius.RdLength()
 }

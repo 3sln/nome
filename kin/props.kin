@@ -1117,3 +1117,7 @@
 (defn ^:pub ^I32 prop-background-size [] (return 33))
 (defn ^:pub ^I32 prop-background-position [] (return 29))
 (defn ^:pub ^I32 prop-object-position [] (return 315))
+(defn ^:pub ^I32 prop-border-top-left-radius [] (return 97))
+(defn ^:pub ^I32 prop-border-top-right-radius [] (return 98))
+(defn ^:pub ^I32 prop-border-bottom-right-radius [] (return 56))
+(defn ^:pub ^I32 prop-border-bottom-left-radius [] (return 55))

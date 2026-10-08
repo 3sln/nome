@@ -347,7 +347,14 @@ public static class Usedtexttest {
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBackgroundOrigin()), Props.PropBackgroundOrigin(), "background-origin");
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBackgroundClip()), Props.PropBackgroundClip(), "background-clip");
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsObjectPosition()), Props.PropObjectPosition(), "object-position, the same decoder's unlayered twin");
-        nome.Port.AssertEq(Usedtext.UtSlotCount(), 80, "and the table's last slot");
+    }
+    [Xunit.Fact]
+    public static void TestTheRadiusSlotsNameTheirProperties() {
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBorderTopLeftRadius()), Props.PropBorderTopLeftRadius(), "border-top-left-radius");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBorderTopRightRadius()), Props.PropBorderTopRightRadius(), "border-top-right-radius");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBorderBottomRightRadius()), Props.PropBorderBottomRightRadius(), "border-bottom-right-radius");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBorderBottomLeftRadius()), Props.PropBorderBottomLeftRadius(), "border-bottom-left-radius");
+        nome.Port.AssertEq(Usedtext.UtSlotCount(), 84, "and the table's last slot");
     }
     [Xunit.Fact]
     public static void TestBgRepeatHalf() {

@@ -65,7 +65,11 @@
                                 prop-column-rule-color
                                 prop-background-repeat prop-background-size
                                 prop-background-position prop-background-origin
-                                prop-background-clip prop-object-position]]
+                                prop-background-clip prop-object-position
+                                prop-border-top-left-radius
+                                prop-border-top-right-radius
+                                prop-border-bottom-right-radius
+                                prop-border-bottom-left-radius]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
@@ -213,8 +217,17 @@
 ;; `ul-bg-position-of` reads it too, at layer 0, which `vl-item` already
 ;; answers correctly for a span with no comma in it at all.
 (defn ^:pub ^I32 us-object-position [] (return 79))
+;; THE LAST LAYER-LIST READ (HK.1's own close): the eight `border-*-radius`
+;; lengths, read two to a longhand -- `nome.usedlen`'s `ul-radius-half`,
+;; `which` 0 the horizontal and 1 the vertical radius, over the SAME span
+;; (border-radius's shorthand solver already wrote one longhand a corner,
+;; `border-radius`'s clockwise order).
+(defn ^:pub ^I32 us-border-top-left-radius [] (return 80))
+(defn ^:pub ^I32 us-border-top-right-radius [] (return 81))
+(defn ^:pub ^I32 us-border-bottom-right-radius [] (return 82))
+(defn ^:pub ^I32 us-border-bottom-left-radius [] (return 83))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 80))
+(defn ^:pub ^I32 ut-slot-count [] (return 84))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, its length, and the")
@@ -306,7 +319,14 @@
   (if (== slot (us-background-position)) (return (prop-background-position)))
   (if (== slot (us-background-origin)) (return (prop-background-origin)))
   (if (== slot (us-background-clip)) (return (prop-background-clip)))
-  (return (prop-object-position)))
+  (if (== slot (us-object-position)) (return (prop-object-position)))
+  (if (== slot (us-border-top-left-radius))
+    (return (prop-border-top-left-radius)))
+  (if (== slot (us-border-top-right-radius))
+    (return (prop-border-top-right-radius)))
+  (if (== slot (us-border-bottom-right-radius))
+    (return (prop-border-bottom-right-radius)))
+  (return (prop-border-bottom-left-radius)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
   (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")

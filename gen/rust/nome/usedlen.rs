@@ -9,6 +9,7 @@ use crate::nome::dom::*;
 use crate::nome::kwtable::*;
 use crate::nome::linebox::*;
 use crate::nome::lu::*;
+use crate::nome::radius::*;
 use crate::nome::sizing::*;
 use crate::nome::usedtext::*;
 use crate::nome::valuelist::*;
@@ -1033,4 +1034,55 @@ pub fn ul_bg_position_of(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut cr
     crate::port::cells_push(out, ylen);
     crate::port::cells_push(out, ypct);
     return 0;
+}
+pub fn ul_radius_half(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32, slot: i32, which: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // One `border-*-radius` longhand's horizontal (`which` 0) or
+    // vertical (1) radius -- css-backgrounds-3 S4.1's `<length-percentage
+    // [0,inf]>{1,2}`, the second taken from the first when the longhand
+    // gives only one (`border-radius: 200px` is a circle's), every
+    // host's `Radii`. A bare percentage is `sz-pct-of-range` converted
+    // from 64ths of a percent to `rd-whole`'s hundredths (`v * 25 /
+    // 16`, the same ratio D1043's `bg-whole` conversion used, since
+    // `rd-whole` is `bg-whole` again, 10000); a length is tokenized and
+    // evaluated against the writer's own `em`. No row, or a blank
+    // answer, is `rd-length` 0 -- `border-radius`'s own initial value.
+    // Pushes the value to `out` and answers the kind.
+    crate::port::cells_drop(out, 0);
+    let i: i32 = ut_at(rows, el, slot);
+    if i < 0 {
+        crate::port::cells_push(out, 0);
+        return rd_length();
+    }
+    let from: i32 = ul_from(t, rows, i);
+    let to: i32 = ul_to(t, rows, i);
+    if from >= to {
+        crate::port::cells_push(out, 0);
+        return rd_length();
+    }
+    let w1f: i32 = kw_trim_left(t, from, to);
+    let w1t: i32 = kw_word_end(t, w1f, to);
+    let mut wf: i32 = w1f;
+    let mut wt: i32 = w1t;
+    if which == 1 {
+        let w2f: i32 = kw_trim_left(t, w1t, to);
+        if w2f < to {
+            wf = w2f;
+            wt = kw_word_end(t, w2f, to);
+        }
+    }
+    let em: i32 = ul_font_size(sizes, ut_writer(rows, el, slot), root);
+    let pct: i32 = sz_pct_of_range(t, wf, wt);
+    if pct != sz_auto() {
+        crate::port::cells_push(out, (pct * 25) / 16);
+        return rd_percent();
+    }
+    crate::port::cells_drop(toks, 0);
+    css_tokenize_range(toks, t, wf, wt);
+    ctx_fill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+    let mut v: i32 = 0;
+    if abs_length(prog, ops, stack, ctx, t, toks, 0, crate::port::cells_len(toks)) == ev_length() {
+        v = math_value(stack);
+    }
+    crate::port::cells_push(out, v);
+    return rd_length();
 }

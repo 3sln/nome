@@ -2,7 +2,6 @@ package nome
 
 import (
 	"sort"
-	"math"
 	"strconv"
 	"strings"
 
@@ -12,7 +11,6 @@ import (
 	"nome/blocklayout"
 	"nome/border"
 	"nome/clip"
-	"nome/radius"
 	"nome/script"
 	"nome/bookmark"
 	"nome/boxtree"
@@ -5880,32 +5878,25 @@ func (d *Document) Borders(e *Engine, out *port.Cells) int32 {
 func (d *Document) Radii(e *Engine, out *port.Cells) int32 {
 	d.BoxTree(e)
 	n := boxtree.BxCount(d.boxes)
-	corners := []string{"top-left", "top-right", "bottom-right", "bottom-left"}
+	slots := []int32{usedtext.UsBorderTopLeftRadius(), usedtext.UsBorderTopRightRadius(),
+		usedtext.UsBorderBottomRightRadius(), usedtext.UsBorderBottomLeftRadius()}
 	port.CellsDrop(out, 0)
+	t, r, sz, _ := d.lens()
+	toks, prog, ops := port.NewCells(), port.NewCells(), port.NewCells()
+	stack, ctx, rOut := port.NewCells(), port.NewCells(), port.NewCells()
 	for b := int32(0); b < n; b++ {
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		for _, c := range corners {
-			var vals []string
-			if el >= 0 && !d.hidden(el) {
-				vals = strings.Fields(d.Value(el, "border-"+c+"-radius"))
-			}
-			if len(vals) == 1 {
-				vals = append(vals, vals[0])
-			}
-			for k := 0; k < 2; k++ {
-				kind, value := radius.RdLength(), int32(0)
-				if len(vals) == 2 {
-					prop := "border-" + c + "-radius"
-					if strings.HasSuffix(vals[k], "%") {
-						if f, err := strconv.ParseFloat(strings.TrimSuffix(vals[k], "%"), 64); err == nil && f > 0 {
-							kind, value = radius.RdPercent(), int32(math.Round(f*100))
-						}
-					} else if v := d.lengthIn(el, prop, vals[k]); v > 0 {
-						value = v
-					}
-				}
+		rEl := el
+		if rEl >= 0 && d.hidden(rEl) {
+			rEl = -1
+		}
+		for _, slot := range slots {
+			for k := int32(0); k < 2; k++ {
+				kind := usedlen.UlRadiusHalf(t, r, sz, toks, prog, ops, stack, ctx,
+					d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight,
+					rEl, slot, k, rOut)
 				port.CellsPush(out, kind)
-				port.CellsPush(out, value)
+				port.CellsPush(out, port.CellsAt(rOut, 0))
 			}
 		}
 	}
@@ -6889,58 +6880,6 @@ func (d *Document) faceOf(fs *faceSet, el int32) int32 {
 func (d *Document) fontSizeOf(el int32) int32 {
 	_, _, sz, _ := d.lens()
 	return usedlen.UlFontSize(sz, el, d.cfg.RootFontSize)
-}
-
-// writerOf is the element a property's winning declaration was written on --
-// itself for anything it declares or does not inherit, an ancestor for an
-// inherited one -- which is where a relative length in it resolves (D209).
-func (d *Document) writerOf(el int32, prop string) int32 {
-	if el < 0 {
-		return el
-	}
-	row := d.propRow(prop)
-	if row == noRow {
-		return el
-	}
-	if r := d.resolver()(el, row, 0); !r.Initial && r.At >= 0 {
-		return r.At
-	}
-	return el
-}
-
-// lengthIn is one of an element's lengths in LayoutUnits with `em` ITS WRITER'S
-// font size (D902). `lengthLu` fills `em` from the configured root, which was
-// right for a `@media` condition and wrong for every property on an element
-// inside a larger font: a span's `letter-spacing: 1em` was the root's em. An
-// inherited `1em` is its writer's, so a child in a larger font inherits the
-// length and not the ratio -- the rule D901 applied to `font-size` itself.
-func (d *Document) lengthIn(el int32, prop, text string) int32 {
-	t := strings.TrimSpace(text)
-	if t == "" {
-		return 0
-	}
-	ctx := port.NewCells()
-	cssvalues.CtxFill(ctx, d.fontSizeOf(d.writerOf(el, prop)), d.cfg.RootFontSize,
-		0, 0, 0, 0, d.cfg.ViewportWidth, d.cfg.ViewportHeight, 0)
-	return d.lengthWith(ctx, t)
-}
-
-// lengthSplit is a length with a percentage in it as the percentage, in 64ths of
-// one, and the length added to it -- `abs-length-split` in the element's own
-// context (D906). Not ok for a value that is not linear in its basis.
-func (d *Document) lengthSplit(el int32, prop, text string) (int32, int32, bool) {
-	b := []byte(strings.TrimSpace(text))
-	toks := port.NewCells()
-	csstokens.CssTokenize(toks, b)
-	ctx := port.NewCells()
-	cssvalues.CtxFill(ctx, d.fontSizeOf(d.writerOf(el, prop)), d.cfg.RootFontSize,
-		0, 0, 0, 0, d.cfg.ViewportWidth, d.cfg.ViewportHeight, 0)
-	out := port.NewCells()
-	if cssvalues.AbsLengthSplit(port.NewCells(), port.NewCells(), port.NewCells(),
-		ctx, b, toks, 0, port.CellsLen(toks), out) != 1 {
-		return 0, 0, false
-	}
-	return port.CellsAt(out, 0), port.CellsAt(out, 1), true
 }
 
 // faceDrawing is the face that draws character `cp` for element `el` when its
