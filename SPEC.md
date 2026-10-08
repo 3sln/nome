@@ -1545,6 +1545,7 @@ still never calls out (§6, D510):
 | `Blobs` | a list of immutable blobs, read by shared borrow | sheets (D208), faces, image bytes |
 | A face table | `Blobs` of face bytes plus a row per face | the text pass and its face choice |
 | The image tables | three `Cells` the host fills from its resolve phase (D1048): `imgs`, each node's shown picture's natural width and height after its density (-1 for none), and `bgx`/`bgl`, each node's `background-image` layers that have a picture -- the list item, the natural width and height, top first | the paint arenas' replaced kind, the image arena and the lattices; which URL fetched which picture stays the host's (§5.3), and what a picture measures stays a codec's (§5.2) |
+| The writing-mode table | a `Cells` the host fills (D1050), `wmd`: each node's writing mode and direction AS THE CASCADE FOLDED LOGICAL PROPERTIES WITH THEM (D561) -- decided mid-cascade from a winning declaration's own bytes, before any node has a computed-text row | the positioned rows and the layout facts; the host's until the cascade itself is kin's (HK.6), when it becomes a by-product of that pass |
 
 **A callback port into the host (`StyleSource`) is not one of them.** It
 would hold a closure the core calls, which §6 forbids; it stays the fallback

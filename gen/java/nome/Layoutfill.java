@@ -250,4 +250,135 @@ public final class Layoutfill {
         }
         return 0;
     }
+    public static int loMode(nome.Port.Cells wmd, int el) {
+        // The writing mode the cascade gave node `el`.
+        if (el < 0) {
+            return 0;
+        }
+        if (((el * 2) + 1) >= nome.Port.cellsLen(wmd)) {
+            return 0;
+        }
+        return nome.Port.cellsAt(wmd, el * 2);
+    }
+    public static int loDir(nome.Port.Cells wmd, int el) {
+        // The direction the cascade gave node `el`.
+        if (el < 0) {
+            return 0;
+        }
+        if (((el * 2) + 1) >= nome.Port.cellsLen(wmd)) {
+            return 0;
+        }
+        return nome.Port.cellsAt(wmd, (el * 2) + 1);
+    }
+    public static int loInset(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int px) {
+        // A physical inset, `px` being `nome.wm`'s side: a length, or
+        // `po-auto` (`ul-size`'s `sz-auto`, the same sentinel) for `auto`
+        // and a percentage, which layout resolves.
+        return Usedlen.ulSize(t, rows, lens, el, Usedlen.ulTop() + px);
+    }
+    public static int loOutRow(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells wmd, int b, int el, nome.Port.Cells into) {
+        // One out-of-flow box's row: the box, its four insets in the
+        // inline-start, inline-end, block-start, block-end order of its
+        // OWN writing mode but PHYSICAL (found at D1009: `left`/`right`
+        // are physical properties, and `po-inline` expects them so -- the
+        // `wm-ltr` picks the direction-invariant column), two noughts, the
+        // four insets' percentages (D943), and `rd-fx-dir`'s default.
+        int mode = loMode(wmd, el);
+        int s0 = Wm.wmPhysical(Wm.lgInlineStart(), mode, Wm.wmLtr());
+        int s1 = Wm.wmPhysical(Wm.lgInlineEnd(), mode, Wm.wmLtr());
+        int s2 = Wm.wmPhysical(Wm.lgBlockStart(), mode, Wm.wmLtr());
+        int s3 = Wm.wmPhysical(Wm.lgBlockEnd(), mode, Wm.wmLtr());
+        nome.Port.cellsPush(into, b);
+        nome.Port.cellsPush(into, loInset(t, rows, lens, el, s0));
+        nome.Port.cellsPush(into, loInset(t, rows, lens, el, s1));
+        nome.Port.cellsPush(into, loInset(t, rows, lens, el, s2));
+        nome.Port.cellsPush(into, loInset(t, rows, lens, el, s3));
+        nome.Port.cellsPush(into, 0);
+        nome.Port.cellsPush(into, 0);
+        nome.Port.cellsPush(into, Usedlen.ulPctOf(t, rows, el, Usedlen.ulTop() + s0));
+        nome.Port.cellsPush(into, Usedlen.ulPctOf(t, rows, el, Usedlen.ulTop() + s1));
+        nome.Port.cellsPush(into, Usedlen.ulPctOf(t, rows, el, Usedlen.ulTop() + s2));
+        nome.Port.cellsPush(into, Usedlen.ulPctOf(t, rows, el, Usedlen.ulTop() + s3));
+        nome.Port.cellsPush(into, Wm.wmLtr());
+        return 0;
+    }
+    public static int loPositionedRows(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells fixed, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells rel, nome.Port.Cells relpct) {
+        // `nome.round`'s positioned arenas, from each box's `position`:
+        // `posn` one cell a box (1 for any of the four positioned
+        // schemes); `rel` three a box, a relative box's offset (§9.4.3,
+        // `rd-rel-offset`, the over-constrained case the box's own
+        // direction) and whether it is fixed; `relpct` nine a box, the
+        // flip, the four lengths and the four percentages `rd-rel-percent`
+        // reads (D966); and a row in `abs` or `fixed` for each out-of-flow
+        // box. Every host's `positionedRows`.
+        nome.Port.cellsDrop(fixed, 0);
+        nome.Port.cellsDrop(abs, 0);
+        nome.Port.cellsDrop(posn, 0);
+        nome.Port.cellsDrop(rel, 0);
+        nome.Port.cellsDrop(relpct, 0);
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int w = -1;
+            int dx = 0;
+            int dy = 0;
+            int stops = 0;
+            if (el >= 0) {
+                w = Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned());
+            }
+            if (w >= 0) {
+                nome.Port.cellsPush(posn, 1);
+            } else {
+                nome.Port.cellsPush(posn, 0);
+            }
+            if (w == 0) {
+                int flip = 0;
+                int il = loInset(t, rows, lens, el, Wm.pxLeft());
+                int ir = loInset(t, rows, lens, el, Wm.pxRight());
+                int it = loInset(t, rows, lens, el, Wm.pxTop());
+                int ib = loInset(t, rows, lens, el, Wm.pxBottom());
+                if (loDir(wmd, el) == Wm.wmRtl()) {
+                    flip = 1;
+                }
+                dx = Round.rdRelOffset(il, ir, flip);
+                dy = Round.rdRelOffset(it, ib, 0);
+                nome.Port.cellsPush(relpct, flip);
+                nome.Port.cellsPush(relpct, il);
+                nome.Port.cellsPush(relpct, ir);
+                nome.Port.cellsPush(relpct, it);
+                nome.Port.cellsPush(relpct, ib);
+                nome.Port.cellsPush(relpct, Usedlen.ulPctOf(t, rows, el, Usedlen.ulTop() + Wm.pxLeft()));
+                nome.Port.cellsPush(relpct, Usedlen.ulPctOf(t, rows, el, Usedlen.ulTop() + Wm.pxRight()));
+                nome.Port.cellsPush(relpct, Usedlen.ulPctOf(t, rows, el, Usedlen.ulTop() + Wm.pxTop()));
+                nome.Port.cellsPush(relpct, Usedlen.ulPctOf(t, rows, el, Usedlen.ulTop() + Wm.pxBottom()));
+            } else {
+                int k = 0;
+                nome.Port.cellsPush(relpct, 0);
+                while (k < 4) {
+                    nome.Port.cellsPush(relpct, Positioned.poAuto());
+                    k += 1;
+                }
+                k = 0;
+                while (k < 4) {
+                    nome.Port.cellsPush(relpct, Sizing.szAuto());
+                    k += 1;
+                }
+            }
+            if (w == 2) {
+                stops = 1;
+            }
+            nome.Port.cellsPush(rel, dx);
+            nome.Port.cellsPush(rel, dy);
+            nome.Port.cellsPush(rel, stops);
+            if (w == 1) {
+                loOutRow(t, rows, lens, wmd, b, el, abs);
+            }
+            if (w == 2) {
+                loOutRow(t, rows, lens, wmd, b, el, fixed);
+            }
+            b += 1;
+        }
+        return n;
+    }
 }

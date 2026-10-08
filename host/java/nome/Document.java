@@ -2091,105 +2091,28 @@ public final class Document {
         return nome.Para.paFirstText(boxes, boxKids, nodes, box);
     }
 
-    // `Round`'s out-of-flow rows (P3.16), one per fixed and per absolute box, and
-    // `posn`; the Go host's `positionedRows` has the rest.
-    // One inset as `Round` wants it: `poAuto` for `auto` and for a percentage.
-    private int inset(int el, String prop) {
-        used();
-        return nome.Usedlen.ulSize(utText, utRows, utLens, el, insetSlot(prop));
-    }
 
-    /// The `nome.usedlen` length slot a physical inset property reads
-    /// (D1040): `top`/`right`/`bottom`/`left`, the table's own order.
-    private static int insetSlot(String prop) {
-        switch (prop) {
-            case "top": return nome.Usedlen.ulTop();
-            case "right": return nome.Usedlen.ulRight();
-            case "bottom": return nome.Usedlen.ulBottom();
-            default: return nome.Usedlen.ulLeft();
+
+
+
+    /** {@code nome.layoutfill}'s {@code wmd} arena (SPEC 5.6): each node's
+     * writing mode and direction as the cascade folded with them (D561). */
+    private nome.Port.Cells wmTable() {
+        nome.Port.Cells wmd = nome.Port.newCells();
+        for (int el = 0; el < nome.Dom.nodeCount(nodes); el++) {
+            nome.Port.cellsPush(wmd, wmOfEl.containsKey(el) ? wmOfEl.get(el) : 0);
+            nome.Port.cellsPush(wmd, dirOfEl.containsKey(el) ? dirOfEl.get(el) : 0);
         }
+        return wmd;
     }
 
+    /** {@code nome.round}'s positioned arenas: {@code loPositionedRows} (HK.2). */
     void positionedRows(nome.Port.Cells fixed, nome.Port.Cells abs,
                         nome.Port.Cells posn, nome.Port.Cells rel,
                         nome.Port.Cells relpct) {
-        int n = nome.Boxtree.bxCount(boxes);
-        nome.Port.cellsDrop(fixed, 0);
-        nome.Port.cellsDrop(abs, 0);
-        nome.Port.cellsDrop(posn, 0);
-        nome.Port.cellsDrop(rel, 0);
-        nome.Port.cellsDrop(relpct, 0);
-        for (int b = 0; b < n; b++) {
-            int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
-            String pos = el >= 0 ? value(el, "position").trim() : "";
-            boolean positioned = pos.equals("relative") || pos.equals("absolute")
-                || pos.equals("fixed") || pos.equals("sticky");
-            nome.Port.cellsPush(posn, positioned ? 1 : 0);
-            // AND THE §9.4.3 SHIFT (D940); the Go host's comment has the rest.
-            int dx = 0, dy = 0, stops = 0;
-            if (pos.equals("relative")) {
-                int flip = (dirOfEl.containsKey(el) ? dirOfEl.get(el) : 0) == nome.Wm.wmRtl() ? 1 : 0;
-                dx = nome.Round.rdRelOffset(inset(el, "left"), inset(el, "right"), flip);
-                dy = nome.Round.rdRelOffset(inset(el, "top"), inset(el, "bottom"), 0);
-                // AND THE PERCENTAGES (D966); the Go host's comment has the rest.
-                nome.Port.cellsPush(relpct, flip);
-                for (String side : new String[] {"left", "right", "top", "bottom"}) {
-                    nome.Port.cellsPush(relpct, inset(el, side));
-                }
-                used();
-                for (String side : new String[] {"left", "right", "top", "bottom"}) {
-                    nome.Port.cellsPush(relpct,
-                        nome.Usedlen.ulPctOf(utText, utRows, el, insetSlot(side)));
-                }
-            } else {
-                nome.Port.cellsPush(relpct, 0);
-                for (int k = 0; k < 4; k++) {
-                    nome.Port.cellsPush(relpct, nome.Positioned.poAuto());
-                }
-                for (int k = 0; k < 4; k++) {
-                    nome.Port.cellsPush(relpct, nome.Sizing.szAuto());
-                }
-            }
-            if (pos.equals("fixed")) {
-                stops = 1;
-            }
-            nome.Port.cellsPush(rel, dx);
-            nome.Port.cellsPush(rel, dy);
-            nome.Port.cellsPush(rel, stops);
-            if (!pos.equals("absolute") && !pos.equals("fixed")) {
-                continue;
-            }
-            nome.Port.Cells into = pos.equals("absolute") ? abs : fixed;
-            int mode = wmOfEl.containsKey(el) ? wmOfEl.get(el) : 0;
-            // PHYSICAL, NOT THE BOX'S OWN DIRECTION (found at D1009):
-            // `left`/`right`/`top`/`bottom` are physical CSS properties, and
-            // `rd-fx-one`'s ladder expects these four cells physical always
-            // -- only the over-constrained/auto resolution is direction-
-            // aware, and that reads the CONTAINING BLOCK's direction
-            // (`rd-fx-dir`, D997), not this box's own. `wmLtr()` here picks
-            // the direction-invariant column of the physical table; the
-            // block-start/-end pair never varies by direction in that
-            // table, so this is a no-op for them.
-            nome.Port.cellsPush(into, b);
-            java.util.List<String> props = new java.util.ArrayList<>();
-            for (int term : new int[] {nome.Wm.lgInlineStart(), nome.Wm.lgInlineEnd(),
-                    nome.Wm.lgBlockStart(), nome.Wm.lgBlockEnd()}) {
-                String prop = sideName(nome.Wm.wmPhysical(term, mode, nome.Wm.wmLtr()));
-                props.add(prop);
-                nome.Port.cellsPush(into, inset(el, prop));
-            }
-            nome.Port.cellsPush(into, 0);
-            nome.Port.cellsPush(into, 0);
-            // AND EACH INSET'S PERCENTAGE (D943).
-            used();
-            for (String prop : props) {
-                nome.Port.cellsPush(into,
-                    nome.Usedlen.ulPctOf(utText, utRows, el, insetSlot(prop)));
-            }
-            // AND `rd-fx-dir` (P3.16 RTL): a default `rdStatics` overwrites
-            // from the box's own parent once there is a fragment to read.
-            nome.Port.cellsPush(into, nome.Wm.wmLtr());
-        }
+        used();
+        nome.Layoutfill.loPositionedRows(boxes, utText, utRows, utLens, wmTable(), fixed,
+            abs, posn, rel, relpct);
     }
 
     // Where a `#name` link lands (D957); the Go host's `placementOfID`.
@@ -2285,12 +2208,7 @@ public final class Document {
             outer, row, cfg.rootFontSize, model) == 1;
     }
 
-    private static String sideName(int px) {
-        if (px == nome.Wm.pxTop()) return "top";
-        if (px == nome.Wm.pxRight()) return "right";
-        if (px == nome.Wm.pxBottom()) return "bottom";
-        return "left";
-    }
+
 
     private int lengthLu(String text) {
         return lengthWith(lengthContext(), text);

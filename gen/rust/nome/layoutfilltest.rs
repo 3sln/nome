@@ -2,6 +2,7 @@
 // source: nome.layoutfilltest
 
 use crate::nome::blocklayout::*;
+use crate::nome::boxtree::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::flexcross::*;
@@ -9,8 +10,10 @@ use crate::nome::flexmain::*;
 use crate::nome::layoutfill::*;
 use crate::nome::multicol::*;
 use crate::nome::pagecol::*;
+use crate::nome::positioned::*;
 use crate::nome::sizing::*;
 use crate::nome::usedtext::*;
+use crate::nome::wm::*;
 
 pub(crate) fn blank(mut rows: &mut crate::port::Cells, n: i32) -> i32 {
     let mut i: i32 = 0;
@@ -139,4 +142,53 @@ fn test_grid_columns() {
     crate::port::assert_eq(crate::port::cells_at(out, 1), 2, "two of them");
     crate::port::assert_eq(crate::port::cells_at(out, 10), -1000000, "then the implicit rows, the blank template rows skipped");
     crate::port::assert_eq(crate::port::cells_at(out, 11), 1, "one of them");
+}
+#[test]
+fn test_positioned_rows() {
+    let txt: &[u8] = &crate::port::text_blob("relativeABSOLUTEfixed")[..];
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wmd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fixed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let abs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let posn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let relpct: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    blank(rows, 3);
+    put(rows, 0, us_position(), 0, 8);
+    put(rows, 1, us_position(), 8, 8);
+    put(rows, 2, us_position(), 16, 5);
+    crate::port::cells_push(wmd, 0);
+    crate::port::cells_push(wmd, wm_rtl());
+    crate::port::cells_push(wmd, 0);
+    crate::port::cells_push(wmd, 0);
+    let mut b: i32 = 0;
+    while b < 4 {
+        let mut f: i32 = 0;
+        if b < 3 {
+            crate::port::cells_push(boxes, b);
+        } else {
+            crate::port::cells_push(boxes, -1);
+        }
+        f = 1;
+        while f < box_stride() {
+            crate::port::cells_push(boxes, 0);
+            f += 1;
+        }
+        b += 1;
+    }
+    crate::port::assert_eq(lo_positioned_rows(boxes, txt, rows, lens, wmd, fixed, abs, posn, rel, relpct), 4, "four boxes");
+    crate::port::assert_eq(crate::port::cells_at(posn, 0), 1, "relative is positioned");
+    crate::port::assert_eq(crate::port::cells_at(posn, 1), 1, "and ABSOLUTE folds");
+    crate::port::assert_eq(crate::port::cells_at(posn, 3), 0, "an anonymous box is not");
+    crate::port::assert_eq(crate::port::cells_at(relpct, 0), 1, "a right-to-left relative box flips");
+    crate::port::assert_eq(crate::port::cells_at(relpct, 1), po_auto(), "its insets are auto");
+    crate::port::assert_eq(crate::port::cells_at(relpct, 9), 0, "box 1 has no flip");
+    crate::port::assert_eq(crate::port::cells_at(rel, 5), 0, "an absolute box does not stop");
+    crate::port::assert_eq(crate::port::cells_at(rel, 8), 1, "a fixed one does");
+    crate::port::assert_eq(crate::port::cells_len(abs), 12, "one absolute row");
+    crate::port::assert_eq(crate::port::cells_at(abs, 0), 1, "box 1's");
+    crate::port::assert_eq(crate::port::cells_at(abs, 11), wm_ltr(), "ending in rd-fx-dir's default");
+    crate::port::assert_eq(crate::port::cells_at(fixed, 0), 2, "and box 2's fixed row");
 }

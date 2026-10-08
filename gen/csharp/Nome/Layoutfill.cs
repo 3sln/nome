@@ -250,4 +250,135 @@ public static class Layoutfill {
         }
         return 0;
     }
+    public static int LoMode(nome.Port.Cells wmd, int el) {
+        // The writing mode the cascade gave node `el`.
+        if (el < 0) {
+            return 0;
+        }
+        if (((el * 2) + 1) >= nome.Port.CellsLen(wmd)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(wmd, el * 2);
+    }
+    public static int LoDir(nome.Port.Cells wmd, int el) {
+        // The direction the cascade gave node `el`.
+        if (el < 0) {
+            return 0;
+        }
+        if (((el * 2) + 1) >= nome.Port.CellsLen(wmd)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(wmd, (el * 2) + 1);
+    }
+    internal static int LoInset(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int px) {
+        // A physical inset, `px` being `nome.wm`'s side: a length, or
+        // `po-auto` (`ul-size`'s `sz-auto`, the same sentinel) for `auto`
+        // and a percentage, which layout resolves.
+        return Usedlen.UlSize(t, rows, lens, el, Usedlen.UlTop() + px);
+    }
+    internal static int LoOutRow(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells wmd, int b, int el, nome.Port.Cells into) {
+        // One out-of-flow box's row: the box, its four insets in the
+        // inline-start, inline-end, block-start, block-end order of its
+        // OWN writing mode but PHYSICAL (found at D1009: `left`/`right`
+        // are physical properties, and `po-inline` expects them so -- the
+        // `wm-ltr` picks the direction-invariant column), two noughts, the
+        // four insets' percentages (D943), and `rd-fx-dir`'s default.
+        int mode = LoMode(wmd, el);
+        int s0 = Wm.WmPhysical(Wm.LgInlineStart(), mode, Wm.WmLtr());
+        int s1 = Wm.WmPhysical(Wm.LgInlineEnd(), mode, Wm.WmLtr());
+        int s2 = Wm.WmPhysical(Wm.LgBlockStart(), mode, Wm.WmLtr());
+        int s3 = Wm.WmPhysical(Wm.LgBlockEnd(), mode, Wm.WmLtr());
+        nome.Port.CellsPush(into, b);
+        nome.Port.CellsPush(into, LoInset(t, rows, lens, el, s0));
+        nome.Port.CellsPush(into, LoInset(t, rows, lens, el, s1));
+        nome.Port.CellsPush(into, LoInset(t, rows, lens, el, s2));
+        nome.Port.CellsPush(into, LoInset(t, rows, lens, el, s3));
+        nome.Port.CellsPush(into, 0);
+        nome.Port.CellsPush(into, 0);
+        nome.Port.CellsPush(into, Usedlen.UlPctOf(t, rows, el, Usedlen.UlTop() + s0));
+        nome.Port.CellsPush(into, Usedlen.UlPctOf(t, rows, el, Usedlen.UlTop() + s1));
+        nome.Port.CellsPush(into, Usedlen.UlPctOf(t, rows, el, Usedlen.UlTop() + s2));
+        nome.Port.CellsPush(into, Usedlen.UlPctOf(t, rows, el, Usedlen.UlTop() + s3));
+        nome.Port.CellsPush(into, Wm.WmLtr());
+        return 0;
+    }
+    public static int LoPositionedRows(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells @fixed, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells rel, nome.Port.Cells relpct) {
+        // `nome.round`'s positioned arenas, from each box's `position`:
+        // `posn` one cell a box (1 for any of the four positioned
+        // schemes); `rel` three a box, a relative box's offset (§9.4.3,
+        // `rd-rel-offset`, the over-constrained case the box's own
+        // direction) and whether it is fixed; `relpct` nine a box, the
+        // flip, the four lengths and the four percentages `rd-rel-percent`
+        // reads (D966); and a row in `abs` or `fixed` for each out-of-flow
+        // box. Every host's `positionedRows`.
+        nome.Port.CellsDrop(@fixed, 0);
+        nome.Port.CellsDrop(abs, 0);
+        nome.Port.CellsDrop(posn, 0);
+        nome.Port.CellsDrop(rel, 0);
+        nome.Port.CellsDrop(relpct, 0);
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int w = -1;
+            int dx = 0;
+            int dy = 0;
+            int stops = 0;
+            if (el >= 0) {
+                w = Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned());
+            }
+            if (w >= 0) {
+                nome.Port.CellsPush(posn, 1);
+            } else {
+                nome.Port.CellsPush(posn, 0);
+            }
+            if (w == 0) {
+                int flip = 0;
+                int il = LoInset(t, rows, lens, el, Wm.PxLeft());
+                int ir = LoInset(t, rows, lens, el, Wm.PxRight());
+                int it = LoInset(t, rows, lens, el, Wm.PxTop());
+                int ib = LoInset(t, rows, lens, el, Wm.PxBottom());
+                if (LoDir(wmd, el) == Wm.WmRtl()) {
+                    flip = 1;
+                }
+                dx = Round.RdRelOffset(il, ir, flip);
+                dy = Round.RdRelOffset(it, ib, 0);
+                nome.Port.CellsPush(relpct, flip);
+                nome.Port.CellsPush(relpct, il);
+                nome.Port.CellsPush(relpct, ir);
+                nome.Port.CellsPush(relpct, it);
+                nome.Port.CellsPush(relpct, ib);
+                nome.Port.CellsPush(relpct, Usedlen.UlPctOf(t, rows, el, Usedlen.UlTop() + Wm.PxLeft()));
+                nome.Port.CellsPush(relpct, Usedlen.UlPctOf(t, rows, el, Usedlen.UlTop() + Wm.PxRight()));
+                nome.Port.CellsPush(relpct, Usedlen.UlPctOf(t, rows, el, Usedlen.UlTop() + Wm.PxTop()));
+                nome.Port.CellsPush(relpct, Usedlen.UlPctOf(t, rows, el, Usedlen.UlTop() + Wm.PxBottom()));
+            } else {
+                int k = 0;
+                nome.Port.CellsPush(relpct, 0);
+                while (k < 4) {
+                    nome.Port.CellsPush(relpct, Positioned.PoAuto());
+                    k += 1;
+                }
+                k = 0;
+                while (k < 4) {
+                    nome.Port.CellsPush(relpct, Sizing.SzAuto());
+                    k += 1;
+                }
+            }
+            if (w == 2) {
+                stops = 1;
+            }
+            nome.Port.CellsPush(rel, dx);
+            nome.Port.CellsPush(rel, dy);
+            nome.Port.CellsPush(rel, stops);
+            if (w == 1) {
+                LoOutRow(t, rows, lens, wmd, b, el, abs);
+            }
+            if (w == 2) {
+                LoOutRow(t, rows, lens, wmd, b, el, @fixed);
+            }
+            b += 1;
+        }
+        return n;
+    }
 }

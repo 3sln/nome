@@ -65,7 +65,6 @@ import (
 	"nome/propname"
 	"nome/registry"
 	"nome/resources"
-	"nome/positioned"
 	"nome/pagectx"
 	"nome/round"
 	"nome/selectors"
@@ -3832,132 +3831,28 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 	return n
 }
 
-// positionedRows fills `round`'s out-of-flow rows (P3.16): one `rd-fx-*` row a
-// box for `position: fixed` and one for `absolute`, and `posn`, a cell a box
-// saying whether it is positioned at all, which is what `po-container` walks to
-// find an absolute box's containing block. The four insets are the box's own
-// LOGICAL sides, `po-auto` where the cascade said `auto` -- and where it said a
-// percentage, which is the containing block's and not resolved here yet. The
-// static position is left nought: `rd-statics` reads it out of the finished
-// flow (D942).
-//
-// AND `rel`, `rd-rel-*`'s three cells a box (D940): a relatively positioned
-// box's §9.4.3 shift, physical because the properties are, and a fixed box's
-// STOP, since an ancestor's shift does not move a box whose containing block
-// is the page.
+// wmTable is `nome.layoutfill`'s `wmd` arena (SPEC §5.6): each node's
+// writing mode and direction as the cascade folded with them (D561).
+func (d *Document) wmTable() *port.Cells {
+	wmd := port.NewCells()
+	for el := int32(0); el < dom.NodeCount(d.Nodes); el++ {
+		port.CellsPush(wmd, d.wmOf[el])
+		port.CellsPush(wmd, d.dirOf[el])
+	}
+	return wmd
+}
+
+// positionedRows fills `nome.round`'s positioned arenas: `lo-positioned-rows`
+// (HK.2).
 func (d *Document) positionedRows(fixed, abs, posn, rel, relpct *port.Cells) {
-	n := boxtree.BxCount(d.boxes)
-	port.CellsDrop(fixed, 0)
-	port.CellsDrop(abs, 0)
-	port.CellsDrop(posn, 0)
-	port.CellsDrop(rel, 0)
-	port.CellsDrop(relpct, 0)
 	t, r, _, l := d.lens()
-	inset := func(el int32, prop string) int32 {
-		return usedlen.UlSize(t, r, l, el, insetSlot(prop))
-	}
-	for b := int32(0); b < n; b++ {
-		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		pos := ""
-		if el >= 0 {
-			pos = strings.TrimSpace(d.Value(el, "position"))
-		}
-		switch pos {
-		case "relative", "absolute", "fixed", "sticky":
-			port.CellsPush(posn, 1)
-		default:
-			port.CellsPush(posn, 0)
-		}
-		dx, dy, stops := int32(0), int32(0), int32(0)
-		if pos == "relative" {
-			// THE OVER-CONSTRAINED CASE IS THE CONTAINING BLOCK'S DIRECTION,
-			// taken here as the box's own: it inherits, so the two differ only
-			// where an author set `direction` on the box itself.
-			flip := int32(0)
-			if d.dirOf[el] == wm.WmRtl() {
-				flip = 1
-			}
-			dx = round.RdRelOffset(inset(el, "left"), inset(el, "right"), flip)
-			dy = round.RdRelOffset(inset(el, "top"), inset(el, "bottom"), 0)
-			// AND THE PERCENTAGES (D966), which only layout can resolve: the
-			// row `rd-rel-percent` reads, the flip, the four lengths and the
-			// four percentages.
-			port.CellsPush(relpct, flip)
-			for _, side := range []string{"left", "right", "top", "bottom"} {
-				port.CellsPush(relpct, inset(el, side))
-			}
-			for _, side := range []string{"left", "right", "top", "bottom"} {
-				port.CellsPush(relpct, usedlen.UlPctOf(t, r, el, insetSlot(side)))
-			}
-		} else {
-			port.CellsPush(relpct, 0)
-			for k := 0; k < 4; k++ {
-				port.CellsPush(relpct, positioned.PoAuto())
-			}
-			for k := 0; k < 4; k++ {
-				port.CellsPush(relpct, sizing.SzAuto())
-			}
-		}
-		if pos == "fixed" {
-			stops = 1
-		}
-		port.CellsPush(rel, dx)
-		port.CellsPush(rel, dy)
-		port.CellsPush(rel, stops)
-		into := fixed
-		if pos == "absolute" {
-			into = abs
-		} else if pos != "fixed" {
-			continue
-		}
-		mode := d.wmOf[el]
-		// PHYSICAL, NOT THE BOX'S OWN DIRECTION (found at D1009): `left`/
-		// `right`/`top`/`bottom` are physical CSS properties, and
-		// `rd-fx-one`'s ladder (`nome.positioned`'s `po-inline`) expects
-		// these four cells physical always -- only the over-constrained/
-		// auto resolution is direction-aware, and that reads the
-		// CONTAINING BLOCK's direction (`rd-fx-dir`, D997), not this
-		// box's own. `WmLtr()` here is not "assume ltr": it picks the
-		// direction-INVARIANT column of the physical table, which for
-		// the inline axis is the same column CSS literally names `left`
-		// (or the vertical-mode equivalent) -- block-start/-end never
-		// vary by direction in the table, so this is a no-op for them.
-		port.CellsPush(into, b)
-		var props []string
-		for _, term := range []int32{wm.LgInlineStart(), wm.LgInlineEnd(),
-			wm.LgBlockStart(), wm.LgBlockEnd()} {
-			prop := sideName(wm.WmPhysical(term, mode, wm.WmLtr()))
-			props = append(props, prop)
-			port.CellsPush(into, inset(el, prop))
-		}
-		port.CellsPush(into, 0)
-		port.CellsPush(into, 0)
-		// AND EACH INSET'S PERCENTAGE (D943), which `round` resolves against
-		// the containing block: `sz-pct-of` is `sz-auto` for anything else.
-		for _, prop := range props {
-			port.CellsPush(into, usedlen.UlPctOf(t, r, el, insetSlot(prop)))
-		}
-		// AND `rd-fx-dir` (P3.16 RTL): a default `RdStatics` overwrites from
-		// the box's own parent once there is a fragment to read.
-		port.CellsPush(into, wm.WmLtr())
-	}
+	layoutfill.LoPositionedRows(d.boxes, t, r, l, d.wmTable(), fixed, abs, posn,
+		rel, relpct)
 }
 
 
 
-// insetSlot is the `usedlen` length slot a physical inset property reads
-// (D1040): `top`/`right`/`bottom`/`left`, the table's own order.
-func insetSlot(prop string) int32 {
-	switch prop {
-	case "top":
-		return usedlen.UlTop()
-	case "right":
-		return usedlen.UlRight()
-	case "bottom":
-		return usedlen.UlBottom()
-	}
-	return usedlen.UlLeft()
-}
+
 
 // inlineBlockMetrics lays an inline-block out once everything inside it has its
 // lines (D944), and writes what the line it sits on needs into its metrics row:
@@ -5083,18 +4978,7 @@ func (d *Document) pushStrokes(strokes *port.Cells, dec decorator, face []byte,
 	}
 }
 
-// sideName is the physical side `wm-physical` answered, as CSS spells it.
-func sideName(px int32) string {
-	switch px {
-	case wm.PxTop():
-		return "top"
-	case wm.PxRight():
-		return "right"
-	case wm.PxBottom():
-		return "bottom"
-	}
-	return "left"
-}
+
 
 // lengthLu turns one computed length into LayoutUnits, or 0.
 //

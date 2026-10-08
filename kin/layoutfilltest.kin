@@ -10,7 +10,7 @@
 (ns nome.layoutfilltest
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
-            [nome.port :refer [cells-at cells-push cells-set]]
+            [nome.port :refer [cells-at cells-push cells-set cells-len]]
             [nome.usedtext :refer [ut-slot-count ut-stride us-flex-grow
                                    us-flex-shrink us-flex-basis
                                    us-flex-direction us-justify-content
@@ -18,11 +18,13 @@
                                    us-column-count us-column-fill
                                    us-column-gap us-column-width
                                    us-grid-template-columns
-                                   us-grid-auto-rows]]
+                                   us-grid-auto-rows us-position]]
             [nome.boxtree :refer [box-stride]]
             [nome.dom :refer [node-stride nk-element]]
             [nome.layoutfill :refer [lo-flex-cells lo-multicol-cells
-                                     lo-grid-columns]]
+                                     lo-grid-columns lo-positioned-rows]]
+            [nome.positioned :refer [po-auto]]
+            [nome.wm :refer [wm-rtl wm-ltr]]
             [nome.blocklayout :refer [bm-push bm-at bm-flex-grow
                                       bm-flex-shrink bm-flex-basis
                                       bm-basis-pct bm-flex-dir bm-justify
@@ -164,3 +166,49 @@
     (assert-eq (cells-at out 10) -1000000
                "then the implicit rows, the blank template rows skipped")
     (assert-eq (cells-at out 11) 1 "one of them")))
+
+;; THE POSITIONED TABLE, over `relativeABSOLUTEfixed`: node 0 relative and
+;; right-to-left, node 1 absolute (folded), node 2 fixed; boxes 0, 1 and 2
+;; are theirs and box 3 is anonymous.
+(deftest test-positioned-rows
+  (let [^Blob txt (text-blob "relativeABSOLUTEfixed")
+        ^Cells rows (new-cells)
+        ^Cells lens (new-cells)
+        ^Cells wmd (new-cells)
+        ^Cells boxes (new-cells)
+        ^Cells fixed (new-cells)
+        ^Cells abs (new-cells)
+        ^Cells posn (new-cells)
+        ^Cells rel (new-cells)
+        ^Cells relpct (new-cells)]
+    (blank rows 3)
+    (put rows 0 (us-position) 0 8)
+    (put rows 1 (us-position) 8 8)
+    (put rows 2 (us-position) 16 5)
+    (cells-push wmd 0) (cells-push wmd (wm-rtl))
+    (cells-push wmd 0) (cells-push wmd 0)
+    (let [^:mut ^I32 b 0]
+      (while (< b 4)
+        (do (let [^:mut ^I32 f 0]
+              (if (< b 3)
+                (cells-push boxes b)
+                (cells-push boxes -1))
+              (set f 1)
+              (while (< f (box-stride))
+                (do (cells-push boxes 0)
+                    (set f (+ f 1)))))
+            (set b (+ b 1)))))
+    (assert-eq (lo-positioned-rows boxes txt rows lens wmd fixed abs posn rel
+                                   relpct) 4 "four boxes")
+    (assert-eq (cells-at posn 0) 1 "relative is positioned")
+    (assert-eq (cells-at posn 1) 1 "and ABSOLUTE folds")
+    (assert-eq (cells-at posn 3) 0 "an anonymous box is not")
+    (assert-eq (cells-at relpct 0) 1 "a right-to-left relative box flips")
+    (assert-eq (cells-at relpct 1) (po-auto) "its insets are auto")
+    (assert-eq (cells-at relpct 9) 0 "box 1 has no flip")
+    (assert-eq (cells-at rel 5) 0 "an absolute box does not stop")
+    (assert-eq (cells-at rel 8) 1 "a fixed one does")
+    (assert-eq (cells-len abs) 12 "one absolute row")
+    (assert-eq (cells-at abs 0) 1 "box 1's")
+    (assert-eq (cells-at abs 11) (wm-ltr) "ending in rd-fx-dir's default")
+    (assert-eq (cells-at fixed 0) 2 "and box 2's fixed row")))

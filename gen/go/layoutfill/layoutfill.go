@@ -16,9 +16,12 @@ import (
 	"nome/multicol"
 	"nome/pagecol"
 	"nome/port"
+	"nome/positioned"
+	"nome/round"
 	"nome/sizing"
 	"nome/usedlen"
 	"nome/usedtext"
+	"nome/wm"
 )
 
 func loWord(t []byte, rows *port.Cells, el int32, slot int32) int32 {
@@ -273,4 +276,140 @@ func LoGridColumns(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Ce
 		b += 1
 	}
 	return 0
+}
+
+func LoMode(wmd *port.Cells, el int32) int32 {
+	// The writing mode the cascade gave node `el`.
+	if el < 0 {
+		return 0
+	}
+	if ((el * 2) + 1) >= port.CellsLen(wmd) {
+		return 0
+	}
+	return port.CellsAt(wmd, el*2)
+}
+
+func LoDir(wmd *port.Cells, el int32) int32 {
+	// The direction the cascade gave node `el`.
+	if el < 0 {
+		return 0
+	}
+	if ((el * 2) + 1) >= port.CellsLen(wmd) {
+		return 0
+	}
+	return port.CellsAt(wmd, (el*2)+1)
+}
+
+func loInset(t []byte, rows *port.Cells, lens *port.Cells, el int32, px int32) int32 {
+	// A physical inset, `px` being `nome.wm`'s side: a length, or
+	// `po-auto` (`ul-size`'s `sz-auto`, the same sentinel) for `auto`
+	// and a percentage, which layout resolves.
+	return usedlen.UlSize(t, rows, lens, el, usedlen.UlTop()+px)
+}
+
+func loOutRow(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, b int32, el int32, into *port.Cells) int32 {
+	// One out-of-flow box's row: the box, its four insets in the
+	// inline-start, inline-end, block-start, block-end order of its
+	// OWN writing mode but PHYSICAL (found at D1009: `left`/`right`
+	// are physical properties, and `po-inline` expects them so -- the
+	// `wm-ltr` picks the direction-invariant column), two noughts, the
+	// four insets' percentages (D943), and `rd-fx-dir`'s default.
+	var mode int32 = LoMode(wmd, el)
+	var s0 int32 = wm.WmPhysical(wm.LgInlineStart(), mode, wm.WmLtr())
+	var s1 int32 = wm.WmPhysical(wm.LgInlineEnd(), mode, wm.WmLtr())
+	var s2 int32 = wm.WmPhysical(wm.LgBlockStart(), mode, wm.WmLtr())
+	var s3 int32 = wm.WmPhysical(wm.LgBlockEnd(), mode, wm.WmLtr())
+	port.CellsPush(into, b)
+	port.CellsPush(into, loInset(t, rows, lens, el, s0))
+	port.CellsPush(into, loInset(t, rows, lens, el, s1))
+	port.CellsPush(into, loInset(t, rows, lens, el, s2))
+	port.CellsPush(into, loInset(t, rows, lens, el, s3))
+	port.CellsPush(into, 0)
+	port.CellsPush(into, 0)
+	port.CellsPush(into, usedlen.UlPctOf(t, rows, el, usedlen.UlTop()+s0))
+	port.CellsPush(into, usedlen.UlPctOf(t, rows, el, usedlen.UlTop()+s1))
+	port.CellsPush(into, usedlen.UlPctOf(t, rows, el, usedlen.UlTop()+s2))
+	port.CellsPush(into, usedlen.UlPctOf(t, rows, el, usedlen.UlTop()+s3))
+	port.CellsPush(into, wm.WmLtr())
+	return 0
+}
+
+func LoPositionedRows(boxes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, fixed *port.Cells, abs *port.Cells, posn *port.Cells, rel *port.Cells, relpct *port.Cells) int32 {
+	// `nome.round`'s positioned arenas, from each box's `position`:
+	// `posn` one cell a box (1 for any of the four positioned
+	// schemes); `rel` three a box, a relative box's offset (§9.4.3,
+	// `rd-rel-offset`, the over-constrained case the box's own
+	// direction) and whether it is fixed; `relpct` nine a box, the
+	// flip, the four lengths and the four percentages `rd-rel-percent`
+	// reads (D966); and a row in `abs` or `fixed` for each out-of-flow
+	// box. Every host's `positionedRows`.
+	port.CellsDrop(fixed, 0)
+	port.CellsDrop(abs, 0)
+	port.CellsDrop(posn, 0)
+	port.CellsDrop(rel, 0)
+	port.CellsDrop(relpct, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var w int32 = -1
+		var dx int32 = 0
+		var dy int32 = 0
+		var stops int32 = 0
+		if el >= 0 {
+			w = usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned())
+		}
+		if w >= 0 {
+			port.CellsPush(posn, 1)
+		} else {
+			port.CellsPush(posn, 0)
+		}
+		if w == 0 {
+			var flip int32 = 0
+			var il int32 = loInset(t, rows, lens, el, wm.PxLeft())
+			var ir int32 = loInset(t, rows, lens, el, wm.PxRight())
+			var it int32 = loInset(t, rows, lens, el, wm.PxTop())
+			var ib int32 = loInset(t, rows, lens, el, wm.PxBottom())
+			if LoDir(wmd, el) == wm.WmRtl() {
+				flip = 1
+			}
+			dx = round.RdRelOffset(il, ir, flip)
+			dy = round.RdRelOffset(it, ib, 0)
+			port.CellsPush(relpct, flip)
+			port.CellsPush(relpct, il)
+			port.CellsPush(relpct, ir)
+			port.CellsPush(relpct, it)
+			port.CellsPush(relpct, ib)
+			port.CellsPush(relpct, usedlen.UlPctOf(t, rows, el, usedlen.UlTop()+wm.PxLeft()))
+			port.CellsPush(relpct, usedlen.UlPctOf(t, rows, el, usedlen.UlTop()+wm.PxRight()))
+			port.CellsPush(relpct, usedlen.UlPctOf(t, rows, el, usedlen.UlTop()+wm.PxTop()))
+			port.CellsPush(relpct, usedlen.UlPctOf(t, rows, el, usedlen.UlTop()+wm.PxBottom()))
+		} else {
+			var k int32 = 0
+			port.CellsPush(relpct, 0)
+			for k < 4 {
+				port.CellsPush(relpct, positioned.PoAuto())
+				k += 1
+			}
+			k = 0
+			for k < 4 {
+				port.CellsPush(relpct, sizing.SzAuto())
+				k += 1
+			}
+		}
+		if w == 2 {
+			stops = 1
+		}
+		port.CellsPush(rel, dx)
+		port.CellsPush(rel, dy)
+		port.CellsPush(rel, stops)
+		if w == 1 {
+			loOutRow(t, rows, lens, wmd, b, el, abs)
+		}
+		if w == 2 {
+			loOutRow(t, rows, lens, wmd, b, el, fixed)
+		}
+		b += 1
+	}
+	return n
 }

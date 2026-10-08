@@ -12,9 +12,12 @@ use crate::nome::gridtemplate::*;
 use crate::nome::kwtable::*;
 use crate::nome::multicol::*;
 use crate::nome::pagecol::*;
+use crate::nome::positioned::*;
+use crate::nome::round::*;
 use crate::nome::sizing::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
+use crate::nome::wm::*;
 
 pub(crate) fn lo_word(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // Which `kwt-layout-word` a slot's whole answer is -- 0 `auto`,
@@ -260,4 +263,135 @@ pub fn lo_grid_columns(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crat
         b += 1;
     }
     return 0;
+}
+pub fn lo_mode(wmd: &mut crate::port::Cells, el: i32) -> i32 {
+    // The writing mode the cascade gave node `el`.
+    if el < 0 {
+        return 0;
+    }
+    if ((el * 2) + 1) >= crate::port::cells_len(wmd) {
+        return 0;
+    }
+    return crate::port::cells_at(wmd, el * 2);
+}
+pub fn lo_dir(wmd: &mut crate::port::Cells, el: i32) -> i32 {
+    // The direction the cascade gave node `el`.
+    if el < 0 {
+        return 0;
+    }
+    if ((el * 2) + 1) >= crate::port::cells_len(wmd) {
+        return 0;
+    }
+    return crate::port::cells_at(wmd, (el * 2) + 1);
+}
+pub(crate) fn lo_inset(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, px: i32) -> i32 {
+    // A physical inset, `px` being `nome.wm`'s side: a length, or
+    // `po-auto` (`ul-size`'s `sz-auto`, the same sentinel) for `auto`
+    // and a percentage, which layout resolves.
+    return ul_size(t, rows, lens, el, ul_top() + px);
+}
+pub(crate) fn lo_out_row(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, b: i32, el: i32, mut into: &mut crate::port::Cells) -> i32 {
+    // One out-of-flow box's row: the box, its four insets in the
+    // inline-start, inline-end, block-start, block-end order of its
+    // OWN writing mode but PHYSICAL (found at D1009: `left`/`right`
+    // are physical properties, and `po-inline` expects them so -- the
+    // `wm-ltr` picks the direction-invariant column), two noughts, the
+    // four insets' percentages (D943), and `rd-fx-dir`'s default.
+    let mode: i32 = lo_mode(wmd, el);
+    let s0: i32 = wm_physical(lg_inline_start(), mode, wm_ltr());
+    let s1: i32 = wm_physical(lg_inline_end(), mode, wm_ltr());
+    let s2: i32 = wm_physical(lg_block_start(), mode, wm_ltr());
+    let s3: i32 = wm_physical(lg_block_end(), mode, wm_ltr());
+    crate::port::cells_push(into, b);
+    crate::port::cells_push(into, lo_inset(t, rows, lens, el, s0));
+    crate::port::cells_push(into, lo_inset(t, rows, lens, el, s1));
+    crate::port::cells_push(into, lo_inset(t, rows, lens, el, s2));
+    crate::port::cells_push(into, lo_inset(t, rows, lens, el, s3));
+    crate::port::cells_push(into, 0);
+    crate::port::cells_push(into, 0);
+    crate::port::cells_push(into, ul_pct_of(t, rows, el, ul_top() + s0));
+    crate::port::cells_push(into, ul_pct_of(t, rows, el, ul_top() + s1));
+    crate::port::cells_push(into, ul_pct_of(t, rows, el, ul_top() + s2));
+    crate::port::cells_push(into, ul_pct_of(t, rows, el, ul_top() + s3));
+    crate::port::cells_push(into, wm_ltr());
+    return 0;
+}
+pub fn lo_positioned_rows(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut fixed: &mut crate::port::Cells, mut abs: &mut crate::port::Cells, mut posn: &mut crate::port::Cells, mut rel: &mut crate::port::Cells, mut relpct: &mut crate::port::Cells) -> i32 {
+    // `nome.round`'s positioned arenas, from each box's `position`:
+    // `posn` one cell a box (1 for any of the four positioned
+    // schemes); `rel` three a box, a relative box's offset (§9.4.3,
+    // `rd-rel-offset`, the over-constrained case the box's own
+    // direction) and whether it is fixed; `relpct` nine a box, the
+    // flip, the four lengths and the four percentages `rd-rel-percent`
+    // reads (D966); and a row in `abs` or `fixed` for each out-of-flow
+    // box. Every host's `positionedRows`.
+    crate::port::cells_drop(fixed, 0);
+    crate::port::cells_drop(abs, 0);
+    crate::port::cells_drop(posn, 0);
+    crate::port::cells_drop(rel, 0);
+    crate::port::cells_drop(relpct, 0);
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    while b < n {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        let mut w: i32 = -1;
+        let mut dx: i32 = 0;
+        let mut dy: i32 = 0;
+        let mut stops: i32 = 0;
+        if el >= 0 {
+            w = ut_word(t, rows, el, us_position(), kwt_positioned());
+        }
+        if w >= 0 {
+            crate::port::cells_push(posn, 1);
+        } else {
+            crate::port::cells_push(posn, 0);
+        }
+        if w == 0 {
+            let mut flip: i32 = 0;
+            let il: i32 = lo_inset(t, rows, lens, el, px_left());
+            let ir: i32 = lo_inset(t, rows, lens, el, px_right());
+            let it: i32 = lo_inset(t, rows, lens, el, px_top());
+            let ib: i32 = lo_inset(t, rows, lens, el, px_bottom());
+            if lo_dir(wmd, el) == wm_rtl() {
+                flip = 1;
+            }
+            dx = rd_rel_offset(il, ir, flip);
+            dy = rd_rel_offset(it, ib, 0);
+            crate::port::cells_push(relpct, flip);
+            crate::port::cells_push(relpct, il);
+            crate::port::cells_push(relpct, ir);
+            crate::port::cells_push(relpct, it);
+            crate::port::cells_push(relpct, ib);
+            crate::port::cells_push(relpct, ul_pct_of(t, rows, el, ul_top() + px_left()));
+            crate::port::cells_push(relpct, ul_pct_of(t, rows, el, ul_top() + px_right()));
+            crate::port::cells_push(relpct, ul_pct_of(t, rows, el, ul_top() + px_top()));
+            crate::port::cells_push(relpct, ul_pct_of(t, rows, el, ul_top() + px_bottom()));
+        } else {
+            let mut k: i32 = 0;
+            crate::port::cells_push(relpct, 0);
+            while k < 4 {
+                crate::port::cells_push(relpct, po_auto());
+                k += 1;
+            }
+            k = 0;
+            while k < 4 {
+                crate::port::cells_push(relpct, sz_auto());
+                k += 1;
+            }
+        }
+        if w == 2 {
+            stops = 1;
+        }
+        crate::port::cells_push(rel, dx);
+        crate::port::cells_push(rel, dy);
+        crate::port::cells_push(rel, stops);
+        if w == 1 {
+            lo_out_row(t, rows, lens, wmd, b, el, abs);
+        }
+        if w == 2 {
+            lo_out_row(t, rows, lens, wmd, b, el, fixed);
+        }
+        b += 1;
+    }
+    return n;
 }

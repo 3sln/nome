@@ -133,4 +133,53 @@ public static class Layoutfilltest {
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 10), -1000000, "then the implicit rows, the blank template rows skipped");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 11), 1, "one of them");
     }
+    [Xunit.Fact]
+    public static void TestPositionedRows() {
+        byte[] txt = nome.Port.TextBlob("relativeABSOLUTEfixed");
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells lens = nome.Port.NewCells();
+        nome.Port.Cells wmd = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells @fixed = nome.Port.NewCells();
+        nome.Port.Cells abs = nome.Port.NewCells();
+        nome.Port.Cells posn = nome.Port.NewCells();
+        nome.Port.Cells rel = nome.Port.NewCells();
+        nome.Port.Cells relpct = nome.Port.NewCells();
+        Blank(rows, 3);
+        Put(rows, 0, Usedtext.UsPosition(), 0, 8);
+        Put(rows, 1, Usedtext.UsPosition(), 8, 8);
+        Put(rows, 2, Usedtext.UsPosition(), 16, 5);
+        nome.Port.CellsPush(wmd, 0);
+        nome.Port.CellsPush(wmd, Wm.WmRtl());
+        nome.Port.CellsPush(wmd, 0);
+        nome.Port.CellsPush(wmd, 0);
+        int b = 0;
+        while (b < 4) {
+            int f = 0;
+            if (b < 3) {
+                nome.Port.CellsPush(boxes, b);
+            } else {
+                nome.Port.CellsPush(boxes, -1);
+            }
+            f = 1;
+            while (f < Boxtree.BoxStride()) {
+                nome.Port.CellsPush(boxes, 0);
+                f += 1;
+            }
+            b += 1;
+        }
+        nome.Port.AssertEq(Layoutfill.LoPositionedRows(boxes, txt, rows, lens, wmd, @fixed, abs, posn, rel, relpct), 4, "four boxes");
+        nome.Port.AssertEq(nome.Port.CellsAt(posn, 0), 1, "relative is positioned");
+        nome.Port.AssertEq(nome.Port.CellsAt(posn, 1), 1, "and ABSOLUTE folds");
+        nome.Port.AssertEq(nome.Port.CellsAt(posn, 3), 0, "an anonymous box is not");
+        nome.Port.AssertEq(nome.Port.CellsAt(relpct, 0), 1, "a right-to-left relative box flips");
+        nome.Port.AssertEq(nome.Port.CellsAt(relpct, 1), Positioned.PoAuto(), "its insets are auto");
+        nome.Port.AssertEq(nome.Port.CellsAt(relpct, 9), 0, "box 1 has no flip");
+        nome.Port.AssertEq(nome.Port.CellsAt(rel, 5), 0, "an absolute box does not stop");
+        nome.Port.AssertEq(nome.Port.CellsAt(rel, 8), 1, "a fixed one does");
+        nome.Port.AssertEq(nome.Port.CellsLen(abs), 12, "one absolute row");
+        nome.Port.AssertEq(nome.Port.CellsAt(abs, 0), 1, "box 1's");
+        nome.Port.AssertEq(nome.Port.CellsAt(abs, 11), Wm.WmLtr(), "ending in rd-fx-dir's default");
+        nome.Port.AssertEq(nome.Port.CellsAt(@fixed, 0), 2, "and box 2's fixed row");
+    }
 }

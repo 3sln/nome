@@ -5,6 +5,7 @@ package layoutfilltest
 
 import (
 	"nome/blocklayout"
+	"nome/boxtree"
 	"nome/display"
 	"nome/dom"
 	"nome/flexcross"
@@ -13,8 +14,10 @@ import (
 	"nome/multicol"
 	"nome/pagecol"
 	"nome/port"
+	"nome/positioned"
 	"nome/sizing"
 	"nome/usedtext"
+	"nome/wm"
 	"testing"
 )
 
@@ -148,4 +151,53 @@ func TestGridColumns(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(out, 1), 2, "two of them")
 	port.AssertEq(t, port.CellsAt(out, 10), -1000000, "then the implicit rows, the blank template rows skipped")
 	port.AssertEq(t, port.CellsAt(out, 11), 1, "one of them")
+}
+
+func TestPositionedRows(t *testing.T) {
+	var txt []byte = port.TextBlob("relativeABSOLUTEfixed")
+	var rows *port.Cells = port.NewCells()
+	var lens *port.Cells = port.NewCells()
+	var wmd *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var fixed *port.Cells = port.NewCells()
+	var abs *port.Cells = port.NewCells()
+	var posn *port.Cells = port.NewCells()
+	var rel *port.Cells = port.NewCells()
+	var relpct *port.Cells = port.NewCells()
+	blank(rows, 3)
+	put(rows, 0, usedtext.UsPosition(), 0, 8)
+	put(rows, 1, usedtext.UsPosition(), 8, 8)
+	put(rows, 2, usedtext.UsPosition(), 16, 5)
+	port.CellsPush(wmd, 0)
+	port.CellsPush(wmd, wm.WmRtl())
+	port.CellsPush(wmd, 0)
+	port.CellsPush(wmd, 0)
+	var b int32 = 0
+	for b < 4 {
+		var f int32 = 0
+		if b < 3 {
+			port.CellsPush(boxes, b)
+		} else {
+			port.CellsPush(boxes, -1)
+		}
+		f = 1
+		for f < boxtree.BoxStride() {
+			port.CellsPush(boxes, 0)
+			f += 1
+		}
+		b += 1
+	}
+	port.AssertEq(t, layoutfill.LoPositionedRows(boxes, txt, rows, lens, wmd, fixed, abs, posn, rel, relpct), 4, "four boxes")
+	port.AssertEq(t, port.CellsAt(posn, 0), 1, "relative is positioned")
+	port.AssertEq(t, port.CellsAt(posn, 1), 1, "and ABSOLUTE folds")
+	port.AssertEq(t, port.CellsAt(posn, 3), 0, "an anonymous box is not")
+	port.AssertEq(t, port.CellsAt(relpct, 0), 1, "a right-to-left relative box flips")
+	port.AssertEq(t, port.CellsAt(relpct, 1), positioned.PoAuto(), "its insets are auto")
+	port.AssertEq(t, port.CellsAt(relpct, 9), 0, "box 1 has no flip")
+	port.AssertEq(t, port.CellsAt(rel, 5), 0, "an absolute box does not stop")
+	port.AssertEq(t, port.CellsAt(rel, 8), 1, "a fixed one does")
+	port.AssertEq(t, port.CellsLen(abs), 12, "one absolute row")
+	port.AssertEq(t, port.CellsAt(abs, 0), 1, "box 1's")
+	port.AssertEq(t, port.CellsAt(abs, 11), wm.WmLtr(), "ending in rd-fx-dir's default")
+	port.AssertEq(t, port.CellsAt(fixed, 0), 2, "and box 2's fixed row")
 }

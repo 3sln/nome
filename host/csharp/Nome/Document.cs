@@ -2859,106 +2859,30 @@ public sealed class Document {
         return nome.Para.PaFirstText(boxes, boxKids, Nodes, box);
     }
 
-    // `Round`'s out-of-flow rows (P3.16), one per fixed and per absolute box, and
-    // `posn`; the Go host's `positionedRows` has the rest.
-    // One inset as `Round` wants it: `PoAuto` for `auto` and for a percentage.
-    private int Inset(int el, string prop) {
-        Used();
-        return nome.Usedlen.UlSize(utText, utRows, utLens, el, InsetSlot(prop));
-    }
 
-    /// <summary>The `nome.usedlen` length slot a physical inset property
-    /// reads (D1040): `top`/`right`/`bottom`/`left`, the table's own
-    /// order.</summary>
-    private static int InsetSlot(string prop) {
-        switch (prop) {
-            case "top": return nome.Usedlen.UlTop();
-            case "right": return nome.Usedlen.UlRight();
-            case "bottom": return nome.Usedlen.UlBottom();
-            default: return nome.Usedlen.UlLeft();
+
+
+
+    /// <summary>`nome.layoutfill`'s `wmd` arena (SPEC 5.6): each node's
+    /// writing mode and direction as the cascade folded with them
+    /// (D561).</summary>
+    private nome.Port.Cells WmTable() {
+        nome.Port.Cells wmd = nome.Port.NewCells();
+        for (int el = 0; el < nome.Dom.NodeCount(Nodes); el++) {
+            nome.Port.CellsPush(wmd, wmOfEl.ContainsKey(el) ? wmOfEl[el] : 0);
+            nome.Port.CellsPush(wmd, dirOfEl.ContainsKey(el) ? dirOfEl[el] : 0);
         }
+        return wmd;
     }
 
+    /// <summary>`nome.round`'s positioned arenas: `LoPositionedRows`
+    /// (HK.2).</summary>
     internal void PositionedRows(nome.Port.Cells fixedRows, nome.Port.Cells absRows,
                                  nome.Port.Cells posn, nome.Port.Cells rel,
                                  nome.Port.Cells relpct) {
-        int n = nome.Boxtree.BxCount(boxes);
-        nome.Port.CellsDrop(fixedRows, 0);
-        nome.Port.CellsDrop(absRows, 0);
-        nome.Port.CellsDrop(posn, 0);
-        nome.Port.CellsDrop(rel, 0);
-        nome.Port.CellsDrop(relpct, 0);
-        for (int b = 0; b < n; b++) {
-            int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
-            string pos = el >= 0 ? Value(el, "position").Trim() : "";
-            bool positioned = pos == "relative" || pos == "absolute" || pos == "fixed"
-                || pos == "sticky";
-            nome.Port.CellsPush(posn, positioned ? 1 : 0);
-            // AND THE §9.4.3 SHIFT (D940); the Go host's comment has the rest.
-            int dx = 0, dy = 0, stops = 0;
-            if (pos == "relative") {
-                int flip = (dirOfEl.ContainsKey(el) ? dirOfEl[el] : 0) == nome.Wm.WmRtl() ? 1 : 0;
-                dx = nome.Round.RdRelOffset(Inset(el, "left"), Inset(el, "right"), flip);
-                dy = nome.Round.RdRelOffset(Inset(el, "top"), Inset(el, "bottom"), 0);
-                // AND THE PERCENTAGES (D966); the Go host's comment has the rest.
-                nome.Port.CellsPush(relpct, flip);
-                foreach (string side in new[] {"left", "right", "top", "bottom"}) {
-                    nome.Port.CellsPush(relpct, Inset(el, side));
-                }
-                Used();
-                foreach (string side in new[] {"left", "right", "top", "bottom"}) {
-                    nome.Port.CellsPush(relpct,
-                        nome.Usedlen.UlPctOf(utText, utRows, el, InsetSlot(side)));
-                }
-            } else {
-                nome.Port.CellsPush(relpct, 0);
-                for (int k = 0; k < 4; k++) {
-                    nome.Port.CellsPush(relpct, nome.Positioned.PoAuto());
-                }
-                for (int k = 0; k < 4; k++) {
-                    nome.Port.CellsPush(relpct, nome.Sizing.SzAuto());
-                }
-            }
-            if (pos == "fixed") {
-                stops = 1;
-            }
-            nome.Port.CellsPush(rel, dx);
-            nome.Port.CellsPush(rel, dy);
-            nome.Port.CellsPush(rel, stops);
-            if (pos != "absolute" && pos != "fixed") {
-                continue;
-            }
-            nome.Port.Cells into = pos == "absolute" ? absRows : fixedRows;
-            int mode = wmOfEl.ContainsKey(el) ? wmOfEl[el] : 0;
-            // PHYSICAL, NOT THE BOX'S OWN DIRECTION (found at D1009):
-            // `left`/`right`/`top`/`bottom` are physical CSS properties, and
-            // `rd-fx-one`'s ladder expects these four cells physical always
-            // -- only the over-constrained/auto resolution is direction-
-            // aware, and that reads the CONTAINING BLOCK's direction
-            // (`rd-fx-dir`, D997), not this box's own. `WmLtr()` here picks
-            // the direction-invariant column of the physical table; the
-            // block-start/-end pair never varies by direction in that
-            // table, so this is a no-op for them.
-            nome.Port.CellsPush(into, b);
-            var props = new System.Collections.Generic.List<string>();
-            foreach (int term in new int[] {nome.Wm.LgInlineStart(), nome.Wm.LgInlineEnd(),
-                    nome.Wm.LgBlockStart(), nome.Wm.LgBlockEnd()}) {
-                string prop = SideName(nome.Wm.WmPhysical(term, mode, nome.Wm.WmLtr()));
-                props.Add(prop);
-                nome.Port.CellsPush(into, Inset(el, prop));
-            }
-            nome.Port.CellsPush(into, 0);
-            nome.Port.CellsPush(into, 0);
-            // AND EACH INSET'S PERCENTAGE (D943).
-            Used();
-            foreach (string prop in props) {
-                nome.Port.CellsPush(into,
-                    nome.Usedlen.UlPctOf(utText, utRows, el, InsetSlot(prop)));
-            }
-            // AND `rd-fx-dir` (P3.16 RTL): a default `RdStatics` overwrites
-            // from the box's own parent once there is a fragment to read.
-            nome.Port.CellsPush(into, nome.Wm.WmLtr());
-        }
+        Used();
+        nome.Layoutfill.LoPositionedRows(boxes, utText, utRows, utLens, WmTable(),
+            fixedRows, absRows, posn, rel, relpct);
     }
 
     // Where a `#name` link lands (D957); the Go host's `placementOfID`.
@@ -3054,12 +2978,7 @@ public sealed class Document {
             outer, row, Cfg.RootFontSize, model) == 1;
     }
 
-    private static string SideName(int px) {
-        if (px == nome.Wm.PxTop()) return "top";
-        if (px == nome.Wm.PxRight()) return "right";
-        if (px == nome.Wm.PxBottom()) return "bottom";
-        return "left";
-    }
+
 
     private int LengthLu(string text) {
         return LengthWith(LengthContext(), text);

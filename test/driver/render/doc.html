@@ -201,4 +201,9 @@ and box are in the page.</p>
 <div style="display: grid; grid-template-columns: [a] 40px [b] 60px [c]; width: 200px">
   <p style="grid-column-start: b">named line b</p></div>
 <div style="display: grid; grid-template-columns: NONE; grid-auto-columns: 30px; grid-auto-flow: column"><p>1</p><p>2</p></div>
+<h3>Positioned rows filled in kin (HK.2)</h3>
+<div style="position: RELATIVE; left: 12px; top: 3px; background-color: #ddeeff; width: 150px">folded relative</div>
+<div style="direction: rtl; position: relative; left: 10px; right: 20px; width: 150px; background-color: #eeddff">rtl, over-constrained</div>
+<div style="position: relative; width: 300px; height: 80px; background-color: #f4f4f4">
+  <div style="position: Absolute; writing-mode: vertical-rl; top: 5px; left: 10%; height: 50px; background-color: #ffeeaa">vertical absolute</div></div>
 </body></html>

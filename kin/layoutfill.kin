@@ -23,13 +23,14 @@
                                    us-grid-template-columns
                                    us-grid-template-rows us-grid-auto-rows
                                    us-grid-auto-columns
-                                   us-grid-template-areas]]
+                                   us-grid-template-areas us-position]]
             [nome.usedlen :refer [ul-length ul-pct-of ul-font-size
                                   ul-flex-basis ul-row-gap ul-column-gap
-                                  ul-column-width]]
+                                  ul-column-width ul-size ul-top]]
             [nome.kwtable :refer [kwt-flex-direction kwt-justify-content
                                   kwt-flex-wrap kwt-align-content
-                                  kwt-column-fill kwt-layout-word]]
+                                  kwt-column-fill kwt-layout-word
+                                  kwt-positioned]]
             [nome.cssvalues :refer [number-value ctx-fill]]
             [nome.csstokens :refer [css-tokenize-range]]
             [nome.gridtemplate :refer [tg-emit tg-areas]]
@@ -46,6 +47,11 @@
             [nome.pagecol :refer [pc-balance-last pc-auto pc-balance-all]]
             [nome.display :refer [it-flow it-flow-root it-grid ot-inline]]
             [nome.sizing :refer [sz-auto]]
+            [nome.wm :refer [wm-physical wm-ltr wm-rtl lg-inline-start
+                             lg-inline-end lg-block-start lg-block-end
+                             px-top px-right px-bottom px-left]]
+            [nome.round :refer [rd-rel-offset]]
+            [nome.positioned :refer [po-auto]]
             [kin.lang :refer [defn return let set while if do comment quot
                               + - * < > <= >= == != and or]]))
 
@@ -258,3 +264,136 @@
                                           ops))))))))))
           (set b (+ b 1))))
     (return 0)))
+
+;; ------------------------------------------------- the writing-mode table
+;;
+;; THE SECOND PRIMITIVE HK.2 NEEDED (SPEC §5.6): `wmd`, two cells a node,
+;; the writing mode and the direction the CASCADE folded logical properties
+;; with (D561) -- each host's `wmOf`/`dirOf`, decided mid-cascade from a
+;; declaration's own bytes before any node has a computed-text row. It is
+;; the host's until the cascade is kin's (HK.6), so it is handed in; a node
+;; past the rows is horizontal and left-to-right, as every host's map read a
+;; missing key.
+
+(defn ^:pub ^I32 lo-mode [^Cells wmd ^I32 el]
+  (comment "The writing mode the cascade gave node `el`.")
+  (if (< el 0)
+    (return 0))
+  (if (>= (+ (* el 2) 1) (cells-len wmd))
+    (return 0))
+  (return (cells-at wmd (* el 2))))
+
+(defn ^:pub ^I32 lo-dir [^Cells wmd ^I32 el]
+  (comment "The direction the cascade gave node `el`.")
+  (if (< el 0)
+    (return 0))
+  (if (>= (+ (* el 2) 1) (cells-len wmd))
+    (return 0))
+  (return (cells-at wmd (+ (* el 2) 1))))
+
+;; ----------------------------------------------------- positioned boxes
+
+(defn ^I32 lo-inset [^Blob t ^Cells rows ^Cells lens ^I32 el ^I32 px]
+  (comment "A physical inset, `px` being `nome.wm`'s side: a length, or")
+  (comment "`po-auto` (`ul-size`'s `sz-auto`, the same sentinel) for `auto`")
+  (comment "and a percentage, which layout resolves.")
+  (return (ul-size t rows lens el (+ (ul-top) px))))
+
+(defn ^I32 lo-out-row [^Blob t ^Cells rows ^Cells lens ^Cells wmd ^I32 b
+                       ^I32 el ^:mut ^Cells into]
+  (comment "One out-of-flow box's row: the box, its four insets in the")
+  (comment "inline-start, inline-end, block-start, block-end order of its")
+  (comment "OWN writing mode but PHYSICAL (found at D1009: `left`/`right`")
+  (comment "are physical properties, and `po-inline` expects them so -- the")
+  (comment "`wm-ltr` picks the direction-invariant column), two noughts, the")
+  (comment "four insets' percentages (D943), and `rd-fx-dir`'s default.")
+  (let [^I32 mode (lo-mode wmd el)
+        ^I32 s0 (wm-physical (lg-inline-start) mode (wm-ltr))
+        ^I32 s1 (wm-physical (lg-inline-end) mode (wm-ltr))
+        ^I32 s2 (wm-physical (lg-block-start) mode (wm-ltr))
+        ^I32 s3 (wm-physical (lg-block-end) mode (wm-ltr))]
+    (cells-push into b)
+    (cells-push into (lo-inset t rows lens el s0))
+    (cells-push into (lo-inset t rows lens el s1))
+    (cells-push into (lo-inset t rows lens el s2))
+    (cells-push into (lo-inset t rows lens el s3))
+    (cells-push into 0)
+    (cells-push into 0)
+    (cells-push into (ul-pct-of t rows el (+ (ul-top) s0)))
+    (cells-push into (ul-pct-of t rows el (+ (ul-top) s1)))
+    (cells-push into (ul-pct-of t rows el (+ (ul-top) s2)))
+    (cells-push into (ul-pct-of t rows el (+ (ul-top) s3)))
+    (cells-push into (wm-ltr)))
+  (return 0))
+
+(defn ^:pub ^I32 lo-positioned-rows [^Cells boxes ^Blob t ^Cells rows
+                                     ^Cells lens ^Cells wmd
+                                     ^:mut ^Cells fixed ^:mut ^Cells abs
+                                     ^:mut ^Cells posn ^:mut ^Cells rel
+                                     ^:mut ^Cells relpct]
+  (comment "`nome.round`'s positioned arenas, from each box's `position`:")
+  (comment "`posn` one cell a box (1 for any of the four positioned")
+  (comment "schemes); `rel` three a box, a relative box's offset (§9.4.3,")
+  (comment "`rd-rel-offset`, the over-constrained case the box's own")
+  (comment "direction) and whether it is fixed; `relpct` nine a box, the")
+  (comment "flip, the four lengths and the four percentages `rd-rel-percent`")
+  (comment "reads (D966); and a row in `abs` or `fixed` for each out-of-flow")
+  (comment "box. Every host's `positionedRows`.")
+  (cells-drop fixed 0)
+  (cells-drop abs 0)
+  (cells-drop posn 0)
+  (cells-drop rel 0)
+  (cells-drop relpct 0)
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 el (bx-at boxes b (bf-el))
+                ^:mut ^I32 w -1
+                ^:mut ^I32 dx 0
+                ^:mut ^I32 dy 0
+                ^:mut ^I32 stops 0]
+            (if (>= el 0)
+              (set w (ut-word t rows el (us-position) (kwt-positioned))))
+            (if (>= w 0)
+              (cells-push posn 1)
+              (cells-push posn 0))
+            (if (== w 0)
+              (let [^:mut ^I32 flip 0
+                    ^I32 il (lo-inset t rows lens el (px-left))
+                    ^I32 ir (lo-inset t rows lens el (px-right))
+                    ^I32 it (lo-inset t rows lens el (px-top))
+                    ^I32 ib (lo-inset t rows lens el (px-bottom))]
+                (if (== (lo-dir wmd el) (wm-rtl))
+                  (set flip 1))
+                (set dx (rd-rel-offset il ir flip))
+                (set dy (rd-rel-offset it ib 0))
+                (cells-push relpct flip)
+                (cells-push relpct il)
+                (cells-push relpct ir)
+                (cells-push relpct it)
+                (cells-push relpct ib)
+                (cells-push relpct (ul-pct-of t rows el (+ (ul-top) (px-left))))
+                (cells-push relpct (ul-pct-of t rows el (+ (ul-top) (px-right))))
+                (cells-push relpct (ul-pct-of t rows el (+ (ul-top) (px-top))))
+                (cells-push relpct (ul-pct-of t rows el
+                                              (+ (ul-top) (px-bottom)))))
+              (let [^:mut ^I32 k 0]
+                (cells-push relpct 0)
+                (while (< k 4)
+                  (do (cells-push relpct (po-auto))
+                      (set k (+ k 1))))
+                (set k 0)
+                (while (< k 4)
+                  (do (cells-push relpct (sz-auto))
+                      (set k (+ k 1))))))
+            (if (== w 2)
+              (set stops 1))
+            (cells-push rel dx)
+            (cells-push rel dy)
+            (cells-push rel stops)
+            (if (== w 1)
+              (lo-out-row t rows lens wmd b el abs))
+            (if (== w 2)
+              (lo-out-row t rows lens wmd b el fixed)))
+          (set b (+ b 1))))
+    (return n)))
