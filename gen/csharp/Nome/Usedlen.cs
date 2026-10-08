@@ -56,9 +56,39 @@ public static class Usedlen {
     public static int UlTextIndent() {
         return 25;
     }
+    public static int UlTop() {
+        return 26;
+    }
+    public static int UlRight() {
+        return 27;
+    }
+    public static int UlBottom() {
+        return 28;
+    }
+    public static int UlLeft() {
+        return 29;
+    }
+    public static int UlFlexBasis() {
+        return 30;
+    }
+    public static int UlRowGap() {
+        return 31;
+    }
+    public static int UlColumnGap() {
+        return 32;
+    }
+    public static int UlColumnWidth() {
+        return 33;
+    }
+    public static int UlTextDecorationThickness() {
+        return 34;
+    }
+    public static int UlShapeMargin() {
+        return 35;
+    }
     public static int UlCount() {
         // How many length slots `lens` holds per node.
-        return 26;
+        return 36;
     }
     public static int UlStride() {
         // Cells per (node, length slot): the sort, the value, and the
@@ -84,6 +114,36 @@ public static class Usedlen {
         }
         if (k == UlOpacity()) {
             return Usedtext.UsOpacity();
+        }
+        if (k == UlTop()) {
+            return Usedtext.UsTop();
+        }
+        if (k == UlRight()) {
+            return Usedtext.UsRight();
+        }
+        if (k == UlBottom()) {
+            return Usedtext.UsBottom();
+        }
+        if (k == UlLeft()) {
+            return Usedtext.UsLeft();
+        }
+        if (k == UlFlexBasis()) {
+            return Usedtext.UsFlexBasis();
+        }
+        if (k == UlRowGap()) {
+            return Usedtext.UsRowGap();
+        }
+        if (k == UlColumnGap()) {
+            return Usedtext.UsColumnGap();
+        }
+        if (k == UlColumnWidth()) {
+            return Usedtext.UsColumnWidth();
+        }
+        if (k == UlTextDecorationThickness()) {
+            return Usedtext.UsTextDecorationThickness();
+        }
+        if (k == UlShapeMargin()) {
+            return Usedtext.UsShapeMargin();
         }
         return Usedtext.UsMarginTop() + (k - UlMargin());
     }

@@ -325,3 +325,69 @@ fn test_sizes_and_bounds() {
     crate::port::assert_eq(bx(rows, lens, 0, ul_max_height(), 5), sz_no_max(), "and so does nothing");
     crate::port::assert_eq(bx(rows, lens, 0, ul_text_indent(), 6), 640, "text-indent's bare 10%");
 }
+pub(crate) fn remaining(mut rows: &mut crate::port::Cells) -> i32 {
+    // One node: top 10px, right auto, bottom 20%, left 5px,
+    // flex-basis 30px, row-gap 8px, column-gap normal, column-width
+    // 40px, text-decoration-thickness 2px, shape-margin calc(10% +
+    // 3px); grid-template-columns/-rows, grid-auto-rows/-columns and
+    // shape-outside have no text of their own, each a distinct
+    // sentinel WRITER so a wrong slot number is caught by the wrong
+    // one answering.
+    blank(rows, 51);
+    slot(rows, 0, 4, -1);
+    slot(rows, 4, 4, -1);
+    slot(rows, 8, 3, -1);
+    slot(rows, 11, 3, -1);
+    slot(rows, 14, 4, -1);
+    slot(rows, 18, 3, -1);
+    slot(rows, 21, 6, -1);
+    slot(rows, 27, 4, -1);
+    slot(rows, 31, 3, -1);
+    slot(rows, 34, 15, -1);
+    slot(rows, 0, 0, 7);
+    slot(rows, 0, 0, 8);
+    slot(rows, 0, 0, 9);
+    slot(rows, 0, 0, 10);
+    slot(rows, 0, 0, 11);
+    return 0;
+}
+pub(crate) fn remainingfill(rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells) -> i32 {
+    return ul_fill(&crate::port::text_blob("10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)")[..], rows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 51200, 38400);
+}
+pub(crate) fn rem(rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, k: i32, what: i32) -> i32 {
+    // `what`: 0 ul-size, 1 ul-length, 2 ul-pct-add.
+    let t: &[u8] = &crate::port::text_blob("10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)")[..];
+    if what == 0 {
+        return ul_size(t, rows, lens, el, k);
+    }
+    if what == 2 {
+        return ul_pct_add(t, rows, lens, el, k);
+    }
+    return ul_length(lens, el, k);
+}
+#[test]
+fn test_the_remaining_length_readers() {
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n0: i32 = new_node(nodes, nk_element(), 0, 0);
+    remaining(rows);
+    remainingfill(rows, nodes, sizes, lens);
+    crate::port::assert_eq(rem(rows, lens, n0, ul_top(), 0), 640, "top: 10px");
+    crate::port::assert_eq(rem(rows, lens, n0, ul_right(), 0), sz_auto(), "right: auto");
+    crate::port::assert_eq(rem(rows, lens, n0, ul_bottom(), 0), sz_auto(), "bottom: a percentage is auto here too, po-auto's sentinel");
+    crate::port::assert_eq(rem(rows, lens, n0, ul_left(), 0), 320, "left: 5px");
+    crate::port::assert_eq(rem(rows, lens, n0, ul_flex_basis(), 1), 1920, "flex-basis: 30px");
+    crate::port::assert_eq(rem(rows, lens, n0, ul_row_gap(), 1), 512, "row-gap: 8px");
+    crate::port::assert_eq(rem(rows, lens, n0, ul_column_gap(), 1), 0, "column-gap: normal is not a length");
+    crate::port::assert_eq(rem(rows, lens, n0, ul_column_width(), 1), 2560, "column-width: 40px");
+    crate::port::assert_eq(rem(rows, lens, n0, ul_text_decoration_thickness(), 1), 128, "text-decoration-thickness: 2px");
+    crate::port::assert_eq(rem(rows, lens, n0, ul_shape_margin(), 1), 0, "shape-margin: a percentage calc() is not itself a length");
+    crate::port::assert_eq(rem(rows, lens, n0, ul_shape_margin(), 2), 192, "but ul-pct-add is the 3px calc() adds to its 10%");
+    crate::port::assert_eq(ut_writer(rows, n0, us_grid_template_columns()), 7, "grid-template-columns' writer");
+    crate::port::assert_eq(ut_writer(rows, n0, us_grid_template_rows()), 8, "grid-template-rows' writer");
+    crate::port::assert_eq(ut_writer(rows, n0, us_grid_auto_rows()), 9, "grid-auto-rows' writer");
+    crate::port::assert_eq(ut_writer(rows, n0, us_grid_auto_columns()), 10, "grid-auto-columns' writer");
+    crate::port::assert_eq(ut_writer(rows, n0, us_shape_outside()), 11, "shape-outside's writer");
+}

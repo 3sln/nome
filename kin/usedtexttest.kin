@@ -20,8 +20,22 @@
                                    us-border-top-style us-border-left-style
                                    us-column-rule-style us-writing-mode
                                    us-box-decoration-break
-                                   ut-slot-row us-direction us-unicode-bidi]]
-            [nome.props :refer [prop-direction prop-unicode-bidi]]
+                                   ut-slot-row us-direction us-unicode-bidi
+                                   us-top us-right us-bottom us-left
+                                   us-flex-basis us-row-gap us-column-gap
+                                   us-column-width
+                                   us-text-decoration-thickness
+                                   us-shape-margin us-grid-template-columns
+                                   us-grid-template-rows us-grid-auto-rows
+                                   us-grid-auto-columns us-shape-outside]]
+            [nome.props :refer [prop-direction prop-unicode-bidi prop-top
+                                prop-right prop-bottom prop-left
+                                prop-flex-basis prop-row-gap prop-column-gap
+                                prop-column-width
+                                prop-text-decoration-thickness
+                                prop-shape-margin prop-grid-template-columns
+                                prop-grid-template-rows prop-grid-auto-rows
+                                prop-grid-auto-columns prop-shape-outside]]
             [nome.para :refer [pa-ws-mode pa-ub-normal pa-ub-bidi-override]]
             [nome.lines :refer [ln-start ln-end ln-hy-auto ln-hy-manual]]
             [nome.casemap :refer [tt-none tt-uppercase tt-full-width
@@ -108,6 +122,33 @@
   (assert-eq (ut-slot-row (us-direction)) (prop-direction) "direction")
   (assert-eq (ut-slot-row (us-unicode-bidi)) (prop-unicode-bidi)
              "unicode-bidi"))
+
+;; D1040's fifteen slots, each a bare wiring edit (no new decoder) --
+;; a slot mapped to the wrong property, or two swapped, shows here first.
+(deftest test-the-remaining-slots-name-their-properties
+  (assert-eq (ut-slot-row (us-top)) (prop-top) "top")
+  (assert-eq (ut-slot-row (us-right)) (prop-right) "right")
+  (assert-eq (ut-slot-row (us-bottom)) (prop-bottom) "bottom")
+  (assert-eq (ut-slot-row (us-left)) (prop-left) "left")
+  (assert-eq (ut-slot-row (us-flex-basis)) (prop-flex-basis) "flex-basis")
+  (assert-eq (ut-slot-row (us-row-gap)) (prop-row-gap) "row-gap")
+  (assert-eq (ut-slot-row (us-column-gap)) (prop-column-gap) "column-gap")
+  (assert-eq (ut-slot-row (us-column-width)) (prop-column-width)
+             "column-width")
+  (assert-eq (ut-slot-row (us-text-decoration-thickness))
+             (prop-text-decoration-thickness) "text-decoration-thickness")
+  (assert-eq (ut-slot-row (us-shape-margin)) (prop-shape-margin)
+             "shape-margin")
+  (assert-eq (ut-slot-row (us-grid-template-columns))
+             (prop-grid-template-columns) "grid-template-columns")
+  (assert-eq (ut-slot-row (us-grid-template-rows))
+             (prop-grid-template-rows) "grid-template-rows")
+  (assert-eq (ut-slot-row (us-grid-auto-rows)) (prop-grid-auto-rows)
+             "grid-auto-rows")
+  (assert-eq (ut-slot-row (us-grid-auto-columns)) (prop-grid-auto-columns)
+             "grid-auto-columns")
+  (assert-eq (ut-slot-row (us-shape-outside)) (prop-shape-outside)
+             "shape-outside"))
 
 (deftest test-white-space-from-its-two-longhands
   (let [^Cells rows (new-cells)]

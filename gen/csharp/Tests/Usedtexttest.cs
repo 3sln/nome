@@ -91,6 +91,24 @@ public static class Usedtexttest {
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsUnicodeBidi()), Props.PropUnicodeBidi(), "unicode-bidi");
     }
     [Xunit.Fact]
+    public static void TestTheRemainingSlotsNameTheirProperties() {
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsTop()), Props.PropTop(), "top");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsRight()), Props.PropRight(), "right");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBottom()), Props.PropBottom(), "bottom");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsLeft()), Props.PropLeft(), "left");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsFlexBasis()), Props.PropFlexBasis(), "flex-basis");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsRowGap()), Props.PropRowGap(), "row-gap");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsColumnGap()), Props.PropColumnGap(), "column-gap");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsColumnWidth()), Props.PropColumnWidth(), "column-width");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsTextDecorationThickness()), Props.PropTextDecorationThickness(), "text-decoration-thickness");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsShapeMargin()), Props.PropShapeMargin(), "shape-margin");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsGridTemplateColumns()), Props.PropGridTemplateColumns(), "grid-template-columns");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsGridTemplateRows()), Props.PropGridTemplateRows(), "grid-template-rows");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsGridAutoRows()), Props.PropGridAutoRows(), "grid-auto-rows");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsGridAutoColumns()), Props.PropGridAutoColumns(), "grid-auto-columns");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsShapeOutside()), Props.PropShapeOutside(), "shape-outside");
+    }
+    [Xunit.Fact]
     public static void TestWhiteSpaceFromItsTwoLonghands() {
         nome.Port.Cells rows = nome.Port.NewCells();
         Table(rows);

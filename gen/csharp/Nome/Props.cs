@@ -1331,4 +1331,49 @@ public static class Props {
     public static int PropTextIndent() {
         return 452;
     }
+    public static int PropTop() {
+        return 473;
+    }
+    public static int PropRight() {
+        return 373;
+    }
+    public static int PropBottom() {
+        return 102;
+    }
+    public static int PropLeft() {
+        return 261;
+    }
+    public static int PropFlexBasis() {
+        return 177;
+    }
+    public static int PropRowGap() {
+        return 375;
+    }
+    public static int PropColumnGap() {
+        return 122;
+    }
+    public static int PropColumnWidth() {
+        return 129;
+    }
+    public static int PropTextDecorationThickness() {
+        return 446;
+    }
+    public static int PropShapeMargin() {
+        return 415;
+    }
+    public static int PropGridTemplateColumns() {
+        return 235;
+    }
+    public static int PropGridTemplateRows() {
+        return 236;
+    }
+    public static int PropGridAutoRows() {
+        return 224;
+    }
+    public static int PropGridAutoColumns() {
+        return 222;
+    }
+    public static int PropShapeOutside() {
+        return 416;
+    }
 }

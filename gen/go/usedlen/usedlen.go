@@ -85,9 +85,49 @@ func UlTextIndent() int32 {
 	return 25
 }
 
+func UlTop() int32 {
+	return 26
+}
+
+func UlRight() int32 {
+	return 27
+}
+
+func UlBottom() int32 {
+	return 28
+}
+
+func UlLeft() int32 {
+	return 29
+}
+
+func UlFlexBasis() int32 {
+	return 30
+}
+
+func UlRowGap() int32 {
+	return 31
+}
+
+func UlColumnGap() int32 {
+	return 32
+}
+
+func UlColumnWidth() int32 {
+	return 33
+}
+
+func UlTextDecorationThickness() int32 {
+	return 34
+}
+
+func UlShapeMargin() int32 {
+	return 35
+}
+
 func UlCount() int32 {
 	// How many length slots `lens` holds per node.
-	return 26
+	return 36
 }
 
 func UlStride() int32 {
@@ -115,6 +155,36 @@ func UlSlot(k int32) int32 {
 	}
 	if k == UlOpacity() {
 		return usedtext.UsOpacity()
+	}
+	if k == UlTop() {
+		return usedtext.UsTop()
+	}
+	if k == UlRight() {
+		return usedtext.UsRight()
+	}
+	if k == UlBottom() {
+		return usedtext.UsBottom()
+	}
+	if k == UlLeft() {
+		return usedtext.UsLeft()
+	}
+	if k == UlFlexBasis() {
+		return usedtext.UsFlexBasis()
+	}
+	if k == UlRowGap() {
+		return usedtext.UsRowGap()
+	}
+	if k == UlColumnGap() {
+		return usedtext.UsColumnGap()
+	}
+	if k == UlColumnWidth() {
+		return usedtext.UsColumnWidth()
+	}
+	if k == UlTextDecorationThickness() {
+		return usedtext.UsTextDecorationThickness()
+	}
+	if k == UlShapeMargin() {
+		return usedtext.UsShapeMargin()
 	}
 	return usedtext.UsMarginTop() + (k - UlMargin())
 }

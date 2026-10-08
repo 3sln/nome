@@ -1961,4 +1961,49 @@ public final class Props {
     public static int propTextIndent() {
         return 452;
     }
+    public static int propTop() {
+        return 473;
+    }
+    public static int propRight() {
+        return 373;
+    }
+    public static int propBottom() {
+        return 102;
+    }
+    public static int propLeft() {
+        return 261;
+    }
+    public static int propFlexBasis() {
+        return 177;
+    }
+    public static int propRowGap() {
+        return 375;
+    }
+    public static int propColumnGap() {
+        return 122;
+    }
+    public static int propColumnWidth() {
+        return 129;
+    }
+    public static int propTextDecorationThickness() {
+        return 446;
+    }
+    public static int propShapeMargin() {
+        return 415;
+    }
+    public static int propGridTemplateColumns() {
+        return 235;
+    }
+    public static int propGridTemplateRows() {
+        return 236;
+    }
+    public static int propGridAutoRows() {
+        return 224;
+    }
+    public static int propGridAutoColumns() {
+        return 222;
+    }
+    public static int propShapeOutside() {
+        return 416;
+    }
 }

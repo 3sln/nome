@@ -343,3 +343,72 @@ func TestSizesAndBounds(t *testing.T) {
 	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlMaxHeight(), 5), sizing.SzNoMax(), "and so does nothing")
 	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlTextIndent(), 6), 640, "text-indent's bare 10%")
 }
+
+func remaining(rows *port.Cells) int32 {
+	// One node: top 10px, right auto, bottom 20%, left 5px,
+	// flex-basis 30px, row-gap 8px, column-gap normal, column-width
+	// 40px, text-decoration-thickness 2px, shape-margin calc(10% +
+	// 3px); grid-template-columns/-rows, grid-auto-rows/-columns and
+	// shape-outside have no text of their own, each a distinct
+	// sentinel WRITER so a wrong slot number is caught by the wrong
+	// one answering.
+	blank(rows, 51)
+	slot(rows, 0, 4, -1)
+	slot(rows, 4, 4, -1)
+	slot(rows, 8, 3, -1)
+	slot(rows, 11, 3, -1)
+	slot(rows, 14, 4, -1)
+	slot(rows, 18, 3, -1)
+	slot(rows, 21, 6, -1)
+	slot(rows, 27, 4, -1)
+	slot(rows, 31, 3, -1)
+	slot(rows, 34, 15, -1)
+	slot(rows, 0, 0, 7)
+	slot(rows, 0, 0, 8)
+	slot(rows, 0, 0, 9)
+	slot(rows, 0, 0, 10)
+	slot(rows, 0, 0, 11)
+	return 0
+}
+
+func remainingfill(rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells) int32 {
+	return usedlen.UlFill(port.TextBlob("10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
+}
+
+func rem(rows *port.Cells, lens *port.Cells, el int32, k int32, what int32) int32 {
+	// `what`: 0 ul-size, 1 ul-length, 2 ul-pct-add.
+	var t []byte = port.TextBlob("10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)")
+	if what == 0 {
+		return usedlen.UlSize(t, rows, lens, el, k)
+	}
+	if what == 2 {
+		return usedlen.UlPctAdd(t, rows, lens, el, k)
+	}
+	return usedlen.UlLength(lens, el, k)
+}
+
+func TestTheRemainingLengthReaders(t *testing.T) {
+	var rows *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var lens *port.Cells = port.NewCells()
+	var n0 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	remaining(rows)
+	remainingfill(rows, nodes, sizes, lens)
+	port.AssertEq(t, rem(rows, lens, n0, usedlen.UlTop(), 0), 640, "top: 10px")
+	port.AssertEq(t, rem(rows, lens, n0, usedlen.UlRight(), 0), sizing.SzAuto(), "right: auto")
+	port.AssertEq(t, rem(rows, lens, n0, usedlen.UlBottom(), 0), sizing.SzAuto(), "bottom: a percentage is auto here too, po-auto's sentinel")
+	port.AssertEq(t, rem(rows, lens, n0, usedlen.UlLeft(), 0), 320, "left: 5px")
+	port.AssertEq(t, rem(rows, lens, n0, usedlen.UlFlexBasis(), 1), 1920, "flex-basis: 30px")
+	port.AssertEq(t, rem(rows, lens, n0, usedlen.UlRowGap(), 1), 512, "row-gap: 8px")
+	port.AssertEq(t, rem(rows, lens, n0, usedlen.UlColumnGap(), 1), 0, "column-gap: normal is not a length")
+	port.AssertEq(t, rem(rows, lens, n0, usedlen.UlColumnWidth(), 1), 2560, "column-width: 40px")
+	port.AssertEq(t, rem(rows, lens, n0, usedlen.UlTextDecorationThickness(), 1), 128, "text-decoration-thickness: 2px")
+	port.AssertEq(t, rem(rows, lens, n0, usedlen.UlShapeMargin(), 1), 0, "shape-margin: a percentage calc() is not itself a length")
+	port.AssertEq(t, rem(rows, lens, n0, usedlen.UlShapeMargin(), 2), 192, "but ul-pct-add is the 3px calc() adds to its 10%")
+	port.AssertEq(t, usedtext.UtWriter(rows, n0, usedtext.UsGridTemplateColumns()), 7, "grid-template-columns' writer")
+	port.AssertEq(t, usedtext.UtWriter(rows, n0, usedtext.UsGridTemplateRows()), 8, "grid-template-rows' writer")
+	port.AssertEq(t, usedtext.UtWriter(rows, n0, usedtext.UsGridAutoRows()), 9, "grid-auto-rows' writer")
+	port.AssertEq(t, usedtext.UtWriter(rows, n0, usedtext.UsGridAutoColumns()), 10, "grid-auto-columns' writer")
+	port.AssertEq(t, usedtext.UtWriter(rows, n0, usedtext.UsShapeOutside()), 11, "shape-outside's writer")
+}

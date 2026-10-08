@@ -976,19 +976,21 @@ public final class Document {
             String v = value(el, "shape-outside").trim();
             if (v.isEmpty() || v.equals("none")) continue;
             String mv = value(el, "shape-margin").trim();
+            used();
             int margin;
             if (mv.contains("%")) {
-                int[] sp = lengthSplit(el, "shape-margin", mv);
-                margin = sp == null ? 0 : sp[1];
+                margin = nome.Usedlen.ulPctAdd(utText, utRows, utLens, el,
+                    nome.Usedlen.ulShapeMargin());
             } else {
-                margin = lengthIn(el, "shape-margin", mv);
+                margin = nome.Usedlen.ulLength(utLens, el, nome.Usedlen.ulShapeMargin());
             }
             byte[] src = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
             nome.Port.Cells toks = nome.Port.newCells();
             nome.Csstokens.cssTokenize(toks, src);
             nome.Port.Cells ctx = nome.Port.newCells();
-            nome.Cssvalues.ctxFill(ctx, fontSizeOf(writerOf(el, "shape-outside")), cfg.rootFontSize,
-                0, 0, 0, 0, cfg.viewportWidth, cfg.viewportHeight, 0);
+            int writer = nome.Usedtext.utWriter(utRows, el, nome.Usedtext.usShapeOutside());
+            nome.Cssvalues.ctxFill(ctx, nome.Usedlen.ulFontSize(utSizes, writer, cfg.rootFontSize),
+                cfg.rootFontSize, 0, 0, 0, 0, cfg.viewportWidth, cfg.viewportHeight, 0);
             nome.Exclusion.exParseOutside(out, nome.Port.newCells(), nome.Port.newCells(),
                 nome.Port.newCells(), ctx, src, toks, b, margin);
         }
@@ -2010,7 +2012,9 @@ public final class Document {
             int thick = -1;
             String t = value(el, "text-decoration-thickness").trim();
             if (!t.isEmpty() && !t.equals("auto") && !t.equals("from-font")) {
-                int v = lengthIn(el, "text-decoration-thickness", t);
+                used();
+                int v = nome.Usedlen.ulLength(utLens, el,
+                    nome.Usedlen.ulTextDecorationThickness());
                 if (v > 0) thick = v;
             }
             // AND THE STYLE (D933); see the Go host.
@@ -2091,11 +2095,19 @@ public final class Document {
     // `posn`; the Go host's `positionedRows` has the rest.
     // One inset as `Round` wants it: `poAuto` for `auto` and for a percentage.
     private int inset(int el, String prop) {
-        String v = value(el, prop).trim();
-        if (v.isEmpty() || v.equals("auto") || v.contains("%")) {
-            return nome.Positioned.poAuto();
+        used();
+        return nome.Usedlen.ulSize(utText, utRows, utLens, el, insetSlot(prop));
+    }
+
+    /// The `nome.usedlen` length slot a physical inset property reads
+    /// (D1040): `top`/`right`/`bottom`/`left`, the table's own order.
+    private static int insetSlot(String prop) {
+        switch (prop) {
+            case "top": return nome.Usedlen.ulTop();
+            case "right": return nome.Usedlen.ulRight();
+            case "bottom": return nome.Usedlen.ulBottom();
+            default: return nome.Usedlen.ulLeft();
         }
-        return lengthIn(el, prop, v);
     }
 
     void positionedRows(nome.Port.Cells fixed, nome.Port.Cells abs,
@@ -2124,11 +2136,10 @@ public final class Document {
                 for (String side : new String[] {"left", "right", "top", "bottom"}) {
                     nome.Port.cellsPush(relpct, inset(el, side));
                 }
+                used();
                 for (String side : new String[] {"left", "right", "top", "bottom"}) {
-                    String v = value(el, side).trim();
-                    nome.Port.cellsPush(relpct, v.contains("%")
-                        ? nome.Sizing.szPctOf(v.getBytes(java.nio.charset.StandardCharsets.UTF_8))
-                        : nome.Sizing.szAuto());
+                    nome.Port.cellsPush(relpct,
+                        nome.Usedlen.ulPctOf(utText, utRows, el, insetSlot(side)));
                 }
             } else {
                 nome.Port.cellsPush(relpct, 0);
@@ -2170,9 +2181,10 @@ public final class Document {
             nome.Port.cellsPush(into, 0);
             nome.Port.cellsPush(into, 0);
             // AND EACH INSET'S PERCENTAGE (D943).
+            used();
             for (String prop : props) {
-                nome.Port.cellsPush(into, nome.Sizing.szPctOf(
-                    value(el, prop).trim().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                nome.Port.cellsPush(into,
+                    nome.Usedlen.ulPctOf(utText, utRows, el, insetSlot(prop)));
             }
             // AND `rd-fx-dir` (P3.16 RTL): a default `rdStatics` overwrites
             // from the box's own parent once there is a fragment to read.
@@ -2268,7 +2280,9 @@ public final class Document {
             nome.Port.Cells toks = nome.Port.newCells();
             nome.Csstokens.cssTokenize(toks, bs);
             nome.Port.Cells ctx = nome.Port.newCells();
-            nome.Cssvalues.ctxFill(ctx, fontSizeOf(writerOf(el, prop)),
+            used();
+            int writer = nome.Usedtext.utWriter(utRows, el, gridTemplateSlot(prop));
+            nome.Cssvalues.ctxFill(ctx, nome.Usedlen.ulFontSize(utSizes, writer, cfg.rootFontSize),
                 cfg.rootFontSize, 0, 0, 0, 0, cfg.viewportWidth, cfg.viewportHeight, 0);
             nome.Gridtemplate.tgEmit(bs, toks, 0, nome.Port.cellsLen(toks) / 3, ctx, key,
                 gridNames, gridText, outc, nome.Port.newCells(), nome.Port.newCells(),
@@ -2287,6 +2301,19 @@ public final class Document {
         return outc;
     }
 
+    /// The computed-text table slot a grid track list property fills, which
+    /// `gridColumns` needs only for its WRITER (D1040): a track list is
+    /// `nome.gridtemplate`'s own grammar, not a single length, so the table
+    /// supplies the `em` its lengths resolve in and nothing else.
+    private static int gridTemplateSlot(String prop) {
+        switch (prop) {
+            case "grid-template-columns": return nome.Usedtext.usGridTemplateColumns();
+            case "grid-template-rows": return nome.Usedtext.usGridTemplateRows();
+            case "grid-auto-rows": return nome.Usedtext.usGridAutoRows();
+            default: return nome.Usedtext.usGridAutoColumns();
+        }
+    }
+
     // One box's flex cells (D946); the Go host's `flexCells` has the rest.
     private int flexNum(int el, String prop, int def) {
         String v = value(el, prop).trim();
@@ -2298,17 +2325,17 @@ public final class Document {
     }
 
     private void flexCells(int el, int row, nome.Port.Cells model) {
+        used();
         int basis = nome.Sizing.szAuto();
         String v = value(el, "flex-basis").trim();
         if (v.isEmpty() || v.equals("auto") || v.equals("content")) {
         } else if (v.contains("%")) {
             // A PERCENTAGE IS THE CONTAINER'S (D962), so layout resolves it.
             nome.Blocklayout.bmSetBasisPct(model, row,
-                nome.Sizing.szPctOf(v.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                nome.Usedlen.ulPctOf(utText, utRows, el, nome.Usedlen.ulFlexBasis()));
         } else {
-            basis = lengthIn(el, "flex-basis", v);
+            basis = nome.Usedlen.ulLength(utLens, el, nome.Usedlen.ulFlexBasis());
         }
-        used();
         int a = nome.Usedtext.utFlexAlign(utText, utRows, nodes, el);
         nome.Blocklayout.bmSetFlexItem(model, row, flexNum(el, "flex-grow", 0),
             flexNum(el, "flex-shrink", 1000), basis, a);
@@ -2334,23 +2361,16 @@ public final class Document {
         } else if (jc.equals("space-evenly")) {
             justify = nome.Flexmain.mnSpaceEvenly();
         }
-        // THE MAIN AXIS'S GAP (D948); the Go host's comment has the rest.
-        String gapProp = dir >= 2 ? "row-gap" : "column-gap";
-        int gap = 0;
-        String g = value(el, gapProp).trim();
-        if (!(g.isEmpty()) && !(g.equals("normal")) && !(g.contains("%"))) {
-            gap = lengthIn(el, gapProp, g);
-        }
+        // THE MAIN AXIS'S GAP (D948); `ulLength` is nought for anything that
+        // is not a length -- the same cases the guard this replaces excluded.
+        int gapSlot = dir >= 2 ? nome.Usedlen.ulRowGap() : nome.Usedlen.ulColumnGap();
+        int gap = nome.Usedlen.ulLength(utLens, el, gapSlot);
         nome.Blocklayout.bmSetFlexBox(model, row, dir, justify, gap);
         // AND `flex-wrap` (D949); the Go host's comment has the rest.
         String fw = value(el, "flex-wrap").trim();
         int wrap = fw.equals("wrap") ? 1 : (fw.equals("wrap-reverse") ? 2 : 0);
-        String crossProp = dir >= 2 ? "column-gap" : "row-gap";
-        int cgap = 0;
-        String cg = value(el, crossProp).trim();
-        if (!(cg.isEmpty()) && !(cg.equals("normal")) && !(cg.contains("%"))) {
-            cgap = lengthIn(el, crossProp, cg);
-        }
+        int crossSlot = dir >= 2 ? nome.Usedlen.ulColumnGap() : nome.Usedlen.ulRowGap();
+        int cgap = nome.Usedlen.ulLength(utLens, el, crossSlot);
         nome.Blocklayout.bmSetFlexWrap(model, row, wrap, cgap);
         // AND `align-content` (D960); the Go host's comment has the rest.
         int ac;
@@ -2376,13 +2396,11 @@ public final class Document {
         if (inner == nome.Display.itFlow() && outer == nome.Display.otInline()) {
             return false;
         }
+        used();
         int width = nome.Multicol.muAuto();
         String v = value(el, "column-width").trim();
         if (!v.isEmpty() && !v.equals("auto") && !v.contains("%")) {
-            int w = lengthIn(el, "column-width", v);
-            if (w >= 0) {
-                width = w;
-            }
+            width = nome.Usedlen.ulLength(utLens, el, nome.Usedlen.ulColumnWidth());
         }
         int count = nome.Multicol.muAuto();
         v = value(el, "column-count").trim();
@@ -2398,12 +2416,15 @@ public final class Document {
         if (nome.Multicol.muIsMulticol(width, count) == 0) {
             return false;
         }
-        int gap = lengthIn(el, "column-gap", "1em");
+        // `normal` IS 1em (css-align-3 §8.1), its writer's -- an `em` IS the
+        // font size, so no tokenizing is needed for the default.
+        int gapWriter = nome.Usedtext.utWriter(utRows, el, nome.Usedtext.usColumnGap());
+        int gap = nome.Usedlen.ulFontSize(utSizes, gapWriter, cfg.rootFontSize);
         v = value(el, "column-gap").trim();
         if (!v.isEmpty() && !v.equals("normal")) {
             gap = 0;
             if (!v.contains("%")) {
-                gap = lengthIn(el, "column-gap", v);
+                gap = nome.Usedlen.ulLength(utLens, el, nome.Usedlen.ulColumnGap());
             }
         }
         int fill = nome.Pagecol.pcBalanceLast();

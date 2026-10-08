@@ -39,7 +39,12 @@
                                    us-letter-spacing us-word-spacing
                                    us-tab-size us-vertical-align us-opacity
                                    us-margin-top us-border-top-style
-                                   ut-border-style]]
+                                   ut-border-style
+                                   us-top us-right us-bottom us-left
+                                   us-flex-basis us-row-gap us-column-gap
+                                   us-column-width
+                                   us-text-decoration-thickness
+                                   us-shape-margin]]
             [nome.kwtable :refer [kw-index kw-space kwt-vertical-align
                                   kwt-box-length]]
             [nome.sizing :refer [sz-auto sz-no-max sz-pct-of-range]]
@@ -81,10 +86,24 @@
 (defn ^:pub ^I32 ul-min-height [] (return 23))
 (defn ^:pub ^I32 ul-max-height [] (return 24))
 (defn ^:pub ^I32 ul-text-indent [] (return 25))
+;; THE REMAINING LENGTH READERS (D1040): the four physical insets, which
+;; `ul-size` already answers `sz-auto` for blank, `auto` and any percentage
+;; the same way `po-auto` does; `flex-basis` and the gaps; `column-width`;
+;; `text-decoration-thickness`; `shape-margin`.
+(defn ^:pub ^I32 ul-top [] (return 26))
+(defn ^:pub ^I32 ul-right [] (return 27))
+(defn ^:pub ^I32 ul-bottom [] (return 28))
+(defn ^:pub ^I32 ul-left [] (return 29))
+(defn ^:pub ^I32 ul-flex-basis [] (return 30))
+(defn ^:pub ^I32 ul-row-gap [] (return 31))
+(defn ^:pub ^I32 ul-column-gap [] (return 32))
+(defn ^:pub ^I32 ul-column-width [] (return 33))
+(defn ^:pub ^I32 ul-text-decoration-thickness [] (return 34))
+(defn ^:pub ^I32 ul-shape-margin [] (return 35))
 
 (defn ^:pub ^I32 ul-count []
   (comment "How many length slots `lens` holds per node.")
-  (return 26))
+  (return 36))
 
 (defn ^:pub ^I32 ul-stride []
   (comment "Cells per (node, length slot): the sort, the value, and the")
@@ -99,6 +118,17 @@
   (if (== k (ul-tab-size)) (return (us-tab-size)))
   (if (== k (ul-vertical-align)) (return (us-vertical-align)))
   (if (== k (ul-opacity)) (return (us-opacity)))
+  (if (== k (ul-top)) (return (us-top)))
+  (if (== k (ul-right)) (return (us-right)))
+  (if (== k (ul-bottom)) (return (us-bottom)))
+  (if (== k (ul-left)) (return (us-left)))
+  (if (== k (ul-flex-basis)) (return (us-flex-basis)))
+  (if (== k (ul-row-gap)) (return (us-row-gap)))
+  (if (== k (ul-column-gap)) (return (us-column-gap)))
+  (if (== k (ul-column-width)) (return (us-column-width)))
+  (if (== k (ul-text-decoration-thickness))
+    (return (us-text-decoration-thickness)))
+  (if (== k (ul-shape-margin)) (return (us-shape-margin)))
   (return (+ (us-margin-top) (- k (ul-margin)))))
 
 ;; ------------------------------------------------------------- the spans

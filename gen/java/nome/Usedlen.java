@@ -56,9 +56,39 @@ public final class Usedlen {
     public static int ulTextIndent() {
         return 25;
     }
+    public static int ulTop() {
+        return 26;
+    }
+    public static int ulRight() {
+        return 27;
+    }
+    public static int ulBottom() {
+        return 28;
+    }
+    public static int ulLeft() {
+        return 29;
+    }
+    public static int ulFlexBasis() {
+        return 30;
+    }
+    public static int ulRowGap() {
+        return 31;
+    }
+    public static int ulColumnGap() {
+        return 32;
+    }
+    public static int ulColumnWidth() {
+        return 33;
+    }
+    public static int ulTextDecorationThickness() {
+        return 34;
+    }
+    public static int ulShapeMargin() {
+        return 35;
+    }
     public static int ulCount() {
         // How many length slots `lens` holds per node.
-        return 26;
+        return 36;
     }
     public static int ulStride() {
         // Cells per (node, length slot): the sort, the value, and the
@@ -84,6 +114,36 @@ public final class Usedlen {
         }
         if (k == ulOpacity()) {
             return Usedtext.usOpacity();
+        }
+        if (k == ulTop()) {
+            return Usedtext.usTop();
+        }
+        if (k == ulRight()) {
+            return Usedtext.usRight();
+        }
+        if (k == ulBottom()) {
+            return Usedtext.usBottom();
+        }
+        if (k == ulLeft()) {
+            return Usedtext.usLeft();
+        }
+        if (k == ulFlexBasis()) {
+            return Usedtext.usFlexBasis();
+        }
+        if (k == ulRowGap()) {
+            return Usedtext.usRowGap();
+        }
+        if (k == ulColumnGap()) {
+            return Usedtext.usColumnGap();
+        }
+        if (k == ulColumnWidth()) {
+            return Usedtext.usColumnWidth();
+        }
+        if (k == ulTextDecorationThickness()) {
+            return Usedtext.usTextDecorationThickness();
+        }
+        if (k == ulShapeMargin()) {
+            return Usedtext.usShapeMargin();
         }
         return Usedtext.usMarginTop() + (k - ulMargin());
     }

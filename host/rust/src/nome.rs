@@ -874,6 +874,30 @@ pub struct Medium {
 
 /// A comma-separated value's items at the TOP LEVEL (D930); see the Go host's
 /// `listItems`.
+/// The `usedlen` length slot a physical inset property reads (D1040):
+/// `top`/`right`/`bottom`/`left`, the table's own order.
+fn inset_slot(prop: &str) -> i32 {
+    match prop {
+        "top" => usedlen::ul_top(),
+        "right" => usedlen::ul_right(),
+        "bottom" => usedlen::ul_bottom(),
+        _ => usedlen::ul_left(),
+    }
+}
+
+/// The computed-text table slot a grid track list property fills, which
+/// `grid_columns` needs only for its WRITER (D1040): a track list is
+/// `nome.gridtemplate`'s own grammar, not a single length, so the table
+/// supplies the `em` its lengths resolve in and nothing else.
+fn grid_template_slot(prop: &str) -> i32 {
+    match prop {
+        "grid-template-columns" => usedtext::us_grid_template_columns(),
+        "grid-template-rows" => usedtext::us_grid_template_rows(),
+        "grid-auto-rows" => usedtext::us_grid_auto_rows(),
+        _ => usedtext::us_grid_auto_columns(),
+    }
+}
+
 fn list_items(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let (mut depth, mut quote, mut start) = (0i32, 0u8, 0usize);
@@ -5946,16 +5970,21 @@ impl Document {
                 continue;
             }
             let mv = self.value(el, "shape-margin").trim().to_string();
+            self.used();
             let margin = if mv.contains('%') {
-                self.length_split(el, "shape-margin", &mv).map(|(_, add)| add).unwrap_or(0)
+                usedlen::ul_pct_add(&self.ut_text, &mut self.ut_rows, &mut self.ut_lens,
+                                    el, usedlen::ul_shape_margin())
             } else {
-                self.length_in(el, "shape-margin", &mv)
+                usedlen::ul_length(&mut self.ut_lens, el, usedlen::ul_shape_margin())
             };
             let src = v.as_bytes().to_vec();
             let mut toks = port::Cells::new();
             csstokens::css_tokenize(&mut toks, &src);
-            let at = self.writer_of(el, "shape-outside");
-            let em = self.font_size_of(at);
+            self.used();
+            let writer = usedtext::ut_writer(&mut self.ut_rows, el,
+                                             usedtext::us_shape_outside());
+            let em = usedlen::ul_font_size(&mut self.ut_sizes, writer,
+                                           self.cfg.root_font_size);
             let mut ctx = port::Cells::new();
             cssvalues::ctx_fill(&mut ctx, em, self.cfg.root_font_size, 0, 0, 0, 0,
                                 self.cfg.viewport_width, self.cfg.viewport_height, 0);
@@ -7144,7 +7173,9 @@ impl Document {
                     }
                     let t = self.value(e, "text-decoration-thickness").trim().to_string();
                     if !t.is_empty() && t != "auto" && t != "from-font" {
-                        let v = self.length_in(e, "text-decoration-thickness", &t);
+                        self.used();
+                        let v = usedlen::ul_length(&mut self.ut_lens, e,
+                                                   usedlen::ul_text_decoration_thickness());
                         if v > 0 {
                             dec.thick = v;
                         }
@@ -7177,11 +7208,11 @@ impl Document {
     /// One inset as `round` wants it: `po_auto` for `auto` and for a
     /// percentage, which is the containing block's and not resolved here.
     fn inset(&mut self, el: i32, prop: &str) -> i32 {
-        let v = self.value(el, prop).trim().to_string();
-        if v.is_empty() || v == "auto" || v.contains('%') {
-            return positioned::po_auto();
-        }
-        self.length_in(el, prop, &v)
+        self.used();
+        let t = &self.ut_text;
+        let r = &mut self.ut_rows;
+        let l = &mut self.ut_lens;
+        usedlen::ul_size(t, r, l, el, inset_slot(prop))
     }
 
     fn positioned_rows(&mut self, boxes: &mut port::Cells, fixed: &mut port::Cells,
@@ -7212,10 +7243,11 @@ impl Document {
                 for v in [flip, l, r, t, bo] {
                     port::cells_push(relpct, v);
                 }
+                self.used();
                 for side in ["left", "right", "top", "bottom"] {
-                    let v = self.value(el, side).trim().to_string();
-                    let pct = if v.contains('%') { sizing::sz_pct_of(v.as_bytes()) } else { sizing::sz_auto() };
-                    port::cells_push(relpct, pct);
+                    port::cells_push(relpct,
+                        usedlen::ul_pct_of(&self.ut_text, &mut self.ut_rows, el,
+                                          inset_slot(side)));
                 }
             } else {
                 port::cells_push(relpct, 0);
@@ -7261,9 +7293,10 @@ impl Document {
             row.push(0);
             row.push(0);
             // AND EACH INSET'S PERCENTAGE (D943).
+            self.used();
             for prop in props {
-                let v = self.value(el, prop).trim().to_string();
-                row.push(sizing::sz_pct_of(v.as_bytes()));
+                row.push(usedlen::ul_pct_of(&self.ut_text, &mut self.ut_rows, el,
+                                            inset_slot(prop)));
             }
             // AND `rd-fx-dir` (P3.16 RTL): a default `rd_statics` overwrites
             // from the box's own parent once there is a fragment to read.
@@ -7367,8 +7400,9 @@ impl Document {
             let bs = v.as_bytes().to_vec();
             let mut toks = port::Cells::new();
             csstokens::css_tokenize(&mut toks, &bs);
-            let at = self.writer_of(el, prop);
-            let em = self.font_size_of(at);
+            self.used();
+            let writer = usedtext::ut_writer(&mut self.ut_rows, el, grid_template_slot(prop));
+            let em = usedlen::ul_font_size(&mut self.ut_sizes, writer, self.cfg.root_font_size);
             let mut ctx = port::Cells::new();
             cssvalues::ctx_fill(&mut ctx, em, self.cfg.root_font_size, 0, 0, 0, 0,
                                 self.cfg.viewport_width, self.cfg.viewport_height, 0);
@@ -7406,16 +7440,18 @@ impl Document {
         };
         let grow = num(self, "flex-grow", 0);
         let shrink = num(self, "flex-shrink", 1000);
+        self.used();
         let mut basis = sizing::sz_auto();
         let v = self.value(el, "flex-basis").trim().to_string();
         if v.is_empty() || v == "auto" || v == "content" {
         } else if v.contains('%') {
             // A PERCENTAGE IS THE CONTAINER'S (D962), so layout resolves it.
-            blocklayout::bm_set_basis_pct(model, row, sizing::sz_pct_of(v.as_bytes()));
+            blocklayout::bm_set_basis_pct(model, row,
+                usedlen::ul_pct_of(&self.ut_text, &mut self.ut_rows, el,
+                                   usedlen::ul_flex_basis()));
         } else {
-            basis = self.length_in(el, "flex-basis", &v);
+            basis = usedlen::ul_length(&mut self.ut_lens, el, usedlen::ul_flex_basis());
         }
-        self.used();
         let a = usedtext::ut_flex_align(&self.ut_text, &mut self.ut_rows,
             &mut self.nodes, el);
         blocklayout::bm_set_flex_item(model, row, grow, shrink, basis, a);
@@ -7434,12 +7470,10 @@ impl Document {
             _ => flexmain::mn_flex_start(),
         };
         // THE MAIN AXIS'S GAP (D948); the Go host's comment has the rest.
-        let gap_prop = if dir >= 2 { "row-gap" } else { "column-gap" };
-        let mut gap = 0;
-        let g = self.value(el, gap_prop).trim().to_string();
-        if !g.is_empty() && g != "normal" && !g.contains('%') {
-            gap = self.length_in(el, gap_prop, &g);
-        }
+        // `ul_length` is nought for anything that is not a length -- the
+        // same cases the guard this replaces excluded.
+        let gap_slot = if dir >= 2 { usedlen::ul_row_gap() } else { usedlen::ul_column_gap() };
+        let gap = usedlen::ul_length(&mut self.ut_lens, el, gap_slot);
         blocklayout::bm_set_flex_box(model, row, dir, justify, gap);
         // AND `flex-wrap` (D949); the Go host's comment has the rest.
         let wrap = match self.value(el, "flex-wrap").trim() {
@@ -7447,12 +7481,8 @@ impl Document {
             "wrap-reverse" => 2,
             _ => 0,
         };
-        let cross_prop = if dir >= 2 { "column-gap" } else { "row-gap" };
-        let mut cgap = 0;
-        let cg = self.value(el, cross_prop).trim().to_string();
-        if !cg.is_empty() && cg != "normal" && !cg.contains('%') {
-            cgap = self.length_in(el, cross_prop, &cg);
-        }
+        let cross_slot = if dir >= 2 { usedlen::ul_column_gap() } else { usedlen::ul_row_gap() };
+        let cgap = usedlen::ul_length(&mut self.ut_lens, el, cross_slot);
         blocklayout::bm_set_flex_wrap(model, row, wrap, cgap);
         // AND `align-content` (D960); the Go host's comment has the rest.
         let ac = match self.value(el, "align-content").trim() {
@@ -7478,13 +7508,11 @@ impl Document {
         if inner == display::it_flow() && outer == display::ot_inline() {
             return false;
         }
+        self.used();
         let mut width = multicol::mu_auto();
         let v = self.value(el, "column-width").trim().to_string();
         if !v.is_empty() && v != "auto" && !v.contains('%') {
-            let w = self.length_in(el, "column-width", &v);
-            if w >= 0 {
-                width = w;
-            }
+            width = usedlen::ul_length(&mut self.ut_lens, el, usedlen::ul_column_width());
         }
         let mut count = multicol::mu_auto();
         let v = self.value(el, "column-count").trim().to_string();
@@ -7498,12 +7526,15 @@ impl Document {
         if multicol::mu_is_multicol(width, count) == 0 {
             return false;
         }
-        let mut gap = self.length_in(el, "column-gap", "1em");
+        // `normal` IS 1em (css-align-3 §8.1), its writer's -- an `em` IS the
+        // font size, so no tokenizing is needed for the default.
+        let writer = usedtext::ut_writer(&mut self.ut_rows, el, usedtext::us_column_gap());
+        let mut gap = usedlen::ul_font_size(&mut self.ut_sizes, writer, self.cfg.root_font_size);
         let v = self.value(el, "column-gap").trim().to_string();
         if !v.is_empty() && v != "normal" {
             gap = 0;
             if !v.contains('%') {
-                gap = self.length_in(el, "column-gap", &v);
+                gap = usedlen::ul_length(&mut self.ut_lens, el, usedlen::ul_column_gap());
             }
         }
         let fill = match self.value(el, "column-fill").trim() {

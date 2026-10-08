@@ -98,6 +98,24 @@ fn test_the_slots_name_their_properties() {
     crate::port::assert_eq(ut_slot_row(us_unicode_bidi()), prop_unicode_bidi(), "unicode-bidi");
 }
 #[test]
+fn test_the_remaining_slots_name_their_properties() {
+    crate::port::assert_eq(ut_slot_row(us_top()), prop_top(), "top");
+    crate::port::assert_eq(ut_slot_row(us_right()), prop_right(), "right");
+    crate::port::assert_eq(ut_slot_row(us_bottom()), prop_bottom(), "bottom");
+    crate::port::assert_eq(ut_slot_row(us_left()), prop_left(), "left");
+    crate::port::assert_eq(ut_slot_row(us_flex_basis()), prop_flex_basis(), "flex-basis");
+    crate::port::assert_eq(ut_slot_row(us_row_gap()), prop_row_gap(), "row-gap");
+    crate::port::assert_eq(ut_slot_row(us_column_gap()), prop_column_gap(), "column-gap");
+    crate::port::assert_eq(ut_slot_row(us_column_width()), prop_column_width(), "column-width");
+    crate::port::assert_eq(ut_slot_row(us_text_decoration_thickness()), prop_text_decoration_thickness(), "text-decoration-thickness");
+    crate::port::assert_eq(ut_slot_row(us_shape_margin()), prop_shape_margin(), "shape-margin");
+    crate::port::assert_eq(ut_slot_row(us_grid_template_columns()), prop_grid_template_columns(), "grid-template-columns");
+    crate::port::assert_eq(ut_slot_row(us_grid_template_rows()), prop_grid_template_rows(), "grid-template-rows");
+    crate::port::assert_eq(ut_slot_row(us_grid_auto_rows()), prop_grid_auto_rows(), "grid-auto-rows");
+    crate::port::assert_eq(ut_slot_row(us_grid_auto_columns()), prop_grid_auto_columns(), "grid-auto-columns");
+    crate::port::assert_eq(ut_slot_row(us_shape_outside()), prop_shape_outside(), "shape-outside");
+}
+#[test]
 fn test_white_space_from_its_two_longhands() {
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     table(rows);

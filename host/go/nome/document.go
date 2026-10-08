@@ -3868,12 +3868,9 @@ func (d *Document) positionedRows(fixed, abs, posn, rel, relpct *port.Cells) {
 	port.CellsDrop(posn, 0)
 	port.CellsDrop(rel, 0)
 	port.CellsDrop(relpct, 0)
+	t, r, _, l := d.lens()
 	inset := func(el int32, prop string) int32 {
-		v := strings.TrimSpace(d.Value(el, prop))
-		if v == "" || v == "auto" || strings.Contains(v, "%") {
-			return positioned.PoAuto()
-		}
-		return d.lengthIn(el, prop, v)
+		return usedlen.UlSize(t, r, l, el, insetSlot(prop))
 	}
 	for b := int32(0); b < n; b++ {
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
@@ -3906,11 +3903,7 @@ func (d *Document) positionedRows(fixed, abs, posn, rel, relpct *port.Cells) {
 				port.CellsPush(relpct, inset(el, side))
 			}
 			for _, side := range []string{"left", "right", "top", "bottom"} {
-				pct := sizing.SzAuto()
-				if v := strings.TrimSpace(d.Value(el, side)); strings.Contains(v, "%") {
-					pct = sizing.SzPctOf([]byte(v))
-				}
-				port.CellsPush(relpct, pct)
+				port.CellsPush(relpct, usedlen.UlPctOf(t, r, el, insetSlot(side)))
 			}
 		} else {
 			port.CellsPush(relpct, 0)
@@ -3958,12 +3951,42 @@ func (d *Document) positionedRows(fixed, abs, posn, rel, relpct *port.Cells) {
 		// AND EACH INSET'S PERCENTAGE (D943), which `round` resolves against
 		// the containing block: `sz-pct-of` is `sz-auto` for anything else.
 		for _, prop := range props {
-			port.CellsPush(into, sizing.SzPctOf([]byte(strings.TrimSpace(d.Value(el, prop)))))
+			port.CellsPush(into, usedlen.UlPctOf(t, r, el, insetSlot(prop)))
 		}
 		// AND `rd-fx-dir` (P3.16 RTL): a default `RdStatics` overwrites from
 		// the box's own parent once there is a fragment to read.
 		port.CellsPush(into, wm.WmLtr())
 	}
+}
+
+// gridTemplateSlot is the computed-text table slot a grid track list
+// property fills, which `gridColumns` needs only for its WRITER (D1040):
+// a track list is `nome.gridtemplate`'s own grammar, not a single length,
+// so the table supplies the `em` its lengths resolve in and nothing else.
+func gridTemplateSlot(prop string) int32 {
+	switch prop {
+	case "grid-template-columns":
+		return usedtext.UsGridTemplateColumns()
+	case "grid-template-rows":
+		return usedtext.UsGridTemplateRows()
+	case "grid-auto-rows":
+		return usedtext.UsGridAutoRows()
+	}
+	return usedtext.UsGridAutoColumns()
+}
+
+// insetSlot is the `usedlen` length slot a physical inset property reads
+// (D1040): `top`/`right`/`bottom`/`left`, the table's own order.
+func insetSlot(prop string) int32 {
+	switch prop {
+	case "top":
+		return usedlen.UlTop()
+	case "right":
+		return usedlen.UlRight()
+	case "bottom":
+		return usedlen.UlBottom()
+	}
+	return usedlen.UlLeft()
 }
 
 // inlineBlockMetrics lays an inline-block out once everything inside it has its
@@ -4031,17 +4054,17 @@ func (d *Document) flexCells(el, row int32, model *port.Cells) {
 		}
 		return cssvalues.NumberValue([]byte(v), 0, int32(len(v))) / 1000
 	}
+	t, r, _, l := d.lens()
 	basis := sizing.SzAuto()
 	switch v := strings.TrimSpace(d.Value(el, "flex-basis")); {
 	case v == "" || v == "auto" || v == "content":
 	case strings.Contains(v, "%"):
 		// A PERCENTAGE IS THE CONTAINER'S (D962), so layout resolves it --
 		// `0%`, which `flex: 1` sets, included.
-		blocklayout.BmSetBasisPct(model, row, sizing.SzPctOf([]byte(v)))
+		blocklayout.BmSetBasisPct(model, row, usedlen.UlPctOf(t, r, el, usedlen.UlFlexBasis()))
 	default:
-		basis = d.lengthIn(el, "flex-basis", v)
+		basis = usedlen.UlLength(l, el, usedlen.UlFlexBasis())
 	}
-	t, r := d.used()
 	blocklayout.BmSetFlexItem(model, row, num("flex-grow", 0), num("flex-shrink", 1000),
 		basis, usedtext.UtFlexAlign(t, r, d.Nodes, el))
 	dir := int32(0)
@@ -4067,16 +4090,14 @@ func (d *Document) flexCells(el, row int32, model *port.Cells) {
 		justify = flexmain.MnSpaceEvenly()
 	}
 	// THE MAIN AXIS'S GAP: `column-gap` between a row's items, `row-gap`
-	// between a column's (D948).
-	gapProp := "column-gap"
+	// between a column's (D948). `ul-length` is nought for anything that is
+	// not a length -- `normal`, a percentage gap this does not resolve --
+	// same as the guard this replaces.
+	gapSlot := usedlen.UlColumnGap()
 	if dir >= 2 {
-		gapProp = "row-gap"
+		gapSlot = usedlen.UlRowGap()
 	}
-	gap := int32(0)
-	if v := strings.TrimSpace(d.Value(el, gapProp)); v != "" && v != "normal" &&
-		!strings.Contains(v, "%") {
-		gap = d.lengthIn(el, gapProp, v)
-	}
+	gap := usedlen.UlLength(l, el, gapSlot)
 	blocklayout.BmSetFlexBox(model, row, dir, justify, gap)
 	// AND `flex-wrap` WITH THE GAP BETWEEN LINES (D949): the cross axis's,
 	// `row-gap` for a row.
@@ -4087,15 +4108,11 @@ func (d *Document) flexCells(el, row int32, model *port.Cells) {
 	case "wrap-reverse":
 		wrap = 2
 	}
-	crossProp := "row-gap"
+	crossSlot := usedlen.UlRowGap()
 	if dir >= 2 {
-		crossProp = "column-gap"
+		crossSlot = usedlen.UlColumnGap()
 	}
-	cgap := int32(0)
-	if v := strings.TrimSpace(d.Value(el, crossProp)); v != "" && v != "normal" &&
-		!strings.Contains(v, "%") {
-		cgap = d.lengthIn(el, crossProp, v)
-	}
+	cgap := usedlen.UlLength(l, el, crossSlot)
 	blocklayout.BmSetFlexWrap(model, row, wrap, cgap)
 	// AND `align-content` (D960): how the lines share a definite cross size.
 	blocklayout.BmSetAlignContent(model, row,
@@ -4119,12 +4136,11 @@ func (d *Document) multicolCells(el, inner, outer, row int32, model *port.Cells)
 	if inner == display.ItFlow() && outer == display.OtInline() {
 		return false
 	}
+	_, r, sz, l := d.lens()
 	width := multicol.MuAuto()
 	if v := strings.TrimSpace(d.Value(el, "column-width")); v != "" && v != "auto" &&
 		!strings.Contains(v, "%") {
-		if w := d.lengthIn(el, "column-width", v); w >= 0 {
-			width = w
-		}
+		width = usedlen.UlLength(l, el, usedlen.UlColumnWidth())
 	}
 	count := multicol.MuAuto()
 	if v := strings.TrimSpace(d.Value(el, "column-count")); v != "" && v != "auto" {
@@ -4135,11 +4151,14 @@ func (d *Document) multicolCells(el, inner, outer, row int32, model *port.Cells)
 	if multicol.MuIsMulticol(width, count) == 0 {
 		return false
 	}
-	gap := d.lengthIn(el, "column-gap", "1em")
+	// `normal` IS 1em (css-align-3 §8.1), its writer's -- an `em` IS the font
+	// size, so no tokenizing is needed for the default.
+	gap := usedlen.UlFontSize(sz, usedtext.UtWriter(r, el, usedtext.UsColumnGap()),
+		d.cfg.RootFontSize)
 	if v := strings.TrimSpace(d.Value(el, "column-gap")); v != "" && v != "normal" {
 		gap = 0
 		if !strings.Contains(v, "%") {
-			gap = d.lengthIn(el, "column-gap", v)
+			gap = usedlen.UlLength(l, el, usedlen.UlColumnGap())
 		}
 	}
 	fill := pagecol.PcBalanceLast()
@@ -4301,6 +4320,7 @@ func (d *Document) gridIdents() (*port.Cells, *port.Cells) {
 func (d *Document) gridColumns() *port.Cells {
 	out := port.NewCells()
 	n := boxtree.BxCount(d.boxes)
+	_, r, sz, _ := d.lens()
 	for b := int32(0); b < n; b++ {
 		if boxtree.BxAt(d.boxes, b, boxtree.BfInner()) != display.ItGrid() {
 			continue
@@ -4325,7 +4345,8 @@ func (d *Document) gridColumns() *port.Cells {
 			toks := port.NewCells()
 			csstokens.CssTokenize(toks, bs)
 			ctx := port.NewCells()
-			cssvalues.CtxFill(ctx, d.fontSizeOf(d.writerOf(el, which.prop)),
+			cssvalues.CtxFill(ctx, usedlen.UlFontSize(sz,
+				usedtext.UtWriter(r, el, gridTemplateSlot(which.prop)), d.cfg.RootFontSize),
 				d.cfg.RootFontSize, 0, 0, 0, 0, d.cfg.ViewportWidth, d.cfg.ViewportHeight, 0)
 			// `tg-emit` writes the record, and the axis's line names (D991).
 			names, text := d.gridIdents()
@@ -5179,7 +5200,8 @@ func (d *Document) decorationsOf(text int32) []decorator {
 		switch t := strings.TrimSpace(d.Value(e, "text-decoration-thickness")); t {
 		case "", "auto", "from-font":
 		default:
-			if v := d.lengthIn(e, "text-decoration-thickness", t); v > 0 {
+			_, _, _, l := d.lens()
+			if v := usedlen.UlLength(l, e, usedlen.UlTextDecorationThickness()); v > 0 {
 				dec.thick = v
 			}
 		}
@@ -6878,6 +6900,7 @@ func (d *Document) resolver() func(el, row int32, depth int) Resolved {
 func (d *Document) floatShapes(model *port.Cells) *port.Cells {
 	out := port.NewCells()
 	n := boxtree.BxCount(d.boxes)
+	t, r, sz, l := d.lens()
 	for b := int32(0); b < n; b++ {
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
 		if el < 0 || blocklayout.BmAt(model, b, blocklayout.BmFloat()) == 0 {
@@ -6889,17 +6912,16 @@ func (d *Document) floatShapes(model *port.Cells) *port.Cells {
 		}
 		margin := int32(0)
 		if mv := strings.TrimSpace(d.Value(el, "shape-margin")); strings.Contains(mv, "%") {
-			if _, add, ok := d.lengthSplit(el, "shape-margin", mv); ok {
-				margin = add
-			}
+			margin = usedlen.UlPctAdd(t, r, l, el, usedlen.UlShapeMargin())
 		} else {
-			margin = d.lengthIn(el, "shape-margin", mv)
+			margin = usedlen.UlLength(l, el, usedlen.UlShapeMargin())
 		}
 		src := []byte(v)
 		toks := port.NewCells()
 		csstokens.CssTokenize(toks, src)
 		ctx := port.NewCells()
-		cssvalues.CtxFill(ctx, d.fontSizeOf(d.writerOf(el, "shape-outside")),
+		cssvalues.CtxFill(ctx, usedlen.UlFontSize(sz,
+			usedtext.UtWriter(r, el, usedtext.UsShapeOutside()), d.cfg.RootFontSize),
 			d.cfg.RootFontSize, 0, 0, 0, 0, d.cfg.ViewportWidth,
 			d.cfg.ViewportHeight, 0)
 		exclusion.ExParseOutside(out, port.NewCells(), port.NewCells(),

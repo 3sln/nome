@@ -63,9 +63,39 @@ pub fn ul_max_height() -> i32 {
 pub fn ul_text_indent() -> i32 {
     return 25;
 }
+pub fn ul_top() -> i32 {
+    return 26;
+}
+pub fn ul_right() -> i32 {
+    return 27;
+}
+pub fn ul_bottom() -> i32 {
+    return 28;
+}
+pub fn ul_left() -> i32 {
+    return 29;
+}
+pub fn ul_flex_basis() -> i32 {
+    return 30;
+}
+pub fn ul_row_gap() -> i32 {
+    return 31;
+}
+pub fn ul_column_gap() -> i32 {
+    return 32;
+}
+pub fn ul_column_width() -> i32 {
+    return 33;
+}
+pub fn ul_text_decoration_thickness() -> i32 {
+    return 34;
+}
+pub fn ul_shape_margin() -> i32 {
+    return 35;
+}
 pub fn ul_count() -> i32 {
     // How many length slots `lens` holds per node.
-    return 26;
+    return 36;
 }
 pub fn ul_stride() -> i32 {
     // Cells per (node, length slot): the sort, the value, and the
@@ -91,6 +121,36 @@ pub fn ul_slot(k: i32) -> i32 {
     }
     if k == ul_opacity() {
         return us_opacity();
+    }
+    if k == ul_top() {
+        return us_top();
+    }
+    if k == ul_right() {
+        return us_right();
+    }
+    if k == ul_bottom() {
+        return us_bottom();
+    }
+    if k == ul_left() {
+        return us_left();
+    }
+    if k == ul_flex_basis() {
+        return us_flex_basis();
+    }
+    if k == ul_row_gap() {
+        return us_row_gap();
+    }
+    if k == ul_column_gap() {
+        return us_column_gap();
+    }
+    if k == ul_column_width() {
+        return us_column_width();
+    }
+    if k == ul_text_decoration_thickness() {
+        return us_text_decoration_thickness();
+    }
+    if k == ul_shape_margin() {
+        return us_shape_margin();
     }
     return us_margin_top() + (k - ul_margin());
 }

@@ -112,6 +112,24 @@ func TestTheSlotsNameTheirProperties(t *testing.T) {
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsUnicodeBidi()), props.PropUnicodeBidi(), "unicode-bidi")
 }
 
+func TestTheRemainingSlotsNameTheirProperties(t *testing.T) {
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsTop()), props.PropTop(), "top")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsRight()), props.PropRight(), "right")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBottom()), props.PropBottom(), "bottom")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsLeft()), props.PropLeft(), "left")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsFlexBasis()), props.PropFlexBasis(), "flex-basis")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsRowGap()), props.PropRowGap(), "row-gap")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsColumnGap()), props.PropColumnGap(), "column-gap")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsColumnWidth()), props.PropColumnWidth(), "column-width")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsTextDecorationThickness()), props.PropTextDecorationThickness(), "text-decoration-thickness")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsShapeMargin()), props.PropShapeMargin(), "shape-margin")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsGridTemplateColumns()), props.PropGridTemplateColumns(), "grid-template-columns")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsGridTemplateRows()), props.PropGridTemplateRows(), "grid-template-rows")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsGridAutoRows()), props.PropGridAutoRows(), "grid-auto-rows")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsGridAutoColumns()), props.PropGridAutoColumns(), "grid-auto-columns")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsShapeOutside()), props.PropShapeOutside(), "shape-outside")
+}
+
 func TestWhiteSpaceFromItsTwoLonghands(t *testing.T) {
 	var rows *port.Cells = port.NewCells()
 	table(rows)

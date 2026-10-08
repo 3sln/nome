@@ -158,8 +158,53 @@ public final class Usedtext {
     public static int usTextIndent() {
         return 50;
     }
-    public static int utSlotCount() {
+    public static int usTop() {
         return 51;
+    }
+    public static int usRight() {
+        return 52;
+    }
+    public static int usBottom() {
+        return 53;
+    }
+    public static int usLeft() {
+        return 54;
+    }
+    public static int usFlexBasis() {
+        return 55;
+    }
+    public static int usRowGap() {
+        return 56;
+    }
+    public static int usColumnGap() {
+        return 57;
+    }
+    public static int usColumnWidth() {
+        return 58;
+    }
+    public static int usTextDecorationThickness() {
+        return 59;
+    }
+    public static int usShapeMargin() {
+        return 60;
+    }
+    public static int usGridTemplateColumns() {
+        return 61;
+    }
+    public static int usGridTemplateRows() {
+        return 62;
+    }
+    public static int usGridAutoRows() {
+        return 63;
+    }
+    public static int usGridAutoColumns() {
+        return 64;
+    }
+    public static int usShapeOutside() {
+        return 65;
+    }
+    public static int utSlotCount() {
+        return 66;
     }
     public static int utStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -318,7 +363,52 @@ public final class Usedtext {
         if (slot == usMaxHeight()) {
             return Props.propMaxHeight();
         }
-        return Props.propTextIndent();
+        if (slot == usTextIndent()) {
+            return Props.propTextIndent();
+        }
+        if (slot == usTop()) {
+            return Props.propTop();
+        }
+        if (slot == usRight()) {
+            return Props.propRight();
+        }
+        if (slot == usBottom()) {
+            return Props.propBottom();
+        }
+        if (slot == usLeft()) {
+            return Props.propLeft();
+        }
+        if (slot == usFlexBasis()) {
+            return Props.propFlexBasis();
+        }
+        if (slot == usRowGap()) {
+            return Props.propRowGap();
+        }
+        if (slot == usColumnGap()) {
+            return Props.propColumnGap();
+        }
+        if (slot == usColumnWidth()) {
+            return Props.propColumnWidth();
+        }
+        if (slot == usTextDecorationThickness()) {
+            return Props.propTextDecorationThickness();
+        }
+        if (slot == usShapeMargin()) {
+            return Props.propShapeMargin();
+        }
+        if (slot == usGridTemplateColumns()) {
+            return Props.propGridTemplateColumns();
+        }
+        if (slot == usGridTemplateRows()) {
+            return Props.propGridTemplateRows();
+        }
+        if (slot == usGridAutoRows()) {
+            return Props.propGridAutoRows();
+        }
+        if (slot == usGridAutoColumns()) {
+            return Props.propGridAutoColumns();
+        }
+        return Props.propShapeOutside();
     }
     public static int utAt(nome.Port.Cells rows, int el, int slot) {
         // Where node `el`'s answer for `slot` starts in the rows, or -1

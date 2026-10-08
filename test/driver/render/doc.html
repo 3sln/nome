@@ -112,4 +112,11 @@ breaks, centred</p>
 <p style="text-indent: 10%; letter-spacing: 0.1em; word-spacing: 3px">a percentage text-indent with em letter-spacing in a paragraph long enough</p>
 <p style="text-indent: calc(5% + 4px)">a calc text-indent is not a bare percentage</p>
 <div style="column-count: 2; column-rule: THICK solid #000000; column-gap: 20px"><p>rule a</p><p>rule b</p></div></div>
+<h3>The remaining length readers through the computed-text table (D1040)</h3>
+<div style="display: flex; width: 300px"><p style="flex-basis: 40px; flex-grow: 0; flex-shrink: 0;
+     background-color: #eeffee">a flex-basis length, not auto or a percentage</p><p>remainder</p></div>
+<div style="column-width: 60px; width: 200px; height: 40px"><p>a</p><p>b</p><p>c</p></div>
+<p style="text-decoration-line: underline; text-decoration-thickness: 3px">a text-decoration-thickness length, not auto or from-font</p>
+<div style="display: grid; grid-template-columns: 40px 40px; grid-auto-flow: row; grid-auto-rows: 25px;
+     height: 70px"><p>r1</p><p>r2</p><p>r3</p><p>r4</p></div>
 </body></html>

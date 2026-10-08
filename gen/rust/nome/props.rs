@@ -1328,3 +1328,48 @@ pub fn prop_max_height() -> i32 {
 pub fn prop_text_indent() -> i32 {
     return 452;
 }
+pub fn prop_top() -> i32 {
+    return 473;
+}
+pub fn prop_right() -> i32 {
+    return 373;
+}
+pub fn prop_bottom() -> i32 {
+    return 102;
+}
+pub fn prop_left() -> i32 {
+    return 261;
+}
+pub fn prop_flex_basis() -> i32 {
+    return 177;
+}
+pub fn prop_row_gap() -> i32 {
+    return 375;
+}
+pub fn prop_column_gap() -> i32 {
+    return 122;
+}
+pub fn prop_column_width() -> i32 {
+    return 129;
+}
+pub fn prop_text_decoration_thickness() -> i32 {
+    return 446;
+}
+pub fn prop_shape_margin() -> i32 {
+    return 415;
+}
+pub fn prop_grid_template_columns() -> i32 {
+    return 235;
+}
+pub fn prop_grid_template_rows() -> i32 {
+    return 236;
+}
+pub fn prop_grid_auto_rows() -> i32 {
+    return 224;
+}
+pub fn prop_grid_auto_columns() -> i32 {
+    return 222;
+}
+pub fn prop_shape_outside() -> i32 {
+    return 416;
+}

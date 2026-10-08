@@ -49,7 +49,14 @@
                                 prop-border-right-width prop-border-bottom-width prop-border-left-width
                                 prop-column-rule-width prop-width prop-height
                                 prop-min-width prop-max-width prop-min-height
-                                prop-max-height prop-text-indent]]
+                                prop-max-height prop-text-indent prop-top
+                                prop-right prop-bottom prop-left
+                                prop-flex-basis prop-row-gap prop-column-gap
+                                prop-column-width
+                                prop-text-decoration-thickness
+                                prop-shape-margin prop-grid-template-columns
+                                prop-grid-template-rows prop-grid-auto-rows
+                                prop-grid-auto-columns prop-shape-outside]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
@@ -139,8 +146,27 @@
 (defn ^:pub ^I32 us-min-height [] (return 48))
 (defn ^:pub ^I32 us-max-height [] (return 49))
 (defn ^:pub ^I32 us-text-indent [] (return 50))
+;; THE REMAINING LENGTH READERS (D1040), track HK.1 Lengths' third slice:
+;; the four physical insets, `flex-basis` and the gaps, `column-width`, the
+;; writer `grid-template-*`'s and `shape-outside`'s `em` needs, and
+;; `shape-margin`.
+(defn ^:pub ^I32 us-top [] (return 51))
+(defn ^:pub ^I32 us-right [] (return 52))
+(defn ^:pub ^I32 us-bottom [] (return 53))
+(defn ^:pub ^I32 us-left [] (return 54))
+(defn ^:pub ^I32 us-flex-basis [] (return 55))
+(defn ^:pub ^I32 us-row-gap [] (return 56))
+(defn ^:pub ^I32 us-column-gap [] (return 57))
+(defn ^:pub ^I32 us-column-width [] (return 58))
+(defn ^:pub ^I32 us-text-decoration-thickness [] (return 59))
+(defn ^:pub ^I32 us-shape-margin [] (return 60))
+(defn ^:pub ^I32 us-grid-template-columns [] (return 61))
+(defn ^:pub ^I32 us-grid-template-rows [] (return 62))
+(defn ^:pub ^I32 us-grid-auto-rows [] (return 63))
+(defn ^:pub ^I32 us-grid-auto-columns [] (return 64))
+(defn ^:pub ^I32 us-shape-outside [] (return 65))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 51))
+(defn ^:pub ^I32 ut-slot-count [] (return 66))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, its length, and the")
@@ -200,7 +226,24 @@
   (if (== slot (us-max-width)) (return (prop-max-width)))
   (if (== slot (us-min-height)) (return (prop-min-height)))
   (if (== slot (us-max-height)) (return (prop-max-height)))
-  (return (prop-text-indent)))
+  (if (== slot (us-text-indent)) (return (prop-text-indent)))
+  (if (== slot (us-top)) (return (prop-top)))
+  (if (== slot (us-right)) (return (prop-right)))
+  (if (== slot (us-bottom)) (return (prop-bottom)))
+  (if (== slot (us-left)) (return (prop-left)))
+  (if (== slot (us-flex-basis)) (return (prop-flex-basis)))
+  (if (== slot (us-row-gap)) (return (prop-row-gap)))
+  (if (== slot (us-column-gap)) (return (prop-column-gap)))
+  (if (== slot (us-column-width)) (return (prop-column-width)))
+  (if (== slot (us-text-decoration-thickness))
+    (return (prop-text-decoration-thickness)))
+  (if (== slot (us-shape-margin)) (return (prop-shape-margin)))
+  (if (== slot (us-grid-template-columns))
+    (return (prop-grid-template-columns)))
+  (if (== slot (us-grid-template-rows)) (return (prop-grid-template-rows)))
+  (if (== slot (us-grid-auto-rows)) (return (prop-grid-auto-rows)))
+  (if (== slot (us-grid-auto-columns)) (return (prop-grid-auto-columns)))
+  (return (prop-shape-outside)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
   (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")

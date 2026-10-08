@@ -321,4 +321,70 @@ public static class Usedlentest {
         nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlMaxHeight(), 5), Sizing.SzNoMax(), "and so does nothing");
         nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlTextIndent(), 6), 640, "text-indent's bare 10%");
     }
+    internal static int Remaining(nome.Port.Cells rows) {
+        // One node: top 10px, right auto, bottom 20%, left 5px,
+        // flex-basis 30px, row-gap 8px, column-gap normal, column-width
+        // 40px, text-decoration-thickness 2px, shape-margin calc(10% +
+        // 3px); grid-template-columns/-rows, grid-auto-rows/-columns and
+        // shape-outside have no text of their own, each a distinct
+        // sentinel WRITER so a wrong slot number is caught by the wrong
+        // one answering.
+        Blank(rows, 51);
+        Slot(rows, 0, 4, -1);
+        Slot(rows, 4, 4, -1);
+        Slot(rows, 8, 3, -1);
+        Slot(rows, 11, 3, -1);
+        Slot(rows, 14, 4, -1);
+        Slot(rows, 18, 3, -1);
+        Slot(rows, 21, 6, -1);
+        Slot(rows, 27, 4, -1);
+        Slot(rows, 31, 3, -1);
+        Slot(rows, 34, 15, -1);
+        Slot(rows, 0, 0, 7);
+        Slot(rows, 0, 0, 8);
+        Slot(rows, 0, 0, 9);
+        Slot(rows, 0, 0, 10);
+        Slot(rows, 0, 0, 11);
+        return 0;
+    }
+    internal static int Remainingfill(nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens) {
+        return Usedlen.UlFill(nome.Port.TextBlob("10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)"), rows, nodes, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1024, 51200, 38400);
+    }
+    internal static int Rem(nome.Port.Cells rows, nome.Port.Cells lens, int el, int k, int what) {
+        // `what`: 0 ul-size, 1 ul-length, 2 ul-pct-add.
+        byte[] t = nome.Port.TextBlob("10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)");
+        if (what == 0) {
+            return Usedlen.UlSize(t, rows, lens, el, k);
+        }
+        if (what == 2) {
+            return Usedlen.UlPctAdd(t, rows, lens, el, k);
+        }
+        return Usedlen.UlLength(lens, el, k);
+    }
+    [Xunit.Fact]
+    public static void TestTheRemainingLengthReaders() {
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells lens = nome.Port.NewCells();
+        int n0 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Remaining(rows);
+        Remainingfill(rows, nodes, sizes, lens);
+        nome.Port.AssertEq(Rem(rows, lens, n0, Usedlen.UlTop(), 0), 640, "top: 10px");
+        nome.Port.AssertEq(Rem(rows, lens, n0, Usedlen.UlRight(), 0), Sizing.SzAuto(), "right: auto");
+        nome.Port.AssertEq(Rem(rows, lens, n0, Usedlen.UlBottom(), 0), Sizing.SzAuto(), "bottom: a percentage is auto here too, po-auto's sentinel");
+        nome.Port.AssertEq(Rem(rows, lens, n0, Usedlen.UlLeft(), 0), 320, "left: 5px");
+        nome.Port.AssertEq(Rem(rows, lens, n0, Usedlen.UlFlexBasis(), 1), 1920, "flex-basis: 30px");
+        nome.Port.AssertEq(Rem(rows, lens, n0, Usedlen.UlRowGap(), 1), 512, "row-gap: 8px");
+        nome.Port.AssertEq(Rem(rows, lens, n0, Usedlen.UlColumnGap(), 1), 0, "column-gap: normal is not a length");
+        nome.Port.AssertEq(Rem(rows, lens, n0, Usedlen.UlColumnWidth(), 1), 2560, "column-width: 40px");
+        nome.Port.AssertEq(Rem(rows, lens, n0, Usedlen.UlTextDecorationThickness(), 1), 128, "text-decoration-thickness: 2px");
+        nome.Port.AssertEq(Rem(rows, lens, n0, Usedlen.UlShapeMargin(), 1), 0, "shape-margin: a percentage calc() is not itself a length");
+        nome.Port.AssertEq(Rem(rows, lens, n0, Usedlen.UlShapeMargin(), 2), 192, "but ul-pct-add is the 3px calc() adds to its 10%");
+        nome.Port.AssertEq(Usedtext.UtWriter(rows, n0, Usedtext.UsGridTemplateColumns()), 7, "grid-template-columns' writer");
+        nome.Port.AssertEq(Usedtext.UtWriter(rows, n0, Usedtext.UsGridTemplateRows()), 8, "grid-template-rows' writer");
+        nome.Port.AssertEq(Usedtext.UtWriter(rows, n0, Usedtext.UsGridAutoRows()), 9, "grid-auto-rows' writer");
+        nome.Port.AssertEq(Usedtext.UtWriter(rows, n0, Usedtext.UsGridAutoColumns()), 10, "grid-auto-columns' writer");
+        nome.Port.AssertEq(Usedtext.UtWriter(rows, n0, Usedtext.UsShapeOutside()), 11, "shape-outside's writer");
+    }
 }

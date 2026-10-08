@@ -1504,7 +1504,15 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               "padding-left", "border-top-width", "border-right-width",
               "border-bottom-width", "border-left-width",
               "column-rule-width", "width", "height", "min-width",
-              "max-width", "min-height", "max-height", "text-indent"]
+              "max-width", "min-height", "max-height", "text-indent",
+              # THE REMAINING LENGTH READERS (D1040, HK.1 Lengths, third
+              # slice): insets, flex-basis and the gaps, column-width, the
+              # font-size-chain writer `grid-template-*` and `shape-outside`
+              # need, and `shape-margin`.
+              "top", "right", "bottom", "left", "flex-basis", "row-gap",
+              "column-gap", "column-width", "text-decoration-thickness",
+              "shape-margin", "grid-template-columns", "grid-template-rows",
+              "grid-auto-rows", "grid-auto-columns", "shape-outside"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

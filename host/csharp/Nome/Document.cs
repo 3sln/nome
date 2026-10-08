@@ -1763,19 +1763,21 @@ public sealed class Document {
             string v = Value(el, "shape-outside").Trim();
             if (v.Length == 0 || v == "none") continue;
             string mv = Value(el, "shape-margin").Trim();
+            Used();
             int margin;
             if (mv.Contains("%")) {
-                int[] sp = LengthSplit(el, "shape-margin", mv);
-                margin = sp == null ? 0 : sp[1];
+                margin = nome.Usedlen.UlPctAdd(utText, utRows, utLens, el,
+                    nome.Usedlen.UlShapeMargin());
             } else {
-                margin = LengthIn(el, "shape-margin", mv);
+                margin = nome.Usedlen.UlLength(utLens, el, nome.Usedlen.UlShapeMargin());
             }
             byte[] src = System.Text.Encoding.UTF8.GetBytes(v);
             var toks = nome.Port.NewCells();
             nome.Csstokens.CssTokenize(toks, src);
             var ctx = nome.Port.NewCells();
-            nome.Cssvalues.CtxFill(ctx, FontSizeOf(WriterOf(el, "shape-outside")), Cfg.RootFontSize,
-                0, 0, 0, 0, Cfg.ViewportWidth, Cfg.ViewportHeight, 0);
+            int writer = nome.Usedtext.UtWriter(utRows, el, nome.Usedtext.UsShapeOutside());
+            nome.Cssvalues.CtxFill(ctx, nome.Usedlen.UlFontSize(utSizes, writer, Cfg.RootFontSize),
+                Cfg.RootFontSize, 0, 0, 0, 0, Cfg.ViewportWidth, Cfg.ViewportHeight, 0);
             nome.Exclusion.ExParseOutside(outs, nome.Port.NewCells(), nome.Port.NewCells(),
                 nome.Port.NewCells(), ctx, src, toks, b, margin);
         }
@@ -2778,7 +2780,9 @@ public sealed class Document {
             int thick = -1;
             string t = Value(el, "text-decoration-thickness").Trim();
             if (t.Length > 0 && t != "auto" && t != "from-font") {
-                int v = LengthIn(el, "text-decoration-thickness", t);
+                Used();
+                int v = nome.Usedlen.UlLength(utLens, el,
+                    nome.Usedlen.UlTextDecorationThickness());
                 if (v > 0) thick = v;
             }
             // AND THE STYLE (D933); see the Go host.
@@ -2859,11 +2863,20 @@ public sealed class Document {
     // `posn`; the Go host's `positionedRows` has the rest.
     // One inset as `Round` wants it: `PoAuto` for `auto` and for a percentage.
     private int Inset(int el, string prop) {
-        string v = Value(el, prop).Trim();
-        if (v == "" || v == "auto" || v.Contains("%")) {
-            return nome.Positioned.PoAuto();
+        Used();
+        return nome.Usedlen.UlSize(utText, utRows, utLens, el, InsetSlot(prop));
+    }
+
+    /// <summary>The `nome.usedlen` length slot a physical inset property
+    /// reads (D1040): `top`/`right`/`bottom`/`left`, the table's own
+    /// order.</summary>
+    private static int InsetSlot(string prop) {
+        switch (prop) {
+            case "top": return nome.Usedlen.UlTop();
+            case "right": return nome.Usedlen.UlRight();
+            case "bottom": return nome.Usedlen.UlBottom();
+            default: return nome.Usedlen.UlLeft();
         }
-        return LengthIn(el, prop, v);
     }
 
     internal void PositionedRows(nome.Port.Cells fixedRows, nome.Port.Cells absRows,
@@ -2892,11 +2905,10 @@ public sealed class Document {
                 foreach (string side in new[] {"left", "right", "top", "bottom"}) {
                     nome.Port.CellsPush(relpct, Inset(el, side));
                 }
+                Used();
                 foreach (string side in new[] {"left", "right", "top", "bottom"}) {
-                    string pv = Value(el, side).Trim();
-                    nome.Port.CellsPush(relpct, pv.Contains("%")
-                        ? nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(pv))
-                        : nome.Sizing.SzAuto());
+                    nome.Port.CellsPush(relpct,
+                        nome.Usedlen.UlPctOf(utText, utRows, el, InsetSlot(side)));
                 }
             } else {
                 nome.Port.CellsPush(relpct, 0);
@@ -2938,9 +2950,10 @@ public sealed class Document {
             nome.Port.CellsPush(into, 0);
             nome.Port.CellsPush(into, 0);
             // AND EACH INSET'S PERCENTAGE (D943).
+            Used();
             foreach (string prop in props) {
-                nome.Port.CellsPush(into, nome.Sizing.SzPctOf(
-                    System.Text.Encoding.UTF8.GetBytes(Value(el, prop).Trim())));
+                nome.Port.CellsPush(into,
+                    nome.Usedlen.UlPctOf(utText, utRows, el, InsetSlot(prop)));
             }
             // AND `rd-fx-dir` (P3.16 RTL): a default `RdStatics` overwrites
             // from the box's own parent once there is a fragment to read.
@@ -3036,7 +3049,9 @@ public sealed class Document {
             nome.Port.Cells toks = nome.Port.NewCells();
             nome.Csstokens.CssTokenize(toks, bs);
             nome.Port.Cells ctx = nome.Port.NewCells();
-            nome.Cssvalues.CtxFill(ctx, FontSizeOf(WriterOf(el, prop)),
+            Used();
+            int writer = nome.Usedtext.UtWriter(utRows, el, GridTemplateSlot(prop));
+            nome.Cssvalues.CtxFill(ctx, nome.Usedlen.UlFontSize(utSizes, writer, Cfg.RootFontSize),
                 Cfg.RootFontSize, 0, 0, 0, 0, Cfg.ViewportWidth, Cfg.ViewportHeight, 0);
             nome.Gridtemplate.TgEmit(bs, toks, 0, nome.Port.CellsLen(toks) / 3, ctx, key,
                 gridNames, gridText, outc, nome.Port.NewCells(), nome.Port.NewCells(),
@@ -3055,6 +3070,20 @@ public sealed class Document {
         return outc;
     }
 
+    /// <summary>The computed-text table slot a grid track list property
+    /// fills, which `GridColumns` needs only for its WRITER (D1040): a
+    /// track list is `nome.gridtemplate`'s own grammar, not a single
+    /// length, so the table supplies the `em` its lengths resolve in and
+    /// nothing else.</summary>
+    private static int GridTemplateSlot(string prop) {
+        switch (prop) {
+            case "grid-template-columns": return nome.Usedtext.UsGridTemplateColumns();
+            case "grid-template-rows": return nome.Usedtext.UsGridTemplateRows();
+            case "grid-auto-rows": return nome.Usedtext.UsGridAutoRows();
+            default: return nome.Usedtext.UsGridAutoColumns();
+        }
+    }
+
     // One box's flex cells (D946); the Go host's `flexCells` has the rest.
     private int flexNum(int el, string prop, int def) {
         string v = Value(el, prop).Trim();
@@ -3066,17 +3095,17 @@ public sealed class Document {
     }
 
     private void FlexCells(int el, int row, nome.Port.Cells model) {
+        Used();
         int basis = nome.Sizing.SzAuto();
         string v = Value(el, "flex-basis").Trim();
         if (v == "" || v == "auto" || v == "content") {
         } else if (v.Contains("%")) {
             // A PERCENTAGE IS THE CONTAINER'S (D962), so layout resolves it.
             nome.Blocklayout.BmSetBasisPct(model, row,
-                nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(v)));
+                nome.Usedlen.UlPctOf(utText, utRows, el, nome.Usedlen.UlFlexBasis()));
         } else {
-            basis = LengthIn(el, "flex-basis", v);
+            basis = nome.Usedlen.UlLength(utLens, el, nome.Usedlen.UlFlexBasis());
         }
-        Used();
         int a = nome.Usedtext.UtFlexAlign(utText, utRows, Nodes, el);
         nome.Blocklayout.BmSetFlexItem(model, row, flexNum(el, "flex-grow", 0),
             flexNum(el, "flex-shrink", 1000), basis, a);
@@ -3102,23 +3131,17 @@ public sealed class Document {
         } else if (jc == "space-evenly") {
             justify = nome.Flexmain.MnSpaceEvenly();
         }
-        // THE MAIN AXIS'S GAP (D948); the Go host's comment has the rest.
-        string gapProp = dir >= 2 ? "row-gap" : "column-gap";
-        int gap = 0;
-        string g = Value(el, gapProp).Trim();
-        if (!(g == "") && !(g == "normal") && !(g.Contains("%"))) {
-            gap = LengthIn(el, gapProp, g);
-        }
+        // THE MAIN AXIS'S GAP (D948); `UlLength` is nought for anything
+        // that is not a length -- the same cases the guard this replaces
+        // excluded.
+        int gapSlot = dir >= 2 ? nome.Usedlen.UlRowGap() : nome.Usedlen.UlColumnGap();
+        int gap = nome.Usedlen.UlLength(utLens, el, gapSlot);
         nome.Blocklayout.BmSetFlexBox(model, row, dir, justify, gap);
         // AND `flex-wrap` (D949); the Go host's comment has the rest.
         string fw = Value(el, "flex-wrap").Trim();
         int wrap = fw == "wrap" ? 1 : (fw == "wrap-reverse" ? 2 : 0);
-        string crossProp = dir >= 2 ? "column-gap" : "row-gap";
-        int cgap = 0;
-        string cg = Value(el, crossProp).Trim();
-        if (!(cg == "") && !(cg == "normal") && !(cg.Contains("%"))) {
-            cgap = LengthIn(el, crossProp, cg);
-        }
+        int crossSlot = dir >= 2 ? nome.Usedlen.UlColumnGap() : nome.Usedlen.UlRowGap();
+        int cgap = nome.Usedlen.UlLength(utLens, el, crossSlot);
         nome.Blocklayout.BmSetFlexWrap(model, row, wrap, cgap);
         // AND `align-content` (D960); the Go host's comment has the rest.
         int ac;
@@ -3144,13 +3167,11 @@ public sealed class Document {
         if (inner == nome.Display.ItFlow() && outer == nome.Display.OtInline()) {
             return false;
         }
+        Used();
         int width = nome.Multicol.MuAuto();
         string v = Value(el, "column-width").Trim();
         if (v != "" && v != "auto" && !v.Contains("%")) {
-            int w = LengthIn(el, "column-width", v);
-            if (w >= 0) {
-                width = w;
-            }
+            width = nome.Usedlen.UlLength(utLens, el, nome.Usedlen.UlColumnWidth());
         }
         int count = nome.Multicol.MuAuto();
         v = Value(el, "column-count").Trim();
@@ -3162,12 +3183,15 @@ public sealed class Document {
         if (nome.Multicol.MuIsMulticol(width, count) == 0) {
             return false;
         }
-        int gap = LengthIn(el, "column-gap", "1em");
+        // `normal` IS 1em (css-align-3 §8.1), its writer's -- an `em` IS
+        // the font size, so no tokenizing is needed for the default.
+        int gapWriter = nome.Usedtext.UtWriter(utRows, el, nome.Usedtext.UsColumnGap());
+        int gap = nome.Usedlen.UlFontSize(utSizes, gapWriter, Cfg.RootFontSize);
         v = Value(el, "column-gap").Trim();
         if (v != "" && v != "normal") {
             gap = 0;
             if (!v.Contains("%")) {
-                gap = LengthIn(el, "column-gap", v);
+                gap = nome.Usedlen.UlLength(utLens, el, nome.Usedlen.UlColumnGap());
             }
         }
         int fill = nome.Pagecol.PcBalanceLast();

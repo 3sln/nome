@@ -221,8 +221,68 @@ func UsTextIndent() int32 {
 	return 50
 }
 
-func UtSlotCount() int32 {
+func UsTop() int32 {
 	return 51
+}
+
+func UsRight() int32 {
+	return 52
+}
+
+func UsBottom() int32 {
+	return 53
+}
+
+func UsLeft() int32 {
+	return 54
+}
+
+func UsFlexBasis() int32 {
+	return 55
+}
+
+func UsRowGap() int32 {
+	return 56
+}
+
+func UsColumnGap() int32 {
+	return 57
+}
+
+func UsColumnWidth() int32 {
+	return 58
+}
+
+func UsTextDecorationThickness() int32 {
+	return 59
+}
+
+func UsShapeMargin() int32 {
+	return 60
+}
+
+func UsGridTemplateColumns() int32 {
+	return 61
+}
+
+func UsGridTemplateRows() int32 {
+	return 62
+}
+
+func UsGridAutoRows() int32 {
+	return 63
+}
+
+func UsGridAutoColumns() int32 {
+	return 64
+}
+
+func UsShapeOutside() int32 {
+	return 65
+}
+
+func UtSlotCount() int32 {
+	return 66
 }
 
 func UtStride() int32 {
@@ -383,7 +443,52 @@ func UtSlotRow(slot int32) int32 {
 	if slot == UsMaxHeight() {
 		return props.PropMaxHeight()
 	}
-	return props.PropTextIndent()
+	if slot == UsTextIndent() {
+		return props.PropTextIndent()
+	}
+	if slot == UsTop() {
+		return props.PropTop()
+	}
+	if slot == UsRight() {
+		return props.PropRight()
+	}
+	if slot == UsBottom() {
+		return props.PropBottom()
+	}
+	if slot == UsLeft() {
+		return props.PropLeft()
+	}
+	if slot == UsFlexBasis() {
+		return props.PropFlexBasis()
+	}
+	if slot == UsRowGap() {
+		return props.PropRowGap()
+	}
+	if slot == UsColumnGap() {
+		return props.PropColumnGap()
+	}
+	if slot == UsColumnWidth() {
+		return props.PropColumnWidth()
+	}
+	if slot == UsTextDecorationThickness() {
+		return props.PropTextDecorationThickness()
+	}
+	if slot == UsShapeMargin() {
+		return props.PropShapeMargin()
+	}
+	if slot == UsGridTemplateColumns() {
+		return props.PropGridTemplateColumns()
+	}
+	if slot == UsGridTemplateRows() {
+		return props.PropGridTemplateRows()
+	}
+	if slot == UsGridAutoRows() {
+		return props.PropGridAutoRows()
+	}
+	if slot == UsGridAutoColumns() {
+		return props.PropGridAutoColumns()
+	}
+	return props.PropShapeOutside()
 }
 
 func UtAt(rows *port.Cells, el int32, slot int32) int32 {

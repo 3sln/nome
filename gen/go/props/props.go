@@ -1398,3 +1398,63 @@ func PropMaxHeight() int32 {
 func PropTextIndent() int32 {
 	return 452
 }
+
+func PropTop() int32 {
+	return 473
+}
+
+func PropRight() int32 {
+	return 373
+}
+
+func PropBottom() int32 {
+	return 102
+}
+
+func PropLeft() int32 {
+	return 261
+}
+
+func PropFlexBasis() int32 {
+	return 177
+}
+
+func PropRowGap() int32 {
+	return 375
+}
+
+func PropColumnGap() int32 {
+	return 122
+}
+
+func PropColumnWidth() int32 {
+	return 129
+}
+
+func PropTextDecorationThickness() int32 {
+	return 446
+}
+
+func PropShapeMargin() int32 {
+	return 415
+}
+
+func PropGridTemplateColumns() int32 {
+	return 235
+}
+
+func PropGridTemplateRows() int32 {
+	return 236
+}
+
+func PropGridAutoRows() int32 {
+	return 224
+}
+
+func PropGridAutoColumns() int32 {
+	return 222
+}
+
+func PropShapeOutside() int32 {
+	return 416
+}
