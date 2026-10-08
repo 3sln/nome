@@ -141,4 +141,30 @@ breaks, centred</p>
      border-bottom-right-radius: 5px; border-bottom-left-radius: 30% 10px;
      background-color: #eeeeee">four corners: a length pair, a percentage
      circle, a length circle, a percentage/length pair</div>
+<h3>Tiles that reach the page (HK.2)</h3>
+<p>A PNG tile draws nothing in the file (only a JPEG passes through whole, so
+only a JPEG's tile is a pattern), which is why the boxes above could not tell
+one axis from the other; these use a 32x24 JPEG, so the pattern's matrix, step
+and box are in the page.</p>
+<div style="width: 100px; height: 60px; background-image: url(jpeg/rgb-444.jpg);
+     background-repeat: repeat-x; background-position: 3px 7px">repeat-x</div>
+<div style="width: 100px; height: 60px; background-image: url(jpeg/rgb-444.jpg);
+     background-repeat: repeat-y; background-position: 7px 3px">repeat-y</div>
+<div style="width: 100px; height: 60px; background-image: url(jpeg/rgb-444.jpg);
+     background-repeat: no-repeat; background-size: 20px 40px">20px by 40px</div>
+<div style="width: 100px; height: 60px; background-image: url(jpeg/rgb-444.jpg);
+     background-repeat: round space; background-size: 30px 50%">round space</div>
+<div style="width: 100px; height: 60px; background-image: url(jpeg/rgb-444.jpg);
+     background-repeat: no-repeat; background-position: right 10px bottom 20px;
+     background-origin: content-box; background-clip: padding-box;
+     padding: 3px 7px 11px 15px; border: 4px solid #cccccc"
+     >content-box origin, padding-box clip</div>
+<div style="width: 100px; height: 60px; background-image: url(jpeg/rgb-444.jpg);
+     background-repeat: no-repeat; background-position: left 5px top 9px;
+     background-origin: border-box; background-clip: content-box;
+     padding: 3px 7px 11px 15px; border: 4px solid #cccccc"
+     >border-box origin, content-box clip</div>
+<img src="jpeg/rgb-444.jpg" width="60" height="40"
+     style="object-fit: none; object-position: right 10px bottom 5px"
+     alt="object-position over a JPEG">
 </body></html>
