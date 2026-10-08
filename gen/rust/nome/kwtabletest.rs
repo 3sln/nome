@@ -28,6 +28,8 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("sideways-lr")[..], 0, 11, kwt_writing_mode()), 3, "writing-mode ends at sideways-lr");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("repeat")[..], 0, 6, kwt_bg_repeat()), 5, "bg-repeat ends at repeat");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("clone")[..], 0, 5, kwt_box_decoration_break()), 0, "box-decoration-break has one word, clone");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("middle")[..], 0, 6, kwt_vertical_align()), 4, "vertical-align's middle is lb-middle");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("bottom")[..], 0, 6, kwt_vertical_align()), 7, "and it ends at bottom");
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {

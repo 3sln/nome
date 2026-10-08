@@ -1,0 +1,328 @@
+;; The lengths a host used to parse four times, read out of the computed-text
+;; table (D1038, track HK.1's Lengths item).
+;;
+;; WHY THIS IS NOT `nome.usedtext`. A keyword is decided by its own bytes; a
+;; length is not -- `2em` is twice the font size of the element the
+;; declaration was WRITTEN on (D208, D209), and a font size is itself a chain
+;; up the tree. So a length needs the table's third cell, the writer, and the
+;; font-size chain walked over it, and that walk needs scratch arenas
+;; (`css-tokenize-range`'s tokens, `abs-length`'s program, operators, stack
+;; and context) that kin cannot allocate (SPEC §5). The host hands those in
+;; ONCE, to `ul-fill`, which answers every node's font size and every length
+;; slot's evaluated value into two arenas; every reader after that is a
+;; lookup with no scratch at all.
+;;
+;; THE TWO ARENAS, extended (never rebuilt) as the table is:
+;;
+;;     sizes  one cell per node, its computed `font-size` in LayoutUnits
+;;     lens   `ul-stride` cells per (node, length slot): the SORT
+;;            `abs-length` answered for the slot's text -- `ev-length`,
+;;            `ev-number`, `ev-percent` or `ev-invalid` -- and its value,
+;;            a length in LayoutUnits or a number or fraction at `one`
+;;
+;; A NUMBER IS `abs-length`'S, NOT A FLOAT PARSER'S. Every host had parsed
+;; `line-height`, `opacity`, `tab-size` and a `vertical-align` percentage with
+;; its own language's float parser (`strconv.ParseFloat`, `str::parse`,
+;; `Double.parseDouble`, `double.TryParse`), each of which accepts a different
+;; set of strings and none of which is CSS's grammar. The sort is now the
+;; tokenizer's and the math layer's, the same door every other value goes
+;; through, so `calc(1.5)` is the number it says and `1.5d` is not one.
+(ns nome.usedlen
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set
+                               cells-drop blob-u8]]
+            [nome.usedtext :refer [ut-at ut-writer ut-slot-count ut-stride
+                                   us-font-size us-line-height
+                                   us-letter-spacing us-word-spacing
+                                   us-tab-size us-vertical-align us-opacity]]
+            [nome.kwtable :refer [kw-index kw-space kwt-vertical-align]]
+            [nome.csstokens :refer [css-tokenize-range]]
+            [nome.cssvalues :refer [abs-length abs-font-size ctx-fill
+                                    cx-basis cx-basis-ok math-value one
+                                    ev-length ev-number ev-percent
+                                    ev-invalid]]
+            [nome.dom :refer [node-at nf-parent nf-kind nk-element]]
+            [nome.linebox :refer [lb-baseline lb-sub lb-super lb-text-top
+                                  lb-middle lb-text-bottom lb-top lb-bottom
+                                  lb-length lb-script-shift]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > >= == != and quot]]))
+
+;; ------------------------------------------------------------ the slots
+
+(defn ^:pub ^I32 ul-line-height [] (return 0))
+(defn ^:pub ^I32 ul-letter-spacing [] (return 1))
+(defn ^:pub ^I32 ul-word-spacing [] (return 2))
+(defn ^:pub ^I32 ul-tab-size [] (return 3))
+(defn ^:pub ^I32 ul-vertical-align [] (return 4))
+(defn ^:pub ^I32 ul-opacity [] (return 5))
+
+(defn ^:pub ^I32 ul-count []
+  (comment "How many length slots `lens` holds per node.")
+  (return 6))
+
+(defn ^:pub ^I32 ul-stride []
+  (comment "Cells per (node, length slot): the sort, then the value.")
+  (return 2))
+
+(defn ^:pub ^I32 ul-slot [^I32 k]
+  (comment "The computed-text table's slot length slot `k` reads.")
+  (if (== k (ul-line-height)) (return (us-line-height)))
+  (if (== k (ul-letter-spacing)) (return (us-letter-spacing)))
+  (if (== k (ul-word-spacing)) (return (us-word-spacing)))
+  (if (== k (ul-tab-size)) (return (us-tab-size)))
+  (if (== k (ul-vertical-align)) (return (us-vertical-align)))
+  (return (us-opacity)))
+
+;; ------------------------------------------------------------- the spans
+
+(defn ^I32 ul-from [^Blob t ^Cells rows ^I32 i]
+  (comment "Where the answer at row `i` starts, ASCII white space skipped.")
+  (let [^:mut ^I32 from (cells-at rows i)
+        ^I32 to (+ (cells-at rows i) (cells-at rows (+ i 1)))]
+    (while (and (< from to) (== (kw-space (blob-u8 t from)) 1))
+      (set from (+ from 1)))
+    (return from)))
+
+(defn ^I32 ul-to [^Blob t ^Cells rows ^I32 i]
+  (comment "Where the answer at row `i` ends, ASCII white space dropped.")
+  (let [^I32 from (cells-at rows i)
+        ^:mut ^I32 to (+ (cells-at rows i) (cells-at rows (+ i 1)))]
+    (while (and (< from to) (== (kw-space (blob-u8 t (- to 1))) 1))
+      (set to (- to 1)))
+    (return to)))
+
+;; -------------------------------------------------------- the font size
+
+(defn ^:pub ^I32 ul-font-size [^Cells sizes ^I32 el ^I32 root]
+  (comment "Node `el`'s computed `font-size`, or the root's -- the initial")
+  (comment "`medium` -- for -1 and for a node past what `ul-fill` filled.")
+  (if (< el 0)
+    (return root))
+  (if (>= el (cells-len sizes))
+    (return root))
+  (return (cells-at sizes el)))
+
+(defn ^I32 ul-size-get [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
+                        ^:mut ^Cells toks ^:mut ^Cells prog ^:mut ^Cells ops
+                        ^:mut ^Cells stack ^:mut ^Cells ctx ^I32 root ^I32 vw
+                        ^I32 vh ^I32 el]
+  (comment "THE CHAIN `bb absolute` HAS GATED SINCE P2.17 (D901), which each")
+  (comment "host walked by recursion with a memo and now this does, over the")
+  (comment "table: a declaration is computed WHERE IT WAS WRITTEN, so an")
+  (comment "inherited `2em` is its writer's answer and not doubled again; a")
+  (comment "keyword is `abs-font-size` against the parent's size; anything")
+  (comment "else is `abs-length` with the parent's size as both `em` and the")
+  (comment "percentage basis. An initial value is `medium`, which is `root`.")
+  (comment "")
+  (comment "A WALK AND NOT A LOOP IN NODE ORDER, because a node's ancestor")
+  (comment "is not always made before it: the tree builder's adoption agency")
+  (comment "moves existing nodes under a new element. -1 in `sizes` is")
+  (comment "`not yet`; a font size is never negative.")
+  (if (< el 0)
+    (return root))
+  (if (>= el (cells-len sizes))
+    (return root))
+  (let [^I32 known (cells-at sizes el)]
+    (if (>= known 0)
+      (return known)))
+  (if (!= (node-at nodes el (nf-kind)) (nk-element))
+    (do (cells-set sizes el root)
+        (return root)))
+  (let [^I32 w (ut-writer rows el (us-font-size))]
+    (if (!= w el)
+      (let [^I32 inherited (ul-size-get t rows nodes sizes toks prog ops
+                                        stack ctx root vw vh w)]
+        (cells-set sizes el inherited)
+        (return inherited))))
+  (let [^I32 parent (node-at nodes el (nf-parent))
+        ^I32 base (ul-size-get t rows nodes sizes toks prog ops stack ctx
+                               root vw vh parent)
+        ^I32 i (ut-at rows el (us-font-size))
+        ^:mut ^I32 size base]
+    (if (>= i 0)
+      (let [^I32 from (ul-from t rows i)
+            ^I32 to (ul-to t rows i)]
+        (cells-drop toks 0)
+        (css-tokenize-range toks t from to)
+        (let [^I32 n (cells-len toks)
+              ^I32 px (abs-font-size t toks 0 n base root)]
+          (if (>= px 0)
+            (set size px)
+            (do (ctx-fill ctx base root 0 0 0 0 vw vh 0)
+                (cells-set ctx (cx-basis) base)
+                (cells-set ctx (cx-basis-ok) 1)
+                (if (== (abs-length prog ops stack ctx t toks 0 n) (ev-length))
+                  (set size (math-value stack))))))))
+    (cells-set sizes el size)
+    (return size)))
+
+;; ---------------------------------------------------------------- the fill
+
+(defn ^:pub ^I32 ul-fill [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
+                          ^:mut ^Cells lens ^:mut ^Cells toks
+                          ^:mut ^Cells prog ^:mut ^Cells ops
+                          ^:mut ^Cells stack ^:mut ^Cells ctx ^I32 root
+                          ^I32 vw ^I32 vh]
+  (comment "Extend `sizes` and `lens` to every node the table has rows for.")
+  (comment "The four scratch arenas and `ctx` are the host's, handed in once;")
+  (comment "nothing in them is read after this returns.")
+  (let [^I32 n (quot (cells-len rows) (* (ut-slot-count) (ut-stride)))
+        ^I32 first (cells-len sizes)
+        ^:mut ^I32 e first]
+    (while (< e n)
+      (do (cells-push sizes -1)
+          (set e (+ e 1))))
+    (set e first)
+    (while (< e n)
+      (do (ul-size-get t rows nodes sizes toks prog ops stack ctx root vw vh e)
+          (set e (+ e 1))))
+    (let [^:mut ^I32 el (quot (cells-len lens) (* (ul-count) (ul-stride)))]
+      (while (< el n)
+        (do (let [^:mut ^I32 k 0]
+              (while (< k (ul-count))
+                (do (let [^I32 slot (ul-slot k)
+                          ^I32 i (ut-at rows el slot)
+                          ^I32 em (ul-font-size sizes
+                                                (ut-writer rows el slot) root)
+                          ^:mut ^I32 sort (ev-invalid)
+                          ^:mut ^I32 v 0]
+                      (if (>= i 0)
+                        (let [^I32 lfrom (ul-from t rows i)
+                              ^I32 lto (ul-to t rows i)]
+                          (cells-drop toks 0)
+                          (css-tokenize-range toks t lfrom lto)
+                          (ctx-fill ctx em root 0 0 0 0 vw vh 0)
+                          (let [^I32 got (abs-length prog ops stack ctx t toks
+                                                     0 (cells-len toks))]
+                            (if (!= got (ev-invalid))
+                              (do (set sort got)
+                                  (set v (math-value stack)))))))
+                      (cells-push lens sort)
+                      (cells-push lens v))
+                    (set k (+ k 1)))))
+            (set el (+ el 1)))))
+    (return n)))
+
+;; ------------------------------------------------------------- the reads
+
+(defn ^:pub ^I32 ul-sort [^Cells lens ^I32 el ^I32 k]
+  (comment "The sort length slot `k` of node `el` evaluated to;")
+  (comment "`ev-invalid` for a node past the fill.")
+  (if (< el 0)
+    (return (ev-invalid)))
+  (let [^I32 i (* (+ (* el (ul-count)) k) (ul-stride))]
+    (if (>= (+ i 1) (cells-len lens))
+      (return (ev-invalid)))
+    (return (cells-at lens i))))
+
+(defn ^:pub ^I32 ul-value [^Cells lens ^I32 el ^I32 k]
+  (comment "Its value, at the sort's own scale; 0 where it has none.")
+  (if (== (ul-sort lens el k) (ev-invalid))
+    (return 0))
+  (return (cells-at lens (+ (* (+ (* el (ul-count)) k) (ul-stride)) 1))))
+
+(defn ^:pub ^I32 ul-length [^Cells lens ^I32 el ^I32 k]
+  (comment "Slot `k` as a length in LayoutUnits, or nought for anything that")
+  (comment "is not one -- `normal`, a number, a percentage with no basis --")
+  (comment "which is what every host's `lengthIn` answered (D902).")
+  (if (== (ul-sort lens el k) (ev-length))
+    (return (ul-value lens el k)))
+  (return 0))
+
+(defn ^:pub ^I32 ul-times [^I32 a ^I32 f]
+  (comment "`a` times `f` at `one`, rounded half up -- the hosts'")
+  (comment "`floor(f * a + 0.5)`, with the fraction exact rather than a")
+  (comment "double's nearest.")
+  (let [^I64 x (+ (* (i64 a) (i64 f)) (i64 (quot (one) 2)))
+        ^I64 q (quot x (i64 (one)))]
+    (if (< x (i64 0))
+      (if (!= (* q (i64 (one))) x)
+        (return (i32 (- q (i64 1))))))
+    (return (i32 q))))
+
+(defn ^:pub ^I32 ul-used-line-height [^Blob t ^Cells rows ^Cells lens
+                                      ^Cells sizes ^I32 el ^I32 root]
+  (comment "An element's used `line-height` in LayoutUnits, or nought for")
+  (comment "`normal` (D902). A NUMBER IS INHERITED AS THE NUMBER and")
+  (comment "multiplies the element's OWN font size -- CSS 2.1 §10.8.1 -- where")
+  (comment "a percentage is computed at its writer, like an `em`.")
+  (let [^I32 sort (ul-sort lens el (ul-line-height))
+        ^I32 v (ul-value lens el (ul-line-height))]
+    (if (== sort (ev-number))
+      (return (ul-times (ul-font-size sizes el root) v)))
+    (if (== sort (ev-percent))
+      (let [^I32 w (ut-writer rows el (us-line-height))]
+        (return (ul-times (ul-font-size sizes w root) v))))
+    (return (ul-length lens el (ul-line-height)))))
+
+(defn ^:pub ^I32 ul-alpha [^Cells lens ^Cells nodes ^I32 el]
+  (comment "`opacity` as an alpha from 0 to 255 (D918): a number or a")
+  (comment "percentage, clamped to [0, 1] as css-color-4 §3.2 says, rounded")
+  (comment "half up. A text node has none of its own and is opaque, since its")
+  (comment "element's group already holds it; so is anything unparsable.")
+  (if (< el 0)
+    (return 255))
+  (if (!= (node-at nodes el (nf-kind)) (nk-element))
+    (return 255))
+  (let [^I32 sort (ul-sort lens el (ul-opacity))
+        ^:mut ^I32 f (ul-value lens el (ul-opacity))]
+    (if (!= sort (ev-number))
+      (if (!= sort (ev-percent))
+        (return 255)))
+    (if (< f 0)
+      (set f 0))
+    (if (> f (one))
+      (set f (one)))
+    (return (ul-times 255 f))))
+
+(defn ^:pub ^I32 ul-tab-width [^Cells lens ^I32 el ^I32 space]
+  (comment "The distance between tab stops (D905): `tab-size` as a NUMBER of")
+  (comment "spaces, each the space's advance with `letter-spacing` and")
+  (comment "`word-spacing` added -- css-text-3 §4.2 counts them -- or as a")
+  (comment "length.")
+  (let [^I32 per (+ (+ space (ul-length lens el (ul-letter-spacing)))
+                    (ul-length lens el (ul-word-spacing)))]
+    (if (== (ul-sort lens el (ul-tab-size)) (ev-number))
+      (return (ul-times per (ul-value lens el (ul-tab-size)))))
+    (return (ul-length lens el (ul-tab-size)))))
+
+(defn ^:pub ^I32 ul-align [^Blob t ^Cells rows ^Cells lens ^I32 el]
+  (comment "`vertical-align` as `nome.linebox`'s keyword (D900): one of the")
+  (comment "eight words, `lb-length` for a length or a percentage, and")
+  (comment "`baseline` for nothing at all.")
+  (let [^I32 i (ut-at rows el (us-vertical-align))]
+    (if (< i 0)
+      (return (lb-baseline)))
+    (let [^I32 from (ul-from t rows i)
+          ^I32 to (ul-to t rows i)
+          ^I32 w (kw-index t from to (kwt-vertical-align))]
+      (if (>= from to) (return (lb-baseline)))
+      (if (== w 0) (return (lb-baseline)))
+      (if (== w 1) (return (lb-sub)))
+      (if (== w 2) (return (lb-super)))
+      (if (== w 3) (return (lb-text-top)))
+      (if (== w 4) (return (lb-middle)))
+      (if (== w 5) (return (lb-text-bottom)))
+      (if (== w 6) (return (lb-top)))
+      (if (== w 7) (return (lb-bottom)))
+      (return (lb-length)))))
+
+(defn ^:pub ^I32 ul-align-shift [^Blob t ^Cells rows ^Cells lens ^I32 el
+                                 ^I32 size ^I32 lh]
+  (comment "The shift `ul-align`'s answer needs (D900): `sub` and `super`")
+  (comment "by `lb-script-shift`, a length itself, and a percentage of the")
+  (comment "element's own `line-height` truncated toward nought, as every")
+  (comment "host did. Nought for every other keyword.")
+  (let [^I32 align (ul-align t rows lens el)]
+    (if (== align (lb-sub))
+      (return (lb-script-shift (lb-sub) size)))
+    (if (== align (lb-super))
+      (return (lb-script-shift (lb-super) size)))
+    (if (!= align (lb-length))
+      (return 0))
+    (if (== (ul-sort lens el (ul-vertical-align)) (ev-percent))
+      (return (i32 (quot (* (i64 lh) (i64 (ul-value lens el
+                                                    (ul-vertical-align))))
+                         (i64 (one))))))
+    (return (ul-length lens el (ul-vertical-align)))))

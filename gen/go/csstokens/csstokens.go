@@ -1214,6 +1214,21 @@ func CssTokenize(s *port.Cells, b []byte) int32 {
 	return n
 }
 
+func CssTokenizeRange(s *port.Cells, b []byte, from int32, to int32) int32 {
+	// `css-tokenize` over the bytes from `from` to `to` of a larger
+	// blob, as though they were all there is (D1038): `css-step` never
+	// looks past the `n` it is given, so the bytes after `to` are not
+	// read, and each token's start is an offset into `b` itself -- which
+	// is what `abs-length` and its kin read a token's text by. The
+	// computed-text table is one blob of every answer, and this is how
+	// one answer is tokenized without copying it out first.
+	var i int32 = from
+	for i < to {
+		i = CssStep(s, b, i, to)
+	}
+	return to
+}
+
 func Probe(s *port.Cells, b []byte) int32 {
 	var n int32 = CssTokenize(s, b)
 	var count int32 = port.CellsLen(s)

@@ -803,6 +803,19 @@
       (set i (css-step s b i n)))
     (return n)))
 
+(defn ^:pub ^I32 css-tokenize-range [^:mut ^Cells s ^Blob b ^I32 from ^I32 to]
+  (comment "`css-tokenize` over the bytes from `from` to `to` of a larger")
+  (comment "blob, as though they were all there is (D1038): `css-step` never")
+  (comment "looks past the `n` it is given, so the bytes after `to` are not")
+  (comment "read, and each token's start is an offset into `b` itself -- which")
+  (comment "is what `abs-length` and its kin read a token's text by. The")
+  (comment "computed-text table is one blob of every answer, and this is how")
+  (comment "one answer is tokenized without copying it out first.")
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (set i (css-step s b i to)))
+    (return to)))
+
 ;; ----------------------------------------------------------------- a probe
 ;;
 ;; Through the identity gate, like every other source here. What it has to

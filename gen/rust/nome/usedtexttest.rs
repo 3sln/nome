@@ -13,8 +13,11 @@ use crate::nome::usedtext::*;
 use crate::nome::wm::*;
 
 pub(crate) fn span(mut rows: &mut crate::port::Cells, at: i32, n: i32) -> i32 {
+    // One (node, slot) row: start, length, and -1 for the writer --
+    // the node itself, which no keyword here cares about (D1038).
     crate::port::cells_push(rows, at);
     crate::port::cells_push(rows, n);
+    crate::port::cells_push(rows, -1);
     return 0;
 }
 pub(crate) fn pad(mut rows: &mut crate::port::Cells, n: i32) -> i32 {
@@ -208,6 +211,7 @@ pub(crate) fn node24(mut rows: &mut crate::port::Cells, bts: i32, btn: i32, bls:
     span(rows, bdb, bdbn);
     span(rows, 0, 0);
     span(rows, 0, 0);
+    pad(rows, ut_slot_count() - 24);
     return 0;
 }
 #[test]

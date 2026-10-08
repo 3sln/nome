@@ -19,7 +19,8 @@
                                   kwt-out-of-flow kwt-flex-or-grid
                                   kwt-border-style kwt-flex-align
                                   kwt-writing-mode kwt-bg-repeat
-                                  kwt-box-decoration-break]]
+                                  kwt-box-decoration-break
+                                  kwt-vertical-align]]
             [kin.lang :refer [defn return let set while if do comment + <]]))
 
 (deftest test-each-table-is-the-one-its-name-says
@@ -66,7 +67,11 @@
              "bg-repeat ends at repeat")
   (assert-eq (kw-index (text-blob "clone") 0 5
                        (kwt-box-decoration-break)) 0
-             "box-decoration-break has one word, clone"))
+             "box-decoration-break has one word, clone")
+  (assert-eq (kw-index (text-blob "middle") 0 6 (kwt-vertical-align)) 4
+             "vertical-align's middle is lb-middle")
+  (assert-eq (kw-index (text-blob "bottom") 0 6 (kwt-vertical-align)) 7
+             "and it ends at bottom"))
 
 (deftest test-the-layout-says-its-own-counts
   (assert-eq (kw-count (kwt-text-align)) 6 "text-align has six words")

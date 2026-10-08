@@ -84,12 +84,34 @@ pub fn us_orphans() -> i32 {
 pub fn us_widows() -> i32 {
     return 23;
 }
-pub fn ut_slot_count() -> i32 {
+pub fn us_font_size() -> i32 {
     return 24;
 }
+pub fn us_line_height() -> i32 {
+    return 25;
+}
+pub fn us_letter_spacing() -> i32 {
+    return 26;
+}
+pub fn us_word_spacing() -> i32 {
+    return 27;
+}
+pub fn us_tab_size() -> i32 {
+    return 28;
+}
+pub fn us_vertical_align() -> i32 {
+    return 29;
+}
+pub fn us_opacity() -> i32 {
+    return 30;
+}
+pub fn ut_slot_count() -> i32 {
+    return 31;
+}
 pub fn ut_stride() -> i32 {
-    // Cells per (node, slot): the answer's start, then its length.
-    return 2;
+    // Cells per (node, slot): the answer's start, its length, and the
+    // element its declaration was written on (D1038).
+    return 3;
 }
 pub fn ut_slot_row(slot: i32) -> i32 {
     // The property row a slot holds the computed value of.
@@ -162,7 +184,28 @@ pub fn ut_slot_row(slot: i32) -> i32 {
     if slot == us_orphans() {
         return prop_orphans();
     }
-    return prop_widows();
+    if slot == us_widows() {
+        return prop_widows();
+    }
+    if slot == us_font_size() {
+        return prop_font_size();
+    }
+    if slot == us_line_height() {
+        return prop_line_height();
+    }
+    if slot == us_letter_spacing() {
+        return prop_letter_spacing();
+    }
+    if slot == us_word_spacing() {
+        return prop_word_spacing();
+    }
+    if slot == us_tab_size() {
+        return prop_tab_size();
+    }
+    if slot == us_vertical_align() {
+        return prop_vertical_align();
+    }
+    return prop_opacity();
 }
 pub fn ut_at(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // Where node `el`'s answer for `slot` starts in the rows, or -1
@@ -171,10 +214,24 @@ pub fn ut_at(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
         return -1;
     }
     let i: i32 = ((el * ut_slot_count()) + slot) * ut_stride();
-    if (i + 1) >= crate::port::cells_len(rows) {
+    if (i + 2) >= crate::port::cells_len(rows) {
         return -1;
     }
     return i;
+}
+pub fn ut_writer(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    // The element node `el`'s answer for `slot` was written on: the
+    // row's third cell, or `el` itself where that is -1 or the host
+    // filled no row (D1038).
+    let i: i32 = ut_at(rows, el, slot);
+    if i < 0 {
+        return el;
+    }
+    let w: i32 = crate::port::cells_at(rows, i + 2);
+    if w < 0 {
+        return el;
+    }
+    return w;
 }
 pub fn ut_word(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32, table: i32) -> i32 {
     // Which word of `table` node `el`'s answer for `slot` is, or -1.

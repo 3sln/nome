@@ -33,6 +33,8 @@ func TestEachTableIsTheOneItsNameSays(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("sideways-lr"), 0, 11, kwtable.KwtWritingMode()), 3, "writing-mode ends at sideways-lr")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("repeat"), 0, 6, kwtable.KwtBgRepeat()), 5, "bg-repeat ends at repeat")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("clone"), 0, 5, kwtable.KwtBoxDecorationBreak()), 0, "box-decoration-break has one word, clone")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("middle"), 0, 6, kwtable.KwtVerticalAlign()), 4, "vertical-align's middle is lb-middle")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("bottom"), 0, 6, kwtable.KwtVerticalAlign()), 7, "and it ends at bottom")
 }
 
 func TestTheLayoutSaysItsOwnCounts(t *testing.T) {

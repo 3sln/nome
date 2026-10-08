@@ -19,8 +19,11 @@ import (
 )
 
 func span(rows *port.Cells, at int32, n int32) int32 {
+	// One (node, slot) row: start, length, and -1 for the writer --
+	// the node itself, which no keyword here cares about (D1038).
 	port.CellsPush(rows, at)
 	port.CellsPush(rows, n)
+	port.CellsPush(rows, -1)
 	return 0
 }
 
@@ -226,6 +229,7 @@ func node24(rows *port.Cells, bts int32, btn int32, bls int32, bln int32, as int
 	span(rows, bdb, bdbn)
 	span(rows, 0, 0)
 	span(rows, 0, 0)
+	pad(rows, usedtext.UtSlotCount()-24)
 	return 0
 }
 

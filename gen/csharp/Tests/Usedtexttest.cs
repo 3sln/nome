@@ -6,8 +6,11 @@ namespace nome;
 
 public static class Usedtexttest {
     internal static int Span(nome.Port.Cells rows, int at, int n) {
+        // One (node, slot) row: start, length, and -1 for the writer --
+        // the node itself, which no keyword here cares about (D1038).
         nome.Port.CellsPush(rows, at);
         nome.Port.CellsPush(rows, n);
+        nome.Port.CellsPush(rows, -1);
         return 0;
     }
     internal static int Pad(nome.Port.Cells rows, int n) {
@@ -201,6 +204,7 @@ public static class Usedtexttest {
         Span(rows, bdb, bdbn);
         Span(rows, 0, 0);
         Span(rows, 0, 0);
+        Pad(rows, Usedtext.UtSlotCount() - 24);
         return 0;
     }
     [Xunit.Fact]

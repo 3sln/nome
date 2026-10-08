@@ -1110,6 +1110,20 @@ public final class Csstokens {
         }
         return n;
     }
+    public static int cssTokenizeRange(nome.Port.Cells s, byte[] b, int from, int to) {
+        // `css-tokenize` over the bytes from `from` to `to` of a larger
+        // blob, as though they were all there is (D1038): `css-step` never
+        // looks past the `n` it is given, so the bytes after `to` are not
+        // read, and each token's start is an offset into `b` itself -- which
+        // is what `abs-length` and its kin read a token's text by. The
+        // computed-text table is one blob of every answer, and this is how
+        // one answer is tokenized without copying it out first.
+        int i = from;
+        while (i < to) {
+            i = cssStep(s, b, i, to);
+        }
+        return to;
+    }
     public static int probe(nome.Port.Cells s, byte[] b) {
         int n = cssTokenize(s, b);
         int count = nome.Port.cellsLen(s);

@@ -1108,6 +1108,20 @@ pub fn css_tokenize(mut s: &mut crate::port::Cells, b: &[u8]) -> i32 {
     }
     return n;
 }
+pub fn css_tokenize_range(mut s: &mut crate::port::Cells, b: &[u8], from: i32, to: i32) -> i32 {
+    // `css-tokenize` over the bytes from `from` to `to` of a larger
+    // blob, as though they were all there is (D1038): `css-step` never
+    // looks past the `n` it is given, so the bytes after `to` are not
+    // read, and each token's start is an offset into `b` itself -- which
+    // is what `abs-length` and its kin read a token's text by. The
+    // computed-text table is one blob of every answer, and this is how
+    // one answer is tokenized without copying it out first.
+    let mut i: i32 = from;
+    while i < to {
+        i = css_step(s, b, i, to);
+    }
+    return to;
+}
 pub fn probe(mut s: &mut crate::port::Cells, b: &[u8]) -> i32 {
     let n: i32 = css_tokenize(s, b);
     let count: i32 = crate::port::cells_len(s);

@@ -1880,4 +1880,25 @@ public final class Props {
     public static int propWidows() {
         return 497;
     }
+    public static int propFontSize() {
+        return 197;
+    }
+    public static int propLineHeight() {
+        return 266;
+    }
+    public static int propLetterSpacing() {
+        return 262;
+    }
+    public static int propWordSpacing() {
+        return 501;
+    }
+    public static int propTabSize() {
+        return 429;
+    }
+    public static int propVerticalAlign() {
+        return 490;
+    }
+    public static int propOpacity() {
+        return 322;
+    }
 }

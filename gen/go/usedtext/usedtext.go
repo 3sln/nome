@@ -113,13 +113,42 @@ func UsWidows() int32 {
 	return 23
 }
 
-func UtSlotCount() int32 {
+func UsFontSize() int32 {
 	return 24
 }
 
+func UsLineHeight() int32 {
+	return 25
+}
+
+func UsLetterSpacing() int32 {
+	return 26
+}
+
+func UsWordSpacing() int32 {
+	return 27
+}
+
+func UsTabSize() int32 {
+	return 28
+}
+
+func UsVerticalAlign() int32 {
+	return 29
+}
+
+func UsOpacity() int32 {
+	return 30
+}
+
+func UtSlotCount() int32 {
+	return 31
+}
+
 func UtStride() int32 {
-	// Cells per (node, slot): the answer's start, then its length.
-	return 2
+	// Cells per (node, slot): the answer's start, its length, and the
+	// element its declaration was written on (D1038).
+	return 3
 }
 
 func UtSlotRow(slot int32) int32 {
@@ -193,7 +222,28 @@ func UtSlotRow(slot int32) int32 {
 	if slot == UsOrphans() {
 		return props.PropOrphans()
 	}
-	return props.PropWidows()
+	if slot == UsWidows() {
+		return props.PropWidows()
+	}
+	if slot == UsFontSize() {
+		return props.PropFontSize()
+	}
+	if slot == UsLineHeight() {
+		return props.PropLineHeight()
+	}
+	if slot == UsLetterSpacing() {
+		return props.PropLetterSpacing()
+	}
+	if slot == UsWordSpacing() {
+		return props.PropWordSpacing()
+	}
+	if slot == UsTabSize() {
+		return props.PropTabSize()
+	}
+	if slot == UsVerticalAlign() {
+		return props.PropVerticalAlign()
+	}
+	return props.PropOpacity()
 }
 
 func UtAt(rows *port.Cells, el int32, slot int32) int32 {
@@ -203,10 +253,25 @@ func UtAt(rows *port.Cells, el int32, slot int32) int32 {
 		return -1
 	}
 	var i int32 = ((el * UtSlotCount()) + slot) * UtStride()
-	if (i + 1) >= port.CellsLen(rows) {
+	if (i + 2) >= port.CellsLen(rows) {
 		return -1
 	}
 	return i
+}
+
+func UtWriter(rows *port.Cells, el int32, slot int32) int32 {
+	// The element node `el`'s answer for `slot` was written on: the
+	// row's third cell, or `el` itself where that is -1 or the host
+	// filled no row (D1038).
+	var i int32 = UtAt(rows, el, slot)
+	if i < 0 {
+		return el
+	}
+	var w int32 = port.CellsAt(rows, i+2)
+	if w < 0 {
+		return el
+	}
+	return w
 }
 
 func UtWord(t []byte, rows *port.Cells, el int32, slot int32, table int32) int32 {

@@ -1696,16 +1696,16 @@ public sealed class Document {
     // declared them.
     private readonly System.Collections.Generic.List<nome.Face> faces =
         new System.Collections.Generic.List<nome.Face>();
-    // Each element's computed `font-size` (D901), dropped when the cascade runs
-    // again (D902).
-    private readonly System.Collections.Generic.Dictionary<int, int> fsizes = new();
     // The computed-text table `nome.usedtext` reads (D1034): interned texts, a
-    // start and a length per (node, slot), and the intern map. Dropped with
-    // `fsizes`.
+    // start, a length and a writer per (node, slot), and the intern map; and
+    // `nome.usedlen`'s font sizes and lengths over it (D1038). Dropped when the
+    // cascade runs again.
     private readonly System.IO.MemoryStream utBuf = new();
     private byte[] utText = new byte[0];
     private readonly nome.Port.Cells utRows = nome.Port.NewCells();
     private readonly System.Collections.Generic.Dictionary<string, int> utSeen = new();
+    private readonly nome.Port.Cells utSizes = nome.Port.NewCells();
+    private readonly nome.Port.Cells utLens = nome.Port.NewCells();
 
     // Every `@font-face` the document declares, fetched and unwrapped, in the
     // order it declared them.
@@ -2209,7 +2209,9 @@ public sealed class Document {
                     continue;
                 }
             }
-            int lh = LineHeightOf(el);
+            Used();
+            int lh = nome.Usedlen.UlUsedLineHeight(utText, utRows, utLens, utSizes, el,
+                Cfg.RootFontSize);
             if (lh <= 0) {
                 // `normal` IS NOT A LENGTH -- CSS 10.8.1 makes it a factor of the
                 // font's metrics, which wants the metrics arena this does not build.
@@ -2435,7 +2437,8 @@ public sealed class Document {
             int tspace = nome.Para.PaSpaceAdvance(FaceBytes(pface), fsize, upem);
             int tabw = 0, half = 0;
             if (tspace > 0) {
-                tabw = TabWidth(el, tspace);
+                Used();
+                tabw = nome.Usedlen.UlTabWidth(utLens, el, tspace);
                 half = tspace / 2;
                 nome.Para.PaTabs(cps, buf, tabw, half, indent);
             }
@@ -2770,19 +2773,6 @@ public sealed class Document {
             measured++;
         }
         return measured;
-    }
-
-    /// <summary>The distance between tab stops (D905); see the Go host's
-    /// `tabWidth`.</summary>
-    private int TabWidth(int el, int space) {
-        string v = Value(el, "tab-size").Trim();
-        int per = space + LengthIn(el, "letter-spacing", Value(el, "letter-spacing"))
-            + LengthIn(el, "word-spacing", Value(el, "word-spacing"));
-        if (double.TryParse(v, System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out double n)) {
-            return (int) System.Math.Floor(n * per + 0.5);
-        }
-        return LengthIn(el, "tab-size", v);
     }
 
     // The three `text-decoration-line` values that draw, as bits (D904).
@@ -3475,7 +3465,8 @@ public sealed class Document {
                     zauto = 0;
                 }
                 // AND `opacity` BELOW ONE MAKES A STACKING CONTEXT (D918).
-                if (OpacityOf(el) < 255) {
+                Used();
+                if (nome.Usedlen.UlAlpha(utLens, Nodes, el) < 255) {
                     int bits = nome.Paint.PaTrOpacity();
                     posed = nome.Paint.PaAsPositioned(posed, bits);
                     z = nome.Paint.PaAsZ(z, zauto, bits);
@@ -3537,7 +3528,8 @@ public sealed class Document {
             nome.Port.CellsPush(outp, space);
             nome.Port.CellsPush(outp, word);
             // AND THE BOX'S `opacity` AS AN ALPHA (D918).
-            nome.Port.CellsPush(outp, el >= 0 ? OpacityOf(el) : 255);
+            Used();
+            nome.Port.CellsPush(outp, nome.Usedlen.UlAlpha(utLens, Nodes, el));
             // AND `background-clip` AND THE FOUR PADDINGS (D925); see the Go
             // host's `Backgrounds`.
             int clipBox = nome.Clip.CpBorder();
@@ -3580,24 +3572,6 @@ public sealed class Document {
             return split == null ? 0 : split[1];
         }
         return LengthIn(el, prop, v);
-    }
-
-    /// <summary>An element's `opacity` as an alpha from 0 to 255 (D918); see
-    /// the Go host's `opacityOf`.</summary>
-    internal int OpacityOf(int el) {
-        if (el < 0 || nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()) return 255;
-        string v = Value(el, "opacity").Trim();
-        double scale = 1.0;
-        if (v.EndsWith("%")) {
-            v = v.Substring(0, v.Length - 1).Trim();
-            scale = 0.01;
-        }
-        if (!double.TryParse(v, System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out double f)) {
-            return 255;
-        }
-        f = System.Math.Max(0.0, System.Math.Min(1.0, f * scale));
-        return (int) System.Math.Floor(f * 255 + 0.5);
     }
 
     /// <summary>`NoColour` is outside the range of a 32-bit word, which is how
@@ -4814,13 +4788,14 @@ public sealed class Document {
         if (want < 0) {
             nome.Port.CellsDrop(Style, 0);
             nome.Port.CellsDrop(StyleIndex, 0);
-            // AND THE FONT SIZES THE OLD ARENA ANSWERED (D902), and the
-            // computed texts (D1034).
-            fsizes.Clear();
+            // AND THE COMPUTED TEXTS (D1034), with the font sizes and lengths
+            // the old arena answered (D902, D1038).
             utBuf.SetLength(0);
             utText = new byte[0];
             nome.Port.CellsDrop(utRows, 0);
             utSeen.Clear();
+            nome.Port.CellsDrop(utSizes, 0);
+            nome.Port.CellsDrop(utLens, 0);
             // AND THE INLINE STORE WITH THEM, for the same reason: the indices in
             // the style arena point into it.
             Inline.Clear();
@@ -5602,7 +5577,13 @@ public sealed class Document {
         }
         for (; el < nome.Dom.NodeCount(Nodes); el++) {
             for (int s = 0; s < slots; s++) {
-                string v = ValueRow(el, nome.Usedtext.UtSlotRow(s));
+                // `ValueRow`'s answer, and THE WRITER (D1038): where a relative
+                // length in it resolves.
+                int row = nome.Usedtext.UtSlotRow(s);
+                nome.Resolver.Resolved r = Resolver_().Value(el, row, 0);
+                string v = r.Initial ? ValueRow(el, row)
+                    : System.Text.Encoding.UTF8.GetString(r.Text);
+                int w = !r.Initial && r.At >= 0 ? r.At : el;
                 byte[] b = System.Text.Encoding.UTF8.GetBytes(v);
                 if (!utSeen.TryGetValue(v, out int at)) {
                     at = (int) utBuf.Length;
@@ -5611,9 +5592,14 @@ public sealed class Document {
                 }
                 nome.Port.CellsPush(utRows, at);
                 nome.Port.CellsPush(utRows, b.Length);
+                nome.Port.CellsPush(utRows, w);
             }
         }
         utText = utBuf.ToArray();
+        nome.Usedlen.UlFill(utText, utRows, Nodes, utSizes, utLens,
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), Cfg.RootFontSize,
+            Cfg.ViewportWidth, Cfg.ViewportHeight);
     }
 
     /// `Value` for a property already looked up.
@@ -6090,35 +6076,6 @@ public sealed class Document {
                           nome.Usedtext.UtRtl(utText, utRows, el)};
     }
 
-    /// `white-space` as `pa-white-space`'s mode, read from its two longhands:
-    /// the cascade expands the shorthand into them (D869).
-    /// <summary>`vertical-align` as `nome.linebox`'s keyword and shift (D900);
-    /// see the Go host.</summary>
-    private (int, int) VerticalAlign(int el, int size, int lh) {
-        string v = Value(el, "vertical-align").Trim();
-        switch (v) {
-            case "": case "baseline": return (nome.Linebox.LbBaseline(), 0);
-            case "sub": return (nome.Linebox.LbSub(),
-                nome.Linebox.LbScriptShift(nome.Linebox.LbSub(), size));
-            case "super": return (nome.Linebox.LbSuper(),
-                nome.Linebox.LbScriptShift(nome.Linebox.LbSuper(), size));
-            case "text-top": return (nome.Linebox.LbTextTop(), 0);
-            case "text-bottom": return (nome.Linebox.LbTextBottom(), 0);
-            case "middle": return (nome.Linebox.LbMiddle(), 0);
-            case "top": return (nome.Linebox.LbTop(), 0);
-            case "bottom": return (nome.Linebox.LbBottom(), 0);
-        }
-        if (v.EndsWith("%")) {
-            if (double.TryParse(v.Substring(0, v.Length - 1).Trim(),
-                    System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out double p)) {
-                return (nome.Linebox.LbLength(), (int) (lh * p / 100));
-            }
-            return (nome.Linebox.LbBaseline(), 0);
-        }
-        return (nome.Linebox.LbLength(), LengthIn(el, "vertical-align", v));
-    }
-
     /// <summary>The document's faces as `nome.fontpick` reads them (D898); see
     /// the Go host.</summary>
     private sealed class FaceSet {
@@ -6166,49 +6123,11 @@ public sealed class Document {
         return f;
     }
 
-    /// <summary>An element's COMPUTED `font-size` in LayoutUnits (D901); see
-    /// the Go host's `fontSizeOf`.</summary>
+    /// <summary>An element's COMPUTED `font-size` (D901), walked by
+    /// `nome.usedlen` over the computed-text table (D1038).</summary>
     private int FontSizeOf(int el) {
-        int root = Cfg.RootFontSize;
-        if (el < 0 || nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()) {
-            return root;
-        }
-        if (fsizes.TryGetValue(el, out int hit)) return hit;
-        int size = root;
-        int row = PropRow("font-size");
-        if (row != NO_ROW) {
-            nome.Resolver.Resolved r = Resolver_().Value(el, row, 0);
-            if (!r.Initial) {
-                if (r.At >= 0 && r.At != el) {
-                    size = FontSizeOf(r.At);
-                } else {
-                    int fbase = FontSizeOf(nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent()));
-                    size = fbase;
-                    byte[] b = System.Text.Encoding.UTF8.GetBytes(
-                        System.Text.Encoding.UTF8.GetString(r.Text).Trim());
-                    var toks = nome.Port.NewCells();
-                    nome.Csstokens.CssTokenize(toks, b);
-                    int n = nome.Port.CellsLen(toks);
-                    int px = nome.Cssvalues.AbsFontSize(b, toks, 0, n, fbase, root);
-                    if (px >= 0) {
-                        size = px;
-                    } else {
-                        var ctx = nome.Port.NewCells();
-                        nome.Cssvalues.CtxFill(ctx, fbase, root, 0, 0, 0, 0,
-                            Cfg.ViewportWidth, Cfg.ViewportHeight, 0);
-                        nome.Port.CellsSet(ctx, nome.Cssvalues.CxBasis(), fbase);
-                        nome.Port.CellsSet(ctx, nome.Cssvalues.CxBasisOk(), 1);
-                        var stack = nome.Port.NewCells();
-                        if (nome.Cssvalues.AbsLength(nome.Port.NewCells(), nome.Port.NewCells(),
-                                stack, ctx, b, toks, 0, n) == nome.Cssvalues.EvLength()) {
-                            size = nome.Cssvalues.MathValue(stack);
-                        }
-                    }
-                }
-            }
-        }
-        fsizes[el] = size;
-        return size;
+        Used();
+        return nome.Usedlen.UlFontSize(utSizes, el, Cfg.RootFontSize);
     }
 
     /// <summary>The element a property's winning declaration was written on
@@ -6247,25 +6166,6 @@ public sealed class Document {
             return null;
         }
         return new int[] {nome.Port.CellsAt(outs, 0), nome.Port.CellsAt(outs, 1)};
-    }
-
-    /// <summary>An element's used `line-height`, or nought for `normal` (D902);
-    /// see the Go host's `lineHeightOf`.</summary>
-    private int LineHeightOf(int el) {
-        string t = Value(el, "line-height").Trim();
-        if (t.Length == 0 || t == "normal") return 0;
-        var inv = System.Globalization.CultureInfo.InvariantCulture;
-        var fl = System.Globalization.NumberStyles.Float;
-        if (double.TryParse(t, fl, inv, out double lv)) {
-            return (int) System.Math.Floor(lv * FontSizeOf(el) + 0.5);
-        }
-        if (t.EndsWith("%")) {
-            if (double.TryParse(t.Substring(0, t.Length - 1).Trim(), fl, inv, out double pv)) {
-                return (int) System.Math.Floor(pv * FontSizeOf(WriterOf(el, "line-height")) / 100 + 0.5);
-            }
-            return 0;
-        }
-        return LengthIn(el, "line-height", t);
     }
 
     /// <summary>Whether face `j` can draw `cp` (D916); see the Go host's
@@ -6354,9 +6254,12 @@ public sealed class Document {
                     int xhf = nome.Metrics.XHeight(face);
                     if (xhf > 0) xh = nome.Lu.LuScale(xhf, size, upem);
                 }
-                lh = LineHeightOf(el);
+                Used();
+                lh = nome.Usedlen.UlUsedLineHeight(utText, utRows, utLens, utSizes, el,
+                    Cfg.RootFontSize);
                 if (lh <= 0) lh = asc + desc;
-                (vaAlign, vaShift) = VerticalAlign(el, size, lh);
+                vaAlign = nome.Usedlen.UlAlign(utText, utRows, utLens, el);
+                vaShift = nome.Usedlen.UlAlignShift(utText, utRows, utLens, el, size, lh);
                 // AND THE FONT'S OWN SCRIPT OFFSETS (D934).
                 if (vaAlign == nome.Linebox.LbSub()) {
                     vaShift = nome.Linebox.LbScriptShiftFont(vaAlign, size,

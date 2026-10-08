@@ -12,7 +12,14 @@
 ;;
 ;;     text   a Blob of every answer's bytes, identical answers interned
 ;;     rows   a Cells, `ut-stride` cells per (node, slot): the answer's start
-;;            in `text` and its length, in node order and slot order
+;;            in `text`, its length, and its WRITER, in node order and slot
+;;            order
+;;
+;; THE WRITER IS THE ELEMENT THE WINNING DECLARATION WAS WRITTEN ON (D1038),
+;; which is where a relative length in it resolves (D208, D209): itself for
+;; anything it declares, an ancestor for an inherited value, and -1 -- read
+;; as the node itself -- where the host has nothing better to say, which is
+;; what `ut-writer` answers for an initial value too.
 ;;
 ;; A SLOT IS A PROPERTY ROW, and the list is this module's: a host asks
 ;; `ut-slot-count` and `ut-slot-row` and spells no property name. A node past
@@ -32,7 +39,10 @@
                                 prop-align-items prop-writing-mode
                                 prop-break-before prop-break-after
                                 prop-break-inside prop-box-decoration-break
-                                prop-orphans prop-widows]]
+                                prop-orphans prop-widows prop-font-size
+                                prop-line-height prop-letter-spacing
+                                prop-word-spacing prop-tab-size
+                                prop-vertical-align prop-opacity]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
@@ -91,12 +101,21 @@
 (defn ^:pub ^I32 us-box-decoration-break [] (return 21))
 (defn ^:pub ^I32 us-orphans [] (return 22))
 (defn ^:pub ^I32 us-widows [] (return 23))
+;; The lengths' slots (D1038), which `nome.usedlen` decodes.
+(defn ^:pub ^I32 us-font-size [] (return 24))
+(defn ^:pub ^I32 us-line-height [] (return 25))
+(defn ^:pub ^I32 us-letter-spacing [] (return 26))
+(defn ^:pub ^I32 us-word-spacing [] (return 27))
+(defn ^:pub ^I32 us-tab-size [] (return 28))
+(defn ^:pub ^I32 us-vertical-align [] (return 29))
+(defn ^:pub ^I32 us-opacity [] (return 30))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 24))
+(defn ^:pub ^I32 ut-slot-count [] (return 31))
 
 (defn ^:pub ^I32 ut-stride []
-  (comment "Cells per (node, slot): the answer's start, then its length.")
-  (return 2))
+  (comment "Cells per (node, slot): the answer's start, its length, and the")
+  (comment "element its declaration was written on (D1038).")
+  (return 3))
 
 (defn ^:pub ^I32 ut-slot-row [^I32 slot]
   (comment "The property row a slot holds the computed value of.")
@@ -124,7 +143,14 @@
   (if (== slot (us-box-decoration-break))
     (return (prop-box-decoration-break)))
   (if (== slot (us-orphans)) (return (prop-orphans)))
-  (return (prop-widows)))
+  (if (== slot (us-widows)) (return (prop-widows)))
+  (if (== slot (us-font-size)) (return (prop-font-size)))
+  (if (== slot (us-line-height)) (return (prop-line-height)))
+  (if (== slot (us-letter-spacing)) (return (prop-letter-spacing)))
+  (if (== slot (us-word-spacing)) (return (prop-word-spacing)))
+  (if (== slot (us-tab-size)) (return (prop-tab-size)))
+  (if (== slot (us-vertical-align)) (return (prop-vertical-align)))
+  (return (prop-opacity)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
   (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")
@@ -132,9 +158,21 @@
   (if (< el 0)
     (return -1))
   (let [^I32 i (* (+ (* el (ut-slot-count)) slot) (ut-stride))]
-    (if (>= (+ i 1) (cells-len rows))
+    (if (>= (+ i 2) (cells-len rows))
       (return -1))
     (return i)))
+
+(defn ^:pub ^I32 ut-writer [^Cells rows ^I32 el ^I32 slot]
+  (comment "The element node `el`'s answer for `slot` was written on: the")
+  (comment "row's third cell, or `el` itself where that is -1 or the host")
+  (comment "filled no row (D1038).")
+  (let [^I32 i (ut-at rows el slot)]
+    (if (< i 0)
+      (return el))
+    (let [^I32 w (cells-at rows (+ i 2))]
+      (if (< w 0)
+        (return el))
+      (return w))))
 
 (defn ^:pub ^I32 ut-word [^Blob t ^Cells rows ^I32 el ^I32 slot ^I32 table]
   (comment "Which word of `table` node `el`'s answer for `slot` is, or -1.")

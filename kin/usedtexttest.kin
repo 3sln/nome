@@ -35,8 +35,11 @@
             [kin.lang :refer [defn return let set while if do comment + - * <]]))
 
 (defn ^I32 span [^:mut ^Cells rows ^I32 at ^I32 n]
+  (comment "One (node, slot) row: start, length, and -1 for the writer --")
+  (comment "the node itself, which no keyword here cares about (D1038).")
   (cells-push rows at)
   (cells-push rows n)
+  (cells-push rows -1)
   (return 0))
 
 (defn ^I32 pad [^:mut ^Cells rows ^I32 n]
@@ -216,6 +219,7 @@
   (span rows 0 0) (span rows as asn) (span rows ai ain)
   (span rows wm wmn) (span rows 0 0) (span rows 0 0) (span rows 0 0)
   (span rows bdb bdbn) (span rows 0 0) (span rows 0 0)
+  (pad rows (- (ut-slot-count) 24))
   (return 0))
 
 ;; `border-top-style: solid`, `border-left-style: bogus` -- the second is a

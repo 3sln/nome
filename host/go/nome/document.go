@@ -36,6 +36,7 @@ import (
 	"nome/dlbuild"
 	"nome/docurl"
 	"nome/dom"
+	"nome/usedlen"
 	"nome/usedtext"
 	"nome/expand"
 	"nome/flexcross"
@@ -267,15 +268,14 @@ type Document struct {
 	// wrong -- but it is not free either, and it is on the parking lot.
 	expandRes *resources.Resources
 	cfg       *Config
-	// fsizes is each element's computed `font-size` (D901), remembered until
-	// the cascade runs again -- which is where it is dropped (D902).
-	fsizes map[int32]int32
 	// utText and utRows are the computed-text table (D1034), filled from
 	// `Value` once per cascade and read by `nome.usedtext`; utSeen interns
-	// identical answers.
-	utText []byte
-	utRows *port.Cells
-	utSeen map[string]int32
+	// identical answers. utSizes and utLens are `nome.usedlen`'s font sizes
+	// and evaluated lengths over it (D1038), extended with it.
+	utText          []byte
+	utRows          *port.Cells
+	utSeen          map[string]int32
+	utSizes, utLens *port.Cells
 }
 
 // expandResources is the registry `ctx.resource` fetches through, built from
@@ -2802,10 +2802,10 @@ func (e *Engine) cascadeAs(d *Document, want int32, into *port.Cells) {
 	if want < 0 {
 		port.CellsDrop(d.style, 0)
 		port.CellsDrop(d.styleIndex, 0)
-		// AND THE FONT SIZES THE OLD ARENA ANSWERED (D902), and the
-		// computed texts (D1034).
-		d.fsizes = nil
+		// AND THE COMPUTED TEXTS (D1034), with the font sizes and lengths
+		// the old arena answered (D902, D1038).
 		d.utText, d.utRows, d.utSeen = nil, nil, nil
+		d.utSizes, d.utLens = nil, nil
 		// AND THE INLINE STORE WITH THEM, for the same reason: the indices
 		// in the style arena point into it, so a store that survived a
 		// re-cascade would be read through indices the new pass never
@@ -4527,7 +4527,8 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				continue
 			}
 		}
-		lh := d.lineHeightOf(el)
+		ut, ur, us, ul := d.lens()
+		lh := usedlen.UlUsedLineHeight(ut, ur, ul, us, el, d.cfg.RootFontSize)
 		if lh <= 0 {
 			// `normal` IS NOT A LENGTH, and this is a boundary rather than a
 			// default: CSS 10.8.1 makes `normal` a factor of the font's own
@@ -4780,7 +4781,8 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// as the font's glyph for U+0009, and is set to reach the next stop now.
 		tabw, half := int32(0), int32(0)
 		if space := para.PaSpaceAdvance(d.FaceBytes(int(pface)), psize, upem); space > 0 {
-			tabw, half = d.tabWidth(el, space), space/2
+			_, _, _, l := d.lens()
+			tabw, half = usedlen.UlTabWidth(l, el, space), space/2
 			para.PaTabs(cps, buf, tabw, half, indent)
 		}
 		// THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
@@ -5160,21 +5162,6 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 	return measured
 }
 
-// tabWidth is the distance between tab stops (D905): `tab-size` as a NUMBER of
-// spaces, each the space's advance with the paragraph's `letter-spacing` and
-// `word-spacing` added -- css-text-3 §4.2 counts them -- or as a length. Its
-// initial value, 8, is the property table's, which `Value` answers when nothing
-// is declared -- so there is no default here to disagree with it.
-func (d *Document) tabWidth(el, space int32) int32 {
-	v := strings.TrimSpace(d.Value(el, "tab-size"))
-	per := space + d.lengthIn(el, "letter-spacing", d.Value(el, "letter-spacing")) +
-		d.lengthIn(el, "word-spacing", d.Value(el, "word-spacing"))
-	if n, err := strconv.ParseFloat(v, 64); err == nil {
-		return int32(math.Floor(n*float64(per) + 0.5))
-	}
-	return d.lengthIn(el, "tab-size", v)
-}
-
 // The three `text-decoration-line` values that draw, as bits (D904).
 const (
 	decoUnder   = 1
@@ -5530,7 +5517,7 @@ func (d *Document) PaintBoxes(e *Engine, out *port.Cells) int32 {
 			// the trigger `nome.paint` already knew and no host reported: the
 			// box paints at the order a positioned `z-index: 0` box would, and
 			// as a unit, which is what lets its steps be bracketed as a group.
-			if d.opacityOf(el) < 255 {
+			if _, _, _, l := d.lens(); usedlen.UlAlpha(l, d.Nodes, el) < 255 {
 				bits := paint.PaTrOpacity()
 				posed, z, zauto = paint.PaAsPositioned(posed, bits),
 					paint.PaAsZ(z, zauto, bits), paint.PaAsZAuto(zauto, bits)
@@ -5600,7 +5587,8 @@ func (d *Document) Backgrounds(e *Engine, out *port.Cells) int32 {
 		// AND THE BOX'S `opacity` AS AN ALPHA (D918), the arena's third cell.
 		alpha := int32(255)
 		if el := boxtree.BxAt(d.boxes, b, boxtree.BfEl()); el >= 0 {
-			alpha = d.opacityOf(el)
+			_, _, _, l := d.lens()
+			alpha = usedlen.UlAlpha(l, d.Nodes, el)
 		}
 		port.CellsPush(out, alpha)
 		// AND `background-clip` AND THE FOUR PADDINGS (D925), which with the
@@ -5653,33 +5641,6 @@ func (d *Document) paddingOf(el int32, side string) int32 {
 		return 0
 	}
 	return d.lengthIn(el, prop, v)
-}
-
-// opacityOf is an element's `opacity` as an alpha from 0 to 255 (D918): a number
-// or a percentage, clamped to [0, 1] as css-color-4 §3.2 says, rounded half up.
-// A text node has none of its own and answers opaque, since its element's group
-// already holds it.
-func (d *Document) opacityOf(el int32) int32 {
-	if el < 0 || dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
-		return 255
-	}
-	v := strings.TrimSpace(d.Value(el, "opacity"))
-	scale := 1.0
-	if strings.HasSuffix(v, "%") {
-		v, scale = strings.TrimSuffix(v, "%"), 0.01
-	}
-	f, err := strconv.ParseFloat(v, 64)
-	if err != nil {
-		return 255
-	}
-	f *= scale
-	if f < 0 {
-		f = 0
-	}
-	if f > 1 {
-		f = 1
-	}
-	return int32(math.Floor(f*255 + 0.5))
 }
 
 // Images fills `nome.dlbuild`'s image arena -- sixteen cells a box -- from the
@@ -7006,11 +6967,20 @@ func (d *Document) valueRow(el, row int32) string {
 func (d *Document) used() ([]byte, *port.Cells) {
 	if d.utRows == nil {
 		d.utRows, d.utSeen = port.NewCells(), map[string]int32{}
+		d.utSizes, d.utLens = port.NewCells(), port.NewCells()
 	}
 	slots := usedtext.UtSlotCount()
 	for el := port.CellsLen(d.utRows) / (slots * usedtext.UtStride()); el < dom.NodeCount(d.Nodes); el++ {
 		for s := int32(0); s < slots; s++ {
-			v := d.valueRow(el, usedtext.UtSlotRow(s))
+			// `valueRow`'s answer, and THE WRITER (D1038): where a relative
+			// length in it resolves. No slot is a custom property.
+			r := d.resolver()(el, usedtext.UtSlotRow(s), 0)
+			v, w := r.Text, el
+			if r.Initial {
+				v = initialText(usedtext.UtSlotRow(s))
+			} else if r.At >= 0 {
+				w = r.At
+			}
 			at, ok := d.utSeen[v]
 			if !ok {
 				at = int32(len(d.utText))
@@ -7019,9 +6989,22 @@ func (d *Document) used() ([]byte, *port.Cells) {
 			}
 			port.CellsPush(d.utRows, at)
 			port.CellsPush(d.utRows, int32(len(v)))
+			port.CellsPush(d.utRows, w)
 		}
 	}
+	if port.CellsLen(d.utSizes) < dom.NodeCount(d.Nodes) {
+		usedlen.UlFill(d.utText, d.utRows, d.Nodes, d.utSizes, d.utLens,
+			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), d.cfg.RootFontSize, d.cfg.ViewportWidth,
+			d.cfg.ViewportHeight)
+	}
 	return d.utText, d.utRows
+}
+
+// lens is `used` with `nome.usedlen`'s two arenas over it (D1038).
+func (d *Document) lens() ([]byte, *port.Cells, *port.Cells, *port.Cells) {
+	t, r := d.used()
+	return t, r, d.utSizes, d.utLens
 }
 
 // resolver is the substitution bound to this document's arenas.
@@ -7125,11 +7108,12 @@ func (d *Document) lineMetrics(n int32, fs *faceSet, model *port.Cells) *port.Ce
 					xh = lu.LuScale(x, size, upem)
 				}
 			}
-			lh = d.lineHeightOf(el)
+			t, r, s, l := d.lens()
+			lh = usedlen.UlUsedLineHeight(t, r, l, s, el, d.cfg.RootFontSize)
 			if lh <= 0 {
 				lh = asc + desc
 			}
-			align, shift = d.verticalAlign(el, size, lh)
+			align, shift = usedlen.UlAlign(t, r, l, el), usedlen.UlAlignShift(t, r, l, el, size, lh)
 			// AND THE FONT'S OWN SCRIPT OFFSETS (D934), where it has them.
 			if align == linebox.LbSub() {
 				shift = linebox.LbScriptShiftFont(align, size, metrics.SubscriptYOffset(face), upem)
@@ -7166,39 +7150,6 @@ func (d *Document) lineMetrics(n int32, fs *faceSet, model *port.Cells) *port.Ce
 		}
 	}
 	return out
-}
-
-// verticalAlign is an element's `vertical-align` as `nome.linebox`'s keyword and
-// the shift two of them need (D900). `sub` and `super` shift by
-// `lb-script-shift`; a length is itself and a percentage is of the element's own
-// `line-height`, both `lb-length`. Anything else is `baseline`.
-func (d *Document) verticalAlign(el, size, lh int32) (int32, int32) {
-	v := strings.TrimSpace(d.Value(el, "vertical-align"))
-	switch v {
-	case "", "baseline":
-		return linebox.LbBaseline(), 0
-	case "sub":
-		return linebox.LbSub(), linebox.LbScriptShift(linebox.LbSub(), size)
-	case "super":
-		return linebox.LbSuper(), linebox.LbScriptShift(linebox.LbSuper(), size)
-	case "text-top":
-		return linebox.LbTextTop(), 0
-	case "text-bottom":
-		return linebox.LbTextBottom(), 0
-	case "middle":
-		return linebox.LbMiddle(), 0
-	case "top":
-		return linebox.LbTop(), 0
-	case "bottom":
-		return linebox.LbBottom(), 0
-	}
-	if strings.HasSuffix(v, "%") {
-		if p, err := strconv.ParseFloat(strings.TrimSuffix(v, "%"), 64); err == nil {
-			return linebox.LbLength(), int32(float64(lh) * p / 100)
-		}
-		return linebox.LbBaseline(), 0
-	}
-	return linebox.LbLength(), d.lengthIn(el, "vertical-align", v)
 }
 
 // faceSet is the document's faces as `nome.fontpick` reads them (D898): one
@@ -7265,62 +7216,11 @@ func (d *Document) faceOf(fs *faceSet, el int32) int32 {
 	return f
 }
 
-// fontSizeOf is an element's COMPUTED `font-size` in LayoutUnits (D901), which
-// every host had read through `lengthLu` -- whose context is the ROOT's, so
-// `2em` was twice the root's size wherever it was written, and `smaller`,
-// `larger` and the absolute keywords were not lengths at all and answered
-// nought. So a `<sup>` (the user agent's `font-size: smaller`) drew at its
-// paragraph's size.
-//
-// THE CHAIN `bb absolute` HAS GATED SINCE P2.17, walked by the host: a
-// declaration is computed WHERE IT WAS WRITTEN (D209), so an inherited `2em` is
-// its writer's answer and not doubled again; a keyword is `abs-font-size`
-// against the parent's size; anything else is `abs-length` with the parent's
-// size as both `em` and the percentage basis. No declaration anywhere is the
-// initial `medium`, the configured root size.
+// fontSizeOf is an element's COMPUTED `font-size` in LayoutUnits (D901):
+// `nome.usedlen` walks the chain over the computed-text table (D1038).
 func (d *Document) fontSizeOf(el int32) int32 {
-	root := d.cfg.RootFontSize
-	if el < 0 || dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
-		return root
-	}
-	if v, ok := d.fsizes[el]; ok {
-		return v
-	}
-	size := root
-	if row := d.propRow("font-size"); row != noRow {
-		r := d.resolver()(el, row, 0)
-		switch {
-		case r.Initial:
-		case r.At >= 0 && r.At != el:
-			size = d.fontSizeOf(r.At)
-		default:
-			base := d.fontSizeOf(dom.NodeAt(d.Nodes, el, dom.NfParent()))
-			size = base
-			b := []byte(strings.TrimSpace(r.Text))
-			toks := port.NewCells()
-			csstokens.CssTokenize(toks, b)
-			n := port.CellsLen(toks)
-			if px := cssvalues.AbsFontSize(b, toks, 0, n, base, root); px >= 0 {
-				size = px
-			} else {
-				ctx := port.NewCells()
-				cssvalues.CtxFill(ctx, base, root, 0, 0, 0, 0, d.cfg.ViewportWidth,
-					d.cfg.ViewportHeight, 0)
-				port.CellsSet(ctx, cssvalues.CxBasis(), base)
-				port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
-				stack := port.NewCells()
-				if cssvalues.AbsLength(port.NewCells(), port.NewCells(), stack, ctx,
-					b, toks, 0, n) == cssvalues.EvLength() {
-					size = cssvalues.MathValue(stack)
-				}
-			}
-		}
-	}
-	if d.fsizes == nil {
-		d.fsizes = map[int32]int32{}
-	}
-	d.fsizes[el] = size
-	return size
+	_, _, sz, _ := d.lens()
+	return usedlen.UlFontSize(sz, el, d.cfg.RootFontSize)
 }
 
 // writerOf is the element a property's winning declaration was written on --
@@ -7373,29 +7273,6 @@ func (d *Document) lengthSplit(el int32, prop, text string) (int32, int32, bool)
 		return 0, 0, false
 	}
 	return port.CellsAt(out, 0), port.CellsAt(out, 1), true
-}
-
-// lineHeightOf is an element's used `line-height` in LayoutUnits, or nought for
-// `normal` (D902). A NUMBER IS INHERITED AS THE NUMBER and multiplies the
-// element's OWN font size -- CSS 2.1 §10.8.1, and the reason `1.5` is the
-// recommended spelling -- where a percentage or an `em` is a length computed
-// at its writer. Until D902 a unitless value answered nought and the paragraph
-// was not measured.
-func (d *Document) lineHeightOf(el int32) int32 {
-	t := strings.TrimSpace(d.Value(el, "line-height"))
-	if t == "" || t == "normal" {
-		return 0
-	}
-	if v, err := strconv.ParseFloat(t, 64); err == nil {
-		return int32(math.Floor(v*float64(d.fontSizeOf(el)) + 0.5))
-	}
-	if strings.HasSuffix(t, "%") {
-		if v, err := strconv.ParseFloat(strings.TrimSuffix(t, "%"), 64); err == nil {
-			return int32(math.Floor(v*float64(d.fontSizeOf(d.writerOf(el, "line-height")))/100 + 0.5))
-		}
-		return 0
-	}
-	return d.lengthIn(el, "line-height", t)
 }
 
 // faceDrawing is the face that draws character `cp` for element `el` when its

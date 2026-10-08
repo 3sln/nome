@@ -30,6 +30,8 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("sideways-lr"), 0, 11, Kwtable.KwtWritingMode()), 3, "writing-mode ends at sideways-lr");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("repeat"), 0, 6, Kwtable.KwtBgRepeat()), 5, "bg-repeat ends at repeat");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("clone"), 0, 5, Kwtable.KwtBoxDecorationBreak()), 0, "box-decoration-break has one word, clone");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("middle"), 0, 6, Kwtable.KwtVerticalAlign()), 4, "vertical-align's middle is lb-middle");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("bottom"), 0, 6, Kwtable.KwtVerticalAlign()), 7, "and it ends at bottom");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

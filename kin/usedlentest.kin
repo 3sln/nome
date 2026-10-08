@@ -1,0 +1,216 @@
+;; Laws for `nome.usedlen` (D1038): the font-size chain and the length slots,
+;; over a computed-text table built here by hand.
+;;
+;; THE TEXT, by offset: medium 0, 2em 6, 1.5 9, 150% 12, 20px 16, 0.3 20,
+;; 50% 23, 4 26, 2px 27, super 30, calc(1.5) 35, normal 44, +.5e1 50,
+;; 1.5d 55, ` 3px ` 59, Middle 64.
+;;
+;; THE TREE: 0 is the root element, 1 its child, 2 its grandchild and 3 a
+;; text node under 2; 4 is an element under 5, which was made AFTER it --
+;; the order the tree builder's adoption agency leaves behind. 6 is past
+;; the rows. The root font size is 1024 (16px), the viewport 800 by 600.
+(ns nome.usedlentest
+  (:require [nome.lang :refer [I32 Cells Blob]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-push]]
+            [nome.usedtext :refer [ut-slot-count]]
+            [nome.usedlen :refer [ul-fill ul-font-size ul-used-line-height
+                                  ul-alpha ul-tab-width ul-align
+                                  ul-align-shift ul-length ul-times
+                                  ul-letter-spacing ul-word-spacing ul-sort
+                                  ul-value ul-tab-size ul-line-height]]
+            [nome.cssvalues :refer [ev-number ev-percent ev-length
+                                    ev-invalid]]
+            [nome.linebox :refer [lb-baseline lb-super lb-middle lb-length
+                                  lb-script-shift]]
+            [nome.dom :refer [new-node append-child nk-element nk-text]]
+            [kin.lang :refer [defn return let set while if do comment + - *
+                              <]]))
+
+(defn ^I32 slot [^:mut ^Cells rows ^I32 at ^I32 n ^I32 w]
+  (cells-push rows at)
+  (cells-push rows n)
+  (cells-push rows w)
+  (return 0))
+
+(defn ^I32 blank [^:mut ^Cells rows ^I32 n]
+  (let [^:mut ^I32 s 0]
+    (while (< s n)
+      (do (slot rows 0 0 -1)
+          (set s (+ s 1)))))
+  (return 0))
+
+(defn ^I32 node [^:mut ^Cells rows ^I32 fs ^I32 fsn ^I32 fsw ^I32 lh ^I32 lhn
+                 ^I32 lhw ^I32 ls ^I32 lsn ^I32 lsw ^I32 ts ^I32 tsn ^I32 va
+                 ^I32 van ^I32 op ^I32 opn]
+  (comment "One node's rows: the 24 keyword slots empty, then font-size,")
+  (comment "line-height, letter-spacing, word-spacing (always ` 3px `),")
+  (comment "tab-size, vertical-align and opacity, then whatever slots a later")
+  (comment "slice adds, empty.")
+  (blank rows 24)
+  (slot rows fs fsn fsw)
+  (slot rows lh lhn lhw)
+  (slot rows ls lsn lsw)
+  (slot rows 59 5 -1)
+  (slot rows ts tsn -1)
+  (slot rows va van -1)
+  (slot rows op opn -1)
+  (blank rows (- (ut-slot-count) 31))
+  (return 0))
+
+(defn ^I32 build [^:mut ^Cells rows ^:mut ^Cells nodes]
+  (let [^I32 n0 (new-node nodes (nk-element) 0 0)
+        ^I32 n1 (new-node nodes (nk-element) 0 0)
+        ^I32 n2 (new-node nodes (nk-element) 0 0)
+        ^I32 n3 (new-node nodes (nk-text) 0 0)
+        ^I32 n4 (new-node nodes (nk-element) 0 0)
+        ^I32 n5 (new-node nodes (nk-element) 0 0)]
+    (append-child nodes n0 n1)
+    (append-child nodes n1 n2)
+    (append-child nodes n2 n3)
+    (append-child nodes n5 n4))
+  (comment "0: medium, 1.5, 2px, 4, super, 0.3")
+  (node rows 0 6 -1 9 3 -1 27 3 -1 26 1 30 5 20 3)
+  (comment "1: 2em, 150% written on 0, normal, calc(1.5), 50%, 50%")
+  (node rows 6 3 -1 12 4 0 44 6 -1 35 9 23 3 23 3)
+  (comment "2: 2em written on 1, 1.5 written on 0, 2em written on 1,")
+  (comment "+.5e1, 20px, 1.5d")
+  (node rows 6 3 1 9 3 0 6 3 1 50 5 16 4 55 4)
+  (comment "3, the text node: 2em written on 2, and a Middle it never reads.")
+  (node rows 6 3 2 0 0 -1 0 0 -1 0 0 64 6 20 3)
+  (comment "4 and 5: 2em each, written on themselves.")
+  (node rows 6 3 -1 0 0 -1 0 0 -1 0 0 0 0 0 0)
+  (node rows 6 3 -1 0 0 -1 0 0 -1 0 0 0 0 0 0)
+  (return 0))
+
+(defn ^I32 fill [^Cells rows ^Cells nodes ^:mut ^Cells sizes
+                 ^:mut ^Cells lens]
+  (return (ul-fill
+           (text-blob "medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle")
+           rows nodes sizes lens (new-cells) (new-cells) (new-cells)
+           (new-cells) (new-cells) 1024 51200 38400)))
+
+(defn ^I32 lh [^Cells rows ^Cells lens ^Cells sizes ^I32 el]
+  (return (ul-used-line-height
+           (text-blob "medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle")
+           rows lens sizes el 1024)))
+
+(defn ^I32 va [^Cells rows ^Cells lens ^I32 el]
+  (return (ul-align
+           (text-blob "medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle")
+           rows lens el)))
+
+(defn ^I32 shift [^Cells rows ^Cells lens ^I32 el ^I32 size ^I32 lhv]
+  (return (ul-align-shift
+           (text-blob "medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle")
+           rows lens el size lhv)))
+
+(deftest test-the-font-size-chain
+  (let [^Cells rows (new-cells)
+        ^Cells nodes (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells lens (new-cells)]
+    (build rows nodes)
+    (assert-eq (fill rows nodes sizes lens) 6 "six nodes have rows")
+    (assert-eq (ul-font-size sizes 0 1024) 1024 "medium is the root size")
+    (assert-eq (ul-font-size sizes 1 1024) 2048 "2em of the parent's")
+    (assert-eq (ul-font-size sizes 2 1024) 2048
+               "an inherited 2em is its writer's answer, not doubled again")
+    (assert-eq (ul-font-size sizes 3 1024) 1024
+               "a text node answers the root's, as every host's did")
+    (assert-eq (ul-font-size sizes 5 1024) 2048 "a parent made late")
+    (assert-eq (ul-font-size sizes 4 1024) 4096
+               "is still walked to before its earlier-made child")
+    (assert-eq (ul-font-size sizes 6 1024) 1024 "past the rows is the root's")
+    (assert-eq (ul-font-size sizes -1 1024) 1024 "and so is no node")))
+
+(deftest test-numbers-are-the-math-layers
+  (let [^Cells rows (new-cells)
+        ^Cells nodes (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells lens (new-cells)]
+    (build rows nodes)
+    (fill rows nodes sizes lens)
+    (assert-eq (ul-sort lens 0 (ul-line-height)) (ev-number) "1.5 is a number")
+    (assert-eq (ul-value lens 0 (ul-line-height)) 1500000 "at one")
+    (assert-eq (ul-sort lens 1 (ul-line-height)) (ev-percent)
+               "150% is a percentage")
+    (assert-eq (ul-value lens 1 (ul-line-height)) 1500000
+               "carried as a fraction")
+    (assert-eq (ul-sort lens 1 (ul-tab-size)) (ev-number)
+               "calc(1.5) is the number it says")
+    (assert-eq (ul-value lens 2 (ul-tab-size)) 5000000
+               "+.5e1: a sign, no whole part and an exponent")
+    (assert-eq (ul-sort lens 1 (ul-letter-spacing)) (ev-invalid)
+               "normal is not a length")
+    (assert-eq (ul-length lens 1 (ul-letter-spacing)) 0 "and reads as nought")
+    (assert-eq (ul-length lens 0 (ul-word-spacing)) 192
+               "space around a length is not part of it")
+    (assert-eq (ul-length lens 2 (ul-letter-spacing)) 4096
+               "an em is its writer's font size")
+    (assert-eq (ul-sort lens 6 (ul-line-height)) (ev-invalid)
+               "past the fill is nothing")
+    (assert-eq (ul-times 1024 1500000) 1536 "times, at one")
+    (assert-eq (ul-times 255 500000) 128 "half up")
+    (assert-eq (ul-times -3 500000) -1 "and floor below nought")))
+
+(deftest test-line-height
+  (let [^Cells rows (new-cells)
+        ^Cells nodes (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells lens (new-cells)]
+    (build rows nodes)
+    (fill rows nodes sizes lens)
+    (assert-eq (lh rows lens sizes 0) 1536 "1.5 times 16px")
+    (assert-eq (lh rows lens sizes 1) 1536
+               "150% computed at its writer's 16px, not its own 32px")
+    (assert-eq (lh rows lens sizes 2) 3072
+               "an inherited NUMBER multiplies the element's own 32px")
+    (assert-eq (lh rows lens sizes 4) 0 "nothing is normal, which is nought")))
+
+(deftest test-opacity
+  (let [^Cells rows (new-cells)
+        ^Cells nodes (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells lens (new-cells)]
+    (build rows nodes)
+    (fill rows nodes sizes lens)
+    (assert-eq (ul-alpha lens nodes 0) 77 "0.3 is 76.5, half up")
+    (assert-eq (ul-alpha lens nodes 1) 128 "50% is 127.5, half up")
+    (assert-eq (ul-alpha lens nodes 2) 255 "1.5d is no CSS number: opaque")
+    (assert-eq (ul-alpha lens nodes 3) 255 "a text node is opaque")
+    (assert-eq (ul-alpha lens nodes 4) 255 "an empty value is too")
+    (assert-eq (ul-alpha lens nodes -1) 255 "and no node")))
+
+(deftest test-tab-size
+  (let [^Cells rows (new-cells)
+        ^Cells nodes (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells lens (new-cells)]
+    (build rows nodes)
+    (fill rows nodes sizes lens)
+    (assert-eq (ul-tab-width lens 0 100) 1680
+               "four spaces of 100 plus 2px and 3px each")
+    (assert-eq (ul-tab-width lens 1 100) 438
+               "calc(1.5) spaces of 100 plus 3px, half up")
+    (assert-eq (ul-tab-width lens 4 100) 0 "nothing is no stop")))
+
+(deftest test-vertical-align
+  (let [^Cells rows (new-cells)
+        ^Cells nodes (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells lens (new-cells)]
+    (build rows nodes)
+    (fill rows nodes sizes lens)
+    (assert-eq (va rows lens 0) (lb-super) "super")
+    (assert-eq (shift rows lens 0 1024 1000) (lb-script-shift (lb-super) 1024)
+               "shifted by the script shift")
+    (assert-eq (va rows lens 1) (lb-length) "a percentage is a length")
+    (assert-eq (shift rows lens 1 1024 1001) 500
+               "of the line-height, truncated toward nought")
+    (assert-eq (va rows lens 2) (lb-length) "20px")
+    (assert-eq (shift rows lens 2 1024 1000) 1280 "is itself")
+    (assert-eq (va rows lens 3) (lb-middle) "Middle folds")
+    (assert-eq (va rows lens 4) (lb-baseline) "nothing is baseline")
+    (assert-eq (shift rows lens 4 1024 1000) 0 "and does not shift")
+    (assert-eq (va rows lens 6) (lb-baseline) "nor does past the rows")))

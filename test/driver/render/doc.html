@@ -87,4 +87,19 @@ breaks, centred</p>
 <div style="writing-mode: sideways-lr; height: 120px">sideways-lr</div>
 <p style="break-before: column; break-after: avoid; break-inside: avoid; orphans: 3; widows: 3;
           box-decoration-break: CLONE">break-before/after/inside, orphans, widows and a folded box-decoration-break</p>
+<h3>Lengths read through the computed-text table (D1038)</h3>
+<div style="font-size: 20px; line-height: 1.5"><p style="font-size: 2em">an inherited number multiplies 40px</p>
+<div style="line-height: 150%"><p style="font-size: 0.5em">150% computed at its writer's 20px, not at 10px</p></div>
+<p style="font-size: larger; line-height: calc(1.25)">larger, and calc(1.25) is a number</p>
+<p style="font-size: SMALL; line-height: 2em">a folded keyword size and an em line-height</p></div>
+<div style="opacity: 0.3">opacity 0.3, which is 76.5 of 255</div>
+<div style="opacity: 50%"><p style="opacity: calc(0.5)">fifty percent, then calc(0.5)</p></div>
+<div style="opacity: 1.5">opacity past one is clamped</div>
+<p style="white-space: pre; tab-size: 3; letter-spacing: 1px; word-spacing: 2px">a	tab of three spaces</p>
+<p style="white-space: pre; tab-size: calc(2)">a	tab of calc(2)</p>
+<p style="white-space: pre; tab-size: 40px">a	tab of a length</p>
+<p style="line-height: 30px">base <span style="vertical-align: super">sup</span> <span style="vertical-align: SUB">sub</span>
+<span style="vertical-align: Middle">mid</span> <span style="vertical-align: text-top">tt</span>
+<span style="vertical-align: text-bottom">tb</span> <span style="vertical-align: 50%">half</span>
+<span style="vertical-align: -4px">down</span> <span style="vertical-align: calc(1em - 10px)">calc</span></p>
 </body></html>

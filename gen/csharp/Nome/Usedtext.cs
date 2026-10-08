@@ -77,12 +77,34 @@ public static class Usedtext {
     public static int UsWidows() {
         return 23;
     }
-    public static int UtSlotCount() {
+    public static int UsFontSize() {
         return 24;
     }
+    public static int UsLineHeight() {
+        return 25;
+    }
+    public static int UsLetterSpacing() {
+        return 26;
+    }
+    public static int UsWordSpacing() {
+        return 27;
+    }
+    public static int UsTabSize() {
+        return 28;
+    }
+    public static int UsVerticalAlign() {
+        return 29;
+    }
+    public static int UsOpacity() {
+        return 30;
+    }
+    public static int UtSlotCount() {
+        return 31;
+    }
     public static int UtStride() {
-        // Cells per (node, slot): the answer's start, then its length.
-        return 2;
+        // Cells per (node, slot): the answer's start, its length, and the
+        // element its declaration was written on (D1038).
+        return 3;
     }
     public static int UtSlotRow(int slot) {
         // The property row a slot holds the computed value of.
@@ -155,7 +177,28 @@ public static class Usedtext {
         if (slot == UsOrphans()) {
             return Props.PropOrphans();
         }
-        return Props.PropWidows();
+        if (slot == UsWidows()) {
+            return Props.PropWidows();
+        }
+        if (slot == UsFontSize()) {
+            return Props.PropFontSize();
+        }
+        if (slot == UsLineHeight()) {
+            return Props.PropLineHeight();
+        }
+        if (slot == UsLetterSpacing()) {
+            return Props.PropLetterSpacing();
+        }
+        if (slot == UsWordSpacing()) {
+            return Props.PropWordSpacing();
+        }
+        if (slot == UsTabSize()) {
+            return Props.PropTabSize();
+        }
+        if (slot == UsVerticalAlign()) {
+            return Props.PropVerticalAlign();
+        }
+        return Props.PropOpacity();
     }
     public static int UtAt(nome.Port.Cells rows, int el, int slot) {
         // Where node `el`'s answer for `slot` starts in the rows, or -1
@@ -164,10 +207,24 @@ public static class Usedtext {
             return -1;
         }
         int i = ((el * UtSlotCount()) + slot) * UtStride();
-        if ((i + 1) >= nome.Port.CellsLen(rows)) {
+        if ((i + 2) >= nome.Port.CellsLen(rows)) {
             return -1;
         }
         return i;
+    }
+    public static int UtWriter(nome.Port.Cells rows, int el, int slot) {
+        // The element node `el`'s answer for `slot` was written on: the
+        // row's third cell, or `el` itself where that is -1 or the host
+        // filled no row (D1038).
+        int i = UtAt(rows, el, slot);
+        if (i < 0) {
+            return el;
+        }
+        int w = nome.Port.CellsAt(rows, i + 2);
+        if (w < 0) {
+            return el;
+        }
+        return w;
     }
     public static int UtWord(byte[] t, nome.Port.Cells rows, int el, int slot, int table) {
         // Which word of `table` node `el`'s answer for `slot` is, or -1.

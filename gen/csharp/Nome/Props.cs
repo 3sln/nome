@@ -1250,4 +1250,25 @@ public static class Props {
     public static int PropWidows() {
         return 497;
     }
+    public static int PropFontSize() {
+        return 197;
+    }
+    public static int PropLineHeight() {
+        return 266;
+    }
+    public static int PropLetterSpacing() {
+        return 262;
+    }
+    public static int PropWordSpacing() {
+        return 501;
+    }
+    public static int PropTabSize() {
+        return 429;
+    }
+    public static int PropVerticalAlign() {
+        return 490;
+    }
+    public static int PropOpacity() {
+        return 322;
+    }
 }

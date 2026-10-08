@@ -1247,3 +1247,24 @@ pub fn prop_orphans() -> i32 {
 pub fn prop_widows() -> i32 {
     return 497;
 }
+pub fn prop_font_size() -> i32 {
+    return 197;
+}
+pub fn prop_line_height() -> i32 {
+    return 266;
+}
+pub fn prop_letter_spacing() -> i32 {
+    return 262;
+}
+pub fn prop_word_spacing() -> i32 {
+    return 501;
+}
+pub fn prop_tab_size() -> i32 {
+    return 429;
+}
+pub fn prop_vertical_align() -> i32 {
+    return 490;
+}
+pub fn prop_opacity() -> i32 {
+    return 322;
+}

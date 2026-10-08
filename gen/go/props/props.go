@@ -1290,3 +1290,31 @@ func PropOrphans() int32 {
 func PropWidows() int32 {
 	return 497
 }
+
+func PropFontSize() int32 {
+	return 197
+}
+
+func PropLineHeight() int32 {
+	return 266
+}
+
+func PropLetterSpacing() int32 {
+	return 262
+}
+
+func PropWordSpacing() int32 {
+	return 501
+}
+
+func PropTabSize() int32 {
+	return 429
+}
+
+func PropVerticalAlign() int32 {
+	return 490
+}
+
+func PropOpacity() int32 {
+	return 322
+}
