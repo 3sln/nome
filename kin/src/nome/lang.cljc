@@ -135,6 +135,19 @@
    :needs {:go "nome/port"}
    :zero {:go "nil"}})
 
+(def Blobs
+  "A list of immutable byte runs, read and never written -- the FACE TABLE's
+  sfnts (SPEC 5.6, D1054), and in time the sheets and the image bytes.
+
+  A ROW OF BLOBS AND NOT A LIST OF ARENAS. Reading one out is a SHARED
+  borrow in Rust (`&[&[u8]]`, indexed to a `&[u8]`), so two faces can be read
+  in one call and the E0499 that two `&mut` out of one container would hit
+  never arises; a list of `Cells` would be exactly that case. Nothing in kin
+  builds one: the host hands it in, as it does every arena kin reads."
+  {:name 'Blobs
+   :types {:rust "&[&[u8]]" :go "[][]byte" :java "byte[][]" :csharp "byte[][]"}
+   :zero {:go "nil"}})
+
 (def LayoutUnit
   "1/64 of a CSS pixel, as a 32-bit integer. SPEC 7.
 
@@ -220,7 +233,7 @@
    :targets #{:rust :go :java :csharp}
    :tags {'I32 I32 'U32 U32 'I64 I64 'F64 F64
           'Bool Bool 'Str Str 'Blob Blob 'Sink Sink 'Cells Cells
-          'LayoutUnit LayoutUnit}
+          'Blobs Blobs 'LayoutUnit LayoutUnit}
    :names {}
    ;; ---------------------------------------------------------- the casts
    ;;
@@ -295,6 +308,35 @@
                             :java "({0} >>> {1})"
                             :csharp "((long)((ulong)({0}) >> {1}))"}
                            {:tag I64})
+           ;; ------------------------------------------------ the face table
+           ;;
+           ;; TWO READS OF A `Blobs` (D1054): how many, and which -- a blob
+           ;; out of the list by a shared borrow, which every target spells
+           ;; as an index.
+           'blobs-len (kl/call {:rust "(({0}).len() as i32)"
+                                :go "int32(len({0}))"
+                                :java "({0}).length"
+                                :csharp "({0}).Length"}
+                               {:tag I32})
+           'blobs-at (kl/call {:rust "({0})[({1}) as usize]"
+                               :go "({0})[{1}]"
+                               :java "({0})[{1}]"
+                               :csharp "({0})[{1}]"}
+                              {:tag Blob})
+           ;; A SCRATCH ARENA IN ENGINE CODE (D1054), which `nome.test` has
+           ;; had since the first law and the engine was kept from by a
+           ;; convention SPEC 5 never stated (D1033). The text pass needs
+           ;; some forty a paragraph -- the shaper's, the breaker's, the
+           ;; bidi resolver's -- and handing each in from four hosts was the
+           ;; four-way copy this track exists to remove. THE NORM: hoist a
+           ;; scratch arena to the top of the loop it serves and `cells-drop`
+           ;; it, rather than making one per turn. Rust promotes the
+           ;; temporary (`&mut T::new()`), so it may be bound by `let`.
+           'new-cells (kl/call {:go "port.NewCells()"
+                                :rust "(&mut crate::port::Cells::new())"
+                                :java "nome.Port.newCells()"
+                                :csharp "nome.Port.NewCells()"}
+                               {:tag Cells :arity 0})
            'i32 (kl/call {:rust "({0} as i32)"
                           :go "int32({0})"
                           :java "((int) {0})"

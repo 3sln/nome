@@ -1,0 +1,360 @@
+;; The text pass's per-box pieces: an inline-block's line metrics, a text
+;; node's decorations and their strokes, and the link it is inside (track
+;; HK.3, D1054).
+;;
+;; WHY THIS IS KIN'S NOW. SPEC 2.2.1's second stage was the busiest function
+;; in four hosts -- `TextPass`, some 700 lines each -- and every bidi, script
+;; and float step since D1015 was an edit to all four (D1022-D1029). It was
+;; the host's for two reasons, both gaps: the style it read was host strings
+;; (HK.1 closed that), and the fonts it shaped with were host bytes (SPEC
+;; 5.6's face table closes that, `nome.textfaces`). These are the pieces the
+;; paragraph loop asks of each box; the loop follows them (HK.3's last item).
+;;
+;; THE HOST HANDS IN, and why each is data: the box tree and the DOM, the
+;; computed-text table and `nome.usedlen`'s two arenas over it, the
+;; writing-mode table (D1050), and the arenas layout reads (`facts`,
+;; `model`, `lines`, `heights`, `intr`) -- and a face's bytes from the face
+;; table where a stroke is placed by the font.
+(ns nome.textpass
+  (:require [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at
+                               new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop
+                               cells-set blob-u8]]
+            [nome.boxtree :refer [bx-count bx-at bf-el bf-outer]]
+            [nome.dom :refer [node-at node-count nf-kind nf-parent nf-start nf-span
+                              nf-attrs nk-text nk-element attr-at af-next
+                              af-name af-name-span af-value af-value-span]]
+            [nome.display :refer [ot-inline]]
+            [nome.usedtext :refer [ut-at ut-word ut-blank ut-white-space
+                                   ut-text-transform ut-text-align ut-rtl
+                                   ut-unicode-bidi ut-hyphens ut-english
+                                   us-color us-text-decoration-color
+                                   us-text-decoration-line
+                                   us-text-decoration-style us-overflow-x
+                                   us-overflow-y]]
+            [nome.usedlen :refer [ul-font-size ul-used-line-height ul-length
+                                  ul-pct-of ul-tab-width ul-letter-spacing
+                                  ul-word-spacing ul-text-indent
+                                  ul-text-decoration-thickness]]
+            [nome.kwtable :refer [kw-index kw-index-cells kw-space
+                                  kw-word-end kwt-overflow
+                                  kwt-decoration-line kwt-decoration-style
+                                  kwt-link-attr]]
+            [nome.paintfill :refer [pf-colour pf-hidden]]
+            [nome.layoutfill :refer [lo-mode lo-dir]]
+            [nome.textfaces :refer [tf-box-parents tf-ancestor-el tf-face-set
+                                    tf-face-of tf-covers tf-face-drawing
+                                    tf-upem tf-line-metrics]]
+            [nome.para :refer [pa-context pa-gather-floats pa-owner-el
+                               pa-white-space pa-settle pa-bidi-levels-inline
+                               pa-metric-parents pa-script-runs
+                               pa-level-run-end pa-script-run-end
+                               pa-outer-inline pa-object-widths
+                               pa-float-objects pa-abs-objects pa-spacing
+                               pa-space-advance pa-tabs pa-lines-indent
+                               pa-lines-band pa-hyphen-glyph
+                               pa-hyphen-advance pa-lines-hyphenated
+                               pa-retab pa-band-avail pa-trim-spacing
+                               pa-object pa-float-box pa-abs-box
+                               pa-anchor-line pa-anchor-before
+                               pa-place-atomics-v pa-counted-height
+                               pa-line-top-of pa-box-baseline-of
+                               pa-unicode-faced pa-visual-glyphs
+                               pa-line-offset pa-line-stretch pa-run-of-v
+                               pa-run-pieces-v pa-metric-at pa-ub-normal
+                               pa-ub-plaintext pa-ub-bidi-override
+                               pa-ub-isolate-override]]
+            [nome.casemap :refer [cm-transform tt-none]]
+            [nome.bidi :refer [bd-mirror-brackets]]
+            [nome.script :refer [sc-tag-dflt sc-ot-tag]]
+            [nome.shape :refer [sh-default-features sh-shape-logical
+                                sh-append sh-face-unit]]
+            [nome.lines :refer [ln-hy-manual ln-hy-auto ln-hyphens
+                                ln-spot-top ln-spot-inline ln-line-end
+                                ln-line-width]]
+            [nome.intrinsic :refer [in-stride in-min in-max in-para-min
+                                    in-para-max in-inner in-outer]]
+            [nome.round :refer [rd-is-inline-block rd-ib-layout
+                                rd-last-baseline rd-para-flts]]
+            [nome.fragment :refer [fr-at ff-block-size]]
+            [nome.blocklayout :refer [bm-at bm-stride bm-block-size
+                                      bm-edges-inline-start
+                                      bm-edges-block-start
+                                      bm-margin-block-start
+                                      bm-margin-block-end bm-set-anchor
+                                      bm-set-baselines bl-content-inline
+                                      bl-lines-stride]]
+            [nome.linebox :refer [lb-stride lb-atomic-ascent
+                                  lb-atomic-descent]]
+            [nome.metrics :refer [underline-thickness underline-position
+                                  strikeout-position strikeout-size
+                                  hhea-ascender x-height]]
+            [nome.lu :refer [lu-scale]]
+            [nome.sizing :refer [sz-auto]]
+            [nome.wm :refer [wm-horizontal-tb wm-ltr]]
+            [nome.dlbuild :refer [tx-stride bg-none dk-stride dk-beneath
+                                  dk-through dk-dotted dk-dashed dk-wavy]]
+            [nome.displaylist :refer [dl-srgb]]
+            [kin.lang :refer [defn declarefn return let set while if do
+                              comment quot rem bit-or bit-and + - * < > <=
+                              >= == != and or]]))
+
+;; ---------------------------------------------------------- inline-blocks
+
+(defn ^:pub ^I32 tp-inline-block-metrics [^Cells boxes ^Cells kids
+                                          ^Blob t ^Cells rows ^Cells wmd
+                                          ^Cells facts ^Cells model
+                                          ^Cells lns ^Cells heights
+                                          ^Cells intr ^:mut ^Cells lmetrics
+                                          ^Cells last-base ^I32 b]
+  (comment "An inline-block, laid out once everything inside it has its")
+  (comment "lines (D944): its margin box is its line height, and its ascent")
+  (comment "and descent are about its own last line's baseline -- or its")
+  (comment "bottom margin edge, CSS 2.1 §10.8.1's answer for one with no")
+  (comment "line or whose `overflow` is not `visible`. NOT A FLOAT, whose")
+  (comment "height is no line's business (P3.13). Every host's")
+  (comment "`inlineBlockMetrics`. Answers 1 when it wrote the row.")
+  (if (!= (rd-is-inline-block boxes model b) 1)
+    (return 0))
+  (if (== (pa-float-box facts model b) 1)
+    (return 0))
+  (let [^I32 el (bx-at boxes b (bf-el))
+        ^:mut ^I32 mode (wm-horizontal-tb)
+        ^:mut ^I32 dir (wm-ltr)
+        ^Cells frags (new-cells)
+        ^Cells links (new-cells)]
+    (if (>= el 0)
+      (do (set mode (lo-mode wmd el))
+          (set dir (lo-dir wmd el))))
+    (let [^I32 f (rd-ib-layout frags links (new-cells) (new-cells)
+                               (new-cells) (new-cells) (new-cells) boxes kids
+                               facts model (new-cells) (new-cells) lns intr
+                               heights b mode dir)]
+      (if (< f 0)
+        (return 0))
+      (let [^I32 mt (bm-at model b (bm-margin-block-start))
+            ^I32 hgt (+ (+ (fr-at frags f (ff-block-size)) mt)
+                        (bm-at model b (bm-margin-block-end)))
+            ^:mut ^I32 base (rd-last-baseline frags links model last-base f)
+            ^:mut ^I32 has 1
+            ^:mut ^I32 visible 1]
+        (if (< base 0)
+          (do (set base 0)
+              (set has 0))
+          (set base (+ base mt)))
+        (if (>= el 0)
+          (do (if (== (ut-blank t rows el (us-overflow-x)) 0)
+                (if (!= (ut-word t rows el (us-overflow-x) (kwt-overflow)) 0)
+                  (set visible 0)))
+              (if (== (ut-blank t rows el (us-overflow-y)) 0)
+                (if (!= (ut-word t rows el (us-overflow-y) (kwt-overflow)) 0)
+                  (set visible 0)))))
+        (let [^I32 at (* b (lb-stride))]
+          (cells-set lmetrics at (lb-atomic-ascent hgt base has visible))
+          (cells-set lmetrics (+ at 1) (lb-atomic-descent hgt base has visible))
+          (cells-set lmetrics (+ at 2) hgt))
+        (return 1)))))
+
+;; ------------------------------------------------------------ decorations
+
+(defn ^:pub ^I32 tp-deco-stride [] (return 5))
+(defn ^:pub ^I32 tp-deco-under [] (return 1))
+(defn ^:pub ^I32 tp-deco-over [] (return 2))
+(defn ^:pub ^I32 tp-deco-through [] (return 4))
+
+(defn ^:pub ^I32 tp-decoration-lines [^Blob t ^Cells rows ^I32 el]
+  (comment "`text-decoration-line` as bits -- under 1, over 2, through 4 --")
+  (comment "a word at a time over the computed text: every host split the")
+  (comment "value on white space and compared each word EXACTLY, so")
+  (comment "`UNDERLINE` drew nothing; kin folds ASCII case, CSS's rule")
+  (comment "(D1034).")
+  (let [^I32 i (ut-at rows el (us-text-decoration-line))]
+    (if (< i 0)
+      (return 0))
+    (let [^I32 from (cells-at rows i)
+          ^I32 to (+ from (cells-at rows (+ i 1)))
+          ^:mut ^I32 at from
+          ^:mut ^I32 bits 0]
+      (while (< at to)
+        (do (if (== (kw-space (blob-u8 t at)) 1)
+              (set at (+ at 1))
+              (let [^I32 end (kw-word-end t at to)
+                    ^I32 w (kw-index t at end (kwt-decoration-line))]
+                (if (== w 0)
+                  (set bits (bit-or bits 1)))
+                (if (== w 1)
+                  (set bits (bit-or bits 2)))
+                (if (== w 2)
+                  (set bits (bit-or bits 4)))
+                (set at end)))))
+      (return bits))))
+
+(defn ^:pub ^I32 tp-decorations [^Blob t ^Cells rows ^Cells nodes
+                                 ^Cells lens ^I32 text ^:mut ^Cells out]
+  (comment "Every decorating box a text node is inside (D904, D917),")
+  (comment "innermost first, `tp-deco-stride` cells each: the line bits, the")
+  (comment "colour, the thickness (-1 for the font's own), the stroke style")
+  (comment "and 1 for `double`. css-text-decor-3 §2.1: a decoration")
+  (comment "PROPAGATES, drawn in the decorating box's own colour, thickness")
+  (comment "and style. The colour is `text-decoration-color`, else `color`,")
+  (comment "else nought; `auto` and `from-font` are no thickness, as is")
+  (comment "anything `ul-length` does not read as a length. Every host's")
+  (comment "`decorationsOf`. Answers how many.")
+  (cells-drop out 0)
+  (let [^Cells toks (new-cells)
+        ^Cells prog (new-cells)
+        ^Cells ops (new-cells)
+        ^Cells stack (new-cells)
+        ^Cells ctx (new-cells)
+        ^Cells col (new-cells)
+        ^:mut ^I32 got 0
+        ^:mut ^I32 e (node-at nodes text (nf-parent))]
+    (while (>= e 0)
+      (do (if (== (node-at nodes e (nf-kind)) (nk-element))
+            (let [^I32 bits (tp-decoration-lines t rows e)]
+              (if (!= bits 0)
+                (let [^:mut ^I32 colour 0
+                      ^:mut ^I32 thick -1
+                      ^:mut ^I32 style 0
+                      ^:mut ^I32 dbl 0
+                      ^I32 v (ul-length lens e (ul-text-decoration-thickness))
+                      ^I32 w (ut-word t rows e (us-text-decoration-style)
+                                      (kwt-decoration-style))]
+                  (if (== (pf-colour t rows toks prog ops stack ctx col e
+                                     (us-text-decoration-color)) 1)
+                    (set colour (cells-at col 0))
+                    (if (== (pf-colour t rows toks prog ops stack ctx col e
+                                       (us-color)) 1)
+                      (set colour (cells-at col 0))))
+                  (if (> v 0)
+                    (set thick v))
+                  (if (== w 1) (set dbl 1))
+                  (if (== w 2) (set style (dk-dotted)))
+                  (if (== w 3) (set style (dk-dashed)))
+                  (if (== w 4) (set style (dk-wavy)))
+                  (cells-push out bits)
+                  (cells-push out colour)
+                  (cells-push out thick)
+                  (cells-push out style)
+                  (cells-push out dbl)
+                  (set got (+ got 1))))))
+          (set e (node-at nodes e (nf-parent)))))
+    (return got)))
+
+(defn ^I32 tp-stroke [^:mut ^Cells strokes ^I32 kind ^I32 lo ^I32 top
+                      ^I32 w ^I32 th ^I32 colour ^I32 style]
+  (comment "One stroke, `dk-stride` cells.")
+  (cells-push strokes kind)
+  (cells-push strokes lo)
+  (cells-push strokes top)
+  (cells-push strokes w)
+  (cells-push strokes th)
+  (cells-push strokes colour)
+  (cells-push strokes style)
+  (return 1))
+
+(defn ^:pub ^I32 tp-push-strokes [^:mut ^Cells strokes ^Cells decs ^I32 d
+                                  ^Blob face ^I32 upem ^I32 size ^I32 lo
+                                  ^I32 hi ^I32 y]
+  (comment "Decorator `d`'s strokes on one line, from x `lo` to `hi` about")
+  (comment "the baseline `y` (D904, D917, D933). THE FONT PLACES THEM:")
+  (comment "`post`'s underline position is the TOP of the underline and its")
+  (comment "thickness every stroke's unless the decorator names one; an")
+  (comment "overline sits on the ascent; a line-through is where `OS/2` puts")
+  (comment "it, or centred on half the x-height. `double` is two strokes a")
+  (comment "thickness apart, the second further from the text. Every host's")
+  (comment "`pushStrokes`.")
+  (if (<= upem 0)
+    (return 0))
+  (if (<= hi lo)
+    (return 0))
+  (let [^I32 at (* d (tp-deco-stride))
+        ^I32 bits (cells-at decs at)
+        ^I32 colour (cells-at decs (+ at 1))
+        ^I32 thick (cells-at decs (+ at 2))
+        ^I32 style (cells-at decs (+ at 3))
+        ^I32 dbl (cells-at decs (+ at 4))
+        ^:mut ^I32 th thick
+        ^:mut ^I32 xh (quot size 2)
+        ^I32 x (x-height face)
+        ^I32 w (- hi lo)]
+    (if (<= th 0)
+      (set th (lu-scale (underline-thickness face) size upem)))
+    (if (<= th 0)
+      (set th (quot size 16)))
+    (if (<= th 0)
+      (set th 1))
+    (if (> x 0)
+      (set xh (lu-scale x size upem)))
+    (if (!= (bit-and bits (tp-deco-under)) 0)
+      (let [^I32 top (+ y (lu-scale (- 0 (underline-position face)) size
+                                    upem))]
+        (tp-stroke strokes (dk-beneath) lo top w th colour style)
+        (if (== dbl 1)
+          (tp-stroke strokes (dk-beneath) lo (+ top (* 2 th)) w th colour
+                     style))))
+    (if (!= (bit-and bits (tp-deco-over)) 0)
+      (let [^I32 otop (- y (lu-scale (hhea-ascender face) size upem))]
+        (tp-stroke strokes (dk-beneath) lo otop w th colour style)
+        (if (== dbl 1)
+          (tp-stroke strokes (dk-beneath) lo (- otop (* 2 th)) w th colour
+                     style))))
+    (if (!= (bit-and bits (tp-deco-through)) 0)
+      (let [^:mut ^I32 ttop (- (- y (quot xh 2)) (quot th 2))
+            ^I32 p (strikeout-position face)]
+        (comment "THE FONT'S OWN STRIKEOUT (D933), where it has one: its top")
+        (comment "and, if the decorator named no thickness, its size.")
+        (if (> p 0)
+          (do (if (<= thick 0)
+                (let [^I32 sz (lu-scale (strikeout-size face) size upem)]
+                  (if (> sz 0)
+                    (set th sz))))
+              (set ttop (- y (lu-scale p size upem)))))
+        (if (== dbl 1)
+          (do (tp-stroke strokes (dk-through) lo (- ttop th) w th colour
+                         style)
+              (tp-stroke strokes (dk-through) lo (+ ttop th) w th colour
+                         style))
+          (tp-stroke strokes (dk-through) lo ttop w th colour style))))
+    (return 1)))
+
+;; ------------------------------------------------------------------ links
+
+(defn ^:pub ^I32 tp-link-of [^Cells nodes ^Cells attrs ^Cells text ^I32 tel
+                             ^I32 stop]
+  (comment "The `<a href>` a text node is inside (D956), up to and")
+  (comment "including its paragraph's element `stop`, or -1. The tag and")
+  (comment "the attribute name are compared EXACTLY over the document's text,")
+  (comment "as every host's string compare did; the `href` must hold")
+  (comment "something other than ASCII white space. Every host's `linkOf`.")
+  (let [^:mut ^I32 el (node-at nodes tel (nf-parent))]
+    (while (>= el 0)
+      (do (if (!= (node-at nodes el (nf-kind)) (nk-element))
+            (return -1))
+          (let [^I32 ts (node-at nodes el (nf-start))
+                ^I32 tn (node-at nodes el (nf-span))]
+            (if (== (kw-index-cells text ts (+ ts tn) (kwt-link-attr) 0) 0)
+              (let [^:mut ^I32 a (node-at nodes el (nf-attrs))
+                    ^:mut ^I32 seeking 1]
+                (while (and (== seeking 1) (>= a 0))
+                  (do (let [^I32 an (attr-at attrs a (af-name))
+                            ^I32 ann (attr-at attrs a (af-name-span))]
+                        (if (== (kw-index-cells text an (+ an ann)
+                                                (kwt-link-attr) 0)
+                                1)
+                          (do (set seeking 0)
+                              (let [^I32 vs (attr-at attrs a (af-value))
+                                    ^I32 vn (attr-at attrs a (af-value-span))
+                                    ^:mut ^I32 k 0]
+                                (while (< k vn)
+                                  (do (if (== (kw-space (cells-at text
+                                                                  (+ vs k)))
+                                              0)
+                                        (return el))
+                                      (set k (+ k 1))))))))
+                      (if (== seeking 1)
+                        (set a (attr-at attrs a (af-next)))))))))
+          (if (== el stop)
+            (return -1))
+          (set el (node-at nodes el (nf-parent)))))
+    (return -1)))

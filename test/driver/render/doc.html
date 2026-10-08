@@ -1,5 +1,7 @@
 <!doctype html><html><head><style>
 @font-face { font-family: L; src: url(fonts/LiberationSansBold.ttf) }
+@font-face { font-family: A; src: url(fonts/NotoSansArabicSubset.ttf); font-weight: 300 500 }
+@font-face { font-family: A; src: url(fonts/SubsetLatin.ttf); font-weight: 600 900; unicode-range: U+0-7F }
 body { margin: 0; font: 16px L; line-height: 20px }
 p { margin: 0 }
 .flex { display: flex; column-gap: 12px; background-color: #eeeeee }
@@ -225,4 +227,10 @@ and box are in the page.</p>
 <table><caption style="caption-side: Bottom">a folded bottom caption</caption><tr><td>cell</td></tr></table>
 <div style="content-visibility: HIDDEN">a folded hidden content-visibility</div>
 <p><img alt="alt text stands in" width="40" height="20"> an img with no source</p>
+<h3>The text pass's faces and decorations (HK.3)</h3>
+<p style="font-family: A, L; font-weight: 400">a two-face family باب <span style="font-weight: bolder">bolder takes the latin face for ASCII باب</span> and <span style="font-family: L">L باب falls back</span></p>
+<p style="text-decoration-line: UNDERLINE Overline; text-decoration-style: DOUBLE; text-decoration-color: #cc0000">folded double lines <span style="text-decoration-line: line-through; text-decoration-style: Wavy">and a wavy strike inside</span></p>
+<p style="text-decoration-line: underline; text-decoration-style: DOTTED; text-decoration-thickness: from-font">dotted, the font's own thickness</p>
+<p><a href="  ">a blank href is no link</a> and <a href="x.html">one that is</a></p>
+<p>an <span style="display: inline-block; width: 60px; overflow-x: HIDDEN">inline-block that clips</span> on a line</p>
 </body></html>

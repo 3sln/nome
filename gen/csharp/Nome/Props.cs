@@ -1499,4 +1499,22 @@ public static class Props {
     public static int PropCaptionSide() {
         return 109;
     }
+    public static int PropFontFamily() {
+        return 191;
+    }
+    public static int PropFontWeight() {
+        return 214;
+    }
+    public static int PropFontStyle() {
+        return 200;
+    }
+    public static int PropFontStretch() {
+        return 199;
+    }
+    public static int PropTextDecorationLine() {
+        return 443;
+    }
+    public static int PropTextDecorationStyle() {
+        return 445;
+    }
 }

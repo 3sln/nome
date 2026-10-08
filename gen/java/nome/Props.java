@@ -2129,4 +2129,22 @@ public final class Props {
     public static int propCaptionSide() {
         return 109;
     }
+    public static int propFontFamily() {
+        return 191;
+    }
+    public static int propFontWeight() {
+        return 214;
+    }
+    public static int propFontStyle() {
+        return 200;
+    }
+    public static int propFontStretch() {
+        return 199;
+    }
+    public static int propTextDecorationLine() {
+        return 443;
+    }
+    public static int propTextDecorationStyle() {
+        return 445;
+    }
 }

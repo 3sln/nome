@@ -65,6 +65,12 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("both"), 0, 4, Kwtable.KwtClear()), 4, "clear ends at both");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("bottom"), 0, 6, Kwtable.KwtDisplayWord()), 2, "display-word ends at bottom");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("img"), 0, 3, Kwtable.KwtReplacedAttr()), 2, "replaced-attr ends at img");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("underline"), 0, 9, Kwtable.KwtDecorationLine()), 0, "decoration-line starts at underline");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("line-through"), 0, 12, Kwtable.KwtDecorationLine()), 2, "and ends at line-through");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("double"), 0, 6, Kwtable.KwtDecorationStyle()), 1, "decoration-style has double second");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("wavy"), 0, 4, Kwtable.KwtDecorationStyle()), 4, "and ends at wavy");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("a"), 0, 1, Kwtable.KwtLinkAttr()), 0, "link-attr starts at a");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("href"), 0, 4, Kwtable.KwtLinkAttr()), 1, "and ends at href");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

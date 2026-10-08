@@ -63,6 +63,12 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("both")[..], 0, 4, kwt_clear()), 4, "clear ends at both");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("bottom")[..], 0, 6, kwt_display_word()), 2, "display-word ends at bottom");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("img")[..], 0, 3, kwt_replaced_attr()), 2, "replaced-attr ends at img");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("underline")[..], 0, 9, kwt_decoration_line()), 0, "decoration-line starts at underline");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("line-through")[..], 0, 12, kwt_decoration_line()), 2, "and ends at line-through");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("double")[..], 0, 6, kwt_decoration_style()), 1, "decoration-style has double second");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("wavy")[..], 0, 4, kwt_decoration_style()), 4, "and ends at wavy");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("a")[..], 0, 1, kwt_link_attr()), 0, "link-attr starts at a");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("href")[..], 0, 4, kwt_link_attr()), 1, "and ends at href");
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {

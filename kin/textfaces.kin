@@ -1,0 +1,463 @@
+;; The text pass's faces and metrics, over the face table (track HK.3).
+;;
+;; WHY THIS IS KIN'S NOW. Every host held a `faceSet` -- the document's
+;; `@font-face` rules as `nome.fontpick` reads them, and three memo maps --
+;; and asked it which face an element's text is drawn in, which face draws
+;; a character its own cannot, and how tall each box's line is. The answers
+;; were `fontpick`'s and `metrics`'s already; what the host owned was the
+;; loop, the memo and the bytes. SPEC 5.6's FACE TABLE hands the bytes in,
+;; so the rest is a walk over arenas (SPEC 5, second rule).
+;;
+;; THE FACE TABLE, which the host fills from its resolve phase (D1054):
+;;
+;;     faces  a Blobs, every face's sfnt in the order the document declared
+;;            them -- the fetch and the unwrapping are the host's (5.3)
+;;     fdesc  a Blob, every face's `family;weight;style;stretch;range`
+;;            descriptor text, concatenated -- the rule's descriptors, which
+;;            the host read off its own sheet (D208's gap, until HK.7)
+;;     fspan  a Cells, a start and a length a face into `fdesc`
+;;
+;; Nothing else: the em square is the face's own `head` (`units-per-em`), and
+;; its `cmap`, `hhea`, `OS/2`, `post`, `GSUB` and `GPOS` were kin's already.
+;;
+;; THE FACE SET is five arenas `fontpick` reads -- `ff` the face rows, `fnm`
+;; and `ftx` the canonical names, `cover` and `ranges` each face's
+;; `unicode-range` -- and one MEMO arena this module lays out itself:
+;;
+;;     [0] N nodes   [1] F faces
+;;     [2 .. 2+N)          each element's face, -1 not yet asked
+;;     [2+N .. 2+2N)       each element's computed weight, -1 not yet asked
+;;     [2+2N .. 2+2N+F)    each face's em square
+;;     [2+2N+F]            how many (element, character) answers are held
+;;     then H rows of three: element (-1 empty), character, face
+;;
+;; THE LAST IS A CACHE AND NOT A TABLE: every host kept `faceDrawing`'s
+;; answer per (element, character) in a map, and an open-addressed run of
+;; fixed size that empties itself when three quarters full answers the same
+;; question at the same price without kin allocating as it goes.
+(ns nome.textfaces
+  (:require [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at
+                               new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop
+                               cells-set]]
+            [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count]]
+            [nome.dom :refer [node-at nf-kind nf-parent nk-text nk-element]]
+            [nome.usedtext :refer [ut-at us-font-family us-font-weight
+                                   us-font-style us-font-stretch]]
+            [nome.usedlen :refer [ul-font-size ul-used-line-height ul-align
+                                  ul-align-shift]]
+            [nome.csstokens :refer [css-tokenize-range ct-semicolon]]
+            [nome.fontpick :refer [fp-describe fp-range-of fp-choose
+                                   fp-choose-drawing fp-computed-weight]]
+            [nome.fontmatch :refer [fm-one fm-covers cv-add]]
+            [nome.urange :refer [ur-count]]
+            [nome.cmap :refer [glyph-for]]
+            [nome.metrics :refer [units-per-em hhea-ascender hhea-descender
+                                  x-height subscript-y-offset
+                                  superscript-y-offset]]
+            [nome.lu :refer [lu-scale]]
+            [nome.linebox :refer [lb-baseline lb-sub lb-super
+                                  lb-script-shift-font lb-atomic-ascent
+                                  lb-atomic-descent]]
+            [nome.para :refer [pa-metric-parents pa-metric-parent
+                               pa-atomic-box]]
+            [nome.blocklayout :refer [bm-at bm-float bm-block-size
+                                      bm-edges-block-start bm-edges-block-end
+                                      bm-margin-block-start
+                                      bm-margin-block-end]]
+            [nome.sizing :refer [sz-is-auto]]
+            [nome.paintfill :refer [pf-image-width]]
+            [kin.lang :refer [defn declarefn return let set while if do
+                              comment quot rem + - * < > <= >= == != and or]]))
+
+(declarefn tf-weight-of)
+
+;; ------------------------------------------------------------ box parents
+
+(defn ^:pub ^I32 tf-box-parents [^Cells boxes ^Cells kids ^:mut ^Cells out]
+  (comment "Every box's parent, -1 for the root: a box's children are a")
+  (comment "contiguous run of the kid arena, so each child is told its")
+  (comment "parent by the parent's own walk. Every host's `boxParents`.")
+  (cells-drop out 0)
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push out -1)
+          (set i (+ i 1))))
+    (let [^:mut ^I32 b 0]
+      (while (< b n)
+        (do (let [^:mut ^I32 k 0]
+              (while (< k (bx-at boxes b (bf-count)))
+                (do (let [^I32 kid (bx-kid boxes kids b k)]
+                      (if (>= kid 0)
+                        (if (< kid n)
+                          (cells-set out kid b))))
+                    (set k (+ k 1)))))
+            (set b (+ b 1)))))
+    (return n)))
+
+(defn ^:pub ^I32 tf-ancestor-el [^Cells boxes ^Cells parents ^I32 box]
+  (comment "The element of the nearest box at or above `box` that has one")
+  (comment "(CSS 2.1 §9.2.1.1: an anonymous box inherits from the enclosing")
+  (comment "element), or -1. Every host's `ancestorEl`.")
+  (let [^:mut ^I32 b box]
+    (while (>= b 0)
+      (do (let [^I32 el (bx-at boxes b (bf-el))]
+            (if (>= el 0)
+              (return el)))
+          (set b (cells-at parents b))))
+    (return -1)))
+
+;; --------------------------------------------------------------- the set
+
+(defn ^:pub ^I32 tf-hash-rows [] (return 1024))
+
+(defn ^I32 tf-memo-face [^Cells memo] (return 2))
+(defn ^I32 tf-memo-weight [^Cells memo] (return (+ 2 (cells-at memo 0))))
+(defn ^I32 tf-memo-upem [^Cells memo]
+  (return (+ 2 (* 2 (cells-at memo 0)))))
+(defn ^I32 tf-memo-held [^Cells memo]
+  (return (+ (tf-memo-upem memo) (cells-at memo 1))))
+(defn ^I32 tf-memo-hash [^Cells memo] (return (+ (tf-memo-held memo) 1)))
+
+(defn ^:pub ^I32 tf-face-count [^Cells memo]
+  (comment "How many faces the set was built over.")
+  (return (cells-at memo 1)))
+
+(defn ^:pub ^I32 tf-upem [^Cells memo ^I32 f]
+  (comment "Face `f`'s em square, from its own `head`; nought for no face.")
+  (if (< f 0)
+    (return 0))
+  (if (>= f (cells-at memo 1))
+    (return 0))
+  (let [^I32 at (+ (tf-memo-upem memo) f)]
+    (return (cells-at memo at))))
+
+(defn ^:pub ^I32 tf-memo-init [^:mut ^Cells memo ^I32 nodes ^I32 nf]
+  (comment "The memo arena laid out empty for `nodes` nodes and `nf` faces,")
+  (comment "every em square nought until the caller reads it.")
+  (cells-drop memo 0)
+  (cells-push memo nodes)
+  (cells-push memo nf)
+  (let [^:mut ^I32 i 0]
+    (while (< i (* 2 nodes))
+      (do (cells-push memo -1)
+          (set i (+ i 1)))))
+  (let [^:mut ^I32 j 0]
+    (while (< j nf)
+      (do (cells-push memo 0)
+          (set j (+ j 1)))))
+  (cells-push memo 0)
+  (let [^:mut ^I32 h 0]
+    (while (< h (tf-hash-rows))
+      (do (cells-push memo -1)
+          (cells-push memo 0)
+          (cells-push memo 0)
+          (set h (+ h 1)))))
+  (return (cells-len memo)))
+
+(defn ^:pub ^I32 tf-face-set [^Blobs faces ^Blob fdesc ^Cells fspan
+                              ^I32 nodes ^:mut ^Cells ff ^:mut ^Cells fnm
+                              ^:mut ^Cells ftx ^:mut ^Cells cover
+                              ^:mut ^Cells ranges ^:mut ^Cells memo]
+  (comment "The face set over the face table, for `nodes` nodes: each")
+  (comment "face's descriptors through `fp-describe` and its `unicode-range`")
+  (comment "through `fp-range-of` (D898, D916), each tokenized IN PLACE over")
+  (comment "`fdesc`, and the memo arena laid out empty. Every host's")
+  (comment "`faceSet`. Answers how many faces.")
+  (cells-drop ff 0)
+  (cells-drop fnm 0)
+  (cells-drop ftx 0)
+  (cells-drop cover 0)
+  (cells-drop ranges 0)
+  (let [^I32 nf (blobs-len faces)
+        ^Cells toks (new-cells)
+        ^Cells work (new-cells)
+        ^Cells got (new-cells)
+        ^Cells r (new-cells)
+        ^:mut ^I32 j 0]
+    (while (< j nf)
+      (do (let [^I32 at (cells-at fspan (* j 2))
+                ^I32 span (cells-at fspan (+ (* j 2) 1))]
+            (cells-drop toks 0)
+            (css-tokenize-range toks fdesc at (+ at span))
+            (fp-describe fdesc toks ff fnm ftx work got)
+            (let [^I32 nr (fp-range-of fdesc toks r)
+                  ^I32 first (ur-count ranges)
+                  ^:mut ^I32 k 0]
+              (cv-add cover first nr)
+              (while (< k (cells-len r))
+                (do (cells-push ranges (cells-at r k))
+                    (set k (+ k 1))))))
+          (set j (+ j 1))))
+    (tf-memo-init memo nodes nf)
+    (let [^:mut ^I32 f 0]
+      (while (< f nf)
+        (do (let [^I32 at (+ (tf-memo-upem memo) f)]
+              (cells-set memo at (units-per-em (blobs-at faces f))))
+            (set f (+ f 1)))))
+    (return nf)))
+
+;; ------------------------------------------------------------- questions
+
+(defn ^:pub ^I32 tf-font-tokens [^Blob t ^Cells rows ^I32 el
+                                 ^:mut ^Cells toks]
+  (comment "An element's `font-family`, `font-weight`, `font-style` and")
+  (comment "`font-stretch` as ONE token list, a semicolon between each --")
+  (comment "the `family;weight;style;stretch` string `fp-choose` reads,")
+  (comment "tokenized in place over the computed-text table's bytes rather")
+  (comment "than copied out and joined, which is what every host did. The")
+  (comment "separator is a token kin pushes: no value's own tokens can")
+  (comment "run into the next value's, which a joined string allowed.")
+  (cells-drop toks 0)
+  (let [^:mut ^I32 k 0]
+    (while (< k 4)
+      (do (let [^:mut ^I32 slot (us-font-family)]
+            (if (== k 1) (set slot (us-font-weight)))
+            (if (== k 2) (set slot (us-font-style)))
+            (if (== k 3) (set slot (us-font-stretch)))
+            (if (> k 0)
+              (do (cells-push toks (ct-semicolon))
+                  (cells-push toks 0)
+                  (cells-push toks 0)))
+            (let [^I32 i (ut-at rows el slot)]
+              (if (>= i 0)
+                (let [^I32 at (cells-at rows i)
+                      ^I32 span (cells-at rows (+ i 1))]
+                  (css-tokenize-range toks t at (+ at span))))))
+          (set k (+ k 1))))
+    (return (cells-len toks))))
+
+(defn ^:pub ^I32 tf-weight-of [^Blob t ^Cells rows ^Cells nodes
+                               ^:mut ^Cells memo ^I32 el]
+  (comment "An element's computed `font-weight` as a number at `fm-one`")
+  (comment "(D898): `bolder` and `lighter` are relative to the parent's, so")
+  (comment "the walk is up the tree and the answer down it. Above the root,")
+  (comment "and for anything not an element, 400. Every host's `weightOf`.")
+  (if (< el 0)
+    (return (* 400 (fm-one))))
+  (if (!= (node-at nodes el (nf-kind)) (nk-element))
+    (return (* 400 (fm-one))))
+  (let [^I32 n (cells-at memo 0)
+        ^I32 slot (+ (tf-memo-weight memo) el)]
+    (if (< el n)
+      (if (>= (cells-at memo slot) 0)
+        (return (cells-at memo slot))))
+    (let [^I32 up (node-at nodes el (nf-parent))
+          ^I32 inherited (tf-weight-of t rows nodes memo up)
+          ^Cells toks (new-cells)
+          ^I32 i (ut-at rows el (us-font-weight))]
+      (if (>= i 0)
+        (let [^I32 at (cells-at rows i)
+              ^I32 span (cells-at rows (+ i 1))]
+          (css-tokenize-range toks t at (+ at span))))
+      (let [^I32 nt (cells-len toks)
+            ^I32 w (fp-computed-weight t toks 0 nt inherited (new-cells)
+                                       (new-cells))]
+        (if (< el n)
+          (cells-set memo slot w))
+        (return w)))))
+
+(defn ^:pub ^I32 tf-face-of [^Blob t ^Cells rows ^Cells nodes ^Cells ff
+                             ^Cells fnm ^Cells ftx ^:mut ^Cells memo ^I32 el]
+  (comment "The face an element's text is drawn in (D898): its family,")
+  (comment "weight, style and stretch through `fp-choose`, face nought when")
+  (comment "nothing matches. Every host's `faceOf`.")
+  (let [^I32 n (cells-at memo 0)
+        ^I32 slot (+ (tf-memo-face memo) el)]
+    (if (>= el 0)
+      (if (< el n)
+        (if (>= (cells-at memo slot) 0)
+          (return (cells-at memo slot)))))
+    (let [^Cells toks (new-cells)
+          ^I32 up (node-at nodes el (nf-parent))
+          ^I32 inherited (tf-weight-of t rows nodes memo up)
+          ^:mut ^I32 f -1]
+      (tf-font-tokens t rows el toks)
+      (set f (fp-choose t toks ff fnm ftx (new-cells) (new-cells) 0
+                                  inherited (new-cells) (new-cells)
+                                  (new-cells) (new-cells) (new-cells)))
+      (if (< f 0)
+        (set f 0))
+      (if (>= el 0)
+        (if (< el n)
+          (cells-set memo slot f)))
+      (return f))))
+
+(defn ^:pub ^I32 tf-covers [^Blobs faces ^Cells cover ^Cells ranges ^I32 j
+                            ^I32 cp]
+  (comment "1 when face `j` can draw `cp` (D916): its `cmap` has a glyph for")
+  (comment "it and its `unicode-range` -- every character, where it wrote")
+  (comment "none -- takes it in. Every host's `covers`.")
+  (if (< j 0)
+    (return 0))
+  (if (>= j (blobs-len faces))
+    (return 0))
+  (if (<= (glyph-for (blobs-at faces j) cp) 0)
+    (return 0))
+  (return (fm-covers cover ranges j cp)))
+
+(defn ^I32 tf-hash-at [^Cells memo ^I32 el ^I32 cp]
+  (comment "Where (`el`, `cp`)'s probe starts.")
+  (let [^I32 h (rem (+ (* (rem el 65536) 31) (rem cp 65536)) (tf-hash-rows))]
+    (if (< h 0)
+      (return (+ h (tf-hash-rows))))
+    (return h)))
+
+(defn ^:pub ^I32 tf-face-drawing [^Blob t ^Cells rows ^Cells nodes
+                                  ^Blobs faces ^Cells ff ^Cells fnm
+                                  ^Cells ftx ^Cells cover ^Cells ranges
+                                  ^:mut ^Cells memo ^I32 el ^I32 cp]
+  (comment "The face that draws `cp` for `el` when its own face cannot")
+  (comment "(D915): `fp-choose-drawing` over which faces cover it. -1 when")
+  (comment "none does. Every host's `faceDrawing`, its memo a probe run.")
+  (let [^I32 base (tf-memo-hash memo)
+        ^I32 start (tf-hash-at memo el cp)
+        ^:mut ^I32 h start
+        ^:mut ^I32 probing 1]
+    (while (== probing 1)
+      (do (let [^I32 at (+ base (* h 3))]
+            (if (< (cells-at memo at) 0)
+              (set probing 0)
+              (do (if (== (cells-at memo at) el)
+                    (if (== (cells-at memo (+ at 1)) cp)
+                      (return (cells-at memo (+ at 2)))))
+                  (set h (rem (+ h 1) (tf-hash-rows)))
+                  (if (== h start)
+                    (set probing 0)))))))
+    (let [^Cells has (new-cells)
+          ^I32 nf (blobs-len faces)
+          ^:mut ^I32 j 0]
+      (while (< j nf)
+        (do (cells-push has (tf-covers faces cover ranges j cp))
+            (set j (+ j 1))))
+      (let [^Cells toks (new-cells)
+            ^I32 up (node-at nodes el (nf-parent))
+            ^I32 inherited (tf-weight-of t rows nodes memo up)
+            ^:mut ^I32 f -1
+            ^I32 held (tf-memo-held memo)]
+        (tf-font-tokens t rows el toks)
+        (set f (fp-choose-drawing t toks ff fnm ftx has cp inherited
+                                  (new-cells) (new-cells) (new-cells)
+                                  (new-cells) (new-cells) (new-cells)
+                                  (new-cells)))
+        (comment "THREE QUARTERS FULL EMPTIES IT, so a probe always ends.")
+        (if (>= (cells-at memo held) (quot (* (tf-hash-rows) 3) 4))
+          (let [^:mut ^I32 c 0]
+            (while (< c (tf-hash-rows))
+              (do (cells-set memo (+ base (* c 3)) -1)
+                  (set c (+ c 1))))
+            (cells-set memo held 0)
+            (set h start)))
+        (let [^:mut ^I32 g h
+              ^:mut ^I32 seeking 1]
+          (while (== seeking 1)
+            (do (if (< (cells-at memo (+ base (* g 3))) 0)
+                  (set seeking 0)
+                  (set g (rem (+ g 1) (tf-hash-rows))))))
+          (cells-set memo (+ base (* g 3)) el)
+          (cells-set memo (+ base (+ (* g 3) 1)) cp)
+          (cells-set memo (+ base (+ (* g 3) 2)) f)
+          (let [^I32 heldn (cells-at memo held)]
+            (cells-set memo held (+ heldn 1))))
+        (return f)))))
+
+;; ----------------------------------------------------------- line metrics
+
+(defn ^:pub ^I32 tf-line-metrics [^Cells boxes ^Cells kids ^Cells nodes
+                                  ^Blob t ^Cells rows ^Cells sizes
+                                  ^Cells lens ^Cells imgs ^Blobs faces
+                                  ^Cells ff ^Cells fnm ^Cells ftx
+                                  ^:mut ^Cells memo ^Cells model ^I32 root
+                                  ^:mut ^Cells out]
+  (comment "`nome.linebox`'s arena, seven cells a box (D896): the ascent,")
+  (comment "descent and x-height of the box's own face at its own size, its")
+  (comment "used `line-height` (the content area for `normal`), its")
+  (comment "`vertical-align` and shift -- the font's own script offsets for")
+  (comment "`sub` and `super` (D934) -- and its chain parent (D935). A text")
+  (comment "box answers for its parent element, an anonymous box for the")
+  (comment "nearest element above it (D1005); an atomic inline showing a")
+  (comment "picture is its margin box (D927). Every host's `lineMetrics`.")
+  (cells-drop out 0)
+  (let [^I32 n (bx-count boxes)
+        ^Cells parents (new-cells)
+        ^Cells up (new-cells)
+        ^I32 nf (blobs-len faces)
+        ^:mut ^I32 b 0]
+    (pa-metric-parents boxes kids nodes parents)
+    (tf-box-parents boxes kids up)
+    (while (< b n)
+      (do (let [^:mut ^I32 el (bx-at boxes b (bf-el))
+                ^:mut ^I32 f -1
+                ^:mut ^I32 upem 0
+                ^:mut ^I32 asc 0
+                ^:mut ^I32 desc 0
+                ^:mut ^I32 lh 0
+                ^:mut ^I32 xh 0
+                ^:mut ^I32 align (lb-baseline)
+                ^:mut ^I32 shift 0]
+            (if (< el 0)
+              (set el (tf-ancestor-el boxes up b)))
+            (if (>= el 0)
+              (if (== (node-at nodes el (nf-kind)) (nk-text))
+                (set el (node-at nodes el (nf-parent)))))
+            (if (>= el 0)
+              (if (> nf 0)
+                (do (set f (tf-face-of t rows nodes ff fnm ftx memo el))
+                    (set upem (tf-upem memo f)))))
+            (if (>= el 0)
+              (if (>= f 0)
+                (if (> upem 0)
+                  (let [^I32 size (ul-font-size sizes el root)]
+                    (if (> size 0)
+                      (let [^I32 x (x-height (blobs-at faces f))]
+                        (set asc (lu-scale (hhea-ascender (blobs-at faces f))
+                                           size upem))
+                        (set desc (lu-scale (- 0 (hhea-descender
+                                                  (blobs-at faces f)))
+                                            size upem))
+                        (set xh (quot size 2))
+                        (if (> x 0)
+                          (set xh (lu-scale x size upem)))))
+                    (set lh (ul-used-line-height t rows lens sizes el root))
+                    (if (<= lh 0)
+                      (set lh (+ asc desc)))
+                    (set align (ul-align t rows lens el))
+                    (set shift (ul-align-shift t rows lens el size lh))
+                    (if (== align (lb-sub))
+                      (set shift (lb-script-shift-font
+                                  align size
+                                  (subscript-y-offset (blobs-at faces f))
+                                  upem))
+                      (if (== align (lb-super))
+                        (set shift (lb-script-shift-font
+                                    align size
+                                    (superscript-y-offset
+                                     (blobs-at faces f))
+                                    upem))))))))
+            (if (>= el 0)
+              (if (== (pa-atomic-box boxes b) 1)
+                (if (== (bm-at model b (bm-float)) 0)
+                  (if (>= (pf-image-width imgs el) 0)
+                    (let [^I32 bs (bm-at model b (bm-block-size))]
+                      (if (== (sz-is-auto bs) 0)
+                        (let [^I32 hgt (+ (+ (+ (+ bs (bm-at model b
+                                                             (bm-edges-block-start)))
+                                                 (bm-at model b
+                                                        (bm-edges-block-end)))
+                                              (bm-at model b
+                                                     (bm-margin-block-start)))
+                                           (bm-at model b
+                                                  (bm-margin-block-end)))]
+                          (set asc (lb-atomic-ascent hgt 0 0 1))
+                          (set desc (lb-atomic-descent hgt 0 0 1))
+                          (set lh hgt))))))))
+            (cells-push out asc)
+            (cells-push out desc)
+            (cells-push out lh)
+            (cells-push out align)
+            (cells-push out shift)
+            (cells-push out (pa-metric-parent parents b))
+            (cells-push out xh))
+          (set b (+ b 1))))
+    (return n)))

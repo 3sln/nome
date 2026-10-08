@@ -1553,7 +1553,11 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               "grid-row-end", "justify-self", "justify-items",
               "grid-auto-flow", "box-sizing", "overflow-x", "overflow-y",
               "clear", "list-style-position", "content-visibility",
-              "caption-side"]
+              "caption-side",
+              # AND THE TEXT PASS'S (HK.3): the font properties `fp-choose`
+              # reads and the decoration words `nome.textpass` splits.
+              "font-family", "font-weight", "font-style", "font-stretch",
+              "text-decoration-line", "text-decoration-style"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

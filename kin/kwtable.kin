@@ -74,7 +74,10 @@
          [overflow "visible" "clip"]
          [clear "left" "right" "inline-start" "inline-end" "both"]
          [display-word "inside" "hidden" "bottom"]
-         [replaced-attr "controls" "alt" "img"]]
+         [replaced-attr "controls" "alt" "img"]
+         [decoration-line "underline" "overline" "line-through"]
+         [decoration-style "solid" "double" "dotted" "dashed" "wavy"]
+         [link-attr "a" "href"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -156,6 +159,13 @@
 ;; text (the parser has lowercased an HTML name already).
 (defn ^:pub ^I32 kwt-display-word [] (return 37))
 (defn ^:pub ^I32 kwt-replaced-attr [] (return 38))
+;; THE TEXT PASS'S WORDS (HK.3): `text-decoration-line`'s three lines, read a
+;; word at a time; `text-decoration-style`'s five; and the tag and attribute
+;; name a link is, compared EXACTLY over the document's own text as
+;; `kwt-replaced-attr`'s are.
+(defn ^:pub ^I32 kwt-decoration-line [] (return 39))
+(defn ^:pub ^I32 kwt-decoration-style [] (return 40))
+(defn ^:pub ^I32 kwt-link-attr [] (return 41))
 
 (defn ^:pub ^I32 kw-count [^I32 table]
   (comment "How many words a table has.")

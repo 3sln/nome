@@ -47,7 +47,7 @@
                                    us-align-content us-column-count
                                    us-column-fill us-grid-template-areas
                                    us-grid-column-start us-grid-column-end us-grid-row-start us-grid-row-end us-justify-self us-justify-items us-grid-auto-flow us-box-sizing us-overflow-x us-overflow-y us-clear us-list-style-position
-                                   us-content-visibility us-caption-side
+                                   us-content-visibility us-caption-side us-font-family us-font-weight us-font-style us-font-stretch us-text-decoration-line us-text-decoration-style
                                    ut-bg-repeat-half ut-box-code
                                    ut-box-code-last]]
             [nome.props :refer [prop-direction prop-unicode-bidi prop-top
@@ -77,7 +77,7 @@
                                 prop-align-content prop-column-count
                                 prop-column-fill prop-grid-template-areas
                                 prop-grid-column-start prop-grid-column-end prop-grid-row-start prop-grid-row-end prop-justify-self prop-justify-items prop-grid-auto-flow prop-box-sizing prop-overflow-x prop-overflow-y prop-clear prop-list-style-position
-                                prop-content-visibility prop-caption-side]]
+                                prop-content-visibility prop-caption-side prop-font-family prop-font-weight prop-font-style prop-font-stretch prop-text-decoration-line prop-text-decoration-style]]
             [nome.cssvalues :refer [ck-none ck-rgba ck-current]]
             [nome.clip :refer [cp-border cp-padding cp-content]]
             [nome.background :refer [bg-repeat bg-no-repeat bg-space
@@ -519,7 +519,15 @@
   (assert-eq (ut-slot-row (us-content-visibility)) (prop-content-visibility)
              "content-visibility")
   (assert-eq (ut-slot-row (us-caption-side)) (prop-caption-side) "caption-side")
-  (assert-eq (ut-slot-count) 110 "and the table's last slot"))
+  (assert-eq (ut-slot-row (us-font-family)) (prop-font-family) "font-family")
+  (assert-eq (ut-slot-row (us-font-weight)) (prop-font-weight) "font-weight")
+  (assert-eq (ut-slot-row (us-font-style)) (prop-font-style) "font-style")
+  (assert-eq (ut-slot-row (us-font-stretch)) (prop-font-stretch) "font-stretch")
+  (assert-eq (ut-slot-row (us-text-decoration-line))
+             (prop-text-decoration-line) "text-decoration-line")
+  (assert-eq (ut-slot-row (us-text-decoration-style))
+             (prop-text-decoration-style) "text-decoration-style")
+  (assert-eq (ut-slot-count) 116 "and the table's last slot"))
 
 ;; THE LAYER-LIST TABLE (D1042), over `repeat-x, no-repeat space, round`:
 ;; repeat-x 0, no-repeat space 10, round 27. Layer 0 is `repeat-x` (the

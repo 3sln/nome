@@ -1722,55 +1722,12 @@ public sealed class Document {
     // An inline-block laid out once everything inside it has its lines, and its
     // margin box and baseline written into its metrics row (D944); the Go host's
     // `inlineBlockMetrics` has the rest.
-    private void InlineBlockMetrics(int b, nome.Port.Cells facts, nome.Port.Cells model,
-            nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells intr,
-            nome.Port.Cells lmetrics, nome.Port.Cells lastBase) {
-        if (nome.Round.RdIsInlineBlock(boxes, model, b) != 1) {
-            return;
-        }
-        // AND NOT A FLOAT (P3.13 inline floats S3): it is laid out by its
-        // paragraph's `bl-inline-floats`, beside the line and not on it, so
-        // its height is no line's business and its row keeps its font's.
-        if (nome.Para.PaFloatBox(facts, model, b) == 1) {
-            return;
-        }
-        int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
-        int mode = nome.Wm.WmHorizontalTb(), dir = nome.Wm.WmLtr();
-        if (el >= 0) {
-            mode = wmOfEl.ContainsKey(el) ? wmOfEl[el] : 0;
-            dir = dirOfEl.ContainsKey(el) ? dirOfEl[el] : 0;
-        }
-        nome.Port.Cells frags = nome.Port.NewCells();
-        nome.Port.Cells links = nome.Port.NewCells();
-        int f = nome.Round.RdIbLayout(frags, links, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), boxes, boxKids,
-            facts, model, nome.Port.NewCells(), nome.Port.NewCells(), lines, intr, heights, b, mode, dir);
-        if (f < 0) {
-            return;
-        }
-        int mt = nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmMarginBlockStart());
-        int hgt = nome.Fragment.FrAt(frags, f, nome.Fragment.FfBlockSize()) + mt
-            + nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmMarginBlockEnd());
-        int bse = nome.Round.RdLastBaseline(frags, links, model, lastBase, f);
-        int has = 1;
-        if (bse < 0) {
-            bse = 0;
-            has = 0;
-        } else {
-            bse += mt;
-        }
-        int visible = 1;
-        if (el >= 0) {
-            foreach (string axis in new string[] {"overflow-x", "overflow-y"}) {
-                string o = Value(el, axis).Trim();
-                if (!(o == "") && o != "visible") {
-                    visible = 0;
-                }
-            }
-        }
-        int at = b * nome.Linebox.LbStride();
-        nome.Port.CellsSet(lmetrics, at, nome.Linebox.LbAtomicAscent(hgt, bse, has, visible));
-        nome.Port.CellsSet(lmetrics, at + 1, nome.Linebox.LbAtomicDescent(hgt, bse, has, visible));
-        nome.Port.CellsSet(lmetrics, at + 2, hgt);
+    private void InlineBlockMetrics(int b, nome.Port.Cells wmd, nome.Port.Cells facts,
+        nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights,
+        nome.Port.Cells intr, nome.Port.Cells lmetrics, nome.Port.Cells lastBase) {
+        Used();
+        nome.Textpass.TpInlineBlockMetrics(boxes, boxKids, utText, utRows, wmd, facts,
+            model, lines, heights, intr, lmetrics, lastBase, b);
     }
 
     public int TextPass(nome.Engine e, nome.Port.Cells facts,
@@ -1817,7 +1774,7 @@ public sealed class Document {
         // THE LINE-BOX METRICS, one `nome.linebox` row per box (D896); the Go
         // host's `lineMetrics` has the rest.
         FaceSet fset = MakeFaceSet();
-        nome.Port.Cells lmetrics = LineMetrics(e, n, fset, model);
+        nome.Port.Cells lmetrics = LineMetrics(fset, model);
         nome.Port.Cells lbs = nome.Port.NewCells();
         // THE ARENA IS WIDENED FOR EVERY BOX FIRST, and FROM THE LAST BOX TO THE
         // FIRST (D944); the Go host's comments have the rest.
@@ -1830,7 +1787,10 @@ public sealed class Document {
         // A BOX WITH NO ELEMENT IS ANONYMOUS (CSS 2.1 §9.2.1.1): the nearest
         // ancestor box's element is what every inherited property below is
         // asked of instead; `parent` is the same walk `PaintBoxes` makes.
-        int[] parent = BoxParents(e);
+        nome.Port.Cells parent = nome.Port.NewCells();
+        nome.Textfaces.TfBoxParents(boxes, boxKids, parent);
+        // THE WRITING-MODE TABLE, once: every inline-block below asks it.
+        nome.Port.Cells wmd = WmTable();
         // AND EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), two
         // cells a box, with every box's parent; see the Go host's `TextPass`.
         nome.Port.Cells bparents = nome.Port.NewCells(), ubidi = nome.Port.NewCells();
@@ -1849,8 +1809,8 @@ public sealed class Document {
         }
         for (int b = n - 1; b >= -1; b--) {
             if (b + 1 < n) {
-                InlineBlockMetrics(b + 1, facts, model, lines, heights, intr, lmetrics,
-                    lastBase);
+                InlineBlockMetrics(b + 1, wmd, facts, model, lines, heights, intr,
+                    lmetrics, lastBase);
             }
             if (b < 0) {
                 break;
@@ -1870,7 +1830,7 @@ public sealed class Document {
                 // to ask; a NON-inherited one (background, padding, border)
                 // is never reached through `el` and stays at its initial
                 // value.
-                el = AncestorEl(e, parent, b);
+                el = nome.Textfaces.TfAncestorEl(boxes, parent, b);
                 if (el < 0) {
                     continue;
                 }
@@ -2346,7 +2306,9 @@ public sealed class Document {
                         if (v > 0) tsize = v;
                     }
                     // AND ITS DECORATIONS (D904); the Go host has the rest.
-                    var decs = DecorationsOf(tel);
+                    var decs = nome.Port.NewCells();
+                    Used();
+                    int nd = nome.Textpass.TpDecorations(utText, utRows, Nodes, utLens, tel, decs);
                     int dfi = boxFace.TryGetValue(tb, out int dface0) ? dface0 : 0;
                     byte[] dface = FaceBytes(dfi);
                     int dupem = int.Parse(FaceAt(dfi)[1]);
@@ -2385,14 +2347,15 @@ public sealed class Document {
                             }
                         }
                         // AND A DECORATION'S STROKE, the same reason.
-                        if (decs.Count > 0) {
+                        if (nd > 0) {
                             int np = nome.Para.PaRunPiecesV(cps, buf, outp, owner, tb, i, lx,
                                 lstretch, vis[i], dext);
                             for (int pi = 0; pi < np; pi++) {
                                 int lo = nome.Port.CellsAt(dext, pi * 2),
                                     hi = nome.Port.CellsAt(dext, pi * 2 + 1);
-                                foreach (int[] dec in decs) {
-                                    PushStrokes(strokes, dec, dface, dupem, tsize, lo, hi, ly);
+                                for (int di = 0; di < nd; di++) {
+                                    nome.Textpass.TpPushStrokes(strokes, decs, di, dface, dupem,
+                                        tsize, lo, hi, ly);
                                 }
                             }
                         }
@@ -2442,110 +2405,10 @@ public sealed class Document {
         return measured;
     }
 
-    // The three `text-decoration-line` values that draw, as bits (D904).
-    private const int DecoUnder = 1, DecoOver = 2, DecoThrough = 4;
 
-    /// <summary>Every decorating box a text node is inside, innermost first, as
-    /// {lines, colour, thickness or -1, double} (D904, D917); see the Go
-    /// host's `decorationsOf`.</summary>
-    private System.Collections.Generic.List<int[]> DecorationsOf(int text) {
-        var outs = new System.Collections.Generic.List<int[]>();
-        for (int el = nome.Dom.NodeAt(Nodes, text, nome.Dom.NfParent()); el >= 0;
-             el = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent())) {
-            if (nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()) continue;
-            int lines = 0;
-            foreach (string w in Value(el, "text-decoration-line").Split(
-                         (char[]) null, System.StringSplitOptions.RemoveEmptyEntries)) {
-                if (w == "underline") lines |= DecoUnder;
-                if (w == "overline") lines |= DecoOver;
-                if (w == "line-through") lines |= DecoThrough;
-            }
-            if (lines == 0) continue;
-            int colour = 0;
-            long c = ColourOf(el, "text-decoration-color");
-            if (c == NoColour) c = ColourOf(el, "color");
-            if (c != NoColour) colour = (int) c;
-            int thick = -1;
-            string t = Value(el, "text-decoration-thickness").Trim();
-            if (t.Length > 0 && t != "auto" && t != "from-font") {
-                Used();
-                int v = nome.Usedlen.UlLength(utLens, el,
-                    nome.Usedlen.UlTextDecorationThickness());
-                if (v > 0) thick = v;
-            }
-            // AND THE STYLE (D933); see the Go host.
-            string st = Value(el, "text-decoration-style").Trim();
-            int dbl = st == "double" ? 1 : 0;
-            int style = 0;
-            if (st == "dotted") style = nome.Dlbuild.DkDotted();
-            if (st == "dashed") style = nome.Dlbuild.DkDashed();
-            if (st == "wavy") style = nome.Dlbuild.DkWavy();
-            outs.Add(new int[] {lines, colour, thick, dbl, style});
-        }
-        return outs;
-    }
 
-    /// <summary>One decorator's strokes on one line (D904, D917); see the Go
-    /// host's `pushStrokes`.</summary>
-    private static void PushStrokes(nome.Port.Cells strokes, int[] dec, byte[] face, int upem,
-                                    int size, int lo, int hi, int y) {
-        if (upem <= 0 || hi <= lo) return;
-        int th = dec[2];
-        if (th <= 0) th = nome.Lu.LuScale(nome.Metrics.UnderlineThickness(face), size, upem);
-        if (th <= 0) th = size / 16;
-        if (th <= 0) th = 1;
-        int xh = size / 2;
-        int x = nome.Metrics.XHeight(face);
-        if (x > 0) xh = nome.Lu.LuScale(x, size, upem);
-        bool dbl = dec[3] == 1;
-        if ((dec[0] & DecoUnder) != 0) {
-            int top = y + nome.Lu.LuScale(-nome.Metrics.UnderlinePosition(face), size, upem);
-            PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th, top, dec[1], dec[4]);
-            if (dbl) PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th, top + 2 * th, dec[1], dec[4]);
-        }
-        if ((dec[0] & DecoOver) != 0) {
-            int top = y - nome.Lu.LuScale(nome.Metrics.HheaAscender(face), size, upem);
-            PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th, top, dec[1], dec[4]);
-            if (dbl) PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th, top - 2 * th, dec[1], dec[4]);
-        }
-        if ((dec[0] & DecoThrough) != 0) {
-            // THE FONT'S OWN STRIKEOUT (D933), where it has one.
-            int sth = th;
-            int top = y - xh / 2 - th / 2;
-            int sp = nome.Metrics.StrikeoutPosition(face);
-            if (sp > 0) {
-                if (dec[2] <= 0) {
-                    int sz = nome.Lu.LuScale(nome.Metrics.StrikeoutSize(face), size, upem);
-                    if (sz > 0) sth = sz;
-                }
-                top = y - nome.Lu.LuScale(sp, size, upem);
-            }
-            if (dbl) {
-                PushStroke(strokes, nome.Dlbuild.DkThrough(), lo, hi, sth, top - sth, dec[1], dec[4]);
-                PushStroke(strokes, nome.Dlbuild.DkThrough(), lo, hi, sth, top + sth, dec[1], dec[4]);
-            } else {
-                PushStroke(strokes, nome.Dlbuild.DkThrough(), lo, hi, sth, top, dec[1], dec[4]);
-            }
-        }
-    }
 
-    private static void PushStroke(nome.Port.Cells strokes, int kind, int lo, int hi, int th,
-                                   int top, int colour, int style) {
-        foreach (int v in new int[] {kind, lo, top, hi - lo, th, colour, style}) nome.Port.CellsPush(strokes, v);
-    }
 
-    /// <summary>The one text box among a box's descendants, or -1 for none or
-    /// more than one.</summary>
-    ///
-    /// A DESCENDANT AND NOT A CHILD, because an inline box is transparent to a
-    /// line. AND MORE THAN ONE IS -1 RATHER THAN THE FIRST: the runs cover the
-    /// whole paragraph, so filing them under one of several text boxes would draw
-    /// the paragraph once per box.
-    private int FirstTextBox(int box) {
-        // `pa-first-text` (D861): the paragraph's runs go under its FIRST text
-        // box, so a paragraph of several draws once rather than not at all.
-        return nome.Para.PaFirstText(boxes, boxKids, Nodes, box);
-    }
 
 
 
@@ -2602,20 +2465,7 @@ public sealed class Document {
 
     // The `<a href>` a text node is inside (D956); the Go host's `linkOf`.
     private int LinkOf(int tel, int stop) {
-        for (int el = nome.Dom.NodeAt(Nodes, tel, nome.Dom.NfParent()); el >= 0;
-                el = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent())) {
-            if (nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()) {
-                return -1;
-            }
-            string href = Attr(el, "href").Trim();
-            if (TagName(el) == "a" && !(href == "")) {
-                return el;
-            }
-            if (el == stop) {
-                return -1;
-            }
-        }
-        return -1;
+        return nome.Textpass.TpLinkOf(Nodes, Attrs, Text, tel, stop);
     }
 
 
@@ -2647,28 +2497,7 @@ public sealed class Document {
 
 
 
-    private int LengthLu(string text) {
-        return LengthWith(LengthContext(), text);
-    }
 
-    // `LengthLu` in a context the caller built (D902).
-    private int LengthWith(nome.Port.Cells ctx, string text) {
-        string t = text.Trim();
-        if (t.Length == 0) {
-            return 0;
-        }
-        byte[] b = System.Text.Encoding.UTF8.GetBytes(t);
-        nome.Port.Cells toks = nome.Port.NewCells();
-        nome.Csstokens.CssTokenize(toks, b);
-        nome.Port.Cells prog = nome.Port.NewCells();
-        nome.Port.Cells ops = nome.Port.NewCells();
-        nome.Port.Cells stack = nome.Port.NewCells();
-        if (nome.Cssvalues.AbsLength(prog, ops, stack, ctx, b, toks,
-                0, nome.Port.CellsLen(toks)) != nome.Cssvalues.EvLength()) {
-            return 0;
-        }
-        return nome.Cssvalues.MathValue(stack);
-    }
 
     /// <summary>The box arena, for `Engine.Project`.</summary>
     internal nome.Port.Cells BoxesArena() { return boxes; }
@@ -2757,51 +2586,7 @@ public sealed class Document {
     /// <summary>And the kid arena beside it.</summary>
     internal nome.Port.Cells BoxKidsArena() { return boxKids; }
 
-    /// <summary>`nome.paint`'s box arena from the box tree -- six cells a box,
-    /// in tree order. Answers how many boxes it wrote.</summary>
-    ///
-    /// THE INDEX IS THE BOX TREE'S, and that is why this is one method rather
-    /// than three: `PaOrder` answers steps naming a PAINT-ARENA index, and
-    /// `DbPage` looks that index up in the placement record and in the colour
-    /// arena, both indexed by BOX. The three agree only because one row goes in
-    /// per box, in box order, and nothing here may skip one.
-    ///
-    /// AND THE PARENT IS DERIVED RATHER THAN READ, because the box tree carries
-    /// none: `BfFirst` and `BfCount` address a contiguous run of children, so one
-    /// walk over the runs finds every parent. The root's is -1.
-    private int[] BoxParents(nome.Engine e) {
-        int n = BoxCount(e);
-        int[] parent = new int[n > 0 ? n : 0];
-        for (int i = 0; i < parent.Length; i++) {
-            parent[i] = -1;
-        }
-        for (int b = 0; b < n; b++) {
-            int kids = BoxAt(e, b, nome.Boxtree.BfCount());
-            for (int k = 0; k < kids; k++) {
-                int kid = BoxKid(e, b, k);
-                if (kid >= 0 && kid < n) {
-                    parent[kid] = b;
-                }
-            }
-        }
-        return parent;
-    }
 
-    /// <summary>The element of the nearest ancestor box that has one -- CSS
-    /// 2.1 §9.2.1.1: an anonymous box (`BfEl` -1) is not itself styled, so
-    /// every INHERITED property it is asked for reads as the enclosing
-    /// non-anonymous box's computed value, which this walk finds. A box that
-    /// already has an element answers it unchanged.</summary>
-    private int AncestorEl(nome.Engine e, int[] parent, int b) {
-        while (b >= 0) {
-            int el = BoxAt(e, b, nome.Boxtree.BfEl());
-            if (el >= 0) {
-                return el;
-            }
-            b = parent[b];
-        }
-        return -1;
-    }
 
     /// <summary>`nome.paintfill`'s `imgs` arena (SPEC 5.6): each node's
     /// `ImageOf`, -1 and -1 for none.</summary>
@@ -4836,48 +4621,46 @@ public sealed class Document {
     /// <summary>The document's faces as `nome.fontpick` reads them (D898); see
     /// the Go host.</summary>
     private sealed class FaceSet {
-        public readonly nome.Port.Cells Faces = nome.Port.NewCells();
-        public readonly nome.Port.Cells Names = nome.Port.NewCells();
-        public readonly nome.Port.Cells Text = nome.Port.NewCells();
-        public readonly System.Collections.Generic.Dictionary<int, int> Memo = new();
-        public readonly System.Collections.Generic.Dictionary<int, int> Weights = new();
-        public readonly System.Collections.Generic.Dictionary<(int, int), int> Drawing = new();
-        // Each face's `unicode-range` (D916), empty for every character.
-        public readonly System.Collections.Generic.List<nome.Port.Cells> Ranges = new();
+        public readonly nome.Port.Cells Ff = nome.Port.NewCells();
+        public readonly nome.Port.Cells Fnm = nome.Port.NewCells();
+        public readonly nome.Port.Cells Ftx = nome.Port.NewCells();
+        public readonly nome.Port.Cells Cover = nome.Port.NewCells();
+        public readonly nome.Port.Cells Ranges = nome.Port.NewCells();
+        public readonly nome.Port.Cells Memo = nome.Port.NewCells();
+        public byte[][] Faces = new byte[0][];
     }
 
     private FaceSet MakeFaceSet() {
         var fs = new FaceSet();
-        for (int i = 0; i < FaceCount(); i++) {
-            byte[] b = System.Text.Encoding.UTF8.GetBytes(faces[i].Descr);
-            var toks = nome.Port.NewCells();
-            nome.Csstokens.CssTokenize(toks, b);
-            nome.Fontpick.FpDescribe(b, toks, fs.Faces, fs.Names, fs.Text,
-                nome.Port.NewCells(), nome.Port.NewCells());
-            var r = nome.Port.NewCells();
-            nome.Fontpick.FpRangeOf(b, toks, r);
-            fs.Ranges.Add(r);
+        fs.Faces = FaceBlobs();
+        var fdesc = new System.Collections.Generic.List<byte>();
+        var fspan = nome.Port.NewCells();
+        foreach (var f in faces) {
+            byte[] d = System.Text.Encoding.UTF8.GetBytes(f.Descr);
+            nome.Port.CellsPush(fspan, fdesc.Count);
+            nome.Port.CellsPush(fspan, d.Length);
+            fdesc.AddRange(d);
         }
+        nome.Textfaces.TfFaceSet(fs.Faces, fdesc.ToArray(), fspan,
+            nome.Dom.NodeCount(Nodes), fs.Ff, fs.Fnm, fs.Ftx, fs.Cover, fs.Ranges, fs.Memo);
         return fs;
+    }
+
+    /// <summary>SPEC §5.6's face table's sfnts (D1054), in the order
+    /// declared.</summary>
+    private byte[][] FaceBlobs() {
+        var outb = new byte[faces.Count][];
+        for (int i = 0; i < outb.Length; i++) {
+            outb[i] = faces[i].Sfnt;
+        }
+        return outb;
     }
 
     /// <summary>The face an element's text is drawn in (D898); see the Go
     /// host's `faceOf`.</summary>
     private int FaceOf(FaceSet fs, int el) {
-        if (fs.Memo.TryGetValue(el, out int hit)) return hit;
-        byte[] b = System.Text.Encoding.UTF8.GetBytes(Value(el, "font-family") + ";"
-            + Value(el, "font-weight") + ";" + Value(el, "font-style") + ";"
-            + Value(el, "font-stretch"));
-        var toks = nome.Port.NewCells();
-        nome.Csstokens.CssTokenize(toks, b);
-        int inherited = WeightOf(fs, nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent()));
-        int f = nome.Fontpick.FpChoose(b, toks, fs.Faces, fs.Names, fs.Text,
-            nome.Port.NewCells(), nome.Port.NewCells(), 0, inherited,
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells());
-        if (f < 0) f = 0;
-        fs.Memo[el] = f;
-        return f;
+        Used();
+        return nome.Textfaces.TfFaceOf(utText, utRows, Nodes, fs.Ff, fs.Fnm, fs.Ftx, fs.Memo, el);
     }
 
     /// <summary>An element's COMPUTED `font-size` (D901), walked by
@@ -4890,130 +4673,27 @@ public sealed class Document {
     /// <summary>Whether face `j` can draw `cp` (D916); see the Go host's
     /// `covers`.</summary>
     private bool Covers(FaceSet fs, int j, int cp) {
-        if (j < 0 || j >= fs.Ranges.Count) return false;
-        if (nome.Cmap.GlyphFor(FaceBytes(j), cp) <= 0) return false;
-        var r = fs.Ranges[j];
-        return nome.Urange.UrCount(r) == 0 || nome.Urange.UrCovers(r, cp) == 1;
+        return nome.Textfaces.TfCovers(fs.Faces, fs.Cover, fs.Ranges, j, cp) == 1;
     }
 
     /// <summary>The face that draws `cp` for `el` when its own cannot (D915);
     /// see the Go host's `faceDrawing`.</summary>
     private int FaceDrawing(FaceSet fs, int el, int cp) {
-        if (fs.Drawing.TryGetValue((el, cp), out int hit)) return hit;
-        var has = nome.Port.NewCells();
-        for (int j = 0; j < FaceCount(); j++) {
-            nome.Port.CellsPush(has, Covers(fs, j, cp) ? 1 : 0);
-        }
-        byte[] b = System.Text.Encoding.UTF8.GetBytes(Value(el, "font-family") + ";"
-            + Value(el, "font-weight") + ";" + Value(el, "font-style") + ";"
-            + Value(el, "font-stretch"));
-        var toks = nome.Port.NewCells();
-        nome.Csstokens.CssTokenize(toks, b);
-        int inherited = WeightOf(fs, nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent()));
-        int f = nome.Fontpick.FpChooseDrawing(b, toks, fs.Faces, fs.Names, fs.Text, has, cp,
-            inherited, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells());
-        fs.Drawing[(el, cp)] = f;
-        return f;
+        Used();
+        return nome.Textfaces.TfFaceDrawing(utText, utRows, Nodes, fs.Faces, fs.Ff, fs.Fnm,
+            fs.Ftx, fs.Cover, fs.Ranges, fs.Memo, el, cp);
     }
 
-    /// <summary>An element's computed `font-weight` as a number (D898); see
-    /// the Go host.</summary>
-    private int WeightOf(FaceSet fs, int el) {
-        if (el < 0 || nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()) {
-            return 400 * nome.Fontmatch.FmOne();
-        }
-        if (fs.Weights.TryGetValue(el, out int hit)) return hit;
-        byte[] b = System.Text.Encoding.UTF8.GetBytes(Value(el, "font-weight"));
-        var toks = nome.Port.NewCells();
-        nome.Csstokens.CssTokenize(toks, b);
-        int inherited = WeightOf(fs, nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent()));
-        int w = nome.Fontpick.FpComputedWeight(b, toks, 0, nome.Port.CellsLen(toks),
-            inherited, nome.Port.NewCells(), nome.Port.NewCells());
-        fs.Weights[el] = w;
-        return w;
-    }
 
     /// <summary>`nome.linebox`'s arena, one row per box (D896); see the Go
     /// host.</summary>
-    private nome.Port.Cells LineMetrics(nome.Engine e, int n, FaceSet fset,
-            nome.Port.Cells model) {
+    private nome.Port.Cells LineMetrics(FaceSet fset, nome.Port.Cells model) {
         var outm = nome.Port.NewCells();
-        bool have = FaceCount() > 0;
-        // EACH BOX'S CHAIN PARENT (D935); see the Go host.
-        var parents = nome.Port.NewCells();
-        nome.Para.PaMetricParents(boxes, boxKids, Nodes, parents);
-        // AND EACH BOX'S ANCESTOR ELEMENT, for a box with none of its own
-        // (found in D1005): `PaLineBoxes` reads row `box` as the STRUT --
-        // "the paragraph box's own metrics", §10.8 -- so an anonymous
-        // block's row must take the enclosing element's, not nought
-        // throughout.
-        int[] boxParent = BoxParents(e);
-        for (int b = 0; b < n; b++) {
-            int el = BoxAt(e, b, nome.Boxtree.BfEl());
-            if (el < 0) {
-                el = AncestorEl(e, boxParent, b);
-            }
-            if (el >= 0 && nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) == nome.Dom.NkText()) {
-                el = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent());
-            }
-            // THE BOX'S OWN FACE (D898).
-            byte[] face = have && el >= 0 ? FaceBytes(FaceOf(fset, el)) : null;
-            int upem = face != null ? nome.Metrics.UnitsPerEm(face) : 0;
-            int asc = 0, desc = 0, lh = 0, xh = 0;
-            int vaAlign = nome.Linebox.LbBaseline(), vaShift = 0;
-            if (el >= 0 && have && upem > 0) {
-                int size = FontSizeOf(el);
-                if (size > 0) {
-                    asc = nome.Lu.LuScale(nome.Metrics.HheaAscender(face), size, upem);
-                    desc = nome.Lu.LuScale(-nome.Metrics.HheaDescender(face), size, upem);
-                    // THE X-HEIGHT `middle` centres on (D900), or half an em.
-                    xh = size / 2;
-                    int xhf = nome.Metrics.XHeight(face);
-                    if (xhf > 0) xh = nome.Lu.LuScale(xhf, size, upem);
-                }
-                Used();
-                lh = nome.Usedlen.UlUsedLineHeight(utText, utRows, utLens, utSizes, el,
-                    Cfg.RootFontSize);
-                if (lh <= 0) lh = asc + desc;
-                vaAlign = nome.Usedlen.UlAlign(utText, utRows, utLens, el);
-                vaShift = nome.Usedlen.UlAlignShift(utText, utRows, utLens, el, size, lh);
-                // AND THE FONT'S OWN SCRIPT OFFSETS (D934).
-                if (vaAlign == nome.Linebox.LbSub()) {
-                    vaShift = nome.Linebox.LbScriptShiftFont(vaAlign, size,
-                        nome.Metrics.SubscriptYOffset(face), upem);
-                } else if (vaAlign == nome.Linebox.LbSuper()) {
-                    vaShift = nome.Linebox.LbScriptShiftFont(vaAlign, size,
-                        nome.Metrics.SuperscriptYOffset(face), upem);
-                }
-            }
-            // AN ATOMIC INLINE WITH A SIZE IS ITS MARGIN BOX (D927); see the Go
-            // host's `lineMetrics`. NOT A FLOAT'S (P3.13 inline floats S3):
-            // its placeholder sits on the line with no advance and must not
-            // make it a picture's height tall, so its row keeps its font's --
-            // the strut of its own lines.
-            if (el >= 0 && nome.Para.PaAtomicBox(boxes, b) == 1
-                    && nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmFloat()) == 0
-                    && ImageOf(el)[2] != 0) {
-                int bs = nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmBlockSize());
-                if (nome.Sizing.SzIsAuto(bs) == 0) {
-                    int hgt = bs
-                        + nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmEdgesBlockStart())
-                        + nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmEdgesBlockEnd())
-                        + nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmMarginBlockStart())
-                        + nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmMarginBlockEnd());
-                    asc = nome.Linebox.LbAtomicAscent(hgt, 0, 0, 1);
-                    desc = nome.Linebox.LbAtomicDescent(hgt, 0, 0, 1);
-                    lh = hgt;
-                }
-            }
-            // THE PARENT IS THE STRUT; the Go host's comment has the rest.
-            foreach (int v in new int[] {asc, desc, lh, vaAlign, vaShift,
-                    nome.Para.PaMetricParent(parents, b), xh}) {
-                nome.Port.CellsPush(outm, v);
-            }
-        }
+        var imgs = ImageTable();
+        Used();
+        nome.Textfaces.TfLineMetrics(boxes, boxKids, Nodes, utText, utRows, utSizes, utLens,
+            imgs, fset.Faces, fset.Ff, fset.Fnm, fset.Ftx, fset.Memo, model,
+            Cfg.RootFontSize, outm);
         return outm;
     }
 

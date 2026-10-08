@@ -335,8 +335,26 @@ public static class Usedtext {
     public static int UsCaptionSide() {
         return 109;
     }
-    public static int UtSlotCount() {
+    public static int UsFontFamily() {
         return 110;
+    }
+    public static int UsFontWeight() {
+        return 111;
+    }
+    public static int UsFontStyle() {
+        return 112;
+    }
+    public static int UsFontStretch() {
+        return 113;
+    }
+    public static int UsTextDecorationLine() {
+        return 114;
+    }
+    public static int UsTextDecorationStyle() {
+        return 115;
+    }
+    public static int UtSlotCount() {
+        return 116;
     }
     public static int UtStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -671,6 +689,24 @@ public static class Usedtext {
         }
         if (slot == UsContentVisibility()) {
             return Props.PropContentVisibility();
+        }
+        if (slot == UsFontFamily()) {
+            return Props.PropFontFamily();
+        }
+        if (slot == UsFontWeight()) {
+            return Props.PropFontWeight();
+        }
+        if (slot == UsFontStyle()) {
+            return Props.PropFontStyle();
+        }
+        if (slot == UsFontStretch()) {
+            return Props.PropFontStretch();
+        }
+        if (slot == UsTextDecorationLine()) {
+            return Props.PropTextDecorationLine();
+        }
+        if (slot == UsTextDecorationStyle()) {
+            return Props.PropTextDecorationStyle();
         }
         return Props.PropCaptionSide();
     }

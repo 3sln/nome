@@ -1496,3 +1496,21 @@ pub fn prop_content_visibility() -> i32 {
 pub fn prop_caption_side() -> i32 {
     return 109;
 }
+pub fn prop_font_family() -> i32 {
+    return 191;
+}
+pub fn prop_font_weight() -> i32 {
+    return 214;
+}
+pub fn prop_font_style() -> i32 {
+    return 200;
+}
+pub fn prop_font_stretch() -> i32 {
+    return 199;
+}
+pub fn prop_text_decoration_line() -> i32 {
+    return 443;
+}
+pub fn prop_text_decoration_style() -> i32 {
+    return 445;
+}

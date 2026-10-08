@@ -1542,11 +1542,17 @@ still never calls out (§6, D510):
 | Keyword tables | `nome.lang/keywords`, a data emitter that lays a list of words out as a flat table at generate time, and `nome.kwtable`'s `kw-index` | every keyword `switch` in a host; kin has no string literal |
 | The computed-text table | `nome.usedtext`'s slots, each a property row; the host fills a `Blob` of texts and a `Cells` of spans per node and slot from its own `Value`, once per cascade | every style read: keywords, lengths, the font-size chain |
 | `Bytes` | an owned, growable byte buffer that can be viewed as a `Blob` | generated text, the `style` attribute's base, substitution |
-| `Blobs` | a list of immutable blobs, read by shared borrow | sheets (D208), faces, image bytes |
-| A face table | `Blobs` of face bytes plus a row per face | the text pass and its face choice |
+| `Blobs` | a list of immutable blobs, read by shared borrow (`blobs-len`, `blobs-at`; D1054) -- `&[&[u8]]`, `[][]byte`, `byte[][]` -- so no `&mut` is taken out of a container | sheets (D208), faces (D1054), image bytes |
+| A face table | three things the host fills from its resolve phase (D1054): `faces`, a `Blobs` of every face's sfnt in the order the document declared them; `fdesc`, a `Blob` of every face's `family;weight;style;stretch;range` descriptor text, concatenated; and `fspan`, a `Cells` with a start and a length a face into `fdesc`. NOTHING ELSE: the em square is the face's own `head`, and its `cmap`, `hhea`, `OS/2`, `post`, `GSUB` and `GPOS` were kin's already | the text pass and its face choice (`nome.textfaces`: the face set, `fp-choose` per element and per character, coverage, the line metrics); which URL fetched which font and the WOFF unwrapping stay the host's (§5.3), and the descriptor text is the host's until the resolve phase is kin's (HK.7) |
 | The image tables | three `Cells` the host fills from its resolve phase (D1048): `imgs`, each node's shown picture's natural width and height after its density (-1 for none), and `bgx`/`bgl`, each node's `background-image` layers that have a picture -- the list item, the natural width and height, top first | the paint arenas' replaced kind, the image arena and the lattices; which URL fetched which picture stays the host's (§5.3), and what a picture measures stays a codec's (§5.2) |
 | The writing-mode table | a `Cells` the host fills (D1050), `wmd`: each node's writing mode and direction AS THE CASCADE FOLDED LOGICAL PROPERTIES WITH THEM (D561) -- decided mid-cascade from a winning declaration's own bytes, before any node has a computed-text row | the positioned rows and the layout facts; the host's until the cascade itself is kin's (HK.6), when it becomes a by-product of that pass |
 | The resolve-state table | a `Cells` the host fills (D1052), `res`: one cell a node, 1 when the resolve phase gave it an image plus 2 times its `<object>` state (0 no answer yet, 1 arrived, 2 settled as nothing), with a flag for whether the phase has run, and the list of image nodes the content pass made | the display arena, and HTML §15.4's replaced-element chain (`lo-represents`), which is otherwise names and attributes kin reads off the DOM |
+
+**Scratch arenas are kin's own (D1054).** `new-cells` is engine vocabulary, as
+it always was a law's: the text pass needs some forty a paragraph, and four
+hosts handing each one in was the four-way copy this section exists to end.
+The norm is to hoist a scratch arena to the top of the loop it serves and
+`cells-drop` it, not to make one a turn.
 
 **A callback port into the host (`StyleSource`) is not one of them.** It
 would hold a closure the core calls, which §6 forbids; it stays the fallback

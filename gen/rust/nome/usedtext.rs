@@ -347,8 +347,26 @@ pub fn us_content_visibility() -> i32 {
 pub fn us_caption_side() -> i32 {
     return 109;
 }
-pub fn ut_slot_count() -> i32 {
+pub fn us_font_family() -> i32 {
     return 110;
+}
+pub fn us_font_weight() -> i32 {
+    return 111;
+}
+pub fn us_font_style() -> i32 {
+    return 112;
+}
+pub fn us_font_stretch() -> i32 {
+    return 113;
+}
+pub fn us_text_decoration_line() -> i32 {
+    return 114;
+}
+pub fn us_text_decoration_style() -> i32 {
+    return 115;
+}
+pub fn ut_slot_count() -> i32 {
+    return 116;
 }
 pub fn ut_stride() -> i32 {
     // Cells per (node, slot): the answer's start, its length, and the
@@ -683,6 +701,24 @@ pub fn ut_slot_row(slot: i32) -> i32 {
     }
     if slot == us_content_visibility() {
         return prop_content_visibility();
+    }
+    if slot == us_font_family() {
+        return prop_font_family();
+    }
+    if slot == us_font_weight() {
+        return prop_font_weight();
+    }
+    if slot == us_font_style() {
+        return prop_font_style();
+    }
+    if slot == us_font_stretch() {
+        return prop_font_stretch();
+    }
+    if slot == us_text_decoration_line() {
+        return prop_text_decoration_line();
+    }
+    if slot == us_text_decoration_style() {
+        return prop_text_decoration_style();
     }
     return prop_caption_side();
 }

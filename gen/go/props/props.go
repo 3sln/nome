@@ -1622,3 +1622,27 @@ func PropContentVisibility() int32 {
 func PropCaptionSide() int32 {
 	return 109
 }
+
+func PropFontFamily() int32 {
+	return 191
+}
+
+func PropFontWeight() int32 {
+	return 214
+}
+
+func PropFontStyle() int32 {
+	return 200
+}
+
+func PropFontStretch() int32 {
+	return 199
+}
+
+func PropTextDecorationLine() int32 {
+	return 443
+}
+
+func PropTextDecorationStyle() int32 {
+	return 445
+}

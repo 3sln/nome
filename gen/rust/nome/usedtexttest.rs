@@ -390,7 +390,13 @@ fn test_the_radius_slots_name_their_properties() {
     crate::port::assert_eq(ut_slot_row(us_list_style_position()), prop_list_style_position(), "list-style-position");
     crate::port::assert_eq(ut_slot_row(us_content_visibility()), prop_content_visibility(), "content-visibility");
     crate::port::assert_eq(ut_slot_row(us_caption_side()), prop_caption_side(), "caption-side");
-    crate::port::assert_eq(ut_slot_count(), 110, "and the table's last slot");
+    crate::port::assert_eq(ut_slot_row(us_font_family()), prop_font_family(), "font-family");
+    crate::port::assert_eq(ut_slot_row(us_font_weight()), prop_font_weight(), "font-weight");
+    crate::port::assert_eq(ut_slot_row(us_font_style()), prop_font_style(), "font-style");
+    crate::port::assert_eq(ut_slot_row(us_font_stretch()), prop_font_stretch(), "font-stretch");
+    crate::port::assert_eq(ut_slot_row(us_text_decoration_line()), prop_text_decoration_line(), "text-decoration-line");
+    crate::port::assert_eq(ut_slot_row(us_text_decoration_style()), prop_text_decoration_style(), "text-decoration-style");
+    crate::port::assert_eq(ut_slot_count(), 116, "and the table's last slot");
 }
 #[test]
 fn test_bg_repeat_half() {

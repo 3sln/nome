@@ -380,7 +380,13 @@ public static class Usedtexttest {
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsListStylePosition()), Props.PropListStylePosition(), "list-style-position");
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsContentVisibility()), Props.PropContentVisibility(), "content-visibility");
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsCaptionSide()), Props.PropCaptionSide(), "caption-side");
-        nome.Port.AssertEq(Usedtext.UtSlotCount(), 110, "and the table's last slot");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsFontFamily()), Props.PropFontFamily(), "font-family");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsFontWeight()), Props.PropFontWeight(), "font-weight");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsFontStyle()), Props.PropFontStyle(), "font-style");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsFontStretch()), Props.PropFontStretch(), "font-stretch");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsTextDecorationLine()), Props.PropTextDecorationLine(), "text-decoration-line");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsTextDecorationStyle()), Props.PropTextDecorationStyle(), "text-decoration-style");
+        nome.Port.AssertEq(Usedtext.UtSlotCount(), 116, "and the table's last slot");
     }
     [Xunit.Fact]
     public static void TestBgRepeatHalf() {

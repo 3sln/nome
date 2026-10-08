@@ -68,6 +68,12 @@ func TestEachTableIsTheOneItsNameSays(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("both"), 0, 4, kwtable.KwtClear()), 4, "clear ends at both")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("bottom"), 0, 6, kwtable.KwtDisplayWord()), 2, "display-word ends at bottom")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("img"), 0, 3, kwtable.KwtReplacedAttr()), 2, "replaced-attr ends at img")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("underline"), 0, 9, kwtable.KwtDecorationLine()), 0, "decoration-line starts at underline")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("line-through"), 0, 12, kwtable.KwtDecorationLine()), 2, "and ends at line-through")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("double"), 0, 6, kwtable.KwtDecorationStyle()), 1, "decoration-style has double second")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("wavy"), 0, 4, kwtable.KwtDecorationStyle()), 4, "and ends at wavy")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("a"), 0, 1, kwtable.KwtLinkAttr()), 0, "link-attr starts at a")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("href"), 0, 4, kwtable.KwtLinkAttr()), 1, "and ends at href")
 }
 
 func TestTheLayoutSaysItsOwnCounts(t *testing.T) {

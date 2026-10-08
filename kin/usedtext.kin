@@ -78,7 +78,10 @@
                                 prop-column-fill prop-grid-template-areas
                                 prop-grid-column-start prop-grid-column-end prop-grid-row-start prop-grid-row-end prop-justify-self prop-justify-items prop-grid-auto-flow prop-box-sizing prop-overflow-x prop-overflow-y prop-clear
                                 prop-list-style-position prop-content-visibility
-                                prop-caption-side]]
+                                prop-caption-side prop-font-family
+                                prop-font-weight prop-font-style
+                                prop-font-stretch prop-text-decoration-line
+                                prop-text-decoration-style]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold kw-trim-left kw-trim-right
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
@@ -271,7 +274,17 @@
 (defn ^:pub ^I32 us-content-visibility [] (return 108))
 (defn ^:pub ^I32 us-caption-side [] (return 109))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 110))
+;; THE TEXT PASS (HK.3): the four font properties `fp-choose` reads as one
+;; `family;weight;style;stretch` list, and the two decoration properties
+;; whose words every host split and compared by hand.
+(defn ^:pub ^I32 us-font-family [] (return 110))
+(defn ^:pub ^I32 us-font-weight [] (return 111))
+(defn ^:pub ^I32 us-font-style [] (return 112))
+(defn ^:pub ^I32 us-font-stretch [] (return 113))
+(defn ^:pub ^I32 us-text-decoration-line [] (return 114))
+(defn ^:pub ^I32 us-text-decoration-style [] (return 115))
+
+(defn ^:pub ^I32 ut-slot-count [] (return 116))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, its length, and the")
@@ -397,6 +410,14 @@
   (if (== slot (us-clear)) (return (prop-clear)))
   (if (== slot (us-list-style-position)) (return (prop-list-style-position)))
   (if (== slot (us-content-visibility)) (return (prop-content-visibility)))
+  (if (== slot (us-font-family)) (return (prop-font-family)))
+  (if (== slot (us-font-weight)) (return (prop-font-weight)))
+  (if (== slot (us-font-style)) (return (prop-font-style)))
+  (if (== slot (us-font-stretch)) (return (prop-font-stretch)))
+  (if (== slot (us-text-decoration-line))
+    (return (prop-text-decoration-line)))
+  (if (== slot (us-text-decoration-style))
+    (return (prop-text-decoration-style)))
   (return (prop-caption-side)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]

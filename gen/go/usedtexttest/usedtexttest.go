@@ -410,7 +410,13 @@ func TestTheRadiusSlotsNameTheirProperties(t *testing.T) {
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsListStylePosition()), props.PropListStylePosition(), "list-style-position")
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsContentVisibility()), props.PropContentVisibility(), "content-visibility")
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsCaptionSide()), props.PropCaptionSide(), "caption-side")
-	port.AssertEq(t, usedtext.UtSlotCount(), 110, "and the table's last slot")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsFontFamily()), props.PropFontFamily(), "font-family")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsFontWeight()), props.PropFontWeight(), "font-weight")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsFontStyle()), props.PropFontStyle(), "font-style")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsFontStretch()), props.PropFontStretch(), "font-stretch")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsTextDecorationLine()), props.PropTextDecorationLine(), "text-decoration-line")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsTextDecorationStyle()), props.PropTextDecorationStyle(), "text-decoration-style")
+	port.AssertEq(t, usedtext.UtSlotCount(), 116, "and the table's last slot")
 }
 
 func TestBgRepeatHalf(t *testing.T) {

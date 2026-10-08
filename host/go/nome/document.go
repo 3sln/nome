@@ -8,7 +8,6 @@ import (
 	"nome/annot"
 	"nome/bidi"
 	"nome/blocklayout"
-	"nome/script"
 	"nome/bookmark"
 	"nome/boxtree"
 	"nome/breaks"
@@ -20,39 +19,36 @@ import (
 	"nome/contentlist"
 	"nome/counters"
 	"nome/counterstyle"
-	"nome/cmap"
 	"nome/csstokens"
 	"nome/cssvalues"
-	"nome/exclusion"
 	"nome/custom"
 	"nome/display"
 	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/docurl"
 	"nome/dom"
-	"nome/usedlen"
-	"nome/usedtext"
+	"nome/exclusion"
 	"nome/expand"
 	"nome/fontface"
-	"nome/fontmatch"
-	"nome/fontpick"
-	"nome/fragment"
-	"nome/intrinsic"
 	"nome/imageset"
+	"nome/intrinsic"
 	"nome/jpeg"
 	"nome/layers"
-	"nome/linebox"
 	"nome/link"
+	"nome/script"
+	"nome/usedlen"
+	"nome/usedtext"
 	// UNDER A NAME `TextPass`'s `lines` parameter does not shadow.
+	"nome/layoutfill"
 	lnk "nome/lines"
 	"nome/logical"
 	"nome/lu"
 	"nome/marker"
 	"nome/media"
 	"nome/metrics"
+	"nome/pagectx"
 	"nome/paint"
 	"nome/paintfill"
-	"nome/layoutfill"
 	"nome/para"
 	"nome/pdfdl"
 	"nome/pdfwrite"
@@ -61,22 +57,22 @@ import (
 	"nome/propname"
 	"nome/registry"
 	"nome/resources"
-	"nome/pagectx"
 	"nome/round"
 	"nome/selectors"
 	"nome/settle"
 	"nome/shape"
 	"nome/sheet"
-	"nome/stringset"
 	"nome/shorthand"
 	"nome/sizing"
 	"nome/slots"
 	"nome/srcset"
+	"nome/stringset"
 	"nome/supports"
+	"nome/textfaces"
+	"nome/textpass"
 	"nome/tree"
 	"nome/url"
 	"nome/values"
-	"nome/urange"
 	"nome/wm"
 	"nome/woff"
 )
@@ -1004,12 +1000,6 @@ type Image struct {
 	// thing being self-contained rules out.
 	Bytes []byte
 }
-
-
-
-
-
-
 
 func (d *Document) ImageOf(el int32) (int32, int32, bool) {
 	im := d.images[el]
@@ -3370,68 +3360,17 @@ func (d *Document) positionedRows(fixed, abs, posn, rel, relpct *port.Cells) {
 		rel, relpct)
 }
 
-
-
-
-
 // inlineBlockMetrics lays an inline-block out once everything inside it has its
 // lines (D944), and writes what the line it sits on needs into its metrics row:
 // its margin box as the line height, and its ascent and descent about its own
 // last line's baseline -- or about its bottom margin edge, CSS 2.1 §10.8.1's
 // answer for one with no line or whose `overflow` is not `visible`.
-func (d *Document) inlineBlockMetrics(b int32, facts, model, lines, heights,
-	intr, lmetrics, lastBase *port.Cells) {
-	if round.RdIsInlineBlock(d.boxes, model, b) != 1 {
-		return
-	}
-	// AND NOT A FLOAT (P3.13 inline floats S3): it is laid out by its
-	// paragraph's `bl-inline-floats`, beside the line and not on it, so its
-	// height is no line's business and its row keeps its font's.
-	if para.PaFloatBox(facts, model, b) == 1 {
-		return
-	}
-	el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-	mode, dir := wm.WmHorizontalTb(), wm.WmLtr()
-	if el >= 0 {
-		mode, dir = d.wmOf[el], d.dirOf[el]
-	}
-	frags, links := port.NewCells(), port.NewCells()
-	f := round.RdIbLayout(frags, links, port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells(), d.boxes, d.boxKids, facts,
-		model, port.NewCells(), port.NewCells(), lines, intr, heights, b, mode, dir)
-	if f < 0 {
-		return
-	}
-	mt := blocklayout.BmAt(model, b, blocklayout.BmMarginBlockStart())
-	hgt := fragment.FrAt(frags, f, fragment.FfBlockSize()) + mt +
-		blocklayout.BmAt(model, b, blocklayout.BmMarginBlockEnd())
-	base, has := round.RdLastBaseline(frags, links, model, lastBase, f), int32(1)
-	if base < 0 {
-		base, has = 0, 0
-	} else {
-		base += mt
-	}
-	visible := int32(1)
-	if el >= 0 {
-		for _, axis := range []string{"overflow-x", "overflow-y"} {
-			if o := strings.TrimSpace(d.Value(el, axis)); o != "" && o != "visible" {
-				visible = 0
-			}
-		}
-	}
-	at := b * linebox.LbStride()
-	port.CellsSet(lmetrics, at, linebox.LbAtomicAscent(hgt, base, has, visible))
-	port.CellsSet(lmetrics, at+1, linebox.LbAtomicDescent(hgt, base, has, visible))
-	port.CellsSet(lmetrics, at+2, hgt)
+func (d *Document) inlineBlockMetrics(b int32, wmd, facts, model, lines,
+	heights, intr, lmetrics, lastBase *port.Cells) {
+	t, r := d.used()
+	textpass.TpInlineBlockMetrics(d.boxes, d.boxKids, t, r, wmd, facts, model,
+		lines, heights, intr, lmetrics, lastBase, b)
 }
-
-
-
-
-
-
-
-
 
 // bookmarkLabel is an outline item's title (D965): the element's
 // `bookmark-label`, a content list whose strings are themselves and whose
@@ -3469,18 +3408,7 @@ func (d *Document) bookmarkLabel(el int32) string {
 // linkOf is the `<a href>` a text node is inside (D956), up to and including
 // its paragraph's element, or -1.
 func (d *Document) linkOf(tel, stop int32) int32 {
-	for el := dom.NodeAt(d.Nodes, tel, dom.NfParent()); el >= 0; el = dom.NodeAt(d.Nodes, el, dom.NfParent()) {
-		if dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
-			return -1
-		}
-		if d.tagOf(el) == "a" && strings.TrimSpace(d.attr(el, "href")) != "" {
-			return el
-		}
-		if el == stop {
-			return -1
-		}
-	}
-	return -1
+	return textpass.TpLinkOf(d.Nodes, d.Attrs, d.Text, tel, stop)
 }
 
 // placementOfID is where a `#name` link lands (D957): the first placement of
@@ -3510,8 +3438,6 @@ func (d *Document) placementOfID(placed *port.Cells, name string) int32 {
 	}
 	return -1
 }
-
-
 
 // gridIdents is the document's pair of line-name arenas (D991), made the
 // first time a grid asks.
@@ -3609,7 +3535,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 	// -- so a line holding a larger span is as tall as §10.8 says rather than
 	// the paragraph's height.
 	fs := d.faceSet()
-	lmetrics := d.lineMetrics(n, fs, model)
+	lmetrics := d.lineMetrics(fs, model)
 	lbs := port.NewCells()
 	// THE ARENA IS WIDENED FOR EVERY BOX FIRST, so `bl-line-count` reads a real
 	// nought for a box that is not a paragraph rather than running off the end
@@ -3626,7 +3552,10 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 	// it takes the nearest ancestor box's element for every inherited
 	// property read below -- `parent` is the same walk `PaintBoxes` makes,
 	// hoisted so both build it once rather than each re-deriving it.
-	parent := boxParents(d.boxes, d.boxKids)
+	parent := port.NewCells()
+	textfaces.TfBoxParents(d.boxes, d.boxKids, parent)
+	// THE WRITING-MODE TABLE, once: every inline-block below asks it.
+	wmd := d.wmTable()
 	// AND EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), two cells
 	// a box, with every box's parent: `pa-bidi-levels-inline` walks each
 	// character's inlines up to its paragraph and adds the controls they
@@ -3653,8 +3582,8 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 	// last turn handled, which by then has all its descendants behind it.
 	for b := n - 1; b >= -1; b-- {
 		if b+1 < n {
-			d.inlineBlockMetrics(b+1, facts, model, lines, heights, intr, lmetrics,
-				lastBase)
+			d.inlineBlockMetrics(b+1, wmd, facts, model, lines, heights, intr,
+				lmetrics, lastBase)
 		}
 		if b < 0 {
 			break
@@ -3679,7 +3608,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			// inherited one (background, padding, border -- `Backgrounds` and
 			// the box model) is never reached through `el` and stays at its
 			// initial value, which is correct and untouched here.
-			el = ancestorEl(d.boxes, parent, b)
+			el = textfaces.TfAncestorEl(d.boxes, parent, b)
 			if el < 0 {
 				continue
 			}
@@ -4221,7 +4150,9 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				}
 				// AND ITS DECORATIONS (D904): which lines, and the stroke
 				// geometry from its own face at its own size.
-				decs := d.decorationsOf(tel)
+				decs := port.NewCells()
+				dt, dr, _, dl := d.lens()
+				nd := textpass.TpDecorations(dt, dr, d.Nodes, dl, tel, decs)
 				dface := d.FaceBytes(int(boxFace[tb]))
 				_, dupem, _ := d.FaceAt(int(boxFace[tb]))
 				strokes := port.NewCells()
@@ -4264,13 +4195,14 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 					}
 					// AND A DECORATION'S STROKE, the same reason: one per
 					// visual piece, not one across whatever sits in the gap.
-					if len(decs) > 0 {
+					if nd > 0 {
 						np := para.PaRunPiecesV(cps, buf, out, owner, tb, i, lx,
 							stretch, vis[i], ext)
 						for pi := int32(0); pi < np; pi++ {
 							lo, hi := port.CellsAt(ext, pi*2), port.CellsAt(ext, pi*2+1)
-							for _, dec := range decs {
-								d.pushStrokes(strokes, dec, dface, dupem, tsize, lo, hi, ly)
+							for k := int32(0); k < nd; k++ {
+								textpass.TpPushStrokes(strokes, decs, k, dface, dupem,
+									tsize, lo, hi, ly)
 							}
 						}
 					}
@@ -4316,219 +4248,6 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		measured++
 	}
 	return measured
-}
-
-// The three `text-decoration-line` values that draw, as bits (D904).
-const (
-	decoUnder   = 1
-	decoOver    = 2
-	decoThrough = 4
-)
-
-// A decorator is one decorating box's lines (D917): which, in what colour, how
-// thick (-1 for the font's own) and whether `double`.
-type decorator struct {
-	lines, colour, thick, style int32
-	double                      bool
-}
-
-// decorationsOf is every decorating box a text node is inside (D904, D917).
-// `text-decoration-line` does not inherit, but a decoration PROPAGATES:
-// css-text-decor-3 §2.1 draws a decorating box's lines across all its in-flow
-// descendants' text, and draws them IN ITS OWN colour, thickness and style -- so
-// a red underline around a blue line-through is two decorators and not one
-// decoration in whichever colour was nearest. Innermost first.
-func (d *Document) decorationsOf(text int32) []decorator {
-	var out []decorator
-	for e := dom.NodeAt(d.Nodes, text, dom.NfParent()); e >= 0; e = dom.NodeAt(d.Nodes, e, dom.NfParent()) {
-		if dom.NodeAt(d.Nodes, e, dom.NfKind()) != dom.NkElement() {
-			continue
-		}
-		dec := decorator{thick: -1}
-		for _, w := range strings.Fields(d.Value(e, "text-decoration-line")) {
-			switch w {
-			case "underline":
-				dec.lines |= decoUnder
-			case "overline":
-				dec.lines |= decoOver
-			case "line-through":
-				dec.lines |= decoThrough
-			}
-		}
-		if dec.lines == 0 {
-			continue
-		}
-		if c, ok := d.colourOf(e, "text-decoration-color"); ok {
-			dec.colour = c
-		} else if c, ok := d.colourOf(e, "color"); ok {
-			dec.colour = c
-		}
-		// `auto` and `from-font` are the font's `post` thickness; a length is
-		// itself, in the decorating box's own `em`.
-		switch t := strings.TrimSpace(d.Value(e, "text-decoration-thickness")); t {
-		case "", "auto", "from-font":
-		default:
-			_, _, _, l := d.lens()
-			if v := usedlen.UlLength(l, e, usedlen.UlTextDecorationThickness()); v > 0 {
-				dec.thick = v
-			}
-		}
-		// AND THE STYLE (D933): `double` is two solid strokes; `dotted`,
-		// `dashed` and `wavy` ride in the stroke for the producer to draw.
-		switch strings.TrimSpace(d.Value(e, "text-decoration-style")) {
-		case "double":
-			dec.double = true
-		case "dotted":
-			dec.style = dlbuild.DkDotted()
-		case "dashed":
-			dec.style = dlbuild.DkDashed()
-		case "wavy":
-			dec.style = dlbuild.DkWavy()
-		}
-		out = append(out, dec)
-	}
-	return out
-}
-
-// pushStrokes is one decorator's strokes on one line, seven cells each, from x
-// `lo` to `hi` about the baseline `y` (D904, D917, D933). THE FONT PLACES THEM:
-// `post`'s underline position is the TOP of the underline, below the baseline,
-// and its thickness is every stroke's unless the decorator names one; an
-// overline sits on the ascent; and a line-through is where `OS/2` puts it --
-// `yStrikeoutPosition` its top, `yStrikeoutSize` its thickness -- or centred on
-// half the x-height in a font with no `OS/2`. A `double` line is two strokes a
-// thickness apart, the second further from the text; the seventh cell is the
-// style the producer draws `dotted`, `dashed` and `wavy` in.
-func (d *Document) pushStrokes(strokes *port.Cells, dec decorator, face []byte,
-	upem, size, lo, hi, y int32) {
-	if upem <= 0 || hi <= lo {
-		return
-	}
-	th := dec.thick
-	if th <= 0 {
-		th = lu.LuScale(metrics.UnderlineThickness(face), size, upem)
-	}
-	if th <= 0 {
-		th = size / 16
-	}
-	if th <= 0 {
-		th = 1
-	}
-	xh := size / 2
-	if x := metrics.XHeight(face); x > 0 {
-		xh = lu.LuScale(x, size, upem)
-	}
-	push := func(kind, top int32) {
-		for _, v := range []int32{kind, lo, top, hi - lo, th, dec.colour, dec.style} {
-			port.CellsPush(strokes, v)
-		}
-	}
-	if dec.lines&decoUnder != 0 {
-		top := y + lu.LuScale(-metrics.UnderlinePosition(face), size, upem)
-		push(dlbuild.DkBeneath(), top)
-		if dec.double {
-			push(dlbuild.DkBeneath(), top+2*th)
-		}
-	}
-	if dec.lines&decoOver != 0 {
-		top := y - lu.LuScale(metrics.HheaAscender(face), size, upem)
-		push(dlbuild.DkBeneath(), top)
-		if dec.double {
-			push(dlbuild.DkBeneath(), top-2*th)
-		}
-	}
-	if dec.lines&decoThrough != 0 {
-		// THE FONT'S OWN STRIKEOUT (D933), where it has one: its top and, if the
-		// decorator named no thickness, its size.
-		top := y - xh/2 - th/2
-		if p := metrics.StrikeoutPosition(face); p > 0 {
-			if dec.thick <= 0 {
-				if sz := lu.LuScale(metrics.StrikeoutSize(face), size, upem); sz > 0 {
-					th = sz
-				}
-			}
-			top = y - lu.LuScale(p, size, upem)
-		}
-		if dec.double {
-			push(dlbuild.DkThrough(), top-th)
-			push(dlbuild.DkThrough(), top+th)
-		} else {
-			push(dlbuild.DkThrough(), top)
-		}
-	}
-}
-
-
-
-// lengthLu turns one computed length into LayoutUnits, or 0.
-//
-// THE SAME DOOR A `calc()` GOES THROUGH, because `abs-length` resolves both -- so
-// `margin-top: calc(1em + 2px)` costs nothing extra here.
-func (d *Document) lengthLu(text string) int32 {
-	return d.lengthWith(d.lengthContext(), text)
-}
-
-// lengthWith is `lengthLu` in a context the caller built.
-func (d *Document) lengthWith(ctx *port.Cells, text string) int32 {
-	t := strings.TrimSpace(text)
-	if t == "" {
-		return 0
-	}
-	b := []byte(t)
-	toks := port.NewCells()
-	csstokens.CssTokenize(toks, b)
-	prog, ops, stack := port.NewCells(), port.NewCells(), port.NewCells()
-	if cssvalues.AbsLength(prog, ops, stack, ctx, b, toks, 0,
-		port.CellsLen(toks)) != cssvalues.EvLength() {
-		return 0
-	}
-	return cssvalues.MathValue(stack)
-}
-
-// PaintBoxes fills `nome.paint`'s box arena from the box tree -- six cells a box,
-// in tree order. Answers how many boxes it wrote.
-//
-// THE INDEX IS THE BOX TREE'S, and that is the whole reason this is one function
-// rather than three: `pa-order` answers steps naming a PAINT-ARENA index, and
-// `db-page` looks that index up in the placement record and in the colour arena,
-// both of which are indexed by BOX. The three agree only because one row goes in
-// per box, in box order, and nothing here may skip a box -- an anonymous box gets
-// a row like any other, because it paints a background if it was given one.
-//
-// boxParents is every box's parent, derived rather than read because the box
-// tree does not carry one: `bf-first` and `bf-count` address a contiguous run
-// of children, so the parent of every box is found by walking the runs once.
-// The root's is -1.
-func boxParents(boxes, kids *port.Cells) []int32 {
-	n := boxtree.BxCount(boxes)
-	parent := make([]int32, n)
-	for i := range parent {
-		parent[i] = -1
-	}
-	for b := int32(0); b < n; b++ {
-		for k := int32(0); k < boxtree.BxAt(boxes, b, boxtree.BfCount()); k++ {
-			if kid := boxtree.BxKid(boxes, kids, b, k); kid >= 0 && kid < n {
-				parent[kid] = b
-			}
-		}
-	}
-	return parent
-}
-
-// ancestorEl is the element of the nearest ancestor box that has one --
-// CSS 2.1 §9.2.1.1: an anonymous box (`bf-el` -1) is not itself styled, so
-// every INHERITED property it is asked for reads as the enclosing
-// non-anonymous box's computed value, which this walk finds. A box that
-// already has an element answers it unchanged; the walk ends at -1 (the
-// root's own parent) same as before if none is found.
-func ancestorEl(boxes *port.Cells, parent []int32, b int32) int32 {
-	for b >= 0 {
-		if el := boxtree.BxAt(boxes, b, boxtree.BfEl()); el >= 0 {
-			return el
-		}
-		b = parent[b]
-	}
-	return -1
 }
 
 // imageTable is `nome.paintfill`'s `imgs` arena (SPEC §5.6): each node's
@@ -4683,8 +4402,6 @@ func (d *Document) imageElements(e *Engine) []int32 {
 	}
 	return out
 }
-
-
 
 // Lattices fills `nome.dlbuild`'s background-image arena: `pf-lattices`
 // (HK.2).
@@ -5509,154 +5226,56 @@ func (d *Document) floatShapes(model *port.Cells) *port.Cells {
 // better -- and `baseline` alignment hanging from the strut. A text box answers
 // for its parent element, and a box with no element gets nought throughout,
 // which contributes nothing to a line's maximum.
-func (d *Document) lineMetrics(n int32, fs *faceSet, model *port.Cells) *port.Cells {
+func (d *Document) lineMetrics(fs *faceSet, model *port.Cells) *port.Cells {
 	out := port.NewCells()
-	// EACH BOX'S CHAIN PARENT (D935), which the line join hangs its row from.
-	parents := port.NewCells()
-	para.PaMetricParents(d.boxes, d.boxKids, d.Nodes, parents)
-	// AND EACH BOX'S ANCESTOR ELEMENT, for a box with none of its own: `pa-
-	// line-boxes` reads row `box` as the STRUT -- "the paragraph box's own
-	// metrics", §10.8 -- so an anonymous block's row answering nought
-	// throughout (found in D1005) silently dropped its line-height and
-	// baseline rather than taking the enclosing element's, which is what an
-	// inherited property on a box with no style of its own must do.
-	boxParent := boxParents(d.boxes, d.boxKids)
-	for b := int32(0); b < n; b++ {
-		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		if el < 0 {
-			el = ancestorEl(d.boxes, boxParent, b)
-		}
-		if el >= 0 && dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText() {
-			el = dom.NodeAt(d.Nodes, el, dom.NfParent())
-		}
-		var face []byte
-		upem := int32(0)
-		if el >= 0 && d.FaceCount() > 0 {
-			f := d.faceOf(fs, el)
-			face = d.FaceBytes(int(f))
-			_, upem, _ = d.FaceAt(int(f))
-		}
-		asc, desc, lh, xh := int32(0), int32(0), int32(0), int32(0)
-		align, shift := linebox.LbBaseline(), int32(0)
-		if el >= 0 && face != nil && upem > 0 {
-			size := d.fontSizeOf(el)
-			if size > 0 {
-				asc = lu.LuScale(metrics.HheaAscender(face), size, upem)
-				desc = lu.LuScale(-metrics.HheaDescender(face), size, upem)
-				// THE X-HEIGHT, which `middle` centres on (D900): the font's
-				// `sxHeight`, or half an em where it has none -- CSS Values 4's
-				// fallback, which `metrics/x-height` leaves to the caller.
-				xh = size / 2
-				if x := metrics.XHeight(face); x > 0 {
-					xh = lu.LuScale(x, size, upem)
-				}
-			}
-			t, r, s, l := d.lens()
-			lh = usedlen.UlUsedLineHeight(t, r, l, s, el, d.cfg.RootFontSize)
-			if lh <= 0 {
-				lh = asc + desc
-			}
-			align, shift = usedlen.UlAlign(t, r, l, el), usedlen.UlAlignShift(t, r, l, el, size, lh)
-			// AND THE FONT'S OWN SCRIPT OFFSETS (D934), where it has them.
-			if align == linebox.LbSub() {
-				shift = linebox.LbScriptShiftFont(align, size, metrics.SubscriptYOffset(face), upem)
-			} else if align == linebox.LbSuper() {
-				shift = linebox.LbScriptShiftFont(align, size, metrics.SuperscriptYOffset(face), upem)
-			}
-		}
-		// AN ATOMIC INLINE WITH A SIZE IS ITS MARGIN BOX (D927): D700's
-		// conversion, `lb-atomic-*`, which no host ran. A replaced element has
-		// no baseline, so §10.8.1 puts its bottom margin edge on the line's and
-		// the whole box above it; its `line-height` row is its own height,
-		// which is what makes its leading nought.
-		// NOT A FLOAT'S (P3.13 inline floats S3): its placeholder sits on
-		// the line with no advance and must not make it a picture's height
-		// tall, so its row keeps its font's -- the strut of its own lines.
-		if el >= 0 && para.PaAtomicBox(d.boxes, b) == 1 &&
-			blocklayout.BmAt(model, b, blocklayout.BmFloat()) == 0 {
-			if _, _, ok := d.ImageOf(el); ok {
-				if bs := blocklayout.BmAt(model, b, blocklayout.BmBlockSize()); sizing.SzIsAuto(bs) == 0 {
-					hgt := bs + blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart()) +
-						blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockEnd()) +
-						blocklayout.BmAt(model, b, blocklayout.BmMarginBlockStart()) +
-						blocklayout.BmAt(model, b, blocklayout.BmMarginBlockEnd())
-					asc = linebox.LbAtomicAscent(hgt, 0, 0, 1)
-					desc = linebox.LbAtomicDescent(hgt, 0, 0, 1)
-					lh = hgt
-				}
-			}
-		}
-		// AND CELL 5 IS THE BOX'S CHAIN PARENT (D935), the inline box it is
-		// aligned against -- so a `super` inside a `super` is raised twice.
-		for _, v := range []int32{asc, desc, lh, align, shift, para.PaMetricParent(parents, b), xh} {
-			port.CellsPush(out, v)
-		}
-	}
+	t, r, sz, l := d.lens()
+	textfaces.TfLineMetrics(d.boxes, d.boxKids, d.Nodes, t, r, sz, l,
+		d.imageTable(), fs.faces, fs.ff, fs.fnm, fs.ftx, fs.memo, model,
+		d.cfg.RootFontSize, out)
 	return out
 }
 
-// faceSet is the document's faces as `nome.fontpick` reads them (D898): one
-// row of `faces` and one of `names` per `@font-face`, built by `fp-describe`
-// from each face's descriptors, and the answer per element remembered for the
-// one pass it is built for.
+// faceSet is the document's faces as `nome.textfaces` reads them (D898,
+// D1054): `tf-face-set`'s five arenas over the face table, and its memo.
 type faceSet struct {
-	faces, names, text *port.Cells
-	memo, weights      map[int32]int32
-	drawing            map[[2]int32]int32
-	// ranges is each face's `unicode-range` (D916), empty for every character.
-	ranges []*port.Cells
+	faces                             [][]byte
+	ff, fnm, ftx, cover, ranges, memo *port.Cells
 }
 
 func (d *Document) faceSet() *faceSet {
-	fs := &faceSet{port.NewCells(), port.NewCells(), port.NewCells(),
-		map[int32]int32{}, map[int32]int32{}, map[[2]int32]int32{}, nil}
-	for _, f := range d.faces {
-		b := []byte(f.Descr)
-		toks := port.NewCells()
-		csstokens.CssTokenize(toks, b)
-		fontpick.FpDescribe(b, toks, fs.faces, fs.names, fs.text,
-			port.NewCells(), port.NewCells())
-		r := port.NewCells()
-		fontpick.FpRangeOf(b, toks, r)
-		fs.ranges = append(fs.ranges, r)
-	}
+	faces, fdesc, fspan := d.faceTable()
+	fs := &faceSet{faces, port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells()}
+	textfaces.TfFaceSet(faces, fdesc, fspan, dom.NodeCount(d.Nodes), fs.ff,
+		fs.fnm, fs.ftx, fs.cover, fs.ranges, fs.memo)
 	return fs
 }
 
-// covers is whether face `j` can draw `cp` (D916): its `cmap` has a glyph for
-// it and its `unicode-range` -- every character, where it wrote none -- takes
-// it in. A face that lists a range is a face the document asked for ONLY there,
-// which is how one family is split across files.
-func (d *Document) covers(fs *faceSet, j, cp int32) bool {
-	if int(j) >= len(fs.ranges) || cmap.GlyphFor(d.FaceBytes(int(j)), cp) <= 0 {
-		return false
+// faceTable is SPEC §5.6's face table (D1054): every face's sfnt in the
+// order the document declared them, every face's descriptor text
+// concatenated, and a start and a length a face into it.
+func (d *Document) faceTable() ([][]byte, []byte, *port.Cells) {
+	faces := make([][]byte, len(d.faces))
+	var fdesc []byte
+	fspan := port.NewCells()
+	for i, f := range d.faces {
+		faces[i] = f.Sfnt
+		port.CellsPush(fspan, int32(len(fdesc)))
+		port.CellsPush(fspan, int32(len(f.Descr)))
+		fdesc = append(fdesc, f.Descr...)
 	}
-	r := fs.ranges[j]
-	return urange.UrCount(r) == 0 || urange.UrCovers(r, cp) == 1
+	return faces, fdesc, fspan
 }
 
-// faceOf is the face an element's text is drawn in (D898): its computed
-// `font-family`, `font-weight`, `font-style` and `font-stretch` through
-// `fp-choose`, which answers face nought when nothing matches. No face has a
-// `unicode-range` here, so every face covers every character and the answer is
-// the element's rather than each character's.
+// covers is whether face `j` can draw `cp`: `tf-covers` (D916, D1054).
+func (d *Document) covers(fs *faceSet, j, cp int32) bool {
+	return textfaces.TfCovers(fs.faces, fs.cover, fs.ranges, j, cp) == 1
+}
+
+// faceOf is the face an element's text is drawn in: `tf-face-of` (D898).
 func (d *Document) faceOf(fs *faceSet, el int32) int32 {
-	if f, ok := fs.memo[el]; ok {
-		return f
-	}
-	b := []byte(d.Value(el, "font-family") + ";" + d.Value(el, "font-weight") +
-		";" + d.Value(el, "font-style") + ";" + d.Value(el, "font-stretch"))
-	toks := port.NewCells()
-	csstokens.CssTokenize(toks, b)
-	f := fontpick.FpChoose(b, toks, fs.faces, fs.names, fs.text, port.NewCells(),
-		port.NewCells(), 0, d.weightOf(fs, dom.NodeAt(d.Nodes, el, dom.NfParent())),
-		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells())
-	if f < 0 {
-		f = 0
-	}
-	fs.memo[el] = f
-	return f
+	t, r := d.used()
+	return textfaces.TfFaceOf(t, r, d.Nodes, fs.ff, fs.fnm, fs.ftx, fs.memo, el)
 }
 
 // fontSizeOf is an element's COMPUTED `font-size` in LayoutUnits (D901):
@@ -5666,53 +5285,12 @@ func (d *Document) fontSizeOf(el int32) int32 {
 	return usedlen.UlFontSize(sz, el, d.cfg.RootFontSize)
 }
 
-// faceDrawing is the face that draws character `cp` for element `el` when its
-// own face cannot (D915): `fp-choose-drawing` over which faces' `cmap`s have the
-// character. -1 when none does.
+// faceDrawing is the face that draws `cp` for `el` when its own cannot:
+// `tf-face-drawing` (D915). -1 when none does.
 func (d *Document) faceDrawing(fs *faceSet, el, cp int32) int32 {
-	key := [2]int32{el, cp}
-	if f, ok := fs.drawing[key]; ok {
-		return f
-	}
-	has := port.NewCells()
-	for j := 0; j < d.FaceCount(); j++ {
-		v := int32(0)
-		if d.covers(fs, int32(j), cp) {
-			v = 1
-		}
-		port.CellsPush(has, v)
-	}
-	b := []byte(d.Value(el, "font-family") + ";" + d.Value(el, "font-weight") +
-		";" + d.Value(el, "font-style") + ";" + d.Value(el, "font-stretch"))
-	toks := port.NewCells()
-	csstokens.CssTokenize(toks, b)
-	f := fontpick.FpChooseDrawing(b, toks, fs.faces, fs.names, fs.text, has, cp,
-		d.weightOf(fs, dom.NodeAt(d.Nodes, el, dom.NfParent())), port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells())
-	fs.drawing[key] = f
-	return f
-}
-
-// weightOf is an element's computed `font-weight` as a number (D898): the
-// cascade hands `bolder` over as it was written -- the user agent sheet's for
-// every `<b>` -- and Fonts 4 §2.2 makes it relative to the parent's, so the
-// walk is up the tree and the answer down it. Above the root is 400.
-func (d *Document) weightOf(fs *faceSet, el int32) int32 {
-	if el < 0 || dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
-		return 400 * fontmatch.FmOne()
-	}
-	if w, ok := fs.weights[el]; ok {
-		return w
-	}
-	b := []byte(d.Value(el, "font-weight"))
-	toks := port.NewCells()
-	csstokens.CssTokenize(toks, b)
-	w := fontpick.FpComputedWeight(b, toks, 0, port.CellsLen(toks),
-		d.weightOf(fs, dom.NodeAt(d.Nodes, el, dom.NfParent())), port.NewCells(),
-		port.NewCells())
-	fs.weights[el] = w
-	return w
+	t, r := d.used()
+	return textfaces.TfFaceDrawing(t, r, d.Nodes, fs.faces, fs.ff, fs.fnm,
+		fs.ftx, fs.cover, fs.ranges, fs.memo, el, cp)
 }
 
 // hyphensMode is an element's `hyphens` as `nome.lines`' mode; `manual` is the
@@ -5848,7 +5426,8 @@ func (d *Document) breakValues(out *port.Cells) {
 		return int32(n)
 	}
 	n := boxtree.BxCount(d.boxes)
-	parent := boxParents(d.boxes, d.boxKids)
+	parent := port.NewCells()
+	textfaces.TfBoxParents(d.boxes, d.boxKids, parent)
 	for b := int32(0); b < n; b++ {
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
 		if el < 0 || dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
@@ -5860,7 +5439,7 @@ func (d *Document) breakValues(out *port.Cells) {
 			// text pass reads its inherited properties, D1006).
 			orphans, widows := int32(2), int32(2)
 			if el < 0 {
-				if a := ancestorEl(d.boxes, parent, b); a >= 0 &&
+				if a := textfaces.TfAncestorEl(d.boxes, parent, b); a >= 0 &&
 					dom.NodeAt(d.Nodes, a, dom.NfKind()) == dom.NkElement() {
 					orphans = count(a, usedtext.UsOrphans())
 					widows = count(a, usedtext.UsWidows())
@@ -6330,8 +5909,6 @@ func (d *Document) HasAttr(el int32, name string) bool {
 	}
 	return false
 }
-
-
 
 // TagName is an element's name, lowercased as the parser interned it.
 func (d *Document) TagName(el int32) string {

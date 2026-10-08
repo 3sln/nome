@@ -462,8 +462,32 @@ func UsCaptionSide() int32 {
 	return 109
 }
 
-func UtSlotCount() int32 {
+func UsFontFamily() int32 {
 	return 110
+}
+
+func UsFontWeight() int32 {
+	return 111
+}
+
+func UsFontStyle() int32 {
+	return 112
+}
+
+func UsFontStretch() int32 {
+	return 113
+}
+
+func UsTextDecorationLine() int32 {
+	return 114
+}
+
+func UsTextDecorationStyle() int32 {
+	return 115
+}
+
+func UtSlotCount() int32 {
+	return 116
 }
 
 func UtStride() int32 {
@@ -800,6 +824,24 @@ func UtSlotRow(slot int32) int32 {
 	}
 	if slot == UsContentVisibility() {
 		return props.PropContentVisibility()
+	}
+	if slot == UsFontFamily() {
+		return props.PropFontFamily()
+	}
+	if slot == UsFontWeight() {
+		return props.PropFontWeight()
+	}
+	if slot == UsFontStyle() {
+		return props.PropFontStyle()
+	}
+	if slot == UsFontStretch() {
+		return props.PropFontStretch()
+	}
+	if slot == UsTextDecorationLine() {
+		return props.PropTextDecorationLine()
+	}
+	if slot == UsTextDecorationStyle() {
+		return props.PropTextDecorationStyle()
 	}
 	return props.PropCaptionSide()
 }

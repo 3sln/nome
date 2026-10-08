@@ -26,10 +26,10 @@ use crate::nome::blocklayout;
 use crate::nome::clip;
 use crate::nome::paintfill;
 use crate::nome::layoutfill;
+use crate::nome::textfaces;
+use crate::nome::textpass;
 use crate::nome::border;
 use crate::nome::objectfit;
-use crate::nome::linebox;
-use crate::nome::fragment;
 use crate::nome::lu;
 use crate::nome::round;
 use crate::nome::bookmark;
@@ -60,11 +60,7 @@ use crate::nome::paint;
 use crate::nome::conds;
 use crate::nome::counters;
 use crate::nome::counterstyle;
-use crate::nome::cmap;
 use crate::nome::csstokens;
-use crate::nome::urange;
-use crate::nome::fontmatch;
-use crate::nome::fontpick;
 use crate::nome::pdfwrite;
 use crate::nome::cssvalues;
 use crate::nome::exclusion;
@@ -3259,18 +3255,15 @@ pub struct Face {
     pub descr: String,
 }
 
-/// The document's faces as `nome.fontpick` reads them (D898), and the answer
-/// per element remembered for the one pass it is built for; the Go host's
-/// `faceSet` has the rest.
+/// The document's faces as `nome.textfaces` reads them (D898, D1054):
+/// `tf-face-set`'s five arenas over the face table, and its memo.
 pub struct FaceSet {
-    faces: port::Cells,
-    names: port::Cells,
-    text: port::Cells,
-    memo: HashMap<i32, i32>,
-    weights: HashMap<i32, i32>,
-    drawing: HashMap<(i32, i32), i32>,
-    /// Each face's `unicode-range` (D916), empty for every character.
-    ranges: Vec<port::Cells>,
+    ff: port::Cells,
+    fnm: port::Cells,
+    ftx: port::Cells,
+    cover: port::Cells,
+    ranges: port::Cells,
+    memo: port::Cells,
 }
 
 /// Whether this build can turn a `format()` code into an sfnt.
@@ -5797,64 +5790,17 @@ impl Document {
     /// An inline-block laid out once everything inside it has its lines, and
     /// its margin box and baseline written into its metrics row (D944); the Go
     /// host's `inlineBlockMetrics` has the rest.
-    fn inline_block_metrics(&mut self, b: i32, facts: &mut port::Cells,
-                            model: &mut port::Cells, lines: &mut port::Cells,
-                            heights: &mut port::Cells, intr: &mut port::Cells,
-                            lmetrics: &mut port::Cells, last_base: &mut port::Cells) {
+    fn inline_block_metrics(&mut self, b: i32, wmd: &mut port::Cells,
+                            facts: &mut port::Cells, model: &mut port::Cells,
+                            lines: &mut port::Cells, heights: &mut port::Cells,
+                            intr: &mut port::Cells, lmetrics: &mut port::Cells,
+                            last_base: &mut port::Cells) {
+        self.used();
         let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
-        if round::rd_is_inline_block(&mut boxes, model, b) != 1 {
-            self.boxes = Some((boxes, kids, root));
-            return;
-        }
-        // AND NOT A FLOAT (P3.13 inline floats S3): it is laid out by its
-        // paragraph's `bl-inline-floats`, beside the line and not on it, so
-        // its height is no line's business and its row keeps its font's.
-        if para::pa_float_box(facts, model, b) == 1 {
-            self.boxes = Some((boxes, kids, root));
-            return;
-        }
-        let el = boxtree::bx_at(&mut boxes, b, boxtree::bf_el());
-        let (mut mode, mut dir) = (wm::wm_horizontal_tb(), wm::wm_ltr());
-        if el >= 0 {
-            mode = *self.wm_of.get(&el).unwrap_or(&0);
-            dir = *self.dir_of.get(&el).unwrap_or(&0);
-        }
-        let mut frags = port::Cells::new();
-        let mut links = port::Cells::new();
-        let f = round::rd_ib_layout(&mut frags, &mut links, &mut port::Cells::new(),
-                                    &mut port::Cells::new(), &mut port::Cells::new(),
-                                    &mut port::Cells::new(), &mut port::Cells::new(),
-                                    &mut boxes, &mut kids, facts, model,
-                                    &mut port::Cells::new(), &mut port::Cells::new(),
-                                    lines, intr, heights, b, mode, dir);
+        textpass::tp_inline_block_metrics(&mut boxes, &mut kids, &self.ut_text,
+            &mut self.ut_rows, wmd, facts, model, lines, heights, intr, lmetrics,
+            last_base, b);
         self.boxes = Some((boxes, kids, root));
-        if f < 0 {
-            return;
-        }
-        let mt = blocklayout::bm_at(model, b, blocklayout::bm_margin_block_start());
-        let mb = blocklayout::bm_at(model, b, blocklayout::bm_margin_block_end());
-        let hgt = fragment::fr_at(&mut frags, f, fragment::ff_block_size()) + mt + mb;
-        let mut base = round::rd_last_baseline(&mut frags, &mut links, model, last_base, f);
-        let mut has = 1;
-        if base < 0 {
-            base = 0;
-            has = 0;
-        } else {
-            base += mt;
-        }
-        let mut visible = 1;
-        if el >= 0 {
-            for axis in ["overflow-x", "overflow-y"] {
-                let o = self.value(el, axis).trim().to_string();
-                if !o.is_empty() && o != "visible" {
-                    visible = 0;
-                }
-            }
-        }
-        let at = b * linebox::lb_stride();
-        port::cells_set(lmetrics, at, linebox::lb_atomic_ascent(hgt, base, has, visible));
-        port::cells_set(lmetrics, at + 1, linebox::lb_atomic_descent(hgt, base, has, visible));
-        port::cells_set(lmetrics, at + 2, hgt);
     }
 
     pub fn text_pass(&mut self, e: &Engine, facts: &mut port::Cells,
@@ -5909,7 +5855,7 @@ impl Document {
         // THE LINE-BOX METRICS, one `nome.linebox` row per box (D896); the Go
         // host's `lineMetrics` has the rest.
         let mut fset = self.face_set();
-        let mut lmetrics = self.line_metrics(e, n, &mut fset, model);
+        let mut lmetrics = self.line_metrics(&mut fset, model);
         let mut lbs = port::Cells::new();
         let mut measured = 0;
         // THE ARENA IS WIDENED FOR EVERY BOX FIRST, and FROM THE LAST BOX TO THE
@@ -5923,7 +5869,14 @@ impl Document {
         // A BOX WITH NO ELEMENT IS ANONYMOUS (CSS 2.1 §9.2.1.1): the nearest
         // ancestor box's element is what every inherited property below is
         // asked of instead; see the Go host's `TextPass`.
-        let parent = self.box_parents(e);
+        let mut parent = port::Cells::new();
+        {
+            let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
+            textfaces::tf_box_parents(&mut boxes, &mut kids, &mut parent);
+            self.boxes = Some((boxes, kids, root));
+        }
+        // THE WRITING-MODE TABLE, once: every inline-block below asks it.
+        let mut wmd = self.wm_table();
         // AND EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), two
         // cells a box, with every box's parent; see the Go host's `TextPass`.
         let mut bparents = port::Cells::new();
@@ -5948,8 +5901,8 @@ impl Document {
         }
         for b in (-1..n).rev() {
             if b + 1 < n {
-                self.inline_block_metrics(b + 1, facts, model, lines, heights, intr,
-                                          &mut lmetrics, &mut last_base);
+                self.inline_block_metrics(b + 1, &mut wmd, facts, model, lines,
+                                          heights, intr, &mut lmetrics, &mut last_base);
             }
             if b < 0 {
                 break;
@@ -5974,7 +5927,9 @@ impl Document {
                 // to ask; a NON-inherited one (background, padding, border)
                 // is never reached through `el` and stays at its initial
                 // value.
-                el = self.ancestor_el(e, &parent, b);
+                let (mut boxes, kids, root) = self.boxes.take().unwrap();
+                el = textfaces::tf_ancestor_el(&mut boxes, &mut parent, b);
+                self.boxes = Some((boxes, kids, root));
                 if el < 0 {
                     continue;
                 }
@@ -6549,7 +6504,10 @@ impl Document {
                         }
                     }
                     // AND ITS DECORATIONS (D904); the Go host has the rest.
-                    let decs = self.decorations_of(tel);
+                    let mut decs = port::Cells::new();
+                    self.used();
+                    let nd = textpass::tp_decorations(&self.ut_text, &mut self.ut_rows,
+                        &mut self.nodes, &mut self.ut_lens, tel, &mut decs);
                     let dfi = *box_face.get(&tb).unwrap_or(&0) as usize;
                     let dface = self.face_bytes(dfi);
                     let dupem = self.face_at(dfi).1;
@@ -6597,16 +6555,17 @@ impl Document {
                             }
                         }
                         // AND A DECORATION'S STROKE, the same reason.
-                        if !decs.is_empty() {
+                        if nd > 0 {
                             let np = para::pa_run_pieces_v(&mut cps, &mut buf, &mut out,
                                                            &mut owner, tb, i, x0 + off, stretch,
                                                            &mut vis[i as usize], &mut ext);
                             for pi in 0..np {
                                 let (lo, hi) = (port::cells_at(&ext, pi * 2),
                                                port::cells_at(&ext, pi * 2 + 1));
-                                for dec in &decs {
-                                    push_strokes(&mut strokes, dec, &dface, dupem, tsize, lo, hi,
-                                                 y0 + top + above + cum[i as usize]);
+                                for k in 0..nd {
+                                    textpass::tp_push_strokes(&mut strokes, &mut decs, k,
+                                        &dface, dupem, tsize, lo, hi,
+                                        y0 + top + above + cum[i as usize]);
                                 }
                             }
                         }
@@ -6660,53 +6619,6 @@ impl Document {
         measured
     }
 
-    /// Every decorating box a text node is inside, innermost first (D904,
-    /// D917); see the Go host's `decorationsOf`.
-    fn decorations_of(&mut self, text: i32) -> Vec<Decorator> {
-        let mut out = Vec::new();
-        let mut e = dom::node_at(&mut self.nodes, text, dom::nf_parent());
-        while e >= 0 {
-            if dom::node_at(&mut self.nodes, e, dom::nf_kind()) == dom::nk_element() {
-                let mut dec = Decorator { lines: 0, colour: 0, thick: -1, style: 0, double: false };
-                let v = self.value(e, "text-decoration-line");
-                for w in v.split_whitespace() {
-                    match w {
-                        "underline" => dec.lines |= DECO_UNDER,
-                        "overline" => dec.lines |= DECO_OVER,
-                        "line-through" => dec.lines |= DECO_THROUGH,
-                        _ => {}
-                    }
-                }
-                if dec.lines != 0 {
-                    if let Some(c) = self.colour_of(e, "text-decoration-color") {
-                        dec.colour = c;
-                    } else if let Some(c) = self.colour_of(e, "color") {
-                        dec.colour = c;
-                    }
-                    let t = self.value(e, "text-decoration-thickness").trim().to_string();
-                    if !t.is_empty() && t != "auto" && t != "from-font" {
-                        self.used();
-                        let v = usedlen::ul_length(&mut self.ut_lens, e,
-                                                   usedlen::ul_text_decoration_thickness());
-                        if v > 0 {
-                            dec.thick = v;
-                        }
-                    }
-                    // AND THE STYLE (D933); see the Go host.
-                    match self.value(e, "text-decoration-style").trim() {
-                        "double" => dec.double = true,
-                        "dotted" => dec.style = dlbuild::dk_dotted(),
-                        "dashed" => dec.style = dlbuild::dk_dashed(),
-                        "wavy" => dec.style = dlbuild::dk_wavy(),
-                        _ => {}
-                    }
-                    out.push(dec);
-                }
-            }
-            e = dom::node_at(&mut self.nodes, e, dom::nf_parent());
-        }
-        out
-    }
 
 
 
@@ -6767,20 +6679,7 @@ impl Document {
 
     /// The `<a href>` a text node is inside (D956); the Go host's `linkOf`.
     fn link_of(&mut self, tel: i32, stop: i32) -> i32 {
-        let mut el = dom::node_at(&mut self.nodes, tel, dom::nf_parent());
-        while el >= 0 {
-            if dom::node_at(&mut self.nodes, el, dom::nf_kind()) != dom::nk_element() {
-                return -1;
-            }
-            if self.tag_name(el) == "a" && !self.attr(el, "href").trim().is_empty() {
-                return el;
-            }
-            if el == stop {
-                return -1;
-            }
-            el = dom::node_at(&mut self.nodes, el, dom::nf_parent());
-        }
-        -1
+        textpass::tp_link_of(&mut self.nodes, &mut self.attrs, &mut self.text, tel, stop)
     }
 
 
@@ -6802,76 +6701,9 @@ impl Document {
 
 
 
-    /// One computed length in LayoutUnits, or 0. The same door a `calc()` goes
-    /// through, because `abs_length` resolves both.
-    fn length_lu(&mut self, text: &str) -> i32 {
-        let mut ctx = self.length_context();
-        self.length_with(&mut ctx, text)
-    }
 
-    /// `length_lu` in a context the caller built (D902).
-    fn length_with(&mut self, ctx: &mut port::Cells, text: &str) -> i32 {
-        let t = text.trim();
-        if t.is_empty() {
-            return 0;
-        }
-        let b = t.as_bytes().to_vec();
-        let mut toks = port::Cells::new();
-        csstokens::css_tokenize(&mut toks, &b);
-        let n = port::cells_len(&mut toks);
-        let mut prog = port::Cells::new();
-        let mut ops = port::Cells::new();
-        let mut stack = port::Cells::new();
-        if cssvalues::abs_length(&mut prog, &mut ops, &mut stack, ctx,
-                                 &b, &mut toks, 0, n) != cssvalues::ev_length() {
-            return 0;
-        }
-        cssvalues::math_value(&mut stack)
-    }
 
-    /// `nome.paint`'s box arena from the box tree -- six cells a box, in tree
-    /// order. Answers how many boxes it wrote.
-    ///
-    /// THE INDEX IS THE BOX TREE'S, and that is why this is one function rather
-    /// than three: `pa_order` answers steps naming a PAINT-ARENA index, and
-    /// `db_page` looks that index up in the placement record and in the colour
-    /// arena, both indexed by BOX. The three agree only because one row goes in
-    /// per box, in box order, and nothing here may skip one.
-    ///
-    /// AND THE PARENT IS DERIVED RATHER THAN READ, because the box tree carries
-    /// none: `bf_first` and `bf_count` address a contiguous run of children, so
-    /// one walk over the runs finds every parent. The root's is -1.
-    pub fn box_parents(&mut self, e: &Engine) -> Vec<i32> {
-        let n = self.box_count(e);
-        let mut parent = vec![-1i32; n.max(0) as usize];
-        for b in 0..n {
-            let kids = self.box_at(e, b, boxtree::bf_count());
-            for k in 0..kids {
-                let kid = self.box_kid(e, b, k);
-                if kid >= 0 && kid < n {
-                    parent[kid as usize] = b;
-                }
-            }
-        }
-        parent
-    }
 
-    /// The element of the nearest ancestor box that has one -- CSS 2.1
-    /// §9.2.1.1: an anonymous box (`bf_el` -1) is not itself styled, so every
-    /// INHERITED property it is asked for reads as the enclosing non-
-    /// anonymous box's computed value, which this walk finds. A box that
-    /// already has an element answers it unchanged.
-    pub fn ancestor_el(&mut self, e: &Engine, parent: &[i32], b: i32) -> i32 {
-        let mut b = b;
-        while b >= 0 {
-            let el = self.box_at(e, b, boxtree::bf_el());
-            if el >= 0 {
-                return el;
-            }
-            b = parent[b as usize];
-        }
-        -1
-    }
 
     /// `nome.paintfill`'s `imgs` arena (SPEC §5.6): each node's `image_of`,
     /// -1 and -1 for none.
@@ -7282,162 +7114,58 @@ impl Document {
     /// the cascade expands the shorthand into them (D869).
     /// `nome.linebox`'s arena, one seven-cell row per box (D896); see the Go
     /// host's `lineMetrics`.
-    fn line_metrics(&mut self, e: &Engine, n: i32, fs: &mut FaceSet,
-                    model: &mut port::Cells) -> port::Cells {
+    fn line_metrics(&mut self, fs: &mut FaceSet, model: &mut port::Cells) -> port::Cells {
         let mut out = port::Cells::new();
-        let have = self.face_count() > 0;
-        // EACH BOX'S CHAIN PARENT (D935); see the Go host.
-        let mut parents = port::Cells::new();
-        {
-            let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
-            para::pa_metric_parents(&mut boxes, &mut kids, &mut self.nodes, &mut parents);
-            self.boxes = Some((boxes, kids, root));
-        }
-        // AND EACH BOX'S ANCESTOR ELEMENT, for a box with none of its own
-        // (found in D1005): `pa_line_boxes` reads row `box` as the STRUT --
-        // "the paragraph box's own metrics", §10.8 -- so an anonymous
-        // block's row must take the enclosing element's, not nought
-        // throughout.
-        let box_parent = self.box_parents(e);
-        for b in 0..n {
-            let mut el = self.box_at(e, b, boxtree::bf_el());
-            if el < 0 {
-                el = self.ancestor_el(e, &box_parent, b);
-            }
-            if el >= 0 && dom::node_at(&mut self.nodes, el, dom::nf_kind()) == dom::nk_text() {
-                el = dom::node_at(&mut self.nodes, el, dom::nf_parent());
-            }
-            // THE BOX'S OWN FACE (D898).
-            let (face, upem) = if have && el >= 0 {
-                let f = self.face_of(fs, el) as usize;
-                let face = self.face_bytes(f);
-                let upem = metrics::units_per_em(&face);
-                (face, upem)
-            } else {
-                (Vec::new(), 0)
-            };
-            let (mut asc, mut desc, mut lh, mut xh) = (0, 0, 0, 0);
-            let (mut align, mut shift) = (linebox::lb_baseline(), 0);
-            if el >= 0 && have && upem > 0 {
-                let size = self.font_size_of(el);
-                if size > 0 {
-                    asc = lu::lu_scale(metrics::hhea_ascender(&face), size, upem);
-                    desc = lu::lu_scale(-metrics::hhea_descender(&face), size, upem);
-                    // THE X-HEIGHT `middle` centres on (D900), or half an em.
-                    xh = size / 2;
-                    let x = metrics::x_height(&face);
-                    if x > 0 {
-                        xh = lu::lu_scale(x, size, upem);
-                    }
-                }
-                self.used();
-                lh = usedlen::ul_used_line_height(&self.ut_text, &mut self.ut_rows,
-                    &mut self.ut_lens, &mut self.ut_sizes, el, self.cfg.root_font_size);
-                if lh <= 0 {
-                    lh = asc + desc;
-                }
-                align = usedlen::ul_align(&self.ut_text, &mut self.ut_rows,
-                                          &mut self.ut_lens, el);
-                shift = usedlen::ul_align_shift(&self.ut_text, &mut self.ut_rows,
-                                                &mut self.ut_lens, el, size, lh);
-                // AND THE FONT'S OWN SCRIPT OFFSETS (D934).
-                if align == linebox::lb_sub() {
-                    shift = linebox::lb_script_shift_font(align, size,
-                        metrics::subscript_y_offset(&face), upem);
-                } else if align == linebox::lb_super() {
-                    shift = linebox::lb_script_shift_font(align, size,
-                        metrics::superscript_y_offset(&face), upem);
-                }
-            }
-            // AN ATOMIC INLINE WITH A SIZE IS ITS MARGIN BOX (D927); see the Go
-            // host's `lineMetrics`.
-            if el >= 0 {
-                let (mut boxes, kids, root) = self.boxes.take().unwrap();
-                let atomic = para::pa_atomic_box(&mut boxes, b);
-                self.boxes = Some((boxes, kids, root));
-                // NOT A FLOAT'S (P3.13 inline floats S3): its placeholder
-                // sits on the line with no advance and must not make it a
-                // picture's height tall, so its row keeps its font's -- the
-                // strut of its own lines.
-                if atomic == 1 && blocklayout::bm_at(model, b, blocklayout::bm_float()) == 0
-                    && self.image_of(el).2
-                {
-                    let bs = blocklayout::bm_at(model, b, blocklayout::bm_block_size());
-                    if sizing::sz_is_auto(bs) == 0 {
-                        let hgt = bs
-                            + blocklayout::bm_at(model, b, blocklayout::bm_edges_block_start())
-                            + blocklayout::bm_at(model, b, blocklayout::bm_edges_block_end())
-                            + blocklayout::bm_at(model, b, blocklayout::bm_margin_block_start())
-                            + blocklayout::bm_at(model, b, blocklayout::bm_margin_block_end());
-                        asc = linebox::lb_atomic_ascent(hgt, 0, 0, 1);
-                        desc = linebox::lb_atomic_descent(hgt, 0, 0, 1);
-                        lh = hgt;
-                    }
-                }
-            }
-            // THE PARENT IS THE STRUT; the Go host's comment has the rest.
-            let mp = para::pa_metric_parent(&mut parents, b);
-            for v in [asc, desc, lh, align, shift, mp, xh] {
-                port::cells_push(&mut out, v);
-            }
-        }
+        let mut imgs = self.image_table();
+        self.used();
+        let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
+        let fb: Vec<&[u8]> = self.faces.iter().map(|f| &f.sfnt[..]).collect();
+        textfaces::tf_line_metrics(&mut boxes, &mut kids, &mut self.nodes, &self.ut_text,
+            &mut self.ut_rows, &mut self.ut_sizes, &mut self.ut_lens, &mut imgs, &fb,
+            &mut fs.ff, &mut fs.fnm, &mut fs.ftx, &mut fs.memo, model,
+            self.cfg.root_font_size, &mut out);
+        self.boxes = Some((boxes, kids, root));
         out
     }
 
     /// The document's faces as `fp-describe` rows (D898).
     fn face_set(&mut self) -> FaceSet {
         let mut fs = FaceSet {
-            faces: port::Cells::new(),
-            names: port::Cells::new(),
-            text: port::Cells::new(),
-            memo: HashMap::new(),
-            weights: HashMap::new(),
-            drawing: HashMap::new(),
-            ranges: Vec::new(),
+            ff: port::Cells::new(),
+            fnm: port::Cells::new(),
+            ftx: port::Cells::new(),
+            cover: port::Cells::new(),
+            ranges: port::Cells::new(),
+            memo: port::Cells::new(),
         };
-        for f in &self.faces {
-            let b = f.descr.as_bytes().to_vec();
-            let mut toks = port::Cells::new();
-            csstokens::css_tokenize(&mut toks, &b);
-            fontpick::fp_describe(&b, &mut toks, &mut fs.faces, &mut fs.names,
-                                  &mut fs.text, &mut port::Cells::new(),
-                                  &mut port::Cells::new());
-            let mut r = port::Cells::new();
-            fontpick::fp_range_of(&b, &mut toks, &mut r);
-            fs.ranges.push(r);
-        }
+        let (fdesc, mut fspan) = self.face_table();
+        let fb: Vec<&[u8]> = self.faces.iter().map(|f| &f.sfnt[..]).collect();
+        let nodes = dom::node_count(&mut self.nodes);
+        textfaces::tf_face_set(&fb, &fdesc, &mut fspan, nodes, &mut fs.ff, &mut fs.fnm,
+            &mut fs.ftx, &mut fs.cover, &mut fs.ranges, &mut fs.memo);
         fs
+    }
+
+    /// SPEC §5.6's face table (D1054): every face's descriptor text
+    /// concatenated, and a start and a length a face into it; the sfnts
+    /// are `self.faces`' own, borrowed where a call wants them.
+    fn face_table(&mut self) -> (Vec<u8>, port::Cells) {
+        let mut fdesc = Vec::new();
+        let mut fspan = port::Cells::new();
+        for f in &self.faces {
+            port::cells_push(&mut fspan, fdesc.len() as i32);
+            port::cells_push(&mut fspan, f.descr.len() as i32);
+            fdesc.extend_from_slice(f.descr.as_bytes());
+        }
+        (fdesc, fspan)
     }
 
     /// The face an element's text is drawn in (D898); see the Go host's
     /// `faceOf`.
     fn face_of(&mut self, fs: &mut FaceSet, el: i32) -> i32 {
-        if let Some(f) = fs.memo.get(&el) {
-            return *f;
-        }
-        let text = format!("{};{};{};{}", self.value(el, "font-family"),
-                           self.value(el, "font-weight"),
-                           self.value(el, "font-style"),
-                           self.value(el, "font-stretch"));
-        let b = text.as_bytes().to_vec();
-        let mut toks = port::Cells::new();
-        csstokens::css_tokenize(&mut toks, &b);
-        let parent = dom::node_at(&mut self.nodes, el, dom::nf_parent());
-        let inherited = self.weight_of(fs, parent);
-        let mut f = fontpick::fp_choose(&b, &mut toks, &mut fs.faces,
-                                        &mut fs.names, &mut fs.text,
-                                        &mut port::Cells::new(),
-                                        &mut port::Cells::new(), 0, inherited,
-                                        &mut port::Cells::new(),
-                                        &mut port::Cells::new(),
-                                        &mut port::Cells::new(),
-                                        &mut port::Cells::new(),
-                                        &mut port::Cells::new());
-        if f < 0 {
-            f = 0;
-        }
-        fs.memo.insert(el, f);
-        f
+        self.used();
+        textfaces::tf_face_of(&self.ut_text, &mut self.ut_rows, &mut self.nodes,
+            &mut fs.ff, &mut fs.fnm, &mut fs.ftx, &mut fs.memo, el)
     }
 
     /// An element's COMPUTED `font-size` in LayoutUnits (D901), which
@@ -7449,68 +7177,20 @@ impl Document {
 
     /// Whether face `j` can draw `cp` (D916); see the Go host's `covers`.
     fn covers(&mut self, fs: &mut FaceSet, j: i32, cp: i32) -> bool {
-        if j < 0 || j as usize >= fs.ranges.len() {
-            return false;
-        }
-        let fb = self.face_bytes(j as usize);
-        if cmap::glyph_for(&fb, cp) <= 0 {
-            return false;
-        }
-        let r = &mut fs.ranges[j as usize];
-        urange::ur_count(r) == 0 || urange::ur_covers(r, cp) == 1
+        let fb: Vec<&[u8]> = self.faces.iter().map(|f| &f.sfnt[..]).collect();
+        textfaces::tf_covers(&fb, &mut fs.cover, &mut fs.ranges, j, cp) == 1
     }
 
     /// The face that draws `cp` for `el` when its own cannot (D915); see the
     /// Go host's `faceDrawing`.
     fn face_drawing(&mut self, fs: &mut FaceSet, el: i32, cp: i32) -> i32 {
-        if let Some(f) = fs.drawing.get(&(el, cp)) {
-            return *f;
-        }
-        let mut has = port::Cells::new();
-        for j in 0..self.face_count() {
-            let v = if self.covers(fs, j as i32, cp) { 1 } else { 0 };
-            port::cells_push(&mut has, v);
-        }
-        let text = format!("{};{};{};{}", self.value(el, "font-family"),
-                           self.value(el, "font-weight"),
-                           self.value(el, "font-style"),
-                           self.value(el, "font-stretch"));
-        let b = text.as_bytes().to_vec();
-        let mut toks = port::Cells::new();
-        csstokens::css_tokenize(&mut toks, &b);
-        let parent = dom::node_at(&mut self.nodes, el, dom::nf_parent());
-        let inherited = self.weight_of(fs, parent);
-        let f = fontpick::fp_choose_drawing(&b, &mut toks, &mut fs.faces, &mut fs.names,
-                                            &mut fs.text, &mut has, cp, inherited,
-                                            &mut port::Cells::new(), &mut port::Cells::new(),
-                                            &mut port::Cells::new(), &mut port::Cells::new(),
-                                            &mut port::Cells::new(), &mut port::Cells::new(),
-                                            &mut port::Cells::new());
-        fs.drawing.insert((el, cp), f);
-        f
+        self.used();
+        let fb: Vec<&[u8]> = self.faces.iter().map(|f| &f.sfnt[..]).collect();
+        textfaces::tf_face_drawing(&self.ut_text, &mut self.ut_rows, &mut self.nodes, &fb,
+            &mut fs.ff, &mut fs.fnm, &mut fs.ftx, &mut fs.cover, &mut fs.ranges,
+            &mut fs.memo, el, cp)
     }
 
-    /// An element's computed `font-weight` as a number (D898); see the Go
-    /// host's `weightOf`.
-    fn weight_of(&mut self, fs: &mut FaceSet, el: i32) -> i32 {
-        if el < 0 || dom::node_at(&mut self.nodes, el, dom::nf_kind()) != dom::nk_element() {
-            return 400 * fontmatch::fm_one();
-        }
-        if let Some(w) = fs.weights.get(&el) {
-            return *w;
-        }
-        let b = self.value(el, "font-weight").as_bytes().to_vec();
-        let mut toks = port::Cells::new();
-        csstokens::css_tokenize(&mut toks, &b);
-        let parent = dom::node_at(&mut self.nodes, el, dom::nf_parent());
-        let inherited = self.weight_of(fs, parent);
-        let n = port::cells_len(&toks);
-        let w = fontpick::fp_computed_weight(&b, &mut toks, 0, n, inherited,
-                                             &mut port::Cells::new(),
-                                             &mut port::Cells::new());
-        fs.weights.insert(el, w);
-        w
-    }
 
     /// `hyphens` as `nome.lines`' mode; `manual` is the initial value (D894).
     fn hyphens_mode(&mut self, el: i32) -> i32 {
@@ -8355,84 +8035,6 @@ fn image_head(im: &Image) -> port::Cells {
         port::cells_push(&mut c, *by as i32);
     }
     c
-}
-
-/// The three `text-decoration-line` values that draw, as bits (D904).
-const DECO_UNDER: i32 = 1;
-const DECO_OVER: i32 = 2;
-const DECO_THROUGH: i32 = 4;
-
-/// One decorating box's lines (D917); see the Go host's `decorator`.
-struct Decorator {
-    lines: i32,
-    colour: i32,
-    thick: i32,
-    style: i32,
-    double: bool,
-}
-
-/// One decorator's strokes on one line (D904, D917); see the Go host's
-/// `pushStrokes`.
-fn push_strokes(strokes: &mut port::Cells, dec: &Decorator, face: &[u8], upem: i32,
-                size: i32, lo: i32, hi: i32, y: i32) {
-    if upem <= 0 || hi <= lo {
-        return;
-    }
-    let mut th = dec.thick;
-    if th <= 0 {
-        th = lu::lu_scale(metrics::underline_thickness(face), size, upem);
-    }
-    if th <= 0 {
-        th = size / 16;
-    }
-    if th <= 0 {
-        th = 1;
-    }
-    let mut xh = size / 2;
-    let x = metrics::x_height(face);
-    if x > 0 {
-        xh = lu::lu_scale(x, size, upem);
-    }
-    let mut push = |kind: i32, top: i32, th: i32| {
-        for v in [kind, lo, top, hi - lo, th, dec.colour, dec.style] {
-            port::cells_push(strokes, v);
-        }
-    };
-    if dec.lines & DECO_UNDER != 0 {
-        let top = y + lu::lu_scale(-metrics::underline_position(face), size, upem);
-        push(dlbuild::dk_beneath(), top, th);
-        if dec.double {
-            push(dlbuild::dk_beneath(), top + 2 * th, th);
-        }
-    }
-    if dec.lines & DECO_OVER != 0 {
-        let top = y - lu::lu_scale(metrics::hhea_ascender(face), size, upem);
-        push(dlbuild::dk_beneath(), top, th);
-        if dec.double {
-            push(dlbuild::dk_beneath(), top - 2 * th, th);
-        }
-    }
-    if dec.lines & DECO_THROUGH != 0 {
-        // THE FONT'S OWN STRIKEOUT (D933), where it has one.
-        let mut sth = th;
-        let mut top = y - xh / 2 - th / 2;
-        let p = metrics::strikeout_position(face);
-        if p > 0 {
-            if dec.thick <= 0 {
-                let sz = lu::lu_scale(metrics::strikeout_size(face), size, upem);
-                if sz > 0 {
-                    sth = sz;
-                }
-            }
-            top = y - lu::lu_scale(p, size, upem);
-        }
-        if dec.double {
-            push(dlbuild::dk_through(), top - sth, sth);
-            push(dlbuild::dk_through(), top + sth, sth);
-        } else {
-            push(dlbuild::dk_through(), top, sth);
-        }
-    }
 }
 
 fn face_head(f: &Face) -> port::Cells {

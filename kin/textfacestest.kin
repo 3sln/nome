@@ -1,0 +1,164 @@
+;; Laws for `nome.textfaces` (track HK.3): the box parents, an element's font
+;; tokens, its computed weight down a `bolder` chain, and the face it gets --
+;; over a hand-built node arena, computed-text table and face rows, since a
+;; law has no sfnt to hand the face table (the render corpus has those).
+(ns nome.textfacestest
+  (:require [nome.lang :refer [I32 Cells Blob]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-at cells-push cells-set cells-len]]
+            [nome.usedtext :refer [ut-slot-count ut-stride us-font-family
+                                   us-font-weight us-font-style]]
+            [nome.dom :refer [node-stride nk-element nk-text]]
+            [nome.boxtree :refer [box-stride]]
+            [nome.csstokens :refer [css-tokenize ct-semicolon ct-ident]]
+            [nome.fontpick :refer [fp-describe]]
+            [nome.fontmatch :refer [fm-one]]
+            [nome.textfaces :refer [tf-box-parents tf-ancestor-el
+                                    tf-font-tokens tf-weight-of tf-face-of
+                                    tf-memo-init]]
+            [kin.lang :refer [defn return let set while if do comment + - *
+                              < ==]]))
+
+(defn ^I32 node [^:mut ^Cells nodes ^I32 kind ^I32 parent]
+  (let [^:mut ^I32 f 0]
+    (while (< f (node-stride))
+      (do (if (== f 0)
+            (cells-push nodes kind)
+            (if (== f 3)
+              (cells-push nodes parent)
+              (cells-push nodes -1)))
+          (set f (+ f 1)))))
+  (return 0))
+
+(defn ^I32 blank [^:mut ^Cells rows ^I32 n]
+  (let [^:mut ^I32 i 0]
+    (while (< i (* n (ut-slot-count)))
+      (do (cells-push rows 0)
+          (cells-push rows 0)
+          (cells-push rows -1)
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 put [^:mut ^Cells rows ^I32 el ^I32 slot ^I32 at ^I32 n]
+  (let [^I32 i (* (+ (* el (ut-slot-count)) slot) (ut-stride))]
+    (cells-set rows i at)
+    (cells-set rows (+ i 1) n))
+  (return 0))
+
+(defn ^I32 bx [^:mut ^Cells boxes ^I32 el ^I32 first ^I32 count]
+  (comment "One box: its element, and its children's run in the kid arena.")
+  (let [^:mut ^I32 f 0]
+    (while (< f (box-stride))
+      (do (if (== f 0)
+            (cells-push boxes el)
+            (if (== f 4)
+              (cells-push boxes first)
+              (if (== f 5)
+                (cells-push boxes count)
+                (cells-push boxes 0))))
+          (set f (+ f 1)))))
+  (return 0))
+
+;; Box 0 (element 0) holds boxes 1 and 2; box 1 is anonymous and holds the
+;; anonymous box 3; box 2 is element 2's.
+(deftest test-box-parents-and-the-enclosing-element
+  (let [^Cells boxes (new-cells)
+        ^Cells kids (new-cells)
+        ^Cells up (new-cells)]
+    (bx boxes 0 0 2)
+    (bx boxes -1 2 1)
+    (bx boxes 2 0 0)
+    (bx boxes -1 0 0)
+    (cells-push kids 1) (cells-push kids 2) (cells-push kids 3)
+    (assert-eq (tf-box-parents boxes kids up) 4 "four boxes")
+    (assert-eq (cells-at up 0) -1 "the root has no parent")
+    (assert-eq (cells-at up 1) 0 "box 1's is box 0")
+    (assert-eq (cells-at up 2) 0 "and box 2's")
+    (assert-eq (cells-at up 3) 1 "box 3's is the anonymous box 1")
+    (assert-eq (tf-ancestor-el boxes up 3) 0
+               "two anonymous boxes up, element 0 answers")
+    (assert-eq (tf-ancestor-el boxes up 2) 2 "a box with an element is its own")))
+
+;; "A, Bbolditalic": the family `A, B` at 0, the weight `bold` at 4, the
+;; style `italic` at 8, and no stretch.
+(deftest test-font-tokens-are-one-list-with-semicolons
+  (let [^Blob txt (text-blob "A, Bbolditalic")
+        ^Cells rows (new-cells)
+        ^Cells toks (new-cells)]
+    (blank rows 1)
+    (put rows 0 (us-font-family) 0 4)
+    (put rows 0 (us-font-weight) 4 4)
+    (put rows 0 (us-font-style) 8 6)
+    (assert-eq (tf-font-tokens txt rows 0 toks) 27
+               "nine tokens: four of the family, three semicolons, two words")
+    (assert-eq (cells-at toks 12) (ct-semicolon) "the family ends at a semicolon")
+    (assert-eq (cells-at toks 15) (ct-ident) "the weight follows it")
+    (assert-eq (cells-at toks 16) 4 "at its own offset in the table")
+    (assert-eq (cells-at toks 24) (ct-semicolon)
+               "and the empty stretch still has its separator")))
+
+;; "300bolder": node 0 `300`, 1 under it `bolder`, 2 under 1 `bolder`, 3 a
+;; text node under 2.
+(deftest test-weight-walks-the-bolder-chain
+  (let [^Blob txt (text-blob "300bolder")
+        ^Cells nodes (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells memo (new-cells)]
+    (node nodes (nk-element) -1)
+    (node nodes (nk-element) 0)
+    (node nodes (nk-element) 1)
+    (node nodes (nk-text) 2)
+    (blank rows 4)
+    (put rows 0 (us-font-weight) 0 3)
+    (put rows 1 (us-font-weight) 3 6)
+    (put rows 2 (us-font-weight) 3 6)
+    (tf-memo-init memo 4 0)
+    (assert-eq (tf-weight-of txt rows nodes memo 2) (* 700 (fm-one))
+               "bolder of bolder of 300 is 700")
+    (assert-eq (tf-weight-of txt rows nodes memo 1) (* 400 (fm-one))
+               "bolder of 300 is 400")
+    (assert-eq (tf-weight-of txt rows nodes memo 0) (* 300 (fm-one))
+               "300 is itself")
+    (assert-eq (tf-weight-of txt rows nodes memo 3) (* 400 (fm-one))
+               "a text node is the initial 400")))
+
+;; Two faces of one family `A`, at 400 and at 700. "Aboldnope, A": `A` at 0,
+;; `bold` at 1, `nope, A` at 5 and `nope` alone at 5.
+(deftest test-face-of-by-family-and-weight
+  (let [^Blob txt (text-blob "Aboldnope, A")
+        ^Blob d0 (text-blob "A;400;normal;normal")
+        ^Blob d1 (text-blob "A;700;normal;normal")
+        ^Cells toks (new-cells)
+        ^Cells toks1 (new-cells)
+        ^Cells ff (new-cells)
+        ^Cells fnm (new-cells)
+        ^Cells ftx (new-cells)
+        ^Cells nodes (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells memo (new-cells)]
+    (css-tokenize toks d0)
+    (fp-describe d0 toks ff fnm ftx (new-cells) (new-cells))
+    (css-tokenize toks1 d1)
+    (fp-describe d1 toks1 ff fnm ftx (new-cells) (new-cells))
+    (node nodes (nk-element) -1)
+    (node nodes (nk-element) -1)
+    (node nodes (nk-element) -1)
+    (node nodes (nk-element) -1)
+    (blank rows 4)
+    (put rows 0 (us-font-family) 0 1)
+    (put rows 0 (us-font-weight) 1 4)
+    (put rows 1 (us-font-family) 0 1)
+    (put rows 2 (us-font-family) 5 4)
+    (put rows 3 (us-font-family) 5 7)
+    (put rows 3 (us-font-weight) 1 4)
+    (tf-memo-init memo 4 2)
+    (assert-eq (tf-face-of txt rows nodes ff fnm ftx memo 0) 1
+               "A at bold is the 700 face")
+    (assert-eq (tf-face-of txt rows nodes ff fnm ftx memo 1) 0
+               "A at the initial weight is the 400 one")
+    (assert-eq (tf-face-of txt rows nodes ff fnm ftx memo 2) 0
+               "a family nobody declared is face nought")
+    (assert-eq (tf-face-of txt rows nodes ff fnm ftx memo 3) 1
+               "the list falls through to A")
+    (assert-eq (tf-face-of txt rows nodes ff fnm ftx memo 0) 1
+               "and asking again answers the same")))

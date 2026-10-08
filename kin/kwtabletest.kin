@@ -29,7 +29,8 @@
                                   kwt-column-fill kwt-layout-word
                                   kwt-justify kwt-grid-flow kwt-box-sizing
                                   kwt-overflow kwt-clear kwt-display-word
-                                  kwt-replaced-attr]]
+                                  kwt-replaced-attr kwt-decoration-line
+                                  kwt-decoration-style kwt-link-attr]]
             [kin.lang :refer [defn return let set while if do comment + <]]))
 
 (deftest test-each-table-is-the-one-its-name-says
@@ -146,7 +147,19 @@
   (assert-eq (kw-index (text-blob "bottom") 0 6 (kwt-display-word)) 2
              "display-word ends at bottom")
   (assert-eq (kw-index (text-blob "img") 0 3 (kwt-replaced-attr)) 2
-             "replaced-attr ends at img"))
+             "replaced-attr ends at img")
+  (assert-eq (kw-index (text-blob "underline") 0 9 (kwt-decoration-line)) 0
+             "decoration-line starts at underline")
+  (assert-eq (kw-index (text-blob "line-through") 0 12 (kwt-decoration-line))
+             2 "and ends at line-through")
+  (assert-eq (kw-index (text-blob "double") 0 6 (kwt-decoration-style)) 1
+             "decoration-style has double second")
+  (assert-eq (kw-index (text-blob "wavy") 0 4 (kwt-decoration-style)) 4
+             "and ends at wavy")
+  (assert-eq (kw-index (text-blob "a") 0 1 (kwt-link-attr)) 0
+             "link-attr starts at a")
+  (assert-eq (kw-index (text-blob "href") 0 4 (kwt-link-attr)) 1
+             "and ends at href"))
 
 (deftest test-the-layout-says-its-own-counts
   (assert-eq (kw-count (kwt-text-align)) 6 "text-align has six words")

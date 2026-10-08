@@ -966,55 +966,12 @@ public final class Document {
     // An inline-block laid out once everything inside it has its lines, and its
     // margin box and baseline written into its metrics row (D944); the Go host's
     // `inlineBlockMetrics` has the rest.
-    private void inlineBlockMetrics(int b, nome.Port.Cells facts, nome.Port.Cells model,
-            nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells intr,
-            nome.Port.Cells lmetrics, nome.Port.Cells lastBase) {
-        if (nome.Round.rdIsInlineBlock(boxes, model, b) != 1) {
-            return;
-        }
-        // AND NOT A FLOAT (P3.13 inline floats S3): it is laid out by its
-        // paragraph's `bl-inline-floats`, beside the line and not on it, so
-        // its height is no line's business and its row keeps its font's.
-        if (nome.Para.paFloatBox(facts, model, b) == 1) {
-            return;
-        }
-        int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
-        int mode = nome.Wm.wmHorizontalTb(), dir = nome.Wm.wmLtr();
-        if (el >= 0) {
-            mode = wmOfEl.containsKey(el) ? wmOfEl.get(el) : 0;
-            dir = dirOfEl.containsKey(el) ? dirOfEl.get(el) : 0;
-        }
-        nome.Port.Cells frags = nome.Port.newCells();
-        nome.Port.Cells links = nome.Port.newCells();
-        int f = nome.Round.rdIbLayout(frags, links, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), boxes, boxKids,
-            facts, model, nome.Port.newCells(), nome.Port.newCells(), lines, intr, heights, b, mode, dir);
-        if (f < 0) {
-            return;
-        }
-        int mt = nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmMarginBlockStart());
-        int hgt = nome.Fragment.frAt(frags, f, nome.Fragment.ffBlockSize()) + mt
-            + nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmMarginBlockEnd());
-        int bse = nome.Round.rdLastBaseline(frags, links, model, lastBase, f);
-        int has = 1;
-        if (bse < 0) {
-            bse = 0;
-            has = 0;
-        } else {
-            bse += mt;
-        }
-        int visible = 1;
-        if (el >= 0) {
-            for (String axis : new String[] {"overflow-x", "overflow-y"}) {
-                String o = value(el, axis).trim();
-                if (!(o.isEmpty()) && !o.equals("visible")) {
-                    visible = 0;
-                }
-            }
-        }
-        int at = b * nome.Linebox.lbStride();
-        nome.Port.cellsSet(lmetrics, at, nome.Linebox.lbAtomicAscent(hgt, bse, has, visible));
-        nome.Port.cellsSet(lmetrics, at + 1, nome.Linebox.lbAtomicDescent(hgt, bse, has, visible));
-        nome.Port.cellsSet(lmetrics, at + 2, hgt);
+    private void inlineBlockMetrics(int b, nome.Port.Cells wmd, nome.Port.Cells facts,
+            nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights,
+            nome.Port.Cells intr, nome.Port.Cells lmetrics, nome.Port.Cells lastBase) {
+        used();
+        nome.Textpass.tpInlineBlockMetrics(boxes, boxKids, utText, utRows, wmd, facts,
+            model, lines, heights, intr, lmetrics, lastBase, b);
     }
 
     public int textPass(nome.Engine e, nome.Port.Cells facts,
@@ -1062,7 +1019,7 @@ public final class Document {
         // THE LINE-BOX METRICS, one `nome.linebox` row per box (D896); the Go
         // host's `lineMetrics` has the rest.
         FaceSet fset = faceSet();
-        nome.Port.Cells lmetrics = lineMetrics(e, n, fset, model);
+        nome.Port.Cells lmetrics = lineMetrics(fset, model);
         nome.Port.Cells lbs = nome.Port.newCells();
         // THE ARENA IS WIDENED FOR EVERY BOX FIRST, and FROM THE LAST BOX TO THE
         // FIRST (D944); the Go host's comments have the rest.
@@ -1075,7 +1032,10 @@ public final class Document {
         // A BOX WITH NO ELEMENT IS ANONYMOUS (CSS 2.1 §9.2.1.1): the nearest
         // ancestor box's element is what every inherited property below is
         // asked of instead; `parent` is the same walk `paintBoxes` makes.
-        int[] parent = boxParents(e);
+        nome.Port.Cells parent = nome.Port.newCells();
+        nome.Textfaces.tfBoxParents(boxes, boxKids, parent);
+        // THE WRITING-MODE TABLE, once: every inline-block below asks it.
+        nome.Port.Cells wmd = wmTable();
         // AND EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), two
         // cells a box, with every box's parent; see the Go host's `TextPass`.
         nome.Port.Cells bparents = nome.Port.newCells(), ubidi = nome.Port.newCells();
@@ -1094,8 +1054,8 @@ public final class Document {
         }
         for (int b = n - 1; b >= -1; b--) {
             if (b + 1 < n) {
-                inlineBlockMetrics(b + 1, facts, model, lines, heights, intr, lmetrics,
-                    lastBase);
+                inlineBlockMetrics(b + 1, wmd, facts, model, lines, heights, intr,
+                    lmetrics, lastBase);
             }
             if (b < 0) {
                 break;
@@ -1115,7 +1075,7 @@ public final class Document {
                 // to ask; a NON-inherited one (background, padding, border)
                 // is never reached through `el` and stays at its initial
                 // value.
-                el = ancestorEl(e, parent, b);
+                el = nome.Textfaces.tfAncestorEl(boxes, parent, b);
                 if (el < 0) {
                     continue;
                 }
@@ -1597,7 +1557,9 @@ public final class Document {
                         if (v > 0) tsize = v;
                     }
                     // AND ITS DECORATIONS (D904); the Go host has the rest.
-                    java.util.List<int[]> decs = decorationsOf(tel);
+                    nome.Port.Cells decs = nome.Port.newCells();
+                    used();
+                    int nd = nome.Textpass.tpDecorations(utText, utRows, nodes, utLens, tel, decs);
                     int dfi = boxFace.getOrDefault(tb, 0);
                     byte[] dface = faceBytes(dfi);
                     int dupem = Integer.parseInt(faceAt(dfi)[1]);
@@ -1636,14 +1598,15 @@ public final class Document {
                             }
                         }
                         // AND A DECORATION'S STROKE, the same reason.
-                        if (!decs.isEmpty()) {
+                        if (nd > 0) {
                             int np = nome.Para.paRunPiecesV(cps, buf, out, owner, tb, i, lx,
                                 stretch, vis[i], ext);
                             for (int pi = 0; pi < np; pi++) {
                                 int lo = nome.Port.cellsAt(ext, pi * 2),
                                     hi = nome.Port.cellsAt(ext, pi * 2 + 1);
-                                for (int[] dec : decs) {
-                                    pushStrokes(strokes, dec, dface, dupem, tsize, lo, hi, ly);
+                                for (int di = 0; di < nd; di++) {
+                                    nome.Textpass.tpPushStrokes(strokes, decs, di, dface, dupem,
+                                        tsize, lo, hi, ly);
                                 }
                             }
                         }
@@ -1692,114 +1655,10 @@ public final class Document {
         return measured;
     }
 
-    /** The three `text-decoration-line` values that draw, as bits (D904). */
-    private static final int DECO_UNDER = 1, DECO_OVER = 2, DECO_THROUGH = 4;
 
-    /**
-     * Every decorating box a text node is inside, innermost first, as
-     * {lines, colour, thickness or -1, double} (D904, D917); see the Go host's
-     * `decorationsOf`.
-     */
-    private java.util.List<int[]> decorationsOf(int text) {
-        java.util.List<int[]> out = new java.util.ArrayList<>();
-        for (int el = nome.Dom.nodeAt(nodes, text, nome.Dom.nfParent()); el >= 0;
-             el = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent())) {
-            if (nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) != nome.Dom.nkElement()) continue;
-            int lines = 0;
-            String lv = value(el, "text-decoration-line").trim();
-            if (!lv.isEmpty()) {
-                for (String w : lv.split("\\s+")) {
-                    if (w.equals("underline")) lines |= DECO_UNDER;
-                    if (w.equals("overline")) lines |= DECO_OVER;
-                    if (w.equals("line-through")) lines |= DECO_THROUGH;
-                }
-            }
-            if (lines == 0) continue;
-            int colour = 0;
-            long c = colourOf(el, "text-decoration-color");
-            if (c == NO_COLOUR) c = colourOf(el, "color");
-            if (c != NO_COLOUR) colour = (int) c;
-            int thick = -1;
-            String t = value(el, "text-decoration-thickness").trim();
-            if (!t.isEmpty() && !t.equals("auto") && !t.equals("from-font")) {
-                used();
-                int v = nome.Usedlen.ulLength(utLens, el,
-                    nome.Usedlen.ulTextDecorationThickness());
-                if (v > 0) thick = v;
-            }
-            // AND THE STYLE (D933); see the Go host.
-            String st = value(el, "text-decoration-style").trim();
-            int dbl = st.equals("double") ? 1 : 0;
-            int style = 0;
-            if (st.equals("dotted")) style = nome.Dlbuild.dkDotted();
-            if (st.equals("dashed")) style = nome.Dlbuild.dkDashed();
-            if (st.equals("wavy")) style = nome.Dlbuild.dkWavy();
-            out.add(new int[] {lines, colour, thick, dbl, style});
-        }
-        return out;
-    }
 
-    /** One decorator's strokes on one line (D904, D917); see the Go host's `pushStrokes`. */
-    private static void pushStrokes(nome.Port.Cells strokes, int[] dec, byte[] face, int upem,
-                                    int size, int lo, int hi, int y) {
-        if (upem <= 0 || hi <= lo) return;
-        int th = dec[2];
-        if (th <= 0) th = nome.Lu.luScale(nome.Metrics.underlineThickness(face), size, upem);
-        if (th <= 0) th = size / 16;
-        if (th <= 0) th = 1;
-        int xh = size / 2;
-        int x = nome.Metrics.xHeight(face);
-        if (x > 0) xh = nome.Lu.luScale(x, size, upem);
-        boolean dbl = dec[3] == 1;
-        if ((dec[0] & DECO_UNDER) != 0) {
-            int top = y + nome.Lu.luScale(-nome.Metrics.underlinePosition(face), size, upem);
-            pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th, top, dec[1], dec[4]);
-            if (dbl) pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th, top + 2 * th, dec[1], dec[4]);
-        }
-        if ((dec[0] & DECO_OVER) != 0) {
-            int top = y - nome.Lu.luScale(nome.Metrics.hheaAscender(face), size, upem);
-            pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th, top, dec[1], dec[4]);
-            if (dbl) pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th, top - 2 * th, dec[1], dec[4]);
-        }
-        if ((dec[0] & DECO_THROUGH) != 0) {
-            // THE FONT'S OWN STRIKEOUT (D933), where it has one.
-            int sth = th;
-            int top = y - xh / 2 - th / 2;
-            int sp = nome.Metrics.strikeoutPosition(face);
-            if (sp > 0) {
-                if (dec[2] <= 0) {
-                    int sz = nome.Lu.luScale(nome.Metrics.strikeoutSize(face), size, upem);
-                    if (sz > 0) sth = sz;
-                }
-                top = y - nome.Lu.luScale(sp, size, upem);
-            }
-            if (dbl) {
-                pushStroke(strokes, nome.Dlbuild.dkThrough(), lo, hi, sth, top - sth, dec[1], dec[4]);
-                pushStroke(strokes, nome.Dlbuild.dkThrough(), lo, hi, sth, top + sth, dec[1], dec[4]);
-            } else {
-                pushStroke(strokes, nome.Dlbuild.dkThrough(), lo, hi, sth, top, dec[1], dec[4]);
-            }
-        }
-    }
 
-    private static void pushStroke(nome.Port.Cells strokes, int kind, int lo, int hi, int th,
-                                   int top, int colour, int style) {
-        for (int v : new int[] {kind, lo, top, hi - lo, th, colour, style}) nome.Port.cellsPush(strokes, v);
-    }
 
-    /**
-     * The one text box among a box's descendants, or -1 for none or more than one.
-     *
-     * A DESCENDANT AND NOT A CHILD, because an inline box is transparent to a
-     * line. AND MORE THAN ONE IS -1 RATHER THAN THE FIRST: the runs cover the
-     * whole paragraph, so filing them under one of several text boxes would draw
-     * the paragraph once per box.
-     */
-    private int firstTextBox(int box) {
-        // `pa-first-text` (D861): the paragraph's runs go under its FIRST text
-        // box, so a paragraph of several draws once rather than not at all.
-        return nome.Para.paFirstText(boxes, boxKids, nodes, box);
-    }
 
 
 
@@ -1854,20 +1713,7 @@ public final class Document {
 
     // The `<a href>` a text node is inside (D956); the Go host's `linkOf`.
     private int linkOf(int tel, int stop) {
-        for (int el = nome.Dom.nodeAt(nodes, tel, nome.Dom.nfParent()); el >= 0;
-                el = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent())) {
-            if (nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) != nome.Dom.nkElement()) {
-                return -1;
-            }
-            String href = attr(el, "href").trim();
-            if (tagName(el).equals("a") && !(href.isEmpty())) {
-                return el;
-            }
-            if (el == stop) {
-                return -1;
-            }
-        }
-        return -1;
+        return nome.Textpass.tpLinkOf(nodes, attrs, text, tel, stop);
     }
 
 
@@ -1899,28 +1745,7 @@ public final class Document {
 
 
 
-    private int lengthLu(String text) {
-        return lengthWith(lengthContext(), text);
-    }
 
-    /** `lengthLu` in a context the caller built (D902). */
-    private int lengthWith(nome.Port.Cells ctx, String text) {
-        String t = text.trim();
-        if (t.isEmpty()) {
-            return 0;
-        }
-        byte[] b = t.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells toks = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(toks, b);
-        nome.Port.Cells prog = nome.Port.newCells();
-        nome.Port.Cells ops = nome.Port.newCells();
-        nome.Port.Cells stack = nome.Port.newCells();
-        if (nome.Cssvalues.absLength(prog, ops, stack, ctx, b, toks,
-                0, nome.Port.cellsLen(toks)) != nome.Cssvalues.evLength()) {
-            return 0;
-        }
-        return nome.Cssvalues.mathValue(stack);
-    }
 
     /** The box arena, for `Engine.project` -- package-private on purpose. */
     nome.Port.Cells boxesArena() { return boxes; }
@@ -2007,53 +1832,7 @@ public final class Document {
     /** And the kid arena beside it. */
     nome.Port.Cells boxKidsArena() { return boxKids; }
 
-    /**
-     * `nome.paint`'s box arena from the box tree -- six cells a box, in tree
-     * order. Answers how many boxes it wrote.
-     *
-     * THE INDEX IS THE BOX TREE'S, and that is why this is one method rather
-     * than three: `paOrder` answers steps naming a PAINT-ARENA index, and
-     * `dbPage` looks that index up in the placement record and in the colour
-     * arena, both indexed by BOX. The three agree only because one row goes in
-     * per box, in box order, and nothing here may skip one.
-     *
-     * AND THE PARENT IS DERIVED RATHER THAN READ, because the box tree carries
-     * none: `bfFirst` and `bfCount` address a contiguous run of children, so one
-     * walk over the runs finds every parent. The root's is -1.
-     */
-    private int[] boxParents(nome.Engine e) {
-        int n = boxCount(e);
-        int[] parent = new int[Math.max(n, 0)];
-        java.util.Arrays.fill(parent, -1);
-        for (int b = 0; b < n; b++) {
-            int kids = boxAt(e, b, nome.Boxtree.bfCount());
-            for (int k = 0; k < kids; k++) {
-                int kid = boxKid(e, b, k);
-                if (kid >= 0 && kid < n) {
-                    parent[kid] = b;
-                }
-            }
-        }
-        return parent;
-    }
 
-    /**
-     * The element of the nearest ancestor box that has one -- CSS 2.1
-     * §9.2.1.1: an anonymous box (`bfEl` -1) is not itself styled, so every
-     * INHERITED property it is asked for reads as the enclosing non-anonymous
-     * box's computed value, which this walk finds. A box that already has an
-     * element answers it unchanged.
-     */
-    private int ancestorEl(nome.Engine e, int[] parent, int b) {
-        while (b >= 0) {
-            int el = boxAt(e, b, nome.Boxtree.bfEl());
-            if (el >= 0) {
-                return el;
-            }
-            b = parent[b];
-        }
-        return -1;
-    }
 
     /** {@code nome.paintfill}'s {@code imgs} arena (SPEC 5.6): each node's
      * {@code imageOf}, -1 and -1 for none. */
@@ -3842,48 +3621,44 @@ public final class Document {
 
     /** The document's faces as `nome.fontpick` reads them (D898); see the Go host. */
     private static final class FaceSet {
-        final nome.Port.Cells faces = nome.Port.newCells();
-        final nome.Port.Cells names = nome.Port.newCells();
-        final nome.Port.Cells text = nome.Port.newCells();
-        final java.util.HashMap<Integer, Integer> memo = new java.util.HashMap<>();
-        final java.util.HashMap<Integer, Integer> weights = new java.util.HashMap<>();
-        final java.util.HashMap<Long, Integer> drawing = new java.util.HashMap<>();
-        /// Each face's `unicode-range` (D916), empty for every character.
-        final java.util.List<nome.Port.Cells> ranges = new java.util.ArrayList<>();
+        final nome.Port.Cells ff = nome.Port.newCells();
+        final nome.Port.Cells fnm = nome.Port.newCells();
+        final nome.Port.Cells ftx = nome.Port.newCells();
+        final nome.Port.Cells cover = nome.Port.newCells();
+        final nome.Port.Cells ranges = nome.Port.newCells();
+        final nome.Port.Cells memo = nome.Port.newCells();
+        byte[][] faces;
     }
 
     private FaceSet faceSet() {
         FaceSet fs = new FaceSet();
-        for (int i = 0; i < faceCount(); i++) {
-            byte[] b = faces.get(i).descr.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            nome.Port.Cells toks = nome.Port.newCells();
-            nome.Csstokens.cssTokenize(toks, b);
-            nome.Fontpick.fpDescribe(b, toks, fs.faces, fs.names, fs.text,
-                nome.Port.newCells(), nome.Port.newCells());
-            nome.Port.Cells r = nome.Port.newCells();
-            nome.Fontpick.fpRangeOf(b, toks, r);
-            fs.ranges.add(r);
+        fs.faces = faceBlobs();
+        java.io.ByteArrayOutputStream fdesc = new java.io.ByteArrayOutputStream();
+        nome.Port.Cells fspan = nome.Port.newCells();
+        for (nome.Face f : faces) {
+            byte[] d = f.descr.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            nome.Port.cellsPush(fspan, fdesc.size());
+            nome.Port.cellsPush(fspan, d.length);
+            fdesc.write(d, 0, d.length);
         }
+        nome.Textfaces.tfFaceSet(fs.faces, fdesc.toByteArray(), fspan,
+            nome.Dom.nodeCount(nodes), fs.ff, fs.fnm, fs.ftx, fs.cover, fs.ranges, fs.memo);
         return fs;
+    }
+
+    /** SPEC §5.6's face table's sfnts (D1054), in the order declared. */
+    private byte[][] faceBlobs() {
+        byte[][] out = new byte[faces.size()][];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = faces.get(i).sfnt;
+        }
+        return out;
     }
 
     /** The face an element's text is drawn in (D898); see the Go host's `faceOf`. */
     private int faceOf(FaceSet fs, int el) {
-        Integer hit = fs.memo.get(el);
-        if (hit != null) return hit;
-        byte[] b = (value(el, "font-family") + ";" + value(el, "font-weight") + ";"
-            + value(el, "font-style") + ";" + value(el, "font-stretch"))
-            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells toks = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(toks, b);
-        int inherited = weightOf(fs, nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent()));
-        int f = nome.Fontpick.fpChoose(b, toks, fs.faces, fs.names, fs.text,
-            nome.Port.newCells(), nome.Port.newCells(), 0, inherited,
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells());
-        if (f < 0) f = 0;
-        fs.memo.put(el, f);
-        return f;
+        used();
+        return nome.Textfaces.tfFaceOf(utText, utRows, nodes, fs.ff, fs.fnm, fs.ftx, fs.memo, el);
     }
 
     /** An element's COMPUTED `font-size` (D901), walked by `nome.usedlen` over the table (D1038). */
@@ -3894,130 +3669,25 @@ public final class Document {
 
     /** Whether face `j` can draw `cp` (D916); see the Go host's `covers`. */
     private boolean covers(FaceSet fs, int j, int cp) {
-        if (j < 0 || j >= fs.ranges.size()) return false;
-        if (nome.Cmap.glyphFor(faceBytes(j), cp) <= 0) return false;
-        nome.Port.Cells r = fs.ranges.get(j);
-        return nome.Urange.urCount(r) == 0 || nome.Urange.urCovers(r, cp) == 1;
+        return nome.Textfaces.tfCovers(fs.faces, fs.cover, fs.ranges, j, cp) == 1;
     }
 
     /** The face that draws `cp` for `el` when its own cannot (D915); see the Go host's `faceDrawing`. */
     private int faceDrawing(FaceSet fs, int el, int cp) {
-        long key = ((long) el << 32) | (cp & 0xffffffffL);
-        Integer hit = fs.drawing.get(key);
-        if (hit != null) return hit;
-        nome.Port.Cells has = nome.Port.newCells();
-        for (int j = 0; j < faceCount(); j++) {
-            nome.Port.cellsPush(has, covers(fs, j, cp) ? 1 : 0);
-        }
-        byte[] b = (value(el, "font-family") + ";" + value(el, "font-weight") + ";"
-            + value(el, "font-style") + ";" + value(el, "font-stretch"))
-            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells toks = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(toks, b);
-        int inherited = weightOf(fs, nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent()));
-        int f = nome.Fontpick.fpChooseDrawing(b, toks, fs.faces, fs.names, fs.text, has, cp,
-            inherited, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells());
-        fs.drawing.put(key, f);
-        return f;
+        used();
+        return nome.Textfaces.tfFaceDrawing(utText, utRows, nodes, fs.faces, fs.ff, fs.fnm,
+            fs.ftx, fs.cover, fs.ranges, fs.memo, el, cp);
     }
 
-    /** An element's computed `font-weight` as a number (D898); see the Go host. */
-    private int weightOf(FaceSet fs, int el) {
-        if (el < 0 || nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) != nome.Dom.nkElement()) {
-            return 400 * nome.Fontmatch.fmOne();
-        }
-        Integer hit = fs.weights.get(el);
-        if (hit != null) return hit;
-        byte[] b = value(el, "font-weight").getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells toks = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(toks, b);
-        int inherited = weightOf(fs, nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent()));
-        int w = nome.Fontpick.fpComputedWeight(b, toks, 0, nome.Port.cellsLen(toks),
-            inherited, nome.Port.newCells(), nome.Port.newCells());
-        fs.weights.put(el, w);
-        return w;
-    }
 
     /** `nome.linebox`'s arena, one row per box (D896); see the Go host. */
-    private nome.Port.Cells lineMetrics(nome.Engine e, int n, FaceSet fset,
-            nome.Port.Cells model) {
+    private nome.Port.Cells lineMetrics(FaceSet fset, nome.Port.Cells model) {
         nome.Port.Cells out = nome.Port.newCells();
-        // EACH BOX'S CHAIN PARENT (D935); see the Go host.
-        nome.Port.Cells parents = nome.Port.newCells();
-        nome.Para.paMetricParents(boxes, boxKids, nodes, parents);
-        boolean have = faceCount() > 0;
-        // AND EACH BOX'S ANCESTOR ELEMENT, for a box with none of its own
-        // (found in D1005): `paLineBoxes` reads row `box` as the STRUT --
-        // "the paragraph box's own metrics", §10.8 -- so an anonymous
-        // block's row must take the enclosing element's, not nought
-        // throughout.
-        int[] boxParent = boxParents(e);
-        for (int b = 0; b < n; b++) {
-            int el = boxAt(e, b, nome.Boxtree.bfEl());
-            if (el < 0) {
-                el = ancestorEl(e, boxParent, b);
-            }
-            if (el >= 0 && nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) == nome.Dom.nkText()) {
-                el = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent());
-            }
-            // THE BOX'S OWN FACE (D898).
-            byte[] face = have && el >= 0 ? faceBytes(faceOf(fset, el)) : null;
-            int upem = face != null ? nome.Metrics.unitsPerEm(face) : 0;
-            int asc = 0, desc = 0, lh = 0, xh = 0;
-            int[] va = {nome.Linebox.lbBaseline(), 0};
-            if (el >= 0 && have && upem > 0) {
-                int size = fontSizeOf(el);
-                if (size > 0) {
-                    asc = nome.Lu.luScale(nome.Metrics.hheaAscender(face), size, upem);
-                    desc = nome.Lu.luScale(-nome.Metrics.hheaDescender(face), size, upem);
-                    // THE X-HEIGHT `middle` centres on (D900), or half an em.
-                    xh = size / 2;
-                    int x = nome.Metrics.xHeight(face);
-                    if (x > 0) xh = nome.Lu.luScale(x, size, upem);
-                }
-                used();
-                lh = nome.Usedlen.ulUsedLineHeight(utText, utRows, utLens, utSizes, el,
-                    cfg.rootFontSize);
-                if (lh <= 0) lh = asc + desc;
-                va = new int[] {nome.Usedlen.ulAlign(utText, utRows, utLens, el),
-                    nome.Usedlen.ulAlignShift(utText, utRows, utLens, el, size, lh)};
-                // AND THE FONT'S OWN SCRIPT OFFSETS (D934).
-                if (va[0] == nome.Linebox.lbSub()) {
-                    va[1] = nome.Linebox.lbScriptShiftFont(va[0], size,
-                        nome.Metrics.subscriptYOffset(face), upem);
-                } else if (va[0] == nome.Linebox.lbSuper()) {
-                    va[1] = nome.Linebox.lbScriptShiftFont(va[0], size,
-                        nome.Metrics.superscriptYOffset(face), upem);
-                }
-            }
-            // AN ATOMIC INLINE WITH A SIZE IS ITS MARGIN BOX (D927); see the Go
-            // host's `lineMetrics`. NOT A FLOAT'S (P3.13 inline floats S3):
-            // its placeholder sits on the line with no advance and must not
-            // make it a picture's height tall, so its row keeps its font's --
-            // the strut of its own lines.
-            if (el >= 0 && nome.Para.paAtomicBox(boxes, b) == 1
-                    && nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmFloat()) == 0
-                    && imageOf(el)[2] != 0) {
-                int bs = nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmBlockSize());
-                if (nome.Sizing.szIsAuto(bs) == 0) {
-                    int hgt = bs
-                        + nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmEdgesBlockStart())
-                        + nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmEdgesBlockEnd())
-                        + nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmMarginBlockStart())
-                        + nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmMarginBlockEnd());
-                    asc = nome.Linebox.lbAtomicAscent(hgt, 0, 0, 1);
-                    desc = nome.Linebox.lbAtomicDescent(hgt, 0, 0, 1);
-                    lh = hgt;
-                }
-            }
-            // THE PARENT IS THE STRUT; the Go host's comment has the rest.
-            for (int v : new int[] {asc, desc, lh, va[0], va[1],
-                    nome.Para.paMetricParent(parents, b), xh}) {
-                nome.Port.cellsPush(out, v);
-            }
-        }
+        nome.Port.Cells imgs = imageTable();
+        used();
+        nome.Textfaces.tfLineMetrics(boxes, boxKids, nodes, utText, utRows, utSizes, utLens,
+            imgs, fset.faces, fset.ff, fset.fnm, fset.ftx, fset.memo, model,
+            cfg.rootFontSize, out);
         return out;
     }
 
