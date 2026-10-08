@@ -620,7 +620,10 @@ func UtDirectionOf(b []byte, at int32, end int32) int32 {
 	// other half (D561), paired with `ut-writing-mode-of` above.
 	// `kwt-direction`'s two words are already in `wm-ltr`/`wm-rtl`
 	// order, so this does not need `ut-rtl`'s node-table form.
-	return wm.WmRtl()
+	if kwtable.KwIndex(b, at, end, kwtable.KwtDirection()) == 1 {
+		return wm.WmRtl()
+	}
+	return wm.WmLtr()
 }
 
 func UtBoxDecorationBreak(t []byte, rows *port.Cells, el int32) int32 {

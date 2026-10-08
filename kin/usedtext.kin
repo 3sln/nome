@@ -430,7 +430,9 @@
   (comment "other half (D561), paired with `ut-writing-mode-of` above.")
   (comment "`kwt-direction`'s two words are already in `wm-ltr`/`wm-rtl`")
   (comment "order, so this does not need `ut-rtl`'s node-table form.")
-  (return (wm-rtl)))
+  (if (== (kw-index b at end (kwt-direction)) 1)
+    (return (wm-rtl)))
+  (return (wm-ltr)))
 
 ;; ------------------------------------------------------------ fragmentation
 

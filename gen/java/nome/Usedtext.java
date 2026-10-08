@@ -561,7 +561,10 @@ public final class Usedtext {
         // other half (D561), paired with `ut-writing-mode-of` above.
         // `kwt-direction`'s two words are already in `wm-ltr`/`wm-rtl`
         // order, so this does not need `ut-rtl`'s node-table form.
-        return Wm.wmRtl();
+        if (Kwtable.kwIndex(b, at, end, Kwtable.kwtDirection()) == 1) {
+            return Wm.wmRtl();
+        }
+        return Wm.wmLtr();
     }
     public static int utBoxDecorationBreak(byte[] t, nome.Port.Cells rows, int el) {
         // `box-decoration-break` as `nome.breaks`' code: `clone`, or

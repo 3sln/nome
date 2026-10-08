@@ -568,7 +568,10 @@ pub fn ut_direction_of(b: &[u8], at: i32, end: i32) -> i32 {
     // other half (D561), paired with `ut-writing-mode-of` above.
     // `kwt-direction`'s two words are already in `wm-ltr`/`wm-rtl`
     // order, so this does not need `ut-rtl`'s node-table form.
-    return wm_rtl();
+    if kw_index(b, at, end, kwt_direction()) == 1 {
+        return wm_rtl();
+    }
+    return wm_ltr();
 }
 pub fn ut_box_decoration_break(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     // `box-decoration-break` as `nome.breaks`' code: `clone`, or

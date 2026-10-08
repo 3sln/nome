@@ -561,7 +561,10 @@ public static class Usedtext {
         // other half (D561), paired with `ut-writing-mode-of` above.
         // `kwt-direction`'s two words are already in `wm-ltr`/`wm-rtl`
         // order, so this does not need `ut-rtl`'s node-table form.
-        return Wm.WmRtl();
+        if (Kwtable.KwIndex(b, at, end, Kwtable.KwtDirection()) == 1) {
+            return Wm.WmRtl();
+        }
+        return Wm.WmLtr();
     }
     public static int UtBoxDecorationBreak(byte[] t, nome.Port.Cells rows, int el) {
         // `box-decoration-break` as `nome.breaks`' code: `clone`, or
