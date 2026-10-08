@@ -406,8 +406,52 @@ func UsGridTemplateAreas() int32 {
 	return 95
 }
 
-func UtSlotCount() int32 {
+func UsGridColumnStart() int32 {
 	return 96
+}
+
+func UsGridColumnEnd() int32 {
+	return 97
+}
+
+func UsGridRowStart() int32 {
+	return 98
+}
+
+func UsGridRowEnd() int32 {
+	return 99
+}
+
+func UsJustifySelf() int32 {
+	return 100
+}
+
+func UsJustifyItems() int32 {
+	return 101
+}
+
+func UsGridAutoFlow() int32 {
+	return 102
+}
+
+func UsBoxSizing() int32 {
+	return 103
+}
+
+func UsOverflowX() int32 {
+	return 104
+}
+
+func UsOverflowY() int32 {
+	return 105
+}
+
+func UsClear() int32 {
+	return 106
+}
+
+func UtSlotCount() int32 {
+	return 107
 }
 
 func UtStride() int32 {
@@ -703,7 +747,40 @@ func UtSlotRow(slot int32) int32 {
 	if slot == UsColumnFill() {
 		return props.PropColumnFill()
 	}
-	return props.PropGridTemplateAreas()
+	if slot == UsGridTemplateAreas() {
+		return props.PropGridTemplateAreas()
+	}
+	if slot == UsGridColumnStart() {
+		return props.PropGridColumnStart()
+	}
+	if slot == UsGridColumnEnd() {
+		return props.PropGridColumnEnd()
+	}
+	if slot == UsGridRowStart() {
+		return props.PropGridRowStart()
+	}
+	if slot == UsGridRowEnd() {
+		return props.PropGridRowEnd()
+	}
+	if slot == UsJustifySelf() {
+		return props.PropJustifySelf()
+	}
+	if slot == UsJustifyItems() {
+		return props.PropJustifyItems()
+	}
+	if slot == UsGridAutoFlow() {
+		return props.PropGridAutoFlow()
+	}
+	if slot == UsBoxSizing() {
+		return props.PropBoxSizing()
+	}
+	if slot == UsOverflowX() {
+		return props.PropOverflowX()
+	}
+	if slot == UsOverflowY() {
+		return props.PropOverflowY()
+	}
+	return props.PropClear()
 }
 
 func UtAt(rows *port.Cells, el int32, slot int32) int32 {

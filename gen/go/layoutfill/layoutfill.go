@@ -4,17 +4,22 @@
 package layoutfill
 
 import (
+	"nome/adjoin"
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/display"
+	"nome/dom"
 	"nome/flexcross"
 	"nome/flexmain"
+	"nome/geom"
 	"nome/gridtemplate"
 	"nome/kwtable"
+	"nome/lu"
 	"nome/multicol"
 	"nome/pagecol"
+	"nome/paintfill"
 	"nome/port"
 	"nome/positioned"
 	"nome/round"
@@ -201,6 +206,30 @@ func LoMulticolCells(t []byte, rows *port.Cells, sizes *port.Cells, lens *port.C
 	}
 	blocklayout.BmSetMulticol(model, row, width, count, gap, fill)
 	return 1
+}
+
+func LoWrapMulticol(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, probe *port.Cells) int32 {
+	// A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text
+	// directly in one is moved into an anonymous block child, which the
+	// column walk breaks across the columns like any paragraph child.
+	// Asked of every box the tree had BEFORE any wrap, with a scratch
+	// model row in `probe` taking `lo-multicol-cells`' cells.
+	port.CellsDrop(probe, 0)
+	blocklayout.BmPush(probe, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+		var outer int32 = boxtree.BxAt(boxes, b, boxtree.BfOuter())
+		if el >= 0 {
+			if LoMulticolCells(t, rows, sizes, lens, el, inner, outer, 0, root, probe) == 1 {
+				boxtree.BtWrapInline(boxes, kids, b)
+			}
+		}
+		b += 1
+	}
+	return n
 }
 
 func loTrackKey(which int32, b int32) int32 {
@@ -408,6 +437,343 @@ func LoPositionedRows(boxes *port.Cells, t []byte, rows *port.Cells, lens *port.
 		}
 		if w == 2 {
 			loOutRow(t, rows, lens, wmd, b, el, fixed)
+		}
+		b += 1
+	}
+	return n
+}
+
+func LoGridLine(t []byte, rows *port.Cells, toks *port.Cells, names *port.Cells, text *port.Cells, el int32, slot int32, side int32) int32 {
+	// One `grid-*-start`/`-end` as `tg-line` reads it (D951), over the
+	// table's own bytes; a name is interned in the document's pair
+	// (D991). `side` is which edge of an area a bare name looks for
+	// first. Blank is nought, `auto`.
+	if usedtext.UtBlank(t, rows, el, slot) == 1 {
+		return 0
+	}
+	port.CellsDrop(toks, 0)
+	csstokens.CssTokenizeRange(toks, t, usedtext.UtFrom(t, rows, el, slot), usedtext.UtTo(t, rows, el, slot))
+	var ntok int32 = port.CellsLen(toks) / 3
+	return gridtemplate.TgLine(t, toks, 0, ntok, names, text, side)
+}
+
+func LoJustifySelf(w int32) int32 {
+	// `kwt-justify`'s word as `nome.flexcross`'s code (D963):
+	// `left` and `right` read as a left-to-right start and end;
+	// `normal`, `stretch` and anything else stretch.
+	if w < 0 {
+		return flexcross.CaStretch()
+	}
+	if w < 4 {
+		return flexcross.CaFlexStart()
+	}
+	if w < 8 {
+		return flexcross.CaFlexEnd()
+	}
+	if w == 8 {
+		return flexcross.CaCenter()
+	}
+	return flexcross.CaStretch()
+}
+
+func LoGridFlow(t []byte, rows *port.Cells, el int32) int32 {
+	// `grid-auto-flow` as two bits (D969): 1 `dense`, 2 `column`.
+	var at int32 = usedtext.UtFrom(t, rows, el, usedtext.UsGridAutoFlow())
+	var to int32 = usedtext.UtTo(t, rows, el, usedtext.UsGridAutoFlow())
+	var bits int32 = 0
+	for at < to {
+		at = kwtable.KwTrimLeft(t, at, to)
+		var end int32 = kwtable.KwWordEnd(t, at, to)
+		var w int32 = kwtable.KwIndex(t, at, end, kwtable.KwtGridFlow())
+		if w == 2 {
+			bits |= 1
+		}
+		if w == 1 {
+			bits |= 2
+		}
+		at = end
+	}
+	return bits
+}
+
+func loSide(w int32, used int32) int32 {
+	// `left` (word 0) or `right` (word 1) as `nome.blocklayout`'s
+	// start (1) or end (2) by a used direction; nought otherwise.
+	if w == 0 {
+		if used == wm.WmRtl() {
+			return 2
+		} else {
+			return 1
+		}
+	}
+	if w == 1 {
+		if used == wm.WmRtl() {
+			return 1
+		} else {
+			return 2
+		}
+	}
+	return 0
+}
+
+func loFactsRow(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, b int32, el int32, isroot int32, root int32, facts *port.Cells, model *port.Cells) int32 {
+	// One element's (or text node's) facts and model row; see
+	// `lo-layout-facts`.
+	var mode int32 = LoMode(wmd, el)
+	var used int32 = wm.WmUsedDir(mode, LoDir(wmd, el), wm.WmMixed())
+	var mbs int32 = usedlen.UlEdge(t, rows, lens, el, usedlen.UlMargin(), wm.LgBlockStart(), mode, used)
+	var mbe int32 = usedlen.UlEdge(t, rows, lens, el, usedlen.UlMargin(), wm.LgBlockEnd(), mode, used)
+	var mis int32 = usedlen.UlEdge(t, rows, lens, el, usedlen.UlMargin(), wm.LgInlineStart(), mode, used)
+	var mie int32 = usedlen.UlEdge(t, rows, lens, el, usedlen.UlMargin(), wm.LgInlineEnd(), mode, used)
+	var bbs int32 = usedlen.UlEdge(t, rows, lens, el, usedlen.UlBorderWidth(), wm.LgBlockStart(), mode, used)
+	var bbe int32 = usedlen.UlEdge(t, rows, lens, el, usedlen.UlBorderWidth(), wm.LgBlockEnd(), mode, used)
+	var bis int32 = usedlen.UlEdge(t, rows, lens, el, usedlen.UlBorderWidth(), wm.LgInlineStart(), mode, used)
+	var bie int32 = usedlen.UlEdge(t, rows, lens, el, usedlen.UlBorderWidth(), wm.LgInlineEnd(), mode, used)
+	var ebs int32 = bbs + usedlen.UlEdge(t, rows, lens, el, usedlen.UlPadding(), wm.LgBlockStart(), mode, used)
+	var ebe int32 = bbe + usedlen.UlEdge(t, rows, lens, el, usedlen.UlPadding(), wm.LgBlockEnd(), mode, used)
+	var eis int32 = bis + usedlen.UlEdge(t, rows, lens, el, usedlen.UlPadding(), wm.LgInlineStart(), mode, used)
+	var eie int32 = bie + usedlen.UlEdge(t, rows, lens, el, usedlen.UlPadding(), wm.LgInlineEnd(), mode, used)
+	var wv int32 = usedlen.UlSize(t, rows, lens, el, usedlen.UlWidth())
+	var hv int32 = usedlen.UlSize(t, rows, lens, el, usedlen.UlHeight())
+	var nwpx int32 = paintfill.PfImageWidth(imgs, el)
+	// A REPLACED ELEMENT IS SIZED BY §10.3.2 AND §10.6.2 (D926); a
+	// percentage is layout's and is left to it.
+	if nwpx >= 0 {
+		if usedtext.UtHasByte(t, rows, el, usedtext.UsWidth(), 37) == 0 {
+			if usedtext.UtHasByte(t, rows, el, usedtext.UsHeight(), 37) == 0 {
+				var nw int32 = lu.LuFromPx(nwpx)
+				var nh int32 = lu.LuFromPx(paintfill.PfImageHeight(imgs, el))
+				var w int32 = sizing.SzReplaced(wv, hv, nw, nh, nw, nh, 1)
+				hv = sizing.SzReplacedHeight(hv, wv, w, nh, nw, nh)
+				wv = w
+			}
+		}
+	}
+	var bsize int32 = geom.GmBlockSize(wv, hv, mode)
+	var isize int32 = geom.GmInlineSize(wv, hv, mode)
+	var row int32 = blocklayout.BmPushBordered(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie, bsize, isize, bbs, bbe, bis, bie)
+	var pctK int32 = usedlen.UlWidth()
+	var blockK int32 = usedlen.UlHeight()
+	var minK int32 = usedlen.UlMinWidth()
+	var maxK int32 = usedlen.UlMaxWidth()
+	var bminK int32 = usedlen.UlMinHeight()
+	var bmaxK int32 = usedlen.UlMaxHeight()
+	if wm.WmVertical(mode) == 1 {
+		pctK = usedlen.UlHeight()
+		blockK = usedlen.UlWidth()
+		minK = usedlen.UlMinHeight()
+		maxK = usedlen.UlMaxHeight()
+		bminK = usedlen.UlMinWidth()
+		bmaxK = usedlen.UlMaxWidth()
+	}
+	var pof int32 = usedlen.UlPctOf(t, rows, el, pctK)
+	var pc int32 = usedlen.UlPct(t, rows, lens, el, pctK)
+	if pof != sizing.SzAuto() {
+		blocklayout.BmSetPct(model, row, pof)
+	} else if pc != sizing.SzAuto() {
+		blocklayout.BmSetPct(model, row, pc)
+		blocklayout.BmSetPctAdd(model, row, usedlen.UlPctAdd(t, rows, lens, el, pctK))
+	}
+	var k int32 = 0
+	for k < 4 {
+		var term int32 = wm.LgBlockStart()
+		if k == 1 {
+			term = wm.LgBlockEnd()
+		}
+		if k == 2 {
+			term = wm.LgInlineStart()
+		}
+		if k == 3 {
+			term = wm.LgInlineEnd()
+		}
+		var side int32 = wm.WmPhysical(term, mode, used)
+		var mp int32 = usedlen.UlPct(t, rows, lens, el, usedlen.UlMargin()+side)
+		var pp int32 = usedlen.UlPct(t, rows, lens, el, usedlen.UlPadding()+side)
+		if mp != sizing.SzAuto() {
+			blocklayout.BmSetEdgePct(model, row, k, mp)
+		}
+		if pp != sizing.SzAuto() {
+			blocklayout.BmSetEdgePct(model, row, k+4, pp)
+		}
+		k += 1
+	}
+	var minp int32 = usedlen.UlPct(t, rows, lens, el, minK)
+	var maxp int32 = usedlen.UlPct(t, rows, lens, el, maxK)
+	var blockp int32 = usedlen.UlPct(t, rows, lens, el, blockK)
+	var bminp int32 = usedlen.UlPct(t, rows, lens, el, bminK)
+	var bmaxp int32 = usedlen.UlPct(t, rows, lens, el, bmaxK)
+	if minp != sizing.SzAuto() {
+		blocklayout.BmSetBoundPct(model, row, 0, minp)
+	}
+	if maxp != sizing.SzAuto() {
+		blocklayout.BmSetBoundPct(model, row, 1, maxp)
+	}
+	blocklayout.BmSetBounds(model, row, usedlen.UlMin(t, rows, lens, el, minK), usedlen.UlMax(t, rows, lens, el, maxK))
+	if blockp != sizing.SzAuto() {
+		blocklayout.BmSetBlockPct(model, row, blockp)
+		blocklayout.BmSetBlockPctAdd(model, row, usedlen.UlPctAdd(t, rows, lens, el, blockK))
+	}
+	if bminp != sizing.SzAuto() {
+		blocklayout.BmSetBlockBoundPct(model, row, 0, bminp)
+	}
+	if bmaxp != sizing.SzAuto() {
+		blocklayout.BmSetBlockBoundPct(model, row, 1, bmaxp)
+	}
+	blocklayout.BmSetBlockBounds(model, row, usedlen.UlMin(t, rows, lens, el, bminK), usedlen.UlMax(t, rows, lens, el, bmaxK))
+	LoFlexCells(t, rows, lens, nodes, el, row, model)
+	var multicol int32 = LoMulticolCells(t, rows, sizes, lens, el, boxtree.BxAt(boxes, b, boxtree.BfInner()), boxtree.BxAt(boxes, b, boxtree.BfOuter()), row, root, model)
+	var cs int32 = LoGridLine(t, rows, toks, names, text, el, usedtext.UsGridColumnStart(), 0)
+	var ce int32 = LoGridLine(t, rows, toks, names, text, el, usedtext.UsGridColumnEnd(), 1)
+	var rs int32 = LoGridLine(t, rows, toks, names, text, el, usedtext.UsGridRowStart(), 0)
+	var re int32 = LoGridLine(t, rows, toks, names, text, el, usedtext.UsGridRowEnd(), 1)
+	var parent int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var pel int32 = -1
+	var js int32 = usedtext.UtWord(t, rows, el, usedtext.UsJustifySelf(), kwtable.KwtJustify())
+	blocklayout.BmSetGridLines(model, row, cs, ce, rs, re)
+	if parent >= 0 {
+		if dom.NodeAt(nodes, parent, dom.NfKind()) == dom.NkElement() {
+			pel = parent
+		}
+	}
+	// `justify-self: auto` (and blank) is the parent's
+	// `justify-items` (D963); with no parent element, stretch.
+	if js == 9 {
+		js = -2
+	}
+	if usedtext.UtBlank(t, rows, el, usedtext.UsJustifySelf()) == 1 {
+		js = -2
+	}
+	if js == -2 {
+		if pel >= 0 {
+			js = usedtext.UtWord(t, rows, pel, usedtext.UsJustifyItems(), kwtable.KwtJustify())
+		} else {
+			js = -1
+		}
+	}
+	blocklayout.BmSetJustifySelf(model, row, LoJustifySelf(js))
+	blocklayout.BmSetGridFlow(model, row, LoGridFlow(t, rows, el))
+	if usedtext.UtWord(t, rows, el, usedtext.UsBoxSizing(), kwtable.KwtBoxSizing()) == 0 {
+		blocklayout.BmSetBorderBox(model, row)
+	}
+	var block int32 = 0
+	var hauto int32 = 0
+	var hzero int32 = 0
+	var oof int32 = usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtOutOfFlow())
+	var flow int32 = 1
+	var topEdge int32 = 0
+	var bottomEdge int32 = 0
+	var plain int32 = 0
+	var floated int32 = 0
+	var fside int32 = 0
+	var scrolls int32 = 0
+	var clear int32 = 0
+	var cw int32 = usedtext.UtWord(t, rows, el, usedtext.UsClear(), kwtable.KwtClear())
+	if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtBlock() {
+		block = 1
+	}
+	if bsize == sizing.SzAuto() {
+		hauto = 1
+	}
+	if bsize == 0 {
+		hzero = 1
+	}
+	if oof >= 0 {
+		flow = 0
+	}
+	if ebs > 0 {
+		topEdge = 1
+	}
+	if ebe > 0 {
+		bottomEdge = 1
+	}
+	if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlow() {
+		plain = 1
+	}
+	if usedtext.UtBlank(t, rows, el, usedtext.UsFloat()) == 0 {
+		if loWord(t, rows, el, usedtext.UsFloat()) != 2 {
+			floated = 1
+		}
+	}
+	if oof < 0 {
+		var flexgrid int32 = 0
+		var cbUsed int32 = used
+		if pel >= 0 {
+			if usedtext.UtWord(t, rows, pel, usedtext.UsDisplay(), kwtable.KwtFlexOrGrid()) >= 0 {
+				flexgrid = 1
+			}
+		}
+		if parent >= 0 {
+			cbUsed = wm.WmUsedDir(LoMode(wmd, parent), LoDir(wmd, parent), wm.WmMixed())
+		}
+		if flexgrid == 0 {
+			fside = loSide(usedtext.UtWord(t, rows, el, usedtext.UsFloat(), kwtable.KwtFloatSide()), cbUsed)
+		}
+	}
+	blocklayout.BmSetFloat(model, row, fside)
+	if fside != 0 {
+		flow = 0
+	}
+	if usedtext.UtBlank(t, rows, el, usedtext.UsOverflowX()) == 0 {
+		if usedtext.UtWord(t, rows, el, usedtext.UsOverflowX(), kwtable.KwtOverflow()) < 0 {
+			scrolls = 1
+		}
+	}
+	if usedtext.UtBlank(t, rows, el, usedtext.UsOverflowY()) == 0 {
+		if usedtext.UtWord(t, rows, el, usedtext.UsOverflowY(), kwtable.KwtOverflow()) < 0 {
+			scrolls = 1
+		}
+	}
+	if cw < 2 {
+		clear = loSide(cw, used)
+	}
+	if cw == 2 {
+		clear = 1
+	}
+	if cw == 3 {
+		clear = 2
+	}
+	if cw == 4 {
+		clear = 3
+	}
+	var bfc int32 = adjoin.AjNewBfc(plain, floated, scrolls, 1-flow)
+	if multicol == 1 {
+		bfc = 1
+	}
+	var frow int32 = adjoin.AfPush(facts, flow, block, bfc, topEdge, bottomEdge, hauto, hzero, 1, 0, 0, isroot, clear)
+	adjoin.AfSet(facts, frow, adjoin.AfDir(), LoDir(wmd, el))
+	return 0
+}
+
+func LoLayoutFacts(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, rootBox int32, root int32, facts *port.Cells, model *port.Cells) int32 {
+	// `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
+	// row each a box -- every host's `LayoutFacts`. An anonymous box is
+	// an in-flow block with no edges and auto sizes. Otherwise, in the
+	// box's own writing mode and used direction: the margins and the
+	// edges (border plus padding, with the border said apart, D942);
+	// the sizes through `nome.geom` (§6.4's other half) after a
+	// replaced element's §10.3.2/§10.6.2 sizing (D926); the
+	// percentages layout resolves (D877, D881, D883, D906-D908); the
+	// §10.4/§10.7 clamps (D882, D884); the flex and multicol cells; the
+	// grid lines, `justify-self` (`auto` is the parent's
+	// `justify-items`) and `grid-auto-flow`; `box-sizing`; the float's
+	// side by the CONTAINING BLOCK's used direction (D1007), none on
+	// an out-of-flow box or a flex or grid item; whether it starts a
+	// block formatting context; `clear` by its own used direction; and
+	// its direction for `rd-statics`. `names`/`text` are the
+	// document's interned grid line names. Answers how many boxes.
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var isroot int32 = 0
+		if b == rootBox {
+			isroot = 1
+		}
+		if el < 0 {
+			blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+			adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, isroot, 0)
+		} else {
+			loFactsRow(boxes, nodes, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model)
 		}
 		b += 1
 	}

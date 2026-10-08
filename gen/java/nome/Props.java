@@ -2087,4 +2087,37 @@ public final class Props {
     public static int propGridTemplateAreas() {
         return 234;
     }
+    public static int propGridColumnStart() {
+        return 228;
+    }
+    public static int propGridColumnEnd() {
+        return 226;
+    }
+    public static int propGridRowStart() {
+        return 232;
+    }
+    public static int propGridRowEnd() {
+        return 230;
+    }
+    public static int propJustifySelf() {
+        return 260;
+    }
+    public static int propJustifyItems() {
+        return 259;
+    }
+    public static int propGridAutoFlow() {
+        return 223;
+    }
+    public static int propBoxSizing() {
+        return 105;
+    }
+    public static int propOverflowX() {
+        return 336;
+    }
+    public static int propOverflowY() {
+        return 337;
+    }
+    public static int propClear() {
+        return 114;
+    }
 }

@@ -75,7 +75,8 @@
                                 prop-flex-shrink prop-flex-direction
                                 prop-justify-content prop-flex-wrap
                                 prop-align-content prop-column-count
-                                prop-column-fill prop-grid-template-areas]]
+                                prop-column-fill prop-grid-template-areas
+                                prop-grid-column-start prop-grid-column-end prop-grid-row-start prop-grid-row-end prop-justify-self prop-justify-items prop-grid-auto-flow prop-box-sizing prop-overflow-x prop-overflow-y prop-clear]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold kw-trim-left kw-trim-right
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
@@ -250,7 +251,20 @@
 (defn ^:pub ^I32 us-column-fill [] (return 94))
 (defn ^:pub ^I32 us-grid-template-areas [] (return 95))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 96))
+;; THE LAYOUT FACTS (HK.2): `nome.layoutfill`'s `lo-layout-facts`.
+(defn ^:pub ^I32 us-grid-column-start [] (return 96))
+(defn ^:pub ^I32 us-grid-column-end [] (return 97))
+(defn ^:pub ^I32 us-grid-row-start [] (return 98))
+(defn ^:pub ^I32 us-grid-row-end [] (return 99))
+(defn ^:pub ^I32 us-justify-self [] (return 100))
+(defn ^:pub ^I32 us-justify-items [] (return 101))
+(defn ^:pub ^I32 us-grid-auto-flow [] (return 102))
+(defn ^:pub ^I32 us-box-sizing [] (return 103))
+(defn ^:pub ^I32 us-overflow-x [] (return 104))
+(defn ^:pub ^I32 us-overflow-y [] (return 105))
+(defn ^:pub ^I32 us-clear [] (return 106))
+
+(defn ^:pub ^I32 ut-slot-count [] (return 107))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, its length, and the")
@@ -362,7 +376,18 @@
   (if (== slot (us-align-content)) (return (prop-align-content)))
   (if (== slot (us-column-count)) (return (prop-column-count)))
   (if (== slot (us-column-fill)) (return (prop-column-fill)))
-  (return (prop-grid-template-areas)))
+  (if (== slot (us-grid-template-areas)) (return (prop-grid-template-areas)))
+  (if (== slot (us-grid-column-start)) (return (prop-grid-column-start)))
+  (if (== slot (us-grid-column-end)) (return (prop-grid-column-end)))
+  (if (== slot (us-grid-row-start)) (return (prop-grid-row-start)))
+  (if (== slot (us-grid-row-end)) (return (prop-grid-row-end)))
+  (if (== slot (us-justify-self)) (return (prop-justify-self)))
+  (if (== slot (us-justify-items)) (return (prop-justify-items)))
+  (if (== slot (us-grid-auto-flow)) (return (prop-grid-auto-flow)))
+  (if (== slot (us-box-sizing)) (return (prop-box-sizing)))
+  (if (== slot (us-overflow-x)) (return (prop-overflow-x)))
+  (if (== slot (us-overflow-y)) (return (prop-overflow-y)))
+  (return (prop-clear)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
   (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")

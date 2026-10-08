@@ -26,7 +26,9 @@
                                   kwt-positioned kwt-object-fit
                                   kwt-flex-direction kwt-justify-content
                                   kwt-flex-wrap kwt-align-content
-                                  kwt-column-fill kwt-layout-word]]
+                                  kwt-column-fill kwt-layout-word
+                                  kwt-justify kwt-grid-flow kwt-box-sizing
+                                  kwt-overflow kwt-clear]]
             [kin.lang :refer [defn return let set while if do comment + <]]))
 
 (deftest test-each-table-is-the-one-its-name-says
@@ -127,7 +129,19 @@
   (assert-eq (kw-index (text-blob "auto") 0 4 (kwt-layout-word)) 0
              "layout-word starts at auto")
   (assert-eq (kw-index (text-blob "normal") 0 6 (kwt-layout-word)) 3
-             "and ends at normal"))
+             "and ends at normal")
+  (assert-eq (kw-index (text-blob "left") 0 4 (kwt-justify)) 3
+             "justify has left last of the starts")
+  (assert-eq (kw-index (text-blob "auto") 0 4 (kwt-justify)) 9
+             "and ends at auto")
+  (assert-eq (kw-index (text-blob "dense") 0 5 (kwt-grid-flow)) 2
+             "grid-flow ends at dense")
+  (assert-eq (kw-index (text-blob "border-box") 0 10 (kwt-box-sizing)) 0
+             "box-sizing starts at border-box")
+  (assert-eq (kw-index (text-blob "clip") 0 4 (kwt-overflow)) 1
+             "overflow ends at clip")
+  (assert-eq (kw-index (text-blob "both") 0 4 (kwt-clear)) 4
+             "clear ends at both"))
 
 (deftest test-the-layout-says-its-own-counts
   (assert-eq (kw-count (kwt-text-align)) 6 "text-align has six words")

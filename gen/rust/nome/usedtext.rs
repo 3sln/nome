@@ -305,8 +305,41 @@ pub fn us_column_fill() -> i32 {
 pub fn us_grid_template_areas() -> i32 {
     return 95;
 }
-pub fn ut_slot_count() -> i32 {
+pub fn us_grid_column_start() -> i32 {
     return 96;
+}
+pub fn us_grid_column_end() -> i32 {
+    return 97;
+}
+pub fn us_grid_row_start() -> i32 {
+    return 98;
+}
+pub fn us_grid_row_end() -> i32 {
+    return 99;
+}
+pub fn us_justify_self() -> i32 {
+    return 100;
+}
+pub fn us_justify_items() -> i32 {
+    return 101;
+}
+pub fn us_grid_auto_flow() -> i32 {
+    return 102;
+}
+pub fn us_box_sizing() -> i32 {
+    return 103;
+}
+pub fn us_overflow_x() -> i32 {
+    return 104;
+}
+pub fn us_overflow_y() -> i32 {
+    return 105;
+}
+pub fn us_clear() -> i32 {
+    return 106;
+}
+pub fn ut_slot_count() -> i32 {
+    return 107;
 }
 pub fn ut_stride() -> i32 {
     // Cells per (node, slot): the answer's start, its length, and the
@@ -600,7 +633,40 @@ pub fn ut_slot_row(slot: i32) -> i32 {
     if slot == us_column_fill() {
         return prop_column_fill();
     }
-    return prop_grid_template_areas();
+    if slot == us_grid_template_areas() {
+        return prop_grid_template_areas();
+    }
+    if slot == us_grid_column_start() {
+        return prop_grid_column_start();
+    }
+    if slot == us_grid_column_end() {
+        return prop_grid_column_end();
+    }
+    if slot == us_grid_row_start() {
+        return prop_grid_row_start();
+    }
+    if slot == us_grid_row_end() {
+        return prop_grid_row_end();
+    }
+    if slot == us_justify_self() {
+        return prop_justify_self();
+    }
+    if slot == us_justify_items() {
+        return prop_justify_items();
+    }
+    if slot == us_grid_auto_flow() {
+        return prop_grid_auto_flow();
+    }
+    if slot == us_box_sizing() {
+        return prop_box_sizing();
+    }
+    if slot == us_overflow_x() {
+        return prop_overflow_x();
+    }
+    if slot == us_overflow_y() {
+        return prop_overflow_y();
+    }
+    return prop_clear();
 }
 pub fn ut_at(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // Where node `el`'s answer for `slot` starts in the rows, or -1

@@ -57,6 +57,12 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("balance-all"), 0, 11, Kwtable.KwtColumnFill()), 2, "column-fill ends at balance-all");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("auto"), 0, 4, Kwtable.KwtLayoutWord()), 0, "layout-word starts at auto");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("normal"), 0, 6, Kwtable.KwtLayoutWord()), 3, "and ends at normal");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("left"), 0, 4, Kwtable.KwtJustify()), 3, "justify has left last of the starts");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("auto"), 0, 4, Kwtable.KwtJustify()), 9, "and ends at auto");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("dense"), 0, 5, Kwtable.KwtGridFlow()), 2, "grid-flow ends at dense");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("border-box"), 0, 10, Kwtable.KwtBoxSizing()), 0, "box-sizing starts at border-box");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("clip"), 0, 4, Kwtable.KwtOverflow()), 1, "overflow ends at clip");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("both"), 0, 4, Kwtable.KwtClear()), 4, "clear ends at both");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

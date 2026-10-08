@@ -178,6 +178,29 @@ public static class Layoutfill {
         Blocklayout.BmSetMulticol(model, row, width, count, gap, fill);
         return 1;
     }
+    public static int LoWrapMulticol(nome.Port.Cells boxes, nome.Port.Cells kids, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, int root, nome.Port.Cells probe) {
+        // A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text
+        // directly in one is moved into an anonymous block child, which the
+        // column walk breaks across the columns like any paragraph child.
+        // Asked of every box the tree had BEFORE any wrap, with a scratch
+        // model row in `probe` taking `lo-multicol-cells`' cells.
+        nome.Port.CellsDrop(probe, 0);
+        Blocklayout.BmPush(probe, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int inner = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
+            int outer = Boxtree.BxAt(boxes, b, Boxtree.BfOuter());
+            if (el >= 0) {
+                if (LoMulticolCells(t, rows, sizes, lens, el, inner, outer, 0, root, probe) == 1) {
+                    Boxtree.BtWrapInline(boxes, kids, b);
+                }
+            }
+            b += 1;
+        }
+        return n;
+    }
     internal static int LoTrackKey(int which, int b) {
         // The key `rd-grid-widths` files a track list under: the columns
         // at `b`, the rows at `-1 - b` (D973), the implicit rows and
@@ -376,6 +399,337 @@ public static class Layoutfill {
             }
             if (w == 2) {
                 LoOutRow(t, rows, lens, wmd, b, el, @fixed);
+            }
+            b += 1;
+        }
+        return n;
+    }
+    public static int LoGridLine(byte[] t, nome.Port.Cells rows, nome.Port.Cells toks, nome.Port.Cells names, nome.Port.Cells text, int el, int slot, int side) {
+        // One `grid-*-start`/`-end` as `tg-line` reads it (D951), over the
+        // table's own bytes; a name is interned in the document's pair
+        // (D991). `side` is which edge of an area a bare name looks for
+        // first. Blank is nought, `auto`.
+        if (Usedtext.UtBlank(t, rows, el, slot) == 1) {
+            return 0;
+        }
+        nome.Port.CellsDrop(toks, 0);
+        Csstokens.CssTokenizeRange(toks, t, Usedtext.UtFrom(t, rows, el, slot), Usedtext.UtTo(t, rows, el, slot));
+        int ntok = nome.Port.CellsLen(toks) / 3;
+        return Gridtemplate.TgLine(t, toks, 0, ntok, names, text, side);
+    }
+    public static int LoJustifySelf(int w) {
+        // `kwt-justify`'s word as `nome.flexcross`'s code (D963):
+        // `left` and `right` read as a left-to-right start and end;
+        // `normal`, `stretch` and anything else stretch.
+        if (w < 0) {
+            return Flexcross.CaStretch();
+        }
+        if (w < 4) {
+            return Flexcross.CaFlexStart();
+        }
+        if (w < 8) {
+            return Flexcross.CaFlexEnd();
+        }
+        if (w == 8) {
+            return Flexcross.CaCenter();
+        }
+        return Flexcross.CaStretch();
+    }
+    public static int LoGridFlow(byte[] t, nome.Port.Cells rows, int el) {
+        // `grid-auto-flow` as two bits (D969): 1 `dense`, 2 `column`.
+        int at = Usedtext.UtFrom(t, rows, el, Usedtext.UsGridAutoFlow());
+        int to = Usedtext.UtTo(t, rows, el, Usedtext.UsGridAutoFlow());
+        int bits = 0;
+        while (at < to) {
+            at = Kwtable.KwTrimLeft(t, at, to);
+            int end = Kwtable.KwWordEnd(t, at, to);
+            int w = Kwtable.KwIndex(t, at, end, Kwtable.KwtGridFlow());
+            if (w == 2) {
+                bits |= 1;
+            }
+            if (w == 1) {
+                bits |= 2;
+            }
+            at = end;
+        }
+        return bits;
+    }
+    internal static int LoSide(int w, int used) {
+        // `left` (word 0) or `right` (word 1) as `nome.blocklayout`'s
+        // start (1) or end (2) by a used direction; nought otherwise.
+        if (w == 0) {
+            if (used == Wm.WmRtl()) {
+                return 2;
+            } else {
+                return 1;
+            }
+        }
+        if (w == 1) {
+            if (used == Wm.WmRtl()) {
+                return 1;
+            } else {
+                return 2;
+            }
+        }
+        return 0;
+    }
+    internal static int LoFactsRow(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int b, int el, int isroot, int root, nome.Port.Cells facts, nome.Port.Cells model) {
+        // One element's (or text node's) facts and model row; see
+        // `lo-layout-facts`.
+        int mode = LoMode(wmd, el);
+        int used = Wm.WmUsedDir(mode, LoDir(wmd, el), Wm.WmMixed());
+        int mbs = Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlMargin(), Wm.LgBlockStart(), mode, used);
+        int mbe = Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlMargin(), Wm.LgBlockEnd(), mode, used);
+        int mis = Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlMargin(), Wm.LgInlineStart(), mode, used);
+        int mie = Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlMargin(), Wm.LgInlineEnd(), mode, used);
+        int bbs = Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlBorderWidth(), Wm.LgBlockStart(), mode, used);
+        int bbe = Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlBorderWidth(), Wm.LgBlockEnd(), mode, used);
+        int bis = Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlBorderWidth(), Wm.LgInlineStart(), mode, used);
+        int bie = Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlBorderWidth(), Wm.LgInlineEnd(), mode, used);
+        int ebs = bbs + Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlPadding(), Wm.LgBlockStart(), mode, used);
+        int ebe = bbe + Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlPadding(), Wm.LgBlockEnd(), mode, used);
+        int eis = bis + Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlPadding(), Wm.LgInlineStart(), mode, used);
+        int eie = bie + Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlPadding(), Wm.LgInlineEnd(), mode, used);
+        int wv = Usedlen.UlSize(t, rows, lens, el, Usedlen.UlWidth());
+        int hv = Usedlen.UlSize(t, rows, lens, el, Usedlen.UlHeight());
+        int nwpx = Paintfill.PfImageWidth(imgs, el);
+        // A REPLACED ELEMENT IS SIZED BY §10.3.2 AND §10.6.2 (D926); a
+        // percentage is layout's and is left to it.
+        if (nwpx >= 0) {
+            if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsWidth(), 37) == 0) {
+                if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsHeight(), 37) == 0) {
+                    int nw = Lu.LuFromPx(nwpx);
+                    int nh = Lu.LuFromPx(Paintfill.PfImageHeight(imgs, el));
+                    int w = Sizing.SzReplaced(wv, hv, nw, nh, nw, nh, 1);
+                    hv = Sizing.SzReplacedHeight(hv, wv, w, nh, nw, nh);
+                    wv = w;
+                }
+            }
+        }
+        int bsize = Geom.GmBlockSize(wv, hv, mode);
+        int isize = Geom.GmInlineSize(wv, hv, mode);
+        int row = Blocklayout.BmPushBordered(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie, bsize, isize, bbs, bbe, bis, bie);
+        int pctK = Usedlen.UlWidth();
+        int blockK = Usedlen.UlHeight();
+        int minK = Usedlen.UlMinWidth();
+        int maxK = Usedlen.UlMaxWidth();
+        int bminK = Usedlen.UlMinHeight();
+        int bmaxK = Usedlen.UlMaxHeight();
+        if (Wm.WmVertical(mode) == 1) {
+            pctK = Usedlen.UlHeight();
+            blockK = Usedlen.UlWidth();
+            minK = Usedlen.UlMinHeight();
+            maxK = Usedlen.UlMaxHeight();
+            bminK = Usedlen.UlMinWidth();
+            bmaxK = Usedlen.UlMaxWidth();
+        }
+        int pof = Usedlen.UlPctOf(t, rows, el, pctK);
+        int pc = Usedlen.UlPct(t, rows, lens, el, pctK);
+        if (pof != Sizing.SzAuto()) {
+            Blocklayout.BmSetPct(model, row, pof);
+        } else if (pc != Sizing.SzAuto()) {
+            Blocklayout.BmSetPct(model, row, pc);
+            Blocklayout.BmSetPctAdd(model, row, Usedlen.UlPctAdd(t, rows, lens, el, pctK));
+        }
+        int k = 0;
+        while (k < 4) {
+            int term = Wm.LgBlockStart();
+            if (k == 1) {
+                term = Wm.LgBlockEnd();
+            }
+            if (k == 2) {
+                term = Wm.LgInlineStart();
+            }
+            if (k == 3) {
+                term = Wm.LgInlineEnd();
+            }
+            int side = Wm.WmPhysical(term, mode, used);
+            int mp = Usedlen.UlPct(t, rows, lens, el, Usedlen.UlMargin() + side);
+            int pp = Usedlen.UlPct(t, rows, lens, el, Usedlen.UlPadding() + side);
+            if (mp != Sizing.SzAuto()) {
+                Blocklayout.BmSetEdgePct(model, row, k, mp);
+            }
+            if (pp != Sizing.SzAuto()) {
+                Blocklayout.BmSetEdgePct(model, row, k + 4, pp);
+            }
+            k += 1;
+        }
+        int minp = Usedlen.UlPct(t, rows, lens, el, minK);
+        int maxp = Usedlen.UlPct(t, rows, lens, el, maxK);
+        int blockp = Usedlen.UlPct(t, rows, lens, el, blockK);
+        int bminp = Usedlen.UlPct(t, rows, lens, el, bminK);
+        int bmaxp = Usedlen.UlPct(t, rows, lens, el, bmaxK);
+        if (minp != Sizing.SzAuto()) {
+            Blocklayout.BmSetBoundPct(model, row, 0, minp);
+        }
+        if (maxp != Sizing.SzAuto()) {
+            Blocklayout.BmSetBoundPct(model, row, 1, maxp);
+        }
+        Blocklayout.BmSetBounds(model, row, Usedlen.UlMin(t, rows, lens, el, minK), Usedlen.UlMax(t, rows, lens, el, maxK));
+        if (blockp != Sizing.SzAuto()) {
+            Blocklayout.BmSetBlockPct(model, row, blockp);
+            Blocklayout.BmSetBlockPctAdd(model, row, Usedlen.UlPctAdd(t, rows, lens, el, blockK));
+        }
+        if (bminp != Sizing.SzAuto()) {
+            Blocklayout.BmSetBlockBoundPct(model, row, 0, bminp);
+        }
+        if (bmaxp != Sizing.SzAuto()) {
+            Blocklayout.BmSetBlockBoundPct(model, row, 1, bmaxp);
+        }
+        Blocklayout.BmSetBlockBounds(model, row, Usedlen.UlMin(t, rows, lens, el, bminK), Usedlen.UlMax(t, rows, lens, el, bmaxK));
+        LoFlexCells(t, rows, lens, nodes, el, row, model);
+        int multicol = LoMulticolCells(t, rows, sizes, lens, el, Boxtree.BxAt(boxes, b, Boxtree.BfInner()), Boxtree.BxAt(boxes, b, Boxtree.BfOuter()), row, root, model);
+        int cs = LoGridLine(t, rows, toks, names, text, el, Usedtext.UsGridColumnStart(), 0);
+        int ce = LoGridLine(t, rows, toks, names, text, el, Usedtext.UsGridColumnEnd(), 1);
+        int rs = LoGridLine(t, rows, toks, names, text, el, Usedtext.UsGridRowStart(), 0);
+        int re = LoGridLine(t, rows, toks, names, text, el, Usedtext.UsGridRowEnd(), 1);
+        int parent = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int pel = -1;
+        int js = Usedtext.UtWord(t, rows, el, Usedtext.UsJustifySelf(), Kwtable.KwtJustify());
+        Blocklayout.BmSetGridLines(model, row, cs, ce, rs, re);
+        if (parent >= 0) {
+            if (Dom.NodeAt(nodes, parent, Dom.NfKind()) == Dom.NkElement()) {
+                pel = parent;
+            }
+        }
+        // `justify-self: auto` (and blank) is the parent's
+        // `justify-items` (D963); with no parent element, stretch.
+        if (js == 9) {
+            js = -2;
+        }
+        if (Usedtext.UtBlank(t, rows, el, Usedtext.UsJustifySelf()) == 1) {
+            js = -2;
+        }
+        if (js == -2) {
+            if (pel >= 0) {
+                js = Usedtext.UtWord(t, rows, pel, Usedtext.UsJustifyItems(), Kwtable.KwtJustify());
+            } else {
+                js = -1;
+            }
+        }
+        Blocklayout.BmSetJustifySelf(model, row, LoJustifySelf(js));
+        Blocklayout.BmSetGridFlow(model, row, LoGridFlow(t, rows, el));
+        if (Usedtext.UtWord(t, rows, el, Usedtext.UsBoxSizing(), Kwtable.KwtBoxSizing()) == 0) {
+            Blocklayout.BmSetBorderBox(model, row);
+        }
+        int block = 0;
+        int hauto = 0;
+        int hzero = 0;
+        int oof = Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtOutOfFlow());
+        int flow = 1;
+        int topEdge = 0;
+        int bottomEdge = 0;
+        int plain = 0;
+        int floated = 0;
+        int fside = 0;
+        int scrolls = 0;
+        int clear = 0;
+        int cw = Usedtext.UtWord(t, rows, el, Usedtext.UsClear(), Kwtable.KwtClear());
+        if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtBlock()) {
+            block = 1;
+        }
+        if (bsize == Sizing.SzAuto()) {
+            hauto = 1;
+        }
+        if (bsize == 0) {
+            hzero = 1;
+        }
+        if (oof >= 0) {
+            flow = 0;
+        }
+        if (ebs > 0) {
+            topEdge = 1;
+        }
+        if (ebe > 0) {
+            bottomEdge = 1;
+        }
+        if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItFlow()) {
+            plain = 1;
+        }
+        if (Usedtext.UtBlank(t, rows, el, Usedtext.UsFloat()) == 0) {
+            if (LoWord(t, rows, el, Usedtext.UsFloat()) != 2) {
+                floated = 1;
+            }
+        }
+        if (oof < 0) {
+            int flexgrid = 0;
+            int cbUsed = used;
+            if (pel >= 0) {
+                if (Usedtext.UtWord(t, rows, pel, Usedtext.UsDisplay(), Kwtable.KwtFlexOrGrid()) >= 0) {
+                    flexgrid = 1;
+                }
+            }
+            if (parent >= 0) {
+                cbUsed = Wm.WmUsedDir(LoMode(wmd, parent), LoDir(wmd, parent), Wm.WmMixed());
+            }
+            if (flexgrid == 0) {
+                fside = LoSide(Usedtext.UtWord(t, rows, el, Usedtext.UsFloat(), Kwtable.KwtFloatSide()), cbUsed);
+            }
+        }
+        Blocklayout.BmSetFloat(model, row, fside);
+        if (fside != 0) {
+            flow = 0;
+        }
+        if (Usedtext.UtBlank(t, rows, el, Usedtext.UsOverflowX()) == 0) {
+            if (Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowX(), Kwtable.KwtOverflow()) < 0) {
+                scrolls = 1;
+            }
+        }
+        if (Usedtext.UtBlank(t, rows, el, Usedtext.UsOverflowY()) == 0) {
+            if (Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowY(), Kwtable.KwtOverflow()) < 0) {
+                scrolls = 1;
+            }
+        }
+        if (cw < 2) {
+            clear = LoSide(cw, used);
+        }
+        if (cw == 2) {
+            clear = 1;
+        }
+        if (cw == 3) {
+            clear = 2;
+        }
+        if (cw == 4) {
+            clear = 3;
+        }
+        int bfc = Adjoin.AjNewBfc(plain, floated, scrolls, 1 - flow);
+        if (multicol == 1) {
+            bfc = 1;
+        }
+        int frow = Adjoin.AfPush(facts, flow, block, bfc, topEdge, bottomEdge, hauto, hzero, 1, 0, 0, isroot, clear);
+        Adjoin.AfSet(facts, frow, Adjoin.AfDir(), LoDir(wmd, el));
+        return 0;
+    }
+    public static int LoLayoutFacts(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int rootBox, int root, nome.Port.Cells facts, nome.Port.Cells model) {
+        // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
+        // row each a box -- every host's `LayoutFacts`. An anonymous box is
+        // an in-flow block with no edges and auto sizes. Otherwise, in the
+        // box's own writing mode and used direction: the margins and the
+        // edges (border plus padding, with the border said apart, D942);
+        // the sizes through `nome.geom` (§6.4's other half) after a
+        // replaced element's §10.3.2/§10.6.2 sizing (D926); the
+        // percentages layout resolves (D877, D881, D883, D906-D908); the
+        // §10.4/§10.7 clamps (D882, D884); the flex and multicol cells; the
+        // grid lines, `justify-self` (`auto` is the parent's
+        // `justify-items`) and `grid-auto-flow`; `box-sizing`; the float's
+        // side by the CONTAINING BLOCK's used direction (D1007), none on
+        // an out-of-flow box or a flex or grid item; whether it starts a
+        // block formatting context; `clear` by its own used direction; and
+        // its direction for `rd-statics`. `names`/`text` are the
+        // document's interned grid line names. Answers how many boxes.
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int isroot = 0;
+            if (b == rootBox) {
+                isroot = 1;
+            }
+            if (el < 0) {
+                Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
+                Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, isroot, 0);
+            } else {
+                LoFactsRow(boxes, nodes, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
             }
             b += 1;
         }

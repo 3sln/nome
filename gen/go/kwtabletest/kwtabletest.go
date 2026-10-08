@@ -60,6 +60,12 @@ func TestEachTableIsTheOneItsNameSays(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("balance-all"), 0, 11, kwtable.KwtColumnFill()), 2, "column-fill ends at balance-all")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("auto"), 0, 4, kwtable.KwtLayoutWord()), 0, "layout-word starts at auto")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("normal"), 0, 6, kwtable.KwtLayoutWord()), 3, "and ends at normal")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("left"), 0, 4, kwtable.KwtJustify()), 3, "justify has left last of the starts")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("auto"), 0, 4, kwtable.KwtJustify()), 9, "and ends at auto")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("dense"), 0, 5, kwtable.KwtGridFlow()), 2, "grid-flow ends at dense")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("border-box"), 0, 10, kwtable.KwtBoxSizing()), 0, "box-sizing starts at border-box")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("clip"), 0, 4, kwtable.KwtOverflow()), 1, "overflow ends at clip")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("both"), 0, 4, kwtable.KwtClear()), 4, "clear ends at both")
 }
 
 func TestTheLayoutSaysItsOwnCounts(t *testing.T) {

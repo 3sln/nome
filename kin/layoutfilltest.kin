@@ -18,14 +18,21 @@
                                    us-column-count us-column-fill
                                    us-column-gap us-column-width
                                    us-grid-template-columns
-                                   us-grid-auto-rows us-position]]
+                                   us-grid-auto-rows us-position us-display
+                                   us-float us-clear us-overflow-x
+                                   us-box-sizing us-justify-self
+                                   us-justify-items us-grid-auto-flow]]
             [nome.boxtree :refer [box-stride]]
             [nome.dom :refer [node-stride nk-element]]
             [nome.layoutfill :refer [lo-flex-cells lo-multicol-cells
-                                     lo-grid-columns lo-positioned-rows]]
+                                     lo-grid-columns lo-positioned-rows
+                                     lo-layout-facts]]
+            [nome.adjoin :refer [af-at af-flow af-clear af-bfc af-root af-dir]]
             [nome.positioned :refer [po-auto]]
             [nome.wm :refer [wm-rtl wm-ltr]]
-            [nome.blocklayout :refer [bm-push bm-at bm-flex-grow
+            [nome.blocklayout :refer [bm-push bm-at bm-flex-grow bm-float
+                                      bm-border-box bm-justify-self
+                                      bm-grid-flow bm-block-size
                                       bm-flex-shrink bm-flex-basis
                                       bm-basis-pct bm-flex-dir bm-justify
                                       bm-flex-wrap bm-align-content
@@ -33,7 +40,7 @@
                                       bm-mc-fill]]
             [nome.sizing :refer [sz-auto]]
             [nome.flexmain :refer [mn-space-around]]
-            [nome.flexcross :refer [ca-flex-end]]
+            [nome.flexcross :refer [ca-flex-end ca-center]]
             [nome.multicol :refer [mu-auto]]
             [nome.pagecol :refer [pc-balance-all]]
             [nome.display :refer [it-flow it-grid ot-block ot-inline]]
@@ -212,3 +219,87 @@
     (assert-eq (cells-at abs 0) 1 "box 1's")
     (assert-eq (cells-at abs 11) (wm-ltr) "ending in rd-fx-dir's default")
     (assert-eq (cells-at fixed 0) 2 "and box 2's fixed row")))
+
+;; THE FACTS TABLE, over
+;; `blockleftbothhiddenborder-boxautocolumn denseabsoluterightcenter`:
+;; node 0 a right-to-left block whose `justify-items` is `center`; node 1
+;; its child, floated left with `clear: both`, `overflow-x: hidden`,
+;; `box-sizing: border-box`, `justify-self: auto` and `grid-auto-flow:
+;; column dense`; node 2 its child, absolute and floated right. Boxes 0-2
+;; are theirs, box 3 anonymous; box 0 is the root.
+(defn ^I32 family [^:mut ^Cells nodes]
+  (let [^:mut ^I32 n 0]
+    (while (< n 3)
+      (do (let [^:mut ^I32 f 0]
+            (while (< f (node-stride))
+              (do (if (== f 0)
+                    (cells-push nodes (nk-element))
+                    (if (== f 3)
+                      (if (== n 0)
+                        (cells-push nodes -1)
+                        (cells-push nodes 0))
+                      (cells-push nodes -1)))
+                  (set f (+ f 1)))))
+          (set n (+ n 1)))))
+  (return 0))
+
+(deftest test-layout-facts
+  (let [^Blob txt (text-blob
+                   "blockleftbothhiddenborder-boxautocolumn denseabsoluterightcenter")
+        ^Cells nodes (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells lens (new-cells)
+        ^Cells imgs (new-cells)
+        ^Cells wmd (new-cells)
+        ^Cells boxes (new-cells)
+        ^Cells names (new-cells)
+        ^Cells text (new-cells)
+        ^Cells toks (new-cells)
+        ^Cells facts (new-cells)
+        ^Cells model (new-cells)]
+    (family nodes)
+    (blank rows 3)
+    (put rows 0 (us-display) 0 5)
+    (put rows 0 (us-justify-items) 58 6)
+    (put rows 1 (us-float) 5 4)
+    (put rows 1 (us-clear) 9 4)
+    (put rows 1 (us-overflow-x) 13 6)
+    (put rows 1 (us-box-sizing) 19 10)
+    (put rows 1 (us-justify-self) 29 4)
+    (put rows 1 (us-grid-auto-flow) 33 12)
+    (put rows 2 (us-position) 45 8)
+    (put rows 2 (us-float) 53 5)
+    (cells-push wmd 0) (cells-push wmd (wm-rtl))
+    (cells-push wmd 0) (cells-push wmd 0)
+    (cells-push wmd 0) (cells-push wmd 0)
+    (let [^:mut ^I32 b 0]
+      (while (< b 4)
+        (do (if (< b 3)
+              (cells-push boxes b)
+              (cells-push boxes -1))
+            (cells-push boxes (ot-block))
+            (cells-push boxes (it-flow))
+            (cells-push boxes -1)
+            (cells-push boxes -1)
+            (cells-push boxes 0)
+            (cells-push boxes -1)
+            (set b (+ b 1)))))
+    (assert-eq (lo-layout-facts boxes nodes txt rows sizes lens imgs wmd names
+                                text toks 0 1024 facts model) 4 "four boxes")
+    (assert-eq (af-at facts 0 (af-root)) 1 "box 0 is the root")
+    (assert-eq (af-at facts 1 (af-flow)) 0 "a float leaves the flow")
+    (assert-eq (bm-at model 1 (bm-float)) 2
+               "to the END, left being the end of its rtl containing block")
+    (assert-eq (af-at facts 1 (af-clear)) 3 "clear both")
+    (assert-eq (af-at facts 1 (af-bfc)) 1 "a scrolling float starts a BFC")
+    (assert-eq (af-at facts 1 (af-dir)) 0 "its own direction is ltr")
+    (assert-eq (bm-at model 1 (bm-border-box)) 3 "border-box, both axes")
+    (assert-eq (bm-at model 1 (bm-justify-self)) (ca-center)
+               "justify-self auto is the parent's justify-items")
+    (assert-eq (bm-at model 1 (bm-grid-flow)) 3 "column and dense")
+    (assert-eq (af-at facts 2 (af-flow)) 0 "an absolute box is out of flow")
+    (assert-eq (bm-at model 2 (bm-float)) 0 "and does not float")
+    (assert-eq (af-at facts 3 (af-flow)) 1 "the anonymous box is in flow")
+    (assert-eq (bm-at model 3 (bm-block-size)) (sz-auto)
+               "and auto-sized")))

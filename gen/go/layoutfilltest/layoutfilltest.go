@@ -4,6 +4,7 @@
 package layoutfilltest
 
 import (
+	"nome/adjoin"
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/display"
@@ -200,4 +201,90 @@ func TestPositionedRows(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(abs, 0), 1, "box 1's")
 	port.AssertEq(t, port.CellsAt(abs, 11), wm.WmLtr(), "ending in rd-fx-dir's default")
 	port.AssertEq(t, port.CellsAt(fixed, 0), 2, "and box 2's fixed row")
+}
+
+func family(nodes *port.Cells) int32 {
+	var n int32 = 0
+	for n < 3 {
+		var f int32 = 0
+		for f < dom.NodeStride() {
+			if f == 0 {
+				port.CellsPush(nodes, dom.NkElement())
+			} else if f == 3 {
+				if n == 0 {
+					port.CellsPush(nodes, -1)
+				} else {
+					port.CellsPush(nodes, 0)
+				}
+			} else {
+				port.CellsPush(nodes, -1)
+			}
+			f += 1
+		}
+		n += 1
+	}
+	return 0
+}
+
+func TestLayoutFacts(t *testing.T) {
+	var txt []byte = port.TextBlob("blockleftbothhiddenborder-boxautocolumn denseabsoluterightcenter")
+	var nodes *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var lens *port.Cells = port.NewCells()
+	var imgs *port.Cells = port.NewCells()
+	var wmd *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var names *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	family(nodes)
+	blank(rows, 3)
+	put(rows, 0, usedtext.UsDisplay(), 0, 5)
+	put(rows, 0, usedtext.UsJustifyItems(), 58, 6)
+	put(rows, 1, usedtext.UsFloat(), 5, 4)
+	put(rows, 1, usedtext.UsClear(), 9, 4)
+	put(rows, 1, usedtext.UsOverflowX(), 13, 6)
+	put(rows, 1, usedtext.UsBoxSizing(), 19, 10)
+	put(rows, 1, usedtext.UsJustifySelf(), 29, 4)
+	put(rows, 1, usedtext.UsGridAutoFlow(), 33, 12)
+	put(rows, 2, usedtext.UsPosition(), 45, 8)
+	put(rows, 2, usedtext.UsFloat(), 53, 5)
+	port.CellsPush(wmd, 0)
+	port.CellsPush(wmd, wm.WmRtl())
+	port.CellsPush(wmd, 0)
+	port.CellsPush(wmd, 0)
+	port.CellsPush(wmd, 0)
+	port.CellsPush(wmd, 0)
+	var b int32 = 0
+	for b < 4 {
+		if b < 3 {
+			port.CellsPush(boxes, b)
+		} else {
+			port.CellsPush(boxes, -1)
+		}
+		port.CellsPush(boxes, display.OtBlock())
+		port.CellsPush(boxes, display.ItFlow())
+		port.CellsPush(boxes, -1)
+		port.CellsPush(boxes, -1)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, -1)
+		b += 1
+	}
+	port.AssertEq(t, layoutfill.LoLayoutFacts(boxes, nodes, txt, rows, sizes, lens, imgs, wmd, names, text, toks, 0, 1024, facts, model), 4, "four boxes")
+	port.AssertEq(t, adjoin.AfAt(facts, 0, adjoin.AfRoot()), 1, "box 0 is the root")
+	port.AssertEq(t, adjoin.AfAt(facts, 1, adjoin.AfFlow()), 0, "a float leaves the flow")
+	port.AssertEq(t, blocklayout.BmAt(model, 1, blocklayout.BmFloat()), 2, "to the END, left being the end of its rtl containing block")
+	port.AssertEq(t, adjoin.AfAt(facts, 1, adjoin.AfClear()), 3, "clear both")
+	port.AssertEq(t, adjoin.AfAt(facts, 1, adjoin.AfBfc()), 1, "a scrolling float starts a BFC")
+	port.AssertEq(t, adjoin.AfAt(facts, 1, adjoin.AfDir()), 0, "its own direction is ltr")
+	port.AssertEq(t, blocklayout.BmAt(model, 1, blocklayout.BmBorderBox()), 3, "border-box, both axes")
+	port.AssertEq(t, blocklayout.BmAt(model, 1, blocklayout.BmJustifySelf()), flexcross.CaCenter(), "justify-self auto is the parent's justify-items")
+	port.AssertEq(t, blocklayout.BmAt(model, 1, blocklayout.BmGridFlow()), 3, "column and dense")
+	port.AssertEq(t, adjoin.AfAt(facts, 2, adjoin.AfFlow()), 0, "an absolute box is out of flow")
+	port.AssertEq(t, blocklayout.BmAt(model, 2, blocklayout.BmFloat()), 0, "and does not float")
+	port.AssertEq(t, adjoin.AfAt(facts, 3, adjoin.AfFlow()), 1, "the anonymous box is in flow")
+	port.AssertEq(t, blocklayout.BmAt(model, 3, blocklayout.BmBlockSize()), sizing.SzAuto(), "and auto-sized")
 }

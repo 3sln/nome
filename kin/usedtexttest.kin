@@ -46,6 +46,7 @@
                                    us-justify-content us-flex-wrap
                                    us-align-content us-column-count
                                    us-column-fill us-grid-template-areas
+                                   us-grid-column-start us-grid-column-end us-grid-row-start us-grid-row-end us-justify-self us-justify-items us-grid-auto-flow us-box-sizing us-overflow-x us-overflow-y us-clear
                                    ut-bg-repeat-half ut-box-code
                                    ut-box-code-last]]
             [nome.props :refer [prop-direction prop-unicode-bidi prop-top
@@ -73,7 +74,8 @@
                                 prop-flex-shrink prop-flex-direction
                                 prop-justify-content prop-flex-wrap
                                 prop-align-content prop-column-count
-                                prop-column-fill prop-grid-template-areas]]
+                                prop-column-fill prop-grid-template-areas
+                                prop-grid-column-start prop-grid-column-end prop-grid-row-start prop-grid-row-end prop-justify-self prop-justify-items prop-grid-auto-flow prop-box-sizing prop-overflow-x prop-overflow-y prop-clear]]
             [nome.cssvalues :refer [ck-none ck-rgba ck-current]]
             [nome.clip :refer [cp-border cp-padding cp-content]]
             [nome.background :refer [bg-repeat bg-no-repeat bg-space
@@ -499,7 +501,18 @@
   (assert-eq (ut-slot-row (us-column-fill)) (prop-column-fill) "column-fill")
   (assert-eq (ut-slot-row (us-grid-template-areas))
              (prop-grid-template-areas) "grid-template-areas")
-  (assert-eq (ut-slot-count) 96 "and the table's last slot"))
+  (assert-eq (ut-slot-row (us-grid-column-start)) (prop-grid-column-start) "grid-column-start")
+  (assert-eq (ut-slot-row (us-grid-column-end)) (prop-grid-column-end) "grid-column-end")
+  (assert-eq (ut-slot-row (us-grid-row-start)) (prop-grid-row-start) "grid-row-start")
+  (assert-eq (ut-slot-row (us-grid-row-end)) (prop-grid-row-end) "grid-row-end")
+  (assert-eq (ut-slot-row (us-justify-self)) (prop-justify-self) "justify-self")
+  (assert-eq (ut-slot-row (us-justify-items)) (prop-justify-items) "justify-items")
+  (assert-eq (ut-slot-row (us-grid-auto-flow)) (prop-grid-auto-flow) "grid-auto-flow")
+  (assert-eq (ut-slot-row (us-box-sizing)) (prop-box-sizing) "box-sizing")
+  (assert-eq (ut-slot-row (us-overflow-x)) (prop-overflow-x) "overflow-x")
+  (assert-eq (ut-slot-row (us-overflow-y)) (prop-overflow-y) "overflow-y")
+  (assert-eq (ut-slot-row (us-clear)) (prop-clear) "clear")
+  (assert-eq (ut-slot-count) 107 "and the table's last slot"))
 
 ;; THE LAYER-LIST TABLE (D1042), over `repeat-x, no-repeat space, round`:
 ;; repeat-x 0, no-repeat space 10, round 27. Layer 0 is `repeat-x` (the

@@ -293,8 +293,41 @@ public static class Usedtext {
     public static int UsGridTemplateAreas() {
         return 95;
     }
-    public static int UtSlotCount() {
+    public static int UsGridColumnStart() {
         return 96;
+    }
+    public static int UsGridColumnEnd() {
+        return 97;
+    }
+    public static int UsGridRowStart() {
+        return 98;
+    }
+    public static int UsGridRowEnd() {
+        return 99;
+    }
+    public static int UsJustifySelf() {
+        return 100;
+    }
+    public static int UsJustifyItems() {
+        return 101;
+    }
+    public static int UsGridAutoFlow() {
+        return 102;
+    }
+    public static int UsBoxSizing() {
+        return 103;
+    }
+    public static int UsOverflowX() {
+        return 104;
+    }
+    public static int UsOverflowY() {
+        return 105;
+    }
+    public static int UsClear() {
+        return 106;
+    }
+    public static int UtSlotCount() {
+        return 107;
     }
     public static int UtStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -588,7 +621,40 @@ public static class Usedtext {
         if (slot == UsColumnFill()) {
             return Props.PropColumnFill();
         }
-        return Props.PropGridTemplateAreas();
+        if (slot == UsGridTemplateAreas()) {
+            return Props.PropGridTemplateAreas();
+        }
+        if (slot == UsGridColumnStart()) {
+            return Props.PropGridColumnStart();
+        }
+        if (slot == UsGridColumnEnd()) {
+            return Props.PropGridColumnEnd();
+        }
+        if (slot == UsGridRowStart()) {
+            return Props.PropGridRowStart();
+        }
+        if (slot == UsGridRowEnd()) {
+            return Props.PropGridRowEnd();
+        }
+        if (slot == UsJustifySelf()) {
+            return Props.PropJustifySelf();
+        }
+        if (slot == UsJustifyItems()) {
+            return Props.PropJustifyItems();
+        }
+        if (slot == UsGridAutoFlow()) {
+            return Props.PropGridAutoFlow();
+        }
+        if (slot == UsBoxSizing()) {
+            return Props.PropBoxSizing();
+        }
+        if (slot == UsOverflowX()) {
+            return Props.PropOverflowX();
+        }
+        if (slot == UsOverflowY()) {
+            return Props.PropOverflowY();
+        }
+        return Props.PropClear();
     }
     public static int UtAt(nome.Port.Cells rows, int el, int slot) {
         // Where node `el`'s answer for `slot` starts in the rows, or -1

@@ -938,20 +938,10 @@ public final class Document {
         boxRoot = nome.Boxtree.btBuild(boxes, boxKids, nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nodes, slotOf, text,
             d, g, documentElement());
-        // A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text
-        // directly in one is moved into an anonymous block child, which the
-        // column walk breaks across the columns like any paragraph child.
-        nome.Port.Cells probe = nome.Port.newCells();
-        nome.Blocklayout.bmPush(probe, 0, 0, 0, 0, 0, 0, 0, 0, nome.Sizing.szAuto(),
-            nome.Sizing.szAuto());
-        int nb = nome.Boxtree.bxCount(boxes);
-        for (int b = 0; b < nb; b++) {
-            int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
-            if (el >= 0 && multicolCells(el, nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfInner()),
-                    nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfOuter()), 0, probe)) {
-                nome.Boxtree.btWrapInline(boxes, boxKids, b);
-            }
-        }
+        // A multicol container's own text moves into an anonymous block (D1016).
+        used();
+        nome.Layoutfill.loWrapMulticol(boxes, boxKids, utText, utRows, utSizes, utLens,
+            cfg.rootFontSize, nome.Port.newCells());
         boxBuilt = true;
         return boxRoot;
     }
@@ -997,239 +987,15 @@ public final class Document {
         return out;
     }
 
+    /** {@code nome.adjoin}'s facts and {@code nome.blocklayout}'s box model, one
+     * row each a box: {@code loLayoutFacts} (HK.2). */
     public int layoutFacts(nome.Engine e, nome.Port.Cells facts,
                            nome.Port.Cells model) {
         boxTree(e);
-        int n = boxCount(e);
-        for (int b = 0; b < n; b++) {
-            int el = boxAt(e, b, nome.Boxtree.bfEl());
-            int root = (b == boxRoot) ? 1 : 0;
-            if (el < 0) {
-                nome.Blocklayout.bmPush(model, 0, 0, 0, 0, 0, 0, 0, 0,
-                    nome.Sizing.szAuto(), nome.Sizing.szAuto());
-                nome.Adjoin.afPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, root, 0);
-                continue;
-            }
-            int mode = wmOfEl.containsKey(el) ? wmOfEl.get(el) : 0;
-            int dir = dirOfEl.containsKey(el) ? dirOfEl.get(el) : 0;
-            int used = nome.Wm.wmUsedDir(mode, dir, nome.Wm.wmMixed());
-            // THE EDGES, SIZES AND BOUNDS ARE `nome.usedlen`'s (D1039).
-            used();
-            final int fel = el, fmode = mode, fused = used;
-            java.util.function.IntBinaryOperator edge = (base, term) ->
-                nome.Usedlen.ulEdge(utText, utRows, utLens, fel, base, term, fmode, fused);
-            int mg = nome.Usedlen.ulMargin(), bw = nome.Usedlen.ulBorderWidth(),
-                pd = nome.Usedlen.ulPadding();
-            int bs = nome.Wm.lgBlockStart(), be = nome.Wm.lgBlockEnd();
-            int is = nome.Wm.lgInlineStart(), ie = nome.Wm.lgInlineEnd();
-            int mbs = edge.applyAsInt(mg, bs), mbe = edge.applyAsInt(mg, be);
-            int mis = edge.applyAsInt(mg, is), mie = edge.applyAsInt(mg, ie);
-            int ebs = edge.applyAsInt(bw, bs) + edge.applyAsInt(pd, bs);
-            int ebe = edge.applyAsInt(bw, be) + edge.applyAsInt(pd, be);
-            int eis = edge.applyAsInt(bw, is) + edge.applyAsInt(pd, is);
-            int eie = edge.applyAsInt(bw, ie) + edge.applyAsInt(pd, ie);
-            int wv = nome.Usedlen.ulSize(utText, utRows, utLens, el, nome.Usedlen.ulWidth());
-            int hv = nome.Usedlen.ulSize(utText, utRows, utLens, el, nome.Usedlen.ulHeight());
-            // AND A REPLACED ELEMENT BY §10.3.2 AND §10.6.2 (D926).
-            int[] rs = replacedSize(el, wv, hv);
-            wv = rs[0];
-            hv = rs[1];
-            int bsize = nome.Geom.gmBlockSize(wv, hv, mode);
-            int isize = nome.Geom.gmInlineSize(wv, hv, mode);
-            // AND HOW MUCH OF EACH EDGE WAS BORDER (D942).
-            int row = nome.Blocklayout.bmPushBordered(model, mbs, mbe, mis, mie, ebs,
-                ebe, eis, eie, bsize, isize, edge.applyAsInt(bw, bs),
-                edge.applyAsInt(bw, be), edge.applyAsInt(bw, is), edge.applyAsInt(bw, ie));
-            boolean vert = nome.Wm.wmVertical(mode) == 1;
-            int pctK = vert ? nome.Usedlen.ulHeight() : nome.Usedlen.ulWidth();
-            int blockK = vert ? nome.Usedlen.ulWidth() : nome.Usedlen.ulHeight();
-            int minK = vert ? nome.Usedlen.ulMinHeight() : nome.Usedlen.ulMinWidth();
-            int maxK = vert ? nome.Usedlen.ulMaxHeight() : nome.Usedlen.ulMaxWidth();
-            int bminK = vert ? nome.Usedlen.ulMinWidth() : nome.Usedlen.ulMinHeight();
-            int bmaxK = vert ? nome.Usedlen.ulMaxWidth() : nome.Usedlen.ulMaxHeight();
-            int auto = nome.Sizing.szAuto();
-            // AND A PERCENTAGE INLINE SIZE (D877), or a `calc()` with one (D906).
-            int p = nome.Usedlen.ulPctOf(utText, utRows, el, pctK);
-            if (p != auto) {
-                nome.Blocklayout.bmSetPct(model, row, p);
-            } else if ((p = nome.Usedlen.ulPct(utText, utRows, utLens, el, pctK)) != auto) {
-                nome.Blocklayout.bmSetPct(model, row, p);
-                nome.Blocklayout.bmSetPctAdd(model, row,
-                    nome.Usedlen.ulPctAdd(utText, utRows, utLens, el, pctK));
-            }
-            // AND PERCENTAGE MARGINS AND PADDINGS (D881, D907).
-            int[] terms = {bs, be, is, ie};
-            for (int k = 0; k < 4; k++) {
-                int side = nome.Wm.wmPhysical(terms[k], mode, used);
-                int pm = nome.Usedlen.ulPct(utText, utRows, utLens, el, mg + side);
-                if (pm != auto) nome.Blocklayout.bmSetEdgePct(model, row, k, pm);
-                int pp = nome.Usedlen.ulPct(utText, utRows, utLens, el, pd + side);
-                if (pp != auto) nome.Blocklayout.bmSetEdgePct(model, row, k + 4, pp);
-            }
-            // AND §10.4's CLAMPS (D882).
-            int pmin = nome.Usedlen.ulPct(utText, utRows, utLens, el, minK);
-            if (pmin != auto) nome.Blocklayout.bmSetBoundPct(model, row, 0, pmin);
-            int pmax = nome.Usedlen.ulPct(utText, utRows, utLens, el, maxK);
-            if (pmax != auto) nome.Blocklayout.bmSetBoundPct(model, row, 1, pmax);
-            nome.Blocklayout.bmSetBounds(model, row,
-                nome.Usedlen.ulMin(utText, utRows, utLens, el, minK),
-                nome.Usedlen.ulMax(utText, utRows, utLens, el, maxK));
-            // AND A PERCENTAGE BLOCK SIZE (D883, D908).
-            int pb = nome.Usedlen.ulPct(utText, utRows, utLens, el, blockK);
-            if (pb != auto) {
-                nome.Blocklayout.bmSetBlockPct(model, row, pb);
-                nome.Blocklayout.bmSetBlockPctAdd(model, row,
-                    nome.Usedlen.ulPctAdd(utText, utRows, utLens, el, blockK));
-            }
-            // AND §10.7's BLOCK-AXIS CLAMPS (D884).
-            int pbmin = nome.Usedlen.ulPct(utText, utRows, utLens, el, bminK);
-            if (pbmin != auto) nome.Blocklayout.bmSetBlockBoundPct(model, row, 0, pbmin);
-            int pbmax = nome.Usedlen.ulPct(utText, utRows, utLens, el, bmaxK);
-            if (pbmax != auto) nome.Blocklayout.bmSetBlockBoundPct(model, row, 1, pbmax);
-            nome.Blocklayout.bmSetBlockBounds(model, row,
-                nome.Usedlen.ulMin(utText, utRows, utLens, el, bminK),
-                nome.Usedlen.ulMax(utText, utRows, utLens, el, bmaxK));
-            // AND THE FLEX CELLS (D946); the Go host's comment has the rest.
-            flexCells(el, row, model);
-            // AND THE MULTICOL CELLS (D1005, P4.8 S3); the Go host's comment
-            // has the rest.
-            boolean multicol = multicolCells(el, boxAt(e, b, nome.Boxtree.bfInner()),
-                boxAt(e, b, nome.Boxtree.bfOuter()), row, model);
-            // AND ITS GRID LINES (D951); the Go host's comment has the rest.
-            nome.Blocklayout.bmSetGridLines(model, row, gridLine(el, "grid-column-start"),
-                gridLine(el, "grid-column-end"), gridLine(el, "grid-row-start"),
-                gridLine(el, "grid-row-end"));
-            // AND `justify-self` (D963); the Go host's comment has the rest.
-            String js = value(el, "justify-self").trim();
-            if (js.isEmpty() || js.equals("auto")) {
-                js = "";
-                int jp = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent());
-                if (jp >= 0 && nome.Dom.nodeAt(nodes, jp, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
-                    js = value(jp, "justify-items").trim();
-                }
-            }
-            int ja;
-            switch (js) {
-                case "start": case "flex-start": case "self-start": case "left": ja = nome.Flexcross.caFlexStart(); break;
-                case "end": case "flex-end": case "self-end": case "right": ja = nome.Flexcross.caFlexEnd(); break;
-                case "center": ja = nome.Flexcross.caCenter(); break;
-                default: ja = nome.Flexcross.caStretch();
-            }
-            nome.Blocklayout.bmSetJustifySelf(model, row, ja);
-            // AND `grid-auto-flow` (D969); the Go host's comment has the rest.
-            int gflow = 0;
-            for (String w : value(el, "grid-auto-flow").trim().split("\\s+")) {
-                if (w.equals("dense")) {
-                    gflow |= 1;
-                } else if (w.equals("column")) {
-                    gflow |= 2;
-                }
-            }
-            nome.Blocklayout.bmSetGridFlow(model, row, gflow);
-            // AND `box-sizing` (D885).
-            if (value(el, "box-sizing").trim().equals("border-box")) {
-                nome.Blocklayout.bmSetBorderBox(model, row);
-            }
-            int block = boxAt(e, b, nome.Boxtree.bfOuter())
-                == nome.Display.otBlock() ? 1 : 0;
-            int heightAuto = (bsize == nome.Sizing.szAuto()) ? 1 : 0;
-            int heightZero = (bsize == 0) ? 1 : 0;
-            String pos = value(el, "position").trim();
-            int flow = (pos.equals("absolute") || pos.equals("fixed")) ? 0 : 1;
-            // `af-top-edge` AGREES WITH `bm-edges-block-start` BY CONSTRUCTION,
-            // which `nome.blocklayout`'s comment asks for: keeping the two
-            // consistent is the host's job.
-            int topEdge = (ebs > 0) ? 1 : 0;
-            int bottomEdge = (ebe > 0) ? 1 : 0;
-            // AND WHETHER IT ESTABLISHES A BLOCK FORMATTING CONTEXT (D858),
-            // which no host set until then: §9.4.1's list, in `aj-new-bfc`.
-            int plain = boxAt(e, b, nome.Boxtree.bfInner())
-                == nome.Display.itFlow() ? 1 : 0;
-            String fl = value(el, "float").trim();
-            int floated = (!fl.isEmpty() && !fl.equals("none")) ? 1 : 0;
-            // AND WHICH SIDE IT FLOATS TO (D976, P3.13 S1); the Go host's
-            // comment has the rest. Not for a flex item, a grid item or an
-            // out-of-flow box, on which `float` has no effect.
-            int fside = 0;
-            if (!pos.equals("absolute") && !pos.equals("fixed")) {
-                boolean parentFlexOrGrid = false;
-                int fp = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent());
-                if (fp >= 0 && nome.Dom.nodeAt(nodes, fp, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
-                    switch (value(fp, "display").trim()) {
-                        case "flex": case "inline-flex": case "grid": case "inline-grid":
-                            parentFlexOrGrid = true;
-                    }
-                }
-                if (!parentFlexOrGrid) {
-                    // A FLOAT'S SIDE IS PHYSICAL (CSS 2.1 §9.5.1 / css-writing-modes-4
-                    // §7.5: the keywords always refer to the left/right side of the
-                    // line, relative to the writing mode of the CONTAINING BLOCK, once
-                    // `inline-start`/`inline-end` have already computed to the keyword
-                    // by the box's OWN direction, D751). `bl-flush`'s mirror (D1007)
-                    // undoes `bm-float`'s start/end by the CONTAINER's `af-dir`, so the
-                    // side must be chosen by the containing block's used direction too
-                    // -- a float whose own `direction` differs from its container's got
-                    // the wrong physical side before this, mapped by its own.
-                    int cbUsed = used;
-                    if (fp >= 0) {
-                        int pmode = wmOfEl.containsKey(fp) ? wmOfEl.get(fp) : 0;
-                        int pdir = dirOfEl.containsKey(fp) ? dirOfEl.get(fp) : 0;
-                        cbUsed = nome.Wm.wmUsedDir(pmode, pdir, nome.Wm.wmMixed());
-                    }
-                    switch (fl) {
-                        case "left": fside = (cbUsed == nome.Wm.wmRtl()) ? 2 : 1; break;
-                        case "right": fside = (cbUsed == nome.Wm.wmRtl()) ? 1 : 2; break;
-                    }
-                }
-            }
-            nome.Blocklayout.bmSetFloat(model, row, fside);
-            // AND A FLOAT LEAVES THE FLOW (P3.13 S4), which is the switch S1-S3
-            // waited behind: `bl-layout` places a child as a float only when
-            // `af-flow` is 0 AND `bm-float` is not. A float inside inline content
-            // too (P3.13 inline floats S3): `display` made it an outer-inline
-            // atomic, `paGather` keeps its placeholder, `textPass` writes its
-            // anchor and the paragraph's own `bl-inline-floats` places it.
-            if (fside != 0) {
-                flow = 0;
-            }
-            int scrolls = 0;
-            for (String axis : new String[] {"overflow-x", "overflow-y"}) {
-                String o = value(el, axis).trim();
-                if (!o.isEmpty() && !o.equals("visible") && !o.equals("clip")) {
-                    scrolls = 1;
-                }
-            }
-            int bfc = nome.Adjoin.ajNewBfc(plain, floated, scrolls, 1 - flow);
-            // AND A MULTICOL CONTAINER ESTABLISHES ONE (css-multicol-1 §2); the
-            // Go host's comment has the rest.
-            if (multicol) {
-                bfc = 1;
-            }
-            // AND `clear` (P3.13 S4), which no host set: `af-clear` was always
-            // nought, which nobody could see while no float left the flow. Start
-            // and end by the used direction, as `float` is above.
-            int clear = 0;
-            switch (value(el, "clear").trim()) {
-                case "left":
-                    clear = 1;
-                    if (used == nome.Wm.wmRtl()) { clear = 2; }
-                    break;
-                case "right":
-                    clear = 2;
-                    if (used == nome.Wm.wmRtl()) { clear = 1; }
-                    break;
-                case "inline-start": clear = 1; break;
-                case "inline-end": clear = 2; break;
-                case "both": clear = 3; break;
-            }
-            int frow = nome.Adjoin.afPush(facts, flow, block, bfc, topEdge, bottomEdge,
-                heightAuto, heightZero, 1, 0, 0, root, clear);
-            // AND THE BOX'S OWN `direction` (P3.16 RTL), which `rd-statics`
-            // reads off a box's PARENT when it fills `rd-fx-dir` -- the
-            // static-position containing block's own, not the page's.
-            nome.Adjoin.afSet(facts, frow, nome.Adjoin.afDir(), dir);
-        }
-        return n;
+        used();
+        return nome.Layoutfill.loLayoutFacts(boxes, nodes, utText, utRows, utSizes, utLens,
+            imageTable(), wmTable(), gridNames, gridText, nome.Port.newCells(), boxRoot,
+            cfg.rootFontSize, facts, model);
     }
 
     /** The OpenType LANGUAGE tag every run is shaped with, `dflt`. The SCRIPT
@@ -2160,18 +1926,7 @@ public final class Document {
         return -1;
     }
 
-    // One `grid-*-start`/`-end` value as `tgLine` reads it (D951).
-    private int gridLine(int el, String prop) {
-        String v = value(el, prop).trim();
-        if (v.isEmpty()) {
-            return 0;
-        }
-        byte[] b = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells toks = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(toks, b);
-        return nome.Gridtemplate.tgLine(b, toks, 0, nome.Port.cellsLen(toks) / 3,
-            gridNames, gridText, prop.endsWith("-end") ? 1 : 0);
-    }
+
 
     // The document's line-name arenas (D991); the Go host's `gridIdents`.
     private final nome.Port.Cells gridNames = nome.Port.newCells();
@@ -2194,19 +1949,9 @@ public final class Document {
 
 
 
-    /** One box's flex cells: {@code loFlexCells} (HK.2). */
-    private void flexCells(int el, int row, nome.Port.Cells model) {
-        used();
-        nome.Layoutfill.loFlexCells(utText, utRows, utLens, nodes, el, row, model);
-    }
 
-    /** One box's multicol cells, and whether it is a multicol container:
-     * {@code loMulticolCells} (HK.2). */
-    private boolean multicolCells(int el, int inner, int outer, int row, nome.Port.Cells model) {
-        used();
-        return nome.Layoutfill.loMulticolCells(utText, utRows, utSizes, utLens, el, inner,
-            outer, row, cfg.rootFontSize, model) == 1;
-    }
+
+
 
 
 
@@ -3350,18 +3095,7 @@ public final class Document {
         return nome.Usedtext.utFloats(utText, utRows, nodes, el) == 1;
     }
 
-    /** A replaced element's used width and height (D926); see the Go host's `replacedSize`. */
-    int[] replacedSize(int el, int wv, int hv) {
-        int[] nat = imageOf(el);
-        if (nat[2] == 0 || value(el, "width").contains("%")
-                || value(el, "height").contains("%")) {
-            return new int[] {wv, hv};
-        }
-        int nwLu = nome.Lu.luFromPx(nat[0]);
-        int nhLu = nome.Lu.luFromPx(nat[1]);
-        int w = nome.Sizing.szReplaced(wv, hv, nwLu, nhLu, nwLu, nhLu, 1);
-        return new int[] {w, nome.Sizing.szReplacedHeight(hv, wv, w, nhLu, nwLu, nhLu)};
-    }
+
 
     public int[] imageOf(int el) {
         nome.Image im = images.get(el);

@@ -396,7 +396,18 @@ func TestTheRadiusSlotsNameTheirProperties(t *testing.T) {
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsColumnCount()), props.PropColumnCount(), "column-count")
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsColumnFill()), props.PropColumnFill(), "column-fill")
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsGridTemplateAreas()), props.PropGridTemplateAreas(), "grid-template-areas")
-	port.AssertEq(t, usedtext.UtSlotCount(), 96, "and the table's last slot")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsGridColumnStart()), props.PropGridColumnStart(), "grid-column-start")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsGridColumnEnd()), props.PropGridColumnEnd(), "grid-column-end")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsGridRowStart()), props.PropGridRowStart(), "grid-row-start")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsGridRowEnd()), props.PropGridRowEnd(), "grid-row-end")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsJustifySelf()), props.PropJustifySelf(), "justify-self")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsJustifyItems()), props.PropJustifyItems(), "justify-items")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsGridAutoFlow()), props.PropGridAutoFlow(), "grid-auto-flow")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBoxSizing()), props.PropBoxSizing(), "box-sizing")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsOverflowX()), props.PropOverflowX(), "overflow-x")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsOverflowY()), props.PropOverflowY(), "overflow-y")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsClear()), props.PropClear(), "clear")
+	port.AssertEq(t, usedtext.UtSlotCount(), 107, "and the table's last slot")
 }
 
 func TestBgRepeatHalf(t *testing.T) {

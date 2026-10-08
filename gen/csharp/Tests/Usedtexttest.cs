@@ -366,7 +366,18 @@ public static class Usedtexttest {
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsColumnCount()), Props.PropColumnCount(), "column-count");
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsColumnFill()), Props.PropColumnFill(), "column-fill");
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsGridTemplateAreas()), Props.PropGridTemplateAreas(), "grid-template-areas");
-        nome.Port.AssertEq(Usedtext.UtSlotCount(), 96, "and the table's last slot");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsGridColumnStart()), Props.PropGridColumnStart(), "grid-column-start");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsGridColumnEnd()), Props.PropGridColumnEnd(), "grid-column-end");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsGridRowStart()), Props.PropGridRowStart(), "grid-row-start");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsGridRowEnd()), Props.PropGridRowEnd(), "grid-row-end");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsJustifySelf()), Props.PropJustifySelf(), "justify-self");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsJustifyItems()), Props.PropJustifyItems(), "justify-items");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsGridAutoFlow()), Props.PropGridAutoFlow(), "grid-auto-flow");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBoxSizing()), Props.PropBoxSizing(), "box-sizing");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsOverflowX()), Props.PropOverflowX(), "overflow-x");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsOverflowY()), Props.PropOverflowY(), "overflow-y");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsClear()), Props.PropClear(), "clear");
+        nome.Port.AssertEq(Usedtext.UtSlotCount(), 107, "and the table's last slot");
     }
     [Xunit.Fact]
     public static void TestBgRepeatHalf() {

@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	"nome/adjoin"
 	"nome/annot"
 	"nome/bidi"
 	"nome/blocklayout"
@@ -34,13 +33,10 @@ import (
 	"nome/usedlen"
 	"nome/usedtext"
 	"nome/expand"
-	"nome/flexcross"
 	"nome/fontface"
 	"nome/fontmatch"
 	"nome/fontpick"
 	"nome/fragment"
-	"nome/geom"
-	"nome/gridtemplate"
 	"nome/intrinsic"
 	"nome/imageset"
 	"nome/jpeg"
@@ -1035,16 +1031,7 @@ func (d *Document) outOfFlowPositioned(el int32) bool {
 	return usedtext.UtOutOfFlow(t, r, d.Nodes, el) == 1
 }
 
-func (d *Document) replacedSize(el, wv, hv int32) (int32, int32) {
-	nw, nh, ok := d.ImageOf(el)
-	if !ok || strings.Contains(d.Value(el, "width"), "%") ||
-		strings.Contains(d.Value(el, "height"), "%") {
-		return wv, hv
-	}
-	nwLu, nhLu := lu.LuFromPx(nw), lu.LuFromPx(nh)
-	w := sizing.SzReplaced(wv, hv, nwLu, nhLu, nwLu, nhLu, 1)
-	return w, sizing.SzReplacedHeight(hv, wv, w, nhLu, nwLu, nhLu)
-}
+
 
 func (d *Document) ImageOf(el int32) (int32, int32, bool) {
 	im := d.images[el]
@@ -3495,340 +3482,23 @@ func (d *Document) BoxTree(e *Engine) int32 {
 	d.boxRoot = boxtree.BtBuild(d.boxes, d.boxKids, port.NewCells(),
 		port.NewCells(), port.NewCells(), d.Nodes, d.SlotOf, d.Text,
 		disp, pgen, d.DocumentElement())
-	// A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text
-	// directly in one is moved into an anonymous block child, which the
-	// column walk breaks across the columns like any paragraph child. Asked
-	// here because only the cascade knows `column-*`; a scratch model row
-	// takes `multicolCells`' cells.
-	probe := port.NewCells()
-	blocklayout.BmPush(probe, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(),
-		sizing.SzAuto())
-	for b, n := int32(0), boxtree.BxCount(d.boxes); b < n; b++ {
-		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		if el >= 0 && d.multicolCells(el, boxtree.BxAt(d.boxes, b, boxtree.BfInner()),
-			boxtree.BxAt(d.boxes, b, boxtree.BfOuter()), 0, probe) {
-			boxtree.BtWrapInline(d.boxes, d.boxKids, b)
-		}
-	}
+	// A multicol container's own text moves into an anonymous block (D1016).
+	t, r, sz, l := d.lens()
+	layoutfill.LoWrapMulticol(d.boxes, d.boxKids, t, r, sz, l, d.cfg.RootFontSize,
+		port.NewCells())
 	d.boxBuilt = true
 	return d.boxRoot
 }
 
-// LayoutFacts fills the two arenas `rd-run` reads -- `nome.adjoin`'s facts and
-// `nome.blocklayout`'s box model -- one row per box in box order. Answers how many
-// rows it wrote.
-//
-// THE SECOND OF THE PROJECTION DRIVER'S THREE PREREQUISITES (D824). The laws in
-// `roundtest` fill these arenas by hand with `af-push` and `bm-push`; this reads
-// them out of the cascade instead, which is what this roadmap has called `who
-// fills it` since D688 and answered with `the host's own layout loop`.
-//
-// AND THE LOGICAL-TO-PHYSICAL MAPPING IS ASKED, NOT COPIED. `bm-push` takes BLOCK
-// and INLINE values and the cascade answers PHYSICAL ones, so something has to know
-// that block-start is the top in `horizontal-tb` and the right in `vertical-rl`.
-// That is §6.4's table and it is `nome.wm`'s: `wm-physical` turns a logical term
-// plus a mode and a used direction into a side. A host that wrote the mapping out
-// would be a fifth copy of a table kin owns, which is what D593 removed from
-// `bb logical` for the same reason.
-//
-// AN ANONYMOUS BOX HAS NO ELEMENT and so has no declarations: `bf-el` is -1 for
-// one, and it gets zero edges and an AUTO block size -- the right answer rather
-// than a placeholder, because an anonymous box's size is entirely its contents'.
+// LayoutFacts fills `nome.adjoin`'s facts and `nome.blocklayout`'s box model,
+// one row each a box: `lo-layout-facts` (HK.2).
 func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 	d.BoxTree(e)
-	n := boxtree.BxCount(d.boxes)
-	for b := int32(0); b < n; b++ {
-		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		root := int32(0)
-		if b == d.boxRoot {
-			root = 1
-		}
-		if el < 0 {
-			blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0,
-				sizing.SzAuto(), sizing.SzAuto())
-			adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, root, 0)
-			continue
-		}
-		mode := d.wmOf[el]
-		used := wm.WmUsedDir(mode, d.dirOf[el], wm.WmMixed())
-		// THE EDGES, SIZES AND BOUNDS ARE `nome.usedlen`'s (D1039).
-		t, r, _, l := d.lens()
-		edge := func(base, term int32) int32 {
-			return usedlen.UlEdge(t, r, l, el, base, term, mode, used)
-		}
-		mg, bw, pd := usedlen.UlMargin(), usedlen.UlBorderWidth(), usedlen.UlPadding()
-		mbs := edge(mg, wm.LgBlockStart())
-		mbe := edge(mg, wm.LgBlockEnd())
-		mis := edge(mg, wm.LgInlineStart())
-		mie := edge(mg, wm.LgInlineEnd())
-		// AN EDGE IS BORDER PLUS PADDING, which is what `bm-push` means by one:
-		// block layout never tells the two apart, only painting does.
-		ebs := edge(bw, wm.LgBlockStart()) + edge(pd, wm.LgBlockStart())
-		ebe := edge(bw, wm.LgBlockEnd()) + edge(pd, wm.LgBlockEnd())
-		eis := edge(bw, wm.LgInlineStart()) + edge(pd, wm.LgInlineStart())
-		eie := edge(bw, wm.LgInlineEnd()) + edge(pd, wm.LgInlineEnd())
-		// AND THE TWO SIZES GO THROUGH `nome.geom`, §6.4's other half: `width`
-		// and `height` are physical, and which one is the BLOCK size is the
-		// writing mode's business. `sz-auto` travels through the swap like any
-		// other value, so `auto` needs no case of its own here.
-		wv := usedlen.UlSize(t, r, l, el, usedlen.UlWidth())
-		hv := usedlen.UlSize(t, r, l, el, usedlen.UlHeight())
-		// AND A REPLACED ELEMENT IS SIZED BY §10.3.2 AND §10.6.2 (D926), which
-		// `nome.sizing` has answered since D754 and nothing asked: an `<img>`
-		// with `width: auto` was laid out like an empty block, as wide as its
-		// containing block and nothing tall. A percentage is layout's and is
-		// left to it.
-		wv, hv = d.replacedSize(el, wv, hv)
-		bsize := geom.GmBlockSize(wv, hv, mode)
-		isize := geom.GmInlineSize(wv, hv, mode)
-		// AND HOW MUCH OF EACH EDGE WAS BORDER (D942), which `bm-push` wrote
-		// as nought: a containing block's padding box (§10.1) is its edges
-		// less its border, so with no border it was the border box.
-		row := blocklayout.BmPushBordered(model, mbs, mbe, mis, mie, ebs, ebe, eis,
-			eie, bsize, isize,
-			edge(bw, wm.LgBlockStart()), edge(bw, wm.LgBlockEnd()),
-			edge(bw, wm.LgInlineStart()), edge(bw, wm.LgInlineEnd()))
-		// AND A PERCENTAGE INLINE SIZE, which `sizeLen` answers `auto` for
-		// because only layout knows the containing block's width (D877): the
-		// property that IS the inline size -- `width`, or `height` in a
-		// vertical mode -- read by `sz-pct-of`, resolved in `bl-inline-size`.
-		pctK, blockK := usedlen.UlWidth(), usedlen.UlHeight()
-		minK, maxK := usedlen.UlMinWidth(), usedlen.UlMaxWidth()
-		bminK, bmaxK := usedlen.UlMinHeight(), usedlen.UlMaxHeight()
-		if wm.WmVertical(mode) == 1 {
-			pctK, blockK, minK, maxK, bminK, bmaxK = blockK, pctK, bminK, bmaxK, minK, maxK
-		}
-		if p := usedlen.UlPctOf(t, r, el, pctK); p != sizing.SzAuto() {
-			blocklayout.BmSetPct(model, row, p)
-		} else if p := usedlen.UlPct(t, r, l, el, pctK); p != sizing.SzAuto() {
-			// AND A `calc()` WITH A PERCENTAGE IN IT (D906) -- `calc(100% -
-			// 20px)` -- which was a length that failed to resolve, so nought:
-			// the percentage and the length beside it, which layout adds.
-			blocklayout.BmSetPct(model, row, p)
-			blocklayout.BmSetPctAdd(model, row, usedlen.UlPctAdd(t, r, l, el, pctK))
-		}
-		// AND PERCENTAGE MARGINS AND PADDINGS (D881), which `edgeLen` reads as
-		// nought: the same logical sides, resolved by `bl-content-inline`.
-		for k, term := range []int32{wm.LgBlockStart(), wm.LgBlockEnd(),
-			wm.LgInlineStart(), wm.LgInlineEnd()} {
-			side := wm.WmPhysical(term, mode, used)
-			// AND A `calc()` WITH ONE IN IT (D907), whose length `ul-edge`
-			// already put in the cell the percentage is added to.
-			if p := usedlen.UlPct(t, r, l, el, mg+side); p != sizing.SzAuto() {
-				blocklayout.BmSetEdgePct(model, row, int32(k), p)
-			}
-			if p := usedlen.UlPct(t, r, l, el, pd+side); p != sizing.SzAuto() {
-				blocklayout.BmSetEdgePct(model, row, int32(k)+4, p)
-			}
-		}
-		// AND §10.4's CLAMPS (D882), which no host passed even as lengths:
-		// `min-width` and `max-width`, or the heights in a vertical mode. A
-		// percentage's `calc()` length is the bound beside it (D907).
-		if p := usedlen.UlPct(t, r, l, el, minK); p != sizing.SzAuto() {
-			blocklayout.BmSetBoundPct(model, row, 0, p)
-		}
-		if p := usedlen.UlPct(t, r, l, el, maxK); p != sizing.SzAuto() {
-			blocklayout.BmSetBoundPct(model, row, 1, p)
-		}
-		blocklayout.BmSetBounds(model, row, usedlen.UlMin(t, r, l, el, minK),
-			usedlen.UlMax(t, r, l, el, maxK))
-		// AND A PERCENTAGE BLOCK SIZE (D883) -- `height`, or `width` in a
-		// vertical mode -- resolved by `bm-resolve-blocks` where definite,
-		// and a `calc()` with one in it (D908), whose length rides beside.
-		if p := usedlen.UlPct(t, r, l, el, blockK); p != sizing.SzAuto() {
-			blocklayout.BmSetBlockPct(model, row, p)
-			blocklayout.BmSetBlockPctAdd(model, row, usedlen.UlPctAdd(t, r, l, el, blockK))
-		}
-		// AND §10.7's BLOCK-AXIS CLAMPS (D884), the other pair.
-		if p := usedlen.UlPct(t, r, l, el, bminK); p != sizing.SzAuto() {
-			blocklayout.BmSetBlockBoundPct(model, row, 0, p)
-		}
-		if p := usedlen.UlPct(t, r, l, el, bmaxK); p != sizing.SzAuto() {
-			blocklayout.BmSetBlockBoundPct(model, row, 1, p)
-		}
-		blo, bhi := usedlen.UlMin(t, r, l, el, bminK), usedlen.UlMax(t, r, l, el, bmaxK)
-		blocklayout.BmSetBlockBounds(model, row, blo, bhi)
-		// AND THE FLEX CELLS (D946), which no host wrote: every `display: flex`
-		// box was laid out as a block and its items stacked.
-		d.flexCells(el, row, model)
-		// AND THE MULTICOL CELLS (D1005, P4.8 S3), which `bl-multicol` has
-		// read since D1004 and no host wrote: a `column-count: 2` box stacked
-		// its children in one column.
-		multicol := d.multicolCells(el, boxtree.BxAt(d.boxes, b, boxtree.BfInner()),
-			boxtree.BxAt(d.boxes, b, boxtree.BfOuter()), row, model)
-		// AND ITS GRID LINES (D951), as `tg-line` reads them.
-		blocklayout.BmSetGridLines(model, row, d.gridLine(el, "grid-column-start"),
-			d.gridLine(el, "grid-column-end"), d.gridLine(el, "grid-row-start"),
-			d.gridLine(el, "grid-row-end"))
-		// AND `justify-self` (D963), `auto` being the parent's `justify-items`.
-		js := strings.TrimSpace(d.Value(el, "justify-self"))
-		if js == "" || js == "auto" {
-			js = ""
-			if p := dom.NodeAt(d.Nodes, el, dom.NfParent()); p >= 0 &&
-				dom.NodeAt(d.Nodes, p, dom.NfKind()) == dom.NkElement() {
-				js = strings.TrimSpace(d.Value(p, "justify-items"))
-			}
-		}
-		blocklayout.BmSetJustifySelf(model, row, gridJustify(js))
-		// AND `grid-auto-flow` (D969): `dense` and `column` as two bits.
-		gflow := int32(0)
-		for _, w := range strings.Fields(d.Value(el, "grid-auto-flow")) {
-			switch w {
-			case "dense":
-				gflow |= 1
-			case "column":
-				gflow |= 2
-			}
-		}
-		blocklayout.BmSetGridFlow(model, row, gflow)
-		// AND `box-sizing` (D885), which no host read: `border-box` makes the
-		// sizes above measure the border box, corrected by the two walks.
-		if strings.TrimSpace(d.Value(el, "box-sizing")) == "border-box" {
-			blocklayout.BmSetBorderBox(model, row)
-		}
-		// THE FACTS, and each is one question about the cascade.
-		block := int32(0)
-		if boxtree.BxAt(d.boxes, b, boxtree.BfOuter()) == display.OtBlock() {
-			block = 1
-		}
-		// AND `height-auto` IS ABOUT THE BLOCK SIZE AND NOT ABOUT `height`,
-		// which is the same distinction one line up: in a vertical mode the
-		// property that decides it is `width`.
-		heightAuto := int32(0)
-		if bsize == sizing.SzAuto() {
-			heightAuto = 1
-		}
-		heightZero := int32(0)
-		if bsize == 0 {
-			heightZero = 1
-		}
-		pos := strings.TrimSpace(d.Value(el, "position"))
-		flow := int32(1)
-		if pos == "absolute" || pos == "fixed" {
-			flow = 0
-		}
-		topEdge := int32(0)
-		if ebs > 0 {
-			topEdge = 1
-		}
-		bottomEdge := int32(0)
-		if ebe > 0 {
-			bottomEdge = 1
-		}
-		// AND WHETHER IT ESTABLISHES A BLOCK FORMATTING CONTEXT (D858), which
-		// no host set until then: §9.4.1's list, asked in `aj-new-bfc`.
-		plain := int32(0)
-		if boxtree.BxAt(d.boxes, b, boxtree.BfInner()) == display.ItFlow() {
-			plain = 1
-		}
-		floated := int32(0)
-		if f := strings.TrimSpace(d.Value(el, "float")); f != "" && f != "none" {
-			floated = 1
-		}
-		// AND WHICH SIDE IT FLOATS TO (D976, P3.13 S1): `nome.blocklayout`
-		// places a float by START or END, which `left`/`right` only answer
-		// once the used DIRECTION is known -- the same reason the
-		// percentage-edge loop below asks `wm.WmPhysical` rather than
-		// trusting the cascade's own spelling. AND NOT FOR THREE KINDS OF
-		// BOX: `float` computes to `none` on a flex item and a grid item
-		// (css-flexbox-1 §4, css-grid-1 §5.2) and has no effect on an
-		// out-of-flow one (CSS 2.1 §9.7), so each of the three keeps
-		// `bm-float`'s default, `0`.
-		fside := int32(0)
-		if pos != "absolute" && pos != "fixed" {
-			parent := dom.NodeAt(d.Nodes, el, dom.NfParent())
-			parentFlexOrGrid := false
-			if parent >= 0 && dom.NodeAt(d.Nodes, parent, dom.NfKind()) == dom.NkElement() {
-				switch strings.TrimSpace(d.Value(parent, "display")) {
-				case "flex", "inline-flex", "grid", "inline-grid":
-					parentFlexOrGrid = true
-				}
-			}
-			if !parentFlexOrGrid {
-				// A FLOAT'S SIDE IS PHYSICAL (CSS 2.1 §9.5.1 / css-writing-modes-4
-				// §7.5: "these keywords always refer to the left/right side of
-				// the line, relative to the writing mode of the CONTAINING
-				// BLOCK" once `float: inline-start`/`inline-end` have already
-				// computed to the keyword by the box's OWN direction, D751).
-				// `bm-float`'s start/end is undone by `bl-flush`'s mirror
-				// (D1007), which mirrors by the CONTAINER's `af-dir` -- so the
-				// side must be chosen by the CONTAINING BLOCK's used direction
-				// too, not the float's own: a float whose own `direction`
-				// differs from its container's got the wrong physical side
-				// before this.
-				cbUsed := used
-				if parent >= 0 {
-					cbUsed = wm.WmUsedDir(d.wmOf[parent], d.dirOf[parent], wm.WmMixed())
-				}
-				switch strings.TrimSpace(d.Value(el, "float")) {
-				case "left":
-					fside = 1
-					if cbUsed == wm.WmRtl() {
-						fside = 2
-					}
-				case "right":
-					fside = 2
-					if cbUsed == wm.WmRtl() {
-						fside = 1
-					}
-				}
-			}
-		}
-		blocklayout.BmSetFloat(model, row, fside)
-		// AND A FLOAT LEAVES THE FLOW (P3.13 S4), which is the switch S1-S3
-		// waited behind: `bl-layout` places a child as a float only when
-		// `af-flow` is 0 AND `bm-float` is not. A float inside inline content
-		// too (P3.13 inline floats S3): `Display` made it an outer-inline
-		// atomic, `pa-gather` keeps its placeholder, `TextPass` writes its
-		// anchor and the paragraph's own `bl-inline-floats` places it.
-		if fside != 0 {
-			flow = 0
-		}
-		scrolls := int32(0)
-		for _, axis := range []string{"overflow-x", "overflow-y"} {
-			if o := strings.TrimSpace(d.Value(el, axis)); o != "" &&
-				o != "visible" && o != "clip" {
-				scrolls = 1
-			}
-		}
-		bfc := adjoin.AjNewBfc(plain, floated, scrolls, 1-flow)
-		// AND A MULTICOL CONTAINER ESTABLISHES ONE (css-multicol-1 §2), which
-		// `af-bfc` says for every reader of `nome.adjoin`. Unobservable today
-		// (D1005): `bl-multicol` lays its children out isolated, so no margin
-		// escapes it either way, and no BFC root avoids a float yet.
-		if multicol {
-			bfc = 1
-		}
-		// AND `clear` (P3.13 S4), which no host set: `af-clear` was always
-		// nought, which nobody could see while no float left the flow. Start
-		// and end by the used direction, as `float` is above.
-		clear := int32(0)
-		switch strings.TrimSpace(d.Value(el, "clear")) {
-		case "left":
-			clear = 1
-			if used == wm.WmRtl() {
-				clear = 2
-			}
-		case "right":
-			clear = 2
-			if used == wm.WmRtl() {
-				clear = 1
-			}
-		case "inline-start":
-			clear = 1
-		case "inline-end":
-			clear = 2
-		case "both":
-			clear = 3
-		}
-		frow := adjoin.AfPush(facts, flow, block, bfc, topEdge, bottomEdge,
-			heightAuto, heightZero, 1, 0, 0, root, clear)
-		// AND THE BOX'S OWN `direction` (P3.16 RTL), which `rd-statics` reads
-		// off a box's PARENT when it fills `rd-fx-dir` -- the static-position
-		// containing block's own, not the page's.
-		adjoin.AfSet(facts, frow, adjoin.AfDir(), d.dirOf[el])
-	}
-	return n
+	t, r, sz, l := d.lens()
+	names, text := d.gridIdents()
+	return layoutfill.LoLayoutFacts(d.boxes, d.Nodes, t, r, sz, l, d.imageTable(),
+		d.wmTable(), names, text, port.NewCells(), d.boxRoot, d.cfg.RootFontSize,
+		facts, model)
 }
 
 // wmTable is `nome.layoutfill`'s `wmd` arena (SPEC §5.6): each node's
@@ -3905,34 +3575,11 @@ func (d *Document) inlineBlockMetrics(b int32, facts, model, lines, heights,
 	port.CellsSet(lmetrics, at+2, hgt)
 }
 
-// flexCells writes one box's flex cells: `lo-flex-cells` (HK.2).
-func (d *Document) flexCells(el, row int32, model *port.Cells) {
-	t, r, _, l := d.lens()
-	layoutfill.LoFlexCells(t, r, l, d.Nodes, el, row, model)
-}
 
-// multicolCells writes one box's multicol cells and answers whether it is a
-// multicol container: `lo-multicol-cells` (HK.2).
-func (d *Document) multicolCells(el, inner, outer, row int32, model *port.Cells) bool {
-	t, r, sz, l := d.lens()
-	return layoutfill.LoMulticolCells(t, r, sz, l, el, inner, outer, row,
-		d.cfg.RootFontSize, model) == 1
-}
 
-// gridJustify is a `justify-self` value as `nome.flexcross` spells it (D963).
-// `normal`, `stretch` and anything this does not name stretch; `left` and
-// `right` are read as a left-to-right `start` and `end`.
-func gridJustify(v string) int32 {
-	switch v {
-	case "start", "flex-start", "self-start", "left":
-		return flexcross.CaFlexStart()
-	case "end", "flex-end", "self-end", "right":
-		return flexcross.CaFlexEnd()
-	case "center":
-		return flexcross.CaCenter()
-	}
-	return flexcross.CaStretch()
-}
+
+
+
 
 
 
@@ -4014,24 +3661,7 @@ func (d *Document) placementOfID(placed *port.Cells, name string) int32 {
 	return -1
 }
 
-// gridLine is one `grid-*-start` or `-end` value as `tg-line` reads it (D951).
-// A name is interned in the document's pair (D991); `side` is which edge of
-// an area a bare name looks for first.
-func (d *Document) gridLine(el int32, prop string) int32 {
-	v := strings.TrimSpace(d.Value(el, prop))
-	if v == "" {
-		return 0
-	}
-	b := []byte(v)
-	toks := port.NewCells()
-	csstokens.CssTokenize(toks, b)
-	side := int32(0)
-	if strings.HasSuffix(prop, "-end") {
-		side = 1
-	}
-	names, text := d.gridIdents()
-	return gridtemplate.TgLine(b, toks, 0, port.CellsLen(toks)/3, names, text, side)
-}
+
 
 // gridIdents is the document's pair of line-name arenas (D991), made the
 // first time a grid asks.

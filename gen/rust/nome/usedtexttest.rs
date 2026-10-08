@@ -376,7 +376,18 @@ fn test_the_radius_slots_name_their_properties() {
     crate::port::assert_eq(ut_slot_row(us_column_count()), prop_column_count(), "column-count");
     crate::port::assert_eq(ut_slot_row(us_column_fill()), prop_column_fill(), "column-fill");
     crate::port::assert_eq(ut_slot_row(us_grid_template_areas()), prop_grid_template_areas(), "grid-template-areas");
-    crate::port::assert_eq(ut_slot_count(), 96, "and the table's last slot");
+    crate::port::assert_eq(ut_slot_row(us_grid_column_start()), prop_grid_column_start(), "grid-column-start");
+    crate::port::assert_eq(ut_slot_row(us_grid_column_end()), prop_grid_column_end(), "grid-column-end");
+    crate::port::assert_eq(ut_slot_row(us_grid_row_start()), prop_grid_row_start(), "grid-row-start");
+    crate::port::assert_eq(ut_slot_row(us_grid_row_end()), prop_grid_row_end(), "grid-row-end");
+    crate::port::assert_eq(ut_slot_row(us_justify_self()), prop_justify_self(), "justify-self");
+    crate::port::assert_eq(ut_slot_row(us_justify_items()), prop_justify_items(), "justify-items");
+    crate::port::assert_eq(ut_slot_row(us_grid_auto_flow()), prop_grid_auto_flow(), "grid-auto-flow");
+    crate::port::assert_eq(ut_slot_row(us_box_sizing()), prop_box_sizing(), "box-sizing");
+    crate::port::assert_eq(ut_slot_row(us_overflow_x()), prop_overflow_x(), "overflow-x");
+    crate::port::assert_eq(ut_slot_row(us_overflow_y()), prop_overflow_y(), "overflow-y");
+    crate::port::assert_eq(ut_slot_row(us_clear()), prop_clear(), "clear");
+    crate::port::assert_eq(ut_slot_count(), 107, "and the table's last slot");
 }
 #[test]
 fn test_bg_repeat_half() {

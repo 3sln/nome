@@ -1340,19 +1340,7 @@ public sealed class Document {
         return nome.Usedtext.UtFloats(utText, utRows, Nodes, el) == 1;
     }
 
-    /// <summary>A replaced element's used width and height (D926); see the Go
-    /// host's `replacedSize`.</summary>
-    internal int[] ReplacedSize(int el, int wv, int hv) {
-        int[] nat = ImageOf(el);
-        if (nat[2] == 0 || Value(el, "width").Contains("%")
-                || Value(el, "height").Contains("%")) {
-            return new int[] {wv, hv};
-        }
-        int nwLu = nome.Lu.LuFromPx(nat[0]);
-        int nhLu = nome.Lu.LuFromPx(nat[1]);
-        int w = nome.Sizing.SzReplaced(wv, hv, nwLu, nhLu, nwLu, nhLu, 1);
-        return new int[] {w, nome.Sizing.SzReplacedHeight(hv, wv, w, nhLu, nwLu, nhLu)};
-    }
+
 
     public int[] ImageOf(int el) {
         if (!images.ContainsKey(el)) {
@@ -1727,20 +1715,10 @@ public sealed class Document {
         boxRoot = nome.Boxtree.BtBuild(boxes, boxKids, nome.Port.NewCells(),
             nome.Port.NewCells(), nome.Port.NewCells(), Nodes, SlotOf, Text,
             d, g, DocumentElement());
-        // A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text
-        // directly in one is moved into an anonymous block child, which the
-        // column walk breaks across the columns like any paragraph child.
-        nome.Port.Cells probe = nome.Port.NewCells();
-        nome.Blocklayout.BmPush(probe, 0, 0, 0, 0, 0, 0, 0, 0, nome.Sizing.SzAuto(),
-            nome.Sizing.SzAuto());
-        int nb = nome.Boxtree.BxCount(boxes);
-        for (int b = 0; b < nb; b++) {
-            int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
-            if (el >= 0 && MulticolCells(el, nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfInner()),
-                    nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfOuter()), 0, probe)) {
-                nome.Boxtree.BtWrapInline(boxes, boxKids, b);
-            }
-        }
+        // A multicol container's own text moves into an anonymous block (D1016).
+        Used();
+        nome.Layoutfill.LoWrapMulticol(boxes, boxKids, utText, utRows, utSizes, utLens,
+            Cfg.RootFontSize, nome.Port.NewCells());
         boxBuilt = true;
         return boxRoot;
     }
@@ -1784,236 +1762,15 @@ public sealed class Document {
         return outs;
     }
 
+    /// <summary>`nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
+    /// row each a box: `LoLayoutFacts` (HK.2).</summary>
     public int LayoutFacts(nome.Engine e, nome.Port.Cells facts,
                            nome.Port.Cells model) {
         BoxTree(e);
-        int n = BoxCount(e);
-        for (int b = 0; b < n; b++) {
-            int el = BoxAt(e, b, nome.Boxtree.BfEl());
-            int root = (b == boxRoot) ? 1 : 0;
-            if (el < 0) {
-                nome.Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0,
-                    nome.Sizing.SzAuto(), nome.Sizing.SzAuto());
-                nome.Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, root, 0);
-                continue;
-            }
-            int mode = wmOfEl.ContainsKey(el) ? wmOfEl[el] : 0;
-            int dir = dirOfEl.ContainsKey(el) ? dirOfEl[el] : 0;
-            int used = nome.Wm.WmUsedDir(mode, dir, nome.Wm.WmMixed());
-            // THE EDGES, SIZES AND BOUNDS ARE `nome.usedlen`'s (D1039).
-            Used();
-            int fel = el, fmode = mode, fused = used;
-            int edge(int b0, int term) =>
-                nome.Usedlen.UlEdge(utText, utRows, utLens, fel, b0, term, fmode, fused);
-            int mg = nome.Usedlen.UlMargin(), bw = nome.Usedlen.UlBorderWidth(),
-                pd = nome.Usedlen.UlPadding();
-            int bs = nome.Wm.LgBlockStart(), be = nome.Wm.LgBlockEnd();
-            int ist = nome.Wm.LgInlineStart(), ie = nome.Wm.LgInlineEnd();
-            int mbs = edge(mg, bs), mbe = edge(mg, be), mis = edge(mg, ist), mie = edge(mg, ie);
-            int ebs = edge(bw, bs) + edge(pd, bs);
-            int ebe = edge(bw, be) + edge(pd, be);
-            int eis = edge(bw, ist) + edge(pd, ist);
-            int eie = edge(bw, ie) + edge(pd, ie);
-            int wv = nome.Usedlen.UlSize(utText, utRows, utLens, el, nome.Usedlen.UlWidth());
-            int hv = nome.Usedlen.UlSize(utText, utRows, utLens, el, nome.Usedlen.UlHeight());
-            // AND A REPLACED ELEMENT BY §10.3.2 AND §10.6.2 (D926).
-            int[] rs = ReplacedSize(el, wv, hv);
-            wv = rs[0];
-            hv = rs[1];
-            int bsize = nome.Geom.GmBlockSize(wv, hv, mode);
-            int isize = nome.Geom.GmInlineSize(wv, hv, mode);
-            // AND HOW MUCH OF EACH EDGE WAS BORDER (D942).
-            int row = nome.Blocklayout.BmPushBordered(model, mbs, mbe, mis, mie, ebs,
-                ebe, eis, eie, bsize, isize, edge(bw, bs), edge(bw, be), edge(bw, ist),
-                edge(bw, ie));
-            bool vert = nome.Wm.WmVertical(mode) == 1;
-            int pctK = vert ? nome.Usedlen.UlHeight() : nome.Usedlen.UlWidth();
-            int blockK = vert ? nome.Usedlen.UlWidth() : nome.Usedlen.UlHeight();
-            int minK = vert ? nome.Usedlen.UlMinHeight() : nome.Usedlen.UlMinWidth();
-            int maxK = vert ? nome.Usedlen.UlMaxHeight() : nome.Usedlen.UlMaxWidth();
-            int bminK = vert ? nome.Usedlen.UlMinWidth() : nome.Usedlen.UlMinHeight();
-            int bmaxK = vert ? nome.Usedlen.UlMaxWidth() : nome.Usedlen.UlMaxHeight();
-            int auto = nome.Sizing.SzAuto();
-            // AND A PERCENTAGE INLINE SIZE (D877), or a `calc()` with one (D906).
-            int p = nome.Usedlen.UlPctOf(utText, utRows, el, pctK);
-            if (p != auto) {
-                nome.Blocklayout.BmSetPct(model, row, p);
-            } else if ((p = nome.Usedlen.UlPct(utText, utRows, utLens, el, pctK)) != auto) {
-                nome.Blocklayout.BmSetPct(model, row, p);
-                nome.Blocklayout.BmSetPctAdd(model, row,
-                    nome.Usedlen.UlPctAdd(utText, utRows, utLens, el, pctK));
-            }
-            // AND PERCENTAGE MARGINS AND PADDINGS (D881, D907).
-            int[] terms = {bs, be, ist, ie};
-            for (int k = 0; k < 4; k++) {
-                int side = nome.Wm.WmPhysical(terms[k], mode, used);
-                int pm = nome.Usedlen.UlPct(utText, utRows, utLens, el, mg + side);
-                if (pm != auto) nome.Blocklayout.BmSetEdgePct(model, row, k, pm);
-                int pp = nome.Usedlen.UlPct(utText, utRows, utLens, el, pd + side);
-                if (pp != auto) nome.Blocklayout.BmSetEdgePct(model, row, k + 4, pp);
-            }
-            // AND §10.4's CLAMPS (D882).
-            int pmin = nome.Usedlen.UlPct(utText, utRows, utLens, el, minK);
-            if (pmin != auto) nome.Blocklayout.BmSetBoundPct(model, row, 0, pmin);
-            int pmax = nome.Usedlen.UlPct(utText, utRows, utLens, el, maxK);
-            if (pmax != auto) nome.Blocklayout.BmSetBoundPct(model, row, 1, pmax);
-            nome.Blocklayout.BmSetBounds(model, row,
-                nome.Usedlen.UlMin(utText, utRows, utLens, el, minK),
-                nome.Usedlen.UlMax(utText, utRows, utLens, el, maxK));
-            // AND A PERCENTAGE BLOCK SIZE (D883, D908).
-            int pb = nome.Usedlen.UlPct(utText, utRows, utLens, el, blockK);
-            if (pb != auto) {
-                nome.Blocklayout.BmSetBlockPct(model, row, pb);
-                nome.Blocklayout.BmSetBlockPctAdd(model, row,
-                    nome.Usedlen.UlPctAdd(utText, utRows, utLens, el, blockK));
-            }
-            // AND §10.7's BLOCK-AXIS CLAMPS (D884).
-            int pbmin = nome.Usedlen.UlPct(utText, utRows, utLens, el, bminK);
-            if (pbmin != auto) nome.Blocklayout.BmSetBlockBoundPct(model, row, 0, pbmin);
-            int pbmax = nome.Usedlen.UlPct(utText, utRows, utLens, el, bmaxK);
-            if (pbmax != auto) nome.Blocklayout.BmSetBlockBoundPct(model, row, 1, pbmax);
-            nome.Blocklayout.BmSetBlockBounds(model, row,
-                nome.Usedlen.UlMin(utText, utRows, utLens, el, bminK),
-                nome.Usedlen.UlMax(utText, utRows, utLens, el, bmaxK));
-            // AND THE FLEX CELLS (D946); the Go host's comment has the rest.
-            FlexCells(el, row, model);
-            // AND THE MULTICOL CELLS (D1005, P4.8 S3); the Go host's comment
-            // has the rest.
-            bool multicol = MulticolCells(el, BoxAt(e, b, nome.Boxtree.BfInner()),
-                BoxAt(e, b, nome.Boxtree.BfOuter()), row, model);
-            // AND ITS GRID LINES (D951); the Go host's comment has the rest.
-            nome.Blocklayout.BmSetGridLines(model, row, GridLine(el, "grid-column-start"),
-                GridLine(el, "grid-column-end"), GridLine(el, "grid-row-start"),
-                GridLine(el, "grid-row-end"));
-            // AND `justify-self` (D963); the Go host's comment has the rest.
-            string js = Value(el, "justify-self").Trim();
-            if (js == "" || js == "auto") {
-                js = "";
-                int jp = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent());
-                if (jp >= 0 && nome.Dom.NodeAt(Nodes, jp, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
-                    js = Value(jp, "justify-items").Trim();
-                }
-            }
-            int ja;
-            switch (js) {
-                case "start": case "flex-start": case "self-start": case "left": ja = nome.Flexcross.CaFlexStart(); break;
-                case "end": case "flex-end": case "self-end": case "right": ja = nome.Flexcross.CaFlexEnd(); break;
-                case "center": ja = nome.Flexcross.CaCenter(); break;
-                default: ja = nome.Flexcross.CaStretch(); break;
-            }
-            nome.Blocklayout.BmSetJustifySelf(model, row, ja);
-            // AND `grid-auto-flow` (D969); the Go host's comment has the rest.
-            int gflow = 0;
-            foreach (string w in Value(el, "grid-auto-flow").Split((char[])null, System.StringSplitOptions.RemoveEmptyEntries)) {
-                if (w == "dense") {
-                    gflow |= 1;
-                } else if (w == "column") {
-                    gflow |= 2;
-                }
-            }
-            nome.Blocklayout.BmSetGridFlow(model, row, gflow);
-            // AND `box-sizing` (D885).
-            if (Value(el, "box-sizing").Trim() == "border-box") {
-                nome.Blocklayout.BmSetBorderBox(model, row);
-            }
-            int block = BoxAt(e, b, nome.Boxtree.BfOuter())
-                == nome.Display.OtBlock() ? 1 : 0;
-            int heightAuto = (bsize == nome.Sizing.SzAuto()) ? 1 : 0;
-            int heightZero = (bsize == 0) ? 1 : 0;
-            string pos = Value(el, "position").Trim();
-            int flow = (pos == "absolute" || pos == "fixed") ? 0 : 1;
-            // `af-top-edge` AGREES WITH `bm-edges-block-start` BY CONSTRUCTION.
-            int topEdge = (ebs > 0) ? 1 : 0;
-            int bottomEdge = (ebe > 0) ? 1 : 0;
-            // AND WHETHER IT ESTABLISHES A BLOCK FORMATTING CONTEXT (D858),
-            // which no host set until then: §9.4.1's list, in `aj-new-bfc`.
-            int plain = BoxAt(e, b, nome.Boxtree.BfInner())
-                == nome.Display.ItFlow() ? 1 : 0;
-            string fl = Value(el, "float").Trim();
-            int floated = (fl != "" && fl != "none") ? 1 : 0;
-            // AND WHICH SIDE IT FLOATS TO (D976, P3.13 S1); the Go host's
-            // comment has the rest. Not for a flex item, a grid item or an
-            // out-of-flow box, on which `float` has no effect.
-            int fside = 0;
-            if (pos != "absolute" && pos != "fixed") {
-                bool parentFlexOrGrid = false;
-                int fp = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent());
-                if (fp >= 0 && nome.Dom.NodeAt(Nodes, fp, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
-                    switch (Value(fp, "display").Trim()) {
-                        case "flex": case "inline-flex": case "grid": case "inline-grid":
-                            parentFlexOrGrid = true; break;
-                    }
-                }
-                if (!parentFlexOrGrid) {
-                    // A FLOAT'S SIDE IS PHYSICAL (CSS 2.1 §9.5.1 / css-writing-modes-4
-                    // §7.5: the keywords always refer to the left/right side of the
-                    // line, relative to the writing mode of the CONTAINING BLOCK, once
-                    // `inline-start`/`inline-end` have already computed to the keyword
-                    // by the box's OWN direction, D751). `bl-flush`'s mirror (D1007)
-                    // undoes `bm-float`'s start/end by the CONTAINER's `af-dir`, so the
-                    // side must be chosen by the containing block's used direction too
-                    // -- a float whose own `direction` differs from its container's got
-                    // the wrong physical side before this, mapped by its own.
-                    int cbUsed = used;
-                    if (fp >= 0) {
-                        int pmode = wmOfEl.ContainsKey(fp) ? wmOfEl[fp] : 0;
-                        int pdir = dirOfEl.ContainsKey(fp) ? dirOfEl[fp] : 0;
-                        cbUsed = nome.Wm.WmUsedDir(pmode, pdir, nome.Wm.WmMixed());
-                    }
-                    switch (fl) {
-                        case "left": fside = (cbUsed == nome.Wm.WmRtl()) ? 2 : 1; break;
-                        case "right": fside = (cbUsed == nome.Wm.WmRtl()) ? 1 : 2; break;
-                    }
-                }
-            }
-            nome.Blocklayout.BmSetFloat(model, row, fside);
-            // AND A FLOAT LEAVES THE FLOW (P3.13 S4), which is the switch S1-S3
-            // waited behind: `bl-layout` places a child as a float only when
-            // `af-flow` is 0 AND `bm-float` is not. A float inside inline content
-            // too (P3.13 inline floats S3): `Display` made it an outer-inline
-            // atomic, `PaGather` keeps its placeholder, `TextPass` writes its
-            // anchor and the paragraph's own `bl-inline-floats` places it.
-            if (fside != 0) {
-                flow = 0;
-            }
-            int scrolls = 0;
-            foreach (string axis in new[] {"overflow-x", "overflow-y"}) {
-                string o = Value(el, axis).Trim();
-                if (o != "" && o != "visible" && o != "clip") {
-                    scrolls = 1;
-                }
-            }
-            int bfc = nome.Adjoin.AjNewBfc(plain, floated, scrolls, 1 - flow);
-            // AND A MULTICOL CONTAINER ESTABLISHES ONE (css-multicol-1 §2); the
-            // Go host's comment has the rest.
-            if (multicol) {
-                bfc = 1;
-            }
-            // AND `clear` (P3.13 S4), which no host set: `af-clear` was always
-            // nought, which nobody could see while no float left the flow. Start
-            // and end by the used direction, as `float` is above.
-            int afClear = 0;
-            switch (Value(el, "clear").Trim()) {
-                case "left":
-                    afClear = 1;
-                    if (used == nome.Wm.WmRtl()) { afClear = 2; }
-                    break;
-                case "right":
-                    afClear = 2;
-                    if (used == nome.Wm.WmRtl()) { afClear = 1; }
-                    break;
-                case "inline-start": afClear = 1; break;
-                case "inline-end": afClear = 2; break;
-                case "both": afClear = 3; break;
-            }
-            int frow = nome.Adjoin.AfPush(facts, flow, block, bfc, topEdge, bottomEdge,
-                heightAuto, heightZero, 1, 0, 0, root, afClear);
-            // AND THE BOX'S OWN `direction` (P3.16 RTL), which `rd-statics`
-            // reads off a box's PARENT when it fills `rd-fx-dir` -- the
-            // static-position containing block's own, not the page's.
-            nome.Adjoin.AfSet(facts, frow, nome.Adjoin.AfDir(), dir);
-        }
-        return n;
+        Used();
+        return nome.Layoutfill.LoLayoutFacts(boxes, Nodes, utText, utRows, utSizes, utLens,
+            ImageTable(), WmTable(), gridNames, gridText, nome.Port.NewCells(), boxRoot,
+            Cfg.RootFontSize, facts, model);
     }
 
     /// The OpenType LANGUAGE tag every run is shaped with, `dflt`. The SCRIPT
@@ -2930,18 +2687,7 @@ public sealed class Document {
         return -1;
     }
 
-    // One `grid-*-start`/`-end` value as `tgLine` reads it (D951).
-    private int GridLine(int el, string prop) {
-        string v = Value(el, prop).Trim();
-        if (v == "") {
-            return 0;
-        }
-        byte[] b = System.Text.Encoding.UTF8.GetBytes(v);
-        nome.Port.Cells toks = nome.Port.NewCells();
-        nome.Csstokens.CssTokenize(toks, b);
-        return nome.Gridtemplate.TgLine(b, toks, 0, nome.Port.CellsLen(toks) / 3,
-            gridNames, gridText, prop.EndsWith("-end") ? 1 : 0);
-    }
+
 
     // The document's line-name arenas (D991); the Go host's `gridIdents`.
     private readonly nome.Port.Cells gridNames = nome.Port.NewCells();
@@ -2964,19 +2710,9 @@ public sealed class Document {
 
 
 
-    /// <summary>One box's flex cells: `LoFlexCells` (HK.2).</summary>
-    private void FlexCells(int el, int row, nome.Port.Cells model) {
-        Used();
-        nome.Layoutfill.LoFlexCells(utText, utRows, utLens, Nodes, el, row, model);
-    }
 
-    /// <summary>One box's multicol cells, and whether it is a multicol
-    /// container: `LoMulticolCells` (HK.2).</summary>
-    private bool MulticolCells(int el, int inner, int outer, int row, nome.Port.Cells model) {
-        Used();
-        return nome.Layoutfill.LoMulticolCells(utText, utRows, utSizes, utLens, el, inner,
-            outer, row, Cfg.RootFontSize, model) == 1;
-    }
+
+
 
 
 

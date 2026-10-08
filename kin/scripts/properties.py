@@ -1548,7 +1548,11 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               # AND THE LAYOUT ARENA BUILDERS' (HK.2): `nome.layoutfill`.
               "flex-grow", "flex-shrink", "flex-direction",
               "justify-content", "flex-wrap", "align-content",
-              "column-count", "column-fill", "grid-template-areas"]
+              "column-count", "column-fill", "grid-template-areas",
+              "grid-column-start", "grid-column-end", "grid-row-start",
+              "grid-row-end", "justify-self", "justify-items",
+              "grid-auto-flow", "box-sizing", "overflow-x", "overflow-y",
+              "clear"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

@@ -1454,3 +1454,36 @@ pub fn prop_column_fill() -> i32 {
 pub fn prop_grid_template_areas() -> i32 {
     return 234;
 }
+pub fn prop_grid_column_start() -> i32 {
+    return 228;
+}
+pub fn prop_grid_column_end() -> i32 {
+    return 226;
+}
+pub fn prop_grid_row_start() -> i32 {
+    return 232;
+}
+pub fn prop_grid_row_end() -> i32 {
+    return 230;
+}
+pub fn prop_justify_self() -> i32 {
+    return 260;
+}
+pub fn prop_justify_items() -> i32 {
+    return 259;
+}
+pub fn prop_grid_auto_flow() -> i32 {
+    return 223;
+}
+pub fn prop_box_sizing() -> i32 {
+    return 105;
+}
+pub fn prop_overflow_x() -> i32 {
+    return 336;
+}
+pub fn prop_overflow_y() -> i32 {
+    return 337;
+}
+pub fn prop_clear() -> i32 {
+    return 114;
+}

@@ -182,4 +182,89 @@ public static class Layoutfilltest {
         nome.Port.AssertEq(nome.Port.CellsAt(abs, 11), Wm.WmLtr(), "ending in rd-fx-dir's default");
         nome.Port.AssertEq(nome.Port.CellsAt(@fixed, 0), 2, "and box 2's fixed row");
     }
+    internal static int Family(nome.Port.Cells nodes) {
+        int n = 0;
+        while (n < 3) {
+            int f = 0;
+            while (f < Dom.NodeStride()) {
+                if (f == 0) {
+                    nome.Port.CellsPush(nodes, Dom.NkElement());
+                } else if (f == 3) {
+                    if (n == 0) {
+                        nome.Port.CellsPush(nodes, -1);
+                    } else {
+                        nome.Port.CellsPush(nodes, 0);
+                    }
+                } else {
+                    nome.Port.CellsPush(nodes, -1);
+                }
+                f += 1;
+            }
+            n += 1;
+        }
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestLayoutFacts() {
+        byte[] txt = nome.Port.TextBlob("blockleftbothhiddenborder-boxautocolumn denseabsoluterightcenter");
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells lens = nome.Port.NewCells();
+        nome.Port.Cells imgs = nome.Port.NewCells();
+        nome.Port.Cells wmd = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells names = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        Family(nodes);
+        Blank(rows, 3);
+        Put(rows, 0, Usedtext.UsDisplay(), 0, 5);
+        Put(rows, 0, Usedtext.UsJustifyItems(), 58, 6);
+        Put(rows, 1, Usedtext.UsFloat(), 5, 4);
+        Put(rows, 1, Usedtext.UsClear(), 9, 4);
+        Put(rows, 1, Usedtext.UsOverflowX(), 13, 6);
+        Put(rows, 1, Usedtext.UsBoxSizing(), 19, 10);
+        Put(rows, 1, Usedtext.UsJustifySelf(), 29, 4);
+        Put(rows, 1, Usedtext.UsGridAutoFlow(), 33, 12);
+        Put(rows, 2, Usedtext.UsPosition(), 45, 8);
+        Put(rows, 2, Usedtext.UsFloat(), 53, 5);
+        nome.Port.CellsPush(wmd, 0);
+        nome.Port.CellsPush(wmd, Wm.WmRtl());
+        nome.Port.CellsPush(wmd, 0);
+        nome.Port.CellsPush(wmd, 0);
+        nome.Port.CellsPush(wmd, 0);
+        nome.Port.CellsPush(wmd, 0);
+        int b = 0;
+        while (b < 4) {
+            if (b < 3) {
+                nome.Port.CellsPush(boxes, b);
+            } else {
+                nome.Port.CellsPush(boxes, -1);
+            }
+            nome.Port.CellsPush(boxes, Display.OtBlock());
+            nome.Port.CellsPush(boxes, Display.ItFlow());
+            nome.Port.CellsPush(boxes, -1);
+            nome.Port.CellsPush(boxes, -1);
+            nome.Port.CellsPush(boxes, 0);
+            nome.Port.CellsPush(boxes, -1);
+            b += 1;
+        }
+        nome.Port.AssertEq(Layoutfill.LoLayoutFacts(boxes, nodes, txt, rows, sizes, lens, imgs, wmd, names, text, toks, 0, 1024, facts, model), 4, "four boxes");
+        nome.Port.AssertEq(Adjoin.AfAt(facts, 0, Adjoin.AfRoot()), 1, "box 0 is the root");
+        nome.Port.AssertEq(Adjoin.AfAt(facts, 1, Adjoin.AfFlow()), 0, "a float leaves the flow");
+        nome.Port.AssertEq(Blocklayout.BmAt(model, 1, Blocklayout.BmFloat()), 2, "to the END, left being the end of its rtl containing block");
+        nome.Port.AssertEq(Adjoin.AfAt(facts, 1, Adjoin.AfClear()), 3, "clear both");
+        nome.Port.AssertEq(Adjoin.AfAt(facts, 1, Adjoin.AfBfc()), 1, "a scrolling float starts a BFC");
+        nome.Port.AssertEq(Adjoin.AfAt(facts, 1, Adjoin.AfDir()), 0, "its own direction is ltr");
+        nome.Port.AssertEq(Blocklayout.BmAt(model, 1, Blocklayout.BmBorderBox()), 3, "border-box, both axes");
+        nome.Port.AssertEq(Blocklayout.BmAt(model, 1, Blocklayout.BmJustifySelf()), Flexcross.CaCenter(), "justify-self auto is the parent's justify-items");
+        nome.Port.AssertEq(Blocklayout.BmAt(model, 1, Blocklayout.BmGridFlow()), 3, "column and dense");
+        nome.Port.AssertEq(Adjoin.AfAt(facts, 2, Adjoin.AfFlow()), 0, "an absolute box is out of flow");
+        nome.Port.AssertEq(Blocklayout.BmAt(model, 2, Blocklayout.BmFloat()), 0, "and does not float");
+        nome.Port.AssertEq(Adjoin.AfAt(facts, 3, Adjoin.AfFlow()), 1, "the anonymous box is in flow");
+        nome.Port.AssertEq(Blocklayout.BmAt(model, 3, Blocklayout.BmBlockSize()), Sizing.SzAuto(), "and auto-sized");
+    }
 }

@@ -178,6 +178,29 @@ public final class Layoutfill {
         Blocklayout.bmSetMulticol(model, row, width, count, gap, fill);
         return 1;
     }
+    public static int loWrapMulticol(nome.Port.Cells boxes, nome.Port.Cells kids, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, int root, nome.Port.Cells probe) {
+        // A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text
+        // directly in one is moved into an anonymous block child, which the
+        // column walk breaks across the columns like any paragraph child.
+        // Asked of every box the tree had BEFORE any wrap, with a scratch
+        // model row in `probe` taking `lo-multicol-cells`' cells.
+        nome.Port.cellsDrop(probe, 0);
+        Blocklayout.bmPush(probe, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.szAuto(), Sizing.szAuto());
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int inner = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
+            int outer = Boxtree.bxAt(boxes, b, Boxtree.bfOuter());
+            if (el >= 0) {
+                if (loMulticolCells(t, rows, sizes, lens, el, inner, outer, 0, root, probe) == 1) {
+                    Boxtree.btWrapInline(boxes, kids, b);
+                }
+            }
+            b += 1;
+        }
+        return n;
+    }
     public static int loTrackKey(int which, int b) {
         // The key `rd-grid-widths` files a track list under: the columns
         // at `b`, the rows at `-1 - b` (D973), the implicit rows and
@@ -376,6 +399,337 @@ public final class Layoutfill {
             }
             if (w == 2) {
                 loOutRow(t, rows, lens, wmd, b, el, fixed);
+            }
+            b += 1;
+        }
+        return n;
+    }
+    public static int loGridLine(byte[] t, nome.Port.Cells rows, nome.Port.Cells toks, nome.Port.Cells names, nome.Port.Cells text, int el, int slot, int side) {
+        // One `grid-*-start`/`-end` as `tg-line` reads it (D951), over the
+        // table's own bytes; a name is interned in the document's pair
+        // (D991). `side` is which edge of an area a bare name looks for
+        // first. Blank is nought, `auto`.
+        if (Usedtext.utBlank(t, rows, el, slot) == 1) {
+            return 0;
+        }
+        nome.Port.cellsDrop(toks, 0);
+        Csstokens.cssTokenizeRange(toks, t, Usedtext.utFrom(t, rows, el, slot), Usedtext.utTo(t, rows, el, slot));
+        int ntok = nome.Port.cellsLen(toks) / 3;
+        return Gridtemplate.tgLine(t, toks, 0, ntok, names, text, side);
+    }
+    public static int loJustifySelf(int w) {
+        // `kwt-justify`'s word as `nome.flexcross`'s code (D963):
+        // `left` and `right` read as a left-to-right start and end;
+        // `normal`, `stretch` and anything else stretch.
+        if (w < 0) {
+            return Flexcross.caStretch();
+        }
+        if (w < 4) {
+            return Flexcross.caFlexStart();
+        }
+        if (w < 8) {
+            return Flexcross.caFlexEnd();
+        }
+        if (w == 8) {
+            return Flexcross.caCenter();
+        }
+        return Flexcross.caStretch();
+    }
+    public static int loGridFlow(byte[] t, nome.Port.Cells rows, int el) {
+        // `grid-auto-flow` as two bits (D969): 1 `dense`, 2 `column`.
+        int at = Usedtext.utFrom(t, rows, el, Usedtext.usGridAutoFlow());
+        int to = Usedtext.utTo(t, rows, el, Usedtext.usGridAutoFlow());
+        int bits = 0;
+        while (at < to) {
+            at = Kwtable.kwTrimLeft(t, at, to);
+            int end = Kwtable.kwWordEnd(t, at, to);
+            int w = Kwtable.kwIndex(t, at, end, Kwtable.kwtGridFlow());
+            if (w == 2) {
+                bits |= 1;
+            }
+            if (w == 1) {
+                bits |= 2;
+            }
+            at = end;
+        }
+        return bits;
+    }
+    public static int loSide(int w, int used) {
+        // `left` (word 0) or `right` (word 1) as `nome.blocklayout`'s
+        // start (1) or end (2) by a used direction; nought otherwise.
+        if (w == 0) {
+            if (used == Wm.wmRtl()) {
+                return 2;
+            } else {
+                return 1;
+            }
+        }
+        if (w == 1) {
+            if (used == Wm.wmRtl()) {
+                return 1;
+            } else {
+                return 2;
+            }
+        }
+        return 0;
+    }
+    public static int loFactsRow(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int b, int el, int isroot, int root, nome.Port.Cells facts, nome.Port.Cells model) {
+        // One element's (or text node's) facts and model row; see
+        // `lo-layout-facts`.
+        int mode = loMode(wmd, el);
+        int used = Wm.wmUsedDir(mode, loDir(wmd, el), Wm.wmMixed());
+        int mbs = Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulMargin(), Wm.lgBlockStart(), mode, used);
+        int mbe = Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulMargin(), Wm.lgBlockEnd(), mode, used);
+        int mis = Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulMargin(), Wm.lgInlineStart(), mode, used);
+        int mie = Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulMargin(), Wm.lgInlineEnd(), mode, used);
+        int bbs = Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulBorderWidth(), Wm.lgBlockStart(), mode, used);
+        int bbe = Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulBorderWidth(), Wm.lgBlockEnd(), mode, used);
+        int bis = Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulBorderWidth(), Wm.lgInlineStart(), mode, used);
+        int bie = Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulBorderWidth(), Wm.lgInlineEnd(), mode, used);
+        int ebs = bbs + Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulPadding(), Wm.lgBlockStart(), mode, used);
+        int ebe = bbe + Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulPadding(), Wm.lgBlockEnd(), mode, used);
+        int eis = bis + Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulPadding(), Wm.lgInlineStart(), mode, used);
+        int eie = bie + Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulPadding(), Wm.lgInlineEnd(), mode, used);
+        int wv = Usedlen.ulSize(t, rows, lens, el, Usedlen.ulWidth());
+        int hv = Usedlen.ulSize(t, rows, lens, el, Usedlen.ulHeight());
+        int nwpx = Paintfill.pfImageWidth(imgs, el);
+        // A REPLACED ELEMENT IS SIZED BY §10.3.2 AND §10.6.2 (D926); a
+        // percentage is layout's and is left to it.
+        if (nwpx >= 0) {
+            if (Usedtext.utHasByte(t, rows, el, Usedtext.usWidth(), 37) == 0) {
+                if (Usedtext.utHasByte(t, rows, el, Usedtext.usHeight(), 37) == 0) {
+                    int nw = Lu.luFromPx(nwpx);
+                    int nh = Lu.luFromPx(Paintfill.pfImageHeight(imgs, el));
+                    int w = Sizing.szReplaced(wv, hv, nw, nh, nw, nh, 1);
+                    hv = Sizing.szReplacedHeight(hv, wv, w, nh, nw, nh);
+                    wv = w;
+                }
+            }
+        }
+        int bsize = Geom.gmBlockSize(wv, hv, mode);
+        int isize = Geom.gmInlineSize(wv, hv, mode);
+        int row = Blocklayout.bmPushBordered(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie, bsize, isize, bbs, bbe, bis, bie);
+        int pctK = Usedlen.ulWidth();
+        int blockK = Usedlen.ulHeight();
+        int minK = Usedlen.ulMinWidth();
+        int maxK = Usedlen.ulMaxWidth();
+        int bminK = Usedlen.ulMinHeight();
+        int bmaxK = Usedlen.ulMaxHeight();
+        if (Wm.wmVertical(mode) == 1) {
+            pctK = Usedlen.ulHeight();
+            blockK = Usedlen.ulWidth();
+            minK = Usedlen.ulMinHeight();
+            maxK = Usedlen.ulMaxHeight();
+            bminK = Usedlen.ulMinWidth();
+            bmaxK = Usedlen.ulMaxWidth();
+        }
+        int pof = Usedlen.ulPctOf(t, rows, el, pctK);
+        int pc = Usedlen.ulPct(t, rows, lens, el, pctK);
+        if (pof != Sizing.szAuto()) {
+            Blocklayout.bmSetPct(model, row, pof);
+        } else if (pc != Sizing.szAuto()) {
+            Blocklayout.bmSetPct(model, row, pc);
+            Blocklayout.bmSetPctAdd(model, row, Usedlen.ulPctAdd(t, rows, lens, el, pctK));
+        }
+        int k = 0;
+        while (k < 4) {
+            int term = Wm.lgBlockStart();
+            if (k == 1) {
+                term = Wm.lgBlockEnd();
+            }
+            if (k == 2) {
+                term = Wm.lgInlineStart();
+            }
+            if (k == 3) {
+                term = Wm.lgInlineEnd();
+            }
+            int side = Wm.wmPhysical(term, mode, used);
+            int mp = Usedlen.ulPct(t, rows, lens, el, Usedlen.ulMargin() + side);
+            int pp = Usedlen.ulPct(t, rows, lens, el, Usedlen.ulPadding() + side);
+            if (mp != Sizing.szAuto()) {
+                Blocklayout.bmSetEdgePct(model, row, k, mp);
+            }
+            if (pp != Sizing.szAuto()) {
+                Blocklayout.bmSetEdgePct(model, row, k + 4, pp);
+            }
+            k += 1;
+        }
+        int minp = Usedlen.ulPct(t, rows, lens, el, minK);
+        int maxp = Usedlen.ulPct(t, rows, lens, el, maxK);
+        int blockp = Usedlen.ulPct(t, rows, lens, el, blockK);
+        int bminp = Usedlen.ulPct(t, rows, lens, el, bminK);
+        int bmaxp = Usedlen.ulPct(t, rows, lens, el, bmaxK);
+        if (minp != Sizing.szAuto()) {
+            Blocklayout.bmSetBoundPct(model, row, 0, minp);
+        }
+        if (maxp != Sizing.szAuto()) {
+            Blocklayout.bmSetBoundPct(model, row, 1, maxp);
+        }
+        Blocklayout.bmSetBounds(model, row, Usedlen.ulMin(t, rows, lens, el, minK), Usedlen.ulMax(t, rows, lens, el, maxK));
+        if (blockp != Sizing.szAuto()) {
+            Blocklayout.bmSetBlockPct(model, row, blockp);
+            Blocklayout.bmSetBlockPctAdd(model, row, Usedlen.ulPctAdd(t, rows, lens, el, blockK));
+        }
+        if (bminp != Sizing.szAuto()) {
+            Blocklayout.bmSetBlockBoundPct(model, row, 0, bminp);
+        }
+        if (bmaxp != Sizing.szAuto()) {
+            Blocklayout.bmSetBlockBoundPct(model, row, 1, bmaxp);
+        }
+        Blocklayout.bmSetBlockBounds(model, row, Usedlen.ulMin(t, rows, lens, el, bminK), Usedlen.ulMax(t, rows, lens, el, bmaxK));
+        loFlexCells(t, rows, lens, nodes, el, row, model);
+        int multicol = loMulticolCells(t, rows, sizes, lens, el, Boxtree.bxAt(boxes, b, Boxtree.bfInner()), Boxtree.bxAt(boxes, b, Boxtree.bfOuter()), row, root, model);
+        int cs = loGridLine(t, rows, toks, names, text, el, Usedtext.usGridColumnStart(), 0);
+        int ce = loGridLine(t, rows, toks, names, text, el, Usedtext.usGridColumnEnd(), 1);
+        int rs = loGridLine(t, rows, toks, names, text, el, Usedtext.usGridRowStart(), 0);
+        int re = loGridLine(t, rows, toks, names, text, el, Usedtext.usGridRowEnd(), 1);
+        int parent = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int pel = -1;
+        int js = Usedtext.utWord(t, rows, el, Usedtext.usJustifySelf(), Kwtable.kwtJustify());
+        Blocklayout.bmSetGridLines(model, row, cs, ce, rs, re);
+        if (parent >= 0) {
+            if (Dom.nodeAt(nodes, parent, Dom.nfKind()) == Dom.nkElement()) {
+                pel = parent;
+            }
+        }
+        // `justify-self: auto` (and blank) is the parent's
+        // `justify-items` (D963); with no parent element, stretch.
+        if (js == 9) {
+            js = -2;
+        }
+        if (Usedtext.utBlank(t, rows, el, Usedtext.usJustifySelf()) == 1) {
+            js = -2;
+        }
+        if (js == -2) {
+            if (pel >= 0) {
+                js = Usedtext.utWord(t, rows, pel, Usedtext.usJustifyItems(), Kwtable.kwtJustify());
+            } else {
+                js = -1;
+            }
+        }
+        Blocklayout.bmSetJustifySelf(model, row, loJustifySelf(js));
+        Blocklayout.bmSetGridFlow(model, row, loGridFlow(t, rows, el));
+        if (Usedtext.utWord(t, rows, el, Usedtext.usBoxSizing(), Kwtable.kwtBoxSizing()) == 0) {
+            Blocklayout.bmSetBorderBox(model, row);
+        }
+        int block = 0;
+        int hauto = 0;
+        int hzero = 0;
+        int oof = Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtOutOfFlow());
+        int flow = 1;
+        int topEdge = 0;
+        int bottomEdge = 0;
+        int plain = 0;
+        int floated = 0;
+        int fside = 0;
+        int scrolls = 0;
+        int clear = 0;
+        int cw = Usedtext.utWord(t, rows, el, Usedtext.usClear(), Kwtable.kwtClear());
+        if (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otBlock()) {
+            block = 1;
+        }
+        if (bsize == Sizing.szAuto()) {
+            hauto = 1;
+        }
+        if (bsize == 0) {
+            hzero = 1;
+        }
+        if (oof >= 0) {
+            flow = 0;
+        }
+        if (ebs > 0) {
+            topEdge = 1;
+        }
+        if (ebe > 0) {
+            bottomEdge = 1;
+        }
+        if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itFlow()) {
+            plain = 1;
+        }
+        if (Usedtext.utBlank(t, rows, el, Usedtext.usFloat()) == 0) {
+            if (loWord(t, rows, el, Usedtext.usFloat()) != 2) {
+                floated = 1;
+            }
+        }
+        if (oof < 0) {
+            int flexgrid = 0;
+            int cbUsed = used;
+            if (pel >= 0) {
+                if (Usedtext.utWord(t, rows, pel, Usedtext.usDisplay(), Kwtable.kwtFlexOrGrid()) >= 0) {
+                    flexgrid = 1;
+                }
+            }
+            if (parent >= 0) {
+                cbUsed = Wm.wmUsedDir(loMode(wmd, parent), loDir(wmd, parent), Wm.wmMixed());
+            }
+            if (flexgrid == 0) {
+                fside = loSide(Usedtext.utWord(t, rows, el, Usedtext.usFloat(), Kwtable.kwtFloatSide()), cbUsed);
+            }
+        }
+        Blocklayout.bmSetFloat(model, row, fside);
+        if (fside != 0) {
+            flow = 0;
+        }
+        if (Usedtext.utBlank(t, rows, el, Usedtext.usOverflowX()) == 0) {
+            if (Usedtext.utWord(t, rows, el, Usedtext.usOverflowX(), Kwtable.kwtOverflow()) < 0) {
+                scrolls = 1;
+            }
+        }
+        if (Usedtext.utBlank(t, rows, el, Usedtext.usOverflowY()) == 0) {
+            if (Usedtext.utWord(t, rows, el, Usedtext.usOverflowY(), Kwtable.kwtOverflow()) < 0) {
+                scrolls = 1;
+            }
+        }
+        if (cw < 2) {
+            clear = loSide(cw, used);
+        }
+        if (cw == 2) {
+            clear = 1;
+        }
+        if (cw == 3) {
+            clear = 2;
+        }
+        if (cw == 4) {
+            clear = 3;
+        }
+        int bfc = Adjoin.ajNewBfc(plain, floated, scrolls, 1 - flow);
+        if (multicol == 1) {
+            bfc = 1;
+        }
+        int frow = Adjoin.afPush(facts, flow, block, bfc, topEdge, bottomEdge, hauto, hzero, 1, 0, 0, isroot, clear);
+        Adjoin.afSet(facts, frow, Adjoin.afDir(), loDir(wmd, el));
+        return 0;
+    }
+    public static int loLayoutFacts(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int rootBox, int root, nome.Port.Cells facts, nome.Port.Cells model) {
+        // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
+        // row each a box -- every host's `LayoutFacts`. An anonymous box is
+        // an in-flow block with no edges and auto sizes. Otherwise, in the
+        // box's own writing mode and used direction: the margins and the
+        // edges (border plus padding, with the border said apart, D942);
+        // the sizes through `nome.geom` (§6.4's other half) after a
+        // replaced element's §10.3.2/§10.6.2 sizing (D926); the
+        // percentages layout resolves (D877, D881, D883, D906-D908); the
+        // §10.4/§10.7 clamps (D882, D884); the flex and multicol cells; the
+        // grid lines, `justify-self` (`auto` is the parent's
+        // `justify-items`) and `grid-auto-flow`; `box-sizing`; the float's
+        // side by the CONTAINING BLOCK's used direction (D1007), none on
+        // an out-of-flow box or a flex or grid item; whether it starts a
+        // block formatting context; `clear` by its own used direction; and
+        // its direction for `rd-statics`. `names`/`text` are the
+        // document's interned grid line names. Answers how many boxes.
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int isroot = 0;
+            if (b == rootBox) {
+                isroot = 1;
+            }
+            if (el < 0) {
+                Blocklayout.bmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.szAuto(), Sizing.szAuto());
+                Adjoin.afPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, isroot, 0);
+            } else {
+                loFactsRow(boxes, nodes, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
             }
             b += 1;
         }

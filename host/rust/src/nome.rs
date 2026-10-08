@@ -4478,19 +4478,7 @@ impl Document {
         usedtext::ut_floats(&self.ut_text, &mut self.ut_rows, &mut self.nodes, el) == 1
     }
 
-    /// A replaced element's used width and height (D926); see the Go host's
-    /// `replacedSize`.
-    fn replaced_size(&mut self, el: i32, wv: i32, hv: i32) -> (i32, i32) {
-        let (nw, nh, ok) = self.image_of(el);
-        if !ok || self.value(el, "width").contains('%')
-            || self.value(el, "height").contains('%') {
-            return (wv, hv);
-        }
-        let nw_lu = lu::lu_from_px(nw);
-        let nh_lu = lu::lu_from_px(nh);
-        let w = sizing::sz_replaced(wv, hv, nw_lu, nh_lu, nw_lu, nh_lu, 1);
-        (w, sizing::sz_replaced_height(hv, wv, w, nh_lu, nw_lu, nh_lu))
-    }
+
 
     pub fn image_of(&mut self, el: i32) -> (i32, i32, bool) {
         // AND DIVIDED BY ITS DENSITY, which is what a `2x` descriptor MEANS:
@@ -5903,24 +5891,11 @@ impl Document {
                                      &mut self.nodes, &mut self.slot_of,
                                      &mut self.text, &mut disp, &mut pgen,
                                      doc_el);
-        // A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text
-        // directly in one is moved into an anonymous block child, which the
-        // column walk breaks across the columns like any paragraph child.
-        let mut probe = port::Cells::new();
-        blocklayout::bm_push(&mut probe, 0, 0, 0, 0, 0, 0, 0, 0, sizing::sz_auto(),
-                             sizing::sz_auto());
-        let nb = boxtree::bx_count(&mut boxes);
-        for b in 0..nb {
-            let el = boxtree::bx_at(&mut boxes, b, boxtree::bf_el());
-            if el < 0 {
-                continue;
-            }
-            let inner = boxtree::bx_at(&mut boxes, b, boxtree::bf_inner());
-            let outer = boxtree::bx_at(&mut boxes, b, boxtree::bf_outer());
-            if self.multicol_cells(el, inner, outer, 0, &mut probe) {
-                boxtree::bt_wrap_inline(&mut boxes, &mut kids, b);
-            }
-        }
+        // A multicol container's own text moves into an anonymous block (D1016).
+        self.used();
+        layoutfill::lo_wrap_multicol(&mut boxes, &mut kids, &self.ut_text, &mut self.ut_rows,
+            &mut self.ut_sizes, &mut self.ut_lens, self.cfg.root_font_size,
+            &mut port::Cells::new());
         self.boxes = Some((boxes, kids, root));
         root
     }
@@ -5979,275 +5954,20 @@ impl Document {
         out
     }
 
+    /// `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one row each
+    /// a box: `lo_layout_facts` (HK.2).
     pub fn layout_facts(&mut self, e: &Engine, facts: &mut port::Cells,
                         model: &mut port::Cells) -> i32 {
         self.box_tree(e);
-        let n = self.box_count(e);
-        let root_box = self.boxes.as_ref().map(|(_, _, r)| *r).unwrap_or(-1);
-        for b in 0..n {
-            let el = self.box_at(e, b, boxtree::bf_el());
-            let root = if b == root_box { 1 } else { 0 };
-            if el < 0 {
-                // AN ANONYMOUS BOX HAS NO ELEMENT and so no declarations: zero
-                // edges and an AUTO block size, which is the right answer rather
-                // than a placeholder -- its size is entirely its contents'.
-                blocklayout::bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0,
-                                     sizing::sz_auto(), sizing::sz_auto());
-                adjoin::af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, root, 0);
-                continue;
-            }
-            let mode = *self.wm_of.get(&el).unwrap_or(&0);
-            let dir = *self.dir_of.get(&el).unwrap_or(&0);
-            let used = wm::wm_used_dir(mode, dir, wm::wm_mixed());
-            // THE EDGES, SIZES AND BOUNDS ARE `nome.usedlen`'s (D1039).
-            self.used();
-            let t = &self.ut_text;
-            let r = &mut self.ut_rows;
-            let l = &mut self.ut_lens;
-            let (mg, bw, pd) = (usedlen::ul_margin(), usedlen::ul_border_width(),
-                                usedlen::ul_padding());
-            let (bs, be) = (wm::lg_block_start(), wm::lg_block_end());
-            let (is, ie) = (wm::lg_inline_start(), wm::lg_inline_end());
-            let mbs = usedlen::ul_edge(t, r, l, el, mg, bs, mode, used);
-            let mbe = usedlen::ul_edge(t, r, l, el, mg, be, mode, used);
-            let mis = usedlen::ul_edge(t, r, l, el, mg, is, mode, used);
-            let mie = usedlen::ul_edge(t, r, l, el, mg, ie, mode, used);
-            // AN EDGE IS BORDER PLUS PADDING, which is what `bm_push` means by
-            // one: block layout never tells the two apart, only painting does.
-            let bbs = usedlen::ul_edge(t, r, l, el, bw, bs, mode, used);
-            let bbe = usedlen::ul_edge(t, r, l, el, bw, be, mode, used);
-            let bis = usedlen::ul_edge(t, r, l, el, bw, is, mode, used);
-            let bie = usedlen::ul_edge(t, r, l, el, bw, ie, mode, used);
-            let ebs = bbs + usedlen::ul_edge(t, r, l, el, pd, bs, mode, used);
-            let ebe = bbe + usedlen::ul_edge(t, r, l, el, pd, be, mode, used);
-            let eis = bis + usedlen::ul_edge(t, r, l, el, pd, is, mode, used);
-            let eie = bie + usedlen::ul_edge(t, r, l, el, pd, ie, mode, used);
-            // AND THE TWO SIZES GO THROUGH `nome.geom`, §6.4's other half.
-            let wv = usedlen::ul_size(t, r, l, el, usedlen::ul_width());
-            let hv = usedlen::ul_size(t, r, l, el, usedlen::ul_height());
-            let (mut pct_k, mut block_k) = (usedlen::ul_width(), usedlen::ul_height());
-            let (mut min_k, mut max_k) = (usedlen::ul_min_width(), usedlen::ul_max_width());
-            let (mut bmin_k, mut bmax_k) = (usedlen::ul_min_height(), usedlen::ul_max_height());
-            if wm::wm_vertical(mode) == 1 {
-                std::mem::swap(&mut pct_k, &mut block_k);
-                std::mem::swap(&mut min_k, &mut bmin_k);
-                std::mem::swap(&mut max_k, &mut bmax_k);
-            }
-            // EVERY PERCENTAGE (D877, D881-D884, D906-D908): a cell's
-            // percentage, or `sz-auto`, and the length a `calc()` adds.
-            let pct_of = usedlen::ul_pct_of(t, r, el, pct_k);
-            let pct = usedlen::ul_pct(t, r, l, el, pct_k);
-            let pct_add = usedlen::ul_pct_add(t, r, l, el, pct_k);
-            let mut edge_pcts = [0; 8];
-            let terms = [bs, be, is, ie];
-            for (k, term) in terms.iter().enumerate() {
-                let side = wm::wm_physical(*term, mode, used);
-                edge_pcts[k] = usedlen::ul_pct(t, r, l, el, mg + side);
-                edge_pcts[k + 4] = usedlen::ul_pct(t, r, l, el, pd + side);
-            }
-            let (pmin, pmax) = (usedlen::ul_pct(t, r, l, el, min_k),
-                                usedlen::ul_pct(t, r, l, el, max_k));
-            let (lo, hi) = (usedlen::ul_min(t, r, l, el, min_k),
-                            usedlen::ul_max(t, r, l, el, max_k));
-            let (pb, pb_add) = (usedlen::ul_pct(t, r, l, el, block_k),
-                                usedlen::ul_pct_add(t, r, l, el, block_k));
-            let (pbmin, pbmax) = (usedlen::ul_pct(t, r, l, el, bmin_k),
-                                  usedlen::ul_pct(t, r, l, el, bmax_k));
-            let (blo, bhi) = (usedlen::ul_min(t, r, l, el, bmin_k),
-                              usedlen::ul_max(t, r, l, el, bmax_k));
-            // AND A REPLACED ELEMENT BY §10.3.2 AND §10.6.2 (D926).
-            let (wv, hv) = self.replaced_size(el, wv, hv);
-            let bsize = geom::gm_block_size(wv, hv, mode);
-            let isize = geom::gm_inline_size(wv, hv, mode);
-            // AND HOW MUCH OF EACH EDGE WAS BORDER (D942).
-            let row = blocklayout::bm_push_bordered(model, mbs, mbe, mis, mie, ebs, ebe,
-                                                    eis, eie, bsize, isize, bbs, bbe,
-                                                    bis, bie);
-            let auto = sizing::sz_auto();
-            // AND A PERCENTAGE INLINE SIZE (D877), resolved in layout, or a
-            // `calc()` with one in it (D906).
-            if pct_of != auto {
-                blocklayout::bm_set_pct(model, row, pct_of);
-            } else if pct != auto {
-                blocklayout::bm_set_pct(model, row, pct);
-                blocklayout::bm_set_pct_add(model, row, pct_add);
-            }
-            // AND PERCENTAGE MARGINS AND PADDINGS (D881, D907).
-            for (k, p) in edge_pcts.iter().enumerate() {
-                if *p != auto {
-                    blocklayout::bm_set_edge_pct(model, row, k as i32, *p);
-                }
-            }
-            // AND §10.4's CLAMPS (D882).
-            if pmin != auto {
-                blocklayout::bm_set_bound_pct(model, row, 0, pmin);
-            }
-            if pmax != auto {
-                blocklayout::bm_set_bound_pct(model, row, 1, pmax);
-            }
-            blocklayout::bm_set_bounds(model, row, lo, hi);
-            // AND A PERCENTAGE BLOCK SIZE (D883, D908).
-            if pb != auto {
-                blocklayout::bm_set_block_pct(model, row, pb);
-                blocklayout::bm_set_block_pct_add(model, row, pb_add);
-            }
-            // AND §10.7's BLOCK-AXIS CLAMPS (D884).
-            if pbmin != auto {
-                blocklayout::bm_set_block_bound_pct(model, row, 0, pbmin);
-            }
-            if pbmax != auto {
-                blocklayout::bm_set_block_bound_pct(model, row, 1, pbmax);
-            }
-            blocklayout::bm_set_block_bounds(model, row, blo, bhi);
-            // AND THE FLEX CELLS (D946); the Go host's comment has the rest.
-            self.flex_cells(el, row, model);
-            // AND THE MULTICOL CELLS (D1005, P4.8 S3); the Go host's comment
-            // has the rest.
-            let inner = self.box_at(e, b, boxtree::bf_inner());
-            let outer = self.box_at(e, b, boxtree::bf_outer());
-            let multicol = self.multicol_cells(el, inner, outer, row, model);
-            // AND ITS GRID LINES (D951); the Go host's comment has the rest.
-            let cs = self.grid_line(el, "grid-column-start");
-            let ce = self.grid_line(el, "grid-column-end");
-            let rs = self.grid_line(el, "grid-row-start");
-            let re = self.grid_line(el, "grid-row-end");
-            blocklayout::bm_set_grid_lines(model, row, cs, ce, rs, re);
-            // AND `justify-self` (D963); the Go host's comment has the rest.
-            let mut js = self.value(el, "justify-self").trim().to_string();
-            if js.is_empty() || js == "auto" {
-                js = String::new();
-                let p = dom::node_at(&mut self.nodes, el, dom::nf_parent());
-                if p >= 0 && dom::node_at(&mut self.nodes, p, dom::nf_kind()) == dom::nk_element() {
-                    js = self.value(p, "justify-items").trim().to_string();
-                }
-            }
-            let ja = match js.as_str() {
-                "start" | "flex-start" | "self-start" | "left" => flexcross::ca_flex_start(),
-                "end" | "flex-end" | "self-end" | "right" => flexcross::ca_flex_end(),
-                "center" => flexcross::ca_center(),
-                _ => flexcross::ca_stretch(),
-            };
-            blocklayout::bm_set_justify_self(model, row, ja);
-            // AND `grid-auto-flow` (D969); the Go host's comment has the rest.
-            let mut gflow = 0;
-            for w in self.value(el, "grid-auto-flow").split_whitespace() {
-                match w {
-                    "dense" => gflow |= 1,
-                    "column" => gflow |= 2,
-                    _ => {}
-                }
-            }
-            blocklayout::bm_set_grid_flow(model, row, gflow);
-            // AND `box-sizing` (D885).
-            if self.value(el, "box-sizing").trim() == "border-box" {
-                blocklayout::bm_set_border_box(model, row);
-            }
-            let block = if self.box_at(e, b, boxtree::bf_outer())
-                == display::ot_block() { 1 } else { 0 };
-            // `height-auto` IS ABOUT THE BLOCK SIZE and not about `height`: in a
-            // vertical mode the property that decides it is `width`.
-            let height_auto = if bsize == sizing::sz_auto() { 1 } else { 0 };
-            let height_zero = if bsize == 0 { 1 } else { 0 };
-            let pos = self.value(el, "position").trim().to_string();
-            let mut flow = if pos == "absolute" || pos == "fixed" { 0 } else { 1 };
-            // AND `af-top-edge` AGREES WITH `bm-edges-block-start` BY
-            // CONSTRUCTION, which `nome.blocklayout`'s own comment asks for:
-            // keeping the two consistent is the host's job, and a host that let
-            // them disagree would get a box whose margins collapse by one rule
-            // and whose size is computed by another.
-            let top_edge = if ebs > 0 { 1 } else { 0 };
-            let bottom_edge = if ebe > 0 { 1 } else { 0 };
-            // AND WHETHER IT ESTABLISHES A BLOCK FORMATTING CONTEXT (D858),
-            // which no host set until then: §9.4.1's list, in `aj_new_bfc`.
-            let plain = if self.box_at(e, b, boxtree::bf_inner())
-                == display::it_flow() { 1 } else { 0 };
-            let fl = self.value(el, "float").trim().to_string();
-            let floated = if fl != "" && fl != "none" { 1 } else { 0 };
-            // AND WHICH SIDE IT FLOATS TO (D976, P3.13 S1); the Go host's
-            // comment has the rest. Not for a flex item, a grid item or an
-            // out-of-flow box, on which `float` has no effect.
-            let mut fside = 0;
-            if pos != "absolute" && pos != "fixed" {
-                let mut parent_flex_or_grid = false;
-                let p = dom::node_at(&mut self.nodes, el, dom::nf_parent());
-                if p >= 0 && dom::node_at(&mut self.nodes, p, dom::nf_kind()) == dom::nk_element() {
-                    match self.value(p, "display").trim() {
-                        "flex" | "inline-flex" | "grid" | "inline-grid" => parent_flex_or_grid = true,
-                        _ => {}
-                    }
-                }
-                if !parent_flex_or_grid {
-                    // A FLOAT'S SIDE IS PHYSICAL (CSS 2.1 §9.5.1 / css-writing-modes-4
-                    // §7.5: the keywords always refer to the left/right side of the
-                    // line, relative to the writing mode of the CONTAINING BLOCK, once
-                    // `inline-start`/`inline-end` have already computed to the keyword
-                    // by the box's OWN direction, D751). `bl-flush`'s mirror (D1007)
-                    // undoes `bm-float`'s start/end by the CONTAINER's `af-dir`, so the
-                    // side must be chosen by the containing block's used direction too
-                    // -- a float whose own `direction` differs from its container's got
-                    // the wrong physical side before this, mapped by its own.
-                    let cb_used = if p >= 0 {
-                        wm::wm_used_dir(*self.wm_of.get(&p).unwrap_or(&0),
-                                        *self.dir_of.get(&p).unwrap_or(&0), wm::wm_mixed())
-                    } else {
-                        used
-                    };
-                    match fl.as_str() {
-                        "left" => fside = if cb_used == wm::wm_rtl() { 2 } else { 1 },
-                        "right" => fside = if cb_used == wm::wm_rtl() { 1 } else { 2 },
-                        _ => {}
-                    }
-                }
-            }
-            blocklayout::bm_set_float(model, row, fside);
-            // AND A FLOAT LEAVES THE FLOW (P3.13 S4), which is the switch S1-S3
-            // waited behind: `bl-layout` places a child as a float only when
-            // `af-flow` is 0 AND `bm-float` is not. A float inside inline content
-            // too (P3.13 inline floats S3): `display` made it an outer-inline
-            // atomic, `pa_gather` keeps its placeholder, `text_pass` writes its
-            // anchor and the paragraph's own `bl-inline-floats` places it.
-            if fside != 0 {
-                flow = 0;
-            }
-            let mut scrolls = 0;
-            for axis in ["overflow-x", "overflow-y"] {
-                let o = self.value(el, axis).trim().to_string();
-                if o != "" && o != "visible" && o != "clip" {
-                    scrolls = 1;
-                }
-            }
-            let mut bfc = adjoin::aj_new_bfc(plain, floated, scrolls, 1 - flow);
-            // AND A MULTICOL CONTAINER ESTABLISHES ONE (css-multicol-1 §2); the
-            // Go host's comment has the rest.
-            if multicol {
-                bfc = 1;
-            }
-            // AND `clear` (P3.13 S4), which no host set: `af-clear` was always
-            // nought, which nobody could see while no float left the flow. Start
-            // and end by the used direction, as `float` is above.
-            let mut clear = 0;
-            let clr = self.value(el, "clear").trim().to_string();
-            match clr.as_str() {
-                "left" => {
-                    clear = 1;
-                    if used == wm::wm_rtl() { clear = 2; }
-                }
-                "right" => {
-                    clear = 2;
-                    if used == wm::wm_rtl() { clear = 1; }
-                }
-                "inline-start" => clear = 1,
-                "inline-end" => clear = 2,
-                "both" => clear = 3,
-                _ => {}
-            }
-            let frow = adjoin::af_push(facts, flow, block, bfc, top_edge, bottom_edge,
-                                       height_auto, height_zero, 1, 0, 0, root, clear);
-            // AND THE BOX'S OWN `direction` (P3.16 RTL), which `rd-statics`
-            // reads off a box's PARENT when it fills `rd-fx-dir` -- the
-            // static-position containing block's own, not the page's.
-            adjoin::af_set(facts, frow, adjoin::af_dir(), dir);
-        }
+        self.used();
+        let mut imgs = self.image_table();
+        let mut wmd = self.wm_table();
+        let (mut boxes, kids, root) = self.boxes.take().unwrap();
+        let n = layoutfill::lo_layout_facts(&mut boxes, &mut self.nodes, &self.ut_text,
+            &mut self.ut_rows, &mut self.ut_sizes, &mut self.ut_lens, &mut imgs, &mut wmd,
+            &mut self.grid_names, &mut self.grid_text, &mut port::Cells::new(), root,
+            self.cfg.root_font_size, facts, model);
+        self.boxes = Some((boxes, kids, root));
         n
     }
 
@@ -7255,20 +6975,7 @@ impl Document {
         -1
     }
 
-    /// One `grid-*-start`/`-end` value as `tg_line` reads it (D951).
-    fn grid_line(&mut self, el: i32, prop: &str) -> i32 {
-        let v = self.value(el, prop).trim().to_string();
-        if v.is_empty() {
-            return 0;
-        }
-        let b = v.as_bytes().to_vec();
-        let mut toks = port::Cells::new();
-        csstokens::css_tokenize(&mut toks, &b);
-        let n = port::cells_len(&mut toks) / 3;
-        let side = if prop.ends_with("-end") { 1 } else { 0 };
-        gridtemplate::tg_line(&b, &mut toks, 0, n, &mut self.grid_names, &mut self.grid_text,
-                              side)
-    }
+
 
     /// Every grid container's track lists and areas: `lo_grid_columns` (HK.2).
     fn grid_columns(&mut self, boxes: &mut port::Cells) -> port::Cells {
@@ -7283,22 +6990,9 @@ impl Document {
         out
     }
 
-    /// One box's flex cells: `lo_flex_cells` (HK.2).
-    fn flex_cells(&mut self, el: i32, row: i32, model: &mut port::Cells) {
-        self.used();
-        layoutfill::lo_flex_cells(&self.ut_text, &mut self.ut_rows, &mut self.ut_lens,
-            &mut self.nodes, el, row, model);
-    }
 
-    /// One box's multicol cells, and whether it is a multicol container:
-    /// `lo_multicol_cells` (HK.2).
-    fn multicol_cells(&mut self, el: i32, inner: i32, outer: i32, row: i32,
-                      model: &mut port::Cells) -> bool {
-        self.used();
-        layoutfill::lo_multicol_cells(&self.ut_text, &mut self.ut_rows,
-            &mut self.ut_sizes, &mut self.ut_lens, el, inner, outer, row,
-            self.cfg.root_font_size, model) == 1
-    }
+
+
 
     /// One computed length in LayoutUnits, or 0. The same door a `calc()` goes
     /// through, because `abs_length` resolves both.

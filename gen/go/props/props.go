@@ -1566,3 +1566,47 @@ func PropColumnFill() int32 {
 func PropGridTemplateAreas() int32 {
 	return 234
 }
+
+func PropGridColumnStart() int32 {
+	return 228
+}
+
+func PropGridColumnEnd() int32 {
+	return 226
+}
+
+func PropGridRowStart() int32 {
+	return 232
+}
+
+func PropGridRowEnd() int32 {
+	return 230
+}
+
+func PropJustifySelf() int32 {
+	return 260
+}
+
+func PropJustifyItems() int32 {
+	return 259
+}
+
+func PropGridAutoFlow() int32 {
+	return 223
+}
+
+func PropBoxSizing() int32 {
+	return 105
+}
+
+func PropOverflowX() int32 {
+	return 336
+}
+
+func PropOverflowY() int32 {
+	return 337
+}
+
+func PropClear() int32 {
+	return 114
+}

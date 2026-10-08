@@ -55,6 +55,12 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("balance-all")[..], 0, 11, kwt_column_fill()), 2, "column-fill ends at balance-all");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("auto")[..], 0, 4, kwt_layout_word()), 0, "layout-word starts at auto");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("normal")[..], 0, 6, kwt_layout_word()), 3, "and ends at normal");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("left")[..], 0, 4, kwt_justify()), 3, "justify has left last of the starts");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("auto")[..], 0, 4, kwt_justify()), 9, "and ends at auto");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("dense")[..], 0, 5, kwt_grid_flow()), 2, "grid-flow ends at dense");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("border-box")[..], 0, 10, kwt_box_sizing()), 0, "box-sizing starts at border-box");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("clip")[..], 0, 4, kwt_overflow()), 1, "overflow ends at clip");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("both")[..], 0, 4, kwt_clear()), 4, "clear ends at both");
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {

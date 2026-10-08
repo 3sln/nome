@@ -12,7 +12,13 @@
   (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                blob-u8]]
-            [nome.boxtree :refer [bx-count bx-at bf-el bf-inner]]
+            [nome.boxtree :refer [bx-count bx-at bf-el bf-inner bf-outer
+                                  bt-wrap-inline]]
+            [nome.dom :refer [node-at nf-kind nf-parent nk-element]]
+            [nome.paintfill :refer [pf-image-width pf-image-height]]
+            [nome.lu :refer [lu-from-px]]
+            [nome.geom :refer [gm-block-size gm-inline-size]]
+            [nome.adjoin :refer [af-push af-set af-dir aj-new-bfc]]
             [nome.usedtext :refer [ut-word ut-from ut-to ut-blank ut-has-byte
                                    ut-integer ut-writer ut-flex-align
                                    us-flex-grow us-flex-shrink us-flex-basis
@@ -23,20 +29,42 @@
                                    us-grid-template-columns
                                    us-grid-template-rows us-grid-auto-rows
                                    us-grid-auto-columns
-                                   us-grid-template-areas us-position]]
+                                   us-grid-template-areas us-position
+                                   us-width us-height us-display us-float
+                                   us-grid-column-start us-grid-column-end
+                                   us-grid-row-start us-grid-row-end
+                                   us-justify-self us-justify-items
+                                   us-grid-auto-flow us-box-sizing
+                                   us-overflow-x us-overflow-y us-clear]]
             [nome.usedlen :refer [ul-length ul-pct-of ul-font-size
                                   ul-flex-basis ul-row-gap ul-column-gap
-                                  ul-column-width ul-size ul-top]]
+                                  ul-column-width ul-size ul-top ul-edge
+                                  ul-margin ul-border-width ul-padding
+                                  ul-width ul-height ul-min-width
+                                  ul-max-width ul-min-height ul-max-height
+                                  ul-pct ul-pct-add ul-min ul-max]]
             [nome.kwtable :refer [kwt-flex-direction kwt-justify-content
                                   kwt-flex-wrap kwt-align-content
                                   kwt-column-fill kwt-layout-word
-                                  kwt-positioned]]
+                                  kwt-positioned kwt-justify kwt-grid-flow
+                                  kwt-box-sizing kwt-overflow kwt-clear
+                                  kwt-out-of-flow kwt-float-side
+                                  kwt-flex-or-grid kw-trim-left kw-word-end
+                                  kw-index]]
             [nome.cssvalues :refer [number-value ctx-fill]]
             [nome.csstokens :refer [css-tokenize-range]]
-            [nome.gridtemplate :refer [tg-emit tg-areas]]
+            [nome.gridtemplate :refer [tg-emit tg-areas tg-line]]
             [nome.blocklayout :refer [bm-set-flex-item bm-set-flex-box
                                       bm-set-flex-wrap bm-set-basis-pct
-                                      bm-set-align-content bm-set-multicol]]
+                                      bm-set-align-content bm-set-multicol
+                                      bm-push bm-push-bordered bm-set-pct
+                                      bm-set-pct-add bm-set-edge-pct
+                                      bm-set-bound-pct bm-set-bounds
+                                      bm-set-block-pct bm-set-block-pct-add
+                                      bm-set-block-bound-pct
+                                      bm-set-block-bounds bm-set-grid-lines
+                                      bm-set-justify-self bm-set-grid-flow
+                                      bm-set-border-box bm-set-float]]
             [nome.flexmain :refer [mn-flex-start mn-flex-end mn-center
                                    mn-space-between mn-space-around
                                    mn-space-evenly]]
@@ -45,15 +73,17 @@
                                     ca-space-around ca-space-evenly]]
             [nome.multicol :refer [mu-auto mu-is-multicol]]
             [nome.pagecol :refer [pc-balance-last pc-auto pc-balance-all]]
-            [nome.display :refer [it-flow it-flow-root it-grid ot-inline]]
-            [nome.sizing :refer [sz-auto]]
+            [nome.display :refer [it-flow it-flow-root it-grid ot-inline
+                                  ot-block]]
+            [nome.sizing :refer [sz-auto sz-replaced sz-replaced-height]]
             [nome.wm :refer [wm-physical wm-ltr wm-rtl lg-inline-start
                              lg-inline-end lg-block-start lg-block-end
-                             px-top px-right px-bottom px-left]]
+                             px-top px-right px-bottom px-left wm-used-dir
+                             wm-mixed wm-vertical]]
             [nome.round :refer [rd-rel-offset]]
             [nome.positioned :refer [po-auto]]
             [kin.lang :refer [defn return let set while if do comment quot
-                              + - * < > <= >= == != and or]]))
+                              + - * < > <= >= == != and or bit-or]]))
 
 (defn ^I32 lo-word [^Blob t ^Cells rows ^I32 el ^I32 slot]
   (comment "Which `kwt-layout-word` a slot's whole answer is -- 0 `auto`,")
@@ -191,6 +221,29 @@
         (set fill (pc-balance-all)))
       (bm-set-multicol model row width count gap fill)
       (return 1))))
+
+(defn ^:pub ^I32 lo-wrap-multicol [^:mut ^Cells boxes ^:mut ^Cells kids
+                                   ^Blob t ^Cells rows ^Cells sizes
+                                   ^Cells lens ^I32 root ^:mut ^Cells probe]
+  (comment "A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text")
+  (comment "directly in one is moved into an anonymous block child, which the")
+  (comment "column walk breaks across the columns like any paragraph child.")
+  (comment "Asked of every box the tree had BEFORE any wrap, with a scratch")
+  (comment "model row in `probe` taking `lo-multicol-cells`' cells.")
+  (cells-drop probe 0)
+  (bm-push probe 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 el (bx-at boxes b (bf-el))
+                ^I32 inner (bx-at boxes b (bf-inner))
+                ^I32 outer (bx-at boxes b (bf-outer))]
+            (if (>= el 0)
+              (if (== (lo-multicol-cells t rows sizes lens el inner outer 0 root
+                                         probe) 1)
+                (bt-wrap-inline boxes kids b))))
+          (set b (+ b 1))))
+    (return n)))
 
 ;; ----------------------------------------------------------------- grid
 
@@ -395,5 +448,294 @@
               (lo-out-row t rows lens wmd b el abs))
             (if (== w 2)
               (lo-out-row t rows lens wmd b el fixed)))
+          (set b (+ b 1))))
+    (return n)))
+
+;; ------------------------------------------------------------ the facts
+
+(defn ^:pub ^I32 lo-grid-line [^Blob t ^Cells rows ^:mut ^Cells toks
+                               ^:mut ^Cells names ^:mut ^Cells text ^I32 el
+                               ^I32 slot ^I32 side]
+  (comment "One `grid-*-start`/`-end` as `tg-line` reads it (D951), over the")
+  (comment "table's own bytes; a name is interned in the document's pair")
+  (comment "(D991). `side` is which edge of an area a bare name looks for")
+  (comment "first. Blank is nought, `auto`.")
+  (if (== (ut-blank t rows el slot) 1)
+    (return 0))
+  (cells-drop toks 0)
+  (css-tokenize-range toks t (ut-from t rows el slot) (ut-to t rows el slot))
+  (let [^I32 ntok (quot (cells-len toks) 3)]
+    (return (tg-line t toks 0 ntok names text side))))
+
+(defn ^:pub ^I32 lo-justify-self [^I32 w]
+  (comment "`kwt-justify`'s word as `nome.flexcross`'s code (D963):")
+  (comment "`left` and `right` read as a left-to-right start and end;")
+  (comment "`normal`, `stretch` and anything else stretch.")
+  (if (< w 0) (return (ca-stretch)))
+  (if (< w 4) (return (ca-flex-start)))
+  (if (< w 8) (return (ca-flex-end)))
+  (if (== w 8) (return (ca-center)))
+  (return (ca-stretch)))
+
+(defn ^:pub ^I32 lo-grid-flow [^Blob t ^Cells rows ^I32 el]
+  (comment "`grid-auto-flow` as two bits (D969): 1 `dense`, 2 `column`.")
+  (let [^:mut ^I32 at (ut-from t rows el (us-grid-auto-flow))
+        ^I32 to (ut-to t rows el (us-grid-auto-flow))
+        ^:mut ^I32 bits 0]
+    (while (< at to)
+      (do (set at (kw-trim-left t at to))
+          (let [^I32 end (kw-word-end t at to)
+                ^I32 w (kw-index t at end (kwt-grid-flow))]
+            (if (== w 2)
+              (set bits (bit-or bits 1)))
+            (if (== w 1)
+              (set bits (bit-or bits 2)))
+            (set at end))))
+    (return bits)))
+
+(defn ^I32 lo-side [^I32 w ^I32 used]
+  (comment "`left` (word 0) or `right` (word 1) as `nome.blocklayout`'s")
+  (comment "start (1) or end (2) by a used direction; nought otherwise.")
+  (if (== w 0)
+    (if (== used (wm-rtl)) (return 2) (return 1)))
+  (if (== w 1)
+    (if (== used (wm-rtl)) (return 1) (return 2)))
+  (return 0))
+
+(defn ^I32 lo-facts-row [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
+                         ^Cells sizes ^Cells lens ^Cells imgs ^Cells wmd
+                         ^:mut ^Cells names ^:mut ^Cells text
+                         ^:mut ^Cells toks ^I32 b ^I32 el ^I32 isroot
+                         ^I32 root ^:mut ^Cells facts ^:mut ^Cells model]
+  (comment "One element's (or text node's) facts and model row; see")
+  (comment "`lo-layout-facts`.")
+  (let [^I32 mode (lo-mode wmd el)
+        ^I32 used (wm-used-dir mode (lo-dir wmd el) (wm-mixed))
+        ^I32 mbs (ul-edge t rows lens el (ul-margin) (lg-block-start) mode used)
+        ^I32 mbe (ul-edge t rows lens el (ul-margin) (lg-block-end) mode used)
+        ^I32 mis (ul-edge t rows lens el (ul-margin) (lg-inline-start) mode
+                          used)
+        ^I32 mie (ul-edge t rows lens el (ul-margin) (lg-inline-end) mode used)
+        ^I32 bbs (ul-edge t rows lens el (ul-border-width) (lg-block-start) mode
+                          used)
+        ^I32 bbe (ul-edge t rows lens el (ul-border-width) (lg-block-end) mode
+                          used)
+        ^I32 bis (ul-edge t rows lens el (ul-border-width) (lg-inline-start)
+                          mode used)
+        ^I32 bie (ul-edge t rows lens el (ul-border-width) (lg-inline-end) mode
+                          used)
+        ^I32 ebs (+ bbs (ul-edge t rows lens el (ul-padding) (lg-block-start)
+                                 mode used))
+        ^I32 ebe (+ bbe (ul-edge t rows lens el (ul-padding) (lg-block-end)
+                                 mode used))
+        ^I32 eis (+ bis (ul-edge t rows lens el (ul-padding) (lg-inline-start)
+                                 mode used))
+        ^I32 eie (+ bie (ul-edge t rows lens el (ul-padding) (lg-inline-end)
+                                 mode used))
+        ^:mut ^I32 wv (ul-size t rows lens el (ul-width))
+        ^:mut ^I32 hv (ul-size t rows lens el (ul-height))
+        ^I32 nwpx (pf-image-width imgs el)]
+    (comment "A REPLACED ELEMENT IS SIZED BY §10.3.2 AND §10.6.2 (D926); a")
+    (comment "percentage is layout's and is left to it.")
+    (if (>= nwpx 0)
+      (if (== (ut-has-byte t rows el (us-width) 37) 0)
+        (if (== (ut-has-byte t rows el (us-height) 37) 0)
+          (let [^I32 nw (lu-from-px nwpx)
+                ^I32 nh (lu-from-px (pf-image-height imgs el))
+                ^I32 w (sz-replaced wv hv nw nh nw nh 1)]
+            (set hv (sz-replaced-height hv wv w nh nw nh))
+            (set wv w)))))
+    (let [^I32 bsize (gm-block-size wv hv mode)
+          ^I32 isize (gm-inline-size wv hv mode)
+          ^I32 row (bm-push-bordered model mbs mbe mis mie ebs ebe eis eie
+                                     bsize isize bbs bbe bis bie)
+          ^:mut ^I32 pct-k (ul-width)
+          ^:mut ^I32 block-k (ul-height)
+          ^:mut ^I32 min-k (ul-min-width)
+          ^:mut ^I32 max-k (ul-max-width)
+          ^:mut ^I32 bmin-k (ul-min-height)
+          ^:mut ^I32 bmax-k (ul-max-height)]
+      (if (== (wm-vertical mode) 1)
+        (do (set pct-k (ul-height))
+            (set block-k (ul-width))
+            (set min-k (ul-min-height))
+            (set max-k (ul-max-height))
+            (set bmin-k (ul-min-width))
+            (set bmax-k (ul-max-width))))
+      (let [^I32 pof (ul-pct-of t rows el pct-k)
+            ^I32 pc (ul-pct t rows lens el pct-k)]
+        (if (!= pof (sz-auto))
+          (bm-set-pct model row pof)
+          (if (!= pc (sz-auto))
+            (do (bm-set-pct model row pc)
+                (bm-set-pct-add model row (ul-pct-add t rows lens el pct-k))))))
+      (let [^:mut ^I32 k 0]
+        (while (< k 4)
+          (do (let [^:mut ^I32 term (lg-block-start)]
+                (if (== k 1) (set term (lg-block-end)))
+                (if (== k 2) (set term (lg-inline-start)))
+                (if (== k 3) (set term (lg-inline-end)))
+                (let [^I32 side (wm-physical term mode used)
+                      ^I32 mp (ul-pct t rows lens el (+ (ul-margin) side))
+                      ^I32 pp (ul-pct t rows lens el (+ (ul-padding) side))]
+                  (if (!= mp (sz-auto))
+                    (bm-set-edge-pct model row k mp))
+                  (if (!= pp (sz-auto))
+                    (bm-set-edge-pct model row (+ k 4) pp))))
+              (set k (+ k 1)))))
+      (let [^I32 minp (ul-pct t rows lens el min-k)
+            ^I32 maxp (ul-pct t rows lens el max-k)
+            ^I32 blockp (ul-pct t rows lens el block-k)
+            ^I32 bminp (ul-pct t rows lens el bmin-k)
+            ^I32 bmaxp (ul-pct t rows lens el bmax-k)]
+        (if (!= minp (sz-auto))
+          (bm-set-bound-pct model row 0 minp))
+        (if (!= maxp (sz-auto))
+          (bm-set-bound-pct model row 1 maxp))
+        (bm-set-bounds model row (ul-min t rows lens el min-k)
+                       (ul-max t rows lens el max-k))
+        (if (!= blockp (sz-auto))
+          (do (bm-set-block-pct model row blockp)
+              (bm-set-block-pct-add model row
+                                    (ul-pct-add t rows lens el block-k))))
+        (if (!= bminp (sz-auto))
+          (bm-set-block-bound-pct model row 0 bminp))
+        (if (!= bmaxp (sz-auto))
+          (bm-set-block-bound-pct model row 1 bmaxp))
+        (bm-set-block-bounds model row (ul-min t rows lens el bmin-k)
+                             (ul-max t rows lens el bmax-k)))
+      (lo-flex-cells t rows lens nodes el row model)
+      (let [^I32 multicol (lo-multicol-cells t rows sizes lens el
+                                             (bx-at boxes b (bf-inner))
+                                             (bx-at boxes b (bf-outer)) row
+                                             root model)
+            ^I32 cs (lo-grid-line t rows toks names text el
+                                  (us-grid-column-start) 0)
+            ^I32 ce (lo-grid-line t rows toks names text el
+                                  (us-grid-column-end) 1)
+            ^I32 rs (lo-grid-line t rows toks names text el
+                                  (us-grid-row-start) 0)
+            ^I32 re (lo-grid-line t rows toks names text el
+                                  (us-grid-row-end) 1)
+            ^I32 parent (node-at nodes el (nf-parent))
+            ^:mut ^I32 pel -1
+            ^:mut ^I32 js (ut-word t rows el (us-justify-self) (kwt-justify))]
+        (bm-set-grid-lines model row cs ce rs re)
+        (if (>= parent 0)
+          (if (== (node-at nodes parent (nf-kind)) (nk-element))
+            (set pel parent)))
+        (comment "`justify-self: auto` (and blank) is the parent's")
+        (comment "`justify-items` (D963); with no parent element, stretch.")
+        (if (== js 9)
+          (set js -2))
+        (if (== (ut-blank t rows el (us-justify-self)) 1)
+          (set js -2))
+        (if (== js -2)
+          (if (>= pel 0)
+            (set js (ut-word t rows pel (us-justify-items) (kwt-justify)))
+            (set js -1)))
+        (bm-set-justify-self model row (lo-justify-self js))
+        (bm-set-grid-flow model row (lo-grid-flow t rows el))
+        (if (== (ut-word t rows el (us-box-sizing) (kwt-box-sizing)) 0)
+          (bm-set-border-box model row))
+        (let [^:mut ^I32 block 0
+              ^:mut ^I32 hauto 0
+              ^:mut ^I32 hzero 0
+              ^I32 oof (ut-word t rows el (us-position) (kwt-out-of-flow))
+              ^:mut ^I32 flow 1
+              ^:mut ^I32 top-edge 0
+              ^:mut ^I32 bottom-edge 0
+              ^:mut ^I32 plain 0
+              ^:mut ^I32 floated 0
+              ^:mut ^I32 fside 0
+              ^:mut ^I32 scrolls 0
+              ^:mut ^I32 clear 0
+              ^I32 cw (ut-word t rows el (us-clear) (kwt-clear))]
+          (if (== (bx-at boxes b (bf-outer)) (ot-block))
+            (set block 1))
+          (if (== bsize (sz-auto))
+            (set hauto 1))
+          (if (== bsize 0)
+            (set hzero 1))
+          (if (>= oof 0)
+            (set flow 0))
+          (if (> ebs 0)
+            (set top-edge 1))
+          (if (> ebe 0)
+            (set bottom-edge 1))
+          (if (== (bx-at boxes b (bf-inner)) (it-flow))
+            (set plain 1))
+          (if (== (ut-blank t rows el (us-float)) 0)
+            (if (!= (lo-word t rows el (us-float)) 2)
+              (set floated 1)))
+          (if (< oof 0)
+            (let [^:mut ^I32 flexgrid 0
+                  ^:mut ^I32 cb-used used]
+              (if (>= pel 0)
+                (if (>= (ut-word t rows pel (us-display) (kwt-flex-or-grid)) 0)
+                  (set flexgrid 1)))
+              (if (>= parent 0)
+                (set cb-used (wm-used-dir (lo-mode wmd parent)
+                                          (lo-dir wmd parent) (wm-mixed))))
+              (if (== flexgrid 0)
+                (set fside (lo-side (ut-word t rows el (us-float)
+                                             (kwt-float-side))
+                                    cb-used)))))
+          (bm-set-float model row fside)
+          (if (!= fside 0)
+            (set flow 0))
+          (if (== (ut-blank t rows el (us-overflow-x)) 0)
+            (if (< (ut-word t rows el (us-overflow-x) (kwt-overflow)) 0)
+              (set scrolls 1)))
+          (if (== (ut-blank t rows el (us-overflow-y)) 0)
+            (if (< (ut-word t rows el (us-overflow-y) (kwt-overflow)) 0)
+              (set scrolls 1)))
+          (if (< cw 2)
+            (set clear (lo-side cw used)))
+          (if (== cw 2) (set clear 1))
+          (if (== cw 3) (set clear 2))
+          (if (== cw 4) (set clear 3))
+          (let [^:mut ^I32 bfc (aj-new-bfc plain floated scrolls (- 1 flow))]
+            (if (== multicol 1)
+              (set bfc 1))
+            (let [^I32 frow (af-push facts flow block bfc top-edge bottom-edge
+                                     hauto hzero 1 0 0 isroot clear)]
+              (af-set facts frow (af-dir) (lo-dir wmd el))))))))
+  (return 0))
+
+(defn ^:pub ^I32 lo-layout-facts [^Cells boxes ^Cells nodes ^Blob t
+                                  ^Cells rows ^Cells sizes ^Cells lens
+                                  ^Cells imgs ^Cells wmd ^:mut ^Cells names
+                                  ^:mut ^Cells text ^:mut ^Cells toks
+                                  ^I32 root-box ^I32 root
+                                  ^:mut ^Cells facts ^:mut ^Cells model]
+  (comment "`nome.adjoin`'s facts and `nome.blocklayout`'s box model, one")
+  (comment "row each a box -- every host's `LayoutFacts`. An anonymous box is")
+  (comment "an in-flow block with no edges and auto sizes. Otherwise, in the")
+  (comment "box's own writing mode and used direction: the margins and the")
+  (comment "edges (border plus padding, with the border said apart, D942);")
+  (comment "the sizes through `nome.geom` (§6.4's other half) after a")
+  (comment "replaced element's §10.3.2/§10.6.2 sizing (D926); the")
+  (comment "percentages layout resolves (D877, D881, D883, D906-D908); the")
+  (comment "§10.4/§10.7 clamps (D882, D884); the flex and multicol cells; the")
+  (comment "grid lines, `justify-self` (`auto` is the parent's")
+  (comment "`justify-items`) and `grid-auto-flow`; `box-sizing`; the float's")
+  (comment "side by the CONTAINING BLOCK's used direction (D1007), none on")
+  (comment "an out-of-flow box or a flex or grid item; whether it starts a")
+  (comment "block formatting context; `clear` by its own used direction; and")
+  (comment "its direction for `rd-statics`. `names`/`text` are the")
+  (comment "document's interned grid line names. Answers how many boxes.")
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 el (bx-at boxes b (bf-el))
+                ^:mut ^I32 isroot 0]
+            (if (== b root-box)
+              (set isroot 1))
+            (if (< el 0)
+              (do (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+                  (af-push facts 1 1 0 0 0 1 0 1 0 0 isroot 0))
+              (lo-facts-row boxes nodes t rows sizes lens imgs wmd names text
+                            toks b el isroot root facts model)))
           (set b (+ b 1))))
     (return n)))

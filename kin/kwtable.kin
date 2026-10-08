@@ -66,7 +66,13 @@
          [align-content "flex-start" "start" "flex-end" "end" "center"
           "space-between" "space-around" "space-evenly"]
          [column-fill "balance" "auto" "balance-all"]
-         [layout-word "auto" "content" "none" "normal"]]
+         [layout-word "auto" "content" "none" "normal"]
+         [justify "start" "flex-start" "self-start" "left" "end" "flex-end"
+          "self-end" "right" "center" "auto"]
+         [grid-flow "row" "column" "dense"]
+         [box-sizing "border-box" "content-box"]
+         [overflow "visible" "clip"]
+         [clear "left" "right" "inline-start" "inline-end" "both"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -132,6 +138,15 @@
 ;; The few whole-value keywords the layout builders test for before reading
 ;; a length or a track list: `auto`, `content`, `none` and `normal`.
 (defn ^:pub ^I32 kwt-layout-word [] (return 31))
+;; THE LAYOUT FACTS' KEYWORDS (HK.2's `lo-layout-facts`): `justify-self` and
+;; `justify-items` (0-3 start, 4-7 end, 8 center, 9 auto), `grid-auto-flow`'s
+;; words, `box-sizing`, the two `overflow` values that do not scroll, and
+;; `clear`.
+(defn ^:pub ^I32 kwt-justify [] (return 32))
+(defn ^:pub ^I32 kwt-grid-flow [] (return 33))
+(defn ^:pub ^I32 kwt-box-sizing [] (return 34))
+(defn ^:pub ^I32 kwt-overflow [] (return 35))
+(defn ^:pub ^I32 kwt-clear [] (return 36))
 
 (defn ^:pub ^I32 kw-count [^I32 table]
   (comment "How many words a table has.")
