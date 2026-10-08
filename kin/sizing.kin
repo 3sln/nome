@@ -588,7 +588,7 @@
 
 ;; ------------------------------------------------------- a percentage size
 
-(defn ^:pub ^I32 sz-pct-of [^Blob b]
+(defn ^:pub ^I32 sz-pct-of-range [^Blob b ^I32 from ^I32 n]
   (comment "A computed `width` or `height` that is a bare percentage, in")
   (comment "64ths of a percent -- `50%` is 3200 -- or `sz-auto` for anything")
   (comment "else: a length, `auto`, a keyword, or a `calc()` mixing a")
@@ -598,8 +598,10 @@
   (comment "are four chances to round `33.333%` differently. Digits, an")
   (comment "optional fraction of up to six digits, `%`, and surrounding")
   (comment "space; the fraction is ROUNDED to the nearest 64th, half up.")
-  (let [^I32 n (blob-len b)
-        ^:mut ^I32 i 0
+  (comment "")
+  (comment "OVER THE BYTES FROM `from` TO `n` of a larger blob (D1038), the")
+  (comment "computed-text table's, which is one blob of every answer.")
+  (let [^:mut ^I32 i from
         ^:mut ^I32 whole 0
         ^:mut ^I32 frac 0
         ^:mut ^I32 scale 1
@@ -631,3 +633,7 @@
     (if (< i n)
       (return (sz-auto)))
     (return (+ (* whole 64) (quot (+ (* frac 64) (quot scale 2)) scale)))))
+
+(defn ^:pub ^I32 sz-pct-of [^Blob b]
+  (comment "`sz-pct-of-range` over the whole of `b`.")
+  (return (sz-pct-of-range b 0 (blob-len b))))

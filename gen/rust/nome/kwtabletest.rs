@@ -30,6 +30,8 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("clone")[..], 0, 5, kwt_box_decoration_break()), 0, "box-decoration-break has one word, clone");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("middle")[..], 0, 6, kwt_vertical_align()), 4, "vertical-align's middle is lb-middle");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("bottom")[..], 0, 6, kwt_vertical_align()), 7, "and it ends at bottom");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("none")[..], 0, 4, kwt_box_length()), 1, "box-length's none is second");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("thick")[..], 0, 5, kwt_box_length()), 4, "and it ends at thick");
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {

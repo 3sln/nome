@@ -32,6 +32,8 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("clone"), 0, 5, Kwtable.KwtBoxDecorationBreak()), 0, "box-decoration-break has one word, clone");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("middle"), 0, 6, Kwtable.KwtVerticalAlign()), 4, "vertical-align's middle is lb-middle");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("bottom"), 0, 6, Kwtable.KwtVerticalAlign()), 7, "and it ends at bottom");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("none"), 0, 4, Kwtable.KwtBoxLength()), 1, "box-length's none is second");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("thick"), 0, 5, Kwtable.KwtBoxLength()), 4, "and it ends at thick");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

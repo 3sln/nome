@@ -413,7 +413,7 @@ public static class Sizing {
         }
         return (acc * 31) + (SzIsAuto(SzAuto()) + 7);
     }
-    public static int SzPctOf(byte[] b) {
+    public static int SzPctOfRange(byte[] b, int from, int n) {
         // A computed `width` or `height` that is a bare percentage, in
         // 64ths of a percent -- `50%` is 3200 -- or `sz-auto` for anything
         // else: a length, `auto`, a keyword, or a `calc()` mixing a
@@ -423,8 +423,10 @@ public static class Sizing {
         // are four chances to round `33.333%` differently. Digits, an
         // optional fraction of up to six digits, `%`, and surrounding
         // space; the fraction is ROUNDED to the nearest 64th, half up.
-        int n = nome.Port.BlobLen(b);
-        int i = 0;
+        // 
+        // OVER THE BYTES FROM `from` TO `n` of a larger blob (D1038), the
+        // computed-text table's, which is one blob of every answer.
+        int i = from;
         int whole = 0;
         int frac = 0;
         int scale = 1;
@@ -467,5 +469,9 @@ public static class Sizing {
             return SzAuto();
         }
         return (whole * 64) + (((frac * 64) + (scale / 2)) / scale);
+    }
+    public static int SzPctOf(byte[] b) {
+        // `sz-pct-of-range` over the whole of `b`.
+        return SzPctOfRange(b, 0, nome.Port.BlobLen(b));
     }
 }

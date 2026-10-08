@@ -102,4 +102,14 @@ breaks, centred</p>
 <span style="vertical-align: Middle">mid</span> <span style="vertical-align: text-top">tt</span>
 <span style="vertical-align: text-bottom">tb</span> <span style="vertical-align: 50%">half</span>
 <span style="vertical-align: -4px">down</span> <span style="vertical-align: calc(1em - 10px)">calc</span></p>
+<h3>Box lengths read through the computed-text table (D1039)</h3>
+<div style="width: 400px"><div style="width: 200px; margin: 4px auto 6px; padding: 5% calc(2% + 3px) 1em 7px;
+     border-style: solid; border-width: THIN medium Thick 2px; background-color: #eeffee">auto margins, percentage and calc paddings, folded widths</div>
+<div style="width: calc(50% - 10px); min-width: 30%; max-width: none; height: auto; min-height: calc(5% + 10px);
+     max-height: 50%; margin-left: 10%; background-color: #ffeeee">a calc width, percentage bounds</div>
+<div style="width: min-content; max-width: 150px; min-width: auto; border: 3px none; padding-left: 0.5em">min-content and a none border</div>
+<div style="writing-mode: vertical-rl; height: 100px; width: 80%; min-height: 20%; max-width: 60px; margin-top: 5px">vertical, the axes swap</div>
+<p style="text-indent: 10%; letter-spacing: 0.1em; word-spacing: 3px">a percentage text-indent with em letter-spacing in a paragraph long enough</p>
+<p style="text-indent: calc(5% + 4px)">a calc text-indent is not a bare percentage</p>
+<div style="column-count: 2; column-rule: THICK solid #000000; column-gap: 20px"><p>rule a</p><p>rule b</p></div></div>
 </body></html>

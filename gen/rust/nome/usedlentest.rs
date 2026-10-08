@@ -4,8 +4,10 @@
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::linebox::*;
+use crate::nome::sizing::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
+use crate::nome::wm::*;
 
 pub(crate) fn slot(mut rows: &mut crate::port::Cells, at: i32, n: i32, w: i32) -> i32 {
     crate::port::cells_push(rows, at);
@@ -37,6 +39,97 @@ pub(crate) fn node(mut rows: &mut crate::port::Cells, fs: i32, fsn: i32, fsw: i3
     blank(rows, ut_slot_count() - 31);
     return 0;
 }
+pub(crate) fn r#box(mut rows: &mut crate::port::Cells, node: i32) -> i32 {
+    // Node 0: margins auto, 10%, calc, 5px; paddings 10%, calc, 5px,
+    // 2em; border widths thin, THICK, 5px, nothing over styles solid,
+    // solid, none, solid; width 50%, height calc(100% - 20px),
+    // min-width 10%, max-width none, text-indent 10%. Node 1: an auto
+    // padding-top (which no grammar allows; the decoder still must not
+    // take it for a margin's), width
+    // min-content, min-width auto, max-width 5px, min-height calc,
+    // max-height 50%; everything else empty.
+    blank(rows, 10);
+    if node == 0 {
+        slot(rows, 34, 5, -1);
+        slot(rows, 34, 5, -1);
+        slot(rows, 39, 4, -1);
+        slot(rows, 34, 5, -1);
+    } else {
+        blank(rows, 4);
+    }
+    blank(rows, 17);
+    if node == 0 {
+        slot(rows, 0, 4, -1);
+        slot(rows, 4, 3, -1);
+        slot(rows, 7, 15, -1);
+        slot(rows, 22, 3, -1);
+        slot(rows, 4, 3, -1);
+        slot(rows, 7, 15, -1);
+        slot(rows, 22, 3, -1);
+        slot(rows, 74, 3, -1);
+        slot(rows, 25, 4, -1);
+        slot(rows, 29, 5, -1);
+        slot(rows, 22, 3, -1);
+        slot(rows, 0, 0, -1);
+        slot(rows, 0, 0, -1);
+        slot(rows, 43, 3, -1);
+        slot(rows, 46, 17, -1);
+        slot(rows, 4, 3, -1);
+        slot(rows, 39, 4, -1);
+        slot(rows, 0, 0, -1);
+        slot(rows, 0, 0, -1);
+        slot(rows, 4, 3, -1);
+    } else {
+        blank(rows, 4);
+        slot(rows, 0, 4, -1);
+        blank(rows, 8);
+        slot(rows, 63, 11, -1);
+        slot(rows, 0, 0, -1);
+        slot(rows, 0, 4, -1);
+        slot(rows, 22, 3, -1);
+        slot(rows, 7, 15, -1);
+        slot(rows, 43, 3, -1);
+        slot(rows, 0, 0, -1);
+    }
+    blank(rows, ut_slot_count() - 51);
+    return 0;
+}
+pub(crate) fn boxfill(rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells) -> i32 {
+    return ul_fill(&crate::port::text_blob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em")[..], rows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 51200, 38400);
+}
+pub(crate) fn edge(rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, base: i32, term: i32) -> i32 {
+    return ul_edge(&crate::port::text_blob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em")[..], rows, lens, el, base, term, wm_horizontal_tb(), wm_ltr());
+}
+pub(crate) fn bxt(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, k: i32, what: i32) -> i32 {
+    // `what`: 0 ul-box-edge, 1 ul-size, 2 ul-pct, 3 ul-pct-add,
+    // 4 ul-min, 5 ul-max, 6 ul-pct-of, 7 ul-line-width over top's
+    // style slot plus the offset of `k` from the border base.
+    if what == 0 {
+        return ul_box_edge(t, rows, lens, el, k);
+    }
+    if what == 1 {
+        return ul_size(t, rows, lens, el, k);
+    }
+    if what == 2 {
+        return ul_pct(t, rows, lens, el, k);
+    }
+    if what == 3 {
+        return ul_pct_add(t, rows, lens, el, k);
+    }
+    if what == 4 {
+        return ul_min(t, rows, lens, el, k);
+    }
+    if what == 5 {
+        return ul_max(t, rows, lens, el, k);
+    }
+    if what == 6 {
+        return ul_pct_of(t, rows, el, k);
+    }
+    return ul_line_width(t, rows, lens, el, k, us_border_top_style() + (k - ul_border_width()));
+}
+pub(crate) fn bx(rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, k: i32, what: i32) -> i32 {
+    return bxt(&crate::port::text_blob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em")[..], rows, lens, el, k, what);
+}
 pub(crate) fn build(mut rows: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells) -> i32 {
     let n0: i32 = new_node(nodes, nk_element(), 0, 0);
     let n1: i32 = new_node(nodes, nk_element(), 0, 0);
@@ -63,7 +156,7 @@ pub(crate) fn build(mut rows: &mut crate::port::Cells, mut nodes: &mut crate::po
     return 0;
 }
 pub(crate) fn fill(rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells) -> i32 {
-    return ul_fill(&crate::port::text_blob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle")[..], rows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 51200, 38400);
+    return ul_fill(&crate::port::text_blob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle")[..], rows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 51200, 38400);
 }
 pub(crate) fn lh(rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, sizes: &mut crate::port::Cells, el: i32) -> i32 {
     return ul_used_line_height(&crate::port::text_blob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle")[..], rows, lens, sizes, el, 1024);
@@ -172,4 +265,63 @@ fn test_vertical_align() {
     crate::port::assert_eq(va(rows, lens, 4), lb_baseline(), "nothing is baseline");
     crate::port::assert_eq(shift(rows, lens, 4, 1024, 1000), 0, "and does not shift");
     crate::port::assert_eq(va(rows, lens, 6), lb_baseline(), "nor does past the rows");
+}
+#[test]
+fn test_box_edges() {
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n0: i32 = new_node(nodes, nk_element(), 0, 0);
+    let n1: i32 = new_node(nodes, nk_element(), 0, 0);
+    append_child(nodes, n0, n1);
+    r#box(rows, 0);
+    r#box(rows, 1);
+    boxfill(rows, nodes, sizes, lens);
+    crate::port::assert_eq(bx(rows, lens, 0, ul_margin(), 0), sz_auto(), "an auto margin is sz-auto, not nought");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_margin() + 1, 0), 0, "a bare percentage margin is layout's: nought here");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_margin() + 1, 2), 640, "and 10% to it");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_margin() + 2, 0), 128, "a calc() with one is the length it adds");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_margin() + 2, 2), 640, "beside its 10%");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_margin() + 2, 3), 128, "and its 2px");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_margin() + 3, 0), 320, "5px");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_margin() + 3, 2), sz_auto(), "is no percentage");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_padding(), 0), 0, "a bare percentage padding is layout's: nought here");
+    crate::port::assert_eq(bx(rows, lens, 1, ul_padding(), 0), 0, "an auto that is not a margin's is nothing");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_padding() + 3, 0), 2048, "2em of 16px");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_border_width(), 7), 64, "thin on solid");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_border_width() + 1, 7), 320, "THICK folds");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_border_width() + 2, 7), 0, "5px on a none side is nought");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_border_width() + 3, 7), 0, "and nothing is nought");
+    crate::port::assert_eq(edge(rows, lens, 0, ul_margin(), lg_block_start()), sz_auto(), "block-start is the top");
+    crate::port::assert_eq(edge(rows, lens, 0, ul_margin(), lg_inline_start()), 320, "inline-start is the left");
+    crate::port::assert_eq(edge(rows, lens, 0, ul_border_width(), lg_block_start()), 64, "a border edge is its line width");
+    crate::port::assert_eq(edge(rows, lens, 0, ul_padding(), lg_inline_end()), 128, "and a padding edge its calc()'s length");
+}
+#[test]
+fn test_sizes_and_bounds() {
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n0: i32 = new_node(nodes, nk_element(), 0, 0);
+    let n1: i32 = new_node(nodes, nk_element(), 0, 0);
+    append_child(nodes, n0, n1);
+    r#box(rows, 0);
+    r#box(rows, 1);
+    boxfill(rows, nodes, sizes, lens);
+    crate::port::assert_eq(bx(rows, lens, 0, ul_width(), 1), sz_auto(), "a percentage width is layout's");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_width(), 2), 3200, "50%");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_height(), 2), 6400, "calc(100% - 20px)");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_height(), 3), -1280, "less 20px");
+    crate::port::assert_eq(bx(rows, lens, 1, ul_width(), 1), 0, "min-content is no length: nought, as every host had it");
+    crate::port::assert_eq(bx(rows, lens, 1, ul_height(), 1), sz_auto(), "nothing is auto");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_min_width(), 4), 0, "a bare percentage bound adds nothing");
+    crate::port::assert_eq(bx(rows, lens, 1, ul_min_width(), 4), 0, "auto is no minimum");
+    crate::port::assert_eq(bx(rows, lens, 1, ul_min_height(), 4), 128, "a calc() minimum is its length");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_max_width(), 5), sz_no_max(), "none");
+    crate::port::assert_eq(bx(rows, lens, 1, ul_max_width(), 5), 320, "5px");
+    crate::port::assert_eq(bx(rows, lens, 1, ul_max_height(), 5), sz_no_max(), "a bare percentage keeps none until layout");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_max_height(), 5), sz_no_max(), "and so does nothing");
+    crate::port::assert_eq(bx(rows, lens, 0, ul_text_indent(), 6), 640, "text-indent's bare 10%");
 }

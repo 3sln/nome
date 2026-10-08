@@ -412,7 +412,7 @@ pub fn probe() -> i32 {
     }
     return (acc * 31) + (sz_is_auto(sz_auto()) + 7);
 }
-pub fn sz_pct_of(b: &[u8]) -> i32 {
+pub fn sz_pct_of_range(b: &[u8], from: i32, n: i32) -> i32 {
     // A computed `width` or `height` that is a bare percentage, in
     // 64ths of a percent -- `50%` is 3200 -- or `sz-auto` for anything
     // else: a length, `auto`, a keyword, or a `calc()` mixing a
@@ -422,8 +422,10 @@ pub fn sz_pct_of(b: &[u8]) -> i32 {
     // are four chances to round `33.333%` differently. Digits, an
     // optional fraction of up to six digits, `%`, and surrounding
     // space; the fraction is ROUNDED to the nearest 64th, half up.
-    let n: i32 = crate::port::blob_len(b);
-    let mut i: i32 = 0;
+    // 
+    // OVER THE BYTES FROM `from` TO `n` of a larger blob (D1038), the
+    // computed-text table's, which is one blob of every answer.
+    let mut i: i32 = from;
     let mut whole: i32 = 0;
     let mut frac: i32 = 0;
     let mut scale: i32 = 1;
@@ -466,4 +468,8 @@ pub fn sz_pct_of(b: &[u8]) -> i32 {
         return sz_auto();
     }
     return (whole * 64) + (((frac * 64) + (scale / 2)) / scale);
+}
+pub fn sz_pct_of(b: &[u8]) -> i32 {
+    // `sz-pct-of-range` over the whole of `b`.
+    return sz_pct_of_range(b, 0, crate::port::blob_len(b));
 }

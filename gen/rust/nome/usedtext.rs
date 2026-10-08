@@ -105,8 +105,68 @@ pub fn us_vertical_align() -> i32 {
 pub fn us_opacity() -> i32 {
     return 30;
 }
-pub fn ut_slot_count() -> i32 {
+pub fn us_margin_top() -> i32 {
     return 31;
+}
+pub fn us_margin_right() -> i32 {
+    return 32;
+}
+pub fn us_margin_bottom() -> i32 {
+    return 33;
+}
+pub fn us_margin_left() -> i32 {
+    return 34;
+}
+pub fn us_padding_top() -> i32 {
+    return 35;
+}
+pub fn us_padding_right() -> i32 {
+    return 36;
+}
+pub fn us_padding_bottom() -> i32 {
+    return 37;
+}
+pub fn us_padding_left() -> i32 {
+    return 38;
+}
+pub fn us_border_top_width() -> i32 {
+    return 39;
+}
+pub fn us_border_right_width() -> i32 {
+    return 40;
+}
+pub fn us_border_bottom_width() -> i32 {
+    return 41;
+}
+pub fn us_border_left_width() -> i32 {
+    return 42;
+}
+pub fn us_column_rule_width() -> i32 {
+    return 43;
+}
+pub fn us_width() -> i32 {
+    return 44;
+}
+pub fn us_height() -> i32 {
+    return 45;
+}
+pub fn us_min_width() -> i32 {
+    return 46;
+}
+pub fn us_max_width() -> i32 {
+    return 47;
+}
+pub fn us_min_height() -> i32 {
+    return 48;
+}
+pub fn us_max_height() -> i32 {
+    return 49;
+}
+pub fn us_text_indent() -> i32 {
+    return 50;
+}
+pub fn ut_slot_count() -> i32 {
+    return 51;
 }
 pub fn ut_stride() -> i32 {
     // Cells per (node, slot): the answer's start, its length, and the
@@ -205,7 +265,67 @@ pub fn ut_slot_row(slot: i32) -> i32 {
     if slot == us_vertical_align() {
         return prop_vertical_align();
     }
-    return prop_opacity();
+    if slot == us_opacity() {
+        return prop_opacity();
+    }
+    if slot == us_margin_top() {
+        return prop_margin_top();
+    }
+    if slot == us_margin_right() {
+        return prop_margin_right();
+    }
+    if slot == us_margin_bottom() {
+        return prop_margin_bottom();
+    }
+    if slot == us_margin_left() {
+        return prop_margin_left();
+    }
+    if slot == us_padding_top() {
+        return prop_padding_top();
+    }
+    if slot == us_padding_right() {
+        return prop_padding_right();
+    }
+    if slot == us_padding_bottom() {
+        return prop_padding_bottom();
+    }
+    if slot == us_padding_left() {
+        return prop_padding_left();
+    }
+    if slot == us_border_top_width() {
+        return prop_border_top_width();
+    }
+    if slot == us_border_right_width() {
+        return prop_border_right_width();
+    }
+    if slot == us_border_bottom_width() {
+        return prop_border_bottom_width();
+    }
+    if slot == us_border_left_width() {
+        return prop_border_left_width();
+    }
+    if slot == us_column_rule_width() {
+        return prop_column_rule_width();
+    }
+    if slot == us_width() {
+        return prop_width();
+    }
+    if slot == us_height() {
+        return prop_height();
+    }
+    if slot == us_min_width() {
+        return prop_min_width();
+    }
+    if slot == us_max_width() {
+        return prop_max_width();
+    }
+    if slot == us_min_height() {
+        return prop_min_height();
+    }
+    if slot == us_max_height() {
+        return prop_max_height();
+    }
+    return prop_text_indent();
 }
 pub fn ut_at(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // Where node `el`'s answer for `slot` starts in the rows, or -1

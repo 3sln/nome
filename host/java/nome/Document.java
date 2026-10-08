@@ -1011,20 +1011,23 @@ public final class Document {
             int mode = wmOfEl.containsKey(el) ? wmOfEl.get(el) : 0;
             int dir = dirOfEl.containsKey(el) ? dirOfEl.get(el) : 0;
             int used = nome.Wm.wmUsedDir(mode, dir, nome.Wm.wmMixed());
-            int mbs = edgeLu(el, "margin", nome.Wm.lgBlockStart(), mode, used);
-            int mbe = edgeLu(el, "margin", nome.Wm.lgBlockEnd(), mode, used);
-            int mis = edgeLu(el, "margin", nome.Wm.lgInlineStart(), mode, used);
-            int mie = edgeLu(el, "margin", nome.Wm.lgInlineEnd(), mode, used);
-            int ebs = edgeLu(el, "border", nome.Wm.lgBlockStart(), mode, used)
-                + edgeLu(el, "padding", nome.Wm.lgBlockStart(), mode, used);
-            int ebe = edgeLu(el, "border", nome.Wm.lgBlockEnd(), mode, used)
-                + edgeLu(el, "padding", nome.Wm.lgBlockEnd(), mode, used);
-            int eis = edgeLu(el, "border", nome.Wm.lgInlineStart(), mode, used)
-                + edgeLu(el, "padding", nome.Wm.lgInlineStart(), mode, used);
-            int eie = edgeLu(el, "border", nome.Wm.lgInlineEnd(), mode, used)
-                + edgeLu(el, "padding", nome.Wm.lgInlineEnd(), mode, used);
-            int wv = sizeLu(el, "width");
-            int hv = sizeLu(el, "height");
+            // THE EDGES, SIZES AND BOUNDS ARE `nome.usedlen`'s (D1039).
+            used();
+            final int fel = el, fmode = mode, fused = used;
+            java.util.function.IntBinaryOperator edge = (base, term) ->
+                nome.Usedlen.ulEdge(utText, utRows, utLens, fel, base, term, fmode, fused);
+            int mg = nome.Usedlen.ulMargin(), bw = nome.Usedlen.ulBorderWidth(),
+                pd = nome.Usedlen.ulPadding();
+            int bs = nome.Wm.lgBlockStart(), be = nome.Wm.lgBlockEnd();
+            int is = nome.Wm.lgInlineStart(), ie = nome.Wm.lgInlineEnd();
+            int mbs = edge.applyAsInt(mg, bs), mbe = edge.applyAsInt(mg, be);
+            int mis = edge.applyAsInt(mg, is), mie = edge.applyAsInt(mg, ie);
+            int ebs = edge.applyAsInt(bw, bs) + edge.applyAsInt(pd, bs);
+            int ebe = edge.applyAsInt(bw, be) + edge.applyAsInt(pd, be);
+            int eis = edge.applyAsInt(bw, is) + edge.applyAsInt(pd, is);
+            int eie = edge.applyAsInt(bw, ie) + edge.applyAsInt(pd, ie);
+            int wv = nome.Usedlen.ulSize(utText, utRows, utLens, el, nome.Usedlen.ulWidth());
+            int hv = nome.Usedlen.ulSize(utText, utRows, utLens, el, nome.Usedlen.ulHeight());
             // AND A REPLACED ELEMENT BY §10.3.2 AND §10.6.2 (D926).
             int[] rs = replacedSize(el, wv, hv);
             wv = rs[0];
@@ -1033,83 +1036,57 @@ public final class Document {
             int isize = nome.Geom.gmInlineSize(wv, hv, mode);
             // AND HOW MUCH OF EACH EDGE WAS BORDER (D942).
             int row = nome.Blocklayout.bmPushBordered(model, mbs, mbe, mis, mie, ebs,
-                ebe, eis, eie, bsize, isize,
-                edgeLu(el, "border", nome.Wm.lgBlockStart(), mode, used),
-                edgeLu(el, "border", nome.Wm.lgBlockEnd(), mode, used),
-                edgeLu(el, "border", nome.Wm.lgInlineStart(), mode, used),
-                edgeLu(el, "border", nome.Wm.lgInlineEnd(), mode, used));
-            // AND A PERCENTAGE INLINE SIZE (D877), resolved in layout.
-            String pctProp = nome.Wm.wmVertical(mode) == 1 ? "height" : "width";
-            String pv = value(el, pctProp).trim();
-            int p = nome.Sizing.szPctOf(pv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            if (p != nome.Sizing.szAuto()) {
-                nome.Blocklayout.bmSetPct(model, row, p);
-            } else if (pv.contains("%")) {
-                // AND A `calc()` WITH A PERCENTAGE IN IT (D906).
-                int[] split = lengthSplit(el, pctProp, pv);
-                if (split != null) {
-                    nome.Blocklayout.bmSetPct(model, row, split[0]);
-                    nome.Blocklayout.bmSetPctAdd(model, row, split[1]);
-                }
-            }
-            // AND PERCENTAGE MARGINS AND PADDINGS (D881).
-            int[] terms = {nome.Wm.lgBlockStart(), nome.Wm.lgBlockEnd(),
-                nome.Wm.lgInlineStart(), nome.Wm.lgInlineEnd()};
-            for (int k = 0; k < 4; k++) {
-                String side = sideName(nome.Wm.wmPhysical(terms[k], mode, used));
-                // AND A `calc()` WITH ONE IN IT (D907).
-                int[] pm = pctOrSplit(el, "margin-" + side);
-                if (pm != null) nome.Blocklayout.bmSetEdgePct(model, row, k, pm[0]);
-                int[] pp = pctOrSplit(el, "padding-" + side);
-                if (pp != null) nome.Blocklayout.bmSetEdgePct(model, row, k + 4, pp[0]);
-            }
-            // AND §10.4's CLAMPS (D882), which no host passed even as lengths.
+                ebe, eis, eie, bsize, isize, edge.applyAsInt(bw, bs),
+                edge.applyAsInt(bw, be), edge.applyAsInt(bw, is), edge.applyAsInt(bw, ie));
             boolean vert = nome.Wm.wmVertical(mode) == 1;
-            String minv = value(el, vert ? "min-height" : "min-width").trim();
-            String maxv = value(el, vert ? "max-height" : "max-width").trim();
-            int lo = 0, hi = nome.Sizing.szNoMax();
-            int[] pmin = pctOrSplit(el, vert ? "min-height" : "min-width");
-            if (pmin != null) {
-                nome.Blocklayout.bmSetBoundPct(model, row, 0, pmin[0]);
-                lo = pmin[1];
-            } else if (!minv.isEmpty() && !minv.equals("auto")) {
-                lo = lengthIn(el, vert ? "min-height" : "min-width", minv);
+            int pctK = vert ? nome.Usedlen.ulHeight() : nome.Usedlen.ulWidth();
+            int blockK = vert ? nome.Usedlen.ulWidth() : nome.Usedlen.ulHeight();
+            int minK = vert ? nome.Usedlen.ulMinHeight() : nome.Usedlen.ulMinWidth();
+            int maxK = vert ? nome.Usedlen.ulMaxHeight() : nome.Usedlen.ulMaxWidth();
+            int bminK = vert ? nome.Usedlen.ulMinWidth() : nome.Usedlen.ulMinHeight();
+            int bmaxK = vert ? nome.Usedlen.ulMaxWidth() : nome.Usedlen.ulMaxHeight();
+            int auto = nome.Sizing.szAuto();
+            // AND A PERCENTAGE INLINE SIZE (D877), or a `calc()` with one (D906).
+            int p = nome.Usedlen.ulPctOf(utText, utRows, el, pctK);
+            if (p != auto) {
+                nome.Blocklayout.bmSetPct(model, row, p);
+            } else if ((p = nome.Usedlen.ulPct(utText, utRows, utLens, el, pctK)) != auto) {
+                nome.Blocklayout.bmSetPct(model, row, p);
+                nome.Blocklayout.bmSetPctAdd(model, row,
+                    nome.Usedlen.ulPctAdd(utText, utRows, utLens, el, pctK));
             }
-            int[] pmax = pctOrSplit(el, vert ? "max-height" : "max-width");
-            if (pmax != null) {
-                nome.Blocklayout.bmSetBoundPct(model, row, 1, pmax[0]);
-                // A BARE PERCENTAGE KEEPS `none` UNTIL IT IS RESOLVED (D907).
-                if (pmax[1] != 0) hi = pmax[1];
-            } else if (!maxv.isEmpty() && !maxv.equals("none")) {
-                hi = lengthIn(el, vert ? "max-height" : "max-width", maxv);
+            // AND PERCENTAGE MARGINS AND PADDINGS (D881, D907).
+            int[] terms = {bs, be, is, ie};
+            for (int k = 0; k < 4; k++) {
+                int side = nome.Wm.wmPhysical(terms[k], mode, used);
+                int pm = nome.Usedlen.ulPct(utText, utRows, utLens, el, mg + side);
+                if (pm != auto) nome.Blocklayout.bmSetEdgePct(model, row, k, pm);
+                int pp = nome.Usedlen.ulPct(utText, utRows, utLens, el, pd + side);
+                if (pp != auto) nome.Blocklayout.bmSetEdgePct(model, row, k + 4, pp);
             }
-            nome.Blocklayout.bmSetBounds(model, row, lo, hi);
-            // AND A PERCENTAGE BLOCK SIZE (D883).
-            // AND A `calc()` WITH ONE IN IT (D908).
-            int[] pb = pctOrSplit(el, vert ? "width" : "height");
-            if (pb != null) {
-                nome.Blocklayout.bmSetBlockPct(model, row, pb[0]);
-                nome.Blocklayout.bmSetBlockPctAdd(model, row, pb[1]);
+            // AND §10.4's CLAMPS (D882).
+            int pmin = nome.Usedlen.ulPct(utText, utRows, utLens, el, minK);
+            if (pmin != auto) nome.Blocklayout.bmSetBoundPct(model, row, 0, pmin);
+            int pmax = nome.Usedlen.ulPct(utText, utRows, utLens, el, maxK);
+            if (pmax != auto) nome.Blocklayout.bmSetBoundPct(model, row, 1, pmax);
+            nome.Blocklayout.bmSetBounds(model, row,
+                nome.Usedlen.ulMin(utText, utRows, utLens, el, minK),
+                nome.Usedlen.ulMax(utText, utRows, utLens, el, maxK));
+            // AND A PERCENTAGE BLOCK SIZE (D883, D908).
+            int pb = nome.Usedlen.ulPct(utText, utRows, utLens, el, blockK);
+            if (pb != auto) {
+                nome.Blocklayout.bmSetBlockPct(model, row, pb);
+                nome.Blocklayout.bmSetBlockPctAdd(model, row,
+                    nome.Usedlen.ulPctAdd(utText, utRows, utLens, el, blockK));
             }
             // AND §10.7's BLOCK-AXIS CLAMPS (D884).
-            String bminv = value(el, vert ? "min-width" : "min-height").trim();
-            String bmaxv = value(el, vert ? "max-width" : "max-height").trim();
-            int blo = 0, bhi = nome.Sizing.szNoMax();
-            int[] pbmin = pctOrSplit(el, vert ? "min-width" : "min-height");
-            if (pbmin != null) {
-                nome.Blocklayout.bmSetBlockBoundPct(model, row, 0, pbmin[0]);
-                blo = pbmin[1];
-            } else if (!bminv.isEmpty() && !bminv.equals("auto")) {
-                blo = lengthIn(el, vert ? "min-width" : "min-height", bminv);
-            }
-            int[] pbmax = pctOrSplit(el, vert ? "max-width" : "max-height");
-            if (pbmax != null) {
-                nome.Blocklayout.bmSetBlockBoundPct(model, row, 1, pbmax[0]);
-                if (pbmax[1] != 0) bhi = pbmax[1];
-            } else if (!bmaxv.isEmpty() && !bmaxv.equals("none")) {
-                bhi = lengthIn(el, vert ? "max-width" : "max-height", bmaxv);
-            }
-            nome.Blocklayout.bmSetBlockBounds(model, row, blo, bhi);
+            int pbmin = nome.Usedlen.ulPct(utText, utRows, utLens, el, bminK);
+            if (pbmin != auto) nome.Blocklayout.bmSetBlockBoundPct(model, row, 0, pbmin);
+            int pbmax = nome.Usedlen.ulPct(utText, utRows, utLens, el, bmaxK);
+            if (pbmax != auto) nome.Blocklayout.bmSetBlockBoundPct(model, row, 1, pbmax);
+            nome.Blocklayout.bmSetBlockBounds(model, row,
+                nome.Usedlen.ulMin(utText, utRows, utLens, el, bminK),
+                nome.Usedlen.ulMax(utText, utRows, utLens, el, bmaxK));
             // AND THE FLEX CELLS (D946); the Go host's comment has the rest.
             flexCells(el, row, model);
             // AND THE MULTICOL CELLS (D1005, P4.8 S3); the Go host's comment
@@ -1641,8 +1618,9 @@ public final class Document {
                     last = bx;
                     int oe = nome.Para.paOwnerEl(boxes, nodes, bx);
                     int at = oe >= 0 ? oe : el;
-                    ls = lengthIn(at, "letter-spacing", value(at, "letter-spacing"));
-                    ws = lengthIn(at, "word-spacing", value(at, "word-spacing"));
+                    used();
+                    ls = nome.Usedlen.ulLength(utLens, at, nome.Usedlen.ulLetterSpacing());
+                    ws = nome.Usedlen.ulLength(utLens, at, nome.Usedlen.ulWordSpacing());
                 }
                 nome.Port.cellsPush(letters, ls);
                 nome.Port.cellsPush(words, ws);
@@ -1651,10 +1629,10 @@ public final class Document {
             int avail = nome.Port.cellsAt(widths, b);
             nome.Port.Cells out = nome.Port.newCells();
             // AND `text-indent` (D888): a length, or a percentage of the width.
-            String tv = value(el, "text-indent").trim();
-            int tp = nome.Sizing.szPctOf(tv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            int indent = tv.isEmpty() ? 0 : tp != nome.Sizing.szAuto()
-                ? nome.Lu.luScale(avail, tp, 6400) : lengthIn(el, "text-indent", tv);
+            used();
+            int tp = nome.Usedlen.ulPctOf(utText, utRows, el, nome.Usedlen.ulTextIndent());
+            int indent = tp != nome.Sizing.szAuto() ? nome.Lu.luScale(avail, tp, 6400)
+                : nome.Usedlen.ulLength(utLens, el, nome.Usedlen.ulTextIndent());
             // AND `tab-size` (D905); the Go host has the rest.
             int space = nome.Para.paSpaceAdvance(faceBytes(pface), fsize, upem);
             int tabw = 0, half = 0;
@@ -2444,54 +2422,6 @@ public final class Document {
         return "left";
     }
 
-    /**
-     * One side of `margin`, `border` or `padding` in LayoutUnits. `border` is
-     * `border-<side>-width`, the one whose longhand is not the property plus the
-     * side -- reading `border-<side>` would read a shorthand that is not a length.
-     */
-    private int edgeLu(int el, String which, int term, int mode, int used) {
-        String side = sideName(nome.Wm.wmPhysical(term, mode, used));
-        if (which.equals("border")) {
-            return borderWidth(el, side);
-        }
-        String prop = which + "-" + side;
-        // AN `auto` MARGIN IS `sz-auto` AND NOT NOUGHT (D886).
-        if (which.equals("margin") && value(el, prop).trim().equals("auto")) {
-            return nome.Sizing.szAuto();
-        }
-        // A PERCENTAGE IS LAYOUT'S, and a `calc()` holding one is its length
-        // here (D907); the Go host has the rest.
-        String ev = value(el, prop);
-        if (ev.contains("%")) {
-            int[] split = lengthSplit(el, prop, ev);
-            return split == null ? 0 : split[1];
-        }
-        return lengthIn(el, prop, ev);
-    }
-
-    /** A property's percentage and what a `calc()` adds to it (D907); see the Go host's `pctOrSplit`. */
-    private int[] pctOrSplit(int el, String prop) {
-        String v = value(el, prop).trim();
-        int p = nome.Sizing.szPctOf(v.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        if (p != nome.Sizing.szAuto()) return new int[] {p, 0};
-        if (!v.contains("%")) return null;
-        return lengthSplit(el, prop, v);
-    }
-
-    /**
-     * `width` or `height` in LayoutUnits, or `sz-auto`. AND A PERCENTAGE IS
-     * `sz-auto` HERE: it resolves against the containing block's size, which is
-     * layout's to know, so the caller hands it to `bm-set-pct` (D877).
-     */
-    private int sizeLu(int el, String prop) {
-        String v = value(el, prop).trim();
-        // ANY PERCENTAGE, bare or inside a `calc()` (D906).
-        if (v.isEmpty() || v.equals("auto") || v.contains("%")) {
-            return nome.Sizing.szAuto();
-        }
-        return lengthIn(el, prop, v);
-    }
-
     private int lengthLu(String text) {
         return lengthWith(lengthContext(), text);
     }
@@ -2777,9 +2707,10 @@ public final class Document {
             if (el >= 0 && !hidden(el)
                     && nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
                 clipBox = boxCode(value(el, "background-clip"), nome.Clip.cpBorder());
-                String[] sides = {"top", "right", "bottom", "left"};
+                used();
                 for (int i = 0; i < 4; i++) {
-                    pads[i] = paddingOf(el, sides[i]);
+                    pads[i] = nome.Usedlen.ulBoxEdge(utText, utRows, utLens, el,
+                        nome.Usedlen.ulPadding() + i);
                 }
             }
             nome.Port.cellsPush(out, clipBox);
@@ -2799,17 +2730,6 @@ public final class Document {
             case "content-box": return nome.Clip.cpContent();
             default: return absent;
         }
-    }
-
-    /** One side's padding, a percentage's length part only (D925); see the Go host's `paddingOf`. */
-    private int paddingOf(int el, String side) {
-        String prop = "padding-" + side;
-        String v = value(el, prop);
-        if (v.contains("%")) {
-            int[] split = lengthSplit(el, prop, v);
-            return split == null ? 0 : split[1];
-        }
-        return lengthIn(el, prop, v);
     }
 
     /**
@@ -3308,7 +3228,9 @@ public final class Document {
                 int word = 0;
                 if (el >= 0 && !hidden(el)) {
                     style = nome.Usedtext.utBorderStyle(utText, utRows, el, slot);
-                    width = lineWidth(el, side, slot);
+                    width = nome.Usedlen.ulLineWidth(utText, utRows, utLens, el,
+                        i < 4 ? nome.Usedlen.ulBorderWidth() + i
+                              : nome.Usedlen.ulColumnRuleWidth(), slot);
                     long got = colourOf(el, side + "-color");
                     if (got != NO_COLOUR) {
                         space = nome.Displaylist.dlSrgb();
@@ -3322,42 +3244,6 @@ public final class Document {
             }
         }
         return n;
-    }
-
-    /** The computed `border-<side>-width` (D920); see the Go host's `borderWidth`. */
-    private int borderWidth(int el, String side) {
-        used();
-        return lineWidth(el, "border-" + side, borderStyleSlot(side));
-    }
-
-    /**
-     * The `us-border-*-style` slot a physical side (`top`, `right`, `bottom`,
-     * `left`) reads: `edgeLen`'s side name, which is never `column-rule`'s.
-     */
-    private static int borderStyleSlot(String side) {
-        switch (side) {
-            case "top": return nome.Usedtext.usBorderTopStyle();
-            case "right": return nome.Usedtext.usBorderRightStyle();
-            case "bottom": return nome.Usedtext.usBorderBottomStyle();
-            default: return nome.Usedtext.usBorderLeftStyle();
-        }
-    }
-
-    /**
-     * `<prefix>-width` against `<prefix>-style`, a side's or a column rule's
-     * (D1012). `slot` NAMES THE SIDE'S STYLE in the computed-text table -- the
-     * caller has usually already decoded it once for the arena's own `style`
-     * cell, and threads it through rather than asking `utBorderStyle` again.
-     */
-    private int lineWidth(int el, String prefix, int slot) {
-        String prop = prefix + "-width";
-        String v = value(el, prop).trim();
-        if (v.equals("thin")) v = "1px";
-        else if (v.equals("medium")) v = "3px";
-        else if (v.equals("thick")) v = "5px";
-        return nome.Border.bdComputedWidth(
-            nome.Usedtext.utBorderStyle(utText, utRows, el, slot),
-            lengthIn(el, prop, v));
     }
 
     /**
@@ -6814,7 +6700,8 @@ public final class Document {
         utText = utBuf.toByteArray();
         nome.Usedlen.ulFill(utText, utRows, nodes, utSizes, utLens,
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), cfg.rootFontSize,
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            cfg.rootFontSize,
             cfg.viewportWidth, cfg.viewportHeight);
     }
 

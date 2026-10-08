@@ -1498,7 +1498,13 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               "box-decoration-break", "orphans", "widows",
               # AND THE LENGTHS' (D1038): `nome.usedlen` reads these.
               "font-size", "line-height", "letter-spacing", "word-spacing",
-              "tab-size", "vertical-align", "opacity"]
+              "tab-size", "vertical-align", "opacity",
+              "margin-top", "margin-right", "margin-bottom", "margin-left",
+              "padding-top", "padding-right", "padding-bottom",
+              "padding-left", "border-top-width", "border-right-width",
+              "border-bottom-width", "border-left-width",
+              "column-rule-width", "width", "height", "min-width",
+              "max-width", "min-height", "max-height", "text-indent"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

@@ -35,6 +35,8 @@ func TestEachTableIsTheOneItsNameSays(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("clone"), 0, 5, kwtable.KwtBoxDecorationBreak()), 0, "box-decoration-break has one word, clone")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("middle"), 0, 6, kwtable.KwtVerticalAlign()), 4, "vertical-align's middle is lb-middle")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("bottom"), 0, 6, kwtable.KwtVerticalAlign()), 7, "and it ends at bottom")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("none"), 0, 4, kwtable.KwtBoxLength()), 1, "box-length's none is second")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("thick"), 0, 5, kwtable.KwtBoxLength()), 4, "and it ends at thick")
 }
 
 func TestTheLayoutSaysItsOwnCounts(t *testing.T) {

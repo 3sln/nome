@@ -98,8 +98,68 @@ public static class Usedtext {
     public static int UsOpacity() {
         return 30;
     }
-    public static int UtSlotCount() {
+    public static int UsMarginTop() {
         return 31;
+    }
+    public static int UsMarginRight() {
+        return 32;
+    }
+    public static int UsMarginBottom() {
+        return 33;
+    }
+    public static int UsMarginLeft() {
+        return 34;
+    }
+    public static int UsPaddingTop() {
+        return 35;
+    }
+    public static int UsPaddingRight() {
+        return 36;
+    }
+    public static int UsPaddingBottom() {
+        return 37;
+    }
+    public static int UsPaddingLeft() {
+        return 38;
+    }
+    public static int UsBorderTopWidth() {
+        return 39;
+    }
+    public static int UsBorderRightWidth() {
+        return 40;
+    }
+    public static int UsBorderBottomWidth() {
+        return 41;
+    }
+    public static int UsBorderLeftWidth() {
+        return 42;
+    }
+    public static int UsColumnRuleWidth() {
+        return 43;
+    }
+    public static int UsWidth() {
+        return 44;
+    }
+    public static int UsHeight() {
+        return 45;
+    }
+    public static int UsMinWidth() {
+        return 46;
+    }
+    public static int UsMaxWidth() {
+        return 47;
+    }
+    public static int UsMinHeight() {
+        return 48;
+    }
+    public static int UsMaxHeight() {
+        return 49;
+    }
+    public static int UsTextIndent() {
+        return 50;
+    }
+    public static int UtSlotCount() {
+        return 51;
     }
     public static int UtStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -198,7 +258,67 @@ public static class Usedtext {
         if (slot == UsVerticalAlign()) {
             return Props.PropVerticalAlign();
         }
-        return Props.PropOpacity();
+        if (slot == UsOpacity()) {
+            return Props.PropOpacity();
+        }
+        if (slot == UsMarginTop()) {
+            return Props.PropMarginTop();
+        }
+        if (slot == UsMarginRight()) {
+            return Props.PropMarginRight();
+        }
+        if (slot == UsMarginBottom()) {
+            return Props.PropMarginBottom();
+        }
+        if (slot == UsMarginLeft()) {
+            return Props.PropMarginLeft();
+        }
+        if (slot == UsPaddingTop()) {
+            return Props.PropPaddingTop();
+        }
+        if (slot == UsPaddingRight()) {
+            return Props.PropPaddingRight();
+        }
+        if (slot == UsPaddingBottom()) {
+            return Props.PropPaddingBottom();
+        }
+        if (slot == UsPaddingLeft()) {
+            return Props.PropPaddingLeft();
+        }
+        if (slot == UsBorderTopWidth()) {
+            return Props.PropBorderTopWidth();
+        }
+        if (slot == UsBorderRightWidth()) {
+            return Props.PropBorderRightWidth();
+        }
+        if (slot == UsBorderBottomWidth()) {
+            return Props.PropBorderBottomWidth();
+        }
+        if (slot == UsBorderLeftWidth()) {
+            return Props.PropBorderLeftWidth();
+        }
+        if (slot == UsColumnRuleWidth()) {
+            return Props.PropColumnRuleWidth();
+        }
+        if (slot == UsWidth()) {
+            return Props.PropWidth();
+        }
+        if (slot == UsHeight()) {
+            return Props.PropHeight();
+        }
+        if (slot == UsMinWidth()) {
+            return Props.PropMinWidth();
+        }
+        if (slot == UsMaxWidth()) {
+            return Props.PropMaxWidth();
+        }
+        if (slot == UsMinHeight()) {
+            return Props.PropMinHeight();
+        }
+        if (slot == UsMaxHeight()) {
+            return Props.PropMaxHeight();
+        }
+        return Props.PropTextIndent();
     }
     public static int UtAt(nome.Port.Cells rows, int el, int slot) {
         // Where node `el`'s answer for `slot` starts in the rows, or -1

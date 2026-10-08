@@ -23,13 +23,47 @@ public final class Usedlen {
     public static int ulOpacity() {
         return 5;
     }
-    public static int ulCount() {
-        // How many length slots `lens` holds per node.
+    public static int ulMargin() {
         return 6;
     }
+    public static int ulPadding() {
+        return 10;
+    }
+    public static int ulBorderWidth() {
+        return 14;
+    }
+    public static int ulColumnRuleWidth() {
+        return 18;
+    }
+    public static int ulWidth() {
+        return 19;
+    }
+    public static int ulHeight() {
+        return 20;
+    }
+    public static int ulMinWidth() {
+        return 21;
+    }
+    public static int ulMaxWidth() {
+        return 22;
+    }
+    public static int ulMinHeight() {
+        return 23;
+    }
+    public static int ulMaxHeight() {
+        return 24;
+    }
+    public static int ulTextIndent() {
+        return 25;
+    }
+    public static int ulCount() {
+        // How many length slots `lens` holds per node.
+        return 26;
+    }
     public static int ulStride() {
-        // Cells per (node, length slot): the sort, then the value.
-        return 2;
+        // Cells per (node, length slot): the sort, the value, and the
+        // split's three (D1039).
+        return 5;
     }
     public static int ulSlot(int k) {
         // The computed-text table's slot length slot `k` reads.
@@ -48,7 +82,10 @@ public final class Usedlen {
         if (k == ulVerticalAlign()) {
             return Usedtext.usVerticalAlign();
         }
-        return Usedtext.usOpacity();
+        if (k == ulOpacity()) {
+            return Usedtext.usOpacity();
+        }
+        return Usedtext.usMarginTop() + (k - ulMargin());
     }
     public static int ulFrom(byte[] t, nome.Port.Cells rows, int i) {
         // Where the answer at row `i` starts, ASCII white space skipped.
@@ -137,7 +174,17 @@ public final class Usedlen {
         nome.Port.cellsSet(sizes, el, size);
         return size;
     }
-    public static int ulFill(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh) {
+    public static int ulHasPctAt(byte[] t, int from, int to) {
+        int j = from;
+        while (j < to) {
+            if (nome.Port.blobU8(t, j) == 37) {
+                return 1;
+            }
+            j += 1;
+        }
+        return 0;
+    }
+    public static int ulFill(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, int root, int vw, int vh) {
         // Extend `sizes` and `lens` to every node the table has rows for.
         // The four scratch arenas and `ctx` are the host's, handed in once;
         // nothing in them is read after this returns.
@@ -162,6 +209,9 @@ public final class Usedlen {
                 int em = ulFontSize(sizes, Usedtext.utWriter(rows, el, slot), root);
                 int sort = Cssvalues.evInvalid();
                 int v = 0;
+                int sok = 0;
+                int spct = 0;
+                int sadd = 0;
                 if (i >= 0) {
                     int lfrom = ulFrom(t, rows, i);
                     int lto = ulTo(t, rows, i);
@@ -173,9 +223,20 @@ public final class Usedlen {
                         sort = got;
                         v = Cssvalues.mathValue(stack);
                     }
+                    if (ulHasPctAt(t, lfrom, lto) == 1) {
+                        nome.Port.cellsDrop(split, 0);
+                        if (Cssvalues.absLengthSplit(prog, ops, stack, ctx, t, toks, 0, nome.Port.cellsLen(toks), split) == 1) {
+                            sok = 1;
+                            spct = nome.Port.cellsAt(split, 0);
+                            sadd = nome.Port.cellsAt(split, 1);
+                        }
+                    }
                 }
                 nome.Port.cellsPush(lens, sort);
                 nome.Port.cellsPush(lens, v);
+                nome.Port.cellsPush(lens, sok);
+                nome.Port.cellsPush(lens, spct);
+                nome.Port.cellsPush(lens, sadd);
                 k += 1;
             }
             el += 1;
@@ -200,6 +261,17 @@ public final class Usedlen {
             return 0;
         }
         return nome.Port.cellsAt(lens, (((el * ulCount()) + k) * ulStride()) + 1);
+    }
+    public static int ulCell(nome.Port.Cells lens, int el, int k, int c) {
+        // Cell `c` of node `el`'s record for slot `k`, or nought.
+        if (el < 0) {
+            return 0;
+        }
+        int i = (((el * ulCount()) + k) * ulStride()) + c;
+        if (i >= nome.Port.cellsLen(lens)) {
+            return 0;
+        }
+        return nome.Port.cellsAt(lens, i);
     }
     public static int ulLength(nome.Port.Cells lens, int el, int k) {
         // Slot `k` as a length in LayoutUnits, or nought for anything that
@@ -335,5 +407,174 @@ public final class Usedlen {
             return (int) ((((long) lh) * ((long) ulValue(lens, el, ulVerticalAlign()))) / ((long) Cssvalues.one()));
         }
         return ulLength(lens, el, ulVerticalAlign());
+    }
+    public static int ulWord(byte[] t, nome.Port.Cells rows, int el, int k) {
+        // Which `kwt-box-length` keyword slot `k`'s text is, or -1: 0
+        // `auto`, 1 `none`, 2 to 4 `thin`, `medium`, `thick`.
+        int i = Usedtext.utAt(rows, el, ulSlot(k));
+        if (i < 0) {
+            return -1;
+        }
+        return Kwtable.kwIndex(t, ulFrom(t, rows, i), ulTo(t, rows, i), Kwtable.kwtBoxLength());
+    }
+    public static int ulBlank(byte[] t, nome.Port.Cells rows, int el, int k) {
+        // 1 when slot `k`'s text is empty -- nothing the host filled.
+        int i = Usedtext.utAt(rows, el, ulSlot(k));
+        if (i < 0) {
+            return 1;
+        }
+        if (ulFrom(t, rows, i) >= ulTo(t, rows, i)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int ulHasPct(byte[] t, nome.Port.Cells rows, int el, int k) {
+        // 1 when slot `k`'s text has a `%` in it anywhere -- bare or
+        // inside a `calc()` -- which makes it layout's (D877, D906).
+        int i = Usedtext.utAt(rows, el, ulSlot(k));
+        if (i < 0) {
+            return 0;
+        }
+        return ulHasPctAt(t, ulFrom(t, rows, i), ulTo(t, rows, i));
+    }
+    public static int ulPctOf(byte[] t, nome.Port.Cells rows, int el, int k) {
+        // Slot `k` as `sz-pct-of` reads a bare percentage -- 64ths of a
+        // percent -- or `sz-auto`.
+        int i = Usedtext.utAt(rows, el, ulSlot(k));
+        if (i < 0) {
+            return Sizing.szAuto();
+        }
+        return Sizing.szPctOfRange(t, ulFrom(t, rows, i), ulTo(t, rows, i));
+    }
+    public static int ulPct(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int k) {
+        // The percentage of a bare percentage or a linear `calc()` with
+        // one in it (D907), in 64ths of a percent, or `sz-auto` for
+        // anything else -- every host's `pctOrSplit`.
+        int p = ulPctOf(t, rows, el, k);
+        if (p != Sizing.szAuto()) {
+            return p;
+        }
+        if (ulHasPct(t, rows, el, k) == 0) {
+            return Sizing.szAuto();
+        }
+        if (ulCell(lens, el, k, 2) == 1) {
+            return ulCell(lens, el, k, 3);
+        }
+        return Sizing.szAuto();
+    }
+    public static int ulPctAdd(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int k) {
+        // The length `ul-pct`'s `calc()` adds to it, nought for a bare
+        // percentage and for anything `ul-pct` is `sz-auto` for.
+        if (ulPctOf(t, rows, el, k) != Sizing.szAuto()) {
+            return 0;
+        }
+        if (ulHasPct(t, rows, el, k) == 0) {
+            return 0;
+        }
+        if (ulCell(lens, el, k, 2) == 1) {
+            return ulCell(lens, el, k, 4);
+        }
+        return 0;
+    }
+    public static int ulSize(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int k) {
+        // `width` or `height` (or a slot read like them) in LayoutUnits,
+        // or `sz-auto` for nothing, `auto` and ANY percentage: that
+        // resolves against the containing block, which is layout's
+        // (D877, D906).
+        if (ulBlank(t, rows, el, k) == 1) {
+            return Sizing.szAuto();
+        }
+        if (ulWord(t, rows, el, k) == 0) {
+            return Sizing.szAuto();
+        }
+        if (ulHasPct(t, rows, el, k) == 1) {
+            return Sizing.szAuto();
+        }
+        return ulLength(lens, el, k);
+    }
+    public static int ulMin(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int k) {
+        // A `min-*` bound's length (D882): the length a percentage's
+        // `calc()` adds where `ul-pct` has one, else the length itself,
+        // and nought for nothing or `auto`.
+        if (ulPct(t, rows, lens, el, k) != Sizing.szAuto()) {
+            return ulPctAdd(t, rows, lens, el, k);
+        }
+        if (ulBlank(t, rows, el, k) == 1) {
+            return 0;
+        }
+        if (ulWord(t, rows, el, k) == 0) {
+            return 0;
+        }
+        return ulLength(lens, el, k);
+    }
+    public static int ulMax(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int k) {
+        // A `max-*` bound's length (D882, D907): as `ul-min`, but
+        // `sz-no-max` for nothing and `none` -- and for a BARE percentage,
+        // which keeps `none` until layout resolves it, so a box whose
+        // containing block is never measured is not clamped to nought.
+        if (ulPct(t, rows, lens, el, k) != Sizing.szAuto()) {
+            int add = ulPctAdd(t, rows, lens, el, k);
+            if (add == 0) {
+                return Sizing.szNoMax();
+            }
+            return add;
+        }
+        if (ulBlank(t, rows, el, k) == 1) {
+            return Sizing.szNoMax();
+        }
+        if (ulWord(t, rows, el, k) == 1) {
+            return Sizing.szNoMax();
+        }
+        return ulLength(lens, el, k);
+    }
+    public static int ulLineWidth(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int k, int styleSlot) {
+        // A border side's or the column rule's COMPUTED width (D920,
+        // D1012): css-backgrounds-3 §3.2's `thin`, `medium` and `thick` are
+        // 1px, 3px and 5px, and §3.1 makes it nought where the style read
+        // from `style-slot` is `none` or `hidden` -- `bd-computed-width`.
+        int w = ulWord(t, rows, el, k);
+        int width = ulLength(lens, el, k);
+        if (w == 2) {
+            width = Lu.luOne();
+        }
+        if (w == 3) {
+            width = 3 * Lu.luOne();
+        }
+        if (w == 4) {
+            width = 5 * Lu.luOne();
+        }
+        return Border.bdComputedWidth(Usedtext.utBorderStyle(t, rows, el, styleSlot), width);
+    }
+    public static int ulBoxEdge(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int k) {
+        // A margin or padding side in LayoutUnits: a percentage is
+        // layout's, and this answers only the length a `calc()` adds to
+        // it (D907) -- nought for a bare one. An `auto` margin is
+        // `sz-auto` and not nought (D886): §10.3.3 solves for it.
+        if (ulWord(t, rows, el, k) == 0) {
+            if (k < ulPadding()) {
+                return Sizing.szAuto();
+            }
+        }
+        if (ulHasPct(t, rows, el, k) == 1) {
+            if (ulCell(lens, el, k, 2) == 1) {
+                return ulCell(lens, el, k, 4);
+            } else {
+                return 0;
+            }
+        }
+        return ulLength(lens, el, k);
+    }
+    public static int ulEdge(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int base, int term, int mode, int used) {
+        // One side of `margin`, `border` or `padding` -- `base` is
+        // `ul-margin`, `ul-border-width` or `ul-padding` -- asked for by
+        // the physical side the logical `term` names in this writing
+        // mode. A border side is its computed width against its own style
+        // slot, `nome.usedtext`'s `us-border-*-style` in the same order.
+        int side = Wm.wmPhysical(term, mode, used);
+        int k = base + side;
+        if (base == ulBorderWidth()) {
+            return ulLineWidth(t, rows, lens, el, k, Usedtext.usBorderTopStyle() + side);
+        }
+        return ulBoxEdge(t, rows, lens, el, k);
     }
 }

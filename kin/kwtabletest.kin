@@ -20,7 +20,7 @@
                                   kwt-border-style kwt-flex-align
                                   kwt-writing-mode kwt-bg-repeat
                                   kwt-box-decoration-break
-                                  kwt-vertical-align]]
+                                  kwt-vertical-align kwt-box-length]]
             [kin.lang :refer [defn return let set while if do comment + <]]))
 
 (deftest test-each-table-is-the-one-its-name-says
@@ -71,7 +71,11 @@
   (assert-eq (kw-index (text-blob "middle") 0 6 (kwt-vertical-align)) 4
              "vertical-align's middle is lb-middle")
   (assert-eq (kw-index (text-blob "bottom") 0 6 (kwt-vertical-align)) 7
-             "and it ends at bottom"))
+             "and it ends at bottom")
+  (assert-eq (kw-index (text-blob "none") 0 4 (kwt-box-length)) 1
+             "box-length's none is second")
+  (assert-eq (kw-index (text-blob "thick") 0 5 (kwt-box-length)) 4
+             "and it ends at thick"))
 
 (deftest test-the-layout-says-its-own-counts
   (assert-eq (kw-count (kwt-text-align)) 6 "text-align has six words")

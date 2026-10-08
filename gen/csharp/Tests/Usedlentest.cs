@@ -35,6 +35,97 @@ public static class Usedlentest {
         Blank(rows, Usedtext.UtSlotCount() - 31);
         return 0;
     }
+    internal static int Box(nome.Port.Cells rows, int node) {
+        // Node 0: margins auto, 10%, calc, 5px; paddings 10%, calc, 5px,
+        // 2em; border widths thin, THICK, 5px, nothing over styles solid,
+        // solid, none, solid; width 50%, height calc(100% - 20px),
+        // min-width 10%, max-width none, text-indent 10%. Node 1: an auto
+        // padding-top (which no grammar allows; the decoder still must not
+        // take it for a margin's), width
+        // min-content, min-width auto, max-width 5px, min-height calc,
+        // max-height 50%; everything else empty.
+        Blank(rows, 10);
+        if (node == 0) {
+            Slot(rows, 34, 5, -1);
+            Slot(rows, 34, 5, -1);
+            Slot(rows, 39, 4, -1);
+            Slot(rows, 34, 5, -1);
+        } else {
+            Blank(rows, 4);
+        }
+        Blank(rows, 17);
+        if (node == 0) {
+            Slot(rows, 0, 4, -1);
+            Slot(rows, 4, 3, -1);
+            Slot(rows, 7, 15, -1);
+            Slot(rows, 22, 3, -1);
+            Slot(rows, 4, 3, -1);
+            Slot(rows, 7, 15, -1);
+            Slot(rows, 22, 3, -1);
+            Slot(rows, 74, 3, -1);
+            Slot(rows, 25, 4, -1);
+            Slot(rows, 29, 5, -1);
+            Slot(rows, 22, 3, -1);
+            Slot(rows, 0, 0, -1);
+            Slot(rows, 0, 0, -1);
+            Slot(rows, 43, 3, -1);
+            Slot(rows, 46, 17, -1);
+            Slot(rows, 4, 3, -1);
+            Slot(rows, 39, 4, -1);
+            Slot(rows, 0, 0, -1);
+            Slot(rows, 0, 0, -1);
+            Slot(rows, 4, 3, -1);
+        } else {
+            Blank(rows, 4);
+            Slot(rows, 0, 4, -1);
+            Blank(rows, 8);
+            Slot(rows, 63, 11, -1);
+            Slot(rows, 0, 0, -1);
+            Slot(rows, 0, 4, -1);
+            Slot(rows, 22, 3, -1);
+            Slot(rows, 7, 15, -1);
+            Slot(rows, 43, 3, -1);
+            Slot(rows, 0, 0, -1);
+        }
+        Blank(rows, Usedtext.UtSlotCount() - 51);
+        return 0;
+    }
+    internal static int Boxfill(nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens) {
+        return Usedlen.UlFill(nome.Port.TextBlob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em"), rows, nodes, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1024, 51200, 38400);
+    }
+    internal static int Edge(nome.Port.Cells rows, nome.Port.Cells lens, int el, int @base, int term) {
+        return Usedlen.UlEdge(nome.Port.TextBlob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em"), rows, lens, el, @base, term, Wm.WmHorizontalTb(), Wm.WmLtr());
+    }
+    internal static int Bxt(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int k, int what) {
+        // `what`: 0 ul-box-edge, 1 ul-size, 2 ul-pct, 3 ul-pct-add,
+        // 4 ul-min, 5 ul-max, 6 ul-pct-of, 7 ul-line-width over top's
+        // style slot plus the offset of `k` from the border base.
+        if (what == 0) {
+            return Usedlen.UlBoxEdge(t, rows, lens, el, k);
+        }
+        if (what == 1) {
+            return Usedlen.UlSize(t, rows, lens, el, k);
+        }
+        if (what == 2) {
+            return Usedlen.UlPct(t, rows, lens, el, k);
+        }
+        if (what == 3) {
+            return Usedlen.UlPctAdd(t, rows, lens, el, k);
+        }
+        if (what == 4) {
+            return Usedlen.UlMin(t, rows, lens, el, k);
+        }
+        if (what == 5) {
+            return Usedlen.UlMax(t, rows, lens, el, k);
+        }
+        if (what == 6) {
+            return Usedlen.UlPctOf(t, rows, el, k);
+        }
+        return Usedlen.UlLineWidth(t, rows, lens, el, k, Usedtext.UsBorderTopStyle() + (k - Usedlen.UlBorderWidth()));
+    }
+    internal static int Bx(nome.Port.Cells rows, nome.Port.Cells lens, int el, int k, int what) {
+        return Bxt(nome.Port.TextBlob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em"), rows, lens, el, k, what);
+    }
     internal static int Build(nome.Port.Cells rows, nome.Port.Cells nodes) {
         int n0 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
         int n1 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
@@ -61,7 +152,7 @@ public static class Usedlentest {
         return 0;
     }
     internal static int Fill(nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens) {
-        return Usedlen.UlFill(nome.Port.TextBlob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle"), rows, nodes, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1024, 51200, 38400);
+        return Usedlen.UlFill(nome.Port.TextBlob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle"), rows, nodes, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1024, 51200, 38400);
     }
     internal static int Lh(nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells sizes, int el) {
         return Usedlen.UlUsedLineHeight(nome.Port.TextBlob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle"), rows, lens, sizes, el, 1024);
@@ -170,5 +261,64 @@ public static class Usedlentest {
         nome.Port.AssertEq(Va(rows, lens, 4), Linebox.LbBaseline(), "nothing is baseline");
         nome.Port.AssertEq(Shift(rows, lens, 4, 1024, 1000), 0, "and does not shift");
         nome.Port.AssertEq(Va(rows, lens, 6), Linebox.LbBaseline(), "nor does past the rows");
+    }
+    [Xunit.Fact]
+    public static void TestBoxEdges() {
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells lens = nome.Port.NewCells();
+        int n0 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int n1 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, n0, n1);
+        Box(rows, 0);
+        Box(rows, 1);
+        Boxfill(rows, nodes, sizes, lens);
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlMargin(), 0), Sizing.SzAuto(), "an auto margin is sz-auto, not nought");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlMargin() + 1, 0), 0, "a bare percentage margin is layout's: nought here");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlMargin() + 1, 2), 640, "and 10% to it");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlMargin() + 2, 0), 128, "a calc() with one is the length it adds");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlMargin() + 2, 2), 640, "beside its 10%");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlMargin() + 2, 3), 128, "and its 2px");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlMargin() + 3, 0), 320, "5px");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlMargin() + 3, 2), Sizing.SzAuto(), "is no percentage");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlPadding(), 0), 0, "a bare percentage padding is layout's: nought here");
+        nome.Port.AssertEq(Bx(rows, lens, 1, Usedlen.UlPadding(), 0), 0, "an auto that is not a margin's is nothing");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlPadding() + 3, 0), 2048, "2em of 16px");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlBorderWidth(), 7), 64, "thin on solid");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlBorderWidth() + 1, 7), 320, "THICK folds");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlBorderWidth() + 2, 7), 0, "5px on a none side is nought");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlBorderWidth() + 3, 7), 0, "and nothing is nought");
+        nome.Port.AssertEq(Edge(rows, lens, 0, Usedlen.UlMargin(), Wm.LgBlockStart()), Sizing.SzAuto(), "block-start is the top");
+        nome.Port.AssertEq(Edge(rows, lens, 0, Usedlen.UlMargin(), Wm.LgInlineStart()), 320, "inline-start is the left");
+        nome.Port.AssertEq(Edge(rows, lens, 0, Usedlen.UlBorderWidth(), Wm.LgBlockStart()), 64, "a border edge is its line width");
+        nome.Port.AssertEq(Edge(rows, lens, 0, Usedlen.UlPadding(), Wm.LgInlineEnd()), 128, "and a padding edge its calc()'s length");
+    }
+    [Xunit.Fact]
+    public static void TestSizesAndBounds() {
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells lens = nome.Port.NewCells();
+        int n0 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int n1 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, n0, n1);
+        Box(rows, 0);
+        Box(rows, 1);
+        Boxfill(rows, nodes, sizes, lens);
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlWidth(), 1), Sizing.SzAuto(), "a percentage width is layout's");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlWidth(), 2), 3200, "50%");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlHeight(), 2), 6400, "calc(100% - 20px)");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlHeight(), 3), -1280, "less 20px");
+        nome.Port.AssertEq(Bx(rows, lens, 1, Usedlen.UlWidth(), 1), 0, "min-content is no length: nought, as every host had it");
+        nome.Port.AssertEq(Bx(rows, lens, 1, Usedlen.UlHeight(), 1), Sizing.SzAuto(), "nothing is auto");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlMinWidth(), 4), 0, "a bare percentage bound adds nothing");
+        nome.Port.AssertEq(Bx(rows, lens, 1, Usedlen.UlMinWidth(), 4), 0, "auto is no minimum");
+        nome.Port.AssertEq(Bx(rows, lens, 1, Usedlen.UlMinHeight(), 4), 128, "a calc() minimum is its length");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlMaxWidth(), 5), Sizing.SzNoMax(), "none");
+        nome.Port.AssertEq(Bx(rows, lens, 1, Usedlen.UlMaxWidth(), 5), 320, "5px");
+        nome.Port.AssertEq(Bx(rows, lens, 1, Usedlen.UlMaxHeight(), 5), Sizing.SzNoMax(), "a bare percentage keeps none until layout");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlMaxHeight(), 5), Sizing.SzNoMax(), "and so does nothing");
+        nome.Port.AssertEq(Bx(rows, lens, 0, Usedlen.UlTextIndent(), 6), 640, "text-indent's bare 10%");
     }
 }

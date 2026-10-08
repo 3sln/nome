@@ -3568,26 +3568,28 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		}
 		mode := d.wmOf[el]
 		used := wm.WmUsedDir(mode, d.dirOf[el], wm.WmMixed())
-		mbs := d.edgeLen(el, "margin", wm.LgBlockStart(), mode, used)
-		mbe := d.edgeLen(el, "margin", wm.LgBlockEnd(), mode, used)
-		mis := d.edgeLen(el, "margin", wm.LgInlineStart(), mode, used)
-		mie := d.edgeLen(el, "margin", wm.LgInlineEnd(), mode, used)
+		// THE EDGES, SIZES AND BOUNDS ARE `nome.usedlen`'s (D1039).
+		t, r, _, l := d.lens()
+		edge := func(base, term int32) int32 {
+			return usedlen.UlEdge(t, r, l, el, base, term, mode, used)
+		}
+		mg, bw, pd := usedlen.UlMargin(), usedlen.UlBorderWidth(), usedlen.UlPadding()
+		mbs := edge(mg, wm.LgBlockStart())
+		mbe := edge(mg, wm.LgBlockEnd())
+		mis := edge(mg, wm.LgInlineStart())
+		mie := edge(mg, wm.LgInlineEnd())
 		// AN EDGE IS BORDER PLUS PADDING, which is what `bm-push` means by one:
 		// block layout never tells the two apart, only painting does.
-		ebs := d.edgeLen(el, "border", wm.LgBlockStart(), mode, used) +
-			d.edgeLen(el, "padding", wm.LgBlockStart(), mode, used)
-		ebe := d.edgeLen(el, "border", wm.LgBlockEnd(), mode, used) +
-			d.edgeLen(el, "padding", wm.LgBlockEnd(), mode, used)
-		eis := d.edgeLen(el, "border", wm.LgInlineStart(), mode, used) +
-			d.edgeLen(el, "padding", wm.LgInlineStart(), mode, used)
-		eie := d.edgeLen(el, "border", wm.LgInlineEnd(), mode, used) +
-			d.edgeLen(el, "padding", wm.LgInlineEnd(), mode, used)
+		ebs := edge(bw, wm.LgBlockStart()) + edge(pd, wm.LgBlockStart())
+		ebe := edge(bw, wm.LgBlockEnd()) + edge(pd, wm.LgBlockEnd())
+		eis := edge(bw, wm.LgInlineStart()) + edge(pd, wm.LgInlineStart())
+		eie := edge(bw, wm.LgInlineEnd()) + edge(pd, wm.LgInlineEnd())
 		// AND THE TWO SIZES GO THROUGH `nome.geom`, §6.4's other half: `width`
 		// and `height` are physical, and which one is the BLOCK size is the
 		// writing mode's business. `sz-auto` travels through the swap like any
 		// other value, so `auto` needs no case of its own here.
-		wv := d.sizeLen(el, "width")
-		hv := d.sizeLen(el, "height")
+		wv := usedlen.UlSize(t, r, l, el, usedlen.UlWidth())
+		hv := usedlen.UlSize(t, r, l, el, usedlen.UlHeight())
 		// AND A REPLACED ELEMENT IS SIZED BY §10.3.2 AND §10.6.2 (D926), which
 		// `nome.sizing` has answered since D754 and nothing asked: an `<img>`
 		// with `width: auto` was laid out like an empty block, as wide as its
@@ -3601,101 +3603,67 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		// less its border, so with no border it was the border box.
 		row := blocklayout.BmPushBordered(model, mbs, mbe, mis, mie, ebs, ebe, eis,
 			eie, bsize, isize,
-			d.edgeLen(el, "border", wm.LgBlockStart(), mode, used),
-			d.edgeLen(el, "border", wm.LgBlockEnd(), mode, used),
-			d.edgeLen(el, "border", wm.LgInlineStart(), mode, used),
-			d.edgeLen(el, "border", wm.LgInlineEnd(), mode, used))
+			edge(bw, wm.LgBlockStart()), edge(bw, wm.LgBlockEnd()),
+			edge(bw, wm.LgInlineStart()), edge(bw, wm.LgInlineEnd()))
 		// AND A PERCENTAGE INLINE SIZE, which `sizeLen` answers `auto` for
 		// because only layout knows the containing block's width (D877): the
 		// property that IS the inline size -- `width`, or `height` in a
 		// vertical mode -- read by `sz-pct-of`, resolved in `bl-inline-size`.
-		pctProp := "width"
+		pctK, blockK := usedlen.UlWidth(), usedlen.UlHeight()
+		minK, maxK := usedlen.UlMinWidth(), usedlen.UlMaxWidth()
+		bminK, bmaxK := usedlen.UlMinHeight(), usedlen.UlMaxHeight()
 		if wm.WmVertical(mode) == 1 {
-			pctProp = "height"
+			pctK, blockK, minK, maxK, bminK, bmaxK = blockK, pctK, bminK, bmaxK, minK, maxK
 		}
-		pv := strings.TrimSpace(d.Value(el, pctProp))
-		if p := sizing.SzPctOf([]byte(pv)); p != sizing.SzAuto() {
+		if p := usedlen.UlPctOf(t, r, el, pctK); p != sizing.SzAuto() {
 			blocklayout.BmSetPct(model, row, p)
-		} else if strings.Contains(pv, "%") {
+		} else if p := usedlen.UlPct(t, r, l, el, pctK); p != sizing.SzAuto() {
 			// AND A `calc()` WITH A PERCENTAGE IN IT (D906) -- `calc(100% -
 			// 20px)` -- which was a length that failed to resolve, so nought:
 			// the percentage and the length beside it, which layout adds.
-			if pct, add, ok := d.lengthSplit(el, pctProp, pv); ok {
-				blocklayout.BmSetPct(model, row, pct)
-				blocklayout.BmSetPctAdd(model, row, add)
-			}
+			blocklayout.BmSetPct(model, row, p)
+			blocklayout.BmSetPctAdd(model, row, usedlen.UlPctAdd(t, r, l, el, pctK))
 		}
 		// AND PERCENTAGE MARGINS AND PADDINGS (D881), which `edgeLen` reads as
 		// nought: the same logical sides, resolved by `bl-content-inline`.
 		for k, term := range []int32{wm.LgBlockStart(), wm.LgBlockEnd(),
 			wm.LgInlineStart(), wm.LgInlineEnd()} {
-			side := sideName(wm.WmPhysical(term, mode, used))
-			// AND A `calc()` WITH ONE IN IT (D907), whose length `edgeLen`
+			side := wm.WmPhysical(term, mode, used)
+			// AND A `calc()` WITH ONE IN IT (D907), whose length `ul-edge`
 			// already put in the cell the percentage is added to.
-			if p, _, ok := d.pctOrSplit(el, "margin-"+side); ok {
+			if p := usedlen.UlPct(t, r, l, el, mg+side); p != sizing.SzAuto() {
 				blocklayout.BmSetEdgePct(model, row, int32(k), p)
 			}
-			if p, _, ok := d.pctOrSplit(el, "padding-"+side); ok {
+			if p := usedlen.UlPct(t, r, l, el, pd+side); p != sizing.SzAuto() {
 				blocklayout.BmSetEdgePct(model, row, int32(k)+4, p)
 			}
 		}
 		// AND §10.4's CLAMPS (D882), which no host passed even as lengths:
-		// `min-width` and `max-width`, or the heights in a vertical mode.
-		minProp, maxProp := "min-width", "max-width"
-		if wm.WmVertical(mode) == 1 {
-			minProp, maxProp = "min-height", "max-height"
-		}
-		lo, hi := int32(0), sizing.SzNoMax()
-		minv := strings.TrimSpace(d.Value(el, minProp))
-		if p, add, ok := d.pctOrSplit(el, minProp); ok {
+		// `min-width` and `max-width`, or the heights in a vertical mode. A
+		// percentage's `calc()` length is the bound beside it (D907).
+		if p := usedlen.UlPct(t, r, l, el, minK); p != sizing.SzAuto() {
 			blocklayout.BmSetBoundPct(model, row, 0, p)
-			lo = add
-		} else if minv != "" && minv != "auto" {
-			lo = d.lengthIn(el, minProp, minv)
 		}
-		maxv := strings.TrimSpace(d.Value(el, maxProp))
-		if p, add, ok := d.pctOrSplit(el, maxProp); ok {
+		if p := usedlen.UlPct(t, r, l, el, maxK); p != sizing.SzAuto() {
 			blocklayout.BmSetBoundPct(model, row, 1, p)
-			// A BARE PERCENTAGE KEEPS `none` UNTIL IT IS RESOLVED, so a box
-			// whose containing block is never measured is not clamped to
-			// nought; the walk reads `none` as nothing added.
-			if add != 0 {
-				hi = add
-			}
-		} else if maxv != "" && maxv != "none" {
-			hi = d.lengthIn(el, maxProp, maxv)
 		}
-		blocklayout.BmSetBounds(model, row, lo, hi)
+		blocklayout.BmSetBounds(model, row, usedlen.UlMin(t, r, l, el, minK),
+			usedlen.UlMax(t, r, l, el, maxK))
 		// AND A PERCENTAGE BLOCK SIZE (D883) -- `height`, or `width` in a
-		// vertical mode -- resolved by `bm-resolve-blocks` where definite.
-		blockProp := "height"
-		if wm.WmVertical(mode) == 1 {
-			blockProp = "width"
-		}
-		// AND A `calc()` WITH ONE IN IT (D908), whose length rides beside.
-		if p, add, ok := d.pctOrSplit(el, blockProp); ok {
+		// vertical mode -- resolved by `bm-resolve-blocks` where definite,
+		// and a `calc()` with one in it (D908), whose length rides beside.
+		if p := usedlen.UlPct(t, r, l, el, blockK); p != sizing.SzAuto() {
 			blocklayout.BmSetBlockPct(model, row, p)
-			blocklayout.BmSetBlockPctAdd(model, row, add)
+			blocklayout.BmSetBlockPctAdd(model, row, usedlen.UlPctAdd(t, r, l, el, blockK))
 		}
 		// AND §10.7's BLOCK-AXIS CLAMPS (D884), the other pair.
-		bminv := strings.TrimSpace(d.Value(el, "min-"+blockProp))
-		bmaxv := strings.TrimSpace(d.Value(el, "max-"+blockProp))
-		blo, bhi := int32(0), sizing.SzNoMax()
-		if p, add, ok := d.pctOrSplit(el, "min-"+blockProp); ok {
+		if p := usedlen.UlPct(t, r, l, el, bminK); p != sizing.SzAuto() {
 			blocklayout.BmSetBlockBoundPct(model, row, 0, p)
-			blo = add
-		} else if bminv != "" && bminv != "auto" {
-			blo = d.lengthIn(el, "min-"+blockProp, bminv)
 		}
-		if p, add, ok := d.pctOrSplit(el, "max-"+blockProp); ok {
+		if p := usedlen.UlPct(t, r, l, el, bmaxK); p != sizing.SzAuto() {
 			blocklayout.BmSetBlockBoundPct(model, row, 1, p)
-			// A BARE PERCENTAGE KEEPS `none` UNTIL IT IS RESOLVED (D907).
-			if add != 0 {
-				bhi = add
-			}
-		} else if bmaxv != "" && bmaxv != "none" {
-			bhi = d.lengthIn(el, "max-"+blockProp, bmaxv)
 		}
+		blo, bhi := usedlen.UlMin(t, r, l, el, bminK), usedlen.UlMax(t, r, l, el, bmaxK)
 		blocklayout.BmSetBlockBounds(model, row, blo, bhi)
 		// AND THE FLEX CELLS (D946), which no host wrote: every `display: flex`
 		// box was laid out as a block and its items stacked.
@@ -4756,8 +4724,9 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				if oe < 0 {
 					oe = el
 				}
-				last, ls, ws = box, d.lengthIn(oe, "letter-spacing", d.Value(oe, "letter-spacing")),
-					d.lengthIn(oe, "word-spacing", d.Value(oe, "word-spacing"))
+				_, _, _, l := d.lens()
+				last, ls, ws = box, usedlen.UlLength(l, oe, usedlen.UlLetterSpacing()),
+					usedlen.UlLength(l, oe, usedlen.UlWordSpacing())
 			}
 			port.CellsPush(letters, ls)
 			port.CellsPush(words, ws)
@@ -4770,12 +4739,10 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// AND `text-indent` (D888), which no host read: a length, or a
 		// percentage of the paragraph's own width.
 		indent := int32(0)
-		if tv := strings.TrimSpace(d.Value(el, "text-indent")); tv != "" {
-			if p := sizing.SzPctOf([]byte(tv)); p != sizing.SzAuto() {
-				indent = lu.LuScale(avail, p, 6400)
-			} else {
-				indent = d.lengthIn(el, "text-indent", tv)
-			}
+		if t, r, _, l := d.lens(); usedlen.UlPctOf(t, r, el, usedlen.UlTextIndent()) != sizing.SzAuto() {
+			indent = lu.LuScale(avail, usedlen.UlPctOf(t, r, el, usedlen.UlTextIndent()), 6400)
+		} else {
+			indent = usedlen.UlLength(l, el, usedlen.UlTextIndent())
 		}
 		// AND `tab-size` (D905), which no host read: a preserved tab went as far
 		// as the font's glyph for U+0009, and is set to reach the next stop now.
@@ -5314,66 +5281,6 @@ func sideName(px int32) string {
 	return "left"
 }
 
-// edgeLen is one side of `margin`, `border` or `padding` in LayoutUnits, asked for
-// by the physical side the logical term names in this box's writing mode.
-//
-// `border` IS `border-<side>-width`, which is the one of the three whose longhand
-// is not the property plus the side -- and reading `border-<side>` instead would
-// read a shorthand whose computed value is not a length at all.
-func (d *Document) edgeLen(el int32, which string, term, mode, used int32) int32 {
-	side := sideName(wm.WmPhysical(term, mode, used))
-	prop := which + "-" + side
-	if which == "border" {
-		return d.borderWidth(el, side)
-	}
-	// AN `auto` MARGIN IS `sz-auto` AND NOT NOUGHT (D886): §10.3.3 solves for
-	// it, which is what centres `margin: 0 auto` -- and `lengthLu` answered 0,
-	// so no box had ever been centred. A block-axis one is nought in layout.
-	if which == "margin" && strings.TrimSpace(d.Value(el, prop)) == "auto" {
-		return sizing.SzAuto()
-	}
-	// A PERCENTAGE IS LAYOUT'S, and a `calc()` holding one is its length here
-	// with the percentage added by `bm-resolve-edges` (D907) -- nought for a
-	// bare one, which is what this answered before.
-	if v := d.Value(el, prop); strings.Contains(v, "%") {
-		if _, add, ok := d.lengthSplit(el, prop, v); ok {
-			return add
-		}
-		return 0
-	}
-	return d.lengthIn(el, prop, d.Value(el, prop))
-}
-
-// pctOrSplit is a property's percentage in 64ths of one and the length a
-// `calc()` adds to it, for a bare percentage or a linear `calc()` (D907); not ok
-// for anything else.
-func (d *Document) pctOrSplit(el int32, prop string) (int32, int32, bool) {
-	v := strings.TrimSpace(d.Value(el, prop))
-	if p := sizing.SzPctOf([]byte(v)); p != sizing.SzAuto() {
-		return p, 0, true
-	}
-	if !strings.Contains(v, "%") {
-		return 0, 0, false
-	}
-	return d.lengthSplit(el, prop, v)
-}
-
-// sizeLen is `width` or `height` in LayoutUnits, or `sz-auto` for the keyword and
-// for anything this does not resolve.
-//
-// AND A PERCENTAGE IS `sz-auto` HERE, because it resolves against the containing
-// block's size, which is layout's to know: the caller hands it to `bm-set-pct`
-// and `bl-inline-size` resolves it (D877).
-func (d *Document) sizeLen(el int32, prop string) int32 {
-	v := strings.TrimSpace(d.Value(el, prop))
-	// ANY PERCENTAGE, bare or inside a `calc()` (D906): a `calc(100% - 20px)`
-	// is not a length until layout, and was nought here.
-	if v == "" || v == "auto" || strings.Contains(v, "%") {
-		return sizing.SzAuto()
-	}
-	return d.lengthIn(el, prop, v)
-}
-
 // lengthLu turns one computed length into LayoutUnits, or 0.
 //
 // THE SAME DOOR A `calc()` GOES THROUGH, because `abs-length` resolves both -- so
@@ -5598,8 +5505,9 @@ func (d *Document) Backgrounds(e *Engine, out *port.Cells) int32 {
 		if el := boxtree.BxAt(d.boxes, b, boxtree.BfEl()); el >= 0 && !d.hidden(el) &&
 			dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkElement() {
 			clipBox = boxCode(d.Value(el, "background-clip"), clip.CpBorder())
-			for i, side := range []string{"top", "right", "bottom", "left"} {
-				pads[i] = d.paddingOf(el, side)
+			t, r, _, l := d.lens()
+			for i := range pads {
+				pads[i] = usedlen.UlBoxEdge(t, r, l, el, usedlen.UlPadding()+int32(i))
 			}
 		}
 		port.CellsPush(out, clipBox)
@@ -5625,22 +5533,6 @@ func boxCode(text string, absent int32) int32 {
 		return clip.CpContent()
 	}
 	return absent
-}
-
-// paddingOf is one side's padding in LayoutUnits. A PERCENTAGE IS LAYOUT'S
-// (D907) and this answers only the length a `calc()` adds to it, which is a
-// stated gap for the background areas: a `padding: 10%` box positions its
-// image as though unpadded on that side.
-func (d *Document) paddingOf(el int32, side string) int32 {
-	prop := "padding-" + side
-	v := d.Value(el, prop)
-	if strings.Contains(v, "%") {
-		if _, add, ok := d.lengthSplit(el, prop, v); ok {
-			return add
-		}
-		return 0
-	}
-	return d.lengthIn(el, prop, v)
 }
 
 // Images fills `nome.dlbuild`'s image arena -- sixteen cells a box -- from the
@@ -6127,7 +6019,10 @@ func (d *Document) Borders(e *Engine, out *port.Cells) int32 {
 	slots := []int32{usedtext.UsBorderTopStyle(), usedtext.UsBorderRightStyle(),
 		usedtext.UsBorderBottomStyle(), usedtext.UsBorderLeftStyle(),
 		usedtext.UsColumnRuleStyle()}
-	t, r := d.used()
+	widths := []int32{usedlen.UlBorderWidth(), usedlen.UlBorderWidth() + 1,
+		usedlen.UlBorderWidth() + 2, usedlen.UlBorderWidth() + 3,
+		usedlen.UlColumnRuleWidth()}
+	t, r, _, l := d.lens()
 	port.CellsDrop(out, 0)
 	for b := int32(0); b < n; b++ {
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
@@ -6136,7 +6031,7 @@ func (d *Document) Borders(e *Engine, out *port.Cells) int32 {
 			space, word := dlbuild.BgNone(), int32(0)
 			if el >= 0 && !d.hidden(el) {
 				style = usedtext.UtBorderStyle(t, r, el, slots[i])
-				width = d.lineWidth(el, side, slots[i])
+				width = usedlen.UlLineWidth(t, r, l, el, widths[i], slots[i])
 				if w, ok := d.colourOf(el, side+"-color"); ok {
 					space, word = displaylist.DlSrgb(), w
 				}
@@ -6190,53 +6085,6 @@ func (d *Document) Radii(e *Engine, out *port.Cells) int32 {
 		}
 	}
 	return n
-}
-
-// borderWidth is the COMPUTED `border-<side>-width` in LayoutUnits (D920), which
-// layout and paint both read: css-backgrounds-3 §3.2's `thin`, `medium` and
-// `thick` are 1px, 3px and 5px, and §3.1 makes it nought when the side's style
-// is `none` or `hidden` -- `bd-computed-width`. Until D920 the keywords read as
-// nought, so `border: solid` in its initial `medium` painted nothing, and layout
-// kept the width of a side whose style was `none`.
-func (d *Document) borderWidth(el int32, side string) int32 {
-	return d.lineWidth(el, "border-"+side, borderStyleSlot(side))
-}
-
-// borderStyleSlot is the `us-border-*-style` slot a physical side (`top`,
-// `right`, `bottom`, `left`) reads: `edgeLen`'s side name, which is never
-// `column-rule`'s.
-func borderStyleSlot(side string) int32 {
-	switch side {
-	case "top":
-		return usedtext.UsBorderTopStyle()
-	case "right":
-		return usedtext.UsBorderRightStyle()
-	case "bottom":
-		return usedtext.UsBorderBottomStyle()
-	}
-	return usedtext.UsBorderLeftStyle()
-}
-
-// lineWidth is `<prefix>-width` computed against `<prefix>-style`: a border
-// side's (`border-top`) or a column rule's (`column-rule`, D1012), whose
-// `<line-width>` keywords and §3.1 nought are the same. `slot` NAMES THE
-// SIDE'S STYLE IN THE COMPUTED-TEXT TABLE -- `Borders` has already decoded it
-// once for the arena's own `style` cell, and threads it through here rather
-// than asking `ut-border-style` a second time for the same node and slot.
-func (d *Document) lineWidth(el int32, prefix string, slot int32) int32 {
-	prop := prefix + "-width"
-	v := strings.TrimSpace(d.Value(el, prop))
-	switch v {
-	case "thin":
-		v = "1px"
-	case "medium":
-		v = "3px"
-	case "thick":
-		v = "5px"
-	}
-	t, r := d.used()
-	return border.BdComputedWidth(usedtext.UtBorderStyle(t, r, el, slot),
-		d.lengthIn(el, prop, v))
 }
 
 // colourOf is one computed colour as `0xAARRGGBB`, and whether there is one to
@@ -6995,7 +6843,7 @@ func (d *Document) used() ([]byte, *port.Cells) {
 	if port.CellsLen(d.utSizes) < dom.NodeCount(d.Nodes) {
 		usedlen.UlFill(d.utText, d.utRows, d.Nodes, d.utSizes, d.utLens,
 			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), d.cfg.RootFontSize, d.cfg.ViewportWidth,
+			port.NewCells(), port.NewCells(), d.cfg.RootFontSize, d.cfg.ViewportWidth,
 			d.cfg.ViewportHeight)
 	}
 	return d.utText, d.utRows

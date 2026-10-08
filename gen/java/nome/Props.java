@@ -1901,4 +1901,64 @@ public final class Props {
     public static int propOpacity() {
         return 322;
     }
+    public static int propMarginTop() {
+        return 281;
+    }
+    public static int propMarginRight() {
+        return 280;
+    }
+    public static int propMarginBottom() {
+        return 275;
+    }
+    public static int propMarginLeft() {
+        return 279;
+    }
+    public static int propPaddingTop() {
+        return 353;
+    }
+    public static int propPaddingRight() {
+        return 352;
+    }
+    public static int propPaddingBottom() {
+        return 347;
+    }
+    public static int propPaddingLeft() {
+        return 351;
+    }
+    public static int propBorderTopWidth() {
+        return 100;
+    }
+    public static int propBorderRightWidth() {
+        return 89;
+    }
+    public static int propBorderBottomWidth() {
+        return 58;
+    }
+    public static int propBorderLeftWidth() {
+        return 84;
+    }
+    public static int propColumnRuleWidth() {
+        return 127;
+    }
+    public static int propWidth() {
+        return 498;
+    }
+    public static int propHeight() {
+        return 238;
+    }
+    public static int propMinWidth() {
+        return 312;
+    }
+    public static int propMaxWidth() {
+        return 308;
+    }
+    public static int propMinHeight() {
+        return 310;
+    }
+    public static int propMaxHeight() {
+        return 306;
+    }
+    public static int propTextIndent() {
+        return 452;
+    }
 }

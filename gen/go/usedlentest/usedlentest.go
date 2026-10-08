@@ -8,8 +8,10 @@ import (
 	"nome/dom"
 	"nome/linebox"
 	"nome/port"
+	"nome/sizing"
 	"nome/usedlen"
 	"nome/usedtext"
+	"nome/wm"
 	"testing"
 )
 
@@ -46,6 +48,102 @@ func node(rows *port.Cells, fs int32, fsn int32, fsw int32, lh int32, lhn int32,
 	return 0
 }
 
+func box(rows *port.Cells, node int32) int32 {
+	// Node 0: margins auto, 10%, calc, 5px; paddings 10%, calc, 5px,
+	// 2em; border widths thin, THICK, 5px, nothing over styles solid,
+	// solid, none, solid; width 50%, height calc(100% - 20px),
+	// min-width 10%, max-width none, text-indent 10%. Node 1: an auto
+	// padding-top (which no grammar allows; the decoder still must not
+	// take it for a margin's), width
+	// min-content, min-width auto, max-width 5px, min-height calc,
+	// max-height 50%; everything else empty.
+	blank(rows, 10)
+	if node == 0 {
+		slot(rows, 34, 5, -1)
+		slot(rows, 34, 5, -1)
+		slot(rows, 39, 4, -1)
+		slot(rows, 34, 5, -1)
+	} else {
+		blank(rows, 4)
+	}
+	blank(rows, 17)
+	if node == 0 {
+		slot(rows, 0, 4, -1)
+		slot(rows, 4, 3, -1)
+		slot(rows, 7, 15, -1)
+		slot(rows, 22, 3, -1)
+		slot(rows, 4, 3, -1)
+		slot(rows, 7, 15, -1)
+		slot(rows, 22, 3, -1)
+		slot(rows, 74, 3, -1)
+		slot(rows, 25, 4, -1)
+		slot(rows, 29, 5, -1)
+		slot(rows, 22, 3, -1)
+		slot(rows, 0, 0, -1)
+		slot(rows, 0, 0, -1)
+		slot(rows, 43, 3, -1)
+		slot(rows, 46, 17, -1)
+		slot(rows, 4, 3, -1)
+		slot(rows, 39, 4, -1)
+		slot(rows, 0, 0, -1)
+		slot(rows, 0, 0, -1)
+		slot(rows, 4, 3, -1)
+	} else {
+		blank(rows, 4)
+		slot(rows, 0, 4, -1)
+		blank(rows, 8)
+		slot(rows, 63, 11, -1)
+		slot(rows, 0, 0, -1)
+		slot(rows, 0, 4, -1)
+		slot(rows, 22, 3, -1)
+		slot(rows, 7, 15, -1)
+		slot(rows, 43, 3, -1)
+		slot(rows, 0, 0, -1)
+	}
+	blank(rows, usedtext.UtSlotCount()-51)
+	return 0
+}
+
+func boxfill(rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells) int32 {
+	return usedlen.UlFill(port.TextBlob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
+}
+
+func edge(rows *port.Cells, lens *port.Cells, el int32, base int32, term int32) int32 {
+	return usedlen.UlEdge(port.TextBlob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em"), rows, lens, el, base, term, wm.WmHorizontalTb(), wm.WmLtr())
+}
+
+func bxt(t []byte, rows *port.Cells, lens *port.Cells, el int32, k int32, what int32) int32 {
+	// `what`: 0 ul-box-edge, 1 ul-size, 2 ul-pct, 3 ul-pct-add,
+	// 4 ul-min, 5 ul-max, 6 ul-pct-of, 7 ul-line-width over top's
+	// style slot plus the offset of `k` from the border base.
+	if what == 0 {
+		return usedlen.UlBoxEdge(t, rows, lens, el, k)
+	}
+	if what == 1 {
+		return usedlen.UlSize(t, rows, lens, el, k)
+	}
+	if what == 2 {
+		return usedlen.UlPct(t, rows, lens, el, k)
+	}
+	if what == 3 {
+		return usedlen.UlPctAdd(t, rows, lens, el, k)
+	}
+	if what == 4 {
+		return usedlen.UlMin(t, rows, lens, el, k)
+	}
+	if what == 5 {
+		return usedlen.UlMax(t, rows, lens, el, k)
+	}
+	if what == 6 {
+		return usedlen.UlPctOf(t, rows, el, k)
+	}
+	return usedlen.UlLineWidth(t, rows, lens, el, k, usedtext.UsBorderTopStyle()+(k-usedlen.UlBorderWidth()))
+}
+
+func bx(rows *port.Cells, lens *port.Cells, el int32, k int32, what int32) int32 {
+	return bxt(port.TextBlob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em"), rows, lens, el, k, what)
+}
+
 func build(rows *port.Cells, nodes *port.Cells) int32 {
 	var n0 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
 	var n1 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
@@ -73,7 +171,7 @@ func build(rows *port.Cells, nodes *port.Cells) int32 {
 }
 
 func fill(rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells) int32 {
-	return usedlen.UlFill(port.TextBlob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
+	return usedlen.UlFill(port.TextBlob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle"), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 51200, 38400)
 }
 
 func lh(rows *port.Cells, lens *port.Cells, sizes *port.Cells, el int32) int32 {
@@ -185,4 +283,63 @@ func TestVerticalAlign(t *testing.T) {
 	port.AssertEq(t, va(rows, lens, 4), linebox.LbBaseline(), "nothing is baseline")
 	port.AssertEq(t, shift(rows, lens, 4, 1024, 1000), 0, "and does not shift")
 	port.AssertEq(t, va(rows, lens, 6), linebox.LbBaseline(), "nor does past the rows")
+}
+
+func TestBoxEdges(t *testing.T) {
+	var rows *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var lens *port.Cells = port.NewCells()
+	var n0 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var n1 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, n0, n1)
+	box(rows, 0)
+	box(rows, 1)
+	boxfill(rows, nodes, sizes, lens)
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlMargin(), 0), sizing.SzAuto(), "an auto margin is sz-auto, not nought")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlMargin()+1, 0), 0, "a bare percentage margin is layout's: nought here")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlMargin()+1, 2), 640, "and 10% to it")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlMargin()+2, 0), 128, "a calc() with one is the length it adds")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlMargin()+2, 2), 640, "beside its 10%")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlMargin()+2, 3), 128, "and its 2px")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlMargin()+3, 0), 320, "5px")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlMargin()+3, 2), sizing.SzAuto(), "is no percentage")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlPadding(), 0), 0, "a bare percentage padding is layout's: nought here")
+	port.AssertEq(t, bx(rows, lens, 1, usedlen.UlPadding(), 0), 0, "an auto that is not a margin's is nothing")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlPadding()+3, 0), 2048, "2em of 16px")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlBorderWidth(), 7), 64, "thin on solid")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlBorderWidth()+1, 7), 320, "THICK folds")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlBorderWidth()+2, 7), 0, "5px on a none side is nought")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlBorderWidth()+3, 7), 0, "and nothing is nought")
+	port.AssertEq(t, edge(rows, lens, 0, usedlen.UlMargin(), wm.LgBlockStart()), sizing.SzAuto(), "block-start is the top")
+	port.AssertEq(t, edge(rows, lens, 0, usedlen.UlMargin(), wm.LgInlineStart()), 320, "inline-start is the left")
+	port.AssertEq(t, edge(rows, lens, 0, usedlen.UlBorderWidth(), wm.LgBlockStart()), 64, "a border edge is its line width")
+	port.AssertEq(t, edge(rows, lens, 0, usedlen.UlPadding(), wm.LgInlineEnd()), 128, "and a padding edge its calc()'s length")
+}
+
+func TestSizesAndBounds(t *testing.T) {
+	var rows *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var lens *port.Cells = port.NewCells()
+	var n0 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var n1 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, n0, n1)
+	box(rows, 0)
+	box(rows, 1)
+	boxfill(rows, nodes, sizes, lens)
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlWidth(), 1), sizing.SzAuto(), "a percentage width is layout's")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlWidth(), 2), 3200, "50%")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlHeight(), 2), 6400, "calc(100% - 20px)")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlHeight(), 3), -1280, "less 20px")
+	port.AssertEq(t, bx(rows, lens, 1, usedlen.UlWidth(), 1), 0, "min-content is no length: nought, as every host had it")
+	port.AssertEq(t, bx(rows, lens, 1, usedlen.UlHeight(), 1), sizing.SzAuto(), "nothing is auto")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlMinWidth(), 4), 0, "a bare percentage bound adds nothing")
+	port.AssertEq(t, bx(rows, lens, 1, usedlen.UlMinWidth(), 4), 0, "auto is no minimum")
+	port.AssertEq(t, bx(rows, lens, 1, usedlen.UlMinHeight(), 4), 128, "a calc() minimum is its length")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlMaxWidth(), 5), sizing.SzNoMax(), "none")
+	port.AssertEq(t, bx(rows, lens, 1, usedlen.UlMaxWidth(), 5), 320, "5px")
+	port.AssertEq(t, bx(rows, lens, 1, usedlen.UlMaxHeight(), 5), sizing.SzNoMax(), "a bare percentage keeps none until layout")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlMaxHeight(), 5), sizing.SzNoMax(), "and so does nothing")
+	port.AssertEq(t, bx(rows, lens, 0, usedlen.UlTextIndent(), 6), 640, "text-indent's bare 10%")
 }

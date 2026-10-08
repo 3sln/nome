@@ -18,7 +18,10 @@
 ;;     lens   `ul-stride` cells per (node, length slot): the SORT
 ;;            `abs-length` answered for the slot's text -- `ev-length`,
 ;;            `ev-number`, `ev-percent` or `ev-invalid` -- and its value,
-;;            a length in LayoutUnits or a number or fraction at `one`
+;;            a length in LayoutUnits or a number or fraction at `one`;
+;;            then, for a text with a `%` in it, `abs-length-split`'s
+;;            answer (D1039): 1 or 0, the percentage in 64ths of a percent
+;;            and the length added to it
 ;;
 ;; A NUMBER IS `abs-length`'S, NOT A FLOAT PARSER'S. Every host had parsed
 ;; `line-height`, `opacity`, `tab-size` and a `vertical-align` percentage with
@@ -34,10 +37,18 @@
             [nome.usedtext :refer [ut-at ut-writer ut-slot-count ut-stride
                                    us-font-size us-line-height
                                    us-letter-spacing us-word-spacing
-                                   us-tab-size us-vertical-align us-opacity]]
-            [nome.kwtable :refer [kw-index kw-space kwt-vertical-align]]
+                                   us-tab-size us-vertical-align us-opacity
+                                   us-margin-top us-border-top-style
+                                   ut-border-style]]
+            [nome.kwtable :refer [kw-index kw-space kwt-vertical-align
+                                  kwt-box-length]]
+            [nome.sizing :refer [sz-auto sz-no-max sz-pct-of-range]]
+            [nome.wm :refer [wm-physical]]
+            [nome.border :refer [bd-computed-width]]
+            [nome.lu :refer [lu-one]]
             [nome.csstokens :refer [css-tokenize-range]]
-            [nome.cssvalues :refer [abs-length abs-font-size ctx-fill
+            [nome.cssvalues :refer [abs-length abs-length-split abs-font-size
+                                    ctx-fill
                                     cx-basis cx-basis-ok math-value one
                                     ev-length ev-number ev-percent
                                     ev-invalid]]
@@ -56,14 +67,29 @@
 (defn ^:pub ^I32 ul-tab-size [] (return 3))
 (defn ^:pub ^I32 ul-vertical-align [] (return 4))
 (defn ^:pub ^I32 ul-opacity [] (return 5))
+;; THE BOX LENGTHS (D1039), in `nome.usedtext`'s slot order from
+;; `us-margin-top` on: four margins, four paddings and four border widths,
+;; each in `nome.wm`'s `px-*` order, so a side is an offset from its base.
+(defn ^:pub ^I32 ul-margin [] (return 6))
+(defn ^:pub ^I32 ul-padding [] (return 10))
+(defn ^:pub ^I32 ul-border-width [] (return 14))
+(defn ^:pub ^I32 ul-column-rule-width [] (return 18))
+(defn ^:pub ^I32 ul-width [] (return 19))
+(defn ^:pub ^I32 ul-height [] (return 20))
+(defn ^:pub ^I32 ul-min-width [] (return 21))
+(defn ^:pub ^I32 ul-max-width [] (return 22))
+(defn ^:pub ^I32 ul-min-height [] (return 23))
+(defn ^:pub ^I32 ul-max-height [] (return 24))
+(defn ^:pub ^I32 ul-text-indent [] (return 25))
 
 (defn ^:pub ^I32 ul-count []
   (comment "How many length slots `lens` holds per node.")
-  (return 6))
+  (return 26))
 
 (defn ^:pub ^I32 ul-stride []
-  (comment "Cells per (node, length slot): the sort, then the value.")
-  (return 2))
+  (comment "Cells per (node, length slot): the sort, the value, and the")
+  (comment "split's three (D1039).")
+  (return 5))
 
 (defn ^:pub ^I32 ul-slot [^I32 k]
   (comment "The computed-text table's slot length slot `k` reads.")
@@ -72,7 +98,8 @@
   (if (== k (ul-word-spacing)) (return (us-word-spacing)))
   (if (== k (ul-tab-size)) (return (us-tab-size)))
   (if (== k (ul-vertical-align)) (return (us-vertical-align)))
-  (return (us-opacity)))
+  (if (== k (ul-opacity)) (return (us-opacity)))
+  (return (+ (us-margin-top) (- k (ul-margin)))))
 
 ;; ------------------------------------------------------------- the spans
 
@@ -159,11 +186,19 @@
 
 ;; ---------------------------------------------------------------- the fill
 
+(defn ^I32 ul-has-pct-at [^Blob t ^I32 from ^I32 to]
+  (let [^:mut ^I32 j from]
+    (while (< j to)
+      (do (if (== (blob-u8 t j) 37)
+            (return 1))
+          (set j (+ j 1))))
+    (return 0)))
+
 (defn ^:pub ^I32 ul-fill [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
                           ^:mut ^Cells lens ^:mut ^Cells toks
                           ^:mut ^Cells prog ^:mut ^Cells ops
-                          ^:mut ^Cells stack ^:mut ^Cells ctx ^I32 root
-                          ^I32 vw ^I32 vh]
+                          ^:mut ^Cells stack ^:mut ^Cells ctx
+                          ^:mut ^Cells split ^I32 root ^I32 vw ^I32 vh]
   (comment "Extend `sizes` and `lens` to every node the table has rows for.")
   (comment "The four scratch arenas and `ctx` are the host's, handed in once;")
   (comment "nothing in them is read after this returns.")
@@ -186,7 +221,10 @@
                           ^I32 em (ul-font-size sizes
                                                 (ut-writer rows el slot) root)
                           ^:mut ^I32 sort (ev-invalid)
-                          ^:mut ^I32 v 0]
+                          ^:mut ^I32 v 0
+                          ^:mut ^I32 sok 0
+                          ^:mut ^I32 spct 0
+                          ^:mut ^I32 sadd 0]
                       (if (>= i 0)
                         (let [^I32 lfrom (ul-from t rows i)
                               ^I32 lto (ul-to t rows i)]
@@ -197,9 +235,21 @@
                                                      0 (cells-len toks))]
                             (if (!= got (ev-invalid))
                               (do (set sort got)
-                                  (set v (math-value stack)))))))
+                                  (set v (math-value stack)))))
+                          (if (== (ul-has-pct-at t lfrom lto) 1)
+                            (do (cells-drop split 0)
+                                (if (== (abs-length-split prog ops stack ctx t
+                                                          toks 0
+                                                          (cells-len toks)
+                                                          split) 1)
+                                  (do (set sok 1)
+                                      (set spct (cells-at split 0))
+                                      (set sadd (cells-at split 1))))))))
                       (cells-push lens sort)
-                      (cells-push lens v))
+                      (cells-push lens v)
+                      (cells-push lens sok)
+                      (cells-push lens spct)
+                      (cells-push lens sadd))
                     (set k (+ k 1)))))
             (set el (+ el 1)))))
     (return n)))
@@ -221,6 +271,15 @@
   (if (== (ul-sort lens el k) (ev-invalid))
     (return 0))
   (return (cells-at lens (+ (* (+ (* el (ul-count)) k) (ul-stride)) 1))))
+
+(defn ^I32 ul-cell [^Cells lens ^I32 el ^I32 k ^I32 c]
+  (comment "Cell `c` of node `el`'s record for slot `k`, or nought.")
+  (if (< el 0)
+    (return 0))
+  (let [^I32 i (+ (* (+ (* el (ul-count)) k) (ul-stride)) c)]
+    (if (>= i (cells-len lens))
+      (return 0))
+    (return (cells-at lens i))))
 
 (defn ^:pub ^I32 ul-length [^Cells lens ^I32 el ^I32 k]
   (comment "Slot `k` as a length in LayoutUnits, or nought for anything that")
@@ -326,3 +385,147 @@
                                                     (ul-vertical-align))))
                          (i64 (one))))))
     (return (ul-length lens el (ul-vertical-align)))))
+
+;; ---------------------------------------------------------- box lengths
+
+(defn ^:pub ^I32 ul-word [^Blob t ^Cells rows ^I32 el ^I32 k]
+  (comment "Which `kwt-box-length` keyword slot `k`'s text is, or -1: 0")
+  (comment "`auto`, 1 `none`, 2 to 4 `thin`, `medium`, `thick`.")
+  (let [^I32 i (ut-at rows el (ul-slot k))]
+    (if (< i 0)
+      (return -1))
+    (return (kw-index t (ul-from t rows i) (ul-to t rows i)
+                      (kwt-box-length)))))
+
+(defn ^:pub ^I32 ul-blank [^Blob t ^Cells rows ^I32 el ^I32 k]
+  (comment "1 when slot `k`'s text is empty -- nothing the host filled.")
+  (let [^I32 i (ut-at rows el (ul-slot k))]
+    (if (< i 0)
+      (return 1))
+    (if (>= (ul-from t rows i) (ul-to t rows i))
+      (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 ul-has-pct [^Blob t ^Cells rows ^I32 el ^I32 k]
+  (comment "1 when slot `k`'s text has a `%` in it anywhere -- bare or")
+  (comment "inside a `calc()` -- which makes it layout's (D877, D906).")
+  (let [^I32 i (ut-at rows el (ul-slot k))]
+    (if (< i 0)
+      (return 0))
+    (return (ul-has-pct-at t (ul-from t rows i) (ul-to t rows i)))))
+
+(defn ^:pub ^I32 ul-pct-of [^Blob t ^Cells rows ^I32 el ^I32 k]
+  (comment "Slot `k` as `sz-pct-of` reads a bare percentage -- 64ths of a")
+  (comment "percent -- or `sz-auto`.")
+  (let [^I32 i (ut-at rows el (ul-slot k))]
+    (if (< i 0)
+      (return (sz-auto)))
+    (return (sz-pct-of-range t (ul-from t rows i) (ul-to t rows i)))))
+
+(defn ^:pub ^I32 ul-pct [^Blob t ^Cells rows ^Cells lens ^I32 el ^I32 k]
+  (comment "The percentage of a bare percentage or a linear `calc()` with")
+  (comment "one in it (D907), in 64ths of a percent, or `sz-auto` for")
+  (comment "anything else -- every host's `pctOrSplit`.")
+  (let [^I32 p (ul-pct-of t rows el k)]
+    (if (!= p (sz-auto))
+      (return p))
+    (if (== (ul-has-pct t rows el k) 0)
+      (return (sz-auto)))
+    (if (== (ul-cell lens el k 2) 1)
+      (return (ul-cell lens el k 3)))
+    (return (sz-auto))))
+
+(defn ^:pub ^I32 ul-pct-add [^Blob t ^Cells rows ^Cells lens ^I32 el ^I32 k]
+  (comment "The length `ul-pct`'s `calc()` adds to it, nought for a bare")
+  (comment "percentage and for anything `ul-pct` is `sz-auto` for.")
+  (if (!= (ul-pct-of t rows el k) (sz-auto))
+    (return 0))
+  (if (== (ul-has-pct t rows el k) 0)
+    (return 0))
+  (if (== (ul-cell lens el k 2) 1)
+    (return (ul-cell lens el k 4)))
+  (return 0))
+
+(defn ^:pub ^I32 ul-size [^Blob t ^Cells rows ^Cells lens ^I32 el ^I32 k]
+  (comment "`width` or `height` (or a slot read like them) in LayoutUnits,")
+  (comment "or `sz-auto` for nothing, `auto` and ANY percentage: that")
+  (comment "resolves against the containing block, which is layout's")
+  (comment "(D877, D906).")
+  (if (== (ul-blank t rows el k) 1)
+    (return (sz-auto)))
+  (if (== (ul-word t rows el k) 0)
+    (return (sz-auto)))
+  (if (== (ul-has-pct t rows el k) 1)
+    (return (sz-auto)))
+  (return (ul-length lens el k)))
+
+(defn ^:pub ^I32 ul-min [^Blob t ^Cells rows ^Cells lens ^I32 el ^I32 k]
+  (comment "A `min-*` bound's length (D882): the length a percentage's")
+  (comment "`calc()` adds where `ul-pct` has one, else the length itself,")
+  (comment "and nought for nothing or `auto`.")
+  (if (!= (ul-pct t rows lens el k) (sz-auto))
+    (return (ul-pct-add t rows lens el k)))
+  (if (== (ul-blank t rows el k) 1)
+    (return 0))
+  (if (== (ul-word t rows el k) 0)
+    (return 0))
+  (return (ul-length lens el k)))
+
+(defn ^:pub ^I32 ul-max [^Blob t ^Cells rows ^Cells lens ^I32 el ^I32 k]
+  (comment "A `max-*` bound's length (D882, D907): as `ul-min`, but")
+  (comment "`sz-no-max` for nothing and `none` -- and for a BARE percentage,")
+  (comment "which keeps `none` until layout resolves it, so a box whose")
+  (comment "containing block is never measured is not clamped to nought.")
+  (if (!= (ul-pct t rows lens el k) (sz-auto))
+    (let [^I32 add (ul-pct-add t rows lens el k)]
+      (if (== add 0)
+        (return (sz-no-max)))
+      (return add)))
+  (if (== (ul-blank t rows el k) 1)
+    (return (sz-no-max)))
+  (if (== (ul-word t rows el k) 1)
+    (return (sz-no-max)))
+  (return (ul-length lens el k)))
+
+(defn ^:pub ^I32 ul-line-width [^Blob t ^Cells rows ^Cells lens ^I32 el
+                                ^I32 k ^I32 style-slot]
+  (comment "A border side's or the column rule's COMPUTED width (D920,")
+  (comment "D1012): css-backgrounds-3 §3.2's `thin`, `medium` and `thick` are")
+  (comment "1px, 3px and 5px, and §3.1 makes it nought where the style read")
+  (comment "from `style-slot` is `none` or `hidden` -- `bd-computed-width`.")
+  (let [^I32 w (ul-word t rows el k)
+        ^:mut ^I32 width (ul-length lens el k)]
+    (if (== w 2) (set width (lu-one)))
+    (if (== w 3) (set width (* 3 (lu-one))))
+    (if (== w 4) (set width (* 5 (lu-one))))
+    (return (bd-computed-width (ut-border-style t rows el style-slot)
+                               width))))
+
+(defn ^:pub ^I32 ul-box-edge [^Blob t ^Cells rows ^Cells lens ^I32 el
+                              ^I32 k]
+  (comment "A margin or padding side in LayoutUnits: a percentage is")
+  (comment "layout's, and this answers only the length a `calc()` adds to")
+  (comment "it (D907) -- nought for a bare one. An `auto` margin is")
+  (comment "`sz-auto` and not nought (D886): §10.3.3 solves for it.")
+  (if (== (ul-word t rows el k) 0)
+    (if (< k (ul-padding))
+      (return (sz-auto))))
+  (if (== (ul-has-pct t rows el k) 1)
+    (if (== (ul-cell lens el k 2) 1)
+      (return (ul-cell lens el k 4))
+      (return 0)))
+  (return (ul-length lens el k)))
+
+(defn ^:pub ^I32 ul-edge [^Blob t ^Cells rows ^Cells lens ^I32 el ^I32 base
+                          ^I32 term ^I32 mode ^I32 used]
+  (comment "One side of `margin`, `border` or `padding` -- `base` is")
+  (comment "`ul-margin`, `ul-border-width` or `ul-padding` -- asked for by")
+  (comment "the physical side the logical `term` names in this writing")
+  (comment "mode. A border side is its computed width against its own style")
+  (comment "slot, `nome.usedtext`'s `us-border-*-style` in the same order.")
+  (let [^I32 side (wm-physical term mode used)
+        ^I32 k (+ base side)]
+    (if (== base (ul-border-width))
+      (return (ul-line-width t rows lens el k (+ (us-border-top-style)
+                                                  side))))
+    (return (ul-box-edge t rows lens el k))))

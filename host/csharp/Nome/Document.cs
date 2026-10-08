@@ -1798,20 +1798,22 @@ public sealed class Document {
             int mode = wmOfEl.ContainsKey(el) ? wmOfEl[el] : 0;
             int dir = dirOfEl.ContainsKey(el) ? dirOfEl[el] : 0;
             int used = nome.Wm.WmUsedDir(mode, dir, nome.Wm.WmMixed());
-            int mbs = EdgeLu(el, "margin", nome.Wm.LgBlockStart(), mode, used);
-            int mbe = EdgeLu(el, "margin", nome.Wm.LgBlockEnd(), mode, used);
-            int mis = EdgeLu(el, "margin", nome.Wm.LgInlineStart(), mode, used);
-            int mie = EdgeLu(el, "margin", nome.Wm.LgInlineEnd(), mode, used);
-            int ebs = EdgeLu(el, "border", nome.Wm.LgBlockStart(), mode, used)
-                + EdgeLu(el, "padding", nome.Wm.LgBlockStart(), mode, used);
-            int ebe = EdgeLu(el, "border", nome.Wm.LgBlockEnd(), mode, used)
-                + EdgeLu(el, "padding", nome.Wm.LgBlockEnd(), mode, used);
-            int eis = EdgeLu(el, "border", nome.Wm.LgInlineStart(), mode, used)
-                + EdgeLu(el, "padding", nome.Wm.LgInlineStart(), mode, used);
-            int eie = EdgeLu(el, "border", nome.Wm.LgInlineEnd(), mode, used)
-                + EdgeLu(el, "padding", nome.Wm.LgInlineEnd(), mode, used);
-            int wv = SizeLu(el, "width");
-            int hv = SizeLu(el, "height");
+            // THE EDGES, SIZES AND BOUNDS ARE `nome.usedlen`'s (D1039).
+            Used();
+            int fel = el, fmode = mode, fused = used;
+            int edge(int b0, int term) =>
+                nome.Usedlen.UlEdge(utText, utRows, utLens, fel, b0, term, fmode, fused);
+            int mg = nome.Usedlen.UlMargin(), bw = nome.Usedlen.UlBorderWidth(),
+                pd = nome.Usedlen.UlPadding();
+            int bs = nome.Wm.LgBlockStart(), be = nome.Wm.LgBlockEnd();
+            int ist = nome.Wm.LgInlineStart(), ie = nome.Wm.LgInlineEnd();
+            int mbs = edge(mg, bs), mbe = edge(mg, be), mis = edge(mg, ist), mie = edge(mg, ie);
+            int ebs = edge(bw, bs) + edge(pd, bs);
+            int ebe = edge(bw, be) + edge(pd, be);
+            int eis = edge(bw, ist) + edge(pd, ist);
+            int eie = edge(bw, ie) + edge(pd, ie);
+            int wv = nome.Usedlen.UlSize(utText, utRows, utLens, el, nome.Usedlen.UlWidth());
+            int hv = nome.Usedlen.UlSize(utText, utRows, utLens, el, nome.Usedlen.UlHeight());
             // AND A REPLACED ELEMENT BY §10.3.2 AND §10.6.2 (D926).
             int[] rs = ReplacedSize(el, wv, hv);
             wv = rs[0];
@@ -1820,83 +1822,57 @@ public sealed class Document {
             int isize = nome.Geom.GmInlineSize(wv, hv, mode);
             // AND HOW MUCH OF EACH EDGE WAS BORDER (D942).
             int row = nome.Blocklayout.BmPushBordered(model, mbs, mbe, mis, mie, ebs,
-                ebe, eis, eie, bsize, isize,
-                EdgeLu(el, "border", nome.Wm.LgBlockStart(), mode, used),
-                EdgeLu(el, "border", nome.Wm.LgBlockEnd(), mode, used),
-                EdgeLu(el, "border", nome.Wm.LgInlineStart(), mode, used),
-                EdgeLu(el, "border", nome.Wm.LgInlineEnd(), mode, used));
-            // AND A PERCENTAGE INLINE SIZE (D877), resolved in layout.
-            string pctProp = nome.Wm.WmVertical(mode) == 1 ? "height" : "width";
-            string pv = Value(el, pctProp).Trim();
-            int p = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(pv));
-            if (p != nome.Sizing.SzAuto()) {
-                nome.Blocklayout.BmSetPct(model, row, p);
-            } else if (pv.Contains("%")) {
-                // AND A `calc()` WITH A PERCENTAGE IN IT (D906).
-                var split = LengthSplit(el, pctProp, pv);
-                if (split != null) {
-                    nome.Blocklayout.BmSetPct(model, row, split[0]);
-                    nome.Blocklayout.BmSetPctAdd(model, row, split[1]);
-                }
-            }
-            // AND PERCENTAGE MARGINS AND PADDINGS (D881).
-            int[] terms = {nome.Wm.LgBlockStart(), nome.Wm.LgBlockEnd(),
-                nome.Wm.LgInlineStart(), nome.Wm.LgInlineEnd()};
-            for (int k = 0; k < 4; k++) {
-                string side = SideName(nome.Wm.WmPhysical(terms[k], mode, used));
-                // AND A `calc()` WITH ONE IN IT (D907).
-                int[] pm = PctOrSplit(el, "margin-" + side);
-                if (pm != null) nome.Blocklayout.BmSetEdgePct(model, row, k, pm[0]);
-                int[] pp = PctOrSplit(el, "padding-" + side);
-                if (pp != null) nome.Blocklayout.BmSetEdgePct(model, row, k + 4, pp[0]);
-            }
-            // AND §10.4's CLAMPS (D882), which no host passed even as lengths.
+                ebe, eis, eie, bsize, isize, edge(bw, bs), edge(bw, be), edge(bw, ist),
+                edge(bw, ie));
             bool vert = nome.Wm.WmVertical(mode) == 1;
-            string minv = Value(el, vert ? "min-height" : "min-width").Trim();
-            string maxv = Value(el, vert ? "max-height" : "max-width").Trim();
-            int lo = 0, hi = nome.Sizing.SzNoMax();
-            int[] pmin = PctOrSplit(el, vert ? "min-height" : "min-width");
-            if (pmin != null) {
-                nome.Blocklayout.BmSetBoundPct(model, row, 0, pmin[0]);
-                lo = pmin[1];
-            } else if (minv.Length > 0 && minv != "auto") {
-                lo = LengthIn(el, vert ? "min-height" : "min-width", minv);
+            int pctK = vert ? nome.Usedlen.UlHeight() : nome.Usedlen.UlWidth();
+            int blockK = vert ? nome.Usedlen.UlWidth() : nome.Usedlen.UlHeight();
+            int minK = vert ? nome.Usedlen.UlMinHeight() : nome.Usedlen.UlMinWidth();
+            int maxK = vert ? nome.Usedlen.UlMaxHeight() : nome.Usedlen.UlMaxWidth();
+            int bminK = vert ? nome.Usedlen.UlMinWidth() : nome.Usedlen.UlMinHeight();
+            int bmaxK = vert ? nome.Usedlen.UlMaxWidth() : nome.Usedlen.UlMaxHeight();
+            int auto = nome.Sizing.SzAuto();
+            // AND A PERCENTAGE INLINE SIZE (D877), or a `calc()` with one (D906).
+            int p = nome.Usedlen.UlPctOf(utText, utRows, el, pctK);
+            if (p != auto) {
+                nome.Blocklayout.BmSetPct(model, row, p);
+            } else if ((p = nome.Usedlen.UlPct(utText, utRows, utLens, el, pctK)) != auto) {
+                nome.Blocklayout.BmSetPct(model, row, p);
+                nome.Blocklayout.BmSetPctAdd(model, row,
+                    nome.Usedlen.UlPctAdd(utText, utRows, utLens, el, pctK));
             }
-            int[] pmax = PctOrSplit(el, vert ? "max-height" : "max-width");
-            if (pmax != null) {
-                nome.Blocklayout.BmSetBoundPct(model, row, 1, pmax[0]);
-                // A BARE PERCENTAGE KEEPS `none` UNTIL IT IS RESOLVED (D907).
-                if (pmax[1] != 0) hi = pmax[1];
-            } else if (maxv.Length > 0 && maxv != "none") {
-                hi = LengthIn(el, vert ? "max-height" : "max-width", maxv);
+            // AND PERCENTAGE MARGINS AND PADDINGS (D881, D907).
+            int[] terms = {bs, be, ist, ie};
+            for (int k = 0; k < 4; k++) {
+                int side = nome.Wm.WmPhysical(terms[k], mode, used);
+                int pm = nome.Usedlen.UlPct(utText, utRows, utLens, el, mg + side);
+                if (pm != auto) nome.Blocklayout.BmSetEdgePct(model, row, k, pm);
+                int pp = nome.Usedlen.UlPct(utText, utRows, utLens, el, pd + side);
+                if (pp != auto) nome.Blocklayout.BmSetEdgePct(model, row, k + 4, pp);
             }
-            nome.Blocklayout.BmSetBounds(model, row, lo, hi);
-            // AND A PERCENTAGE BLOCK SIZE (D883).
-            // AND A `calc()` WITH ONE IN IT (D908).
-            int[] pb = PctOrSplit(el, vert ? "width" : "height");
-            if (pb != null) {
-                nome.Blocklayout.BmSetBlockPct(model, row, pb[0]);
-                nome.Blocklayout.BmSetBlockPctAdd(model, row, pb[1]);
+            // AND §10.4's CLAMPS (D882).
+            int pmin = nome.Usedlen.UlPct(utText, utRows, utLens, el, minK);
+            if (pmin != auto) nome.Blocklayout.BmSetBoundPct(model, row, 0, pmin);
+            int pmax = nome.Usedlen.UlPct(utText, utRows, utLens, el, maxK);
+            if (pmax != auto) nome.Blocklayout.BmSetBoundPct(model, row, 1, pmax);
+            nome.Blocklayout.BmSetBounds(model, row,
+                nome.Usedlen.UlMin(utText, utRows, utLens, el, minK),
+                nome.Usedlen.UlMax(utText, utRows, utLens, el, maxK));
+            // AND A PERCENTAGE BLOCK SIZE (D883, D908).
+            int pb = nome.Usedlen.UlPct(utText, utRows, utLens, el, blockK);
+            if (pb != auto) {
+                nome.Blocklayout.BmSetBlockPct(model, row, pb);
+                nome.Blocklayout.BmSetBlockPctAdd(model, row,
+                    nome.Usedlen.UlPctAdd(utText, utRows, utLens, el, blockK));
             }
             // AND §10.7's BLOCK-AXIS CLAMPS (D884).
-            string bminv = Value(el, vert ? "min-width" : "min-height").Trim();
-            string bmaxv = Value(el, vert ? "max-width" : "max-height").Trim();
-            int blo = 0, bhi = nome.Sizing.SzNoMax();
-            int[] pbmin = PctOrSplit(el, vert ? "min-width" : "min-height");
-            if (pbmin != null) {
-                nome.Blocklayout.BmSetBlockBoundPct(model, row, 0, pbmin[0]);
-                blo = pbmin[1];
-            } else if (bminv.Length > 0 && bminv != "auto") {
-                blo = LengthIn(el, vert ? "min-width" : "min-height", bminv);
-            }
-            int[] pbmax = PctOrSplit(el, vert ? "max-width" : "max-height");
-            if (pbmax != null) {
-                nome.Blocklayout.BmSetBlockBoundPct(model, row, 1, pbmax[0]);
-                if (pbmax[1] != 0) bhi = pbmax[1];
-            } else if (bmaxv.Length > 0 && bmaxv != "none") {
-                bhi = LengthIn(el, vert ? "max-width" : "max-height", bmaxv);
-            }
-            nome.Blocklayout.BmSetBlockBounds(model, row, blo, bhi);
+            int pbmin = nome.Usedlen.UlPct(utText, utRows, utLens, el, bminK);
+            if (pbmin != auto) nome.Blocklayout.BmSetBlockBoundPct(model, row, 0, pbmin);
+            int pbmax = nome.Usedlen.UlPct(utText, utRows, utLens, el, bmaxK);
+            if (pbmax != auto) nome.Blocklayout.BmSetBlockBoundPct(model, row, 1, pbmax);
+            nome.Blocklayout.BmSetBlockBounds(model, row,
+                nome.Usedlen.UlMin(utText, utRows, utLens, el, bminK),
+                nome.Usedlen.UlMax(utText, utRows, utLens, el, bmaxK));
             // AND THE FLEX CELLS (D946); the Go host's comment has the rest.
             FlexCells(el, row, model);
             // AND THE MULTICOL CELLS (D1005, P4.8 S3); the Go host's comment
@@ -2419,8 +2395,9 @@ public sealed class Document {
                     last = bx;
                     int oe = nome.Para.PaOwnerEl(boxes, Nodes, bx);
                     int at = oe >= 0 ? oe : el;
-                    ls = LengthIn(at, "letter-spacing", Value(at, "letter-spacing"));
-                    ws = LengthIn(at, "word-spacing", Value(at, "word-spacing"));
+                    Used();
+                    ls = nome.Usedlen.UlLength(utLens, at, nome.Usedlen.UlLetterSpacing());
+                    ws = nome.Usedlen.UlLength(utLens, at, nome.Usedlen.UlWordSpacing());
                 }
                 nome.Port.CellsPush(letters, ls);
                 nome.Port.CellsPush(words, ws);
@@ -2429,10 +2406,10 @@ public sealed class Document {
             int avail = nome.Port.CellsAt(widths, b);
             nome.Port.Cells outp = nome.Port.NewCells();
             // AND `text-indent` (D888): a length, or a percentage of the width.
-            string tv = Value(el, "text-indent").Trim();
-            int tp = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(tv));
-            int indent = tv.Length == 0 ? 0 : tp != nome.Sizing.SzAuto()
-                ? nome.Lu.LuScale(avail, tp, 6400) : LengthIn(el, "text-indent", tv);
+            Used();
+            int tp = nome.Usedlen.UlPctOf(utText, utRows, el, nome.Usedlen.UlTextIndent());
+            int indent = tp != nome.Sizing.SzAuto() ? nome.Lu.LuScale(avail, tp, 6400)
+                : nome.Usedlen.UlLength(utLens, el, nome.Usedlen.UlTextIndent());
             // AND `tab-size` (D905); the Go host has the rest.
             int tspace = nome.Para.PaSpaceAdvance(FaceBytes(pface), fsize, upem);
             int tabw = 0, half = 0;
@@ -3209,51 +3186,6 @@ public sealed class Document {
         return "left";
     }
 
-    /// <summary>One side of margin, border or padding in LayoutUnits. `border` is
-    /// `border-&lt;side&gt;-width`, the one whose longhand is not the property plus
-    /// the side.</summary>
-    private int EdgeLu(int el, string which, int term, int mode, int used) {
-        string side = SideName(nome.Wm.WmPhysical(term, mode, used));
-        if (which == "border") {
-            return BorderWidth(el, side);
-        }
-        string prop = which + "-" + side;
-        // AN `auto` MARGIN IS `sz-auto` AND NOT NOUGHT (D886).
-        if (which == "margin" && Value(el, prop).Trim() == "auto") {
-            return nome.Sizing.SzAuto();
-        }
-        // A PERCENTAGE IS LAYOUT'S, and a `calc()` holding one is its length
-        // here (D907); the Go host has the rest.
-        string ev = Value(el, prop);
-        if (ev.Contains("%")) {
-            var split = LengthSplit(el, prop, ev);
-            return split == null ? 0 : split[1];
-        }
-        return LengthIn(el, prop, ev);
-    }
-
-    /// <summary>A property's percentage and what a `calc()` adds to it
-    /// (D907); see the Go host's `pctOrSplit`.</summary>
-    private int[] PctOrSplit(int el, string prop) {
-        string v = Value(el, prop).Trim();
-        int p = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(v));
-        if (p != nome.Sizing.SzAuto()) return new int[] {p, 0};
-        if (!v.Contains("%")) return null;
-        return LengthSplit(el, prop, v);
-    }
-
-    /// <summary>`width` or `height` in LayoutUnits, or `sz-auto`. A PERCENTAGE IS
-    /// `sz-auto` HERE: it resolves against the containing block's size, which is
-    /// layout's to know, so the caller hands it to `bm-set-pct` (D877).</summary>
-    private int SizeLu(int el, string prop) {
-        string v = Value(el, prop).Trim();
-        // ANY PERCENTAGE, bare or inside a `calc()` (D906).
-        if (v.Length == 0 || v == "auto" || v.Contains("%")) {
-            return nome.Sizing.SzAuto();
-        }
-        return LengthIn(el, prop, v);
-    }
-
     private int LengthLu(string text) {
         return LengthWith(LengthContext(), text);
     }
@@ -3537,9 +3469,10 @@ public sealed class Document {
             if (el >= 0 && !Hidden(el)
                     && nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
                 clipBox = BoxCode(Value(el, "background-clip"), nome.Clip.CpBorder());
-                string[] sides = {"top", "right", "bottom", "left"};
+                Used();
                 for (int i = 0; i < 4; i++) {
-                    pads[i] = PaddingOf(el, sides[i]);
+                    pads[i] = nome.Usedlen.UlBoxEdge(utText, utRows, utLens, el,
+                        nome.Usedlen.UlPadding() + i);
                 }
             }
             nome.Port.CellsPush(outp, clipBox);
@@ -3560,18 +3493,6 @@ public sealed class Document {
             case "content-box": return nome.Clip.CpContent();
             default: return absent;
         }
-    }
-
-    /// <summary>One side's padding, a percentage's length part only (D925);
-    /// see the Go host's `paddingOf`.</summary>
-    private int PaddingOf(int el, string side) {
-        string prop = "padding-" + side;
-        string v = Value(el, prop);
-        if (v.Contains("%")) {
-            int[] split = LengthSplit(el, prop, v);
-            return split == null ? 0 : split[1];
-        }
-        return LengthIn(el, prop, v);
     }
 
     /// <summary>`NoColour` is outside the range of a 32-bit word, which is how
@@ -4058,7 +3979,9 @@ public sealed class Document {
                 int word = 0;
                 if (el >= 0 && !Hidden(el)) {
                     style = nome.Usedtext.UtBorderStyle(utText, utRows, el, slot);
-                    width = LineWidth(el, side, slot);
+                    width = nome.Usedlen.UlLineWidth(utText, utRows, utLens, el,
+                        i < 4 ? nome.Usedlen.UlBorderWidth() + i
+                              : nome.Usedlen.UlColumnRuleWidth(), slot);
                     long got = ColourOf(el, side + "-color");
                     if (got != NoColour) {
                         space = nome.Displaylist.DlSrgb();
@@ -4072,41 +3995,6 @@ public sealed class Document {
             }
         }
         return n;
-    }
-
-    /// <summary>The computed `border-&lt;side&gt;-width` (D920); see the Go
-    /// host's `borderWidth`.</summary>
-    private int BorderWidth(int el, string side) {
-        Used();
-        return LineWidth(el, "border-" + side, BorderStyleSlot(side));
-    }
-
-    /// <summary>The `us-border-*-style` slot a physical side (`top`,
-    /// `right`, `bottom`, `left`) reads: `EdgeLen`'s side name, which is
-    /// never `column-rule`'s.</summary>
-    private static int BorderStyleSlot(string side) {
-        switch (side) {
-            case "top": return nome.Usedtext.UsBorderTopStyle();
-            case "right": return nome.Usedtext.UsBorderRightStyle();
-            case "bottom": return nome.Usedtext.UsBorderBottomStyle();
-            default: return nome.Usedtext.UsBorderLeftStyle();
-        }
-    }
-
-    /// <summary>`&lt;prefix&gt;-width` against `&lt;prefix&gt;-style`, a
-    /// side's or a column rule's (D1012). `slot` NAMES THE SIDE'S STYLE in
-    /// the computed-text table -- the caller has usually already decoded it
-    /// once for the arena's own `style` cell, and threads it through rather
-    /// than asking `UtBorderStyle` a second time.</summary>
-    private int LineWidth(int el, string prefix, int slot) {
-        string prop = prefix + "-width";
-        string v = Value(el, prop).Trim();
-        if (v == "thin") v = "1px";
-        else if (v == "medium") v = "3px";
-        else if (v == "thick") v = "5px";
-        return nome.Border.BdComputedWidth(
-            nome.Usedtext.UtBorderStyle(utText, utRows, el, slot),
-            LengthIn(el, prop, v));
     }
 
     /// <summary>One computed colour as `0xAARRGGBB`, or `NoColour`.</summary>
@@ -5598,7 +5486,8 @@ public sealed class Document {
         utText = utBuf.ToArray();
         nome.Usedlen.UlFill(utText, utRows, Nodes, utSizes, utLens,
             nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), Cfg.RootFontSize,
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            Cfg.RootFontSize,
             Cfg.ViewportWidth, Cfg.ViewportHeight);
     }
 

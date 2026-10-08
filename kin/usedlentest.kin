@@ -13,19 +13,28 @@
   (:require [nome.lang :refer [I32 Cells Blob]]
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
             [nome.port :refer [cells-push]]
-            [nome.usedtext :refer [ut-slot-count]]
+            [nome.usedtext :refer [ut-slot-count us-border-top-style]]
             [nome.usedlen :refer [ul-fill ul-font-size ul-used-line-height
                                   ul-alpha ul-tab-width ul-align
                                   ul-align-shift ul-length ul-times
                                   ul-letter-spacing ul-word-spacing ul-sort
-                                  ul-value ul-tab-size ul-line-height]]
+                                  ul-value ul-tab-size ul-line-height
+                                  ul-edge ul-box-edge ul-line-width ul-size
+                                  ul-pct ul-pct-add ul-pct-of ul-min ul-max
+                                  ul-margin ul-padding ul-border-width
+                                  ul-width ul-height ul-min-width
+                                  ul-max-width ul-min-height ul-max-height
+                                  ul-text-indent]]
+            [nome.sizing :refer [sz-auto sz-no-max]]
+            [nome.wm :refer [wm-horizontal-tb wm-ltr lg-block-start
+                             lg-inline-start lg-inline-end]]
             [nome.cssvalues :refer [ev-number ev-percent ev-length
                                     ev-invalid]]
             [nome.linebox :refer [lb-baseline lb-super lb-middle lb-length
                                   lb-script-shift]]
             [nome.dom :refer [new-node append-child nk-element nk-text]]
             [kin.lang :refer [defn return let set while if do comment + - *
-                              <]]))
+                              < ==]]))
 
 (defn ^I32 slot [^:mut ^Cells rows ^I32 at ^I32 n ^I32 w]
   (cells-push rows at)
@@ -58,6 +67,77 @@
   (blank rows (- (ut-slot-count) 31))
   (return 0))
 
+;; THE BOX TABLE (D1039), over `auto10%calc(10% + 2px)5pxthinTHICKsolidnone
+;; 50%calc(100% - 20px)min-content2em`: auto 0, 10% 4, calc(10% + 2px) 7,
+;; 5px 22, thin 25, THICK 29, solid 34, none 39, 50% 43, calc(100% - 20px)
+;; 46, min-content 63, 2em 74.
+(defn ^I32 box [^:mut ^Cells rows ^I32 node]
+  (comment "Node 0: margins auto, 10%, calc, 5px; paddings 10%, calc, 5px,")
+  (comment "2em; border widths thin, THICK, 5px, nothing over styles solid,")
+  (comment "solid, none, solid; width 50%, height calc(100% - 20px),")
+  (comment "min-width 10%, max-width none, text-indent 10%. Node 1: an auto")
+  (comment "padding-top (which no grammar allows; the decoder still must not")
+  (comment "take it for a margin's), width")
+  (comment "min-content, min-width auto, max-width 5px, min-height calc,")
+  (comment "max-height 50%; everything else empty.")
+  (blank rows 10)
+  (if (== node 0)
+    (do (slot rows 34 5 -1) (slot rows 34 5 -1) (slot rows 39 4 -1)
+        (slot rows 34 5 -1))
+    (blank rows 4))
+  (blank rows 17)
+  (if (== node 0)
+    (do (slot rows 0 4 -1) (slot rows 4 3 -1) (slot rows 7 15 -1)
+        (slot rows 22 3 -1)
+        (slot rows 4 3 -1) (slot rows 7 15 -1) (slot rows 22 3 -1)
+        (slot rows 74 3 -1)
+        (slot rows 25 4 -1) (slot rows 29 5 -1) (slot rows 22 3 -1)
+        (slot rows 0 0 -1)
+        (slot rows 0 0 -1)
+        (slot rows 43 3 -1) (slot rows 46 17 -1) (slot rows 4 3 -1)
+        (slot rows 39 4 -1) (slot rows 0 0 -1) (slot rows 0 0 -1)
+        (slot rows 4 3 -1))
+    (do (blank rows 4)
+        (slot rows 0 4 -1)
+        (blank rows 8)
+        (slot rows 63 11 -1) (slot rows 0 0 -1) (slot rows 0 4 -1)
+        (slot rows 22 3 -1) (slot rows 7 15 -1) (slot rows 43 3 -1)
+        (slot rows 0 0 -1)))
+  (blank rows (- (ut-slot-count) 51))
+  (return 0))
+
+(defn ^I32 boxfill [^Cells rows ^Cells nodes ^:mut ^Cells sizes
+                    ^:mut ^Cells lens]
+  (return (ul-fill
+           (text-blob "auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em")
+           rows nodes sizes lens (new-cells) (new-cells) (new-cells)
+           (new-cells) (new-cells) (new-cells) 1024 51200 38400)))
+
+(defn ^I32 edge [^Cells rows ^Cells lens ^I32 el ^I32 base ^I32 term]
+  (return (ul-edge
+           (text-blob "auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em")
+           rows lens el base term (wm-horizontal-tb) (wm-ltr))))
+
+(defn ^I32 bxt [^Blob t ^Cells rows ^Cells lens ^I32 el ^I32 k ^I32 what]
+  (comment "`what`: 0 ul-box-edge, 1 ul-size, 2 ul-pct, 3 ul-pct-add,")
+  (comment "4 ul-min, 5 ul-max, 6 ul-pct-of, 7 ul-line-width over top's")
+  (comment "style slot plus the offset of `k` from the border base.")
+  (do
+    (if (== what 0) (return (ul-box-edge t rows lens el k)))
+    (if (== what 1) (return (ul-size t rows lens el k)))
+    (if (== what 2) (return (ul-pct t rows lens el k)))
+    (if (== what 3) (return (ul-pct-add t rows lens el k)))
+    (if (== what 4) (return (ul-min t rows lens el k)))
+    (if (== what 5) (return (ul-max t rows lens el k)))
+    (if (== what 6) (return (ul-pct-of t rows el k)))
+    (return (ul-line-width t rows lens el k
+                           (+ (us-border-top-style)
+                              (- k (ul-border-width)))))))
+
+(defn ^I32 bx [^Cells rows ^Cells lens ^I32 el ^I32 k ^I32 what]
+  (return (bxt (text-blob "auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em")
+               rows lens el k what)))
+
 (defn ^I32 build [^:mut ^Cells rows ^:mut ^Cells nodes]
   (let [^I32 n0 (new-node nodes (nk-element) 0 0)
         ^I32 n1 (new-node nodes (nk-element) 0 0)
@@ -88,7 +168,7 @@
   (return (ul-fill
            (text-blob "medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle")
            rows nodes sizes lens (new-cells) (new-cells) (new-cells)
-           (new-cells) (new-cells) 1024 51200 38400)))
+           (new-cells) (new-cells) (new-cells) 1024 51200 38400)))
 
 (defn ^I32 lh [^Cells rows ^Cells lens ^Cells sizes ^I32 el]
   (return (ul-used-line-height
@@ -214,3 +294,80 @@
     (assert-eq (va rows lens 4) (lb-baseline) "nothing is baseline")
     (assert-eq (shift rows lens 4 1024 1000) 0 "and does not shift")
     (assert-eq (va rows lens 6) (lb-baseline) "nor does past the rows")))
+
+(deftest test-box-edges
+  (let [^Cells rows (new-cells)
+        ^Cells nodes (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells lens (new-cells)
+        ^I32 n0 (new-node nodes (nk-element) 0 0)
+        ^I32 n1 (new-node nodes (nk-element) 0 0)]
+    (append-child nodes n0 n1)
+    (box rows 0)
+    (box rows 1)
+    (boxfill rows nodes sizes lens)
+    (assert-eq (bx rows lens 0 (ul-margin) 0) (sz-auto)
+               "an auto margin is sz-auto, not nought")
+    (assert-eq (bx rows lens 0 (+ (ul-margin) 1) 0) 0
+               "a bare percentage margin is layout's: nought here")
+    (assert-eq (bx rows lens 0 (+ (ul-margin) 1) 2) 640 "and 10% to it")
+    (assert-eq (bx rows lens 0 (+ (ul-margin) 2) 0) 128
+               "a calc() with one is the length it adds")
+    (assert-eq (bx rows lens 0 (+ (ul-margin) 2) 2) 640 "beside its 10%")
+    (assert-eq (bx rows lens 0 (+ (ul-margin) 2) 3) 128 "and its 2px")
+    (assert-eq (bx rows lens 0 (+ (ul-margin) 3) 0) 320 "5px")
+    (assert-eq (bx rows lens 0 (+ (ul-margin) 3) 2) (sz-auto)
+               "is no percentage")
+    (assert-eq (bx rows lens 0 (ul-padding) 0) 0
+               "a bare percentage padding is layout's: nought here")
+    (assert-eq (bx rows lens 1 (ul-padding) 0) 0
+               "an auto that is not a margin's is nothing")
+    (assert-eq (bx rows lens 0 (+ (ul-padding) 3) 0) 2048 "2em of 16px")
+    (assert-eq (bx rows lens 0 (ul-border-width) 7) 64 "thin on solid")
+    (assert-eq (bx rows lens 0 (+ (ul-border-width) 1) 7) 320
+               "THICK folds")
+    (assert-eq (bx rows lens 0 (+ (ul-border-width) 2) 7) 0
+               "5px on a none side is nought")
+    (assert-eq (bx rows lens 0 (+ (ul-border-width) 3) 7) 0
+               "and nothing is nought")
+    (assert-eq (edge rows lens 0 (ul-margin) (lg-block-start)) (sz-auto)
+               "block-start is the top")
+    (assert-eq (edge rows lens 0 (ul-margin) (lg-inline-start)) 320
+               "inline-start is the left")
+    (assert-eq (edge rows lens 0 (ul-border-width) (lg-block-start)) 64
+               "a border edge is its line width")
+    (assert-eq (edge rows lens 0 (ul-padding) (lg-inline-end)) 128
+               "and a padding edge its calc()'s length")))
+
+(deftest test-sizes-and-bounds
+  (let [^Cells rows (new-cells)
+        ^Cells nodes (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells lens (new-cells)
+        ^I32 n0 (new-node nodes (nk-element) 0 0)
+        ^I32 n1 (new-node nodes (nk-element) 0 0)]
+    (append-child nodes n0 n1)
+    (box rows 0)
+    (box rows 1)
+    (boxfill rows nodes sizes lens)
+    (assert-eq (bx rows lens 0 (ul-width) 1) (sz-auto)
+               "a percentage width is layout's")
+    (assert-eq (bx rows lens 0 (ul-width) 2) 3200 "50%")
+    (assert-eq (bx rows lens 0 (ul-height) 2) 6400 "calc(100% - 20px)")
+    (assert-eq (bx rows lens 0 (ul-height) 3) -1280 "less 20px")
+    (assert-eq (bx rows lens 1 (ul-width) 1) 0
+               "min-content is no length: nought, as every host had it")
+    (assert-eq (bx rows lens 1 (ul-height) 1) (sz-auto) "nothing is auto")
+    (assert-eq (bx rows lens 0 (ul-min-width) 4) 0
+               "a bare percentage bound adds nothing")
+    (assert-eq (bx rows lens 1 (ul-min-width) 4) 0 "auto is no minimum")
+    (assert-eq (bx rows lens 1 (ul-min-height) 4) 128
+               "a calc() minimum is its length")
+    (assert-eq (bx rows lens 0 (ul-max-width) 5) (sz-no-max) "none")
+    (assert-eq (bx rows lens 1 (ul-max-width) 5) 320 "5px")
+    (assert-eq (bx rows lens 1 (ul-max-height) 5) (sz-no-max)
+               "a bare percentage keeps none until layout")
+    (assert-eq (bx rows lens 0 (ul-max-height) 5) (sz-no-max)
+               "and so does nothing")
+    (assert-eq (bx rows lens 0 (ul-text-indent) 6) 640
+               "text-indent's bare 10%")))

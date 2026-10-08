@@ -1318,3 +1318,83 @@ func PropVerticalAlign() int32 {
 func PropOpacity() int32 {
 	return 322
 }
+
+func PropMarginTop() int32 {
+	return 281
+}
+
+func PropMarginRight() int32 {
+	return 280
+}
+
+func PropMarginBottom() int32 {
+	return 275
+}
+
+func PropMarginLeft() int32 {
+	return 279
+}
+
+func PropPaddingTop() int32 {
+	return 353
+}
+
+func PropPaddingRight() int32 {
+	return 352
+}
+
+func PropPaddingBottom() int32 {
+	return 347
+}
+
+func PropPaddingLeft() int32 {
+	return 351
+}
+
+func PropBorderTopWidth() int32 {
+	return 100
+}
+
+func PropBorderRightWidth() int32 {
+	return 89
+}
+
+func PropBorderBottomWidth() int32 {
+	return 58
+}
+
+func PropBorderLeftWidth() int32 {
+	return 84
+}
+
+func PropColumnRuleWidth() int32 {
+	return 127
+}
+
+func PropWidth() int32 {
+	return 498
+}
+
+func PropHeight() int32 {
+	return 238
+}
+
+func PropMinWidth() int32 {
+	return 312
+}
+
+func PropMaxWidth() int32 {
+	return 308
+}
+
+func PropMinHeight() int32 {
+	return 310
+}
+
+func PropMaxHeight() int32 {
+	return 306
+}
+
+func PropTextIndent() int32 {
+	return 452
+}

@@ -141,8 +141,88 @@ func UsOpacity() int32 {
 	return 30
 }
 
-func UtSlotCount() int32 {
+func UsMarginTop() int32 {
 	return 31
+}
+
+func UsMarginRight() int32 {
+	return 32
+}
+
+func UsMarginBottom() int32 {
+	return 33
+}
+
+func UsMarginLeft() int32 {
+	return 34
+}
+
+func UsPaddingTop() int32 {
+	return 35
+}
+
+func UsPaddingRight() int32 {
+	return 36
+}
+
+func UsPaddingBottom() int32 {
+	return 37
+}
+
+func UsPaddingLeft() int32 {
+	return 38
+}
+
+func UsBorderTopWidth() int32 {
+	return 39
+}
+
+func UsBorderRightWidth() int32 {
+	return 40
+}
+
+func UsBorderBottomWidth() int32 {
+	return 41
+}
+
+func UsBorderLeftWidth() int32 {
+	return 42
+}
+
+func UsColumnRuleWidth() int32 {
+	return 43
+}
+
+func UsWidth() int32 {
+	return 44
+}
+
+func UsHeight() int32 {
+	return 45
+}
+
+func UsMinWidth() int32 {
+	return 46
+}
+
+func UsMaxWidth() int32 {
+	return 47
+}
+
+func UsMinHeight() int32 {
+	return 48
+}
+
+func UsMaxHeight() int32 {
+	return 49
+}
+
+func UsTextIndent() int32 {
+	return 50
+}
+
+func UtSlotCount() int32 {
+	return 51
 }
 
 func UtStride() int32 {
@@ -243,7 +323,67 @@ func UtSlotRow(slot int32) int32 {
 	if slot == UsVerticalAlign() {
 		return props.PropVerticalAlign()
 	}
-	return props.PropOpacity()
+	if slot == UsOpacity() {
+		return props.PropOpacity()
+	}
+	if slot == UsMarginTop() {
+		return props.PropMarginTop()
+	}
+	if slot == UsMarginRight() {
+		return props.PropMarginRight()
+	}
+	if slot == UsMarginBottom() {
+		return props.PropMarginBottom()
+	}
+	if slot == UsMarginLeft() {
+		return props.PropMarginLeft()
+	}
+	if slot == UsPaddingTop() {
+		return props.PropPaddingTop()
+	}
+	if slot == UsPaddingRight() {
+		return props.PropPaddingRight()
+	}
+	if slot == UsPaddingBottom() {
+		return props.PropPaddingBottom()
+	}
+	if slot == UsPaddingLeft() {
+		return props.PropPaddingLeft()
+	}
+	if slot == UsBorderTopWidth() {
+		return props.PropBorderTopWidth()
+	}
+	if slot == UsBorderRightWidth() {
+		return props.PropBorderRightWidth()
+	}
+	if slot == UsBorderBottomWidth() {
+		return props.PropBorderBottomWidth()
+	}
+	if slot == UsBorderLeftWidth() {
+		return props.PropBorderLeftWidth()
+	}
+	if slot == UsColumnRuleWidth() {
+		return props.PropColumnRuleWidth()
+	}
+	if slot == UsWidth() {
+		return props.PropWidth()
+	}
+	if slot == UsHeight() {
+		return props.PropHeight()
+	}
+	if slot == UsMinWidth() {
+		return props.PropMinWidth()
+	}
+	if slot == UsMaxWidth() {
+		return props.PropMaxWidth()
+	}
+	if slot == UsMinHeight() {
+		return props.PropMinHeight()
+	}
+	if slot == UsMaxHeight() {
+		return props.PropMaxHeight()
+	}
+	return props.PropTextIndent()
 }
 
 func UtAt(rows *port.Cells, el int32, slot int32) int32 {

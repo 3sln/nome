@@ -1268,3 +1268,63 @@ pub fn prop_vertical_align() -> i32 {
 pub fn prop_opacity() -> i32 {
     return 322;
 }
+pub fn prop_margin_top() -> i32 {
+    return 281;
+}
+pub fn prop_margin_right() -> i32 {
+    return 280;
+}
+pub fn prop_margin_bottom() -> i32 {
+    return 275;
+}
+pub fn prop_margin_left() -> i32 {
+    return 279;
+}
+pub fn prop_padding_top() -> i32 {
+    return 353;
+}
+pub fn prop_padding_right() -> i32 {
+    return 352;
+}
+pub fn prop_padding_bottom() -> i32 {
+    return 347;
+}
+pub fn prop_padding_left() -> i32 {
+    return 351;
+}
+pub fn prop_border_top_width() -> i32 {
+    return 100;
+}
+pub fn prop_border_right_width() -> i32 {
+    return 89;
+}
+pub fn prop_border_bottom_width() -> i32 {
+    return 58;
+}
+pub fn prop_border_left_width() -> i32 {
+    return 84;
+}
+pub fn prop_column_rule_width() -> i32 {
+    return 127;
+}
+pub fn prop_width() -> i32 {
+    return 498;
+}
+pub fn prop_height() -> i32 {
+    return 238;
+}
+pub fn prop_min_width() -> i32 {
+    return 312;
+}
+pub fn prop_max_width() -> i32 {
+    return 308;
+}
+pub fn prop_min_height() -> i32 {
+    return 310;
+}
+pub fn prop_max_height() -> i32 {
+    return 306;
+}
+pub fn prop_text_indent() -> i32 {
+    return 452;
+}

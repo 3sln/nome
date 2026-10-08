@@ -4,13 +4,17 @@
 package usedlen
 
 import (
+	"nome/border"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/dom"
 	"nome/kwtable"
 	"nome/linebox"
+	"nome/lu"
 	"nome/port"
+	"nome/sizing"
 	"nome/usedtext"
+	"nome/wm"
 )
 
 func UlLineHeight() int32 {
@@ -37,14 +41,59 @@ func UlOpacity() int32 {
 	return 5
 }
 
-func UlCount() int32 {
-	// How many length slots `lens` holds per node.
+func UlMargin() int32 {
 	return 6
 }
 
+func UlPadding() int32 {
+	return 10
+}
+
+func UlBorderWidth() int32 {
+	return 14
+}
+
+func UlColumnRuleWidth() int32 {
+	return 18
+}
+
+func UlWidth() int32 {
+	return 19
+}
+
+func UlHeight() int32 {
+	return 20
+}
+
+func UlMinWidth() int32 {
+	return 21
+}
+
+func UlMaxWidth() int32 {
+	return 22
+}
+
+func UlMinHeight() int32 {
+	return 23
+}
+
+func UlMaxHeight() int32 {
+	return 24
+}
+
+func UlTextIndent() int32 {
+	return 25
+}
+
+func UlCount() int32 {
+	// How many length slots `lens` holds per node.
+	return 26
+}
+
 func UlStride() int32 {
-	// Cells per (node, length slot): the sort, then the value.
-	return 2
+	// Cells per (node, length slot): the sort, the value, and the
+	// split's three (D1039).
+	return 5
 }
 
 func UlSlot(k int32) int32 {
@@ -64,7 +113,10 @@ func UlSlot(k int32) int32 {
 	if k == UlVerticalAlign() {
 		return usedtext.UsVerticalAlign()
 	}
-	return usedtext.UsOpacity()
+	if k == UlOpacity() {
+		return usedtext.UsOpacity()
+	}
+	return usedtext.UsMarginTop() + (k - UlMargin())
 }
 
 func ulFrom(t []byte, rows *port.Cells, i int32) int32 {
@@ -158,7 +210,18 @@ func ulSizeGet(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells,
 	return size
 }
 
-func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, root int32, vw int32, vh int32) int32 {
+func ulHasPctAt(t []byte, from int32, to int32) int32 {
+	var j int32 = from
+	for j < to {
+		if port.BlobU8(t, j) == 37 {
+			return 1
+		}
+		j += 1
+	}
+	return 0
+}
+
+func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, root int32, vw int32, vh int32) int32 {
 	// Extend `sizes` and `lens` to every node the table has rows for.
 	// The four scratch arenas and `ctx` are the host's, handed in once;
 	// nothing in them is read after this returns.
@@ -183,6 +246,9 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 			var em int32 = UlFontSize(sizes, usedtext.UtWriter(rows, el, slot), root)
 			var sort int32 = cssvalues.EvInvalid()
 			var v int32 = 0
+			var sok int32 = 0
+			var spct int32 = 0
+			var sadd int32 = 0
 			if i >= 0 {
 				var lfrom int32 = ulFrom(t, rows, i)
 				var lto int32 = ulTo(t, rows, i)
@@ -194,9 +260,20 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 					sort = got
 					v = cssvalues.MathValue(stack)
 				}
+				if ulHasPctAt(t, lfrom, lto) == 1 {
+					port.CellsDrop(split, 0)
+					if cssvalues.AbsLengthSplit(prog, ops, stack, ctx, t, toks, 0, port.CellsLen(toks), split) == 1 {
+						sok = 1
+						spct = port.CellsAt(split, 0)
+						sadd = port.CellsAt(split, 1)
+					}
+				}
 			}
 			port.CellsPush(lens, sort)
 			port.CellsPush(lens, v)
+			port.CellsPush(lens, sok)
+			port.CellsPush(lens, spct)
+			port.CellsPush(lens, sadd)
 			k += 1
 		}
 		el += 1
@@ -223,6 +300,18 @@ func UlValue(lens *port.Cells, el int32, k int32) int32 {
 		return 0
 	}
 	return port.CellsAt(lens, (((el*UlCount())+k)*UlStride())+1)
+}
+
+func ulCell(lens *port.Cells, el int32, k int32, c int32) int32 {
+	// Cell `c` of node `el`'s record for slot `k`, or nought.
+	if el < 0 {
+		return 0
+	}
+	var i int32 = (((el * UlCount()) + k) * UlStride()) + c
+	if i >= port.CellsLen(lens) {
+		return 0
+	}
+	return port.CellsAt(lens, i)
 }
 
 func UlLength(lens *port.Cells, el int32, k int32) int32 {
@@ -365,4 +454,185 @@ func UlAlignShift(t []byte, rows *port.Cells, lens *port.Cells, el int32, size i
 		return int32((int64(lh) * int64(UlValue(lens, el, UlVerticalAlign()))) / int64(cssvalues.One()))
 	}
 	return UlLength(lens, el, UlVerticalAlign())
+}
+
+func UlWord(t []byte, rows *port.Cells, el int32, k int32) int32 {
+	// Which `kwt-box-length` keyword slot `k`'s text is, or -1: 0
+	// `auto`, 1 `none`, 2 to 4 `thin`, `medium`, `thick`.
+	var i int32 = usedtext.UtAt(rows, el, UlSlot(k))
+	if i < 0 {
+		return -1
+	}
+	return kwtable.KwIndex(t, ulFrom(t, rows, i), ulTo(t, rows, i), kwtable.KwtBoxLength())
+}
+
+func UlBlank(t []byte, rows *port.Cells, el int32, k int32) int32 {
+	// 1 when slot `k`'s text is empty -- nothing the host filled.
+	var i int32 = usedtext.UtAt(rows, el, UlSlot(k))
+	if i < 0 {
+		return 1
+	}
+	if ulFrom(t, rows, i) >= ulTo(t, rows, i) {
+		return 1
+	}
+	return 0
+}
+
+func UlHasPct(t []byte, rows *port.Cells, el int32, k int32) int32 {
+	// 1 when slot `k`'s text has a `%` in it anywhere -- bare or
+	// inside a `calc()` -- which makes it layout's (D877, D906).
+	var i int32 = usedtext.UtAt(rows, el, UlSlot(k))
+	if i < 0 {
+		return 0
+	}
+	return ulHasPctAt(t, ulFrom(t, rows, i), ulTo(t, rows, i))
+}
+
+func UlPctOf(t []byte, rows *port.Cells, el int32, k int32) int32 {
+	// Slot `k` as `sz-pct-of` reads a bare percentage -- 64ths of a
+	// percent -- or `sz-auto`.
+	var i int32 = usedtext.UtAt(rows, el, UlSlot(k))
+	if i < 0 {
+		return sizing.SzAuto()
+	}
+	return sizing.SzPctOfRange(t, ulFrom(t, rows, i), ulTo(t, rows, i))
+}
+
+func UlPct(t []byte, rows *port.Cells, lens *port.Cells, el int32, k int32) int32 {
+	// The percentage of a bare percentage or a linear `calc()` with
+	// one in it (D907), in 64ths of a percent, or `sz-auto` for
+	// anything else -- every host's `pctOrSplit`.
+	var p int32 = UlPctOf(t, rows, el, k)
+	if p != sizing.SzAuto() {
+		return p
+	}
+	if UlHasPct(t, rows, el, k) == 0 {
+		return sizing.SzAuto()
+	}
+	if ulCell(lens, el, k, 2) == 1 {
+		return ulCell(lens, el, k, 3)
+	}
+	return sizing.SzAuto()
+}
+
+func UlPctAdd(t []byte, rows *port.Cells, lens *port.Cells, el int32, k int32) int32 {
+	// The length `ul-pct`'s `calc()` adds to it, nought for a bare
+	// percentage and for anything `ul-pct` is `sz-auto` for.
+	if UlPctOf(t, rows, el, k) != sizing.SzAuto() {
+		return 0
+	}
+	if UlHasPct(t, rows, el, k) == 0 {
+		return 0
+	}
+	if ulCell(lens, el, k, 2) == 1 {
+		return ulCell(lens, el, k, 4)
+	}
+	return 0
+}
+
+func UlSize(t []byte, rows *port.Cells, lens *port.Cells, el int32, k int32) int32 {
+	// `width` or `height` (or a slot read like them) in LayoutUnits,
+	// or `sz-auto` for nothing, `auto` and ANY percentage: that
+	// resolves against the containing block, which is layout's
+	// (D877, D906).
+	if UlBlank(t, rows, el, k) == 1 {
+		return sizing.SzAuto()
+	}
+	if UlWord(t, rows, el, k) == 0 {
+		return sizing.SzAuto()
+	}
+	if UlHasPct(t, rows, el, k) == 1 {
+		return sizing.SzAuto()
+	}
+	return UlLength(lens, el, k)
+}
+
+func UlMin(t []byte, rows *port.Cells, lens *port.Cells, el int32, k int32) int32 {
+	// A `min-*` bound's length (D882): the length a percentage's
+	// `calc()` adds where `ul-pct` has one, else the length itself,
+	// and nought for nothing or `auto`.
+	if UlPct(t, rows, lens, el, k) != sizing.SzAuto() {
+		return UlPctAdd(t, rows, lens, el, k)
+	}
+	if UlBlank(t, rows, el, k) == 1 {
+		return 0
+	}
+	if UlWord(t, rows, el, k) == 0 {
+		return 0
+	}
+	return UlLength(lens, el, k)
+}
+
+func UlMax(t []byte, rows *port.Cells, lens *port.Cells, el int32, k int32) int32 {
+	// A `max-*` bound's length (D882, D907): as `ul-min`, but
+	// `sz-no-max` for nothing and `none` -- and for a BARE percentage,
+	// which keeps `none` until layout resolves it, so a box whose
+	// containing block is never measured is not clamped to nought.
+	if UlPct(t, rows, lens, el, k) != sizing.SzAuto() {
+		var add int32 = UlPctAdd(t, rows, lens, el, k)
+		if add == 0 {
+			return sizing.SzNoMax()
+		}
+		return add
+	}
+	if UlBlank(t, rows, el, k) == 1 {
+		return sizing.SzNoMax()
+	}
+	if UlWord(t, rows, el, k) == 1 {
+		return sizing.SzNoMax()
+	}
+	return UlLength(lens, el, k)
+}
+
+func UlLineWidth(t []byte, rows *port.Cells, lens *port.Cells, el int32, k int32, styleSlot int32) int32 {
+	// A border side's or the column rule's COMPUTED width (D920,
+	// D1012): css-backgrounds-3 §3.2's `thin`, `medium` and `thick` are
+	// 1px, 3px and 5px, and §3.1 makes it nought where the style read
+	// from `style-slot` is `none` or `hidden` -- `bd-computed-width`.
+	var w int32 = UlWord(t, rows, el, k)
+	var width int32 = UlLength(lens, el, k)
+	if w == 2 {
+		width = lu.LuOne()
+	}
+	if w == 3 {
+		width = 3 * lu.LuOne()
+	}
+	if w == 4 {
+		width = 5 * lu.LuOne()
+	}
+	return border.BdComputedWidth(usedtext.UtBorderStyle(t, rows, el, styleSlot), width)
+}
+
+func UlBoxEdge(t []byte, rows *port.Cells, lens *port.Cells, el int32, k int32) int32 {
+	// A margin or padding side in LayoutUnits: a percentage is
+	// layout's, and this answers only the length a `calc()` adds to
+	// it (D907) -- nought for a bare one. An `auto` margin is
+	// `sz-auto` and not nought (D886): §10.3.3 solves for it.
+	if UlWord(t, rows, el, k) == 0 {
+		if k < UlPadding() {
+			return sizing.SzAuto()
+		}
+	}
+	if UlHasPct(t, rows, el, k) == 1 {
+		if ulCell(lens, el, k, 2) == 1 {
+			return ulCell(lens, el, k, 4)
+		} else {
+			return 0
+		}
+	}
+	return UlLength(lens, el, k)
+}
+
+func UlEdge(t []byte, rows *port.Cells, lens *port.Cells, el int32, base int32, term int32, mode int32, used int32) int32 {
+	// One side of `margin`, `border` or `padding` -- `base` is
+	// `ul-margin`, `ul-border-width` or `ul-padding` -- asked for by
+	// the physical side the logical `term` names in this writing
+	// mode. A border side is its computed width against its own style
+	// slot, `nome.usedtext`'s `us-border-*-style` in the same order.
+	var side int32 = wm.WmPhysical(term, mode, used)
+	var k int32 = base + side
+	if base == UlBorderWidth() {
+		return UlLineWidth(t, rows, lens, el, k, usedtext.UsBorderTopStyle()+side)
+	}
+	return UlBoxEdge(t, rows, lens, el, k)
 }

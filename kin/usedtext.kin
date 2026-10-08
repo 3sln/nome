@@ -42,7 +42,14 @@
                                 prop-orphans prop-widows prop-font-size
                                 prop-line-height prop-letter-spacing
                                 prop-word-spacing prop-tab-size
-                                prop-vertical-align prop-opacity]]
+                                prop-vertical-align prop-opacity
+                                prop-margin-top prop-margin-right prop-margin-bottom
+                                prop-margin-left prop-padding-top prop-padding-right
+                                prop-padding-bottom prop-padding-left prop-border-top-width
+                                prop-border-right-width prop-border-bottom-width prop-border-left-width
+                                prop-column-rule-width prop-width prop-height
+                                prop-min-width prop-max-width prop-min-height
+                                prop-max-height prop-text-indent]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
@@ -109,8 +116,31 @@
 (defn ^:pub ^I32 us-tab-size [] (return 28))
 (defn ^:pub ^I32 us-vertical-align [] (return 29))
 (defn ^:pub ^I32 us-opacity [] (return 30))
+;; The box lengths' slots (D1039), contiguous so `nome.usedlen` can name
+;; them by offset: four margins, four paddings and four border widths, each
+;; top, right, bottom, left -- `nome.wm`'s `px-*` order.
+(defn ^:pub ^I32 us-margin-top [] (return 31))
+(defn ^:pub ^I32 us-margin-right [] (return 32))
+(defn ^:pub ^I32 us-margin-bottom [] (return 33))
+(defn ^:pub ^I32 us-margin-left [] (return 34))
+(defn ^:pub ^I32 us-padding-top [] (return 35))
+(defn ^:pub ^I32 us-padding-right [] (return 36))
+(defn ^:pub ^I32 us-padding-bottom [] (return 37))
+(defn ^:pub ^I32 us-padding-left [] (return 38))
+(defn ^:pub ^I32 us-border-top-width [] (return 39))
+(defn ^:pub ^I32 us-border-right-width [] (return 40))
+(defn ^:pub ^I32 us-border-bottom-width [] (return 41))
+(defn ^:pub ^I32 us-border-left-width [] (return 42))
+(defn ^:pub ^I32 us-column-rule-width [] (return 43))
+(defn ^:pub ^I32 us-width [] (return 44))
+(defn ^:pub ^I32 us-height [] (return 45))
+(defn ^:pub ^I32 us-min-width [] (return 46))
+(defn ^:pub ^I32 us-max-width [] (return 47))
+(defn ^:pub ^I32 us-min-height [] (return 48))
+(defn ^:pub ^I32 us-max-height [] (return 49))
+(defn ^:pub ^I32 us-text-indent [] (return 50))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 31))
+(defn ^:pub ^I32 ut-slot-count [] (return 51))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, its length, and the")
@@ -150,7 +180,27 @@
   (if (== slot (us-word-spacing)) (return (prop-word-spacing)))
   (if (== slot (us-tab-size)) (return (prop-tab-size)))
   (if (== slot (us-vertical-align)) (return (prop-vertical-align)))
-  (return (prop-opacity)))
+  (if (== slot (us-opacity)) (return (prop-opacity)))
+  (if (== slot (us-margin-top)) (return (prop-margin-top)))
+  (if (== slot (us-margin-right)) (return (prop-margin-right)))
+  (if (== slot (us-margin-bottom)) (return (prop-margin-bottom)))
+  (if (== slot (us-margin-left)) (return (prop-margin-left)))
+  (if (== slot (us-padding-top)) (return (prop-padding-top)))
+  (if (== slot (us-padding-right)) (return (prop-padding-right)))
+  (if (== slot (us-padding-bottom)) (return (prop-padding-bottom)))
+  (if (== slot (us-padding-left)) (return (prop-padding-left)))
+  (if (== slot (us-border-top-width)) (return (prop-border-top-width)))
+  (if (== slot (us-border-right-width)) (return (prop-border-right-width)))
+  (if (== slot (us-border-bottom-width)) (return (prop-border-bottom-width)))
+  (if (== slot (us-border-left-width)) (return (prop-border-left-width)))
+  (if (== slot (us-column-rule-width)) (return (prop-column-rule-width)))
+  (if (== slot (us-width)) (return (prop-width)))
+  (if (== slot (us-height)) (return (prop-height)))
+  (if (== slot (us-min-width)) (return (prop-min-width)))
+  (if (== slot (us-max-width)) (return (prop-max-width)))
+  (if (== slot (us-min-height)) (return (prop-min-height)))
+  (if (== slot (us-max-height)) (return (prop-max-height)))
+  (return (prop-text-indent)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
   (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")

@@ -51,7 +51,8 @@
           "repeat"]
          [box-decoration-break "clone"]
          [vertical-align "baseline" "sub" "super" "text-top" "middle"
-          "text-bottom" "top" "bottom"]]
+          "text-bottom" "top" "bottom"]
+         [box-length "auto" "none" "thin" "medium" "thick"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -80,6 +81,9 @@
 ;; `nome.linebox`'s order, so word `w` is `lb-*` code `w` up to `text-bottom`;
 ;; `top` and `bottom` are 7 and 8 there, after `lb-length` (D1038).
 (defn ^:pub ^I32 kwt-vertical-align [] (return 18))
+;; The keywords a box length may be instead (D1039): `auto` and `none` for a
+;; size, a margin and a bound, and `<line-width>`'s three for a border.
+(defn ^:pub ^I32 kwt-box-length [] (return 19))
 
 (defn ^:pub ^I32 kw-count [^I32 table]
   (comment "How many words a table has.")

@@ -4045,17 +4045,6 @@ fn dir_code(v: &str) -> i32 {
     usedtext::ut_direction_of(v.as_bytes(), 0, v.len() as i32)
 }
 
-/// The `us-border-*-style` slot a physical side (`top`, `right`, `bottom`,
-/// `left`) reads: `edge_len`'s side name, which is never `column-rule`'s.
-fn border_style_slot(side: &str) -> i32 {
-    match side {
-        "top" => usedtext::us_border_top_style(),
-        "right" => usedtext::us_border_right_style(),
-        "bottom" => usedtext::us_border_bottom_style(),
-        _ => usedtext::us_border_left_style(),
-    }
-}
-
 /// The slice of the computed-text table one (node, slot) answer is, or an
 /// empty slice for a node the host filled no row for.
 fn text_at<'a>(t: &'a [u8], rows: &mut port::Cells, el: i32, slot: i32) -> &'a [u8] {
@@ -5997,116 +5986,104 @@ impl Document {
             let mode = *self.wm_of.get(&el).unwrap_or(&0);
             let dir = *self.dir_of.get(&el).unwrap_or(&0);
             let used = wm::wm_used_dir(mode, dir, wm::wm_mixed());
-            let mbs = self.edge_lu(el, "margin", wm::lg_block_start(), mode, used);
-            let mbe = self.edge_lu(el, "margin", wm::lg_block_end(), mode, used);
-            let mis = self.edge_lu(el, "margin", wm::lg_inline_start(), mode, used);
-            let mie = self.edge_lu(el, "margin", wm::lg_inline_end(), mode, used);
+            // THE EDGES, SIZES AND BOUNDS ARE `nome.usedlen`'s (D1039).
+            self.used();
+            let t = &self.ut_text;
+            let r = &mut self.ut_rows;
+            let l = &mut self.ut_lens;
+            let (mg, bw, pd) = (usedlen::ul_margin(), usedlen::ul_border_width(),
+                                usedlen::ul_padding());
+            let (bs, be) = (wm::lg_block_start(), wm::lg_block_end());
+            let (is, ie) = (wm::lg_inline_start(), wm::lg_inline_end());
+            let mbs = usedlen::ul_edge(t, r, l, el, mg, bs, mode, used);
+            let mbe = usedlen::ul_edge(t, r, l, el, mg, be, mode, used);
+            let mis = usedlen::ul_edge(t, r, l, el, mg, is, mode, used);
+            let mie = usedlen::ul_edge(t, r, l, el, mg, ie, mode, used);
             // AN EDGE IS BORDER PLUS PADDING, which is what `bm_push` means by
             // one: block layout never tells the two apart, only painting does.
-            let ebs = self.edge_lu(el, "border", wm::lg_block_start(), mode, used)
-                + self.edge_lu(el, "padding", wm::lg_block_start(), mode, used);
-            let ebe = self.edge_lu(el, "border", wm::lg_block_end(), mode, used)
-                + self.edge_lu(el, "padding", wm::lg_block_end(), mode, used);
-            let eis = self.edge_lu(el, "border", wm::lg_inline_start(), mode, used)
-                + self.edge_lu(el, "padding", wm::lg_inline_start(), mode, used);
-            let eie = self.edge_lu(el, "border", wm::lg_inline_end(), mode, used)
-                + self.edge_lu(el, "padding", wm::lg_inline_end(), mode, used);
+            let bbs = usedlen::ul_edge(t, r, l, el, bw, bs, mode, used);
+            let bbe = usedlen::ul_edge(t, r, l, el, bw, be, mode, used);
+            let bis = usedlen::ul_edge(t, r, l, el, bw, is, mode, used);
+            let bie = usedlen::ul_edge(t, r, l, el, bw, ie, mode, used);
+            let ebs = bbs + usedlen::ul_edge(t, r, l, el, pd, bs, mode, used);
+            let ebe = bbe + usedlen::ul_edge(t, r, l, el, pd, be, mode, used);
+            let eis = bis + usedlen::ul_edge(t, r, l, el, pd, is, mode, used);
+            let eie = bie + usedlen::ul_edge(t, r, l, el, pd, ie, mode, used);
             // AND THE TWO SIZES GO THROUGH `nome.geom`, §6.4's other half.
-            let wv = self.size_lu(el, "width");
-            let hv = self.size_lu(el, "height");
+            let wv = usedlen::ul_size(t, r, l, el, usedlen::ul_width());
+            let hv = usedlen::ul_size(t, r, l, el, usedlen::ul_height());
+            let (mut pct_k, mut block_k) = (usedlen::ul_width(), usedlen::ul_height());
+            let (mut min_k, mut max_k) = (usedlen::ul_min_width(), usedlen::ul_max_width());
+            let (mut bmin_k, mut bmax_k) = (usedlen::ul_min_height(), usedlen::ul_max_height());
+            if wm::wm_vertical(mode) == 1 {
+                std::mem::swap(&mut pct_k, &mut block_k);
+                std::mem::swap(&mut min_k, &mut bmin_k);
+                std::mem::swap(&mut max_k, &mut bmax_k);
+            }
+            // EVERY PERCENTAGE (D877, D881-D884, D906-D908): a cell's
+            // percentage, or `sz-auto`, and the length a `calc()` adds.
+            let pct_of = usedlen::ul_pct_of(t, r, el, pct_k);
+            let pct = usedlen::ul_pct(t, r, l, el, pct_k);
+            let pct_add = usedlen::ul_pct_add(t, r, l, el, pct_k);
+            let mut edge_pcts = [0; 8];
+            let terms = [bs, be, is, ie];
+            for (k, term) in terms.iter().enumerate() {
+                let side = wm::wm_physical(*term, mode, used);
+                edge_pcts[k] = usedlen::ul_pct(t, r, l, el, mg + side);
+                edge_pcts[k + 4] = usedlen::ul_pct(t, r, l, el, pd + side);
+            }
+            let (pmin, pmax) = (usedlen::ul_pct(t, r, l, el, min_k),
+                                usedlen::ul_pct(t, r, l, el, max_k));
+            let (lo, hi) = (usedlen::ul_min(t, r, l, el, min_k),
+                            usedlen::ul_max(t, r, l, el, max_k));
+            let (pb, pb_add) = (usedlen::ul_pct(t, r, l, el, block_k),
+                                usedlen::ul_pct_add(t, r, l, el, block_k));
+            let (pbmin, pbmax) = (usedlen::ul_pct(t, r, l, el, bmin_k),
+                                  usedlen::ul_pct(t, r, l, el, bmax_k));
+            let (blo, bhi) = (usedlen::ul_min(t, r, l, el, bmin_k),
+                              usedlen::ul_max(t, r, l, el, bmax_k));
             // AND A REPLACED ELEMENT BY §10.3.2 AND §10.6.2 (D926).
             let (wv, hv) = self.replaced_size(el, wv, hv);
             let bsize = geom::gm_block_size(wv, hv, mode);
             let isize = geom::gm_inline_size(wv, hv, mode);
             // AND HOW MUCH OF EACH EDGE WAS BORDER (D942).
-            let bbs = self.edge_lu(el, "border", wm::lg_block_start(), mode, used);
-            let bbe = self.edge_lu(el, "border", wm::lg_block_end(), mode, used);
-            let bis = self.edge_lu(el, "border", wm::lg_inline_start(), mode, used);
-            let bie = self.edge_lu(el, "border", wm::lg_inline_end(), mode, used);
             let row = blocklayout::bm_push_bordered(model, mbs, mbe, mis, mie, ebs, ebe,
                                                     eis, eie, bsize, isize, bbs, bbe,
                                                     bis, bie);
-            // AND A PERCENTAGE INLINE SIZE (D877), resolved in layout.
-            let pct_prop = if wm::wm_vertical(mode) == 1 { "height" } else { "width" };
-            let pvs = self.value(el, pct_prop).trim().to_string();
-            let pv = pvs.clone().into_bytes();
-            let p = sizing::sz_pct_of(&pv);
-            if p != sizing::sz_auto() {
-                blocklayout::bm_set_pct(model, row, p);
-            } else if pvs.contains('%') {
-                // AND A `calc()` WITH A PERCENTAGE IN IT (D906).
-                if let Some((pct, add)) = self.length_split(el, pct_prop, &pvs) {
-                    blocklayout::bm_set_pct(model, row, pct);
-                    blocklayout::bm_set_pct_add(model, row, add);
+            let auto = sizing::sz_auto();
+            // AND A PERCENTAGE INLINE SIZE (D877), resolved in layout, or a
+            // `calc()` with one in it (D906).
+            if pct_of != auto {
+                blocklayout::bm_set_pct(model, row, pct_of);
+            } else if pct != auto {
+                blocklayout::bm_set_pct(model, row, pct);
+                blocklayout::bm_set_pct_add(model, row, pct_add);
+            }
+            // AND PERCENTAGE MARGINS AND PADDINGS (D881, D907).
+            for (k, p) in edge_pcts.iter().enumerate() {
+                if *p != auto {
+                    blocklayout::bm_set_edge_pct(model, row, k as i32, *p);
                 }
             }
-            // AND PERCENTAGE MARGINS AND PADDINGS (D881).
-            let terms = [wm::lg_block_start(), wm::lg_block_end(),
-                         wm::lg_inline_start(), wm::lg_inline_end()];
-            for (k, term) in terms.iter().enumerate() {
-                let side = match wm::wm_physical(*term, mode, used) {
-                    s if s == wm::px_top() => "top",
-                    s if s == wm::px_right() => "right",
-                    s if s == wm::px_bottom() => "bottom",
-                    _ => "left",
-                };
-                for (base, which) in [(0, "margin"), (4, "padding")] {
-                    // AND A `calc()` WITH ONE IN IT (D907).
-                    let prop = format!("{}-{}", which, side);
-                    if let Some((p, _)) = self.pct_or_split(el, &prop) {
-                        blocklayout::bm_set_edge_pct(model, row, k as i32 + base, p);
-                    }
-                }
-            }
-            // AND §10.4's CLAMPS (D882), which no host passed even as lengths.
-            let (min_prop, max_prop) = if wm::wm_vertical(mode) == 1 {
-                ("min-height", "max-height")
-            } else {
-                ("min-width", "max-width")
-            };
-            let (mut lo, mut hi) = (0, sizing::sz_no_max());
-            let minv = self.value(el, min_prop).trim().to_string();
-            if let Some((pmin, add)) = self.pct_or_split(el, min_prop) {
+            // AND §10.4's CLAMPS (D882).
+            if pmin != auto {
                 blocklayout::bm_set_bound_pct(model, row, 0, pmin);
-                lo = add;
-            } else if !minv.is_empty() && minv != "auto" {
-                lo = self.length_in(el, min_prop, &minv);
             }
-            let maxv = self.value(el, max_prop).trim().to_string();
-            if let Some((pmax, add)) = self.pct_or_split(el, max_prop) {
+            if pmax != auto {
                 blocklayout::bm_set_bound_pct(model, row, 1, pmax);
-                // A BARE PERCENTAGE KEEPS `none` UNTIL IT IS RESOLVED (D907).
-                if add != 0 {
-                    hi = add;
-                }
-            } else if !maxv.is_empty() && maxv != "none" {
-                hi = self.length_in(el, max_prop, &maxv);
             }
             blocklayout::bm_set_bounds(model, row, lo, hi);
-            // AND A PERCENTAGE BLOCK SIZE (D883).
-            let block_prop = if wm::wm_vertical(mode) == 1 { "width" } else { "height" };
-            // AND A `calc()` WITH ONE IN IT (D908).
-            if let Some((pb, add)) = self.pct_or_split(el, block_prop) {
+            // AND A PERCENTAGE BLOCK SIZE (D883, D908).
+            if pb != auto {
                 blocklayout::bm_set_block_pct(model, row, pb);
-                blocklayout::bm_set_block_pct_add(model, row, add);
+                blocklayout::bm_set_block_pct_add(model, row, pb_add);
             }
             // AND §10.7's BLOCK-AXIS CLAMPS (D884).
-            let bminv = self.value(el, &format!("min-{}", block_prop)).trim().to_string();
-            let bmaxv = self.value(el, &format!("max-{}", block_prop)).trim().to_string();
-            let (mut blo, mut bhi) = (0, sizing::sz_no_max());
-            if let Some((pbmin, add)) = self.pct_or_split(el, &format!("min-{}", block_prop)) {
+            if pbmin != auto {
                 blocklayout::bm_set_block_bound_pct(model, row, 0, pbmin);
-                blo = add;
-            } else if !bminv.is_empty() && bminv != "auto" {
-                blo = self.length_in(el, &format!("min-{}", block_prop), &bminv);
             }
-            if let Some((pbmax, add)) = self.pct_or_split(el, &format!("max-{}", block_prop)) {
+            if pbmax != auto {
                 blocklayout::bm_set_block_bound_pct(model, row, 1, pbmax);
-                if add != 0 {
-                    bhi = add;
-                }
-            } else if !bmaxv.is_empty() && bmaxv != "none" {
-                bhi = self.length_in(el, &format!("max-{}", block_prop), &bmaxv);
             }
             blocklayout::bm_set_block_bounds(model, row, blo, bhi);
             // AND THE FLEX CELLS (D946); the Go host's comment has the rest.
@@ -6728,10 +6705,9 @@ impl Document {
                     let oe = para::pa_owner_el(&mut boxes, &mut self.nodes, bx);
                     self.boxes = Some((boxes, kids, root));
                     let at = if oe >= 0 { oe } else { el };
-                    let lv = self.value(at, "letter-spacing");
-                    ls = self.length_in(at, "letter-spacing", &lv);
-                    let wv = self.value(at, "word-spacing");
-                    wsp = self.length_in(at, "word-spacing", &wv);
+                    self.used();
+                    ls = usedlen::ul_length(&mut self.ut_lens, at, usedlen::ul_letter_spacing());
+                    wsp = usedlen::ul_length(&mut self.ut_lens, at, usedlen::ul_word_spacing());
                 }
                 port::cells_push(&mut letters, ls);
                 port::cells_push(&mut words, wsp);
@@ -6742,14 +6718,13 @@ impl Document {
             let avail = port::cells_at(&mut widths, b);
             let mut out = port::Cells::new();
             // AND `text-indent` (D888): a length, or a percentage of the width.
-            let tv = self.value(el, "text-indent").trim().to_string();
-            let tp = sizing::sz_pct_of(tv.as_bytes());
-            let indent = if tv.is_empty() {
-                0
-            } else if tp != sizing::sz_auto() {
+            self.used();
+            let tp = usedlen::ul_pct_of(&self.ut_text, &mut self.ut_rows, el,
+                                        usedlen::ul_text_indent());
+            let indent = if tp != sizing::sz_auto() {
                 lu::lu_scale(avail, tp, 6400)
             } else {
-                self.length_in(el, "text-indent", &tv)
+                usedlen::ul_length(&mut self.ut_lens, el, usedlen::ul_text_indent())
             };
             // AND `tab-size` (D905); the Go host has the rest.
             let tface = self.face_bytes(pface as usize);
@@ -7540,48 +7515,6 @@ impl Document {
         true
     }
 
-    fn edge_lu(&mut self, el: i32, which: &str, term: i32, mode: i32,
-               used: i32) -> i32 {
-        let side = match wm::wm_physical(term, mode, used) {
-            s if s == wm::px_top() => "top",
-            s if s == wm::px_right() => "right",
-            s if s == wm::px_bottom() => "bottom",
-            _ => "left",
-        };
-        if which == "border" {
-            return self.border_width(el, side);
-        }
-        let prop = format!("{}-{}", which, side);
-        let v = self.value(el, &prop);
-        // AN `auto` MARGIN IS `sz-auto` AND NOT NOUGHT (D886).
-        if which == "margin" && v.trim() == "auto" {
-            return sizing::sz_auto();
-        }
-        // A PERCENTAGE IS LAYOUT'S, and a `calc()` holding one is its length
-        // here (D907); the Go host has the rest.
-        if v.contains('%') {
-            return match self.length_split(el, &prop, &v) {
-                Some((_, add)) => add,
-                None => 0,
-            };
-        }
-        self.length_in(el, &prop, &v)
-    }
-
-    /// `width` or `height` in LayoutUnits, or `sz-auto`.
-    ///
-    /// AND A PERCENTAGE IS `sz-auto` HERE: it resolves against the containing
-    /// block's size, which is layout's to know, so the caller hands it to
-    /// `bm_set_pct` (D877).
-    fn size_lu(&mut self, el: i32, prop: &str) -> i32 {
-        let v = self.value(el, prop).trim().to_string();
-        // ANY PERCENTAGE, bare or inside a `calc()` (D906).
-        if v.is_empty() || v == "auto" || v.contains('%') {
-            return sizing::sz_auto();
-        }
-        self.length_in(el, prop, &v)
-    }
-
     /// One computed length in LayoutUnits, or 0. The same door a `calc()` goes
     /// through, because `abs_length` resolves both.
     fn length_lu(&mut self, text: &str) -> i32 {
@@ -7793,8 +7726,10 @@ impl Document {
                 && dom::node_at(&mut self.nodes, el, dom::nf_kind()) == dom::nk_element() {
                 let v = self.value(el, "background-clip");
                 clip_box = Document::box_code(&v, clip::cp_border());
-                for (i, side) in ["top", "right", "bottom", "left"].iter().enumerate() {
-                    pads[i] = self.padding_of(el, side);
+                self.used();
+                for i in 0..4 {
+                    pads[i] = usedlen::ul_box_edge(&self.ut_text, &mut self.ut_rows,
+                        &mut self.ut_lens, el, usedlen::ul_padding() + i as i32);
                 }
             }
             port::cells_push(out, clip_box);
@@ -7814,20 +7749,6 @@ impl Document {
             "content-box" => clip::cp_content(),
             _ => absent,
         }
-    }
-
-    /// One side's padding in LayoutUnits, a percentage's length part only
-    /// (D925); see the Go host's `paddingOf`.
-    fn padding_of(&mut self, el: i32, side: &str) -> i32 {
-        let prop = format!("padding-{}", side);
-        let v = self.value(el, &prop);
-        if v.contains('%') {
-            return match self.length_split(el, &prop, &v) {
-                Some((_, add)) => add,
-                None => 0,
-            };
-        }
-        self.length_in(el, &prop, &v)
     }
 
     /// `nome.dlbuild`'s image arena -- sixteen cells a box -- from the resolved
@@ -8276,7 +8197,10 @@ impl Document {
                 if el >= 0 && !self.hidden(el) {
                     style = usedtext::ut_border_style(&self.ut_text,
                         &mut self.ut_rows, el, slot);
-                    width = self.line_width(el, side, slot);
+                    let k = if i < 4 { usedlen::ul_border_width() + i as i32 }
+                            else { usedlen::ul_column_rule_width() };
+                    width = usedlen::ul_line_width(&self.ut_text, &mut self.ut_rows,
+                        &mut self.ut_lens, el, k, slot);
                     if let Some(w) = self.colour_of(
                             el, &format!("{}-color", side)) {
                         space = displaylist::dl_srgb();
@@ -8334,34 +8258,6 @@ impl Document {
             }
         }
         n
-    }
-
-    /// The computed `border-<side>-width` (D920); see the Go host's
-    /// `borderWidth`.
-    fn border_width(&mut self, el: i32, side: &str) -> i32 {
-        self.used();
-        self.line_width(el, &format!("border-{}", side), border_style_slot(side))
-    }
-
-
-
-    /// `<prefix>-width` computed against `<prefix>-style`: a border side's or
-    /// a column rule's (D1012); see the Go host's `lineWidth`. `slot` NAMES
-    /// THE SIDE'S STYLE in the computed-text table -- the caller has usually
-    /// already decoded it once for the arena's own `style` cell, and threads
-    /// it through rather than asking `ut_border_style` a second time.
-    fn line_width(&mut self, el: i32, prefix: &str, slot: i32) -> i32 {
-        let prop = format!("{}-width", prefix);
-        let v = self.value(el, &prop).trim().to_string();
-        let v = match v.as_str() {
-            "thin" => "1px".to_string(),
-            "medium" => "3px".to_string(),
-            "thick" => "5px".to_string(),
-            _ => v,
-        };
-        let style = usedtext::ut_border_style(&self.ut_text, &mut self.ut_rows,
-            el, slot);
-        border::bd_computed_width(style, self.length_in(el, &prop, &v))
     }
 
     /// One computed colour as `0xAARRGGBB`, or none.
@@ -8817,20 +8713,6 @@ impl Document {
         cssvalues::ctx_fill(&mut ctx, em, self.cfg.root_font_size, 0, 0, 0, 0,
                             self.cfg.viewport_width, self.cfg.viewport_height, 0);
         self.length_with(&mut ctx, text)
-    }
-
-    /// A property's percentage and what a `calc()` adds to it (D907); see the
-    /// Go host's `pctOrSplit`.
-    fn pct_or_split(&mut self, el: i32, prop: &str) -> Option<(i32, i32)> {
-        let v = self.value(el, prop).trim().to_string();
-        let p = sizing::sz_pct_of(v.as_bytes());
-        if p != sizing::sz_auto() {
-            return Some((p, 0));
-        }
-        if !v.contains('%') {
-            return None;
-        }
-        self.length_split(el, prop, &v)
     }
 
     /// A length with a percentage in it, split for layout (D906); see the Go
@@ -9391,7 +9273,8 @@ impl Document {
                              &mut self.ut_sizes, &mut self.ut_lens,
                              &mut port::Cells::new(), &mut port::Cells::new(),
                              &mut port::Cells::new(), &mut port::Cells::new(),
-                             &mut port::Cells::new(), self.cfg.root_font_size,
+                             &mut port::Cells::new(), &mut port::Cells::new(),
+                             self.cfg.root_font_size,
                              self.cfg.viewport_width, self.cfg.viewport_height);
         }
     }
