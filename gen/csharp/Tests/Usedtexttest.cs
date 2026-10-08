@@ -355,7 +355,9 @@ public static class Usedtexttest {
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBorderBottomRightRadius()), Props.PropBorderBottomRightRadius(), "border-bottom-right-radius");
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBorderBottomLeftRadius()), Props.PropBorderBottomLeftRadius(), "border-bottom-left-radius");
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsVisibility()), Props.PropVisibility(), "visibility");
-        nome.Port.AssertEq(Usedtext.UtSlotCount(), 85, "and the table's last slot");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsZIndex()), Props.PropZIndex(), "z-index");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsObjectFit()), Props.PropObjectFit(), "object-fit");
+        nome.Port.AssertEq(Usedtext.UtSlotCount(), 87, "and the table's last slot");
     }
     [Xunit.Fact]
     public static void TestBgRepeatHalf() {

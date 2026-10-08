@@ -40,6 +40,11 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("content-box")[..], 0, 11, kwt_visual_box()), 2, "and ends at content-box");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("hidden")[..], 0, 6, kwt_visibility()), 0, "visibility starts at hidden");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("collapse")[..], 0, 8, kwt_visibility()), 1, "and ends at collapse");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("relative")[..], 0, 8, kwt_positioned()), 0, "positioned starts at relative");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("sticky")[..], 0, 6, kwt_positioned()), 3, "and ends at sticky");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("contain")[..], 0, 7, kwt_object_fit()), 0, "object-fit starts at contain");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("none")[..], 0, 4, kwt_object_fit()), 2, "and has none third");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("scale-down")[..], 0, 10, kwt_object_fit()), 3, "and ends at scale-down");
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {

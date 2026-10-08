@@ -362,8 +362,16 @@ func UsVisibility() int32 {
 	return 84
 }
 
-func UtSlotCount() int32 {
+func UsZIndex() int32 {
 	return 85
+}
+
+func UsObjectFit() int32 {
+	return 86
+}
+
+func UtSlotCount() int32 {
+	return 87
 }
 
 func UtStride() int32 {
@@ -626,7 +634,13 @@ func UtSlotRow(slot int32) int32 {
 	if slot == UsBorderBottomLeftRadius() {
 		return props.PropBorderBottomLeftRadius()
 	}
-	return props.PropVisibility()
+	if slot == UsVisibility() {
+		return props.PropVisibility()
+	}
+	if slot == UsZIndex() {
+		return props.PropZIndex()
+	}
+	return props.PropObjectFit()
 }
 
 func UtAt(rows *port.Cells, el int32, slot int32) int32 {

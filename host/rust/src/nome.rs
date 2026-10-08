@@ -7622,85 +7622,46 @@ impl Document {
         -1
     }
 
-    pub fn paint_boxes(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
-        let n = self.box_count(e);
-        let parent = self.box_parents(e);
-        port::cells_drop(out, 0);
-        for b in 0..n {
-            let el = self.box_at(e, b, boxtree::bf_el());
-            let mut kind = paint::pa_block();
-            // AN INLINE FLOAT PAINTS AS THE BLOCK §9.7 MAKES IT (P3.13 inline
-            // floats S3): the box tree keeps it outer-inline only to anchor
-            // it, and `pa_inline` would paint its background in its
-            // paragraph's line boxes as well as at step 5, and its text in
-            // its parent's lines.
-            if self.box_at(e, b, boxtree::bf_outer()) == display::ot_inline()
-                && !self.floats(el)
-            {
-                kind = paint::pa_inline();
-            }
-            // AND A REPLACED ELEMENT IS `pa_replaced`, WHICH IS THE OTHER HALF
-            // OF WHAT MAKES A CONTENT STEP EXIST: Appendix E's step 6 has two
-            // branches and the kind chooses between them. An element with an
-            // image is what `replaced` means here.
-            if el >= 0 {
-                let (_, _, has) = self.image_of(el);
-                if has {
-                    kind = if kind == paint::pa_inline() {
-                        paint::pa_inline_replaced()
-                    } else {
-                        paint::pa_replaced()
-                    };
-                }
-            }
-            // AND A TEXT BOX IS `pa_text`, WHICH IS WHAT MAKES A CONTENT STEP
-            // EXIST: Appendix E's step 6 walks a block's line boxes and emits
-            // `pa_content` for each TEXT box in them. `bf_el` holds the NODE for a
-            // text box, so the question is asked of the DOM.
-            if el >= 0
-                && dom::node_at(&mut self.nodes, el, dom::nf_kind())
-                    == dom::nk_text() {
-                kind = paint::pa_text();
-            }
-            // AN ANONYMOUS BOX HAS NO STYLE TO ASK, so it is an in-flow block
-            // that makes no stacking context -- which is what it IS rather than
-            // a default: a box the document did not ask for was not positioned.
-            let (mut posed, mut zauto, mut z, mut floats) = (0, 1, 0, 0);
-            if el >= 0 {
-                match self.value(el, "position").trim() {
-                    "relative" | "absolute" | "fixed" | "sticky" => posed = 1,
-                    _ => {}
-                }
-                match self.value(el, "float").trim() {
-                    "left" | "right" => floats = 1,
-                    _ => {}
-                }
-                // `z-index: auto` IS THE INITIAL VALUE and an integer is the
-                // only other thing it can be, so anything that does not parse as
-                // one is `auto`.
-                let zi = self.value(el, "z-index").trim().to_string();
-                if !zi.is_empty() && zi != "auto" {
-                    if let Ok(v) = zi.parse::<i32>() {
-                        zauto = 0;
-                        z = v;
-                    }
-                }
-                // AND `opacity` BELOW ONE MAKES A STACKING CONTEXT (D918).
-                self.used();
-                if usedlen::ul_alpha(&mut self.ut_lens, &mut self.nodes, el) < 255 {
-                    let bits = paint::pa_tr_opacity();
-                    posed = paint::pa_as_positioned(posed, bits);
-                    z = paint::pa_as_z(z, zauto, bits);
-                    zauto = paint::pa_as_z_auto(zauto, bits);
-                }
-            }
-            port::cells_push(out, parent[b as usize]);
-            port::cells_push(out, kind);
-            port::cells_push(out, posed);
-            port::cells_push(out, zauto);
-            port::cells_push(out, z);
-            port::cells_push(out, floats);
+    /// `nome.paintfill`'s `imgs` arena (SPEC §5.6): each node's `image_of`,
+    /// -1 and -1 for none.
+    fn image_table(&mut self) -> port::Cells {
+        let mut imgs = port::Cells::new();
+        for el in 0..dom::node_count(&mut self.nodes) {
+            let (nw, nh, ok) = self.image_of(el);
+            port::cells_push(&mut imgs, if ok { nw } else { -1 });
+            port::cells_push(&mut imgs, if ok { nh } else { -1 });
         }
+        imgs
+    }
+
+    /// `nome.paintfill`'s `bgx` and `bgl` arenas (SPEC §5.6): each node's
+    /// `bg_layers`, top first.
+    fn layer_tables(&mut self) -> (port::Cells, port::Cells) {
+        let mut bgx = port::Cells::new();
+        let mut bgl = port::Cells::new();
+        for el in 0..dom::node_count(&mut self.nodes) {
+            let layers = self.bg_layers(el);
+            let at = port::cells_len(&mut bgl) / 3;
+            port::cells_push(&mut bgx, at);
+            port::cells_push(&mut bgx, layers.len() as i32);
+            for ly in layers {
+                port::cells_push(&mut bgl, ly.0 as i32);
+                port::cells_push(&mut bgl, ly.3);
+                port::cells_push(&mut bgl, ly.4);
+            }
+        }
+        (bgx, bgl)
+    }
+
+    /// `nome.paint`'s box arena: `pf_paint_boxes` (HK.2).
+    pub fn paint_boxes(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
+        self.box_tree(e);
+        self.used();
+        let mut imgs = self.image_table();
+        let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
+        let n = paintfill::pf_paint_boxes(&mut boxes, &mut kids, &mut self.nodes,
+            &self.ut_text, &mut self.ut_rows, &mut self.ut_lens, &mut imgs, out);
+        self.boxes = Some((boxes, kids, root));
         n
     }
 
@@ -7723,72 +7684,19 @@ impl Document {
         n
     }
 
-    /// `nome.dlbuild`'s image arena -- sixteen cells a box -- from the resolved
-    /// images and the cascade. Answers how many boxes it wrote.
-    ///
-    /// A REPLACED ELEMENT'S CONTENT AND NOT A BACKGROUND IMAGE: `pa_bg_image` is a
-    /// LATTICE, and whether a tape carries one command per tile or gains a tiling
-    /// command of its own is a decision nothing has forced yet.
-    ///
-    /// THE ID IS ONE PER ELEMENT WITH AN IMAGE, IN BOX ORDER, and two elements
-    /// given one file get two ids -- a stated boundary. A writer embeds one stream
-    /// per id, so folding them is worth doing, and `same_image` is the question to
-    /// ask; the fold belongs with the writer, which has the stream table.
+    /// `nome.dlbuild`'s image arena: `pf_images` (HK.2).
     pub fn images(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
-        let n = self.box_count(e);
-        let mut next = 0;
-        port::cells_drop(out, 0);
-        for b in 0..n {
-            let el = self.box_at(e, b, boxtree::bf_el());
-            let (nw, nh, mut ok) = if el >= 0 {
-                self.image_of(el)
-            } else {
-                (0, 0, false)
-            };
-            // A HIDDEN IMAGE KEEPS ITS ID and draws nothing (D889).
-            if ok && self.hidden(el) {
-                next += 1;
-                ok = false;
-            }
-            if !ok {
-                port::cells_push(out, -1);
-                for _ in 1..dlbuild::im_stride() {
-                    port::cells_push(out, 0);
-                }
-                continue;
-            }
-            let id = next;
-            next += 1;
-            // THE NATURAL SIZE IS IN CSS PIXELS AND THE ARENA IS IN LAYOUT UNITS.
-            let nw_lu = lu::lu_from_px(nw);
-            let nh_lu = lu::lu_from_px(nh);
-            let fit = Document::object_fit(&self.value(el, "object-fit"));
-            self.used();
-            let mut pos = port::Cells::new();
-            usedlen::ul_bg_position_of(&self.ut_text, &mut self.ut_rows,
-                &mut self.ut_sizes, &mut port::Cells::new(), &mut port::Cells::new(),
-                &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
-                &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
-                self.cfg.root_font_size, self.cfg.viewport_width,
-                self.cfg.viewport_height, el, usedtext::us_object_position(), 0,
-                &mut pos);
-            let (fx, lx, px) = (port::cells_at(&pos, 0), port::cells_at(&pos, 1),
-                port::cells_at(&pos, 2));
-            let (fy, ly, py) = (port::cells_at(&pos, 3), port::cells_at(&pos, 4),
-                port::cells_at(&pos, 5));
-            port::cells_push(out, id);
-            port::cells_push(out, nw_lu);
-            port::cells_push(out, nh_lu);
-            port::cells_push(out, nw_lu);
-            port::cells_push(out, nh_lu);
-            port::cells_push(out, fit);
-            port::cells_push(out, fx);
-            port::cells_push(out, lx);
-            port::cells_push(out, px);
-            port::cells_push(out, fy);
-            port::cells_push(out, ly);
-            port::cells_push(out, py);
-        }
+        self.box_tree(e);
+        self.used();
+        let mut imgs = self.image_table();
+        let (mut boxes, kids, root) = self.boxes.take().unwrap();
+        let n = paintfill::pf_images(&mut boxes, &mut self.nodes, &self.ut_text,
+            &mut self.ut_rows, &mut self.ut_sizes, &mut imgs, &mut port::Cells::new(),
+            &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
+            &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
+            &mut port::Cells::new(), &mut port::Cells::new(), self.cfg.root_font_size,
+            self.cfg.viewport_width, self.cfg.viewport_height, out);
+        self.boxes = Some((boxes, kids, root));
         n
     }
 
@@ -7877,111 +7785,22 @@ impl Document {
         out
     }
 
-    /// One `object-fit` keyword as `nome.objectfit`'s code. ANYTHING UNRECOGNISED
-    /// IS `fill`, the initial value.
-    fn object_fit(text: &str) -> i32 {
-        match text.trim() {
-            "contain" => objectfit::of_contain(),
-            "cover" => objectfit::of_cover(),
-            "none" => objectfit::of_none(),
-            "scale-down" => objectfit::of_scale_down(),
-            _ => objectfit::of_fill(),
-        }
-    }
 
-    /// `nome.dlbuild`'s background-image arena -- eighteen cells a box, the
-    /// specified values `db-lattice` asks `bg_layer` with (D925). Answers how
-    /// many boxes it wrote.
-    ///
-    /// ONE LAYER AND NOT §2.1's LIST, which is a stated leaf: a comma list wants a
-    /// run per box with an index, which is `tx_*`'s shape.
+
+    /// `nome.dlbuild`'s background-image arena: `pf_lattices` (HK.2).
     pub fn lattices(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
-        let n = self.box_count(e);
-        let mut next = 0;
-        port::cells_drop(out, 0);
-        // THE LAYERS UNDER EACH BOX'S TOP ONE (D930); see the Go host.
-        let mut under: Vec<Vec<i32>> = Vec::new();
-        for b in 0..n {
-            let el = self.box_at(e, b, boxtree::bf_el());
-            let layers = if el >= 0 { self.bg_layers(el) } else { Vec::new() };
-            if layers.is_empty() {
-                port::cells_push(out, -1);
-                for _ in 1..dlbuild::bi_stride() {
-                    port::cells_push(out, 0);
-                }
-                continue;
-            }
-            self.used();
-            let mut item = port::Cells::new();
-            let mut sz_toks = port::Cells::new();
-            let mut sz_prog = port::Cells::new();
-            let mut sz_ops = port::Cells::new();
-            let mut sz_stack = port::Cells::new();
-            let mut sz_ctx = port::Cells::new();
-            let mut sz_out = port::Cells::new();
-            let mut pos_words = port::Cells::new();
-            let mut pos_group = port::Cells::new();
-            let mut pos = port::Cells::new();
-            for (j, ly) in layers.iter().enumerate() {
-                let id = next;
-                next += 1;
-                let k = ly.0;
-                let nw_lu = lu::lu_from_px(ly.3);
-                let nh_lu = lu::lu_from_px(ly.4);
-                let kx = usedlen::ul_bg_size_half(&self.ut_text, &mut self.ut_rows,
-                    &mut self.ut_sizes, &mut item, &mut sz_toks, &mut sz_prog,
-                    &mut sz_ops, &mut sz_stack, &mut sz_ctx, self.cfg.root_font_size,
-                    self.cfg.viewport_width, self.cfg.viewport_height, el, k as i32, 0,
-                    &mut sz_out);
-                let vx = port::cells_at(&sz_out, 0);
-                let ky = usedlen::ul_bg_size_half(&self.ut_text, &mut self.ut_rows,
-                    &mut self.ut_sizes, &mut item, &mut sz_toks, &mut sz_prog,
-                    &mut sz_ops, &mut sz_stack, &mut sz_ctx, self.cfg.root_font_size,
-                    self.cfg.viewport_width, self.cfg.viewport_height, el, k as i32, 1,
-                    &mut sz_out);
-                let vy = port::cells_at(&sz_out, 0);
-                let rx = usedtext::ut_bg_repeat_half(&self.ut_text, &mut self.ut_rows,
-                    &mut item, el, k as i32, 0);
-                let ry = usedtext::ut_bg_repeat_half(&self.ut_text, &mut self.ut_rows,
-                    &mut item, el, k as i32, 1);
-                usedlen::ul_bg_position_of(&self.ut_text, &mut self.ut_rows,
-                    &mut self.ut_sizes, &mut item, &mut pos_words, &mut pos_group,
-                    &mut sz_toks, &mut sz_prog, &mut sz_ops, &mut sz_stack, &mut sz_ctx,
-                    self.cfg.root_font_size, self.cfg.viewport_width,
-                    self.cfg.viewport_height, el, usedtext::us_background_position(),
-                    k as i32, &mut pos);
-                let origin_code = usedtext::ut_box_code(&self.ut_text, &mut self.ut_rows,
-                    &mut item, el, usedtext::us_background_origin(), k as i32,
-                    clip::cp_padding());
-                let clip_code = usedtext::ut_box_code(&self.ut_text, &mut self.ut_rows,
-                    &mut item, el, usedtext::us_background_clip(), k as i32,
-                    clip::cp_border());
-                let mut link = 0;
-                if j + 1 < layers.len() {
-                    link = n + under.len() as i32 + 1;
-                    if j > 0 {
-                        link += 1;
-                    }
-                }
-                let row = vec![id, nw_lu, nh_lu, nw_lu, nh_lu, kx, vx, ky, vy, rx, ry,
-                               port::cells_at(&pos, 0), port::cells_at(&pos, 1),
-                               port::cells_at(&pos, 2), port::cells_at(&pos, 3),
-                               port::cells_at(&pos, 4), port::cells_at(&pos, 5),
-                               origin_code, clip_code, link];
-                if j == 0 {
-                    for v in row {
-                        port::cells_push(out, v);
-                    }
-                } else {
-                    under.push(row);
-                }
-            }
-        }
-        for row in under {
-            for v in row {
-                port::cells_push(out, v);
-            }
-        }
+        self.box_tree(e);
+        self.used();
+        let (mut bgx, mut bgl) = self.layer_tables();
+        let (mut boxes, kids, root) = self.boxes.take().unwrap();
+        let n = paintfill::pf_lattices(&mut boxes, &self.ut_text, &mut self.ut_rows,
+            &mut self.ut_sizes, &mut bgx, &mut bgl, &mut port::Cells::new(),
+            &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
+            &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
+            &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
+            &mut port::Cells::new(), self.cfg.root_font_size, self.cfg.viewport_width,
+            self.cfg.viewport_height, out);
+        self.boxes = Some((boxes, kids, root));
         n
     }
 

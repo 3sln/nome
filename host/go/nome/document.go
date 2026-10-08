@@ -9,7 +9,6 @@ import (
 	"nome/annot"
 	"nome/bidi"
 	"nome/blocklayout"
-	"nome/clip"
 	"nome/script"
 	"nome/bookmark"
 	"nome/boxtree"
@@ -58,7 +57,6 @@ import (
 	"nome/marker"
 	"nome/media"
 	"nome/metrics"
-	"nome/objectfit"
 	"nome/paint"
 	"nome/paintfill"
 	"nome/para"
@@ -5362,92 +5360,44 @@ func ancestorEl(boxes *port.Cells, parent []int32, b int32) int32 {
 	return -1
 }
 
+// imageTable is `nome.paintfill`'s `imgs` arena (SPEC §5.6): each node's
+// `ImageOf`, -1 and -1 for none.
+func (d *Document) imageTable() *port.Cells {
+	imgs := port.NewCells()
+	for el := int32(0); el < dom.NodeCount(d.Nodes); el++ {
+		nw, nh, ok := d.ImageOf(el)
+		if !ok {
+			nw, nh = -1, -1
+		}
+		port.CellsPush(imgs, nw)
+		port.CellsPush(imgs, nh)
+	}
+	return imgs
+}
+
+// layerTables is `nome.paintfill`'s `bgx` and `bgl` arenas (SPEC §5.6):
+// each node's `bgLayers`, top first.
+func (d *Document) layerTables() (*port.Cells, *port.Cells) {
+	bgx, bgl := port.NewCells(), port.NewCells()
+	for el := int32(0); el < dom.NodeCount(d.Nodes); el++ {
+		layers := d.bgLayers(el)
+		port.CellsPush(bgx, port.CellsLen(bgl)/3)
+		port.CellsPush(bgx, int32(len(layers)))
+		for _, ly := range layers {
+			port.CellsPush(bgl, int32(ly.layer))
+			port.CellsPush(bgl, ly.nw)
+			port.CellsPush(bgl, ly.nh)
+		}
+	}
+	return bgx, bgl
+}
+
+// PaintBoxes fills `nome.paint`'s box arena: `pf-paint-boxes` (HK.2).
 func (d *Document) PaintBoxes(e *Engine, out *port.Cells) int32 {
 	d.BoxTree(e)
-	n := boxtree.BxCount(d.boxes)
-	parent := boxParents(d.boxes, d.boxKids)
-	port.CellsDrop(out, 0)
-	for b := int32(0); b < n; b++ {
-		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		kind := paint.PaBlock()
-		// AN INLINE FLOAT PAINTS AS THE BLOCK §9.7 MAKES IT (P3.13 inline
-		// floats S3): the box tree keeps it outer-inline only to anchor it,
-		// and `pa-inline` would paint its background in its paragraph's line
-		// boxes as well as at step 5, and its text in its parent's lines.
-		if boxtree.BxAt(d.boxes, b, boxtree.BfOuter()) == display.OtInline() &&
-			!d.floats(el) {
-			kind = paint.PaInline()
-		}
-		// AND A REPLACED ELEMENT IS `pa-replaced`, WHICH IS THE OTHER HALF OF WHAT
-		// MAKES A CONTENT STEP EXIST. Appendix E's step 6 has two branches and
-		// the kind is what chooses between them: `if the element is a block-level
-		// replaced element, then: the replaced content, ATOMICALLY`, and
-		// otherwise the line boxes. A paint arena that called an `<img>` an
-		// ordinary block got no content step for it at all.
-		//
-		// AN ELEMENT WITH AN IMAGE IS WHAT `replaced` MEANS HERE, which is narrow
-		// and says so: §15.4's `<object>` that represents a plugin or a nested
-		// navigable is replaced too, and nome resolves neither.
-		if el >= 0 {
-			if _, _, ok := d.ImageOf(el); ok {
-				if kind == paint.PaInline() {
-					kind = paint.PaInlineReplaced()
-				} else {
-					kind = paint.PaReplaced()
-				}
-			}
-		}
-		// AND A TEXT BOX IS `pa-text`, WHICH IS WHAT MAKES A CONTENT STEP EXIST.
-		// Appendix E's step 6 walks a block's line boxes and emits `pa-content`
-		// for each TEXT box in them; a paint arena that called text an ordinary
-		// inline box got a background step for it and no content step at all, so
-		// no glyph could be drawn however well the run was built.
-		//
-		// `bf-el` HOLDS THE NODE FOR A TEXT BOX, which is the box tree's own
-		// convention and the only way to tell one: it is not a different field,
-		// so the question is asked of the DOM.
-		if el >= 0 && dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText() {
-			kind = paint.PaText()
-		}
-		// AN ANONYMOUS BOX HAS NO STYLE TO ASK, so it is an in-flow block that
-		// makes no stacking context. That is what it IS rather than a default:
-		// a box the document did not ask for cannot have been positioned.
-		posed, zauto, z, floats := int32(0), int32(1), int32(0), int32(0)
-		if el >= 0 {
-			switch strings.TrimSpace(d.Value(el, "position")) {
-			case "relative", "absolute", "fixed", "sticky":
-				posed = 1
-			}
-			if f := strings.TrimSpace(d.Value(el, "float")); f == "left" || f == "right" {
-				floats = 1
-			}
-			// `z-index: auto` IS THE INITIAL VALUE and an integer is the only
-			// other thing it can be, so anything that does not parse as one is
-			// `auto` -- which is what a cascade that answered `inherit` or
-			// nothing at all leaves behind.
-			if zi := strings.TrimSpace(d.Value(el, "z-index")); zi != "" && zi != "auto" {
-				if v, err := strconv.ParseInt(zi, 10, 32); err == nil {
-					zauto, z = 0, int32(v)
-				}
-			}
-			// AND `opacity` BELOW ONE MAKES A STACKING CONTEXT (D918), which is
-			// the trigger `nome.paint` already knew and no host reported: the
-			// box paints at the order a positioned `z-index: 0` box would, and
-			// as a unit, which is what lets its steps be bracketed as a group.
-			if _, _, _, l := d.lens(); usedlen.UlAlpha(l, d.Nodes, el) < 255 {
-				bits := paint.PaTrOpacity()
-				posed, z, zauto = paint.PaAsPositioned(posed, bits),
-					paint.PaAsZ(z, zauto, bits), paint.PaAsZAuto(zauto, bits)
-			}
-		}
-		port.CellsPush(out, parent[b])
-		port.CellsPush(out, kind)
-		port.CellsPush(out, posed)
-		port.CellsPush(out, zauto)
-		port.CellsPush(out, z)
-		port.CellsPush(out, floats)
-	}
-	return n
+	t, r, _, l := d.lens()
+	return paintfill.PfPaintBoxes(d.boxes, d.boxKids, d.Nodes, t, r, l,
+		d.imageTable(), out)
 }
 
 // hidden is whether an element's box paints nothing (D889): `pf-hidden`.
@@ -5465,88 +5415,15 @@ func (d *Document) Backgrounds(e *Engine, out *port.Cells) int32 {
 		port.NewCells(), port.NewCells(), out)
 }
 
-// Images fills `nome.dlbuild`'s image arena -- sixteen cells a box -- from the
-// resolved images and the cascade. Answers how many boxes it wrote.
-//
-// A REPLACED ELEMENT'S CONTENT AND NOT A BACKGROUND IMAGE. `pa-bg-image` is a
-// LATTICE: `nome.background` answers a tile size, a step and a first origin, and
-// whether a tape carries one command per tile or gains a tiling command of its own
-// is a decision nothing has forced yet. A law asserts a `pa-bg-image` step writes
-// nothing, so landing it fails that law.
-//
-// THE ID IS ONE PER ELEMENT WITH AN IMAGE, IN BOX ORDER, and two elements given
-// one file get two ids. That is a stated boundary and not an oversight: a writer
-// embeds one stream per id, so folding them is worth doing -- and `SameImage` is
-// the question to ask (SPEC 5.3 rule 7, and not a comparison of sizes, since two
-// fetches of one file hold the same numbers). The fold belongs with the writer,
-// which is the thing that has a stream table; doing it here would mean four hosts
-// agreeing on an order of discovery as well as on an answer.
+// Images fills `nome.dlbuild`'s image arena: `pf-images` (HK.2).
 func (d *Document) Images(e *Engine, out *port.Cells) int32 {
 	d.BoxTree(e)
-	n := boxtree.BxCount(d.boxes)
-	next := int32(0)
-	port.CellsDrop(out, 0)
-	for b := int32(0); b < n; b++ {
-		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		nw, nh, ok := int32(0), int32(0), false
-		if el >= 0 {
-			nw, nh, ok = d.ImageOf(el)
-		}
-		// A HIDDEN IMAGE KEEPS ITS ID and draws nothing (D889): the id is the
-		// ordinal `Emit` embeds by, so skipping it would give every later image
-		// the wrong stream.
-		if ok && d.hidden(el) {
-			next++
-			ok = false
-		}
-		if !ok {
-			port.CellsPush(out, -1)
-			for c := int32(1); c < dlbuild.ImStride(); c++ {
-				port.CellsPush(out, 0)
-			}
-			continue
-		}
-		id := next
-		next++
-		// THE ID IS THE ORDINAL AMONG `imageElements`, and `Emit` uses the same
-		// list to find each id's bytes -- so the display list's `/Im3` and the
-		// file's third XObject are one picture by construction, not by two walks
-		// that happen to agree.
-		// THE NATURAL SIZE IS IN CSS PIXELS AND THE ARENA IS IN LAYOUT UNITS,
-		// which is the one conversion here: `ImageOf` answers a picture's size
-		// after its density, and everything else on a page is in 64ths.
-		nwLu := lu.LuFromPx(nw)
-		nhLu := lu.LuFromPx(nh)
-		// AND THE RATIO IS THE NATURAL SIZE FOR A RASTER PICTURE, which is what
-		// css-images-3 §4.3.1 means by one: a PNG's ratio is its own dimensions.
-		// An SVG with a `viewBox` and no `width` has a ratio and no size, and
-		// answering that needs `ImageIn`'s later branches -- a stated gap.
-		fit := objectFit(d.Value(el, "object-fit"))
-		t, r, sz, _ := d.lens()
-		pos := port.NewCells()
-		usedlen.UlBgPositionOf(t, r, sz, port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells(), d.cfg.RootFontSize,
-			d.cfg.ViewportWidth, d.cfg.ViewportHeight, el,
-			usedtext.UsObjectPosition(), 0, pos)
-		fx, lx, px := port.CellsAt(pos, 0), port.CellsAt(pos, 1), port.CellsAt(pos, 2)
-		fy, ly, py := port.CellsAt(pos, 3), port.CellsAt(pos, 4), port.CellsAt(pos, 5)
-		// AND NO CONTENT BOX (D926): `db-picture` makes it from the fragment,
-		// which is the used size this cannot know.
-		port.CellsPush(out, id)
-		port.CellsPush(out, nwLu)
-		port.CellsPush(out, nhLu)
-		port.CellsPush(out, nwLu)
-		port.CellsPush(out, nhLu)
-		port.CellsPush(out, fit)
-		port.CellsPush(out, fx)
-		port.CellsPush(out, lx)
-		port.CellsPush(out, px)
-		port.CellsPush(out, fy)
-		port.CellsPush(out, ly)
-		port.CellsPush(out, py)
-	}
-	return n
+	t, r, sz, _ := d.lens()
+	return paintfill.PfImages(d.boxes, d.Nodes, t, r, sz, d.imageTable(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), d.cfg.RootFontSize, d.cfg.ViewportWidth,
+		d.cfg.ViewportHeight, out)
 }
 
 // imageRow is one picture's row in `nome.pdfdl`'s image table, appending its
@@ -5636,118 +5513,19 @@ func (d *Document) imageElements(e *Engine) []int32 {
 	return out
 }
 
-// objectFit is one `object-fit` keyword as `nome.objectfit`'s code. ANYTHING
-// UNRECOGNISED IS `fill`, which is the initial value.
-func objectFit(text string) int32 {
-	switch strings.TrimSpace(text) {
-	case "contain":
-		return objectfit.OfContain()
-	case "cover":
-		return objectfit.OfCover()
-	case "none":
-		return objectfit.OfNone()
-	case "scale-down":
-		return objectfit.OfScaleDown()
-	}
-	return objectfit.OfFill()
-}
 
-// Lattices fills `nome.dlbuild`'s background-image arena -- eleven cells a box --
-// by calling `bg-layer` once per box. Answers how many boxes it wrote.
-//
-// THE ARITHMETIC IS `bg-layer`'s AND SINCE D925 THE CALL IS `db-lattice`'s: this
-// hands over what the cascade said -- the natural size, two sizing kinds and their
-// values, two repetitions, two position triples and `background-origin` -- and
-// the producer asks `bg-layer` with the areas the FRAGMENT makes. Until D925 this
-// made the call itself with the specified `width` and `height`, which are `auto`
-// for most boxes, so a background image on an auto-width block painted nothing.
-//
-// ONE LAYER AND NOT §2.1's LIST. `background-image: url(a), url(b)` is two layers
-// painted back to front, and the arena holds one row a box. A comma list wants the
-// arena to be a run per box with an index, which is `tx-*`'s shape, and the
-// producer would walk it -- a stated leaf rather than a guess.
-//
-// AND THE POSITIONING AREA IS `background-origin`'s BOX AND THE PAINTING AREA
-// `background-clip`'s: the first rides in this arena, the second in the colours
-// arena because the colour is clipped by it too.
+
+// Lattices fills `nome.dlbuild`'s background-image arena: `pf-lattices`
+// (HK.2).
 func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 	d.BoxTree(e)
-	n := boxtree.BxCount(d.boxes)
-	next := int32(0)
-	port.CellsDrop(out, 0)
-	// THE LAYERS UNDER EACH BOX'S TOP ONE (D930), appended after every box's
-	// own row once the loop is done: their rows are `n` on, and each names the
-	// next as its row plus one, nought ending the chain.
-	var under [][]int32
-	for b := int32(0); b < n; b++ {
-		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		var layers []bgLayer
-		if el >= 0 {
-			layers = d.bgLayers(el)
-		}
-		if len(layers) == 0 {
-			port.CellsPush(out, -1)
-			for c := int32(1); c < dlbuild.BiStride(); c++ {
-				port.CellsPush(out, 0)
-			}
-			continue
-		}
-		t, r, fsizes, _ := d.lens()
-		item := port.NewCells()
-		szToks, szProg, szOps := port.NewCells(), port.NewCells(), port.NewCells()
-		szStack, szCtx, szOut := port.NewCells(), port.NewCells(), port.NewCells()
-		posWords, posGroup, pos := port.NewCells(), port.NewCells(), port.NewCells()
-		for j, ly := range layers {
-			id := next
-			next++
-			// THE SPECIFIED VALUES AND NOT THE LATTICE (D925), each property's
-			// item for THIS layer -- §2.1's lists repeat to the images' length.
-			k := ly.layer
-			nwLu, nhLu := lu.LuFromPx(ly.nw), lu.LuFromPx(ly.nh)
-			kx := usedlen.UlBgSizeHalf(t, r, fsizes, item, szToks, szProg, szOps,
-				szStack, szCtx, d.cfg.RootFontSize, d.cfg.ViewportWidth,
-				d.cfg.ViewportHeight, el, int32(k), 0, szOut)
-			vx := port.CellsAt(szOut, 0)
-			ky := usedlen.UlBgSizeHalf(t, r, fsizes, item, szToks, szProg, szOps,
-				szStack, szCtx, d.cfg.RootFontSize, d.cfg.ViewportWidth,
-				d.cfg.ViewportHeight, el, int32(k), 1, szOut)
-			vy := port.CellsAt(szOut, 0)
-			rx := usedtext.UtBgRepeatHalf(t, r, item, el, int32(k), 0)
-			ry := usedtext.UtBgRepeatHalf(t, r, item, el, int32(k), 1)
-			usedlen.UlBgPositionOf(t, r, fsizes, item, posWords, posGroup, szToks,
-				szProg, szOps, szStack, szCtx, d.cfg.RootFontSize,
-				d.cfg.ViewportWidth, d.cfg.ViewportHeight, el,
-				usedtext.UsBackgroundPosition(), int32(k), pos)
-			originCode := usedtext.UtBoxCode(t, r, item, el,
-				usedtext.UsBackgroundOrigin(), int32(k), clip.CpPadding())
-			clipCode := usedtext.UtBoxCode(t, r, item, el,
-				usedtext.UsBackgroundClip(), int32(k), clip.CpBorder())
-			link := int32(0)
-			if j+1 < len(layers) {
-				link = n + int32(len(under)) + 1
-				if j > 0 {
-					link++
-				}
-			}
-			row := []int32{id, nwLu, nhLu, nwLu, nhLu, kx, vx, ky, vy, rx, ry,
-				port.CellsAt(pos, 0), port.CellsAt(pos, 1), port.CellsAt(pos, 2),
-				port.CellsAt(pos, 3), port.CellsAt(pos, 4), port.CellsAt(pos, 5),
-				originCode, clipCode, link}
-			if j == 0 {
-				for _, v := range row {
-					port.CellsPush(out, v)
-				}
-			} else {
-				under = append(under, row)
-			}
-		}
-	}
-	for _, row := range under {
-		for _, v := range row {
-			port.CellsPush(out, v)
-		}
-	}
-	return n
+	t, r, sz, _ := d.lens()
+	bgx, bgl := d.layerTables()
+	return paintfill.PfLattices(d.boxes, t, r, sz, bgx, bgl, port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), d.cfg.RootFontSize,
+		d.cfg.ViewportWidth, d.cfg.ViewportHeight, out)
 }
 
 // Borders fills `nome.dlbuild`'s border arena: `pf-borders` (HK.2).

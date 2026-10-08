@@ -60,6 +60,10 @@ public static class Paintfilltest {
         Put(rows, 3, Usedtext.UsBackgroundColor(), 31, 7);
         Put(rows, 3, Usedtext.UsBackgroundClip(), 53, 11);
         Put(rows, 3, Usedtext.UsBorderTopLeftRadius(), 75, 4);
+        Put(rows, 3, Usedtext.UsZIndex(), 79, 5);
+        Put(rows, 0, Usedtext.UsZIndex(), 84, 2);
+        Put(rows, 2, Usedtext.UsZIndex(), 86, 11);
+        Put(rows, 4, Usedtext.UsZIndex(), 97, 4);
         int b = 0;
         while (b < 4) {
             int el = 3;
@@ -87,7 +91,7 @@ public static class Paintfilltest {
     }
     [Xunit.Fact]
     public static void TestHidden() {
-        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px");
+        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto");
         nome.Port.Cells nodes = nome.Port.NewCells();
         nome.Port.Cells rows = nome.Port.NewCells();
         nome.Port.Cells boxes = nome.Port.NewCells();
@@ -101,7 +105,7 @@ public static class Paintfilltest {
     }
     [Xunit.Fact]
     public static void TestColour() {
-        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px");
+        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto");
         nome.Port.Cells nodes = nome.Port.NewCells();
         nome.Port.Cells rows = nome.Port.NewCells();
         nome.Port.Cells boxes = nome.Port.NewCells();
@@ -125,7 +129,7 @@ public static class Paintfilltest {
     }
     [Xunit.Fact]
     public static void TestBorders() {
-        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px");
+        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto");
         nome.Port.Cells nodes = nome.Port.NewCells();
         nome.Port.Cells rows = nome.Port.NewCells();
         nome.Port.Cells boxes = nome.Port.NewCells();
@@ -156,7 +160,7 @@ public static class Paintfilltest {
     }
     [Xunit.Fact]
     public static void TestBackgrounds() {
-        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px");
+        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto");
         nome.Port.Cells nodes = nome.Port.NewCells();
         nome.Port.Cells rows = nome.Port.NewCells();
         nome.Port.Cells boxes = nome.Port.NewCells();
@@ -183,7 +187,7 @@ public static class Paintfilltest {
     }
     [Xunit.Fact]
     public static void TestRadii() {
-        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px");
+        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto");
         nome.Port.Cells nodes = nome.Port.NewCells();
         nome.Port.Cells rows = nome.Port.NewCells();
         nome.Port.Cells boxes = nome.Port.NewCells();
@@ -202,5 +206,159 @@ public static class Paintfilltest {
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 640, "and a circle's, both halves");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 5), 0, "its top-right is square");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 17), 0, "a hidden box's corners are square though it has a radius");
+    }
+    internal static int Images(nome.Port.Cells imgs, int textToo) {
+        int el = 0;
+        while (el < 5) {
+            if (el == 3) {
+                nome.Port.CellsPush(imgs, 10);
+                nome.Port.CellsPush(imgs, 20);
+            } else if (el == 0) {
+                nome.Port.CellsPush(imgs, 5);
+                nome.Port.CellsPush(imgs, 5);
+            } else if ((el + textToo) == 5) {
+                nome.Port.CellsPush(imgs, 7);
+                nome.Port.CellsPush(imgs, 7);
+            } else {
+                nome.Port.CellsPush(imgs, -1);
+                nome.Port.CellsPush(imgs, -1);
+            }
+            el += 1;
+        }
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestZIndex() {
+        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto");
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        long auto = ((long) 65536) * ((long) 65536);
+        Fixture(nodes, rows, boxes);
+        nome.Port.AssertThat(Paintfill.PfZIndex(txt, rows, 3) == ((long) -12), "a trimmed negative");
+        nome.Port.AssertThat(Paintfill.PfZIndex(txt, rows, 0) == ((long) 7), "a plus sign");
+        nome.Port.AssertThat(Paintfill.PfZIndex(txt, rows, 2) == auto, "past 32 bits is auto");
+        nome.Port.AssertThat(Paintfill.PfZIndex(txt, rows, 4) == auto, "auto is auto");
+        nome.Port.AssertThat(Paintfill.PfZIndex(txt, rows, 1) == auto, "and so is nothing");
+    }
+    [Xunit.Fact]
+    public static void TestPaintBoxes() {
+        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto");
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells lens = nome.Port.NewCells();
+        nome.Port.Cells imgs = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        Fixture(nodes, rows, boxes);
+        Images(imgs, 0);
+        // The anonymous box 2 holds boxes 0 and 3.
+        nome.Port.CellsSet(boxes, (2 * Boxtree.BoxStride()) + 4, 0);
+        nome.Port.CellsSet(boxes, (2 * Boxtree.BoxStride()) + 5, 2);
+        nome.Port.CellsPush(kids, 0);
+        nome.Port.CellsPush(kids, 3);
+        nome.Port.AssertEq(Paintfill.PfPaintBoxes(boxes, kids, nodes, txt, rows, lens, imgs, @out), 4, "four boxes");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 2, "box 0's parent is the anonymous box");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), Paint.PaReplaced(), "and it shows a picture");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 0, "its z-index is not auto");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 4), -12, "but -12");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 6), -1, "box 1 has no parent");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 10), 7, "and z-index 7");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 13), Paint.PaBlock(), "the anonymous box is a block");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 15), 1, "whose z-index is auto");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 18), 2, "box 3's parent is the anonymous box too");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 19), Paint.PaText(), "and it is text");
+    }
+    [Xunit.Fact]
+    public static void TestImages() {
+        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto");
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells imgs = nome.Port.NewCells();
+        nome.Port.Cells item = nome.Port.NewCells();
+        nome.Port.Cells words = nome.Port.NewCells();
+        nome.Port.Cells group = nome.Port.NewCells();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells prog = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells pos = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        Fixture(nodes, rows, boxes);
+        Images(imgs, 1);
+        nome.Port.AssertEq(Paintfill.PfImages(boxes, nodes, txt, rows, sizes, imgs, item, words, group, toks, prog, ops, stack, ctx, pos, 1024, 51200, 38400, @out), 4, "four boxes");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 0, "box 0's picture is image 0");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 640, "10px wide");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 1280, "and 20px high");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 12), -1, "box 1's is hidden and draws nothing");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 24), -1, "the anonymous box has none");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 36), 2, "and box 3's is image 2: the hidden one kept its id");
+    }
+    [Xunit.Fact]
+    public static void TestLattices() {
+        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto");
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells bgx = nome.Port.NewCells();
+        nome.Port.Cells bgl = nome.Port.NewCells();
+        nome.Port.Cells item = nome.Port.NewCells();
+        nome.Port.Cells words = nome.Port.NewCells();
+        nome.Port.Cells group = nome.Port.NewCells();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells prog = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells szout = nome.Port.NewCells();
+        nome.Port.Cells pos = nome.Port.NewCells();
+        nome.Port.Cells under = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        Fixture(nodes, rows, boxes);
+        // bgx: node 0 one layer at 0, nodes 1 and 2 none, node 3 three
+        // layers at 1, node 4 none; bgl: node 0's item 0 (5x5), then
+        // node 3's items 0 (10x20), 2 (5x5) and 3 (7x7). THREE, because
+        // only a chain of three has a middle link to get wrong.
+        nome.Port.CellsPush(bgx, 0);
+        nome.Port.CellsPush(bgx, 1);
+        nome.Port.CellsPush(bgx, 1);
+        nome.Port.CellsPush(bgx, 0);
+        nome.Port.CellsPush(bgx, 1);
+        nome.Port.CellsPush(bgx, 0);
+        nome.Port.CellsPush(bgx, 1);
+        nome.Port.CellsPush(bgx, 3);
+        nome.Port.CellsPush(bgx, 4);
+        nome.Port.CellsPush(bgx, 0);
+        nome.Port.CellsPush(bgl, 0);
+        nome.Port.CellsPush(bgl, 5);
+        nome.Port.CellsPush(bgl, 5);
+        nome.Port.CellsPush(bgl, 0);
+        nome.Port.CellsPush(bgl, 10);
+        nome.Port.CellsPush(bgl, 20);
+        nome.Port.CellsPush(bgl, 2);
+        nome.Port.CellsPush(bgl, 5);
+        nome.Port.CellsPush(bgl, 5);
+        nome.Port.CellsPush(bgl, 3);
+        nome.Port.CellsPush(bgl, 7);
+        nome.Port.CellsPush(bgl, 7);
+        nome.Port.AssertEq(Paintfill.PfLattices(boxes, txt, rows, sizes, bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, 1024, 51200, 38400, @out), 4, "four boxes");
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 120, "four box rows and two layers under");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 0, "box 0's top layer is layer id 0");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 640, "10px wide");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 19), 5, "and links to row 4, plus one");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 20), 3, "box 1's only layer is id 3");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 39), 0, "and ends its chain");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 40), -1, "the anonymous box has none");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 80), 1, "row 4 is box 0's second layer, id 1");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 81), 320, "5px wide");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 99), 6, "and links to row 5, plus one");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 100), 2, "row 5 is its third, id 2");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 101), 448, "7px wide");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 119), 0, "and the last of its chain");
     }
 }

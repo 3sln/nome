@@ -178,4 +178,16 @@ and box are in the page.</p>
      transparent and translucent sides</div>
 <div style="column-count: 2; column-rule: 3px solid; color: #800080; width: 200px">
   <p>rule in currentcolor</p><p>second column</p></div>
+<h3>Paint order, pictures and layers filled in kin (HK.2)</h3>
+<div style="position: relative; z-index: 2; background-color: #ccffcc; width: 120px">z-index 2</div>
+<div style="position: relative; z-index: -1; margin-top: -10px; background-color: #ffcccc; width: 120px">z-index -1, under</div>
+<div style="position: relative; z-index: +3; margin-top: -10px; background-color: #ccccff; width: 80px">z-index +3</div>
+<div style="position: sticky; z-index: 99999999999; opacity: 0.5; background-color: #ffffcc">an out-of-range z-index is auto</div>
+<img src="jpeg/rgb-444.jpg" width="60" height="30" style="object-fit: contain" alt="contain">
+<img src="jpeg/rgb-444.jpg" width="60" height="30" style="object-fit: Cover" alt="folded cover">
+<span><img src="jpeg/rgb-444.jpg" width="20" height="20" style="visibility: hidden" alt="hidden">
+<img src="jpeg/rgb-444.jpg" width="20" height="20" style="object-fit: scale-down" alt="after a hidden one"></span>
+<div style="width: 120px; height: 60px; background-image: url(jpeg/rgb-444.jpg), none, url(jpeg/rgb-444.jpg), url(jpeg/gray.jpg);
+     background-repeat: no-repeat, repeat, repeat-x, repeat-y; background-position: right 4px top 6px, 0 0, 0 30px, 50px 0;
+     background-size: 16px 12px, auto, auto, 8px 8px">four layers, three with pictures</div>
 </body></html>

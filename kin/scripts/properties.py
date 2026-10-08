@@ -1544,7 +1544,7 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               "border-bottom-right-radius", "border-bottom-left-radius",
               # THE PAINT ARENA BUILDERS (HK.2): `nome.paintfill` asks
               # `visibility` for every box it paints.
-              "visibility"]
+              "visibility", "z-index", "object-fit"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

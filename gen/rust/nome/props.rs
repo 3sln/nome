@@ -1421,3 +1421,9 @@ pub fn prop_border_bottom_left_radius() -> i32 {
 pub fn prop_visibility() -> i32 {
     return 494;
 }
+pub fn prop_z_index() -> i32 {
+    return 506;
+}
+pub fn prop_object_fit() -> i32 {
+    return 314;
+}

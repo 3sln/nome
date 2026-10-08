@@ -8,10 +8,14 @@ import (
 	"nome/boxtree"
 	"nome/clip"
 	"nome/cssvalues"
+	"nome/display"
 	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/dom"
 	"nome/kwtable"
+	"nome/lu"
+	"nome/objectfit"
+	"nome/paint"
 	"nome/port"
 	"nome/usedlen"
 	"nome/usedtext"
@@ -238,6 +242,343 @@ func PfRadii(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 			corner += 1
 		}
 		b += 1
+	}
+	return n
+}
+
+func PfImageWidth(imgs *port.Cells, el int32) int32 {
+	// The natural width of the image node `el` shows, or -1.
+	if el < 0 {
+		return -1
+	}
+	if ((el * 2) + 1) >= port.CellsLen(imgs) {
+		return -1
+	}
+	return port.CellsAt(imgs, el*2)
+}
+
+func PfImageHeight(imgs *port.Cells, el int32) int32 {
+	if PfImageWidth(imgs, el) < 0 {
+		return -1
+	}
+	return port.CellsAt(imgs, (el*2)+1)
+}
+
+func PfLayerCount(bgx *port.Cells, el int32) int32 {
+	// How many `background-image` layers of `el` have a picture.
+	if el < 0 {
+		return 0
+	}
+	if ((el * 2) + 1) >= port.CellsLen(bgx) {
+		return 0
+	}
+	return port.CellsAt(bgx, (el*2)+1)
+}
+
+func PfZIndex(t []byte, rows *port.Cells, el int32) int64 {
+	// `z-index` as an integer, or 2^32 for `auto`. `auto` is the
+	// initial value and an integer the only other thing it can be,
+	// so anything that does not read as one -- including a value
+	// outside 32 bits -- is `auto`. An integer is an optional sign and
+	// ASCII digits, CSS's `<integer>` token: every host had used its
+	// own language's integer parser, and Java's accepts any Unicode
+	// decimal digit (`Integer.parseInt` reads U+0663 as 3) where the
+	// other three refuse it.
+	var auto int64 = int64(65536) * int64(65536)
+	var i int32 = usedtext.UtAt(rows, el, usedtext.UsZIndex())
+	if i < 0 {
+		return auto
+	}
+	var from int32 = port.CellsAt(rows, i)
+	var to int32 = from + port.CellsAt(rows, i+1)
+	var neg int32 = 0
+	var v int64 = int64(0)
+	for (from < to) && (kwtable.KwSpace(port.BlobU8(t, from)) == 1) {
+		from += 1
+	}
+	for (from < to) && (kwtable.KwSpace(port.BlobU8(t, to-1)) == 1) {
+		to -= 1
+	}
+	if from >= to {
+		return auto
+	}
+	if port.BlobU8(t, from) == 45 {
+		neg = 1
+		from += 1
+	} else if port.BlobU8(t, from) == 43 {
+		from += 1
+	}
+	if from >= to {
+		return auto
+	}
+	for from < to {
+		var c int32 = port.BlobU8(t, from)
+		if c < 48 {
+			return auto
+		}
+		if c > 57 {
+			return auto
+		}
+		v = (v * int64(10)) + int64(c-48)
+		if v > int64(2147483648) {
+			return auto
+		}
+		from += 1
+	}
+	if neg == 1 {
+		v = int64(0) - v
+	}
+	if v > int64(2147483647) {
+		return auto
+	}
+	return v
+}
+
+func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, imgs *port.Cells, out *port.Cells) int32 {
+	// `nome.paint`'s box arena, six cells a box: the parent box, the
+	// kind, whether it is positioned, `z-index: auto`, the `z-index`,
+	// and whether it floats. THE KIND: an outer-inline box is
+	// `pa-inline` unless it floats (an inline float paints as the block
+	// §9.7 makes it); a box whose node shows an image is replaced,
+	// which is what gives Appendix E's step 6 its atomic branch; a box
+	// holding a TEXT node is `pa-text`, which is what makes a content
+	// step exist. AN ANONYMOUS BOX HAS NO STYLE TO ASK, so it is an
+	// in-flow block that makes no stacking context. `opacity` below one
+	// makes a stacking context too (D918). Answers how many boxes.
+	port.CellsDrop(out, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var auto int64 = int64(65536) * int64(65536)
+	var b int32 = 0
+	for b < n {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var kind int32 = paint.PaBlock()
+		var posed int32 = 0
+		var zauto int32 = 1
+		var z int32 = 0
+		var floats int32 = 0
+		if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
+			if usedtext.UtFloats(t, rows, nodes, el) == 0 {
+				kind = paint.PaInline()
+			}
+		}
+		if PfImageWidth(imgs, el) >= 0 {
+			if kind == paint.PaInline() {
+				kind = paint.PaInlineReplaced()
+			} else {
+				kind = paint.PaReplaced()
+			}
+		}
+		if el >= 0 {
+			if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText() {
+				kind = paint.PaText()
+			}
+			if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) >= 0 {
+				posed = 1
+			}
+			if usedtext.UtWord(t, rows, el, usedtext.UsFloat(), kwtable.KwtFloatSide()) >= 0 {
+				floats = 1
+			}
+			var zi int64 = PfZIndex(t, rows, el)
+			if zi != auto {
+				zauto = 0
+				z = int32(zi)
+			}
+			if usedlen.UlAlpha(lens, nodes, el) < 255 {
+				var bits int32 = paint.PaTrOpacity()
+				posed = paint.PaAsPositioned(posed, bits)
+				z = paint.PaAsZ(z, zauto, bits)
+				zauto = paint.PaAsZAuto(zauto, bits)
+			}
+		}
+		port.CellsPush(out, -1)
+		port.CellsPush(out, kind)
+		port.CellsPush(out, posed)
+		port.CellsPush(out, zauto)
+		port.CellsPush(out, z)
+		port.CellsPush(out, floats)
+		b += 1
+	}
+	// THE PARENTS, once every row exists: a box's children are a
+	// contiguous run of the kid arena, so each child is told its
+	// parent by the parent's own walk.
+	b = 0
+	for b < n {
+		var k int32 = 0
+		for k < boxtree.BxAt(boxes, b, boxtree.BfCount()) {
+			var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+			if kid >= 0 {
+				if kid < n {
+					port.CellsSet(out, kid*6, b)
+				}
+			}
+			k += 1
+		}
+		b += 1
+	}
+	return n
+}
+
+func PfObjectFit(t []byte, rows *port.Cells, el int32) int32 {
+	// `object-fit` as `nome.objectfit`'s code; anything unrecognised
+	// is `fill`, the initial value.
+	var w int32 = usedtext.UtWord(t, rows, el, usedtext.UsObjectFit(), kwtable.KwtObjectFit())
+	if w == 0 {
+		return objectfit.OfContain()
+	}
+	if w == 1 {
+		return objectfit.OfCover()
+	}
+	if w == 2 {
+		return objectfit.OfNone()
+	}
+	if w == 3 {
+		return objectfit.OfScaleDown()
+	}
+	return objectfit.OfFill()
+}
+
+func PfImages(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, imgs *port.Cells, item *port.Cells, words *port.Cells, group *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, pos *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
+	// `nome.dlbuild`'s image arena, `im-stride` cells a box: a
+	// replaced element's picture -- its id, its natural size in
+	// LayoutUnits twice (the ratio IS the natural size for a raster),
+	// `object-fit` and `object-position`'s two axes -- or -1 for a
+	// box with none. THE ID IS THE ORDINAL AMONG THE BOXES WHOSE NODE
+	// SHOWS AN IMAGE, in box order, which is the order the host embeds
+	// bytes in; A HIDDEN IMAGE KEEPS ITS ID and draws nothing (D889),
+	// or every later image would name the wrong stream. Answers how
+	// many boxes it wrote.
+	port.CellsDrop(out, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var next int32 = 0
+	var b int32 = 0
+	for b < n {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var w int32 = PfImageWidth(imgs, el)
+		var ok int32 = 0
+		if w >= 0 {
+			if PfHidden(t, rows, nodes, el) == 1 {
+				next += 1
+			} else {
+				ok = 1
+			}
+		}
+		if ok == 0 {
+			var c int32 = 1
+			port.CellsPush(out, -1)
+			for c < dlbuild.ImStride() {
+				port.CellsPush(out, 0)
+				c += 1
+			}
+		} else {
+			var nw int32 = lu.LuFromPx(w)
+			var nh int32 = lu.LuFromPx(PfImageHeight(imgs, el))
+			usedlen.UlBgPositionOf(t, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, usedtext.UsObjectPosition(), 0, pos)
+			port.CellsPush(out, next)
+			next += 1
+			port.CellsPush(out, nw)
+			port.CellsPush(out, nh)
+			port.CellsPush(out, nw)
+			port.CellsPush(out, nh)
+			port.CellsPush(out, PfObjectFit(t, rows, el))
+			var c int32 = 0
+			for c < 6 {
+				port.CellsPush(out, port.CellsAt(pos, c))
+				c += 1
+			}
+		}
+		b += 1
+	}
+	return n
+}
+
+func PfLattices(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, bgx *port.Cells, bgl *port.Cells, item *port.Cells, words *port.Cells, group *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, szout *port.Cells, pos *port.Cells, under *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
+	// `nome.dlbuild`'s background-image arena, `bi-stride` cells a
+	// row: the SPECIFIED values each layer's item says (D925) -- the
+	// natural size, two sizing kinds and values, two repetitions, two
+	// position triples, `background-origin`'s and `background-clip`'s
+	// boxes -- and the row of the next layer down plus one, nought
+	// ending the chain. A box's TOP layer is its own row; THE LAYERS
+	// UNDER IT (D930) follow every box's row, `n` on, in the order
+	// their boxes come. A layer's id is its ordinal among every
+	// layer, top first, in box order -- the order the host embeds
+	// their bytes in. `under` is scratch. Answers how many boxes.
+	port.CellsDrop(out, 0)
+	port.CellsDrop(under, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var next int32 = 0
+	var b int32 = 0
+	for b < n {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var cnt int32 = PfLayerCount(bgx, el)
+		if cnt == 0 {
+			var c int32 = 1
+			port.CellsPush(out, -1)
+			for c < dlbuild.BiStride() {
+				port.CellsPush(out, 0)
+				c += 1
+			}
+		} else {
+			var start int32 = port.CellsAt(bgx, el*2)
+			var j int32 = 0
+			for j < cnt {
+				var at int32 = (start + j) * 3
+				var k int32 = port.CellsAt(bgl, at)
+				var nw int32 = lu.LuFromPx(port.CellsAt(bgl, at+1))
+				var nh int32 = lu.LuFromPx(port.CellsAt(bgl, at+2))
+				var kx int32 = usedlen.UlBgSizeHalf(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 0, szout)
+				var vx int32 = port.CellsAt(szout, 0)
+				var ky int32 = usedlen.UlBgSizeHalf(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 1, szout)
+				var vy int32 = port.CellsAt(szout, 0)
+				var rx int32 = usedtext.UtBgRepeatHalf(t, rows, item, el, k, 0)
+				var ry int32 = usedtext.UtBgRepeatHalf(t, rows, item, el, k, 1)
+				var u int32 = port.CellsLen(under) / dlbuild.BiStride()
+				var link int32 = 0
+				usedlen.UlBgPositionOf(t, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, usedtext.UsBackgroundPosition(), k, pos)
+				if (j + 1) < cnt {
+					link = (n + u) + 1
+					if j > 0 {
+						link += 1
+					}
+				}
+				port.CellsPush(under, next)
+				next += 1
+				port.CellsPush(under, nw)
+				port.CellsPush(under, nh)
+				port.CellsPush(under, nw)
+				port.CellsPush(under, nh)
+				port.CellsPush(under, kx)
+				port.CellsPush(under, vx)
+				port.CellsPush(under, ky)
+				port.CellsPush(under, vy)
+				port.CellsPush(under, rx)
+				port.CellsPush(under, ry)
+				var c int32 = 0
+				for c < 6 {
+					port.CellsPush(under, port.CellsAt(pos, c))
+					c += 1
+				}
+				port.CellsPush(under, usedtext.UtBoxCode(t, rows, item, el, usedtext.UsBackgroundOrigin(), k, clip.CpPadding()))
+				port.CellsPush(under, usedtext.UtBoxCode(t, rows, item, el, usedtext.UsBackgroundClip(), k, clip.CpBorder()))
+				port.CellsPush(under, link)
+				// THE TOP LAYER MOVES TO THE BOX'S OWN ROW.
+				if j == 0 {
+					var from int32 = u * dlbuild.BiStride()
+					var c2 int32 = 0
+					for c2 < dlbuild.BiStride() {
+						port.CellsPush(out, port.CellsAt(under, from+c2))
+						c2 += 1
+					}
+					port.CellsDrop(under, from)
+				}
+				j += 1
+			}
+		}
+		b += 1
+	}
+	var c3 int32 = 0
+	for c3 < port.CellsLen(under) {
+		port.CellsPush(out, port.CellsAt(under, c3))
+		c3 += 1
 	}
 	return n
 }

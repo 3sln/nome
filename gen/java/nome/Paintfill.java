@@ -224,4 +224,333 @@ public final class Paintfill {
         }
         return n;
     }
+    public static int pfImageWidth(nome.Port.Cells imgs, int el) {
+        // The natural width of the image node `el` shows, or -1.
+        if (el < 0) {
+            return -1;
+        }
+        if (((el * 2) + 1) >= nome.Port.cellsLen(imgs)) {
+            return -1;
+        }
+        return nome.Port.cellsAt(imgs, el * 2);
+    }
+    public static int pfImageHeight(nome.Port.Cells imgs, int el) {
+        if (pfImageWidth(imgs, el) < 0) {
+            return -1;
+        }
+        return nome.Port.cellsAt(imgs, (el * 2) + 1);
+    }
+    public static int pfLayerCount(nome.Port.Cells bgx, int el) {
+        // How many `background-image` layers of `el` have a picture.
+        if (el < 0) {
+            return 0;
+        }
+        if (((el * 2) + 1) >= nome.Port.cellsLen(bgx)) {
+            return 0;
+        }
+        return nome.Port.cellsAt(bgx, (el * 2) + 1);
+    }
+    public static long pfZIndex(byte[] t, nome.Port.Cells rows, int el) {
+        // `z-index` as an integer, or 2^32 for `auto`. `auto` is the
+        // initial value and an integer the only other thing it can be,
+        // so anything that does not read as one -- including a value
+        // outside 32 bits -- is `auto`. An integer is an optional sign and
+        // ASCII digits, CSS's `<integer>` token: every host had used its
+        // own language's integer parser, and Java's accepts any Unicode
+        // decimal digit (`Integer.parseInt` reads U+0663 as 3) where the
+        // other three refuse it.
+        long auto = ((long) 65536) * ((long) 65536);
+        int i = Usedtext.utAt(rows, el, Usedtext.usZIndex());
+        if (i < 0) {
+            return auto;
+        }
+        int from = nome.Port.cellsAt(rows, i);
+        int to = from + nome.Port.cellsAt(rows, i + 1);
+        int neg = 0;
+        long v = (long) 0;
+        while ((from < to) && (Kwtable.kwSpace(nome.Port.blobU8(t, from)) == 1)) {
+            from += 1;
+        }
+        while ((from < to) && (Kwtable.kwSpace(nome.Port.blobU8(t, to - 1)) == 1)) {
+            to -= 1;
+        }
+        if (from >= to) {
+            return auto;
+        }
+        if (nome.Port.blobU8(t, from) == 45) {
+            neg = 1;
+            from += 1;
+        } else if (nome.Port.blobU8(t, from) == 43) {
+            from += 1;
+        }
+        if (from >= to) {
+            return auto;
+        }
+        while (from < to) {
+            int c = nome.Port.blobU8(t, from);
+            if (c < 48) {
+                return auto;
+            }
+            if (c > 57) {
+                return auto;
+            }
+            v = (v * ((long) 10)) + ((long) (c - 48));
+            if (v > ((long) 2147483648L)) {
+                return auto;
+            }
+            from += 1;
+        }
+        if (neg == 1) {
+            v = ((long) 0) - v;
+        }
+        if (v > ((long) 2147483647)) {
+            return auto;
+        }
+        return v;
+    }
+    public static int pfPaintBoxes(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells out) {
+        // `nome.paint`'s box arena, six cells a box: the parent box, the
+        // kind, whether it is positioned, `z-index: auto`, the `z-index`,
+        // and whether it floats. THE KIND: an outer-inline box is
+        // `pa-inline` unless it floats (an inline float paints as the block
+        // §9.7 makes it); a box whose node shows an image is replaced,
+        // which is what gives Appendix E's step 6 its atomic branch; a box
+        // holding a TEXT node is `pa-text`, which is what makes a content
+        // step exist. AN ANONYMOUS BOX HAS NO STYLE TO ASK, so it is an
+        // in-flow block that makes no stacking context. `opacity` below one
+        // makes a stacking context too (D918). Answers how many boxes.
+        nome.Port.cellsDrop(out, 0);
+        int n = Boxtree.bxCount(boxes);
+        long auto = ((long) 65536) * ((long) 65536);
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int kind = Paint.paBlock();
+            int posed = 0;
+            int zauto = 1;
+            int z = 0;
+            int floats = 0;
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) {
+                if (Usedtext.utFloats(t, rows, nodes, el) == 0) {
+                    kind = Paint.paInline();
+                }
+            }
+            if (pfImageWidth(imgs, el) >= 0) {
+                if (kind == Paint.paInline()) {
+                    kind = Paint.paInlineReplaced();
+                } else {
+                    kind = Paint.paReplaced();
+                }
+            }
+            if (el >= 0) {
+                if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText()) {
+                    kind = Paint.paText();
+                }
+                if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) >= 0) {
+                    posed = 1;
+                }
+                if (Usedtext.utWord(t, rows, el, Usedtext.usFloat(), Kwtable.kwtFloatSide()) >= 0) {
+                    floats = 1;
+                }
+                long zi = pfZIndex(t, rows, el);
+                if (zi != auto) {
+                    zauto = 0;
+                    z = (int) zi;
+                }
+                if (Usedlen.ulAlpha(lens, nodes, el) < 255) {
+                    int bits = Paint.paTrOpacity();
+                    posed = Paint.paAsPositioned(posed, bits);
+                    z = Paint.paAsZ(z, zauto, bits);
+                    zauto = Paint.paAsZAuto(zauto, bits);
+                }
+            }
+            nome.Port.cellsPush(out, -1);
+            nome.Port.cellsPush(out, kind);
+            nome.Port.cellsPush(out, posed);
+            nome.Port.cellsPush(out, zauto);
+            nome.Port.cellsPush(out, z);
+            nome.Port.cellsPush(out, floats);
+            b += 1;
+        }
+        // THE PARENTS, once every row exists: a box's children are a
+        // contiguous run of the kid arena, so each child is told its
+        // parent by the parent's own walk.
+        b = 0;
+        while (b < n) {
+            int k = 0;
+            while (k < Boxtree.bxAt(boxes, b, Boxtree.bfCount())) {
+                int kid = Boxtree.bxKid(boxes, kids, b, k);
+                if (kid >= 0) {
+                    if (kid < n) {
+                        nome.Port.cellsSet(out, kid * 6, b);
+                    }
+                }
+                k += 1;
+            }
+            b += 1;
+        }
+        return n;
+    }
+    public static int pfObjectFit(byte[] t, nome.Port.Cells rows, int el) {
+        // `object-fit` as `nome.objectfit`'s code; anything unrecognised
+        // is `fill`, the initial value.
+        int w = Usedtext.utWord(t, rows, el, Usedtext.usObjectFit(), Kwtable.kwtObjectFit());
+        if (w == 0) {
+            return Objectfit.ofContain();
+        }
+        if (w == 1) {
+            return Objectfit.ofCover();
+        }
+        if (w == 2) {
+            return Objectfit.ofNone();
+        }
+        if (w == 3) {
+            return Objectfit.ofScaleDown();
+        }
+        return Objectfit.ofFill();
+    }
+    public static int pfImages(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells imgs, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells pos, int root, int vw, int vh, nome.Port.Cells out) {
+        // `nome.dlbuild`'s image arena, `im-stride` cells a box: a
+        // replaced element's picture -- its id, its natural size in
+        // LayoutUnits twice (the ratio IS the natural size for a raster),
+        // `object-fit` and `object-position`'s two axes -- or -1 for a
+        // box with none. THE ID IS THE ORDINAL AMONG THE BOXES WHOSE NODE
+        // SHOWS AN IMAGE, in box order, which is the order the host embeds
+        // bytes in; A HIDDEN IMAGE KEEPS ITS ID and draws nothing (D889),
+        // or every later image would name the wrong stream. Answers how
+        // many boxes it wrote.
+        nome.Port.cellsDrop(out, 0);
+        int n = Boxtree.bxCount(boxes);
+        int next = 0;
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int w = pfImageWidth(imgs, el);
+            int ok = 0;
+            if (w >= 0) {
+                if (pfHidden(t, rows, nodes, el) == 1) {
+                    next += 1;
+                } else {
+                    ok = 1;
+                }
+            }
+            if (ok == 0) {
+                int c = 1;
+                nome.Port.cellsPush(out, -1);
+                while (c < Dlbuild.imStride()) {
+                    nome.Port.cellsPush(out, 0);
+                    c += 1;
+                }
+            } else {
+                int nw = Lu.luFromPx(w);
+                int nh = Lu.luFromPx(pfImageHeight(imgs, el));
+                Usedlen.ulBgPositionOf(t, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, Usedtext.usObjectPosition(), 0, pos);
+                nome.Port.cellsPush(out, next);
+                next += 1;
+                nome.Port.cellsPush(out, nw);
+                nome.Port.cellsPush(out, nh);
+                nome.Port.cellsPush(out, nw);
+                nome.Port.cellsPush(out, nh);
+                nome.Port.cellsPush(out, pfObjectFit(t, rows, el));
+                int c = 0;
+                while (c < 6) {
+                    nome.Port.cellsPush(out, nome.Port.cellsAt(pos, c));
+                    c += 1;
+                }
+            }
+            b += 1;
+        }
+        return n;
+    }
+    public static int pfLattices(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells szout, nome.Port.Cells pos, nome.Port.Cells under, int root, int vw, int vh, nome.Port.Cells out) {
+        // `nome.dlbuild`'s background-image arena, `bi-stride` cells a
+        // row: the SPECIFIED values each layer's item says (D925) -- the
+        // natural size, two sizing kinds and values, two repetitions, two
+        // position triples, `background-origin`'s and `background-clip`'s
+        // boxes -- and the row of the next layer down plus one, nought
+        // ending the chain. A box's TOP layer is its own row; THE LAYERS
+        // UNDER IT (D930) follow every box's row, `n` on, in the order
+        // their boxes come. A layer's id is its ordinal among every
+        // layer, top first, in box order -- the order the host embeds
+        // their bytes in. `under` is scratch. Answers how many boxes.
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsDrop(under, 0);
+        int n = Boxtree.bxCount(boxes);
+        int next = 0;
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int cnt = pfLayerCount(bgx, el);
+            if (cnt == 0) {
+                int c = 1;
+                nome.Port.cellsPush(out, -1);
+                while (c < Dlbuild.biStride()) {
+                    nome.Port.cellsPush(out, 0);
+                    c += 1;
+                }
+            } else {
+                int start = nome.Port.cellsAt(bgx, el * 2);
+                int j = 0;
+                while (j < cnt) {
+                    int at = (start + j) * 3;
+                    int k = nome.Port.cellsAt(bgl, at);
+                    int nw = Lu.luFromPx(nome.Port.cellsAt(bgl, at + 1));
+                    int nh = Lu.luFromPx(nome.Port.cellsAt(bgl, at + 2));
+                    int kx = Usedlen.ulBgSizeHalf(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 0, szout);
+                    int vx = nome.Port.cellsAt(szout, 0);
+                    int ky = Usedlen.ulBgSizeHalf(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 1, szout);
+                    int vy = nome.Port.cellsAt(szout, 0);
+                    int rx = Usedtext.utBgRepeatHalf(t, rows, item, el, k, 0);
+                    int ry = Usedtext.utBgRepeatHalf(t, rows, item, el, k, 1);
+                    int u = nome.Port.cellsLen(under) / Dlbuild.biStride();
+                    int link = 0;
+                    Usedlen.ulBgPositionOf(t, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, Usedtext.usBackgroundPosition(), k, pos);
+                    if ((j + 1) < cnt) {
+                        link = (n + u) + 1;
+                        if (j > 0) {
+                            link += 1;
+                        }
+                    }
+                    nome.Port.cellsPush(under, next);
+                    next += 1;
+                    nome.Port.cellsPush(under, nw);
+                    nome.Port.cellsPush(under, nh);
+                    nome.Port.cellsPush(under, nw);
+                    nome.Port.cellsPush(under, nh);
+                    nome.Port.cellsPush(under, kx);
+                    nome.Port.cellsPush(under, vx);
+                    nome.Port.cellsPush(under, ky);
+                    nome.Port.cellsPush(under, vy);
+                    nome.Port.cellsPush(under, rx);
+                    nome.Port.cellsPush(under, ry);
+                    int c = 0;
+                    while (c < 6) {
+                        nome.Port.cellsPush(under, nome.Port.cellsAt(pos, c));
+                        c += 1;
+                    }
+                    nome.Port.cellsPush(under, Usedtext.utBoxCode(t, rows, item, el, Usedtext.usBackgroundOrigin(), k, Clip.cpPadding()));
+                    nome.Port.cellsPush(under, Usedtext.utBoxCode(t, rows, item, el, Usedtext.usBackgroundClip(), k, Clip.cpBorder()));
+                    nome.Port.cellsPush(under, link);
+                    // THE TOP LAYER MOVES TO THE BOX'S OWN ROW.
+                    if (j == 0) {
+                        int from = u * Dlbuild.biStride();
+                        int c2 = 0;
+                        while (c2 < Dlbuild.biStride()) {
+                            nome.Port.cellsPush(out, nome.Port.cellsAt(under, from + c2));
+                            c2 += 1;
+                        }
+                        nome.Port.cellsDrop(under, from);
+                    }
+                    j += 1;
+                }
+            }
+            b += 1;
+        }
+        int c3 = 0;
+        while (c3 < nome.Port.cellsLen(under)) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(under, c3));
+            c3 += 1;
+        }
+        return n;
+    }
 }

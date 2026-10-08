@@ -7,6 +7,7 @@ use crate::nome::clip::*;
 use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
 use crate::nome::dom::*;
+use crate::nome::paint::*;
 use crate::nome::paintfill::*;
 use crate::nome::radius::*;
 use crate::nome::usedtext::*;
@@ -66,6 +67,10 @@ pub(crate) fn fixture(mut nodes: &mut crate::port::Cells, mut rows: &mut crate::
     put(rows, 3, us_background_color(), 31, 7);
     put(rows, 3, us_background_clip(), 53, 11);
     put(rows, 3, us_border_top_left_radius(), 75, 4);
+    put(rows, 3, us_z_index(), 79, 5);
+    put(rows, 0, us_z_index(), 84, 2);
+    put(rows, 2, us_z_index(), 86, 11);
+    put(rows, 4, us_z_index(), 97, 4);
     let mut b: i32 = 0;
     while b < 4 {
         let mut el: i32 = 3;
@@ -93,7 +98,7 @@ pub(crate) fn fixture(mut nodes: &mut crate::port::Cells, mut rows: &mut crate::
 }
 #[test]
 fn test_hidden() {
-    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")[..];
+    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")[..];
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -107,7 +112,7 @@ fn test_hidden() {
 }
 #[test]
 fn test_colour() {
-    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")[..];
+    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")[..];
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -131,7 +136,7 @@ pub(crate) fn at4(out: &mut crate::port::Cells, r#box: i32, side: i32, c: i32) -
 }
 #[test]
 fn test_borders() {
-    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")[..];
+    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")[..];
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -162,7 +167,7 @@ fn test_borders() {
 }
 #[test]
 fn test_backgrounds() {
-    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")[..];
+    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")[..];
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -189,7 +194,7 @@ fn test_backgrounds() {
 }
 #[test]
 fn test_radii() {
-    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")[..];
+    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")[..];
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -208,4 +213,158 @@ fn test_radii() {
     crate::port::assert_eq(crate::port::cells_at(out, 3), 640, "and a circle's, both halves");
     crate::port::assert_eq(crate::port::cells_at(out, 5), 0, "its top-right is square");
     crate::port::assert_eq(crate::port::cells_at(out, 17), 0, "a hidden box's corners are square though it has a radius");
+}
+pub(crate) fn images(mut imgs: &mut crate::port::Cells, text_too: i32) -> i32 {
+    let mut el: i32 = 0;
+    while el < 5 {
+        if el == 3 {
+            crate::port::cells_push(imgs, 10);
+            crate::port::cells_push(imgs, 20);
+        } else if el == 0 {
+            crate::port::cells_push(imgs, 5);
+            crate::port::cells_push(imgs, 5);
+        } else if (el + text_too) == 5 {
+            crate::port::cells_push(imgs, 7);
+            crate::port::cells_push(imgs, 7);
+        } else {
+            crate::port::cells_push(imgs, -1);
+            crate::port::cells_push(imgs, -1);
+        }
+        el += 1;
+    }
+    return 0;
+}
+#[test]
+fn test_z_index() {
+    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")[..];
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let auto: i64 = (65536 as i64) * (65536 as i64);
+    fixture(nodes, rows, boxes);
+    crate::port::assert_that(pf_z_index(txt, rows, 3) == (-12 as i64), "a trimmed negative");
+    crate::port::assert_that(pf_z_index(txt, rows, 0) == (7 as i64), "a plus sign");
+    crate::port::assert_that(pf_z_index(txt, rows, 2) == auto, "past 32 bits is auto");
+    crate::port::assert_that(pf_z_index(txt, rows, 4) == auto, "auto is auto");
+    crate::port::assert_that(pf_z_index(txt, rows, 1) == auto, "and so is nothing");
+}
+#[test]
+fn test_paint_boxes() {
+    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")[..];
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let imgs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fixture(nodes, rows, boxes);
+    images(imgs, 0);
+    // The anonymous box 2 holds boxes 0 and 3.
+    crate::port::cells_set(boxes, (2 * box_stride()) + 4, 0);
+    crate::port::cells_set(boxes, (2 * box_stride()) + 5, 2);
+    crate::port::cells_push(kids, 0);
+    crate::port::cells_push(kids, 3);
+    crate::port::assert_eq(pf_paint_boxes(boxes, kids, nodes, txt, rows, lens, imgs, out), 4, "four boxes");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 2, "box 0's parent is the anonymous box");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), pa_replaced(), "and it shows a picture");
+    crate::port::assert_eq(crate::port::cells_at(out, 3), 0, "its z-index is not auto");
+    crate::port::assert_eq(crate::port::cells_at(out, 4), -12, "but -12");
+    crate::port::assert_eq(crate::port::cells_at(out, 6), -1, "box 1 has no parent");
+    crate::port::assert_eq(crate::port::cells_at(out, 10), 7, "and z-index 7");
+    crate::port::assert_eq(crate::port::cells_at(out, 13), pa_block(), "the anonymous box is a block");
+    crate::port::assert_eq(crate::port::cells_at(out, 15), 1, "whose z-index is auto");
+    crate::port::assert_eq(crate::port::cells_at(out, 18), 2, "box 3's parent is the anonymous box too");
+    crate::port::assert_eq(crate::port::cells_at(out, 19), pa_text(), "and it is text");
+}
+#[test]
+fn test_images() {
+    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")[..];
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let imgs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let item: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let group: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pos: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fixture(nodes, rows, boxes);
+    images(imgs, 1);
+    crate::port::assert_eq(pf_images(boxes, nodes, txt, rows, sizes, imgs, item, words, group, toks, prog, ops, stack, ctx, pos, 1024, 51200, 38400, out), 4, "four boxes");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "box 0's picture is image 0");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 640, "10px wide");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 1280, "and 20px high");
+    crate::port::assert_eq(crate::port::cells_at(out, 12), -1, "box 1's is hidden and draws nothing");
+    crate::port::assert_eq(crate::port::cells_at(out, 24), -1, "the anonymous box has none");
+    crate::port::assert_eq(crate::port::cells_at(out, 36), 2, "and box 3's is image 2: the hidden one kept its id");
+}
+#[test]
+fn test_lattices() {
+    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")[..];
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bgx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bgl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let item: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let group: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let szout: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pos: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let under: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fixture(nodes, rows, boxes);
+    // bgx: node 0 one layer at 0, nodes 1 and 2 none, node 3 three
+    // layers at 1, node 4 none; bgl: node 0's item 0 (5x5), then
+    // node 3's items 0 (10x20), 2 (5x5) and 3 (7x7). THREE, because
+    // only a chain of three has a middle link to get wrong.
+    crate::port::cells_push(bgx, 0);
+    crate::port::cells_push(bgx, 1);
+    crate::port::cells_push(bgx, 1);
+    crate::port::cells_push(bgx, 0);
+    crate::port::cells_push(bgx, 1);
+    crate::port::cells_push(bgx, 0);
+    crate::port::cells_push(bgx, 1);
+    crate::port::cells_push(bgx, 3);
+    crate::port::cells_push(bgx, 4);
+    crate::port::cells_push(bgx, 0);
+    crate::port::cells_push(bgl, 0);
+    crate::port::cells_push(bgl, 5);
+    crate::port::cells_push(bgl, 5);
+    crate::port::cells_push(bgl, 0);
+    crate::port::cells_push(bgl, 10);
+    crate::port::cells_push(bgl, 20);
+    crate::port::cells_push(bgl, 2);
+    crate::port::cells_push(bgl, 5);
+    crate::port::cells_push(bgl, 5);
+    crate::port::cells_push(bgl, 3);
+    crate::port::cells_push(bgl, 7);
+    crate::port::cells_push(bgl, 7);
+    crate::port::assert_eq(pf_lattices(boxes, txt, rows, sizes, bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, 1024, 51200, 38400, out), 4, "four boxes");
+    crate::port::assert_eq(crate::port::cells_len(out), 120, "four box rows and two layers under");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "box 0's top layer is layer id 0");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 640, "10px wide");
+    crate::port::assert_eq(crate::port::cells_at(out, 19), 5, "and links to row 4, plus one");
+    crate::port::assert_eq(crate::port::cells_at(out, 20), 3, "box 1's only layer is id 3");
+    crate::port::assert_eq(crate::port::cells_at(out, 39), 0, "and ends its chain");
+    crate::port::assert_eq(crate::port::cells_at(out, 40), -1, "the anonymous box has none");
+    crate::port::assert_eq(crate::port::cells_at(out, 80), 1, "row 4 is box 0's second layer, id 1");
+    crate::port::assert_eq(crate::port::cells_at(out, 81), 320, "5px wide");
+    crate::port::assert_eq(crate::port::cells_at(out, 99), 6, "and links to row 5, plus one");
+    crate::port::assert_eq(crate::port::cells_at(out, 100), 2, "row 5 is its third, id 2");
+    crate::port::assert_eq(crate::port::cells_at(out, 101), 448, "7px wide");
+    crate::port::assert_eq(crate::port::cells_at(out, 119), 0, "and the last of its chain");
 }

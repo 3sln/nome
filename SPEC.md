@@ -1544,6 +1544,7 @@ still never calls out (§6, D510):
 | `Bytes` | an owned, growable byte buffer that can be viewed as a `Blob` | generated text, the `style` attribute's base, substitution |
 | `Blobs` | a list of immutable blobs, read by shared borrow | sheets (D208), faces, image bytes |
 | A face table | `Blobs` of face bytes plus a row per face | the text pass and its face choice |
+| The image tables | three `Cells` the host fills from its resolve phase (D1048): `imgs`, each node's shown picture's natural width and height after its density (-1 for none), and `bgx`/`bgl`, each node's `background-image` layers that have a picture -- the list item, the natural width and height, top first | the paint arenas' replaced kind, the image arena and the lattices; which URL fetched which picture stays the host's (§5.3), and what a picture measures stays a codec's (§5.2) |
 
 **A callback port into the host (`StyleSource`) is not one of them.** It
 would hold a closure the core calls, which §6 forbids; it stays the fallback

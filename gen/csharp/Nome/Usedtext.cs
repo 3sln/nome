@@ -260,8 +260,14 @@ public static class Usedtext {
     public static int UsVisibility() {
         return 84;
     }
-    public static int UtSlotCount() {
+    public static int UsZIndex() {
         return 85;
+    }
+    public static int UsObjectFit() {
+        return 86;
+    }
+    public static int UtSlotCount() {
+        return 87;
     }
     public static int UtStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -522,7 +528,13 @@ public static class Usedtext {
         if (slot == UsBorderBottomLeftRadius()) {
             return Props.PropBorderBottomLeftRadius();
         }
-        return Props.PropVisibility();
+        if (slot == UsVisibility()) {
+            return Props.PropVisibility();
+        }
+        if (slot == UsZIndex()) {
+            return Props.PropZIndex();
+        }
+        return Props.PropObjectFit();
     }
     public static int UtAt(nome.Port.Cells rows, int el, int slot) {
         // Where node `el`'s answer for `slot` starts in the rows, or -1

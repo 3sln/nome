@@ -56,7 +56,9 @@
          [bg-size "cover" "contain" "auto"]
          [position-keyword "left" "center" "right" "top" "bottom"]
          [visual-box "border-box" "padding-box" "content-box"]
-         [visibility "hidden" "collapse"]]
+         [visibility "hidden" "collapse"]
+         [positioned "relative" "absolute" "fixed" "sticky"]
+         [object-fit "contain" "cover" "none" "scale-down"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -105,6 +107,12 @@
 ;; `visibility`'s two words that paint nothing (css-display-3 S4, D889):
 ;; `visible` is every other answer, the initial value included.
 (defn ^:pub ^I32 kwt-visibility [] (return 23))
+;; `position`'s four schemes that make a box positioned for the paint order
+;; (CSS 2.1 Appendix E), every word but `static`.
+(defn ^:pub ^I32 kwt-positioned [] (return 24))
+;; `object-fit` in `nome.objectfit`'s order from `of-contain` (1) on, so a
+;; word's code is its index plus one; `fill`, the initial value, is a miss.
+(defn ^:pub ^I32 kwt-object-fit [] (return 25))
 
 (defn ^:pub ^I32 kw-count [^I32 table]
   (comment "How many words a table has.")

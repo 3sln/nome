@@ -224,4 +224,333 @@ public static class Paintfill {
         }
         return n;
     }
+    public static int PfImageWidth(nome.Port.Cells imgs, int el) {
+        // The natural width of the image node `el` shows, or -1.
+        if (el < 0) {
+            return -1;
+        }
+        if (((el * 2) + 1) >= nome.Port.CellsLen(imgs)) {
+            return -1;
+        }
+        return nome.Port.CellsAt(imgs, el * 2);
+    }
+    public static int PfImageHeight(nome.Port.Cells imgs, int el) {
+        if (PfImageWidth(imgs, el) < 0) {
+            return -1;
+        }
+        return nome.Port.CellsAt(imgs, (el * 2) + 1);
+    }
+    public static int PfLayerCount(nome.Port.Cells bgx, int el) {
+        // How many `background-image` layers of `el` have a picture.
+        if (el < 0) {
+            return 0;
+        }
+        if (((el * 2) + 1) >= nome.Port.CellsLen(bgx)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(bgx, (el * 2) + 1);
+    }
+    public static long PfZIndex(byte[] t, nome.Port.Cells rows, int el) {
+        // `z-index` as an integer, or 2^32 for `auto`. `auto` is the
+        // initial value and an integer the only other thing it can be,
+        // so anything that does not read as one -- including a value
+        // outside 32 bits -- is `auto`. An integer is an optional sign and
+        // ASCII digits, CSS's `<integer>` token: every host had used its
+        // own language's integer parser, and Java's accepts any Unicode
+        // decimal digit (`Integer.parseInt` reads U+0663 as 3) where the
+        // other three refuse it.
+        long auto = ((long) 65536) * ((long) 65536);
+        int i = Usedtext.UtAt(rows, el, Usedtext.UsZIndex());
+        if (i < 0) {
+            return auto;
+        }
+        int from = nome.Port.CellsAt(rows, i);
+        int to = from + nome.Port.CellsAt(rows, i + 1);
+        int neg = 0;
+        long v = (long) 0;
+        while ((from < to) && (Kwtable.KwSpace(nome.Port.BlobU8(t, from)) == 1)) {
+            from += 1;
+        }
+        while ((from < to) && (Kwtable.KwSpace(nome.Port.BlobU8(t, to - 1)) == 1)) {
+            to -= 1;
+        }
+        if (from >= to) {
+            return auto;
+        }
+        if (nome.Port.BlobU8(t, from) == 45) {
+            neg = 1;
+            from += 1;
+        } else if (nome.Port.BlobU8(t, from) == 43) {
+            from += 1;
+        }
+        if (from >= to) {
+            return auto;
+        }
+        while (from < to) {
+            int c = nome.Port.BlobU8(t, from);
+            if (c < 48) {
+                return auto;
+            }
+            if (c > 57) {
+                return auto;
+            }
+            v = (v * ((long) 10)) + ((long) (c - 48));
+            if (v > ((long) 2147483648)) {
+                return auto;
+            }
+            from += 1;
+        }
+        if (neg == 1) {
+            v = ((long) 0) - v;
+        }
+        if (v > ((long) 2147483647)) {
+            return auto;
+        }
+        return v;
+    }
+    public static int PfPaintBoxes(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells @out) {
+        // `nome.paint`'s box arena, six cells a box: the parent box, the
+        // kind, whether it is positioned, `z-index: auto`, the `z-index`,
+        // and whether it floats. THE KIND: an outer-inline box is
+        // `pa-inline` unless it floats (an inline float paints as the block
+        // §9.7 makes it); a box whose node shows an image is replaced,
+        // which is what gives Appendix E's step 6 its atomic branch; a box
+        // holding a TEXT node is `pa-text`, which is what makes a content
+        // step exist. AN ANONYMOUS BOX HAS NO STYLE TO ASK, so it is an
+        // in-flow block that makes no stacking context. `opacity` below one
+        // makes a stacking context too (D918). Answers how many boxes.
+        nome.Port.CellsDrop(@out, 0);
+        int n = Boxtree.BxCount(boxes);
+        long auto = ((long) 65536) * ((long) 65536);
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int kind = Paint.PaBlock();
+            int posed = 0;
+            int zauto = 1;
+            int z = 0;
+            int floats = 0;
+            if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) {
+                if (Usedtext.UtFloats(t, rows, nodes, el) == 0) {
+                    kind = Paint.PaInline();
+                }
+            }
+            if (PfImageWidth(imgs, el) >= 0) {
+                if (kind == Paint.PaInline()) {
+                    kind = Paint.PaInlineReplaced();
+                } else {
+                    kind = Paint.PaReplaced();
+                }
+            }
+            if (el >= 0) {
+                if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkText()) {
+                    kind = Paint.PaText();
+                }
+                if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) >= 0) {
+                    posed = 1;
+                }
+                if (Usedtext.UtWord(t, rows, el, Usedtext.UsFloat(), Kwtable.KwtFloatSide()) >= 0) {
+                    floats = 1;
+                }
+                long zi = PfZIndex(t, rows, el);
+                if (zi != auto) {
+                    zauto = 0;
+                    z = (int) zi;
+                }
+                if (Usedlen.UlAlpha(lens, nodes, el) < 255) {
+                    int bits = Paint.PaTrOpacity();
+                    posed = Paint.PaAsPositioned(posed, bits);
+                    z = Paint.PaAsZ(z, zauto, bits);
+                    zauto = Paint.PaAsZAuto(zauto, bits);
+                }
+            }
+            nome.Port.CellsPush(@out, -1);
+            nome.Port.CellsPush(@out, kind);
+            nome.Port.CellsPush(@out, posed);
+            nome.Port.CellsPush(@out, zauto);
+            nome.Port.CellsPush(@out, z);
+            nome.Port.CellsPush(@out, floats);
+            b += 1;
+        }
+        // THE PARENTS, once every row exists: a box's children are a
+        // contiguous run of the kid arena, so each child is told its
+        // parent by the parent's own walk.
+        b = 0;
+        while (b < n) {
+            int k = 0;
+            while (k < Boxtree.BxAt(boxes, b, Boxtree.BfCount())) {
+                int kid = Boxtree.BxKid(boxes, kids, b, k);
+                if (kid >= 0) {
+                    if (kid < n) {
+                        nome.Port.CellsSet(@out, kid * 6, b);
+                    }
+                }
+                k += 1;
+            }
+            b += 1;
+        }
+        return n;
+    }
+    public static int PfObjectFit(byte[] t, nome.Port.Cells rows, int el) {
+        // `object-fit` as `nome.objectfit`'s code; anything unrecognised
+        // is `fill`, the initial value.
+        int w = Usedtext.UtWord(t, rows, el, Usedtext.UsObjectFit(), Kwtable.KwtObjectFit());
+        if (w == 0) {
+            return Objectfit.OfContain();
+        }
+        if (w == 1) {
+            return Objectfit.OfCover();
+        }
+        if (w == 2) {
+            return Objectfit.OfNone();
+        }
+        if (w == 3) {
+            return Objectfit.OfScaleDown();
+        }
+        return Objectfit.OfFill();
+    }
+    public static int PfImages(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells imgs, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells pos, int root, int vw, int vh, nome.Port.Cells @out) {
+        // `nome.dlbuild`'s image arena, `im-stride` cells a box: a
+        // replaced element's picture -- its id, its natural size in
+        // LayoutUnits twice (the ratio IS the natural size for a raster),
+        // `object-fit` and `object-position`'s two axes -- or -1 for a
+        // box with none. THE ID IS THE ORDINAL AMONG THE BOXES WHOSE NODE
+        // SHOWS AN IMAGE, in box order, which is the order the host embeds
+        // bytes in; A HIDDEN IMAGE KEEPS ITS ID and draws nothing (D889),
+        // or every later image would name the wrong stream. Answers how
+        // many boxes it wrote.
+        nome.Port.CellsDrop(@out, 0);
+        int n = Boxtree.BxCount(boxes);
+        int next = 0;
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int w = PfImageWidth(imgs, el);
+            int ok = 0;
+            if (w >= 0) {
+                if (PfHidden(t, rows, nodes, el) == 1) {
+                    next += 1;
+                } else {
+                    ok = 1;
+                }
+            }
+            if (ok == 0) {
+                int c = 1;
+                nome.Port.CellsPush(@out, -1);
+                while (c < Dlbuild.ImStride()) {
+                    nome.Port.CellsPush(@out, 0);
+                    c += 1;
+                }
+            } else {
+                int nw = Lu.LuFromPx(w);
+                int nh = Lu.LuFromPx(PfImageHeight(imgs, el));
+                Usedlen.UlBgPositionOf(t, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, Usedtext.UsObjectPosition(), 0, pos);
+                nome.Port.CellsPush(@out, next);
+                next += 1;
+                nome.Port.CellsPush(@out, nw);
+                nome.Port.CellsPush(@out, nh);
+                nome.Port.CellsPush(@out, nw);
+                nome.Port.CellsPush(@out, nh);
+                nome.Port.CellsPush(@out, PfObjectFit(t, rows, el));
+                int c = 0;
+                while (c < 6) {
+                    nome.Port.CellsPush(@out, nome.Port.CellsAt(pos, c));
+                    c += 1;
+                }
+            }
+            b += 1;
+        }
+        return n;
+    }
+    public static int PfLattices(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells szout, nome.Port.Cells pos, nome.Port.Cells under, int root, int vw, int vh, nome.Port.Cells @out) {
+        // `nome.dlbuild`'s background-image arena, `bi-stride` cells a
+        // row: the SPECIFIED values each layer's item says (D925) -- the
+        // natural size, two sizing kinds and values, two repetitions, two
+        // position triples, `background-origin`'s and `background-clip`'s
+        // boxes -- and the row of the next layer down plus one, nought
+        // ending the chain. A box's TOP layer is its own row; THE LAYERS
+        // UNDER IT (D930) follow every box's row, `n` on, in the order
+        // their boxes come. A layer's id is its ordinal among every
+        // layer, top first, in box order -- the order the host embeds
+        // their bytes in. `under` is scratch. Answers how many boxes.
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsDrop(under, 0);
+        int n = Boxtree.BxCount(boxes);
+        int next = 0;
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int cnt = PfLayerCount(bgx, el);
+            if (cnt == 0) {
+                int c = 1;
+                nome.Port.CellsPush(@out, -1);
+                while (c < Dlbuild.BiStride()) {
+                    nome.Port.CellsPush(@out, 0);
+                    c += 1;
+                }
+            } else {
+                int start = nome.Port.CellsAt(bgx, el * 2);
+                int j = 0;
+                while (j < cnt) {
+                    int at = (start + j) * 3;
+                    int k = nome.Port.CellsAt(bgl, at);
+                    int nw = Lu.LuFromPx(nome.Port.CellsAt(bgl, at + 1));
+                    int nh = Lu.LuFromPx(nome.Port.CellsAt(bgl, at + 2));
+                    int kx = Usedlen.UlBgSizeHalf(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 0, szout);
+                    int vx = nome.Port.CellsAt(szout, 0);
+                    int ky = Usedlen.UlBgSizeHalf(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 1, szout);
+                    int vy = nome.Port.CellsAt(szout, 0);
+                    int rx = Usedtext.UtBgRepeatHalf(t, rows, item, el, k, 0);
+                    int ry = Usedtext.UtBgRepeatHalf(t, rows, item, el, k, 1);
+                    int u = nome.Port.CellsLen(under) / Dlbuild.BiStride();
+                    int link = 0;
+                    Usedlen.UlBgPositionOf(t, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, Usedtext.UsBackgroundPosition(), k, pos);
+                    if ((j + 1) < cnt) {
+                        link = (n + u) + 1;
+                        if (j > 0) {
+                            link += 1;
+                        }
+                    }
+                    nome.Port.CellsPush(under, next);
+                    next += 1;
+                    nome.Port.CellsPush(under, nw);
+                    nome.Port.CellsPush(under, nh);
+                    nome.Port.CellsPush(under, nw);
+                    nome.Port.CellsPush(under, nh);
+                    nome.Port.CellsPush(under, kx);
+                    nome.Port.CellsPush(under, vx);
+                    nome.Port.CellsPush(under, ky);
+                    nome.Port.CellsPush(under, vy);
+                    nome.Port.CellsPush(under, rx);
+                    nome.Port.CellsPush(under, ry);
+                    int c = 0;
+                    while (c < 6) {
+                        nome.Port.CellsPush(under, nome.Port.CellsAt(pos, c));
+                        c += 1;
+                    }
+                    nome.Port.CellsPush(under, Usedtext.UtBoxCode(t, rows, item, el, Usedtext.UsBackgroundOrigin(), k, Clip.CpPadding()));
+                    nome.Port.CellsPush(under, Usedtext.UtBoxCode(t, rows, item, el, Usedtext.UsBackgroundClip(), k, Clip.CpBorder()));
+                    nome.Port.CellsPush(under, link);
+                    // THE TOP LAYER MOVES TO THE BOX'S OWN ROW.
+                    if (j == 0) {
+                        int from = u * Dlbuild.BiStride();
+                        int c2 = 0;
+                        while (c2 < Dlbuild.BiStride()) {
+                            nome.Port.CellsPush(@out, nome.Port.CellsAt(under, from + c2));
+                            c2 += 1;
+                        }
+                        nome.Port.CellsDrop(under, from);
+                    }
+                    j += 1;
+                }
+            }
+            b += 1;
+        }
+        int c3 = 0;
+        while (c3 < nome.Port.CellsLen(under)) {
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(under, c3));
+            c3 += 1;
+        }
+        return n;
+    }
 }

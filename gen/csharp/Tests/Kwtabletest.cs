@@ -42,6 +42,11 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("content-box"), 0, 11, Kwtable.KwtVisualBox()), 2, "and ends at content-box");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("hidden"), 0, 6, Kwtable.KwtVisibility()), 0, "visibility starts at hidden");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("collapse"), 0, 8, Kwtable.KwtVisibility()), 1, "and ends at collapse");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("relative"), 0, 8, Kwtable.KwtPositioned()), 0, "positioned starts at relative");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("sticky"), 0, 6, Kwtable.KwtPositioned()), 3, "and ends at sticky");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("contain"), 0, 7, Kwtable.KwtObjectFit()), 0, "object-fit starts at contain");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("none"), 0, 4, Kwtable.KwtObjectFit()), 2, "and has none third");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("scale-down"), 0, 10, Kwtable.KwtObjectFit()), 3, "and ends at scale-down");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

@@ -1522,3 +1522,11 @@ func PropBorderBottomLeftRadius() int32 {
 func PropVisibility() int32 {
 	return 494
 }
+
+func PropZIndex() int32 {
+	return 506
+}
+
+func PropObjectFit() int32 {
+	return 314
+}

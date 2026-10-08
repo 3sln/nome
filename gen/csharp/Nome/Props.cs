@@ -1424,4 +1424,10 @@ public static class Props {
     public static int PropVisibility() {
         return 494;
     }
+    public static int PropZIndex() {
+        return 506;
+    }
+    public static int PropObjectFit() {
+        return 314;
+    }
 }

@@ -70,7 +70,8 @@
                                 prop-border-top-right-radius
                                 prop-border-bottom-right-radius
                                 prop-border-bottom-left-radius
-                                prop-visibility]]
+                                prop-visibility prop-z-index
+                                prop-object-fit]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
@@ -231,8 +232,10 @@
 ;; THE PAINT ARENA BUILDERS (HK.2): `nome.paintfill` asks every box whether
 ;; it paints at all.
 (defn ^:pub ^I32 us-visibility [] (return 84))
+(defn ^:pub ^I32 us-z-index [] (return 85))
+(defn ^:pub ^I32 us-object-fit [] (return 86))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 85))
+(defn ^:pub ^I32 ut-slot-count [] (return 87))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, its length, and the")
@@ -333,7 +336,9 @@
     (return (prop-border-bottom-right-radius)))
   (if (== slot (us-border-bottom-left-radius))
     (return (prop-border-bottom-left-radius)))
-  (return (prop-visibility)))
+  (if (== slot (us-visibility)) (return (prop-visibility)))
+  (if (== slot (us-z-index)) (return (prop-z-index)))
+  (return (prop-object-fit)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
   (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")

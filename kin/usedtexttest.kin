@@ -41,6 +41,7 @@
                                    us-border-top-right-radius
                                    us-border-bottom-right-radius
                                    us-border-bottom-left-radius us-visibility
+                                   us-z-index us-object-fit
                                    ut-bg-repeat-half ut-box-code
                                    ut-box-code-last]]
             [nome.props :refer [prop-direction prop-unicode-bidi prop-top
@@ -63,7 +64,8 @@
                                 prop-border-top-left-radius
                                 prop-border-top-right-radius
                                 prop-border-bottom-right-radius
-                                prop-border-bottom-left-radius prop-visibility]]
+                                prop-border-bottom-left-radius prop-visibility
+                                prop-z-index prop-object-fit]]
             [nome.cssvalues :refer [ck-none ck-rgba ck-current]]
             [nome.clip :refer [cp-border cp-padding cp-content]]
             [nome.background :refer [bg-repeat bg-no-repeat bg-space
@@ -473,7 +475,9 @@
   (assert-eq (ut-slot-row (us-border-bottom-left-radius))
              (prop-border-bottom-left-radius) "border-bottom-left-radius")
   (assert-eq (ut-slot-row (us-visibility)) (prop-visibility) "visibility")
-  (assert-eq (ut-slot-count) 85 "and the table's last slot"))
+  (assert-eq (ut-slot-row (us-z-index)) (prop-z-index) "z-index")
+  (assert-eq (ut-slot-row (us-object-fit)) (prop-object-fit) "object-fit")
+  (assert-eq (ut-slot-count) 87 "and the table's last slot"))
 
 ;; THE LAYER-LIST TABLE (D1042), over `repeat-x, no-repeat space, round`:
 ;; repeat-x 0, no-repeat space 10, round 27. Layer 0 is `repeat-x` (the

@@ -2599,79 +2599,42 @@ public final class Document {
         return -1;
     }
 
-    public int paintBoxes(nome.Engine e, nome.Port.Cells out) {
-        int n = boxCount(e);
-        int[] parent = boxParents(e);
-        nome.Port.cellsDrop(out, 0);
-        for (int b = 0; b < n; b++) {
-            int el = boxAt(e, b, nome.Boxtree.bfEl());
-            int kind = nome.Paint.paBlock();
-            // AN INLINE FLOAT PAINTS AS THE BLOCK §9.7 MAKES IT (P3.13 inline
-            // floats S3): the box tree keeps it outer-inline only to anchor
-            // it, and `paInline` would paint its background in its
-            // paragraph's line boxes as well as at step 5, and its text in
-            // its parent's lines.
-            if (boxAt(e, b, nome.Boxtree.bfOuter()) == nome.Display.otInline()
-                    && !floats(el)) {
-                kind = nome.Paint.paInline();
-            }
-            // AND A REPLACED ELEMENT IS `paReplaced`, WHICH IS THE OTHER HALF OF
-            // WHAT MAKES A CONTENT STEP EXIST: Appendix E's step 6 has two
-            // branches and the kind chooses between them.
-            if (el >= 0 && imageOf(el)[2] == 1) {
-                kind = kind == nome.Paint.paInline()
-                    ? nome.Paint.paInlineReplaced() : nome.Paint.paReplaced();
-            }
-            // AND A TEXT BOX IS `paText`, WHICH IS WHAT MAKES A CONTENT STEP
-            // EXIST: Appendix E's step 6 emits `paContent` for each TEXT box in a
-            // block's line boxes. `bfEl` holds the NODE for a text box.
-            if (el >= 0 && nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind())
-                    == nome.Dom.nkText()) {
-                kind = nome.Paint.paText();
-            }
-            // AN ANONYMOUS BOX HAS NO STYLE TO ASK, so it is an in-flow block
-            // that makes no stacking context -- which is what it IS rather than
-            // a default: a box the document did not ask for was not positioned.
-            int posed = 0, zauto = 1, z = 0, floats = 0;
-            if (el >= 0) {
-                String pos = value(el, "position").trim();
-                if (pos.equals("relative") || pos.equals("absolute")
-                        || pos.equals("fixed") || pos.equals("sticky")) {
-                    posed = 1;
-                }
-                String f = value(el, "float").trim();
-                if (f.equals("left") || f.equals("right")) {
-                    floats = 1;
-                }
-                // `z-index: auto` IS THE INITIAL VALUE and an integer is the
-                // only other thing it can be, so anything that does not parse
-                // as one is `auto`.
-                String zi = value(el, "z-index").trim();
-                if (!zi.isEmpty() && !zi.equals("auto")) {
-                    try {
-                        z = Integer.parseInt(zi);
-                        zauto = 0;
-                    } catch (NumberFormatException ex) {
-                        // `auto`, which is what it already is.
-                    }
-                }
-                // AND `opacity` BELOW ONE MAKES A STACKING CONTEXT (D918).
-                used();
-                if (nome.Usedlen.ulAlpha(utLens, nodes, el) < 255) {
-                    int bits = nome.Paint.paTrOpacity();
-                    posed = nome.Paint.paAsPositioned(posed, bits);
-                    z = nome.Paint.paAsZ(z, zauto, bits);
-                    zauto = nome.Paint.paAsZAuto(zauto, bits);
-                }
-            }
-            nome.Port.cellsPush(out, parent[b]);
-            nome.Port.cellsPush(out, kind);
-            nome.Port.cellsPush(out, posed);
-            nome.Port.cellsPush(out, zauto);
-            nome.Port.cellsPush(out, z);
-            nome.Port.cellsPush(out, floats);
+    /** {@code nome.paintfill}'s {@code imgs} arena (SPEC 5.6): each node's
+     * {@code imageOf}, -1 and -1 for none. */
+    private nome.Port.Cells imageTable() {
+        nome.Port.Cells imgs = nome.Port.newCells();
+        for (int el = 0; el < nome.Dom.nodeCount(nodes); el++) {
+            int[] im = imageOf(el);
+            nome.Port.cellsPush(imgs, im[2] == 1 ? im[0] : -1);
+            nome.Port.cellsPush(imgs, im[2] == 1 ? im[1] : -1);
         }
-        return n;
+        return imgs;
+    }
+
+    /** {@code nome.paintfill}'s {@code bgx} and {@code bgl} arenas (SPEC 5.6):
+     * each node's {@code bgLayers}, top first. */
+    private nome.Port.Cells[] layerTables() {
+        nome.Port.Cells bgx = nome.Port.newCells();
+        nome.Port.Cells bgl = nome.Port.newCells();
+        for (int el = 0; el < nome.Dom.nodeCount(nodes); el++) {
+            java.util.List<BgLayer> layers = bgLayers(el);
+            nome.Port.cellsPush(bgx, nome.Port.cellsLen(bgl) / 3);
+            nome.Port.cellsPush(bgx, layers.size());
+            for (BgLayer ly : layers) {
+                nome.Port.cellsPush(bgl, ly.layer);
+                nome.Port.cellsPush(bgl, ly.nw);
+                nome.Port.cellsPush(bgl, ly.nh);
+            }
+        }
+        return new nome.Port.Cells[] {bgx, bgl};
+    }
+
+    /** {@code nome.paint}'s box arena: {@code pfPaintBoxes} (HK.2). */
+    public int paintBoxes(nome.Engine e, nome.Port.Cells out) {
+        boxTree(e);
+        used();
+        return nome.Paintfill.pfPaintBoxes(boxes, boxKids, nodes, utText, utRows,
+            utLens, imageTable(), out);
     }
 
     /** Whether an element's box paints nothing (D889): {@code pfHidden}. */
@@ -2697,65 +2660,16 @@ public final class Document {
      */
     private static final long NO_COLOUR = 1L << 40;
 
-    /**
-     * `nome.dlbuild`'s image arena -- sixteen cells a box -- from the resolved
-     * images and the cascade. Answers how many boxes it wrote.
-     *
-     * A REPLACED ELEMENT'S CONTENT AND NOT A BACKGROUND IMAGE: `paBgImage` is a
-     * LATTICE, and whether a tape carries one command per tile or gains a tiling
-     * command of its own is a decision nothing has forced yet.
-     *
-     * THE ID IS ONE PER ELEMENT WITH AN IMAGE, IN BOX ORDER, and two elements
-     * given one file get two ids -- a stated boundary. A writer embeds one stream
-     * per id, so folding them is worth doing, and `sameImage` is the question to
-     * ask; the fold belongs with the writer, which has the stream table.
-     */
+    /** {@code nome.dlbuild}'s image arena: {@code pfImages} (HK.2). */
     public int images(nome.Engine e, nome.Port.Cells out) {
-        int n = boxCount(e);
-        int next = 0;
-        nome.Port.cellsDrop(out, 0);
-        for (int b = 0; b < n; b++) {
-            int el = boxAt(e, b, nome.Boxtree.bfEl());
-            int[] nat = el >= 0 ? imageOf(el) : new int[] {0, 0, 0};
-            // A HIDDEN IMAGE KEEPS ITS ID and draws nothing (D889).
-            if (nat[2] != 0 && hidden(el)) {
-                next++;
-                nat = new int[] {0, 0, 0};
-            }
-            if (nat[2] == 0) {
-                nome.Port.cellsPush(out, -1);
-                for (int c = 1; c < nome.Dlbuild.imStride(); c++) {
-                    nome.Port.cellsPush(out, 0);
-                }
-                continue;
-            }
-            int id = next;
-            next++;
-            // THE NATURAL SIZE IS IN CSS PIXELS AND THE ARENA IS IN LAYOUT UNITS.
-            int nwLu = nome.Lu.luFromPx(nat[0]);
-            int nhLu = nome.Lu.luFromPx(nat[1]);
-            int fit = objectFit(value(el, "object-fit"));
-            used();
-            nome.Port.Cells pos = nome.Port.newCells();
-            nome.Usedlen.ulBgPositionOf(utText, utRows, utSizes, nome.Port.newCells(),
-                nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), cfg.rootFontSize, cfg.viewportWidth,
-                cfg.viewportHeight, el, nome.Usedtext.usObjectPosition(), 0, pos);
-            nome.Port.cellsPush(out, id);
-            nome.Port.cellsPush(out, nwLu);
-            nome.Port.cellsPush(out, nhLu);
-            nome.Port.cellsPush(out, nwLu);
-            nome.Port.cellsPush(out, nhLu);
-            nome.Port.cellsPush(out, fit);
-            nome.Port.cellsPush(out, nome.Port.cellsAt(pos, 0));
-            nome.Port.cellsPush(out, nome.Port.cellsAt(pos, 1));
-            nome.Port.cellsPush(out, nome.Port.cellsAt(pos, 2));
-            nome.Port.cellsPush(out, nome.Port.cellsAt(pos, 3));
-            nome.Port.cellsPush(out, nome.Port.cellsAt(pos, 4));
-            nome.Port.cellsPush(out, nome.Port.cellsAt(pos, 5));
-        }
-        return n;
+        boxTree(e);
+        used();
+        return nome.Paintfill.pfImages(boxes, nodes, utText, utRows, utSizes,
+            imageTable(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), cfg.rootFontSize, cfg.viewportWidth,
+            cfg.viewportHeight, out);
     }
 
     /**
@@ -2874,104 +2788,20 @@ public final class Document {
         return im.bytes;
     }
 
-    /**
-     * One `object-fit` keyword as `nome.objectfit`'s code. ANYTHING UNRECOGNISED
-     * IS `fill`, the initial value.
-     */
-    private static int objectFit(String text) {
-        switch (text.trim()) {
-            case "contain": return nome.Objectfit.ofContain();
-            case "cover": return nome.Objectfit.ofCover();
-            case "none": return nome.Objectfit.ofNone();
-            case "scale-down": return nome.Objectfit.ofScaleDown();
-            default: return nome.Objectfit.ofFill();
-        }
-    }
 
-    /**
-     * `nome.dlbuild`'s background-image arena -- eleven cells a box -- by calling
-     * `bgLayer` once per box. Answers how many boxes it wrote.
-     *
-     * THE ARITHMETIC IS `bgLayer`'s AND THE CALL IS THIS ONE'S: it takes eighteen
-     * numbers out of the cascade, so a producer that took all of them would be
-     * asking the cascade through an arena.
-     *
-     * ONE LAYER AND NOT §2.1's LIST, which is a stated leaf.
-     */
+
+    /** {@code nome.dlbuild}'s background-image arena: {@code pfLattices}
+     * (HK.2). */
     public int lattices(nome.Engine e, nome.Port.Cells out) {
-        int n = boxCount(e);
-        int next = 0;
-        nome.Port.cellsDrop(out, 0);
-        // THE LAYERS UNDER EACH BOX'S TOP ONE (D930); see the Go host.
-        java.util.List<int[]> under = new java.util.ArrayList<>();
-        for (int b = 0; b < n; b++) {
-            int el = boxAt(e, b, nome.Boxtree.bfEl());
-            java.util.List<BgLayer> layers = el >= 0 ? bgLayers(el)
-                : new java.util.ArrayList<>();
-            if (layers.isEmpty()) {
-                nome.Port.cellsPush(out, -1);
-                for (int c = 1; c < nome.Dlbuild.biStride(); c++) {
-                    nome.Port.cellsPush(out, 0);
-                }
-                continue;
-            }
-            used();
-            nome.Port.Cells item = nome.Port.newCells();
-            nome.Port.Cells szToks = nome.Port.newCells();
-            nome.Port.Cells szProg = nome.Port.newCells();
-            nome.Port.Cells szOps = nome.Port.newCells();
-            nome.Port.Cells szStack = nome.Port.newCells();
-            nome.Port.Cells szCtx = nome.Port.newCells();
-            nome.Port.Cells szOut = nome.Port.newCells();
-            nome.Port.Cells posWords = nome.Port.newCells();
-            nome.Port.Cells posGroup = nome.Port.newCells();
-            nome.Port.Cells pos = nome.Port.newCells();
-            for (int j = 0; j < layers.size(); j++) {
-                BgLayer ly = layers.get(j);
-                int id = next;
-                next++;
-                int k = ly.layer;
-                int nwLu = nome.Lu.luFromPx(ly.nw);
-                int nhLu = nome.Lu.luFromPx(ly.nh);
-                int kx = nome.Usedlen.ulBgSizeHalf(utText, utRows, utSizes, item,
-                    szToks, szProg, szOps, szStack, szCtx, cfg.rootFontSize,
-                    cfg.viewportWidth, cfg.viewportHeight, el, k, 0, szOut);
-                int vx = nome.Port.cellsAt(szOut, 0);
-                int ky = nome.Usedlen.ulBgSizeHalf(utText, utRows, utSizes, item,
-                    szToks, szProg, szOps, szStack, szCtx, cfg.rootFontSize,
-                    cfg.viewportWidth, cfg.viewportHeight, el, k, 1, szOut);
-                int vy = nome.Port.cellsAt(szOut, 0);
-                int rx = nome.Usedtext.utBgRepeatHalf(utText, utRows, item, el, k, 0);
-                int ry = nome.Usedtext.utBgRepeatHalf(utText, utRows, item, el, k, 1);
-                nome.Usedlen.ulBgPositionOf(utText, utRows, utSizes, item, posWords,
-                    posGroup, szToks, szProg, szOps, szStack, szCtx, cfg.rootFontSize,
-                    cfg.viewportWidth, cfg.viewportHeight, el,
-                    nome.Usedtext.usBackgroundPosition(), k, pos);
-                int originCode = nome.Usedtext.utBoxCode(utText, utRows, item, el,
-                    nome.Usedtext.usBackgroundOrigin(), k, nome.Clip.cpPadding());
-                int clipCode = nome.Usedtext.utBoxCode(utText, utRows, item, el,
-                    nome.Usedtext.usBackgroundClip(), k, nome.Clip.cpBorder());
-                int link = 0;
-                if (j + 1 < layers.size()) {
-                    link = n + under.size() + 1;
-                    if (j > 0) link++;
-                }
-                int[] row = {id, nwLu, nhLu, nwLu, nhLu, kx, vx, ky,
-                    vy, rx, ry, nome.Port.cellsAt(pos, 0), nome.Port.cellsAt(pos, 1),
-                    nome.Port.cellsAt(pos, 2), nome.Port.cellsAt(pos, 3),
-                    nome.Port.cellsAt(pos, 4), nome.Port.cellsAt(pos, 5),
-                    originCode, clipCode, link};
-                if (j == 0) {
-                    for (int v : row) nome.Port.cellsPush(out, v);
-                } else {
-                    under.add(row);
-                }
-            }
-        }
-        for (int[] row : under) {
-            for (int v : row) nome.Port.cellsPush(out, v);
-        }
-        return n;
+        boxTree(e);
+        used();
+        nome.Port.Cells[] lt = layerTables();
+        return nome.Paintfill.pfLattices(boxes, utText, utRows, utSizes, lt[0], lt[1],
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), cfg.rootFontSize,
+            cfg.viewportWidth, cfg.viewportHeight, out);
     }
 
     /** {@code nome.dlbuild}'s radii arena: {@code pfRadii} (HK.2). */

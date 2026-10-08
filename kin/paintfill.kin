@@ -17,12 +17,19 @@
 ;; a builder that tokenizes a colour or a radius is handed the arenas the
 ;; tokenizer and `abs-length` write into, once per call and not per box.
 (ns nome.paintfill
-  (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop]]
-            [nome.boxtree :refer [bx-count bx-at bf-el]]
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop
+                               cells-set blob-u8]]
+            [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-outer
+                                  bf-count]]
             [nome.dom :refer [node-at nf-kind nf-parent nk-text nk-element]]
             [nome.usedtext :refer [ut-word ut-colour-word ut-border-style
-                                   ut-box-code-last us-visibility us-color
+                                   ut-box-code-last ut-box-code ut-at
+                                   ut-floats ut-bg-repeat-half us-position
+                                   us-float us-z-index us-object-fit
+                                   us-object-position us-background-position
+                                   us-background-origin
+                                   us-visibility us-color
                                    us-background-color us-border-top-color
                                    us-column-rule-color us-border-top-style
                                    us-column-rule-style us-background-clip
@@ -32,13 +39,22 @@
                                    us-border-bottom-left-radius]]
             [nome.usedlen :refer [ul-alpha ul-line-width ul-box-edge
                                   ul-padding ul-border-width
-                                  ul-column-rule-width ul-radius-half]]
-            [nome.kwtable :refer [kwt-visibility]]
+                                  ul-column-rule-width ul-radius-half
+                                  ul-bg-size-half ul-bg-position-of]]
+            [nome.kwtable :refer [kwt-visibility kwt-positioned kwt-float-side
+                                  kwt-object-fit kw-space]]
+            [nome.paint :refer [pa-block pa-inline pa-inline-replaced
+                                pa-replaced pa-text pa-tr-opacity
+                                pa-as-positioned pa-as-z pa-as-z-auto]]
+            [nome.display :refer [ot-inline]]
+            [nome.objectfit :refer [of-fill of-contain of-cover of-none
+                                    of-scale-down]]
+            [nome.lu :refer [lu-from-px]]
             [nome.cssvalues :refer [ck-current ck-rgba alpha-one]]
-            [nome.dlbuild :refer [bg-none]]
+            [nome.dlbuild :refer [bg-none im-stride bi-stride]]
             [nome.displaylist :refer [dl-srgb]]
             [nome.border :refer [bd-none]]
-            [nome.clip :refer [cp-border]]
+            [nome.clip :refer [cp-border cp-padding]]
             [kin.lang :refer [defn return let set while if do comment quot
                               + - * < > <= >= == != and or]]))
 
@@ -254,4 +270,321 @@
                           (set k (+ k 1)))))
                   (set corner (+ corner 1)))))
           (set b (+ b 1))))
+    (return n)))
+
+;; ---------------------------------------------------- the image tables
+;;
+;; TWO ARENAS THE HOST FILLS FROM ITS RESOLVE PHASE (SPEC §5.6), because
+;; which picture a URL fetched is the host's (§5.3) and what the picture
+;; measures is a codec's (§5.2):
+;;
+;;     imgs   two cells a node: the natural width and height of the image
+;;            the node SHOWS (`<img>`, `<object>`, `<input type=image>`),
+;;            in CSS pixels after its density, or -1 and -1 for none
+;;     bgx    two cells a node: where its `background-image` layers start
+;;            in `bgl` and how many have a picture
+;;     bgl    three cells a layer, TOP FIRST: which item of the comma list
+;;            it is, and its picture's natural width and height
+;;
+;; A node past the rows reads as having no image, the same rule the
+;; computed-text table keeps.
+
+(defn ^:pub ^I32 pf-image-width [^Cells imgs ^I32 el]
+  (comment "The natural width of the image node `el` shows, or -1.")
+  (if (< el 0)
+    (return -1))
+  (if (>= (+ (* el 2) 1) (cells-len imgs))
+    (return -1))
+  (return (cells-at imgs (* el 2))))
+
+(defn ^:pub ^I32 pf-image-height [^Cells imgs ^I32 el]
+  (if (< (pf-image-width imgs el) 0)
+    (return -1))
+  (return (cells-at imgs (+ (* el 2) 1))))
+
+(defn ^:pub ^I32 pf-layer-count [^Cells bgx ^I32 el]
+  (comment "How many `background-image` layers of `el` have a picture.")
+  (if (< el 0)
+    (return 0))
+  (if (>= (+ (* el 2) 1) (cells-len bgx))
+    (return 0))
+  (return (cells-at bgx (+ (* el 2) 1))))
+
+;; ------------------------------------------------------ the paint order
+
+(defn ^:pub ^I64 pf-z-index [^Blob t ^Cells rows ^I32 el]
+  (comment "`z-index` as an integer, or 2^32 for `auto`. `auto` is the")
+  (comment "initial value and an integer the only other thing it can be,")
+  (comment "so anything that does not read as one -- including a value")
+  (comment "outside 32 bits -- is `auto`. An integer is an optional sign and")
+  (comment "ASCII digits, CSS's `<integer>` token: every host had used its")
+  (comment "own language's integer parser, and Java's accepts any Unicode")
+  (comment "decimal digit (`Integer.parseInt` reads U+0663 as 3) where the")
+  (comment "other three refuse it.")
+  (let [^I64 auto (* (i64 65536) (i64 65536))
+        ^I32 i (ut-at rows el (us-z-index))]
+    (if (< i 0)
+      (return auto))
+    (let [^:mut ^I32 from (cells-at rows i)
+          ^:mut ^I32 to (+ from (cells-at rows (+ i 1)))
+          ^:mut ^I32 neg 0
+          ^:mut ^I64 v (i64 0)]
+      (while (and (< from to) (== (kw-space (blob-u8 t from)) 1))
+        (set from (+ from 1)))
+      (while (and (< from to) (== (kw-space (blob-u8 t (- to 1))) 1))
+        (set to (- to 1)))
+      (if (>= from to)
+        (return auto))
+      (if (== (blob-u8 t from) 45)
+        (do (set neg 1)
+            (set from (+ from 1)))
+        (if (== (blob-u8 t from) 43)
+          (set from (+ from 1))))
+      (if (>= from to)
+        (return auto))
+      (while (< from to)
+        (do (let [^I32 c (blob-u8 t from)]
+              (if (< c 48)
+                (return auto))
+              (if (> c 57)
+                (return auto))
+              (set v (+ (* v (i64 10)) (i64 (- c 48))))
+              (if (> v (i64 2147483648))
+                (return auto)))
+            (set from (+ from 1))))
+      (if (== neg 1)
+        (set v (- (i64 0) v)))
+      (if (> v (i64 2147483647))
+        (return auto))
+      (return v))))
+
+(defn ^:pub ^I32 pf-paint-boxes [^Cells boxes ^Cells kids ^Cells nodes
+                                 ^Blob t ^Cells rows ^Cells lens ^Cells imgs
+                                 ^:mut ^Cells out]
+  (comment "`nome.paint`'s box arena, six cells a box: the parent box, the")
+  (comment "kind, whether it is positioned, `z-index: auto`, the `z-index`,")
+  (comment "and whether it floats. THE KIND: an outer-inline box is")
+  (comment "`pa-inline` unless it floats (an inline float paints as the block")
+  (comment "§9.7 makes it); a box whose node shows an image is replaced,")
+  (comment "which is what gives Appendix E's step 6 its atomic branch; a box")
+  (comment "holding a TEXT node is `pa-text`, which is what makes a content")
+  (comment "step exist. AN ANONYMOUS BOX HAS NO STYLE TO ASK, so it is an")
+  (comment "in-flow block that makes no stacking context. `opacity` below one")
+  (comment "makes a stacking context too (D918). Answers how many boxes.")
+  (cells-drop out 0)
+  (let [^I32 n (bx-count boxes)
+        ^I64 auto (* (i64 65536) (i64 65536))
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 el (bx-at boxes b (bf-el))
+                ^:mut ^I32 kind (pa-block)
+                ^:mut ^I32 posed 0
+                ^:mut ^I32 zauto 1
+                ^:mut ^I32 z 0
+                ^:mut ^I32 floats 0]
+            (if (== (bx-at boxes b (bf-outer)) (ot-inline))
+              (if (== (ut-floats t rows nodes el) 0)
+                (set kind (pa-inline))))
+            (if (>= (pf-image-width imgs el) 0)
+              (if (== kind (pa-inline))
+                (set kind (pa-inline-replaced))
+                (set kind (pa-replaced))))
+            (if (>= el 0)
+              (do (if (== (node-at nodes el (nf-kind)) (nk-text))
+                    (set kind (pa-text)))
+                  (if (>= (ut-word t rows el (us-position) (kwt-positioned)) 0)
+                    (set posed 1))
+                  (if (>= (ut-word t rows el (us-float) (kwt-float-side)) 0)
+                    (set floats 1))
+                  (let [^I64 zi (pf-z-index t rows el)]
+                    (if (!= zi auto)
+                      (do (set zauto 0)
+                          (set z (i32 zi)))))
+                  (if (< (ul-alpha lens nodes el) 255)
+                    (let [^I32 bits (pa-tr-opacity)]
+                      (set posed (pa-as-positioned posed bits))
+                      (set z (pa-as-z z zauto bits))
+                      (set zauto (pa-as-z-auto zauto bits))))))
+            (cells-push out -1)
+            (cells-push out kind)
+            (cells-push out posed)
+            (cells-push out zauto)
+            (cells-push out z)
+            (cells-push out floats))
+          (set b (+ b 1))))
+    (comment "THE PARENTS, once every row exists: a box's children are a")
+    (comment "contiguous run of the kid arena, so each child is told its")
+    (comment "parent by the parent's own walk.")
+    (set b 0)
+    (while (< b n)
+      (do (let [^:mut ^I32 k 0]
+            (while (< k (bx-at boxes b (bf-count)))
+              (do (let [^I32 kid (bx-kid boxes kids b k)]
+                    (if (>= kid 0)
+                      (if (< kid n)
+                        (cells-set out (* kid 6) b))))
+                  (set k (+ k 1)))))
+          (set b (+ b 1))))
+    (return n)))
+
+;; ------------------------------------------------------------- pictures
+
+(defn ^:pub ^I32 pf-object-fit [^Blob t ^Cells rows ^I32 el]
+  (comment "`object-fit` as `nome.objectfit`'s code; anything unrecognised")
+  (comment "is `fill`, the initial value.")
+  (let [^I32 w (ut-word t rows el (us-object-fit) (kwt-object-fit))]
+    (if (== w 0) (return (of-contain)))
+    (if (== w 1) (return (of-cover)))
+    (if (== w 2) (return (of-none)))
+    (if (== w 3) (return (of-scale-down)))
+    (return (of-fill))))
+
+(defn ^:pub ^I32 pf-images [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
+                            ^Cells sizes ^Cells imgs ^:mut ^Cells item
+                            ^:mut ^Cells words ^:mut ^Cells group
+                            ^:mut ^Cells toks ^:mut ^Cells prog
+                            ^:mut ^Cells ops ^:mut ^Cells stack
+                            ^:mut ^Cells ctx ^:mut ^Cells pos ^I32 root
+                            ^I32 vw ^I32 vh ^:mut ^Cells out]
+  (comment "`nome.dlbuild`'s image arena, `im-stride` cells a box: a")
+  (comment "replaced element's picture -- its id, its natural size in")
+  (comment "LayoutUnits twice (the ratio IS the natural size for a raster),")
+  (comment "`object-fit` and `object-position`'s two axes -- or -1 for a")
+  (comment "box with none. THE ID IS THE ORDINAL AMONG THE BOXES WHOSE NODE")
+  (comment "SHOWS AN IMAGE, in box order, which is the order the host embeds")
+  (comment "bytes in; A HIDDEN IMAGE KEEPS ITS ID and draws nothing (D889),")
+  (comment "or every later image would name the wrong stream. Answers how")
+  (comment "many boxes it wrote.")
+  (cells-drop out 0)
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 next 0
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 el (bx-at boxes b (bf-el))
+                ^I32 w (pf-image-width imgs el)
+                ^:mut ^I32 ok 0]
+            (if (>= w 0)
+              (if (== (pf-hidden t rows nodes el) 1)
+                (set next (+ next 1))
+                (set ok 1)))
+            (if (== ok 0)
+              (let [^:mut ^I32 c 1]
+                (cells-push out -1)
+                (while (< c (im-stride))
+                  (do (cells-push out 0)
+                      (set c (+ c 1)))))
+              (let [^I32 nw (lu-from-px w)
+                    ^I32 nh (lu-from-px (pf-image-height imgs el))]
+                (ul-bg-position-of t rows sizes item words group toks prog ops
+                                   stack ctx root vw vh el
+                                   (us-object-position) 0 pos)
+                (cells-push out next)
+                (set next (+ next 1))
+                (cells-push out nw)
+                (cells-push out nh)
+                (cells-push out nw)
+                (cells-push out nh)
+                (cells-push out (pf-object-fit t rows el))
+                (let [^:mut ^I32 c 0]
+                  (while (< c 6)
+                    (do (cells-push out (cells-at pos c))
+                        (set c (+ c 1))))))))
+          (set b (+ b 1))))
+    (return n)))
+
+(defn ^:pub ^I32 pf-lattices [^Cells boxes ^Blob t ^Cells rows ^Cells sizes
+                              ^Cells bgx ^Cells bgl ^:mut ^Cells item
+                              ^:mut ^Cells words ^:mut ^Cells group
+                              ^:mut ^Cells toks ^:mut ^Cells prog
+                              ^:mut ^Cells ops ^:mut ^Cells stack
+                              ^:mut ^Cells ctx ^:mut ^Cells szout
+                              ^:mut ^Cells pos ^:mut ^Cells under ^I32 root
+                              ^I32 vw ^I32 vh ^:mut ^Cells out]
+  (comment "`nome.dlbuild`'s background-image arena, `bi-stride` cells a")
+  (comment "row: the SPECIFIED values each layer's item says (D925) -- the")
+  (comment "natural size, two sizing kinds and values, two repetitions, two")
+  (comment "position triples, `background-origin`'s and `background-clip`'s")
+  (comment "boxes -- and the row of the next layer down plus one, nought")
+  (comment "ending the chain. A box's TOP layer is its own row; THE LAYERS")
+  (comment "UNDER IT (D930) follow every box's row, `n` on, in the order")
+  (comment "their boxes come. A layer's id is its ordinal among every")
+  (comment "layer, top first, in box order -- the order the host embeds")
+  (comment "their bytes in. `under` is scratch. Answers how many boxes.")
+  (cells-drop out 0)
+  (cells-drop under 0)
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 next 0
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 el (bx-at boxes b (bf-el))
+                ^I32 cnt (pf-layer-count bgx el)]
+            (if (== cnt 0)
+              (let [^:mut ^I32 c 1]
+                (cells-push out -1)
+                (while (< c (bi-stride))
+                  (do (cells-push out 0)
+                      (set c (+ c 1)))))
+              (let [^I32 start (cells-at bgx (* el 2))
+                    ^:mut ^I32 j 0]
+                (while (< j cnt)
+                  (do (let [^I32 at (* (+ start j) 3)
+                            ^I32 k (cells-at bgl at)
+                            ^I32 nw (lu-from-px (cells-at bgl (+ at 1)))
+                            ^I32 nh (lu-from-px (cells-at bgl (+ at 2)))
+                            ^I32 kx (ul-bg-size-half t rows sizes item toks prog
+                                                     ops stack ctx root vw vh
+                                                     el k 0 szout)
+                            ^I32 vx (cells-at szout 0)
+                            ^I32 ky (ul-bg-size-half t rows sizes item toks prog
+                                                     ops stack ctx root vw vh
+                                                     el k 1 szout)
+                            ^I32 vy (cells-at szout 0)
+                            ^I32 rx (ut-bg-repeat-half t rows item el k 0)
+                            ^I32 ry (ut-bg-repeat-half t rows item el k 1)
+                            ^I32 u (quot (cells-len under) (bi-stride))
+                            ^:mut ^I32 link 0]
+                        (ul-bg-position-of t rows sizes item words group toks
+                                           prog ops stack ctx root vw vh el
+                                           (us-background-position) k pos)
+                        (if (< (+ j 1) cnt)
+                          (do (set link (+ (+ n u) 1))
+                              (if (> j 0)
+                                (set link (+ link 1)))))
+                        (cells-push under next)
+                        (set next (+ next 1))
+                        (cells-push under nw)
+                        (cells-push under nh)
+                        (cells-push under nw)
+                        (cells-push under nh)
+                        (cells-push under kx)
+                        (cells-push under vx)
+                        (cells-push under ky)
+                        (cells-push under vy)
+                        (cells-push under rx)
+                        (cells-push under ry)
+                        (let [^:mut ^I32 c 0]
+                          (while (< c 6)
+                            (do (cells-push under (cells-at pos c))
+                                (set c (+ c 1)))))
+                        (cells-push under (ut-box-code t rows item el
+                                                       (us-background-origin)
+                                                       k (cp-padding)))
+                        (cells-push under (ut-box-code t rows item el
+                                                       (us-background-clip)
+                                                       k (cp-border)))
+                        (cells-push under link)
+                        (comment "THE TOP LAYER MOVES TO THE BOX'S OWN ROW.")
+                        (if (== j 0)
+                          (let [^I32 from (* u (bi-stride))
+                                ^:mut ^I32 c2 0]
+                            (while (< c2 (bi-stride))
+                              (do (cells-push out (cells-at under (+ from c2)))
+                                  (set c2 (+ c2 1))))
+                            (cells-drop under from))))
+                      (set j (+ j 1)))))))
+          (set b (+ b 1))))
+    (let [^:mut ^I32 c3 0]
+      (while (< c3 (cells-len under))
+        (do (cells-push out (cells-at under c3))
+            (set c3 (+ c3 1)))))
     (return n)))

@@ -8,24 +8,26 @@
 ;; Every text is a span of one blob:
 ;;
 ;;     hidden COLLAPSE solid #336699 thick #00ff00 currentcolor red
-;;     padding-box transparent 10px
+;;     padding-box transparent 10px " -12 " +7 99999999999 auto
 ;;     0      6        14    19      26    31      38           50
-;;     53          64          75
+;;     53          64          75   79    84 86          97
 (ns nome.paintfilltest
-  (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.test :refer [deftest assert-eq new-cells text-blob]]
-            [nome.port :refer [cells-at cells-push cells-set]]
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
+            [nome.port :refer [cells-at cells-push cells-set cells-len]]
             [nome.usedtext :refer [ut-slot-count ut-stride us-visibility
                                    us-border-top-style us-border-right-style
                                    us-column-rule-style us-border-top-width
                                    us-border-top-color us-border-right-color
                                    us-column-rule-color us-color
                                    us-background-color us-background-clip
-                                   us-border-top-left-radius]]
+                                   us-border-top-left-radius us-z-index]]
             [nome.dom :refer [node-stride nk-element nk-text]]
             [nome.boxtree :refer [box-stride]]
             [nome.paintfill :refer [pf-hidden pf-colour pf-backgrounds
-                                    pf-borders pf-radii]]
+                                    pf-borders pf-radii pf-z-index
+                                    pf-paint-boxes pf-images pf-lattices]]
+            [nome.paint :refer [pa-block pa-replaced pa-text]]
             [nome.dlbuild :refer [bg-none]]
             [nome.displaylist :refer [dl-srgb]]
             [nome.border :refer [bd-none bd-solid]]
@@ -85,6 +87,10 @@
   (put rows 3 (us-background-color) 31 7)
   (put rows 3 (us-background-clip) 53 11)
   (put rows 3 (us-border-top-left-radius) 75 4)
+  (put rows 3 (us-z-index) 79 5)
+  (put rows 0 (us-z-index) 84 2)
+  (put rows 2 (us-z-index) 86 11)
+  (put rows 4 (us-z-index) 97 4)
   (let [^:mut ^I32 b 0]
     (while (< b 4)
       (do (let [^:mut ^I32 el 3
@@ -102,7 +108,7 @@
 
 (deftest test-hidden
   (let [^Blob txt (text-blob
-                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")
+                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
         ^Cells nodes (new-cells)
         ^Cells rows (new-cells)
         ^Cells boxes (new-cells)]
@@ -117,7 +123,7 @@
 
 (deftest test-colour
   (let [^Blob txt (text-blob
-                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")
+                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
         ^Cells nodes (new-cells)
         ^Cells rows (new-cells)
         ^Cells boxes (new-cells)
@@ -147,7 +153,7 @@
 
 (deftest test-borders
   (let [^Blob txt (text-blob
-                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")
+                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
         ^Cells nodes (new-cells)
         ^Cells rows (new-cells)
         ^Cells boxes (new-cells)
@@ -179,7 +185,7 @@
 
 (deftest test-backgrounds
   (let [^Blob txt (text-blob
-                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")
+                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
         ^Cells nodes (new-cells)
         ^Cells rows (new-cells)
         ^Cells boxes (new-cells)
@@ -208,7 +214,7 @@
 
 (deftest test-radii
   (let [^Blob txt (text-blob
-                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")
+                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
         ^Cells nodes (new-cells)
         ^Cells rows (new-cells)
         ^Cells boxes (new-cells)
@@ -229,3 +235,146 @@
     (assert-eq (cells-at out 5) 0 "its top-right is square")
     (assert-eq (cells-at out 17) 0
                "a hidden box's corners are square though it has a radius")))
+
+;; THE IMAGE TABLES, over the same five nodes: node 3 shows a 10x20 picture
+;; and node 0 (hidden) a 5x5 one; node 3's `background-image` has two
+;; layers with pictures (items 0 and 2) and node 0's one.
+(defn ^I32 images [^:mut ^Cells imgs ^I32 text-too]
+  (let [^:mut ^I32 el 0]
+    (while (< el 5)
+      (do (if (== el 3)
+            (do (cells-push imgs 10) (cells-push imgs 20))
+            (if (== el 0)
+              (do (cells-push imgs 5) (cells-push imgs 5))
+              (if (== (+ el text-too) 5)
+                (do (cells-push imgs 7) (cells-push imgs 7))
+                (do (cells-push imgs -1) (cells-push imgs -1)))))
+          (set el (+ el 1)))))
+  (return 0))
+
+(deftest test-z-index
+  (let [^Blob txt (text-blob
+                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
+        ^Cells nodes (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells boxes (new-cells)
+        ^I64 auto (* (i64 65536) (i64 65536))]
+    (fixture nodes rows boxes)
+    (assert-that (== (pf-z-index txt rows 3) (i64 -12)) "a trimmed negative")
+    (assert-that (== (pf-z-index txt rows 0) (i64 7)) "a plus sign")
+    (assert-that (== (pf-z-index txt rows 2) auto) "past 32 bits is auto")
+    (assert-that (== (pf-z-index txt rows 4) auto) "auto is auto")
+    (assert-that (== (pf-z-index txt rows 1) auto) "and so is nothing")))
+
+(deftest test-paint-boxes
+  (let [^Blob txt (text-blob
+                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
+        ^Cells nodes (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells boxes (new-cells)
+        ^Cells kids (new-cells)
+        ^Cells lens (new-cells)
+        ^Cells imgs (new-cells)
+        ^Cells out (new-cells)]
+    (fixture nodes rows boxes)
+    (images imgs 0)
+    (comment "The anonymous box 2 holds boxes 0 and 3.")
+    (cells-set boxes (+ (* 2 (box-stride)) 4) 0)
+    (cells-set boxes (+ (* 2 (box-stride)) 5) 2)
+    (cells-push kids 0)
+    (cells-push kids 3)
+    (assert-eq (pf-paint-boxes boxes kids nodes txt rows lens imgs out) 4
+               "four boxes")
+    (assert-eq (cells-at out 0) 2 "box 0's parent is the anonymous box")
+    (assert-eq (cells-at out 1) (pa-replaced) "and it shows a picture")
+    (assert-eq (cells-at out 3) 0 "its z-index is not auto")
+    (assert-eq (cells-at out 4) -12 "but -12")
+    (assert-eq (cells-at out 6) -1 "box 1 has no parent")
+    (assert-eq (cells-at out 10) 7 "and z-index 7")
+    (assert-eq (cells-at out 13) (pa-block) "the anonymous box is a block")
+    (assert-eq (cells-at out 15) 1 "whose z-index is auto")
+    (assert-eq (cells-at out 18) 2 "box 3's parent is the anonymous box too")
+    (assert-eq (cells-at out 19) (pa-text) "and it is text")))
+
+(deftest test-images
+  (let [^Blob txt (text-blob
+                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
+        ^Cells nodes (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells boxes (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells imgs (new-cells)
+        ^Cells item (new-cells)
+        ^Cells words (new-cells)
+        ^Cells group (new-cells)
+        ^Cells toks (new-cells)
+        ^Cells prog (new-cells)
+        ^Cells ops (new-cells)
+        ^Cells stack (new-cells)
+        ^Cells ctx (new-cells)
+        ^Cells pos (new-cells)
+        ^Cells out (new-cells)]
+    (fixture nodes rows boxes)
+    (images imgs 1)
+    (assert-eq (pf-images boxes nodes txt rows sizes imgs item words group toks
+                          prog ops stack ctx pos 1024 51200 38400 out) 4
+               "four boxes")
+    (assert-eq (cells-at out 0) 0 "box 0's picture is image 0")
+    (assert-eq (cells-at out 1) 640 "10px wide")
+    (assert-eq (cells-at out 2) 1280 "and 20px high")
+    (assert-eq (cells-at out 12) -1 "box 1's is hidden and draws nothing")
+    (assert-eq (cells-at out 24) -1 "the anonymous box has none")
+    (assert-eq (cells-at out 36) 2
+               "and box 3's is image 2: the hidden one kept its id")))
+
+(deftest test-lattices
+  (let [^Blob txt (text-blob
+                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
+        ^Cells nodes (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells boxes (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells bgx (new-cells)
+        ^Cells bgl (new-cells)
+        ^Cells item (new-cells)
+        ^Cells words (new-cells)
+        ^Cells group (new-cells)
+        ^Cells toks (new-cells)
+        ^Cells prog (new-cells)
+        ^Cells ops (new-cells)
+        ^Cells stack (new-cells)
+        ^Cells ctx (new-cells)
+        ^Cells szout (new-cells)
+        ^Cells pos (new-cells)
+        ^Cells under (new-cells)
+        ^Cells out (new-cells)]
+    (fixture nodes rows boxes)
+    (comment "bgx: node 0 one layer at 0, nodes 1 and 2 none, node 3 three")
+    (comment "layers at 1, node 4 none; bgl: node 0's item 0 (5x5), then")
+    (comment "node 3's items 0 (10x20), 2 (5x5) and 3 (7x7). THREE, because")
+    (comment "only a chain of three has a middle link to get wrong.")
+    (cells-push bgx 0) (cells-push bgx 1)
+    (cells-push bgx 1) (cells-push bgx 0)
+    (cells-push bgx 1) (cells-push bgx 0)
+    (cells-push bgx 1) (cells-push bgx 3)
+    (cells-push bgx 4) (cells-push bgx 0)
+    (cells-push bgl 0) (cells-push bgl 5) (cells-push bgl 5)
+    (cells-push bgl 0) (cells-push bgl 10) (cells-push bgl 20)
+    (cells-push bgl 2) (cells-push bgl 5) (cells-push bgl 5)
+    (cells-push bgl 3) (cells-push bgl 7) (cells-push bgl 7)
+    (assert-eq (pf-lattices boxes txt rows sizes bgx bgl item words group toks
+                            prog ops stack ctx szout pos under 1024 51200 38400
+                            out) 4 "four boxes")
+    (assert-eq (cells-len out) 120 "four box rows and two layers under")
+    (assert-eq (cells-at out 0) 0 "box 0's top layer is layer id 0")
+    (assert-eq (cells-at out 1) 640 "10px wide")
+    (assert-eq (cells-at out 19) 5 "and links to row 4, plus one")
+    (assert-eq (cells-at out 20) 3 "box 1's only layer is id 3")
+    (assert-eq (cells-at out 39) 0 "and ends its chain")
+    (assert-eq (cells-at out 40) -1 "the anonymous box has none")
+    (assert-eq (cells-at out 80) 1 "row 4 is box 0's second layer, id 1")
+    (assert-eq (cells-at out 81) 320 "5px wide")
+    (assert-eq (cells-at out 99) 6 "and links to row 5, plus one")
+    (assert-eq (cells-at out 100) 2 "row 5 is its third, id 2")
+    (assert-eq (cells-at out 101) 448 "7px wide")
+    (assert-eq (cells-at out 119) 0 "and the last of its chain")))

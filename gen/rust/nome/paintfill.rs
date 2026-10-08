@@ -5,10 +5,14 @@ use crate::nome::border::*;
 use crate::nome::boxtree::*;
 use crate::nome::clip::*;
 use crate::nome::cssvalues::*;
+use crate::nome::display::*;
 use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
 use crate::nome::dom::*;
 use crate::nome::kwtable::*;
+use crate::nome::lu::*;
+use crate::nome::objectfit::*;
+use crate::nome::paint::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
 
@@ -228,6 +232,335 @@ pub fn pf_radii(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
             corner += 1;
         }
         b += 1;
+    }
+    return n;
+}
+pub fn pf_image_width(imgs: &mut crate::port::Cells, el: i32) -> i32 {
+    // The natural width of the image node `el` shows, or -1.
+    if el < 0 {
+        return -1;
+    }
+    if ((el * 2) + 1) >= crate::port::cells_len(imgs) {
+        return -1;
+    }
+    return crate::port::cells_at(imgs, el * 2);
+}
+pub fn pf_image_height(imgs: &mut crate::port::Cells, el: i32) -> i32 {
+    if pf_image_width(imgs, el) < 0 {
+        return -1;
+    }
+    return crate::port::cells_at(imgs, (el * 2) + 1);
+}
+pub fn pf_layer_count(bgx: &mut crate::port::Cells, el: i32) -> i32 {
+    // How many `background-image` layers of `el` have a picture.
+    if el < 0 {
+        return 0;
+    }
+    if ((el * 2) + 1) >= crate::port::cells_len(bgx) {
+        return 0;
+    }
+    return crate::port::cells_at(bgx, (el * 2) + 1);
+}
+pub fn pf_z_index(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i64 {
+    // `z-index` as an integer, or 2^32 for `auto`. `auto` is the
+    // initial value and an integer the only other thing it can be,
+    // so anything that does not read as one -- including a value
+    // outside 32 bits -- is `auto`. An integer is an optional sign and
+    // ASCII digits, CSS's `<integer>` token: every host had used its
+    // own language's integer parser, and Java's accepts any Unicode
+    // decimal digit (`Integer.parseInt` reads U+0663 as 3) where the
+    // other three refuse it.
+    let auto: i64 = (65536 as i64) * (65536 as i64);
+    let i: i32 = ut_at(rows, el, us_z_index());
+    if i < 0 {
+        return auto;
+    }
+    let mut from: i32 = crate::port::cells_at(rows, i);
+    let mut to: i32 = from + crate::port::cells_at(rows, i + 1);
+    let mut neg: i32 = 0;
+    let mut v: i64 = 0 as i64;
+    while (from < to) && (kw_space(crate::port::blob_u8(t, from)) == 1) {
+        from += 1;
+    }
+    while (from < to) && (kw_space(crate::port::blob_u8(t, to - 1)) == 1) {
+        to -= 1;
+    }
+    if from >= to {
+        return auto;
+    }
+    if crate::port::blob_u8(t, from) == 45 {
+        neg = 1;
+        from += 1;
+    } else if crate::port::blob_u8(t, from) == 43 {
+        from += 1;
+    }
+    if from >= to {
+        return auto;
+    }
+    while from < to {
+        let c: i32 = crate::port::blob_u8(t, from);
+        if c < 48 {
+            return auto;
+        }
+        if c > 57 {
+            return auto;
+        }
+        v = (v * (10 as i64)) + ((c - 48) as i64);
+        if v > (2147483648 as i64) {
+            return auto;
+        }
+        from += 1;
+    }
+    if neg == 1 {
+        v = (0 as i64) - v;
+    }
+    if v > (2147483647 as i64) {
+        return auto;
+    }
+    return v;
+}
+pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `nome.paint`'s box arena, six cells a box: the parent box, the
+    // kind, whether it is positioned, `z-index: auto`, the `z-index`,
+    // and whether it floats. THE KIND: an outer-inline box is
+    // `pa-inline` unless it floats (an inline float paints as the block
+    // §9.7 makes it); a box whose node shows an image is replaced,
+    // which is what gives Appendix E's step 6 its atomic branch; a box
+    // holding a TEXT node is `pa-text`, which is what makes a content
+    // step exist. AN ANONYMOUS BOX HAS NO STYLE TO ASK, so it is an
+    // in-flow block that makes no stacking context. `opacity` below one
+    // makes a stacking context too (D918). Answers how many boxes.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = bx_count(boxes);
+    let auto: i64 = (65536 as i64) * (65536 as i64);
+    let mut b: i32 = 0;
+    while b < n {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        let mut kind: i32 = pa_block();
+        let mut posed: i32 = 0;
+        let mut zauto: i32 = 1;
+        let mut z: i32 = 0;
+        let mut floats: i32 = 0;
+        if bx_at(boxes, b, bf_outer()) == ot_inline() {
+            if ut_floats(t, rows, nodes, el) == 0 {
+                kind = pa_inline();
+            }
+        }
+        if pf_image_width(imgs, el) >= 0 {
+            if kind == pa_inline() {
+                kind = pa_inline_replaced();
+            } else {
+                kind = pa_replaced();
+            }
+        }
+        if el >= 0 {
+            if node_at(nodes, el, nf_kind()) == nk_text() {
+                kind = pa_text();
+            }
+            if ut_word(t, rows, el, us_position(), kwt_positioned()) >= 0 {
+                posed = 1;
+            }
+            if ut_word(t, rows, el, us_float(), kwt_float_side()) >= 0 {
+                floats = 1;
+            }
+            let zi: i64 = pf_z_index(t, rows, el);
+            if zi != auto {
+                zauto = 0;
+                z = zi as i32;
+            }
+            if ul_alpha(lens, nodes, el) < 255 {
+                let bits: i32 = pa_tr_opacity();
+                posed = pa_as_positioned(posed, bits);
+                z = pa_as_z(z, zauto, bits);
+                zauto = pa_as_z_auto(zauto, bits);
+            }
+        }
+        crate::port::cells_push(out, -1);
+        crate::port::cells_push(out, kind);
+        crate::port::cells_push(out, posed);
+        crate::port::cells_push(out, zauto);
+        crate::port::cells_push(out, z);
+        crate::port::cells_push(out, floats);
+        b += 1;
+    }
+    // THE PARENTS, once every row exists: a box's children are a
+    // contiguous run of the kid arena, so each child is told its
+    // parent by the parent's own walk.
+    b = 0;
+    while b < n {
+        let mut k: i32 = 0;
+        while k < bx_at(boxes, b, bf_count()) {
+            let kid: i32 = bx_kid(boxes, kids, b, k);
+            if kid >= 0 {
+                if kid < n {
+                    crate::port::cells_set(out, kid * 6, b);
+                }
+            }
+            k += 1;
+        }
+        b += 1;
+    }
+    return n;
+}
+pub fn pf_object_fit(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // `object-fit` as `nome.objectfit`'s code; anything unrecognised
+    // is `fill`, the initial value.
+    let w: i32 = ut_word(t, rows, el, us_object_fit(), kwt_object_fit());
+    if w == 0 {
+        return of_contain();
+    }
+    if w == 1 {
+        return of_cover();
+    }
+    if w == 2 {
+        return of_none();
+    }
+    if w == 3 {
+        return of_scale_down();
+    }
+    return of_fill();
+}
+pub fn pf_images(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, imgs: &mut crate::port::Cells, mut item: &mut crate::port::Cells, mut words: &mut crate::port::Cells, mut group: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut pos: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `nome.dlbuild`'s image arena, `im-stride` cells a box: a
+    // replaced element's picture -- its id, its natural size in
+    // LayoutUnits twice (the ratio IS the natural size for a raster),
+    // `object-fit` and `object-position`'s two axes -- or -1 for a
+    // box with none. THE ID IS THE ORDINAL AMONG THE BOXES WHOSE NODE
+    // SHOWS AN IMAGE, in box order, which is the order the host embeds
+    // bytes in; A HIDDEN IMAGE KEEPS ITS ID and draws nothing (D889),
+    // or every later image would name the wrong stream. Answers how
+    // many boxes it wrote.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = bx_count(boxes);
+    let mut next: i32 = 0;
+    let mut b: i32 = 0;
+    while b < n {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        let w: i32 = pf_image_width(imgs, el);
+        let mut ok: i32 = 0;
+        if w >= 0 {
+            if pf_hidden(t, rows, nodes, el) == 1 {
+                next += 1;
+            } else {
+                ok = 1;
+            }
+        }
+        if ok == 0 {
+            let mut c: i32 = 1;
+            crate::port::cells_push(out, -1);
+            while c < im_stride() {
+                crate::port::cells_push(out, 0);
+                c += 1;
+            }
+        } else {
+            let nw: i32 = lu_from_px(w);
+            let nh: i32 = lu_from_px(pf_image_height(imgs, el));
+            ul_bg_position_of(t, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, us_object_position(), 0, pos);
+            crate::port::cells_push(out, next);
+            next += 1;
+            crate::port::cells_push(out, nw);
+            crate::port::cells_push(out, nh);
+            crate::port::cells_push(out, nw);
+            crate::port::cells_push(out, nh);
+            crate::port::cells_push(out, pf_object_fit(t, rows, el));
+            let mut c: i32 = 0;
+            while c < 6 {
+                crate::port::cells_push(out, crate::port::cells_at(pos, c));
+                c += 1;
+            }
+        }
+        b += 1;
+    }
+    return n;
+}
+pub fn pf_lattices(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgl: &mut crate::port::Cells, mut item: &mut crate::port::Cells, mut words: &mut crate::port::Cells, mut group: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut szout: &mut crate::port::Cells, mut pos: &mut crate::port::Cells, mut under: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `nome.dlbuild`'s background-image arena, `bi-stride` cells a
+    // row: the SPECIFIED values each layer's item says (D925) -- the
+    // natural size, two sizing kinds and values, two repetitions, two
+    // position triples, `background-origin`'s and `background-clip`'s
+    // boxes -- and the row of the next layer down plus one, nought
+    // ending the chain. A box's TOP layer is its own row; THE LAYERS
+    // UNDER IT (D930) follow every box's row, `n` on, in the order
+    // their boxes come. A layer's id is its ordinal among every
+    // layer, top first, in box order -- the order the host embeds
+    // their bytes in. `under` is scratch. Answers how many boxes.
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_drop(under, 0);
+    let n: i32 = bx_count(boxes);
+    let mut next: i32 = 0;
+    let mut b: i32 = 0;
+    while b < n {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        let cnt: i32 = pf_layer_count(bgx, el);
+        if cnt == 0 {
+            let mut c: i32 = 1;
+            crate::port::cells_push(out, -1);
+            while c < bi_stride() {
+                crate::port::cells_push(out, 0);
+                c += 1;
+            }
+        } else {
+            let start: i32 = crate::port::cells_at(bgx, el * 2);
+            let mut j: i32 = 0;
+            while j < cnt {
+                let at: i32 = (start + j) * 3;
+                let k: i32 = crate::port::cells_at(bgl, at);
+                let nw: i32 = lu_from_px(crate::port::cells_at(bgl, at + 1));
+                let nh: i32 = lu_from_px(crate::port::cells_at(bgl, at + 2));
+                let kx: i32 = ul_bg_size_half(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 0, szout);
+                let vx: i32 = crate::port::cells_at(szout, 0);
+                let ky: i32 = ul_bg_size_half(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 1, szout);
+                let vy: i32 = crate::port::cells_at(szout, 0);
+                let rx: i32 = ut_bg_repeat_half(t, rows, item, el, k, 0);
+                let ry: i32 = ut_bg_repeat_half(t, rows, item, el, k, 1);
+                let u: i32 = crate::port::cells_len(under) / bi_stride();
+                let mut link: i32 = 0;
+                ul_bg_position_of(t, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, us_background_position(), k, pos);
+                if (j + 1) < cnt {
+                    link = (n + u) + 1;
+                    if j > 0 {
+                        link += 1;
+                    }
+                }
+                crate::port::cells_push(under, next);
+                next += 1;
+                crate::port::cells_push(under, nw);
+                crate::port::cells_push(under, nh);
+                crate::port::cells_push(under, nw);
+                crate::port::cells_push(under, nh);
+                crate::port::cells_push(under, kx);
+                crate::port::cells_push(under, vx);
+                crate::port::cells_push(under, ky);
+                crate::port::cells_push(under, vy);
+                crate::port::cells_push(under, rx);
+                crate::port::cells_push(under, ry);
+                let mut c: i32 = 0;
+                while c < 6 {
+                    crate::port::cells_push(under, crate::port::cells_at(pos, c));
+                    c += 1;
+                }
+                crate::port::cells_push(under, ut_box_code(t, rows, item, el, us_background_origin(), k, cp_padding()));
+                crate::port::cells_push(under, ut_box_code(t, rows, item, el, us_background_clip(), k, cp_border()));
+                crate::port::cells_push(under, link);
+                // THE TOP LAYER MOVES TO THE BOX'S OWN ROW.
+                if j == 0 {
+                    let from: i32 = u * bi_stride();
+                    let mut c2: i32 = 0;
+                    while c2 < bi_stride() {
+                        crate::port::cells_push(out, crate::port::cells_at(under, from + c2));
+                        c2 += 1;
+                    }
+                    crate::port::cells_drop(under, from);
+                }
+                j += 1;
+            }
+        }
+        b += 1;
+    }
+    let mut c3: i32 = 0;
+    while c3 < crate::port::cells_len(under) {
+        crate::port::cells_push(out, crate::port::cells_at(under, c3));
+        c3 += 1;
     }
     return n;
 }

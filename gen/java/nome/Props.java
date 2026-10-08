@@ -2054,4 +2054,10 @@ public final class Props {
     public static int propVisibility() {
         return 494;
     }
+    public static int propZIndex() {
+        return 506;
+    }
+    public static int propObjectFit() {
+        return 314;
+    }
 }

@@ -3366,77 +3366,42 @@ public sealed class Document {
         return -1;
     }
 
-    public int PaintBoxes(nome.Engine e, nome.Port.Cells outp) {
-        int n = BoxCount(e);
-        int[] parent = BoxParents(e);
-        nome.Port.CellsDrop(outp, 0);
-        for (int b = 0; b < n; b++) {
-            int el = BoxAt(e, b, nome.Boxtree.BfEl());
-            int kind = nome.Paint.PaBlock();
-            // AN INLINE FLOAT PAINTS AS THE BLOCK §9.7 MAKES IT (P3.13 inline
-            // floats S3): the box tree keeps it outer-inline only to anchor
-            // it, and `PaInline` would paint its background in its
-            // paragraph's line boxes as well as at step 5, and its text in
-            // its parent's lines.
-            if (BoxAt(e, b, nome.Boxtree.BfOuter()) == nome.Display.OtInline()
-                    && !Floats(el)) {
-                kind = nome.Paint.PaInline();
-            }
-            // AND A REPLACED ELEMENT IS `PaReplaced`, WHICH IS THE OTHER HALF OF
-            // WHAT MAKES A CONTENT STEP EXIST: Appendix E's step 6 has two
-            // branches and the kind chooses between them.
-            if (el >= 0 && ImageOf(el)[2] == 1) {
-                kind = kind == nome.Paint.PaInline()
-                    ? nome.Paint.PaInlineReplaced() : nome.Paint.PaReplaced();
-            }
-            // AND A TEXT BOX IS `PaText`, WHICH IS WHAT MAKES A CONTENT STEP
-            // EXIST: Appendix E's step 6 emits `PaContent` for each TEXT box in a
-            // block's line boxes. `BfEl` holds the NODE for a text box.
-            if (el >= 0 && nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind())
-                    == nome.Dom.NkText()) {
-                kind = nome.Paint.PaText();
-            }
-            // AN ANONYMOUS BOX HAS NO STYLE TO ASK, so it is an in-flow block
-            // that makes no stacking context -- which is what it IS rather than a
-            // default: a box the document did not ask for was not positioned.
-            int posed = 0, zauto = 1, z = 0, floats = 0;
-            if (el >= 0) {
-                string pos = Value(el, "position").Trim();
-                if (pos == "relative" || pos == "absolute" || pos == "fixed"
-                        || pos == "sticky") {
-                    posed = 1;
-                }
-                string f = Value(el, "float").Trim();
-                if (f == "left" || f == "right") {
-                    floats = 1;
-                }
-                // `z-index: auto` IS THE INITIAL VALUE and an integer is the only
-                // other thing it can be, so anything that does not parse as one
-                // is `auto`.
-                string zi = Value(el, "z-index").Trim();
-                int parsed;
-                if (zi.Length > 0 && zi != "auto"
-                        && int.TryParse(zi, out parsed)) {
-                    z = parsed;
-                    zauto = 0;
-                }
-                // AND `opacity` BELOW ONE MAKES A STACKING CONTEXT (D918).
-                Used();
-                if (nome.Usedlen.UlAlpha(utLens, Nodes, el) < 255) {
-                    int bits = nome.Paint.PaTrOpacity();
-                    posed = nome.Paint.PaAsPositioned(posed, bits);
-                    z = nome.Paint.PaAsZ(z, zauto, bits);
-                    zauto = nome.Paint.PaAsZAuto(zauto, bits);
-                }
-            }
-            nome.Port.CellsPush(outp, parent[b]);
-            nome.Port.CellsPush(outp, kind);
-            nome.Port.CellsPush(outp, posed);
-            nome.Port.CellsPush(outp, zauto);
-            nome.Port.CellsPush(outp, z);
-            nome.Port.CellsPush(outp, floats);
+    /// <summary>`nome.paintfill`'s `imgs` arena (SPEC 5.6): each node's
+    /// `ImageOf`, -1 and -1 for none.</summary>
+    private nome.Port.Cells ImageTable() {
+        nome.Port.Cells imgs = nome.Port.NewCells();
+        for (int el = 0; el < nome.Dom.NodeCount(Nodes); el++) {
+            int[] im = ImageOf(el);
+            nome.Port.CellsPush(imgs, im[2] == 1 ? im[0] : -1);
+            nome.Port.CellsPush(imgs, im[2] == 1 ? im[1] : -1);
         }
-        return n;
+        return imgs;
+    }
+
+    /// <summary>`nome.paintfill`'s `bgx` and `bgl` arenas (SPEC 5.6): each
+    /// node's `BgLayers`, top first.</summary>
+    private nome.Port.Cells[] LayerTables() {
+        nome.Port.Cells bgx = nome.Port.NewCells();
+        nome.Port.Cells bgl = nome.Port.NewCells();
+        for (int el = 0; el < nome.Dom.NodeCount(Nodes); el++) {
+            var layers = BgLayers(el);
+            nome.Port.CellsPush(bgx, nome.Port.CellsLen(bgl) / 3);
+            nome.Port.CellsPush(bgx, layers.Count);
+            foreach (BgLayer ly in layers) {
+                nome.Port.CellsPush(bgl, ly.Layer);
+                nome.Port.CellsPush(bgl, ly.Nw);
+                nome.Port.CellsPush(bgl, ly.Nh);
+            }
+        }
+        return new nome.Port.Cells[] {bgx, bgl};
+    }
+
+    /// <summary>`nome.paint`'s box arena: `PfPaintBoxes` (HK.2).</summary>
+    public int PaintBoxes(nome.Engine e, nome.Port.Cells outp) {
+        BoxTree(e);
+        Used();
+        return nome.Paintfill.PfPaintBoxes(boxes, boxKids, Nodes, utText, utRows,
+            utLens, ImageTable(), outp);
     }
 
     /// <summary>Whether an element's box paints nothing (D889):
@@ -3461,63 +3426,16 @@ public sealed class Document {
     /// `ColourOf` says `none` without a second return value.</summary>
     private const long NoColour = 1L << 40;
 
-    /// <summary>`nome.dlbuild`'s image arena -- sixteen cells a box -- from the
-    /// resolved images and the cascade. Answers how many boxes it wrote.</summary>
-    ///
-    /// A REPLACED ELEMENT'S CONTENT AND NOT A BACKGROUND IMAGE: `PaBgImage` is a
-    /// LATTICE, and whether a tape carries one command per tile or gains a tiling
-    /// command of its own is a decision nothing has forced yet.
-    ///
-    /// THE ID IS ONE PER ELEMENT WITH AN IMAGE, IN BOX ORDER, and two elements
-    /// given one file get two ids -- a stated boundary. A writer embeds one stream
-    /// per id, so folding them is worth doing, and `SameImage` is the question to
-    /// ask; the fold belongs with the writer, which has the stream table.
+    /// <summary>`nome.dlbuild`'s image arena: `PfImages` (HK.2).</summary>
     public int Images(nome.Engine e, nome.Port.Cells outp) {
-        int n = BoxCount(e);
-        int next = 0;
-        nome.Port.CellsDrop(outp, 0);
-        for (int b = 0; b < n; b++) {
-            int el = BoxAt(e, b, nome.Boxtree.BfEl());
-            int[] nat = el >= 0 ? ImageOf(el) : new int[] {0, 0, 0};
-            // A HIDDEN IMAGE KEEPS ITS ID and draws nothing (D889).
-            if (nat[2] != 0 && Hidden(el)) {
-                next++;
-                nat = new int[] {0, 0, 0};
-            }
-            if (nat[2] == 0) {
-                nome.Port.CellsPush(outp, -1);
-                for (int c = 1; c < nome.Dlbuild.ImStride(); c++) {
-                    nome.Port.CellsPush(outp, 0);
-                }
-                continue;
-            }
-            int id = next;
-            next++;
-            // THE NATURAL SIZE IS IN CSS PIXELS AND THE ARENA IS IN LAYOUT UNITS.
-            int nwLu = nome.Lu.LuFromPx(nat[0]);
-            int nhLu = nome.Lu.LuFromPx(nat[1]);
-            int fit = ObjectFit(Value(el, "object-fit"));
-            Used();
-            nome.Port.Cells pos = nome.Port.NewCells();
-            nome.Usedlen.UlBgPositionOf(utText, utRows, utSizes, nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), Cfg.RootFontSize, Cfg.ViewportWidth,
-                Cfg.ViewportHeight, el, nome.Usedtext.UsObjectPosition(), 0, pos);
-            nome.Port.CellsPush(outp, id);
-            nome.Port.CellsPush(outp, nwLu);
-            nome.Port.CellsPush(outp, nhLu);
-            nome.Port.CellsPush(outp, nwLu);
-            nome.Port.CellsPush(outp, nhLu);
-            nome.Port.CellsPush(outp, fit);
-            nome.Port.CellsPush(outp, nome.Port.CellsAt(pos, 0));
-            nome.Port.CellsPush(outp, nome.Port.CellsAt(pos, 1));
-            nome.Port.CellsPush(outp, nome.Port.CellsAt(pos, 2));
-            nome.Port.CellsPush(outp, nome.Port.CellsAt(pos, 3));
-            nome.Port.CellsPush(outp, nome.Port.CellsAt(pos, 4));
-            nome.Port.CellsPush(outp, nome.Port.CellsAt(pos, 5));
-        }
-        return n;
+        BoxTree(e);
+        Used();
+        return nome.Paintfill.PfImages(boxes, Nodes, utText, utRows, utSizes,
+            ImageTable(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), Cfg.RootFontSize, Cfg.ViewportWidth,
+            Cfg.ViewportHeight, outp);
     }
 
     /// <summary>Every element a box shows a picture for, in box order -- the
@@ -3637,100 +3555,20 @@ public sealed class Document {
         return images[el].Bytes;
     }
 
-    /// <summary>One `object-fit` keyword as `nome.objectfit`'s code. ANYTHING
-    /// UNRECOGNISED IS `fill`, the initial value.</summary>
-    private static int ObjectFit(string text) {
-        switch (text.Trim()) {
-            case "contain": return nome.Objectfit.OfContain();
-            case "cover": return nome.Objectfit.OfCover();
-            case "none": return nome.Objectfit.OfNone();
-            case "scale-down": return nome.Objectfit.OfScaleDown();
-            default: return nome.Objectfit.OfFill();
-        }
-    }
 
-    /// <summary>`nome.dlbuild`'s background-image arena -- eleven cells a box --
-    /// by calling `BgLayer` once per box. Answers how many boxes it
-    /// wrote.</summary>
-    ///
-    /// THE ARITHMETIC IS `BgLayer`'s AND THE CALL IS THIS ONE'S: it takes eighteen
-    /// numbers out of the cascade, so a producer that took all of them would be
-    /// asking the cascade through an arena.
-    ///
-    /// ONE LAYER AND NOT §2.1's LIST, which is a stated leaf.
+
+    /// <summary>`nome.dlbuild`'s background-image arena: `PfLattices`
+    /// (HK.2).</summary>
     public int Lattices(nome.Engine e, nome.Port.Cells outp) {
-        int n = BoxCount(e);
-        int next = 0;
-        nome.Port.CellsDrop(outp, 0);
-        // THE LAYERS UNDER EACH BOX'S TOP ONE (D930); see the Go host.
-        var under = new System.Collections.Generic.List<int[]>();
-        for (int b = 0; b < n; b++) {
-            int el = BoxAt(e, b, nome.Boxtree.BfEl());
-            var layers = el >= 0 ? BgLayers(el) : new System.Collections.Generic.List<BgLayer>();
-            if (layers.Count == 0) {
-                nome.Port.CellsPush(outp, -1);
-                for (int c = 1; c < nome.Dlbuild.BiStride(); c++) {
-                    nome.Port.CellsPush(outp, 0);
-                }
-                continue;
-            }
-            Used();
-            nome.Port.Cells item = nome.Port.NewCells();
-            nome.Port.Cells szToks = nome.Port.NewCells();
-            nome.Port.Cells szProg = nome.Port.NewCells();
-            nome.Port.Cells szOps = nome.Port.NewCells();
-            nome.Port.Cells szStack = nome.Port.NewCells();
-            nome.Port.Cells szCtx = nome.Port.NewCells();
-            nome.Port.Cells szOut = nome.Port.NewCells();
-            nome.Port.Cells posWords = nome.Port.NewCells();
-            nome.Port.Cells posGroup = nome.Port.NewCells();
-            nome.Port.Cells pos = nome.Port.NewCells();
-            for (int j = 0; j < layers.Count; j++) {
-                BgLayer ly = layers[j];
-                int id = next;
-                next++;
-                int k = ly.Layer;
-                int nwLu = nome.Lu.LuFromPx(ly.Nw);
-                int nhLu = nome.Lu.LuFromPx(ly.Nh);
-                int kx = nome.Usedlen.UlBgSizeHalf(utText, utRows, utSizes, item,
-                    szToks, szProg, szOps, szStack, szCtx, Cfg.RootFontSize,
-                    Cfg.ViewportWidth, Cfg.ViewportHeight, el, k, 0, szOut);
-                int vx = nome.Port.CellsAt(szOut, 0);
-                int ky = nome.Usedlen.UlBgSizeHalf(utText, utRows, utSizes, item,
-                    szToks, szProg, szOps, szStack, szCtx, Cfg.RootFontSize,
-                    Cfg.ViewportWidth, Cfg.ViewportHeight, el, k, 1, szOut);
-                int vy = nome.Port.CellsAt(szOut, 0);
-                int rx = nome.Usedtext.UtBgRepeatHalf(utText, utRows, item, el, k, 0);
-                int ry = nome.Usedtext.UtBgRepeatHalf(utText, utRows, item, el, k, 1);
-                nome.Usedlen.UlBgPositionOf(utText, utRows, utSizes, item, posWords,
-                    posGroup, szToks, szProg, szOps, szStack, szCtx, Cfg.RootFontSize,
-                    Cfg.ViewportWidth, Cfg.ViewportHeight, el,
-                    nome.Usedtext.UsBackgroundPosition(), k, pos);
-                int originCode = nome.Usedtext.UtBoxCode(utText, utRows, item, el,
-                    nome.Usedtext.UsBackgroundOrigin(), k, nome.Clip.CpPadding());
-                int clipCode = nome.Usedtext.UtBoxCode(utText, utRows, item, el,
-                    nome.Usedtext.UsBackgroundClip(), k, nome.Clip.CpBorder());
-                int link = 0;
-                if (j + 1 < layers.Count) {
-                    link = n + under.Count + 1;
-                    if (j > 0) link++;
-                }
-                int[] row = {id, nwLu, nhLu, nwLu, nhLu, kx, vx, ky,
-                    vy, rx, ry, nome.Port.CellsAt(pos, 0), nome.Port.CellsAt(pos, 1),
-                    nome.Port.CellsAt(pos, 2), nome.Port.CellsAt(pos, 3),
-                    nome.Port.CellsAt(pos, 4), nome.Port.CellsAt(pos, 5),
-                    originCode, clipCode, link};
-                if (j == 0) {
-                    foreach (int v in row) nome.Port.CellsPush(outp, v);
-                } else {
-                    under.Add(row);
-                }
-            }
-        }
-        foreach (int[] row in under) {
-            foreach (int v in row) nome.Port.CellsPush(outp, v);
-        }
-        return n;
+        BoxTree(e);
+        Used();
+        nome.Port.Cells[] lt = LayerTables();
+        return nome.Paintfill.PfLattices(boxes, utText, utRows, utSizes, lt[0], lt[1],
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), Cfg.RootFontSize,
+            Cfg.ViewportWidth, Cfg.ViewportHeight, outp);
     }
 
     /// <summary>`nome.dlbuild`'s radii arena: `PfRadii` (HK.2).</summary>

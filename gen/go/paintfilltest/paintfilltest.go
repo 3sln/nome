@@ -10,6 +10,7 @@ import (
 	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/dom"
+	"nome/paint"
 	"nome/paintfill"
 	"nome/port"
 	"nome/radius"
@@ -75,6 +76,10 @@ func fixture(nodes *port.Cells, rows *port.Cells, boxes *port.Cells) int32 {
 	put(rows, 3, usedtext.UsBackgroundColor(), 31, 7)
 	put(rows, 3, usedtext.UsBackgroundClip(), 53, 11)
 	put(rows, 3, usedtext.UsBorderTopLeftRadius(), 75, 4)
+	put(rows, 3, usedtext.UsZIndex(), 79, 5)
+	put(rows, 0, usedtext.UsZIndex(), 84, 2)
+	put(rows, 2, usedtext.UsZIndex(), 86, 11)
+	put(rows, 4, usedtext.UsZIndex(), 97, 4)
 	var b int32 = 0
 	for b < 4 {
 		var el int32 = 3
@@ -102,7 +107,7 @@ func fixture(nodes *port.Cells, rows *port.Cells, boxes *port.Cells) int32 {
 }
 
 func TestHidden(t *testing.T) {
-	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")
+	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
 	var nodes *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
 	var boxes *port.Cells = port.NewCells()
@@ -116,7 +121,7 @@ func TestHidden(t *testing.T) {
 }
 
 func TestColour(t *testing.T) {
-	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")
+	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
 	var nodes *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
 	var boxes *port.Cells = port.NewCells()
@@ -141,7 +146,7 @@ func at4(out *port.Cells, box int32, side int32, c int32) int32 {
 }
 
 func TestBorders(t *testing.T) {
-	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")
+	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
 	var nodes *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
 	var boxes *port.Cells = port.NewCells()
@@ -172,7 +177,7 @@ func TestBorders(t *testing.T) {
 }
 
 func TestBackgrounds(t *testing.T) {
-	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")
+	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
 	var nodes *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
 	var boxes *port.Cells = port.NewCells()
@@ -199,7 +204,7 @@ func TestBackgrounds(t *testing.T) {
 }
 
 func TestRadii(t *testing.T) {
-	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")
+	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
 	var nodes *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
 	var boxes *port.Cells = port.NewCells()
@@ -218,4 +223,159 @@ func TestRadii(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(out, 3), 640, "and a circle's, both halves")
 	port.AssertEq(t, port.CellsAt(out, 5), 0, "its top-right is square")
 	port.AssertEq(t, port.CellsAt(out, 17), 0, "a hidden box's corners are square though it has a radius")
+}
+
+func images(imgs *port.Cells, textToo int32) int32 {
+	var el int32 = 0
+	for el < 5 {
+		if el == 3 {
+			port.CellsPush(imgs, 10)
+			port.CellsPush(imgs, 20)
+		} else if el == 0 {
+			port.CellsPush(imgs, 5)
+			port.CellsPush(imgs, 5)
+		} else if (el + textToo) == 5 {
+			port.CellsPush(imgs, 7)
+			port.CellsPush(imgs, 7)
+		} else {
+			port.CellsPush(imgs, -1)
+			port.CellsPush(imgs, -1)
+		}
+		el += 1
+	}
+	return 0
+}
+
+func TestZIndex(t *testing.T) {
+	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
+	var nodes *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var auto int64 = int64(65536) * int64(65536)
+	fixture(nodes, rows, boxes)
+	port.AssertThat(t, paintfill.PfZIndex(txt, rows, 3) == int64(-12), "a trimmed negative")
+	port.AssertThat(t, paintfill.PfZIndex(txt, rows, 0) == int64(7), "a plus sign")
+	port.AssertThat(t, paintfill.PfZIndex(txt, rows, 2) == auto, "past 32 bits is auto")
+	port.AssertThat(t, paintfill.PfZIndex(txt, rows, 4) == auto, "auto is auto")
+	port.AssertThat(t, paintfill.PfZIndex(txt, rows, 1) == auto, "and so is nothing")
+}
+
+func TestPaintBoxes(t *testing.T) {
+	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
+	var nodes *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var lens *port.Cells = port.NewCells()
+	var imgs *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	fixture(nodes, rows, boxes)
+	images(imgs, 0)
+	// The anonymous box 2 holds boxes 0 and 3.
+	port.CellsSet(boxes, (2*boxtree.BoxStride())+4, 0)
+	port.CellsSet(boxes, (2*boxtree.BoxStride())+5, 2)
+	port.CellsPush(kids, 0)
+	port.CellsPush(kids, 3)
+	port.AssertEq(t, paintfill.PfPaintBoxes(boxes, kids, nodes, txt, rows, lens, imgs, out), 4, "four boxes")
+	port.AssertEq(t, port.CellsAt(out, 0), 2, "box 0's parent is the anonymous box")
+	port.AssertEq(t, port.CellsAt(out, 1), paint.PaReplaced(), "and it shows a picture")
+	port.AssertEq(t, port.CellsAt(out, 3), 0, "its z-index is not auto")
+	port.AssertEq(t, port.CellsAt(out, 4), -12, "but -12")
+	port.AssertEq(t, port.CellsAt(out, 6), -1, "box 1 has no parent")
+	port.AssertEq(t, port.CellsAt(out, 10), 7, "and z-index 7")
+	port.AssertEq(t, port.CellsAt(out, 13), paint.PaBlock(), "the anonymous box is a block")
+	port.AssertEq(t, port.CellsAt(out, 15), 1, "whose z-index is auto")
+	port.AssertEq(t, port.CellsAt(out, 18), 2, "box 3's parent is the anonymous box too")
+	port.AssertEq(t, port.CellsAt(out, 19), paint.PaText(), "and it is text")
+}
+
+func TestImages(t *testing.T) {
+	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
+	var nodes *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var imgs *port.Cells = port.NewCells()
+	var item *port.Cells = port.NewCells()
+	var words *port.Cells = port.NewCells()
+	var group *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var pos *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	fixture(nodes, rows, boxes)
+	images(imgs, 1)
+	port.AssertEq(t, paintfill.PfImages(boxes, nodes, txt, rows, sizes, imgs, item, words, group, toks, prog, ops, stack, ctx, pos, 1024, 51200, 38400, out), 4, "four boxes")
+	port.AssertEq(t, port.CellsAt(out, 0), 0, "box 0's picture is image 0")
+	port.AssertEq(t, port.CellsAt(out, 1), 640, "10px wide")
+	port.AssertEq(t, port.CellsAt(out, 2), 1280, "and 20px high")
+	port.AssertEq(t, port.CellsAt(out, 12), -1, "box 1's is hidden and draws nothing")
+	port.AssertEq(t, port.CellsAt(out, 24), -1, "the anonymous box has none")
+	port.AssertEq(t, port.CellsAt(out, 36), 2, "and box 3's is image 2: the hidden one kept its id")
+}
+
+func TestLattices(t *testing.T) {
+	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
+	var nodes *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var bgx *port.Cells = port.NewCells()
+	var bgl *port.Cells = port.NewCells()
+	var item *port.Cells = port.NewCells()
+	var words *port.Cells = port.NewCells()
+	var group *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var szout *port.Cells = port.NewCells()
+	var pos *port.Cells = port.NewCells()
+	var under *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	fixture(nodes, rows, boxes)
+	// bgx: node 0 one layer at 0, nodes 1 and 2 none, node 3 three
+	// layers at 1, node 4 none; bgl: node 0's item 0 (5x5), then
+	// node 3's items 0 (10x20), 2 (5x5) and 3 (7x7). THREE, because
+	// only a chain of three has a middle link to get wrong.
+	port.CellsPush(bgx, 0)
+	port.CellsPush(bgx, 1)
+	port.CellsPush(bgx, 1)
+	port.CellsPush(bgx, 0)
+	port.CellsPush(bgx, 1)
+	port.CellsPush(bgx, 0)
+	port.CellsPush(bgx, 1)
+	port.CellsPush(bgx, 3)
+	port.CellsPush(bgx, 4)
+	port.CellsPush(bgx, 0)
+	port.CellsPush(bgl, 0)
+	port.CellsPush(bgl, 5)
+	port.CellsPush(bgl, 5)
+	port.CellsPush(bgl, 0)
+	port.CellsPush(bgl, 10)
+	port.CellsPush(bgl, 20)
+	port.CellsPush(bgl, 2)
+	port.CellsPush(bgl, 5)
+	port.CellsPush(bgl, 5)
+	port.CellsPush(bgl, 3)
+	port.CellsPush(bgl, 7)
+	port.CellsPush(bgl, 7)
+	port.AssertEq(t, paintfill.PfLattices(boxes, txt, rows, sizes, bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, 1024, 51200, 38400, out), 4, "four boxes")
+	port.AssertEq(t, port.CellsLen(out), 120, "four box rows and two layers under")
+	port.AssertEq(t, port.CellsAt(out, 0), 0, "box 0's top layer is layer id 0")
+	port.AssertEq(t, port.CellsAt(out, 1), 640, "10px wide")
+	port.AssertEq(t, port.CellsAt(out, 19), 5, "and links to row 4, plus one")
+	port.AssertEq(t, port.CellsAt(out, 20), 3, "box 1's only layer is id 3")
+	port.AssertEq(t, port.CellsAt(out, 39), 0, "and ends its chain")
+	port.AssertEq(t, port.CellsAt(out, 40), -1, "the anonymous box has none")
+	port.AssertEq(t, port.CellsAt(out, 80), 1, "row 4 is box 0's second layer, id 1")
+	port.AssertEq(t, port.CellsAt(out, 81), 320, "5px wide")
+	port.AssertEq(t, port.CellsAt(out, 99), 6, "and links to row 5, plus one")
+	port.AssertEq(t, port.CellsAt(out, 100), 2, "row 5 is its third, id 2")
+	port.AssertEq(t, port.CellsAt(out, 101), 448, "7px wide")
+	port.AssertEq(t, port.CellsAt(out, 119), 0, "and the last of its chain")
 }
