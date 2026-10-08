@@ -233,8 +233,20 @@ public final class Usedtext {
     public static int usBackgroundSize() {
         return 75;
     }
-    public static int utSlotCount() {
+    public static int usBackgroundPosition() {
         return 76;
+    }
+    public static int usBackgroundOrigin() {
+        return 77;
+    }
+    public static int usBackgroundClip() {
+        return 78;
+    }
+    public static int usObjectPosition() {
+        return 79;
+    }
+    public static int utSlotCount() {
+        return 80;
     }
     public static int utStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -468,7 +480,19 @@ public final class Usedtext {
         if (slot == usBackgroundRepeat()) {
             return Props.propBackgroundRepeat();
         }
-        return Props.propBackgroundSize();
+        if (slot == usBackgroundSize()) {
+            return Props.propBackgroundSize();
+        }
+        if (slot == usBackgroundPosition()) {
+            return Props.propBackgroundPosition();
+        }
+        if (slot == usBackgroundOrigin()) {
+            return Props.propBackgroundOrigin();
+        }
+        if (slot == usBackgroundClip()) {
+            return Props.propBackgroundClip();
+        }
+        return Props.propObjectPosition();
     }
     public static int utAt(nome.Port.Cells rows, int el, int slot) {
         // Where node `el`'s answer for `slot` starts in the rows, or -1
@@ -1000,5 +1024,47 @@ public final class Usedtext {
             sp2 += 1;
         }
         return utBgRepeatWord(Kwtable.kwIndex(t, sp2, ito, Kwtable.kwtBgRepeat()), axis);
+    }
+    public static int utBoxCode(byte[] t, nome.Port.Cells rows, nome.Port.Cells item, int el, int slot, int layer, int absent) {
+        // One `<visual-box>` keyword of `background-origin`'s or
+        // `background-clip`'s `layer`-th entry (css-backgrounds-3 S3.1,
+        // S3.3), `layer` reduced modulo the list's own length by
+        // `vl-item` -- every host's `boxCode` over `layerItem`/
+        // `listItems`, now over the table's own bytes. `absent` is the
+        // caller's fallback for a word this does not recognise.
+        int i = utAt(rows, el, slot);
+        if (i < 0) {
+            return absent;
+        }
+        int from = nome.Port.cellsAt(rows, i);
+        int to = from + nome.Port.cellsAt(rows, i + 1);
+        Valuelist.vlItem(t, from, to, layer, item);
+        int ifrom = nome.Port.cellsAt(item, 0);
+        int ito = nome.Port.cellsAt(item, 1);
+        int w = Kwtable.kwIndex(t, ifrom, ito, Kwtable.kwtVisualBox());
+        if (w == 0) {
+            return Clip.cpBorder();
+        }
+        if (w == 1) {
+            return Clip.cpPadding();
+        }
+        if (w == 2) {
+            return Clip.cpContent();
+        }
+        return absent;
+    }
+    public static int utBoxCodeLast(byte[] t, nome.Port.Cells rows, nome.Port.Cells item, int el, int slot, int absent) {
+        // `ut-box-code` over the LAST item of the whole comma list -- the
+        // bottom layer's box, which is the one a box's own
+        // `background-color` (if any) is painted and clipped by
+        // (css-backgrounds-3 S3.9); every host's `boxCode` called where
+        // a layer index is not yet known.
+        int i = utAt(rows, el, slot);
+        if (i < 0) {
+            return absent;
+        }
+        int from = nome.Port.cellsAt(rows, i);
+        int to = from + nome.Port.cellsAt(rows, i + 1);
+        return utBoxCode(t, rows, item, el, slot, Valuelist.vlCount(t, from, to) - 1, absent);
     }
 }

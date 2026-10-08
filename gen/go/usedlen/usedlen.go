@@ -785,3 +785,324 @@ func UlBgSizeHalf(t []byte, rows *port.Cells, sizes *port.Cells, item *port.Cell
 	}
 	return ulBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w1, w1end, out)
 }
+
+func pwFrom(w *port.Cells, k int32) int32 {
+	return port.CellsAt(w, k*2)
+}
+
+func pwTo(w *port.Cells, k int32) int32 {
+	return port.CellsAt(w, (k*2)+1)
+}
+
+func UlBgPositionWords(bt []byte, bfrom int32, bto int32, bwords *port.Cells) int32 {
+	// Every top-level space-separated word of `[bfrom, bto)`, as
+	// `[start, end)` pairs pushed to `bwords` -- a `<position>`'s own
+	// words are never quoted or parenthesised, so a plain space split
+	// (every host's `strings.Fields`) is exact. Answers how many.
+	port.CellsDrop(bwords, 0)
+	var bi int32 = bfrom
+	for bi < bto {
+		var bs int32 = kwtable.KwTrimLeft(bt, bi, bto)
+		if bs < bto {
+			var be int32 = kwtable.KwWordEnd(bt, bs, bto)
+			port.CellsPush(bwords, bs)
+			port.CellsPush(bwords, be)
+			bi = be
+		} else {
+			bi = bto
+		}
+	}
+	return port.CellsLen(bwords) / 2
+}
+
+func ulBgPosFar(k int32) int32 {
+	// 1 for `right` or `bottom`, `kwt-position-keyword`'s words 2 and
+	// 4 -- an offset after either is measured INWARD FROM THE FAR
+	// EDGE, `bg-offset`'s own `far` flag.
+	if k == 2 {
+		return 1
+	}
+	if k == 4 {
+		return 1
+	}
+	return 0
+}
+
+func ulBgPositionOffset(ot []byte, otoks *port.Cells, oprog *port.Cells, oops *port.Cells, ostack *port.Cells, octx *port.Cells, oem int32, oroot int32, ovw int32, ovh int32, ofrom int32, oto int32, oout *port.Cells) int32 {
+	// A `<length-percentage>` offset: a bare percentage (D1040's own
+	// scale conversion, `sz-pct-of-range`'s 64ths to `bg-whole`'s
+	// hundredths) or a length in the writer's own `em`. Pushes length
+	// then percent to `oout`, nought for whichever sort it is not --
+	// `bg-offset`'s own pair. Does NOT drop `oout` first: a caller
+	// that already pushed a `far` flag keeps it.
+	var opct int32 = sizing.SzPctOfRange(ot, ofrom, oto)
+	if opct != sizing.SzAuto() {
+		port.CellsPush(oout, 0)
+		port.CellsPush(oout, (opct*25)/16)
+		return 0
+	}
+	port.CellsDrop(otoks, 0)
+	csstokens.CssTokenizeRange(otoks, ot, ofrom, oto)
+	cssvalues.CtxFill(octx, oem, oroot, 0, 0, 0, 0, ovw, ovh, 0)
+	var ov int32 = 0
+	if cssvalues.AbsLength(oprog, oops, ostack, octx, ot, otoks, 0, port.CellsLen(otoks)) == cssvalues.EvLength() {
+		ov = cssvalues.MathValue(ostack)
+	}
+	port.CellsPush(oout, ov)
+	port.CellsPush(oout, 0)
+	return 0
+}
+
+func UlBgPositionAxis(at []byte, atoks *port.Cells, aprog *port.Cells, aops *port.Cells, astack *port.Cells, actx *port.Cells, aem int32, aroot int32, avw int32, avh int32, akf int32, akt int32, aho int32, aof int32, aot int32, aout *port.Cells) int32 {
+	// One axis's `far`/length/percent triple (`bg-offset`'s own) from
+	// a `[akf, akt)` word that may be a position keyword, plus its
+	// optional `[aof, aot)` offset (`aho` 1 when there is one) -- every
+	// host's `axis` closure. `center` ignores any offset; a bare
+	// length-percentage with no keyword at all is read from `[akf,
+	// akt)` itself, `aho`/`aof`/`aot` unused.
+	port.CellsDrop(aout, 0)
+	var akw int32 = kwtable.KwIndex(at, akf, akt, kwtable.KwtPositionKeyword())
+	if akw == 1 {
+		port.CellsPush(aout, 0)
+		port.CellsPush(aout, 0)
+		port.CellsPush(aout, background.BgWhole()/2)
+		return 0
+	}
+	if akw >= 0 {
+		port.CellsPush(aout, ulBgPosFar(akw))
+		if aho == 1 {
+			ulBgPositionOffset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, aof, aot, aout)
+		} else {
+			port.CellsPush(aout, 0)
+			port.CellsPush(aout, 0)
+		}
+		return 0
+	}
+	port.CellsPush(aout, 0)
+	ulBgPositionOffset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, akf, akt, aout)
+	return 0
+}
+
+func UlBgPositionGroup(pt []byte, pwords *port.Cells, pn int32, pg *port.Cells) int32 {
+	// THE THREE-OR-FOUR-VALUE GRAMMAR (css-backgrounds-3 S2.6): each
+	// keyword takes the word after it as its offset, if that word is
+	// not itself a keyword; `horiz`/`vert` claim the axis their
+	// keyword names, anything else (`center`, or -- an invalid value
+	// the cascade already refused in practice -- a bare word) is a
+	// CENTRE CANDIDATE, assigned to whichever axis is still empty when
+	// the words run out. Pushes twelve ints to `pg`: whether the
+	// horizontal axis was ever assigned and its keyword span, whether
+	// it took a following offset and that span, then the same six for
+	// the vertical axis.
+	var gi int32 = 0
+	var xset int32 = 0
+	var xkf int32 = 0
+	var xkt int32 = 0
+	var xho int32 = 0
+	var xof int32 = 0
+	var xot int32 = 0
+	var yset int32 = 0
+	var ykf int32 = 0
+	var ykt int32 = 0
+	var yho int32 = 0
+	var yof int32 = 0
+	var yot int32 = 0
+	var c1set int32 = 0
+	var c1f int32 = 0
+	var c1t int32 = 0
+	var c2set int32 = 0
+	var c2f int32 = 0
+	var c2t int32 = 0
+	for gi < pn {
+		var wkf int32 = pwFrom(pwords, gi)
+		var wkt int32 = pwTo(pwords, gi)
+		var wkw int32 = kwtable.KwIndex(pt, wkf, wkt, kwtable.KwtPositionKeyword())
+		var who int32 = 0
+		var wof int32 = 0
+		var wot int32 = 0
+		var wstep int32 = 1
+		if (gi + 1) < pn {
+			var nkf int32 = pwFrom(pwords, gi+1)
+			var nkt int32 = pwTo(pwords, gi+1)
+			if kwtable.KwIndex(pt, nkf, nkt, kwtable.KwtPositionKeyword()) < 0 {
+				who = 1
+				wof = nkf
+				wot = nkt
+				wstep = 2
+			}
+		}
+		if (wkw == 0) || (wkw == 2) {
+			xset = 1
+			xkf = wkf
+			xkt = wkt
+			xho = who
+			xof = wof
+			xot = wot
+		} else if (wkw == 3) || (wkw == 4) {
+			yset = 1
+			ykf = wkf
+			ykt = wkt
+			yho = who
+			yof = wof
+			yot = wot
+		} else if c1set == 0 {
+			c1set = 1
+			c1f = wkf
+			c1t = wkt
+		} else if c2set == 0 {
+			c2set = 1
+			c2f = wkf
+			c2t = wkt
+		}
+		gi += wstep
+	}
+	if c1set == 1 {
+		if xset == 0 {
+			xset = 1
+			xkf = c1f
+			xkt = c1t
+			xho = 0
+		} else if yset == 0 {
+			yset = 1
+			ykf = c1f
+			ykt = c1t
+			yho = 0
+		}
+	}
+	if c2set == 1 {
+		if xset == 0 {
+			xset = 1
+			xkf = c2f
+			xkt = c2t
+			xho = 0
+		} else if yset == 0 {
+			yset = 1
+			ykf = c2f
+			ykt = c2t
+			yho = 0
+		}
+	}
+	port.CellsDrop(pg, 0)
+	port.CellsPush(pg, xset)
+	port.CellsPush(pg, xkf)
+	port.CellsPush(pg, xkt)
+	port.CellsPush(pg, xho)
+	port.CellsPush(pg, xof)
+	port.CellsPush(pg, xot)
+	port.CellsPush(pg, yset)
+	port.CellsPush(pg, ykf)
+	port.CellsPush(pg, ykt)
+	port.CellsPush(pg, yho)
+	port.CellsPush(pg, yof)
+	port.CellsPush(pg, yot)
+	return 0
+}
+
+func UlBgPositionOf(t []byte, rows *port.Cells, sizes *port.Cells, item *port.Cells, words *port.Cells, group *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, root int32, vw int32, vh int32, el int32, slot int32, layer int32, out *port.Cells) int32 {
+	// Both axes of a `<position>`'s `layer`-th entry (css-backgrounds-3
+	// S2.6, S2.1), `layer` reduced modulo the list's own length by
+	// `vl-item` -- every host's `positionAxesOf` over `listItems`/
+	// `layerItem`, plus the offset's own length-or-percentage read in
+	// the writer's context (D1040's trick). Pushes six ints to `out`:
+	// far/length/percent for the horizontal axis, then the same for
+	// the vertical -- `bg-offset`'s own triple, twice. A slot with no
+	// row at all is `background-position`'s initial value, `0% 0%`
+	// (D1034's rule for an empty answer); every host asked `Value`
+	// instead, which never answers empty.
+	port.CellsDrop(out, 0)
+	var xfar int32 = 0
+	var xlen int32 = 0
+	var xpct int32 = 0
+	var yfar int32 = 0
+	var ylen int32 = 0
+	var ypct int32 = 0
+	var i int32 = usedtext.UtAt(rows, el, slot)
+	if i >= 0 {
+		var from int32 = port.CellsAt(rows, i)
+		var to int32 = from + port.CellsAt(rows, i+1)
+		valuelist.VlItem(t, from, to, layer, item)
+		var ifrom int32 = port.CellsAt(item, 0)
+		var ito int32 = port.CellsAt(item, 1)
+		var n int32 = UlBgPositionWords(t, ifrom, ito, words)
+		var em int32 = UlFontSize(sizes, usedtext.UtWriter(rows, el, slot), root)
+		if n == 1 {
+			var w1f int32 = pwFrom(words, 0)
+			var w1t int32 = pwTo(words, 0)
+			var w1kw int32 = kwtable.KwIndex(t, w1f, w1t, kwtable.KwtPositionKeyword())
+			UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w1f, w1t, 0, 0, 0, item)
+			if (w1kw == 3) || (w1kw == 4) {
+				yfar = port.CellsAt(item, 0)
+				ylen = port.CellsAt(item, 1)
+				ypct = port.CellsAt(item, 2)
+				xpct = background.BgWhole() / 2
+			} else {
+				xfar = port.CellsAt(item, 0)
+				xlen = port.CellsAt(item, 1)
+				xpct = port.CellsAt(item, 2)
+				ypct = background.BgWhole() / 2
+			}
+		}
+		if n == 2 {
+			var w2af int32 = pwFrom(words, 0)
+			var w2at int32 = pwTo(words, 0)
+			var w2bf int32 = pwFrom(words, 1)
+			var w2bt int32 = pwTo(words, 1)
+			var w2akw int32 = kwtable.KwIndex(t, w2af, w2at, kwtable.KwtPositionKeyword())
+			var w2bkw int32 = kwtable.KwIndex(t, w2bf, w2bt, kwtable.KwtPositionKeyword())
+			var w2xf int32 = w2af
+			var w2xt int32 = w2at
+			var w2yf int32 = w2bf
+			var w2yt int32 = w2bt
+			if w2akw >= 0 {
+				if w2bkw >= 0 {
+					if ((w2akw == 3) || (w2akw == 4)) || ((w2bkw == 0) || (w2bkw == 2)) {
+						w2xf = w2bf
+						w2xt = w2bt
+						w2yf = w2af
+						w2yt = w2at
+					}
+				}
+			}
+			UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2xf, w2xt, 0, 0, 0, item)
+			xfar = port.CellsAt(item, 0)
+			xlen = port.CellsAt(item, 1)
+			xpct = port.CellsAt(item, 2)
+			UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2yf, w2yt, 0, 0, 0, item)
+			yfar = port.CellsAt(item, 0)
+			ylen = port.CellsAt(item, 1)
+			ypct = port.CellsAt(item, 2)
+		}
+		if n >= 3 {
+			UlBgPositionGroup(t, words, n, group)
+			var g3xset int32 = port.CellsAt(group, 0)
+			var g3xkf int32 = port.CellsAt(group, 1)
+			var g3xkt int32 = port.CellsAt(group, 2)
+			var g3xho int32 = port.CellsAt(group, 3)
+			var g3xof int32 = port.CellsAt(group, 4)
+			var g3xot int32 = port.CellsAt(group, 5)
+			var g3yset int32 = port.CellsAt(group, 6)
+			var g3ykf int32 = port.CellsAt(group, 7)
+			var g3ykt int32 = port.CellsAt(group, 8)
+			var g3yho int32 = port.CellsAt(group, 9)
+			var g3yof int32 = port.CellsAt(group, 10)
+			var g3yot int32 = port.CellsAt(group, 11)
+			if (g3xset == 1) && (g3yset == 1) {
+				UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, g3xkf, g3xkt, g3xho, g3xof, g3xot, item)
+				xfar = port.CellsAt(item, 0)
+				xlen = port.CellsAt(item, 1)
+				xpct = port.CellsAt(item, 2)
+				UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, g3ykf, g3ykt, g3yho, g3yof, g3yot, item)
+				yfar = port.CellsAt(item, 0)
+				ylen = port.CellsAt(item, 1)
+				ypct = port.CellsAt(item, 2)
+			}
+		}
+	}
+	port.CellsPush(out, xfar)
+	port.CellsPush(out, xlen)
+	port.CellsPush(out, xpct)
+	port.CellsPush(out, yfar)
+	port.CellsPush(out, ylen)
+	port.CellsPush(out, ypct)
+	return 0
+}

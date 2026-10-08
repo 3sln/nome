@@ -1494,3 +1494,11 @@ func PropBackgroundRepeat() int32 {
 func PropBackgroundSize() int32 {
 	return 33
 }
+
+func PropBackgroundPosition() int32 {
+	return 29
+}
+
+func PropObjectPosition() int32 {
+	return 315
+}

@@ -1400,3 +1400,9 @@ pub fn prop_background_repeat() -> i32 {
 pub fn prop_background_size() -> i32 {
     return 33;
 }
+pub fn prop_background_position() -> i32 {
+    return 29;
+}
+pub fn prop_object_position() -> i32 {
+    return 315;
+}

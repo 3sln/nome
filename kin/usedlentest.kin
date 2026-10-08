@@ -16,7 +16,8 @@
             [nome.usedtext :refer [ut-slot-count us-border-top-style
                                    ut-writer us-grid-template-columns
                                    us-grid-template-rows us-grid-auto-rows
-                                   us-grid-auto-columns us-shape-outside]]
+                                   us-grid-auto-columns us-shape-outside
+                                   us-background-position]]
             [nome.usedlen :refer [ul-fill ul-font-size ul-used-line-height
                                   ul-alpha ul-tab-width ul-align
                                   ul-align-shift ul-length ul-times
@@ -31,7 +32,8 @@
                                   ul-left ul-flex-basis ul-row-gap
                                   ul-column-gap ul-column-width
                                   ul-text-decoration-thickness
-                                  ul-shape-margin ul-bg-size-half]]
+                                  ul-shape-margin ul-bg-size-half
+                                  ul-bg-position-of]]
             [nome.sizing :refer [sz-auto sz-no-max]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr lg-block-start
                              lg-inline-start lg-inline-end]]
@@ -40,10 +42,10 @@
             [nome.linebox :refer [lb-baseline lb-super lb-middle lb-length
                                   lb-script-shift]]
             [nome.background :refer [bg-auto bg-length bg-percent bg-cover
-                                     bg-contain]]
+                                     bg-contain bg-whole]]
             [nome.dom :refer [new-node append-child nk-element nk-text]]
             [kin.lang :refer [defn return let set while if do comment + - *
-                              < ==]]))
+                              < == quot]]))
 
 (defn ^I32 slot [^:mut ^Cells rows ^I32 at ^I32 n ^I32 w]
   (cells-push rows at)
@@ -469,6 +471,7 @@
 (defn ^I32 bgsize [^:mut ^Cells rows]
   (blank rows 75)
   (slot rows 0 29 -1)
+  (blank rows (- (ut-slot-count) 76))
   (return 0))
 
 (deftest test-bg-size-half
@@ -516,3 +519,91 @@
                                 1024 51200 38400 0 4 0 out)
                (bg-length) "layer 4 wraps modulo 4 to layer 0's 30px")
     (assert-eq (cells-at out 0) 1920 "1920 again")))
+
+;; THE POSITION TABLE (HK.1's close), over `right,bottom,10px,20px
+;; 30%,bottom right,right 10px bottom 20px,bottom center`: layer 0 `right`
+;; (one keyword, horizontal), 1 `bottom` (one keyword, vertical), 2 `10px`
+;; (one bare length, which goes to the horizontal axis per the one-value
+;; rule), 3 `20px 30%` (two bare values, neither a keyword so no swap), 4
+;; `bottom right` (two keywords, out of order, swapped because `right` is
+;; horizontal), 5 the full grammar with an offset on each keyword, 6
+;; `bottom center` (swapped because `bottom` is VERTICAL, not because
+;; `center` is horizontal -- it is neither, which is what tells the two
+;; halves of the swap condition apart) -- and layer 7 wraps modulo 7 back
+;; to layer 0.
+(defn ^I32 bgpos [^:mut ^Cells rows]
+  (blank rows 76)
+  (slot rows 0 76 -1)
+  (blank rows (- (ut-slot-count) 77))
+  (return 0))
+
+(deftest test-bg-position-of
+  (let [^Cells rows (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells item (new-cells)
+        ^Cells words (new-cells)
+        ^Cells group (new-cells)
+        ^Cells toks (new-cells)
+        ^Cells prog (new-cells)
+        ^Cells ops (new-cells)
+        ^Cells stack (new-cells)
+        ^Cells ctx (new-cells)
+        ^Cells out (new-cells)
+        ^I32 half (quot (bg-whole) 2)
+        ^Blob txt (text-blob
+                   "right,bottom,10px,20px 30%,bottom right,right 10px bottom 20px,bottom center")]
+    (bgpos rows)
+    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+                       1024 51200 38400 0 (us-background-position) 0 out)
+    (assert-eq (cells-at out 0) 1 "layer 0, right: x is the far edge")
+    (assert-eq (cells-at out 1) 0 "no x length")
+    (assert-eq (cells-at out 2) 0 "no x percent")
+    (assert-eq (cells-at out 3) 0 "y is the near edge")
+    (assert-eq (cells-at out 4) 0 "no y length")
+    (assert-eq (cells-at out 5) half "y centred, the one-value rule")
+    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+                       1024 51200 38400 0 (us-background-position) 1 out)
+    (assert-eq (cells-at out 0) 0 "layer 1, bottom: x is the near edge")
+    (assert-eq (cells-at out 2) half "x centred")
+    (assert-eq (cells-at out 3) 1 "y is the far edge")
+    (assert-eq (cells-at out 5) 0 "no y percent")
+    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+                       1024 51200 38400 0 (us-background-position) 2 out)
+    (assert-eq (cells-at out 0) 0 "layer 2, a bare 10px: not the far edge")
+    (assert-eq (cells-at out 1) 640 "it sizes the horizontal axis")
+    (assert-eq (cells-at out 5) half "the vertical stays centred")
+    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+                       1024 51200 38400 0 (us-background-position) 3 out)
+    (assert-eq (cells-at out 1) 1280 "layer 3's first bare value, 20px")
+    (assert-eq (cells-at out 5) 3000
+               "and its second, 30%, in bg-whole's hundredths")
+    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+                       1024 51200 38400 0 (us-background-position) 4 out)
+    (assert-eq (cells-at out 0) 1
+               "layer 4, bottom right, out of order: x is right")
+    (assert-eq (cells-at out 3) 1 "y is bottom")
+    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+                       1024 51200 38400 0 (us-background-position) 5 out)
+    (assert-eq (cells-at out 0) 1 "layer 5: right")
+    (assert-eq (cells-at out 1) 640 "10px in from it")
+    (assert-eq (cells-at out 3) 1 "and bottom")
+    (assert-eq (cells-at out 4) 1280 "20px up from it")
+    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+                       1024 51200 38400 0 (us-background-position) 6 out)
+    (assert-eq (cells-at out 0) 0
+               "layer 6, bottom center, swapped: x is center, not far")
+    (assert-eq (cells-at out 2) half "x centred")
+    (assert-eq (cells-at out 3) 1 "y is bottom, the far edge")
+    (assert-eq (cells-at out 5) 0 "not centred")
+    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+                       1024 51200 38400 0 (us-background-position) 7 out)
+    (assert-eq (cells-at out 0) 1 "layer 7 wraps modulo 7 back to layer 0")
+    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+                       1024 51200 38400 -1 (us-background-position) 0 out)
+    (assert-eq (cells-at out 0) 0
+               "no node is the initial value, 0% 0%, not centre")
+    (assert-eq (cells-at out 2) 0 "not a centred x")
+    (assert-eq (cells-at out 5) 0 "nor a centred y")
+    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+                       1024 51200 38400 1 (us-background-position) 0 out)
+    (assert-eq (cells-at out 2) 0 "past the rows is the initial value too")))

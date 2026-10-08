@@ -5,6 +5,7 @@ use crate::nome::background::*;
 use crate::nome::border::*;
 use crate::nome::breaks::*;
 use crate::nome::casemap::*;
+use crate::nome::clip::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::flexcross::*;
@@ -349,7 +350,14 @@ fn test_background_repeat_slot_names_its_property() {
 #[test]
 fn test_background_size_slot_names_its_property() {
     crate::port::assert_eq(ut_slot_row(us_background_size()), prop_background_size(), "background-size");
-    crate::port::assert_eq(ut_slot_count(), 76, "and is the table's last slot");
+}
+#[test]
+fn test_the_last_four_layer_slots_name_their_properties() {
+    crate::port::assert_eq(ut_slot_row(us_background_position()), prop_background_position(), "background-position");
+    crate::port::assert_eq(ut_slot_row(us_background_origin()), prop_background_origin(), "background-origin");
+    crate::port::assert_eq(ut_slot_row(us_background_clip()), prop_background_clip(), "background-clip");
+    crate::port::assert_eq(ut_slot_row(us_object_position()), prop_object_position(), "object-position, the same decoder's unlayered twin");
+    crate::port::assert_eq(ut_slot_count(), 80, "and the table's last slot");
 }
 #[test]
 fn test_bg_repeat_half() {
@@ -368,4 +376,30 @@ fn test_bg_repeat_half() {
     crate::port::assert_eq(ut_bg_repeat_half(text, rows, item, 0, 3, 0), bg_repeat(), "layer 3 wraps modulo 3 back to layer 0");
     crate::port::assert_eq(ut_bg_repeat_half(text, rows, item, 1, 0, 0), bg_repeat(), "past the rows is the initial value");
     crate::port::assert_eq(ut_bg_repeat_half(text, rows, item, -1, 0, 0), bg_repeat(), "and so is no node");
+}
+#[test]
+fn test_box_code() {
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let item: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &[u8] = &crate::port::text_blob("padding-box, content-box, border-box, bogus")[..];
+    pad(rows, us_background_origin());
+    span(rows, 0, 43);
+    pad(rows, ut_slot_count() - (us_background_origin() + 1));
+    crate::port::assert_eq(ut_box_code(text, rows, item, 0, us_background_origin(), 0, cp_padding()), cp_padding(), "layer 0: padding-box");
+    crate::port::assert_eq(ut_box_code(text, rows, item, 0, us_background_origin(), 1, cp_padding()), cp_content(), "layer 1: content-box");
+    crate::port::assert_eq(ut_box_code(text, rows, item, 0, us_background_origin(), 2, cp_padding()), cp_border(), "layer 2: border-box");
+    crate::port::assert_eq(ut_box_code(text, rows, item, 0, us_background_origin(), 3, cp_border()), cp_border(), "layer 3: unrecognised, the caller's absent");
+    crate::port::assert_eq(ut_box_code(text, rows, item, 0, us_background_origin(), 4, cp_padding()), cp_padding(), "layer 4 wraps modulo 4 back to layer 0");
+    crate::port::assert_eq(ut_box_code(text, rows, item, 1, us_background_origin(), 0, cp_padding()), cp_padding(), "past the rows is the caller's absent");
+    crate::port::assert_eq(ut_box_code(text, rows, item, -1, us_background_origin(), 0, cp_border()), cp_border(), "and so is no node");
+}
+#[test]
+fn test_box_code_last() {
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let item: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &[u8] = &crate::port::text_blob("border-box, padding-box")[..];
+    pad(rows, us_background_clip());
+    span(rows, 0, 23);
+    pad(rows, ut_slot_count() - (us_background_clip() + 1));
+    crate::port::assert_eq(ut_box_code_last(text, rows, item, 0, us_background_clip(), cp_border()), cp_padding(), "the LAST item, not the first");
 }

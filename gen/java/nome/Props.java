@@ -2033,4 +2033,10 @@ public final class Props {
     public static int propBackgroundSize() {
         return 33;
     }
+    public static int propBackgroundPosition() {
+        return 29;
+    }
+    public static int propObjectPosition() {
+        return 315;
+    }
 }

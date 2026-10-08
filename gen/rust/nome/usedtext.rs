@@ -5,6 +5,7 @@ use crate::nome::background::*;
 use crate::nome::border::*;
 use crate::nome::breaks::*;
 use crate::nome::casemap::*;
+use crate::nome::clip::*;
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
@@ -244,8 +245,20 @@ pub fn us_background_repeat() -> i32 {
 pub fn us_background_size() -> i32 {
     return 75;
 }
-pub fn ut_slot_count() -> i32 {
+pub fn us_background_position() -> i32 {
     return 76;
+}
+pub fn us_background_origin() -> i32 {
+    return 77;
+}
+pub fn us_background_clip() -> i32 {
+    return 78;
+}
+pub fn us_object_position() -> i32 {
+    return 79;
+}
+pub fn ut_slot_count() -> i32 {
+    return 80;
 }
 pub fn ut_stride() -> i32 {
     // Cells per (node, slot): the answer's start, its length, and the
@@ -479,7 +492,19 @@ pub fn ut_slot_row(slot: i32) -> i32 {
     if slot == us_background_repeat() {
         return prop_background_repeat();
     }
-    return prop_background_size();
+    if slot == us_background_size() {
+        return prop_background_size();
+    }
+    if slot == us_background_position() {
+        return prop_background_position();
+    }
+    if slot == us_background_origin() {
+        return prop_background_origin();
+    }
+    if slot == us_background_clip() {
+        return prop_background_clip();
+    }
+    return prop_object_position();
 }
 pub fn ut_at(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // Where node `el`'s answer for `slot` starts in the rows, or -1
@@ -1011,4 +1036,46 @@ pub fn ut_bg_repeat_half(t: &[u8], rows: &mut crate::port::Cells, mut item: &mut
         sp2 += 1;
     }
     return ut_bg_repeat_word(kw_index(t, sp2, ito, kwt_bg_repeat()), axis);
+}
+pub fn ut_box_code(t: &[u8], rows: &mut crate::port::Cells, mut item: &mut crate::port::Cells, el: i32, slot: i32, layer: i32, absent: i32) -> i32 {
+    // One `<visual-box>` keyword of `background-origin`'s or
+    // `background-clip`'s `layer`-th entry (css-backgrounds-3 S3.1,
+    // S3.3), `layer` reduced modulo the list's own length by
+    // `vl-item` -- every host's `boxCode` over `layerItem`/
+    // `listItems`, now over the table's own bytes. `absent` is the
+    // caller's fallback for a word this does not recognise.
+    let i: i32 = ut_at(rows, el, slot);
+    if i < 0 {
+        return absent;
+    }
+    let from: i32 = crate::port::cells_at(rows, i);
+    let to: i32 = from + crate::port::cells_at(rows, i + 1);
+    vl_item(t, from, to, layer, item);
+    let ifrom: i32 = crate::port::cells_at(item, 0);
+    let ito: i32 = crate::port::cells_at(item, 1);
+    let w: i32 = kw_index(t, ifrom, ito, kwt_visual_box());
+    if w == 0 {
+        return cp_border();
+    }
+    if w == 1 {
+        return cp_padding();
+    }
+    if w == 2 {
+        return cp_content();
+    }
+    return absent;
+}
+pub fn ut_box_code_last(t: &[u8], rows: &mut crate::port::Cells, mut item: &mut crate::port::Cells, el: i32, slot: i32, absent: i32) -> i32 {
+    // `ut-box-code` over the LAST item of the whole comma list -- the
+    // bottom layer's box, which is the one a box's own
+    // `background-color` (if any) is painted and clipped by
+    // (css-backgrounds-3 S3.9); every host's `boxCode` called where
+    // a layer index is not yet known.
+    let i: i32 = ut_at(rows, el, slot);
+    if i < 0 {
+        return absent;
+    }
+    let from: i32 = crate::port::cells_at(rows, i);
+    let to: i32 = from + crate::port::cells_at(rows, i + 1);
+    return ut_box_code(t, rows, item, el, slot, vl_count(t, from, to) - 1, absent);
 }

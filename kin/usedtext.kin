@@ -63,7 +63,9 @@
                                 prop-border-bottom-color
                                 prop-border-left-color
                                 prop-column-rule-color
-                                prop-background-repeat prop-background-size]]
+                                prop-background-repeat prop-background-size
+                                prop-background-position prop-background-origin
+                                prop-background-clip prop-object-position]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
@@ -73,7 +75,8 @@
                                   kwt-out-of-flow kwt-flex-or-grid
                                   kwt-border-style kwt-flex-align
                                   kwt-writing-mode
-                                  kwt-box-decoration-break kwt-bg-repeat]]
+                                  kwt-box-decoration-break kwt-bg-repeat
+                                  kwt-visual-box]]
             [nome.dom :refer [node-at nf-parent nf-kind nk-element nf-attrs
                               attr-at af-next af-name af-name-span af-value
                               af-value-span]]
@@ -198,8 +201,20 @@
 ;; `nome.usedlen`'s `ul-bg-size-half` over `vl-item` and the new
 ;; `kwt-bg-size` table.
 (defn ^:pub ^I32 us-background-size [] (return 75))
+;; THE LAST THREE LAYER-LIST READS (HK.1's close): `background-position`'s
+;; own per-layer axes (`nome.usedlen`'s `ul-bg-position-of`), and
+;; `background-origin`/`background-clip`'s `<visual-box>` keyword
+;; (`ut-box-code`), each still one span per (node, slot) -- a whole comma
+;; list, not a list of them.
+(defn ^:pub ^I32 us-background-position [] (return 76))
+(defn ^:pub ^I32 us-background-origin [] (return 77))
+(defn ^:pub ^I32 us-background-clip [] (return 78))
+;; `object-position` IS THE SAME GRAMMAR, unlayered (css-values-4 S4.3):
+;; `ul-bg-position-of` reads it too, at layer 0, which `vl-item` already
+;; answers correctly for a span with no comma in it at all.
+(defn ^:pub ^I32 us-object-position [] (return 79))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 76))
+(defn ^:pub ^I32 ut-slot-count [] (return 80))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, its length, and the")
@@ -287,7 +302,11 @@
   (if (== slot (us-border-left-color)) (return (prop-border-left-color)))
   (if (== slot (us-column-rule-color)) (return (prop-column-rule-color)))
   (if (== slot (us-background-repeat)) (return (prop-background-repeat)))
-  (return (prop-background-size)))
+  (if (== slot (us-background-size)) (return (prop-background-size)))
+  (if (== slot (us-background-position)) (return (prop-background-position)))
+  (if (== slot (us-background-origin)) (return (prop-background-origin)))
+  (if (== slot (us-background-clip)) (return (prop-background-clip)))
+  (return (prop-object-position)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
   (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")
@@ -701,12 +720,41 @@
               (return (ut-bg-repeat-word (kw-index t sp2 ito (kwt-bg-repeat))
                                          axis)))))))))
 
-;; `background-size` IS STILL THE HOST'S. `bgSizeHalf` wants the same
-;; `vl-item` layer read `ut-bg-repeat-half` uses, plus `cover`/`contain` (a
-;; two-word keyword table this track has not added), plus a length or a
-;; bare percentage in the WRITER's context (`ut-writer` and `ul-font-size`,
-;; D1040's own trick, over `css-tokenize-range` and `abs-length` -- no new
-;; primitive) -- and a SCALE CONVERSION besides: `sz-pct-of-range` answers
-;; 64ths of a percent, `bg-whole` is 100ths (`v * 25 / 16` converts exactly,
-;; since 10000/6400 reduces to that ratio). Left for the slice that spends
-;; it; see the ROADMAP and the decision log.
+;; -------------------------------------------------------- the visual box
+
+(defn ^:pub ^I32 ut-box-code [^Blob t ^Cells rows ^:mut ^Cells item ^I32 el
+                              ^I32 slot ^I32 layer ^I32 absent]
+  (comment "One `<visual-box>` keyword of `background-origin`'s or")
+  (comment "`background-clip`'s `layer`-th entry (css-backgrounds-3 S3.1,")
+  (comment "S3.3), `layer` reduced modulo the list's own length by")
+  (comment "`vl-item` -- every host's `boxCode` over `layerItem`/")
+  (comment "`listItems`, now over the table's own bytes. `absent` is the")
+  (comment "caller's fallback for a word this does not recognise.")
+  (let [^I32 i (ut-at rows el slot)]
+    (if (< i 0)
+      (return absent))
+    (let [^I32 from (cells-at rows i)
+          ^I32 to (+ from (cells-at rows (+ i 1)))]
+      (vl-item t from to layer item)
+      (let [^I32 ifrom (cells-at item 0)
+            ^I32 ito (cells-at item 1)
+            ^I32 w (kw-index t ifrom ito (kwt-visual-box))]
+        (if (== w 0) (return (cp-border)))
+        (if (== w 1) (return (cp-padding)))
+        (if (== w 2) (return (cp-content)))
+        (return absent)))))
+
+(defn ^:pub ^I32 ut-box-code-last [^Blob t ^Cells rows ^:mut ^Cells item
+                                   ^I32 el ^I32 slot ^I32 absent]
+  (comment "`ut-box-code` over the LAST item of the whole comma list -- the")
+  (comment "bottom layer's box, which is the one a box's own")
+  (comment "`background-color` (if any) is painted and clipped by")
+  (comment "(css-backgrounds-3 S3.9); every host's `boxCode` called where")
+  (comment "a layer index is not yet known.")
+  (let [^I32 i (ut-at rows el slot)]
+    (if (< i 0)
+      (return absent))
+    (let [^I32 from (cells-at rows i)
+          ^I32 to (+ from (cells-at rows (+ i 1)))]
+      (return (ut-box-code t rows item el slot (- (vl-count t from to) 1)
+                           absent)))))

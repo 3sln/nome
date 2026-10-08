@@ -1115,3 +1115,5 @@
 (defn ^:pub ^I32 prop-column-rule-color [] (return 125))
 (defn ^:pub ^I32 prop-background-repeat [] (return 32))
 (defn ^:pub ^I32 prop-background-size [] (return 33))
+(defn ^:pub ^I32 prop-background-position [] (return 29))
+(defn ^:pub ^I32 prop-object-position [] (return 315))

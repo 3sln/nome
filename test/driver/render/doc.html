@@ -128,4 +128,11 @@ breaks, centred</p>
      background-repeat: no-repeat; background-size: 30px 50%">a length and a percentage, one an axis</div>
 <div style="width: 60px; height: 40px; background-image: url(driver/identity/pic.png);
      background-repeat: no-repeat; background-size: cover">cover sizes both axes</div>
+<div style="width: 60px; height: 40px; background-image: url(driver/identity/pic.png);
+     background-repeat: no-repeat; background-position: right 10px bottom 20px;
+     background-origin: content-box; background-clip: padding-box; padding: 5px"
+     >a keyword with an offset on each axis, over content-box, clipped to padding-box</div>
+<img src="driver/identity/pic.png" width="60" height="40"
+     style="object-fit: none; object-position: right 10px bottom 20px"
+     alt="object-position, the same grammar unlayered">
 </body></html>

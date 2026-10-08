@@ -44,10 +44,11 @@
                                    us-flex-basis us-row-gap us-column-gap
                                    us-column-width
                                    us-text-decoration-thickness
-                                   us-shape-margin us-background-size]]
+                                   us-shape-margin us-background-size
+                                   us-background-position]]
             [nome.kwtable :refer [kw-index kw-space kwt-vertical-align
                                   kwt-box-length kwt-bg-size kw-trim-left
-                                  kw-word-end]]
+                                  kw-word-end kwt-position-keyword]]
             [nome.sizing :refer [sz-auto sz-no-max sz-pct-of-range]]
             [nome.wm :refer [wm-physical]]
             [nome.border :refer [bd-computed-width]]
@@ -60,13 +61,13 @@
                                     ev-invalid]]
             [nome.valuelist :refer [vl-item]]
             [nome.background :refer [bg-auto bg-length bg-percent bg-cover
-                                     bg-contain]]
+                                     bg-contain bg-whole]]
             [nome.dom :refer [node-at nf-parent nf-kind nk-element]]
             [nome.linebox :refer [lb-baseline lb-sub lb-super lb-text-top
                                   lb-middle lb-text-bottom lb-top lb-bottom
                                   lb-length lb-script-shift]]
             [kin.lang :refer [defn return let set while if do comment
-                              + - * < > >= == != and quot]]))
+                              + - * < > >= == != and or quot]]))
 
 ;; ------------------------------------------------------------ the slots
 
@@ -644,3 +645,253 @@
                                          vh w2 (kw-word-end t w2 ito) out))))
             (return (ul-bg-size-word t toks prog ops stack ctx em root vw vh
                                      w1 w1end out))))))))
+
+;; -------------------------------------------------------- background-position
+
+(defn ^I32 pw-from [^Cells w ^I32 k]
+  (return (cells-at w (* k 2))))
+
+(defn ^I32 pw-to [^Cells w ^I32 k]
+  (return (cells-at w (+ (* k 2) 1))))
+
+(defn ^:pub ^I32 ul-bg-position-words [^Blob bt ^I32 bfrom ^I32 bto
+                                       ^:mut ^Cells bwords]
+  (comment "Every top-level space-separated word of `[bfrom, bto)`, as")
+  (comment "`[start, end)` pairs pushed to `bwords` -- a `<position>`'s own")
+  (comment "words are never quoted or parenthesised, so a plain space split")
+  (comment "(every host's `strings.Fields`) is exact. Answers how many.")
+  (cells-drop bwords 0)
+  (let [^:mut ^I32 bi bfrom]
+    (while (< bi bto)
+      (let [^I32 bs (kw-trim-left bt bi bto)]
+        (if (< bs bto)
+          (let [^I32 be (kw-word-end bt bs bto)]
+            (cells-push bwords bs)
+            (cells-push bwords be)
+            (set bi be))
+          (set bi bto)))))
+  (return (quot (cells-len bwords) 2)))
+
+(defn ^I32 ul-bg-pos-far [^I32 k]
+  (comment "1 for `right` or `bottom`, `kwt-position-keyword`'s words 2 and")
+  (comment "4 -- an offset after either is measured INWARD FROM THE FAR")
+  (comment "EDGE, `bg-offset`'s own `far` flag.")
+  (if (== k 2) (return 1))
+  (if (== k 4) (return 1))
+  (return 0))
+
+(defn ^I32 ul-bg-position-offset [^Blob ot ^:mut ^Cells otoks
+                                 ^:mut ^Cells oprog ^:mut ^Cells oops
+                                 ^:mut ^Cells ostack ^:mut ^Cells octx
+                                 ^I32 oem ^I32 oroot ^I32 ovw ^I32 ovh
+                                 ^I32 ofrom ^I32 oto ^:mut ^Cells oout]
+  (comment "A `<length-percentage>` offset: a bare percentage (D1040's own")
+  (comment "scale conversion, `sz-pct-of-range`'s 64ths to `bg-whole`'s")
+  (comment "hundredths) or a length in the writer's own `em`. Pushes length")
+  (comment "then percent to `oout`, nought for whichever sort it is not --")
+  (comment "`bg-offset`'s own pair. Does NOT drop `oout` first: a caller")
+  (comment "that already pushed a `far` flag keeps it.")
+  (let [^I32 opct (sz-pct-of-range ot ofrom oto)]
+    (if (!= opct (sz-auto))
+      (do (cells-push oout 0)
+          (cells-push oout (quot (* opct 25) 16))
+          (return 0))))
+  (cells-drop otoks 0)
+  (css-tokenize-range otoks ot ofrom oto)
+  (ctx-fill octx oem oroot 0 0 0 0 ovw ovh 0)
+  (let [^:mut ^I32 ov 0]
+    (if (== (abs-length oprog oops ostack octx ot otoks 0 (cells-len otoks))
+            (ev-length))
+      (set ov (math-value ostack)))
+    (cells-push oout ov)
+    (cells-push oout 0)
+    (return 0)))
+
+(defn ^:pub ^I32 ul-bg-position-axis [^Blob at ^:mut ^Cells atoks
+                                      ^:mut ^Cells aprog ^:mut ^Cells aops
+                                      ^:mut ^Cells astack ^:mut ^Cells actx
+                                      ^I32 aem ^I32 aroot ^I32 avw ^I32 avh
+                                      ^I32 akf ^I32 akt ^I32 aho ^I32 aof
+                                      ^I32 aot ^:mut ^Cells aout]
+  (comment "One axis's `far`/length/percent triple (`bg-offset`'s own) from")
+  (comment "a `[akf, akt)` word that may be a position keyword, plus its")
+  (comment "optional `[aof, aot)` offset (`aho` 1 when there is one) -- every")
+  (comment "host's `axis` closure. `center` ignores any offset; a bare")
+  (comment "length-percentage with no keyword at all is read from `[akf,")
+  (comment "akt)` itself, `aho`/`aof`/`aot` unused.")
+  (cells-drop aout 0)
+  (let [^I32 akw (kw-index at akf akt (kwt-position-keyword))]
+    (if (== akw 1)
+      (do (cells-push aout 0)
+          (cells-push aout 0)
+          (cells-push aout (quot (bg-whole) 2))
+          (return 0)))
+    (if (>= akw 0)
+      (do (cells-push aout (ul-bg-pos-far akw))
+          (if (== aho 1)
+            (ul-bg-position-offset at atoks aprog aops astack actx aem aroot
+                                   avw avh aof aot aout)
+            (do (cells-push aout 0)
+                (cells-push aout 0)))
+          (return 0)))
+    (cells-push aout 0)
+    (ul-bg-position-offset at atoks aprog aops astack actx aem aroot avw avh
+                           akf akt aout)
+    (return 0)))
+
+(defn ^:pub ^I32 ul-bg-position-group [^Blob pt ^Cells pwords ^I32 pn
+                                       ^:mut ^Cells pg]
+  (comment "THE THREE-OR-FOUR-VALUE GRAMMAR (css-backgrounds-3 S2.6): each")
+  (comment "keyword takes the word after it as its offset, if that word is")
+  (comment "not itself a keyword; `horiz`/`vert` claim the axis their")
+  (comment "keyword names, anything else (`center`, or -- an invalid value")
+  (comment "the cascade already refused in practice -- a bare word) is a")
+  (comment "CENTRE CANDIDATE, assigned to whichever axis is still empty when")
+  (comment "the words run out. Pushes twelve ints to `pg`: whether the")
+  (comment "horizontal axis was ever assigned and its keyword span, whether")
+  (comment "it took a following offset and that span, then the same six for")
+  (comment "the vertical axis.")
+  (let [^:mut ^I32 gi 0
+        ^:mut ^I32 xset 0 ^:mut ^I32 xkf 0 ^:mut ^I32 xkt 0
+        ^:mut ^I32 xho 0 ^:mut ^I32 xof 0 ^:mut ^I32 xot 0
+        ^:mut ^I32 yset 0 ^:mut ^I32 ykf 0 ^:mut ^I32 ykt 0
+        ^:mut ^I32 yho 0 ^:mut ^I32 yof 0 ^:mut ^I32 yot 0
+        ^:mut ^I32 c1set 0 ^:mut ^I32 c1f 0 ^:mut ^I32 c1t 0
+        ^:mut ^I32 c2set 0 ^:mut ^I32 c2f 0 ^:mut ^I32 c2t 0]
+    (while (< gi pn)
+      (let [^I32 wkf (pw-from pwords gi) ^I32 wkt (pw-to pwords gi)
+            ^I32 wkw (kw-index pt wkf wkt (kwt-position-keyword))
+            ^:mut ^I32 who 0
+            ^:mut ^I32 wof 0
+            ^:mut ^I32 wot 0
+            ^:mut ^I32 wstep 1]
+        (if (< (+ gi 1) pn)
+          (let [^I32 nkf (pw-from pwords (+ gi 1))
+                ^I32 nkt (pw-to pwords (+ gi 1))]
+            (if (< (kw-index pt nkf nkt (kwt-position-keyword)) 0)
+              (do (set who 1)
+                  (set wof nkf)
+                  (set wot nkt)
+                  (set wstep 2)))))
+        (if (or (== wkw 0) (== wkw 2))
+          (do (set xset 1) (set xkf wkf) (set xkt wkt) (set xho who)
+              (set xof wof) (set xot wot))
+          (if (or (== wkw 3) (== wkw 4))
+            (do (set yset 1) (set ykf wkf) (set ykt wkt) (set yho who)
+                (set yof wof) (set yot wot))
+            (if (== c1set 0)
+              (do (set c1set 1) (set c1f wkf) (set c1t wkt))
+              (if (== c2set 0)
+                (do (set c2set 1) (set c2f wkf) (set c2t wkt))))))
+        (set gi (+ gi wstep))))
+    (if (== c1set 1)
+      (if (== xset 0)
+        (do (set xset 1) (set xkf c1f) (set xkt c1t) (set xho 0))
+        (if (== yset 0)
+          (do (set yset 1) (set ykf c1f) (set ykt c1t) (set yho 0)))))
+    (if (== c2set 1)
+      (if (== xset 0)
+        (do (set xset 1) (set xkf c2f) (set xkt c2t) (set xho 0))
+        (if (== yset 0)
+          (do (set yset 1) (set ykf c2f) (set ykt c2t) (set yho 0)))))
+    (cells-drop pg 0)
+    (cells-push pg xset) (cells-push pg xkf) (cells-push pg xkt)
+    (cells-push pg xho) (cells-push pg xof) (cells-push pg xot)
+    (cells-push pg yset) (cells-push pg ykf) (cells-push pg ykt)
+    (cells-push pg yho) (cells-push pg yof) (cells-push pg yot)
+    (return 0)))
+
+(defn ^:pub ^I32 ul-bg-position-of [^Blob t ^Cells rows ^Cells sizes
+                                    ^:mut ^Cells item ^:mut ^Cells words
+                                    ^:mut ^Cells group ^:mut ^Cells toks
+                                    ^:mut ^Cells prog ^:mut ^Cells ops
+                                    ^:mut ^Cells stack ^:mut ^Cells ctx
+                                    ^I32 root ^I32 vw ^I32 vh ^I32 el
+                                    ^I32 slot ^I32 layer ^:mut ^Cells out]
+  (comment "Both axes of a `<position>`'s `layer`-th entry (css-backgrounds-3")
+  (comment "S2.6, S2.1), `layer` reduced modulo the list's own length by")
+  (comment "`vl-item` -- every host's `positionAxesOf` over `listItems`/")
+  (comment "`layerItem`, plus the offset's own length-or-percentage read in")
+  (comment "the writer's context (D1040's trick). Pushes six ints to `out`:")
+  (comment "far/length/percent for the horizontal axis, then the same for")
+  (comment "the vertical -- `bg-offset`'s own triple, twice. A slot with no")
+  (comment "row at all is `background-position`'s initial value, `0% 0%`")
+  (comment "(D1034's rule for an empty answer); every host asked `Value`")
+  (comment "instead, which never answers empty.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 xfar 0 ^:mut ^I32 xlen 0 ^:mut ^I32 xpct 0
+        ^:mut ^I32 yfar 0 ^:mut ^I32 ylen 0 ^:mut ^I32 ypct 0
+        ^I32 i (ut-at rows el slot)]
+    (if (>= i 0)
+      (let [^I32 from (cells-at rows i)
+            ^I32 to (+ from (cells-at rows (+ i 1)))]
+        (vl-item t from to layer item)
+        (let [^I32 ifrom (cells-at item 0)
+              ^I32 ito (cells-at item 1)
+              ^I32 n (ul-bg-position-words t ifrom ito words)
+              ^I32 em (ul-font-size sizes (ut-writer rows el slot) root)]
+          (if (== n 1)
+            (let [^I32 w1f (pw-from words 0) ^I32 w1t (pw-to words 0)
+                  ^I32 w1kw (kw-index t w1f w1t (kwt-position-keyword))]
+              (ul-bg-position-axis t toks prog ops stack ctx em root vw vh
+                                   w1f w1t 0 0 0 item)
+              (if (or (== w1kw 3) (== w1kw 4))
+                (do (set yfar (cells-at item 0)) (set ylen (cells-at item 1))
+                    (set ypct (cells-at item 2)) (set xpct (quot (bg-whole) 2)))
+                (do (set xfar (cells-at item 0)) (set xlen (cells-at item 1))
+                    (set xpct (cells-at item 2)) (set ypct (quot (bg-whole) 2))))))
+          (if (== n 2)
+            (let [^I32 w2af (pw-from words 0) ^I32 w2at (pw-to words 0)
+                  ^I32 w2bf (pw-from words 1) ^I32 w2bt (pw-to words 1)
+                  ^I32 w2akw (kw-index t w2af w2at (kwt-position-keyword))
+                  ^I32 w2bkw (kw-index t w2bf w2bt (kwt-position-keyword))
+                  ^:mut ^I32 w2xf w2af ^:mut ^I32 w2xt w2at
+                  ^:mut ^I32 w2yf w2bf ^:mut ^I32 w2yt w2bt]
+              (if (>= w2akw 0)
+                (if (>= w2bkw 0)
+                  (if (or (or (== w2akw 3) (== w2akw 4))
+                          (or (== w2bkw 0) (== w2bkw 2)))
+                    (do (set w2xf w2bf) (set w2xt w2bt)
+                        (set w2yf w2af) (set w2yt w2at)))))
+              (ul-bg-position-axis t toks prog ops stack ctx em root vw vh
+                                   w2xf w2xt 0 0 0 item)
+              (set xfar (cells-at item 0)) (set xlen (cells-at item 1))
+              (set xpct (cells-at item 2))
+              (ul-bg-position-axis t toks prog ops stack ctx em root vw vh
+                                   w2yf w2yt 0 0 0 item)
+              (set yfar (cells-at item 0)) (set ylen (cells-at item 1))
+              (set ypct (cells-at item 2))))
+          (if (>= n 3)
+            (do (ul-bg-position-group t words n group)
+                (let [^I32 g3xset (cells-at group 0)
+                      ^I32 g3xkf (cells-at group 1)
+                      ^I32 g3xkt (cells-at group 2)
+                      ^I32 g3xho (cells-at group 3)
+                      ^I32 g3xof (cells-at group 4)
+                      ^I32 g3xot (cells-at group 5)
+                      ^I32 g3yset (cells-at group 6)
+                      ^I32 g3ykf (cells-at group 7)
+                      ^I32 g3ykt (cells-at group 8)
+                      ^I32 g3yho (cells-at group 9)
+                      ^I32 g3yof (cells-at group 10)
+                      ^I32 g3yot (cells-at group 11)]
+                  (if (and (== g3xset 1) (== g3yset 1))
+                    (do (ul-bg-position-axis t toks prog ops stack ctx em root
+                                             vw vh g3xkf g3xkt g3xho g3xof
+                                             g3xot item)
+                        (set xfar (cells-at item 0))
+                        (set xlen (cells-at item 1))
+                        (set xpct (cells-at item 2))
+                        (ul-bg-position-axis t toks prog ops stack ctx em root
+                                             vw vh g3ykf g3ykt g3yho g3yof
+                                             g3yot item)
+                        (set yfar (cells-at item 0))
+                        (set ylen (cells-at item 1))
+                        (set ypct (cells-at item 2))))))))))
+    (cells-push out xfar)
+    (cells-push out xlen)
+    (cells-push out xpct)
+    (cells-push out yfar)
+    (cells-push out ylen)
+    (cells-push out ypct)
+    (return 0)))

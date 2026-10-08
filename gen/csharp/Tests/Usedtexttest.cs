@@ -340,7 +340,14 @@ public static class Usedtexttest {
     [Xunit.Fact]
     public static void TestBackgroundSizeSlotNamesItsProperty() {
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBackgroundSize()), Props.PropBackgroundSize(), "background-size");
-        nome.Port.AssertEq(Usedtext.UtSlotCount(), 76, "and is the table's last slot");
+    }
+    [Xunit.Fact]
+    public static void TestTheLastFourLayerSlotsNameTheirProperties() {
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBackgroundPosition()), Props.PropBackgroundPosition(), "background-position");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBackgroundOrigin()), Props.PropBackgroundOrigin(), "background-origin");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBackgroundClip()), Props.PropBackgroundClip(), "background-clip");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsObjectPosition()), Props.PropObjectPosition(), "object-position, the same decoder's unlayered twin");
+        nome.Port.AssertEq(Usedtext.UtSlotCount(), 80, "and the table's last slot");
     }
     [Xunit.Fact]
     public static void TestBgRepeatHalf() {
@@ -359,5 +366,31 @@ public static class Usedtexttest {
         nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, 0, 3, 0), Background.BgRepeat(), "layer 3 wraps modulo 3 back to layer 0");
         nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, 1, 0, 0), Background.BgRepeat(), "past the rows is the initial value");
         nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, -1, 0, 0), Background.BgRepeat(), "and so is no node");
+    }
+    [Xunit.Fact]
+    public static void TestBoxCode() {
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells item = nome.Port.NewCells();
+        byte[] text = nome.Port.TextBlob("padding-box, content-box, border-box, bogus");
+        Pad(rows, Usedtext.UsBackgroundOrigin());
+        Span(rows, 0, 43);
+        Pad(rows, Usedtext.UtSlotCount() - (Usedtext.UsBackgroundOrigin() + 1));
+        nome.Port.AssertEq(Usedtext.UtBoxCode(text, rows, item, 0, Usedtext.UsBackgroundOrigin(), 0, Clip.CpPadding()), Clip.CpPadding(), "layer 0: padding-box");
+        nome.Port.AssertEq(Usedtext.UtBoxCode(text, rows, item, 0, Usedtext.UsBackgroundOrigin(), 1, Clip.CpPadding()), Clip.CpContent(), "layer 1: content-box");
+        nome.Port.AssertEq(Usedtext.UtBoxCode(text, rows, item, 0, Usedtext.UsBackgroundOrigin(), 2, Clip.CpPadding()), Clip.CpBorder(), "layer 2: border-box");
+        nome.Port.AssertEq(Usedtext.UtBoxCode(text, rows, item, 0, Usedtext.UsBackgroundOrigin(), 3, Clip.CpBorder()), Clip.CpBorder(), "layer 3: unrecognised, the caller's absent");
+        nome.Port.AssertEq(Usedtext.UtBoxCode(text, rows, item, 0, Usedtext.UsBackgroundOrigin(), 4, Clip.CpPadding()), Clip.CpPadding(), "layer 4 wraps modulo 4 back to layer 0");
+        nome.Port.AssertEq(Usedtext.UtBoxCode(text, rows, item, 1, Usedtext.UsBackgroundOrigin(), 0, Clip.CpPadding()), Clip.CpPadding(), "past the rows is the caller's absent");
+        nome.Port.AssertEq(Usedtext.UtBoxCode(text, rows, item, -1, Usedtext.UsBackgroundOrigin(), 0, Clip.CpBorder()), Clip.CpBorder(), "and so is no node");
+    }
+    [Xunit.Fact]
+    public static void TestBoxCodeLast() {
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells item = nome.Port.NewCells();
+        byte[] text = nome.Port.TextBlob("border-box, padding-box");
+        Pad(rows, Usedtext.UsBackgroundClip());
+        Span(rows, 0, 23);
+        Pad(rows, Usedtext.UtSlotCount() - (Usedtext.UsBackgroundClip() + 1));
+        nome.Port.AssertEq(Usedtext.UtBoxCodeLast(text, rows, item, 0, Usedtext.UsBackgroundClip(), Clip.CpBorder()), Clip.CpPadding(), "the LAST item, not the first");
     }
 }

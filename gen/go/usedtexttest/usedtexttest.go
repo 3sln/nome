@@ -8,6 +8,7 @@ import (
 	"nome/border"
 	"nome/breaks"
 	"nome/casemap"
+	"nome/clip"
 	"nome/cssvalues"
 	"nome/dom"
 	"nome/flexcross"
@@ -369,7 +370,14 @@ func TestBackgroundRepeatSlotNamesItsProperty(t *testing.T) {
 
 func TestBackgroundSizeSlotNamesItsProperty(t *testing.T) {
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBackgroundSize()), props.PropBackgroundSize(), "background-size")
-	port.AssertEq(t, usedtext.UtSlotCount(), 76, "and is the table's last slot")
+}
+
+func TestTheLastFourLayerSlotsNameTheirProperties(t *testing.T) {
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBackgroundPosition()), props.PropBackgroundPosition(), "background-position")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBackgroundOrigin()), props.PropBackgroundOrigin(), "background-origin")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBackgroundClip()), props.PropBackgroundClip(), "background-clip")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsObjectPosition()), props.PropObjectPosition(), "object-position, the same decoder's unlayered twin")
+	port.AssertEq(t, usedtext.UtSlotCount(), 80, "and the table's last slot")
 }
 
 func TestBgRepeatHalf(t *testing.T) {
@@ -388,4 +396,30 @@ func TestBgRepeatHalf(t *testing.T) {
 	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, 0, 3, 0), background.BgRepeat(), "layer 3 wraps modulo 3 back to layer 0")
 	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, 1, 0, 0), background.BgRepeat(), "past the rows is the initial value")
 	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, -1, 0, 0), background.BgRepeat(), "and so is no node")
+}
+
+func TestBoxCode(t *testing.T) {
+	var rows *port.Cells = port.NewCells()
+	var item *port.Cells = port.NewCells()
+	var text []byte = port.TextBlob("padding-box, content-box, border-box, bogus")
+	pad(rows, usedtext.UsBackgroundOrigin())
+	span(rows, 0, 43)
+	pad(rows, usedtext.UtSlotCount()-(usedtext.UsBackgroundOrigin()+1))
+	port.AssertEq(t, usedtext.UtBoxCode(text, rows, item, 0, usedtext.UsBackgroundOrigin(), 0, clip.CpPadding()), clip.CpPadding(), "layer 0: padding-box")
+	port.AssertEq(t, usedtext.UtBoxCode(text, rows, item, 0, usedtext.UsBackgroundOrigin(), 1, clip.CpPadding()), clip.CpContent(), "layer 1: content-box")
+	port.AssertEq(t, usedtext.UtBoxCode(text, rows, item, 0, usedtext.UsBackgroundOrigin(), 2, clip.CpPadding()), clip.CpBorder(), "layer 2: border-box")
+	port.AssertEq(t, usedtext.UtBoxCode(text, rows, item, 0, usedtext.UsBackgroundOrigin(), 3, clip.CpBorder()), clip.CpBorder(), "layer 3: unrecognised, the caller's absent")
+	port.AssertEq(t, usedtext.UtBoxCode(text, rows, item, 0, usedtext.UsBackgroundOrigin(), 4, clip.CpPadding()), clip.CpPadding(), "layer 4 wraps modulo 4 back to layer 0")
+	port.AssertEq(t, usedtext.UtBoxCode(text, rows, item, 1, usedtext.UsBackgroundOrigin(), 0, clip.CpPadding()), clip.CpPadding(), "past the rows is the caller's absent")
+	port.AssertEq(t, usedtext.UtBoxCode(text, rows, item, -1, usedtext.UsBackgroundOrigin(), 0, clip.CpBorder()), clip.CpBorder(), "and so is no node")
+}
+
+func TestBoxCodeLast(t *testing.T) {
+	var rows *port.Cells = port.NewCells()
+	var item *port.Cells = port.NewCells()
+	var text []byte = port.TextBlob("border-box, padding-box")
+	pad(rows, usedtext.UsBackgroundClip())
+	span(rows, 0, 23)
+	pad(rows, usedtext.UtSlotCount()-(usedtext.UsBackgroundClip()+1))
+	port.AssertEq(t, usedtext.UtBoxCodeLast(text, rows, item, 0, usedtext.UsBackgroundClip(), clip.CpBorder()), clip.CpPadding(), "the LAST item, not the first")
 }

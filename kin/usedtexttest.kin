@@ -35,7 +35,10 @@
                                    us-border-left-color
                                    us-column-rule-color
                                    us-background-repeat us-background-size
-                                   ut-bg-repeat-half]]
+                                   us-background-position us-background-origin
+                                   us-background-clip us-object-position
+                                   ut-bg-repeat-half ut-box-code
+                                   ut-box-code-last]]
             [nome.props :refer [prop-direction prop-unicode-bidi prop-top
                                 prop-right prop-bottom prop-left
                                 prop-flex-basis prop-row-gap prop-column-gap
@@ -50,8 +53,11 @@
                                 prop-border-bottom-color
                                 prop-border-left-color
                                 prop-column-rule-color
-                                prop-background-repeat prop-background-size]]
+                                prop-background-repeat prop-background-size
+                                prop-background-position prop-background-origin
+                                prop-background-clip prop-object-position]]
             [nome.cssvalues :refer [ck-none ck-rgba ck-current]]
+            [nome.clip :refer [cp-border cp-padding cp-content]]
             [nome.background :refer [bg-repeat bg-no-repeat bg-space
                                      bg-round]]
             [nome.para :refer [pa-ws-mode pa-ub-normal pa-ub-bidi-override]]
@@ -437,8 +443,18 @@
 
 (deftest test-background-size-slot-names-its-property
   (assert-eq (ut-slot-row (us-background-size)) (prop-background-size)
-             "background-size")
-  (assert-eq (ut-slot-count) 76 "and is the table's last slot"))
+             "background-size"))
+
+(deftest test-the-last-four-layer-slots-name-their-properties
+  (assert-eq (ut-slot-row (us-background-position)) (prop-background-position)
+             "background-position")
+  (assert-eq (ut-slot-row (us-background-origin)) (prop-background-origin)
+             "background-origin")
+  (assert-eq (ut-slot-row (us-background-clip)) (prop-background-clip)
+             "background-clip")
+  (assert-eq (ut-slot-row (us-object-position)) (prop-object-position)
+             "object-position, the same decoder's unlayered twin")
+  (assert-eq (ut-slot-count) 80 "and the table's last slot"))
 
 ;; THE LAYER-LIST TABLE (D1042), over `repeat-x, no-repeat space, round`:
 ;; repeat-x 0, no-repeat space 10, round 27. Layer 0 is `repeat-x` (the
@@ -470,3 +486,47 @@
                "past the rows is the initial value")
     (assert-eq (ut-bg-repeat-half text rows item -1 0 0) (bg-repeat)
                "and so is no node")))
+
+;; THE VISUAL-BOX TABLE (HK.1's close), over `padding-box, content-box,
+;; border-box, bogus`: layer 0 `padding-box`, 1 `content-box`, 2
+;; `border-box`, 3 an unrecognised word (the caller's own `absent`), and 4
+;; wraps modulo 4 back to layer 0.
+(deftest test-box-code
+  (let [^Cells rows (new-cells)
+        ^Cells item (new-cells)
+        ^Blob text (text-blob "padding-box, content-box, border-box, bogus")]
+    (pad rows (us-background-origin))
+    (span rows 0 43)
+    (pad rows (- (ut-slot-count) (+ (us-background-origin) 1)))
+    (assert-eq (ut-box-code text rows item 0 (us-background-origin) 0
+                            (cp-padding))
+               (cp-padding) "layer 0: padding-box")
+    (assert-eq (ut-box-code text rows item 0 (us-background-origin) 1
+                            (cp-padding))
+               (cp-content) "layer 1: content-box")
+    (assert-eq (ut-box-code text rows item 0 (us-background-origin) 2
+                            (cp-padding))
+               (cp-border) "layer 2: border-box")
+    (assert-eq (ut-box-code text rows item 0 (us-background-origin) 3
+                            (cp-border))
+               (cp-border) "layer 3: unrecognised, the caller's absent")
+    (assert-eq (ut-box-code text rows item 0 (us-background-origin) 4
+                            (cp-padding))
+               (cp-padding) "layer 4 wraps modulo 4 back to layer 0")
+    (assert-eq (ut-box-code text rows item 1 (us-background-origin) 0
+                            (cp-padding))
+               (cp-padding) "past the rows is the caller's absent")
+    (assert-eq (ut-box-code text rows item -1 (us-background-origin) 0
+                            (cp-border))
+               (cp-border) "and so is no node")))
+
+(deftest test-box-code-last
+  (let [^Cells rows (new-cells)
+        ^Cells item (new-cells)
+        ^Blob text (text-blob "border-box, padding-box")]
+    (pad rows (us-background-clip))
+    (span rows 0 23)
+    (pad rows (- (ut-slot-count) (+ (us-background-clip) 1)))
+    (assert-eq (ut-box-code-last text rows item 0 (us-background-clip)
+                                 (cp-border))
+               (cp-padding) "the LAST item, not the first")))

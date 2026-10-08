@@ -712,4 +712,317 @@ public final class Usedlen {
         }
         return ulBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w1, w1end, out);
     }
+    public static int pwFrom(nome.Port.Cells w, int k) {
+        return nome.Port.cellsAt(w, k * 2);
+    }
+    public static int pwTo(nome.Port.Cells w, int k) {
+        return nome.Port.cellsAt(w, (k * 2) + 1);
+    }
+    public static int ulBgPositionWords(byte[] bt, int bfrom, int bto, nome.Port.Cells bwords) {
+        // Every top-level space-separated word of `[bfrom, bto)`, as
+        // `[start, end)` pairs pushed to `bwords` -- a `<position>`'s own
+        // words are never quoted or parenthesised, so a plain space split
+        // (every host's `strings.Fields`) is exact. Answers how many.
+        nome.Port.cellsDrop(bwords, 0);
+        int bi = bfrom;
+        while (bi < bto) {
+            int bs = Kwtable.kwTrimLeft(bt, bi, bto);
+            if (bs < bto) {
+                int be = Kwtable.kwWordEnd(bt, bs, bto);
+                nome.Port.cellsPush(bwords, bs);
+                nome.Port.cellsPush(bwords, be);
+                bi = be;
+            } else {
+                bi = bto;
+            }
+        }
+        return nome.Port.cellsLen(bwords) / 2;
+    }
+    public static int ulBgPosFar(int k) {
+        // 1 for `right` or `bottom`, `kwt-position-keyword`'s words 2 and
+        // 4 -- an offset after either is measured INWARD FROM THE FAR
+        // EDGE, `bg-offset`'s own `far` flag.
+        if (k == 2) {
+            return 1;
+        }
+        if (k == 4) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int ulBgPositionOffset(byte[] ot, nome.Port.Cells otoks, nome.Port.Cells oprog, nome.Port.Cells oops, nome.Port.Cells ostack, nome.Port.Cells octx, int oem, int oroot, int ovw, int ovh, int ofrom, int oto, nome.Port.Cells oout) {
+        // A `<length-percentage>` offset: a bare percentage (D1040's own
+        // scale conversion, `sz-pct-of-range`'s 64ths to `bg-whole`'s
+        // hundredths) or a length in the writer's own `em`. Pushes length
+        // then percent to `oout`, nought for whichever sort it is not --
+        // `bg-offset`'s own pair. Does NOT drop `oout` first: a caller
+        // that already pushed a `far` flag keeps it.
+        int opct = Sizing.szPctOfRange(ot, ofrom, oto);
+        if (opct != Sizing.szAuto()) {
+            nome.Port.cellsPush(oout, 0);
+            nome.Port.cellsPush(oout, (opct * 25) / 16);
+            return 0;
+        }
+        nome.Port.cellsDrop(otoks, 0);
+        Csstokens.cssTokenizeRange(otoks, ot, ofrom, oto);
+        Cssvalues.ctxFill(octx, oem, oroot, 0, 0, 0, 0, ovw, ovh, 0);
+        int ov = 0;
+        if (Cssvalues.absLength(oprog, oops, ostack, octx, ot, otoks, 0, nome.Port.cellsLen(otoks)) == Cssvalues.evLength()) {
+            ov = Cssvalues.mathValue(ostack);
+        }
+        nome.Port.cellsPush(oout, ov);
+        nome.Port.cellsPush(oout, 0);
+        return 0;
+    }
+    public static int ulBgPositionAxis(byte[] at, nome.Port.Cells atoks, nome.Port.Cells aprog, nome.Port.Cells aops, nome.Port.Cells astack, nome.Port.Cells actx, int aem, int aroot, int avw, int avh, int akf, int akt, int aho, int aof, int aot, nome.Port.Cells aout) {
+        // One axis's `far`/length/percent triple (`bg-offset`'s own) from
+        // a `[akf, akt)` word that may be a position keyword, plus its
+        // optional `[aof, aot)` offset (`aho` 1 when there is one) -- every
+        // host's `axis` closure. `center` ignores any offset; a bare
+        // length-percentage with no keyword at all is read from `[akf,
+        // akt)` itself, `aho`/`aof`/`aot` unused.
+        nome.Port.cellsDrop(aout, 0);
+        int akw = Kwtable.kwIndex(at, akf, akt, Kwtable.kwtPositionKeyword());
+        if (akw == 1) {
+            nome.Port.cellsPush(aout, 0);
+            nome.Port.cellsPush(aout, 0);
+            nome.Port.cellsPush(aout, Background.bgWhole() / 2);
+            return 0;
+        }
+        if (akw >= 0) {
+            nome.Port.cellsPush(aout, ulBgPosFar(akw));
+            if (aho == 1) {
+                ulBgPositionOffset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, aof, aot, aout);
+            } else {
+                nome.Port.cellsPush(aout, 0);
+                nome.Port.cellsPush(aout, 0);
+            }
+            return 0;
+        }
+        nome.Port.cellsPush(aout, 0);
+        ulBgPositionOffset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, akf, akt, aout);
+        return 0;
+    }
+    public static int ulBgPositionGroup(byte[] pt, nome.Port.Cells pwords, int pn, nome.Port.Cells pg) {
+        // THE THREE-OR-FOUR-VALUE GRAMMAR (css-backgrounds-3 S2.6): each
+        // keyword takes the word after it as its offset, if that word is
+        // not itself a keyword; `horiz`/`vert` claim the axis their
+        // keyword names, anything else (`center`, or -- an invalid value
+        // the cascade already refused in practice -- a bare word) is a
+        // CENTRE CANDIDATE, assigned to whichever axis is still empty when
+        // the words run out. Pushes twelve ints to `pg`: whether the
+        // horizontal axis was ever assigned and its keyword span, whether
+        // it took a following offset and that span, then the same six for
+        // the vertical axis.
+        int gi = 0;
+        int xset = 0;
+        int xkf = 0;
+        int xkt = 0;
+        int xho = 0;
+        int xof = 0;
+        int xot = 0;
+        int yset = 0;
+        int ykf = 0;
+        int ykt = 0;
+        int yho = 0;
+        int yof = 0;
+        int yot = 0;
+        int c1set = 0;
+        int c1f = 0;
+        int c1t = 0;
+        int c2set = 0;
+        int c2f = 0;
+        int c2t = 0;
+        while (gi < pn) {
+            int wkf = pwFrom(pwords, gi);
+            int wkt = pwTo(pwords, gi);
+            int wkw = Kwtable.kwIndex(pt, wkf, wkt, Kwtable.kwtPositionKeyword());
+            int who = 0;
+            int wof = 0;
+            int wot = 0;
+            int wstep = 1;
+            if ((gi + 1) < pn) {
+                int nkf = pwFrom(pwords, gi + 1);
+                int nkt = pwTo(pwords, gi + 1);
+                if (Kwtable.kwIndex(pt, nkf, nkt, Kwtable.kwtPositionKeyword()) < 0) {
+                    who = 1;
+                    wof = nkf;
+                    wot = nkt;
+                    wstep = 2;
+                }
+            }
+            if ((wkw == 0) || (wkw == 2)) {
+                xset = 1;
+                xkf = wkf;
+                xkt = wkt;
+                xho = who;
+                xof = wof;
+                xot = wot;
+            } else if ((wkw == 3) || (wkw == 4)) {
+                yset = 1;
+                ykf = wkf;
+                ykt = wkt;
+                yho = who;
+                yof = wof;
+                yot = wot;
+            } else if (c1set == 0) {
+                c1set = 1;
+                c1f = wkf;
+                c1t = wkt;
+            } else if (c2set == 0) {
+                c2set = 1;
+                c2f = wkf;
+                c2t = wkt;
+            }
+            gi += wstep;
+        }
+        if (c1set == 1) {
+            if (xset == 0) {
+                xset = 1;
+                xkf = c1f;
+                xkt = c1t;
+                xho = 0;
+            } else if (yset == 0) {
+                yset = 1;
+                ykf = c1f;
+                ykt = c1t;
+                yho = 0;
+            }
+        }
+        if (c2set == 1) {
+            if (xset == 0) {
+                xset = 1;
+                xkf = c2f;
+                xkt = c2t;
+                xho = 0;
+            } else if (yset == 0) {
+                yset = 1;
+                ykf = c2f;
+                ykt = c2t;
+                yho = 0;
+            }
+        }
+        nome.Port.cellsDrop(pg, 0);
+        nome.Port.cellsPush(pg, xset);
+        nome.Port.cellsPush(pg, xkf);
+        nome.Port.cellsPush(pg, xkt);
+        nome.Port.cellsPush(pg, xho);
+        nome.Port.cellsPush(pg, xof);
+        nome.Port.cellsPush(pg, xot);
+        nome.Port.cellsPush(pg, yset);
+        nome.Port.cellsPush(pg, ykf);
+        nome.Port.cellsPush(pg, ykt);
+        nome.Port.cellsPush(pg, yho);
+        nome.Port.cellsPush(pg, yof);
+        nome.Port.cellsPush(pg, yot);
+        return 0;
+    }
+    public static int ulBgPositionOf(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int slot, int layer, nome.Port.Cells out) {
+        // Both axes of a `<position>`'s `layer`-th entry (css-backgrounds-3
+        // S2.6, S2.1), `layer` reduced modulo the list's own length by
+        // `vl-item` -- every host's `positionAxesOf` over `listItems`/
+        // `layerItem`, plus the offset's own length-or-percentage read in
+        // the writer's context (D1040's trick). Pushes six ints to `out`:
+        // far/length/percent for the horizontal axis, then the same for
+        // the vertical -- `bg-offset`'s own triple, twice. A slot with no
+        // row at all is `background-position`'s initial value, `0% 0%`
+        // (D1034's rule for an empty answer); every host asked `Value`
+        // instead, which never answers empty.
+        nome.Port.cellsDrop(out, 0);
+        int xfar = 0;
+        int xlen = 0;
+        int xpct = 0;
+        int yfar = 0;
+        int ylen = 0;
+        int ypct = 0;
+        int i = Usedtext.utAt(rows, el, slot);
+        if (i >= 0) {
+            int from = nome.Port.cellsAt(rows, i);
+            int to = from + nome.Port.cellsAt(rows, i + 1);
+            Valuelist.vlItem(t, from, to, layer, item);
+            int ifrom = nome.Port.cellsAt(item, 0);
+            int ito = nome.Port.cellsAt(item, 1);
+            int n = ulBgPositionWords(t, ifrom, ito, words);
+            int em = ulFontSize(sizes, Usedtext.utWriter(rows, el, slot), root);
+            if (n == 1) {
+                int w1f = pwFrom(words, 0);
+                int w1t = pwTo(words, 0);
+                int w1kw = Kwtable.kwIndex(t, w1f, w1t, Kwtable.kwtPositionKeyword());
+                ulBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w1f, w1t, 0, 0, 0, item);
+                if ((w1kw == 3) || (w1kw == 4)) {
+                    yfar = nome.Port.cellsAt(item, 0);
+                    ylen = nome.Port.cellsAt(item, 1);
+                    ypct = nome.Port.cellsAt(item, 2);
+                    xpct = Background.bgWhole() / 2;
+                } else {
+                    xfar = nome.Port.cellsAt(item, 0);
+                    xlen = nome.Port.cellsAt(item, 1);
+                    xpct = nome.Port.cellsAt(item, 2);
+                    ypct = Background.bgWhole() / 2;
+                }
+            }
+            if (n == 2) {
+                int w2af = pwFrom(words, 0);
+                int w2at = pwTo(words, 0);
+                int w2bf = pwFrom(words, 1);
+                int w2bt = pwTo(words, 1);
+                int w2akw = Kwtable.kwIndex(t, w2af, w2at, Kwtable.kwtPositionKeyword());
+                int w2bkw = Kwtable.kwIndex(t, w2bf, w2bt, Kwtable.kwtPositionKeyword());
+                int w2xf = w2af;
+                int w2xt = w2at;
+                int w2yf = w2bf;
+                int w2yt = w2bt;
+                if (w2akw >= 0) {
+                    if (w2bkw >= 0) {
+                        if (((w2akw == 3) || (w2akw == 4)) || ((w2bkw == 0) || (w2bkw == 2))) {
+                            w2xf = w2bf;
+                            w2xt = w2bt;
+                            w2yf = w2af;
+                            w2yt = w2at;
+                        }
+                    }
+                }
+                ulBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2xf, w2xt, 0, 0, 0, item);
+                xfar = nome.Port.cellsAt(item, 0);
+                xlen = nome.Port.cellsAt(item, 1);
+                xpct = nome.Port.cellsAt(item, 2);
+                ulBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2yf, w2yt, 0, 0, 0, item);
+                yfar = nome.Port.cellsAt(item, 0);
+                ylen = nome.Port.cellsAt(item, 1);
+                ypct = nome.Port.cellsAt(item, 2);
+            }
+            if (n >= 3) {
+                ulBgPositionGroup(t, words, n, group);
+                int g3xset = nome.Port.cellsAt(group, 0);
+                int g3xkf = nome.Port.cellsAt(group, 1);
+                int g3xkt = nome.Port.cellsAt(group, 2);
+                int g3xho = nome.Port.cellsAt(group, 3);
+                int g3xof = nome.Port.cellsAt(group, 4);
+                int g3xot = nome.Port.cellsAt(group, 5);
+                int g3yset = nome.Port.cellsAt(group, 6);
+                int g3ykf = nome.Port.cellsAt(group, 7);
+                int g3ykt = nome.Port.cellsAt(group, 8);
+                int g3yho = nome.Port.cellsAt(group, 9);
+                int g3yof = nome.Port.cellsAt(group, 10);
+                int g3yot = nome.Port.cellsAt(group, 11);
+                if ((g3xset == 1) && (g3yset == 1)) {
+                    ulBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, g3xkf, g3xkt, g3xho, g3xof, g3xot, item);
+                    xfar = nome.Port.cellsAt(item, 0);
+                    xlen = nome.Port.cellsAt(item, 1);
+                    xpct = nome.Port.cellsAt(item, 2);
+                    ulBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, g3ykf, g3ykt, g3yho, g3yof, g3yot, item);
+                    yfar = nome.Port.cellsAt(item, 0);
+                    ylen = nome.Port.cellsAt(item, 1);
+                    ypct = nome.Port.cellsAt(item, 2);
+                }
+            }
+        }
+        nome.Port.cellsPush(out, xfar);
+        nome.Port.cellsPush(out, xlen);
+        nome.Port.cellsPush(out, xpct);
+        nome.Port.cellsPush(out, yfar);
+        nome.Port.cellsPush(out, ylen);
+        nome.Port.cellsPush(out, ypct);
+        return 0;
+    }
 }

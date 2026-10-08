@@ -3492,8 +3492,9 @@ public sealed class Document {
             int[] pads = new int[4];
             if (el >= 0 && !Hidden(el)
                     && nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
-                clipBox = BoxCode(Value(el, "background-clip"), nome.Clip.CpBorder());
                 Used();
+                clipBox = nome.Usedtext.UtBoxCodeLast(utText, utRows, nome.Port.NewCells(),
+                    el, nome.Usedtext.UsBackgroundClip(), nome.Clip.CpBorder());
                 for (int i = 0; i < 4; i++) {
                     pads[i] = nome.Usedlen.UlBoxEdge(utText, utRows, utLens, el,
                         nome.Usedlen.UlPadding() + i);
@@ -3505,18 +3506,6 @@ public sealed class Document {
             }
         }
         return n;
-    }
-
-    /// <summary>One `&lt;visual-box&gt;` keyword as `nome.clip`'s code (D925);
-    /// see the Go host's `boxCode`.</summary>
-    internal static int BoxCode(string text, int absent) {
-        string[] parts = text.Split(',');
-        switch (parts[parts.Length - 1].Trim()) {
-            case "border-box": return nome.Clip.CpBorder();
-            case "padding-box": return nome.Clip.CpPadding();
-            case "content-box": return nome.Clip.CpContent();
-            default: return absent;
-        }
     }
 
     /// <summary>`NoColour` is outside the range of a 32-bit word, which is how
@@ -3559,20 +3548,25 @@ public sealed class Document {
             int nwLu = nome.Lu.LuFromPx(nat[0]);
             int nhLu = nome.Lu.LuFromPx(nat[1]);
             int fit = ObjectFit(Value(el, "object-fit"));
-            int[] hx = PositionHalf(el, "object-position", 0);
-            int[] hy = PositionHalf(el, "object-position", 1);
+            Used();
+            nome.Port.Cells pos = nome.Port.NewCells();
+            nome.Usedlen.UlBgPositionOf(utText, utRows, utSizes, nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), Cfg.RootFontSize, Cfg.ViewportWidth,
+                Cfg.ViewportHeight, el, nome.Usedtext.UsObjectPosition(), 0, pos);
             nome.Port.CellsPush(outp, id);
             nome.Port.CellsPush(outp, nwLu);
             nome.Port.CellsPush(outp, nhLu);
             nome.Port.CellsPush(outp, nwLu);
             nome.Port.CellsPush(outp, nhLu);
             nome.Port.CellsPush(outp, fit);
-            nome.Port.CellsPush(outp, hx[0]);
-            nome.Port.CellsPush(outp, hx[1]);
-            nome.Port.CellsPush(outp, hx[2]);
-            nome.Port.CellsPush(outp, hy[0]);
-            nome.Port.CellsPush(outp, hy[1]);
-            nome.Port.CellsPush(outp, hy[2]);
+            nome.Port.CellsPush(outp, nome.Port.CellsAt(pos, 0));
+            nome.Port.CellsPush(outp, nome.Port.CellsAt(pos, 1));
+            nome.Port.CellsPush(outp, nome.Port.CellsAt(pos, 2));
+            nome.Port.CellsPush(outp, nome.Port.CellsAt(pos, 3));
+            nome.Port.CellsPush(outp, nome.Port.CellsAt(pos, 4));
+            nome.Port.CellsPush(outp, nome.Port.CellsAt(pos, 5));
         }
         return n;
     }
@@ -3662,11 +3656,6 @@ public sealed class Document {
         return outl;
     }
 
-    /// <summary>A list's item for layer `k`, a short list repeated (D930).</summary>
-    internal static string LayerItem(System.Collections.Generic.List<string> items, int k) {
-        return items.Count == 0 ? "" : items[k % items.Count];
-    }
-
     /// <summary>Every element a box paints a background image for, in box
     /// order -- the order `Lattices` assigns tile ids in.</summary>
     internal System.Collections.Generic.List<int> BgImageElements(nome.Engine e) {
@@ -3711,84 +3700,6 @@ public sealed class Document {
         }
     }
 
-    /// <summary>One axis of an `object-position` as `BgOffset`'s triple: from the
-    /// far edge, a length, and a percentage in `BgWhole` units.</summary>
-    ///
-    /// `50% 50%` IS THE INITIAL VALUE, which is why an unreadable one is a HALF
-    /// and not a nought: a picture nobody positioned is centred. Only the
-    /// two-value form is read -- the three- and four-value forms are what the
-    /// `far` cell exists for and a stated gap.
-    private int[] PositionHalf(int el, string property, int axis) {
-        return PositionAxes(el, property)[axis];
-    }
-
-    private static bool PosHoriz(string t) { return t == "left" || t == "right"; }
-    private static bool PosVert(string t) { return t == "top" || t == "bottom"; }
-    private static bool PosKw(string t) { return PosHoriz(t) || PosVert(t) || t == "center"; }
-
-    private int[] PosOff(int el, string property, string t) {
-        if (t.EndsWith("%")) {
-            double v; if (double.TryParse(t.Substring(0, t.Length - 1), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v)) return new int[] {0, (int) (v * nome.Background.BgWhole() / 100)}; return new int[] {0, 0};
-        }
-        return new int[] {LengthIn(el, property, t), 0};
-    }
-
-    private int[] PosAxis(int el, string property, string k, string o) {
-        int half = nome.Background.BgWhole() / 2;
-        if (k == "center") return new int[] {0, 0, half};
-        if (PosHoriz(k) || PosVert(k)) {
-            int far = k == "right" || k == "bottom" ? 1 : 0;
-            if (o.Length == 0) return new int[] {far, 0, 0};
-            int[] lp = PosOff(el, property, o);
-            return new int[] {far, lp[0], lp[1]};
-        }
-        int[] lq = PosOff(el, property, k);
-        return new int[] {0, lq[0], lq[1]};
-    }
-
-    /** css-backgrounds-3 §2.6's `<bg-position>`, both axes (D928); see the Go host's `positionAxes`. */
-    private int[][] PositionAxes(int el, string property) {
-        return PositionAxesOf(el, property, LayerItem(ListItems(Value(el, property)), 0));
-    }
-
-    /// <summary>`PositionAxes` over one layer's item of the list (D930).</summary>
-    private int[][] PositionAxesOf(int el, string property, string text) {
-        int half = nome.Background.BgWhole() / 2;
-        string[] parts = text.Split((char[]) null, System.StringSplitOptions.RemoveEmptyEntries);
-        int[][] centre = new int[][] {new int[] {0, 0, half}, new int[] {0, 0, half}};
-        if (parts.Length == 0) return centre;
-        if (parts.Length == 1) {
-            if (PosVert(parts[0])) return new int[][] {new int[] {0, 0, half}, PosAxis(el, property, parts[0], "")};
-            return new int[][] {PosAxis(el, property, parts[0], ""), new int[] {0, 0, half}};
-        }
-        if (parts.Length == 2) {
-            string a = parts[0], b = parts[1];
-            if (PosKw(a) && PosKw(b) && (PosVert(a) || PosHoriz(b))) {
-                string t = a; a = b; b = t;
-            }
-            return new int[][] {PosAxis(el, property, a, ""), PosAxis(el, property, b, "")};
-        }
-        // THREE OR FOUR: each keyword takes the offset after it, if one follows.
-        string xk = "", xo = "", yk = "", yo = "";
-        var centres = new System.Collections.Generic.List<string>();
-        for (int i = 0; i < parts.Length; i++) {
-            string kk = parts[i], o = "";
-            if (i + 1 < parts.Length && !PosKw(parts[i + 1])) {
-                o = parts[i + 1];
-                i++;
-            }
-            if (PosHoriz(kk)) { xk = kk; xo = o; }
-            else if (PosVert(kk)) { yk = kk; yo = o; }
-            else centres.Add(kk);
-        }
-        foreach (string c in centres) {
-            if (xk.Length == 0) xk = c;
-            else if (yk.Length == 0) yk = c;
-        }
-        if (xk.Length == 0 || yk.Length == 0) return centre;
-        return new int[][] {PosAxis(el, property, xk, xo), PosAxis(el, property, yk, yo)};
-    }
-
     /// <summary>`nome.dlbuild`'s background-image arena -- eleven cells a box --
     /// by calling `BgLayer` once per box. Answers how many boxes it
     /// wrote.</summary>
@@ -3814,9 +3725,6 @@ public sealed class Document {
                 }
                 continue;
             }
-            var positions = ListItems(Value(el, "background-position"));
-            var origins = ListItems(Value(el, "background-origin"));
-            var clips = ListItems(Value(el, "background-clip"));
             Used();
             nome.Port.Cells item = nome.Port.NewCells();
             nome.Port.Cells szToks = nome.Port.NewCells();
@@ -3825,6 +3733,9 @@ public sealed class Document {
             nome.Port.Cells szStack = nome.Port.NewCells();
             nome.Port.Cells szCtx = nome.Port.NewCells();
             nome.Port.Cells szOut = nome.Port.NewCells();
+            nome.Port.Cells posWords = nome.Port.NewCells();
+            nome.Port.Cells posGroup = nome.Port.NewCells();
+            nome.Port.Cells pos = nome.Port.NewCells();
             for (int j = 0; j < layers.Count; j++) {
                 BgLayer ly = layers[j];
                 int id = next;
@@ -3842,17 +3753,24 @@ public sealed class Document {
                 int vy = nome.Port.CellsAt(szOut, 0);
                 int rx = nome.Usedtext.UtBgRepeatHalf(utText, utRows, item, el, k, 0);
                 int ry = nome.Usedtext.UtBgRepeatHalf(utText, utRows, item, el, k, 1);
-                int[][] pos = PositionAxesOf(el, "background-position", LayerItem(positions, k));
+                nome.Usedlen.UlBgPositionOf(utText, utRows, utSizes, item, posWords,
+                    posGroup, szToks, szProg, szOps, szStack, szCtx, Cfg.RootFontSize,
+                    Cfg.ViewportWidth, Cfg.ViewportHeight, el,
+                    nome.Usedtext.UsBackgroundPosition(), k, pos);
+                int originCode = nome.Usedtext.UtBoxCode(utText, utRows, item, el,
+                    nome.Usedtext.UsBackgroundOrigin(), k, nome.Clip.CpPadding());
+                int clipCode = nome.Usedtext.UtBoxCode(utText, utRows, item, el,
+                    nome.Usedtext.UsBackgroundClip(), k, nome.Clip.CpBorder());
                 int link = 0;
                 if (j + 1 < layers.Count) {
                     link = n + under.Count + 1;
                     if (j > 0) link++;
                 }
                 int[] row = {id, nwLu, nhLu, nwLu, nhLu, kx, vx, ky,
-                    vy, rx, ry, pos[0][0], pos[0][1], pos[0][2], pos[1][0],
-                    pos[1][1], pos[1][2],
-                    BoxCode(LayerItem(origins, k), nome.Clip.CpPadding()),
-                    BoxCode(LayerItem(clips, k), nome.Clip.CpBorder()), link};
+                    vy, rx, ry, nome.Port.CellsAt(pos, 0), nome.Port.CellsAt(pos, 1),
+                    nome.Port.CellsAt(pos, 2), nome.Port.CellsAt(pos, 3),
+                    nome.Port.CellsAt(pos, 4), nome.Port.CellsAt(pos, 5),
+                    originCode, clipCode, link};
                 if (j == 0) {
                     foreach (int v in row) nome.Port.CellsPush(outp, v);
                 } else {

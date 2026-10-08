@@ -1529,7 +1529,13 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               # THE LAYER-LIST READ'S SECOND CONSUMER (HK.1's close):
               # `background-size`, `vl-item` over its own keyword table and
               # a length or bare percentage read in the writer's context.
-              "background-size"]
+              "background-size",
+              # AND THE THIRD: `background-position`'s own per-layer axes
+              # (`background-origin`/`background-clip` are WELL_KNOWN
+              # already, from the shorthand solver's own need). AND
+              # `object-position`, a single (unlayered) `<position>` read by
+              # the SAME decoder -- the host's `positionAxesOf` served both.
+              "background-position", "object-position"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

@@ -2727,8 +2727,9 @@ public final class Document {
             int[] pads = new int[4];
             if (el >= 0 && !hidden(el)
                     && nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
-                clipBox = boxCode(value(el, "background-clip"), nome.Clip.cpBorder());
                 used();
+                clipBox = nome.Usedtext.utBoxCodeLast(utText, utRows, nome.Port.newCells(),
+                    el, nome.Usedtext.usBackgroundClip(), nome.Clip.cpBorder());
                 for (int i = 0; i < 4; i++) {
                     pads[i] = nome.Usedlen.ulBoxEdge(utText, utRows, utLens, el,
                         nome.Usedlen.ulPadding() + i);
@@ -2740,17 +2741,6 @@ public final class Document {
             }
         }
         return n;
-    }
-
-    /** One `<visual-box>` keyword as `nome.clip`'s code (D925); see the Go host's `boxCode`. */
-    static int boxCode(String text, int absent) {
-        String[] parts = text.split(",", -1);
-        switch (parts[parts.length - 1].trim()) {
-            case "border-box": return nome.Clip.cpBorder();
-            case "padding-box": return nome.Clip.cpPadding();
-            case "content-box": return nome.Clip.cpContent();
-            default: return absent;
-        }
     }
 
     /**
@@ -2798,20 +2788,25 @@ public final class Document {
             int nwLu = nome.Lu.luFromPx(nat[0]);
             int nhLu = nome.Lu.luFromPx(nat[1]);
             int fit = objectFit(value(el, "object-fit"));
-            int[] hx = positionHalf(el, "object-position", 0);
-            int[] hy = positionHalf(el, "object-position", 1);
+            used();
+            nome.Port.Cells pos = nome.Port.newCells();
+            nome.Usedlen.ulBgPositionOf(utText, utRows, utSizes, nome.Port.newCells(),
+                nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+                nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+                nome.Port.newCells(), cfg.rootFontSize, cfg.viewportWidth,
+                cfg.viewportHeight, el, nome.Usedtext.usObjectPosition(), 0, pos);
             nome.Port.cellsPush(out, id);
             nome.Port.cellsPush(out, nwLu);
             nome.Port.cellsPush(out, nhLu);
             nome.Port.cellsPush(out, nwLu);
             nome.Port.cellsPush(out, nhLu);
             nome.Port.cellsPush(out, fit);
-            nome.Port.cellsPush(out, hx[0]);
-            nome.Port.cellsPush(out, hx[1]);
-            nome.Port.cellsPush(out, hx[2]);
-            nome.Port.cellsPush(out, hy[0]);
-            nome.Port.cellsPush(out, hy[1]);
-            nome.Port.cellsPush(out, hy[2]);
+            nome.Port.cellsPush(out, nome.Port.cellsAt(pos, 0));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(pos, 1));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(pos, 2));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(pos, 3));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(pos, 4));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(pos, 5));
         }
         return n;
     }
@@ -2900,11 +2895,6 @@ public final class Document {
         return out;
     }
 
-    /** A list's item for layer `k`, a short list repeated (D930). */
-    static String layerItem(java.util.List<String> items, int k) {
-        return items.isEmpty() ? "" : items.get(k % items.size());
-    }
-
     /** Every element a box paints a background image for, in box order -- the
      * order `lattices` assigns tile ids in. */
     java.util.List<Integer> bgImageElements(nome.Engine e) {
@@ -2952,86 +2942,6 @@ public final class Document {
     }
 
     /**
-     * One axis of an `object-position` as `bgOffset`'s triple: from the far edge,
-     * a length, and a percentage in `bgWhole` units.
-     *
-     * `50% 50%` IS THE INITIAL VALUE, which is why an unreadable one is a HALF and
-     * not a nought: a picture nobody positioned is centred. Only the two-value
-     * form is read -- the three- and four-value forms are what the `far` cell
-     * exists for and a stated gap.
-     */
-    private int[] positionHalf(int el, String property, int axis) {
-        return positionAxes(el, property)[axis];
-    }
-
-    private static boolean posHoriz(String t) { return t.equals("left") || t.equals("right"); }
-    private static boolean posVert(String t) { return t.equals("top") || t.equals("bottom"); }
-    private static boolean posKw(String t) { return posHoriz(t) || posVert(t) || t.equals("center"); }
-
-    private int[] posOff(int el, String property, String t) {
-        if (t.endsWith("%")) {
-            try { return new int[] {0, (int) (Double.parseDouble(t.substring(0, t.length() - 1)) * nome.Background.bgWhole() / 100)}; } catch (NumberFormatException ex) { return new int[] {0, 0}; }
-        }
-        return new int[] {lengthIn(el, property, t), 0};
-    }
-
-    private int[] posAxis(int el, String property, String k, String o) {
-        int half = nome.Background.bgWhole() / 2;
-        if (k.equals("center")) return new int[] {0, 0, half};
-        if (posHoriz(k) || posVert(k)) {
-            int far = k.equals("right") || k.equals("bottom") ? 1 : 0;
-            if (o.isEmpty()) return new int[] {far, 0, 0};
-            int[] lp = posOff(el, property, o);
-            return new int[] {far, lp[0], lp[1]};
-        }
-        int[] lp = posOff(el, property, k);
-        return new int[] {0, lp[0], lp[1]};
-    }
-
-    /** css-backgrounds-3 §2.6's `<bg-position>`, both axes (D928); see the Go host's `positionAxes`. */
-    private int[][] positionAxes(int el, String property) {
-        return positionAxesOf(el, property, layerItem(listItems(value(el, property)), 0));
-    }
-
-    /** `positionAxes` over one layer's item of the list (D930). */
-    private int[][] positionAxesOf(int el, String property, String text) {
-        int half = nome.Background.bgWhole() / 2;
-        String[] parts = text.trim().isEmpty() ? new String[0] : text.trim().split("\\s+");
-        int[][] centre = {{0, 0, half}, {0, 0, half}};
-        if (parts.length == 0) return centre;
-        if (parts.length == 1) {
-            if (posVert(parts[0])) return new int[][] {{0, 0, half}, posAxis(el, property, parts[0], "")};
-            return new int[][] {posAxis(el, property, parts[0], ""), {0, 0, half}};
-        }
-        if (parts.length == 2) {
-            String a = parts[0], b = parts[1];
-            if (posKw(a) && posKw(b) && (posVert(a) || posHoriz(b))) {
-                String t = a; a = b; b = t;
-            }
-            return new int[][] {posAxis(el, property, a, ""), posAxis(el, property, b, "")};
-        }
-        // THREE OR FOUR: each keyword takes the offset after it, if one follows.
-        String xk = "", xo = "", yk = "", yo = "";
-        java.util.List<String> centres = new java.util.ArrayList<>();
-        for (int i = 0; i < parts.length; i++) {
-            String kk = parts[i], o = "";
-            if (i + 1 < parts.length && !posKw(parts[i + 1])) {
-                o = parts[i + 1];
-                i++;
-            }
-            if (posHoriz(kk)) { xk = kk; xo = o; }
-            else if (posVert(kk)) { yk = kk; yo = o; }
-            else centres.add(kk);
-        }
-        for (String c : centres) {
-            if (xk.isEmpty()) xk = c;
-            else if (yk.isEmpty()) yk = c;
-        }
-        if (xk.isEmpty() || yk.isEmpty()) return centre;
-        return new int[][] {posAxis(el, property, xk, xo), posAxis(el, property, yk, yo)};
-    }
-
-    /**
      * `nome.dlbuild`'s background-image arena -- eleven cells a box -- by calling
      * `bgLayer` once per box. Answers how many boxes it wrote.
      *
@@ -3058,9 +2968,6 @@ public final class Document {
                 }
                 continue;
             }
-            java.util.List<String> positions = listItems(value(el, "background-position"));
-            java.util.List<String> origins = listItems(value(el, "background-origin"));
-            java.util.List<String> clips = listItems(value(el, "background-clip"));
             used();
             nome.Port.Cells item = nome.Port.newCells();
             nome.Port.Cells szToks = nome.Port.newCells();
@@ -3069,6 +2976,9 @@ public final class Document {
             nome.Port.Cells szStack = nome.Port.newCells();
             nome.Port.Cells szCtx = nome.Port.newCells();
             nome.Port.Cells szOut = nome.Port.newCells();
+            nome.Port.Cells posWords = nome.Port.newCells();
+            nome.Port.Cells posGroup = nome.Port.newCells();
+            nome.Port.Cells pos = nome.Port.newCells();
             for (int j = 0; j < layers.size(); j++) {
                 BgLayer ly = layers.get(j);
                 int id = next;
@@ -3086,17 +2996,24 @@ public final class Document {
                 int vy = nome.Port.cellsAt(szOut, 0);
                 int rx = nome.Usedtext.utBgRepeatHalf(utText, utRows, item, el, k, 0);
                 int ry = nome.Usedtext.utBgRepeatHalf(utText, utRows, item, el, k, 1);
-                int[][] pos = positionAxesOf(el, "background-position", layerItem(positions, k));
+                nome.Usedlen.ulBgPositionOf(utText, utRows, utSizes, item, posWords,
+                    posGroup, szToks, szProg, szOps, szStack, szCtx, cfg.rootFontSize,
+                    cfg.viewportWidth, cfg.viewportHeight, el,
+                    nome.Usedtext.usBackgroundPosition(), k, pos);
+                int originCode = nome.Usedtext.utBoxCode(utText, utRows, item, el,
+                    nome.Usedtext.usBackgroundOrigin(), k, nome.Clip.cpPadding());
+                int clipCode = nome.Usedtext.utBoxCode(utText, utRows, item, el,
+                    nome.Usedtext.usBackgroundClip(), k, nome.Clip.cpBorder());
                 int link = 0;
                 if (j + 1 < layers.size()) {
                     link = n + under.size() + 1;
                     if (j > 0) link++;
                 }
                 int[] row = {id, nwLu, nhLu, nwLu, nhLu, kx, vx, ky,
-                    vy, rx, ry, pos[0][0], pos[0][1], pos[0][2], pos[1][0],
-                    pos[1][1], pos[1][2],
-                    boxCode(layerItem(origins, k), nome.Clip.cpPadding()),
-                    boxCode(layerItem(clips, k), nome.Clip.cpBorder()), link};
+                    vy, rx, ry, nome.Port.cellsAt(pos, 0), nome.Port.cellsAt(pos, 1),
+                    nome.Port.cellsAt(pos, 2), nome.Port.cellsAt(pos, 3),
+                    nome.Port.cellsAt(pos, 4), nome.Port.cellsAt(pos, 5),
+                    originCode, clipCode, link};
                 if (j == 0) {
                     for (int v : row) nome.Port.cellsPush(out, v);
                 } else {

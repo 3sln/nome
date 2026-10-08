@@ -418,6 +418,7 @@ func TestTheRemainingLengthReaders(t *testing.T) {
 func bgsize(rows *port.Cells) int32 {
 	blank(rows, 75)
 	slot(rows, 0, 29, -1)
+	blank(rows, usedtext.UtSlotCount()-76)
 	return 0
 }
 
@@ -447,4 +448,68 @@ func TestBgSizeHalf(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(out, 0), 960, "is 960 layout units")
 	port.AssertEq(t, usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 4, 0, out), background.BgLength(), "layer 4 wraps modulo 4 to layer 0's 30px")
 	port.AssertEq(t, port.CellsAt(out, 0), 1920, "1920 again")
+}
+
+func bgpos(rows *port.Cells) int32 {
+	blank(rows, 76)
+	slot(rows, 0, 76, -1)
+	blank(rows, usedtext.UtSlotCount()-77)
+	return 0
+}
+
+func TestBgPositionOf(t *testing.T) {
+	var rows *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var item *port.Cells = port.NewCells()
+	var words *port.Cells = port.NewCells()
+	var group *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var half int32 = background.BgWhole() / 2
+	var txt []byte = port.TextBlob("right,bottom,10px,20px 30%,bottom right,right 10px bottom 20px,bottom center")
+	bgpos(rows)
+	usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, usedtext.UsBackgroundPosition(), 0, out)
+	port.AssertEq(t, port.CellsAt(out, 0), 1, "layer 0, right: x is the far edge")
+	port.AssertEq(t, port.CellsAt(out, 1), 0, "no x length")
+	port.AssertEq(t, port.CellsAt(out, 2), 0, "no x percent")
+	port.AssertEq(t, port.CellsAt(out, 3), 0, "y is the near edge")
+	port.AssertEq(t, port.CellsAt(out, 4), 0, "no y length")
+	port.AssertEq(t, port.CellsAt(out, 5), half, "y centred, the one-value rule")
+	usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, usedtext.UsBackgroundPosition(), 1, out)
+	port.AssertEq(t, port.CellsAt(out, 0), 0, "layer 1, bottom: x is the near edge")
+	port.AssertEq(t, port.CellsAt(out, 2), half, "x centred")
+	port.AssertEq(t, port.CellsAt(out, 3), 1, "y is the far edge")
+	port.AssertEq(t, port.CellsAt(out, 5), 0, "no y percent")
+	usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, usedtext.UsBackgroundPosition(), 2, out)
+	port.AssertEq(t, port.CellsAt(out, 0), 0, "layer 2, a bare 10px: not the far edge")
+	port.AssertEq(t, port.CellsAt(out, 1), 640, "it sizes the horizontal axis")
+	port.AssertEq(t, port.CellsAt(out, 5), half, "the vertical stays centred")
+	usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, usedtext.UsBackgroundPosition(), 3, out)
+	port.AssertEq(t, port.CellsAt(out, 1), 1280, "layer 3's first bare value, 20px")
+	port.AssertEq(t, port.CellsAt(out, 5), 3000, "and its second, 30%, in bg-whole's hundredths")
+	usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, usedtext.UsBackgroundPosition(), 4, out)
+	port.AssertEq(t, port.CellsAt(out, 0), 1, "layer 4, bottom right, out of order: x is right")
+	port.AssertEq(t, port.CellsAt(out, 3), 1, "y is bottom")
+	usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, usedtext.UsBackgroundPosition(), 5, out)
+	port.AssertEq(t, port.CellsAt(out, 0), 1, "layer 5: right")
+	port.AssertEq(t, port.CellsAt(out, 1), 640, "10px in from it")
+	port.AssertEq(t, port.CellsAt(out, 3), 1, "and bottom")
+	port.AssertEq(t, port.CellsAt(out, 4), 1280, "20px up from it")
+	usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, usedtext.UsBackgroundPosition(), 6, out)
+	port.AssertEq(t, port.CellsAt(out, 0), 0, "layer 6, bottom center, swapped: x is center, not far")
+	port.AssertEq(t, port.CellsAt(out, 2), half, "x centred")
+	port.AssertEq(t, port.CellsAt(out, 3), 1, "y is bottom, the far edge")
+	port.AssertEq(t, port.CellsAt(out, 5), 0, "not centred")
+	usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, usedtext.UsBackgroundPosition(), 7, out)
+	port.AssertEq(t, port.CellsAt(out, 0), 1, "layer 7 wraps modulo 7 back to layer 0")
+	usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, -1, usedtext.UsBackgroundPosition(), 0, out)
+	port.AssertEq(t, port.CellsAt(out, 0), 0, "no node is the initial value, 0% 0%, not centre")
+	port.AssertEq(t, port.CellsAt(out, 2), 0, "not a centred x")
+	port.AssertEq(t, port.CellsAt(out, 5), 0, "nor a centred y")
+	usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 1, usedtext.UsBackgroundPosition(), 0, out)
+	port.AssertEq(t, port.CellsAt(out, 2), 0, "past the rows is the initial value too")
 }

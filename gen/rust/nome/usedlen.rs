@@ -721,3 +721,316 @@ pub fn ul_bg_size_half(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crat
     }
     return ul_bg_size_word(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w1, w1end, out);
 }
+pub(crate) fn pw_from(w: &mut crate::port::Cells, k: i32) -> i32 {
+    return crate::port::cells_at(w, k * 2);
+}
+pub(crate) fn pw_to(w: &mut crate::port::Cells, k: i32) -> i32 {
+    return crate::port::cells_at(w, (k * 2) + 1);
+}
+pub fn ul_bg_position_words(bt: &[u8], bfrom: i32, bto: i32, mut bwords: &mut crate::port::Cells) -> i32 {
+    // Every top-level space-separated word of `[bfrom, bto)`, as
+    // `[start, end)` pairs pushed to `bwords` -- a `<position>`'s own
+    // words are never quoted or parenthesised, so a plain space split
+    // (every host's `strings.Fields`) is exact. Answers how many.
+    crate::port::cells_drop(bwords, 0);
+    let mut bi: i32 = bfrom;
+    while bi < bto {
+        let bs: i32 = kw_trim_left(bt, bi, bto);
+        if bs < bto {
+            let be: i32 = kw_word_end(bt, bs, bto);
+            crate::port::cells_push(bwords, bs);
+            crate::port::cells_push(bwords, be);
+            bi = be;
+        } else {
+            bi = bto;
+        }
+    }
+    return crate::port::cells_len(bwords) / 2;
+}
+pub(crate) fn ul_bg_pos_far(k: i32) -> i32 {
+    // 1 for `right` or `bottom`, `kwt-position-keyword`'s words 2 and
+    // 4 -- an offset after either is measured INWARD FROM THE FAR
+    // EDGE, `bg-offset`'s own `far` flag.
+    if k == 2 {
+        return 1;
+    }
+    if k == 4 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn ul_bg_position_offset(ot: &[u8], mut otoks: &mut crate::port::Cells, mut oprog: &mut crate::port::Cells, mut oops: &mut crate::port::Cells, mut ostack: &mut crate::port::Cells, mut octx: &mut crate::port::Cells, oem: i32, oroot: i32, ovw: i32, ovh: i32, ofrom: i32, oto: i32, mut oout: &mut crate::port::Cells) -> i32 {
+    // A `<length-percentage>` offset: a bare percentage (D1040's own
+    // scale conversion, `sz-pct-of-range`'s 64ths to `bg-whole`'s
+    // hundredths) or a length in the writer's own `em`. Pushes length
+    // then percent to `oout`, nought for whichever sort it is not --
+    // `bg-offset`'s own pair. Does NOT drop `oout` first: a caller
+    // that already pushed a `far` flag keeps it.
+    let opct: i32 = sz_pct_of_range(ot, ofrom, oto);
+    if opct != sz_auto() {
+        crate::port::cells_push(oout, 0);
+        crate::port::cells_push(oout, (opct * 25) / 16);
+        return 0;
+    }
+    crate::port::cells_drop(otoks, 0);
+    css_tokenize_range(otoks, ot, ofrom, oto);
+    ctx_fill(octx, oem, oroot, 0, 0, 0, 0, ovw, ovh, 0);
+    let mut ov: i32 = 0;
+    if abs_length(oprog, oops, ostack, octx, ot, otoks, 0, crate::port::cells_len(otoks)) == ev_length() {
+        ov = math_value(ostack);
+    }
+    crate::port::cells_push(oout, ov);
+    crate::port::cells_push(oout, 0);
+    return 0;
+}
+pub fn ul_bg_position_axis(at: &[u8], mut atoks: &mut crate::port::Cells, mut aprog: &mut crate::port::Cells, mut aops: &mut crate::port::Cells, mut astack: &mut crate::port::Cells, mut actx: &mut crate::port::Cells, aem: i32, aroot: i32, avw: i32, avh: i32, akf: i32, akt: i32, aho: i32, aof: i32, aot: i32, mut aout: &mut crate::port::Cells) -> i32 {
+    // One axis's `far`/length/percent triple (`bg-offset`'s own) from
+    // a `[akf, akt)` word that may be a position keyword, plus its
+    // optional `[aof, aot)` offset (`aho` 1 when there is one) -- every
+    // host's `axis` closure. `center` ignores any offset; a bare
+    // length-percentage with no keyword at all is read from `[akf,
+    // akt)` itself, `aho`/`aof`/`aot` unused.
+    crate::port::cells_drop(aout, 0);
+    let akw: i32 = kw_index(at, akf, akt, kwt_position_keyword());
+    if akw == 1 {
+        crate::port::cells_push(aout, 0);
+        crate::port::cells_push(aout, 0);
+        crate::port::cells_push(aout, bg_whole() / 2);
+        return 0;
+    }
+    if akw >= 0 {
+        crate::port::cells_push(aout, ul_bg_pos_far(akw));
+        if aho == 1 {
+            ul_bg_position_offset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, aof, aot, aout);
+        } else {
+            crate::port::cells_push(aout, 0);
+            crate::port::cells_push(aout, 0);
+        }
+        return 0;
+    }
+    crate::port::cells_push(aout, 0);
+    ul_bg_position_offset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, akf, akt, aout);
+    return 0;
+}
+pub fn ul_bg_position_group(pt: &[u8], pwords: &mut crate::port::Cells, pn: i32, mut pg: &mut crate::port::Cells) -> i32 {
+    // THE THREE-OR-FOUR-VALUE GRAMMAR (css-backgrounds-3 S2.6): each
+    // keyword takes the word after it as its offset, if that word is
+    // not itself a keyword; `horiz`/`vert` claim the axis their
+    // keyword names, anything else (`center`, or -- an invalid value
+    // the cascade already refused in practice -- a bare word) is a
+    // CENTRE CANDIDATE, assigned to whichever axis is still empty when
+    // the words run out. Pushes twelve ints to `pg`: whether the
+    // horizontal axis was ever assigned and its keyword span, whether
+    // it took a following offset and that span, then the same six for
+    // the vertical axis.
+    let mut gi: i32 = 0;
+    let mut xset: i32 = 0;
+    let mut xkf: i32 = 0;
+    let mut xkt: i32 = 0;
+    let mut xho: i32 = 0;
+    let mut xof: i32 = 0;
+    let mut xot: i32 = 0;
+    let mut yset: i32 = 0;
+    let mut ykf: i32 = 0;
+    let mut ykt: i32 = 0;
+    let mut yho: i32 = 0;
+    let mut yof: i32 = 0;
+    let mut yot: i32 = 0;
+    let mut c1set: i32 = 0;
+    let mut c1f: i32 = 0;
+    let mut c1t: i32 = 0;
+    let mut c2set: i32 = 0;
+    let mut c2f: i32 = 0;
+    let mut c2t: i32 = 0;
+    while gi < pn {
+        let wkf: i32 = pw_from(pwords, gi);
+        let wkt: i32 = pw_to(pwords, gi);
+        let wkw: i32 = kw_index(pt, wkf, wkt, kwt_position_keyword());
+        let mut who: i32 = 0;
+        let mut wof: i32 = 0;
+        let mut wot: i32 = 0;
+        let mut wstep: i32 = 1;
+        if (gi + 1) < pn {
+            let nkf: i32 = pw_from(pwords, gi + 1);
+            let nkt: i32 = pw_to(pwords, gi + 1);
+            if kw_index(pt, nkf, nkt, kwt_position_keyword()) < 0 {
+                who = 1;
+                wof = nkf;
+                wot = nkt;
+                wstep = 2;
+            }
+        }
+        if (wkw == 0) || (wkw == 2) {
+            xset = 1;
+            xkf = wkf;
+            xkt = wkt;
+            xho = who;
+            xof = wof;
+            xot = wot;
+        } else if (wkw == 3) || (wkw == 4) {
+            yset = 1;
+            ykf = wkf;
+            ykt = wkt;
+            yho = who;
+            yof = wof;
+            yot = wot;
+        } else if c1set == 0 {
+            c1set = 1;
+            c1f = wkf;
+            c1t = wkt;
+        } else if c2set == 0 {
+            c2set = 1;
+            c2f = wkf;
+            c2t = wkt;
+        }
+        gi += wstep;
+    }
+    if c1set == 1 {
+        if xset == 0 {
+            xset = 1;
+            xkf = c1f;
+            xkt = c1t;
+            xho = 0;
+        } else if yset == 0 {
+            yset = 1;
+            ykf = c1f;
+            ykt = c1t;
+            yho = 0;
+        }
+    }
+    if c2set == 1 {
+        if xset == 0 {
+            xset = 1;
+            xkf = c2f;
+            xkt = c2t;
+            xho = 0;
+        } else if yset == 0 {
+            yset = 1;
+            ykf = c2f;
+            ykt = c2t;
+            yho = 0;
+        }
+    }
+    crate::port::cells_drop(pg, 0);
+    crate::port::cells_push(pg, xset);
+    crate::port::cells_push(pg, xkf);
+    crate::port::cells_push(pg, xkt);
+    crate::port::cells_push(pg, xho);
+    crate::port::cells_push(pg, xof);
+    crate::port::cells_push(pg, xot);
+    crate::port::cells_push(pg, yset);
+    crate::port::cells_push(pg, ykf);
+    crate::port::cells_push(pg, ykt);
+    crate::port::cells_push(pg, yho);
+    crate::port::cells_push(pg, yof);
+    crate::port::cells_push(pg, yot);
+    return 0;
+}
+pub fn ul_bg_position_of(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, mut item: &mut crate::port::Cells, mut words: &mut crate::port::Cells, mut group: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32, slot: i32, layer: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Both axes of a `<position>`'s `layer`-th entry (css-backgrounds-3
+    // S2.6, S2.1), `layer` reduced modulo the list's own length by
+    // `vl-item` -- every host's `positionAxesOf` over `listItems`/
+    // `layerItem`, plus the offset's own length-or-percentage read in
+    // the writer's context (D1040's trick). Pushes six ints to `out`:
+    // far/length/percent for the horizontal axis, then the same for
+    // the vertical -- `bg-offset`'s own triple, twice. A slot with no
+    // row at all is `background-position`'s initial value, `0% 0%`
+    // (D1034's rule for an empty answer); every host asked `Value`
+    // instead, which never answers empty.
+    crate::port::cells_drop(out, 0);
+    let mut xfar: i32 = 0;
+    let mut xlen: i32 = 0;
+    let mut xpct: i32 = 0;
+    let mut yfar: i32 = 0;
+    let mut ylen: i32 = 0;
+    let mut ypct: i32 = 0;
+    let i: i32 = ut_at(rows, el, slot);
+    if i >= 0 {
+        let from: i32 = crate::port::cells_at(rows, i);
+        let to: i32 = from + crate::port::cells_at(rows, i + 1);
+        vl_item(t, from, to, layer, item);
+        let ifrom: i32 = crate::port::cells_at(item, 0);
+        let ito: i32 = crate::port::cells_at(item, 1);
+        let n: i32 = ul_bg_position_words(t, ifrom, ito, words);
+        let em: i32 = ul_font_size(sizes, ut_writer(rows, el, slot), root);
+        if n == 1 {
+            let w1f: i32 = pw_from(words, 0);
+            let w1t: i32 = pw_to(words, 0);
+            let w1kw: i32 = kw_index(t, w1f, w1t, kwt_position_keyword());
+            ul_bg_position_axis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w1f, w1t, 0, 0, 0, item);
+            if (w1kw == 3) || (w1kw == 4) {
+                yfar = crate::port::cells_at(item, 0);
+                ylen = crate::port::cells_at(item, 1);
+                ypct = crate::port::cells_at(item, 2);
+                xpct = bg_whole() / 2;
+            } else {
+                xfar = crate::port::cells_at(item, 0);
+                xlen = crate::port::cells_at(item, 1);
+                xpct = crate::port::cells_at(item, 2);
+                ypct = bg_whole() / 2;
+            }
+        }
+        if n == 2 {
+            let w2af: i32 = pw_from(words, 0);
+            let w2at: i32 = pw_to(words, 0);
+            let w2bf: i32 = pw_from(words, 1);
+            let w2bt: i32 = pw_to(words, 1);
+            let w2akw: i32 = kw_index(t, w2af, w2at, kwt_position_keyword());
+            let w2bkw: i32 = kw_index(t, w2bf, w2bt, kwt_position_keyword());
+            let mut w2xf: i32 = w2af;
+            let mut w2xt: i32 = w2at;
+            let mut w2yf: i32 = w2bf;
+            let mut w2yt: i32 = w2bt;
+            if w2akw >= 0 {
+                if w2bkw >= 0 {
+                    if ((w2akw == 3) || (w2akw == 4)) || ((w2bkw == 0) || (w2bkw == 2)) {
+                        w2xf = w2bf;
+                        w2xt = w2bt;
+                        w2yf = w2af;
+                        w2yt = w2at;
+                    }
+                }
+            }
+            ul_bg_position_axis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2xf, w2xt, 0, 0, 0, item);
+            xfar = crate::port::cells_at(item, 0);
+            xlen = crate::port::cells_at(item, 1);
+            xpct = crate::port::cells_at(item, 2);
+            ul_bg_position_axis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2yf, w2yt, 0, 0, 0, item);
+            yfar = crate::port::cells_at(item, 0);
+            ylen = crate::port::cells_at(item, 1);
+            ypct = crate::port::cells_at(item, 2);
+        }
+        if n >= 3 {
+            ul_bg_position_group(t, words, n, group);
+            let g3xset: i32 = crate::port::cells_at(group, 0);
+            let g3xkf: i32 = crate::port::cells_at(group, 1);
+            let g3xkt: i32 = crate::port::cells_at(group, 2);
+            let g3xho: i32 = crate::port::cells_at(group, 3);
+            let g3xof: i32 = crate::port::cells_at(group, 4);
+            let g3xot: i32 = crate::port::cells_at(group, 5);
+            let g3yset: i32 = crate::port::cells_at(group, 6);
+            let g3ykf: i32 = crate::port::cells_at(group, 7);
+            let g3ykt: i32 = crate::port::cells_at(group, 8);
+            let g3yho: i32 = crate::port::cells_at(group, 9);
+            let g3yof: i32 = crate::port::cells_at(group, 10);
+            let g3yot: i32 = crate::port::cells_at(group, 11);
+            if (g3xset == 1) && (g3yset == 1) {
+                ul_bg_position_axis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, g3xkf, g3xkt, g3xho, g3xof, g3xot, item);
+                xfar = crate::port::cells_at(item, 0);
+                xlen = crate::port::cells_at(item, 1);
+                xpct = crate::port::cells_at(item, 2);
+                ul_bg_position_axis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, g3ykf, g3ykt, g3yho, g3yof, g3yot, item);
+                yfar = crate::port::cells_at(item, 0);
+                ylen = crate::port::cells_at(item, 1);
+                ypct = crate::port::cells_at(item, 2);
+            }
+        }
+    }
+    crate::port::cells_push(out, xfar);
+    crate::port::cells_push(out, xlen);
+    crate::port::cells_push(out, xpct);
+    crate::port::cells_push(out, yfar);
+    crate::port::cells_push(out, ylen);
+    crate::port::cells_push(out, ypct);
+    return 0;
+}

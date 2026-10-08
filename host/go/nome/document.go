@@ -8,7 +8,6 @@ import (
 
 	"nome/adjoin"
 	"nome/annot"
-	"nome/background"
 	"nome/bidi"
 	"nome/blocklayout"
 	"nome/border"
@@ -1158,15 +1157,6 @@ func listItems(text string) []string {
 		}
 	}
 	return append(out, strings.TrimSpace(text[start:]))
-}
-
-// layerItem is a list's item for layer k: §2.1 `the excess values at the end
-// are not used` and a short list is repeated, so the k-th modulo its length.
-func layerItem(items []string, k int) string {
-	if len(items) == 0 {
-		return ""
-	}
-	return items[k%len(items)]
 }
 
 // bgImageElements is every element a box paints a background image for, in box
@@ -5526,8 +5516,9 @@ func (d *Document) Backgrounds(e *Engine, out *port.Cells) int32 {
 		clipBox, pads := clip.CpBorder(), [4]int32{}
 		if el := boxtree.BxAt(d.boxes, b, boxtree.BfEl()); el >= 0 && !d.hidden(el) &&
 			dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkElement() {
-			clipBox = boxCode(d.Value(el, "background-clip"), clip.CpBorder())
 			t, r, _, l := d.lens()
+			clipBox = usedtext.UtBoxCodeLast(t, r, port.NewCells(), el,
+				usedtext.UsBackgroundClip(), clip.CpBorder())
 			for i := range pads {
 				pads[i] = usedlen.UlBoxEdge(t, r, l, el, usedlen.UlPadding()+int32(i))
 			}
@@ -5538,23 +5529,6 @@ func (d *Document) Backgrounds(e *Engine, out *port.Cells) int32 {
 		}
 	}
 	return n
-}
-
-// boxCode is one `<visual-box>` keyword -- `background-clip`'s or
-// `background-origin`'s -- as `nome.clip`'s box code, or `absent` when the value
-// names none. A comma list is §2.1's layers and the LAST is the bottom one,
-// which is the one the background colour is painted with.
-func boxCode(text string, absent int32) int32 {
-	parts := strings.Split(text, ",")
-	switch strings.TrimSpace(parts[len(parts)-1]) {
-	case "border-box":
-		return clip.CpBorder()
-	case "padding-box":
-		return clip.CpPadding()
-	case "content-box":
-		return clip.CpContent()
-	}
-	return absent
 }
 
 // Images fills `nome.dlbuild`'s image arena -- sixteen cells a box -- from the
@@ -5614,8 +5588,15 @@ func (d *Document) Images(e *Engine, out *port.Cells) int32 {
 		// An SVG with a `viewBox` and no `width` has a ratio and no size, and
 		// answering that needs `ImageIn`'s later branches -- a stated gap.
 		fit := objectFit(d.Value(el, "object-fit"))
-		fx, lx, px := d.positionHalf(el, "object-position", 0)
-		fy, ly, py := d.positionHalf(el, "object-position", 1)
+		t, r, sz, _ := d.lens()
+		pos := port.NewCells()
+		usedlen.UlBgPositionOf(t, r, sz, port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), d.cfg.RootFontSize,
+			d.cfg.ViewportWidth, d.cfg.ViewportHeight, el,
+			usedtext.UsObjectPosition(), 0, pos)
+		fx, lx, px := port.CellsAt(pos, 0), port.CellsAt(pos, 1), port.CellsAt(pos, 2)
+		fy, ly, py := port.CellsAt(pos, 3), port.CellsAt(pos, 4), port.CellsAt(pos, 5)
 		// AND NO CONTENT BOX (D926): `db-picture` makes it from the fragment,
 		// which is the used size this cannot know.
 		port.CellsPush(out, id)
@@ -5737,117 +5718,6 @@ func objectFit(text string) int32 {
 	return objectfit.OfFill()
 }
 
-// positionHalf is one axis of a `<position>` -- `background-position` or
-// `object-position` -- as `bg-offset`'s triple: whether it is measured from the
-// FAR edge, a length, and a percentage in `bg-whole`ths. It reads
-// `positionAxes`, which is the grammar.
-func (d *Document) positionHalf(el int32, property string, axis int) (int32, int32,
-	int32) {
-	t := d.positionAxes(el, property)
-	return t[axis][0], t[axis][1], t[axis][2]
-}
-
-// positionAxes is css-backgrounds-3 §2.6's `<bg-position>` (D928), both axes:
-//
-//	[ left | center | right | top | bottom | <length-percentage> ]
-//	| [ left | center | right | <length-percentage> ]
-//	  [ top | center | bottom | <length-percentage> ]
-//	| [ center | [ left | right ] <length-percentage>? ] &&
-//	  [ center | [ top | bottom ] <length-percentage>? ]
-//
-// ONE VALUE NAMES ONE AXIS AND CENTRES THE OTHER -- `right` is right centre, and
-// until D928 it was bottom right, because the one value was read for both axes.
-// TWO KEYWORDS MAY COME IN EITHER ORDER, so `top left` is left top; and THREE OR
-// FOUR VALUES pair a keyword with the offset after it, an offset from `right` or
-// `bottom` being measured INWARD from that far edge. A comma list is §2.1's
-// layers, and the first is the one this reads -- layering is its own leaf.
-func (d *Document) positionAxes(el int32, property string) [2][3]int32 {
-	return d.positionAxesOf(el, property, layerItem(listItems(d.Value(el, property)), 0))
-}
-
-// positionAxesOf is `positionAxes` over one layer's item of the list (D930).
-func (d *Document) positionAxesOf(el int32, property, text string) [2][3]int32 {
-	half := background.BgWhole() / 2
-	parts := strings.Fields(strings.TrimSpace(text))
-	horiz := func(t string) bool { return t == "left" || t == "right" }
-	vert := func(t string) bool { return t == "top" || t == "bottom" }
-	kw := func(t string) bool { return horiz(t) || vert(t) || t == "center" }
-	// AN OFFSET IS A LENGTH OR A PERCENTAGE, in the element's own context.
-	off := func(t string) (int32, int32) {
-		if strings.HasSuffix(t, "%") {
-			if v, err := strconv.ParseFloat(strings.TrimSuffix(t, "%"), 64); err == nil {
-				return 0, int32(v * float64(background.BgWhole()) / 100)
-			}
-			return 0, 0
-		}
-		return d.lengthIn(el, property, t), 0
-	}
-	// ONE AXIS FROM A KEYWORD AND ITS OFFSET, or from a bare length-percentage.
-	axis := func(k, o string) [3]int32 {
-		switch k {
-		case "center":
-			return [3]int32{0, 0, half}
-		case "left", "top", "right", "bottom":
-			far := int32(0)
-			if k == "right" || k == "bottom" {
-				far = 1
-			}
-			if o == "" {
-				return [3]int32{far, 0, 0}
-			}
-			l, p := off(o)
-			return [3]int32{far, l, p}
-		}
-		l, p := off(k)
-		return [3]int32{0, l, p}
-	}
-	centre := [2][3]int32{{0, 0, half}, {0, 0, half}}
-	switch len(parts) {
-	case 0:
-		return centre
-	case 1:
-		if vert(parts[0]) {
-			return [2][3]int32{{0, 0, half}, axis(parts[0], "")}
-		}
-		return [2][3]int32{axis(parts[0], ""), {0, 0, half}}
-	case 2:
-		a, b := parts[0], parts[1]
-		if kw(a) && kw(b) && (vert(a) || horiz(b)) {
-			a, b = b, a
-		}
-		return [2][3]int32{axis(a, ""), axis(b, "")}
-	}
-	// THREE OR FOUR: each keyword takes the offset after it, if one follows.
-	var xs, ys [2]string
-	var centres []string
-	for i := 0; i < len(parts); i++ {
-		k, o := parts[i], ""
-		if i+1 < len(parts) && !kw(parts[i+1]) {
-			o = parts[i+1]
-			i++
-		}
-		switch {
-		case horiz(k):
-			xs = [2]string{k, o}
-		case vert(k):
-			ys = [2]string{k, o}
-		default:
-			centres = append(centres, k)
-		}
-	}
-	for _, c := range centres {
-		if xs[0] == "" {
-			xs = [2]string{c, ""}
-		} else if ys[0] == "" {
-			ys = [2]string{c, ""}
-		}
-	}
-	if xs[0] == "" || ys[0] == "" {
-		return centre
-	}
-	return [2][3]int32{axis(xs[0], xs[1]), axis(ys[0], ys[1])}
-}
-
 // Lattices fills `nome.dlbuild`'s background-image arena -- eleven cells a box --
 // by calling `bg-layer` once per box. Answers how many boxes it wrote.
 //
@@ -5888,13 +5758,11 @@ func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 			}
 			continue
 		}
-		positions := listItems(d.Value(el, "background-position"))
-		origins := listItems(d.Value(el, "background-origin"))
-		clips := listItems(d.Value(el, "background-clip"))
 		t, r, fsizes, _ := d.lens()
 		item := port.NewCells()
 		szToks, szProg, szOps := port.NewCells(), port.NewCells(), port.NewCells()
 		szStack, szCtx, szOut := port.NewCells(), port.NewCells(), port.NewCells()
+		posWords, posGroup, pos := port.NewCells(), port.NewCells(), port.NewCells()
 		for j, ly := range layers {
 			id := next
 			next++
@@ -5912,7 +5780,14 @@ func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 			vy := port.CellsAt(szOut, 0)
 			rx := usedtext.UtBgRepeatHalf(t, r, item, el, int32(k), 0)
 			ry := usedtext.UtBgRepeatHalf(t, r, item, el, int32(k), 1)
-			pos := d.positionAxesOf(el, "background-position", layerItem(positions, k))
+			usedlen.UlBgPositionOf(t, r, fsizes, item, posWords, posGroup, szToks,
+				szProg, szOps, szStack, szCtx, d.cfg.RootFontSize,
+				d.cfg.ViewportWidth, d.cfg.ViewportHeight, el,
+				usedtext.UsBackgroundPosition(), int32(k), pos)
+			originCode := usedtext.UtBoxCode(t, r, item, el,
+				usedtext.UsBackgroundOrigin(), int32(k), clip.CpPadding())
+			clipCode := usedtext.UtBoxCode(t, r, item, el,
+				usedtext.UsBackgroundClip(), int32(k), clip.CpBorder())
 			link := int32(0)
 			if j+1 < len(layers) {
 				link = n + int32(len(under)) + 1
@@ -5921,9 +5796,9 @@ func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 				}
 			}
 			row := []int32{id, nwLu, nhLu, nwLu, nhLu, kx, vx, ky, vy, rx, ry,
-				pos[0][0], pos[0][1], pos[0][2], pos[1][0], pos[1][1], pos[1][2],
-				boxCode(layerItem(origins, k), clip.CpPadding()),
-				boxCode(layerItem(clips, k), clip.CpBorder()), link}
+				port.CellsAt(pos, 0), port.CellsAt(pos, 1), port.CellsAt(pos, 2),
+				port.CellsAt(pos, 3), port.CellsAt(pos, 4), port.CellsAt(pos, 5),
+				originCode, clipCode, link}
 			if j == 0 {
 				for _, v := range row {
 					port.CellsPush(out, v)

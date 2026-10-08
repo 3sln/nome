@@ -23,7 +23,6 @@ use crate::nome::breaks;
 use crate::nome::casemap;
 use crate::nome::adjoin;
 use crate::nome::blocklayout;
-use crate::nome::background;
 use crate::nome::clip;
 use crate::nome::radius;
 use crate::nome::border;
@@ -937,14 +936,6 @@ fn list_items(text: &str) -> Vec<String> {
     }
     out.push(text[start..].trim().to_string());
     out
-}
-
-/// A list's item for layer `k`, a short list repeated (D930).
-fn layer_item(items: &[String], k: usize) -> String {
-    if items.is_empty() {
-        return String::new();
-    }
-    items[k % items.len()].clone()
 }
 
 /// What a medium makes of a `Document` -- SPEC §8's second value, SPEC §2.2's
@@ -7769,9 +7760,10 @@ impl Document {
             let mut pads = [0i32; 4];
             if el >= 0 && !self.hidden(el)
                 && dom::node_at(&mut self.nodes, el, dom::nf_kind()) == dom::nk_element() {
-                let v = self.value(el, "background-clip");
-                clip_box = Document::box_code(&v, clip::cp_border());
                 self.used();
+                clip_box = usedtext::ut_box_code_last(&self.ut_text, &mut self.ut_rows,
+                    &mut port::Cells::new(), el, usedtext::us_background_clip(),
+                    clip::cp_border());
                 for i in 0..4 {
                     pads[i] = usedlen::ul_box_edge(&self.ut_text, &mut self.ut_rows,
                         &mut self.ut_lens, el, usedlen::ul_padding() + i as i32);
@@ -7783,17 +7775,6 @@ impl Document {
             }
         }
         n
-    }
-
-    /// One `<visual-box>` keyword as `nome.clip`'s code (D925); see the Go
-    /// host's `boxCode`.
-    fn box_code(text: &str, absent: i32) -> i32 {
-        match text.split(',').last().unwrap_or("").trim() {
-            "border-box" => clip::cp_border(),
-            "padding-box" => clip::cp_padding(),
-            "content-box" => clip::cp_content(),
-            _ => absent,
-        }
     }
 
     /// `nome.dlbuild`'s image arena -- sixteen cells a box -- from the resolved
@@ -7836,8 +7817,19 @@ impl Document {
             let nw_lu = lu::lu_from_px(nw);
             let nh_lu = lu::lu_from_px(nh);
             let fit = Document::object_fit(&self.value(el, "object-fit"));
-            let (fx, lx, px) = self.position_half(el, "object-position", 0);
-            let (fy, ly, py) = self.position_half(el, "object-position", 1);
+            self.used();
+            let mut pos = port::Cells::new();
+            usedlen::ul_bg_position_of(&self.ut_text, &mut self.ut_rows,
+                &mut self.ut_sizes, &mut port::Cells::new(), &mut port::Cells::new(),
+                &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
+                &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
+                self.cfg.root_font_size, self.cfg.viewport_width,
+                self.cfg.viewport_height, el, usedtext::us_object_position(), 0,
+                &mut pos);
+            let (fx, lx, px) = (port::cells_at(&pos, 0), port::cells_at(&pos, 1),
+                port::cells_at(&pos, 2));
+            let (fy, ly, py) = (port::cells_at(&pos, 3), port::cells_at(&pos, 4),
+                port::cells_at(&pos, 5));
             port::cells_push(out, id);
             port::cells_push(out, nw_lu);
             port::cells_push(out, nh_lu);
@@ -7951,114 +7943,6 @@ impl Document {
         }
     }
 
-    /// One axis of an `object-position` as `bg_offset`'s triple: from the far edge,
-    /// a length, and a percentage in `bg_whole` units.
-    ///
-    /// `50% 50%` IS THE INITIAL VALUE, which is why an unreadable one is a HALF and
-    /// not a nought: a picture nobody positioned is centred. And only the
-    /// two-value form is read -- the three- and four-value forms are what the `far`
-    /// cell exists for and a stated gap.
-    fn position_half(&mut self, el: i32, property: &str, axis: usize)
-                     -> (i32, i32, i32) {
-        let t = self.position_axes(el, property);
-        (t[axis][0], t[axis][1], t[axis][2])
-    }
-
-    /// css-backgrounds-3 §2.6's `<bg-position>`, both axes (D928); see the Go
-    /// host's `positionAxes`.
-    fn position_axes(&mut self, el: i32, property: &str) -> [[i32; 3]; 2] {
-        let v = self.value(el, property);
-        let item = layer_item(&list_items(&v), 0);
-        self.position_axes_of(el, property, &item)
-    }
-
-    /// `position_axes` over one layer's item of the list (D930).
-    fn position_axes_of(&mut self, el: i32, property: &str, text: &str) -> [[i32; 3]; 2] {
-        let half = background::bg_whole() / 2;
-        let whole = background::bg_whole();
-        let parts: Vec<String> = text.split_whitespace().map(|t| t.to_string()).collect();
-        let horiz = |t: &str| t == "left" || t == "right";
-        let vert = |t: &str| t == "top" || t == "bottom";
-        let kw = |t: &str| horiz(t) || vert(t) || t == "center";
-        let centre = [[0, 0, half], [0, 0, half]];
-        // AN OFFSET IS A LENGTH OR A PERCENTAGE, in the element's own context.
-        let mut off = |me: &mut Self, t: &str| -> (i32, i32) {
-            if let Some(num) = t.strip_suffix('%') {
-                return match num.parse::<f64>() {
-                    Ok(v) => (0, (v * whole as f64 / 100.0) as i32),
-                    Err(_) => (0, 0),
-                };
-            }
-            (me.length_in(el, property, t), 0)
-        };
-        let mut axis = |me: &mut Self, k: &str, o: &str| -> [i32; 3] {
-            match k {
-                "center" => [0, 0, half],
-                "left" | "top" | "right" | "bottom" => {
-                    let far = if k == "right" || k == "bottom" { 1 } else { 0 };
-                    if o.is_empty() {
-                        [far, 0, 0]
-                    } else {
-                        let (l, p) = off(me, o);
-                        [far, l, p]
-                    }
-                }
-                _ => {
-                    let (l, p) = off(me, k);
-                    [0, l, p]
-                }
-            }
-        };
-        match parts.len() {
-            0 => return centre,
-            1 => {
-                if vert(&parts[0]) {
-                    return [[0, 0, half], axis(self, &parts[0], "")];
-                }
-                return [axis(self, &parts[0], ""), [0, 0, half]];
-            }
-            2 => {
-                let (mut a, mut b) = (parts[0].clone(), parts[1].clone());
-                if kw(&a) && kw(&b) && (vert(&a) || horiz(&b)) {
-                    std::mem::swap(&mut a, &mut b);
-                }
-                return [axis(self, &a, ""), axis(self, &b, "")];
-            }
-            _ => {}
-        }
-        // THREE OR FOUR: each keyword takes the offset after it, if one follows.
-        let (mut xs, mut ys) = ((String::new(), String::new()), (String::new(), String::new()));
-        let mut centres: Vec<String> = Vec::new();
-        let mut i = 0;
-        while i < parts.len() {
-            let k = parts[i].clone();
-            let mut o = String::new();
-            if i + 1 < parts.len() && !kw(&parts[i + 1]) {
-                o = parts[i + 1].clone();
-                i += 1;
-            }
-            if horiz(&k) {
-                xs = (k, o);
-            } else if vert(&k) {
-                ys = (k, o);
-            } else {
-                centres.push(k);
-            }
-            i += 1;
-        }
-        for c in centres {
-            if xs.0.is_empty() {
-                xs = (c, String::new());
-            } else if ys.0.is_empty() {
-                ys = (c, String::new());
-            }
-        }
-        if xs.0.is_empty() || ys.0.is_empty() {
-            return centre;
-        }
-        [axis(self, &xs.0, &xs.1), axis(self, &ys.0, &ys.1)]
-    }
-
     /// `nome.dlbuild`'s background-image arena -- eighteen cells a box, the
     /// specified values `db-lattice` asks `bg_layer` with (D925). Answers how
     /// many boxes it wrote.
@@ -8081,9 +7965,6 @@ impl Document {
                 }
                 continue;
             }
-            let positions = list_items(&self.value(el, "background-position"));
-            let origins = list_items(&self.value(el, "background-origin"));
-            let clips = list_items(&self.value(el, "background-clip"));
             self.used();
             let mut item = port::Cells::new();
             let mut sz_toks = port::Cells::new();
@@ -8092,6 +7973,9 @@ impl Document {
             let mut sz_stack = port::Cells::new();
             let mut sz_ctx = port::Cells::new();
             let mut sz_out = port::Cells::new();
+            let mut pos_words = port::Cells::new();
+            let mut pos_group = port::Cells::new();
+            let mut pos = port::Cells::new();
             for (j, ly) in layers.iter().enumerate() {
                 let id = next;
                 next += 1;
@@ -8114,8 +7998,18 @@ impl Document {
                     &mut item, el, k as i32, 0);
                 let ry = usedtext::ut_bg_repeat_half(&self.ut_text, &mut self.ut_rows,
                     &mut item, el, k as i32, 1);
-                let pos = self.position_axes_of(el, "background-position",
-                                                &layer_item(&positions, k));
+                usedlen::ul_bg_position_of(&self.ut_text, &mut self.ut_rows,
+                    &mut self.ut_sizes, &mut item, &mut pos_words, &mut pos_group,
+                    &mut sz_toks, &mut sz_prog, &mut sz_ops, &mut sz_stack, &mut sz_ctx,
+                    self.cfg.root_font_size, self.cfg.viewport_width,
+                    self.cfg.viewport_height, el, usedtext::us_background_position(),
+                    k as i32, &mut pos);
+                let origin_code = usedtext::ut_box_code(&self.ut_text, &mut self.ut_rows,
+                    &mut item, el, usedtext::us_background_origin(), k as i32,
+                    clip::cp_padding());
+                let clip_code = usedtext::ut_box_code(&self.ut_text, &mut self.ut_rows,
+                    &mut item, el, usedtext::us_background_clip(), k as i32,
+                    clip::cp_border());
                 let mut link = 0;
                 if j + 1 < layers.len() {
                     link = n + under.len() as i32 + 1;
@@ -8124,11 +8018,10 @@ impl Document {
                     }
                 }
                 let row = vec![id, nw_lu, nh_lu, nw_lu, nh_lu, kx, vx, ky, vy, rx, ry,
-                               pos[0][0], pos[0][1], pos[0][2], pos[1][0], pos[1][1],
-                               pos[1][2],
-                               Document::box_code(&layer_item(&origins, k), clip::cp_padding()),
-                               Document::box_code(&layer_item(&clips, k), clip::cp_border()),
-                               link];
+                               port::cells_at(&pos, 0), port::cells_at(&pos, 1),
+                               port::cells_at(&pos, 2), port::cells_at(&pos, 3),
+                               port::cells_at(&pos, 4), port::cells_at(&pos, 5),
+                               origin_code, clip_code, link];
                 if j == 0 {
                     for v in row {
                         port::cells_push(out, v);

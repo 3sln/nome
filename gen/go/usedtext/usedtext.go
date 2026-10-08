@@ -8,6 +8,7 @@ import (
 	"nome/border"
 	"nome/breaks"
 	"nome/casemap"
+	"nome/clip"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/dom"
@@ -325,8 +326,24 @@ func UsBackgroundSize() int32 {
 	return 75
 }
 
-func UtSlotCount() int32 {
+func UsBackgroundPosition() int32 {
 	return 76
+}
+
+func UsBackgroundOrigin() int32 {
+	return 77
+}
+
+func UsBackgroundClip() int32 {
+	return 78
+}
+
+func UsObjectPosition() int32 {
+	return 79
+}
+
+func UtSlotCount() int32 {
+	return 80
 }
 
 func UtStride() int32 {
@@ -562,7 +579,19 @@ func UtSlotRow(slot int32) int32 {
 	if slot == UsBackgroundRepeat() {
 		return props.PropBackgroundRepeat()
 	}
-	return props.PropBackgroundSize()
+	if slot == UsBackgroundSize() {
+		return props.PropBackgroundSize()
+	}
+	if slot == UsBackgroundPosition() {
+		return props.PropBackgroundPosition()
+	}
+	if slot == UsBackgroundOrigin() {
+		return props.PropBackgroundOrigin()
+	}
+	if slot == UsBackgroundClip() {
+		return props.PropBackgroundClip()
+	}
+	return props.PropObjectPosition()
 }
 
 func UtAt(rows *port.Cells, el int32, slot int32) int32 {
@@ -1120,4 +1149,48 @@ func UtBgRepeatHalf(t []byte, rows *port.Cells, item *port.Cells, el int32, laye
 		sp2 += 1
 	}
 	return utBgRepeatWord(kwtable.KwIndex(t, sp2, ito, kwtable.KwtBgRepeat()), axis)
+}
+
+func UtBoxCode(t []byte, rows *port.Cells, item *port.Cells, el int32, slot int32, layer int32, absent int32) int32 {
+	// One `<visual-box>` keyword of `background-origin`'s or
+	// `background-clip`'s `layer`-th entry (css-backgrounds-3 S3.1,
+	// S3.3), `layer` reduced modulo the list's own length by
+	// `vl-item` -- every host's `boxCode` over `layerItem`/
+	// `listItems`, now over the table's own bytes. `absent` is the
+	// caller's fallback for a word this does not recognise.
+	var i int32 = UtAt(rows, el, slot)
+	if i < 0 {
+		return absent
+	}
+	var from int32 = port.CellsAt(rows, i)
+	var to int32 = from + port.CellsAt(rows, i+1)
+	valuelist.VlItem(t, from, to, layer, item)
+	var ifrom int32 = port.CellsAt(item, 0)
+	var ito int32 = port.CellsAt(item, 1)
+	var w int32 = kwtable.KwIndex(t, ifrom, ito, kwtable.KwtVisualBox())
+	if w == 0 {
+		return clip.CpBorder()
+	}
+	if w == 1 {
+		return clip.CpPadding()
+	}
+	if w == 2 {
+		return clip.CpContent()
+	}
+	return absent
+}
+
+func UtBoxCodeLast(t []byte, rows *port.Cells, item *port.Cells, el int32, slot int32, absent int32) int32 {
+	// `ut-box-code` over the LAST item of the whole comma list -- the
+	// bottom layer's box, which is the one a box's own
+	// `background-color` (if any) is painted and clipped by
+	// (css-backgrounds-3 S3.9); every host's `boxCode` called where
+	// a layer index is not yet known.
+	var i int32 = UtAt(rows, el, slot)
+	if i < 0 {
+		return absent
+	}
+	var from int32 = port.CellsAt(rows, i)
+	var to int32 = from + port.CellsAt(rows, i+1)
+	return UtBoxCode(t, rows, item, el, slot, valuelist.VlCount(t, from, to)-1, absent)
 }
