@@ -1418,3 +1418,6 @@ pub fn prop_border_bottom_right_radius() -> i32 {
 pub fn prop_border_bottom_left_radius() -> i32 {
     return 55;
 }
+pub fn prop_visibility() -> i32 {
+    return 494;
+}

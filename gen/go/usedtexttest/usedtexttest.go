@@ -384,7 +384,8 @@ func TestTheRadiusSlotsNameTheirProperties(t *testing.T) {
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBorderTopRightRadius()), props.PropBorderTopRightRadius(), "border-top-right-radius")
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBorderBottomRightRadius()), props.PropBorderBottomRightRadius(), "border-bottom-right-radius")
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBorderBottomLeftRadius()), props.PropBorderBottomLeftRadius(), "border-bottom-left-radius")
-	port.AssertEq(t, usedtext.UtSlotCount(), 84, "and the table's last slot")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsVisibility()), props.PropVisibility(), "visibility")
+	port.AssertEq(t, usedtext.UtSlotCount(), 85, "and the table's last slot")
 }
 
 func TestBgRepeatHalf(t *testing.T) {

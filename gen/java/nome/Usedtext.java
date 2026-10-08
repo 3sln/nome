@@ -257,8 +257,11 @@ public final class Usedtext {
     public static int usBorderBottomLeftRadius() {
         return 83;
     }
-    public static int utSlotCount() {
+    public static int usVisibility() {
         return 84;
+    }
+    public static int utSlotCount() {
+        return 85;
     }
     public static int utStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -516,7 +519,10 @@ public final class Usedtext {
         if (slot == usBorderBottomRightRadius()) {
             return Props.propBorderBottomRightRadius();
         }
-        return Props.propBorderBottomLeftRadius();
+        if (slot == usBorderBottomLeftRadius()) {
+            return Props.propBorderBottomLeftRadius();
+        }
+        return Props.propVisibility();
     }
     public static int utAt(nome.Port.Cells rows, int el, int slot) {
         // Where node `el`'s answer for `slot` starts in the rows, or -1

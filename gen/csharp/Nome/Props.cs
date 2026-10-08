@@ -1421,4 +1421,7 @@ public static class Props {
     public static int PropBorderBottomLeftRadius() {
         return 55;
     }
+    public static int PropVisibility() {
+        return 494;
+    }
 }

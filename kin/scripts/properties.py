@@ -1541,7 +1541,10 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               # horizontal/vertical pair rather than a comma list, but read
               # by the same font-size-chain machinery as every other length.
               "border-top-left-radius", "border-top-right-radius",
-              "border-bottom-right-radius", "border-bottom-left-radius"]
+              "border-bottom-right-radius", "border-bottom-left-radius",
+              # THE PAINT ARENA BUILDERS (HK.2): `nome.paintfill` asks
+              # `visibility` for every box it paints.
+              "visibility"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

@@ -269,8 +269,11 @@ pub fn us_border_bottom_right_radius() -> i32 {
 pub fn us_border_bottom_left_radius() -> i32 {
     return 83;
 }
-pub fn ut_slot_count() -> i32 {
+pub fn us_visibility() -> i32 {
     return 84;
+}
+pub fn ut_slot_count() -> i32 {
+    return 85;
 }
 pub fn ut_stride() -> i32 {
     // Cells per (node, slot): the answer's start, its length, and the
@@ -528,7 +531,10 @@ pub fn ut_slot_row(slot: i32) -> i32 {
     if slot == us_border_bottom_right_radius() {
         return prop_border_bottom_right_radius();
     }
-    return prop_border_bottom_left_radius();
+    if slot == us_border_bottom_left_radius() {
+        return prop_border_bottom_left_radius();
+    }
+    return prop_visibility();
 }
 pub fn ut_at(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // Where node `el`'s answer for `slot` starts in the rows, or -1

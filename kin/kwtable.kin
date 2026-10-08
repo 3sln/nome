@@ -55,7 +55,8 @@
          [box-length "auto" "none" "thin" "medium" "thick"]
          [bg-size "cover" "contain" "auto"]
          [position-keyword "left" "center" "right" "top" "bottom"]
-         [visual-box "border-box" "padding-box" "content-box"]]
+         [visual-box "border-box" "padding-box" "content-box"]
+         [visibility "hidden" "collapse"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -101,6 +102,9 @@
 ;; `cp-padding` 1, `cp-content` 0) IN REVERSE, so the decoder still spells
 ;; out each branch rather than leaning on the coincidence.
 (defn ^:pub ^I32 kwt-visual-box [] (return 22))
+;; `visibility`'s two words that paint nothing (css-display-3 S4, D889):
+;; `visible` is every other answer, the initial value included.
+(defn ^:pub ^I32 kwt-visibility [] (return 23))
 
 (defn ^:pub ^I32 kw-count [^I32 table]
   (comment "How many words a table has.")

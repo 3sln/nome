@@ -69,7 +69,8 @@
                                 prop-border-top-left-radius
                                 prop-border-top-right-radius
                                 prop-border-bottom-right-radius
-                                prop-border-bottom-left-radius]]
+                                prop-border-bottom-left-radius
+                                prop-visibility]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
@@ -227,7 +228,11 @@
 (defn ^:pub ^I32 us-border-bottom-right-radius [] (return 82))
 (defn ^:pub ^I32 us-border-bottom-left-radius [] (return 83))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 84))
+;; THE PAINT ARENA BUILDERS (HK.2): `nome.paintfill` asks every box whether
+;; it paints at all.
+(defn ^:pub ^I32 us-visibility [] (return 84))
+
+(defn ^:pub ^I32 ut-slot-count [] (return 85))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, its length, and the")
@@ -326,7 +331,9 @@
     (return (prop-border-top-right-radius)))
   (if (== slot (us-border-bottom-right-radius))
     (return (prop-border-bottom-right-radius)))
-  (return (prop-border-bottom-left-radius)))
+  (if (== slot (us-border-bottom-left-radius))
+    (return (prop-border-bottom-left-radius)))
+  (return (prop-visibility)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
   (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")

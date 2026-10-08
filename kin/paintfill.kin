@@ -1,0 +1,257 @@
+;; The paint arenas, filled from the box tree and the computed-text table
+;; (track HK.2).
+;;
+;; WHY THIS IS KIN'S NOW. `nome.dlbuild` reads four per-box arenas -- the
+;; colours, the borders, the radii and the paint order -- that every host
+;; filled with its own copy of one loop: walk the boxes, ask the cascade a
+;; handful of questions about each box's element, push the answers. The
+;; questions were the hosts' because only a host could read a computed
+;; value (D208); since HK.1 every one of them is a decoder over the
+;; computed-text table, so the loop that asks them is a loop over arenas
+;; and nothing else (SPEC §5, second rule).
+;;
+;; WHAT THE HOST STILL HANDS IN, and why each is data rather than a call:
+;; the box tree (`boxes`, built by `nome.boxtree` from the host's walk),
+;; the document's nodes, the computed-text table and `nome.usedlen`'s two
+;; arenas over it, and SCRATCH arenas -- kin cannot allocate (SPEC §5), so
+;; a builder that tokenizes a colour or a radius is handed the arenas the
+;; tokenizer and `abs-length` write into, once per call and not per box.
+(ns nome.paintfill
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+            [nome.boxtree :refer [bx-count bx-at bf-el]]
+            [nome.dom :refer [node-at nf-kind nf-parent nk-text nk-element]]
+            [nome.usedtext :refer [ut-word ut-colour-word ut-border-style
+                                   ut-box-code-last us-visibility us-color
+                                   us-background-color us-border-top-color
+                                   us-column-rule-color us-border-top-style
+                                   us-column-rule-style us-background-clip
+                                   us-border-top-left-radius
+                                   us-border-top-right-radius
+                                   us-border-bottom-right-radius
+                                   us-border-bottom-left-radius]]
+            [nome.usedlen :refer [ul-alpha ul-line-width ul-box-edge
+                                  ul-padding ul-border-width
+                                  ul-column-rule-width ul-radius-half]]
+            [nome.kwtable :refer [kwt-visibility]]
+            [nome.cssvalues :refer [ck-current ck-rgba alpha-one]]
+            [nome.dlbuild :refer [bg-none]]
+            [nome.displaylist :refer [dl-srgb]]
+            [nome.border :refer [bd-none]]
+            [nome.clip :refer [cp-border]]
+            [kin.lang :refer [defn return let set while if do comment quot
+                              + - * < > <= >= == != and or]]))
+
+;; ------------------------------------------------------------- questions
+
+(defn ^:pub ^I32 pf-hidden [^Blob t ^Cells rows ^Cells nodes ^I32 el]
+  (comment "1 when an element's box paints nothing -- `visibility: hidden`")
+  (comment "or `collapse`, css-display-3 §4 -- while still taking its space")
+  (comment "(D889). The property is INHERITED, so a text node answers for")
+  (comment "its parent element; no node, or a text node with no parent, is")
+  (comment "visible. Each paint builder asks it and writes its own")
+  (comment "`nothing` for a hidden box, which is why layout needs no flag.")
+  (if (< el 0)
+    (return 0))
+  (let [^:mut ^I32 at el]
+    (if (== (node-at nodes at (nf-kind)) (nk-text))
+      (set at (node-at nodes at (nf-parent))))
+    (if (< at 0)
+      (return 0))
+    (if (>= (ut-word t rows at (us-visibility) (kwt-visibility)) 0)
+      (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 pf-colour [^Blob t ^Cells rows ^:mut ^Cells toks
+                            ^:mut ^Cells prog ^:mut ^Cells ops
+                            ^:mut ^Cells stack ^:mut ^Cells ctx
+                            ^:mut ^Cells out ^I32 el ^I32 slot]
+  (comment "One computed colour: 1 with the word `0xAARRGGBB` as `out`'s")
+  (comment "only cell, or 0 with `out` empty for a colour nothing should")
+  (comment "paint -- no row, not sRGB, or an alpha of nought (a fill nobody")
+  (comment "can see is a command nobody needs). Every host's `colourOf`.")
+  (comment "`currentcolor` IS RESOLVED, and it has to be: it is the INITIAL")
+  (comment "value of `border-*-color`, so a border that reported no colour")
+  (comment "for it would almost never paint. The lookup is the element's")
+  (comment "own `color`, once -- a `color` that computed to `currentcolor`")
+  (comment "again would be a cascade that had not resolved it.")
+  (let [^:mut ^I32 kind (ut-colour-word t rows toks prog ops stack ctx out
+                                        el slot)]
+    (if (== kind (ck-current))
+      (set kind (ut-colour-word t rows toks prog ops stack ctx out el
+                                (us-color))))
+    (if (!= kind (ck-rgba))
+      (do (cells-drop out 0)
+          (return 0)))
+    (if (< (cells-len out) 4)
+      (do (cells-drop out 0)
+          (return 0)))
+    (let [^I32 r (cells-at out 0)
+          ^I32 g (cells-at out 1)
+          ^I32 b (cells-at out 2)
+          ^:mut ^I32 a (quot (* (cells-at out 3) 255) (alpha-one))]
+      (cells-drop out 0)
+      (if (<= a 0)
+        (return 0))
+      (if (> a 255)
+        (set a 255))
+      (comment "THE ALPHA GOES IN SIGNED, so the product stays inside 32")
+      (comment "bits in every language (Rust traps an overflow) and the bits")
+      (comment "are exactly `a << 24 | r << 16 | g << 8 | b`.")
+      (if (>= a 128)
+        (set a (- a 256)))
+      (cells-push out (+ (+ (* a 16777216) (* r 65536)) (+ (* g 256) b)))
+      (return 1))))
+
+;; ---------------------------------------------------------------- arenas
+
+(defn ^:pub ^I32 pf-backgrounds [^Cells boxes ^Cells nodes ^Blob t
+                                 ^Cells rows ^Cells lens ^:mut ^Cells toks
+                                 ^:mut ^Cells prog ^:mut ^Cells ops
+                                 ^:mut ^Cells stack ^:mut ^Cells ctx
+                                 ^:mut ^Cells col ^:mut ^Cells item
+                                 ^:mut ^Cells out]
+  (comment "`nome.dlbuild`'s colour arena, `bg-stride` cells a box: the")
+  (comment "colour space and word of `background-color` (`bg-none` for a")
+  (comment "box with none, a hidden one, or an anonymous one), the box's")
+  (comment "`opacity` as an alpha (D918), and `background-clip`'s box with")
+  (comment "the four paddings (D925), which with the border widths are")
+  (comment "what the painting and positioning areas are made of. A box")
+  (comment "WITH NO BACKGROUND IS `bg-none` AND NOT A TRANSPARENT ONE:")
+  (comment "`transparent` is the initial value, so a hundred transparent")
+  (comment "boxes would otherwise be a hundred commands. Answers how many")
+  (comment "boxes it wrote.")
+  (cells-drop out 0)
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 el (bx-at boxes b (bf-el))
+                ^:mut ^I32 space (bg-none)
+                ^:mut ^I32 word 0
+                ^:mut ^I32 shown 0]
+            (if (>= el 0)
+              (if (== (pf-hidden t rows nodes el) 0)
+                (set shown 1)))
+            (if (== shown 1)
+              (if (== (pf-colour t rows toks prog ops stack ctx col el
+                                 (us-background-color)) 1)
+                (do (set space (dl-srgb))
+                    (set word (cells-at col 0)))))
+            (cells-push out space)
+            (cells-push out word)
+            (cells-push out (ul-alpha lens nodes el))
+            (let [^:mut ^I32 box (cp-border)
+                  ^:mut ^I32 element 0]
+              (if (== shown 1)
+                (if (== (node-at nodes el (nf-kind)) (nk-element))
+                  (set element 1)))
+              (if (== element 1)
+                (set box (ut-box-code-last t rows item el
+                                           (us-background-clip)
+                                           (cp-border))))
+              (cells-push out box)
+              (let [^:mut ^I32 i 0]
+                (while (< i 4)
+                  (do (if (== element 1)
+                        (cells-push out (ul-box-edge t rows lens el
+                                                     (+ (ul-padding) i)))
+                        (cells-push out 0))
+                      (set i (+ i 1)))))))
+          (set b (+ b 1))))
+    (return n)))
+
+(defn ^:pub ^I32 pf-borders [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
+                             ^Cells lens ^:mut ^Cells toks ^:mut ^Cells prog
+                             ^:mut ^Cells ops ^:mut ^Cells stack
+                             ^:mut ^Cells ctx ^:mut ^Cells col
+                             ^:mut ^Cells out]
+  (comment "`nome.dlbuild`'s border arena: five sides a box -- top, right,")
+  (comment "bottom, left and the COLUMN RULE (D1012), whose three longhands")
+  (comment "are a side's under another prefix -- and four cells a side: the")
+  (comment "computed width, the style, the colour space and the word. THE")
+  (comment "SIDES ARE PHYSICAL: a painter wants `border-top`, because")
+  (comment "`bd-side`'s trapezium is a shape on the page. A style of `none`")
+  (comment "or `hidden` zeroes the width (`ul-line-width`, §3.2), which is")
+  (comment "load-bearing: `bd-side` cuts the top band's ends by the side")
+  (comment "widths. An anonymous or hidden box has no border. Answers how")
+  (comment "many boxes it wrote.")
+  (cells-drop out 0)
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 el (bx-at boxes b (bf-el))
+                ^:mut ^I32 shown 0
+                ^:mut ^I32 i 0]
+            (if (>= el 0)
+              (if (== (pf-hidden t rows nodes el) 0)
+                (set shown 1)))
+            (while (< i 5)
+              (do (let [^:mut ^I32 style-slot (us-column-rule-style)
+                        ^:mut ^I32 width-k (ul-column-rule-width)
+                        ^:mut ^I32 colour-slot (us-column-rule-color)
+                        ^:mut ^I32 width 0
+                        ^:mut ^I32 style (bd-none)
+                        ^:mut ^I32 space (bg-none)
+                        ^:mut ^I32 word 0]
+                    (if (< i 4)
+                      (do (set style-slot (+ (us-border-top-style) i))
+                          (set width-k (+ (ul-border-width) i))
+                          (set colour-slot (+ (us-border-top-color) i))))
+                    (if (== shown 1)
+                      (do (set style (ut-border-style t rows el style-slot))
+                          (set width (ul-line-width t rows lens el width-k
+                                                    style-slot))
+                          (if (== (pf-colour t rows toks prog ops stack ctx
+                                             col el colour-slot) 1)
+                            (do (set space (dl-srgb))
+                                (set word (cells-at col 0))))))
+                    (cells-push out width)
+                    (cells-push out style)
+                    (cells-push out space)
+                    (cells-push out word))
+                  (set i (+ i 1)))))
+          (set b (+ b 1))))
+    (return n)))
+
+(defn ^I32 pf-radius-slot [^I32 corner]
+  (comment "`border-radius`'s clockwise order: top-left, top-right,")
+  (comment "bottom-right, bottom-left.")
+  (if (== corner 0) (return (us-border-top-left-radius)))
+  (if (== corner 1) (return (us-border-top-right-radius)))
+  (if (== corner 2) (return (us-border-bottom-right-radius)))
+  (return (us-border-bottom-left-radius)))
+
+(defn ^:pub ^I32 pf-radii [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
+                           ^Cells sizes ^:mut ^Cells toks ^:mut ^Cells prog
+                           ^:mut ^Cells ops ^:mut ^Cells stack
+                           ^:mut ^Cells ctx ^:mut ^Cells rout ^I32 root
+                           ^I32 vw ^I32 vh ^:mut ^Cells out]
+  (comment "`nome.dlbuild`'s radii arena (D924): sixteen cells a box, the")
+  (comment "four `border-*-radius` longhands in clockwise order, each as a")
+  (comment "horizontal and a vertical radius, each as `nome.radius`'s kind")
+  (comment "and value (`ul-radius-half`). A hidden box's corners read as an")
+  (comment "anonymous box's, which is square. Answers how many boxes it")
+  (comment "wrote.")
+  (cells-drop out 0)
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^:mut ^I32 el (bx-at boxes b (bf-el))
+                ^:mut ^I32 corner 0]
+            (if (== (pf-hidden t rows nodes el) 1)
+              (set el -1))
+            (while (< corner 4)
+              (do (let [^:mut ^I32 k 0]
+                    (while (< k 2)
+                      (do (let [^I32 kind (ul-radius-half t rows sizes toks
+                                                          prog ops stack ctx
+                                                          root vw vh el
+                                                          (pf-radius-slot
+                                                           corner)
+                                                          k rout)]
+                            (cells-push out kind)
+                            (cells-push out (cells-at rout 0)))
+                          (set k (+ k 1)))))
+                  (set corner (+ corner 1)))))
+          (set b (+ b 1))))
+    (return n)))

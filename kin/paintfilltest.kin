@@ -1,0 +1,231 @@
+;; Laws for `nome.paintfill` (track HK.2): the paint arenas, filled from a
+;; hand-built box tree, node arena and computed-text table.
+;;
+;; THE FIXTURE. Five nodes -- 0 an element with `visibility: hidden`, 1 a
+;; text node under it, 2 an element with `visibility: COLLAPSE` (folded),
+;; 3 a visible element with borders, colours, a clip and a radius, 4 a text
+;; node under 3 -- and four boxes: 3's, 0's, an anonymous one and 4's.
+;; Every text is a span of one blob:
+;;
+;;     hidden COLLAPSE solid #336699 thick #00ff00 currentcolor red
+;;     padding-box transparent 10px
+;;     0      6        14    19      26    31      38           50
+;;     53          64          75
+(ns nome.paintfilltest
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-at cells-push cells-set]]
+            [nome.usedtext :refer [ut-slot-count ut-stride us-visibility
+                                   us-border-top-style us-border-right-style
+                                   us-column-rule-style us-border-top-width
+                                   us-border-top-color us-border-right-color
+                                   us-column-rule-color us-color
+                                   us-background-color us-background-clip
+                                   us-border-top-left-radius]]
+            [nome.dom :refer [node-stride nk-element nk-text]]
+            [nome.boxtree :refer [box-stride]]
+            [nome.paintfill :refer [pf-hidden pf-colour pf-backgrounds
+                                    pf-borders pf-radii]]
+            [nome.dlbuild :refer [bg-none]]
+            [nome.displaylist :refer [dl-srgb]]
+            [nome.border :refer [bd-none bd-solid]]
+            [nome.clip :refer [cp-border cp-padding]]
+            [nome.radius :refer [rd-length]]
+            [kin.lang :refer [defn return let set while if do comment + - *
+                              < ==]]))
+
+(defn ^I32 node [^:mut ^Cells nodes ^I32 kind ^I32 parent]
+  (comment "One node: its kind, its parent, and -1 for every link and")
+  (comment "nought for every span -- nothing here walks the tree down.")
+  (let [^:mut ^I32 f 0]
+    (while (< f (node-stride))
+      (do (if (== f 0)
+            (cells-push nodes kind)
+            (if (== f 3)
+              (cells-push nodes parent)
+              (cells-push nodes -1)))
+          (set f (+ f 1)))))
+  (return 0))
+
+(defn ^I32 blank [^:mut ^Cells rows ^I32 n]
+  (comment "`n` nodes' worth of empty spans, the writer the node itself.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (* n (ut-slot-count)))
+      (do (cells-push rows 0)
+          (cells-push rows 0)
+          (cells-push rows -1)
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 put [^:mut ^Cells rows ^I32 el ^I32 slot ^I32 at ^I32 n]
+  (let [^I32 i (* (+ (* el (ut-slot-count)) slot) (ut-stride))]
+    (cells-set rows i at)
+    (cells-set rows (+ i 1) n))
+  (return 0))
+
+(defn ^I32 fixture [^:mut ^Cells nodes ^:mut ^Cells rows ^:mut ^Cells boxes]
+  (node nodes (nk-element) -1)
+  (node nodes (nk-text) 0)
+  (node nodes (nk-element) -1)
+  (node nodes (nk-element) -1)
+  (node nodes (nk-text) 3)
+  (blank rows 5)
+  (put rows 0 (us-visibility) 0 6)
+  (put rows 0 (us-border-top-left-radius) 75 4)
+  (put rows 0 (us-background-color) 31 7)
+  (put rows 2 (us-visibility) 6 8)
+  (put rows 3 (us-border-top-style) 14 5)
+  (put rows 3 (us-border-top-width) 26 5)
+  (put rows 3 (us-border-top-color) 19 7)
+  (put rows 3 (us-border-right-style) 14 5)
+  (put rows 3 (us-border-right-color) 64 11)
+  (put rows 3 (us-column-rule-style) 14 5)
+  (put rows 3 (us-column-rule-color) 38 12)
+  (put rows 3 (us-color) 50 3)
+  (put rows 3 (us-background-color) 31 7)
+  (put rows 3 (us-background-clip) 53 11)
+  (put rows 3 (us-border-top-left-radius) 75 4)
+  (let [^:mut ^I32 b 0]
+    (while (< b 4)
+      (do (let [^:mut ^I32 el 3
+                ^:mut ^I32 f 0]
+            (if (== b 1) (set el 0))
+            (if (== b 2) (set el -1))
+            (if (== b 3) (set el 4))
+            (while (< f (box-stride))
+              (do (if (== f 0)
+                    (cells-push boxes el)
+                    (cells-push boxes 0))
+                  (set f (+ f 1)))))
+          (set b (+ b 1)))))
+  (return 0))
+
+(deftest test-hidden
+  (let [^Blob txt (text-blob
+                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")
+        ^Cells nodes (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells boxes (new-cells)]
+    (fixture nodes rows boxes)
+    (assert-eq (pf-hidden txt rows nodes 0) 1 "hidden")
+    (assert-eq (pf-hidden txt rows nodes 1) 1
+               "a text node answers for its parent element")
+    (assert-eq (pf-hidden txt rows nodes 2) 1 "COLLAPSE folds")
+    (assert-eq (pf-hidden txt rows nodes 3) 0 "no answer is visible")
+    (assert-eq (pf-hidden txt rows nodes 4) 0 "and so is its text")
+    (assert-eq (pf-hidden txt rows nodes -1) 0 "no node is visible")))
+
+(deftest test-colour
+  (let [^Blob txt (text-blob
+                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")
+        ^Cells nodes (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells boxes (new-cells)
+        ^Cells toks (new-cells)
+        ^Cells prog (new-cells)
+        ^Cells ops (new-cells)
+        ^Cells stack (new-cells)
+        ^Cells ctx (new-cells)
+        ^Cells out (new-cells)]
+    (fixture nodes rows boxes)
+    (assert-eq (pf-colour txt rows toks prog ops stack ctx out 3
+                          (us-border-top-color)) 1 "#336699 paints")
+    (assert-eq (cells-at out 0) -13408615 "as 0xFF336699, the alpha high")
+    (assert-eq (pf-colour txt rows toks prog ops stack ctx out 3
+                          (us-column-rule-color)) 1 "currentcolor paints")
+    (assert-eq (cells-at out 0) -65536 "as the element's own red")
+    (assert-eq (pf-colour txt rows toks prog ops stack ctx out 3
+                          (us-border-right-color)) 0
+               "transparent is nothing to paint")
+    (assert-eq (pf-colour txt rows toks prog ops stack ctx out 2
+                          (us-border-top-color)) 0
+               "and so is no answer")))
+
+(defn ^I32 at4 [^Cells out ^I32 box ^I32 side ^I32 c]
+  (comment "Cell `c` of side `side` of box `box` in the border arena.")
+  (return (cells-at out (+ (* box 20) (+ (* side 4) c)))))
+
+(deftest test-borders
+  (let [^Blob txt (text-blob
+                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")
+        ^Cells nodes (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells boxes (new-cells)
+        ^Cells lens (new-cells)
+        ^Cells toks (new-cells)
+        ^Cells prog (new-cells)
+        ^Cells ops (new-cells)
+        ^Cells stack (new-cells)
+        ^Cells ctx (new-cells)
+        ^Cells col (new-cells)
+        ^Cells out (new-cells)]
+    (fixture nodes rows boxes)
+    (assert-eq (pf-borders boxes nodes txt rows lens toks prog ops stack
+                           ctx col out) 4 "four boxes")
+    (assert-eq (at4 out 0 0 0) 320 "the top is thick, 5px")
+    (assert-eq (at4 out 0 0 1) (bd-solid) "and solid")
+    (assert-eq (at4 out 0 0 2) (dl-srgb) "in sRGB")
+    (assert-eq (at4 out 0 0 3) -13408615 "#336699")
+    (assert-eq (at4 out 0 1 1) (bd-solid) "the right is solid")
+    (assert-eq (at4 out 0 1 2) (bg-none) "but transparent is no colour")
+    (assert-eq (at4 out 0 2 1) (bd-none) "the bottom says nothing: none")
+    (assert-eq (at4 out 0 2 2) (bg-none) "and no colour")
+    (assert-eq (at4 out 0 4 1) (bd-solid) "the fifth side is the column rule")
+    (assert-eq (at4 out 0 4 2) (dl-srgb) "whose colour is")
+    (assert-eq (at4 out 0 4 3) -65536 "currentcolor, the element's red")
+    (assert-eq (at4 out 1 0 1) (bd-none) "a hidden box has no border")
+    (assert-eq (at4 out 2 0 2) (bg-none) "nor an anonymous one")
+    (assert-eq (at4 out 3 0 0) 0 "nor a text box, here")))
+
+(deftest test-backgrounds
+  (let [^Blob txt (text-blob
+                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")
+        ^Cells nodes (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells boxes (new-cells)
+        ^Cells lens (new-cells)
+        ^Cells toks (new-cells)
+        ^Cells prog (new-cells)
+        ^Cells ops (new-cells)
+        ^Cells stack (new-cells)
+        ^Cells ctx (new-cells)
+        ^Cells col (new-cells)
+        ^Cells item (new-cells)
+        ^Cells out (new-cells)]
+    (fixture nodes rows boxes)
+    (assert-eq (pf-backgrounds boxes nodes txt rows lens toks prog ops
+                               stack ctx col item out) 4 "four boxes")
+    (assert-eq (cells-at out 0) (dl-srgb) "box 0's background is sRGB")
+    (assert-eq (cells-at out 1) -16711936 "#00ff00")
+    (assert-eq (cells-at out 2) 255 "opaque")
+    (assert-eq (cells-at out 3) (cp-padding) "clipped to the padding box")
+    (assert-eq (cells-at out 8) (bg-none)
+               "a hidden box paints no background though it has one")
+    (assert-eq (cells-at out 11) (cp-border) "and keeps the initial clip")
+    (assert-eq (cells-at out 16) (bg-none) "an anonymous box has none")
+    (assert-eq (cells-at out 24) (bg-none) "nor does a text box")
+    (assert-eq (cells-at out 27) (cp-border) "whose clip is the initial one")))
+
+(deftest test-radii
+  (let [^Blob txt (text-blob
+                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px")
+        ^Cells nodes (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells boxes (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells toks (new-cells)
+        ^Cells prog (new-cells)
+        ^Cells ops (new-cells)
+        ^Cells stack (new-cells)
+        ^Cells ctx (new-cells)
+        ^Cells rout (new-cells)
+        ^Cells out (new-cells)]
+    (fixture nodes rows boxes)
+    (assert-eq (pf-radii boxes nodes txt rows sizes toks prog ops stack ctx
+                         rout 1024 51200 38400 out) 4 "four boxes")
+    (assert-eq (cells-at out 0) (rd-length) "box 0's top-left is a length")
+    (assert-eq (cells-at out 1) 640 "of 10px")
+    (assert-eq (cells-at out 3) 640 "and a circle's, both halves")
+    (assert-eq (cells-at out 5) 0 "its top-right is square")
+    (assert-eq (cells-at out 17) 0
+               "a hidden box's corners are square though it has a radius")))

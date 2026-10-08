@@ -3439,73 +3439,22 @@ public sealed class Document {
         return n;
     }
 
-    /// <summary>`nome.dlbuild`'s colour arena -- two cells a box, the colour
-    /// space and the word -- from the cascade. Answers how many boxes it
-    /// wrote.</summary>
-    ///
-    /// THE HOST READS THE DECLARATIONS AND kin DOES THE ARITHMETIC (D208): no kin
-    /// module can ask the cascade, so the producer takes an arena and this fills
-    /// it -- the same division the box model and the adjoining facts use.
-    ///
-    /// A BOX WITH NO BACKGROUND IS `BgNone` AND NOT A TRANSPARENT ONE. The
-    /// initial value of `background-color` IS `transparent`, so a cascade that
-    /// answered it is a box that declared nothing, and an alpha of nought becomes
-    /// `BgNone`: a fill nobody can see is a command nobody needs. AND A COLOUR
-    /// THAT IS NOT sRGB IS `BgNone` too, which is `CkSpace` doing its job --
-    /// `lab(50 -20 0)` has no r, g and b until P5.7's conversions land.
-    /// <summary>Whether an element's box paints nothing -- `visibility: hidden`
-    /// or `collapse` (D889). Inherited, so a text node answers for its
-    /// parent.</summary>
+    /// <summary>Whether an element's box paints nothing (D889):
+    /// `PfHidden`.</summary>
     private bool Hidden(int el) {
-        if (el < 0) return false;
-        int at = el;
-        if (nome.Dom.NodeAt(Nodes, at, nome.Dom.NfKind()) == nome.Dom.NkText()) {
-            at = nome.Dom.NodeAt(Nodes, at, nome.Dom.NfParent());
-            if (at < 0) return false;
-        }
-        string v = Value(at, "visibility").Trim();
-        return v == "hidden" || v == "collapse";
+        Used();
+        return nome.Paintfill.PfHidden(utText, utRows, Nodes, el) == 1;
     }
 
+    /// <summary>`nome.dlbuild`'s colour arena: `PfBackgrounds`
+    /// (HK.2).</summary>
     public int Backgrounds(nome.Engine e, nome.Port.Cells outp) {
-        int n = BoxCount(e);
-        nome.Port.CellsDrop(outp, 0);
-        for (int b = 0; b < n; b++) {
-            int el = BoxAt(e, b, nome.Boxtree.BfEl());
-            int space = nome.Dlbuild.BgNone();
-            int word = 0;
-            if (el >= 0 && !Hidden(el)) {
-                long got = ColourOf(el, "background-color");
-                if (got != NoColour) {
-                    space = nome.Displaylist.DlSrgb();
-                    word = (int) got;
-                }
-            }
-            nome.Port.CellsPush(outp, space);
-            nome.Port.CellsPush(outp, word);
-            // AND THE BOX'S `opacity` AS AN ALPHA (D918).
-            Used();
-            nome.Port.CellsPush(outp, nome.Usedlen.UlAlpha(utLens, Nodes, el));
-            // AND `background-clip` AND THE FOUR PADDINGS (D925); see the Go
-            // host's `Backgrounds`.
-            int clipBox = nome.Clip.CpBorder();
-            int[] pads = new int[4];
-            if (el >= 0 && !Hidden(el)
-                    && nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
-                Used();
-                clipBox = nome.Usedtext.UtBoxCodeLast(utText, utRows, nome.Port.NewCells(),
-                    el, nome.Usedtext.UsBackgroundClip(), nome.Clip.CpBorder());
-                for (int i = 0; i < 4; i++) {
-                    pads[i] = nome.Usedlen.UlBoxEdge(utText, utRows, utLens, el,
-                        nome.Usedlen.UlPadding() + i);
-                }
-            }
-            nome.Port.CellsPush(outp, clipBox);
-            foreach (int p in pads) {
-                nome.Port.CellsPush(outp, p);
-            }
-        }
-        return n;
+        BoxTree(e);
+        Used();
+        return nome.Paintfill.PfBackgrounds(boxes, Nodes, utText, utRows, utLens,
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), outp);
     }
 
     /// <summary>`NoColour` is outside the range of a 32-bit word, which is how
@@ -3784,135 +3733,36 @@ public sealed class Document {
         return n;
     }
 
-    /// <summary>`nome.dlbuild`'s border arena -- four sides a box and four cells
-    /// a side, the width, the style, the colour space and the word -- from the
-    /// cascade. Answers how many boxes it wrote.</summary>
-    ///
-    /// THE SIDES ARE PHYSICAL AND NOT LOGICAL, which is the opposite of what
-    /// `LayoutFacts` asks for and is the one thing to get right here: block
-    /// layout wants `border-block-start`, because it ADDS an edge along an axis,
-    /// and a painter wants `border-top`, because `BdSide`'s trapezium is a shape
-    /// on the page whose corners are cut by the sides that touch them.
-    ///
-    /// AND A STYLE OF `none` OR `hidden` ZEROES THE WIDTH. css-backgrounds-3
-    /// §3.2 says the used width of such a side is nought, and that reaches
-    /// beyond the band itself: `BdSide` cuts the TOP band's ends by the left and
-    /// right widths, so a `none` side that kept its width would mitre the top
-    /// against a band that is not there.
-    /// <summary>`nome.dlbuild`'s radii arena (D924); see the Go host's
-    /// `Radii`.</summary>
+    /// <summary>`nome.dlbuild`'s radii arena: `PfRadii` (HK.2).</summary>
     public int Radii(nome.Engine e, nome.Port.Cells outp) {
-        int n = BoxCount(e);
-        int[] slots = new int[] {nome.Usedtext.UsBorderTopLeftRadius(),
-            nome.Usedtext.UsBorderTopRightRadius(),
-            nome.Usedtext.UsBorderBottomRightRadius(),
-            nome.Usedtext.UsBorderBottomLeftRadius()};
-        nome.Port.CellsDrop(outp, 0);
+        BoxTree(e);
         Used();
-        nome.Port.Cells toks = nome.Port.NewCells();
-        nome.Port.Cells prog = nome.Port.NewCells();
-        nome.Port.Cells ops = nome.Port.NewCells();
-        nome.Port.Cells stack = nome.Port.NewCells();
-        nome.Port.Cells ctx = nome.Port.NewCells();
-        nome.Port.Cells rOut = nome.Port.NewCells();
-        for (int b = 0; b < n; b++) {
-            int el = BoxAt(e, b, nome.Boxtree.BfEl());
-            int rEl = (el >= 0 && Hidden(el)) ? -1 : el;
-            foreach (int slot in slots) {
-                for (int k = 0; k < 2; k++) {
-                    int kind = nome.Usedlen.UlRadiusHalf(utText, utRows, utSizes, toks,
-                        prog, ops, stack, ctx, Cfg.RootFontSize, Cfg.ViewportWidth,
-                        Cfg.ViewportHeight, rEl, slot, k, rOut);
-                    nome.Port.CellsPush(outp, kind);
-                    nome.Port.CellsPush(outp, nome.Port.CellsAt(rOut, 0));
-                }
-            }
-        }
-        return n;
+        return nome.Paintfill.PfRadii(boxes, Nodes, utText, utRows, utSizes,
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            Cfg.RootFontSize, Cfg.ViewportWidth, Cfg.ViewportHeight, outp);
     }
 
+    /// <summary>`nome.dlbuild`'s border arena: `PfBorders` (HK.2).</summary>
     public int Borders(nome.Engine e, nome.Port.Cells outp) {
-        int n = BoxCount(e);
-        // AND A FIFTH SIDE, the COLUMN RULE (D1012).
-        string[] sides = new string[] {"border-top", "border-right",
-            "border-bottom", "border-left", "column-rule"};
-        int[] slots = new int[] {nome.Usedtext.UsBorderTopStyle(),
-            nome.Usedtext.UsBorderRightStyle(), nome.Usedtext.UsBorderBottomStyle(),
-            nome.Usedtext.UsBorderLeftStyle(), nome.Usedtext.UsColumnRuleStyle()};
+        BoxTree(e);
         Used();
-        nome.Port.CellsDrop(outp, 0);
-        for (int b = 0; b < n; b++) {
-            int el = BoxAt(e, b, nome.Boxtree.BfEl());
-            for (int i = 0; i < sides.Length; i++) {
-                string side = sides[i];
-                int slot = slots[i];
-                int width = 0;
-                int style = nome.Border.BdNone();
-                int space = nome.Dlbuild.BgNone();
-                int word = 0;
-                if (el >= 0 && !Hidden(el)) {
-                    style = nome.Usedtext.UtBorderStyle(utText, utRows, el, slot);
-                    width = nome.Usedlen.UlLineWidth(utText, utRows, utLens, el,
-                        i < 4 ? nome.Usedlen.UlBorderWidth() + i
-                              : nome.Usedlen.UlColumnRuleWidth(), slot);
-                    long got = ColourOf(el, side + "-color");
-                    if (got != NoColour) {
-                        space = nome.Displaylist.DlSrgb();
-                        word = (int) got;
-                    }
-                }
-                nome.Port.CellsPush(outp, width);
-                nome.Port.CellsPush(outp, style);
-                nome.Port.CellsPush(outp, space);
-                nome.Port.CellsPush(outp, word);
-            }
-        }
-        return n;
+        return nome.Paintfill.PfBorders(boxes, Nodes, utText, utRows, utLens,
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), outp);
     }
 
-    /// <summary>One computed colour as `0xAARRGGBB`, or `NoColour`.</summary>
-    ///
-    /// `currentcolor` IS RESOLVED, and it has to be: it is the INITIAL value of
-    /// `border-*-color`, so a border that reported no colour for it would be a
-    /// border that almost never painted. The lookup is the element's own
-    /// `color`, ONCE -- a `color` that computed to `currentcolor` again would be
-    /// a cascade that had not resolved it.
+    /// <summary>One computed colour as `0xAARRGGBB`, or `NoColour`:
+    /// `PfColour`, `currentcolor` resolved (HK.2).</summary>
     private long ColourOf(int el, string property) {
         Used();
-        nome.Port.Cells toks = nome.Port.NewCells();
-        nome.Port.Cells prog = nome.Port.NewCells();
-        nome.Port.Cells ops = nome.Port.NewCells();
-        nome.Port.Cells stack = nome.Port.NewCells();
-        nome.Port.Cells ctx = nome.Port.NewCells();
         nome.Port.Cells outc = nome.Port.NewCells();
-        int kind = nome.Usedtext.UtColourWord(utText, utRows, toks, prog, ops,
-            stack, ctx, outc, el, ColourSlot(property));
-        if (kind == nome.Cssvalues.CkCurrent()) {
-            nome.Port.CellsDrop(outc, 0);
-            kind = nome.Usedtext.UtColourWord(utText, utRows, toks, prog, ops,
-                stack, ctx, outc, el, nome.Usedtext.UsColor());
-        }
-        if (kind != nome.Cssvalues.CkRgba()) {
+        if (nome.Paintfill.PfColour(utText, utRows, nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), outc, el, ColourSlot(property)) == 0) {
             return NoColour;
         }
-        if (nome.Port.CellsLen(outc) < 4) {
-            return NoColour;
-        }
-        int r = nome.Port.CellsAt(outc, 0);
-        int g = nome.Port.CellsAt(outc, 1);
-        int bl = nome.Port.CellsAt(outc, 2);
-        // ALPHA ARRIVES AT `AlphaOne` AND LEAVES AS A BYTE, which is a narrowing
-        // that has to happen somewhere: the word is four bytes and the parser's
-        // alpha is a fixed-point fraction, so the scale is named rather than
-        // assumed equal.
-        int a = nome.Port.CellsAt(outc, 3) * 255 / nome.Cssvalues.AlphaOne();
-        if (a <= 0) {
-            return NoColour;
-        }
-        if (a > 255) {
-            a = 255;
-        }
-        return a << 24 | r << 16 | g << 8 | bl;
+        return nome.Port.CellsAt(outc, 0);
     }
 
     /// <summary>The computed-text table slot a colour property reads

@@ -38,6 +38,8 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("bottom")[..], 0, 6, kwt_position_keyword()), 4, "and ends at bottom");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("border-box")[..], 0, 10, kwt_visual_box()), 0, "visual-box starts at border-box");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("content-box")[..], 0, 11, kwt_visual_box()), 2, "and ends at content-box");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("hidden")[..], 0, 6, kwt_visibility()), 0, "visibility starts at hidden");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("collapse")[..], 0, 8, kwt_visibility()), 1, "and ends at collapse");
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {

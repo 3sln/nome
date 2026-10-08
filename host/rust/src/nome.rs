@@ -24,6 +24,7 @@ use crate::nome::casemap;
 use crate::nome::adjoin;
 use crate::nome::blocklayout;
 use crate::nome::clip;
+use crate::nome::paintfill;
 use crate::nome::border;
 use crate::nome::objectfit;
 use crate::nome::linebox;
@@ -7703,76 +7704,22 @@ impl Document {
         n
     }
 
-    /// `nome.dlbuild`'s colour arena -- two cells a box, the colour space and the
-    /// word -- from the cascade. Answers how many boxes it wrote.
-    ///
-    /// THE HOST READS THE DECLARATIONS AND kin DOES THE ARITHMETIC (D208): no kin
-    /// module can ask the cascade, so the producer takes an arena and this fills
-    /// it -- the same division the box model and the adjoining facts use.
-    ///
-    /// A BOX WITH NO BACKGROUND IS `bg_none` AND NOT A TRANSPARENT ONE. The
-    /// initial value of `background-color` IS `transparent`, so a cascade that
-    /// answered it is a box that declared nothing, and an alpha of nought becomes
-    /// `bg_none`: a fill nobody can see is a command nobody needs. AND A COLOUR
-    /// THAT IS NOT sRGB IS `bg_none` too, which is `ck_space` doing its job --
-    /// `lab(50 -20 0)` has no r, g and b until P5.7's conversions land.
-    /// Whether an element's box paints nothing -- `visibility: hidden` or
-    /// `collapse` (D889). Inherited, so a text node answers for its parent.
+    /// Whether an element's box paints nothing (D889): `pf_hidden`.
     fn hidden(&mut self, el: i32) -> bool {
-        if el < 0 {
-            return false;
-        }
-        let mut at = el;
-        if dom::node_at(&mut self.nodes, at, dom::nf_kind()) == dom::nk_text() {
-            at = dom::node_at(&mut self.nodes, at, dom::nf_parent());
-            if at < 0 {
-                return false;
-            }
-        }
-        let v = self.value(at, "visibility");
-        let v = v.trim();
-        v == "hidden" || v == "collapse"
+        self.used();
+        paintfill::pf_hidden(&self.ut_text, &mut self.ut_rows, &mut self.nodes, el) == 1
     }
 
+    /// `nome.dlbuild`'s colour arena: `pf_backgrounds` (HK.2).
     pub fn backgrounds(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
-        let n = self.box_count(e);
-        port::cells_drop(out, 0);
-        for b in 0..n {
-            let el = self.box_at(e, b, boxtree::bf_el());
-            let mut space = dlbuild::bg_none();
-            let mut word = 0;
-            if el >= 0 && !self.hidden(el) {
-                if let Some(w) = self.colour_of(el, "background-color") {
-                    space = displaylist::dl_srgb();
-                    word = w;
-                }
-            }
-            port::cells_push(out, space);
-            port::cells_push(out, word);
-            // AND THE BOX'S `opacity` AS AN ALPHA (D918).
-            self.used();
-            let alpha = usedlen::ul_alpha(&mut self.ut_lens, &mut self.nodes, el);
-            port::cells_push(out, alpha);
-            // AND `background-clip` AND THE FOUR PADDINGS (D925); see the Go
-            // host's `Backgrounds`.
-            let mut clip_box = clip::cp_border();
-            let mut pads = [0i32; 4];
-            if el >= 0 && !self.hidden(el)
-                && dom::node_at(&mut self.nodes, el, dom::nf_kind()) == dom::nk_element() {
-                self.used();
-                clip_box = usedtext::ut_box_code_last(&self.ut_text, &mut self.ut_rows,
-                    &mut port::Cells::new(), el, usedtext::us_background_clip(),
-                    clip::cp_border());
-                for i in 0..4 {
-                    pads[i] = usedlen::ul_box_edge(&self.ut_text, &mut self.ut_rows,
-                        &mut self.ut_lens, el, usedlen::ul_padding() + i as i32);
-                }
-            }
-            port::cells_push(out, clip_box);
-            for p in pads {
-                port::cells_push(out, p);
-            }
-        }
+        self.box_tree(e);
+        self.used();
+        let (mut boxes, kids, root) = self.boxes.take().unwrap();
+        let n = paintfill::pf_backgrounds(&mut boxes, &mut self.nodes, &self.ut_text,
+            &mut self.ut_rows, &mut self.ut_lens, &mut port::Cells::new(),
+            &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
+            &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(), out);
+        self.boxes = Some((boxes, kids, root));
         n
     }
 
@@ -8038,149 +7985,44 @@ impl Document {
         n
     }
 
-    /// `nome.dlbuild`'s border arena -- four sides a box and four cells a side,
-    /// the width, the style, the colour space and the word -- from the cascade.
-    /// Answers how many boxes it wrote.
-    ///
-    /// THE SIDES ARE PHYSICAL AND NOT LOGICAL, which is the opposite of what
-    /// `layout_facts` asks for and is the one thing to get right here: block
-    /// layout wants `border-block-start`, because it ADDS an edge along an axis,
-    /// and a painter wants `border-top`, because `bd_side`'s trapezium is a shape
-    /// on the page whose corners are cut by the sides that touch them.
-    ///
-    /// AND A STYLE OF `none` OR `hidden` ZEROES THE WIDTH. css-backgrounds-3
-    /// §3.2 says the used width of such a side is nought, and that reaches beyond
-    /// the band itself: `bd_side` cuts the TOP band's ends by the left and right
-    /// widths, so a `none` side that kept its width would mitre the top against a
-    /// band that is not there.
+    /// `nome.dlbuild`'s border arena: `pf_borders` (HK.2).
     pub fn borders(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
-        let n = self.box_count(e);
+        self.box_tree(e);
         self.used();
-        port::cells_drop(out, 0);
-        for b in 0..n {
-            let el = self.box_at(e, b, boxtree::bf_el());
-            // AND A FIFTH SIDE, the COLUMN RULE (D1012).
-            let sides = ["border-top", "border-right", "border-bottom",
-                         "border-left", "column-rule"];
-            let slots = [usedtext::us_border_top_style(),
-                         usedtext::us_border_right_style(),
-                         usedtext::us_border_bottom_style(),
-                         usedtext::us_border_left_style(),
-                         usedtext::us_column_rule_style()];
-            for i in 0..sides.len() {
-                let side = sides[i];
-                let slot = slots[i];
-                let mut width = 0;
-                let mut style = border::bd_none();
-                let mut space = dlbuild::bg_none();
-                let mut word = 0;
-                if el >= 0 && !self.hidden(el) {
-                    style = usedtext::ut_border_style(&self.ut_text,
-                        &mut self.ut_rows, el, slot);
-                    let k = if i < 4 { usedlen::ul_border_width() + i as i32 }
-                            else { usedlen::ul_column_rule_width() };
-                    width = usedlen::ul_line_width(&self.ut_text, &mut self.ut_rows,
-                        &mut self.ut_lens, el, k, slot);
-                    if let Some(w) = self.colour_of(el,
-                            match side {
-                                "border-top" => "border-top-color",
-                                "border-right" => "border-right-color",
-                                "border-bottom" => "border-bottom-color",
-                                "border-left" => "border-left-color",
-                                _ => "column-rule-color",
-                            }) {
-                        space = displaylist::dl_srgb();
-                        word = w;
-                    }
-                }
-                port::cells_push(out, width);
-                port::cells_push(out, style);
-                port::cells_push(out, space);
-                port::cells_push(out, word);
-            }
-        }
+        let (mut boxes, kids, root) = self.boxes.take().unwrap();
+        let n = paintfill::pf_borders(&mut boxes, &mut self.nodes, &self.ut_text,
+            &mut self.ut_rows, &mut self.ut_lens, &mut port::Cells::new(),
+            &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
+            &mut port::Cells::new(), &mut port::Cells::new(), out);
+        self.boxes = Some((boxes, kids, root));
         n
     }
 
-    /// `nome.dlbuild`'s radii arena (D924); see the Go host's `Radii`.
+    /// `nome.dlbuild`'s radii arena: `pf_radii` (HK.2).
     pub fn radii(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
-        let n = self.box_count(e);
-        port::cells_drop(out, 0);
+        self.box_tree(e);
         self.used();
-        let mut toks = port::Cells::new();
-        let mut prog = port::Cells::new();
-        let mut ops = port::Cells::new();
-        let mut stack = port::Cells::new();
-        let mut ctx = port::Cells::new();
-        let mut r_out = port::Cells::new();
-        let slots = [usedtext::us_border_top_left_radius(),
-            usedtext::us_border_top_right_radius(),
-            usedtext::us_border_bottom_right_radius(),
-            usedtext::us_border_bottom_left_radius()];
-        for b in 0..n {
-            let el = self.box_at(e, b, boxtree::bf_el());
-            let r_el = if el >= 0 && self.hidden(el) { -1 } else { el };
-            for slot in slots {
-                for k in 0..2 {
-                    let kind = usedlen::ul_radius_half(&self.ut_text, &mut self.ut_rows,
-                        &mut self.ut_sizes, &mut toks, &mut prog, &mut ops, &mut stack,
-                        &mut ctx, self.cfg.root_font_size, self.cfg.viewport_width,
-                        self.cfg.viewport_height, r_el, slot, k, &mut r_out);
-                    port::cells_push(out, kind);
-                    port::cells_push(out, port::cells_at(&r_out, 0));
-                }
-            }
-        }
+        let (mut boxes, kids, root) = self.boxes.take().unwrap();
+        let n = paintfill::pf_radii(&mut boxes, &mut self.nodes, &self.ut_text,
+            &mut self.ut_rows, &mut self.ut_sizes, &mut port::Cells::new(),
+            &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
+            &mut port::Cells::new(), &mut port::Cells::new(), self.cfg.root_font_size,
+            self.cfg.viewport_width, self.cfg.viewport_height, out);
+        self.boxes = Some((boxes, kids, root));
         n
     }
 
-    /// One computed colour as `0xAARRGGBB`, or none: `ut_colour_word` over
-    /// the computed-text table (D1041), which is the old `colour_word`/
-    /// `colour_kind` in one call.
-    ///
-    /// `currentcolor` IS RESOLVED, and it has to be: it is the INITIAL value of
-    /// `border-*-color`, so a border that reported no colour for it would be a
-    /// border that almost never painted. The lookup is the element's own `color`,
-    /// ONCE -- a `color` that computed to `currentcolor` again would be a cascade
-    /// that had not resolved it.
+    /// One computed colour as `0xAARRGGBB`, or none: `pf_colour`, with
+    /// `currentcolor` resolved (HK.2).
     fn colour_of(&mut self, el: i32, property: &str) -> Option<i32> {
         self.used();
-        let mut toks = port::Cells::new();
-        let mut prog = port::Cells::new();
-        let mut ops = port::Cells::new();
-        let mut stack = port::Cells::new();
-        let mut ctx = port::Cells::new();
         let mut out = port::Cells::new();
-        let mut kind = usedtext::ut_colour_word(&self.ut_text, &mut self.ut_rows,
-            &mut toks, &mut prog, &mut ops, &mut stack, &mut ctx, &mut out, el,
-            colour_slot(property));
-        if kind == cssvalues::ck_current() {
-            port::cells_drop(&mut out, 0);
-            kind = usedtext::ut_colour_word(&self.ut_text, &mut self.ut_rows,
-                &mut toks, &mut prog, &mut ops, &mut stack, &mut ctx, &mut out, el,
-                usedtext::us_color());
-        }
-        if kind != cssvalues::ck_rgba() {
+        if paintfill::pf_colour(&self.ut_text, &mut self.ut_rows, &mut port::Cells::new(),
+            &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
+            &mut port::Cells::new(), &mut out, el, colour_slot(property)) == 0 {
             return None;
         }
-        if port::cells_len(&mut out) < 4 {
-            return None;
-        }
-        let r = port::cells_at(&mut out, 0);
-        let g = port::cells_at(&mut out, 1);
-        let bl = port::cells_at(&mut out, 2);
-        // ALPHA ARRIVES AT `alpha_one` AND LEAVES AS A BYTE, which is a narrowing
-        // that has to happen somewhere: the word is four bytes and the parser's
-        // alpha is a fixed-point fraction, so the scale is named rather than
-        // assumed equal.
-        let mut a = port::cells_at(&mut out, 3) * 255 / cssvalues::alpha_one();
-        if a <= 0 {
-            return None;
-        }
-        if a > 255 {
-            a = 255;
-        }
-        Some(a << 24 | r << 16 | g << 8 | bl)
+        Some(port::cells_at(&out, 0))
     }
 
     /// How many boxes the tree has.

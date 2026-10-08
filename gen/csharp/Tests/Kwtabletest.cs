@@ -40,6 +40,8 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("bottom"), 0, 6, Kwtable.KwtPositionKeyword()), 4, "and ends at bottom");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("border-box"), 0, 10, Kwtable.KwtVisualBox()), 0, "visual-box starts at border-box");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("content-box"), 0, 11, Kwtable.KwtVisualBox()), 2, "and ends at content-box");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("hidden"), 0, 6, Kwtable.KwtVisibility()), 0, "visibility starts at hidden");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("collapse"), 0, 8, Kwtable.KwtVisibility()), 1, "and ends at collapse");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

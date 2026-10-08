@@ -1121,3 +1121,4 @@
 (defn ^:pub ^I32 prop-border-top-right-radius [] (return 98))
 (defn ^:pub ^I32 prop-border-bottom-right-radius [] (return 56))
 (defn ^:pub ^I32 prop-border-bottom-left-radius [] (return 55))
+(defn ^:pub ^I32 prop-visibility [] (return 494))

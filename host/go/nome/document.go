@@ -9,7 +9,6 @@ import (
 	"nome/annot"
 	"nome/bidi"
 	"nome/blocklayout"
-	"nome/border"
 	"nome/clip"
 	"nome/script"
 	"nome/bookmark"
@@ -61,6 +60,7 @@ import (
 	"nome/metrics"
 	"nome/objectfit"
 	"nome/paint"
+	"nome/paintfill"
 	"nome/para"
 	"nome/pdfdl"
 	"nome/pdfwrite"
@@ -5450,83 +5450,19 @@ func (d *Document) PaintBoxes(e *Engine, out *port.Cells) int32 {
 	return n
 }
 
-// Backgrounds fills `nome.dlbuild`'s colour arena -- two cells a box, the colour
-// space and the word -- from the cascade. Answers how many boxes it wrote.
-//
-// THE HOST READS THE DECLARATIONS AND kin DOES THE ARITHMETIC (D208), which is
-// the same division the box model and the adjoining facts already use: no kin
-// module can ask the cascade, so the producer takes an arena and this is what
-// fills it.
-//
-// A BOX WITH NO BACKGROUND IS `bg-none` AND NOT A TRANSPARENT ONE. The initial
-// value of `background-color` IS `transparent`, so a cascade that answered it is
-// a box that declared nothing -- and the distinction `nome.dlbuild` builds in is
-// between a box the producer SKIPS and a fill a backend may still have to honour.
-// This resolves it the only way it can be resolved from here: an alpha of nought
-// is `bg-none`, because a fill nobody can see is a command nobody needs. A page
-// with a hundred transparent boxes would otherwise be a hundred commands.
-//
-// AND A COLOUR THAT IS NOT sRGB IS `bg-none` TOO, which is `ck-space` doing its
-// job: `lab(50 -20 0)` has no r, g and b until P5.7's conversions land, and
-// painting it black would paint it without anything saying so.
-// hidden is whether an element's box paints nothing -- `visibility: hidden` or
-// `collapse`, css-display-3 §4 -- while still taking its space (D889). The
-// property is INHERITED, so a text node answers for its parent element. Each
-// paint producer asks it and writes its own `nothing` for a hidden box, which
-// is why layout needs no flag.
+// hidden is whether an element's box paints nothing (D889): `pf-hidden`.
 func (d *Document) hidden(el int32) bool {
-	if el < 0 {
-		return false
-	}
-	if dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText() {
-		el = dom.NodeAt(d.Nodes, el, dom.NfParent())
-		if el < 0 {
-			return false
-		}
-	}
-	v := strings.TrimSpace(d.Value(el, "visibility"))
-	return v == "hidden" || v == "collapse"
+	t, r := d.used()
+	return paintfill.PfHidden(t, r, d.Nodes, el) == 1
 }
 
+// Backgrounds fills `nome.dlbuild`'s colour arena: `pf-backgrounds` (HK.2).
 func (d *Document) Backgrounds(e *Engine, out *port.Cells) int32 {
 	d.BoxTree(e)
-	n := boxtree.BxCount(d.boxes)
-	port.CellsDrop(out, 0)
-	for b := int32(0); b < n; b++ {
-		space, word := dlbuild.BgNone(), int32(0)
-		if el := boxtree.BxAt(d.boxes, b, boxtree.BfEl()); el >= 0 && !d.hidden(el) {
-			if w, ok := d.colourOf(el, "background-color"); ok {
-				space, word = displaylist.DlSrgb(), w
-			}
-		}
-		port.CellsPush(out, space)
-		port.CellsPush(out, word)
-		// AND THE BOX'S `opacity` AS AN ALPHA (D918), the arena's third cell.
-		alpha := int32(255)
-		if el := boxtree.BxAt(d.boxes, b, boxtree.BfEl()); el >= 0 {
-			_, _, _, l := d.lens()
-			alpha = usedlen.UlAlpha(l, d.Nodes, el)
-		}
-		port.CellsPush(out, alpha)
-		// AND `background-clip` AND THE FOUR PADDINGS (D925), which with the
-		// border widths are what the painting and positioning areas are made
-		// of: `db-page` steps the fragment in by them.
-		clipBox, pads := clip.CpBorder(), [4]int32{}
-		if el := boxtree.BxAt(d.boxes, b, boxtree.BfEl()); el >= 0 && !d.hidden(el) &&
-			dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkElement() {
-			t, r, _, l := d.lens()
-			clipBox = usedtext.UtBoxCodeLast(t, r, port.NewCells(), el,
-				usedtext.UsBackgroundClip(), clip.CpBorder())
-			for i := range pads {
-				pads[i] = usedlen.UlBoxEdge(t, r, l, el, usedlen.UlPadding()+int32(i))
-			}
-		}
-		port.CellsPush(out, clipBox)
-		for _, p := range pads {
-			port.CellsPush(out, p)
-		}
-	}
-	return n
+	t, r, _, l := d.lens()
+	return paintfill.PfBackgrounds(d.boxes, d.Nodes, t, r, l, port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), out)
 }
 
 // Images fills `nome.dlbuild`'s image arena -- sixteen cells a box -- from the
@@ -5814,93 +5750,23 @@ func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 	return n
 }
 
-// Borders fills `nome.dlbuild`'s border arena -- four sides a box and four cells
-// a side, the width, the style, the colour space and the word -- from the
-// cascade. Answers how many boxes it wrote.
-//
-// THE SIDES ARE PHYSICAL AND NOT LOGICAL, which is the one thing to get right
-// here and is the opposite of `LayoutFacts`' answer two hundred lines up. Block
-// layout wants `border-block-start`, because what it does with an edge is add it
-// along an axis; a PAINTER wants `border-top`, because `bd-side`'s trapezium is a
-// shape on the page and its corners are cut by the sides that touch them. The
-// cascade answers both -- `nome.logical` maps one onto the other -- so this asks
-// for the four physical ones by name and no conversion happens.
-//
-// AND A STYLE OF `none` OR `hidden` ZEROES THE WIDTH RATHER THAN BEING PASSED
-// THROUGH AS A STYLE ALONE. css-backgrounds-3 §3.2 says the used width of such a
-// side is nought, and that is load-bearing beyond the band itself: `bd-side` cuts
-// the TOP band's ends by the left and right widths, so a `border-left-style:
-// none` that kept its width would mitre the top band against a band that is not
-// there.
+// Borders fills `nome.dlbuild`'s border arena: `pf-borders` (HK.2).
 func (d *Document) Borders(e *Engine, out *port.Cells) int32 {
 	d.BoxTree(e)
-	n := boxtree.BxCount(d.boxes)
-	// AND A FIFTH SIDE, the COLUMN RULE (D1012): `column-rule-*` are a border
-	// side's three longhands under another prefix, read the same way.
-	sides := []string{"border-top", "border-right", "border-bottom", "border-left",
-		"column-rule"}
-	slots := []int32{usedtext.UsBorderTopStyle(), usedtext.UsBorderRightStyle(),
-		usedtext.UsBorderBottomStyle(), usedtext.UsBorderLeftStyle(),
-		usedtext.UsColumnRuleStyle()}
-	widths := []int32{usedlen.UlBorderWidth(), usedlen.UlBorderWidth() + 1,
-		usedlen.UlBorderWidth() + 2, usedlen.UlBorderWidth() + 3,
-		usedlen.UlColumnRuleWidth()}
 	t, r, _, l := d.lens()
-	port.CellsDrop(out, 0)
-	for b := int32(0); b < n; b++ {
-		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		for i, side := range sides {
-			width, style := int32(0), border.BdNone()
-			space, word := dlbuild.BgNone(), int32(0)
-			if el >= 0 && !d.hidden(el) {
-				style = usedtext.UtBorderStyle(t, r, el, slots[i])
-				width = usedlen.UlLineWidth(t, r, l, el, widths[i], slots[i])
-				if w, ok := d.colourOf(el, side+"-color"); ok {
-					space, word = displaylist.DlSrgb(), w
-				}
-			}
-			port.CellsPush(out, width)
-			port.CellsPush(out, style)
-			port.CellsPush(out, space)
-			port.CellsPush(out, word)
-		}
-	}
-	return n
+	return paintfill.PfBorders(d.boxes, d.Nodes, t, r, l, port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), out)
 }
 
-// Radii fills `nome.dlbuild`'s radii arena (D924): sixteen cells a box, the
-// four `border-*-radius` longhands in `border-radius`'s clockwise order, each
-// as a horizontal and a vertical radius, each as `nome.radius`'s kind and value
-// -- a length in LayoutUnits, or a percentage in hundredths of the border box
-// side it refers to, which `rd-used` resolves when the box has a size. A
-// longhand with one value is a circle's: §4.1 `if the second length is
-// omitted it is equal to the first`.
+// Radii fills `nome.dlbuild`'s radii arena: `pf-radii` (HK.2).
 func (d *Document) Radii(e *Engine, out *port.Cells) int32 {
 	d.BoxTree(e)
-	n := boxtree.BxCount(d.boxes)
-	slots := []int32{usedtext.UsBorderTopLeftRadius(), usedtext.UsBorderTopRightRadius(),
-		usedtext.UsBorderBottomRightRadius(), usedtext.UsBorderBottomLeftRadius()}
-	port.CellsDrop(out, 0)
 	t, r, sz, _ := d.lens()
-	toks, prog, ops := port.NewCells(), port.NewCells(), port.NewCells()
-	stack, ctx, rOut := port.NewCells(), port.NewCells(), port.NewCells()
-	for b := int32(0); b < n; b++ {
-		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		rEl := el
-		if rEl >= 0 && d.hidden(rEl) {
-			rEl = -1
-		}
-		for _, slot := range slots {
-			for k := int32(0); k < 2; k++ {
-				kind := usedlen.UlRadiusHalf(t, r, sz, toks, prog, ops, stack, ctx,
-					d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight,
-					rEl, slot, k, rOut)
-				port.CellsPush(out, kind)
-				port.CellsPush(out, port.CellsAt(rOut, 0))
-			}
-		}
-	}
-	return n
+	return paintfill.PfRadii(d.boxes, d.Nodes, t, r, sz, port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), d.cfg.RootFontSize, d.cfg.ViewportWidth,
+		d.cfg.ViewportHeight, out)
 }
 
 // colourSlot is the computed-text table slot a colour property reads
@@ -5926,46 +5792,15 @@ func colourSlot(property string) int32 {
 }
 
 // colourOf is one computed colour as `0xAARRGGBB`, and whether there is one to
-// paint: `ut-colour-word` over the computed-text table (D1041), which is
-// every host's old `colourWord`/`colourKind` in one call.
-//
-// `currentcolor` IS RESOLVED, and it has to be: it is the INITIAL value of
-// `border-*-color`, so a border that reported no colour for it would be a border
-// that almost never painted. The lookup is the element's own `color`, once -- a
-// `color` that computed to `currentcolor` again would be a cascade that had not
-// resolved it, and one step is the whole of what css-color-3 asks for.
+// paint: `pf-colour`, `currentcolor` resolved (HK.2).
 func (d *Document) colourOf(el int32, property string) (int32, bool) {
-	t, r, _, _ := d.lens()
-	toks, prog, ops := port.NewCells(), port.NewCells(), port.NewCells()
-	stack, ctx, out := port.NewCells(), port.NewCells(), port.NewCells()
-	kind := usedtext.UtColourWord(t, r, toks, prog, ops, stack, ctx, out, el,
-		colourSlot(property))
-	if kind == cssvalues.CkCurrent() {
-		port.CellsDrop(out, 0)
-		kind = usedtext.UtColourWord(t, r, toks, prog, ops, stack, ctx, out, el,
-			usedtext.UsColor())
-	}
-	if kind != cssvalues.CkRgba() {
+	t, r := d.used()
+	out := port.NewCells()
+	if paintfill.PfColour(t, r, port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), out, el, colourSlot(property)) == 0 {
 		return 0, false
 	}
-	if port.CellsLen(out) < 4 {
-		return 0, false
-	}
-	rv := port.CellsAt(out, 0)
-	g := port.CellsAt(out, 1)
-	bl := port.CellsAt(out, 2)
-	// ALPHA ARRIVES AT `alpha-one` AND LEAVES AS A BYTE, which is a narrowing
-	// this has to do somewhere: the display list's word is four bytes and the
-	// parser's alpha is a fixed-point fraction, so the scale is named here
-	// rather than assumed equal.
-	a := port.CellsAt(out, 3) * 255 / cssvalues.AlphaOne()
-	if a <= 0 {
-		return 0, false
-	}
-	if a > 255 {
-		a = 255
-	}
-	return a<<24 | rv<<16 | g<<8 | bl, true
+	return port.CellsAt(out, 0), true
 }
 
 // BoxCount is how many boxes the tree has.

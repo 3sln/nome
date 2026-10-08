@@ -364,7 +364,8 @@ fn test_the_radius_slots_name_their_properties() {
     crate::port::assert_eq(ut_slot_row(us_border_top_right_radius()), prop_border_top_right_radius(), "border-top-right-radius");
     crate::port::assert_eq(ut_slot_row(us_border_bottom_right_radius()), prop_border_bottom_right_radius(), "border-bottom-right-radius");
     crate::port::assert_eq(ut_slot_row(us_border_bottom_left_radius()), prop_border_bottom_left_radius(), "border-bottom-left-radius");
-    crate::port::assert_eq(ut_slot_count(), 84, "and the table's last slot");
+    crate::port::assert_eq(ut_slot_row(us_visibility()), prop_visibility(), "visibility");
+    crate::port::assert_eq(ut_slot_count(), 85, "and the table's last slot");
 }
 #[test]
 fn test_bg_repeat_half() {

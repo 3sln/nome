@@ -22,7 +22,7 @@
                                   kwt-box-decoration-break
                                   kwt-vertical-align kwt-box-length
                                   kwt-bg-size kwt-position-keyword
-                                  kwt-visual-box]]
+                                  kwt-visual-box kwt-visibility]]
             [kin.lang :refer [defn return let set while if do comment + <]]))
 
 (deftest test-each-table-is-the-one-its-name-says
@@ -89,7 +89,11 @@
   (assert-eq (kw-index (text-blob "border-box") 0 10 (kwt-visual-box)) 0
              "visual-box starts at border-box")
   (assert-eq (kw-index (text-blob "content-box") 0 11 (kwt-visual-box)) 2
-             "and ends at content-box"))
+             "and ends at content-box")
+  (assert-eq (kw-index (text-blob "hidden") 0 6 (kwt-visibility)) 0
+             "visibility starts at hidden")
+  (assert-eq (kw-index (text-blob "collapse") 0 8 (kwt-visibility)) 1
+             "and ends at collapse"))
 
 (deftest test-the-layout-says-its-own-counts
   (assert-eq (kw-count (kwt-text-align)) 6 "text-align has six words")
