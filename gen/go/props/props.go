@@ -1610,3 +1610,15 @@ func PropOverflowY() int32 {
 func PropClear() int32 {
 	return 114
 }
+
+func PropListStylePosition() int32 {
+	return 269
+}
+
+func PropContentVisibility() int32 {
+	return 142
+}
+
+func PropCaptionSide() int32 {
+	return 109
+}

@@ -17,6 +17,7 @@ import (
 	"nome/port"
 	"nome/positioned"
 	"nome/sizing"
+	"nome/tags"
 	"nome/usedtext"
 	"nome/wm"
 	"testing"
@@ -287,4 +288,96 @@ func TestLayoutFacts(t *testing.T) {
 	port.AssertEq(t, blocklayout.BmAt(model, 2, blocklayout.BmFloat()), 0, "and does not float")
 	port.AssertEq(t, adjoin.AfAt(facts, 3, adjoin.AfFlow()), 1, "the anonymous box is in flow")
 	port.AssertEq(t, blocklayout.BmAt(model, 3, blocklayout.BmBlockSize()), sizing.SzAuto(), "and auto-sized")
+}
+
+func dnode(nodes *port.Cells, kind int32, start int32, span int32, parent int32, first int32, last int32, next int32, prev int32, attrs int32) int32 {
+	port.CellsPush(nodes, kind)
+	port.CellsPush(nodes, start)
+	port.CellsPush(nodes, span)
+	port.CellsPush(nodes, parent)
+	port.CellsPush(nodes, first)
+	port.CellsPush(nodes, last)
+	port.CellsPush(nodes, next)
+	port.CellsPush(nodes, prev)
+	port.CellsPush(nodes, attrs)
+	port.CellsPush(nodes, attrs)
+	port.CellsPush(nodes, 0)
+	port.CellsPush(nodes, -1)
+	port.CellsPush(nodes, -1)
+	return 0
+}
+
+func dtext(text *port.Cells) int32 {
+	// htmlimgspanlialtx, as code points.
+	port.CellsPush(text, 104)
+	port.CellsPush(text, 116)
+	port.CellsPush(text, 109)
+	port.CellsPush(text, 108)
+	port.CellsPush(text, 105)
+	port.CellsPush(text, 109)
+	port.CellsPush(text, 103)
+	port.CellsPush(text, 115)
+	port.CellsPush(text, 112)
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 110)
+	port.CellsPush(text, 108)
+	port.CellsPush(text, 105)
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 108)
+	port.CellsPush(text, 116)
+	port.CellsPush(text, 120)
+	return 0
+}
+
+func TestDisplay(t *testing.T) {
+	var txt []byte = port.TextBlob("inlineabsoluteinsidehiddenbottomlist-itemblock")
+	var nodes *port.Cells = port.NewCells()
+	var attrs *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var res *port.Cells = port.NewCells()
+	var pimgs *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	dnode(nodes, dom.NkElement(), 0, 4, -1, 1, 3, -1, -1, -1)
+	dnode(nodes, dom.NkElement(), 4, 3, 0, -1, -1, 2, -1, 0)
+	dnode(nodes, dom.NkElement(), 7, 4, 0, -1, -1, 3, 1, -1)
+	dnode(nodes, dom.NkElement(), 11, 2, 0, -1, -1, -1, 2, -1)
+	dnode(nodes, dom.NkText(), 0, 0, -1, -1, -1, -1, -1, -1)
+	port.CellsPush(attrs, 13)
+	port.CellsPush(attrs, 3)
+	port.CellsPush(attrs, 16)
+	port.CellsPush(attrs, 1)
+	port.CellsPush(attrs, -1)
+	port.CellsPush(attrs, 0)
+	dtext(text)
+	blank(rows, 5)
+	put(rows, 0, usedtext.UsDisplay(), 41, 5)
+	put(rows, 1, usedtext.UsDisplay(), 0, 6)
+	put(rows, 2, usedtext.UsDisplay(), 0, 6)
+	put(rows, 2, usedtext.UsPosition(), 6, 8)
+	put(rows, 3, usedtext.UsDisplay(), 32, 9)
+	put(rows, 3, usedtext.UsListStylePosition(), 14, 6)
+	put(rows, 3, usedtext.UsContentVisibility(), 20, 6)
+	put(rows, 3, usedtext.UsCaptionSide(), 26, 6)
+	port.CellsPush(res, 0)
+	port.CellsPush(res, 0)
+	port.CellsPush(res, 0)
+	port.CellsPush(res, 0)
+	port.CellsPush(res, 0)
+	port.CellsPush(pimgs, 4)
+	port.AssertEq(t, layoutfill.LoRepresents(nodes, attrs, text, res, 1, 1, tags.CnText()), tags.RpText(), "an img with alt text, its fetch settled, represents text")
+	port.AssertEq(t, layoutfill.LoRepresents(nodes, attrs, text, res, 0, 1, tags.CnText()), tags.RpUnsaid(), "before the resolve phase it says nothing")
+	port.CellsSet(res, 1, 1)
+	port.AssertEq(t, layoutfill.LoRepresents(nodes, attrs, text, res, 1, 1, tags.CnText()), tags.RpResource(), "and with its image, its resource")
+	layoutfill.LoDisplay(nodes, attrs, text, txt, rows, res, 1, 0, pimgs, toks, out, disp)
+	port.AssertEq(t, port.CellsAt(disp, 0), display.OtBlock(), "html is a block")
+	port.AssertEq(t, port.CellsAt(disp, 1*display.DpSize()), display.OtInline(), "img is inline")
+	port.AssertEq(t, port.CellsAt(disp, (2*display.DpSize())+1), display.ItFlowRoot(), "an absolute span is blockified inside")
+	port.AssertEq(t, port.CellsAt(disp, (3*display.DpSize())+display.DpPosition()), display.LpInside(), "the li's marker is inside")
+	port.AssertEq(t, port.CellsAt(disp, (3*display.DpSize())+display.DpSkips()), 1, "and it skips its contents")
+	port.AssertEq(t, port.CellsAt(disp, (3*display.DpSize())+display.DpCaptionSide()), display.CpBottom(), "with its caption at the bottom")
+	port.AssertEq(t, port.CellsAt(disp, 4*display.DpSize()), display.OtInline(), "the content pass's image node is an atomic inline")
+	port.AssertEq(t, port.CellsAt(disp, (4*display.DpSize())+1), display.ItFlowRoot(), "with a flow-root inside")
 }

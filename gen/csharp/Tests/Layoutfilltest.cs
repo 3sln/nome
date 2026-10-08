@@ -267,4 +267,94 @@ public static class Layoutfilltest {
         nome.Port.AssertEq(Adjoin.AfAt(facts, 3, Adjoin.AfFlow()), 1, "the anonymous box is in flow");
         nome.Port.AssertEq(Blocklayout.BmAt(model, 3, Blocklayout.BmBlockSize()), Sizing.SzAuto(), "and auto-sized");
     }
+    internal static int Dnode(nome.Port.Cells nodes, int kind, int start, int span, int parent, int first, int last, int next, int prev, int attrs) {
+        nome.Port.CellsPush(nodes, kind);
+        nome.Port.CellsPush(nodes, start);
+        nome.Port.CellsPush(nodes, span);
+        nome.Port.CellsPush(nodes, parent);
+        nome.Port.CellsPush(nodes, first);
+        nome.Port.CellsPush(nodes, last);
+        nome.Port.CellsPush(nodes, next);
+        nome.Port.CellsPush(nodes, prev);
+        nome.Port.CellsPush(nodes, attrs);
+        nome.Port.CellsPush(nodes, attrs);
+        nome.Port.CellsPush(nodes, 0);
+        nome.Port.CellsPush(nodes, -1);
+        nome.Port.CellsPush(nodes, -1);
+        return 0;
+    }
+    internal static int Dtext(nome.Port.Cells text) {
+        // htmlimgspanlialtx, as code points.
+        nome.Port.CellsPush(text, 104);
+        nome.Port.CellsPush(text, 116);
+        nome.Port.CellsPush(text, 109);
+        nome.Port.CellsPush(text, 108);
+        nome.Port.CellsPush(text, 105);
+        nome.Port.CellsPush(text, 109);
+        nome.Port.CellsPush(text, 103);
+        nome.Port.CellsPush(text, 115);
+        nome.Port.CellsPush(text, 112);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 110);
+        nome.Port.CellsPush(text, 108);
+        nome.Port.CellsPush(text, 105);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 108);
+        nome.Port.CellsPush(text, 116);
+        nome.Port.CellsPush(text, 120);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestDisplay() {
+        byte[] txt = nome.Port.TextBlob("inlineabsoluteinsidehiddenbottomlist-itemblock");
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells attrs = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells res = nome.Port.NewCells();
+        nome.Port.Cells pimgs = nome.Port.NewCells();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        Dnode(nodes, Dom.NkElement(), 0, 4, -1, 1, 3, -1, -1, -1);
+        Dnode(nodes, Dom.NkElement(), 4, 3, 0, -1, -1, 2, -1, 0);
+        Dnode(nodes, Dom.NkElement(), 7, 4, 0, -1, -1, 3, 1, -1);
+        Dnode(nodes, Dom.NkElement(), 11, 2, 0, -1, -1, -1, 2, -1);
+        Dnode(nodes, Dom.NkText(), 0, 0, -1, -1, -1, -1, -1, -1);
+        nome.Port.CellsPush(attrs, 13);
+        nome.Port.CellsPush(attrs, 3);
+        nome.Port.CellsPush(attrs, 16);
+        nome.Port.CellsPush(attrs, 1);
+        nome.Port.CellsPush(attrs, -1);
+        nome.Port.CellsPush(attrs, 0);
+        Dtext(text);
+        Blank(rows, 5);
+        Put(rows, 0, Usedtext.UsDisplay(), 41, 5);
+        Put(rows, 1, Usedtext.UsDisplay(), 0, 6);
+        Put(rows, 2, Usedtext.UsDisplay(), 0, 6);
+        Put(rows, 2, Usedtext.UsPosition(), 6, 8);
+        Put(rows, 3, Usedtext.UsDisplay(), 32, 9);
+        Put(rows, 3, Usedtext.UsListStylePosition(), 14, 6);
+        Put(rows, 3, Usedtext.UsContentVisibility(), 20, 6);
+        Put(rows, 3, Usedtext.UsCaptionSide(), 26, 6);
+        nome.Port.CellsPush(res, 0);
+        nome.Port.CellsPush(res, 0);
+        nome.Port.CellsPush(res, 0);
+        nome.Port.CellsPush(res, 0);
+        nome.Port.CellsPush(res, 0);
+        nome.Port.CellsPush(pimgs, 4);
+        nome.Port.AssertEq(Layoutfill.LoRepresents(nodes, attrs, text, res, 1, 1, Tags.CnText()), Tags.RpText(), "an img with alt text, its fetch settled, represents text");
+        nome.Port.AssertEq(Layoutfill.LoRepresents(nodes, attrs, text, res, 0, 1, Tags.CnText()), Tags.RpUnsaid(), "before the resolve phase it says nothing");
+        nome.Port.CellsSet(res, 1, 1);
+        nome.Port.AssertEq(Layoutfill.LoRepresents(nodes, attrs, text, res, 1, 1, Tags.CnText()), Tags.RpResource(), "and with its image, its resource");
+        Layoutfill.LoDisplay(nodes, attrs, text, txt, rows, res, 1, 0, pimgs, toks, @out, disp);
+        nome.Port.AssertEq(nome.Port.CellsAt(disp, 0), Display.OtBlock(), "html is a block");
+        nome.Port.AssertEq(nome.Port.CellsAt(disp, 1 * Display.DpSize()), Display.OtInline(), "img is inline");
+        nome.Port.AssertEq(nome.Port.CellsAt(disp, (2 * Display.DpSize()) + 1), Display.ItFlowRoot(), "an absolute span is blockified inside");
+        nome.Port.AssertEq(nome.Port.CellsAt(disp, (3 * Display.DpSize()) + Display.DpPosition()), Display.LpInside(), "the li's marker is inside");
+        nome.Port.AssertEq(nome.Port.CellsAt(disp, (3 * Display.DpSize()) + Display.DpSkips()), 1, "and it skips its contents");
+        nome.Port.AssertEq(nome.Port.CellsAt(disp, (3 * Display.DpSize()) + Display.DpCaptionSide()), Display.CpBottom(), "with its caption at the bottom");
+        nome.Port.AssertEq(nome.Port.CellsAt(disp, 4 * Display.DpSize()), Display.OtInline(), "the content pass's image node is an atomic inline");
+        nome.Port.AssertEq(nome.Port.CellsAt(disp, (4 * Display.DpSize()) + 1), Display.ItFlowRoot(), "with a flow-root inside");
+    }
 }

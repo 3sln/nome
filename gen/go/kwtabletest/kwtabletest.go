@@ -66,6 +66,8 @@ func TestEachTableIsTheOneItsNameSays(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("border-box"), 0, 10, kwtable.KwtBoxSizing()), 0, "box-sizing starts at border-box")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("clip"), 0, 4, kwtable.KwtOverflow()), 1, "overflow ends at clip")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("both"), 0, 4, kwtable.KwtClear()), 4, "clear ends at both")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("bottom"), 0, 6, kwtable.KwtDisplayWord()), 2, "display-word ends at bottom")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("img"), 0, 3, kwtable.KwtReplacedAttr()), 2, "replaced-attr ends at img")
 }
 
 func TestTheLayoutSaysItsOwnCounts(t *testing.T) {

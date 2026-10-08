@@ -73,7 +73,6 @@ import (
 	"nome/slots"
 	"nome/srcset"
 	"nome/supports"
-	"nome/tags"
 	"nome/tree"
 	"nome/url"
 	"nome/values"
@@ -1006,30 +1005,9 @@ type Image struct {
 	Bytes []byte
 }
 
-// ImageOf is an element's intrinsic image size, and false when the element
-// is not an `<img>`, or its `src` did not resolve, or what came back was not
-// an image this build reads.
-// replacedSize is an element's used width and height when it is a replaced
-// element with a picture -- `sz-replaced` and `sz-replaced-height` over its
-// natural size, whose ratio is the same two numbers (D926) -- and the computed
-// ones otherwise, or where either property is a percentage.
-// floats is whether `float` takes effect on an element (P3.13 inline floats
-// S3): `left` or `right`, and not on an out-of-flow box (CSS 2.1 §9.7) or a
-// flex or grid item (css-flexbox-1 §4, css-grid-1 §5.2) -- the same three
-// exclusions `LayoutFacts` makes for `bm-float`. Asked where no box model
-// is to hand: the display arena and the paint arena.
-func (d *Document) floats(el int32) bool {
-	t, r := d.used()
-	return usedtext.UtFloats(t, r, d.Nodes, el) == 1
-}
 
-// outOfFlowPositioned is whether `position` takes an element out of flow
-// (P3.16): `absolute` or `fixed`, CSS 2.1 §9.7's other blockifying case
-// besides a float. Asked where no box model is to hand, same as `floats`.
-func (d *Document) outOfFlowPositioned(el int32) bool {
-	t, r := d.used()
-	return usedtext.UtOutOfFlow(t, r, d.Nodes, el) == 1
-}
+
+
 
 
 
@@ -3271,167 +3249,39 @@ func initialText(prop int32) string {
 	return sb.String()
 }
 
-// Display is the `disp` arena the box tree takes: `dp-size` cells per NODE,
-// holding the outer and inner display type, the list-item flag, and which kind
-// of unusual element it is.
-//
-// WHO FILLS `disp` OUTSIDE A GATE, which was the same question `pgen`'s leaf
-// asked (D774) and had the same answer with nobody to give it: a computed value
-// is TEXT until something parses it, and kin cannot hold a collection of
-// stylesheets (D208) -- so the display arena is the host's. It had been written
-// three times instead: in the driver's boxtree stage, in `bb boxtree`'s harness,
-// and in `bb driverboxtree`'s comparison of the two. D777.
-//
-// ONE ROW PER NODE AND NOT PER ELEMENT, because `Generated` makes nodes -- a
-// text node for a `::before`'s characters and an ELEMENT node for an image
-// (D737) -- and an image node's row is what says it is replaced. So this asks
-// for the generated content first: the arena has to cover the nodes that pass
-// made.
-//
-// AND `block flow` IS THE DEFAULT ROW rather than `display`'s initial `inline`.
-// Every element in a document has a computed `display` -- HTML's user-agent
-// sheet gives one to everything -- so a row nobody filled belongs to a node
-// that is NOT an element, and the box tree reads such a node as a text box
-// without asking its row. So the choice is unobservable in a tree, which a
-// mutation says: `bb driverboxtree` does not move when it changes. It is
-// asserted in `bb engine` instead, because a row that must hold something is
-// worth saying once in a place that can be read.
+// Display is `nome.display`'s arena, `dp-size` cells a node: `lo-display`
+// (HK.2), over the resolve phase's `res` table (SPEC §5.6) and the image
+// nodes the content pass made.
 func (d *Document) Display(e *Engine) *port.Cells {
 	if d.disp != nil {
 		return d.disp
 	}
-	// THE GENERATED CONTENT FIRST, because it makes the nodes this has to
-	// cover -- and it is resolved on demand, so asking for it here is what
-	// makes a box tree one question and not two.
 	d.Generated(e)
-	disp := port.NewCells()
-	nodes := port.CellsLen(d.Nodes) / dom.NodeStride()
-	for i := int32(0); i < nodes; i++ {
-		port.CellsPush(disp, display.OtBlock())
-		port.CellsPush(disp, display.ItFlow())
-		port.CellsPush(disp, 0)
-		port.CellsPush(disp, tags.UnNone())
-		// AND `list-style-position`, whose INITIAL VALUE is `outside` -- so a
-		// node the walk below never reaches reads the right answer.
-		port.CellsPush(disp, display.LpOutside())
-		// AND `dp-skips`, 0: `content-visibility`'s initial value skips nothing.
-		port.CellsPush(disp, 0)
-		// AND `dp-caption-side`, `top`, the initial value (D875).
-		port.CellsPush(disp, display.CpTop())
+	t, r := d.used()
+	res, pimgs := port.NewCells(), port.NewCells()
+	for el := int32(0); el < dom.NodeCount(d.Nodes); el++ {
+		v := int32(0)
+		if _, ok := d.images[el]; ok {
+			v = 1
+		}
+		if got, ok := d.objects[el]; ok {
+			v += 4
+			if got {
+				v -= 2
+			}
+		}
+		port.CellsPush(res, v)
 	}
-	out := port.NewCells()
-	for _, el := range d.Elements() {
-		v := d.Value(el, "display")
-		if v == "" {
-			continue
-		}
-		vb := []byte(v)
-		toks := port.NewCells()
-		csstokens.CssTokenize(toks, vb)
-		if display.DpParse(out, vb, toks, 0, port.CellsLen(toks)) != 1 {
-			continue
-		}
-		for f := int32(0); f < display.DpSize(); f++ {
-			port.CellsSet(disp, el*display.DpSize()+f, port.CellsAt(out, f))
-		}
-		// WHICH KIND OF UNUSUAL ELEMENT, which is the host's to say because it
-		// is about the ELEMENT and `dp-parse` is handed a token range.
-		// `nome.tags` holds the table; the name comes out of the document's own
-		// arena.
-		//
-		// AND THE NAME IS NOT THE WHOLE ANSWER (D745): HTML §15.4 says eight
-		// elements CAN BE replaced and four of them only when they represent
-		// their resource. THIS SAYS `rp-unsaid` AND DOES NOT ASK THE RESOLVE
-		// PHASE, which is deliberate and is a bound rather than an oversight:
-		// the resolve phase answers for an `<img>` and for nothing else, so
-		// asking it would settle one of the four and leave `<object>`,
-		// `<embed>` and `<iframe>` exactly where they are -- and it would make
-		// a box tree depend on whether a fetch succeeded, which
-		// `test/boxtree`'s corpus states the other way (`an <img> with no src
-		// is still an empty replaced box`). The leaf that changes it is the one
-		// that gives `<object>` its fallback.
-		nb := []byte(d.TagName(el))
-		nt := port.NewCells()
-		for _, ch := range nb {
-			port.CellsPush(nt, int32(ch))
-		}
-		cn := tags.UnusualCond(nt, 0, int32(len(nb)))
-		rep := d.represents(el, cn)
-		port.CellsSet(disp, el*display.DpSize()+display.DpReplaced(),
-			tags.UnEffective(tags.UnusualOf(nt, 0, int32(len(nb))), cn, rep))
-		// 15.4.1'S ONE PROSE OVERRIDE, which no stylesheet can express: `the
-		// user agent is expected to force its display property to compute to
-		// none, IRRESPECTIVE OF CSS RULES`. So it is written AFTER the
-		// cascade's answer was copied in, because overriding it is the whole
-		// point -- and it is the only place this arena contradicts a computed
-		// value.
-		if tags.UnForcesNone(cn, rep) == 1 {
-			port.CellsSet(disp, el*display.DpSize()+display.DpOuter(),
-				display.OtNone())
-		}
-		// WHERE THIS ELEMENT'S MARKER SITS -- css-lists-3 3.5, a question about
-		// `list-style-position`, and NOTHING READ IT UNTIL NOW. HTML's
-		// quirks-mode sheet says `li { list-style-position: inside }` and that
-		// sheet has worked since D519, so a quirks-mode list item has computed
-		// `inside` all along and got an outside marker anyway.
-		//
-		// A SPELLING HERE AND A CODE IN kin, which is D518's division.
-		lp := display.LpOutside()
-		if strings.TrimSpace(d.Value(el, "list-style-position")) == "inside" {
-			lp = display.LpInside()
-		}
-		port.CellsSet(disp, el*display.DpSize()+display.DpPosition(), lp)
-		// AND WHETHER IT SKIPS ITS CONTENTS -- css-contain-2's `content-
-		// visibility: hidden` (D858). `auto` does not (SPEC §2.2).
-		if strings.TrimSpace(d.Value(el, "content-visibility")) == "hidden" {
-			port.CellsSet(disp, el*display.DpSize()+display.DpSkips(), 1)
-		}
-		// AND WHICH END OF ITS TABLE A CAPTION GOES AT (D875).
-		if strings.TrimSpace(d.Value(el, "caption-side")) == "bottom" {
-			port.CellsSet(disp, el*display.DpSize()+display.DpCaptionSide(),
-				display.CpBottom())
-		}
-		// AND A FLOAT INSIDE INLINE CONTENT IS AN ATOMIC (P3.13 inline floats
-		// S3): CSS 2.1 §9.7 blockifies a float, and the box tree keeps it
-		// OUTER-INLINE where it is -- its placeholder in the text is its
-		// anchor, and §9.2.1's all-block-or-all-inline invariant is kept --
-		// so only the INNER half is blockified, `flow` to `flow-root`, the
-		// inline-block shape `pa-atomic-box` already treats as one box.
-		if port.CellsAt(disp, el*display.DpSize()) == display.OtInline() &&
-			port.CellsAt(disp, el*display.DpSize()+1) == display.ItFlow() &&
-			d.floats(el) {
-			port.CellsSet(disp, el*display.DpSize()+1, display.ItFlowRoot())
-		}
-		// AND AN ABSPOS BOX INSIDE INLINE CONTENT IS THE SAME SHAPE (P3.16):
-		// CSS 2.1 §9.7 blockifies `position: absolute`/`fixed` too, and the
-		// box tree keeps it OUTER-INLINE where it is for the same reason a
-		// float's stays -- its placeholder is its STATIC-POSITION anchor --
-		// so again only the INNER half is blockified. Without it a
-		// `<span style="position:absolute">` kept `flow` inside and
-		// `pa-context` never saw a block container to lay its own text out
-		// as a paragraph.
-		if port.CellsAt(disp, el*display.DpSize()) == display.OtInline() &&
-			port.CellsAt(disp, el*display.DpSize()+1) == display.ItFlow() &&
-			d.outOfFlowPositioned(el) {
-			port.CellsSet(disp, el*display.DpSize()+1, display.ItFlowRoot())
-		}
-	}
-	// AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
-	// D738's law: `inline flow-root` makes one U+FFFC in the paragraph and no
-	// descent into it, where a text row would put no object in the run at all.
 	for node := range d.pimg {
-		port.CellsSet(disp, node*display.DpSize(), display.OtInline())
-		port.CellsSet(disp, node*display.DpSize()+1, display.ItFlowRoot())
-		// AND IT IS REPLACED WITHOUT ASKING A NAME, which is the one place
-		// this arena does not go through `unusual-of`: the node is not in the
-		// document and its name is a label this pass chose, so the answer is
-		// `un-replaced` directly -- and the condition is `cn-resource` with the
-		// resource RESOLVED, which it is, because an image that did not resolve
-		// never became a node (see `imageNode`).
-		port.CellsSet(disp, node*display.DpSize()+display.DpReplaced(),
-			tags.UnEffective(tags.UnReplaced(), tags.CnResource(),
-				tags.RpResource()))
+		port.CellsPush(pimgs, node)
 	}
+	resolved := int32(0)
+	if d.resolved {
+		resolved = 1
+	}
+	disp := port.NewCells()
+	layoutfill.LoDisplay(d.Nodes, d.Attrs, d.Text, t, r, res, resolved, d.Root,
+		pimgs, port.NewCells(), port.NewCells(), disp)
 	d.disp = disp
 	return disp
 }
@@ -6481,73 +6331,7 @@ func (d *Document) HasAttr(el int32, name string) bool {
 	return false
 }
 
-// represents is what the element REPRESENTS, in HTML 15.4's own vocabulary --
-// the third argument `tags/un-effective` and `tags/un-forces-none` take.
-//
-// 15.4 SAYS EIGHT ELEMENTS *CAN BE* REPLACED, and for four of them whether one
-// IS depends on what it represents, which is a question about a RESOURCE. kin
-// holds the rule; this is the host answering the question, which is what
-// `rp-unsaid` was the placeholder for.
-func (d *Document) represents(el int32, cn int32) int32 {
-	if cn == tags.CnInterface() {
-		// 15.4.1: `WHEN IT IS EXPOSING A USER INTERFACE`. A `controls`
-		// attribute is what asks for one, and PRESENCE is the test -- the
-		// value of a boolean attribute says nothing.
-		if d.HasAttr(el, "controls") {
-			return tags.RpResource()
-		}
-		return tags.RpNothing()
-	}
-	if cn == tags.CnText() {
-		// 15.4.2's five branches, IN ORDER, which is what makes this a chain
-		// and not a table.
-		//
-		// AN `input` IS NEVER THE TEXT BRANCH: the fifth branch is an image
-		// button, and a button that cannot show its image is still a replaced
-		// box. Only an `img` reaches the third.
-		if _, seen := d.images[el]; seen {
-			return tags.RpResource()
-		}
-		// AND AN UNATTEMPTED FETCH IS NOT A FAILED ONE, which is the whole of
-		// 15.4.2's second branch: `an img element that is a key part of the
-		// content but ... the image is not available` is still a REPLACED
-		// element. So a document whose resolve phase has not run says nothing.
-		if !d.resolved {
-			return tags.RpUnsaid()
-		}
-		if d.TagName(el) == "img" && d.Attr(el, "alt") != "" {
-			// THE THIRD BRANCH: `an img element that represents some text and
-			// the user agent does not expect this to change` is `a NON-REPLACED
-			// phrasing element whose content is the text`. And nome never
-			// expects it to change, because nothing in a print run fetches
-			// twice.
-			return tags.RpText()
-		}
-		// THE FOURTH BRANCH, and it is still replaced: `a replaced element
-		// whose natural dimensions are 0`. This is the answer the corpus
-		// already states -- `an <img> with no src is still an empty replaced
-		// box` -- so nothing that predates the question moves.
-		return tags.RpNothing()
-	}
-	if cn == tags.CnResource() {
-		// 15.4: an object that represents its resource is replaced, and any
-		// other object is an ordinary element -- which is what makes its
-		// FALLBACK CONTENT render.
-		// THREE STATES, AND THE THIRD IS THE ONE A GATE ROW FOUND MISSING.
-		// Arrived is its resource; SETTLED as nothing renders the fallback; and
-		// no answer yet -- the phase has not run, or the resolver said NOT YET --
-		// leaves the element what it was before there was a question.
-		got, seen := d.objects[el]
-		if !seen {
-			return tags.RpUnsaid()
-		}
-		if got {
-			return tags.RpResource()
-		}
-		return tags.RpNothing()
-	}
-	return tags.RpUnsaid()
-}
+
 
 // TagName is an element's name, lowercased as the parser interned it.
 func (d *Document) TagName(el int32) string {

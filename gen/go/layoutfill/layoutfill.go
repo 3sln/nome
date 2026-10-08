@@ -24,6 +24,7 @@ import (
 	"nome/positioned"
 	"nome/round"
 	"nome/sizing"
+	"nome/tags"
 	"nome/usedlen"
 	"nome/usedtext"
 	"nome/wm"
@@ -778,4 +779,193 @@ func LoLayoutFacts(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 		b += 1
 	}
 	return n
+}
+
+func loAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, w int32) int32 {
+	// The first attribute of `el` named `kwt-replaced-attr`'s word
+	// `w`, compared exactly, or -1.
+	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for a >= 0 {
+		var at int32 = dom.AttrAt(attrs, a, dom.AfName())
+		if kwtable.KwIndexCells(text, at, at+dom.AttrAt(attrs, a, dom.AfNameSpan()), kwtable.KwtReplacedAttr(), 0) == w {
+			return a
+		}
+		a = dom.AttrAt(attrs, a, dom.AfNext())
+	}
+	return -1
+}
+
+func LoRepresents(nodes *port.Cells, attrs *port.Cells, text *port.Cells, res *port.Cells, resolved int32, el int32, cn int32) int32 {
+	// What an element whose replacing CONDITION is `cn` represents
+	// (HTML §15.4) -- every host's `represents`. An INTERFACE element
+	// (§15.4.1) represents its resource when it has a `controls`
+	// attribute, presence being the test. A TEXT-or-image element
+	// (§15.4.2's five branches, in order): its resource when the
+	// resolve phase gave it an image; NO ANSWER while the phase has not
+	// run, since an unattempted fetch is not a failed one; text for an
+	// `img` with a non-empty `alt`; otherwise nothing, still replaced.
+	// A RESOURCE element (`<object>`): arrived, settled as nothing, or
+	// no answer yet. Anything else says nothing.
+	var r int32 = 0
+	if el >= 0 {
+		if el < port.CellsLen(res) {
+			r = port.CellsAt(res, el)
+		}
+	}
+	if cn == tags.CnInterface() {
+		if loAttr(nodes, attrs, text, el, 0) >= 0 {
+			return tags.RpResource()
+		} else {
+			return tags.RpNothing()
+		}
+	}
+	if cn == tags.CnText() {
+		if (r % 2) == 1 {
+			return tags.RpResource()
+		}
+		if resolved == 0 {
+			return tags.RpUnsaid()
+		}
+		var at int32 = dom.NodeAt(nodes, el, dom.NfStart())
+		var alt int32 = loAttr(nodes, attrs, text, el, 1)
+		if kwtable.KwIndexCells(text, at, at+dom.NodeAt(nodes, el, dom.NfSpan()), kwtable.KwtReplacedAttr(), 0) == 2 {
+			if alt >= 0 {
+				if dom.AttrAt(attrs, alt, dom.AfValueSpan()) > 0 {
+					return tags.RpText()
+				}
+			}
+		}
+		return tags.RpNothing()
+	}
+	if cn == tags.CnResource() {
+		var obj int32 = r / 2
+		if obj == 1 {
+			return tags.RpResource()
+		}
+		if obj == 2 {
+			return tags.RpNothing()
+		}
+		return tags.RpUnsaid()
+	}
+	return tags.RpUnsaid()
+}
+
+func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, res *port.Cells, resolved int32, el int32, toks *port.Cells, out *port.Cells, disp *port.Cells) int32 {
+	// One element's display row; see `lo-display`.
+	var i int32 = usedtext.UtAt(rows, el, usedtext.UsDisplay())
+	if i < 0 {
+		return 0
+	}
+	if port.CellsAt(rows, i+1) == 0 {
+		return 0
+	}
+	port.CellsDrop(toks, 0)
+	csstokens.CssTokenizeRange(toks, t, port.CellsAt(rows, i), port.CellsAt(rows, i)+port.CellsAt(rows, i+1))
+	port.CellsDrop(out, 0)
+	var ntc int32 = port.CellsLen(toks)
+	if display.DpParse(out, t, toks, 0, ntc) != 1 {
+		return 0
+	}
+	var base int32 = el * display.DpSize()
+	var at int32 = dom.NodeAt(nodes, el, dom.NfStart())
+	var span int32 = dom.NodeAt(nodes, el, dom.NfSpan())
+	var un int32 = tags.UnusualOf(text, at, span)
+	var cn int32 = tags.UnusualCond(text, at, span)
+	var rep int32 = LoRepresents(nodes, attrs, text, res, resolved, el, cn)
+	var f int32 = 0
+	for f < display.DpSize() {
+		port.CellsSet(disp, base+f, port.CellsAt(out, f))
+		f += 1
+	}
+	// WHICH KIND OF UNUSUAL ELEMENT, and whether it represents what
+	// makes it one (D745); 15.4.1's one prose override, `display`
+	// computing to `none` irrespective of CSS rules, written after
+	// the cascade's answer because overriding it is the point.
+	port.CellsSet(disp, base+display.DpReplaced(), tags.UnEffective(un, cn, rep))
+	if tags.UnForcesNone(cn, rep) == 1 {
+		port.CellsSet(disp, base+display.DpOuter(), display.OtNone())
+	}
+	if usedtext.UtWord(t, rows, el, usedtext.UsListStylePosition(), kwtable.KwtDisplayWord()) == 0 {
+		port.CellsSet(disp, base+display.DpPosition(), display.LpInside())
+	} else {
+		port.CellsSet(disp, base+display.DpPosition(), display.LpOutside())
+	}
+	if usedtext.UtWord(t, rows, el, usedtext.UsContentVisibility(), kwtable.KwtDisplayWord()) == 1 {
+		port.CellsSet(disp, base+display.DpSkips(), 1)
+	}
+	if usedtext.UtWord(t, rows, el, usedtext.UsCaptionSide(), kwtable.KwtDisplayWord()) == 2 {
+		port.CellsSet(disp, base+display.DpCaptionSide(), display.CpBottom())
+	}
+	// A FLOAT OR AN ABSPOS BOX INSIDE INLINE CONTENT IS AN ATOMIC
+	// (P3.13 S3, P3.16): CSS 2.1 §9.7 blockifies both, and the box
+	// tree keeps them OUTER-INLINE where they are -- the placeholder
+	// is the anchor -- so only the inner half goes `flow-root`.
+	if port.CellsAt(disp, base) == display.OtInline() {
+		if port.CellsAt(disp, base+1) == display.ItFlow() {
+			if (usedtext.UtFloats(t, rows, nodes, el) + usedtext.UtOutOfFlow(t, rows, nodes, el)) == 0 {
+				return 0
+			} else {
+				port.CellsSet(disp, base+1, display.ItFlowRoot())
+			}
+		}
+	}
+	return 0
+}
+
+func loDisplayWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, res *port.Cells, resolved int32, n int32, toks *port.Cells, out *port.Cells, disp *port.Cells) int32 {
+	// Every element under `n`, in the hosts' `Elements` order: the
+	// node itself, then a shadow root's or a template's contents, then
+	// the light children. Recursion, as each host's walk was.
+	if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() {
+		loDisplayOne(nodes, attrs, text, t, rows, res, resolved, n, toks, out, disp)
+	}
+	var sh int32 = dom.NodeAt(nodes, n, dom.NfShadow())
+	if sh >= 0 {
+		var c int32 = dom.FirstChild(nodes, sh)
+		for c >= 0 {
+			loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c, toks, out, disp)
+			c = dom.NodeAt(nodes, c, dom.NfNext())
+		}
+	}
+	var c2 int32 = dom.FirstChild(nodes, n)
+	for c2 >= 0 {
+		loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c2, toks, out, disp)
+		c2 = dom.NodeAt(nodes, c2, dom.NfNext())
+	}
+	return 0
+}
+
+func LoDisplay(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, res *port.Cells, resolved int32, root int32, pimgs *port.Cells, toks *port.Cells, out *port.Cells, disp *port.Cells) int32 {
+	// `nome.display`'s arena, `dp-size` cells a node -- every host's
+	// `Display`. Each node starts `block flow`, not replaced, its
+	// marker outside, skipping nothing, its caption on top (the
+	// initial values, so a node the walk never reaches reads them); each
+	// element under `root` gets its `display` parsed by `dp-parse` over
+	// the computed-text table's own bytes, its replaced-element kind,
+	// `list-style-position`, `content-visibility` and `caption-side`;
+	// and each IMAGE NODE the content pass made (`pimgs`, D738) is an
+	// atomic inline, replaced without asking a name.
+	port.CellsDrop(disp, 0)
+	var n int32 = dom.NodeCount(nodes)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(disp, display.OtBlock())
+		port.CellsPush(disp, display.ItFlow())
+		port.CellsPush(disp, 0)
+		port.CellsPush(disp, tags.UnNone())
+		port.CellsPush(disp, display.LpOutside())
+		port.CellsPush(disp, 0)
+		port.CellsPush(disp, display.CpTop())
+		i += 1
+	}
+	loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, root, toks, out, disp)
+	var k int32 = 0
+	for k < port.CellsLen(pimgs) {
+		var base int32 = port.CellsAt(pimgs, k) * display.DpSize()
+		port.CellsSet(disp, base, display.OtInline())
+		port.CellsSet(disp, base+1, display.ItFlowRoot())
+		port.CellsSet(disp, base+display.DpReplaced(), tags.UnEffective(tags.UnReplaced(), tags.CnResource(), tags.RpResource()))
+		k += 1
+	}
+	return 0
 }

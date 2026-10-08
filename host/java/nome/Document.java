@@ -203,63 +203,7 @@ public final class Document {
         return false;
     }
 
-    /**
-     * What the element REPRESENTS, in HTML 15.4's own vocabulary -- the third
-     * argument `tags/un-effective` and `tags/un-forces-none` take.
-     *
-     * 15.4 SAYS EIGHT ELEMENTS *CAN BE* REPLACED, and for four of them whether
-     * one IS depends on what it represents, which is a question about a
-     * RESOURCE. kin holds the rule; this is the host answering the question,
-     * which is what `rp-unsaid` was the placeholder for.
-     */
-    private int represents(int el, int cn) {
-        if (cn == nome.Tags.cnInterface()) {
-            // 15.4.1: `WHEN IT IS EXPOSING A USER INTERFACE`. A `controls`
-            // attribute is what asks for one, and PRESENCE is the test -- the
-            // value of a boolean attribute says nothing.
-            if (hasAttr(el, "controls")) {
-                return nome.Tags.rpResource();
-            }
-            return nome.Tags.rpNothing();
-        }
-        if (cn == nome.Tags.cnText()) {
-            // 15.4.2's five branches, IN ORDER, which is what makes this a
-            // chain and not a table.
-            //
-            // AN `input` IS NEVER THE TEXT BRANCH: the fifth branch is an image
-            // button, and a button that cannot show its image is still a
-            // replaced box. Only an `img` reaches the third.
-            if (images.containsKey(el)) {
-                return nome.Tags.rpResource();
-            }
-            // AND AN UNATTEMPTED FETCH IS NOT A FAILED ONE, which is the whole
-            // of 15.4.2's second branch: `an img element that is a key part of
-            // the content but ... the image is not available` is still a
-            // REPLACED element.
-            if (!resolved) {
-                return nome.Tags.rpUnsaid();
-            }
-            if (tagName(el).equals("img") && !attr(el, "alt").isEmpty()) {
-                // THE THIRD BRANCH: `an img element that represents some text
-                // and the user agent does not expect this to change` is `a
-                // NON-REPLACED phrasing element whose content is the text`.
-                return nome.Tags.rpText();
-            }
-            // THE FOURTH BRANCH, and it is still replaced: `a replaced element
-            // whose natural dimensions are 0`.
-            return nome.Tags.rpNothing();
-        }
-        if (cn == nome.Tags.cnResource()) {
-            // THREE STATES: arrived is its resource, settled-as-nothing renders
-            // the fallback, and no answer yet leaves the element what it was.
-            Boolean got = objects.get(el);
-            if (got == null) {
-                return nome.Tags.rpUnsaid();
-            }
-            return got ? nome.Tags.rpResource() : nome.Tags.rpNothing();
-        }
-        return nome.Tags.rpUnsaid();
-    }
+
 
     public String attr(int el, String name) {
         for (int a = nome.Dom.nodeAt(nodes, el, nome.Dom.nfAttrs()); a >= 0;
@@ -3075,25 +3019,7 @@ public final class Document {
                                        java.nio.charset.StandardCharsets.UTF_8));
     }
 
-    /// An element's intrinsic image size, as `{width, height, 1}` -- and
-    /// `{0, 0, 0}` when the element is not an `<img>`, or its `src` did not
-    /// resolve, or what came back was not an image this build reads.
-    ///
-    /// AND DIVIDED BY ITS DENSITY, which is what a `2x` descriptor MEANS: a
-    /// two-hundred pixel picture offered at `2x` is a hundred CSS pixels across,
-    /// and a caller that sized a box from the header alone would draw every
-    /// high-density image at twice the size the page asked for.
-    /**
-     * Whether `float` takes effect on an element (P3.13 inline floats S3):
-     * `left` or `right`, and not on an out-of-flow box (CSS 2.1 §9.7) or a
-     * flex or grid item (css-flexbox-1 §4, css-grid-1 §5.2) -- the same
-     * three exclusions `layoutFacts` makes for `bm-float`. Asked where no
-     * box model is to hand: the display arena and the paint arena.
-     */
-    boolean floats(int el) {
-        used();
-        return nome.Usedtext.utFloats(utText, utRows, nodes, el) == 1;
-    }
+
 
 
 
@@ -3792,157 +3718,32 @@ public final class Document {
         nome.Dom.nodePut(nodes, node, nome.Dom.nfNext(), space);
     }
 
-    /// The `disp` arena the box tree takes: `dp-size` cells per NODE, holding the
-    /// outer and inner display type, the list-item flag, and which kind of
-    /// unusual element it is.
-    ///
-    /// WHO FILLS `disp` OUTSIDE A GATE, which was the same question `pgen`'s leaf
-    /// asked (D774) and had the same answer: a computed value is TEXT until
-    /// something parses it, and kin cannot hold a collection of stylesheets
-    /// (D208) -- so the display arena is the host's. It had been written three
-    /// times instead: in the driver's boxtree stage, in `bb boxtree`'s harness,
-    /// and in `bb driverboxtree`'s comparison of the two. D777.
-    ///
-    /// ONE ROW PER NODE AND NOT PER ELEMENT, because `generated` makes nodes -- a
-    /// text node for a `::before`'s characters and an ELEMENT node for an image
-    /// (D737) -- and an image node's row is what says it is replaced.
-    ///
-    /// AND `block flow` IS THE DEFAULT ROW rather than `display`'s initial
-    /// `inline`: every element in a document has a computed `display`, so a row
-    /// nobody filled belongs to a node that is NOT an element, and the box tree
-    /// reads such a node as a text box without asking its row.
+    /** {@code nome.display}'s arena: {@code loDisplay} (HK.2), over the resolve
+     * phase's {@code res} table (SPEC 5.6) and the content pass's image nodes. */
     public nome.Port.Cells display(nome.Engine e) {
         if (disp != null) {
             return disp;
         }
-        // THE GENERATED CONTENT FIRST, because it makes the nodes this has to
-        // cover -- and it is resolved on demand, so asking for it here is what
-        // makes a box tree one question and not two.
         generated(e);
-        nome.Port.Cells out = nome.Port.newCells();
-        int count = nome.Port.cellsLen(nodes) / nome.Dom.nodeStride();
-        for (int i = 0; i < count; i++) {
-            nome.Port.cellsPush(out, nome.Display.otBlock());
-            nome.Port.cellsPush(out, nome.Display.itFlow());
-            nome.Port.cellsPush(out, 0);
-            nome.Port.cellsPush(out, nome.Tags.unNone());
-            // AND `list-style-position`, whose INITIAL VALUE is `outside` -- so
-            // a node the walk below never reaches reads the right answer.
-            nome.Port.cellsPush(out, nome.Display.lpOutside());
-            // AND `dp-skips`, 0: `content-visibility`'s initial skips nothing.
-            nome.Port.cellsPush(out, 0);
-            // AND `dp-caption-side`, `top`, the initial value (D875).
-            nome.Port.cellsPush(out, nome.Display.cpTop());
+        used();
+        nome.Port.Cells res = nome.Port.newCells();
+        for (int el = 0; el < nome.Dom.nodeCount(nodes); el++) {
+            int v = images.containsKey(el) ? 1 : 0;
+            Boolean got = objects.get(el);
+            if (got != null) {
+                v += got ? 2 : 4;
+            }
+            nome.Port.cellsPush(res, v);
         }
-        nome.Port.Cells parsed = nome.Port.newCells();
-        for (int el : elements()) {
-            String v = value(el, "display");
-            if (v.isEmpty()) {
-                continue;
-            }
-            byte[] vb = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            nome.Port.Cells toks = nome.Port.newCells();
-            nome.Csstokens.cssTokenize(toks, vb);
-            if (nome.Display.dpParse(parsed, vb, toks, 0,
-                    nome.Port.cellsLen(toks)) != 1) {
-                continue;
-            }
-            for (int f = 0; f < nome.Display.dpSize(); f++) {
-                nome.Port.cellsSet(out, el * nome.Display.dpSize() + f,
-                                   nome.Port.cellsAt(parsed, f));
-            }
-            // WHICH KIND OF UNUSUAL ELEMENT, which is the host's to say because
-            // it is about the ELEMENT and `dp-parse` is handed a token range.
-            //
-            // AND THE NAME IS NOT THE WHOLE ANSWER (D745): HTML §15.4 says eight
-            // elements CAN BE replaced and four of them only when they represent
-            // their resource. THIS SAYS `rp-unsaid` AND DOES NOT ASK THE RESOLVE
-            // PHASE, which is a bound rather than an oversight: that phase
-            // answers for an `<img>` and nothing else, so asking it would settle
-            // one of the four and leave `<object>`, `<embed>` and `<iframe>`
-            // where they are -- and it would make a box tree depend on whether a
-            // fetch succeeded.
-            byte[] nb = tagName(el).getBytes(
-                java.nio.charset.StandardCharsets.UTF_8);
-            nome.Port.Cells nt = nome.Port.newCells();
-            for (byte c : nb) {
-                nome.Port.cellsPush(nt, c & 0xff);
-            }
-            int cn = nome.Tags.unusualCond(nt, 0, nb.length);
-            int rep = represents(el, cn);
-            nome.Port.cellsSet(out,
-                el * nome.Display.dpSize() + nome.Display.dpReplaced(),
-                nome.Tags.unEffective(
-                    nome.Tags.unusualOf(nt, 0, nb.length), cn, rep));
-            // 15.4.1'S ONE PROSE OVERRIDE, which no stylesheet can express:
-            // `the user agent is expected to force its display property to
-            // compute to none, IRRESPECTIVE OF CSS RULES`. So it is written
-            // AFTER the cascade's answer was copied in, because overriding it
-            // is the whole point -- and it is the only place this arena
-            // contradicts a computed value.
-            if (nome.Tags.unForcesNone(cn, rep) == 1) {
-                nome.Port.cellsSet(out,
-                    el * nome.Display.dpSize() + nome.Display.dpOuter(),
-                    nome.Display.otNone());
-            }
-            // WHERE THIS ELEMENT'S MARKER SITS -- css-lists-3 3.5, a question
-            // about `list-style-position`, and NOTHING READ IT UNTIL NOW. HTML's
-            // quirks-mode sheet says `li { list-style-position: inside }` and
-            // that sheet has worked since D519, so a quirks-mode list item has
-            // computed `inside` all along and got an outside marker anyway.
-            int lp = nome.Display.lpOutside();
-            if (value(el, "list-style-position").trim().equals("inside")) {
-                lp = nome.Display.lpInside();
-            }
-            nome.Port.cellsSet(out,
-                el * nome.Display.dpSize() + nome.Display.dpPosition(), lp);
-            // AND WHETHER IT SKIPS ITS CONTENTS (D858): `content-visibility:
-            // hidden`. `auto` does not (SPEC §2.2).
-            if (value(el, "content-visibility").trim().equals("hidden")) {
-                nome.Port.cellsSet(out,
-                    el * nome.Display.dpSize() + nome.Display.dpSkips(), 1);
-            }
-            // AND WHICH END OF ITS TABLE A CAPTION GOES AT (D875).
-            if (value(el, "caption-side").trim().equals("bottom")) {
-                nome.Port.cellsSet(out, el * nome.Display.dpSize()
-                    + nome.Display.dpCaptionSide(), nome.Display.cpBottom());
-            }
-            // AND A FLOAT INSIDE INLINE CONTENT IS AN ATOMIC (P3.13 inline
-            // floats S3): CSS 2.1 §9.7 blockifies a float, and the box tree
-            // keeps it OUTER-INLINE where it is -- its placeholder in the
-            // text is its anchor, and §9.2.1's all-block-or-all-inline
-            // invariant is kept -- so only the INNER half is blockified,
-            // `flow` to `flow-root`, the inline-block shape `paAtomicBox`
-            // already treats as one box.
-            if (nome.Port.cellsAt(out, el * nome.Display.dpSize()) == nome.Display.otInline()
-                    && nome.Port.cellsAt(out, el * nome.Display.dpSize() + 1) == nome.Display.itFlow()
-                    && floats(el)) {
-                nome.Port.cellsSet(out, el * nome.Display.dpSize() + 1,
-                    nome.Display.itFlowRoot());
-            }
-        }
-        // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
-        // D738's law: `inline flow-root` makes one U+FFFC in the paragraph and no
-        // descent into it, where a text row would put no object in the run at
-        // all.
+        nome.Port.Cells pimgs = nome.Port.newCells();
         for (int node : pimg) {
-            nome.Port.cellsSet(out, node * nome.Display.dpSize(),
-                               nome.Display.otInline());
-            nome.Port.cellsSet(out, node * nome.Display.dpSize() + 1,
-                               nome.Display.itFlowRoot());
-            // AND IT IS REPLACED WITHOUT ASKING A NAME, which is the one place
-            // this arena does not go through `unusual-of`: the node is not in the
-            // document and its name is a label this pass chose, so the answer is
-            // `un-replaced` directly -- and the condition is `cn-resource` with
-            // the resource RESOLVED, which it is, because an image that did not
-            // resolve never became a node.
-            nome.Port.cellsSet(out,
-                node * nome.Display.dpSize() + nome.Display.dpReplaced(),
-                nome.Tags.unEffective(nome.Tags.unReplaced(),
-                    nome.Tags.cnResource(), nome.Tags.rpResource()));
+            nome.Port.cellsPush(pimgs, node);
         }
+        nome.Port.Cells out = nome.Port.newCells();
+        nome.Layoutfill.loDisplay(nodes, attrs, text, utText, utRows, res, resolved ? 1 : 0,
+            root, pimgs, nome.Port.newCells(), nome.Port.newCells(), out);
         disp = out;
-        return out;
+        return disp;
     }
 
     /// `imageIn` by property ROW rather than by name, which is what the

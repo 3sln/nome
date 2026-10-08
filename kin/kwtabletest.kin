@@ -28,7 +28,8 @@
                                   kwt-flex-wrap kwt-align-content
                                   kwt-column-fill kwt-layout-word
                                   kwt-justify kwt-grid-flow kwt-box-sizing
-                                  kwt-overflow kwt-clear]]
+                                  kwt-overflow kwt-clear kwt-display-word
+                                  kwt-replaced-attr]]
             [kin.lang :refer [defn return let set while if do comment + <]]))
 
 (deftest test-each-table-is-the-one-its-name-says
@@ -141,7 +142,11 @@
   (assert-eq (kw-index (text-blob "clip") 0 4 (kwt-overflow)) 1
              "overflow ends at clip")
   (assert-eq (kw-index (text-blob "both") 0 4 (kwt-clear)) 4
-             "clear ends at both"))
+             "clear ends at both")
+  (assert-eq (kw-index (text-blob "bottom") 0 6 (kwt-display-word)) 2
+             "display-word ends at bottom")
+  (assert-eq (kw-index (text-blob "img") 0 3 (kwt-replaced-attr)) 2
+             "replaced-attr ends at img"))
 
 (deftest test-the-layout-says-its-own-counts
   (assert-eq (kw-count (kwt-text-align)) 6 "text-align has six words")

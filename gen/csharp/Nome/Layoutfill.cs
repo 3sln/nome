@@ -735,4 +735,188 @@ public static class Layoutfill {
         }
         return n;
     }
+    internal static int LoAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int w) {
+        // The first attribute of `el` named `kwt-replaced-attr`'s word
+        // `w`, compared exactly, or -1.
+        int a = Dom.NodeAt(nodes, el, Dom.NfAttrs());
+        while (a >= 0) {
+            int at = Dom.AttrAt(attrs, a, Dom.AfName());
+            if (Kwtable.KwIndexCells(text, at, at + Dom.AttrAt(attrs, a, Dom.AfNameSpan()), Kwtable.KwtReplacedAttr(), 0) == w) {
+                return a;
+            }
+            a = Dom.AttrAt(attrs, a, Dom.AfNext());
+        }
+        return -1;
+    }
+    public static int LoRepresents(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells res, int resolved, int el, int cn) {
+        // What an element whose replacing CONDITION is `cn` represents
+        // (HTML §15.4) -- every host's `represents`. An INTERFACE element
+        // (§15.4.1) represents its resource when it has a `controls`
+        // attribute, presence being the test. A TEXT-or-image element
+        // (§15.4.2's five branches, in order): its resource when the
+        // resolve phase gave it an image; NO ANSWER while the phase has not
+        // run, since an unattempted fetch is not a failed one; text for an
+        // `img` with a non-empty `alt`; otherwise nothing, still replaced.
+        // A RESOURCE element (`<object>`): arrived, settled as nothing, or
+        // no answer yet. Anything else says nothing.
+        int r = 0;
+        if (el >= 0) {
+            if (el < nome.Port.CellsLen(res)) {
+                r = nome.Port.CellsAt(res, el);
+            }
+        }
+        if (cn == Tags.CnInterface()) {
+            if (LoAttr(nodes, attrs, text, el, 0) >= 0) {
+                return Tags.RpResource();
+            } else {
+                return Tags.RpNothing();
+            }
+        }
+        if (cn == Tags.CnText()) {
+            if ((r % 2) == 1) {
+                return Tags.RpResource();
+            }
+            if (resolved == 0) {
+                return Tags.RpUnsaid();
+            }
+            int at = Dom.NodeAt(nodes, el, Dom.NfStart());
+            int alt = LoAttr(nodes, attrs, text, el, 1);
+            if (Kwtable.KwIndexCells(text, at, at + Dom.NodeAt(nodes, el, Dom.NfSpan()), Kwtable.KwtReplacedAttr(), 0) == 2) {
+                if (alt >= 0) {
+                    if (Dom.AttrAt(attrs, alt, Dom.AfValueSpan()) > 0) {
+                        return Tags.RpText();
+                    }
+                }
+            }
+            return Tags.RpNothing();
+        }
+        if (cn == Tags.CnResource()) {
+            int obj = r / 2;
+            if (obj == 1) {
+                return Tags.RpResource();
+            }
+            if (obj == 2) {
+                return Tags.RpNothing();
+            }
+            return Tags.RpUnsaid();
+        }
+        return Tags.RpUnsaid();
+    }
+    internal static int LoDisplayOne(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells res, int resolved, int el, nome.Port.Cells toks, nome.Port.Cells @out, nome.Port.Cells disp) {
+        // One element's display row; see `lo-display`.
+        int i = Usedtext.UtAt(rows, el, Usedtext.UsDisplay());
+        if (i < 0) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(rows, i + 1) == 0) {
+            return 0;
+        }
+        nome.Port.CellsDrop(toks, 0);
+        Csstokens.CssTokenizeRange(toks, t, nome.Port.CellsAt(rows, i), nome.Port.CellsAt(rows, i) + nome.Port.CellsAt(rows, i + 1));
+        nome.Port.CellsDrop(@out, 0);
+        int ntc = nome.Port.CellsLen(toks);
+        if (Display.DpParse(@out, t, toks, 0, ntc) != 1) {
+            return 0;
+        }
+        int @base = el * Display.DpSize();
+        int at = Dom.NodeAt(nodes, el, Dom.NfStart());
+        int span = Dom.NodeAt(nodes, el, Dom.NfSpan());
+        int un = Tags.UnusualOf(text, at, span);
+        int cn = Tags.UnusualCond(text, at, span);
+        int rep = LoRepresents(nodes, attrs, text, res, resolved, el, cn);
+        int f = 0;
+        while (f < Display.DpSize()) {
+            nome.Port.CellsSet(disp, @base + f, nome.Port.CellsAt(@out, f));
+            f += 1;
+        }
+        // WHICH KIND OF UNUSUAL ELEMENT, and whether it represents what
+        // makes it one (D745); 15.4.1's one prose override, `display`
+        // computing to `none` irrespective of CSS rules, written after
+        // the cascade's answer because overriding it is the point.
+        nome.Port.CellsSet(disp, @base + Display.DpReplaced(), Tags.UnEffective(un, cn, rep));
+        if (Tags.UnForcesNone(cn, rep) == 1) {
+            nome.Port.CellsSet(disp, @base + Display.DpOuter(), Display.OtNone());
+        }
+        if (Usedtext.UtWord(t, rows, el, Usedtext.UsListStylePosition(), Kwtable.KwtDisplayWord()) == 0) {
+            nome.Port.CellsSet(disp, @base + Display.DpPosition(), Display.LpInside());
+        } else {
+            nome.Port.CellsSet(disp, @base + Display.DpPosition(), Display.LpOutside());
+        }
+        if (Usedtext.UtWord(t, rows, el, Usedtext.UsContentVisibility(), Kwtable.KwtDisplayWord()) == 1) {
+            nome.Port.CellsSet(disp, @base + Display.DpSkips(), 1);
+        }
+        if (Usedtext.UtWord(t, rows, el, Usedtext.UsCaptionSide(), Kwtable.KwtDisplayWord()) == 2) {
+            nome.Port.CellsSet(disp, @base + Display.DpCaptionSide(), Display.CpBottom());
+        }
+        // A FLOAT OR AN ABSPOS BOX INSIDE INLINE CONTENT IS AN ATOMIC
+        // (P3.13 S3, P3.16): CSS 2.1 §9.7 blockifies both, and the box
+        // tree keeps them OUTER-INLINE where they are -- the placeholder
+        // is the anchor -- so only the inner half goes `flow-root`.
+        if (nome.Port.CellsAt(disp, @base) == Display.OtInline()) {
+            if (nome.Port.CellsAt(disp, @base + 1) == Display.ItFlow()) {
+                if ((Usedtext.UtFloats(t, rows, nodes, el) + Usedtext.UtOutOfFlow(t, rows, nodes, el)) == 0) {
+                    return 0;
+                } else {
+                    nome.Port.CellsSet(disp, @base + 1, Display.ItFlowRoot());
+                }
+            }
+        }
+        return 0;
+    }
+    internal static int LoDisplayWalk(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells res, int resolved, int n, nome.Port.Cells toks, nome.Port.Cells @out, nome.Port.Cells disp) {
+        // Every element under `n`, in the hosts' `Elements` order: the
+        // node itself, then a shadow root's or a template's contents, then
+        // the light children. Recursion, as each host's walk was.
+        if (Dom.NodeAt(nodes, n, Dom.NfKind()) == Dom.NkElement()) {
+            LoDisplayOne(nodes, attrs, text, t, rows, res, resolved, n, toks, @out, disp);
+        }
+        int sh = Dom.NodeAt(nodes, n, Dom.NfShadow());
+        if (sh >= 0) {
+            int c = Dom.FirstChild(nodes, sh);
+            while (c >= 0) {
+                LoDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c, toks, @out, disp);
+                c = Dom.NodeAt(nodes, c, Dom.NfNext());
+            }
+        }
+        int c2 = Dom.FirstChild(nodes, n);
+        while (c2 >= 0) {
+            LoDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c2, toks, @out, disp);
+            c2 = Dom.NodeAt(nodes, c2, Dom.NfNext());
+        }
+        return 0;
+    }
+    public static int LoDisplay(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells res, int resolved, int root, nome.Port.Cells pimgs, nome.Port.Cells toks, nome.Port.Cells @out, nome.Port.Cells disp) {
+        // `nome.display`'s arena, `dp-size` cells a node -- every host's
+        // `Display`. Each node starts `block flow`, not replaced, its
+        // marker outside, skipping nothing, its caption on top (the
+        // initial values, so a node the walk never reaches reads them); each
+        // element under `root` gets its `display` parsed by `dp-parse` over
+        // the computed-text table's own bytes, its replaced-element kind,
+        // `list-style-position`, `content-visibility` and `caption-side`;
+        // and each IMAGE NODE the content pass made (`pimgs`, D738) is an
+        // atomic inline, replaced without asking a name.
+        nome.Port.CellsDrop(disp, 0);
+        int n = Dom.NodeCount(nodes);
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(disp, Display.OtBlock());
+            nome.Port.CellsPush(disp, Display.ItFlow());
+            nome.Port.CellsPush(disp, 0);
+            nome.Port.CellsPush(disp, Tags.UnNone());
+            nome.Port.CellsPush(disp, Display.LpOutside());
+            nome.Port.CellsPush(disp, 0);
+            nome.Port.CellsPush(disp, Display.CpTop());
+            i += 1;
+        }
+        LoDisplayWalk(nodes, attrs, text, t, rows, res, resolved, root, toks, @out, disp);
+        int k = 0;
+        while (k < nome.Port.CellsLen(pimgs)) {
+            int @base = nome.Port.CellsAt(pimgs, k) * Display.DpSize();
+            nome.Port.CellsSet(disp, @base, Display.OtInline());
+            nome.Port.CellsSet(disp, @base + 1, Display.ItFlowRoot());
+            nome.Port.CellsSet(disp, @base + Display.DpReplaced(), Tags.UnEffective(Tags.UnReplaced(), Tags.CnResource(), Tags.RpResource()));
+            k += 1;
+        }
+        return 0;
+    }
 }

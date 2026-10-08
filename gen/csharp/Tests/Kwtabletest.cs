@@ -63,6 +63,8 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("border-box"), 0, 10, Kwtable.KwtBoxSizing()), 0, "box-sizing starts at border-box");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("clip"), 0, 4, Kwtable.KwtOverflow()), 1, "overflow ends at clip");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("both"), 0, 4, Kwtable.KwtClear()), 4, "clear ends at both");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("bottom"), 0, 6, Kwtable.KwtDisplayWord()), 2, "display-word ends at bottom");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("img"), 0, 3, Kwtable.KwtReplacedAttr()), 2, "replaced-attr ends at img");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

@@ -1487,3 +1487,12 @@ pub fn prop_overflow_y() -> i32 {
 pub fn prop_clear() -> i32 {
     return 114;
 }
+pub fn prop_list_style_position() -> i32 {
+    return 269;
+}
+pub fn prop_content_visibility() -> i32 {
+    return 142;
+}
+pub fn prop_caption_side() -> i32 {
+    return 109;
+}

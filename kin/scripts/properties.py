@@ -1552,7 +1552,8 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               "grid-column-start", "grid-column-end", "grid-row-start",
               "grid-row-end", "justify-self", "justify-items",
               "grid-auto-flow", "box-sizing", "overflow-x", "overflow-y",
-              "clear"]
+              "clear", "list-style-position", "content-visibility",
+              "caption-side"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

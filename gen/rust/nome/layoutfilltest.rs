@@ -13,6 +13,7 @@ use crate::nome::multicol::*;
 use crate::nome::pagecol::*;
 use crate::nome::positioned::*;
 use crate::nome::sizing::*;
+use crate::nome::tags::*;
 use crate::nome::usedtext::*;
 use crate::nome::wm::*;
 
@@ -277,4 +278,94 @@ fn test_layout_facts() {
     crate::port::assert_eq(bm_at(model, 2, bm_float()), 0, "and does not float");
     crate::port::assert_eq(af_at(facts, 3, af_flow()), 1, "the anonymous box is in flow");
     crate::port::assert_eq(bm_at(model, 3, bm_block_size()), sz_auto(), "and auto-sized");
+}
+pub(crate) fn dnode(mut nodes: &mut crate::port::Cells, kind: i32, start: i32, span: i32, parent: i32, first: i32, last: i32, next: i32, prev: i32, attrs: i32) -> i32 {
+    crate::port::cells_push(nodes, kind);
+    crate::port::cells_push(nodes, start);
+    crate::port::cells_push(nodes, span);
+    crate::port::cells_push(nodes, parent);
+    crate::port::cells_push(nodes, first);
+    crate::port::cells_push(nodes, last);
+    crate::port::cells_push(nodes, next);
+    crate::port::cells_push(nodes, prev);
+    crate::port::cells_push(nodes, attrs);
+    crate::port::cells_push(nodes, attrs);
+    crate::port::cells_push(nodes, 0);
+    crate::port::cells_push(nodes, -1);
+    crate::port::cells_push(nodes, -1);
+    return 0;
+}
+pub(crate) fn dtext(mut text: &mut crate::port::Cells) -> i32 {
+    // htmlimgspanlialtx, as code points.
+    crate::port::cells_push(text, 104);
+    crate::port::cells_push(text, 116);
+    crate::port::cells_push(text, 109);
+    crate::port::cells_push(text, 108);
+    crate::port::cells_push(text, 105);
+    crate::port::cells_push(text, 109);
+    crate::port::cells_push(text, 103);
+    crate::port::cells_push(text, 115);
+    crate::port::cells_push(text, 112);
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 110);
+    crate::port::cells_push(text, 108);
+    crate::port::cells_push(text, 105);
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 108);
+    crate::port::cells_push(text, 116);
+    crate::port::cells_push(text, 120);
+    return 0;
+}
+#[test]
+fn test_display() {
+    let txt: &[u8] = &crate::port::text_blob("inlineabsoluteinsidehiddenbottomlist-itemblock")[..];
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let attrs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let res: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pimgs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    dnode(nodes, nk_element(), 0, 4, -1, 1, 3, -1, -1, -1);
+    dnode(nodes, nk_element(), 4, 3, 0, -1, -1, 2, -1, 0);
+    dnode(nodes, nk_element(), 7, 4, 0, -1, -1, 3, 1, -1);
+    dnode(nodes, nk_element(), 11, 2, 0, -1, -1, -1, 2, -1);
+    dnode(nodes, nk_text(), 0, 0, -1, -1, -1, -1, -1, -1);
+    crate::port::cells_push(attrs, 13);
+    crate::port::cells_push(attrs, 3);
+    crate::port::cells_push(attrs, 16);
+    crate::port::cells_push(attrs, 1);
+    crate::port::cells_push(attrs, -1);
+    crate::port::cells_push(attrs, 0);
+    dtext(text);
+    blank(rows, 5);
+    put(rows, 0, us_display(), 41, 5);
+    put(rows, 1, us_display(), 0, 6);
+    put(rows, 2, us_display(), 0, 6);
+    put(rows, 2, us_position(), 6, 8);
+    put(rows, 3, us_display(), 32, 9);
+    put(rows, 3, us_list_style_position(), 14, 6);
+    put(rows, 3, us_content_visibility(), 20, 6);
+    put(rows, 3, us_caption_side(), 26, 6);
+    crate::port::cells_push(res, 0);
+    crate::port::cells_push(res, 0);
+    crate::port::cells_push(res, 0);
+    crate::port::cells_push(res, 0);
+    crate::port::cells_push(res, 0);
+    crate::port::cells_push(pimgs, 4);
+    crate::port::assert_eq(lo_represents(nodes, attrs, text, res, 1, 1, cn_text()), rp_text(), "an img with alt text, its fetch settled, represents text");
+    crate::port::assert_eq(lo_represents(nodes, attrs, text, res, 0, 1, cn_text()), rp_unsaid(), "before the resolve phase it says nothing");
+    crate::port::cells_set(res, 1, 1);
+    crate::port::assert_eq(lo_represents(nodes, attrs, text, res, 1, 1, cn_text()), rp_resource(), "and with its image, its resource");
+    lo_display(nodes, attrs, text, txt, rows, res, 1, 0, pimgs, toks, out, disp);
+    crate::port::assert_eq(crate::port::cells_at(disp, 0), ot_block(), "html is a block");
+    crate::port::assert_eq(crate::port::cells_at(disp, 1 * dp_size()), ot_inline(), "img is inline");
+    crate::port::assert_eq(crate::port::cells_at(disp, (2 * dp_size()) + 1), it_flow_root(), "an absolute span is blockified inside");
+    crate::port::assert_eq(crate::port::cells_at(disp, (3 * dp_size()) + dp_position()), lp_inside(), "the li's marker is inside");
+    crate::port::assert_eq(crate::port::cells_at(disp, (3 * dp_size()) + dp_skips()), 1, "and it skips its contents");
+    crate::port::assert_eq(crate::port::cells_at(disp, (3 * dp_size()) + dp_caption_side()), cp_bottom(), "with its caption at the bottom");
+    crate::port::assert_eq(crate::port::cells_at(disp, 4 * dp_size()), ot_inline(), "the content pass's image node is an atomic inline");
+    crate::port::assert_eq(crate::port::cells_at(disp, (4 * dp_size()) + 1), it_flow_root(), "with a flow-root inside");
 }

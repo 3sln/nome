@@ -326,8 +326,17 @@ public final class Usedtext {
     public static int usClear() {
         return 106;
     }
-    public static int utSlotCount() {
+    public static int usListStylePosition() {
         return 107;
+    }
+    public static int usContentVisibility() {
+        return 108;
+    }
+    public static int usCaptionSide() {
+        return 109;
+    }
+    public static int utSlotCount() {
+        return 110;
     }
     public static int utStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -654,7 +663,16 @@ public final class Usedtext {
         if (slot == usOverflowY()) {
             return Props.propOverflowY();
         }
-        return Props.propClear();
+        if (slot == usClear()) {
+            return Props.propClear();
+        }
+        if (slot == usListStylePosition()) {
+            return Props.propListStylePosition();
+        }
+        if (slot == usContentVisibility()) {
+            return Props.propContentVisibility();
+        }
+        return Props.propCaptionSide();
     }
     public static int utAt(nome.Port.Cells rows, int el, int slot) {
         // Where node `el`'s answer for `slot` starts in the rows, or -1

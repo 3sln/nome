@@ -72,7 +72,9 @@
          [grid-flow "row" "column" "dense"]
          [box-sizing "border-box" "content-box"]
          [overflow "visible" "clip"]
-         [clear "left" "right" "inline-start" "inline-end" "both"]]
+         [clear "left" "right" "inline-start" "inline-end" "both"]
+         [display-word "inside" "hidden" "bottom"]
+         [replaced-attr "controls" "alt" "img"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -147,6 +149,13 @@
 (defn ^:pub ^I32 kwt-box-sizing [] (return 34))
 (defn ^:pub ^I32 kwt-overflow [] (return 35))
 (defn ^:pub ^I32 kwt-clear [] (return 36))
+;; THE DISPLAY ARENA'S WORDS (HK.2's `lo-display`): `list-style-position:
+;; inside`, `content-visibility: hidden` and `caption-side: bottom`, one table
+;; and a word each; and the two attribute names and the tag name HTML §15.4's
+;; replaced-element chain asks about, compared EXACTLY over the document's own
+;; text (the parser has lowercased an HTML name already).
+(defn ^:pub ^I32 kwt-display-word [] (return 37))
+(defn ^:pub ^I32 kwt-replaced-attr [] (return 38))
 
 (defn ^:pub ^I32 kw-count [^I32 table]
   (comment "How many words a table has.")

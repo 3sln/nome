@@ -1144,3 +1144,6 @@
 (defn ^:pub ^I32 prop-overflow-x [] (return 336))
 (defn ^:pub ^I32 prop-overflow-y [] (return 337))
 (defn ^:pub ^I32 prop-clear [] (return 114))
+(defn ^:pub ^I32 prop-list-style-position [] (return 269))
+(defn ^:pub ^I32 prop-content-visibility [] (return 142))
+(defn ^:pub ^I32 prop-caption-side [] (return 109))

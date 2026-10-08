@@ -735,4 +735,188 @@ public final class Layoutfill {
         }
         return n;
     }
+    public static int loAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int w) {
+        // The first attribute of `el` named `kwt-replaced-attr`'s word
+        // `w`, compared exactly, or -1.
+        int a = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+        while (a >= 0) {
+            int at = Dom.attrAt(attrs, a, Dom.afName());
+            if (Kwtable.kwIndexCells(text, at, at + Dom.attrAt(attrs, a, Dom.afNameSpan()), Kwtable.kwtReplacedAttr(), 0) == w) {
+                return a;
+            }
+            a = Dom.attrAt(attrs, a, Dom.afNext());
+        }
+        return -1;
+    }
+    public static int loRepresents(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells res, int resolved, int el, int cn) {
+        // What an element whose replacing CONDITION is `cn` represents
+        // (HTML §15.4) -- every host's `represents`. An INTERFACE element
+        // (§15.4.1) represents its resource when it has a `controls`
+        // attribute, presence being the test. A TEXT-or-image element
+        // (§15.4.2's five branches, in order): its resource when the
+        // resolve phase gave it an image; NO ANSWER while the phase has not
+        // run, since an unattempted fetch is not a failed one; text for an
+        // `img` with a non-empty `alt`; otherwise nothing, still replaced.
+        // A RESOURCE element (`<object>`): arrived, settled as nothing, or
+        // no answer yet. Anything else says nothing.
+        int r = 0;
+        if (el >= 0) {
+            if (el < nome.Port.cellsLen(res)) {
+                r = nome.Port.cellsAt(res, el);
+            }
+        }
+        if (cn == Tags.cnInterface()) {
+            if (loAttr(nodes, attrs, text, el, 0) >= 0) {
+                return Tags.rpResource();
+            } else {
+                return Tags.rpNothing();
+            }
+        }
+        if (cn == Tags.cnText()) {
+            if ((r % 2) == 1) {
+                return Tags.rpResource();
+            }
+            if (resolved == 0) {
+                return Tags.rpUnsaid();
+            }
+            int at = Dom.nodeAt(nodes, el, Dom.nfStart());
+            int alt = loAttr(nodes, attrs, text, el, 1);
+            if (Kwtable.kwIndexCells(text, at, at + Dom.nodeAt(nodes, el, Dom.nfSpan()), Kwtable.kwtReplacedAttr(), 0) == 2) {
+                if (alt >= 0) {
+                    if (Dom.attrAt(attrs, alt, Dom.afValueSpan()) > 0) {
+                        return Tags.rpText();
+                    }
+                }
+            }
+            return Tags.rpNothing();
+        }
+        if (cn == Tags.cnResource()) {
+            int obj = r / 2;
+            if (obj == 1) {
+                return Tags.rpResource();
+            }
+            if (obj == 2) {
+                return Tags.rpNothing();
+            }
+            return Tags.rpUnsaid();
+        }
+        return Tags.rpUnsaid();
+    }
+    public static int loDisplayOne(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells res, int resolved, int el, nome.Port.Cells toks, nome.Port.Cells out, nome.Port.Cells disp) {
+        // One element's display row; see `lo-display`.
+        int i = Usedtext.utAt(rows, el, Usedtext.usDisplay());
+        if (i < 0) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(rows, i + 1) == 0) {
+            return 0;
+        }
+        nome.Port.cellsDrop(toks, 0);
+        Csstokens.cssTokenizeRange(toks, t, nome.Port.cellsAt(rows, i), nome.Port.cellsAt(rows, i) + nome.Port.cellsAt(rows, i + 1));
+        nome.Port.cellsDrop(out, 0);
+        int ntc = nome.Port.cellsLen(toks);
+        if (Display.dpParse(out, t, toks, 0, ntc) != 1) {
+            return 0;
+        }
+        int base = el * Display.dpSize();
+        int at = Dom.nodeAt(nodes, el, Dom.nfStart());
+        int span = Dom.nodeAt(nodes, el, Dom.nfSpan());
+        int un = Tags.unusualOf(text, at, span);
+        int cn = Tags.unusualCond(text, at, span);
+        int rep = loRepresents(nodes, attrs, text, res, resolved, el, cn);
+        int f = 0;
+        while (f < Display.dpSize()) {
+            nome.Port.cellsSet(disp, base + f, nome.Port.cellsAt(out, f));
+            f += 1;
+        }
+        // WHICH KIND OF UNUSUAL ELEMENT, and whether it represents what
+        // makes it one (D745); 15.4.1's one prose override, `display`
+        // computing to `none` irrespective of CSS rules, written after
+        // the cascade's answer because overriding it is the point.
+        nome.Port.cellsSet(disp, base + Display.dpReplaced(), Tags.unEffective(un, cn, rep));
+        if (Tags.unForcesNone(cn, rep) == 1) {
+            nome.Port.cellsSet(disp, base + Display.dpOuter(), Display.otNone());
+        }
+        if (Usedtext.utWord(t, rows, el, Usedtext.usListStylePosition(), Kwtable.kwtDisplayWord()) == 0) {
+            nome.Port.cellsSet(disp, base + Display.dpPosition(), Display.lpInside());
+        } else {
+            nome.Port.cellsSet(disp, base + Display.dpPosition(), Display.lpOutside());
+        }
+        if (Usedtext.utWord(t, rows, el, Usedtext.usContentVisibility(), Kwtable.kwtDisplayWord()) == 1) {
+            nome.Port.cellsSet(disp, base + Display.dpSkips(), 1);
+        }
+        if (Usedtext.utWord(t, rows, el, Usedtext.usCaptionSide(), Kwtable.kwtDisplayWord()) == 2) {
+            nome.Port.cellsSet(disp, base + Display.dpCaptionSide(), Display.cpBottom());
+        }
+        // A FLOAT OR AN ABSPOS BOX INSIDE INLINE CONTENT IS AN ATOMIC
+        // (P3.13 S3, P3.16): CSS 2.1 §9.7 blockifies both, and the box
+        // tree keeps them OUTER-INLINE where they are -- the placeholder
+        // is the anchor -- so only the inner half goes `flow-root`.
+        if (nome.Port.cellsAt(disp, base) == Display.otInline()) {
+            if (nome.Port.cellsAt(disp, base + 1) == Display.itFlow()) {
+                if ((Usedtext.utFloats(t, rows, nodes, el) + Usedtext.utOutOfFlow(t, rows, nodes, el)) == 0) {
+                    return 0;
+                } else {
+                    nome.Port.cellsSet(disp, base + 1, Display.itFlowRoot());
+                }
+            }
+        }
+        return 0;
+    }
+    public static int loDisplayWalk(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells res, int resolved, int n, nome.Port.Cells toks, nome.Port.Cells out, nome.Port.Cells disp) {
+        // Every element under `n`, in the hosts' `Elements` order: the
+        // node itself, then a shadow root's or a template's contents, then
+        // the light children. Recursion, as each host's walk was.
+        if (Dom.nodeAt(nodes, n, Dom.nfKind()) == Dom.nkElement()) {
+            loDisplayOne(nodes, attrs, text, t, rows, res, resolved, n, toks, out, disp);
+        }
+        int sh = Dom.nodeAt(nodes, n, Dom.nfShadow());
+        if (sh >= 0) {
+            int c = Dom.firstChild(nodes, sh);
+            while (c >= 0) {
+                loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c, toks, out, disp);
+                c = Dom.nodeAt(nodes, c, Dom.nfNext());
+            }
+        }
+        int c2 = Dom.firstChild(nodes, n);
+        while (c2 >= 0) {
+            loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, c2, toks, out, disp);
+            c2 = Dom.nodeAt(nodes, c2, Dom.nfNext());
+        }
+        return 0;
+    }
+    public static int loDisplay(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells res, int resolved, int root, nome.Port.Cells pimgs, nome.Port.Cells toks, nome.Port.Cells out, nome.Port.Cells disp) {
+        // `nome.display`'s arena, `dp-size` cells a node -- every host's
+        // `Display`. Each node starts `block flow`, not replaced, its
+        // marker outside, skipping nothing, its caption on top (the
+        // initial values, so a node the walk never reaches reads them); each
+        // element under `root` gets its `display` parsed by `dp-parse` over
+        // the computed-text table's own bytes, its replaced-element kind,
+        // `list-style-position`, `content-visibility` and `caption-side`;
+        // and each IMAGE NODE the content pass made (`pimgs`, D738) is an
+        // atomic inline, replaced without asking a name.
+        nome.Port.cellsDrop(disp, 0);
+        int n = Dom.nodeCount(nodes);
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(disp, Display.otBlock());
+            nome.Port.cellsPush(disp, Display.itFlow());
+            nome.Port.cellsPush(disp, 0);
+            nome.Port.cellsPush(disp, Tags.unNone());
+            nome.Port.cellsPush(disp, Display.lpOutside());
+            nome.Port.cellsPush(disp, 0);
+            nome.Port.cellsPush(disp, Display.cpTop());
+            i += 1;
+        }
+        loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, root, toks, out, disp);
+        int k = 0;
+        while (k < nome.Port.cellsLen(pimgs)) {
+            int base = nome.Port.cellsAt(pimgs, k) * Display.dpSize();
+            nome.Port.cellsSet(disp, base, Display.otInline());
+            nome.Port.cellsSet(disp, base + 1, Display.itFlowRoot());
+            nome.Port.cellsSet(disp, base + Display.dpReplaced(), Tags.unEffective(Tags.unReplaced(), Tags.cnResource(), Tags.rpResource()));
+            k += 1;
+        }
+        return 0;
+    }
 }

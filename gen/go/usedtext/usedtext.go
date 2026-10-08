@@ -450,8 +450,20 @@ func UsClear() int32 {
 	return 106
 }
 
-func UtSlotCount() int32 {
+func UsListStylePosition() int32 {
 	return 107
+}
+
+func UsContentVisibility() int32 {
+	return 108
+}
+
+func UsCaptionSide() int32 {
+	return 109
+}
+
+func UtSlotCount() int32 {
+	return 110
 }
 
 func UtStride() int32 {
@@ -780,7 +792,16 @@ func UtSlotRow(slot int32) int32 {
 	if slot == UsOverflowY() {
 		return props.PropOverflowY()
 	}
-	return props.PropClear()
+	if slot == UsClear() {
+		return props.PropClear()
+	}
+	if slot == UsListStylePosition() {
+		return props.PropListStylePosition()
+	}
+	if slot == UsContentVisibility() {
+		return props.PropContentVisibility()
+	}
+	return props.PropCaptionSide()
 }
 
 func UtAt(rows *port.Cells, el int32, slot int32) int32 {

@@ -338,8 +338,17 @@ pub fn us_overflow_y() -> i32 {
 pub fn us_clear() -> i32 {
     return 106;
 }
-pub fn ut_slot_count() -> i32 {
+pub fn us_list_style_position() -> i32 {
     return 107;
+}
+pub fn us_content_visibility() -> i32 {
+    return 108;
+}
+pub fn us_caption_side() -> i32 {
+    return 109;
+}
+pub fn ut_slot_count() -> i32 {
+    return 110;
 }
 pub fn ut_stride() -> i32 {
     // Cells per (node, slot): the answer's start, its length, and the
@@ -666,7 +675,16 @@ pub fn ut_slot_row(slot: i32) -> i32 {
     if slot == us_overflow_y() {
         return prop_overflow_y();
     }
-    return prop_clear();
+    if slot == us_clear() {
+        return prop_clear();
+    }
+    if slot == us_list_style_position() {
+        return prop_list_style_position();
+    }
+    if slot == us_content_visibility() {
+        return prop_content_visibility();
+    }
+    return prop_caption_side();
 }
 pub fn ut_at(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // Where node `el`'s answer for `slot` starts in the rows, or -1

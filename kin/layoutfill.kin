@@ -11,10 +11,17 @@
 (ns nome.layoutfill
   (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
-                               blob-u8]]
+                               cells-set blob-u8]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-inner bf-outer
                                   bt-wrap-inline]]
-            [nome.dom :refer [node-at nf-kind nf-parent nk-element]]
+            [nome.dom :refer [node-at nf-kind nf-parent nk-element nf-attrs
+                              nf-start nf-span nf-next nf-shadow first-child
+                              node-count attr-at af-next af-name af-name-span
+                              af-value-span]]
+            [nome.tags :refer [un-none unusual-of unusual-cond un-effective
+                               un-forces-none un-replaced cn-resource
+                               cn-interface cn-text rp-resource rp-nothing
+                               rp-unsaid rp-text]]
             [nome.paintfill :refer [pf-image-width pf-image-height]]
             [nome.lu :refer [lu-from-px]]
             [nome.geom :refer [gm-block-size gm-inline-size]]
@@ -35,7 +42,10 @@
                                    us-grid-row-start us-grid-row-end
                                    us-justify-self us-justify-items
                                    us-grid-auto-flow us-box-sizing
-                                   us-overflow-x us-overflow-y us-clear]]
+                                   us-overflow-x us-overflow-y us-clear
+                                   us-list-style-position
+                                   us-content-visibility us-caption-side
+                                   ut-at ut-floats ut-out-of-flow]]
             [nome.usedlen :refer [ul-length ul-pct-of ul-font-size
                                   ul-flex-basis ul-row-gap ul-column-gap
                                   ul-column-width ul-size ul-top ul-edge
@@ -50,7 +60,8 @@
                                   kwt-box-sizing kwt-overflow kwt-clear
                                   kwt-out-of-flow kwt-float-side
                                   kwt-flex-or-grid kw-trim-left kw-word-end
-                                  kw-index]]
+                                  kw-index kw-index-cells kwt-display-word
+                                  kwt-replaced-attr]]
             [nome.cssvalues :refer [number-value ctx-fill]]
             [nome.csstokens :refer [css-tokenize-range]]
             [nome.gridtemplate :refer [tg-emit tg-areas tg-line]]
@@ -74,7 +85,10 @@
             [nome.multicol :refer [mu-auto mu-is-multicol]]
             [nome.pagecol :refer [pc-balance-last pc-auto pc-balance-all]]
             [nome.display :refer [it-flow it-flow-root it-grid ot-inline
-                                  ot-block]]
+                                  ot-block ot-none dp-parse dp-size
+                                  dp-replaced dp-outer dp-position dp-skips
+                                  dp-caption-side lp-inside lp-outside cp-top
+                                  cp-bottom]]
             [nome.sizing :refer [sz-auto sz-replaced sz-replaced-height]]
             [nome.wm :refer [wm-physical wm-ltr wm-rtl lg-inline-start
                              lg-inline-end lg-block-start lg-block-end
@@ -82,7 +96,7 @@
                              wm-mixed wm-vertical]]
             [nome.round :refer [rd-rel-offset]]
             [nome.positioned :refer [po-auto]]
-            [kin.lang :refer [defn return let set while if do comment quot
+            [kin.lang :refer [defn return let set while if do comment quot rem
                               + - * < > <= >= == != and or bit-or]]))
 
 (defn ^I32 lo-word [^Blob t ^Cells rows ^I32 el ^I32 slot]
@@ -739,3 +753,182 @@
                             toks b el isroot root facts model)))
           (set b (+ b 1))))
     (return n)))
+
+;; ---------------------------------------------------------- the display
+;;
+;; THE THIRD PRIMITIVE HK.2 NEEDED (SPEC §5.6): `res`, one cell a node, what
+;; the RESOLVE PHASE knows about it -- 1 when it was given an image (whether
+;; or not the picture decoded), plus 2 times its `<object>` state: 0 no answer
+;; yet, 1 its resource arrived, 2 settled as nothing -- with `resolved` 1 once
+;; the phase has run. HTML §15.4's replaced-element chain is otherwise a
+;; question about names and attributes, which kin reads off the DOM itself.
+
+(defn ^I32 lo-attr [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 w]
+  (comment "The first attribute of `el` named `kwt-replaced-attr`'s word")
+  (comment "`w`, compared exactly, or -1.")
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (do (let [^I32 at (attr-at attrs a (af-name))]
+            (if (== (kw-index-cells text at
+                                    (+ at (attr-at attrs a (af-name-span)))
+                                    (kwt-replaced-attr) 0)
+                    w)
+              (return a)))
+          (set a (attr-at attrs a (af-next)))))
+    (return -1)))
+
+(defn ^:pub ^I32 lo-represents [^Cells nodes ^Cells attrs ^Cells text
+                                ^Cells res ^I32 resolved ^I32 el ^I32 cn]
+  (comment "What an element whose replacing CONDITION is `cn` represents")
+  (comment "(HTML §15.4) -- every host's `represents`. An INTERFACE element")
+  (comment "(§15.4.1) represents its resource when it has a `controls`")
+  (comment "attribute, presence being the test. A TEXT-or-image element")
+  (comment "(§15.4.2's five branches, in order): its resource when the")
+  (comment "resolve phase gave it an image; NO ANSWER while the phase has not")
+  (comment "run, since an unattempted fetch is not a failed one; text for an")
+  (comment "`img` with a non-empty `alt`; otherwise nothing, still replaced.")
+  (comment "A RESOURCE element (`<object>`): arrived, settled as nothing, or")
+  (comment "no answer yet. Anything else says nothing.")
+  (let [^:mut ^I32 r 0]
+    (if (>= el 0)
+      (if (< el (cells-len res))
+        (set r (cells-at res el))))
+    (if (== cn (cn-interface))
+      (if (>= (lo-attr nodes attrs text el 0) 0)
+        (return (rp-resource))
+        (return (rp-nothing))))
+    (if (== cn (cn-text))
+      (do (if (== (rem r 2) 1)
+            (return (rp-resource)))
+          (if (== resolved 0)
+            (return (rp-unsaid)))
+          (let [^I32 at (node-at nodes el (nf-start))
+                ^I32 alt (lo-attr nodes attrs text el 1)]
+            (if (== (kw-index-cells text at (+ at (node-at nodes el (nf-span)))
+                                    (kwt-replaced-attr) 0)
+                    2)
+              (if (>= alt 0)
+                (if (> (attr-at attrs alt (af-value-span)) 0)
+                  (return (rp-text))))))
+          (return (rp-nothing))))
+    (if (== cn (cn-resource))
+      (let [^I32 obj (quot r 2)]
+        (if (== obj 1)
+          (return (rp-resource)))
+        (if (== obj 2)
+          (return (rp-nothing)))
+        (return (rp-unsaid))))
+    (return (rp-unsaid))))
+
+(defn ^I32 lo-display-one [^Cells nodes ^Cells attrs ^Cells text ^Blob t
+                           ^Cells rows ^Cells res ^I32 resolved ^I32 el
+                           ^:mut ^Cells toks ^:mut ^Cells out
+                           ^:mut ^Cells disp]
+  (comment "One element's display row; see `lo-display`.")
+  (let [^I32 i (ut-at rows el (us-display))]
+    (if (< i 0)
+      (return 0))
+    (if (== (cells-at rows (+ i 1)) 0)
+      (return 0))
+    (cells-drop toks 0)
+    (css-tokenize-range toks t (cells-at rows i)
+                        (+ (cells-at rows i) (cells-at rows (+ i 1))))
+    (cells-drop out 0)
+    (let [^I32 ntc (cells-len toks)]
+      (if (!= (dp-parse out t toks 0 ntc) 1)
+        (return 0))))
+  (let [^I32 base (* el (dp-size))
+        ^I32 at (node-at nodes el (nf-start))
+        ^I32 span (node-at nodes el (nf-span))
+        ^I32 un (unusual-of text at span)
+        ^I32 cn (unusual-cond text at span)
+        ^I32 rep (lo-represents nodes attrs text res resolved el cn)
+        ^:mut ^I32 f 0]
+    (while (< f (dp-size))
+      (do (cells-set disp (+ base f) (cells-at out f))
+          (set f (+ f 1))))
+    (comment "WHICH KIND OF UNUSUAL ELEMENT, and whether it represents what")
+    (comment "makes it one (D745); 15.4.1's one prose override, `display`")
+    (comment "computing to `none` irrespective of CSS rules, written after")
+    (comment "the cascade's answer because overriding it is the point.")
+    (cells-set disp (+ base (dp-replaced)) (un-effective un cn rep))
+    (if (== (un-forces-none cn rep) 1)
+      (cells-set disp (+ base (dp-outer)) (ot-none)))
+    (if (== (ut-word t rows el (us-list-style-position) (kwt-display-word)) 0)
+      (cells-set disp (+ base (dp-position)) (lp-inside))
+      (cells-set disp (+ base (dp-position)) (lp-outside)))
+    (if (== (ut-word t rows el (us-content-visibility) (kwt-display-word)) 1)
+      (cells-set disp (+ base (dp-skips)) 1))
+    (if (== (ut-word t rows el (us-caption-side) (kwt-display-word)) 2)
+      (cells-set disp (+ base (dp-caption-side)) (cp-bottom)))
+    (comment "A FLOAT OR AN ABSPOS BOX INSIDE INLINE CONTENT IS AN ATOMIC")
+    (comment "(P3.13 S3, P3.16): CSS 2.1 §9.7 blockifies both, and the box")
+    (comment "tree keeps them OUTER-INLINE where they are -- the placeholder")
+    (comment "is the anchor -- so only the inner half goes `flow-root`.")
+    (if (== (cells-at disp base) (ot-inline))
+      (if (== (cells-at disp (+ base 1)) (it-flow))
+        (if (== (+ (ut-floats t rows nodes el) (ut-out-of-flow t rows nodes el))
+                0)
+          (return 0)
+          (cells-set disp (+ base 1) (it-flow-root))))))
+  (return 0))
+
+(defn ^I32 lo-display-walk [^Cells nodes ^Cells attrs ^Cells text ^Blob t
+                            ^Cells rows ^Cells res ^I32 resolved ^I32 n
+                            ^:mut ^Cells toks ^:mut ^Cells out
+                            ^:mut ^Cells disp]
+  (comment "Every element under `n`, in the hosts' `Elements` order: the")
+  (comment "node itself, then a shadow root's or a template's contents, then")
+  (comment "the light children. Recursion, as each host's walk was.")
+  (if (== (node-at nodes n (nf-kind)) (nk-element))
+    (lo-display-one nodes attrs text t rows res resolved n toks out disp))
+  (let [^I32 sh (node-at nodes n (nf-shadow))]
+    (if (>= sh 0)
+      (let [^:mut ^I32 c (first-child nodes sh)]
+        (while (>= c 0)
+          (do (lo-display-walk nodes attrs text t rows res resolved c toks out
+                               disp)
+              (set c (node-at nodes c (nf-next))))))))
+  (let [^:mut ^I32 c2 (first-child nodes n)]
+    (while (>= c2 0)
+      (do (lo-display-walk nodes attrs text t rows res resolved c2 toks out
+                           disp)
+          (set c2 (node-at nodes c2 (nf-next))))))
+  (return 0))
+
+(defn ^:pub ^I32 lo-display [^Cells nodes ^Cells attrs ^Cells text ^Blob t
+                             ^Cells rows ^Cells res ^I32 resolved ^I32 root
+                             ^Cells pimgs ^:mut ^Cells toks ^:mut ^Cells out
+                             ^:mut ^Cells disp]
+  (comment "`nome.display`'s arena, `dp-size` cells a node -- every host's")
+  (comment "`Display`. Each node starts `block flow`, not replaced, its")
+  (comment "marker outside, skipping nothing, its caption on top (the")
+  (comment "initial values, so a node the walk never reaches reads them); each")
+  (comment "element under `root` gets its `display` parsed by `dp-parse` over")
+  (comment "the computed-text table's own bytes, its replaced-element kind,")
+  (comment "`list-style-position`, `content-visibility` and `caption-side`;")
+  (comment "and each IMAGE NODE the content pass made (`pimgs`, D738) is an")
+  (comment "atomic inline, replaced without asking a name.")
+  (cells-drop disp 0)
+  (let [^I32 n (node-count nodes)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push disp (ot-block))
+          (cells-push disp (it-flow))
+          (cells-push disp 0)
+          (cells-push disp (un-none))
+          (cells-push disp (lp-outside))
+          (cells-push disp 0)
+          (cells-push disp (cp-top))
+          (set i (+ i 1)))))
+  (lo-display-walk nodes attrs text t rows res resolved root toks out disp)
+  (let [^:mut ^I32 k 0]
+    (while (< k (cells-len pimgs))
+      (do (let [^I32 base (* (cells-at pimgs k) (dp-size))]
+            (cells-set disp base (ot-inline))
+            (cells-set disp (+ base 1) (it-flow-root))
+            (cells-set disp (+ base (dp-replaced))
+                       (un-effective (un-replaced) (cn-resource)
+                                     (rp-resource))))
+          (set k (+ k 1)))))
+  (return 0))

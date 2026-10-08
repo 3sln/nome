@@ -2120,4 +2120,13 @@ public final class Props {
     public static int propClear() {
         return 114;
     }
+    public static int propListStylePosition() {
+        return 269;
+    }
+    public static int propContentVisibility() {
+        return 142;
+    }
+    public static int propCaptionSide() {
+        return 109;
+    }
 }

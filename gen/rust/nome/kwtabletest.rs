@@ -61,6 +61,8 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("border-box")[..], 0, 10, kwt_box_sizing()), 0, "box-sizing starts at border-box");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("clip")[..], 0, 4, kwt_overflow()), 1, "overflow ends at clip");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("both")[..], 0, 4, kwt_clear()), 4, "clear ends at both");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("bottom")[..], 0, 6, kwt_display_word()), 2, "display-word ends at bottom");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("img")[..], 0, 3, kwt_replaced_attr()), 2, "replaced-attr ends at img");
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {

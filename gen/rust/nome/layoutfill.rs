@@ -20,6 +20,7 @@ use crate::nome::paintfill::*;
 use crate::nome::positioned::*;
 use crate::nome::round::*;
 use crate::nome::sizing::*;
+use crate::nome::tags::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
 use crate::nome::wm::*;
@@ -753,4 +754,188 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
         b += 1;
     }
     return n;
+}
+pub(crate) fn lo_attr(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, w: i32) -> i32 {
+    // The first attribute of `el` named `kwt-replaced-attr`'s word
+    // `w`, compared exactly, or -1.
+    let mut a: i32 = node_at(nodes, el, nf_attrs());
+    while a >= 0 {
+        let at: i32 = attr_at(attrs, a, af_name());
+        if kw_index_cells(text, at, at + attr_at(attrs, a, af_name_span()), kwt_replaced_attr(), 0) == w {
+            return a;
+        }
+        a = attr_at(attrs, a, af_next());
+    }
+    return -1;
+}
+pub fn lo_represents(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, res: &mut crate::port::Cells, resolved: i32, el: i32, cn: i32) -> i32 {
+    // What an element whose replacing CONDITION is `cn` represents
+    // (HTML §15.4) -- every host's `represents`. An INTERFACE element
+    // (§15.4.1) represents its resource when it has a `controls`
+    // attribute, presence being the test. A TEXT-or-image element
+    // (§15.4.2's five branches, in order): its resource when the
+    // resolve phase gave it an image; NO ANSWER while the phase has not
+    // run, since an unattempted fetch is not a failed one; text for an
+    // `img` with a non-empty `alt`; otherwise nothing, still replaced.
+    // A RESOURCE element (`<object>`): arrived, settled as nothing, or
+    // no answer yet. Anything else says nothing.
+    let mut r: i32 = 0;
+    if el >= 0 {
+        if el < crate::port::cells_len(res) {
+            r = crate::port::cells_at(res, el);
+        }
+    }
+    if cn == cn_interface() {
+        if lo_attr(nodes, attrs, text, el, 0) >= 0 {
+            return rp_resource();
+        } else {
+            return rp_nothing();
+        }
+    }
+    if cn == cn_text() {
+        if (r % 2) == 1 {
+            return rp_resource();
+        }
+        if resolved == 0 {
+            return rp_unsaid();
+        }
+        let at: i32 = node_at(nodes, el, nf_start());
+        let alt: i32 = lo_attr(nodes, attrs, text, el, 1);
+        if kw_index_cells(text, at, at + node_at(nodes, el, nf_span()), kwt_replaced_attr(), 0) == 2 {
+            if alt >= 0 {
+                if attr_at(attrs, alt, af_value_span()) > 0 {
+                    return rp_text();
+                }
+            }
+        }
+        return rp_nothing();
+    }
+    if cn == cn_resource() {
+        let obj: i32 = r / 2;
+        if obj == 1 {
+            return rp_resource();
+        }
+        if obj == 2 {
+            return rp_nothing();
+        }
+        return rp_unsaid();
+    }
+    return rp_unsaid();
+}
+pub(crate) fn lo_display_one(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, res: &mut crate::port::Cells, resolved: i32, el: i32, mut toks: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut disp: &mut crate::port::Cells) -> i32 {
+    // One element's display row; see `lo-display`.
+    let i: i32 = ut_at(rows, el, us_display());
+    if i < 0 {
+        return 0;
+    }
+    if crate::port::cells_at(rows, i + 1) == 0 {
+        return 0;
+    }
+    crate::port::cells_drop(toks, 0);
+    css_tokenize_range(toks, t, crate::port::cells_at(rows, i), crate::port::cells_at(rows, i) + crate::port::cells_at(rows, i + 1));
+    crate::port::cells_drop(out, 0);
+    let ntc: i32 = crate::port::cells_len(toks);
+    if dp_parse(out, t, toks, 0, ntc) != 1 {
+        return 0;
+    }
+    let base: i32 = el * dp_size();
+    let at: i32 = node_at(nodes, el, nf_start());
+    let span: i32 = node_at(nodes, el, nf_span());
+    let un: i32 = unusual_of(text, at, span);
+    let cn: i32 = unusual_cond(text, at, span);
+    let rep: i32 = lo_represents(nodes, attrs, text, res, resolved, el, cn);
+    let mut f: i32 = 0;
+    while f < dp_size() {
+        crate::port::cells_set(disp, base + f, crate::port::cells_at(out, f));
+        f += 1;
+    }
+    // WHICH KIND OF UNUSUAL ELEMENT, and whether it represents what
+    // makes it one (D745); 15.4.1's one prose override, `display`
+    // computing to `none` irrespective of CSS rules, written after
+    // the cascade's answer because overriding it is the point.
+    crate::port::cells_set(disp, base + dp_replaced(), un_effective(un, cn, rep));
+    if un_forces_none(cn, rep) == 1 {
+        crate::port::cells_set(disp, base + dp_outer(), ot_none());
+    }
+    if ut_word(t, rows, el, us_list_style_position(), kwt_display_word()) == 0 {
+        crate::port::cells_set(disp, base + dp_position(), lp_inside());
+    } else {
+        crate::port::cells_set(disp, base + dp_position(), lp_outside());
+    }
+    if ut_word(t, rows, el, us_content_visibility(), kwt_display_word()) == 1 {
+        crate::port::cells_set(disp, base + dp_skips(), 1);
+    }
+    if ut_word(t, rows, el, us_caption_side(), kwt_display_word()) == 2 {
+        crate::port::cells_set(disp, base + dp_caption_side(), cp_bottom());
+    }
+    // A FLOAT OR AN ABSPOS BOX INSIDE INLINE CONTENT IS AN ATOMIC
+    // (P3.13 S3, P3.16): CSS 2.1 §9.7 blockifies both, and the box
+    // tree keeps them OUTER-INLINE where they are -- the placeholder
+    // is the anchor -- so only the inner half goes `flow-root`.
+    if crate::port::cells_at(disp, base) == ot_inline() {
+        if crate::port::cells_at(disp, base + 1) == it_flow() {
+            if (ut_floats(t, rows, nodes, el) + ut_out_of_flow(t, rows, nodes, el)) == 0 {
+                return 0;
+            } else {
+                crate::port::cells_set(disp, base + 1, it_flow_root());
+            }
+        }
+    }
+    return 0;
+}
+pub(crate) fn lo_display_walk(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, res: &mut crate::port::Cells, resolved: i32, n: i32, mut toks: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut disp: &mut crate::port::Cells) -> i32 {
+    // Every element under `n`, in the hosts' `Elements` order: the
+    // node itself, then a shadow root's or a template's contents, then
+    // the light children. Recursion, as each host's walk was.
+    if node_at(nodes, n, nf_kind()) == nk_element() {
+        lo_display_one(nodes, attrs, text, t, rows, res, resolved, n, toks, out, disp);
+    }
+    let sh: i32 = node_at(nodes, n, nf_shadow());
+    if sh >= 0 {
+        let mut c: i32 = first_child(nodes, sh);
+        while c >= 0 {
+            lo_display_walk(nodes, attrs, text, t, rows, res, resolved, c, toks, out, disp);
+            c = node_at(nodes, c, nf_next());
+        }
+    }
+    let mut c2: i32 = first_child(nodes, n);
+    while c2 >= 0 {
+        lo_display_walk(nodes, attrs, text, t, rows, res, resolved, c2, toks, out, disp);
+        c2 = node_at(nodes, c2, nf_next());
+    }
+    return 0;
+}
+pub fn lo_display(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, res: &mut crate::port::Cells, resolved: i32, root: i32, pimgs: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut disp: &mut crate::port::Cells) -> i32 {
+    // `nome.display`'s arena, `dp-size` cells a node -- every host's
+    // `Display`. Each node starts `block flow`, not replaced, its
+    // marker outside, skipping nothing, its caption on top (the
+    // initial values, so a node the walk never reaches reads them); each
+    // element under `root` gets its `display` parsed by `dp-parse` over
+    // the computed-text table's own bytes, its replaced-element kind,
+    // `list-style-position`, `content-visibility` and `caption-side`;
+    // and each IMAGE NODE the content pass made (`pimgs`, D738) is an
+    // atomic inline, replaced without asking a name.
+    crate::port::cells_drop(disp, 0);
+    let n: i32 = node_count(nodes);
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(disp, ot_block());
+        crate::port::cells_push(disp, it_flow());
+        crate::port::cells_push(disp, 0);
+        crate::port::cells_push(disp, un_none());
+        crate::port::cells_push(disp, lp_outside());
+        crate::port::cells_push(disp, 0);
+        crate::port::cells_push(disp, cp_top());
+        i += 1;
+    }
+    lo_display_walk(nodes, attrs, text, t, rows, res, resolved, root, toks, out, disp);
+    let mut k: i32 = 0;
+    while k < crate::port::cells_len(pimgs) {
+        let base: i32 = crate::port::cells_at(pimgs, k) * dp_size();
+        crate::port::cells_set(disp, base, ot_inline());
+        crate::port::cells_set(disp, base + 1, it_flow_root());
+        crate::port::cells_set(disp, base + dp_replaced(), un_effective(un_replaced(), cn_resource(), rp_resource()));
+        k += 1;
+    }
+    return 0;
 }

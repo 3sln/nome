@@ -1767,78 +1767,7 @@ impl Document {
         false
     }
 
-    /// What the element REPRESENTS, in HTML §15.4's own vocabulary — the third
-    /// argument `tags/un-effective` and `tags/un-forces-none` take.
-    ///
-    /// §15.4 SAYS EIGHT ELEMENTS *CAN BE* REPLACED, and for four of them whether
-    /// one IS depends on what it represents, which is a question about a
-    /// RESOURCE. kin holds the rule; this is the host answering the question,
-    /// which is what `rp-unsaid` was the placeholder for.
-    ///
-    /// AND IT IS ASKED PER CONDITION, because each of §15.4's sentences asks
-    /// about something different: an `audio` about its controls, an `img` about
-    /// its image and then its text, an `object` about its data.
-    fn represents(&mut self, el: i32, cn: i32) -> i32 {
-        if cn == tags::cn_interface() {
-            // §15.4.1: `WHEN IT IS EXPOSING A USER INTERFACE`. A `controls`
-            // attribute is what asks for one, and PRESENCE is the test -- the
-            // value of a boolean attribute says nothing.
-            if self.has_attr(el, "controls") {
-                return tags::rp_resource();
-            }
-            return tags::rp_nothing();
-        }
-        if cn == tags::cn_text() {
-            // §15.4.2's five branches, IN ORDER, which is what makes this a
-            // chain and not a table.
-            //
-            // AN `input` IS NEVER THE TEXT BRANCH: the fifth branch is an image
-            // button, and a button that cannot show its image is still a
-            // replaced box. Only an `img` reaches the third.
-            if self.images.contains_key(&el) {
-                return tags::rp_resource();
-            }
-            // AND AN UNATTEMPTED FETCH IS NOT A FAILED ONE, which is the whole
-            // of §15.4.2's second branch: `an img element that is a key part of
-            // the content but ... the image is not available` is still a
-            // REPLACED element. So a document whose resolve phase has not run
-            // says nothing, and one whose has says the text.
-            if !self.resolved {
-                return tags::rp_unsaid();
-            }
-            if self.tag_name(el) == "img" && !self.attr(el, "alt").is_empty() {
-                // THE THIRD BRANCH: `an img element that represents some text
-                // and the user agent does not expect this to change` is `a
-                // NON-REPLACED phrasing element whose content is the text`. And
-                // nome never expects it to change, because nothing in a print
-                // run fetches twice.
-                return tags::rp_text();
-            }
-            // THE FOURTH BRANCH, and it is still replaced: `a replaced element
-            // whose natural dimensions are 0`. This is the answer the corpus
-            // already states -- `an <img> with no src is still an empty
-            // replaced box` -- so nothing that predates the question moves.
-            return tags::rp_nothing();
-        }
-        if cn == tags::cn_resource() {
-            // §15.4: `An object element that represents an image, plugin, or its
-            // content navigable` is replaced, and `Other object elements are
-            // expected to be treated as ordinary elements` -- so an object whose
-            // data arrived is its resource, and one whose data did not is
-            // nothing, which is what makes its FALLBACK CONTENT render.
-            // THREE STATES, AND THE THIRD IS THE ONE A GATE ROW FOUND MISSING.
-            // Arrived is its resource; SETTLED as nothing is nothing, which is
-            // what renders the fallback; and no answer yet -- the phase has not
-            // run, or the resolver said NOT YET -- leaves the element exactly
-            // what it was before there was a question, which is replaced.
-            return match self.objects.get(&el) {
-                Some(true) => tags::rp_resource(),
-                Some(false) => tags::rp_nothing(),
-                None => tags::rp_unsaid(),
-            };
-        }
-        tags::rp_unsaid()
-    }
+
 
     /// The document element — `<html>` in an HTML document — which is the
     /// first ELEMENT child of the root, and the root itself when there is
@@ -4468,15 +4397,7 @@ impl Document {
         self.deferred
     }
 
-    /// Whether `float` takes effect on an element (P3.13 inline floats S3):
-    /// `left` or `right`, and not on an out-of-flow box (CSS 2.1 §9.7) or a
-    /// flex or grid item (css-flexbox-1 §4, css-grid-1 §5.2) -- the same
-    /// three exclusions `layout_facts` makes for `bm-float`. Asked where no
-    /// box model is to hand: the display arena and the paint arena.
-    fn floats(&mut self, el: i32) -> bool {
-        self.used();
-        usedtext::ut_floats(&self.ut_text, &mut self.ut_rows, &mut self.nodes, el) == 1
-    }
+
 
 
 
@@ -5707,144 +5628,31 @@ impl Document {
         Some(initial_text(prop))
     }
 
-    /// The `disp` arena the box tree takes: `dp-size` cells per NODE, holding
-    /// the outer and inner display type, the list-item flag, and which kind of
-    /// unusual element it is.
-    ///
-    /// WHO FILLS `disp` OUTSIDE A GATE (D777), and the Go half's comment is the
-    /// argument: it had been written three times -- in each driver arm and in
-    /// `bb boxtree`'s harness -- because a computed value is TEXT until
-    /// something parses it and kin cannot hold a collection of stylesheets.
-    ///
-    /// ONE ROW PER NODE AND NOT PER ELEMENT, because the content pass makes
-    /// nodes and an image node's row is what says it is replaced.
+    /// `nome.display`'s arena: `lo_display` (HK.2), over the resolve phase's
+    /// `res` table (SPEC §5.6) and the content pass's image nodes.
     pub fn display(&mut self, e: &Engine) -> port::Cells {
         if let Some(p) = &self.disp {
             return p.clone();
         }
         self.generated(e);
-        let mut disp = port::Cells::new();
-        let nodes = port::cells_len(&mut self.nodes) / dom::node_stride();
-        for _ in 0..nodes {
-            port::cells_push(&mut disp, display::ot_block());
-            port::cells_push(&mut disp, display::it_flow());
-            port::cells_push(&mut disp, 0);
-            port::cells_push(&mut disp, tags::un_none());
-            // AND `list-style-position`, whose INITIAL VALUE is `outside` -- so a
-            // node the walk below never reaches reads the right answer.
-            port::cells_push(&mut disp, display::lp_outside());
-            // AND `dp_skips`, 0: `content-visibility`'s initial skips nothing.
-            port::cells_push(&mut disp, 0);
-            // AND `dp_caption_side`, `top`, the initial value (D875).
-            port::cells_push(&mut disp, display::cp_top());
+        self.used();
+        let mut res = port::Cells::new();
+        for el in 0..dom::node_count(&mut self.nodes) {
+            let mut v = if self.images.contains_key(&el) { 1 } else { 0 };
+            if let Some(got) = self.objects.get(&el) {
+                v += if *got { 2 } else { 4 };
+            }
+            port::cells_push(&mut res, v);
         }
-        let els = self.elements();
-        for el in els {
-            let v = self.value(el, "display");
-            if v.is_empty() {
-                continue;
-            }
-            let vb = v.into_bytes();
-            let mut toks = port::Cells::new();
-            csstokens::css_tokenize(&mut toks, &vb);
-            let n = port::cells_len(&mut toks);
-            let mut out = port::Cells::new();
-            if display::dp_parse(&mut out, &vb, &mut toks, 0, n) != 1 {
-                continue;
-            }
-            for f in 0..display::dp_size() {
-                let c = port::cells_at(&mut out, f);
-                port::cells_set(&mut disp, el * display::dp_size() + f, c);
-            }
-            // WHICH KIND OF UNUSUAL ELEMENT, and WHAT IT REPRESENTS -- the
-            // bound the Go half used to state here is lifted, and the reason it
-            // was a bound is worth keeping: a box tree that asked the resolve
-            // phase would depend on whether a fetch SUCCEEDED. It does now, and
-            // that is what HTML §15.4 says: four of its eight conditions are
-            // questions about a resource. What kept the old corpus is that a
-            // host which resolved nothing still says `rp-unsaid` and an `<img>`
-            // with no src is still an empty replaced box -- §15.4.2's fourth
-            // branch, not its third.
-            let name = self.tag_name(el);
-            let nb = name.as_bytes();
-            let mut nt = port::Cells::new();
-            for ch in nb {
-                port::cells_push(&mut nt, *ch as i32);
-            }
-            let un = tags::unusual_of(&mut nt, 0, nb.len() as i32);
-            let cn = tags::unusual_cond(&mut nt, 0, nb.len() as i32);
-            let rep = self.represents(el, cn);
-            let u = tags::un_effective(un, cn, rep);
-            port::cells_set(&mut disp,
-                            el * display::dp_size() + display::dp_replaced(), u);
-            // §15.4.1'S ONE PROSE OVERRIDE, which no stylesheet can express:
-            // `the user agent is expected to force its display property to
-            // compute to none, IRRESPECTIVE OF CSS RULES`. So it is written
-            // AFTER the cascade's answer was copied in, because overriding it is
-            // the whole point -- and it is the only place this arena contradicts
-            // a computed value.
-            if tags::un_forces_none(cn, rep) == 1 {
-                port::cells_set(&mut disp,
-                                el * display::dp_size() + display::dp_outer(),
-                                display::ot_none());
-            }
-            // WHERE THIS ELEMENT'S MARKER SITS, which css-lists-3 §3.5 makes a
-            // question about `list-style-position` and which NOTHING READ UNTIL
-            // NOW. HTML's quirks-mode sheet says `li { list-style-position:
-            // inside }` and that sheet has worked since D519, so a quirks-mode
-            // list item has computed `inside` all along and got an outside
-            // marker anyway.
-            //
-            // A SPELLING HERE AND A CODE IN kin, which is D518's division and
-            // `wm_code`'s: the host knows the keyword, the core knows the number.
-            let lp = if self.value(el, "list-style-position").trim() == "inside" {
-                display::lp_inside()
-            } else {
-                display::lp_outside()
-            };
-            port::cells_set(&mut disp,
-                            el * display::dp_size() + display::dp_position(), lp);
-            // AND WHETHER IT SKIPS ITS CONTENTS (D858): `content-visibility:
-            // hidden`. `auto` does not (SPEC §2.2).
-            if self.value(el, "content-visibility").trim() == "hidden" {
-                port::cells_set(&mut disp,
-                                el * display::dp_size() + display::dp_skips(), 1);
-            }
-            // AND WHICH END OF ITS TABLE A CAPTION GOES AT (D875).
-            if self.value(el, "caption-side").trim() == "bottom" {
-                port::cells_set(&mut disp,
-                                el * display::dp_size() + display::dp_caption_side(),
-                                display::cp_bottom());
-            }
-            // AND A FLOAT INSIDE INLINE CONTENT IS AN ATOMIC (P3.13 inline
-            // floats S3): CSS 2.1 §9.7 blockifies a float, and the box tree
-            // keeps it OUTER-INLINE where it is -- its placeholder in the
-            // text is its anchor, and §9.2.1's all-block-or-all-inline
-            // invariant is kept -- so only the INNER half is blockified,
-            // `flow` to `flow-root`, the inline-block shape `pa_atomic_box`
-            // already treats as one box.
-            if port::cells_at(&disp, el * display::dp_size()) == display::ot_inline()
-                && port::cells_at(&disp, el * display::dp_size() + 1) == display::it_flow()
-                && self.floats(el)
-            {
-                port::cells_set(&mut disp, el * display::dp_size() + 1,
-                                display::it_flow_root());
-            }
-        }
-        // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
-        // D738's law.
+        let mut pimgs = port::Cells::new();
         for node in self.pimg.clone() {
-            port::cells_set(&mut disp, node * display::dp_size(),
-                            display::ot_inline());
-            port::cells_set(&mut disp, node * display::dp_size() + 1,
-                            display::it_flow_root());
-            let u = tags::un_effective(tags::un_replaced(),
-                                       tags::cn_resource(),
-                                       tags::rp_resource());
-            port::cells_set(&mut disp,
-                            node * display::dp_size() + display::dp_replaced(),
-                            u);
+            port::cells_push(&mut pimgs, node);
         }
+        let mut disp = port::Cells::new();
+        layoutfill::lo_display(&mut self.nodes, &mut self.attrs, &mut self.text,
+            &self.ut_text, &mut self.ut_rows, &mut res, if self.resolved { 1 } else { 0 },
+            self.root, &mut pimgs, &mut port::Cells::new(), &mut port::Cells::new(),
+            &mut disp);
         self.disp = Some(disp.clone());
         disp
     }

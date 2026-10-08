@@ -76,7 +76,9 @@
                                 prop-justify-content prop-flex-wrap
                                 prop-align-content prop-column-count
                                 prop-column-fill prop-grid-template-areas
-                                prop-grid-column-start prop-grid-column-end prop-grid-row-start prop-grid-row-end prop-justify-self prop-justify-items prop-grid-auto-flow prop-box-sizing prop-overflow-x prop-overflow-y prop-clear]]
+                                prop-grid-column-start prop-grid-column-end prop-grid-row-start prop-grid-row-end prop-justify-self prop-justify-items prop-grid-auto-flow prop-box-sizing prop-overflow-x prop-overflow-y prop-clear
+                                prop-list-style-position prop-content-visibility
+                                prop-caption-side]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold kw-trim-left kw-trim-right
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
@@ -264,7 +266,12 @@
 (defn ^:pub ^I32 us-overflow-y [] (return 105))
 (defn ^:pub ^I32 us-clear [] (return 106))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 107))
+;; THE DISPLAY ARENA (HK.2): `lo-display`.
+(defn ^:pub ^I32 us-list-style-position [] (return 107))
+(defn ^:pub ^I32 us-content-visibility [] (return 108))
+(defn ^:pub ^I32 us-caption-side [] (return 109))
+
+(defn ^:pub ^I32 ut-slot-count [] (return 110))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, its length, and the")
@@ -387,7 +394,10 @@
   (if (== slot (us-box-sizing)) (return (prop-box-sizing)))
   (if (== slot (us-overflow-x)) (return (prop-overflow-x)))
   (if (== slot (us-overflow-y)) (return (prop-overflow-y)))
-  (return (prop-clear)))
+  (if (== slot (us-clear)) (return (prop-clear)))
+  (if (== slot (us-list-style-position)) (return (prop-list-style-position)))
+  (if (== slot (us-content-visibility)) (return (prop-content-visibility)))
+  (return (prop-caption-side)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
   (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")
