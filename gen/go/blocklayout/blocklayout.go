@@ -720,6 +720,31 @@ func BmSetGridFlow(model *port.Cells, box int32, flow int32) int32 {
 	return box
 }
 
+func BmSetGridPlaced(model *port.Cells, box int32) int32 {
+	// Mark a grid container's items placed (D1053): bit 2 of its
+	// `grid-auto-flow` cell, which a fresh fill clears.
+	var at int32 = (box * BmStride()) + BmGridFlow()
+	port.CellsSet(model, at, (port.CellsAt(model, at)&3)+4)
+	return box
+}
+
+func BlGridCell(model *port.Cells, grid int32, kid int32, slot int32) int32 {
+	// An item's placed grid cell -- `bm-grid-x`, `bm-grid-row` or
+	// `bm-grid-rows` -- or, BEFORE `rd-grid-widths` HAS PLACED ITS GRID
+	// (D1053), row 0, a span of one and no offset. Until then the cells
+	// hold `tg-line`'s raw encodings -- a column end where the row goes,
+	// an area's packed name below -2^30 -- and the first text pass lays
+	// an inline-block's grid out before any grid is placed; read as rows
+	// they summed past 2^31 and `bl-grid` pushed a row cell for each.
+	if (BmAt(model, grid, BmGridFlow()) & 4) == 4 {
+		return BmAt(model, kid, slot)
+	}
+	if slot == BmGridRows() {
+		return 1
+	}
+	return 0
+}
+
 func BmSetFloat(model *port.Cells, box int32, side int32) int32 {
 	// Which side a pushed box floats to (D976): 0 `none`, 1 `start`,
 	// 2 `end`. A host skips this for a flex item, a grid item or an
@@ -3226,7 +3251,7 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
 		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
 			var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
-			var last int32 = BmAt(model, kid, BmGridRow()) + BmAt(model, kid, BmGridRows())
+			var last int32 = BlGridCell(model, box, kid, BmGridRow()) + BlGridCell(model, box, kid, BmGridRows())
 			blBuffer(kidbuf, f, 0, 0)
 			if last > nrows {
 				nrows = last
@@ -3269,8 +3294,8 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 		for i < count {
 			var f int32 = port.CellsAt(kidbuf, kmark+(i*3))
 			var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
-			var row int32 = BmAt(model, kb, BmGridRow())
-			var rows int32 = BmAt(model, kb, BmGridRows())
+			var row int32 = BlGridCell(model, box, kb, BmGridRow())
+			var rows int32 = BlGridCell(model, box, kb, BmGridRows())
 			var outer int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) + (BlMargin(BmAt(model, kb, BmMarginBlockStart())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
 			if pass == 0 {
 				if rows == 1 {
@@ -3420,8 +3445,8 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 		for si < count {
 			var sf int32 = port.CellsAt(kidbuf, kmark+(si*3))
 			var sk int32 = fragment.FrAt(frags, sf, fragment.FfBox())
-			port.CellsPush(kidbuf, BmAt(model, sk, BmGridRow()))
-			port.CellsPush(kidbuf, BmAt(model, sk, BmGridRows()))
+			port.CellsPush(kidbuf, BlGridCell(model, box, sk, BmGridRow()))
+			port.CellsPush(kidbuf, BlGridCell(model, box, sk, BmGridRows()))
 			si += 1
 		}
 		stop = BlGridStop(cands, nrows, rgap, kidbuf, sbase, count, r0, rowroom, attop)
@@ -3435,8 +3460,8 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 		for fi < count {
 			var ffrag int32 = port.CellsAt(kidbuf, kmark+(fi*3))
 			var fkid int32 = fragment.FrAt(frags, ffrag, fragment.FfBox())
-			port.CellsPush(kidbuf, BmAt(model, fkid, BmGridRow()))
-			port.CellsPush(kidbuf, BmAt(model, fkid, BmGridRows()))
+			port.CellsPush(kidbuf, BlGridCell(model, box, fkid, BmGridRow()))
+			port.CellsPush(kidbuf, BlGridCell(model, box, fkid, BmGridRows()))
 			port.CellsPush(kidbuf, BlBreakAt(brk, fkid, BlBefore()))
 			port.CellsPush(kidbuf, BlBreakAt(brk, fkid, BlAfter()))
 			fi += 1
@@ -3486,7 +3511,7 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 		for wk < n {
 			var wkid int32 = boxtree.BxKid(boxes, kids, box, wk)
 			if adjoin.AfAt(facts, wkid, adjoin.AfFlow()) == 1 {
-				var wrow int32 = BmAt(model, wkid, BmGridRow())
+				var wrow int32 = BlGridCell(model, box, wkid, BmGridRow())
 				if wrow >= r0 {
 					if wrow < stop {
 						var wf int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
@@ -3520,8 +3545,8 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	for q < linked {
 		var fq int32 = port.CellsAt(kidbuf, ibase+(q*3))
 		var kq int32 = fragment.FrAt(frags, fq, fragment.FfBox())
-		var row int32 = BmAt(model, kq, BmGridRow())
-		var rows int32 = BmAt(model, kq, BmGridRows())
+		var row int32 = BlGridCell(model, box, kq, BmGridRow())
+		var rows int32 = BlGridCell(model, box, kq, BmGridRows())
 		var top int32 = BlMargin(BmAt(model, kq, BmMarginBlockStart()))
 		var bot int32 = BlMargin(BmAt(model, kq, BmMarginBlockEnd()))
 		var y int32 = 0
@@ -3558,7 +3583,7 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 		if al == flexcross.CaCenter() {
 			y += spare / 2
 		}
-		port.CellsSet(kidbuf, (ibase+(q*3))+1, eis+(BmAt(model, kq, BmGridX())+BlMargin(BmAt(model, kq, BmMarginInlineStart()))))
+		port.CellsSet(kidbuf, (ibase+(q*3))+1, eis+(BlGridCell(model, box, kq, BmGridX())+BlMargin(BmAt(model, kq, BmMarginInlineStart()))))
 		port.CellsSet(kidbuf, (ibase+(q*3))+2, ebs+((y-shift)+top))
 		q += 1
 	}

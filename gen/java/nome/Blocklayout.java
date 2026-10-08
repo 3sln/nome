@@ -618,6 +618,29 @@ public final class Blocklayout {
         nome.Port.cellsSet(model, (box * bmStride()) + bmGridFlow(), flow);
         return box;
     }
+    public static int bmSetGridPlaced(nome.Port.Cells model, int box) {
+        // Mark a grid container's items placed (D1053): bit 2 of its
+        // `grid-auto-flow` cell, which a fresh fill clears.
+        int at = (box * bmStride()) + bmGridFlow();
+        nome.Port.cellsSet(model, at, (nome.Port.cellsAt(model, at) & 3) + 4);
+        return box;
+    }
+    public static int blGridCell(nome.Port.Cells model, int grid, int kid, int slot) {
+        // An item's placed grid cell -- `bm-grid-x`, `bm-grid-row` or
+        // `bm-grid-rows` -- or, BEFORE `rd-grid-widths` HAS PLACED ITS GRID
+        // (D1053), row 0, a span of one and no offset. Until then the cells
+        // hold `tg-line`'s raw encodings -- a column end where the row goes,
+        // an area's packed name below -2^30 -- and the first text pass lays
+        // an inline-block's grid out before any grid is placed; read as rows
+        // they summed past 2^31 and `bl-grid` pushed a row cell for each.
+        if ((bmAt(model, grid, bmGridFlow()) & 4) == 4) {
+            return bmAt(model, kid, slot);
+        }
+        if (slot == bmGridRows()) {
+            return 1;
+        }
+        return 0;
+    }
     public static int bmSetFloat(nome.Port.Cells model, int box, int side) {
         // Which side a pushed box floats to (D976): 0 `none`, 1 `start`,
         // 2 `end`. A host skips this for a flex item, a grid item or an
@@ -3002,7 +3025,7 @@ public final class Blocklayout {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
             if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
                 int f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
-                int last = bmAt(model, kid, bmGridRow()) + bmAt(model, kid, bmGridRows());
+                int last = blGridCell(model, box, kid, bmGridRow()) + blGridCell(model, box, kid, bmGridRows());
                 blBuffer(kidbuf, f, 0, 0);
                 if (last > nrows) {
                     nrows = last;
@@ -3045,8 +3068,8 @@ public final class Blocklayout {
             while (i < count) {
                 int f = nome.Port.cellsAt(kidbuf, kmark + (i * 3));
                 int kb = Fragment.frAt(frags, f, Fragment.ffBox());
-                int row = bmAt(model, kb, bmGridRow());
-                int rows = bmAt(model, kb, bmGridRows());
+                int row = blGridCell(model, box, kb, bmGridRow());
+                int rows = blGridCell(model, box, kb, bmGridRows());
                 int outer = Fragment.frAt(frags, f, Fragment.ffBlockSize()) + (blMargin(bmAt(model, kb, bmMarginBlockStart())) + blMargin(bmAt(model, kb, bmMarginBlockEnd())));
                 if (pass == 0) {
                     if (rows == 1) {
@@ -3196,8 +3219,8 @@ public final class Blocklayout {
             while (si < count) {
                 int sf = nome.Port.cellsAt(kidbuf, kmark + (si * 3));
                 int sk = Fragment.frAt(frags, sf, Fragment.ffBox());
-                nome.Port.cellsPush(kidbuf, bmAt(model, sk, bmGridRow()));
-                nome.Port.cellsPush(kidbuf, bmAt(model, sk, bmGridRows()));
+                nome.Port.cellsPush(kidbuf, blGridCell(model, box, sk, bmGridRow()));
+                nome.Port.cellsPush(kidbuf, blGridCell(model, box, sk, bmGridRows()));
                 si += 1;
             }
             stop = blGridStop(cands, nrows, rgap, kidbuf, sbase, count, r0, rowroom, attop);
@@ -3211,8 +3234,8 @@ public final class Blocklayout {
             while (fi < count) {
                 int ffrag = nome.Port.cellsAt(kidbuf, kmark + (fi * 3));
                 int fkid = Fragment.frAt(frags, ffrag, Fragment.ffBox());
-                nome.Port.cellsPush(kidbuf, bmAt(model, fkid, bmGridRow()));
-                nome.Port.cellsPush(kidbuf, bmAt(model, fkid, bmGridRows()));
+                nome.Port.cellsPush(kidbuf, blGridCell(model, box, fkid, bmGridRow()));
+                nome.Port.cellsPush(kidbuf, blGridCell(model, box, fkid, bmGridRows()));
                 nome.Port.cellsPush(kidbuf, blBreakAt(brk, fkid, blBefore()));
                 nome.Port.cellsPush(kidbuf, blBreakAt(brk, fkid, blAfter()));
                 fi += 1;
@@ -3262,7 +3285,7 @@ public final class Blocklayout {
             while (wk < n) {
                 int wkid = Boxtree.bxKid(boxes, kids, box, wk);
                 if (Adjoin.afAt(facts, wkid, Adjoin.afFlow()) == 1) {
-                    int wrow = bmAt(model, wkid, bmGridRow());
+                    int wrow = blGridCell(model, box, wkid, bmGridRow());
                     if (wrow >= r0) {
                         if (wrow < stop) {
                             int wf = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
@@ -3296,8 +3319,8 @@ public final class Blocklayout {
         while (q < linked) {
             int fq = nome.Port.cellsAt(kidbuf, ibase + (q * 3));
             int kq = Fragment.frAt(frags, fq, Fragment.ffBox());
-            int row = bmAt(model, kq, bmGridRow());
-            int rows = bmAt(model, kq, bmGridRows());
+            int row = blGridCell(model, box, kq, bmGridRow());
+            int rows = blGridCell(model, box, kq, bmGridRows());
             int top = blMargin(bmAt(model, kq, bmMarginBlockStart()));
             int bot = blMargin(bmAt(model, kq, bmMarginBlockEnd()));
             int y = 0;
@@ -3334,7 +3357,7 @@ public final class Blocklayout {
             if (al == Flexcross.caCenter()) {
                 y += spare / 2;
             }
-            nome.Port.cellsSet(kidbuf, (ibase + (q * 3)) + 1, eis + (bmAt(model, kq, bmGridX()) + blMargin(bmAt(model, kq, bmMarginInlineStart()))));
+            nome.Port.cellsSet(kidbuf, (ibase + (q * 3)) + 1, eis + (blGridCell(model, box, kq, bmGridX()) + blMargin(bmAt(model, kq, bmMarginInlineStart()))));
             nome.Port.cellsSet(kidbuf, (ibase + (q * 3)) + 2, ebs + ((y - shift) + top));
             q += 1;
         }

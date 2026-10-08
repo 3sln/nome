@@ -2140,6 +2140,7 @@ pub(crate) fn push_grid(mut boxes: &mut crate::port::Cells, mut facts: &mut crat
         }
         i += 1;
     }
+    bm_set_grid_placed(model, 0);
     return 0;
 }
 pub(crate) fn lay_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, room: i32) -> i32 {
@@ -2147,6 +2148,22 @@ pub(crate) fn lay_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate
     let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     return bl_grid(frags, links, results, struts, kidbuf, boxes, kids, facts, &mut crate::port::Cells::new(), model, flts, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), tokens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 12800, room, wm_horizontal_tb(), wm_ltr());
+}
+#[test]
+fn test_an_unplaced_grid_reads_row_zero_span_one() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_grid(boxes, facts, model, kids, 1, 2560);
+    bm_set_grid_flow(model, 0, 3);
+    bm_set_grid_lines(model, 1, -1073758210, -1073758211, -1073758210, -1073758211);
+    crate::port::assert_eq(bl_grid_cell(model, 0, 1, bm_grid_row()), 0, "row 0");
+    crate::port::assert_eq(bl_grid_cell(model, 0, 1, bm_grid_rows()), 1, "a span of one");
+    crate::port::assert_eq(bl_grid_cell(model, 0, 1, bm_grid_x()), 0, "no offset");
+    bm_set_grid_placed(model, 0);
+    crate::port::assert_eq(bm_at(model, 0, bm_grid_flow()), 7, "placed, flow kept");
+    crate::port::assert_eq(bl_grid_cell(model, 0, 1, bm_grid_rows()), -1073758210, "placed, the cell itself");
 }
 #[test]
 fn test_a_grid_lays_out_the_rows_that_fit() {

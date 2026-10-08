@@ -201,6 +201,11 @@ and box are in the page.</p>
 <div style="display: grid; grid-template-columns: [a] 40px [b] 60px [c]; width: 200px">
   <p style="grid-column-start: b">named line b</p></div>
 <div style="display: grid; grid-template-columns: NONE; grid-auto-columns: 30px; grid-auto-flow: column"><p>1</p><p>2</p></div>
+<h3>A grid with template areas and a definite width (D1053)</h3>
+<div style="display: grid; grid-template-areas: 'head head' 'side main' '. foot'; grid-template-columns: 40px 80px; width: 200px; row-gap: 4px">
+  <p style="grid-area: head; background-color: #ffeecc">head</p><p style="grid-area: main">main</p>
+  <p style="grid-area: side">side</p><p style="grid-row: foot; grid-column: foot-start / foot-end">foot</p><p>auto</p></div>
+<p>an <span style="display: inline-grid; width: 90px; grid-template-areas: 'x y'"><span style="grid-area: y">y</span><span style="grid-area: x">x</span></span> inline grid</p>
 <h3>Positioned rows filled in kin (HK.2)</h3>
 <div style="position: RELATIVE; left: 12px; top: 3px; background-color: #ddeeff; width: 150px">folded relative</div>
 <div style="direction: rtl; position: relative; left: 10px; right: 20px; width: 150px; background-color: #eeddff">rtl, over-constrained</div>

@@ -1952,6 +1952,9 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         fc += 1;
                     }
                 }
+                // AND ITS ITEMS ARE PLACED (D1053): `bl-grid` reads
+                // their cells as an area from now on.
+                bm_set_grid_placed(model, b);
                 wrote += 1;
             }
         }

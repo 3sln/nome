@@ -2050,6 +2050,9 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						fc += 1
 					}
 				}
+				// AND ITS ITEMS ARE PLACED (D1053): `bl-grid` reads
+				// their cells as an area from now on.
+				blocklayout.BmSetGridPlaced(model, b)
 				wrote += 1
 			}
 		}

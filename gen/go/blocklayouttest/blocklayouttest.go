@@ -2178,6 +2178,7 @@ func pushGrid(boxes *port.Cells, facts *port.Cells, model *port.Cells, kids *por
 		}
 		i += 1
 	}
+	blocklayout.BmSetGridPlaced(model, 0)
 	return 0
 }
 
@@ -2186,6 +2187,22 @@ func layGrid(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *p
 	var kidbuf *port.Cells = port.NewCells()
 	var flts *port.Cells = port.NewCells()
 	return blocklayout.BlGrid(frags, links, results, struts, kidbuf, boxes, kids, facts, port.NewCells(), model, flts, port.NewCells(), port.NewCells(), tokens, port.NewCells(), port.NewCells(), 0, 12800, room, wm.WmHorizontalTb(), wm.WmLtr())
+}
+
+func TestAnUnplacedGridReadsRowZeroSpanOne(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	pushGrid(boxes, facts, model, kids, 1, 2560)
+	blocklayout.BmSetGridFlow(model, 0, 3)
+	blocklayout.BmSetGridLines(model, 1, -1073758210, -1073758211, -1073758210, -1073758211)
+	port.AssertEq(t, blocklayout.BlGridCell(model, 0, 1, blocklayout.BmGridRow()), 0, "row 0")
+	port.AssertEq(t, blocklayout.BlGridCell(model, 0, 1, blocklayout.BmGridRows()), 1, "a span of one")
+	port.AssertEq(t, blocklayout.BlGridCell(model, 0, 1, blocklayout.BmGridX()), 0, "no offset")
+	blocklayout.BmSetGridPlaced(model, 0)
+	port.AssertEq(t, blocklayout.BmAt(model, 0, blocklayout.BmGridFlow()), 7, "placed, flow kept")
+	port.AssertEq(t, blocklayout.BlGridCell(model, 0, 1, blocklayout.BmGridRows()), -1073758210, "placed, the cell itself")
 }
 
 func TestAGridLaysOutTheRowsThatFit(t *testing.T) {

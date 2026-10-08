@@ -49,7 +49,10 @@
                                       bl-grid-container-before
                                       bl-grid-container-after
                                       bl-grid-forced-stop
-                                      bm-set-grid-lines
+                                      bm-set-grid-lines bm-set-grid-placed
+                                      bl-grid-cell bm-set-grid-flow
+                                      bm-grid-flow bm-grid-x bm-grid-row
+                                      bm-grid-rows
                                       bm-set-multicol bl-mc-columns
                                       bl-mc-width bl-content-inline
                                       bl-tok-open bl-tok-set bl-tok-undo]]
@@ -2500,6 +2503,7 @@
             (do (set col 0)
                 (set row (+ row 1))))
           (set i (+ i 1))))
+    (bm-set-grid-placed model 0)
     (return 0)))
 
 (defn ^I32 lay-grid [^:mut ^Cells frags ^:mut ^Cells links
@@ -2512,6 +2516,24 @@
                      (new-cells) model flts (new-cells) (new-cells) tokens
                      (new-cells) (new-cells) 0 12800 room
                      (wm-horizontal-tb) (wm-ltr)))))
+
+;; AN UNPLACED GRID'S ITEMS ARE ROW 0, A SPAN OF ONE (D1053): before
+;; `rd-grid-widths` the four cells hold `tg-line`'s raw encodings -- here an
+;; area's packed names, whose sum passes 2^31 -- and the first text pass lays
+;; an inline-block's grid out before then. Placing keeps `grid-auto-flow`.
+(deftest test-an-unplaced-grid-reads-row-zero-span-one
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)]
+    (push-grid boxes facts model kids 1 2560)
+    (bm-set-grid-flow model 0 3)
+    (bm-set-grid-lines model 1 -1073758210 -1073758211 -1073758210 -1073758211)
+    (assert-eq (bl-grid-cell model 0 1 (bm-grid-row)) 0 "row 0")
+    (assert-eq (bl-grid-cell model 0 1 (bm-grid-rows)) 1 "a span of one")
+    (assert-eq (bl-grid-cell model 0 1 (bm-grid-x)) 0 "no offset")
+    (bm-set-grid-placed model 0)
+    (assert-eq (bm-at model 0 (bm-grid-flow)) 7 "placed, flow kept")
+    (assert-eq (bl-grid-cell model 0 1 (bm-grid-rows)) -1073758210
+               "placed, the cell itself")))
 
 ;; THE FIRST WINDOW: two 40px rows fit what a 100px room leaves after the
 ;; 10px start edge, the third does not -- so four items, a 90px fragment

@@ -265,7 +265,9 @@
 (defn ^:pub ^I32 bm-base-last [] (return 54))
 ;; AND A GRID CONTAINER'S `grid-auto-flow` (D969): bit 0 is `dense`, which
 ;; `gp-place` has taken since D370 and no caller passed; bit 1 is `column`,
-;; read and not yet acted on.
+;; read and not yet acted on. AND BIT 2 IS `rd-grid-widths`' OWN (D1053):
+;; set once it has placed the items, so their four grid cells are an area and
+;; no longer `tg-line`'s raw encodings -- which `bl-grid` must not read as rows.
 (defn ^:pub ^I32 bm-grid-flow [] (return 55))
 ;; AND WHETHER IT FLOATS (D976), 0 `none`, 1 `start`, 2 `end` -- CSS 2.1
 ;; §9.5's three values with `left`/`right` already turned by the host into
@@ -735,6 +737,27 @@
   (comment "A grid container's `grid-auto-flow` bits (D969).")
   (cells-set model (+ (* box (bm-stride)) (bm-grid-flow)) flow)
   (return box))
+
+(defn ^:pub ^I32 bm-set-grid-placed [^:mut ^Cells model ^I32 box]
+  (comment "Mark a grid container's items placed (D1053): bit 2 of its")
+  (comment "`grid-auto-flow` cell, which a fresh fill clears.")
+  (let [^I32 at (+ (* box (bm-stride)) (bm-grid-flow))]
+    (cells-set model at (+ (bit-and (cells-at model at) 3) 4))
+    (return box)))
+
+(defn ^:pub ^I32 bl-grid-cell [^Cells model ^I32 grid ^I32 kid ^I32 slot]
+  (comment "An item's placed grid cell -- `bm-grid-x`, `bm-grid-row` or")
+  (comment "`bm-grid-rows` -- or, BEFORE `rd-grid-widths` HAS PLACED ITS GRID")
+  (comment "(D1053), row 0, a span of one and no offset. Until then the cells")
+  (comment "hold `tg-line`'s raw encodings -- a column end where the row goes,")
+  (comment "an area's packed name below -2^30 -- and the first text pass lays")
+  (comment "an inline-block's grid out before any grid is placed; read as rows")
+  (comment "they summed past 2^31 and `bl-grid` pushed a row cell for each.")
+  (if (== (bit-and (bm-at model grid (bm-grid-flow)) 4) 4)
+    (return (bm-at model kid slot)))
+  (if (== slot (bm-grid-rows))
+    (return 1))
+  (return 0))
 
 (defn ^:pub ^I32 bm-set-float [^:mut ^Cells model ^I32 box ^I32 side]
   (comment "Which side a pushed box floats to (D976): 0 `none`, 1 `start`,")
@@ -3514,8 +3537,8 @@
                                       kids facts cands model flts brk lines
                                       tokens intr heights kid inner (lu-none) -1
                                       (bk-type-page) mode dir)
-                    ^I32 last (+ (bm-at model kid (bm-grid-row))
-                                 (bm-at model kid (bm-grid-rows)))]
+                    ^I32 last (+ (bl-grid-cell model box kid (bm-grid-row))
+                                 (bl-grid-cell model box kid (bm-grid-rows)))]
                 (bl-buffer kidbuf f 0 0)
                 (if (> last nrows)
                   (set nrows last))
@@ -3550,8 +3573,8 @@
               (while (< i count)
                 (do (let [^I32 f (cells-at kidbuf (+ kmark (* i 3)))
                           ^I32 kb (fr-at frags f (ff-box))
-                          ^I32 row (bm-at model kb (bm-grid-row))
-                          ^I32 rows (bm-at model kb (bm-grid-rows))
+                          ^I32 row (bl-grid-cell model box kb (bm-grid-row))
+                          ^I32 rows (bl-grid-cell model box kb (bm-grid-rows))
                           ^I32 outer (+ (fr-at frags f (ff-block-size))
                                         (+ (bl-margin (bm-at model kb (bm-margin-block-start)))
                                            (bl-margin (bm-at model kb (bm-margin-block-end)))))]
@@ -3672,8 +3695,8 @@
         (while (< si count)
           (do (let [^I32 sf (cells-at kidbuf (+ kmark (* si 3)))
                     ^I32 sk (fr-at frags sf (ff-box))]
-                (cells-push kidbuf (bm-at model sk (bm-grid-row)))
-                (cells-push kidbuf (bm-at model sk (bm-grid-rows))))
+                (cells-push kidbuf (bl-grid-cell model box sk (bm-grid-row)))
+                (cells-push kidbuf (bl-grid-cell model box sk (bm-grid-rows))))
               (set si (+ si 1))))
         (set stop (bl-grid-stop cands nrows rgap kidbuf sbase count r0 rowroom
                                 attop))
@@ -3687,8 +3710,8 @@
           (while (< fi count)
             (do (let [^I32 ffrag (cells-at kidbuf (+ kmark (* fi 3)))
                       ^I32 fkid (fr-at frags ffrag (ff-box))]
-                  (cells-push kidbuf (bm-at model fkid (bm-grid-row)))
-                  (cells-push kidbuf (bm-at model fkid (bm-grid-rows)))
+                  (cells-push kidbuf (bl-grid-cell model box fkid (bm-grid-row)))
+                  (cells-push kidbuf (bl-grid-cell model box fkid (bm-grid-rows)))
                   (cells-push kidbuf (bl-break-at brk fkid (bl-before)))
                   (cells-push kidbuf (bl-break-at brk fkid (bl-after))))
                 (set fi (+ fi 1))))
@@ -3734,7 +3757,7 @@
           (while (< wk n)
             (do (let [^I32 wkid (bx-kid boxes kids box wk)]
                   (if (== (af-at facts wkid (af-flow)) 1)
-                    (let [^I32 wrow (bm-at model wkid (bm-grid-row))]
+                    (let [^I32 wrow (bl-grid-cell model box wkid (bm-grid-row))]
                       (if (>= wrow r0)
                         (if (< wrow stop)
                           (let [^I32 wf (bl-isolated frags links results
@@ -3766,8 +3789,8 @@
       (while (< q linked)
         (do (let [^I32 fq (cells-at kidbuf (+ ibase (* q 3)))
                   ^I32 kq (fr-at frags fq (ff-box))
-                  ^I32 row (bm-at model kq (bm-grid-row))
-                  ^I32 rows (bm-at model kq (bm-grid-rows))
+                  ^I32 row (bl-grid-cell model box kq (bm-grid-row))
+                  ^I32 rows (bl-grid-cell model box kq (bm-grid-rows))
                   ^I32 top (bl-margin (bm-at model kq (bm-margin-block-start)))
                   ^I32 bot (bl-margin (bm-at model kq (bm-margin-block-end)))
                   ^:mut ^I32 y 0
@@ -3799,7 +3822,7 @@
                 (if (== al (ca-center))
                   (set y (+ y (quot spare 2)))))
               (cells-set kidbuf (+ (+ ibase (* q 3)) 1)
-                         (+ eis (+ (bm-at model kq (bm-grid-x))
+                         (+ eis (+ (bl-grid-cell model box kq (bm-grid-x))
                                    (bl-margin (bm-at model kq
                                                      (bm-margin-inline-start))))))
               (cells-set kidbuf (+ (+ ibase (* q 3)) 2)

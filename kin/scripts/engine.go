@@ -3965,6 +3965,23 @@ func main() {
 		check("and the areas size the explicit grid",
 			gat(g(`grid-auto-columns:100px;grid-template-areas:'a b'`, p("grid-column:-2 / -1", "cd")), 0),
 			gat(g(`grid-auto-columns:100px;grid-template-areas:'a b'`, p("grid-column:2", "cd")), 0))
+		// AND A DEFINITE WIDTH DOES NOT HANG IT (D1053). The first text pass
+		// lays out every box with children and a definite width before any
+		// grid is placed, when an item's cells still hold `tg-line`'s raw
+		// encodings: an area's packed names sum past 2^31, and `bl-grid`
+		// pushed a row for each. The same `c` and `b` as above, row 2 across
+		// both 100px columns centred (100px less half of `cd`) and row 1's
+		// second column, below and beside a 60px first row -- and an
+		// inline-grid by area, whose area is its only column.
+		wareas := func(place string) string {
+			return gat(g(`width:300px;grid-template-columns:100px 100px;grid-template-areas:'a b' 'c c'`,
+				p("grid-area:1 / 1;line-height:60px", "ab"),
+				p("justify-self:center;grid-area:"+place, "cd")), 2)
+		}
+		check("and a grid with a definite width places by area without hanging",
+			wareas("c")+" / "+wareas("b")+" / "+
+				gat(`<p>a <span style="display:inline-grid;width:100px;grid-template-areas:'h'"><span style="grid-area:h">cd</span></span></p>`, 2),
+			"67.9921875 562.08984375 / 105.4921875 607.08984375 / 10.01953125 607.08984375")
 	}
 	// AND A LINK IS AN ANNOTATION (D956): `nome.link` has written the
 	// dictionary since D759 and nothing found an `<a>`'s rectangles. One per

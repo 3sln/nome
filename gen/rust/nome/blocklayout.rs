@@ -632,6 +632,29 @@ pub fn bm_set_grid_flow(mut model: &mut crate::port::Cells, r#box: i32, flow: i3
     crate::port::cells_set(model, (r#box * bm_stride()) + bm_grid_flow(), flow);
     return r#box;
 }
+pub fn bm_set_grid_placed(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Mark a grid container's items placed (D1053): bit 2 of its
+    // `grid-auto-flow` cell, which a fresh fill clears.
+    let at: i32 = (r#box * bm_stride()) + bm_grid_flow();
+    crate::port::cells_set(model, at, (crate::port::cells_at(model, at) & 3) + 4);
+    return r#box;
+}
+pub fn bl_grid_cell(model: &mut crate::port::Cells, grid: i32, kid: i32, slot: i32) -> i32 {
+    // An item's placed grid cell -- `bm-grid-x`, `bm-grid-row` or
+    // `bm-grid-rows` -- or, BEFORE `rd-grid-widths` HAS PLACED ITS GRID
+    // (D1053), row 0, a span of one and no offset. Until then the cells
+    // hold `tg-line`'s raw encodings -- a column end where the row goes,
+    // an area's packed name below -2^30 -- and the first text pass lays
+    // an inline-block's grid out before any grid is placed; read as rows
+    // they summed past 2^31 and `bl-grid` pushed a row cell for each.
+    if (bm_at(model, grid, bm_grid_flow()) & 4) == 4 {
+        return bm_at(model, kid, slot);
+    }
+    if slot == bm_grid_rows() {
+        return 1;
+    }
+    return 0;
+}
 pub fn bm_set_float(mut model: &mut crate::port::Cells, r#box: i32, side: i32) -> i32 {
     // Which side a pushed box floats to (D976): 0 `none`, 1 `start`,
     // 2 `end`. A host skips this for a flex item, a grid item or an
@@ -3016,7 +3039,7 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
         if af_at(facts, kid, af_flow()) == 1 {
             let f: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu_none(), -1, bk_type_page(), mode, dir);
-            let last: i32 = bm_at(model, kid, bm_grid_row()) + bm_at(model, kid, bm_grid_rows());
+            let last: i32 = bl_grid_cell(model, r#box, kid, bm_grid_row()) + bl_grid_cell(model, r#box, kid, bm_grid_rows());
             bl_buffer(kidbuf, f, 0, 0);
             if last > nrows {
                 nrows = last;
@@ -3059,8 +3082,8 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
         while i < count {
             let f: i32 = crate::port::cells_at(kidbuf, kmark + (i * 3));
             let kb: i32 = fr_at(frags, f, ff_box());
-            let row: i32 = bm_at(model, kb, bm_grid_row());
-            let rows: i32 = bm_at(model, kb, bm_grid_rows());
+            let row: i32 = bl_grid_cell(model, r#box, kb, bm_grid_row());
+            let rows: i32 = bl_grid_cell(model, r#box, kb, bm_grid_rows());
             let outer: i32 = fr_at(frags, f, ff_block_size()) + (bl_margin(bm_at(model, kb, bm_margin_block_start())) + bl_margin(bm_at(model, kb, bm_margin_block_end())));
             if pass == 0 {
                 if rows == 1 {
@@ -3210,8 +3233,8 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
         while si < count {
             let sf: i32 = crate::port::cells_at(kidbuf, kmark + (si * 3));
             let sk: i32 = fr_at(frags, sf, ff_box());
-            crate::port::cells_push(kidbuf, bm_at(model, sk, bm_grid_row()));
-            crate::port::cells_push(kidbuf, bm_at(model, sk, bm_grid_rows()));
+            crate::port::cells_push(kidbuf, bl_grid_cell(model, r#box, sk, bm_grid_row()));
+            crate::port::cells_push(kidbuf, bl_grid_cell(model, r#box, sk, bm_grid_rows()));
             si += 1;
         }
         stop = bl_grid_stop(cands, nrows, rgap, kidbuf, sbase, count, r0, rowroom, attop);
@@ -3225,8 +3248,8 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
         while fi < count {
             let ffrag: i32 = crate::port::cells_at(kidbuf, kmark + (fi * 3));
             let fkid: i32 = fr_at(frags, ffrag, ff_box());
-            crate::port::cells_push(kidbuf, bm_at(model, fkid, bm_grid_row()));
-            crate::port::cells_push(kidbuf, bm_at(model, fkid, bm_grid_rows()));
+            crate::port::cells_push(kidbuf, bl_grid_cell(model, r#box, fkid, bm_grid_row()));
+            crate::port::cells_push(kidbuf, bl_grid_cell(model, r#box, fkid, bm_grid_rows()));
             crate::port::cells_push(kidbuf, bl_break_at(brk, fkid, bl_before()));
             crate::port::cells_push(kidbuf, bl_break_at(brk, fkid, bl_after()));
             fi += 1;
@@ -3276,7 +3299,7 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
         while wk < n {
             let wkid: i32 = bx_kid(boxes, kids, r#box, wk);
             if af_at(facts, wkid, af_flow()) == 1 {
-                let wrow: i32 = bm_at(model, wkid, bm_grid_row());
+                let wrow: i32 = bl_grid_cell(model, r#box, wkid, bm_grid_row());
                 if wrow >= r0 {
                     if wrow < stop {
                         let wf: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, lu_none(), -1, bk_type_page(), mode, dir);
@@ -3310,8 +3333,8 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
     while q < linked {
         let fq: i32 = crate::port::cells_at(kidbuf, ibase + (q * 3));
         let kq: i32 = fr_at(frags, fq, ff_box());
-        let row: i32 = bm_at(model, kq, bm_grid_row());
-        let rows: i32 = bm_at(model, kq, bm_grid_rows());
+        let row: i32 = bl_grid_cell(model, r#box, kq, bm_grid_row());
+        let rows: i32 = bl_grid_cell(model, r#box, kq, bm_grid_rows());
         let top: i32 = bl_margin(bm_at(model, kq, bm_margin_block_start()));
         let bot: i32 = bl_margin(bm_at(model, kq, bm_margin_block_end()));
         let mut y: i32 = 0;
@@ -3348,7 +3371,7 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
         if al == ca_center() {
             y += spare / 2;
         }
-        crate::port::cells_set(kidbuf, (ibase + (q * 3)) + 1, eis + (bm_at(model, kq, bm_grid_x()) + bl_margin(bm_at(model, kq, bm_margin_inline_start()))));
+        crate::port::cells_set(kidbuf, (ibase + (q * 3)) + 1, eis + (bl_grid_cell(model, r#box, kq, bm_grid_x()) + bl_margin(bm_at(model, kq, bm_margin_inline_start()))));
         crate::port::cells_set(kidbuf, (ibase + (q * 3)) + 2, ebs + ((y - shift) + top));
         q += 1;
     }

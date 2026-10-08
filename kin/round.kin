@@ -67,7 +67,7 @@
                                       bm-flex-dir bm-col-gap bm-cross-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
                                       bm-align-self bm-flex-line bm-flex-wrap
-                                      bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab
+                                      bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab bm-set-grid-placed
                                       bm-grid-w bm-float bl-line-count
                                       bl-line-first bl-lines-span
                                       bl-lines-stride bl-edge-start
@@ -2201,6 +2201,9 @@
                           (while (< fc nr)
                             (do (cells-push model (cells-at sizes fc))
                                 (set fc (+ fc 1))))))))
+                  (comment "AND ITS ITEMS ARE PLACED (D1053): `bl-grid` reads")
+                  (comment "their cells as an area from now on.")
+                  (bm-set-grid-placed model b)
                   (set wrote (+ wrote 1))))))
           (set b (+ b 1))))
     (return wrote)))

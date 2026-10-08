@@ -2131,6 +2131,7 @@ public static class Blocklayouttest {
             }
             i += 1;
         }
+        Blocklayout.BmSetGridPlaced(model, 0);
         return 0;
     }
     internal static int LayGrid(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells tokens, int room) {
@@ -2138,6 +2139,22 @@ public static class Blocklayouttest {
         nome.Port.Cells kidbuf = nome.Port.NewCells();
         nome.Port.Cells flts = nome.Port.NewCells();
         return Blocklayout.BlGrid(frags, links, results, struts, kidbuf, boxes, kids, facts, nome.Port.NewCells(), model, flts, nome.Port.NewCells(), nome.Port.NewCells(), tokens, nome.Port.NewCells(), nome.Port.NewCells(), 0, 12800, room, Wm.WmHorizontalTb(), Wm.WmLtr());
+    }
+    [Xunit.Fact]
+    public static void TestAnUnplacedGridReadsRowZeroSpanOne() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        PushGrid(boxes, facts, model, kids, 1, 2560);
+        Blocklayout.BmSetGridFlow(model, 0, 3);
+        Blocklayout.BmSetGridLines(model, 1, -1073758210, -1073758211, -1073758210, -1073758211);
+        nome.Port.AssertEq(Blocklayout.BlGridCell(model, 0, 1, Blocklayout.BmGridRow()), 0, "row 0");
+        nome.Port.AssertEq(Blocklayout.BlGridCell(model, 0, 1, Blocklayout.BmGridRows()), 1, "a span of one");
+        nome.Port.AssertEq(Blocklayout.BlGridCell(model, 0, 1, Blocklayout.BmGridX()), 0, "no offset");
+        Blocklayout.BmSetGridPlaced(model, 0);
+        nome.Port.AssertEq(Blocklayout.BmAt(model, 0, Blocklayout.BmGridFlow()), 7, "placed, flow kept");
+        nome.Port.AssertEq(Blocklayout.BlGridCell(model, 0, 1, Blocklayout.BmGridRows()), -1073758210, "placed, the cell itself");
     }
     [Xunit.Fact]
     public static void TestAGridLaysOutTheRowsThatFit() {
