@@ -24,13 +24,15 @@
             [nome.port :refer [cells-at cells-len blob-u8]]
             [nome.props :refer [prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
-                                prop-text-transform prop-unicode-bidi]]
+                                prop-text-transform prop-unicode-bidi
+                                prop-float prop-position prop-display]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
                                   kwt-text-transform kwt-unicode-bidi
                                   kwt-special-casing kwt-english
-                                  kwt-lang-attr]]
+                                  kwt-lang-attr kwt-float-side
+                                  kwt-out-of-flow kwt-flex-or-grid]]
             [nome.dom :refer [node-at nf-parent nf-kind nk-element nf-attrs
                               attr-at af-next af-name af-name-span af-value
                               af-value-span]]
@@ -54,8 +56,11 @@
 (defn ^:pub ^I32 us-hyphens [] (return 4))
 (defn ^:pub ^I32 us-text-transform [] (return 5))
 (defn ^:pub ^I32 us-unicode-bidi [] (return 6))
+(defn ^:pub ^I32 us-float [] (return 7))
+(defn ^:pub ^I32 us-position [] (return 8))
+(defn ^:pub ^I32 us-display [] (return 9))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 7))
+(defn ^:pub ^I32 ut-slot-count [] (return 10))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, then its length.")
@@ -69,7 +74,10 @@
   (if (== slot (us-direction)) (return (prop-direction)))
   (if (== slot (us-hyphens)) (return (prop-hyphens)))
   (if (== slot (us-text-transform)) (return (prop-text-transform)))
-  (return (prop-unicode-bidi)))
+  (if (== slot (us-unicode-bidi)) (return (prop-unicode-bidi)))
+  (if (== slot (us-float)) (return (prop-float)))
+  (if (== slot (us-position)) (return (prop-position)))
+  (return (prop-display)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
   (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")
@@ -222,3 +230,36 @@
         (if (== lang 1) (set mode (+ mode (tt-lang-tr))))
         (if (== lang 2) (set mode (+ mode (tt-lang-lt))))))
     (return mode)))
+
+;; ------------------------------------------------------------- box keywords
+
+(defn ^:pub ^I32 ut-out-of-flow [^Blob t ^Cells rows ^Cells nodes ^I32 el]
+  (comment "1 when `position` takes an element out of flow (P3.16):")
+  (comment "`absolute` or `fixed`, CSS 2.1 §9.7's other blockifying case.")
+  (if (< el 0)
+    (return 0))
+  (if (!= (node-at nodes el (nf-kind)) (nk-element))
+    (return 0))
+  (if (>= (ut-word t rows el (us-position) (kwt-out-of-flow)) 0)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ut-floats [^Blob t ^Cells rows ^Cells nodes ^I32 el]
+  (comment "1 when `float` takes effect on an element (P3.13 inline floats")
+  (comment "S3): `left` or `right`, and not on an out-of-flow box (CSS 2.1")
+  (comment "§9.7) or a flex or grid item (css-flexbox-1 §4, css-grid-1")
+  (comment "§5.2) -- the three exclusions layout makes for `bm-float`.")
+  (if (< el 0)
+    (return 0))
+  (if (!= (node-at nodes el (nf-kind)) (nk-element))
+    (return 0))
+  (if (< (ut-word t rows el (us-float) (kwt-float-side)) 0)
+    (return 0))
+  (if (== (ut-out-of-flow t rows nodes el) 1)
+    (return 0))
+  (let [^I32 p (node-at nodes el (nf-parent))]
+    (if (>= p 0)
+      (if (== (node-at nodes p (nf-kind)) (nk-element))
+        (if (>= (ut-word t rows p (us-display) (kwt-flex-or-grid)) 0)
+          (return 0))))
+    (return 1)))

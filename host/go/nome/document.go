@@ -1031,40 +1031,16 @@ type Image struct {
 // exclusions `LayoutFacts` makes for `bm-float`. Asked where no box model
 // is to hand: the display arena and the paint arena.
 func (d *Document) floats(el int32) bool {
-	if el < 0 || dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
-		return false
-	}
-	switch strings.TrimSpace(d.Value(el, "float")) {
-	case "left", "right":
-	default:
-		return false
-	}
-	switch strings.TrimSpace(d.Value(el, "position")) {
-	case "absolute", "fixed":
-		return false
-	}
-	if p := dom.NodeAt(d.Nodes, el, dom.NfParent()); p >= 0 &&
-		dom.NodeAt(d.Nodes, p, dom.NfKind()) == dom.NkElement() {
-		switch strings.TrimSpace(d.Value(p, "display")) {
-		case "flex", "inline-flex", "grid", "inline-grid":
-			return false
-		}
-	}
-	return true
+	t, r := d.used()
+	return usedtext.UtFloats(t, r, d.Nodes, el) == 1
 }
 
 // outOfFlowPositioned is whether `position` takes an element out of flow
 // (P3.16): `absolute` or `fixed`, CSS 2.1 §9.7's other blockifying case
 // besides a float. Asked where no box model is to hand, same as `floats`.
 func (d *Document) outOfFlowPositioned(el int32) bool {
-	if el < 0 || dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
-		return false
-	}
-	switch strings.TrimSpace(d.Value(el, "position")) {
-	case "absolute", "fixed":
-		return true
-	}
-	return false
+	t, r := d.used()
+	return usedtext.UtOutOfFlow(t, r, d.Nodes, el) == 1
 }
 
 func (d *Document) replacedSize(el, wv, hv int32) (int32, int32) {

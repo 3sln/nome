@@ -26,8 +26,17 @@ public static class Usedtext {
     public static int UsUnicodeBidi() {
         return 6;
     }
-    public static int UtSlotCount() {
+    public static int UsFloat() {
         return 7;
+    }
+    public static int UsPosition() {
+        return 8;
+    }
+    public static int UsDisplay() {
+        return 9;
+    }
+    public static int UtSlotCount() {
+        return 10;
     }
     public static int UtStride() {
         // Cells per (node, slot): the answer's start, then its length.
@@ -53,7 +62,16 @@ public static class Usedtext {
         if (slot == UsTextTransform()) {
             return Props.PropTextTransform();
         }
-        return Props.PropUnicodeBidi();
+        if (slot == UsUnicodeBidi()) {
+            return Props.PropUnicodeBidi();
+        }
+        if (slot == UsFloat()) {
+            return Props.PropFloat();
+        }
+        if (slot == UsPosition()) {
+            return Props.PropPosition();
+        }
+        return Props.PropDisplay();
     }
     public static int UtAt(nome.Port.Cells rows, int el, int slot) {
         // Where node `el`'s answer for `slot` starts in the rows, or -1
@@ -257,5 +275,46 @@ public static class Usedtext {
             }
         }
         return mode;
+    }
+    public static int UtOutOfFlow(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, int el) {
+        // 1 when `position` takes an element out of flow (P3.16):
+        // `absolute` or `fixed`, CSS 2.1 §9.7's other blockifying case.
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) {
+            return 0;
+        }
+        if (UtWord(t, rows, el, UsPosition(), Kwtable.KwtOutOfFlow()) >= 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int UtFloats(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, int el) {
+        // 1 when `float` takes effect on an element (P3.13 inline floats
+        // S3): `left` or `right`, and not on an out-of-flow box (CSS 2.1
+        // §9.7) or a flex or grid item (css-flexbox-1 §4, css-grid-1
+        // §5.2) -- the three exclusions layout makes for `bm-float`.
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) {
+            return 0;
+        }
+        if (UtWord(t, rows, el, UsFloat(), Kwtable.KwtFloatSide()) < 0) {
+            return 0;
+        }
+        if (UtOutOfFlow(t, rows, nodes, el) == 1) {
+            return 0;
+        }
+        int p = Dom.NodeAt(nodes, el, Dom.NfParent());
+        if (p >= 0) {
+            if (Dom.NodeAt(nodes, p, Dom.NfKind()) == Dom.NkElement()) {
+                if (UtWord(t, rows, p, UsDisplay(), Kwtable.KwtFlexOrGrid()) >= 0) {
+                    return 0;
+                }
+            }
+        }
+        return 1;
     }
 }

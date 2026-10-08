@@ -29,8 +29,17 @@ pub fn us_text_transform() -> i32 {
 pub fn us_unicode_bidi() -> i32 {
     return 6;
 }
-pub fn ut_slot_count() -> i32 {
+pub fn us_float() -> i32 {
     return 7;
+}
+pub fn us_position() -> i32 {
+    return 8;
+}
+pub fn us_display() -> i32 {
+    return 9;
+}
+pub fn ut_slot_count() -> i32 {
+    return 10;
 }
 pub fn ut_stride() -> i32 {
     // Cells per (node, slot): the answer's start, then its length.
@@ -56,7 +65,16 @@ pub fn ut_slot_row(slot: i32) -> i32 {
     if slot == us_text_transform() {
         return prop_text_transform();
     }
-    return prop_unicode_bidi();
+    if slot == us_unicode_bidi() {
+        return prop_unicode_bidi();
+    }
+    if slot == us_float() {
+        return prop_float();
+    }
+    if slot == us_position() {
+        return prop_position();
+    }
+    return prop_display();
 }
 pub fn ut_at(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // Where node `el`'s answer for `slot` starts in the rows, or -1
@@ -260,4 +278,45 @@ pub fn ut_text_transform(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut cr
         }
     }
     return mode;
+}
+pub fn ut_out_of_flow(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    // 1 when `position` takes an element out of flow (P3.16):
+    // `absolute` or `fixed`, CSS 2.1 §9.7's other blockifying case.
+    if el < 0 {
+        return 0;
+    }
+    if node_at(nodes, el, nf_kind()) != nk_element() {
+        return 0;
+    }
+    if ut_word(t, rows, el, us_position(), kwt_out_of_flow()) >= 0 {
+        return 1;
+    }
+    return 0;
+}
+pub fn ut_floats(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    // 1 when `float` takes effect on an element (P3.13 inline floats
+    // S3): `left` or `right`, and not on an out-of-flow box (CSS 2.1
+    // §9.7) or a flex or grid item (css-flexbox-1 §4, css-grid-1
+    // §5.2) -- the three exclusions layout makes for `bm-float`.
+    if el < 0 {
+        return 0;
+    }
+    if node_at(nodes, el, nf_kind()) != nk_element() {
+        return 0;
+    }
+    if ut_word(t, rows, el, us_float(), kwt_float_side()) < 0 {
+        return 0;
+    }
+    if ut_out_of_flow(t, rows, nodes, el) == 1 {
+        return 0;
+    }
+    let p: i32 = node_at(nodes, el, nf_parent());
+    if p >= 0 {
+        if node_at(nodes, p, nf_kind()) == nk_element() {
+            if ut_word(t, rows, p, us_display(), kwt_flex_or_grid()) >= 0 {
+                return 0;
+            }
+        }
+    }
+    return 1;
 }

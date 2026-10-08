@@ -19,6 +19,9 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("lt"), 0, 2, Kwtable.KwtSpecialCasing()), 2, "special casing ends at lt");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("en"), 0, 2, Kwtable.KwtEnglish()), 0, "english");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("lang"), 0, 4, Kwtable.KwtLangAttr()), 0, "lang");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("right"), 0, 5, Kwtable.KwtFloatSide()), 1, "float ends at right");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("fixed"), 0, 5, Kwtable.KwtOutOfFlow()), 1, "out of flow ends at fixed");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("inline-grid"), 0, 11, Kwtable.KwtFlexOrGrid()), 3, "flex or grid ends at inline-grid");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

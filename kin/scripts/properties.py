@@ -1489,7 +1489,8 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               # names the properties a host fills its table with, and the
               # host asks kin which rows they are rather than spelling them.
               "white-space-collapse", "text-wrap-mode", "text-align",
-              "direction", "hyphens", "text-transform", "unicode-bidi"]
+              "direction", "hyphens", "text-transform", "unicode-bidi",
+              "float", "position", "display"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

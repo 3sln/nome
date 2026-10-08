@@ -17,6 +17,9 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("lt")[..], 0, 2, kwt_special_casing()), 2, "special casing ends at lt");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("en")[..], 0, 2, kwt_english()), 0, "english");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("lang")[..], 0, 4, kwt_lang_attr()), 0, "lang");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("right")[..], 0, 5, kwt_float_side()), 1, "float ends at right");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("fixed")[..], 0, 5, kwt_out_of_flow()), 1, "out of flow ends at fixed");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("inline-grid")[..], 0, 11, kwt_flex_or_grid()), 3, "flex or grid ends at inline-grid");
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {

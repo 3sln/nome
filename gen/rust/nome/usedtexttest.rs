@@ -15,7 +15,8 @@ pub(crate) fn span(mut rows: &mut crate::port::Cells, at: i32, n: i32) -> i32 {
 }
 pub(crate) fn table(mut rows: &mut crate::port::Cells) -> i32 {
     // preserve|nowrap|right|rtl|auto|uppercase full-width|
-    // bidi-override|Left -- 0, 8, 14, 19, 22, 26, 46, 59.
+    // bidi-override|Left|inline-flex|absolute -- 0, 8, 14, 19, 22,
+    // 26, 46, 59, 63, 74.
     span(rows, 0, 8);
     span(rows, 8, 6);
     span(rows, 14, 5);
@@ -23,6 +24,9 @@ pub(crate) fn table(mut rows: &mut crate::port::Cells) -> i32 {
     span(rows, 22, 4);
     span(rows, 26, 20);
     span(rows, 46, 13);
+    span(rows, 14, 5);
+    span(rows, 0, 0);
+    span(rows, 63, 11);
     let mut s: i32 = 0;
     while s < ut_slot_count() {
         span(rows, 0, 0);
@@ -35,25 +39,38 @@ pub(crate) fn table(mut rows: &mut crate::port::Cells) -> i32 {
     span(rows, 0, 0);
     span(rows, 0, 0);
     span(rows, 0, 0);
+    span(rows, 59, 4);
+    span(rows, 74, 8);
+    span(rows, 0, 0);
+    span(rows, 0, 0);
+    span(rows, 0, 0);
+    span(rows, 0, 0);
+    span(rows, 0, 0);
+    span(rows, 0, 0);
+    span(rows, 0, 0);
+    span(rows, 0, 0);
+    span(rows, 14, 5);
+    span(rows, 0, 0);
+    span(rows, 0, 0);
     return 0;
 }
 pub(crate) fn ws(rows: &mut crate::port::Cells, el: i32) -> i32 {
-    return ut_white_space(&crate::port::text_blob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")[..], rows, el);
+    return ut_white_space(&crate::port::text_blob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")[..], rows, el);
 }
 pub(crate) fn align(rows: &mut crate::port::Cells, el: i32) -> i32 {
-    return ut_text_align(&crate::port::text_blob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")[..], rows, el);
+    return ut_text_align(&crate::port::text_blob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")[..], rows, el);
 }
 pub(crate) fn rtl(rows: &mut crate::port::Cells, el: i32) -> i32 {
-    return ut_rtl(&crate::port::text_blob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")[..], rows, el);
+    return ut_rtl(&crate::port::text_blob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")[..], rows, el);
 }
 pub(crate) fn hy(rows: &mut crate::port::Cells, el: i32) -> i32 {
-    return ut_hyphens(&crate::port::text_blob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")[..], rows, el);
+    return ut_hyphens(&crate::port::text_blob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")[..], rows, el);
 }
 pub(crate) fn ub(rows: &mut crate::port::Cells, el: i32) -> i32 {
-    return ut_unicode_bidi(&crate::port::text_blob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")[..], rows, el);
+    return ut_unicode_bidi(&crate::port::text_blob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")[..], rows, el);
 }
 pub(crate) fn tt(rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
-    return ut_text_transform(&crate::port::text_blob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")[..], rows, nodes, attrs, text, el);
+    return ut_text_transform(&crate::port::text_blob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")[..], rows, nodes, attrs, text, el);
 }
 #[test]
 fn test_the_slots_name_their_properties() {
@@ -66,7 +83,7 @@ fn test_white_space_from_its_two_longhands() {
     table(rows);
     crate::port::assert_eq(ws(rows, 0), pa_ws_mode(1, 1), "preserve nowrap");
     crate::port::assert_eq(ws(rows, 1), pa_ws_mode(0, 0), "nothing is collapse wrap");
-    crate::port::assert_eq(ws(rows, 3), pa_ws_mode(0, 0), "and so is a node past the rows");
+    crate::port::assert_eq(ws(rows, 4), pa_ws_mode(0, 0), "and so is a node past the rows");
     crate::port::assert_eq(ws(rows, -1), pa_ws_mode(0, 0), "and the anonymous parent");
 }
 #[test]
@@ -124,4 +141,28 @@ fn test_text_transform_and_the_language() {
     crate::port::assert_eq(ut_english(nodes, attrs, text, n1), 0, "TR is not English");
     crate::port::assert_eq(ut_english(nodes, attrs, text, n2), 1, "en-GB is");
     crate::port::assert_eq(ut_english(nodes, attrs, text, n3), 0, "eng is not");
+}
+pub(crate) fn fl(rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    return ut_floats(&crate::port::text_blob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")[..], rows, nodes, el);
+}
+pub(crate) fn oof(rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    return ut_out_of_flow(&crate::port::text_blob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")[..], rows, nodes, el);
+}
+#[test]
+fn test_floats_and_out_of_flow() {
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    table(rows);
+    let n0: i32 = new_node(nodes, nk_element(), 0, 0);
+    let n1: i32 = new_node(nodes, nk_element(), 0, 0);
+    let n2: i32 = new_node(nodes, nk_element(), 0, 0);
+    let n3: i32 = new_node(nodes, nk_element(), 0, 0);
+    append_child(nodes, n0, n3);
+    crate::port::assert_eq(fl(rows, nodes, n0), 1, "right floats");
+    crate::port::assert_eq(fl(rows, nodes, n1), 0, "none does not");
+    crate::port::assert_eq(fl(rows, nodes, n2), 0, "nor does an absolute box");
+    crate::port::assert_eq(oof(rows, nodes, n2), 1, "which is out of flow");
+    crate::port::assert_eq(oof(rows, nodes, n0), 0, "where node 0 is not");
+    crate::port::assert_eq(fl(rows, nodes, n3), 0, "nor does a flex item");
+    crate::port::assert_eq(fl(rows, nodes, -1), 0, "nor nothing");
 }

@@ -4177,24 +4177,8 @@ public final class Document {
      * box model is to hand: the display arena and the paint arena.
      */
     boolean floats(int el) {
-        if (el < 0 || nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) != nome.Dom.nkElement()) {
-            return false;
-        }
-        switch (value(el, "float").trim()) {
-            case "left": case "right": break;
-            default: return false;
-        }
-        switch (value(el, "position").trim()) {
-            case "absolute": case "fixed": return false;
-        }
-        int p = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent());
-        if (p >= 0 && nome.Dom.nodeAt(nodes, p, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
-            switch (value(p, "display").trim()) {
-                case "flex": case "inline-flex": case "grid": case "inline-grid":
-                    return false;
-            }
-        }
-        return true;
+        used();
+        return nome.Usedtext.utFloats(utText, utRows, nodes, el) == 1;
     }
 
     /** A replaced element's used width and height (D926); see the Go host's `replacedSize`. */

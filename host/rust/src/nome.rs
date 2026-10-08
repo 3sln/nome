@@ -4453,25 +4453,8 @@ impl Document {
     /// three exclusions `layout_facts` makes for `bm-float`. Asked where no
     /// box model is to hand: the display arena and the paint arena.
     fn floats(&mut self, el: i32) -> bool {
-        if el < 0 || dom::node_at(&mut self.nodes, el, dom::nf_kind()) != dom::nk_element() {
-            return false;
-        }
-        match self.value(el, "float").trim() {
-            "left" | "right" => {}
-            _ => return false,
-        }
-        match self.value(el, "position").trim() {
-            "absolute" | "fixed" => return false,
-            _ => {}
-        }
-        let p = dom::node_at(&mut self.nodes, el, dom::nf_parent());
-        if p >= 0 && dom::node_at(&mut self.nodes, p, dom::nf_kind()) == dom::nk_element() {
-            match self.value(p, "display").trim() {
-                "flex" | "inline-flex" | "grid" | "inline-grid" => return false,
-                _ => {}
-            }
-        }
-        true
+        self.used();
+        usedtext::ut_floats(&self.ut_text, &mut self.ut_rows, &mut self.nodes, el) == 1
     }
 
     /// A replaced element's used width and height (D926); see the Go host's

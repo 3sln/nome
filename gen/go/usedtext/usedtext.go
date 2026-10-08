@@ -41,8 +41,20 @@ func UsUnicodeBidi() int32 {
 	return 6
 }
 
-func UtSlotCount() int32 {
+func UsFloat() int32 {
 	return 7
+}
+
+func UsPosition() int32 {
+	return 8
+}
+
+func UsDisplay() int32 {
+	return 9
+}
+
+func UtSlotCount() int32 {
+	return 10
 }
 
 func UtStride() int32 {
@@ -70,7 +82,16 @@ func UtSlotRow(slot int32) int32 {
 	if slot == UsTextTransform() {
 		return props.PropTextTransform()
 	}
-	return props.PropUnicodeBidi()
+	if slot == UsUnicodeBidi() {
+		return props.PropUnicodeBidi()
+	}
+	if slot == UsFloat() {
+		return props.PropFloat()
+	}
+	if slot == UsPosition() {
+		return props.PropPosition()
+	}
+	return props.PropDisplay()
 }
 
 func UtAt(rows *port.Cells, el int32, slot int32) int32 {
@@ -285,4 +306,47 @@ func UtTextTransform(t []byte, rows *port.Cells, nodes *port.Cells, attrs *port.
 		}
 	}
 	return mode
+}
+
+func UtOutOfFlow(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 {
+	// 1 when `position` takes an element out of flow (P3.16):
+	// `absolute` or `fixed`, CSS 2.1 §9.7's other blockifying case.
+	if el < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
+	if UtWord(t, rows, el, UsPosition(), kwtable.KwtOutOfFlow()) >= 0 {
+		return 1
+	}
+	return 0
+}
+
+func UtFloats(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 {
+	// 1 when `float` takes effect on an element (P3.13 inline floats
+	// S3): `left` or `right`, and not on an out-of-flow box (CSS 2.1
+	// §9.7) or a flex or grid item (css-flexbox-1 §4, css-grid-1
+	// §5.2) -- the three exclusions layout makes for `bm-float`.
+	if el < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
+	if UtWord(t, rows, el, UsFloat(), kwtable.KwtFloatSide()) < 0 {
+		return 0
+	}
+	if UtOutOfFlow(t, rows, nodes, el) == 1 {
+		return 0
+	}
+	var p int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	if p >= 0 {
+		if dom.NodeAt(nodes, p, dom.NfKind()) == dom.NkElement() {
+			if UtWord(t, rows, p, UsDisplay(), kwtable.KwtFlexOrGrid()) >= 0 {
+				return 0
+			}
+		}
+	}
+	return 1
 }

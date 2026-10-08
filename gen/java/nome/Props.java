@@ -1829,4 +1829,13 @@ public final class Props {
     public static int propUnicodeBidi() {
         return 487;
     }
+    public static int propFloat() {
+        return 184;
+    }
+    public static int propPosition() {
+        return 366;
+    }
+    public static int propDisplay() {
+        return 168;
+    }
 }

@@ -12,7 +12,8 @@ public static class Usedtexttest {
     }
     internal static int Table(nome.Port.Cells rows) {
         // preserve|nowrap|right|rtl|auto|uppercase full-width|
-        // bidi-override|Left -- 0, 8, 14, 19, 22, 26, 46, 59.
+        // bidi-override|Left|inline-flex|absolute -- 0, 8, 14, 19, 22,
+        // 26, 46, 59, 63, 74.
         Span(rows, 0, 8);
         Span(rows, 8, 6);
         Span(rows, 14, 5);
@@ -20,6 +21,9 @@ public static class Usedtexttest {
         Span(rows, 22, 4);
         Span(rows, 26, 20);
         Span(rows, 46, 13);
+        Span(rows, 14, 5);
+        Span(rows, 0, 0);
+        Span(rows, 63, 11);
         int s = 0;
         while (s < Usedtext.UtSlotCount()) {
             Span(rows, 0, 0);
@@ -32,25 +36,38 @@ public static class Usedtexttest {
         Span(rows, 0, 0);
         Span(rows, 0, 0);
         Span(rows, 0, 0);
+        Span(rows, 59, 4);
+        Span(rows, 74, 8);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 14, 5);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
         return 0;
     }
     internal static int Ws(nome.Port.Cells rows, int el) {
-        return Usedtext.UtWhiteSpace(nome.Port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft"), rows, el);
+        return Usedtext.UtWhiteSpace(nome.Port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows, el);
     }
     internal static int Align(nome.Port.Cells rows, int el) {
-        return Usedtext.UtTextAlign(nome.Port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft"), rows, el);
+        return Usedtext.UtTextAlign(nome.Port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows, el);
     }
     internal static int Rtl(nome.Port.Cells rows, int el) {
-        return Usedtext.UtRtl(nome.Port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft"), rows, el);
+        return Usedtext.UtRtl(nome.Port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows, el);
     }
     internal static int Hy(nome.Port.Cells rows, int el) {
-        return Usedtext.UtHyphens(nome.Port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft"), rows, el);
+        return Usedtext.UtHyphens(nome.Port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows, el);
     }
     internal static int Ub(nome.Port.Cells rows, int el) {
-        return Usedtext.UtUnicodeBidi(nome.Port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft"), rows, el);
+        return Usedtext.UtUnicodeBidi(nome.Port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows, el);
     }
     internal static int Tt(nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
-        return Usedtext.UtTextTransform(nome.Port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft"), rows, nodes, attrs, text, el);
+        return Usedtext.UtTextTransform(nome.Port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows, nodes, attrs, text, el);
     }
     [Xunit.Fact]
     public static void TestTheSlotsNameTheirProperties() {
@@ -63,7 +80,7 @@ public static class Usedtexttest {
         Table(rows);
         nome.Port.AssertEq(Ws(rows, 0), Para.PaWsMode(1, 1), "preserve nowrap");
         nome.Port.AssertEq(Ws(rows, 1), Para.PaWsMode(0, 0), "nothing is collapse wrap");
-        nome.Port.AssertEq(Ws(rows, 3), Para.PaWsMode(0, 0), "and so is a node past the rows");
+        nome.Port.AssertEq(Ws(rows, 4), Para.PaWsMode(0, 0), "and so is a node past the rows");
         nome.Port.AssertEq(Ws(rows, -1), Para.PaWsMode(0, 0), "and the anonymous parent");
     }
     [Xunit.Fact]
@@ -121,5 +138,29 @@ public static class Usedtexttest {
         nome.Port.AssertEq(Usedtext.UtEnglish(nodes, attrs, text, n1), 0, "TR is not English");
         nome.Port.AssertEq(Usedtext.UtEnglish(nodes, attrs, text, n2), 1, "en-GB is");
         nome.Port.AssertEq(Usedtext.UtEnglish(nodes, attrs, text, n3), 0, "eng is not");
+    }
+    internal static int Fl(nome.Port.Cells rows, nome.Port.Cells nodes, int el) {
+        return Usedtext.UtFloats(nome.Port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows, nodes, el);
+    }
+    internal static int Oof(nome.Port.Cells rows, nome.Port.Cells nodes, int el) {
+        return Usedtext.UtOutOfFlow(nome.Port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows, nodes, el);
+    }
+    [Xunit.Fact]
+    public static void TestFloatsAndOutOfFlow() {
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        Table(rows);
+        int n0 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int n1 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int n2 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int n3 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, n0, n3);
+        nome.Port.AssertEq(Fl(rows, nodes, n0), 1, "right floats");
+        nome.Port.AssertEq(Fl(rows, nodes, n1), 0, "none does not");
+        nome.Port.AssertEq(Fl(rows, nodes, n2), 0, "nor does an absolute box");
+        nome.Port.AssertEq(Oof(rows, nodes, n2), 1, "which is out of flow");
+        nome.Port.AssertEq(Oof(rows, nodes, n0), 0, "where node 0 is not");
+        nome.Port.AssertEq(Fl(rows, nodes, n3), 0, "nor does a flex item");
+        nome.Port.AssertEq(Fl(rows, nodes, -1), 0, "nor nothing");
     }
 }

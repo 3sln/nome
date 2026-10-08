@@ -1336,24 +1336,8 @@ public sealed class Document {
     /// where no box model is to hand: the display arena and the paint
     /// arena.</summary>
     internal bool Floats(int el) {
-        if (el < 0 || nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()) {
-            return false;
-        }
-        switch (Value(el, "float").Trim()) {
-            case "left": case "right": break;
-            default: return false;
-        }
-        switch (Value(el, "position").Trim()) {
-            case "absolute": case "fixed": return false;
-        }
-        int p = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent());
-        if (p >= 0 && nome.Dom.NodeAt(Nodes, p, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
-            switch (Value(p, "display").Trim()) {
-                case "flex": case "inline-flex": case "grid": case "inline-grid":
-                    return false;
-            }
-        }
-        return true;
+        Used();
+        return nome.Usedtext.UtFloats(utText, utRows, Nodes, el) == 1;
     }
 
     /// <summary>A replaced element's used width and height (D926); see the Go

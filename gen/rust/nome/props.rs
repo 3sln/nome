@@ -1196,3 +1196,12 @@ pub fn prop_text_transform() -> i32 {
 pub fn prop_unicode_bidi() -> i32 {
     return 487;
 }
+pub fn prop_float() -> i32 {
+    return 184;
+}
+pub fn prop_position() -> i32 {
+    return 366;
+}
+pub fn prop_display() -> i32 {
+    return 168;
+}

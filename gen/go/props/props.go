@@ -1222,3 +1222,15 @@ func PropTextTransform() int32 {
 func PropUnicodeBidi() int32 {
 	return 487
 }
+
+func PropFloat() int32 {
+	return 184
+}
+
+func PropPosition() int32 {
+	return 366
+}
+
+func PropDisplay() int32 {
+	return 168
+}

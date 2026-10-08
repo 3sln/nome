@@ -1,9 +1,10 @@
 ;; Laws for `nome.usedtext` (D1034): the keyword properties a host used to
 ;; decode four times, read out of a computed-text table built here by hand.
 ;;
-;; THE TABLE: node 0 has an answer in every slot, node 1 has none (every span
-;; empty, which is what a host writes for nothing), node 2 has only
-;; `text-align: Left` and `direction: rtl`, and node 3 is past the rows.
+;; THE TABLE: node 0 has an answer in every slot but `position`, node 1 has
+;; none (every span empty, which is what a host writes for nothing), node 2
+;; has `text-align: Left`, `direction: rtl`, `float: Left` and `position:
+;; absolute`, node 3 only `float: right`, and node 4 is past the rows.
 (ns nome.usedtexttest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
@@ -11,6 +12,7 @@
             [nome.usedtext :refer [ut-white-space ut-text-align ut-rtl
                                    ut-hyphens ut-unicode-bidi
                                    ut-text-transform ut-english ut-slot-count
+                                   ut-floats ut-out-of-flow
                                    ut-slot-row us-direction us-unicode-bidi]]
             [nome.props :refer [prop-direction prop-unicode-bidi]]
             [nome.para :refer [pa-ws-mode pa-ub-normal pa-ub-bidi-override]]
@@ -27,45 +29,51 @@
 
 (defn ^I32 table [^:mut ^Cells rows]
   (comment "preserve|nowrap|right|rtl|auto|uppercase full-width|")
-  (comment "bidi-override|Left -- 0, 8, 14, 19, 22, 26, 46, 59.")
+  (comment "bidi-override|Left|inline-flex|absolute -- 0, 8, 14, 19, 22,")
+  (comment "26, 46, 59, 63, 74.")
   (span rows 0 8) (span rows 8 6) (span rows 14 5) (span rows 19 3)
   (span rows 22 4) (span rows 26 20) (span rows 46 13)
+  (span rows 14 5) (span rows 0 0) (span rows 63 11)
   (let [^:mut ^I32 s 0]
     (while (< s (ut-slot-count))
       (do (span rows 0 0)
           (set s (+ s 1)))))
   (span rows 0 0) (span rows 0 0) (span rows 59 4) (span rows 19 3)
   (span rows 0 0) (span rows 0 0) (span rows 0 0)
+  (span rows 59 4) (span rows 74 8) (span rows 0 0)
+  (span rows 0 0) (span rows 0 0) (span rows 0 0) (span rows 0 0)
+  (span rows 0 0) (span rows 0 0) (span rows 0 0)
+  (span rows 14 5) (span rows 0 0) (span rows 0 0)
   (return 0))
 
 (defn ^I32 ws [^Cells rows ^I32 el]
   (return (ut-white-space
-           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")
+           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")
            rows el)))
 
 (defn ^I32 align [^Cells rows ^I32 el]
   (return (ut-text-align
-           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")
+           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")
            rows el)))
 
 (defn ^I32 rtl [^Cells rows ^I32 el]
   (return (ut-rtl
-           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")
+           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")
            rows el)))
 
 (defn ^I32 hy [^Cells rows ^I32 el]
   (return (ut-hyphens
-           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")
+           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")
            rows el)))
 
 (defn ^I32 ub [^Cells rows ^I32 el]
   (return (ut-unicode-bidi
-           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")
+           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")
            rows el)))
 
 (defn ^I32 tt [^Cells rows ^Cells nodes ^Cells attrs ^Cells text ^I32 el]
   (return (ut-text-transform
-           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeft")
+           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")
            rows nodes attrs text el)))
 
 (deftest test-the-slots-name-their-properties
@@ -78,7 +86,7 @@
     (table rows)
     (assert-eq (ws rows 0) (pa-ws-mode 1 1) "preserve nowrap")
     (assert-eq (ws rows 1) (pa-ws-mode 0 0) "nothing is collapse wrap")
-    (assert-eq (ws rows 3) (pa-ws-mode 0 0) "and so is a node past the rows")
+    (assert-eq (ws rows 4) (pa-ws-mode 0 0) "and so is a node past the rows")
     (assert-eq (ws rows -1) (pa-ws-mode 0 0) "and the anonymous parent")))
 
 ;; `left` AND `right` ARE PHYSICAL and the codes are logical, so each is
@@ -135,3 +143,33 @@
       (assert-eq (ut-english nodes attrs text n1) 0 "TR is not English")
       (assert-eq (ut-english nodes attrs text n2) 1 "en-GB is")
       (assert-eq (ut-english nodes attrs text n3) 0 "eng is not"))))
+
+(defn ^I32 fl [^Cells rows ^Cells nodes ^I32 el]
+  (return (ut-floats
+           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")
+           rows nodes el)))
+
+(defn ^I32 oof [^Cells rows ^Cells nodes ^I32 el]
+  (return (ut-out-of-flow
+           (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")
+           rows nodes el)))
+
+;; A FLOAT TAKES EFFECT UNLESS IT IS OUT OF FLOW OR A FLEX OR GRID ITEM:
+;; node 0 floats right in an ordinary parent, node 2 floats `Left` but is
+;; absolutely positioned, node 3 floats right inside node 0's `inline-flex`.
+(deftest test-floats-and-out-of-flow
+  (let [^Cells rows (new-cells)
+        ^Cells nodes (new-cells)]
+    (table rows)
+    (let [^I32 n0 (new-node nodes (nk-element) 0 0)
+          ^I32 n1 (new-node nodes (nk-element) 0 0)
+          ^I32 n2 (new-node nodes (nk-element) 0 0)
+          ^I32 n3 (new-node nodes (nk-element) 0 0)]
+      (append-child nodes n0 n3)
+      (assert-eq (fl rows nodes n0) 1 "right floats")
+      (assert-eq (fl rows nodes n1) 0 "none does not")
+      (assert-eq (fl rows nodes n2) 0 "nor does an absolute box")
+      (assert-eq (oof rows nodes n2) 1 "which is out of flow")
+      (assert-eq (oof rows nodes n0) 0 "where node 0 is not")
+      (assert-eq (fl rows nodes n3) 0 "nor does a flex item")
+      (assert-eq (fl rows nodes -1) 0 "nor nothing"))))

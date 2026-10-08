@@ -22,6 +22,9 @@ func TestEachTableIsTheOneItsNameSays(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("lt"), 0, 2, kwtable.KwtSpecialCasing()), 2, "special casing ends at lt")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("en"), 0, 2, kwtable.KwtEnglish()), 0, "english")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("lang"), 0, 4, kwtable.KwtLangAttr()), 0, "lang")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("right"), 0, 5, kwtable.KwtFloatSide()), 1, "float ends at right")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("fixed"), 0, 5, kwtable.KwtOutOfFlow()), 1, "out of flow ends at fixed")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("inline-grid"), 0, 11, kwtable.KwtFlexOrGrid()), 3, "flex or grid ends at inline-grid")
 }
 
 func TestTheLayoutSaysItsOwnCounts(t *testing.T) {

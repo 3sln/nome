@@ -22,7 +22,8 @@ func span(rows *port.Cells, at int32, n int32) int32 {
 
 func table(rows *port.Cells) int32 {
 	// preserve|nowrap|right|rtl|auto|uppercase full-width|
-	// bidi-override|Left -- 0, 8, 14, 19, 22, 26, 46, 59.
+	// bidi-override|Left|inline-flex|absolute -- 0, 8, 14, 19, 22,
+	// 26, 46, 59, 63, 74.
 	span(rows, 0, 8)
 	span(rows, 8, 6)
 	span(rows, 14, 5)
@@ -30,6 +31,9 @@ func table(rows *port.Cells) int32 {
 	span(rows, 22, 4)
 	span(rows, 26, 20)
 	span(rows, 46, 13)
+	span(rows, 14, 5)
+	span(rows, 0, 0)
+	span(rows, 63, 11)
 	var s int32 = 0
 	for s < usedtext.UtSlotCount() {
 		span(rows, 0, 0)
@@ -42,31 +46,44 @@ func table(rows *port.Cells) int32 {
 	span(rows, 0, 0)
 	span(rows, 0, 0)
 	span(rows, 0, 0)
+	span(rows, 59, 4)
+	span(rows, 74, 8)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 14, 5)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
 	return 0
 }
 
 func ws(rows *port.Cells, el int32) int32 {
-	return usedtext.UtWhiteSpace(port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft"), rows, el)
+	return usedtext.UtWhiteSpace(port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows, el)
 }
 
 func align(rows *port.Cells, el int32) int32 {
-	return usedtext.UtTextAlign(port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft"), rows, el)
+	return usedtext.UtTextAlign(port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows, el)
 }
 
 func rtl(rows *port.Cells, el int32) int32 {
-	return usedtext.UtRtl(port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft"), rows, el)
+	return usedtext.UtRtl(port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows, el)
 }
 
 func hy(rows *port.Cells, el int32) int32 {
-	return usedtext.UtHyphens(port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft"), rows, el)
+	return usedtext.UtHyphens(port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows, el)
 }
 
 func ub(rows *port.Cells, el int32) int32 {
-	return usedtext.UtUnicodeBidi(port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft"), rows, el)
+	return usedtext.UtUnicodeBidi(port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows, el)
 }
 
 func tt(rows *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
-	return usedtext.UtTextTransform(port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeft"), rows, nodes, attrs, text, el)
+	return usedtext.UtTextTransform(port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows, nodes, attrs, text, el)
 }
 
 func TestTheSlotsNameTheirProperties(t *testing.T) {
@@ -79,7 +96,7 @@ func TestWhiteSpaceFromItsTwoLonghands(t *testing.T) {
 	table(rows)
 	port.AssertEq(t, ws(rows, 0), para.PaWsMode(1, 1), "preserve nowrap")
 	port.AssertEq(t, ws(rows, 1), para.PaWsMode(0, 0), "nothing is collapse wrap")
-	port.AssertEq(t, ws(rows, 3), para.PaWsMode(0, 0), "and so is a node past the rows")
+	port.AssertEq(t, ws(rows, 4), para.PaWsMode(0, 0), "and so is a node past the rows")
 	port.AssertEq(t, ws(rows, -1), para.PaWsMode(0, 0), "and the anonymous parent")
 }
 
@@ -138,4 +155,30 @@ func TestTextTransformAndTheLanguage(t *testing.T) {
 	port.AssertEq(t, usedtext.UtEnglish(nodes, attrs, text, n1), 0, "TR is not English")
 	port.AssertEq(t, usedtext.UtEnglish(nodes, attrs, text, n2), 1, "en-GB is")
 	port.AssertEq(t, usedtext.UtEnglish(nodes, attrs, text, n3), 0, "eng is not")
+}
+
+func fl(rows *port.Cells, nodes *port.Cells, el int32) int32 {
+	return usedtext.UtFloats(port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows, nodes, el)
+}
+
+func oof(rows *port.Cells, nodes *port.Cells, el int32) int32 {
+	return usedtext.UtOutOfFlow(port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows, nodes, el)
+}
+
+func TestFloatsAndOutOfFlow(t *testing.T) {
+	var rows *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	table(rows)
+	var n0 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var n1 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var n2 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var n3 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, n0, n3)
+	port.AssertEq(t, fl(rows, nodes, n0), 1, "right floats")
+	port.AssertEq(t, fl(rows, nodes, n1), 0, "none does not")
+	port.AssertEq(t, fl(rows, nodes, n2), 0, "nor does an absolute box")
+	port.AssertEq(t, oof(rows, nodes, n2), 1, "which is out of flow")
+	port.AssertEq(t, oof(rows, nodes, n0), 0, "where node 0 is not")
+	port.AssertEq(t, fl(rows, nodes, n3), 0, "nor does a flex item")
+	port.AssertEq(t, fl(rows, nodes, -1), 0, "nor nothing")
 }

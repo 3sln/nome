@@ -37,7 +37,10 @@
           "isolate-override" "plaintext"]
          [special-casing "tr" "az" "lt"]
          [english "en"]
-         [lang-attr "lang"]]
+         [lang-attr "lang"]
+         [float-side "left" "right"]
+         [out-of-flow "absolute" "fixed"]
+         [flex-or-grid "flex" "inline-flex" "grid" "inline-grid"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -52,6 +55,9 @@
 (defn ^:pub ^I32 kwt-special-casing [] (return 7))
 (defn ^:pub ^I32 kwt-english [] (return 8))
 (defn ^:pub ^I32 kwt-lang-attr [] (return 9))
+(defn ^:pub ^I32 kwt-float-side [] (return 10))
+(defn ^:pub ^I32 kwt-out-of-flow [] (return 11))
+(defn ^:pub ^I32 kwt-flex-or-grid [] (return 12))
 
 (defn ^:pub ^I32 kw-count [^I32 table]
   (comment "How many words a table has.")

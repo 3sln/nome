@@ -1199,4 +1199,13 @@ public static class Props {
     public static int PropUnicodeBidi() {
         return 487;
     }
+    public static int PropFloat() {
+        return 184;
+    }
+    public static int PropPosition() {
+        return 366;
+    }
+    public static int PropDisplay() {
+        return 168;
+    }
 }
