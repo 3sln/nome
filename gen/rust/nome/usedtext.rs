@@ -4,6 +4,8 @@
 use crate::nome::border::*;
 use crate::nome::breaks::*;
 use crate::nome::casemap::*;
+use crate::nome::csstokens::*;
+use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::flexcross::*;
 use crate::nome::kwtable::*;
@@ -210,8 +212,32 @@ pub fn us_grid_auto_columns() -> i32 {
 pub fn us_shape_outside() -> i32 {
     return 65;
 }
-pub fn ut_slot_count() -> i32 {
+pub fn us_color() -> i32 {
     return 66;
+}
+pub fn us_text_decoration_color() -> i32 {
+    return 67;
+}
+pub fn us_background_color() -> i32 {
+    return 68;
+}
+pub fn us_border_top_color() -> i32 {
+    return 69;
+}
+pub fn us_border_right_color() -> i32 {
+    return 70;
+}
+pub fn us_border_bottom_color() -> i32 {
+    return 71;
+}
+pub fn us_border_left_color() -> i32 {
+    return 72;
+}
+pub fn us_column_rule_color() -> i32 {
+    return 73;
+}
+pub fn ut_slot_count() -> i32 {
+    return 74;
 }
 pub fn ut_stride() -> i32 {
     // Cells per (node, slot): the answer's start, its length, and the
@@ -415,7 +441,31 @@ pub fn ut_slot_row(slot: i32) -> i32 {
     if slot == us_grid_auto_columns() {
         return prop_grid_auto_columns();
     }
-    return prop_shape_outside();
+    if slot == us_shape_outside() {
+        return prop_shape_outside();
+    }
+    if slot == us_color() {
+        return prop_color();
+    }
+    if slot == us_text_decoration_color() {
+        return prop_text_decoration_color();
+    }
+    if slot == us_background_color() {
+        return prop_background_color();
+    }
+    if slot == us_border_top_color() {
+        return prop_border_top_color();
+    }
+    if slot == us_border_right_color() {
+        return prop_border_right_color();
+    }
+    if slot == us_border_bottom_color() {
+        return prop_border_bottom_color();
+    }
+    if slot == us_border_left_color() {
+        return prop_border_left_color();
+    }
+    return prop_column_rule_color();
 }
 pub fn ut_at(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // Where node `el`'s answer for `slot` starts in the rows, or -1
@@ -847,4 +897,22 @@ pub fn ut_box_decoration_break(t: &[u8], rows: &mut crate::port::Cells, el: i32)
         return bk_clone();
     }
     return bk_slice();
+}
+pub fn ut_colour_word(t: &[u8], rows: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut out: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    // One colour slot's kind (`ck-none`/`ck-rgba`/`ck-current`) and,
+    // for `ck-rgba`, the `r g b a` it pushes to `out` -- every host's
+    // `colourWord`/`colourKind` in one call, over the shared table's
+    // own bytes rather than a fresh `Value` and tokenize (D1041).
+    // `currentcolor` is answered as a KIND and not resolved here, same
+    // as `parse-color` itself: the caller asks again for `us-color`.
+    let i: i32 = ut_at(rows, el, slot);
+    if i < 0 {
+        return ck_none();
+    }
+    let from: i32 = crate::port::cells_at(rows, i);
+    let to: i32 = from + crate::port::cells_at(rows, i + 1);
+    crate::port::cells_drop(toks, 0);
+    css_tokenize_range(toks, t, from, to);
+    crate::port::cells_drop(out, 0);
+    return parse_color(out, prog, ops, stack, ctx, t, toks);
 }

@@ -898,6 +898,20 @@ fn grid_template_slot(prop: &str) -> i32 {
     }
 }
 
+/// The computed-text table slot a colour property reads (D1041).
+fn colour_slot(property: &str) -> i32 {
+    match property {
+        "color" => usedtext::us_color(),
+        "text-decoration-color" => usedtext::us_text_decoration_color(),
+        "background-color" => usedtext::us_background_color(),
+        "border-top-color" => usedtext::us_border_top_color(),
+        "border-right-color" => usedtext::us_border_right_color(),
+        "border-bottom-color" => usedtext::us_border_bottom_color(),
+        "border-left-color" => usedtext::us_border_left_color(),
+        _ => usedtext::us_column_rule_color(),
+    }
+}
+
 fn list_items(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let (mut depth, mut quote, mut start) = (0i32, 0u8, 0usize);
@@ -8232,8 +8246,14 @@ impl Document {
                             else { usedlen::ul_column_rule_width() };
                     width = usedlen::ul_line_width(&self.ut_text, &mut self.ut_rows,
                         &mut self.ut_lens, el, k, slot);
-                    if let Some(w) = self.colour_of(
-                            el, &format!("{}-color", side)) {
+                    if let Some(w) = self.colour_of(el,
+                            match side {
+                                "border-top" => "border-top-color",
+                                "border-right" => "border-right-color",
+                                "border-bottom" => "border-bottom-color",
+                                "border-left" => "border-left-color",
+                                _ => "column-rule-color",
+                            }) {
                         space = displaylist::dl_srgb();
                         word = w;
                     }
@@ -8291,7 +8311,9 @@ impl Document {
         n
     }
 
-    /// One computed colour as `0xAARRGGBB`, or none.
+    /// One computed colour as `0xAARRGGBB`, or none: `ut_colour_word` over
+    /// the computed-text table (D1041), which is the old `colour_word`/
+    /// `colour_kind` in one call.
     ///
     /// `currentcolor` IS RESOLVED, and it has to be: it is the INITIAL value of
     /// `border-*-color`, so a border that reported no colour for it would be a
@@ -8299,47 +8321,23 @@ impl Document {
     /// ONCE -- a `color` that computed to `currentcolor` again would be a cascade
     /// that had not resolved it.
     fn colour_of(&mut self, el: i32, property: &str) -> Option<i32> {
-        if !self.value(el, property).trim().is_empty()
-            && self.colour_kind(el, property) == cssvalues::ck_current() {
-            return self.colour_word(el, "color");
-        }
-        self.colour_word(el, property)
-    }
-
-    /// What `parse_color` makes of one property's value, and nothing more.
-    fn colour_kind(&mut self, el: i32, property: &str) -> i32 {
-        let t = self.value(el, property).trim().to_string();
-        if t.is_empty() {
-            return cssvalues::ck_none();
-        }
-        let b = t.as_bytes().to_vec();
+        self.used();
         let mut toks = port::Cells::new();
-        csstokens::css_tokenize(&mut toks, &b);
-        let mut out = port::Cells::new();
         let mut prog = port::Cells::new();
         let mut ops = port::Cells::new();
         let mut stack = port::Cells::new();
         let mut ctx = port::Cells::new();
-        cssvalues::parse_color(&mut out, &mut prog, &mut ops, &mut stack,
-                               &mut ctx, &b, &mut toks)
-    }
-
-    /// One property's value as a word, with no `currentcolor` step.
-    fn colour_word(&mut self, el: i32, property: &str) -> Option<i32> {
-        let t = self.value(el, property).trim().to_string();
-        if t.is_empty() {
-            return None;
-        }
-        let b = t.as_bytes().to_vec();
-        let mut toks = port::Cells::new();
-        csstokens::css_tokenize(&mut toks, &b);
         let mut out = port::Cells::new();
-        let mut prog = port::Cells::new();
-        let mut ops = port::Cells::new();
-        let mut stack = port::Cells::new();
-        let mut ctx = port::Cells::new();
-        if cssvalues::parse_color(&mut out, &mut prog, &mut ops, &mut stack,
-                                  &mut ctx, &b, &mut toks) != cssvalues::ck_rgba() {
+        let mut kind = usedtext::ut_colour_word(&self.ut_text, &mut self.ut_rows,
+            &mut toks, &mut prog, &mut ops, &mut stack, &mut ctx, &mut out, el,
+            colour_slot(property));
+        if kind == cssvalues::ck_current() {
+            port::cells_drop(&mut out, 0);
+            kind = usedtext::ut_colour_word(&self.ut_text, &mut self.ut_rows,
+                &mut toks, &mut prog, &mut ops, &mut stack, &mut ctx, &mut out, el,
+                usedtext::us_color());
+        }
+        if kind != cssvalues::ck_rgba() {
             return None;
         }
         if port::cells_len(&mut out) < 4 {

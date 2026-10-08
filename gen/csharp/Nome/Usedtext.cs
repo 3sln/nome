@@ -203,8 +203,32 @@ public static class Usedtext {
     public static int UsShapeOutside() {
         return 65;
     }
-    public static int UtSlotCount() {
+    public static int UsColor() {
         return 66;
+    }
+    public static int UsTextDecorationColor() {
+        return 67;
+    }
+    public static int UsBackgroundColor() {
+        return 68;
+    }
+    public static int UsBorderTopColor() {
+        return 69;
+    }
+    public static int UsBorderRightColor() {
+        return 70;
+    }
+    public static int UsBorderBottomColor() {
+        return 71;
+    }
+    public static int UsBorderLeftColor() {
+        return 72;
+    }
+    public static int UsColumnRuleColor() {
+        return 73;
+    }
+    public static int UtSlotCount() {
+        return 74;
     }
     public static int UtStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -408,7 +432,31 @@ public static class Usedtext {
         if (slot == UsGridAutoColumns()) {
             return Props.PropGridAutoColumns();
         }
-        return Props.PropShapeOutside();
+        if (slot == UsShapeOutside()) {
+            return Props.PropShapeOutside();
+        }
+        if (slot == UsColor()) {
+            return Props.PropColor();
+        }
+        if (slot == UsTextDecorationColor()) {
+            return Props.PropTextDecorationColor();
+        }
+        if (slot == UsBackgroundColor()) {
+            return Props.PropBackgroundColor();
+        }
+        if (slot == UsBorderTopColor()) {
+            return Props.PropBorderTopColor();
+        }
+        if (slot == UsBorderRightColor()) {
+            return Props.PropBorderRightColor();
+        }
+        if (slot == UsBorderBottomColor()) {
+            return Props.PropBorderBottomColor();
+        }
+        if (slot == UsBorderLeftColor()) {
+            return Props.PropBorderLeftColor();
+        }
+        return Props.PropColumnRuleColor();
     }
     public static int UtAt(nome.Port.Cells rows, int el, int slot) {
         // Where node `el`'s answer for `slot` starts in the rows, or -1
@@ -840,5 +888,23 @@ public static class Usedtext {
             return Breaks.BkClone();
         }
         return Breaks.BkSlice();
+    }
+    public static int UtColourWord(byte[] t, nome.Port.Cells rows, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells @out, int el, int slot) {
+        // One colour slot's kind (`ck-none`/`ck-rgba`/`ck-current`) and,
+        // for `ck-rgba`, the `r g b a` it pushes to `out` -- every host's
+        // `colourWord`/`colourKind` in one call, over the shared table's
+        // own bytes rather than a fresh `Value` and tokenize (D1041).
+        // `currentcolor` is answered as a KIND and not resolved here, same
+        // as `parse-color` itself: the caller asks again for `us-color`.
+        int i = UtAt(rows, el, slot);
+        if (i < 0) {
+            return Cssvalues.CkNone();
+        }
+        int from = nome.Port.CellsAt(rows, i);
+        int to = from + nome.Port.CellsAt(rows, i + 1);
+        nome.Port.CellsDrop(toks, 0);
+        Csstokens.CssTokenizeRange(toks, t, from, to);
+        nome.Port.CellsDrop(@out, 0);
+        return Cssvalues.ParseColor(@out, prog, ops, stack, ctx, t, toks);
     }
 }

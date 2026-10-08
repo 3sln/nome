@@ -6109,8 +6109,31 @@ func (d *Document) Radii(e *Engine, out *port.Cells) int32 {
 	return n
 }
 
+// colourSlot is the computed-text table slot a colour property reads
+// (D1041).
+func colourSlot(property string) int32 {
+	switch property {
+	case "color":
+		return usedtext.UsColor()
+	case "text-decoration-color":
+		return usedtext.UsTextDecorationColor()
+	case "background-color":
+		return usedtext.UsBackgroundColor()
+	case "border-top-color":
+		return usedtext.UsBorderTopColor()
+	case "border-right-color":
+		return usedtext.UsBorderRightColor()
+	case "border-bottom-color":
+		return usedtext.UsBorderBottomColor()
+	case "border-left-color":
+		return usedtext.UsBorderLeftColor()
+	}
+	return usedtext.UsColumnRuleColor()
+}
+
 // colourOf is one computed colour as `0xAARRGGBB`, and whether there is one to
-// paint.
+// paint: `ut-colour-word` over the computed-text table (D1041), which is
+// every host's old `colourWord`/`colourKind` in one call.
 //
 // `currentcolor` IS RESOLVED, and it has to be: it is the INITIAL value of
 // `border-*-color`, so a border that reported no colour for it would be a border
@@ -6118,51 +6141,23 @@ func (d *Document) Radii(e *Engine, out *port.Cells) int32 {
 // `color` that computed to `currentcolor` again would be a cascade that had not
 // resolved it, and one step is the whole of what css-color-3 asks for.
 func (d *Document) colourOf(el int32, property string) (int32, bool) {
-	if strings.TrimSpace(d.Value(el, property)) != "" {
-		if k := d.colourKind(el, property); k == cssvalues.CkCurrent() {
-			return d.colourWord(el, "color")
-		}
+	t, r, _, _ := d.lens()
+	toks, prog, ops := port.NewCells(), port.NewCells(), port.NewCells()
+	stack, ctx, out := port.NewCells(), port.NewCells(), port.NewCells()
+	kind := usedtext.UtColourWord(t, r, toks, prog, ops, stack, ctx, out, el,
+		colourSlot(property))
+	if kind == cssvalues.CkCurrent() {
+		port.CellsDrop(out, 0)
+		kind = usedtext.UtColourWord(t, r, toks, prog, ops, stack, ctx, out, el,
+			usedtext.UsColor())
 	}
-	return d.colourWord(el, property)
-}
-
-// colourKind is what `parse-color` makes of one property's value, and nothing
-// more. A DOOR OF ITS OWN so that `colourOf` asks the question once rather than
-// parsing to find out whether to parse something else.
-func (d *Document) colourKind(el int32, property string) int32 {
-	t := strings.TrimSpace(d.Value(el, property))
-	if t == "" {
-		return cssvalues.CkNone()
-	}
-	b := []byte(t)
-	toks := port.NewCells()
-	csstokens.CssTokenize(toks, b)
-	out := port.NewCells()
-	prog, ops, stack, ctx := port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells()
-	return cssvalues.ParseColor(out, prog, ops, stack, ctx, b, toks)
-}
-
-// colourWord is one property's value as a word, with no `currentcolor` step.
-func (d *Document) colourWord(el int32, property string) (int32, bool) {
-	t := strings.TrimSpace(d.Value(el, property))
-	if t == "" {
-		return 0, false
-	}
-	b := []byte(t)
-	toks := port.NewCells()
-	csstokens.CssTokenize(toks, b)
-	out := port.NewCells()
-	prog, ops, stack, ctx := port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells()
-	if cssvalues.ParseColor(out, prog, ops, stack, ctx, b, toks) !=
-		cssvalues.CkRgba() {
+	if kind != cssvalues.CkRgba() {
 		return 0, false
 	}
 	if port.CellsLen(out) < 4 {
 		return 0, false
 	}
-	r := port.CellsAt(out, 0)
+	rv := port.CellsAt(out, 0)
 	g := port.CellsAt(out, 1)
 	bl := port.CellsAt(out, 2)
 	// ALPHA ARRIVES AT `alpha-one` AND LEAVES AS A BYTE, which is a narrowing
@@ -6176,7 +6171,7 @@ func (d *Document) colourWord(el int32, property string) (int32, bool) {
 	if a > 255 {
 		a = 255
 	}
-	return a<<24 | r<<16 | g<<8 | bl, true
+	return a<<24 | rv<<16 | g<<8 | bl, true
 }
 
 // BoxCount is how many boxes the tree has.

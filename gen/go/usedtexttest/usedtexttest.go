@@ -7,6 +7,7 @@ import (
 	"nome/border"
 	"nome/breaks"
 	"nome/casemap"
+	"nome/cssvalues"
 	"nome/dom"
 	"nome/flexcross"
 	"nome/lines"
@@ -307,4 +308,55 @@ func TestDirectionOfText(t *testing.T) {
 	var text []byte = port.TextBlob("rtlbogus")
 	port.AssertEq(t, usedtext.UtDirectionOf(text, 0, 3), wm.WmRtl(), "rtl")
 	port.AssertEq(t, usedtext.UtDirectionOf(text, 3, 8), wm.WmLtr(), "an unrecognised word is ltr")
+}
+
+func TestTheColourSlotsNameTheirProperties(t *testing.T) {
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsColor()), props.PropColor(), "color")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsTextDecorationColor()), props.PropTextDecorationColor(), "text-decoration-color")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBackgroundColor()), props.PropBackgroundColor(), "background-color")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBorderTopColor()), props.PropBorderTopColor(), "border-top-color")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBorderRightColor()), props.PropBorderRightColor(), "border-right-color")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBorderBottomColor()), props.PropBorderBottomColor(), "border-bottom-color")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBorderLeftColor()), props.PropBorderLeftColor(), "border-left-color")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsColumnRuleColor()), props.PropColumnRuleColor(), "column-rule-color")
+}
+
+func colourtable(rows *port.Cells) int32 {
+	// One node: color red, text-decoration-color bogus (no colour),
+	// background-color currentcolor (a kind, not a triple),
+	// border-top-color #336699, and the rest empty (also no
+	// colour).
+	pad(rows, usedtext.UtSlotCount()-8)
+	span(rows, 0, 3)
+	span(rows, 22, 5)
+	span(rows, 3, 12)
+	span(rows, 15, 7)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	span(rows, 0, 0)
+	return 0
+}
+
+func cw(rows *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, out *port.Cells, el int32, slot int32) int32 {
+	return usedtext.UtColourWord(port.TextBlob("redcurrentcolor#336699bogus"), rows, toks, prog, ops, stack, ctx, out, el, slot)
+}
+
+func TestColourWord(t *testing.T) {
+	var rows *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	colourtable(rows)
+	port.AssertEq(t, cw(rows, toks, prog, ops, stack, ctx, out, 0, usedtext.UsBorderTopColor()), cssvalues.CkRgba(), "#336699 is rgba")
+	port.AssertEq(t, port.CellsAt(out, 0), 51, "red channel 0x33")
+	port.AssertEq(t, port.CellsAt(out, 1), 102, "green channel 0x66")
+	port.AssertEq(t, port.CellsAt(out, 2), 153, "blue channel 0x99")
+	port.AssertEq(t, cw(rows, toks, prog, ops, stack, ctx, out, 0, usedtext.UsBackgroundColor()), cssvalues.CkCurrent(), "currentcolor is a kind, not a sentinel triple")
+	port.AssertEq(t, cw(rows, toks, prog, ops, stack, ctx, out, 0, usedtext.UsTextDecorationColor()), cssvalues.CkNone(), "bogus is no colour")
+	port.AssertEq(t, cw(rows, toks, prog, ops, stack, ctx, out, 0, usedtext.UsBorderRightColor()), cssvalues.CkNone(), "and so is nothing")
+	port.AssertEq(t, cw(rows, toks, prog, ops, stack, ctx, out, -1, usedtext.UsColor()), cssvalues.CkNone(), "and no node")
 }

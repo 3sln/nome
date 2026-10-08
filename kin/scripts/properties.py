@@ -1512,7 +1512,15 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               "top", "right", "bottom", "left", "flex-basis", "row-gap",
               "column-gap", "column-width", "text-decoration-thickness",
               "shape-margin", "grid-template-columns", "grid-template-rows",
-              "grid-auto-rows", "grid-auto-columns", "shape-outside"]
+              "grid-auto-rows", "grid-auto-columns", "shape-outside",
+              # THE COLOUR PROPERTIES (D1041, HK.1 Box keywords' last item):
+              # `color` itself is already above. `nome.usedtext`'s
+              # `ut-colour-word` reads these through the table instead of a
+              # fresh `Value` and tokenize per call.
+              "text-decoration-color", "background-color",
+              "border-top-color", "border-right-color",
+              "border-bottom-color", "border-left-color",
+              "column-rule-color"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

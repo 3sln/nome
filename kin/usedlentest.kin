@@ -406,6 +406,7 @@
   (slot rows 0 0 9)
   (slot rows 0 0 10)
   (slot rows 0 0 11)
+  (blank rows (- (ut-slot-count) 66))
   (return 0))
 
 (defn ^I32 remainingfill [^Cells rows ^Cells nodes ^:mut ^Cells sizes

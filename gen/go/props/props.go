@@ -1458,3 +1458,31 @@ func PropGridAutoColumns() int32 {
 func PropShapeOutside() int32 {
 	return 416
 }
+
+func PropTextDecorationColor() int32 {
+	return 441
+}
+
+func PropBackgroundColor() int32 {
+	return 26
+}
+
+func PropBorderTopColor() int32 {
+	return 96
+}
+
+func PropBorderRightColor() int32 {
+	return 87
+}
+
+func PropBorderBottomColor() int32 {
+	return 54
+}
+
+func PropBorderLeftColor() int32 {
+	return 82
+}
+
+func PropColumnRuleColor() int32 {
+	return 125
+}

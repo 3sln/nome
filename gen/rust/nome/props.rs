@@ -1373,3 +1373,24 @@ pub fn prop_grid_auto_columns() -> i32 {
 pub fn prop_shape_outside() -> i32 {
     return 416;
 }
+pub fn prop_text_decoration_color() -> i32 {
+    return 441;
+}
+pub fn prop_background_color() -> i32 {
+    return 26;
+}
+pub fn prop_border_top_color() -> i32 {
+    return 96;
+}
+pub fn prop_border_right_color() -> i32 {
+    return 87;
+}
+pub fn prop_border_bottom_color() -> i32 {
+    return 54;
+}
+pub fn prop_border_left_color() -> i32 {
+    return 82;
+}
+pub fn prop_column_rule_color() -> i32 {
+    return 125;
+}

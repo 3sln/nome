@@ -1376,4 +1376,25 @@ public static class Props {
     public static int PropShapeOutside() {
         return 416;
     }
+    public static int PropTextDecorationColor() {
+        return 441;
+    }
+    public static int PropBackgroundColor() {
+        return 26;
+    }
+    public static int PropBorderTopColor() {
+        return 96;
+    }
+    public static int PropBorderRightColor() {
+        return 87;
+    }
+    public static int PropBorderBottomColor() {
+        return 54;
+    }
+    public static int PropBorderLeftColor() {
+        return 82;
+    }
+    public static int PropColumnRuleColor() {
+        return 125;
+    }
 }

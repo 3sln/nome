@@ -345,6 +345,7 @@ public static class Usedlentest {
         Slot(rows, 0, 0, 9);
         Slot(rows, 0, 0, 10);
         Slot(rows, 0, 0, 11);
+        Blank(rows, Usedtext.UtSlotCount() - 66);
         return 0;
     }
     internal static int Remainingfill(nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens) {

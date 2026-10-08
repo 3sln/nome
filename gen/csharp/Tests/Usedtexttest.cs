@@ -283,4 +283,53 @@ public static class Usedtexttest {
         nome.Port.AssertEq(Usedtext.UtDirectionOf(text, 0, 3), Wm.WmRtl(), "rtl");
         nome.Port.AssertEq(Usedtext.UtDirectionOf(text, 3, 8), Wm.WmLtr(), "an unrecognised word is ltr");
     }
+    [Xunit.Fact]
+    public static void TestTheColourSlotsNameTheirProperties() {
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsColor()), Props.PropColor(), "color");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsTextDecorationColor()), Props.PropTextDecorationColor(), "text-decoration-color");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBackgroundColor()), Props.PropBackgroundColor(), "background-color");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBorderTopColor()), Props.PropBorderTopColor(), "border-top-color");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBorderRightColor()), Props.PropBorderRightColor(), "border-right-color");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBorderBottomColor()), Props.PropBorderBottomColor(), "border-bottom-color");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBorderLeftColor()), Props.PropBorderLeftColor(), "border-left-color");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsColumnRuleColor()), Props.PropColumnRuleColor(), "column-rule-color");
+    }
+    internal static int Colourtable(nome.Port.Cells rows) {
+        // One node: color red, text-decoration-color bogus (no colour),
+        // background-color currentcolor (a kind, not a triple),
+        // border-top-color #336699, and the rest empty (also no
+        // colour).
+        Pad(rows, Usedtext.UtSlotCount() - 8);
+        Span(rows, 0, 3);
+        Span(rows, 22, 5);
+        Span(rows, 3, 12);
+        Span(rows, 15, 7);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        Span(rows, 0, 0);
+        return 0;
+    }
+    internal static int Cw(nome.Port.Cells rows, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells @out, int el, int slot) {
+        return Usedtext.UtColourWord(nome.Port.TextBlob("redcurrentcolor#336699bogus"), rows, toks, prog, ops, stack, ctx, @out, el, slot);
+    }
+    [Xunit.Fact]
+    public static void TestColourWord() {
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells prog = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        Colourtable(rows);
+        nome.Port.AssertEq(Cw(rows, toks, prog, ops, stack, ctx, @out, 0, Usedtext.UsBorderTopColor()), Cssvalues.CkRgba(), "#336699 is rgba");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 51, "red channel 0x33");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 102, "green channel 0x66");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 153, "blue channel 0x99");
+        nome.Port.AssertEq(Cw(rows, toks, prog, ops, stack, ctx, @out, 0, Usedtext.UsBackgroundColor()), Cssvalues.CkCurrent(), "currentcolor is a kind, not a sentinel triple");
+        nome.Port.AssertEq(Cw(rows, toks, prog, ops, stack, ctx, @out, 0, Usedtext.UsTextDecorationColor()), Cssvalues.CkNone(), "bogus is no colour");
+        nome.Port.AssertEq(Cw(rows, toks, prog, ops, stack, ctx, @out, 0, Usedtext.UsBorderRightColor()), Cssvalues.CkNone(), "and so is nothing");
+        nome.Port.AssertEq(Cw(rows, toks, prog, ops, stack, ctx, @out, -1, Usedtext.UsColor()), Cssvalues.CkNone(), "and no node");
+    }
 }

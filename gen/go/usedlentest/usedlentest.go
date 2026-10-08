@@ -368,6 +368,7 @@ func remaining(rows *port.Cells) int32 {
 	slot(rows, 0, 0, 9)
 	slot(rows, 0, 0, 10)
 	slot(rows, 0, 0, 11)
+	blank(rows, usedtext.UtSlotCount()-66)
 	return 0
 }
 

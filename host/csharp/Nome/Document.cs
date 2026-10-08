@@ -4029,45 +4029,21 @@ public sealed class Document {
     /// `color`, ONCE -- a `color` that computed to `currentcolor` again would be
     /// a cascade that had not resolved it.
     private long ColourOf(int el, string property) {
-        if (Value(el, property).Trim().Length > 0
-                && ColourKind(el, property) == nome.Cssvalues.CkCurrent()) {
-            return ColourWord(el, "color");
-        }
-        return ColourWord(el, property);
-    }
-
-    /// <summary>What `ParseColor` makes of one property's value, and nothing
-    /// more.</summary>
-    private int ColourKind(int el, string property) {
-        string t = Value(el, property).Trim();
-        if (t.Length == 0) {
-            return nome.Cssvalues.CkNone();
-        }
-        byte[] b = System.Text.Encoding.UTF8.GetBytes(t);
+        Used();
         nome.Port.Cells toks = nome.Port.NewCells();
-        nome.Csstokens.CssTokenize(toks, b);
-        return nome.Cssvalues.ParseColor(nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), b, toks);
-    }
-
-    /// <summary>One property's value as a word, with no `currentcolor`
-    /// step.</summary>
-    private long ColourWord(int el, string property) {
-        string t = Value(el, property).Trim();
-        if (t.Length == 0) {
-            return NoColour;
-        }
-        byte[] b = System.Text.Encoding.UTF8.GetBytes(t);
-        nome.Port.Cells toks = nome.Port.NewCells();
-        nome.Csstokens.CssTokenize(toks, b);
-        nome.Port.Cells outc = nome.Port.NewCells();
         nome.Port.Cells prog = nome.Port.NewCells();
         nome.Port.Cells ops = nome.Port.NewCells();
         nome.Port.Cells stack = nome.Port.NewCells();
         nome.Port.Cells ctx = nome.Port.NewCells();
-        if (nome.Cssvalues.ParseColor(outc, prog, ops, stack, ctx, b, toks)
-                != nome.Cssvalues.CkRgba()) {
+        nome.Port.Cells outc = nome.Port.NewCells();
+        int kind = nome.Usedtext.UtColourWord(utText, utRows, toks, prog, ops,
+            stack, ctx, outc, el, ColourSlot(property));
+        if (kind == nome.Cssvalues.CkCurrent()) {
+            nome.Port.CellsDrop(outc, 0);
+            kind = nome.Usedtext.UtColourWord(utText, utRows, toks, prog, ops,
+                stack, ctx, outc, el, nome.Usedtext.UsColor());
+        }
+        if (kind != nome.Cssvalues.CkRgba()) {
             return NoColour;
         }
         if (nome.Port.CellsLen(outc) < 4) {
@@ -4088,6 +4064,21 @@ public sealed class Document {
             a = 255;
         }
         return a << 24 | r << 16 | g << 8 | bl;
+    }
+
+    /// <summary>The computed-text table slot a colour property reads
+    /// (D1041).</summary>
+    private static int ColourSlot(string property) {
+        switch (property) {
+            case "color": return nome.Usedtext.UsColor();
+            case "text-decoration-color": return nome.Usedtext.UsTextDecorationColor();
+            case "background-color": return nome.Usedtext.UsBackgroundColor();
+            case "border-top-color": return nome.Usedtext.UsBorderTopColor();
+            case "border-right-color": return nome.Usedtext.UsBorderRightColor();
+            case "border-bottom-color": return nome.Usedtext.UsBorderBottomColor();
+            case "border-left-color": return nome.Usedtext.UsBorderLeftColor();
+            default: return nome.Usedtext.UsColumnRuleColor();
+        }
     }
 
     /// <summary>How many boxes the tree has.</summary>

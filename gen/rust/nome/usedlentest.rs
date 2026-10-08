@@ -349,6 +349,7 @@ pub(crate) fn remaining(mut rows: &mut crate::port::Cells) -> i32 {
     slot(rows, 0, 0, 9);
     slot(rows, 0, 0, 10);
     slot(rows, 0, 0, 11);
+    blank(rows, ut_slot_count() - 66);
     return 0;
 }
 pub(crate) fn remainingfill(rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells) -> i32 {

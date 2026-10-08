@@ -4,6 +4,7 @@
 use crate::nome::border::*;
 use crate::nome::breaks::*;
 use crate::nome::casemap::*;
+use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::flexcross::*;
 use crate::nome::lines::*;
@@ -289,4 +290,53 @@ fn test_direction_of_text() {
     let text: &[u8] = &crate::port::text_blob("rtlbogus")[..];
     crate::port::assert_eq(ut_direction_of(text, 0, 3), wm_rtl(), "rtl");
     crate::port::assert_eq(ut_direction_of(text, 3, 8), wm_ltr(), "an unrecognised word is ltr");
+}
+#[test]
+fn test_the_colour_slots_name_their_properties() {
+    crate::port::assert_eq(ut_slot_row(us_color()), prop_color(), "color");
+    crate::port::assert_eq(ut_slot_row(us_text_decoration_color()), prop_text_decoration_color(), "text-decoration-color");
+    crate::port::assert_eq(ut_slot_row(us_background_color()), prop_background_color(), "background-color");
+    crate::port::assert_eq(ut_slot_row(us_border_top_color()), prop_border_top_color(), "border-top-color");
+    crate::port::assert_eq(ut_slot_row(us_border_right_color()), prop_border_right_color(), "border-right-color");
+    crate::port::assert_eq(ut_slot_row(us_border_bottom_color()), prop_border_bottom_color(), "border-bottom-color");
+    crate::port::assert_eq(ut_slot_row(us_border_left_color()), prop_border_left_color(), "border-left-color");
+    crate::port::assert_eq(ut_slot_row(us_column_rule_color()), prop_column_rule_color(), "column-rule-color");
+}
+pub(crate) fn colourtable(mut rows: &mut crate::port::Cells) -> i32 {
+    // One node: color red, text-decoration-color bogus (no colour),
+    // background-color currentcolor (a kind, not a triple),
+    // border-top-color #336699, and the rest empty (also no
+    // colour).
+    pad(rows, ut_slot_count() - 8);
+    span(rows, 0, 3);
+    span(rows, 22, 5);
+    span(rows, 3, 12);
+    span(rows, 15, 7);
+    span(rows, 0, 0);
+    span(rows, 0, 0);
+    span(rows, 0, 0);
+    span(rows, 0, 0);
+    return 0;
+}
+pub(crate) fn cw(rows: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut out: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    return ut_colour_word(&crate::port::text_blob("redcurrentcolor#336699bogus")[..], rows, toks, prog, ops, stack, ctx, out, el, slot);
+}
+#[test]
+fn test_colour_word() {
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    colourtable(rows);
+    crate::port::assert_eq(cw(rows, toks, prog, ops, stack, ctx, out, 0, us_border_top_color()), ck_rgba(), "#336699 is rgba");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 51, "red channel 0x33");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 102, "green channel 0x66");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 153, "blue channel 0x99");
+    crate::port::assert_eq(cw(rows, toks, prog, ops, stack, ctx, out, 0, us_background_color()), ck_current(), "currentcolor is a kind, not a sentinel triple");
+    crate::port::assert_eq(cw(rows, toks, prog, ops, stack, ctx, out, 0, us_text_decoration_color()), ck_none(), "bogus is no colour");
+    crate::port::assert_eq(cw(rows, toks, prog, ops, stack, ctx, out, 0, us_border_right_color()), ck_none(), "and so is nothing");
+    crate::port::assert_eq(cw(rows, toks, prog, ops, stack, ctx, out, -1, us_color()), ck_none(), "and no node");
 }

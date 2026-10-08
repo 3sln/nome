@@ -3277,43 +3277,21 @@ public final class Document {
      * that had not resolved it.
      */
     private long colourOf(int el, String property) {
-        if (!value(el, property).trim().isEmpty()
-                && colourKind(el, property) == nome.Cssvalues.ckCurrent()) {
-            return colourWord(el, "color");
-        }
-        return colourWord(el, property);
-    }
-
-    /** What `parseColor` makes of one property's value, and nothing more. */
-    private int colourKind(int el, String property) {
-        String t = value(el, property).trim();
-        if (t.isEmpty()) {
-            return nome.Cssvalues.ckNone();
-        }
-        byte[] b = t.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        used();
         nome.Port.Cells toks = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(toks, b);
-        return nome.Cssvalues.parseColor(nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), b, toks);
-    }
-
-    /** One property's value as a word, with no `currentcolor` step. */
-    private long colourWord(int el, String property) {
-        String t = value(el, property).trim();
-        if (t.isEmpty()) {
-            return NO_COLOUR;
-        }
-        byte[] b = t.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells toks = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(toks, b);
-        nome.Port.Cells out = nome.Port.newCells();
         nome.Port.Cells prog = nome.Port.newCells();
         nome.Port.Cells ops = nome.Port.newCells();
         nome.Port.Cells stack = nome.Port.newCells();
         nome.Port.Cells ctx = nome.Port.newCells();
-        if (nome.Cssvalues.parseColor(out, prog, ops, stack, ctx, b, toks)
-                != nome.Cssvalues.ckRgba()) {
+        nome.Port.Cells out = nome.Port.newCells();
+        int kind = nome.Usedtext.utColourWord(utText, utRows, toks, prog, ops,
+            stack, ctx, out, el, colourSlot(property));
+        if (kind == nome.Cssvalues.ckCurrent()) {
+            nome.Port.cellsDrop(out, 0);
+            kind = nome.Usedtext.utColourWord(utText, utRows, toks, prog, ops,
+                stack, ctx, out, el, nome.Usedtext.usColor());
+        }
+        if (kind != nome.Cssvalues.ckRgba()) {
             return NO_COLOUR;
         }
         if (nome.Port.cellsLen(out) < 4) {
@@ -3334,6 +3312,20 @@ public final class Document {
             a = 255;
         }
         return a << 24 | r << 16 | g << 8 | bl;
+    }
+
+    /// The computed-text table slot a colour property reads (D1041).
+    private static int colourSlot(String property) {
+        switch (property) {
+            case "color": return nome.Usedtext.usColor();
+            case "text-decoration-color": return nome.Usedtext.usTextDecorationColor();
+            case "background-color": return nome.Usedtext.usBackgroundColor();
+            case "border-top-color": return nome.Usedtext.usBorderTopColor();
+            case "border-right-color": return nome.Usedtext.usBorderRightColor();
+            case "border-bottom-color": return nome.Usedtext.usBorderBottomColor();
+            case "border-left-color": return nome.Usedtext.usBorderLeftColor();
+            default: return nome.Usedtext.usColumnRuleColor();
+        }
     }
 
     /** How many boxes the tree has. */

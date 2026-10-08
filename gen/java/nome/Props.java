@@ -2006,4 +2006,25 @@ public final class Props {
     public static int propShapeOutside() {
         return 416;
     }
+    public static int propTextDecorationColor() {
+        return 441;
+    }
+    public static int propBackgroundColor() {
+        return 26;
+    }
+    public static int propBorderTopColor() {
+        return 96;
+    }
+    public static int propBorderRightColor() {
+        return 87;
+    }
+    public static int propBorderBottomColor() {
+        return 54;
+    }
+    public static int propBorderLeftColor() {
+        return 82;
+    }
+    public static int propColumnRuleColor() {
+        return 125;
+    }
 }

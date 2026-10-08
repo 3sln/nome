@@ -7,6 +7,8 @@ import (
 	"nome/border"
 	"nome/breaks"
 	"nome/casemap"
+	"nome/csstokens"
+	"nome/cssvalues"
 	"nome/dom"
 	"nome/flexcross"
 	"nome/kwtable"
@@ -281,8 +283,40 @@ func UsShapeOutside() int32 {
 	return 65
 }
 
-func UtSlotCount() int32 {
+func UsColor() int32 {
 	return 66
+}
+
+func UsTextDecorationColor() int32 {
+	return 67
+}
+
+func UsBackgroundColor() int32 {
+	return 68
+}
+
+func UsBorderTopColor() int32 {
+	return 69
+}
+
+func UsBorderRightColor() int32 {
+	return 70
+}
+
+func UsBorderBottomColor() int32 {
+	return 71
+}
+
+func UsBorderLeftColor() int32 {
+	return 72
+}
+
+func UsColumnRuleColor() int32 {
+	return 73
+}
+
+func UtSlotCount() int32 {
+	return 74
 }
 
 func UtStride() int32 {
@@ -488,7 +522,31 @@ func UtSlotRow(slot int32) int32 {
 	if slot == UsGridAutoColumns() {
 		return props.PropGridAutoColumns()
 	}
-	return props.PropShapeOutside()
+	if slot == UsShapeOutside() {
+		return props.PropShapeOutside()
+	}
+	if slot == UsColor() {
+		return props.PropColor()
+	}
+	if slot == UsTextDecorationColor() {
+		return props.PropTextDecorationColor()
+	}
+	if slot == UsBackgroundColor() {
+		return props.PropBackgroundColor()
+	}
+	if slot == UsBorderTopColor() {
+		return props.PropBorderTopColor()
+	}
+	if slot == UsBorderRightColor() {
+		return props.PropBorderRightColor()
+	}
+	if slot == UsBorderBottomColor() {
+		return props.PropBorderBottomColor()
+	}
+	if slot == UsBorderLeftColor() {
+		return props.PropBorderLeftColor()
+	}
+	return props.PropColumnRuleColor()
 }
 
 func UtAt(rows *port.Cells, el int32, slot int32) int32 {
@@ -943,4 +1001,23 @@ func UtBoxDecorationBreak(t []byte, rows *port.Cells, el int32) int32 {
 		return breaks.BkClone()
 	}
 	return breaks.BkSlice()
+}
+
+func UtColourWord(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, out *port.Cells, el int32, slot int32) int32 {
+	// One colour slot's kind (`ck-none`/`ck-rgba`/`ck-current`) and,
+	// for `ck-rgba`, the `r g b a` it pushes to `out` -- every host's
+	// `colourWord`/`colourKind` in one call, over the shared table's
+	// own bytes rather than a fresh `Value` and tokenize (D1041).
+	// `currentcolor` is answered as a KIND and not resolved here, same
+	// as `parse-color` itself: the caller asks again for `us-color`.
+	var i int32 = UtAt(rows, el, slot)
+	if i < 0 {
+		return cssvalues.CkNone()
+	}
+	var from int32 = port.CellsAt(rows, i)
+	var to int32 = from + port.CellsAt(rows, i+1)
+	port.CellsDrop(toks, 0)
+	csstokens.CssTokenizeRange(toks, t, from, to)
+	port.CellsDrop(out, 0)
+	return cssvalues.ParseColor(out, prog, ops, stack, ctx, t, toks)
 }

@@ -28,7 +28,7 @@
 ;; value: exactly what `Value` answers for an element the cascade never saw.
 (ns nome.usedtext
   (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [cells-at cells-len blob-u8]]
+            [nome.port :refer [cells-at cells-len cells-drop blob-u8]]
             [nome.props :refer [prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
                                 prop-text-transform prop-unicode-bidi
@@ -56,7 +56,13 @@
                                 prop-text-decoration-thickness
                                 prop-shape-margin prop-grid-template-columns
                                 prop-grid-template-rows prop-grid-auto-rows
-                                prop-grid-auto-columns prop-shape-outside]]
+                                prop-grid-auto-columns prop-shape-outside
+                                prop-color prop-text-decoration-color
+                                prop-background-color prop-border-top-color
+                                prop-border-right-color
+                                prop-border-bottom-color
+                                prop-border-left-color
+                                prop-column-rule-color]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
@@ -86,6 +92,8 @@
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-sideways-rl
                              wm-vertical-lr wm-sideways-lr wm-ltr wm-rtl]]
             [nome.breaks :refer [bk-slice bk-clone]]
+            [nome.csstokens :refer [css-tokenize-range]]
+            [nome.cssvalues :refer [parse-color ck-none]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == != and or rem]]))
 
@@ -165,8 +173,19 @@
 (defn ^:pub ^I32 us-grid-auto-rows [] (return 63))
 (defn ^:pub ^I32 us-grid-auto-columns [] (return 64))
 (defn ^:pub ^I32 us-shape-outside [] (return 65))
+;; THE COLOUR PROPERTIES (D1041), track HK.1 Box keywords' last item:
+;; `ut-colour-word` reads these through the table over `css-tokenize-range`
+;; and `parse-color`, which is every host's old `colourWord`/`colourKind`.
+(defn ^:pub ^I32 us-color [] (return 66))
+(defn ^:pub ^I32 us-text-decoration-color [] (return 67))
+(defn ^:pub ^I32 us-background-color [] (return 68))
+(defn ^:pub ^I32 us-border-top-color [] (return 69))
+(defn ^:pub ^I32 us-border-right-color [] (return 70))
+(defn ^:pub ^I32 us-border-bottom-color [] (return 71))
+(defn ^:pub ^I32 us-border-left-color [] (return 72))
+(defn ^:pub ^I32 us-column-rule-color [] (return 73))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 66))
+(defn ^:pub ^I32 ut-slot-count [] (return 74))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, its length, and the")
@@ -243,7 +262,16 @@
   (if (== slot (us-grid-template-rows)) (return (prop-grid-template-rows)))
   (if (== slot (us-grid-auto-rows)) (return (prop-grid-auto-rows)))
   (if (== slot (us-grid-auto-columns)) (return (prop-grid-auto-columns)))
-  (return (prop-shape-outside)))
+  (if (== slot (us-shape-outside)) (return (prop-shape-outside)))
+  (if (== slot (us-color)) (return (prop-color)))
+  (if (== slot (us-text-decoration-color))
+    (return (prop-text-decoration-color)))
+  (if (== slot (us-background-color)) (return (prop-background-color)))
+  (if (== slot (us-border-top-color)) (return (prop-border-top-color)))
+  (if (== slot (us-border-right-color)) (return (prop-border-right-color)))
+  (if (== slot (us-border-bottom-color)) (return (prop-border-bottom-color)))
+  (if (== slot (us-border-left-color)) (return (prop-border-left-color)))
+  (return (prop-column-rule-color)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
   (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")
@@ -574,6 +602,28 @@
                    (kwt-box-decoration-break)) 0)
     (return (bk-clone)))
   (return (bk-slice)))
+
+;; ------------------------------------------------------------------ colour
+
+(defn ^:pub ^I32 ut-colour-word [^Blob t ^Cells rows ^:mut ^Cells toks
+                                 ^:mut ^Cells prog ^:mut ^Cells ops
+                                 ^:mut ^Cells stack ^:mut ^Cells ctx
+                                 ^:mut ^Cells out ^I32 el ^I32 slot]
+  (comment "One colour slot's kind (`ck-none`/`ck-rgba`/`ck-current`) and,")
+  (comment "for `ck-rgba`, the `r g b a` it pushes to `out` -- every host's")
+  (comment "`colourWord`/`colourKind` in one call, over the shared table's")
+  (comment "own bytes rather than a fresh `Value` and tokenize (D1041).")
+  (comment "`currentcolor` is answered as a KIND and not resolved here, same")
+  (comment "as `parse-color` itself: the caller asks again for `us-color`.")
+  (let [^I32 i (ut-at rows el slot)]
+    (if (< i 0)
+      (return (ck-none)))
+    (let [^I32 from (cells-at rows i)
+          ^I32 to (+ from (cells-at rows (+ i 1)))]
+      (cells-drop toks 0)
+      (css-tokenize-range toks t from to)
+      (cells-drop out 0)
+      (return (parse-color out prog ops stack ctx t toks)))))
 
 ;; `background-repeat` IS NOT HERE: css-backgrounds-3 §3.8's value is a
 ;; COMMA-SEPARATED LIST, one entry per layer, and this table has one span
