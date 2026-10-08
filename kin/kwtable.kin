@@ -52,7 +52,10 @@
          [box-decoration-break "clone"]
          [vertical-align "baseline" "sub" "super" "text-top" "middle"
           "text-bottom" "top" "bottom"]
-         [box-length "auto" "none" "thin" "medium" "thick"]]
+         [box-length "auto" "none" "thin" "medium" "thick"]
+         [bg-size "cover" "contain" "auto"]
+         [position-keyword "left" "center" "right" "top" "bottom"]
+         [visual-box "border-box" "padding-box" "content-box"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -84,6 +87,20 @@
 ;; The keywords a box length may be instead (D1039): `auto` and `none` for a
 ;; size, a margin and a bound, and `<line-width>`'s three for a border.
 (defn ^:pub ^I32 kwt-box-length [] (return 19))
+;; `background-size`'s two whole-value keywords (css-backgrounds-3 S3.9),
+;; which answer for BOTH axes at once and so are a KIND rather than a size,
+;; plus `auto` -- which a per-axis word also answers (HK.1's close).
+(defn ^:pub ^I32 kwt-bg-size [] (return 20))
+;; `background-position`'s/`object-position`'s keywords (css-backgrounds-3
+;; S2.6, css-values-4 S4.3). THE ORDER NAMES the two physical axes each
+;; belongs to: 0 and 2 are horizontal, 3 and 4 vertical, 1 (`center`)
+;; either.
+(defn ^:pub ^I32 kwt-position-keyword [] (return 21))
+;; `background-origin`'s/`background-clip`'s `<visual-box>` (css-backgrounds-3
+;; S3.1, S3.3). A word's index is `nome.clip`'s own code (`cp-border` 2,
+;; `cp-padding` 1, `cp-content` 0) IN REVERSE, so the decoder still spells
+;; out each branch rather than leaning on the coincidence.
+(defn ^:pub ^I32 kwt-visual-box [] (return 22))
 
 (defn ^:pub ^I32 kw-count [^I32 table]
   (comment "How many words a table has.")

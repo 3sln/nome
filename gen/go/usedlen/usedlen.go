@@ -4,6 +4,7 @@
 package usedlen
 
 import (
+	"nome/background"
 	"nome/border"
 	"nome/csstokens"
 	"nome/cssvalues"
@@ -14,6 +15,7 @@ import (
 	"nome/port"
 	"nome/sizing"
 	"nome/usedtext"
+	"nome/valuelist"
 	"nome/wm"
 )
 
@@ -705,4 +707,81 @@ func UlEdge(t []byte, rows *port.Cells, lens *port.Cells, el int32, base int32, 
 		return UlLineWidth(t, rows, lens, el, k, usedtext.UsBorderTopStyle()+side)
 	}
 	return UlBoxEdge(t, rows, lens, el, k)
+}
+
+func ulBgSizeWord(t []byte, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, em int32, root int32, vw int32, vh int32, from int32, to int32, out *port.Cells) int32 {
+	// One `background-size` word: `auto`, a bare percentage
+	// (`sz-pct-of-range`, converted from 64ths of a percent to
+	// `bg-whole`'s hundredths -- `v * 25 / 16` -- since 10000/6400
+	// reduces to that ratio), or a length in the writer's own `em`
+	// (D1040's trick) -- every host's `bgSizeHalf` past the
+	// whole-keyword check. Pushes the value to `out`.
+	if kwtable.KwIndex(t, from, to, kwtable.KwtBgSize()) == 2 {
+		port.CellsPush(out, 0)
+		return background.BgAuto()
+	}
+	var pct int32 = sizing.SzPctOfRange(t, from, to)
+	if pct != sizing.SzAuto() {
+		port.CellsPush(out, (pct*25)/16)
+		return background.BgPercent()
+	}
+	port.CellsDrop(toks, 0)
+	csstokens.CssTokenizeRange(toks, t, from, to)
+	cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0)
+	var v int32 = 0
+	if cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, port.CellsLen(toks)) == cssvalues.EvLength() {
+		v = cssvalues.MathValue(stack)
+	}
+	port.CellsPush(out, v)
+	return background.BgLength()
+}
+
+func UlBgSizeHalf(t []byte, rows *port.Cells, sizes *port.Cells, item *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, root int32, vw int32, vh int32, el int32, layer int32, axis int32, out *port.Cells) int32 {
+	// One axis of `background-size`'s `layer`-th entry
+	// (css-backgrounds-3 S3.8, S3.9), `layer` reduced modulo the
+	// list's own length by `vl-item` -- the layer-list read, in
+	// place of every host's `listItems`/`layerItem` plus a fresh
+	// `bgSizeHalf`. Pushes the value to `out` and answers the kind;
+	// `item` and the scratch arenas are not kept between calls.
+	//
+	// `cover`/`contain` ANSWER FOR BOTH AXES, and a LONE VALUE SIZES
+	// THE FIRST AXIS ONLY -- S3.9 says so outright, not `the same
+	// value twice`, which is why axis 1 with no second word is
+	// `auto` rather than axis 0's own answer.
+	port.CellsDrop(out, 0)
+	var i int32 = usedtext.UtAt(rows, el, usedtext.UsBackgroundSize())
+	if i < 0 {
+		port.CellsPush(out, 0)
+		return background.BgAuto()
+	}
+	var from int32 = port.CellsAt(rows, i)
+	var to int32 = from + port.CellsAt(rows, i+1)
+	valuelist.VlItem(t, from, to, layer, item)
+	var ifrom int32 = port.CellsAt(item, 0)
+	var ito int32 = port.CellsAt(item, 1)
+	if ifrom >= ito {
+		port.CellsPush(out, 0)
+		return background.BgAuto()
+	}
+	var whole int32 = kwtable.KwIndex(t, ifrom, ito, kwtable.KwtBgSize())
+	if whole == 0 {
+		port.CellsPush(out, 0)
+		return background.BgCover()
+	}
+	if whole == 1 {
+		port.CellsPush(out, 0)
+		return background.BgContain()
+	}
+	var em int32 = UlFontSize(sizes, usedtext.UtWriter(rows, el, usedtext.UsBackgroundSize()), root)
+	var w1 int32 = kwtable.KwTrimLeft(t, ifrom, ito)
+	var w1end int32 = kwtable.KwWordEnd(t, w1, ito)
+	if axis == 1 {
+		var w2 int32 = kwtable.KwTrimLeft(t, w1end, ito)
+		if w2 >= ito {
+			port.CellsPush(out, 0)
+			return background.BgAuto()
+		}
+		return ulBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2, kwtable.KwWordEnd(t, w2, ito), out)
+	}
+	return ulBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w1, w1end, out)
 }

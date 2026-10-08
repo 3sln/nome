@@ -637,4 +637,79 @@ public final class Usedlen {
         }
         return ulBoxEdge(t, rows, lens, el, k);
     }
+    public static int ulBgSizeWord(byte[] t, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int em, int root, int vw, int vh, int from, int to, nome.Port.Cells out) {
+        // One `background-size` word: `auto`, a bare percentage
+        // (`sz-pct-of-range`, converted from 64ths of a percent to
+        // `bg-whole`'s hundredths -- `v * 25 / 16` -- since 10000/6400
+        // reduces to that ratio), or a length in the writer's own `em`
+        // (D1040's trick) -- every host's `bgSizeHalf` past the
+        // whole-keyword check. Pushes the value to `out`.
+        if (Kwtable.kwIndex(t, from, to, Kwtable.kwtBgSize()) == 2) {
+            nome.Port.cellsPush(out, 0);
+            return Background.bgAuto();
+        }
+        int pct = Sizing.szPctOfRange(t, from, to);
+        if (pct != Sizing.szAuto()) {
+            nome.Port.cellsPush(out, (pct * 25) / 16);
+            return Background.bgPercent();
+        }
+        nome.Port.cellsDrop(toks, 0);
+        Csstokens.cssTokenizeRange(toks, t, from, to);
+        Cssvalues.ctxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+        int v = 0;
+        if (Cssvalues.absLength(prog, ops, stack, ctx, t, toks, 0, nome.Port.cellsLen(toks)) == Cssvalues.evLength()) {
+            v = Cssvalues.mathValue(stack);
+        }
+        nome.Port.cellsPush(out, v);
+        return Background.bgLength();
+    }
+    public static int ulBgSizeHalf(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells item, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int layer, int axis, nome.Port.Cells out) {
+        // One axis of `background-size`'s `layer`-th entry
+        // (css-backgrounds-3 S3.8, S3.9), `layer` reduced modulo the
+        // list's own length by `vl-item` -- the layer-list read, in
+        // place of every host's `listItems`/`layerItem` plus a fresh
+        // `bgSizeHalf`. Pushes the value to `out` and answers the kind;
+        // `item` and the scratch arenas are not kept between calls.
+        // 
+        // `cover`/`contain` ANSWER FOR BOTH AXES, and a LONE VALUE SIZES
+        // THE FIRST AXIS ONLY -- S3.9 says so outright, not `the same
+        // value twice`, which is why axis 1 with no second word is
+        // `auto` rather than axis 0's own answer.
+        nome.Port.cellsDrop(out, 0);
+        int i = Usedtext.utAt(rows, el, Usedtext.usBackgroundSize());
+        if (i < 0) {
+            nome.Port.cellsPush(out, 0);
+            return Background.bgAuto();
+        }
+        int from = nome.Port.cellsAt(rows, i);
+        int to = from + nome.Port.cellsAt(rows, i + 1);
+        Valuelist.vlItem(t, from, to, layer, item);
+        int ifrom = nome.Port.cellsAt(item, 0);
+        int ito = nome.Port.cellsAt(item, 1);
+        if (ifrom >= ito) {
+            nome.Port.cellsPush(out, 0);
+            return Background.bgAuto();
+        }
+        int whole = Kwtable.kwIndex(t, ifrom, ito, Kwtable.kwtBgSize());
+        if (whole == 0) {
+            nome.Port.cellsPush(out, 0);
+            return Background.bgCover();
+        }
+        if (whole == 1) {
+            nome.Port.cellsPush(out, 0);
+            return Background.bgContain();
+        }
+        int em = ulFontSize(sizes, Usedtext.utWriter(rows, el, Usedtext.usBackgroundSize()), root);
+        int w1 = Kwtable.kwTrimLeft(t, ifrom, ito);
+        int w1end = Kwtable.kwWordEnd(t, w1, ito);
+        if (axis == 1) {
+            int w2 = Kwtable.kwTrimLeft(t, w1end, ito);
+            if (w2 >= ito) {
+                nome.Port.cellsPush(out, 0);
+                return Background.bgAuto();
+            }
+            return ulBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2, Kwtable.kwWordEnd(t, w2, ito), out);
+        }
+        return ulBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w1, w1end, out);
+    }
 }

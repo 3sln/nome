@@ -4,6 +4,7 @@
 package usedlentest
 
 import (
+	"nome/background"
 	"nome/cssvalues"
 	"nome/dom"
 	"nome/linebox"
@@ -412,4 +413,38 @@ func TestTheRemainingLengthReaders(t *testing.T) {
 	port.AssertEq(t, usedtext.UtWriter(rows, n0, usedtext.UsGridAutoRows()), 9, "grid-auto-rows' writer")
 	port.AssertEq(t, usedtext.UtWriter(rows, n0, usedtext.UsGridAutoColumns()), 10, "grid-auto-columns' writer")
 	port.AssertEq(t, usedtext.UtWriter(rows, n0, usedtext.UsShapeOutside()), 11, "shape-outside's writer")
+}
+
+func bgsize(rows *port.Cells) int32 {
+	blank(rows, 75)
+	slot(rows, 0, 29, -1)
+	return 0
+}
+
+func TestBgSizeHalf(t *testing.T) {
+	var rows *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var item *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var txt []byte = port.TextBlob("30px 20%,cover,10px,auto 15px")
+	bgsize(rows)
+	port.AssertEq(t, usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 0, 0, out), background.BgLength(), "layer 0, axis 0: 30px")
+	port.AssertEq(t, port.CellsAt(out, 0), 1920, "is 1920 layout units")
+	port.AssertEq(t, usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 0, 1, out), background.BgPercent(), "layer 0, axis 1: 20%")
+	port.AssertEq(t, port.CellsAt(out, 0), 2000, "is 2000, bg-whole's hundredths, not sz-pct-of-range's 64ths")
+	port.AssertEq(t, usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 1, 0, out), background.BgCover(), "layer 1 is cover, axis 0")
+	port.AssertEq(t, usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 1, 1, out), background.BgCover(), "and axis 1 too -- one keyword sizes both")
+	port.AssertEq(t, usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 2, 0, out), background.BgLength(), "layer 2, axis 0: 10px")
+	port.AssertEq(t, port.CellsAt(out, 0), 640, "is 640 layout units")
+	port.AssertEq(t, usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 2, 1, out), background.BgAuto(), "a lone value leaves axis 1 auto, not 10px again")
+	port.AssertEq(t, usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 3, 0, out), background.BgAuto(), "layer 3, axis 0: the word auto itself")
+	port.AssertEq(t, usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 3, 1, out), background.BgLength(), "and axis 1: 15px")
+	port.AssertEq(t, port.CellsAt(out, 0), 960, "is 960 layout units")
+	port.AssertEq(t, usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 4, 0, out), background.BgLength(), "layer 4 wraps modulo 4 to layer 0's 30px")
+	port.AssertEq(t, port.CellsAt(out, 0), 1920, "1920 again")
 }

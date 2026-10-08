@@ -34,7 +34,7 @@
                                    us-border-bottom-color
                                    us-border-left-color
                                    us-column-rule-color
-                                   us-background-repeat
+                                   us-background-repeat us-background-size
                                    ut-bg-repeat-half]]
             [nome.props :refer [prop-direction prop-unicode-bidi prop-top
                                 prop-right prop-bottom prop-left
@@ -50,7 +50,7 @@
                                 prop-border-bottom-color
                                 prop-border-left-color
                                 prop-column-rule-color
-                                prop-background-repeat]]
+                                prop-background-repeat prop-background-size]]
             [nome.cssvalues :refer [ck-none ck-rgba ck-current]]
             [nome.background :refer [bg-repeat bg-no-repeat bg-space
                                      bg-round]]
@@ -435,6 +435,11 @@
   (assert-eq (ut-slot-row (us-background-repeat)) (prop-background-repeat)
              "background-repeat"))
 
+(deftest test-background-size-slot-names-its-property
+  (assert-eq (ut-slot-row (us-background-size)) (prop-background-size)
+             "background-size")
+  (assert-eq (ut-slot-count) 76 "and is the table's last slot"))
+
 ;; THE LAYER-LIST TABLE (D1042), over `repeat-x, no-repeat space, round`:
 ;; repeat-x 0, no-repeat space 10, round 27. Layer 0 is `repeat-x` (the
 ;; two-axis shorthand), layer 1 is `no-repeat space` (one word an axis),
@@ -444,8 +449,9 @@
   (let [^Cells rows (new-cells)
         ^Cells item (new-cells)
         ^Blob text (text-blob "repeat-x, no-repeat space, round")]
-    (pad rows (- (ut-slot-count) 1))
+    (pad rows (us-background-repeat))
     (span rows 0 32)
+    (pad rows (- (ut-slot-count) (+ (us-background-repeat) 1)))
     (assert-eq (ut-bg-repeat-half text rows item 0 0 0) (bg-repeat)
                "repeat-x's x axis repeats")
     (assert-eq (ut-bg-repeat-half text rows item 0 0 1) (bg-no-repeat)

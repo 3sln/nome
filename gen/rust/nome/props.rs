@@ -1397,3 +1397,6 @@ pub fn prop_column_rule_color() -> i32 {
 pub fn prop_background_repeat() -> i32 {
     return 32;
 }
+pub fn prop_background_size() -> i32 {
+    return 33;
+}

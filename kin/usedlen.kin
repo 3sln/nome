@@ -44,9 +44,10 @@
                                    us-flex-basis us-row-gap us-column-gap
                                    us-column-width
                                    us-text-decoration-thickness
-                                   us-shape-margin]]
+                                   us-shape-margin us-background-size]]
             [nome.kwtable :refer [kw-index kw-space kwt-vertical-align
-                                  kwt-box-length]]
+                                  kwt-box-length kwt-bg-size kw-trim-left
+                                  kw-word-end]]
             [nome.sizing :refer [sz-auto sz-no-max sz-pct-of-range]]
             [nome.wm :refer [wm-physical]]
             [nome.border :refer [bd-computed-width]]
@@ -57,6 +58,9 @@
                                     cx-basis cx-basis-ok math-value one
                                     ev-length ev-number ev-percent
                                     ev-invalid]]
+            [nome.valuelist :refer [vl-item]]
+            [nome.background :refer [bg-auto bg-length bg-percent bg-cover
+                                     bg-contain]]
             [nome.dom :refer [node-at nf-parent nf-kind nk-element]]
             [nome.linebox :refer [lb-baseline lb-sub lb-super lb-text-top
                                   lb-middle lb-text-bottom lb-top lb-bottom
@@ -559,3 +563,84 @@
       (return (ul-line-width t rows lens el k (+ (us-border-top-style)
                                                   side))))
     (return (ul-box-edge t rows lens el k))))
+
+;; ----------------------------------------------------- background-size
+
+(defn ^I32 ul-bg-size-word [^Blob t ^:mut ^Cells toks ^:mut ^Cells prog
+                            ^:mut ^Cells ops ^:mut ^Cells stack
+                            ^:mut ^Cells ctx ^I32 em ^I32 root ^I32 vw
+                            ^I32 vh ^I32 from ^I32 to ^:mut ^Cells out]
+  (comment "One `background-size` word: `auto`, a bare percentage")
+  (comment "(`sz-pct-of-range`, converted from 64ths of a percent to")
+  (comment "`bg-whole`'s hundredths -- `v * 25 / 16` -- since 10000/6400")
+  (comment "reduces to that ratio), or a length in the writer's own `em`")
+  (comment "(D1040's trick) -- every host's `bgSizeHalf` past the")
+  (comment "whole-keyword check. Pushes the value to `out`.")
+  (if (== (kw-index t from to (kwt-bg-size)) 2)
+    (do (cells-push out 0)
+        (return (bg-auto))))
+  (let [^I32 pct (sz-pct-of-range t from to)]
+    (if (!= pct (sz-auto))
+      (do (cells-push out (quot (* pct 25) 16))
+          (return (bg-percent)))))
+  (cells-drop toks 0)
+  (css-tokenize-range toks t from to)
+  (ctx-fill ctx em root 0 0 0 0 vw vh 0)
+  (let [^:mut ^I32 v 0]
+    (if (== (abs-length prog ops stack ctx t toks 0 (cells-len toks))
+            (ev-length))
+      (set v (math-value stack)))
+    (cells-push out v)
+    (return (bg-length))))
+
+(defn ^:pub ^I32 ul-bg-size-half [^Blob t ^Cells rows ^Cells sizes
+                                  ^:mut ^Cells item ^:mut ^Cells toks
+                                  ^:mut ^Cells prog ^:mut ^Cells ops
+                                  ^:mut ^Cells stack ^:mut ^Cells ctx
+                                  ^I32 root ^I32 vw ^I32 vh ^I32 el
+                                  ^I32 layer ^I32 axis ^:mut ^Cells out]
+  (comment "One axis of `background-size`'s `layer`-th entry")
+  (comment "(css-backgrounds-3 S3.8, S3.9), `layer` reduced modulo the")
+  (comment "list's own length by `vl-item` -- the layer-list read, in")
+  (comment "place of every host's `listItems`/`layerItem` plus a fresh")
+  (comment "`bgSizeHalf`. Pushes the value to `out` and answers the kind;")
+  (comment "`item` and the scratch arenas are not kept between calls.")
+  (comment "")
+  (comment "`cover`/`contain` ANSWER FOR BOTH AXES, and a LONE VALUE SIZES")
+  (comment "THE FIRST AXIS ONLY -- S3.9 says so outright, not `the same")
+  (comment "value twice`, which is why axis 1 with no second word is")
+  (comment "`auto` rather than axis 0's own answer.")
+  (cells-drop out 0)
+  (let [^I32 i (ut-at rows el (us-background-size))]
+    (if (< i 0)
+      (do (cells-push out 0)
+          (return (bg-auto))))
+    (let [^I32 from (cells-at rows i)
+          ^I32 to (+ from (cells-at rows (+ i 1)))]
+      (vl-item t from to layer item)
+      (let [^I32 ifrom (cells-at item 0)
+            ^I32 ito (cells-at item 1)]
+        (if (>= ifrom ito)
+          (do (cells-push out 0)
+              (return (bg-auto))))
+        (let [^I32 whole (kw-index t ifrom ito (kwt-bg-size))]
+          (if (== whole 0)
+            (do (cells-push out 0)
+                (return (bg-cover))))
+          (if (== whole 1)
+            (do (cells-push out 0)
+                (return (bg-contain))))
+          (let [^I32 em (ul-font-size sizes
+                                     (ut-writer rows el (us-background-size))
+                                     root)
+                ^I32 w1 (kw-trim-left t ifrom ito)
+                ^I32 w1end (kw-word-end t w1 ito)]
+            (if (== axis 1)
+              (let [^I32 w2 (kw-trim-left t w1end ito)]
+                (if (>= w2 ito)
+                  (do (cells-push out 0)
+                      (return (bg-auto))))
+                (return (ul-bg-size-word t toks prog ops stack ctx em root vw
+                                         vh w2 (kw-word-end t w2 ito) out))))
+            (return (ul-bg-size-word t toks prog ops stack ctx em root vw vh
+                                     w1 w1end out))))))))

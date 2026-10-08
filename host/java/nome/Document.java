@@ -3058,12 +3058,17 @@ public final class Document {
                 }
                 continue;
             }
-            java.util.List<String> sizes = listItems(value(el, "background-size"));
             java.util.List<String> positions = listItems(value(el, "background-position"));
             java.util.List<String> origins = listItems(value(el, "background-origin"));
             java.util.List<String> clips = listItems(value(el, "background-clip"));
             used();
             nome.Port.Cells item = nome.Port.newCells();
+            nome.Port.Cells szToks = nome.Port.newCells();
+            nome.Port.Cells szProg = nome.Port.newCells();
+            nome.Port.Cells szOps = nome.Port.newCells();
+            nome.Port.Cells szStack = nome.Port.newCells();
+            nome.Port.Cells szCtx = nome.Port.newCells();
+            nome.Port.Cells szOut = nome.Port.newCells();
             for (int j = 0; j < layers.size(); j++) {
                 BgLayer ly = layers.get(j);
                 int id = next;
@@ -3071,8 +3076,14 @@ public final class Document {
                 int k = ly.layer;
                 int nwLu = nome.Lu.luFromPx(ly.nw);
                 int nhLu = nome.Lu.luFromPx(ly.nh);
-                int[] sx2 = bgSizeHalf(el, layerItem(sizes, k), 0);
-                int[] sy2 = bgSizeHalf(el, layerItem(sizes, k), 1);
+                int kx = nome.Usedlen.ulBgSizeHalf(utText, utRows, utSizes, item,
+                    szToks, szProg, szOps, szStack, szCtx, cfg.rootFontSize,
+                    cfg.viewportWidth, cfg.viewportHeight, el, k, 0, szOut);
+                int vx = nome.Port.cellsAt(szOut, 0);
+                int ky = nome.Usedlen.ulBgSizeHalf(utText, utRows, utSizes, item,
+                    szToks, szProg, szOps, szStack, szCtx, cfg.rootFontSize,
+                    cfg.viewportWidth, cfg.viewportHeight, el, k, 1, szOut);
+                int vy = nome.Port.cellsAt(szOut, 0);
                 int rx = nome.Usedtext.utBgRepeatHalf(utText, utRows, item, el, k, 0);
                 int ry = nome.Usedtext.utBgRepeatHalf(utText, utRows, item, el, k, 1);
                 int[][] pos = positionAxesOf(el, "background-position", layerItem(positions, k));
@@ -3081,8 +3092,8 @@ public final class Document {
                     link = n + under.size() + 1;
                     if (j > 0) link++;
                 }
-                int[] row = {id, nwLu, nhLu, nwLu, nhLu, sx2[0], sx2[1], sy2[0],
-                    sy2[1], rx, ry, pos[0][0], pos[0][1], pos[0][2], pos[1][0],
+                int[] row = {id, nwLu, nhLu, nwLu, nhLu, kx, vx, ky,
+                    vy, rx, ry, pos[0][0], pos[0][1], pos[0][2], pos[1][0],
                     pos[1][1], pos[1][2],
                     boxCode(layerItem(origins, k), nome.Clip.cpPadding()),
                     boxCode(layerItem(clips, k), nome.Clip.cpBorder()), link};
@@ -3097,46 +3108,6 @@ public final class Document {
             for (int v : row) nome.Port.cellsPush(out, v);
         }
         return n;
-    }
-
-    /**
-     * One axis of `background-size` as `bgLayer`'s kind and value. `auto auto` is
-     * the initial value, and `cover`/`contain` answer for BOTH axes.
-     */
-    private int[] bgSizeHalf(int el, String text, int axis) {
-        String t = text.trim();
-        if (t.equals("cover")) {
-            return new int[] {nome.Background.bgCover(), 0};
-        }
-        if (t.equals("contain")) {
-            return new int[] {nome.Background.bgContain(), 0};
-        }
-        String[] parts = t.isEmpty() ? new String[0] : t.split("\\s+");
-        if (parts.length == 0) {
-            return new int[] {nome.Background.bgAuto(), 0};
-        }
-        // ONE VALUE SIZES THE FIRST AXIS AND LEAVES THE SECOND `auto` (§2.9).
-        if (parts.length == 1 && axis == 1) {
-            return new int[] {nome.Background.bgAuto(), 0};
-        }
-        int at = parts.length == 1 ? 0 : axis;
-        if (at >= parts.length) {
-            return new int[] {nome.Background.bgAuto(), 0};
-        }
-        String p = parts[at];
-        if (p.equals("auto")) {
-            return new int[] {nome.Background.bgAuto(), 0};
-        }
-        if (p.endsWith("%")) {
-            try {
-                double v = Double.parseDouble(p.substring(0, p.length() - 1));
-                return new int[] {nome.Background.bgPercent(),
-                    (int) (v * nome.Background.bgWhole() / 100)};
-            } catch (NumberFormatException ex) {
-                return new int[] {nome.Background.bgAuto(), 0};
-            }
-        }
-        return new int[] {nome.Background.bgLength(), lengthIn(el, "background-size", p)};
     }
 
     /**

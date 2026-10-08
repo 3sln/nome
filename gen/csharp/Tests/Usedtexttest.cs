@@ -338,12 +338,18 @@ public static class Usedtexttest {
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBackgroundRepeat()), Props.PropBackgroundRepeat(), "background-repeat");
     }
     [Xunit.Fact]
+    public static void TestBackgroundSizeSlotNamesItsProperty() {
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBackgroundSize()), Props.PropBackgroundSize(), "background-size");
+        nome.Port.AssertEq(Usedtext.UtSlotCount(), 76, "and is the table's last slot");
+    }
+    [Xunit.Fact]
     public static void TestBgRepeatHalf() {
         nome.Port.Cells rows = nome.Port.NewCells();
         nome.Port.Cells item = nome.Port.NewCells();
         byte[] text = nome.Port.TextBlob("repeat-x, no-repeat space, round");
-        Pad(rows, Usedtext.UtSlotCount() - 1);
+        Pad(rows, Usedtext.UsBackgroundRepeat());
         Span(rows, 0, 32);
+        Pad(rows, Usedtext.UtSlotCount() - (Usedtext.UsBackgroundRepeat() + 1));
         nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, 0, 0, 0), Background.BgRepeat(), "repeat-x's x axis repeats");
         nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, 0, 0, 1), Background.BgNoRepeat(), "repeat-x's y axis does not");
         nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, 0, 1, 0), Background.BgNoRepeat(), "no-repeat space's first word, its x axis");

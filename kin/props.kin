@@ -1114,3 +1114,4 @@
 (defn ^:pub ^I32 prop-border-left-color [] (return 82))
 (defn ^:pub ^I32 prop-column-rule-color [] (return 125))
 (defn ^:pub ^I32 prop-background-repeat [] (return 32))
+(defn ^:pub ^I32 prop-background-size [] (return 33))

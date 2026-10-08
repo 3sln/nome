@@ -63,7 +63,7 @@
                                 prop-border-bottom-color
                                 prop-border-left-color
                                 prop-column-rule-color
-                                prop-background-repeat]]
+                                prop-background-repeat prop-background-size]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
@@ -95,7 +95,8 @@
             [nome.breaks :refer [bk-slice bk-clone]]
             [nome.csstokens :refer [css-tokenize-range]]
             [nome.cssvalues :refer [parse-color ck-none]]
-            [nome.valuelist :refer [vl-item]]
+            [nome.valuelist :refer [vl-item vl-count]]
+            [nome.clip :refer [cp-border cp-padding cp-content]]
             [nome.background :refer [bg-repeat bg-no-repeat bg-space
                                      bg-round]]
             [kin.lang :refer [defn return let set while if do comment
@@ -193,8 +194,12 @@
 ;; still holds the whole list as one span, and `nome.valuelist`'s `vl-item`
 ;; is the door onto one layer of it.
 (defn ^:pub ^I32 us-background-repeat [] (return 74))
+;; THE LAYER-LIST READ'S SECOND CONSUMER (HK.1's close): `background-size`,
+;; `nome.usedlen`'s `ul-bg-size-half` over `vl-item` and the new
+;; `kwt-bg-size` table.
+(defn ^:pub ^I32 us-background-size [] (return 75))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 75))
+(defn ^:pub ^I32 ut-slot-count [] (return 76))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, its length, and the")
@@ -281,7 +286,8 @@
   (if (== slot (us-border-bottom-color)) (return (prop-border-bottom-color)))
   (if (== slot (us-border-left-color)) (return (prop-border-left-color)))
   (if (== slot (us-column-rule-color)) (return (prop-column-rule-color)))
-  (return (prop-background-repeat)))
+  (if (== slot (us-background-repeat)) (return (prop-background-repeat)))
+  (return (prop-background-size)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
   (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")

@@ -37,6 +37,12 @@ func TestEachTableIsTheOneItsNameSays(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("bottom"), 0, 6, kwtable.KwtVerticalAlign()), 7, "and it ends at bottom")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("none"), 0, 4, kwtable.KwtBoxLength()), 1, "box-length's none is second")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("thick"), 0, 5, kwtable.KwtBoxLength()), 4, "and it ends at thick")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("cover"), 0, 5, kwtable.KwtBgSize()), 0, "bg-size starts at cover")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("auto"), 0, 4, kwtable.KwtBgSize()), 2, "and ends at auto")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("left"), 0, 4, kwtable.KwtPositionKeyword()), 0, "position-keyword starts at left")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("bottom"), 0, 6, kwtable.KwtPositionKeyword()), 4, "and ends at bottom")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("border-box"), 0, 10, kwtable.KwtVisualBox()), 0, "visual-box starts at border-box")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("content-box"), 0, 11, kwtable.KwtVisualBox()), 2, "and ends at content-box")
 }
 
 func TestTheLayoutSaysItsOwnCounts(t *testing.T) {

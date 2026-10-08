@@ -34,6 +34,12 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("bottom"), 0, 6, Kwtable.KwtVerticalAlign()), 7, "and it ends at bottom");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("none"), 0, 4, Kwtable.KwtBoxLength()), 1, "box-length's none is second");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("thick"), 0, 5, Kwtable.KwtBoxLength()), 4, "and it ends at thick");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("cover"), 0, 5, Kwtable.KwtBgSize()), 0, "bg-size starts at cover");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("auto"), 0, 4, Kwtable.KwtBgSize()), 2, "and ends at auto");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("left"), 0, 4, Kwtable.KwtPositionKeyword()), 0, "position-keyword starts at left");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("bottom"), 0, 6, Kwtable.KwtPositionKeyword()), 4, "and ends at bottom");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("border-box"), 0, 10, Kwtable.KwtVisualBox()), 0, "visual-box starts at border-box");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("content-box"), 0, 11, Kwtable.KwtVisualBox()), 2, "and ends at content-box");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

@@ -1400,4 +1400,7 @@ public static class Props {
     public static int PropBackgroundRepeat() {
         return 32;
     }
+    public static int PropBackgroundSize() {
+        return 33;
+    }
 }

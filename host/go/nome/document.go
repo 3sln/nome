@@ -5888,12 +5888,13 @@ func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 			}
 			continue
 		}
-		sizes := listItems(d.Value(el, "background-size"))
 		positions := listItems(d.Value(el, "background-position"))
 		origins := listItems(d.Value(el, "background-origin"))
 		clips := listItems(d.Value(el, "background-clip"))
-		t, r, _, _ := d.lens()
+		t, r, fsizes, _ := d.lens()
 		item := port.NewCells()
+		szToks, szProg, szOps := port.NewCells(), port.NewCells(), port.NewCells()
+		szStack, szCtx, szOut := port.NewCells(), port.NewCells(), port.NewCells()
 		for j, ly := range layers {
 			id := next
 			next++
@@ -5901,8 +5902,14 @@ func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 			// item for THIS layer -- §2.1's lists repeat to the images' length.
 			k := ly.layer
 			nwLu, nhLu := lu.LuFromPx(ly.nw), lu.LuFromPx(ly.nh)
-			kx, vx := d.bgSizeHalf(el, layerItem(sizes, k), 0)
-			ky, vy := d.bgSizeHalf(el, layerItem(sizes, k), 1)
+			kx := usedlen.UlBgSizeHalf(t, r, fsizes, item, szToks, szProg, szOps,
+				szStack, szCtx, d.cfg.RootFontSize, d.cfg.ViewportWidth,
+				d.cfg.ViewportHeight, el, int32(k), 0, szOut)
+			vx := port.CellsAt(szOut, 0)
+			ky := usedlen.UlBgSizeHalf(t, r, fsizes, item, szToks, szProg, szOps,
+				szStack, szCtx, d.cfg.RootFontSize, d.cfg.ViewportWidth,
+				d.cfg.ViewportHeight, el, int32(k), 1, szOut)
+			vy := port.CellsAt(szOut, 0)
 			rx := usedtext.UtBgRepeatHalf(t, r, item, el, int32(k), 0)
 			ry := usedtext.UtBgRepeatHalf(t, r, item, el, int32(k), 1)
 			pos := d.positionAxesOf(el, "background-position", layerItem(positions, k))
@@ -5933,49 +5940,6 @@ func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 	}
 	return n
 }
-
-// bgSizeHalf is one axis of `background-size` as `bg-layer`'s kind and value.
-//
-// `auto auto` IS THE INITIAL VALUE, and `cover` and `contain` are single keywords
-// that answer for BOTH axes -- which is why they are a kind rather than a size.
-func (d *Document) bgSizeHalf(el int32, text string, axis int) (int32, int32) {
-	t := strings.TrimSpace(text)
-	switch t {
-	case "cover":
-		return background.BgCover(), 0
-	case "contain":
-		return background.BgContain(), 0
-	}
-	parts := strings.Fields(t)
-	if len(parts) == 0 {
-		return background.BgAuto(), 0
-	}
-	at := axis
-	if len(parts) == 1 {
-		// ONE VALUE SIZES THE FIRST AXIS AND LEAVES THE SECOND `auto`, which §2.9
-		// says outright -- not `the same value twice`.
-		if axis == 1 {
-			return background.BgAuto(), 0
-		}
-		at = 0
-	}
-	if at >= len(parts) {
-		return background.BgAuto(), 0
-	}
-	p := parts[at]
-	if p == "auto" {
-		return background.BgAuto(), 0
-	}
-	if strings.HasSuffix(p, "%") {
-		if v, err := strconv.ParseFloat(strings.TrimSuffix(p, "%"), 64); err == nil {
-			return background.BgPercent(),
-				int32(v * float64(background.BgWhole()) / 100)
-		}
-		return background.BgAuto(), 0
-	}
-	return background.BgLength(), d.lengthIn(el, "background-size", p)
-}
-
 
 // Borders fills `nome.dlbuild`'s border arena -- four sides a box and four cells
 // a side, the width, the style, the colour space and the word -- from the

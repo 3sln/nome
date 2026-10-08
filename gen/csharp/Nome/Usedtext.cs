@@ -230,8 +230,11 @@ public static class Usedtext {
     public static int UsBackgroundRepeat() {
         return 74;
     }
-    public static int UtSlotCount() {
+    public static int UsBackgroundSize() {
         return 75;
+    }
+    public static int UtSlotCount() {
+        return 76;
     }
     public static int UtStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -462,7 +465,10 @@ public static class Usedtext {
         if (slot == UsColumnRuleColor()) {
             return Props.PropColumnRuleColor();
         }
-        return Props.PropBackgroundRepeat();
+        if (slot == UsBackgroundRepeat()) {
+            return Props.PropBackgroundRepeat();
+        }
+        return Props.PropBackgroundSize();
     }
     public static int UtAt(nome.Port.Cells rows, int el, int slot) {
         // Where node `el`'s answer for `slot` starts in the rows, or -1

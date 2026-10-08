@@ -2030,4 +2030,7 @@ public final class Props {
     public static int propBackgroundRepeat() {
         return 32;
     }
+    public static int propBackgroundSize() {
+        return 33;
+    }
 }

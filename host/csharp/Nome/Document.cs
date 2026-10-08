@@ -3814,12 +3814,17 @@ public sealed class Document {
                 }
                 continue;
             }
-            var sizes = ListItems(Value(el, "background-size"));
             var positions = ListItems(Value(el, "background-position"));
             var origins = ListItems(Value(el, "background-origin"));
             var clips = ListItems(Value(el, "background-clip"));
             Used();
             nome.Port.Cells item = nome.Port.NewCells();
+            nome.Port.Cells szToks = nome.Port.NewCells();
+            nome.Port.Cells szProg = nome.Port.NewCells();
+            nome.Port.Cells szOps = nome.Port.NewCells();
+            nome.Port.Cells szStack = nome.Port.NewCells();
+            nome.Port.Cells szCtx = nome.Port.NewCells();
+            nome.Port.Cells szOut = nome.Port.NewCells();
             for (int j = 0; j < layers.Count; j++) {
                 BgLayer ly = layers[j];
                 int id = next;
@@ -3827,8 +3832,14 @@ public sealed class Document {
                 int k = ly.Layer;
                 int nwLu = nome.Lu.LuFromPx(ly.Nw);
                 int nhLu = nome.Lu.LuFromPx(ly.Nh);
-                int[] sz0 = BgSizeHalf(el, LayerItem(sizes, k), 0);
-                int[] sz1 = BgSizeHalf(el, LayerItem(sizes, k), 1);
+                int kx = nome.Usedlen.UlBgSizeHalf(utText, utRows, utSizes, item,
+                    szToks, szProg, szOps, szStack, szCtx, Cfg.RootFontSize,
+                    Cfg.ViewportWidth, Cfg.ViewportHeight, el, k, 0, szOut);
+                int vx = nome.Port.CellsAt(szOut, 0);
+                int ky = nome.Usedlen.UlBgSizeHalf(utText, utRows, utSizes, item,
+                    szToks, szProg, szOps, szStack, szCtx, Cfg.RootFontSize,
+                    Cfg.ViewportWidth, Cfg.ViewportHeight, el, k, 1, szOut);
+                int vy = nome.Port.CellsAt(szOut, 0);
                 int rx = nome.Usedtext.UtBgRepeatHalf(utText, utRows, item, el, k, 0);
                 int ry = nome.Usedtext.UtBgRepeatHalf(utText, utRows, item, el, k, 1);
                 int[][] pos = PositionAxesOf(el, "background-position", LayerItem(positions, k));
@@ -3837,8 +3848,8 @@ public sealed class Document {
                     link = n + under.Count + 1;
                     if (j > 0) link++;
                 }
-                int[] row = {id, nwLu, nhLu, nwLu, nhLu, sz0[0], sz0[1], sz1[0],
-                    sz1[1], rx, ry, pos[0][0], pos[0][1], pos[0][2], pos[1][0],
+                int[] row = {id, nwLu, nhLu, nwLu, nhLu, kx, vx, ky,
+                    vy, rx, ry, pos[0][0], pos[0][1], pos[0][2], pos[1][0],
                     pos[1][1], pos[1][2],
                     BoxCode(LayerItem(origins, k), nome.Clip.CpPadding()),
                     BoxCode(LayerItem(clips, k), nome.Clip.CpBorder()), link};
@@ -3853,47 +3864,6 @@ public sealed class Document {
             foreach (int v in row) nome.Port.CellsPush(outp, v);
         }
         return n;
-    }
-
-    /// <summary>One axis of `background-size` as `BgLayer`'s kind and value.
-    /// `auto auto` is the initial value, and `cover`/`contain` answer for BOTH
-    /// axes.</summary>
-    private int[] BgSizeHalf(int el, string text, int axis) {
-        string t = text.Trim();
-        if (t == "cover") {
-            return new int[] {nome.Background.BgCover(), 0};
-        }
-        if (t == "contain") {
-            return new int[] {nome.Background.BgContain(), 0};
-        }
-        string[] parts = t.Split((char[]) null,
-            System.StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 0) {
-            return new int[] {nome.Background.BgAuto(), 0};
-        }
-        // ONE VALUE SIZES THE FIRST AXIS AND LEAVES THE SECOND `auto` (2.9).
-        if (parts.Length == 1 && axis == 1) {
-            return new int[] {nome.Background.BgAuto(), 0};
-        }
-        int at = parts.Length == 1 ? 0 : axis;
-        if (at >= parts.Length) {
-            return new int[] {nome.Background.BgAuto(), 0};
-        }
-        string p = parts[at];
-        if (p == "auto") {
-            return new int[] {nome.Background.BgAuto(), 0};
-        }
-        if (p.EndsWith("%")) {
-            double v;
-            if (double.TryParse(p.Substring(0, p.Length - 1),
-                    System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out v)) {
-                return new int[] {nome.Background.BgPercent(),
-                    (int) (v * nome.Background.BgWhole() / 100)};
-            }
-            return new int[] {nome.Background.BgAuto(), 0};
-        }
-        return new int[] {nome.Background.BgLength(), LengthIn(el, "background-size", p)};
     }
 
     /// <summary>`nome.dlbuild`'s border arena -- four sides a box and four cells

@@ -241,8 +241,11 @@ pub fn us_column_rule_color() -> i32 {
 pub fn us_background_repeat() -> i32 {
     return 74;
 }
-pub fn ut_slot_count() -> i32 {
+pub fn us_background_size() -> i32 {
     return 75;
+}
+pub fn ut_slot_count() -> i32 {
+    return 76;
 }
 pub fn ut_stride() -> i32 {
     // Cells per (node, slot): the answer's start, its length, and the
@@ -473,7 +476,10 @@ pub fn ut_slot_row(slot: i32) -> i32 {
     if slot == us_column_rule_color() {
         return prop_column_rule_color();
     }
-    return prop_background_repeat();
+    if slot == us_background_repeat() {
+        return prop_background_repeat();
+    }
+    return prop_background_size();
 }
 pub fn ut_at(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // Where node `el`'s answer for `slot` starts in the rows, or -1

@@ -1525,7 +1525,11 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               # item): `nome.valuelist`'s `vl-item` finds one layer of this
               # list, and `ut-bg-repeat-half` decodes it over the
               # pre-built `kwt-bg-repeat` table.
-              "background-repeat"]
+              "background-repeat",
+              # THE LAYER-LIST READ'S SECOND CONSUMER (HK.1's close):
+              # `background-size`, `vl-item` over its own keyword table and
+              # a length or bare percentage read in the writer's context.
+              "background-size"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

@@ -367,12 +367,18 @@ func TestBackgroundRepeatSlotNamesItsProperty(t *testing.T) {
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBackgroundRepeat()), props.PropBackgroundRepeat(), "background-repeat")
 }
 
+func TestBackgroundSizeSlotNamesItsProperty(t *testing.T) {
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBackgroundSize()), props.PropBackgroundSize(), "background-size")
+	port.AssertEq(t, usedtext.UtSlotCount(), 76, "and is the table's last slot")
+}
+
 func TestBgRepeatHalf(t *testing.T) {
 	var rows *port.Cells = port.NewCells()
 	var item *port.Cells = port.NewCells()
 	var text []byte = port.TextBlob("repeat-x, no-repeat space, round")
-	pad(rows, usedtext.UtSlotCount()-1)
+	pad(rows, usedtext.UsBackgroundRepeat())
 	span(rows, 0, 32)
+	pad(rows, usedtext.UtSlotCount()-(usedtext.UsBackgroundRepeat()+1))
 	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, 0, 0, 0), background.BgRepeat(), "repeat-x's x axis repeats")
 	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, 0, 0, 1), background.BgNoRepeat(), "repeat-x's y axis does not")
 	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, 0, 1, 0), background.BgNoRepeat(), "no-repeat space's first word, its x axis")

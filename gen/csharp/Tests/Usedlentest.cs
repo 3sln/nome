@@ -388,4 +388,37 @@ public static class Usedlentest {
         nome.Port.AssertEq(Usedtext.UtWriter(rows, n0, Usedtext.UsGridAutoColumns()), 10, "grid-auto-columns' writer");
         nome.Port.AssertEq(Usedtext.UtWriter(rows, n0, Usedtext.UsShapeOutside()), 11, "shape-outside's writer");
     }
+    internal static int Bgsize(nome.Port.Cells rows) {
+        Blank(rows, 75);
+        Slot(rows, 0, 29, -1);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestBgSizeHalf() {
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells item = nome.Port.NewCells();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells prog = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        byte[] txt = nome.Port.TextBlob("30px 20%,cover,10px,auto 15px");
+        Bgsize(rows);
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 0, 0, @out), Background.BgLength(), "layer 0, axis 0: 30px");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 1920, "is 1920 layout units");
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 0, 1, @out), Background.BgPercent(), "layer 0, axis 1: 20%");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 2000, "is 2000, bg-whole's hundredths, not sz-pct-of-range's 64ths");
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 1, 0, @out), Background.BgCover(), "layer 1 is cover, axis 0");
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 1, 1, @out), Background.BgCover(), "and axis 1 too -- one keyword sizes both");
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 2, 0, @out), Background.BgLength(), "layer 2, axis 0: 10px");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 640, "is 640 layout units");
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 2, 1, @out), Background.BgAuto(), "a lone value leaves axis 1 auto, not 10px again");
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 3, 0, @out), Background.BgAuto(), "layer 3, axis 0: the word auto itself");
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 3, 1, @out), Background.BgLength(), "and axis 1: 15px");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 960, "is 960 layout units");
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 4, 0, @out), Background.BgLength(), "layer 4 wraps modulo 4 to layer 0's 30px");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 1920, "1920 again");
+    }
 }

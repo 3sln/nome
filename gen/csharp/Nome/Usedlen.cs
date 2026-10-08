@@ -637,4 +637,79 @@ public static class Usedlen {
         }
         return UlBoxEdge(t, rows, lens, el, k);
     }
+    internal static int UlBgSizeWord(byte[] t, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int em, int root, int vw, int vh, int from, int to, nome.Port.Cells @out) {
+        // One `background-size` word: `auto`, a bare percentage
+        // (`sz-pct-of-range`, converted from 64ths of a percent to
+        // `bg-whole`'s hundredths -- `v * 25 / 16` -- since 10000/6400
+        // reduces to that ratio), or a length in the writer's own `em`
+        // (D1040's trick) -- every host's `bgSizeHalf` past the
+        // whole-keyword check. Pushes the value to `out`.
+        if (Kwtable.KwIndex(t, from, to, Kwtable.KwtBgSize()) == 2) {
+            nome.Port.CellsPush(@out, 0);
+            return Background.BgAuto();
+        }
+        int pct = Sizing.SzPctOfRange(t, from, to);
+        if (pct != Sizing.SzAuto()) {
+            nome.Port.CellsPush(@out, (pct * 25) / 16);
+            return Background.BgPercent();
+        }
+        nome.Port.CellsDrop(toks, 0);
+        Csstokens.CssTokenizeRange(toks, t, from, to);
+        Cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+        int v = 0;
+        if (Cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, nome.Port.CellsLen(toks)) == Cssvalues.EvLength()) {
+            v = Cssvalues.MathValue(stack);
+        }
+        nome.Port.CellsPush(@out, v);
+        return Background.BgLength();
+    }
+    public static int UlBgSizeHalf(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells item, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int layer, int axis, nome.Port.Cells @out) {
+        // One axis of `background-size`'s `layer`-th entry
+        // (css-backgrounds-3 S3.8, S3.9), `layer` reduced modulo the
+        // list's own length by `vl-item` -- the layer-list read, in
+        // place of every host's `listItems`/`layerItem` plus a fresh
+        // `bgSizeHalf`. Pushes the value to `out` and answers the kind;
+        // `item` and the scratch arenas are not kept between calls.
+        // 
+        // `cover`/`contain` ANSWER FOR BOTH AXES, and a LONE VALUE SIZES
+        // THE FIRST AXIS ONLY -- S3.9 says so outright, not `the same
+        // value twice`, which is why axis 1 with no second word is
+        // `auto` rather than axis 0's own answer.
+        nome.Port.CellsDrop(@out, 0);
+        int i = Usedtext.UtAt(rows, el, Usedtext.UsBackgroundSize());
+        if (i < 0) {
+            nome.Port.CellsPush(@out, 0);
+            return Background.BgAuto();
+        }
+        int from = nome.Port.CellsAt(rows, i);
+        int to = from + nome.Port.CellsAt(rows, i + 1);
+        Valuelist.VlItem(t, from, to, layer, item);
+        int ifrom = nome.Port.CellsAt(item, 0);
+        int ito = nome.Port.CellsAt(item, 1);
+        if (ifrom >= ito) {
+            nome.Port.CellsPush(@out, 0);
+            return Background.BgAuto();
+        }
+        int whole = Kwtable.KwIndex(t, ifrom, ito, Kwtable.KwtBgSize());
+        if (whole == 0) {
+            nome.Port.CellsPush(@out, 0);
+            return Background.BgCover();
+        }
+        if (whole == 1) {
+            nome.Port.CellsPush(@out, 0);
+            return Background.BgContain();
+        }
+        int em = UlFontSize(sizes, Usedtext.UtWriter(rows, el, Usedtext.UsBackgroundSize()), root);
+        int w1 = Kwtable.KwTrimLeft(t, ifrom, ito);
+        int w1end = Kwtable.KwWordEnd(t, w1, ito);
+        if (axis == 1) {
+            int w2 = Kwtable.KwTrimLeft(t, w1end, ito);
+            if (w2 >= ito) {
+                nome.Port.CellsPush(@out, 0);
+                return Background.BgAuto();
+            }
+            return UlBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2, Kwtable.KwWordEnd(t, w2, ito), @out);
+        }
+        return UlBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w1, w1end, @out);
+    }
 }

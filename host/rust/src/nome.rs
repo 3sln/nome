@@ -8081,21 +8081,35 @@ impl Document {
                 }
                 continue;
             }
-            let sizes = list_items(&self.value(el, "background-size"));
             let positions = list_items(&self.value(el, "background-position"));
             let origins = list_items(&self.value(el, "background-origin"));
             let clips = list_items(&self.value(el, "background-clip"));
             self.used();
             let mut item = port::Cells::new();
+            let mut sz_toks = port::Cells::new();
+            let mut sz_prog = port::Cells::new();
+            let mut sz_ops = port::Cells::new();
+            let mut sz_stack = port::Cells::new();
+            let mut sz_ctx = port::Cells::new();
+            let mut sz_out = port::Cells::new();
             for (j, ly) in layers.iter().enumerate() {
                 let id = next;
                 next += 1;
                 let k = ly.0;
                 let nw_lu = lu::lu_from_px(ly.3);
                 let nh_lu = lu::lu_from_px(ly.4);
-                let size = layer_item(&sizes, k);
-                let (kx, vx) = self.bg_size_half(el, &size, 0);
-                let (ky, vy) = self.bg_size_half(el, &size, 1);
+                let kx = usedlen::ul_bg_size_half(&self.ut_text, &mut self.ut_rows,
+                    &mut self.ut_sizes, &mut item, &mut sz_toks, &mut sz_prog,
+                    &mut sz_ops, &mut sz_stack, &mut sz_ctx, self.cfg.root_font_size,
+                    self.cfg.viewport_width, self.cfg.viewport_height, el, k as i32, 0,
+                    &mut sz_out);
+                let vx = port::cells_at(&sz_out, 0);
+                let ky = usedlen::ul_bg_size_half(&self.ut_text, &mut self.ut_rows,
+                    &mut self.ut_sizes, &mut item, &mut sz_toks, &mut sz_prog,
+                    &mut sz_ops, &mut sz_stack, &mut sz_ctx, self.cfg.root_font_size,
+                    self.cfg.viewport_width, self.cfg.viewport_height, el, k as i32, 1,
+                    &mut sz_out);
+                let vy = port::cells_at(&sz_out, 0);
                 let rx = usedtext::ut_bg_repeat_half(&self.ut_text, &mut self.ut_rows,
                     &mut item, el, k as i32, 0);
                 let ry = usedtext::ut_bg_repeat_half(&self.ut_text, &mut self.ut_rows,
@@ -8130,45 +8144,6 @@ impl Document {
             }
         }
         n
-    }
-
-    /// One axis of `background-size` as `bg_layer`'s kind and value. `auto auto` is
-    /// the initial value, and `cover`/`contain` answer for BOTH axes -- which is
-    /// why they are a kind rather than a size.
-    fn bg_size_half(&mut self, el: i32, text: &str, axis: usize) -> (i32, i32) {
-        let t = text.trim().to_string();
-        if t == "cover" {
-            return (background::bg_cover(), 0);
-        }
-        if t == "contain" {
-            return (background::bg_contain(), 0);
-        }
-        let parts: Vec<&str> = t.split_whitespace().collect();
-        if parts.is_empty() {
-            return (background::bg_auto(), 0);
-        }
-        // ONE VALUE SIZES THE FIRST AXIS AND LEAVES THE SECOND `auto`, which §2.9
-        // says outright -- not "the same value twice".
-        if parts.len() == 1 && axis == 1 {
-            return (background::bg_auto(), 0);
-        }
-        let at = if parts.len() == 1 { 0 } else { axis };
-        if at >= parts.len() {
-            return (background::bg_auto(), 0);
-        }
-        let p = parts[at];
-        if p == "auto" {
-            return (background::bg_auto(), 0);
-        }
-        if let Some(num) = p.strip_suffix('%') {
-            if let Ok(v) = num.parse::<f64>() {
-                return (background::bg_percent(),
-                        (v * background::bg_whole() as f64 / 100.0) as i32);
-            }
-            return (background::bg_auto(), 0);
-        }
-        let l = self.length_in(el, "background-size", p);
-        (background::bg_length(), l)
     }
 
     /// `nome.dlbuild`'s border arena -- four sides a box and four cells a side,

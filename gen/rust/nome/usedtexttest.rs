@@ -347,12 +347,18 @@ fn test_background_repeat_slot_names_its_property() {
     crate::port::assert_eq(ut_slot_row(us_background_repeat()), prop_background_repeat(), "background-repeat");
 }
 #[test]
+fn test_background_size_slot_names_its_property() {
+    crate::port::assert_eq(ut_slot_row(us_background_size()), prop_background_size(), "background-size");
+    crate::port::assert_eq(ut_slot_count(), 76, "and is the table's last slot");
+}
+#[test]
 fn test_bg_repeat_half() {
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let item: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let text: &[u8] = &crate::port::text_blob("repeat-x, no-repeat space, round")[..];
-    pad(rows, ut_slot_count() - 1);
+    pad(rows, us_background_repeat());
     span(rows, 0, 32);
+    pad(rows, ut_slot_count() - (us_background_repeat() + 1));
     crate::port::assert_eq(ut_bg_repeat_half(text, rows, item, 0, 0, 0), bg_repeat(), "repeat-x's x axis repeats");
     crate::port::assert_eq(ut_bg_repeat_half(text, rows, item, 0, 0, 1), bg_no_repeat(), "repeat-x's y axis does not");
     crate::port::assert_eq(ut_bg_repeat_half(text, rows, item, 0, 1, 0), bg_no_repeat(), "no-repeat space's first word, its x axis");

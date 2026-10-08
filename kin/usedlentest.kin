@@ -12,7 +12,7 @@
 (ns nome.usedlentest
   (:require [nome.lang :refer [I32 Cells Blob]]
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
-            [nome.port :refer [cells-push]]
+            [nome.port :refer [cells-push cells-at]]
             [nome.usedtext :refer [ut-slot-count us-border-top-style
                                    ut-writer us-grid-template-columns
                                    us-grid-template-rows us-grid-auto-rows
@@ -31,7 +31,7 @@
                                   ul-left ul-flex-basis ul-row-gap
                                   ul-column-gap ul-column-width
                                   ul-text-decoration-thickness
-                                  ul-shape-margin]]
+                                  ul-shape-margin ul-bg-size-half]]
             [nome.sizing :refer [sz-auto sz-no-max]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr lg-block-start
                              lg-inline-start lg-inline-end]]
@@ -39,6 +39,8 @@
                                     ev-invalid]]
             [nome.linebox :refer [lb-baseline lb-super lb-middle lb-length
                                   lb-script-shift]]
+            [nome.background :refer [bg-auto bg-length bg-percent bg-cover
+                                     bg-contain]]
             [nome.dom :refer [new-node append-child nk-element nk-text]]
             [kin.lang :refer [defn return let set while if do comment + - *
                               < ==]]))
@@ -459,3 +461,58 @@
                "grid-auto-columns' writer")
     (assert-eq (ut-writer rows n0 (us-shape-outside)) 11
                "shape-outside's writer")))
+
+;; THE BACKGROUND-SIZE TABLE (HK.1's close), over `30px 20%,cover,10px,auto
+;; 15px`: one node, `us-background-size` its only filled slot -- every
+;; earlier slot blank, which is what a node the host filled no OTHER row
+;; for already answers; `ul-bg-size-half` does not read them.
+(defn ^I32 bgsize [^:mut ^Cells rows]
+  (blank rows 75)
+  (slot rows 0 29 -1)
+  (return 0))
+
+(deftest test-bg-size-half
+  (let [^Cells rows (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells item (new-cells)
+        ^Cells toks (new-cells)
+        ^Cells prog (new-cells)
+        ^Cells ops (new-cells)
+        ^Cells stack (new-cells)
+        ^Cells ctx (new-cells)
+        ^Cells out (new-cells)
+        ^Blob txt (text-blob "30px 20%,cover,10px,auto 15px")]
+    (bgsize rows)
+    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+                                1024 51200 38400 0 0 0 out)
+               (bg-length) "layer 0, axis 0: 30px")
+    (assert-eq (cells-at out 0) 1920 "is 1920 layout units")
+    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+                                1024 51200 38400 0 0 1 out)
+               (bg-percent) "layer 0, axis 1: 20%")
+    (assert-eq (cells-at out 0) 2000
+               "is 2000, bg-whole's hundredths, not sz-pct-of-range's 64ths")
+    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+                                1024 51200 38400 0 1 0 out)
+               (bg-cover) "layer 1 is cover, axis 0")
+    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+                                1024 51200 38400 0 1 1 out)
+               (bg-cover) "and axis 1 too -- one keyword sizes both")
+    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+                                1024 51200 38400 0 2 0 out)
+               (bg-length) "layer 2, axis 0: 10px")
+    (assert-eq (cells-at out 0) 640 "is 640 layout units")
+    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+                                1024 51200 38400 0 2 1 out)
+               (bg-auto) "a lone value leaves axis 1 auto, not 10px again")
+    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+                                1024 51200 38400 0 3 0 out)
+               (bg-auto) "layer 3, axis 0: the word auto itself")
+    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+                                1024 51200 38400 0 3 1 out)
+               (bg-length) "and axis 1: 15px")
+    (assert-eq (cells-at out 0) 960 "is 960 layout units")
+    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+                                1024 51200 38400 0 4 0 out)
+               (bg-length) "layer 4 wraps modulo 4 to layer 0's 30px")
+    (assert-eq (cells-at out 0) 1920 "1920 again")))

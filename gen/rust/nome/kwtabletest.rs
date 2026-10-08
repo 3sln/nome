@@ -32,6 +32,12 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("bottom")[..], 0, 6, kwt_vertical_align()), 7, "and it ends at bottom");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("none")[..], 0, 4, kwt_box_length()), 1, "box-length's none is second");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("thick")[..], 0, 5, kwt_box_length()), 4, "and it ends at thick");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("cover")[..], 0, 5, kwt_bg_size()), 0, "bg-size starts at cover");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("auto")[..], 0, 4, kwt_bg_size()), 2, "and ends at auto");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("left")[..], 0, 4, kwt_position_keyword()), 0, "position-keyword starts at left");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("bottom")[..], 0, 6, kwt_position_keyword()), 4, "and ends at bottom");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("border-box")[..], 0, 10, kwt_visual_box()), 0, "visual-box starts at border-box");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("content-box")[..], 0, 11, kwt_visual_box()), 2, "and ends at content-box");
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {

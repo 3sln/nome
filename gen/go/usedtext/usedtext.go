@@ -321,8 +321,12 @@ func UsBackgroundRepeat() int32 {
 	return 74
 }
 
-func UtSlotCount() int32 {
+func UsBackgroundSize() int32 {
 	return 75
+}
+
+func UtSlotCount() int32 {
+	return 76
 }
 
 func UtStride() int32 {
@@ -555,7 +559,10 @@ func UtSlotRow(slot int32) int32 {
 	if slot == UsColumnRuleColor() {
 		return props.PropColumnRuleColor()
 	}
-	return props.PropBackgroundRepeat()
+	if slot == UsBackgroundRepeat() {
+		return props.PropBackgroundRepeat()
+	}
+	return props.PropBackgroundSize()
 }
 
 func UtAt(rows *port.Cells, el int32, slot int32) int32 {

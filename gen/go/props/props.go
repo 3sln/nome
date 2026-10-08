@@ -1490,3 +1490,7 @@ func PropColumnRuleColor() int32 {
 func PropBackgroundRepeat() int32 {
 	return 32
 }
+
+func PropBackgroundSize() int32 {
+	return 33
+}
