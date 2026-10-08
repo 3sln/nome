@@ -262,62 +262,10 @@ pub fn pf_layer_count(bgx: &mut crate::port::Cells, el: i32) -> i32 {
     return crate::port::cells_at(bgx, (el * 2) + 1);
 }
 pub fn pf_z_index(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i64 {
-    // `z-index` as an integer, or 2^32 for `auto`. `auto` is the
-    // initial value and an integer the only other thing it can be,
-    // so anything that does not read as one -- including a value
-    // outside 32 bits -- is `auto`. An integer is an optional sign and
-    // ASCII digits, CSS's `<integer>` token: every host had used its
-    // own language's integer parser, and Java's accepts any Unicode
-    // decimal digit (`Integer.parseInt` reads U+0663 as 3) where the
-    // other three refuse it.
-    let auto: i64 = (65536 as i64) * (65536 as i64);
-    let i: i32 = ut_at(rows, el, us_z_index());
-    if i < 0 {
-        return auto;
-    }
-    let mut from: i32 = crate::port::cells_at(rows, i);
-    let mut to: i32 = from + crate::port::cells_at(rows, i + 1);
-    let mut neg: i32 = 0;
-    let mut v: i64 = 0 as i64;
-    while (from < to) && (kw_space(crate::port::blob_u8(t, from)) == 1) {
-        from += 1;
-    }
-    while (from < to) && (kw_space(crate::port::blob_u8(t, to - 1)) == 1) {
-        to -= 1;
-    }
-    if from >= to {
-        return auto;
-    }
-    if crate::port::blob_u8(t, from) == 45 {
-        neg = 1;
-        from += 1;
-    } else if crate::port::blob_u8(t, from) == 43 {
-        from += 1;
-    }
-    if from >= to {
-        return auto;
-    }
-    while from < to {
-        let c: i32 = crate::port::blob_u8(t, from);
-        if c < 48 {
-            return auto;
-        }
-        if c > 57 {
-            return auto;
-        }
-        v = (v * (10 as i64)) + ((c - 48) as i64);
-        if v > (2147483648 as i64) {
-            return auto;
-        }
-        from += 1;
-    }
-    if neg == 1 {
-        v = (0 as i64) - v;
-    }
-    if v > (2147483647 as i64) {
-        return auto;
-    }
-    return v;
+    // `z-index` as an integer, or 2^32 for `auto`: `auto` is the
+    // initial value and an integer the only other thing it can be, so
+    // anything `ut-integer` does not read as one is `auto`.
+    return ut_integer(t, rows, el, us_z_index());
 }
 pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // `nome.paint`'s box arena, six cells a box: the parent box, the

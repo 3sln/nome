@@ -266,8 +266,35 @@ public final class Usedtext {
     public static int usObjectFit() {
         return 86;
     }
-    public static int utSlotCount() {
+    public static int usFlexGrow() {
         return 87;
+    }
+    public static int usFlexShrink() {
+        return 88;
+    }
+    public static int usFlexDirection() {
+        return 89;
+    }
+    public static int usJustifyContent() {
+        return 90;
+    }
+    public static int usFlexWrap() {
+        return 91;
+    }
+    public static int usAlignContent() {
+        return 92;
+    }
+    public static int usColumnCount() {
+        return 93;
+    }
+    public static int usColumnFill() {
+        return 94;
+    }
+    public static int usGridTemplateAreas() {
+        return 95;
+    }
+    public static int utSlotCount() {
+        return 96;
     }
     public static int utStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -534,7 +561,34 @@ public final class Usedtext {
         if (slot == usZIndex()) {
             return Props.propZIndex();
         }
-        return Props.propObjectFit();
+        if (slot == usObjectFit()) {
+            return Props.propObjectFit();
+        }
+        if (slot == usFlexGrow()) {
+            return Props.propFlexGrow();
+        }
+        if (slot == usFlexShrink()) {
+            return Props.propFlexShrink();
+        }
+        if (slot == usFlexDirection()) {
+            return Props.propFlexDirection();
+        }
+        if (slot == usJustifyContent()) {
+            return Props.propJustifyContent();
+        }
+        if (slot == usFlexWrap()) {
+            return Props.propFlexWrap();
+        }
+        if (slot == usAlignContent()) {
+            return Props.propAlignContent();
+        }
+        if (slot == usColumnCount()) {
+            return Props.propColumnCount();
+        }
+        if (slot == usColumnFill()) {
+            return Props.propColumnFill();
+        }
+        return Props.propGridTemplateAreas();
     }
     public static int utAt(nome.Port.Cells rows, int el, int slot) {
         // Where node `el`'s answer for `slot` starts in the rows, or -1
@@ -1108,5 +1162,94 @@ public final class Usedtext {
         int from = nome.Port.cellsAt(rows, i);
         int to = from + nome.Port.cellsAt(rows, i + 1);
         return utBoxCode(t, rows, item, el, slot, Valuelist.vlCount(t, from, to) - 1, absent);
+    }
+    public static int utFrom(byte[] t, nome.Port.Cells rows, int el, int slot) {
+        // Where a slot's answer starts once ASCII white space is trimmed,
+        // or -1 for no row. With `ut-to`, the span a builder hands to a
+        // tokenizer or a number reader.
+        int i = utAt(rows, el, slot);
+        if (i < 0) {
+            return -1;
+        }
+        int from = nome.Port.cellsAt(rows, i);
+        int to = from + nome.Port.cellsAt(rows, i + 1);
+        return Kwtable.kwTrimLeft(t, from, to);
+    }
+    public static int utTo(byte[] t, nome.Port.Cells rows, int el, int slot) {
+        // Where a slot's answer ends once ASCII white space is trimmed,
+        // or -1 for no row.
+        int i = utAt(rows, el, slot);
+        if (i < 0) {
+            return -1;
+        }
+        int from = nome.Port.cellsAt(rows, i);
+        int to = from + nome.Port.cellsAt(rows, i + 1);
+        return Kwtable.kwTrimRight(t, from, to);
+    }
+    public static int utBlank(byte[] t, nome.Port.Cells rows, int el, int slot) {
+        // 1 when a slot's answer is empty once trimmed, or has no row.
+        if (utFrom(t, rows, el, slot) >= utTo(t, rows, el, slot)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int utHasByte(byte[] t, nome.Port.Cells rows, int el, int slot, int c) {
+        // 1 when a slot's answer holds the byte `c` anywhere -- `%` (37)
+        // is how every host told a percentage from a length.
+        int at = utFrom(t, rows, el, slot);
+        int to = utTo(t, rows, el, slot);
+        while (at < to) {
+            if (nome.Port.blobU8(t, at) == c) {
+                return 1;
+            }
+            at += 1;
+        }
+        return 0;
+    }
+    public static long utInteger(byte[] t, nome.Port.Cells rows, int el, int slot) {
+        // A slot's answer as CSS's `<integer>` -- an optional sign and
+        // ASCII digits, nothing else -- or 2^32 for anything that is not
+        // one, including a value outside 32 bits. Every host had used its
+        // own language's integer parser: Java's `Integer.parseInt` reads
+        // any Unicode decimal digit (U+0663 is 3) where the others refuse
+        // it, and Go's `strconv.Atoi` reads 64 bits and narrowed after.
+        long none = ((long) 65536) * ((long) 65536);
+        int from = utFrom(t, rows, el, slot);
+        int to = utTo(t, rows, el, slot);
+        int neg = 0;
+        long v = (long) 0;
+        if (from >= to) {
+            return none;
+        }
+        if (nome.Port.blobU8(t, from) == 45) {
+            neg = 1;
+            from += 1;
+        } else if (nome.Port.blobU8(t, from) == 43) {
+            from += 1;
+        }
+        if (from >= to) {
+            return none;
+        }
+        while (from < to) {
+            int c = nome.Port.blobU8(t, from);
+            if (c < 48) {
+                return none;
+            }
+            if (c > 57) {
+                return none;
+            }
+            v = (v * ((long) 10)) + ((long) (c - 48));
+            if (v > ((long) 2147483648L)) {
+                return none;
+            }
+            from += 1;
+        }
+        if (neg == 1) {
+            v = ((long) 0) - v;
+        }
+        if (v > ((long) 2147483647)) {
+            return none;
+        }
+        return v;
     }
 }

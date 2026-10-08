@@ -251,62 +251,10 @@ public static class Paintfill {
         return nome.Port.CellsAt(bgx, (el * 2) + 1);
     }
     public static long PfZIndex(byte[] t, nome.Port.Cells rows, int el) {
-        // `z-index` as an integer, or 2^32 for `auto`. `auto` is the
-        // initial value and an integer the only other thing it can be,
-        // so anything that does not read as one -- including a value
-        // outside 32 bits -- is `auto`. An integer is an optional sign and
-        // ASCII digits, CSS's `<integer>` token: every host had used its
-        // own language's integer parser, and Java's accepts any Unicode
-        // decimal digit (`Integer.parseInt` reads U+0663 as 3) where the
-        // other three refuse it.
-        long auto = ((long) 65536) * ((long) 65536);
-        int i = Usedtext.UtAt(rows, el, Usedtext.UsZIndex());
-        if (i < 0) {
-            return auto;
-        }
-        int from = nome.Port.CellsAt(rows, i);
-        int to = from + nome.Port.CellsAt(rows, i + 1);
-        int neg = 0;
-        long v = (long) 0;
-        while ((from < to) && (Kwtable.KwSpace(nome.Port.BlobU8(t, from)) == 1)) {
-            from += 1;
-        }
-        while ((from < to) && (Kwtable.KwSpace(nome.Port.BlobU8(t, to - 1)) == 1)) {
-            to -= 1;
-        }
-        if (from >= to) {
-            return auto;
-        }
-        if (nome.Port.BlobU8(t, from) == 45) {
-            neg = 1;
-            from += 1;
-        } else if (nome.Port.BlobU8(t, from) == 43) {
-            from += 1;
-        }
-        if (from >= to) {
-            return auto;
-        }
-        while (from < to) {
-            int c = nome.Port.BlobU8(t, from);
-            if (c < 48) {
-                return auto;
-            }
-            if (c > 57) {
-                return auto;
-            }
-            v = (v * ((long) 10)) + ((long) (c - 48));
-            if (v > ((long) 2147483648)) {
-                return auto;
-            }
-            from += 1;
-        }
-        if (neg == 1) {
-            v = ((long) 0) - v;
-        }
-        if (v > ((long) 2147483647)) {
-            return auto;
-        }
-        return v;
+        // `z-index` as an integer, or 2^32 for `auto`: `auto` is the
+        // initial value and an integer the only other thing it can be, so
+        // anything `ut-integer` does not read as one is `auto`.
+        return Usedtext.UtInteger(t, rows, el, Usedtext.UsZIndex());
     }
     public static int PfPaintBoxes(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells @out) {
         // `nome.paint`'s box arena, six cells a box: the parent box, the

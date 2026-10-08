@@ -387,7 +387,16 @@ func TestTheRadiusSlotsNameTheirProperties(t *testing.T) {
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsVisibility()), props.PropVisibility(), "visibility")
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsZIndex()), props.PropZIndex(), "z-index")
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsObjectFit()), props.PropObjectFit(), "object-fit")
-	port.AssertEq(t, usedtext.UtSlotCount(), 87, "and the table's last slot")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsFlexGrow()), props.PropFlexGrow(), "flex-grow")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsFlexShrink()), props.PropFlexShrink(), "flex-shrink")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsFlexDirection()), props.PropFlexDirection(), "flex-direction")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsJustifyContent()), props.PropJustifyContent(), "justify-content")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsFlexWrap()), props.PropFlexWrap(), "flex-wrap")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsAlignContent()), props.PropAlignContent(), "align-content")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsColumnCount()), props.PropColumnCount(), "column-count")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsColumnFill()), props.PropColumnFill(), "column-fill")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsGridTemplateAreas()), props.PropGridTemplateAreas(), "grid-template-areas")
+	port.AssertEq(t, usedtext.UtSlotCount(), 96, "and the table's last slot")
 }
 
 func TestBgRepeatHalf(t *testing.T) {

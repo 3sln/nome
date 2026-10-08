@@ -23,7 +23,10 @@
                                   kwt-vertical-align kwt-box-length
                                   kwt-bg-size kwt-position-keyword
                                   kwt-visual-box kwt-visibility
-                                  kwt-positioned kwt-object-fit]]
+                                  kwt-positioned kwt-object-fit
+                                  kwt-flex-direction kwt-justify-content
+                                  kwt-flex-wrap kwt-align-content
+                                  kwt-column-fill kwt-layout-word]]
             [kin.lang :refer [defn return let set while if do comment + <]]))
 
 (deftest test-each-table-is-the-one-its-name-says
@@ -104,7 +107,27 @@
   (assert-eq (kw-index (text-blob "none") 0 4 (kwt-object-fit)) 2
              "and has none third")
   (assert-eq (kw-index (text-blob "scale-down") 0 10 (kwt-object-fit)) 3
-             "and ends at scale-down"))
+             "and ends at scale-down")
+  (assert-eq (kw-index (text-blob "column") 0 6 (kwt-flex-direction)) 2
+             "flex-direction's column is its code 2")
+  (assert-eq (kw-index (text-blob "column-reverse") 0 14 (kwt-flex-direction))
+             3 "and ends at column-reverse")
+  (assert-eq (kw-index (text-blob "flex-end") 0 8 (kwt-justify-content)) 1
+             "justify-content has flex-end second")
+  (assert-eq (kw-index (text-blob "space-evenly") 0 12 (kwt-justify-content)) 7
+             "and ends at space-evenly")
+  (assert-eq (kw-index (text-blob "wrap-reverse") 0 12 (kwt-flex-wrap)) 2
+             "flex-wrap ends at wrap-reverse")
+  (assert-eq (kw-index (text-blob "start") 0 5 (kwt-align-content)) 1
+             "align-content has start second")
+  (assert-eq (kw-index (text-blob "space-evenly") 0 12 (kwt-align-content)) 7
+             "and ends at space-evenly")
+  (assert-eq (kw-index (text-blob "balance-all") 0 11 (kwt-column-fill)) 2
+             "column-fill ends at balance-all")
+  (assert-eq (kw-index (text-blob "auto") 0 4 (kwt-layout-word)) 0
+             "layout-word starts at auto")
+  (assert-eq (kw-index (text-blob "normal") 0 6 (kwt-layout-word)) 3
+             "and ends at normal"))
 
 (deftest test-the-layout-says-its-own-counts
   (assert-eq (kw-count (kwt-text-align)) 6 "text-align has six words")

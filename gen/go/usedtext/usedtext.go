@@ -370,8 +370,44 @@ func UsObjectFit() int32 {
 	return 86
 }
 
-func UtSlotCount() int32 {
+func UsFlexGrow() int32 {
 	return 87
+}
+
+func UsFlexShrink() int32 {
+	return 88
+}
+
+func UsFlexDirection() int32 {
+	return 89
+}
+
+func UsJustifyContent() int32 {
+	return 90
+}
+
+func UsFlexWrap() int32 {
+	return 91
+}
+
+func UsAlignContent() int32 {
+	return 92
+}
+
+func UsColumnCount() int32 {
+	return 93
+}
+
+func UsColumnFill() int32 {
+	return 94
+}
+
+func UsGridTemplateAreas() int32 {
+	return 95
+}
+
+func UtSlotCount() int32 {
+	return 96
 }
 
 func UtStride() int32 {
@@ -640,7 +676,34 @@ func UtSlotRow(slot int32) int32 {
 	if slot == UsZIndex() {
 		return props.PropZIndex()
 	}
-	return props.PropObjectFit()
+	if slot == UsObjectFit() {
+		return props.PropObjectFit()
+	}
+	if slot == UsFlexGrow() {
+		return props.PropFlexGrow()
+	}
+	if slot == UsFlexShrink() {
+		return props.PropFlexShrink()
+	}
+	if slot == UsFlexDirection() {
+		return props.PropFlexDirection()
+	}
+	if slot == UsJustifyContent() {
+		return props.PropJustifyContent()
+	}
+	if slot == UsFlexWrap() {
+		return props.PropFlexWrap()
+	}
+	if slot == UsAlignContent() {
+		return props.PropAlignContent()
+	}
+	if slot == UsColumnCount() {
+		return props.PropColumnCount()
+	}
+	if slot == UsColumnFill() {
+		return props.PropColumnFill()
+	}
+	return props.PropGridTemplateAreas()
 }
 
 func UtAt(rows *port.Cells, el int32, slot int32) int32 {
@@ -1242,4 +1305,98 @@ func UtBoxCodeLast(t []byte, rows *port.Cells, item *port.Cells, el int32, slot 
 	var from int32 = port.CellsAt(rows, i)
 	var to int32 = from + port.CellsAt(rows, i+1)
 	return UtBoxCode(t, rows, item, el, slot, valuelist.VlCount(t, from, to)-1, absent)
+}
+
+func UtFrom(t []byte, rows *port.Cells, el int32, slot int32) int32 {
+	// Where a slot's answer starts once ASCII white space is trimmed,
+	// or -1 for no row. With `ut-to`, the span a builder hands to a
+	// tokenizer or a number reader.
+	var i int32 = UtAt(rows, el, slot)
+	if i < 0 {
+		return -1
+	}
+	var from int32 = port.CellsAt(rows, i)
+	var to int32 = from + port.CellsAt(rows, i+1)
+	return kwtable.KwTrimLeft(t, from, to)
+}
+
+func UtTo(t []byte, rows *port.Cells, el int32, slot int32) int32 {
+	// Where a slot's answer ends once ASCII white space is trimmed,
+	// or -1 for no row.
+	var i int32 = UtAt(rows, el, slot)
+	if i < 0 {
+		return -1
+	}
+	var from int32 = port.CellsAt(rows, i)
+	var to int32 = from + port.CellsAt(rows, i+1)
+	return kwtable.KwTrimRight(t, from, to)
+}
+
+func UtBlank(t []byte, rows *port.Cells, el int32, slot int32) int32 {
+	// 1 when a slot's answer is empty once trimmed, or has no row.
+	if UtFrom(t, rows, el, slot) >= UtTo(t, rows, el, slot) {
+		return 1
+	}
+	return 0
+}
+
+func UtHasByte(t []byte, rows *port.Cells, el int32, slot int32, c int32) int32 {
+	// 1 when a slot's answer holds the byte `c` anywhere -- `%` (37)
+	// is how every host told a percentage from a length.
+	var at int32 = UtFrom(t, rows, el, slot)
+	var to int32 = UtTo(t, rows, el, slot)
+	for at < to {
+		if port.BlobU8(t, at) == c {
+			return 1
+		}
+		at += 1
+	}
+	return 0
+}
+
+func UtInteger(t []byte, rows *port.Cells, el int32, slot int32) int64 {
+	// A slot's answer as CSS's `<integer>` -- an optional sign and
+	// ASCII digits, nothing else -- or 2^32 for anything that is not
+	// one, including a value outside 32 bits. Every host had used its
+	// own language's integer parser: Java's `Integer.parseInt` reads
+	// any Unicode decimal digit (U+0663 is 3) where the others refuse
+	// it, and Go's `strconv.Atoi` reads 64 bits and narrowed after.
+	var none int64 = int64(65536) * int64(65536)
+	var from int32 = UtFrom(t, rows, el, slot)
+	var to int32 = UtTo(t, rows, el, slot)
+	var neg int32 = 0
+	var v int64 = int64(0)
+	if from >= to {
+		return none
+	}
+	if port.BlobU8(t, from) == 45 {
+		neg = 1
+		from += 1
+	} else if port.BlobU8(t, from) == 43 {
+		from += 1
+	}
+	if from >= to {
+		return none
+	}
+	for from < to {
+		var c int32 = port.BlobU8(t, from)
+		if c < 48 {
+			return none
+		}
+		if c > 57 {
+			return none
+		}
+		v = (v * int64(10)) + int64(c-48)
+		if v > int64(2147483648) {
+			return none
+		}
+		from += 1
+	}
+	if neg == 1 {
+		v = int64(0) - v
+	}
+	if v > int64(2147483647) {
+		return none
+	}
+	return v
 }

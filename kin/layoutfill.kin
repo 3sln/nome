@@ -1,0 +1,260 @@
+;; The layout arenas, filled from the box tree and the computed-text table
+;; (track HK.2).
+;;
+;; `nome.blocklayout`'s box model takes a row per box and a run of setters
+;; per row -- the flex cells, the multicol cells -- and `nome.round` takes
+;; the grid containers' track records. Every host wrote them with its own
+;; copy of one walk, reading keywords and numbers off `Value` strings; each
+;; read is now a decoder over the computed-text table, so the walk is
+;; kin's (SPEC §5, second rule). As in `nome.paintfill`, the host hands in
+;; the arenas and the scratch kin cannot allocate.
+(ns nome.layoutfill
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop
+                               blob-u8]]
+            [nome.boxtree :refer [bx-count bx-at bf-el bf-inner]]
+            [nome.usedtext :refer [ut-word ut-from ut-to ut-blank ut-has-byte
+                                   ut-integer ut-writer ut-flex-align
+                                   us-flex-grow us-flex-shrink us-flex-basis
+                                   us-flex-direction us-justify-content
+                                   us-flex-wrap us-align-content
+                                   us-column-width us-column-count
+                                   us-column-gap us-column-fill
+                                   us-grid-template-columns
+                                   us-grid-template-rows us-grid-auto-rows
+                                   us-grid-auto-columns
+                                   us-grid-template-areas]]
+            [nome.usedlen :refer [ul-length ul-pct-of ul-font-size
+                                  ul-flex-basis ul-row-gap ul-column-gap
+                                  ul-column-width]]
+            [nome.kwtable :refer [kwt-flex-direction kwt-justify-content
+                                  kwt-flex-wrap kwt-align-content
+                                  kwt-column-fill kwt-layout-word]]
+            [nome.cssvalues :refer [number-value ctx-fill]]
+            [nome.csstokens :refer [css-tokenize-range]]
+            [nome.gridtemplate :refer [tg-emit tg-areas]]
+            [nome.blocklayout :refer [bm-set-flex-item bm-set-flex-box
+                                      bm-set-flex-wrap bm-set-basis-pct
+                                      bm-set-align-content bm-set-multicol]]
+            [nome.flexmain :refer [mn-flex-start mn-flex-end mn-center
+                                   mn-space-between mn-space-around
+                                   mn-space-evenly]]
+            [nome.flexcross :refer [ca-flex-start ca-flex-end ca-center
+                                    ca-stretch ca-space-between
+                                    ca-space-around ca-space-evenly]]
+            [nome.multicol :refer [mu-auto mu-is-multicol]]
+            [nome.pagecol :refer [pc-balance-last pc-auto pc-balance-all]]
+            [nome.display :refer [it-flow it-flow-root it-grid ot-inline]]
+            [nome.sizing :refer [sz-auto]]
+            [kin.lang :refer [defn return let set while if do comment quot
+                              + - * < > <= >= == != and or]]))
+
+(defn ^I32 lo-word [^Blob t ^Cells rows ^I32 el ^I32 slot]
+  (comment "Which `kwt-layout-word` a slot's whole answer is -- 0 `auto`,")
+  (comment "1 `content`, 2 `none`, 3 `normal` -- or -1.")
+  (return (ut-word t rows el slot (kwt-layout-word))))
+
+(defn ^:pub ^I32 lo-number [^Blob t ^Cells rows ^I32 el ^I32 slot ^I32 def]
+  (comment "A slot's answer as a number in thousandths -- `flex-grow`,")
+  (comment "`flex-shrink` -- or `def` where it is blank. `number-value`'s")
+  (comment "fixed point, which every host already called on its own copy of")
+  (comment "the trimmed string.")
+  (if (== (ut-blank t rows el slot) 1)
+    (return def))
+  (let [^I32 from (ut-from t rows el slot)]
+    (return (quot (number-value t from (- (ut-to t rows el slot) from))
+                  1000))))
+
+;; ------------------------------------------------------------------ flex
+
+(defn ^:pub ^I32 lo-justify [^I32 w]
+  (comment "`kwt-justify-content`'s word as `nome.flexmain`'s code;")
+  (comment "anything else, `normal` included, is `flex-start`.")
+  (if (== w 1) (return (mn-flex-end)))
+  (if (== w 2) (return (mn-flex-end)))
+  (if (== w 3) (return (mn-flex-end)))
+  (if (== w 4) (return (mn-center)))
+  (if (== w 5) (return (mn-space-between)))
+  (if (== w 6) (return (mn-space-around)))
+  (if (== w 7) (return (mn-space-evenly)))
+  (return (mn-flex-start)))
+
+(defn ^:pub ^I32 lo-align-content [^I32 w]
+  (comment "`kwt-align-content`'s word as `nome.flexcross`'s code. `normal`")
+  (comment "is `stretch` in a flex container (css-align-3 §5.3.3), and so is")
+  (comment "anything this does not name.")
+  (if (== w 0) (return (ca-flex-start)))
+  (if (== w 1) (return (ca-flex-start)))
+  (if (== w 2) (return (ca-flex-end)))
+  (if (== w 3) (return (ca-flex-end)))
+  (if (== w 4) (return (ca-center)))
+  (if (== w 5) (return (ca-space-between)))
+  (if (== w 6) (return (ca-space-around)))
+  (if (== w 7) (return (ca-space-evenly)))
+  (return (ca-stretch)))
+
+(defn ^:pub ^I32 lo-flex-cells [^Blob t ^Cells rows ^Cells lens ^Cells nodes
+                                ^I32 el ^I32 row ^:mut ^Cells model]
+  (comment "One box's flex cells (D946): as an ITEM, `flex-grow`,")
+  (comment "`flex-shrink`, `flex-basis` (a percentage is the container's and")
+  (comment "layout resolves it, D962; `auto` and `content` are `sz-auto`) and")
+  (comment "`align-self`; as a CONTAINER, `flex-direction`,")
+  (comment "`justify-content`, the main axis's gap (`column-gap` along a row,")
+  (comment "D948), `flex-wrap` with the cross axis's gap (D949), and")
+  (comment "`align-content` (D960). `ul-length` is nought for anything that")
+  (comment "is not a length -- `normal`, a percentage gap -- as every host's")
+  (comment "guard was.")
+  (let [^:mut ^I32 basis (sz-auto)
+        ^I32 bw (lo-word t rows el (us-flex-basis))]
+    (if (== (ut-blank t rows el (us-flex-basis)) 0)
+      (if (!= bw 0)
+        (if (!= bw 1)
+          (if (== (ut-has-byte t rows el (us-flex-basis) 37) 1)
+            (bm-set-basis-pct model row (ul-pct-of t rows el (ul-flex-basis)))
+            (set basis (ul-length lens el (ul-flex-basis)))))))
+    (bm-set-flex-item model row (lo-number t rows el (us-flex-grow) 0)
+                      (lo-number t rows el (us-flex-shrink) 1000) basis
+                      (ut-flex-align t rows nodes el)))
+  (let [^:mut ^I32 dir (ut-word t rows el (us-flex-direction)
+                                (kwt-flex-direction))
+        ^:mut ^I32 wrap (ut-word t rows el (us-flex-wrap) (kwt-flex-wrap))
+        ^:mut ^I32 main (ul-column-gap)
+        ^:mut ^I32 cross (ul-row-gap)]
+    (if (< dir 0)
+      (set dir 0))
+    (if (< wrap 0)
+      (set wrap 0))
+    (if (>= dir 2)
+      (do (set main (ul-row-gap))
+          (set cross (ul-column-gap))))
+    (bm-set-flex-box model row dir
+                     (lo-justify (ut-word t rows el (us-justify-content)
+                                          (kwt-justify-content)))
+                     (ul-length lens el main))
+    (bm-set-flex-wrap model row wrap (ul-length lens el cross))
+    (bm-set-align-content model row
+                          (lo-align-content (ut-word t rows el
+                                                     (us-align-content)
+                                                     (kwt-align-content)))))
+  (return 0))
+
+;; -------------------------------------------------------------- multicol
+
+(defn ^:pub ^I32 lo-multicol-cells [^Blob t ^Cells rows ^Cells sizes
+                                    ^Cells lens ^I32 el ^I32 inner ^I32 outer
+                                    ^I32 row ^I32 root ^:mut ^Cells model]
+  (comment "One box's multicol cells (D1005, P4.8 S3), answering 1 when it")
+  (comment "is a multicol container: `column-width` (a length or `auto`),")
+  (comment "`column-count` (a positive `<integer>` or `auto`), `column-gap`")
+  (comment "(`normal` is 1em, its writer's -- an `em` IS the font size, so")
+  (comment "the default needs no tokenizing; a percentage is nought) and")
+  (comment "`column-fill` (`balance` the initial value). Only a BLOCK")
+  (comment "CONTAINER is one (§2) -- inner `flow` or `flow-root`, not a plain")
+  (comment "inline box -- and one with both `auto` is not (§3.4).")
+  (if (!= inner (it-flow))
+    (if (!= inner (it-flow-root))
+      (return 0)))
+  (if (== inner (it-flow))
+    (if (== outer (ot-inline))
+      (return 0)))
+  (let [^:mut ^I32 width (mu-auto)
+        ^:mut ^I32 count (mu-auto)
+        ^I64 c (ut-integer t rows el (us-column-count))]
+    (if (== (ut-blank t rows el (us-column-width)) 0)
+      (if (!= (lo-word t rows el (us-column-width)) 0)
+        (if (== (ut-has-byte t rows el (us-column-width) 37) 0)
+          (set width (ul-length lens el (ul-column-width))))))
+    (if (>= c (i64 1))
+      (if (<= c (i64 2147483647))
+        (set count (i32 c))))
+    (if (== (mu-is-multicol width count) 0)
+      (return 0))
+    (let [^:mut ^I32 gap (ul-font-size sizes
+                                       (ut-writer rows el (us-column-gap))
+                                       root)
+          ^I32 fw (ut-word t rows el (us-column-fill) (kwt-column-fill))
+          ^:mut ^I32 fill (pc-balance-last)]
+      (if (== (ut-blank t rows el (us-column-gap)) 0)
+        (if (!= (lo-word t rows el (us-column-gap)) 3)
+          (if (== (ut-has-byte t rows el (us-column-gap) 37) 1)
+            (set gap 0)
+            (set gap (ul-length lens el (ul-column-gap))))))
+      (if (== fw 1)
+        (set fill (pc-auto)))
+      (if (== fw 2)
+        (set fill (pc-balance-all)))
+      (bm-set-multicol model row width count gap fill)
+      (return 1))))
+
+;; ----------------------------------------------------------------- grid
+
+(defn ^I32 lo-track-key [^I32 which ^I32 b]
+  (comment "The key `rd-grid-widths` files a track list under: the columns")
+  (comment "at `b`, the rows at `-1 - b` (D973), the implicit rows and")
+  (comment "columns a million and two million further down (D975).")
+  (if (== which 0) (return b))
+  (if (== which 1) (return (- -1 b)))
+  (if (== which 2) (return (- -1000000 b)))
+  (return (- -2000000 b)))
+
+(defn ^I32 lo-track-slot [^I32 which]
+  (if (== which 0) (return (us-grid-template-columns)))
+  (if (== which 1) (return (us-grid-template-rows)))
+  (if (== which 2) (return (us-grid-auto-rows)))
+  (return (us-grid-auto-columns)))
+
+(defn ^:pub ^I32 lo-grid-columns [^Cells boxes ^Blob t ^Cells rows
+                                  ^Cells sizes ^:mut ^Cells names
+                                  ^:mut ^Cells text ^:mut ^Cells toks
+                                  ^:mut ^Cells ctx ^:mut ^Cells prog
+                                  ^:mut ^Cells ops ^:mut ^Cells stack
+                                  ^:mut ^Cells pair ^:mut ^Cells tracks
+                                  ^:mut ^Cells lines ^I32 root ^I32 vw
+                                  ^I32 vh ^:mut ^Cells out]
+  (comment "Every grid container's track lists as `tg-emit` reads them")
+  (comment "(D951), in the arena `rd-grid-widths` takes -- the templates,")
+  (comment "the implicit tracks, each `em` its writer's -- and its")
+  (comment "`grid-template-areas` as named lines (D992). `names` and `text`")
+  (comment "are the document's interned line names (D991), which the host")
+  (comment "keeps because layout's line reads share them. A list it cannot")
+  (comment "read is no explicit tracks; `none` and blank are skipped.")
+  (cells-drop out 0)
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 el (bx-at boxes b (bf-el))]
+            (if (== (bx-at boxes b (bf-inner)) (it-grid))
+              (if (>= el 0)
+                (do (let [^:mut ^I32 which 0]
+                      (while (< which 4)
+                        (do (let [^I32 slot (lo-track-slot which)]
+                              (if (== (ut-blank t rows el slot) 0)
+                                (if (!= (lo-word t rows el slot) 2)
+                                  (do (cells-drop toks 0)
+                                      (css-tokenize-range toks t
+                                                          (ut-from t rows el slot)
+                                                          (ut-to t rows el slot))
+                                      (cells-drop ctx 0)
+                                      (ctx-fill ctx
+                                                (ul-font-size sizes
+                                                              (ut-writer rows el slot)
+                                                              root)
+                                                root 0 0 0 0 vw vh 0)
+                                      (let [^I32 ntok (quot (cells-len toks) 3)]
+                                        (tg-emit t toks 0 ntok ctx
+                                                 (lo-track-key which b) names
+                                                 text out prog ops stack pair
+                                                 tracks lines))))))
+                            (set which (+ which 1)))))
+                    (let [^I32 aslot (us-grid-template-areas)]
+                      (if (== (ut-blank t rows el aslot) 0)
+                        (if (!= (lo-word t rows el aslot) 2)
+                          (do (cells-drop toks 0)
+                              (css-tokenize-range toks t
+                                                  (ut-from t rows el aslot)
+                                                  (ut-to t rows el aslot))
+                              (let [^I32 natok (quot (cells-len toks) 3)]
+                                (tg-areas t toks 0 natok b names text out prog
+                                          ops))))))))))
+          (set b (+ b 1))))
+    (return 0)))

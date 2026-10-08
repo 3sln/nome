@@ -276,62 +276,10 @@ func PfLayerCount(bgx *port.Cells, el int32) int32 {
 }
 
 func PfZIndex(t []byte, rows *port.Cells, el int32) int64 {
-	// `z-index` as an integer, or 2^32 for `auto`. `auto` is the
-	// initial value and an integer the only other thing it can be,
-	// so anything that does not read as one -- including a value
-	// outside 32 bits -- is `auto`. An integer is an optional sign and
-	// ASCII digits, CSS's `<integer>` token: every host had used its
-	// own language's integer parser, and Java's accepts any Unicode
-	// decimal digit (`Integer.parseInt` reads U+0663 as 3) where the
-	// other three refuse it.
-	var auto int64 = int64(65536) * int64(65536)
-	var i int32 = usedtext.UtAt(rows, el, usedtext.UsZIndex())
-	if i < 0 {
-		return auto
-	}
-	var from int32 = port.CellsAt(rows, i)
-	var to int32 = from + port.CellsAt(rows, i+1)
-	var neg int32 = 0
-	var v int64 = int64(0)
-	for (from < to) && (kwtable.KwSpace(port.BlobU8(t, from)) == 1) {
-		from += 1
-	}
-	for (from < to) && (kwtable.KwSpace(port.BlobU8(t, to-1)) == 1) {
-		to -= 1
-	}
-	if from >= to {
-		return auto
-	}
-	if port.BlobU8(t, from) == 45 {
-		neg = 1
-		from += 1
-	} else if port.BlobU8(t, from) == 43 {
-		from += 1
-	}
-	if from >= to {
-		return auto
-	}
-	for from < to {
-		var c int32 = port.BlobU8(t, from)
-		if c < 48 {
-			return auto
-		}
-		if c > 57 {
-			return auto
-		}
-		v = (v * int64(10)) + int64(c-48)
-		if v > int64(2147483648) {
-			return auto
-		}
-		from += 1
-	}
-	if neg == 1 {
-		v = int64(0) - v
-	}
-	if v > int64(2147483647) {
-		return auto
-	}
-	return v
+	// `z-index` as an integer, or 2^32 for `auto`: `auto` is the
+	// initial value and an integer the only other thing it can be, so
+	// anything `ut-integer` does not read as one is `auto`.
+	return usedtext.UtInteger(t, rows, el, usedtext.UsZIndex())
 }
 
 func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, imgs *port.Cells, out *port.Cells) int32 {

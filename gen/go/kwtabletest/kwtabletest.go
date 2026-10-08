@@ -50,6 +50,16 @@ func TestEachTableIsTheOneItsNameSays(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("contain"), 0, 7, kwtable.KwtObjectFit()), 0, "object-fit starts at contain")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("none"), 0, 4, kwtable.KwtObjectFit()), 2, "and has none third")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("scale-down"), 0, 10, kwtable.KwtObjectFit()), 3, "and ends at scale-down")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("column"), 0, 6, kwtable.KwtFlexDirection()), 2, "flex-direction's column is its code 2")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("column-reverse"), 0, 14, kwtable.KwtFlexDirection()), 3, "and ends at column-reverse")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("flex-end"), 0, 8, kwtable.KwtJustifyContent()), 1, "justify-content has flex-end second")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("space-evenly"), 0, 12, kwtable.KwtJustifyContent()), 7, "and ends at space-evenly")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("wrap-reverse"), 0, 12, kwtable.KwtFlexWrap()), 2, "flex-wrap ends at wrap-reverse")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("start"), 0, 5, kwtable.KwtAlignContent()), 1, "align-content has start second")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("space-evenly"), 0, 12, kwtable.KwtAlignContent()), 7, "and ends at space-evenly")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("balance-all"), 0, 11, kwtable.KwtColumnFill()), 2, "column-fill ends at balance-all")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("auto"), 0, 4, kwtable.KwtLayoutWord()), 0, "layout-word starts at auto")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("normal"), 0, 6, kwtable.KwtLayoutWord()), 3, "and ends at normal")
 }
 
 func TestTheLayoutSaysItsOwnCounts(t *testing.T) {

@@ -2254,186 +2254,35 @@ public final class Document {
     private final nome.Port.Cells gridNames = nome.Port.newCells();
     private final nome.Port.Cells gridText = nome.Port.newCells();
 
-    // Every grid container's column tracks (D951); the Go host's `gridColumns`.
+    /** Every grid container's track lists and areas: {@code loGridColumns}
+     * (HK.2). */
     nome.Port.Cells gridColumns() {
         nome.Port.Cells outc = nome.Port.newCells();
-        int n = nome.Boxtree.bxCount(boxes);
-        for (int b = 0; b < n; b++) {
-            if (nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfInner()) != nome.Display.itGrid()) {
-                continue;
-            }
-            int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
-            if (el < 0) {
-                continue;
-            }
-            // THE ROWS TOO (D973), under the key `-1 - b`; the Go host's
-            // comment has the rest.
-            for (int which = 0; which < 4; which++) {
-            String prop = which == 0 ? "grid-template-columns" : which == 1 ? "grid-template-rows"
-                : which == 2 ? "grid-auto-rows" : "grid-auto-columns";
-            int key = which == 0 ? b : which == 1 ? -1 - b : which == 2 ? -1000000 - b : -2000000 - b;
-            String v = value(el, prop).trim();
-            if (v.isEmpty() || v.equals("none")) {
-                continue;
-            }
-            byte[] bs = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            nome.Port.Cells toks = nome.Port.newCells();
-            nome.Csstokens.cssTokenize(toks, bs);
-            nome.Port.Cells ctx = nome.Port.newCells();
-            used();
-            int writer = nome.Usedtext.utWriter(utRows, el, gridTemplateSlot(prop));
-            nome.Cssvalues.ctxFill(ctx, nome.Usedlen.ulFontSize(utSizes, writer, cfg.rootFontSize),
-                cfg.rootFontSize, 0, 0, 0, 0, cfg.viewportWidth, cfg.viewportHeight, 0);
-            nome.Gridtemplate.tgEmit(bs, toks, 0, nome.Port.cellsLen(toks) / 3, ctx, key,
-                gridNames, gridText, outc, nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
-            }
-            // AND `grid-template-areas` (D992); the Go host's comment.
-            String av = value(el, "grid-template-areas").trim();
-            if (!av.isEmpty() && !av.equals("none")) {
-                byte[] abs = av.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                nome.Port.Cells atoks = nome.Port.newCells();
-                nome.Csstokens.cssTokenize(atoks, abs);
-                nome.Gridtemplate.tgAreas(abs, atoks, 0, nome.Port.cellsLen(atoks) / 3, b,
-                    gridNames, gridText, outc, nome.Port.newCells(), nome.Port.newCells());
-            }
-        }
+        used();
+        nome.Layoutfill.loGridColumns(boxes, utText, utRows, utSizes, gridNames, gridText,
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), cfg.rootFontSize,
+            cfg.viewportWidth, cfg.viewportHeight, outc);
         return outc;
     }
 
-    /// The computed-text table slot a grid track list property fills, which
-    /// `gridColumns` needs only for its WRITER (D1040): a track list is
-    /// `nome.gridtemplate`'s own grammar, not a single length, so the table
-    /// supplies the `em` its lengths resolve in and nothing else.
-    private static int gridTemplateSlot(String prop) {
-        switch (prop) {
-            case "grid-template-columns": return nome.Usedtext.usGridTemplateColumns();
-            case "grid-template-rows": return nome.Usedtext.usGridTemplateRows();
-            case "grid-auto-rows": return nome.Usedtext.usGridAutoRows();
-            default: return nome.Usedtext.usGridAutoColumns();
-        }
-    }
 
-    // One box's flex cells (D946); the Go host's `flexCells` has the rest.
-    private int flexNum(int el, String prop, int def) {
-        String v = value(el, prop).trim();
-        if (v.isEmpty()) {
-            return def;
-        }
-        byte[] b = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        return nome.Cssvalues.numberValue(b, 0, b.length) / 1000;
-    }
 
+
+
+    /** One box's flex cells: {@code loFlexCells} (HK.2). */
     private void flexCells(int el, int row, nome.Port.Cells model) {
         used();
-        int basis = nome.Sizing.szAuto();
-        String v = value(el, "flex-basis").trim();
-        if (v.isEmpty() || v.equals("auto") || v.equals("content")) {
-        } else if (v.contains("%")) {
-            // A PERCENTAGE IS THE CONTAINER'S (D962), so layout resolves it.
-            nome.Blocklayout.bmSetBasisPct(model, row,
-                nome.Usedlen.ulPctOf(utText, utRows, el, nome.Usedlen.ulFlexBasis()));
-        } else {
-            basis = nome.Usedlen.ulLength(utLens, el, nome.Usedlen.ulFlexBasis());
-        }
-        int a = nome.Usedtext.utFlexAlign(utText, utRows, nodes, el);
-        nome.Blocklayout.bmSetFlexItem(model, row, flexNum(el, "flex-grow", 0),
-            flexNum(el, "flex-shrink", 1000), basis, a);
-        String fd = value(el, "flex-direction").trim();
-        int dir = 0;
-        if (fd.equals("row-reverse")) {
-            dir = 1;
-        } else if (fd.equals("column")) {
-            dir = 2;
-        } else if (fd.equals("column-reverse")) {
-            dir = 3;
-        }
-        String jc = value(el, "justify-content").trim();
-        int justify = nome.Flexmain.mnFlexStart();
-        if (jc.equals("flex-end") || jc.equals("end") || jc.equals("right")) {
-            justify = nome.Flexmain.mnFlexEnd();
-        } else if (jc.equals("center")) {
-            justify = nome.Flexmain.mnCenter();
-        } else if (jc.equals("space-between")) {
-            justify = nome.Flexmain.mnSpaceBetween();
-        } else if (jc.equals("space-around")) {
-            justify = nome.Flexmain.mnSpaceAround();
-        } else if (jc.equals("space-evenly")) {
-            justify = nome.Flexmain.mnSpaceEvenly();
-        }
-        // THE MAIN AXIS'S GAP (D948); `ulLength` is nought for anything that
-        // is not a length -- the same cases the guard this replaces excluded.
-        int gapSlot = dir >= 2 ? nome.Usedlen.ulRowGap() : nome.Usedlen.ulColumnGap();
-        int gap = nome.Usedlen.ulLength(utLens, el, gapSlot);
-        nome.Blocklayout.bmSetFlexBox(model, row, dir, justify, gap);
-        // AND `flex-wrap` (D949); the Go host's comment has the rest.
-        String fw = value(el, "flex-wrap").trim();
-        int wrap = fw.equals("wrap") ? 1 : (fw.equals("wrap-reverse") ? 2 : 0);
-        int crossSlot = dir >= 2 ? nome.Usedlen.ulColumnGap() : nome.Usedlen.ulRowGap();
-        int cgap = nome.Usedlen.ulLength(utLens, el, crossSlot);
-        nome.Blocklayout.bmSetFlexWrap(model, row, wrap, cgap);
-        // AND `align-content` (D960); the Go host's comment has the rest.
-        int ac;
-        switch (value(el, "align-content").trim()) {
-            case "flex-start": case "start": ac = nome.Flexcross.caFlexStart(); break;
-            case "flex-end": case "end": ac = nome.Flexcross.caFlexEnd(); break;
-            case "center": ac = nome.Flexcross.caCenter(); break;
-            case "space-between": ac = nome.Flexcross.caSpaceBetween(); break;
-            case "space-around": ac = nome.Flexcross.caSpaceAround(); break;
-            case "space-evenly": ac = nome.Flexcross.caSpaceEvenly(); break;
-            default: ac = nome.Flexcross.caStretch();
-        }
-        nome.Blocklayout.bmSetAlignContent(model, row, ac);
+        nome.Layoutfill.loFlexCells(utText, utRows, utLens, nodes, el, row, model);
     }
 
-    // multicolCells writes one box's multicol cells (D1005, P4.8 S3) and
-    // answers whether it is a multicol container; the Go host's
-    // `multicolCells` has the rest.
+    /** One box's multicol cells, and whether it is a multicol container:
+     * {@code loMulticolCells} (HK.2). */
     private boolean multicolCells(int el, int inner, int outer, int row, nome.Port.Cells model) {
-        if (inner != nome.Display.itFlow() && inner != nome.Display.itFlowRoot()) {
-            return false;
-        }
-        if (inner == nome.Display.itFlow() && outer == nome.Display.otInline()) {
-            return false;
-        }
         used();
-        int width = nome.Multicol.muAuto();
-        String v = value(el, "column-width").trim();
-        if (!v.isEmpty() && !v.equals("auto") && !v.contains("%")) {
-            width = nome.Usedlen.ulLength(utLens, el, nome.Usedlen.ulColumnWidth());
-        }
-        int count = nome.Multicol.muAuto();
-        v = value(el, "column-count").trim();
-        if (!v.isEmpty() && !v.equals("auto")) {
-            try {
-                int c = Integer.parseInt(v);
-                if (c >= 1) {
-                    count = c;
-                }
-            } catch (NumberFormatException ex) {
-            }
-        }
-        if (nome.Multicol.muIsMulticol(width, count) == 0) {
-            return false;
-        }
-        // `normal` IS 1em (css-align-3 §8.1), its writer's -- an `em` IS the
-        // font size, so no tokenizing is needed for the default.
-        int gapWriter = nome.Usedtext.utWriter(utRows, el, nome.Usedtext.usColumnGap());
-        int gap = nome.Usedlen.ulFontSize(utSizes, gapWriter, cfg.rootFontSize);
-        v = value(el, "column-gap").trim();
-        if (!v.isEmpty() && !v.equals("normal")) {
-            gap = 0;
-            if (!v.contains("%")) {
-                gap = nome.Usedlen.ulLength(utLens, el, nome.Usedlen.ulColumnGap());
-            }
-        }
-        int fill = nome.Pagecol.pcBalanceLast();
-        switch (value(el, "column-fill").trim()) {
-            case "auto": fill = nome.Pagecol.pcAuto(); break;
-            case "balance-all": fill = nome.Pagecol.pcBalanceAll(); break;
-        }
-        nome.Blocklayout.bmSetMulticol(model, row, width, count, gap, fill);
-        return true;
+        return nome.Layoutfill.loMulticolCells(utText, utRows, utSizes, utLens, el, inner,
+            outer, row, cfg.rootFontSize, model) == 1;
     }
 
     private static String sideName(int px) {

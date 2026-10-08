@@ -278,8 +278,35 @@ pub fn us_z_index() -> i32 {
 pub fn us_object_fit() -> i32 {
     return 86;
 }
-pub fn ut_slot_count() -> i32 {
+pub fn us_flex_grow() -> i32 {
     return 87;
+}
+pub fn us_flex_shrink() -> i32 {
+    return 88;
+}
+pub fn us_flex_direction() -> i32 {
+    return 89;
+}
+pub fn us_justify_content() -> i32 {
+    return 90;
+}
+pub fn us_flex_wrap() -> i32 {
+    return 91;
+}
+pub fn us_align_content() -> i32 {
+    return 92;
+}
+pub fn us_column_count() -> i32 {
+    return 93;
+}
+pub fn us_column_fill() -> i32 {
+    return 94;
+}
+pub fn us_grid_template_areas() -> i32 {
+    return 95;
+}
+pub fn ut_slot_count() -> i32 {
+    return 96;
 }
 pub fn ut_stride() -> i32 {
     // Cells per (node, slot): the answer's start, its length, and the
@@ -546,7 +573,34 @@ pub fn ut_slot_row(slot: i32) -> i32 {
     if slot == us_z_index() {
         return prop_z_index();
     }
-    return prop_object_fit();
+    if slot == us_object_fit() {
+        return prop_object_fit();
+    }
+    if slot == us_flex_grow() {
+        return prop_flex_grow();
+    }
+    if slot == us_flex_shrink() {
+        return prop_flex_shrink();
+    }
+    if slot == us_flex_direction() {
+        return prop_flex_direction();
+    }
+    if slot == us_justify_content() {
+        return prop_justify_content();
+    }
+    if slot == us_flex_wrap() {
+        return prop_flex_wrap();
+    }
+    if slot == us_align_content() {
+        return prop_align_content();
+    }
+    if slot == us_column_count() {
+        return prop_column_count();
+    }
+    if slot == us_column_fill() {
+        return prop_column_fill();
+    }
+    return prop_grid_template_areas();
 }
 pub fn ut_at(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // Where node `el`'s answer for `slot` starts in the rows, or -1
@@ -1120,4 +1174,93 @@ pub fn ut_box_code_last(t: &[u8], rows: &mut crate::port::Cells, mut item: &mut 
     let from: i32 = crate::port::cells_at(rows, i);
     let to: i32 = from + crate::port::cells_at(rows, i + 1);
     return ut_box_code(t, rows, item, el, slot, vl_count(t, from, to) - 1, absent);
+}
+pub fn ut_from(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    // Where a slot's answer starts once ASCII white space is trimmed,
+    // or -1 for no row. With `ut-to`, the span a builder hands to a
+    // tokenizer or a number reader.
+    let i: i32 = ut_at(rows, el, slot);
+    if i < 0 {
+        return -1;
+    }
+    let from: i32 = crate::port::cells_at(rows, i);
+    let to: i32 = from + crate::port::cells_at(rows, i + 1);
+    return kw_trim_left(t, from, to);
+}
+pub fn ut_to(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    // Where a slot's answer ends once ASCII white space is trimmed,
+    // or -1 for no row.
+    let i: i32 = ut_at(rows, el, slot);
+    if i < 0 {
+        return -1;
+    }
+    let from: i32 = crate::port::cells_at(rows, i);
+    let to: i32 = from + crate::port::cells_at(rows, i + 1);
+    return kw_trim_right(t, from, to);
+}
+pub fn ut_blank(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    // 1 when a slot's answer is empty once trimmed, or has no row.
+    if ut_from(t, rows, el, slot) >= ut_to(t, rows, el, slot) {
+        return 1;
+    }
+    return 0;
+}
+pub fn ut_has_byte(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32, c: i32) -> i32 {
+    // 1 when a slot's answer holds the byte `c` anywhere -- `%` (37)
+    // is how every host told a percentage from a length.
+    let mut at: i32 = ut_from(t, rows, el, slot);
+    let to: i32 = ut_to(t, rows, el, slot);
+    while at < to {
+        if crate::port::blob_u8(t, at) == c {
+            return 1;
+        }
+        at += 1;
+    }
+    return 0;
+}
+pub fn ut_integer(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i64 {
+    // A slot's answer as CSS's `<integer>` -- an optional sign and
+    // ASCII digits, nothing else -- or 2^32 for anything that is not
+    // one, including a value outside 32 bits. Every host had used its
+    // own language's integer parser: Java's `Integer.parseInt` reads
+    // any Unicode decimal digit (U+0663 is 3) where the others refuse
+    // it, and Go's `strconv.Atoi` reads 64 bits and narrowed after.
+    let none: i64 = (65536 as i64) * (65536 as i64);
+    let mut from: i32 = ut_from(t, rows, el, slot);
+    let to: i32 = ut_to(t, rows, el, slot);
+    let mut neg: i32 = 0;
+    let mut v: i64 = 0 as i64;
+    if from >= to {
+        return none;
+    }
+    if crate::port::blob_u8(t, from) == 45 {
+        neg = 1;
+        from += 1;
+    } else if crate::port::blob_u8(t, from) == 43 {
+        from += 1;
+    }
+    if from >= to {
+        return none;
+    }
+    while from < to {
+        let c: i32 = crate::port::blob_u8(t, from);
+        if c < 48 {
+            return none;
+        }
+        if c > 57 {
+            return none;
+        }
+        v = (v * (10 as i64)) + ((c - 48) as i64);
+        if v > (2147483648 as i64) {
+            return none;
+        }
+        from += 1;
+    }
+    if neg == 1 {
+        v = (0 as i64) - v;
+    }
+    if v > (2147483647 as i64) {
+        return none;
+    }
+    return v;
 }

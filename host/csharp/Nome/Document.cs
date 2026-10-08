@@ -3023,184 +3023,35 @@ public sealed class Document {
     private readonly nome.Port.Cells gridNames = nome.Port.NewCells();
     private readonly nome.Port.Cells gridText = nome.Port.NewCells();
 
-    // Every grid container's column tracks (D951); the Go host's `gridColumns`.
+    /// <summary>Every grid container's track lists and areas:
+    /// `LoGridColumns` (HK.2).</summary>
     internal nome.Port.Cells GridColumns() {
         nome.Port.Cells outc = nome.Port.NewCells();
-        int n = nome.Boxtree.BxCount(boxes);
-        for (int b = 0; b < n; b++) {
-            if (nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfInner()) != nome.Display.ItGrid()) {
-                continue;
-            }
-            int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
-            if (el < 0) {
-                continue;
-            }
-            // THE ROWS TOO (D973), under the key `-1 - b`; the Go host's
-            // comment has the rest.
-            for (int which = 0; which < 4; which++) {
-            string prop = which == 0 ? "grid-template-columns" : which == 1 ? "grid-template-rows"
-                : which == 2 ? "grid-auto-rows" : "grid-auto-columns";
-            int key = which == 0 ? b : which == 1 ? -1 - b : which == 2 ? -1000000 - b : -2000000 - b;
-            string v = Value(el, prop).Trim();
-            if (v == "" || v == "none") {
-                continue;
-            }
-            byte[] bs = System.Text.Encoding.UTF8.GetBytes(v);
-            nome.Port.Cells toks = nome.Port.NewCells();
-            nome.Csstokens.CssTokenize(toks, bs);
-            nome.Port.Cells ctx = nome.Port.NewCells();
-            Used();
-            int writer = nome.Usedtext.UtWriter(utRows, el, GridTemplateSlot(prop));
-            nome.Cssvalues.CtxFill(ctx, nome.Usedlen.UlFontSize(utSizes, writer, Cfg.RootFontSize),
-                Cfg.RootFontSize, 0, 0, 0, 0, Cfg.ViewportWidth, Cfg.ViewportHeight, 0);
-            nome.Gridtemplate.TgEmit(bs, toks, 0, nome.Port.CellsLen(toks) / 3, ctx, key,
-                gridNames, gridText, outc, nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
-            }
-            // AND `grid-template-areas` (D992); the Go host's comment.
-            string av = Value(el, "grid-template-areas").Trim();
-            if (av != "" && av != "none") {
-                byte[] abs = System.Text.Encoding.UTF8.GetBytes(av);
-                nome.Port.Cells atoks = nome.Port.NewCells();
-                nome.Csstokens.CssTokenize(atoks, abs);
-                nome.Gridtemplate.TgAreas(abs, atoks, 0, nome.Port.CellsLen(atoks) / 3, b,
-                    gridNames, gridText, outc, nome.Port.NewCells(), nome.Port.NewCells());
-            }
-        }
+        Used();
+        nome.Layoutfill.LoGridColumns(boxes, utText, utRows, utSizes, gridNames, gridText,
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), Cfg.RootFontSize,
+            Cfg.ViewportWidth, Cfg.ViewportHeight, outc);
         return outc;
     }
 
-    /// <summary>The computed-text table slot a grid track list property
-    /// fills, which `GridColumns` needs only for its WRITER (D1040): a
-    /// track list is `nome.gridtemplate`'s own grammar, not a single
-    /// length, so the table supplies the `em` its lengths resolve in and
-    /// nothing else.</summary>
-    private static int GridTemplateSlot(string prop) {
-        switch (prop) {
-            case "grid-template-columns": return nome.Usedtext.UsGridTemplateColumns();
-            case "grid-template-rows": return nome.Usedtext.UsGridTemplateRows();
-            case "grid-auto-rows": return nome.Usedtext.UsGridAutoRows();
-            default: return nome.Usedtext.UsGridAutoColumns();
-        }
-    }
 
-    // One box's flex cells (D946); the Go host's `flexCells` has the rest.
-    private int flexNum(int el, string prop, int def) {
-        string v = Value(el, prop).Trim();
-        if (v == "") {
-            return def;
-        }
-        byte[] b = System.Text.Encoding.UTF8.GetBytes(v);
-        return nome.Cssvalues.NumberValue(b, 0, b.Length) / 1000;
-    }
 
+
+
+    /// <summary>One box's flex cells: `LoFlexCells` (HK.2).</summary>
     private void FlexCells(int el, int row, nome.Port.Cells model) {
         Used();
-        int basis = nome.Sizing.SzAuto();
-        string v = Value(el, "flex-basis").Trim();
-        if (v == "" || v == "auto" || v == "content") {
-        } else if (v.Contains("%")) {
-            // A PERCENTAGE IS THE CONTAINER'S (D962), so layout resolves it.
-            nome.Blocklayout.BmSetBasisPct(model, row,
-                nome.Usedlen.UlPctOf(utText, utRows, el, nome.Usedlen.UlFlexBasis()));
-        } else {
-            basis = nome.Usedlen.UlLength(utLens, el, nome.Usedlen.UlFlexBasis());
-        }
-        int a = nome.Usedtext.UtFlexAlign(utText, utRows, Nodes, el);
-        nome.Blocklayout.BmSetFlexItem(model, row, flexNum(el, "flex-grow", 0),
-            flexNum(el, "flex-shrink", 1000), basis, a);
-        string fd = Value(el, "flex-direction").Trim();
-        int dir = 0;
-        if (fd == "row-reverse") {
-            dir = 1;
-        } else if (fd == "column") {
-            dir = 2;
-        } else if (fd == "column-reverse") {
-            dir = 3;
-        }
-        string jc = Value(el, "justify-content").Trim();
-        int justify = nome.Flexmain.MnFlexStart();
-        if (jc == "flex-end" || jc == "end" || jc == "right") {
-            justify = nome.Flexmain.MnFlexEnd();
-        } else if (jc == "center") {
-            justify = nome.Flexmain.MnCenter();
-        } else if (jc == "space-between") {
-            justify = nome.Flexmain.MnSpaceBetween();
-        } else if (jc == "space-around") {
-            justify = nome.Flexmain.MnSpaceAround();
-        } else if (jc == "space-evenly") {
-            justify = nome.Flexmain.MnSpaceEvenly();
-        }
-        // THE MAIN AXIS'S GAP (D948); `UlLength` is nought for anything
-        // that is not a length -- the same cases the guard this replaces
-        // excluded.
-        int gapSlot = dir >= 2 ? nome.Usedlen.UlRowGap() : nome.Usedlen.UlColumnGap();
-        int gap = nome.Usedlen.UlLength(utLens, el, gapSlot);
-        nome.Blocklayout.BmSetFlexBox(model, row, dir, justify, gap);
-        // AND `flex-wrap` (D949); the Go host's comment has the rest.
-        string fw = Value(el, "flex-wrap").Trim();
-        int wrap = fw == "wrap" ? 1 : (fw == "wrap-reverse" ? 2 : 0);
-        int crossSlot = dir >= 2 ? nome.Usedlen.UlColumnGap() : nome.Usedlen.UlRowGap();
-        int cgap = nome.Usedlen.UlLength(utLens, el, crossSlot);
-        nome.Blocklayout.BmSetFlexWrap(model, row, wrap, cgap);
-        // AND `align-content` (D960); the Go host's comment has the rest.
-        int ac;
-        switch (Value(el, "align-content").Trim()) {
-            case "flex-start": case "start": ac = nome.Flexcross.CaFlexStart(); break;
-            case "flex-end": case "end": ac = nome.Flexcross.CaFlexEnd(); break;
-            case "center": ac = nome.Flexcross.CaCenter(); break;
-            case "space-between": ac = nome.Flexcross.CaSpaceBetween(); break;
-            case "space-around": ac = nome.Flexcross.CaSpaceAround(); break;
-            case "space-evenly": ac = nome.Flexcross.CaSpaceEvenly(); break;
-            default: ac = nome.Flexcross.CaStretch(); break;
-        }
-        nome.Blocklayout.BmSetAlignContent(model, row, ac);
+        nome.Layoutfill.LoFlexCells(utText, utRows, utLens, Nodes, el, row, model);
     }
 
-    // MulticolCells writes one box's multicol cells (D1005, P4.8 S3) and
-    // answers whether it is a multicol container; the Go host's
-    // `multicolCells` has the rest.
+    /// <summary>One box's multicol cells, and whether it is a multicol
+    /// container: `LoMulticolCells` (HK.2).</summary>
     private bool MulticolCells(int el, int inner, int outer, int row, nome.Port.Cells model) {
-        if (inner != nome.Display.ItFlow() && inner != nome.Display.ItFlowRoot()) {
-            return false;
-        }
-        if (inner == nome.Display.ItFlow() && outer == nome.Display.OtInline()) {
-            return false;
-        }
         Used();
-        int width = nome.Multicol.MuAuto();
-        string v = Value(el, "column-width").Trim();
-        if (v != "" && v != "auto" && !v.Contains("%")) {
-            width = nome.Usedlen.UlLength(utLens, el, nome.Usedlen.UlColumnWidth());
-        }
-        int count = nome.Multicol.MuAuto();
-        v = Value(el, "column-count").Trim();
-        if (v != "" && v != "auto") {
-            if (int.TryParse(v, out int c) && c >= 1) {
-                count = c;
-            }
-        }
-        if (nome.Multicol.MuIsMulticol(width, count) == 0) {
-            return false;
-        }
-        // `normal` IS 1em (css-align-3 §8.1), its writer's -- an `em` IS
-        // the font size, so no tokenizing is needed for the default.
-        int gapWriter = nome.Usedtext.UtWriter(utRows, el, nome.Usedtext.UsColumnGap());
-        int gap = nome.Usedlen.UlFontSize(utSizes, gapWriter, Cfg.RootFontSize);
-        v = Value(el, "column-gap").Trim();
-        if (v != "" && v != "normal") {
-            gap = 0;
-            if (!v.Contains("%")) {
-                gap = nome.Usedlen.UlLength(utLens, el, nome.Usedlen.UlColumnGap());
-            }
-        }
-        int fill = nome.Pagecol.PcBalanceLast();
-        switch (Value(el, "column-fill").Trim()) {
-            case "auto": fill = nome.Pagecol.PcAuto(); break;
-            case "balance-all": fill = nome.Pagecol.PcBalanceAll(); break;
-        }
-        nome.Blocklayout.BmSetMulticol(model, row, width, count, gap, fill);
-        return true;
+        return nome.Layoutfill.LoMulticolCells(utText, utRows, utSizes, utLens, el, inner,
+            outer, row, Cfg.RootFontSize, model) == 1;
     }
 
     private static string SideName(int px) {

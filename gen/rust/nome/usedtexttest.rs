@@ -367,7 +367,16 @@ fn test_the_radius_slots_name_their_properties() {
     crate::port::assert_eq(ut_slot_row(us_visibility()), prop_visibility(), "visibility");
     crate::port::assert_eq(ut_slot_row(us_z_index()), prop_z_index(), "z-index");
     crate::port::assert_eq(ut_slot_row(us_object_fit()), prop_object_fit(), "object-fit");
-    crate::port::assert_eq(ut_slot_count(), 87, "and the table's last slot");
+    crate::port::assert_eq(ut_slot_row(us_flex_grow()), prop_flex_grow(), "flex-grow");
+    crate::port::assert_eq(ut_slot_row(us_flex_shrink()), prop_flex_shrink(), "flex-shrink");
+    crate::port::assert_eq(ut_slot_row(us_flex_direction()), prop_flex_direction(), "flex-direction");
+    crate::port::assert_eq(ut_slot_row(us_justify_content()), prop_justify_content(), "justify-content");
+    crate::port::assert_eq(ut_slot_row(us_flex_wrap()), prop_flex_wrap(), "flex-wrap");
+    crate::port::assert_eq(ut_slot_row(us_align_content()), prop_align_content(), "align-content");
+    crate::port::assert_eq(ut_slot_row(us_column_count()), prop_column_count(), "column-count");
+    crate::port::assert_eq(ut_slot_row(us_column_fill()), prop_column_fill(), "column-fill");
+    crate::port::assert_eq(ut_slot_row(us_grid_template_areas()), prop_grid_template_areas(), "grid-template-areas");
+    crate::port::assert_eq(ut_slot_count(), 96, "and the table's last slot");
 }
 #[test]
 fn test_bg_repeat_half() {

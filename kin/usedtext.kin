@@ -27,7 +27,7 @@
 ;; empty answer, which every decoder here maps to its property's initial
 ;; value: exactly what `Value` answers for an element the cascade never saw.
 (ns nome.usedtext
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64]]
             [nome.port :refer [cells-at cells-len cells-drop blob-u8]]
             [nome.props :refer [prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
@@ -71,8 +71,12 @@
                                 prop-border-bottom-right-radius
                                 prop-border-bottom-left-radius
                                 prop-visibility prop-z-index
-                                prop-object-fit]]
-            [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold
+                                prop-object-fit prop-flex-grow
+                                prop-flex-shrink prop-flex-direction
+                                prop-justify-content prop-flex-wrap
+                                prop-align-content prop-column-count
+                                prop-column-fill prop-grid-template-areas]]
+            [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold kw-trim-left kw-trim-right
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
                                   kwt-text-transform kwt-unicode-bidi
@@ -234,8 +238,19 @@
 (defn ^:pub ^I32 us-visibility [] (return 84))
 (defn ^:pub ^I32 us-z-index [] (return 85))
 (defn ^:pub ^I32 us-object-fit [] (return 86))
+;; THE LAYOUT ARENA BUILDERS (HK.2): `nome.layoutfill`'s flex, multicol and
+;; grid-template reads.
+(defn ^:pub ^I32 us-flex-grow [] (return 87))
+(defn ^:pub ^I32 us-flex-shrink [] (return 88))
+(defn ^:pub ^I32 us-flex-direction [] (return 89))
+(defn ^:pub ^I32 us-justify-content [] (return 90))
+(defn ^:pub ^I32 us-flex-wrap [] (return 91))
+(defn ^:pub ^I32 us-align-content [] (return 92))
+(defn ^:pub ^I32 us-column-count [] (return 93))
+(defn ^:pub ^I32 us-column-fill [] (return 94))
+(defn ^:pub ^I32 us-grid-template-areas [] (return 95))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 87))
+(defn ^:pub ^I32 ut-slot-count [] (return 96))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, its length, and the")
@@ -338,7 +353,16 @@
     (return (prop-border-bottom-left-radius)))
   (if (== slot (us-visibility)) (return (prop-visibility)))
   (if (== slot (us-z-index)) (return (prop-z-index)))
-  (return (prop-object-fit)))
+  (if (== slot (us-object-fit)) (return (prop-object-fit)))
+  (if (== slot (us-flex-grow)) (return (prop-flex-grow)))
+  (if (== slot (us-flex-shrink)) (return (prop-flex-shrink)))
+  (if (== slot (us-flex-direction)) (return (prop-flex-direction)))
+  (if (== slot (us-justify-content)) (return (prop-justify-content)))
+  (if (== slot (us-flex-wrap)) (return (prop-flex-wrap)))
+  (if (== slot (us-align-content)) (return (prop-align-content)))
+  (if (== slot (us-column-count)) (return (prop-column-count)))
+  (if (== slot (us-column-fill)) (return (prop-column-fill)))
+  (return (prop-grid-template-areas)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
   (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")
@@ -790,3 +814,80 @@
           ^I32 to (+ from (cells-at rows (+ i 1)))]
       (return (ut-box-code t rows item el slot (- (vl-count t from to) 1)
                            absent)))))
+
+;; --------------------------------------------------------- whole values
+
+(defn ^:pub ^I32 ut-from [^Blob t ^Cells rows ^I32 el ^I32 slot]
+  (comment "Where a slot's answer starts once ASCII white space is trimmed,")
+  (comment "or -1 for no row. With `ut-to`, the span a builder hands to a")
+  (comment "tokenizer or a number reader.")
+  (let [^I32 i (ut-at rows el slot)]
+    (if (< i 0)
+      (return -1))
+    (let [^I32 from (cells-at rows i)
+          ^I32 to (+ from (cells-at rows (+ i 1)))]
+      (return (kw-trim-left t from to)))))
+
+(defn ^:pub ^I32 ut-to [^Blob t ^Cells rows ^I32 el ^I32 slot]
+  (comment "Where a slot's answer ends once ASCII white space is trimmed,")
+  (comment "or -1 for no row.")
+  (let [^I32 i (ut-at rows el slot)]
+    (if (< i 0)
+      (return -1))
+    (let [^I32 from (cells-at rows i)
+          ^I32 to (+ from (cells-at rows (+ i 1)))]
+      (return (kw-trim-right t from to)))))
+
+(defn ^:pub ^I32 ut-blank [^Blob t ^Cells rows ^I32 el ^I32 slot]
+  (comment "1 when a slot's answer is empty once trimmed, or has no row.")
+  (if (>= (ut-from t rows el slot) (ut-to t rows el slot))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ut-has-byte [^Blob t ^Cells rows ^I32 el ^I32 slot ^I32 c]
+  (comment "1 when a slot's answer holds the byte `c` anywhere -- `%` (37)")
+  (comment "is how every host told a percentage from a length.")
+  (let [^:mut ^I32 at (ut-from t rows el slot)
+        ^I32 to (ut-to t rows el slot)]
+    (while (< at to)
+      (do (if (== (blob-u8 t at) c)
+            (return 1))
+          (set at (+ at 1))))
+    (return 0)))
+
+(defn ^:pub ^I64 ut-integer [^Blob t ^Cells rows ^I32 el ^I32 slot]
+  (comment "A slot's answer as CSS's `<integer>` -- an optional sign and")
+  (comment "ASCII digits, nothing else -- or 2^32 for anything that is not")
+  (comment "one, including a value outside 32 bits. Every host had used its")
+  (comment "own language's integer parser: Java's `Integer.parseInt` reads")
+  (comment "any Unicode decimal digit (U+0663 is 3) where the others refuse")
+  (comment "it, and Go's `strconv.Atoi` reads 64 bits and narrowed after.")
+  (let [^I64 none (* (i64 65536) (i64 65536))
+        ^:mut ^I32 from (ut-from t rows el slot)
+        ^I32 to (ut-to t rows el slot)
+        ^:mut ^I32 neg 0
+        ^:mut ^I64 v (i64 0)]
+    (if (>= from to)
+      (return none))
+    (if (== (blob-u8 t from) 45)
+      (do (set neg 1)
+          (set from (+ from 1)))
+      (if (== (blob-u8 t from) 43)
+        (set from (+ from 1))))
+    (if (>= from to)
+      (return none))
+    (while (< from to)
+      (do (let [^I32 c (blob-u8 t from)]
+            (if (< c 48)
+              (return none))
+            (if (> c 57)
+              (return none))
+            (set v (+ (* v (i64 10)) (i64 (- c 48))))
+            (if (> v (i64 2147483648))
+              (return none)))
+          (set from (+ from 1))))
+    (if (== neg 1)
+      (set v (- (i64 0) v)))
+    (if (> v (i64 2147483647))
+      (return none))
+    (return v)))

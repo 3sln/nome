@@ -190,4 +190,15 @@ and box are in the page.</p>
 <div style="width: 120px; height: 60px; background-image: url(jpeg/rgb-444.jpg), none, url(jpeg/rgb-444.jpg), url(jpeg/gray.jpg);
      background-repeat: no-repeat, repeat, repeat-x, repeat-y; background-position: right 4px top 6px, 0 0, 0 30px, 50px 0;
      background-size: 16px 12px, auto, auto, 8px 8px">four layers, three with pictures</div>
+<h3>Flex, multicol and grid cells filled in kin (HK.2)</h3>
+<div style="display: flex; flex-direction: Column-Reverse; height: 60px; justify-content: Space-Evenly; background-color: #eeeeee">
+  <p style="flex-grow: 1.5; flex-basis: AUTO">grow 1.5</p><p style="flex-shrink: 0.25">shrink</p></div>
+<div style="display: flex; flex-wrap: WRAP; align-content: Center; height: 80px; width: 150px; row-gap: 4px; column-gap: 6px">
+  <p style="flex-basis: 50%">half</p><p style="flex-basis: 50%">half</p><p style="flex-basis: 50%">wrapped</p></div>
+<div style="column-count: +2; column-fill: AUTO; column-width: AUTO; height: 40px; column-gap: Normal; width: 200px">
+  <p>signed count</p><p>auto fill</p><p>three</p></div>
+<div style="column-count: 4294967298; width: 200px"><p>a count past 32 bits is auto</p></div>
+<div style="display: grid; grid-template-columns: [a] 40px [b] 60px [c]; width: 200px">
+  <p style="grid-column-start: b">named line b</p></div>
+<div style="display: grid; grid-template-columns: NONE; grid-auto-columns: 30px; grid-auto-flow: column"><p>1</p><p>2</p></div>
 </body></html>

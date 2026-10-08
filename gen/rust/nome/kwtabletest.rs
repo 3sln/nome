@@ -45,6 +45,16 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("contain")[..], 0, 7, kwt_object_fit()), 0, "object-fit starts at contain");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("none")[..], 0, 4, kwt_object_fit()), 2, "and has none third");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("scale-down")[..], 0, 10, kwt_object_fit()), 3, "and ends at scale-down");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("column")[..], 0, 6, kwt_flex_direction()), 2, "flex-direction's column is its code 2");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("column-reverse")[..], 0, 14, kwt_flex_direction()), 3, "and ends at column-reverse");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("flex-end")[..], 0, 8, kwt_justify_content()), 1, "justify-content has flex-end second");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("space-evenly")[..], 0, 12, kwt_justify_content()), 7, "and ends at space-evenly");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("wrap-reverse")[..], 0, 12, kwt_flex_wrap()), 2, "flex-wrap ends at wrap-reverse");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("start")[..], 0, 5, kwt_align_content()), 1, "align-content has start second");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("space-evenly")[..], 0, 12, kwt_align_content()), 7, "and ends at space-evenly");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("balance-all")[..], 0, 11, kwt_column_fill()), 2, "column-fill ends at balance-all");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("auto")[..], 0, 4, kwt_layout_word()), 0, "layout-word starts at auto");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("normal")[..], 0, 6, kwt_layout_word()), 3, "and ends at normal");
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {

@@ -47,6 +47,16 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("contain"), 0, 7, Kwtable.KwtObjectFit()), 0, "object-fit starts at contain");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("none"), 0, 4, Kwtable.KwtObjectFit()), 2, "and has none third");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("scale-down"), 0, 10, Kwtable.KwtObjectFit()), 3, "and ends at scale-down");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("column"), 0, 6, Kwtable.KwtFlexDirection()), 2, "flex-direction's column is its code 2");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("column-reverse"), 0, 14, Kwtable.KwtFlexDirection()), 3, "and ends at column-reverse");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("flex-end"), 0, 8, Kwtable.KwtJustifyContent()), 1, "justify-content has flex-end second");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("space-evenly"), 0, 12, Kwtable.KwtJustifyContent()), 7, "and ends at space-evenly");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("wrap-reverse"), 0, 12, Kwtable.KwtFlexWrap()), 2, "flex-wrap ends at wrap-reverse");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("start"), 0, 5, Kwtable.KwtAlignContent()), 1, "align-content has start second");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("space-evenly"), 0, 12, Kwtable.KwtAlignContent()), 7, "and ends at space-evenly");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("balance-all"), 0, 11, Kwtable.KwtColumnFill()), 2, "column-fill ends at balance-all");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("auto"), 0, 4, Kwtable.KwtLayoutWord()), 0, "layout-word starts at auto");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("normal"), 0, 6, Kwtable.KwtLayoutWord()), 3, "and ends at normal");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

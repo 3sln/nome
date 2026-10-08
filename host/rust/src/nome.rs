@@ -25,6 +25,7 @@ use crate::nome::adjoin;
 use crate::nome::blocklayout;
 use crate::nome::clip;
 use crate::nome::paintfill;
+use crate::nome::layoutfill;
 use crate::nome::border;
 use crate::nome::objectfit;
 use crate::nome::linebox;
@@ -884,18 +885,7 @@ fn inset_slot(prop: &str) -> i32 {
     }
 }
 
-/// The computed-text table slot a grid track list property fills, which
-/// `grid_columns` needs only for its WRITER (D1040): a track list is
-/// `nome.gridtemplate`'s own grammar, not a single length, so the table
-/// supplies the `em` its lengths resolve in and nothing else.
-fn grid_template_slot(prop: &str) -> i32 {
-    match prop {
-        "grid-template-columns" => usedtext::us_grid_template_columns(),
-        "grid-template-rows" => usedtext::us_grid_template_rows(),
-        "grid-auto-rows" => usedtext::us_grid_auto_rows(),
-        _ => usedtext::us_grid_auto_columns(),
-    }
-}
+
 
 /// The computed-text table slot a colour property reads (D1041).
 fn colour_slot(property: &str) -> i32 {
@@ -7380,175 +7370,34 @@ impl Document {
                               side)
     }
 
-    /// Every grid container's column tracks (D951); the Go host's
-    /// `gridColumns` has the rest. `boxes` because `project` holds the tree.
+    /// Every grid container's track lists and areas: `lo_grid_columns` (HK.2).
     fn grid_columns(&mut self, boxes: &mut port::Cells) -> port::Cells {
         let mut out = port::Cells::new();
-        let n = boxtree::bx_count(boxes);
-        for b in 0..n {
-            if boxtree::bx_at(boxes, b, boxtree::bf_inner()) != display::it_grid() {
-                continue;
-            }
-            let el = boxtree::bx_at(boxes, b, boxtree::bf_el());
-            if el < 0 {
-                continue;
-            }
-            // THE ROWS TOO (D973), under the key `-1 - b`; the Go host's
-            // comment has the rest.
-            for (prop, key) in [("grid-template-columns", b), ("grid-template-rows", -1 - b),
-                                ("grid-auto-rows", -1000000 - b),
-                                ("grid-auto-columns", -2000000 - b)] {
-            let v = self.value(el, prop).trim().to_string();
-            if v.is_empty() || v == "none" {
-                continue;
-            }
-            let bs = v.as_bytes().to_vec();
-            let mut toks = port::Cells::new();
-            csstokens::css_tokenize(&mut toks, &bs);
-            self.used();
-            let writer = usedtext::ut_writer(&mut self.ut_rows, el, grid_template_slot(prop));
-            let em = usedlen::ul_font_size(&mut self.ut_sizes, writer, self.cfg.root_font_size);
-            let mut ctx = port::Cells::new();
-            cssvalues::ctx_fill(&mut ctx, em, self.cfg.root_font_size, 0, 0, 0, 0,
-                                self.cfg.viewport_width, self.cfg.viewport_height, 0);
-            let ntok = port::cells_len(&mut toks) / 3;
-            // `tg_emit` writes the record and the axis's line names (D991).
-            gridtemplate::tg_emit(&bs, &mut toks, 0, ntok, &mut ctx, key,
-                                  &mut self.grid_names, &mut self.grid_text, &mut out,
-                                  &mut port::Cells::new(), &mut port::Cells::new(),
-                                  &mut port::Cells::new(), &mut port::Cells::new(),
-                                  &mut port::Cells::new(), &mut port::Cells::new());
-            }
-            // AND `grid-template-areas` (D992); the Go host's comment.
-            let av = self.value(el, "grid-template-areas").trim().to_string();
-            if !av.is_empty() && av != "none" {
-                let abs = av.as_bytes().to_vec();
-                let mut atoks = port::Cells::new();
-                csstokens::css_tokenize(&mut atoks, &abs);
-                let an = port::cells_len(&mut atoks) / 3;
-                gridtemplate::tg_areas(&abs, &mut atoks, 0, an, b, &mut self.grid_names,
-                                       &mut self.grid_text, &mut out, &mut port::Cells::new(),
-                                       &mut port::Cells::new());
-            }
-        }
+        self.used();
+        layoutfill::lo_grid_columns(boxes, &self.ut_text, &mut self.ut_rows,
+            &mut self.ut_sizes, &mut self.grid_names, &mut self.grid_text,
+            &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
+            &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
+            &mut port::Cells::new(), &mut port::Cells::new(), self.cfg.root_font_size,
+            self.cfg.viewport_width, self.cfg.viewport_height, &mut out);
         out
     }
 
-    /// One box's flex cells (D946); the Go host's `flexCells` has the rest.
+    /// One box's flex cells: `lo_flex_cells` (HK.2).
     fn flex_cells(&mut self, el: i32, row: i32, model: &mut port::Cells) {
-        let mut num = |d: &mut Document, prop: &str, def: i32| -> i32 {
-            let v = d.value(el, prop).trim().to_string();
-            if v.is_empty() {
-                return def;
-            }
-            cssvalues::number_value(v.as_bytes(), 0, v.len() as i32) / 1000
-        };
-        let grow = num(self, "flex-grow", 0);
-        let shrink = num(self, "flex-shrink", 1000);
         self.used();
-        let mut basis = sizing::sz_auto();
-        let v = self.value(el, "flex-basis").trim().to_string();
-        if v.is_empty() || v == "auto" || v == "content" {
-        } else if v.contains('%') {
-            // A PERCENTAGE IS THE CONTAINER'S (D962), so layout resolves it.
-            blocklayout::bm_set_basis_pct(model, row,
-                usedlen::ul_pct_of(&self.ut_text, &mut self.ut_rows, el,
-                                   usedlen::ul_flex_basis()));
-        } else {
-            basis = usedlen::ul_length(&mut self.ut_lens, el, usedlen::ul_flex_basis());
-        }
-        let a = usedtext::ut_flex_align(&self.ut_text, &mut self.ut_rows,
-            &mut self.nodes, el);
-        blocklayout::bm_set_flex_item(model, row, grow, shrink, basis, a);
-        let dir = match self.value(el, "flex-direction").trim() {
-            "row-reverse" => 1,
-            "column" => 2,
-            "column-reverse" => 3,
-            _ => 0,
-        };
-        let justify = match self.value(el, "justify-content").trim() {
-            "flex-end" | "end" | "right" => flexmain::mn_flex_end(),
-            "center" => flexmain::mn_center(),
-            "space-between" => flexmain::mn_space_between(),
-            "space-around" => flexmain::mn_space_around(),
-            "space-evenly" => flexmain::mn_space_evenly(),
-            _ => flexmain::mn_flex_start(),
-        };
-        // THE MAIN AXIS'S GAP (D948); the Go host's comment has the rest.
-        // `ul_length` is nought for anything that is not a length -- the
-        // same cases the guard this replaces excluded.
-        let gap_slot = if dir >= 2 { usedlen::ul_row_gap() } else { usedlen::ul_column_gap() };
-        let gap = usedlen::ul_length(&mut self.ut_lens, el, gap_slot);
-        blocklayout::bm_set_flex_box(model, row, dir, justify, gap);
-        // AND `flex-wrap` (D949); the Go host's comment has the rest.
-        let wrap = match self.value(el, "flex-wrap").trim() {
-            "wrap" => 1,
-            "wrap-reverse" => 2,
-            _ => 0,
-        };
-        let cross_slot = if dir >= 2 { usedlen::ul_column_gap() } else { usedlen::ul_row_gap() };
-        let cgap = usedlen::ul_length(&mut self.ut_lens, el, cross_slot);
-        blocklayout::bm_set_flex_wrap(model, row, wrap, cgap);
-        // AND `align-content` (D960); the Go host's comment has the rest.
-        let ac = match self.value(el, "align-content").trim() {
-            "flex-start" | "start" => flexcross::ca_flex_start(),
-            "flex-end" | "end" => flexcross::ca_flex_end(),
-            "center" => flexcross::ca_center(),
-            "space-between" => flexcross::ca_space_between(),
-            "space-around" => flexcross::ca_space_around(),
-            "space-evenly" => flexcross::ca_space_evenly(),
-            _ => flexcross::ca_stretch(),
-        };
-        blocklayout::bm_set_align_content(model, row, ac);
+        layoutfill::lo_flex_cells(&self.ut_text, &mut self.ut_rows, &mut self.ut_lens,
+            &mut self.nodes, el, row, model);
     }
 
-    // multicol_cells writes one box's multicol cells (D1005, P4.8 S3) and
-    // answers whether it is a multicol container; the Go host's
-    // `multicolCells` has the rest.
+    /// One box's multicol cells, and whether it is a multicol container:
+    /// `lo_multicol_cells` (HK.2).
     fn multicol_cells(&mut self, el: i32, inner: i32, outer: i32, row: i32,
-                       model: &mut port::Cells) -> bool {
-        if inner != display::it_flow() && inner != display::it_flow_root() {
-            return false;
-        }
-        if inner == display::it_flow() && outer == display::ot_inline() {
-            return false;
-        }
+                      model: &mut port::Cells) -> bool {
         self.used();
-        let mut width = multicol::mu_auto();
-        let v = self.value(el, "column-width").trim().to_string();
-        if !v.is_empty() && v != "auto" && !v.contains('%') {
-            width = usedlen::ul_length(&mut self.ut_lens, el, usedlen::ul_column_width());
-        }
-        let mut count = multicol::mu_auto();
-        let v = self.value(el, "column-count").trim().to_string();
-        if !v.is_empty() && v != "auto" {
-            if let Ok(c) = v.parse::<i32>() {
-                if c >= 1 {
-                    count = c;
-                }
-            }
-        }
-        if multicol::mu_is_multicol(width, count) == 0 {
-            return false;
-        }
-        // `normal` IS 1em (css-align-3 §8.1), its writer's -- an `em` IS the
-        // font size, so no tokenizing is needed for the default.
-        let writer = usedtext::ut_writer(&mut self.ut_rows, el, usedtext::us_column_gap());
-        let mut gap = usedlen::ul_font_size(&mut self.ut_sizes, writer, self.cfg.root_font_size);
-        let v = self.value(el, "column-gap").trim().to_string();
-        if !v.is_empty() && v != "normal" {
-            gap = 0;
-            if !v.contains('%') {
-                gap = usedlen::ul_length(&mut self.ut_lens, el, usedlen::ul_column_gap());
-            }
-        }
-        let fill = match self.value(el, "column-fill").trim() {
-            "auto" => pagecol::pc_auto(),
-            "balance-all" => pagecol::pc_balance_all(),
-            _ => pagecol::pc_balance_last(),
-        };
-        blocklayout::bm_set_multicol(model, row, width, count, gap, fill);
-        true
+        layoutfill::lo_multicol_cells(&self.ut_text, &mut self.ut_rows,
+            &mut self.ut_sizes, &mut self.ut_lens, el, inner, outer, row,
+            self.cfg.root_font_size, model) == 1
     }
 
     /// One computed length in LayoutUnits, or 0. The same door a `calc()` goes

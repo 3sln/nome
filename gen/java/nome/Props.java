@@ -2060,4 +2060,31 @@ public final class Props {
     public static int propObjectFit() {
         return 314;
     }
+    public static int propFlexGrow() {
+        return 180;
+    }
+    public static int propFlexShrink() {
+        return 182;
+    }
+    public static int propFlexDirection() {
+        return 178;
+    }
+    public static int propJustifyContent() {
+        return 258;
+    }
+    public static int propFlexWrap() {
+        return 183;
+    }
+    public static int propAlignContent() {
+        return 1;
+    }
+    public static int propColumnCount() {
+        return 120;
+    }
+    public static int propColumnFill() {
+        return 121;
+    }
+    public static int propGridTemplateAreas() {
+        return 234;
+    }
 }

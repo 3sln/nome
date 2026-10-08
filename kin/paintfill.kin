@@ -25,7 +25,8 @@
             [nome.dom :refer [node-at nf-kind nf-parent nk-text nk-element]]
             [nome.usedtext :refer [ut-word ut-colour-word ut-border-style
                                    ut-box-code-last ut-box-code ut-at
-                                   ut-floats ut-bg-repeat-half us-position
+                                   ut-floats ut-bg-repeat-half ut-integer
+                                   us-position
                                    us-float us-z-index us-object-fit
                                    us-object-position us-background-position
                                    us-background-origin
@@ -313,50 +314,10 @@
 ;; ------------------------------------------------------ the paint order
 
 (defn ^:pub ^I64 pf-z-index [^Blob t ^Cells rows ^I32 el]
-  (comment "`z-index` as an integer, or 2^32 for `auto`. `auto` is the")
-  (comment "initial value and an integer the only other thing it can be,")
-  (comment "so anything that does not read as one -- including a value")
-  (comment "outside 32 bits -- is `auto`. An integer is an optional sign and")
-  (comment "ASCII digits, CSS's `<integer>` token: every host had used its")
-  (comment "own language's integer parser, and Java's accepts any Unicode")
-  (comment "decimal digit (`Integer.parseInt` reads U+0663 as 3) where the")
-  (comment "other three refuse it.")
-  (let [^I64 auto (* (i64 65536) (i64 65536))
-        ^I32 i (ut-at rows el (us-z-index))]
-    (if (< i 0)
-      (return auto))
-    (let [^:mut ^I32 from (cells-at rows i)
-          ^:mut ^I32 to (+ from (cells-at rows (+ i 1)))
-          ^:mut ^I32 neg 0
-          ^:mut ^I64 v (i64 0)]
-      (while (and (< from to) (== (kw-space (blob-u8 t from)) 1))
-        (set from (+ from 1)))
-      (while (and (< from to) (== (kw-space (blob-u8 t (- to 1))) 1))
-        (set to (- to 1)))
-      (if (>= from to)
-        (return auto))
-      (if (== (blob-u8 t from) 45)
-        (do (set neg 1)
-            (set from (+ from 1)))
-        (if (== (blob-u8 t from) 43)
-          (set from (+ from 1))))
-      (if (>= from to)
-        (return auto))
-      (while (< from to)
-        (do (let [^I32 c (blob-u8 t from)]
-              (if (< c 48)
-                (return auto))
-              (if (> c 57)
-                (return auto))
-              (set v (+ (* v (i64 10)) (i64 (- c 48))))
-              (if (> v (i64 2147483648))
-                (return auto)))
-            (set from (+ from 1))))
-      (if (== neg 1)
-        (set v (- (i64 0) v)))
-      (if (> v (i64 2147483647))
-        (return auto))
-      (return v))))
+  (comment "`z-index` as an integer, or 2^32 for `auto`: `auto` is the")
+  (comment "initial value and an integer the only other thing it can be, so")
+  (comment "anything `ut-integer` does not read as one is `auto`.")
+  (return (ut-integer t rows el (us-z-index))))
 
 (defn ^:pub ^I32 pf-paint-boxes [^Cells boxes ^Cells kids ^Cells nodes
                                  ^Blob t ^Cells rows ^Cells lens ^Cells imgs

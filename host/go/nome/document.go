@@ -35,7 +35,6 @@ import (
 	"nome/usedtext"
 	"nome/expand"
 	"nome/flexcross"
-	"nome/flexmain"
 	"nome/fontface"
 	"nome/fontmatch"
 	"nome/fontpick"
@@ -48,8 +47,6 @@ import (
 	"nome/layers"
 	"nome/linebox"
 	"nome/link"
-	"nome/multicol"
-	"nome/pagecol"
 	// UNDER A NAME `TextPass`'s `lines` parameter does not shadow.
 	lnk "nome/lines"
 	"nome/logical"
@@ -59,6 +56,7 @@ import (
 	"nome/metrics"
 	"nome/paint"
 	"nome/paintfill"
+	"nome/layoutfill"
 	"nome/para"
 	"nome/pdfdl"
 	"nome/pdfwrite"
@@ -3945,21 +3943,7 @@ func (d *Document) positionedRows(fixed, abs, posn, rel, relpct *port.Cells) {
 	}
 }
 
-// gridTemplateSlot is the computed-text table slot a grid track list
-// property fills, which `gridColumns` needs only for its WRITER (D1040):
-// a track list is `nome.gridtemplate`'s own grammar, not a single length,
-// so the table supplies the `em` its lengths resolve in and nothing else.
-func gridTemplateSlot(prop string) int32 {
-	switch prop {
-	case "grid-template-columns":
-		return usedtext.UsGridTemplateColumns()
-	case "grid-template-rows":
-		return usedtext.UsGridTemplateRows()
-	case "grid-auto-rows":
-		return usedtext.UsGridAutoRows()
-	}
-	return usedtext.UsGridAutoColumns()
-}
+
 
 // insetSlot is the `usedlen` length slot a physical inset property reads
 // (D1040): `top`/`right`/`bottom`/`left`, the table's own order.
@@ -4026,136 +4010,18 @@ func (d *Document) inlineBlockMetrics(b int32, facts, model, lines, heights,
 	port.CellsSet(lmetrics, at+2, hgt)
 }
 
-// flexCells writes one box's flex cells (D946): as an item, its two factors in
-// thousandths (`number-value` reads at a million), its `flex-basis` -- a length,
-// `auto`, or a percentage of the container's inner main size, which layout
-// resolves (D962) -- and its
-// `align-self`, `auto` resolved against the parent's `align-items`; as a
-// container, its direction, `justify-content` and `column-gap`.
+// flexCells writes one box's flex cells: `lo-flex-cells` (HK.2).
 func (d *Document) flexCells(el, row int32, model *port.Cells) {
-	num := func(prop string, def int32) int32 {
-		v := strings.TrimSpace(d.Value(el, prop))
-		if v == "" {
-			return def
-		}
-		return cssvalues.NumberValue([]byte(v), 0, int32(len(v))) / 1000
-	}
 	t, r, _, l := d.lens()
-	basis := sizing.SzAuto()
-	switch v := strings.TrimSpace(d.Value(el, "flex-basis")); {
-	case v == "" || v == "auto" || v == "content":
-	case strings.Contains(v, "%"):
-		// A PERCENTAGE IS THE CONTAINER'S (D962), so layout resolves it --
-		// `0%`, which `flex: 1` sets, included.
-		blocklayout.BmSetBasisPct(model, row, usedlen.UlPctOf(t, r, el, usedlen.UlFlexBasis()))
-	default:
-		basis = usedlen.UlLength(l, el, usedlen.UlFlexBasis())
-	}
-	blocklayout.BmSetFlexItem(model, row, num("flex-grow", 0), num("flex-shrink", 1000),
-		basis, usedtext.UtFlexAlign(t, r, d.Nodes, el))
-	dir := int32(0)
-	switch strings.TrimSpace(d.Value(el, "flex-direction")) {
-	case "row-reverse":
-		dir = 1
-	case "column":
-		dir = 2
-	case "column-reverse":
-		dir = 3
-	}
-	justify := flexmain.MnFlexStart()
-	switch strings.TrimSpace(d.Value(el, "justify-content")) {
-	case "flex-end", "end", "right":
-		justify = flexmain.MnFlexEnd()
-	case "center":
-		justify = flexmain.MnCenter()
-	case "space-between":
-		justify = flexmain.MnSpaceBetween()
-	case "space-around":
-		justify = flexmain.MnSpaceAround()
-	case "space-evenly":
-		justify = flexmain.MnSpaceEvenly()
-	}
-	// THE MAIN AXIS'S GAP: `column-gap` between a row's items, `row-gap`
-	// between a column's (D948). `ul-length` is nought for anything that is
-	// not a length -- `normal`, a percentage gap this does not resolve --
-	// same as the guard this replaces.
-	gapSlot := usedlen.UlColumnGap()
-	if dir >= 2 {
-		gapSlot = usedlen.UlRowGap()
-	}
-	gap := usedlen.UlLength(l, el, gapSlot)
-	blocklayout.BmSetFlexBox(model, row, dir, justify, gap)
-	// AND `flex-wrap` WITH THE GAP BETWEEN LINES (D949): the cross axis's,
-	// `row-gap` for a row.
-	wrap := int32(0)
-	switch strings.TrimSpace(d.Value(el, "flex-wrap")) {
-	case "wrap":
-		wrap = 1
-	case "wrap-reverse":
-		wrap = 2
-	}
-	crossSlot := usedlen.UlRowGap()
-	if dir >= 2 {
-		crossSlot = usedlen.UlColumnGap()
-	}
-	cgap := usedlen.UlLength(l, el, crossSlot)
-	blocklayout.BmSetFlexWrap(model, row, wrap, cgap)
-	// AND `align-content` (D960): how the lines share a definite cross size.
-	blocklayout.BmSetAlignContent(model, row,
-		flexContent(strings.TrimSpace(d.Value(el, "align-content"))))
+	layoutfill.LoFlexCells(t, r, l, d.Nodes, el, row, model)
 }
 
-// multicolCells writes one box's multicol cells (D1005, P4.8 S3) and answers
-// whether it is a multicol container: `column-width` (a length or `auto`),
-// `column-count` (a positive integer or `auto`), `column-gap` (`normal` is 1em,
-// css-multicol-1 §4.1 by way of css-align-3 §8.1) and `column-fill`. Only a
-// BLOCK CONTAINER is one (§2) -- inner `flow` or `flow-root`, not a plain
-// inline box -- and one with both `auto` is not (§3.4), so its cells keep
-// `bm-push`'s `mu-auto` defaults and `bl-layout` never dispatches it. THE FILL
-// CELL IS ALWAYS WRITTEN for a multicol box: its nought default is `pc-auto`,
-// and the initial value is `balance`. A box whose own content is lines is not
-// dispatched by `bl-multicol` (D1004): it stays one block at its full width.
+// multicolCells writes one box's multicol cells and answers whether it is a
+// multicol container: `lo-multicol-cells` (HK.2).
 func (d *Document) multicolCells(el, inner, outer, row int32, model *port.Cells) bool {
-	if inner != display.ItFlow() && inner != display.ItFlowRoot() {
-		return false
-	}
-	if inner == display.ItFlow() && outer == display.OtInline() {
-		return false
-	}
-	_, r, sz, l := d.lens()
-	width := multicol.MuAuto()
-	if v := strings.TrimSpace(d.Value(el, "column-width")); v != "" && v != "auto" &&
-		!strings.Contains(v, "%") {
-		width = usedlen.UlLength(l, el, usedlen.UlColumnWidth())
-	}
-	count := multicol.MuAuto()
-	if v := strings.TrimSpace(d.Value(el, "column-count")); v != "" && v != "auto" {
-		if c, err := strconv.Atoi(v); err == nil && c >= 1 {
-			count = int32(c)
-		}
-	}
-	if multicol.MuIsMulticol(width, count) == 0 {
-		return false
-	}
-	// `normal` IS 1em (css-align-3 §8.1), its writer's -- an `em` IS the font
-	// size, so no tokenizing is needed for the default.
-	gap := usedlen.UlFontSize(sz, usedtext.UtWriter(r, el, usedtext.UsColumnGap()),
-		d.cfg.RootFontSize)
-	if v := strings.TrimSpace(d.Value(el, "column-gap")); v != "" && v != "normal" {
-		gap = 0
-		if !strings.Contains(v, "%") {
-			gap = usedlen.UlLength(l, el, usedlen.UlColumnGap())
-		}
-	}
-	fill := pagecol.PcBalanceLast()
-	switch strings.TrimSpace(d.Value(el, "column-fill")) {
-	case "auto":
-		fill = pagecol.PcAuto()
-	case "balance-all":
-		fill = pagecol.PcBalanceAll()
-	}
-	blocklayout.BmSetMulticol(model, row, width, count, gap, fill)
-	return true
+	t, r, sz, l := d.lens()
+	return layoutfill.LoMulticolCells(t, r, sz, l, el, inner, outer, row,
+		d.cfg.RootFontSize, model) == 1
 }
 
 // gridJustify is a `justify-self` value as `nome.flexcross` spells it (D963).
@@ -4173,26 +4039,7 @@ func gridJustify(v string) int32 {
 	return flexcross.CaStretch()
 }
 
-// flexContent is an `align-content` value as `nome.flexcross` spells it.
-// `normal` is `stretch` in a flex container (css-align-3 §5.3.3), and so is
-// anything this does not name.
-func flexContent(v string) int32 {
-	switch v {
-	case "flex-start", "start":
-		return flexcross.CaFlexStart()
-	case "flex-end", "end":
-		return flexcross.CaFlexEnd()
-	case "center":
-		return flexcross.CaCenter()
-	case "space-between":
-		return flexcross.CaSpaceBetween()
-	case "space-around":
-		return flexcross.CaSpaceAround()
-	case "space-evenly":
-		return flexcross.CaSpaceEvenly()
-	}
-	return flexcross.CaStretch()
-}
+
 
 // bookmarkLabel is an outline item's title (D965): the element's
 // `bookmark-label`, a content list whose strings are themselves and whose
@@ -4300,56 +4147,16 @@ func (d *Document) gridIdents() (*port.Cells, *port.Cells) {
 	return d.gridNames, d.gridText
 }
 
-// gridColumns is every grid container's `grid-template-columns` read by
-// `tg-tracks` (D951), in the arena `rd-grid-widths` takes: the box, how many
-// tracks, and their cells. A list it cannot read is no explicit tracks.
+// gridColumns is every grid container's track lists and areas, in the arena
+// `rd-grid-widths` takes: `lo-grid-columns` (HK.2).
 func (d *Document) gridColumns() *port.Cells {
 	out := port.NewCells()
-	n := boxtree.BxCount(d.boxes)
-	_, r, sz, _ := d.lens()
-	for b := int32(0); b < n; b++ {
-		if boxtree.BxAt(d.boxes, b, boxtree.BfInner()) != display.ItGrid() {
-			continue
-		}
-		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		if el < 0 {
-			continue
-		}
-		// THE ROWS TOO (D973), under the key `-1 - b`: `rd-grid-widths`
-		// resolves them and `bl-grid` sizes its rows by them.
-		for _, which := range []struct {
-			prop string
-			key  int32
-		}{{"grid-template-columns", b}, {"grid-template-rows", -1 - b},
-			// AND THE IMPLICIT TRACKS (D975).
-			{"grid-auto-rows", -1000000 - b}, {"grid-auto-columns", -2000000 - b}} {
-			v := strings.TrimSpace(d.Value(el, which.prop))
-			if v == "" || v == "none" {
-				continue
-			}
-			bs := []byte(v)
-			toks := port.NewCells()
-			csstokens.CssTokenize(toks, bs)
-			ctx := port.NewCells()
-			cssvalues.CtxFill(ctx, usedlen.UlFontSize(sz,
-				usedtext.UtWriter(r, el, gridTemplateSlot(which.prop)), d.cfg.RootFontSize),
-				d.cfg.RootFontSize, 0, 0, 0, 0, d.cfg.ViewportWidth, d.cfg.ViewportHeight, 0)
-			// `tg-emit` writes the record, and the axis's line names (D991).
-			names, text := d.gridIdents()
-			gridtemplate.TgEmit(bs, toks, 0, port.CellsLen(toks)/3, ctx, which.key,
-				names, text, out, port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells(), port.NewCells(), port.NewCells())
-		}
-		// AND `grid-template-areas` (D992): each area's edges as named lines.
-		if v := strings.TrimSpace(d.Value(el, "grid-template-areas")); v != "" && v != "none" {
-			bs := []byte(v)
-			toks := port.NewCells()
-			csstokens.CssTokenize(toks, bs)
-			names, text := d.gridIdents()
-			gridtemplate.TgAreas(bs, toks, 0, port.CellsLen(toks)/3, b, names, text, out,
-				port.NewCells(), port.NewCells())
-		}
-	}
+	t, r, sz, _ := d.lens()
+	names, text := d.gridIdents()
+	layoutfill.LoGridColumns(d.boxes, t, r, sz, names, text, port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), d.cfg.RootFontSize,
+		d.cfg.ViewportWidth, d.cfg.ViewportHeight, out)
 	return out
 }
 

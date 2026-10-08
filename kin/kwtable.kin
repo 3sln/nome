@@ -58,7 +58,15 @@
          [visual-box "border-box" "padding-box" "content-box"]
          [visibility "hidden" "collapse"]
          [positioned "relative" "absolute" "fixed" "sticky"]
-         [object-fit "contain" "cover" "none" "scale-down"]]
+         [object-fit "contain" "cover" "none" "scale-down"]
+         [flex-direction "row" "row-reverse" "column" "column-reverse"]
+         [justify-content "flex-start" "flex-end" "end" "right" "center"
+          "space-between" "space-around" "space-evenly"]
+         [flex-wrap "nowrap" "wrap" "wrap-reverse"]
+         [align-content "flex-start" "start" "flex-end" "end" "center"
+          "space-between" "space-around" "space-evenly"]
+         [column-fill "balance" "auto" "balance-all"]
+         [layout-word "auto" "content" "none" "normal"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -113,6 +121,17 @@
 ;; `object-fit` in `nome.objectfit`'s order from `of-contain` (1) on, so a
 ;; word's code is its index plus one; `fill`, the initial value, is a miss.
 (defn ^:pub ^I32 kwt-object-fit [] (return 25))
+;; THE FLEX CONTAINER'S KEYWORDS (HK.2's `lo-flex-cells`): `flex-direction`
+;; and `flex-wrap` in `nome.blocklayout`'s code order, so a word's index IS
+;; its code; `justify-content` and `align-content` decoded by branch.
+(defn ^:pub ^I32 kwt-flex-direction [] (return 26))
+(defn ^:pub ^I32 kwt-justify-content [] (return 27))
+(defn ^:pub ^I32 kwt-flex-wrap [] (return 28))
+(defn ^:pub ^I32 kwt-align-content [] (return 29))
+(defn ^:pub ^I32 kwt-column-fill [] (return 30))
+;; The few whole-value keywords the layout builders test for before reading
+;; a length or a track list: `auto`, `content`, `none` and `normal`.
+(defn ^:pub ^I32 kwt-layout-word [] (return 31))
 
 (defn ^:pub ^I32 kw-count [^I32 table]
   (comment "How many words a table has.")

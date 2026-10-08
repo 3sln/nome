@@ -357,7 +357,16 @@ public static class Usedtexttest {
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsVisibility()), Props.PropVisibility(), "visibility");
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsZIndex()), Props.PropZIndex(), "z-index");
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsObjectFit()), Props.PropObjectFit(), "object-fit");
-        nome.Port.AssertEq(Usedtext.UtSlotCount(), 87, "and the table's last slot");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsFlexGrow()), Props.PropFlexGrow(), "flex-grow");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsFlexShrink()), Props.PropFlexShrink(), "flex-shrink");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsFlexDirection()), Props.PropFlexDirection(), "flex-direction");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsJustifyContent()), Props.PropJustifyContent(), "justify-content");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsFlexWrap()), Props.PropFlexWrap(), "flex-wrap");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsAlignContent()), Props.PropAlignContent(), "align-content");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsColumnCount()), Props.PropColumnCount(), "column-count");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsColumnFill()), Props.PropColumnFill(), "column-fill");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsGridTemplateAreas()), Props.PropGridTemplateAreas(), "grid-template-areas");
+        nome.Port.AssertEq(Usedtext.UtSlotCount(), 96, "and the table's last slot");
     }
     [Xunit.Fact]
     public static void TestBgRepeatHalf() {

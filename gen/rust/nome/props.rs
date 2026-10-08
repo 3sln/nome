@@ -1427,3 +1427,30 @@ pub fn prop_z_index() -> i32 {
 pub fn prop_object_fit() -> i32 {
     return 314;
 }
+pub fn prop_flex_grow() -> i32 {
+    return 180;
+}
+pub fn prop_flex_shrink() -> i32 {
+    return 182;
+}
+pub fn prop_flex_direction() -> i32 {
+    return 178;
+}
+pub fn prop_justify_content() -> i32 {
+    return 258;
+}
+pub fn prop_flex_wrap() -> i32 {
+    return 183;
+}
+pub fn prop_align_content() -> i32 {
+    return 1;
+}
+pub fn prop_column_count() -> i32 {
+    return 120;
+}
+pub fn prop_column_fill() -> i32 {
+    return 121;
+}
+pub fn prop_grid_template_areas() -> i32 {
+    return 234;
+}

@@ -1530,3 +1530,39 @@ func PropZIndex() int32 {
 func PropObjectFit() int32 {
 	return 314
 }
+
+func PropFlexGrow() int32 {
+	return 180
+}
+
+func PropFlexShrink() int32 {
+	return 182
+}
+
+func PropFlexDirection() int32 {
+	return 178
+}
+
+func PropJustifyContent() int32 {
+	return 258
+}
+
+func PropFlexWrap() int32 {
+	return 183
+}
+
+func PropAlignContent() int32 {
+	return 1
+}
+
+func PropColumnCount() int32 {
+	return 120
+}
+
+func PropColumnFill() int32 {
+	return 121
+}
+
+func PropGridTemplateAreas() int32 {
+	return 234
+}
