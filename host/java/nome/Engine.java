@@ -659,6 +659,8 @@ public final class Engine {
      * an arena, and a kin module cannot hold a collection of arenas.
      */
     public byte[] emit(nome.Projection p, nome.Document d) {
+        // THE PAINT INPUTS ONCE (D1060), for both walks over the pages below.
+        nome.Projection.PaintInputs paint = p.paintInputs(this, d);
         nome.Port.Cells streams = nome.Port.newCells();
         nome.Port.Cells index = nome.Port.newCells();
         nome.Port.Cells sizes = nome.Port.newCells();
@@ -695,7 +697,7 @@ public final class Engine {
         nome.Port.Cells gbytes = nome.Port.newCells();
         for (int pg = 0; pg < p.pages(); pg++) {
             nome.Port.Cells tape = nome.Port.newCells();
-            p.displayList(this, d, pg, tape);
+            p.displayListWith(paint, pg, tape);
             // THE AREA IN ITS BOX (D959): flipped against the box less the top
             // margin, and moved right by the left one ahead of everything else.
             nome.Pdfdl.pdOps(tape, p.flip(pg), images, bgBase, pg, patterns, ops,
@@ -728,7 +730,7 @@ public final class Engine {
         java.util.HashSet<Integer> seenAlpha = new java.util.HashSet<>();
         for (int pg = 0; pg < p.pages(); pg++) {
             nome.Port.Cells tape = nome.Port.newCells();
-            p.displayList(this, d, pg, tape);
+            p.displayListWith(paint, pg, tape);
             int at = 0;
             int len = nome.Port.cellsLen(tape);
             while (at < len) {

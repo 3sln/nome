@@ -794,6 +794,8 @@ public sealed class Engine {
     /// and the loop over paragraphs are (D208, D824): each page's display list is
     /// an arena, and a kin module cannot hold a collection of arenas.
     public byte[] Emit(nome.Projection p, nome.Document d) {
+        // THE PAINT INPUTS ONCE (D1060), for both walks over the pages below.
+        var paint = p.PaintInputsOf(this, d);
         nome.Port.Cells streams = nome.Port.NewCells();
         nome.Port.Cells index = nome.Port.NewCells();
         nome.Port.Cells sizes = nome.Port.NewCells();
@@ -830,7 +832,7 @@ public sealed class Engine {
         nome.Port.Cells gbytes = nome.Port.NewCells();
         for (int pg = 0; pg < p.Pages(); pg++) {
             nome.Port.Cells tape = nome.Port.NewCells();
-            p.DisplayList(this, d, pg, tape);
+            p.DisplayListWith(paint, pg, tape);
             // THE AREA IN ITS BOX (D959): flipped against the box less the top
             // margin, and moved right by the left one ahead of everything else.
             nome.Pdfdl.PdOps(tape, p.Flip(pg), images, bgBase, pg, patterns, ops,
@@ -863,7 +865,7 @@ public sealed class Engine {
         var seenAlpha = new System.Collections.Generic.HashSet<int>();
         for (int pg = 0; pg < p.Pages(); pg++) {
             nome.Port.Cells tape = nome.Port.NewCells();
-            p.DisplayList(this, d, pg, tape);
+            p.DisplayListWith(paint, pg, tape);
             int at = 0;
             int len = nome.Port.CellsLen(tape);
             while (at < len) {

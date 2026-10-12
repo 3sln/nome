@@ -122,6 +122,21 @@ public final class Projection {
      */
     public int displayList(nome.Engine e, nome.Document d, int page,
                            nome.Port.Cells tape) {
+        return displayListWith(paintInputs(e, d), page, tape);
+    }
+
+    /**
+     * What every page's display list reads and no page changes: the paint
+     * order, the background, border, radius, image and lattice arenas, and
+     * `dbIndex`'s lists over them (D1060). They are the WHOLE DOCUMENT's, so
+     * building them once a page made emission O(pages x boxes) -- `emit` builds
+     * them once and hands them to every page.
+     */
+    static final class PaintInputs {
+        nome.Port.Cells steps, colours, borders, radii, images, lattice, index;
+    }
+
+    PaintInputs paintInputs(nome.Engine e, nome.Document d) {
         nome.Port.Cells order = nome.Port.newCells();
         d.paintBoxes(e, order);
         // THE ORDER ARENA IS NOT THE BOX ARENA: `paOrder` READS six cells a box
@@ -147,13 +162,25 @@ public final class Projection {
         d.images(e, images);
         nome.Port.Cells lattice = nome.Port.newCells();
         d.lattices(e, lattice);
+        nome.Port.Cells index = nome.Port.newCells();
+        nome.Dlbuild.dbIndex(steps, placed, texts, index);
+        PaintInputs in = new PaintInputs();
+        in.steps = steps; in.colours = colours; in.borders = borders;
+        in.radii = radii; in.images = images; in.lattice = lattice;
+        in.index = index;
+        return in;
+    }
+
+    /** One page's display list over inputs built once. */
+    int displayListWith(PaintInputs in, int page, nome.Port.Cells tape) {
         // TWO SCRATCH ARENAS AND NOT ONE, because a band is built in two steps:
         // the quadrilateral `bdSide` answers, and the path that carries a ring
         // count ahead of it. Cells only push.
         nome.Port.Cells path = nome.Port.newCells();
         nome.Port.Cells quad = nome.Port.newCells();
-        return nome.Dlbuild.dbPage(steps, placed, windows, frags, colours, borders, radii, texts,
-            runs, images, lattice, page, mode, path, quad, tape);
+        return nome.Dlbuild.dbPageIx(in.steps, placed, windows, frags, in.colours,
+            in.borders, in.radii, texts, runs, in.images, in.lattice, page, mode,
+            path, quad, tape, in.index);
     }
 
     /** The page a box's first fragment landed on, or -1 (SPEC 2.2.1). */

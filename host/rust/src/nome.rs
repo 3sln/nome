@@ -965,6 +965,17 @@ fn image_row(pic: Option<(String, Vec<u8>)>, imgbytes: &mut port::Cells) -> Vec<
     row
 }
 
+/// The paint inputs `emit` builds once for every page (D1060).
+struct PaintInputs {
+    steps: port::Cells,
+    colours: port::Cells,
+    borders: port::Cells,
+    radii: port::Cells,
+    images: port::Cells,
+    lattice: port::Cells,
+    index: port::Cells,
+}
+
 pub struct Projection {
     state: port::Cells,
     boxes: i32,
@@ -1071,6 +1082,16 @@ impl Projection {
     /// holds, and images need the resource ids.
     pub fn display_list(&mut self, e: &Engine, d: &mut Document, page: i32,
                         tape: &mut port::Cells) -> i32 {
+        let mut paint = self.paint_inputs(e, d);
+        self.display_list_with(&mut paint, page, tape)
+    }
+
+    /// What every page's display list reads and no page changes: the paint
+    /// order, the background, border, radius, image and lattice arenas, and
+    /// `db_index`'s lists over them (D1060). They are the WHOLE DOCUMENT's, so
+    /// building them once a page made emission O(pages x boxes) -- `emit`
+    /// builds them once and hands them to every page.
+    fn paint_inputs(&mut self, e: &Engine, d: &mut Document) -> PaintInputs {
         let mut order = port::Cells::new();
         d.paint_boxes(e, &mut order);
         // THE ORDER ARENA IS NOT THE BOX ARENA: `pa_order` READS six cells a box
@@ -1097,16 +1118,24 @@ impl Projection {
         d.images(e, &mut images);
         let mut lattice = port::Cells::new();
         d.lattices(e, &mut lattice);
+        let mut index = port::Cells::new();
+        dlbuild::db_index(&mut steps, &mut self.placed, &mut self.texts, &mut index);
+        PaintInputs { steps, colours, borders, radii, images, lattice, index }
+    }
+
+    /// One page's display list over inputs built once.
+    fn display_list_with(&mut self, paint: &mut PaintInputs, page: i32,
+                         tape: &mut port::Cells) -> i32 {
         // TWO SCRATCH ARENAS AND NOT ONE, because a band is built in two steps:
         // the quadrilateral `bd_side` answers, and the path that carries a ring
         // count ahead of it. Cells only push.
         let mut path = port::Cells::new();
         let mut quad = port::Cells::new();
-        dlbuild::db_page(&mut steps, &mut self.placed, &mut self.windows, &mut self.frags,
-                         &mut colours, &mut borders, &mut radii,
-                         &mut self.texts,
-                         &mut self.runs, &mut images, &mut lattice, page,
-                         self.mode, &mut path, &mut quad, tape)
+        dlbuild::db_page_ix(&mut paint.steps, &mut self.placed, &mut self.windows,
+                            &mut self.frags, &mut paint.colours, &mut paint.borders,
+                            &mut paint.radii, &mut self.texts, &mut self.runs,
+                            &mut paint.images, &mut paint.lattice, page, self.mode,
+                            &mut path, &mut quad, tape, &mut paint.index)
     }
 
     /// The page a box's first fragment landed on, or -1 for a box that produced
@@ -2085,6 +2114,8 @@ impl Engine {
     /// and the loop over paragraphs are (D208, D824): each page's display list is
     /// an arena, and a kin module cannot hold a collection of arenas.
     pub fn emit(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {
+        // THE PAINT INPUTS ONCE (D1060), for both walks over the pages below.
+        let mut paint = p.paint_inputs(self, d);
         let mut streams = port::Cells::new();
         let mut index = port::Cells::new();
         let mut sizes = port::Cells::new();
@@ -2138,7 +2169,7 @@ impl Engine {
         let mut gbytes = port::Cells::new();
         for pg in 0..pages {
             let mut tape = port::Cells::new();
-            p.display_list(self, d, pg, &mut tape);
+            p.display_list_with(&mut paint, pg, &mut tape);
             // THE AREA IN ITS BOX (D959): flipped against the box less the top
             // margin, and moved right by the left one ahead of everything else.
             let flip = p.flip(pg);
@@ -2180,7 +2211,7 @@ impl Engine {
         let mut seen_alpha: Vec<i32> = Vec::new();
         for pg in 0..pages {
             let mut tape = port::Cells::new();
-            p.display_list(self, d, pg, &mut tape);
+            p.display_list_with(&mut paint, pg, &mut tape);
             let mut at = 0;
             let n = port::cells_len(&mut tape);
             while at < n {

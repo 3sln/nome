@@ -71,6 +71,19 @@ box order the old scan met them. `kin/bandindextest.kin` holds every list to
 its scan on random child lists (a box listed twice, boxes nobody lists),
 facts, float sides and placements.
 
+### 4. The paint inputs, once an emission (D1060)
+
+With the three kin stages linear, `Emit` was still 19 s of a 12-chapter book:
+every host's `DisplayList` rebuilt the WHOLE DOCUMENT's paint inputs -- the
+paint boxes and order, the background, border, radius, image and lattice
+arenas (each a cascade read per box, the colours parsed from text) -- for
+every page, and `Emit` walks the pages twice. O(pages x boxes).
+
+Each host now builds them once (`paintInputs`, with `db-index` over them) at
+the top of `Emit` and hands them to both page walks (`displayListWith`, which
+calls `db-page-ix`). The public `DisplayList` builds them for its one call, as
+before.
+
 ## The curve
 
 `bb bench-doc` totals, seconds (elements: 1197 / 2380 / 4740):
@@ -81,3 +94,4 @@ facts, float sides and placements.
 | D1057 paint order | 3.5 | 13.9 | 79.4 | 2.5 | ~0 |
 | D1058 display-list pages | 3.2 | 11.4 | 46.6 | 2.0 | ~0 |
 | D1059 paragraph bands | 3.0 | 8.9 | 27.7 | 1.6 | ~0 |
+| D1060 paint inputs once | 2.3 | 4.7 | 9.8 | 1.1 | ~0 |

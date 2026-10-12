@@ -5259,6 +5259,19 @@ func (p *Projection) Settled() bool { return p.settled }
 // rather than needing a paragraph read.
 func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 	tape *port.Cells) int32 {
+	return p.displayListWith(p.paintInputs(e, d), page, tape)
+}
+
+// paintInputs is what every page's display list reads and no page changes:
+// the paint order, the background, border, radius, image and lattice arenas,
+// and `db-index`'s lists over them (D1060). They are the WHOLE DOCUMENT's, so
+// building them once a page made emission O(pages x boxes) -- `Emit` builds
+// them once and hands them to every page.
+type paintInputs struct {
+	steps, colours, borders, radii, images, lattice, index *port.Cells
+}
+
+func (p *Projection) paintInputs(e *Engine, d *Document) *paintInputs {
 	order, colours, borders := port.NewCells(), port.NewCells(),
 		port.NewCells()
 	images, lattice := port.NewCells(), port.NewCells()
@@ -5283,13 +5296,22 @@ func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 	d.Radii(e, radii)
 	d.Images(e, images)
 	d.Lattices(e, lattice)
+	index := port.NewCells()
+	dlbuild.DbIndex(steps, p.placed, p.texts, index)
+	return &paintInputs{steps, colours, borders, radii, images, lattice, index}
+}
+
+// displayListWith is one page's display list over inputs built once.
+func (p *Projection) displayListWith(in *paintInputs, page int32,
+	tape *port.Cells) int32 {
 	// TWO SCRATCH ARENAS AND NOT ONE, because a band is built in two steps: the
 	// quadrilateral `bd-side` answers, and the path that carries a ring count
 	// ahead of it. Cells only push, so the header cannot be put in front of
 	// points that are already there.
 	path, quad := port.NewCells(), port.NewCells()
-	return dlbuild.DbPage(steps, p.placed, p.windows, p.frags, colours, borders, radii, p.texts,
-		p.runs, images, lattice, page, p.mode, path, quad, tape)
+	return dlbuild.DbPageIx(in.steps, p.placed, p.windows, p.frags, in.colours,
+		in.borders, in.radii, p.texts, p.runs, in.images, in.lattice, page,
+		p.mode, path, quad, tape, in.index)
 }
 
 // PageOf is the page a box's first fragment landed on, or -1 for a box that
@@ -5315,6 +5337,8 @@ func (p *Projection) PageOf(box int32) int32 {
 // (D842), what a page contains is the producer's (D836 to D841), and the object
 // numbering is `pd-file`'s. What is left here is the sequence.
 func (e *Engine) Emit(p *Projection, d *Document) []byte {
+	// THE PAINT INPUTS ONCE (D1060), for both walks over the pages below.
+	paint := p.paintInputs(e, d)
 	streams, index, sizes := port.NewCells(), port.NewCells(), port.NewCells()
 	ops := port.NewCells()
 	// THE PICTURES, one row an image id: where its bytes are, how many, and the
@@ -5371,7 +5395,7 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	gforms, gbytes := port.NewCells(), port.NewCells()
 	for pg := int32(0); pg < p.Pages(); pg++ {
 		tape := port.NewCells()
-		p.DisplayList(e, d, pg, tape)
+		p.displayListWith(paint, pg, tape)
 		// THE AREA IN ITS BOX (D959): flipped against the box less the top
 		// margin, and moved right by the left one ahead of everything else.
 		pdfdl.PdOps(tape, p.flip(pg), images, bgBase, pg, patterns, ops,
@@ -5418,7 +5442,7 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	}
 	for pg := int32(0); pg < p.Pages(); pg++ {
 		tape := port.NewCells()
-		p.DisplayList(e, d, pg, tape)
+		p.displayListWith(paint, pg, tape)
 		for at := int32(0); at < port.CellsLen(tape); at =
 			displaylist.DlNext(tape, at) {
 			if displaylist.DlOp(tape, at) == displaylist.DlFill() {

@@ -121,6 +121,19 @@ public sealed class Projection {
     /// holds, and images need the resource ids.
     public int DisplayList(nome.Engine e, nome.Document d, int page,
                            nome.Port.Cells tape) {
+        return DisplayListWith(PaintInputsOf(e, d), page, tape);
+    }
+
+    /// What every page's display list reads and no page changes: the paint
+    /// order, the background, border, radius, image and lattice arenas, and
+    /// `DbIndex`'s lists over them (D1060). They are the WHOLE DOCUMENT's, so
+    /// building them once a page made emission O(pages x boxes) -- `Emit`
+    /// builds them once and hands them to every page.
+    internal sealed class PaintInputs {
+        internal nome.Port.Cells Steps, Colours, Borders, Radii, Images, Lattice, Index;
+    }
+
+    internal PaintInputs PaintInputsOf(nome.Engine e, nome.Document d) {
         nome.Port.Cells order = nome.Port.NewCells();
         d.PaintBoxes(e, order);
         // THE ORDER ARENA IS NOT THE BOX ARENA: `PaOrder` READS six cells a box
@@ -146,13 +159,24 @@ public sealed class Projection {
         d.Images(e, images);
         nome.Port.Cells lattice = nome.Port.NewCells();
         d.Lattices(e, lattice);
+        nome.Port.Cells index = nome.Port.NewCells();
+        nome.Dlbuild.DbIndex(steps, placed, texts, index);
+        return new PaintInputs {
+            Steps = steps, Colours = colours, Borders = borders, Radii = radii,
+            Images = images, Lattice = lattice, Index = index,
+        };
+    }
+
+    /// <summary>One page's display list over inputs built once.</summary>
+    internal int DisplayListWith(PaintInputs pin, int page, nome.Port.Cells tape) {
         // TWO SCRATCH ARENAS AND NOT ONE, because a band is built in two steps:
         // the quadrilateral `BdSide` answers, and the path that carries a ring
         // count ahead of it. Cells only push.
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
-        return nome.Dlbuild.DbPage(steps, placed, windows, frags, colours, borders, radii, texts,
-            runs, images, lattice, page, mode, path, quad, tape);
+        return nome.Dlbuild.DbPageIx(pin.Steps, placed, windows, frags, pin.Colours,
+            pin.Borders, pin.Radii, texts, runs, pin.Images, pin.Lattice, page, mode,
+            path, quad, tape, pin.Index);
     }
 
     /// <summary>The page a box's first fragment landed on, or -1.</summary>
