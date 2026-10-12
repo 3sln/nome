@@ -166,24 +166,62 @@ four as before track CP's fixes.
 
 ## What is still super-linear
 
-Past 12 chapters the curve bends again: 24 chapters (9461 elements) take
-34.5s, 3.8x the 12-chapter book. Two causes, both measured with an
-instrumented copy of the Go build, and neither a contained index fix:
+**After D1064 every stage of a round is linear, and the round COUNT is what
+grows**: 3 / 4 / 4 / 8 / 9 projection rounds for 3 / 6 / 12 / 24 / 48
+chapters. A round is a text pass (~1.9 s at 24 chapters, re-run whenever any
+paragraph's bands moved), a `rd-break` (~0.2 s) and the bands. So 12 -> 24
+chapters is 3.0x (twice the book, twice the rounds) and 24 -> 48 is 2.2x
+(rounds 8 -> 9).
 
-- **The projection loop takes more rounds on a longer book**: 3 / 4 / 4 / 7 /
-  8 rounds for 3 / 6 / 12 / 18 / 24 chapters (each round a text pass and a
-  `rd-break`). Every round is linear now, but the loop runs until the whole
-  document's page vector settles, so the slowest-settling chapter sets the
-  count for all of them. Settling regions independently is a change to the
-  fixpoint, not an index.
-- **Each page's walk lays out every chapter after it.** `rd-page-frags` lays
-  the root out once a page; BlLayout calls per page fall through a round from
-  ~4.1k to ~0.6k at 6 chapters and from ~7.5k to ~0.5k at 12 -- proportional
-  to what REMAINS. A trace of one page shows the root walk's first pass
-  laying out every later `<article>` (and their sections twice, the float
-  re-layout), then the retreat pass (D688's `upto`) laying out only up to the
-  break. So `rd-break` is O(pages x boxes) a round: 0.3s a round at 12
-  chapters, 1.1s at 24. Stopping the first pass at the first kid past the
-  page's room would make it linear, but the stop rules (forced breaks,
-  `avoid`, deferred floats, multicol) decide where that is, so it belongs to
-  `nome.blocklayout`'s own break work, with its own gates.
+### What changes between rounds (D1065)
+
+Measured with an instrumented copy of the Go build: per round, the state cells
+(a page per box, then a band digest per paragraph) that differ from the round
+before.
+
+| chapters | round 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|
+| 12 | 2024 / 35 | 216 / 4 | settled | | | | | |
+| 24 | 5440 / 79 | 1305 / 24 | 143 / 22 | 419 / 21 | 0 / 3 | 0 / 1 | 0 / 1 (= round 6) | |
+| 48 | 12324 / 171 | 4488 / 67 | 636 / 43 | 1155 / 29 | 40 / 6 | 30 / 2 | 29 / 2 | 29 / 2 (= round 7) |
+
+(page cells / band digests changed.) It is not digest noise; every change is a
+real one:
+
+- **Round 1 breaks the text with no bands at all**, so round 2 re-breaks
+  every paragraph beside a float -- thousands of boxes change page.
+- **Then the floats' feedback runs down each chapter**: a paragraph re-broken
+  against its float's new band takes a line more or fewer, which moves the
+  next float, whose paragraph is re-broken next round. A chapter starts on a
+  page of its own (`h1 { break-before: page }`), so chapters do not disturb
+  each other's layout, only each other's page numbers.
+- **And some never settle.** At 24 chapters one paragraph's float band
+  alternates between block offsets 3945 and 2630: five lines against the
+  first, four against the second, and the float lands at the other offset.
+  A genuine period-2 cycle, which `nome.settle` detects when round 8 repeats
+  round 6. At 48 chapters a cycle moves a page break (29 boxes change page
+  every round) and is detected at round 9 -- **past the default rounds limit
+  of 8, so the 48-chapter book is REFUSED** without `NOME_LIMIT_ROUNDS`.
+
+**Why the count cannot be made size-independent here.** The loop stops when
+the WHOLE state repeats, so the count is the slowest chapter's (its
+transient plus its cycle), and more chapters is more chances of a slow one.
+Settling each chapter on its own would stop a cycling chapter at its OWN
+repeat -- and `Project` renders the LAST round's arenas, so the phase it
+stops in is the output: a different document wherever a chapter cycles, which
+both the 24- and 48-chapter books do. For a document whose chapters all
+settle the answer would be the same, but that needs a per-chapter text pass
+and `rd-break`, which is the item below. (A finding on the side: for a
+cycling loop the pages come from the last round while `se-winner`'s state --
+the smallest in the cycle, which `rd-absolute` and `Projection.state` read --
+may be the other one. D825 assumed nothing cycles; float bands do.)
+
+**What would make it linear, keeping the bytes:** an incremental text pass.
+Past round 2 at most a few dozen paragraphs' bands change, while every round
+re-shapes, re-measures (the intrinsic widths, 40% of the pass and not band
+dependent at all) and re-breaks every paragraph of a 24-chapter book (~1.4k `<p>` alone).
+Re-breaking only the paragraphs whose bands moved, and reusing every other
+paragraph's rows, makes a round cost what changed; it needs the text pass's
+append-only arenas (lines, heights, runs, glyphs, atomics, links) to take one
+paragraph's rows back, which is a change to the text pass's shape across the
+four hosts, not an index.
