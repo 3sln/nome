@@ -253,4 +253,71 @@ public static class Fragmenttest {
         nome.Port.AssertEq(nome.Port.CellsLen(state), 13, "a second state into the same arena is still thirteen cells");
         nome.Port.AssertEq(nome.Port.CellsAt(state, 3), 1, "and says the same thing");
     }
+    internal static int FsNext(int s) {
+        int m = (s * 75) + 74;
+        return m - ((m / 65537) * 65537);
+    }
+    internal static int FsPick(int s, int n) {
+        return s - ((s / n) * n);
+    }
+    [Xunit.Fact]
+    public static void TestTheStateIsEachBoxSFirstFragment() {
+        nome.Port.Cells fr = nome.Port.NewCells();
+        nome.Port.Cells lk = nome.Port.NewCells();
+        nome.Port.Cells pages = nome.Port.NewCells();
+        nome.Port.Cells state = nome.Port.NewCells();
+        int seed = 11;
+        int round = 0;
+        int found = 0;
+        int skipped = 0;
+        while (round < 200) {
+            Fragment.FrReset(fr, lk);
+            nome.Port.CellsDrop(pages, 0);
+            int rows = FsPick(seed, 40);
+            int nb = 1 + FsPick(FsNext(seed), 12);
+            int r = 0;
+            seed = FsNext(FsNext(seed));
+            while (r < rows) {
+                int box = FsPick(seed, nb + 3) - 1;
+                int tok = Fragment.FrComplete();
+                seed = FsNext(seed);
+                if (FsPick(seed, 4) == 0) {
+                    tok = Fragment.FrDeferred();
+                }
+                if (FsPick(seed, 4) == 1) {
+                    tok = FsPick(seed, 3);
+                }
+                seed = FsNext(seed);
+                Fragment.FrPush(fr, box, 640, 320, 0, 0, 0, 256, 256, tok);
+                if (FsPick(seed, 9) != 0) {
+                    nome.Port.CellsPush(pages, FsPick(seed, 7));
+                }
+                seed = FsNext(seed);
+                r += 1;
+            }
+            nome.Port.AssertEq(Fragment.FrBoxState(fr, pages, nb, state), nb, "one cell a box");
+            nome.Port.AssertEq(nome.Port.CellsLen(state), nb, "and no more");
+            int b = 0;
+            while (b < nb) {
+                int f = Fragment.FrFirstOf(fr, b);
+                int want = -1;
+                if (f >= 0) {
+                    if (f < nome.Port.CellsLen(pages)) {
+                        want = nome.Port.CellsAt(pages, f);
+                    }
+                }
+                if (f >= 0) {
+                    found += 1;
+                }
+                if (f >= nome.Port.CellsLen(pages)) {
+                    skipped += 1;
+                }
+                nome.Port.AssertEq(nome.Port.CellsAt(state, b), want, "the page of the box's first fragment");
+                b += 1;
+            }
+            round += 1;
+        }
+        nome.Port.AssertThat(found > 500, "many boxes had a fragment");
+        nome.Port.AssertThat(skipped > 10, "and some a fragment past the page list");
+    }
 }

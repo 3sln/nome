@@ -27,7 +27,7 @@
 ;; (fragment, inline offset, block offset) and a fragment names a span.
 (ns nome.fragment
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set]]
             [nome.lu :refer [lu-none lu-clamp]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
@@ -216,16 +216,35 @@
   (comment "round to round and a caller handing over a fresh one cannot")
   (comment "tell a reset from its absence -- which is how the same mutation")
   (comment "survived `fg-state` until a law called it twice (D654).")
-  (let [^:mut ^I32 b 0]
+  (comment "")
+  (comment "ONE PASS OVER THE ROWS AND NOT ONE A BOX (D1064): asking")
+  (comment "`fr-first-of` for every box scanned every row for each, O(boxes x")
+  (comment "fragments) a round. Rows in index order, the FIRST row of a box")
+  (comment "that is not a deferred float's marker writes its cell and later")
+  (comment "ones do not -- `fr-first-of`'s answer for every box at once, which")
+  (comment "`kin/fragmenttest.kin` holds it to.")
+  (let [^:mut ^I32 b 0
+        ^I32 n (fr-count frags)
+        ^:mut ^I32 r 0]
     (cells-drop state 0)
     (while (< b boxes)
-      (let [^I32 f (fr-first-of frags b)]
-        (if (< f 0)
-          (cells-push state -1)
-          (if (< f (cells-len pages))
-            (cells-push state (cells-at pages f))
-            (cells-push state -1)))
-        (set b (+ b 1))))
+      (do (cells-push state -2)
+          (set b (+ b 1))))
+    (while (< r n)
+      (do (let [^I32 rb (fr-at frags r (ff-box))]
+            (if (>= rb 0)
+              (if (< rb boxes)
+                (if (== (cells-at state rb) -2)
+                  (if (!= (fr-at frags r (ff-break)) (fr-deferred))
+                    (if (< r (cells-len pages))
+                      (cells-set state rb (cells-at pages r))
+                      (cells-set state rb -1)))))))
+          (set r (+ r 1))))
+    (set b 0)
+    (while (< b boxes)
+      (do (if (== (cells-at state b) -2)
+            (cells-set state b -1))
+          (set b (+ b 1))))
     (return boxes)))
 
 (defn ^:pub ^I32 fr-count [^Cells frags]

@@ -3658,7 +3658,8 @@ func blWalkAvail(model *port.Cells, tokens *port.Cells, boxes *port.Cells, box i
 
 func BlTokOpen(tokens *port.Cells, boxes *port.Cells) int32 {
 	// Make the arena long enough to overlay: a cell per box (`from
-	// the beginning`), the page room (none), the marker (none). Answers
+	// the beginning`), the page room (none), the marker (none), the
+	// measure-cap switch (off, `bl-cap-on`). Answers
 	// its length before, which `bl-tok-close` puts back.
 	var had int32 = port.CellsLen(tokens)
 	var nb int32 = boxtree.BxCount(boxes)
@@ -3670,6 +3671,9 @@ func BlTokOpen(tokens *port.Cells, boxes *port.Cells) int32 {
 	}
 	if port.CellsLen(tokens) == (nb + 1) {
 		port.CellsPush(tokens, -1)
+	}
+	if port.CellsLen(tokens) == (nb + 2) {
+		port.CellsPush(tokens, 0)
 	}
 	return had
 }
@@ -4123,6 +4127,150 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	return frag
 }
 
+func BlCutMark() int32 {
+	return -3
+}
+
+func BlCapUpto(limit int32) int32 {
+	// The `upto` that carries a measure cap: -1 for none, -2 - cap.
+	if limit < 0 {
+		return -1
+	}
+	return 0 - (limit + 2)
+}
+
+func BlUptoCap(upto int32) int32 {
+	// The cap an `upto` carries, -1 for none.
+	if upto < -1 {
+		return 0 - (upto + 2)
+	}
+	return -1
+}
+
+func BlCapOn(tokens *port.Cells, boxes *port.Cells) int32 {
+	// Whether measures may be capped in this layout: the cell past the
+	// multicol marker, which only `rd-page-frags` sets.
+	var at int32 = boxtree.BxCount(boxes) + 2
+	if at >= port.CellsLen(tokens) {
+		return 0
+	}
+	return port.CellsAt(tokens, at)
+}
+
+func BlOwnCap(model *port.Cells, lines *port.Cells, box int32, upto int32, room int32, walking int32) int32 {
+	// The cap this walk stops at, or -1: a measure (no room) handed one,
+	// of a box whose height is its content's -- `auto`, no maximum --
+	// and whose walk is of block children, not lines or a column.
+	if room != lu.LuNone() {
+		return -1
+	}
+	if walking == 1 {
+		return -1
+	}
+	if BlLineCount(lines, box) > 0 {
+		return -1
+	}
+	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+		return -1
+	}
+	var hi int32 = bmBlockMaxOf(model, box)
+	if sizing.SzIsAuto(hi) == 0 {
+		if hi != sizing.SzNoMax() {
+			return -1
+		}
+	}
+	return BlUptoCap(upto)
+}
+
+func BlCapBase(tokens *port.Cells, boxes *port.Cells, kidroom int32, owncap int32) int32 {
+	// What this walk's children's caps count down from: the room, or
+	// the walk's own cap, or `lu-none` for no caps at all.
+	if BlCapOn(tokens, boxes) == 0 {
+		return lu.LuNone()
+	}
+	if kidroom != lu.LuNone() {
+		return kidroom
+	}
+	if owncap >= 0 {
+		return owncap
+	}
+	return lu.LuNone()
+}
+
+func BlKidCap(facts *port.Cells, kid int32, base int32, content int32) int32 {
+	// The cap a child's measure gets, or -1: the base less `content`,
+	// which the child's top is never above, and never below nought.
+	if base == lu.LuNone() {
+		return -1
+	}
+	if adjoin.AfAt(facts, kid, adjoin.AfBfc()) == 1 {
+		return -1
+	}
+	if adjoin.AfAt(facts, kid, adjoin.AfClear()) > 0 {
+		return -1
+	}
+	var c int32 = base - content
+	if c < 0 {
+		return 0
+	}
+	return c
+}
+
+func BlIsCut(frags *port.Cells, frag int32) int32 {
+	if fragment.FrAt(frags, frag, fragment.FfBreak()) == BlCutMark() {
+		return 1
+	}
+	return 0
+}
+
+func BlCuts(kidcut int32, escaping int32, lastborder int32, limit int32) int32 {
+	// Whether a capped walk stops after this child: the child's own
+	// measure stopped, or the last border edge is past the cap.
+	if kidcut == 1 {
+		return 1
+	}
+	if escaping == 1 {
+		return 0
+	}
+	if lastborder > limit {
+		return 1
+	}
+	return 0
+}
+
+func BlCutToken(cut int32, token int32) int32 {
+	if cut == 1 {
+		return BlCutMark()
+	}
+	return token
+}
+
+func BlCutSize(cut int32, lastborder int32, size int32) int32 {
+	// A cut walk's size is its last border edge, the lower bound.
+	if cut == 1 {
+		return lastborder
+	}
+	return size
+}
+
+func blCutKeeps(struts *port.Cells, inner int32, brk *port.Cells, kid int32, room int32, content int32, escaping int32, cleared int32, kstart int32, ksize int32, attached int32, kind int32) int32 {
+	// Whether a parent with a room would KEEP this cut measure -- so
+	// the full one must be made: it is not taller (never, by the
+	// argument above), or it is but may not be laid out again and is
+	// the fragment's first child, which is not deferred.
+	if blTaller(struts, inner, room, content, escaping, cleared, kstart, ksize) == 0 {
+		return 1
+	}
+	var left int32 = blRoomLeft(struts, inner, room, content, escaping, cleared, kstart)
+	if blAgainOk(brk, kid, room, left, kind, 0) == 1 {
+		return 0
+	}
+	if attached == 0 {
+		return 1
+	}
+	return 0
+}
+
 func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, kind int32, mode int32, dir int32) int32 {
 	// A FLEX ROW IS ITS OWN ALGORITHM (D946).
 	// AND A GRID IS ITS OWN ALGORITHM TOO (D951).
@@ -4191,6 +4339,10 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	var broke int32 = 0
 	var pending int32 = 0
 	var pageroom int32 = BlPageRoom(tokens, boxes)
+	var owncap int32 = BlOwnCap(model, lines, box, upto, room, walking)
+	var capbase int32 = BlCapBase(tokens, boxes, kidroom, owncap)
+	var cut int32 = 0
+	var kidcut int32 = 0
 	var k int32 = BlResume(tokens, box)
 	strut.StAppend(struts, ostart, ownStart)
 	strut.StAppend(struts, oend, ownEnd)
@@ -4269,7 +4421,8 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 				var illegal int32 = 0
 				var qin int32 = blKidInline(model, kid, innerAvail, BlFlip(facts, box, kid))
 				var qtop int32 = BlNotAbove(blTopOf(struts, inner, content, escaping, 0, BlAfterBreak(BlMargin(BmAt(model, kid, BmMarginBlockStart())), resumed, attached, BlForced(brk, box, prev, kid, kind))), resumed)
-				var kidfrag int32 = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), -1, kind, mode, dir, qin, qtop)
+				var kcap int32 = BlKidCap(facts, kid, capbase, content)
+				var kidfrag int32 = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop)
 				var kstart int32 = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind))
 				var kend int32 = BrAt(results, kidfrag, BrMarginEnd())
 				var kthrough int32 = BrAt(results, kidfrag, BrThrough())
@@ -4334,6 +4487,25 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 							port.CellsDrop(kidbuf, bmark)
 							port.CellsDrop(flts, qmark)
 							qtop = qreal
+							kcap = BlKidCap(facts, kid, capbase, content)
+							kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop)
+							kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind))
+							kend = BrAt(results, kidfrag, BrMarginEnd())
+							kthrough = BrAt(results, kidfrag, BrThrough())
+							ksize = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
+						}
+					}
+				}
+				// A CUT MEASURE A ROOM WOULD KEEP IS MADE IN FULL
+				// (D1064): it is the child's fragment then.
+				if BlIsCut(frags, kidfrag) == 1 {
+					if kidroom != lu.LuNone() {
+						if blCutKeeps(struts, inner, brk, kid, kidroom, content, escaping, cleared, kstart, ksize, attached, kind) == 1 {
+							port.CellsDrop(frags, fmark)
+							port.CellsDrop(results, rmark)
+							port.CellsDrop(links, lmark)
+							port.CellsDrop(kidbuf, bmark)
+							port.CellsDrop(flts, qmark)
 							kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), -1, kind, mode, dir, qin, qtop)
 							kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind))
 							kend = BrAt(results, kidfrag, BrMarginEnd())
@@ -4401,6 +4573,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 						}
 					}
 				}
+				kidcut = BlIsCut(frags, kidfrag)
 				if hasclear == 1 {
 					clrheld = kthrough
 				} else if kthrough == 0 {
@@ -4479,6 +4652,12 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 					k = n
 				}
 				prev = kid
+				if owncap >= 0 {
+					if BlCuts(kidcut, escaping, lastborder, owncap) == 1 {
+						cut = 1
+						k = n
+					}
+				}
 			} else if BmAt(model, kid, BmFloat()) != 0 {
 				var favail int32 = blWalkAvail(model, tokens, boxes, box, isize)
 				var ftop int32 = content
@@ -4569,9 +4748,9 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
 	var endEdge int32 = blWalkPick(blPendEdge(boxes, lines, tokens, box, BlEdgeEnd(model, brk, box, stopped)), 0, walking)
 	var rawSize int32 = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines)
-	var bsize int32 = blContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ/5)
+	var bsize int32 = BlCutSize(cut, lastborder, blContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ/5))
 	var through int32 = adjoin.AjThrough(boxes, kids, facts, box) * (1 - kidclear)
-	var frag int32 = fragment.FrPush(frags, box, isize, bsize, mode, span, attached+floated, fragment.FrNoBaseline(), fragment.FrNoBaseline(), blFinalStop(boxes, lines, box, stopped, pending))
+	var frag int32 = fragment.FrPush(frags, box, isize, bsize, mode, span, attached+floated, fragment.FrNoBaseline(), fragment.FrNoBaseline(), BlCutToken(cut, blFinalStop(boxes, lines, box, stopped, pending)))
 	// AND ITS BASELINES (D968), which a flex line aligns on.
 	BlBaselines(frags, links, model, lines, frag, box, topEdge, blWholePara(parafrom, stopped))
 	var above int32 = strut.StValue(struts, ostart)

@@ -685,12 +685,34 @@ pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::C
     }
     return 0;
 }
-pub(crate) fn rd_token_room(mut tokens: &mut crate::port::Cells, boxes: i32, room: i32) -> i32 {
+pub fn rd_margins_safe(model: &mut crate::port::Cells) -> i32 {
+    // 1 when no box has a negative margin, or a percentage one not yet
+    // resolved, which is when `nome.blocklayout` may cap a measure
+    // (D1064): nothing later in a walk can then move its content up.
+    let n: i32 = bm_count(model);
+    let mut b: i32 = 0;
+    while b < n {
+        let mut e: i32 = 0;
+        while e < 4 {
+            if bl_margin(bm_at(model, b, e)) < 0 {
+                return 0;
+            }
+            if sz_is_auto(crate::port::cells_at(model, (b * bm_stride()) + (bm_edge_pct() + e))) == 0 {
+                return 0;
+            }
+            e += 1;
+        }
+        b += 1;
+    }
+    return 1;
+}
+pub(crate) fn rd_token_room(mut tokens: &mut crate::port::Cells, boxes: i32, room: i32, capped: i32) -> i32 {
     // The token arena with the page's own room one cell past its last
     // box, which `bl-page-room` reads (P3.13 b-lite): a float that fits
     // a page and not the room left goes to the next page, and one
     // taller than a page stays. An empty arena -- the first page's --
-    // is filled out with `fr-complete` first.
+    // is filled out with `fr-complete` first. AND THE MULTICOL MARKER
+    // (none) AND THE MEASURE-CAP SWITCH after it (D1064, `bl-cap-on`).
     if crate::port::cells_len(tokens) > boxes {
         crate::port::cells_drop(tokens, boxes);
     }
@@ -698,6 +720,8 @@ pub(crate) fn rd_token_room(mut tokens: &mut crate::port::Cells, boxes: i32, roo
         crate::port::cells_push(tokens, fr_complete());
     }
     crate::port::cells_push(tokens, room);
+    crate::port::cells_push(tokens, -1);
+    crate::port::cells_push(tokens, capped);
     return 0;
 }
 pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
@@ -730,6 +754,7 @@ pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::
         l += 1;
     }
     let most: i32 = crate::port::limit_of(lk_pages());
+    let capped: i32 = rd_margins_safe(model);
     let mut going: i32 = 1;
     while going == 1 {
         let mark: i32 = fr_count(frags);
@@ -745,7 +770,7 @@ pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::
         // too tall for its page overflows it whole -- floats are
         // not split between pages yet.
         crate::port::cells_drop(flts, 0);
-        rd_token_room(tokens, bx_count(boxes), rd_page_room(sizes, crate::port::cells_len(pagefrags), room));
+        rd_token_room(tokens, bx_count(boxes), rd_page_room(sizes, crate::port::cells_len(pagefrags), room), capped);
         let p: i32 = crate::port::cells_len(pagefrags);
         let frag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rd_page_avail(sizes, p, avail), rd_page_room(sizes, p, room), -1, bk_type_page(), mode, dir);
         crate::port::cells_push(pagefrags, frag);

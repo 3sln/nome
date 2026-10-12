@@ -178,16 +178,42 @@ func FrBoxState(frags *port.Cells, pages *port.Cells, boxes int32, state *port.C
 	// round to round and a caller handing over a fresh one cannot
 	// tell a reset from its absence -- which is how the same mutation
 	// survived `fg-state` until a law called it twice (D654).
+	//
+	// ONE PASS OVER THE ROWS AND NOT ONE A BOX (D1064): asking
+	// `fr-first-of` for every box scanned every row for each, O(boxes x
+	// fragments) a round. Rows in index order, the FIRST row of a box
+	// that is not a deferred float's marker writes its cell and later
+	// ones do not -- `fr-first-of`'s answer for every box at once, which
+	// `kin/fragmenttest.kin` holds it to.
 	var b int32 = 0
+	var n int32 = FrCount(frags)
+	var r int32 = 0
 	port.CellsDrop(state, 0)
 	for b < boxes {
-		var f int32 = FrFirstOf(frags, b)
-		if f < 0 {
-			port.CellsPush(state, -1)
-		} else if f < port.CellsLen(pages) {
-			port.CellsPush(state, port.CellsAt(pages, f))
-		} else {
-			port.CellsPush(state, -1)
+		port.CellsPush(state, -2)
+		b += 1
+	}
+	for r < n {
+		var rb int32 = FrAt(frags, r, FfBox())
+		if rb >= 0 {
+			if rb < boxes {
+				if port.CellsAt(state, rb) == -2 {
+					if FrAt(frags, r, FfBreak()) != FrDeferred() {
+						if r < port.CellsLen(pages) {
+							port.CellsSet(state, rb, port.CellsAt(pages, r))
+						} else {
+							port.CellsSet(state, rb, -1)
+						}
+					}
+				}
+			}
+		}
+		r += 1
+	}
+	b = 0
+	for b < boxes {
+		if port.CellsAt(state, b) == -2 {
+			port.CellsSet(state, b, -1)
 		}
 		b += 1
 	}

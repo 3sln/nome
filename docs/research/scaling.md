@@ -113,18 +113,48 @@ arena is now the text pass's, one cell a box, and each paragraph writes only
 its owners' cells, fresh from the model as it stands then (the inline-block
 metrics between paragraphs change it).
 
+### 6. The measure that stops at the page, and the state in one pass (D1064)
+
+`bl-layout` measures every in-flow child with no room before placing it
+(D684/D690): the measure says how tall the child is, `bl-taller` compares that
+with the room, and a child that does not fit is laid out again against the room
+that is left. On a page the root's child is `body`, so each page measured the
+whole REST of the document before laying out one page of it: O(pages x boxes)
+a projection round, and a trace showed it plainly (BlLayout calls per page
+proportional to what remained).
+
+Past the room the measure has one answer to give -- the child does not fit --
+so a walk with a room hands each child's measure a cap, the room less where
+the child can start at the earliest, and a measure whose height is its
+content's stops once its last border edge is past it, reporting that edge. A
+capped measure hands its children what is left of the cap, so it stops at the
+deepest level that can. With no negative margin nothing later in a walk moves
+the content up, so the cut size is a lower bound and the child is taller
+either way, and a taller child is laid out again against the room -- which
+replaces the measure. The two places a measure that is too tall is KEPT (a
+first child that may not break inside, or with no room left) get the full
+measure. The switch is on only for documents with no negative margin.
+
+The same round's state vector (`fr-box-state`) asked `fr-first-of` -- a scan
+of every fragment row -- for every box: O(boxes x fragments) a round, which
+an instrumented 48-chapter run put at ~180 s. It is one pass over the rows.
+
 ## The curve
 
 `bb bench-doc` totals, seconds (elements: 1197 / 2380 / 4740):
 
-| After | 3 ch | 6 ch | 12 ch | exponent 6->12 | paint order, 12 ch (CPU) |
-|---|---|---|---|---|---|
-| D1056 (before) | 4.5-6.4 | 21.8 | 127 | 2.5 | 53 s |
-| D1057 paint order | 3.5 | 13.9 | 79.4 | 2.5 | ~0 |
-| D1058 display-list pages | 3.2 | 11.4 | 46.6 | 2.0 | ~0 |
-| D1059 paragraph bands | 3.0 | 8.9 | 27.7 | 1.6 | ~0 |
-| D1060 paint inputs once | 2.3 | 4.7 | 9.8 | 1.1 | ~0 |
-| D1061 atomic widths | 2.1 | 4.7 | 9.2 | 1.0 | ~0 |
+| After | 3 ch | 6 ch | 12 ch | 24 ch | 48 ch | exponent 6->12 | paint order, 12 ch (CPU) |
+|---|---|---|---|---|---|---|---|
+| D1056 (before) | 4.5-6.4 | 21.8 | 127 | | | 2.5 | 53 s |
+| D1057 paint order | 3.5 | 13.9 | 79.4 | | | 2.5 | ~0 |
+| D1058 display-list pages | 3.2 | 11.4 | 46.6 | | | 2.0 | ~0 |
+| D1059 paragraph bands | 3.0 | 8.9 | 27.7 | | | 1.6 | ~0 |
+| D1060 paint inputs once | 2.3 | 4.7 | 9.8 | | | 1.1 | ~0 |
+| D1061 atomic widths | 2.1 | 4.7 | 9.2 | 34.5 | | 1.0 | ~0 |
+| D1064 capped measure, one-pass state (before: 2.1 / 5.2 / 9.1 / 34.7) | 1.75 | 4.0 | 8.2 | 24.9 | 54.8* | 1.0 | ~0 |
+
+\* 9 projection rounds, past the default limit of 8 (`NOME_LIMIT_ROUNDS=40`);
+the book was refused before D1064 too.
 
 (The machine was shared with another session's gates from D1059 on -- load
 average 8-20 -- so the later rows carry more noise than the early ones.)

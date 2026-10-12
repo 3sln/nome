@@ -2573,9 +2573,10 @@ fn test_the_token_overlay_is_undone() {
     let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
     push_multicol(boxes, facts, model, kids, 2, 2560, 0);
     crate::port::assert_eq(bl_tok_open(tokens, boxes), 0, "it was empty");
-    crate::port::assert_eq(crate::port::cells_len(tokens), 5, "three boxes, the room and the marker");
+    crate::port::assert_eq(crate::port::cells_len(tokens), 6, "three boxes, the room, the marker and the cap switch");
     crate::port::assert_eq(crate::port::cells_at(tokens, 3), lu_none(), "no page room");
-    crate::port::assert_eq(crate::port::cells_at(tokens, 4), -1, "and no box walked as a column");
+    crate::port::assert_eq(crate::port::cells_at(tokens, 4), -1, "no box walked as a column");
+    crate::port::assert_eq(crate::port::cells_at(tokens, 5), 0, "and no measure capped (D1064)");
     let mark: i32 = crate::port::cells_len(tokens);
     bl_tok_set(tokens, 1, 7);
     bl_tok_set(tokens, 1, 9);

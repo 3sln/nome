@@ -725,12 +725,35 @@ func RdTokens(frags *port.Cells, tokens *port.Cells, mark int32, boxes int32) in
 	return 0
 }
 
-func rdTokenRoom(tokens *port.Cells, boxes int32, room int32) int32 {
+func RdMarginsSafe(model *port.Cells) int32 {
+	// 1 when no box has a negative margin, or a percentage one not yet
+	// resolved, which is when `nome.blocklayout` may cap a measure
+	// (D1064): nothing later in a walk can then move its content up.
+	var n int32 = blocklayout.BmCount(model)
+	var b int32 = 0
+	for b < n {
+		var e int32 = 0
+		for e < 4 {
+			if blocklayout.BlMargin(blocklayout.BmAt(model, b, e)) < 0 {
+				return 0
+			}
+			if sizing.SzIsAuto(port.CellsAt(model, (b*blocklayout.BmStride())+(blocklayout.BmEdgePct()+e))) == 0 {
+				return 0
+			}
+			e += 1
+		}
+		b += 1
+	}
+	return 1
+}
+
+func rdTokenRoom(tokens *port.Cells, boxes int32, room int32, capped int32) int32 {
 	// The token arena with the page's own room one cell past its last
 	// box, which `bl-page-room` reads (P3.13 b-lite): a float that fits
 	// a page and not the room left goes to the next page, and one
 	// taller than a page stays. An empty arena -- the first page's --
-	// is filled out with `fr-complete` first.
+	// is filled out with `fr-complete` first. AND THE MULTICOL MARKER
+	// (none) AND THE MEASURE-CAP SWITCH after it (D1064, `bl-cap-on`).
 	if port.CellsLen(tokens) > boxes {
 		port.CellsDrop(tokens, boxes)
 	}
@@ -738,6 +761,8 @@ func rdTokenRoom(tokens *port.Cells, boxes int32, room int32) int32 {
 		port.CellsPush(tokens, fragment.FrComplete())
 	}
 	port.CellsPush(tokens, room)
+	port.CellsPush(tokens, -1)
+	port.CellsPush(tokens, capped)
 	return 0
 }
 
@@ -771,6 +796,7 @@ func RdPageFrags(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 		l += 1
 	}
 	var most int32 = port.LimitOf(limits.LkPages())
+	var capped int32 = RdMarginsSafe(model)
 	var going int32 = 1
 	for going == 1 {
 		var mark int32 = fragment.FrCount(frags)
@@ -786,7 +812,7 @@ func RdPageFrags(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 		// too tall for its page overflows it whole -- floats are
 		// not split between pages yet.
 		port.CellsDrop(flts, 0)
-		rdTokenRoom(tokens, boxtree.BxCount(boxes), RdPageRoom(sizes, port.CellsLen(pagefrags), room))
+		rdTokenRoom(tokens, boxtree.BxCount(boxes), RdPageRoom(sizes, port.CellsLen(pagefrags), room), capped)
 		var p int32 = port.CellsLen(pagefrags)
 		var frag int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), RdPageRoom(sizes, p, room), -1, breaks.BkTypePage(), mode, dir)
 		port.CellsPush(pagefrags, frag)

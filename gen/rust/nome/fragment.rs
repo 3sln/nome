@@ -150,16 +150,42 @@ pub fn fr_box_state(frags: &mut crate::port::Cells, pages: &mut crate::port::Cel
     // round to round and a caller handing over a fresh one cannot
     // tell a reset from its absence -- which is how the same mutation
     // survived `fg-state` until a law called it twice (D654).
+    // 
+    // ONE PASS OVER THE ROWS AND NOT ONE A BOX (D1064): asking
+    // `fr-first-of` for every box scanned every row for each, O(boxes x
+    // fragments) a round. Rows in index order, the FIRST row of a box
+    // that is not a deferred float's marker writes its cell and later
+    // ones do not -- `fr-first-of`'s answer for every box at once, which
+    // `kin/fragmenttest.kin` holds it to.
     let mut b: i32 = 0;
+    let n: i32 = fr_count(frags);
+    let mut r: i32 = 0;
     crate::port::cells_drop(state, 0);
     while b < boxes {
-        let f: i32 = fr_first_of(frags, b);
-        if f < 0 {
-            crate::port::cells_push(state, -1);
-        } else if f < crate::port::cells_len(pages) {
-            crate::port::cells_push(state, crate::port::cells_at(pages, f));
-        } else {
-            crate::port::cells_push(state, -1);
+        crate::port::cells_push(state, -2);
+        b += 1;
+    }
+    while r < n {
+        let rb: i32 = fr_at(frags, r, ff_box());
+        if rb >= 0 {
+            if rb < boxes {
+                if crate::port::cells_at(state, rb) == -2 {
+                    if fr_at(frags, r, ff_break()) != fr_deferred() {
+                        if r < crate::port::cells_len(pages) {
+                            crate::port::cells_set(state, rb, crate::port::cells_at(pages, r));
+                        } else {
+                            crate::port::cells_set(state, rb, -1);
+                        }
+                    }
+                }
+            }
+        }
+        r += 1;
+    }
+    b = 0;
+    while b < boxes {
+        if crate::port::cells_at(state, b) == -2 {
+            crate::port::cells_set(state, b, -1);
         }
         b += 1;
     }

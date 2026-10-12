@@ -3442,7 +3442,8 @@ pub(crate) fn bl_walk_avail(model: &mut crate::port::Cells, tokens: &mut crate::
 }
 pub fn bl_tok_open(mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells) -> i32 {
     // Make the arena long enough to overlay: a cell per box (`from
-    // the beginning`), the page room (none), the marker (none). Answers
+    // the beginning`), the page room (none), the marker (none), the
+    // measure-cap switch (off, `bl-cap-on`). Answers
     // its length before, which `bl-tok-close` puts back.
     let had: i32 = crate::port::cells_len(tokens);
     let nb: i32 = bx_count(boxes);
@@ -3454,6 +3455,9 @@ pub fn bl_tok_open(mut tokens: &mut crate::port::Cells, boxes: &mut crate::port:
     }
     if crate::port::cells_len(tokens) == (nb + 1) {
         crate::port::cells_push(tokens, -1);
+    }
+    if crate::port::cells_len(tokens) == (nb + 2) {
+        crate::port::cells_push(tokens, 0);
     }
     return had;
 }
@@ -3898,6 +3902,138 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
     return frag;
 }
+pub fn bl_cut_mark() -> i32 {
+    return -3;
+}
+pub fn bl_cap_upto(limit: i32) -> i32 {
+    // The `upto` that carries a measure cap: -1 for none, -2 - cap.
+    if limit < 0 {
+        return -1;
+    }
+    return 0 - (limit + 2);
+}
+pub fn bl_upto_cap(upto: i32) -> i32 {
+    // The cap an `upto` carries, -1 for none.
+    if upto < -1 {
+        return 0 - (upto + 2);
+    }
+    return -1;
+}
+pub fn bl_cap_on(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells) -> i32 {
+    // Whether measures may be capped in this layout: the cell past the
+    // multicol marker, which only `rd-page-frags` sets.
+    let at: i32 = bx_count(boxes) + 2;
+    if at >= crate::port::cells_len(tokens) {
+        return 0;
+    }
+    return crate::port::cells_at(tokens, at);
+}
+pub fn bl_own_cap(model: &mut crate::port::Cells, lines: &mut crate::port::Cells, r#box: i32, upto: i32, room: i32, walking: i32) -> i32 {
+    // The cap this walk stops at, or -1: a measure (no room) handed one,
+    // of a box whose height is its content's -- `auto`, no maximum --
+    // and whose walk is of block children, not lines or a column.
+    if room != lu_none() {
+        return -1;
+    }
+    if walking == 1 {
+        return -1;
+    }
+    if bl_line_count(lines, r#box) > 0 {
+        return -1;
+    }
+    if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
+        return -1;
+    }
+    let hi: i32 = bm_block_max_of(model, r#box);
+    if sz_is_auto(hi) == 0 {
+        if hi != sz_no_max() {
+            return -1;
+        }
+    }
+    return bl_upto_cap(upto);
+}
+pub fn bl_cap_base(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kidroom: i32, owncap: i32) -> i32 {
+    // What this walk's children's caps count down from: the room, or
+    // the walk's own cap, or `lu-none` for no caps at all.
+    if bl_cap_on(tokens, boxes) == 0 {
+        return lu_none();
+    }
+    if kidroom != lu_none() {
+        return kidroom;
+    }
+    if owncap >= 0 {
+        return owncap;
+    }
+    return lu_none();
+}
+pub fn bl_kid_cap(facts: &mut crate::port::Cells, kid: i32, base: i32, content: i32) -> i32 {
+    // The cap a child's measure gets, or -1: the base less `content`,
+    // which the child's top is never above, and never below nought.
+    if base == lu_none() {
+        return -1;
+    }
+    if af_at(facts, kid, af_bfc()) == 1 {
+        return -1;
+    }
+    if af_at(facts, kid, af_clear()) > 0 {
+        return -1;
+    }
+    let c: i32 = base - content;
+    if c < 0 {
+        return 0;
+    }
+    return c;
+}
+pub fn bl_is_cut(frags: &mut crate::port::Cells, frag: i32) -> i32 {
+    if fr_at(frags, frag, ff_break()) == bl_cut_mark() {
+        return 1;
+    }
+    return 0;
+}
+pub fn bl_cuts(kidcut: i32, escaping: i32, lastborder: i32, limit: i32) -> i32 {
+    // Whether a capped walk stops after this child: the child's own
+    // measure stopped, or the last border edge is past the cap.
+    if kidcut == 1 {
+        return 1;
+    }
+    if escaping == 1 {
+        return 0;
+    }
+    if lastborder > limit {
+        return 1;
+    }
+    return 0;
+}
+pub fn bl_cut_token(cut: i32, token: i32) -> i32 {
+    if cut == 1 {
+        return bl_cut_mark();
+    }
+    return token;
+}
+pub fn bl_cut_size(cut: i32, lastborder: i32, size: i32) -> i32 {
+    // A cut walk's size is its last border edge, the lower bound.
+    if cut == 1 {
+        return lastborder;
+    }
+    return size;
+}
+pub(crate) fn bl_cut_keeps(struts: &mut crate::port::Cells, inner: i32, brk: &mut crate::port::Cells, kid: i32, room: i32, content: i32, escaping: i32, cleared: i32, kstart: i32, ksize: i32, attached: i32, kind: i32) -> i32 {
+    // Whether a parent with a room would KEEP this cut measure -- so
+    // the full one must be made: it is not taller (never, by the
+    // argument above), or it is but may not be laid out again and is
+    // the fragment's first child, which is not deferred.
+    if bl_taller(struts, inner, room, content, escaping, cleared, kstart, ksize) == 0 {
+        return 1;
+    }
+    let left: i32 = bl_room_left(struts, inner, room, content, escaping, cleared, kstart);
+    if bl_again_ok(brk, kid, room, left, kind, 0) == 1 {
+        return 0;
+    }
+    if attached == 0 {
+        return 1;
+    }
+    return 0;
+}
 pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, upto: i32, kind: i32, mode: i32, dir: i32) -> i32 {
     // A FLEX ROW IS ITS OWN ALGORITHM (D946).
     // AND A GRID IS ITS OWN ALGORITHM TOO (D951).
@@ -3966,6 +4102,10 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     let mut broke: i32 = 0;
     let mut pending: i32 = 0;
     let pageroom: i32 = bl_page_room(tokens, boxes);
+    let owncap: i32 = bl_own_cap(model, lines, r#box, upto, room, walking);
+    let capbase: i32 = bl_cap_base(tokens, boxes, kidroom, owncap);
+    let mut cut: i32 = 0;
+    let mut kidcut: i32 = 0;
     let mut k: i32 = bl_resume(tokens, r#box);
     st_append(struts, ostart, own_start);
     st_append(struts, oend, own_end);
@@ -4044,7 +4184,8 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                 let mut illegal: i32 = 0;
                 let qin: i32 = bl_kid_inline(model, kid, inner_avail, bl_flip(facts, r#box, kid));
                 let mut qtop: i32 = bl_not_above(bl_top_of(struts, inner, content, escaping, 0, bl_after_break(bl_margin(bm_at(model, kid, bm_margin_block_start())), resumed, attached, bl_forced(brk, r#box, prev, kid, kind))), resumed);
-                let mut kidfrag: i32 = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, lu_none(), -1, kind, mode, dir, qin, qtop);
+                let mut kcap: i32 = bl_kid_cap(facts, kid, capbase, content);
+                let mut kidfrag: i32 = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, lu_none(), bl_cap_upto(kcap), kind, mode, dir, qin, qtop);
                 let mut kstart: i32 = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, bl_forced(brk, r#box, prev, kid, kind));
                 let mut kend: i32 = br_at(results, kidfrag, br_margin_end());
                 let mut kthrough: i32 = br_at(results, kidfrag, br_through());
@@ -4109,6 +4250,25 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                             crate::port::cells_drop(kidbuf, bmark);
                             crate::port::cells_drop(flts, qmark);
                             qtop = qreal;
+                            kcap = bl_kid_cap(facts, kid, capbase, content);
+                            kidfrag = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, lu_none(), bl_cap_upto(kcap), kind, mode, dir, qin, qtop);
+                            kstart = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, bl_forced(brk, r#box, prev, kid, kind));
+                            kend = br_at(results, kidfrag, br_margin_end());
+                            kthrough = br_at(results, kidfrag, br_through());
+                            ksize = fr_at(frags, kidfrag, ff_block_size());
+                        }
+                    }
+                }
+                // A CUT MEASURE A ROOM WOULD KEEP IS MADE IN FULL
+                // (D1064): it is the child's fragment then.
+                if bl_is_cut(frags, kidfrag) == 1 {
+                    if kidroom != lu_none() {
+                        if bl_cut_keeps(struts, inner, brk, kid, kidroom, content, escaping, cleared, kstart, ksize, attached, kind) == 1 {
+                            crate::port::cells_drop(frags, fmark);
+                            crate::port::cells_drop(results, rmark);
+                            crate::port::cells_drop(links, lmark);
+                            crate::port::cells_drop(kidbuf, bmark);
+                            crate::port::cells_drop(flts, qmark);
                             kidfrag = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, lu_none(), -1, kind, mode, dir, qin, qtop);
                             kstart = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, bl_forced(brk, r#box, prev, kid, kind));
                             kend = br_at(results, kidfrag, br_margin_end());
@@ -4176,6 +4336,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                         }
                     }
                 }
+                kidcut = bl_is_cut(frags, kidfrag);
                 if hasclear == 1 {
                     clrheld = kthrough;
                 } else if kthrough == 0 {
@@ -4254,6 +4415,12 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                     k = n;
                 }
                 prev = kid;
+                if owncap >= 0 {
+                    if bl_cuts(kidcut, escaping, lastborder, owncap) == 1 {
+                        cut = 1;
+                        k = n;
+                    }
+                }
             } else if bm_at(model, kid, bm_float()) != 0 {
                 let favail: i32 = bl_walk_avail(model, tokens, boxes, r#box, isize);
                 let mut ftop: i32 = content;
@@ -4344,9 +4511,9 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     let span: i32 = bl_flush(links, kidbuf, kmark, frags, facts, r#box, isize);
     let end_edge: i32 = bl_walk_pick(bl_pend_edge(boxes, lines, tokens, r#box, bl_edge_end(model, brk, r#box, stopped)), 0, walking);
     let raw_size: i32 = bl_para_size(boxes, kids, facts, model, lines, heights, r#box, content, lastborder, lastbottom, top_edge, end_edge, escaping, parafrom, paralines);
-    let bsize: i32 = bl_contain(facts, model, flts, r#box, raw_size, top_edge, end_edge, emark_q / 5);
+    let bsize: i32 = bl_cut_size(cut, lastborder, bl_contain(facts, model, flts, r#box, raw_size, top_edge, end_edge, emark_q / 5));
     let through: i32 = aj_through(boxes, kids, facts, r#box) * (1 - kidclear);
-    let frag: i32 = fr_push(frags, r#box, isize, bsize, mode, span, attached + floated, fr_no_baseline(), fr_no_baseline(), bl_final_stop(boxes, lines, r#box, stopped, pending));
+    let frag: i32 = fr_push(frags, r#box, isize, bsize, mode, span, attached + floated, fr_no_baseline(), fr_no_baseline(), bl_cut_token(cut, bl_final_stop(boxes, lines, r#box, stopped, pending)));
     // AND ITS BASELINES (D968), which a flex line aligns on.
     bl_baselines(frags, links, model, lines, frag, r#box, top_edge, bl_whole_para(parafrom, stopped));
     let above: i32 = st_value(struts, ostart);

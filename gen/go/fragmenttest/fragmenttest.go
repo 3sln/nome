@@ -260,3 +260,72 @@ func TestTheStateArenaIsReused(t *testing.T) {
 	port.AssertEq(t, port.CellsLen(state), 13, "a second state into the same arena is still thirteen cells")
 	port.AssertEq(t, port.CellsAt(state, 3), 1, "and says the same thing")
 }
+
+func fsNext(s int32) int32 {
+	var m int32 = (s * 75) + 74
+	return m - ((m / 65537) * 65537)
+}
+
+func fsPick(s int32, n int32) int32 {
+	return s - ((s / n) * n)
+}
+
+func TestTheStateIsEachBoxSFirstFragment(t *testing.T) {
+	var fr *port.Cells = port.NewCells()
+	var lk *port.Cells = port.NewCells()
+	var pages *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var seed int32 = 11
+	var round int32 = 0
+	var found int32 = 0
+	var skipped int32 = 0
+	for round < 200 {
+		fragment.FrReset(fr, lk)
+		port.CellsDrop(pages, 0)
+		var rows int32 = fsPick(seed, 40)
+		var nb int32 = 1 + fsPick(fsNext(seed), 12)
+		var r int32 = 0
+		seed = fsNext(fsNext(seed))
+		for r < rows {
+			var box int32 = fsPick(seed, nb+3) - 1
+			var tok int32 = fragment.FrComplete()
+			seed = fsNext(seed)
+			if fsPick(seed, 4) == 0 {
+				tok = fragment.FrDeferred()
+			}
+			if fsPick(seed, 4) == 1 {
+				tok = fsPick(seed, 3)
+			}
+			seed = fsNext(seed)
+			fragment.FrPush(fr, box, 640, 320, 0, 0, 0, 256, 256, tok)
+			if fsPick(seed, 9) != 0 {
+				port.CellsPush(pages, fsPick(seed, 7))
+			}
+			seed = fsNext(seed)
+			r += 1
+		}
+		port.AssertEq(t, fragment.FrBoxState(fr, pages, nb, state), nb, "one cell a box")
+		port.AssertEq(t, port.CellsLen(state), nb, "and no more")
+		var b int32 = 0
+		for b < nb {
+			var f int32 = fragment.FrFirstOf(fr, b)
+			var want int32 = -1
+			if f >= 0 {
+				if f < port.CellsLen(pages) {
+					want = port.CellsAt(pages, f)
+				}
+			}
+			if f >= 0 {
+				found += 1
+			}
+			if f >= port.CellsLen(pages) {
+				skipped += 1
+			}
+			port.AssertEq(t, port.CellsAt(state, b), want, "the page of the box's first fragment")
+			b += 1
+		}
+		round += 1
+	}
+	port.AssertThat(t, found > 500, "many boxes had a fragment")
+	port.AssertThat(t, skipped > 10, "and some a fragment past the page list")
+}

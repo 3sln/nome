@@ -3954,7 +3954,8 @@
 
 (defn ^:pub ^I32 bl-tok-open [^:mut ^Cells tokens ^Cells boxes]
   (comment "Make the arena long enough to overlay: a cell per box (`from")
-  (comment "the beginning`), the page room (none), the marker (none). Answers")
+  (comment "the beginning`), the page room (none), the marker (none), the")
+  (comment "measure-cap switch (off, `bl-cap-on`). Answers")
   (comment "its length before, which `bl-tok-close` puts back.")
   (let [^I32 had (cells-len tokens)
         ^I32 nb (bx-count boxes)]
@@ -3964,6 +3965,8 @@
       (cells-push tokens (lu-none)))
     (if (== (cells-len tokens) (+ nb 1))
       (cells-push tokens -1))
+    (if (== (cells-len tokens) (+ nb 2))
+      (cells-push tokens 0))
     (return had)))
 
 (defn ^:pub ^I32 bl-tok-set [^:mut ^Cells tokens ^I32 at ^I32 v]
@@ -4372,6 +4375,156 @@
                 (bl-margin (bm-at model box (bm-margin-block-end))) 0)
         (return frag)))))
 
+;; ------------------------------------------- a measure that stops (D1064)
+;;
+;; THE MEASURE PASS LAID OUT EVERYTHING THAT WAS LEFT. A child is measured with
+;; no room before it is placed (`bl-layout`'s first pass), and `bl-taller`
+;; then compares its top plus that height with the room. On a page that is the
+;; root's child -- `body` -- measured from the resume point to the END OF THE
+;; DOCUMENT, once a page: O(pages x boxes) a projection round (D1061).
+;;
+;; ONLY ONE ANSWER OF THAT MEASURE IS NEEDED PAST THE ROOM: that it does not
+;; fit. So a parent laying out against a room hands the measure a CAP -- the
+;; room less where the child can start at the earliest, `content` -- and the
+;; child's walk STOPS ONCE ITS LAST BORDER EDGE IS PAST IT (`bl-cuts`), with
+;; a fragment whose token is `bl-cut-mark` and whose size is that border edge.
+;; A capped walk hands its own children what is left of its cap, so the
+;; measure stops at the deepest level that can.
+;;
+;; WHY THE CUT FRAGMENT'S SIZE IS A LOWER BOUND, which is the whole argument:
+;; with no negative margin anywhere, nothing later in a walk moves `content`
+;; up -- a collapsed margin is the larger of non-negative ones, clearance and
+;; a float only push down -- and an auto block size with no `max-height`
+;; ends at or below the last border edge (10.6.3's cases two and three,
+;; `min-height` only raising it). So the full measure is at least as tall,
+;; `bl-taller` says yes for both, and a child that is taller is laid out AGAIN
+;; against the room left -- which replaces the measure whichever it was. The
+;; two places a measure that is taller is KEPT are a first child that may not
+;; break inside (`break-inside: avoid`, or no room left), and there the full
+;; measure is made (`bl-cut-keeps`). A child that is deferred is dropped.
+;;
+;; THE SWITCH IS THE DOCUMENT'S: `rd-page-frags` turns it on (`bl-cap-on`, the
+;; token arena's cell past the multicol marker) only when no box has a
+;; negative or unresolved-percentage margin (`rd-margins-safe`), because a
+;; negative margin can pull a later child's bottom up. Off, nothing is capped.
+;; NOT CAPPED EITHER: a child that establishes a formatting context (its
+;; narrowing reads the measure's width), one with `clear` (clearance reads the
+;; floats its measure placed), and a walk with a definite or maximum block
+;; size, lines, or a multicol column -- those ignore a cap and hand none on.
+;; A cap travels in `upto` (`bl-cap-upto`), which a measure pass has unused.
+
+(defn ^:pub ^I32 bl-cut-mark [] (return -3))
+
+(defn ^:pub ^I32 bl-cap-upto [^I32 limit]
+  (comment "The `upto` that carries a measure cap: -1 for none, -2 - cap.")
+  (if (< limit 0)
+    (return -1))
+  (return (- 0 (+ limit 2))))
+
+(defn ^:pub ^I32 bl-upto-cap [^I32 upto]
+  (comment "The cap an `upto` carries, -1 for none.")
+  (if (< upto -1)
+    (return (- 0 (+ upto 2))))
+  (return -1))
+
+(defn ^:pub ^I32 bl-cap-on [^Cells tokens ^Cells boxes]
+  (comment "Whether measures may be capped in this layout: the cell past the")
+  (comment "multicol marker, which only `rd-page-frags` sets.")
+  (let [^I32 at (+ (bx-count boxes) 2)]
+    (if (>= at (cells-len tokens))
+      (return 0))
+    (return (cells-at tokens at))))
+
+(defn ^:pub ^I32 bl-own-cap [^Cells model ^Cells lines ^I32 box ^I32 upto
+                             ^I32 room ^I32 walking]
+  (comment "The cap this walk stops at, or -1: a measure (no room) handed one,")
+  (comment "of a box whose height is its content's -- `auto`, no maximum --")
+  (comment "and whose walk is of block children, not lines or a column.")
+  (if (!= room (lu-none))
+    (return -1))
+  (if (== walking 1)
+    (return -1))
+  (if (> (bl-line-count lines box) 0)
+    (return -1))
+  (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
+    (return -1))
+  (let [^I32 hi (bm-block-max-of model box)]
+    (if (== (sz-is-auto hi) 0)
+      (if (!= hi (sz-no-max))
+        (return -1))))
+  (return (bl-upto-cap upto)))
+
+(defn ^:pub ^I32 bl-cap-base [^Cells tokens ^Cells boxes ^I32 kidroom
+                              ^I32 owncap]
+  (comment "What this walk's children's caps count down from: the room, or")
+  (comment "the walk's own cap, or `lu-none` for no caps at all.")
+  (if (== (bl-cap-on tokens boxes) 0)
+    (return (lu-none)))
+  (if (!= kidroom (lu-none))
+    (return kidroom))
+  (if (>= owncap 0)
+    (return owncap))
+  (return (lu-none)))
+
+(defn ^:pub ^I32 bl-kid-cap [^Cells facts ^I32 kid ^I32 base ^I32 content]
+  (comment "The cap a child's measure gets, or -1: the base less `content`,")
+  (comment "which the child's top is never above, and never below nought.")
+  (if (== base (lu-none))
+    (return -1))
+  (if (== (af-at facts kid (af-bfc)) 1)
+    (return -1))
+  (if (> (af-at facts kid (af-clear)) 0)
+    (return -1))
+  (let [^I32 c (- base content)]
+    (if (< c 0)
+      (return 0))
+    (return c)))
+
+(defn ^:pub ^I32 bl-is-cut [^Cells frags ^I32 frag]
+  (if (== (fr-at frags frag (ff-break)) (bl-cut-mark))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 bl-cuts [^I32 kidcut ^I32 escaping ^I32 lastborder ^I32 limit]
+  (comment "Whether a capped walk stops after this child: the child's own")
+  (comment "measure stopped, or the last border edge is past the cap.")
+  (if (== kidcut 1)
+    (return 1))
+  (if (== escaping 1)
+    (return 0))
+  (if (> lastborder limit)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 bl-cut-token [^I32 cut ^I32 token]
+  (if (== cut 1)
+    (return (bl-cut-mark)))
+  (return token))
+
+(defn ^:pub ^I32 bl-cut-size [^I32 cut ^I32 lastborder ^I32 size]
+  (comment "A cut walk's size is its last border edge, the lower bound.")
+  (if (== cut 1)
+    (return lastborder))
+  (return size))
+
+(defn ^I32 bl-cut-keeps [^Cells struts ^I32 inner ^Cells brk ^I32 kid
+                         ^I32 room ^I32 content ^I32 escaping ^I32 cleared
+                         ^I32 kstart ^I32 ksize ^I32 attached ^I32 kind]
+  (comment "Whether a parent with a room would KEEP this cut measure -- so")
+  (comment "the full one must be made: it is not taller (never, by the")
+  (comment "argument above), or it is but may not be laid out again and is")
+  (comment "the fragment's first child, which is not deferred.")
+  (if (== (bl-taller struts inner room content escaping cleared kstart ksize)
+          0)
+    (return 1))
+  (let [^I32 left (bl-room-left struts inner room content escaping cleared
+                                kstart)]
+    (if (== (bl-again-ok brk kid room left kind 0) 1)
+      (return 0)))
+  (if (== attached 0)
+    (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 bl-layout [^:mut ^Cells frags ^:mut ^Cells links
                             ^:mut ^Cells results ^:mut ^Cells struts
                             ^:mut ^Cells kidbuf
@@ -4500,6 +4653,11 @@
         ;; later float of the context goes too, by the arena's hold.)
         ^:mut ^I32 pending 0
         ^I32 pageroom (bl-page-room tokens boxes)
+        ;; THE MEASURE CAP (D1064): this walk's own, and its children's base.
+        ^I32 owncap (bl-own-cap model lines box upto room walking)
+        ^I32 capbase (bl-cap-base tokens boxes kidroom owncap)
+        ^:mut ^I32 cut 0
+        ^:mut ^I32 kidcut 0
         ^:mut ^I32 k (bl-resume tokens box)]
     ;; A BOX THAT COLLAPSES THROUGH HAS ONE MARGIN AND NO SIZE. 8.3.1: its
     ;; own two margins and every descendant's are adjoining, so they are one
@@ -4657,11 +4815,13 @@
                                                        (bl-forced brk box prev
                                                                   kid kind)))
                                           resumed)
+                        ^:mut ^I32 kcap (bl-kid-cap facts kid capbase content)
                         ^:mut ^I32 kidfrag (bl-kid frags links results
                                                 struts kidbuf boxes kids facts
                                                 cands model flts brk lines
                                                 tokens intr heights kid
-                                                inner-avail (lu-none) -1 kind
+                                                inner-avail (lu-none)
+                                                (bl-cap-upto kcap) kind
                                                 mode dir qin qtop)]
                     (let [^:mut ^I32 kstart (bl-after-break
                                          (br-at results kidfrag
@@ -4881,13 +5041,15 @@
                                   (cells-drop kidbuf bmark)
                                   (cells-drop flts qmark)
                                   (set qtop qreal)
+                                  (set kcap (bl-kid-cap facts kid capbase
+                                                        content))
                                   (set kidfrag
                                        (bl-kid frags links results struts
                                                kidbuf boxes kids facts cands
                                                model flts brk lines tokens
                                                intr heights kid inner-avail
-                                               (lu-none) -1 kind mode dir qin
-                                               qtop))
+                                               (lu-none) (bl-cap-upto kcap)
+                                               kind mode dir qin qtop))
                                   (set kstart (bl-after-break
                                                 (br-at results kidfrag
                                                        (br-margin-start))
@@ -4900,6 +5062,38 @@
                                                        (br-through)))
                                   (set ksize (fr-at frags kidfrag
                                                     (ff-block-size))))))))
+                      (comment "A CUT MEASURE A ROOM WOULD KEEP IS MADE IN FULL")
+                      (comment "(D1064): it is the child's fragment then.")
+                      (if (== (bl-is-cut frags kidfrag) 1)
+                        (if (!= kidroom (lu-none))
+                          (if (== (bl-cut-keeps struts inner brk kid kidroom
+                                                content escaping cleared kstart
+                                                ksize attached kind)
+                                  1)
+                            (do (cells-drop frags fmark)
+                                (cells-drop results rmark)
+                                (cells-drop links lmark)
+                                (cells-drop kidbuf bmark)
+                                (cells-drop flts qmark)
+                                (set kidfrag
+                                     (bl-kid frags links results struts
+                                             kidbuf boxes kids facts cands
+                                             model flts brk lines tokens
+                                             intr heights kid inner-avail
+                                             (lu-none) -1 kind mode dir qin
+                                             qtop))
+                                (set kstart (bl-after-break
+                                              (br-at results kidfrag
+                                                     (br-margin-start))
+                                              resumed attached
+                                              (bl-forced brk box prev kid
+                                                         kind)))
+                                (set kend (br-at results kidfrag
+                                                 (br-margin-end)))
+                                (set kthrough (br-at results kidfrag
+                                                     (br-through)))
+                                (set ksize (fr-at frags kidfrag
+                                                  (ff-block-size)))))))
                       (comment "AGAIN WITH THE ROOM where the child does not fit,")
                       (comment "or where a forced break inside it has to be met")
                       (comment "(D952).")
@@ -4980,6 +5174,7 @@
                       ;; held past further collapsed-through siblings, whose
                       ;; margins join it; any child that does not collapse
                       ;; through ends it.
+                      (set kidcut (bl-is-cut frags kidfrag))
                       (if (== hasclear 1)
                         (set clrheld kthrough)
                         (if (== kthrough 0)
@@ -5118,7 +5313,12 @@
                   ;; break values are indexed by BOX and the walk
                   ;; counts CHILDREN, and `bx-kid` is the only thing
                   ;; that knows both.
-                  (set prev kid))
+                  (set prev kid)
+                  ;; A CAPPED MEASURE STOPS once it is past its cap (D1064).
+                  (if (>= owncap 0)
+                    (if (== (bl-cuts kidcut escaping lastborder owncap) 1)
+                      (do (set cut 1)
+                          (set k n)))))
               ;; A FLOAT (D978): out of the flow, so the walk's `content` and
               ;; struts are untouched, and placed at the run's current offset
               ;; -- the margins above it collapsed, which is where the next
@@ -5265,8 +5465,10 @@
                                       box content lastborder lastbottom
                                       top-edge end-edge escaping parafrom
                                       paralines)
-          ^I32 bsize (bl-contain facts model flts box raw-size top-edge
-                                 end-edge (quot emark-q 5))
+          ^I32 bsize (bl-cut-size cut lastborder
+                                  (bl-contain facts model flts box raw-size
+                                              top-edge end-edge
+                                              (quot emark-q 5)))
           ;; AND A CHILD WITH CLEARANCE STOPS IT (D1019): clearance is one
           ;; of 8.3.1's separators, between this box's top margin and that
           ;; child's, so the box's own two margins are not adjoining.
@@ -5274,7 +5476,9 @@
           ^I32 frag (fr-push frags box isize bsize mode span
                              (+ attached floated)
                              (fr-no-baseline) (fr-no-baseline)
-                             (bl-final-stop boxes lines box stopped pending))]
+                             (bl-cut-token cut
+                                           (bl-final-stop boxes lines box
+                                                          stopped pending)))]
       (comment "AND ITS BASELINES (D968), which a flex line aligns on.")
       (bl-baselines frags links model lines frag box top-edge
                     (bl-whole-para parafrom stopped))

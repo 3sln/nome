@@ -75,7 +75,8 @@
                                       bl-mc-columns bl-mc-width bm-mc-gap
                                       bm-anchor-line bm-anchor-before
                                       bm-min-block bm-max-block
-                                      bm-border-block-end]]
+                                      bm-border-block-end bm-count
+                                      bm-edge-pct]]
             [nome.exclusion :refer [ex-rec-find ex-rec-at ex-rec-ref
                                     ex-rec-taken ex-ref-margin ex-ref-border
                                     ex-ref-padding]]
@@ -930,17 +931,41 @@
           (set r (+ r 1))))
     (return 0)))
 
-(defn ^I32 rd-token-room [^:mut ^Cells tokens ^I32 boxes ^I32 room]
+(defn ^:pub ^I32 rd-margins-safe [^Cells model]
+  (comment "1 when no box has a negative margin, or a percentage one not yet")
+  (comment "resolved, which is when `nome.blocklayout` may cap a measure")
+  (comment "(D1064): nothing later in a walk can then move its content up.")
+  (let [^I32 n (bm-count model)
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^:mut ^I32 e 0]
+            (while (< e 4)
+              (do (if (< (bl-margin (bm-at model b e)) 0)
+                    (return 0))
+                  (if (== (sz-is-auto (cells-at model
+                                                (+ (* b (bm-stride))
+                                                   (+ (bm-edge-pct) e))))
+                          0)
+                    (return 0))
+                  (set e (+ e 1)))))
+          (set b (+ b 1))))
+    (return 1)))
+
+(defn ^I32 rd-token-room [^:mut ^Cells tokens ^I32 boxes ^I32 room
+                          ^I32 capped]
   (comment "The token arena with the page's own room one cell past its last")
   (comment "box, which `bl-page-room` reads (P3.13 b-lite): a float that fits")
   (comment "a page and not the room left goes to the next page, and one")
   (comment "taller than a page stays. An empty arena -- the first page's --")
-  (comment "is filled out with `fr-complete` first.")
+  (comment "is filled out with `fr-complete` first. AND THE MULTICOL MARKER")
+  (comment "(none) AND THE MEASURE-CAP SWITCH after it (D1064, `bl-cap-on`).")
   (if (> (cells-len tokens) boxes)
     (cells-drop tokens boxes))
   (while (< (cells-len tokens) boxes)
     (cells-push tokens (fr-complete)))
   (cells-push tokens room)
+  (cells-push tokens -1)
+  (cells-push tokens capped)
   (return 0))
 
 (defn ^:pub ^I32 rd-page-frags [^:mut ^Cells frags ^:mut ^Cells links
@@ -980,6 +1005,7 @@
       (do (cells-push pagefrags -1)
           (set l (+ l 1)))))
   (let [^I32 most (limit-of (lk-pages))
+        ^I32 capped (rd-margins-safe model)
         ^:mut ^I32 going 1]
     (while (== going 1)
       (do (let [^I32 mark (fr-count frags)]
@@ -996,7 +1022,8 @@
             (comment "not split between pages yet.")
             (cells-drop flts 0)
             (rd-token-room tokens (bx-count boxes)
-                           (rd-page-room sizes (cells-len pagefrags) room))
+                           (rd-page-room sizes (cells-len pagefrags) room)
+                           capped)
             (let [^I32 p (cells-len pagefrags)
                   ^I32 frag (bl-layout frags links results struts kidbuf boxes
                                        kids facts cands model flts brk lines

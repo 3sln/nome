@@ -36,11 +36,12 @@
                                    fr-attach fr-push fr-reset fr-count
                                    fl-count fr-at fr-child fr-child-inline
                                    fr-child-block fr-is-complete
-                                   fr-resume-at fr-first-of fr-box-state]]
+                                   fr-resume-at fr-first-of fr-box-state
+                                   fr-deferred]]
             [nome.lu :refer [lu-limit]]
             [nome.wm :refer [wm-vertical-rl]]
             [kin.lang :refer [defn return let set while if do comment
-                              + - * < > <= >= == != and or]]))
+                              + - * < > <= >= == != and or quot]]))
 
 ;; --------------------------------------------------------------- the tree
 ;;
@@ -367,3 +368,62 @@
     (assert-eq (cells-len state) 13
                "a second state into the same arena is still thirteen cells")
     (assert-eq (cells-at state 3) 1 "and says the same thing")))
+;; AND THE STATE IN ONE PASS IS EVERY BOX'S FIRST FRAGMENT (D1064). The state
+;; was one `fr-first-of` scan a box; it is now one pass over the rows. On 200
+;; random arenas -- boxes repeated, out of range, deferred markers before and
+;; after a box's real row, and a page list SHORTER than the rows -- each cell
+;; is what the scan answers through the page list.
+(defn ^I32 fs-next [^I32 s]
+  (let [^I32 m (+ (* s 75) 74)]
+    (return (- m (* (quot m 65537) 65537)))))
+
+(defn ^I32 fs-pick [^I32 s ^I32 n]
+  (return (- s (* (quot s n) n))))
+
+(deftest test-the-state-is-each-box-s-first-fragment
+  (let [^Cells fr (new-cells) ^Cells lk (new-cells)
+        ^Cells pages (new-cells) ^Cells state (new-cells)
+        ^:mut ^I32 seed 11
+        ^:mut ^I32 round 0
+        ^:mut ^I32 found 0
+        ^:mut ^I32 skipped 0]
+    (while (< round 200)
+      (do (fr-reset fr lk)
+          (cells-drop pages 0)
+          (let [^:mut ^I32 rows (fs-pick seed 40)
+                ^I32 nb (+ 1 (fs-pick (fs-next seed) 12))
+                ^:mut ^I32 r 0]
+            (set seed (fs-next (fs-next seed)))
+            (while (< r rows)
+              (do (let [^I32 box (- (fs-pick seed (+ nb 3)) 1)
+                        ^:mut ^I32 tok (fr-complete)]
+                    (set seed (fs-next seed))
+                    (if (== (fs-pick seed 4) 0)
+                      (set tok (fr-deferred)))
+                    (if (== (fs-pick seed 4) 1)
+                      (set tok (fs-pick seed 3)))
+                    (set seed (fs-next seed))
+                    (fr-push fr box 640 320 0 0 0 256 256 tok)
+                    (if (!= (fs-pick seed 9) 0)
+                      (cells-push pages (fs-pick seed 7)))
+                    (set seed (fs-next seed)))
+                  (set r (+ r 1))))
+            (assert-eq (fr-box-state fr pages nb state) nb "one cell a box")
+            (assert-eq (cells-len state) nb "and no more")
+            (let [^:mut ^I32 b 0]
+              (while (< b nb)
+                (do (let [^I32 f (fr-first-of fr b)
+                          ^:mut ^I32 want -1]
+                      (if (>= f 0)
+                        (if (< f (cells-len pages))
+                          (set want (cells-at pages f))))
+                      (if (>= f 0)
+                        (set found (+ found 1)))
+                      (if (>= f (cells-len pages))
+                        (set skipped (+ skipped 1)))
+                      (assert-eq (cells-at state b) want
+                                 "the page of the box's first fragment"))
+                    (set b (+ b 1))))))
+          (set round (+ round 1))))
+    (assert-that (> found 500) "many boxes had a fragment")
+    (assert-that (> skipped 10) "and some a fragment past the page list")))

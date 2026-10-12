@@ -2982,9 +2982,11 @@
         ^Cells tokens (new-cells)]
     (push-multicol boxes facts model kids 2 2560 0)
     (assert-eq (bl-tok-open tokens boxes) 0 "it was empty")
-    (assert-eq (cells-len tokens) 5 "three boxes, the room and the marker")
+    (assert-eq (cells-len tokens) 6
+               "three boxes, the room, the marker and the cap switch")
     (assert-eq (cells-at tokens 3) (lu-none) "no page room")
-    (assert-eq (cells-at tokens 4) -1 "and no box walked as a column")
+    (assert-eq (cells-at tokens 4) -1 "no box walked as a column")
+    (assert-eq (cells-at tokens 5) 0 "and no measure capped (D1064)")
     (let [^I32 mark (cells-len tokens)]
       (bl-tok-set tokens 1 7)
       (bl-tok-set tokens 1 9)

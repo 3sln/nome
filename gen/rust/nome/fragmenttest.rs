@@ -253,3 +253,70 @@ fn test_the_state_arena_is_reused() {
     crate::port::assert_eq(crate::port::cells_len(state), 13, "a second state into the same arena is still thirteen cells");
     crate::port::assert_eq(crate::port::cells_at(state, 3), 1, "and says the same thing");
 }
+pub(crate) fn fs_next(s: i32) -> i32 {
+    let m: i32 = (s * 75) + 74;
+    return m - ((m / 65537) * 65537);
+}
+pub(crate) fn fs_pick(s: i32, n: i32) -> i32 {
+    return s - ((s / n) * n);
+}
+#[test]
+fn test_the_state_is_each_box_s_first_fragment() {
+    let fr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut seed: i32 = 11;
+    let mut round: i32 = 0;
+    let mut found: i32 = 0;
+    let mut skipped: i32 = 0;
+    while round < 200 {
+        fr_reset(fr, lk);
+        crate::port::cells_drop(pages, 0);
+        let mut rows: i32 = fs_pick(seed, 40);
+        let nb: i32 = 1 + fs_pick(fs_next(seed), 12);
+        let mut r: i32 = 0;
+        seed = fs_next(fs_next(seed));
+        while r < rows {
+            let r#box: i32 = fs_pick(seed, nb + 3) - 1;
+            let mut tok: i32 = fr_complete();
+            seed = fs_next(seed);
+            if fs_pick(seed, 4) == 0 {
+                tok = fr_deferred();
+            }
+            if fs_pick(seed, 4) == 1 {
+                tok = fs_pick(seed, 3);
+            }
+            seed = fs_next(seed);
+            fr_push(fr, r#box, 640, 320, 0, 0, 0, 256, 256, tok);
+            if fs_pick(seed, 9) != 0 {
+                crate::port::cells_push(pages, fs_pick(seed, 7));
+            }
+            seed = fs_next(seed);
+            r += 1;
+        }
+        crate::port::assert_eq(fr_box_state(fr, pages, nb, state), nb, "one cell a box");
+        crate::port::assert_eq(crate::port::cells_len(state), nb, "and no more");
+        let mut b: i32 = 0;
+        while b < nb {
+            let f: i32 = fr_first_of(fr, b);
+            let mut want: i32 = -1;
+            if f >= 0 {
+                if f < crate::port::cells_len(pages) {
+                    want = crate::port::cells_at(pages, f);
+                }
+            }
+            if f >= 0 {
+                found += 1;
+            }
+            if f >= crate::port::cells_len(pages) {
+                skipped += 1;
+            }
+            crate::port::assert_eq(crate::port::cells_at(state, b), want, "the page of the box's first fragment");
+            b += 1;
+        }
+        round += 1;
+    }
+    crate::port::assert_that(found > 500, "many boxes had a fragment");
+    crate::port::assert_that(skipped > 10, "and some a fragment past the page list");
+}

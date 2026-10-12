@@ -152,16 +152,42 @@ public static class Fragment {
         // round to round and a caller handing over a fresh one cannot
         // tell a reset from its absence -- which is how the same mutation
         // survived `fg-state` until a law called it twice (D654).
+        // 
+        // ONE PASS OVER THE ROWS AND NOT ONE A BOX (D1064): asking
+        // `fr-first-of` for every box scanned every row for each, O(boxes x
+        // fragments) a round. Rows in index order, the FIRST row of a box
+        // that is not a deferred float's marker writes its cell and later
+        // ones do not -- `fr-first-of`'s answer for every box at once, which
+        // `kin/fragmenttest.kin` holds it to.
         int b = 0;
+        int n = FrCount(frags);
+        int r = 0;
         nome.Port.CellsDrop(state, 0);
         while (b < boxes) {
-            int f = FrFirstOf(frags, b);
-            if (f < 0) {
-                nome.Port.CellsPush(state, -1);
-            } else if (f < nome.Port.CellsLen(pages)) {
-                nome.Port.CellsPush(state, nome.Port.CellsAt(pages, f));
-            } else {
-                nome.Port.CellsPush(state, -1);
+            nome.Port.CellsPush(state, -2);
+            b += 1;
+        }
+        while (r < n) {
+            int rb = FrAt(frags, r, FfBox());
+            if (rb >= 0) {
+                if (rb < boxes) {
+                    if (nome.Port.CellsAt(state, rb) == -2) {
+                        if (FrAt(frags, r, FfBreak()) != FrDeferred()) {
+                            if (r < nome.Port.CellsLen(pages)) {
+                                nome.Port.CellsSet(state, rb, nome.Port.CellsAt(pages, r));
+                            } else {
+                                nome.Port.CellsSet(state, rb, -1);
+                            }
+                        }
+                    }
+                }
+            }
+            r += 1;
+        }
+        b = 0;
+        while (b < boxes) {
+            if (nome.Port.CellsAt(state, b) == -2) {
+                nome.Port.CellsSet(state, b, -1);
             }
             b += 1;
         }

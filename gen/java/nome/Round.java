@@ -667,12 +667,34 @@ public final class Round {
         }
         return 0;
     }
-    public static int rdTokenRoom(nome.Port.Cells tokens, int boxes, int room) {
+    public static int rdMarginsSafe(nome.Port.Cells model) {
+        // 1 when no box has a negative margin, or a percentage one not yet
+        // resolved, which is when `nome.blocklayout` may cap a measure
+        // (D1064): nothing later in a walk can then move its content up.
+        int n = Blocklayout.bmCount(model);
+        int b = 0;
+        while (b < n) {
+            int e = 0;
+            while (e < 4) {
+                if (Blocklayout.blMargin(Blocklayout.bmAt(model, b, e)) < 0) {
+                    return 0;
+                }
+                if (Sizing.szIsAuto(nome.Port.cellsAt(model, (b * Blocklayout.bmStride()) + (Blocklayout.bmEdgePct() + e))) == 0) {
+                    return 0;
+                }
+                e += 1;
+            }
+            b += 1;
+        }
+        return 1;
+    }
+    public static int rdTokenRoom(nome.Port.Cells tokens, int boxes, int room, int capped) {
         // The token arena with the page's own room one cell past its last
         // box, which `bl-page-room` reads (P3.13 b-lite): a float that fits
         // a page and not the room left goes to the next page, and one
         // taller than a page stays. An empty arena -- the first page's --
-        // is filled out with `fr-complete` first.
+        // is filled out with `fr-complete` first. AND THE MULTICOL MARKER
+        // (none) AND THE MEASURE-CAP SWITCH after it (D1064, `bl-cap-on`).
         if (nome.Port.cellsLen(tokens) > boxes) {
             nome.Port.cellsDrop(tokens, boxes);
         }
@@ -680,6 +702,8 @@ public final class Round {
             nome.Port.cellsPush(tokens, Fragment.frComplete());
         }
         nome.Port.cellsPush(tokens, room);
+        nome.Port.cellsPush(tokens, -1);
+        nome.Port.cellsPush(tokens, capped);
         return 0;
     }
     public static int rdPageFrags(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir) {
@@ -712,6 +736,7 @@ public final class Round {
             l += 1;
         }
         int most = nome.Port.limitOf(Limits.lkPages());
+        int capped = rdMarginsSafe(model);
         int going = 1;
         while (going == 1) {
             int mark = Fragment.frCount(frags);
@@ -727,7 +752,7 @@ public final class Round {
             // too tall for its page overflows it whole -- floats are
             // not split between pages yet.
             nome.Port.cellsDrop(flts, 0);
-            rdTokenRoom(tokens, Boxtree.bxCount(boxes), rdPageRoom(sizes, nome.Port.cellsLen(pagefrags), room));
+            rdTokenRoom(tokens, Boxtree.bxCount(boxes), rdPageRoom(sizes, nome.Port.cellsLen(pagefrags), room), capped);
             int p = nome.Port.cellsLen(pagefrags);
             int frag = Blocklayout.blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rdPageAvail(sizes, p, avail), rdPageRoom(sizes, p, room), -1, Breaks.bkTypePage(), mode, dir);
             nome.Port.cellsPush(pagefrags, frag);
