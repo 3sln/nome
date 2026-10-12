@@ -20,17 +20,14 @@ use crate::nome::bundle;
 use crate::nome::boxtree;
 use crate::nome::intrinsic;
 use crate::nome::breaks;
-use crate::nome::casemap;
 use crate::nome::adjoin;
 use crate::nome::blocklayout;
 use crate::nome::clip;
 use crate::nome::paintfill;
 use crate::nome::layoutfill;
-use crate::nome::textfaces;
 use crate::nome::textpass;
 use crate::nome::border;
 use crate::nome::objectfit;
-use crate::nome::lu;
 use crate::nome::round;
 use crate::nome::bookmark;
 use crate::nome::link;
@@ -40,12 +37,8 @@ use crate::nome::flexcross;
 use crate::nome::positioned;
 use crate::nome::settle;
 use crate::nome::para;
-use crate::nome::script;
-use crate::nome::bidi;
 use crate::nome::pdfdl;
 use crate::nome::pagectx;
-use crate::nome::shape;
-use crate::nome::sizing;
 use crate::nome::geom;
 use crate::nome::cascade;
 use crate::nome::computed;
@@ -75,7 +68,6 @@ use crate::nome::expand;
 use crate::nome::jpeg;
 use crate::nome::layers;
 use crate::nome::logical;
-use crate::nome::lines;
 use crate::nome::marker;
 use crate::nome::media;
 use crate::nome::metrics;
@@ -844,10 +836,6 @@ fn decode_image(bytes: &[u8]) -> (String, i32, i32) {
     }
 }
 
-/// The OpenType LANGUAGE tag every run is shaped with, `dflt`. The SCRIPT tag is
-/// each run's own (script S2): `sc-ot-tag` of the script `pa-script-runs` gave it.
-const DFLT_TAG: i32 = (b'd' as i32) << 24 | (b'f' as i32) << 16
-    | (b'l' as i32) << 8 | (b't' as i32);
 
 /// What a `Document` is projected ONTO -- SPEC §8: "`Document`, `Projection` and
 /// the medium are values."
@@ -872,19 +860,6 @@ pub struct Medium {
 
 
 
-/// The computed-text table slot a colour property reads (D1041).
-fn colour_slot(property: &str) -> i32 {
-    match property {
-        "color" => usedtext::us_color(),
-        "text-decoration-color" => usedtext::us_text_decoration_color(),
-        "background-color" => usedtext::us_background_color(),
-        "border-top-color" => usedtext::us_border_top_color(),
-        "border-right-color" => usedtext::us_border_right_color(),
-        "border-bottom-color" => usedtext::us_border_bottom_color(),
-        "border-left-color" => usedtext::us_border_left_color(),
-        _ => usedtext::us_column_rule_color(),
-    }
-}
 
 fn list_items(text: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -1300,7 +1275,7 @@ pub struct Document {
     /// wrote one, so a later pass -- banded lines are more lines -- can write
     /// it again rather than mistake its own answer for the author's.
     bands: Option<port::Cells>,
-    auto_block: HashMap<i32, bool>,
+    auto_block: port::Cells,
     cnames: port::Cells,
     ctext: port::Cells,
     lys: Vec<(i32, port::Cells)>,
@@ -1539,7 +1514,7 @@ impl Document {
             dir_of: HashMap::new(),
             link_rows: port::Cells::new(),
             bands: None,
-            auto_block: HashMap::new(),
+            auto_block: port::Cells::new(),
             cnames: port::Cells::new(),
             ctext: port::Cells::new(),
             lys: Vec::new(),
@@ -2470,7 +2445,7 @@ impl Engine {
         // ROUND 0 BREAKS AGAINST NO BANDS (P3.13 S4), and nothing is left over
         // from an earlier projection of this document.
         d.bands = None;
-        d.auto_block.clear();
+        port::cells_drop(&mut d.auto_block, 0);
         d.text_pass(self, &mut facts, &mut model, &mut lines, &mut heights,
                     &mut texts, &mut runs, &mut uni, &mut atomics, &mut intr,
                     m.inline, m.dir);
@@ -3255,16 +3230,6 @@ pub struct Face {
     pub descr: String,
 }
 
-/// The document's faces as `nome.textfaces` reads them (D898, D1054):
-/// `tf-face-set`'s five arenas over the face table, and its memo.
-pub struct FaceSet {
-    ff: port::Cells,
-    fnm: port::Cells,
-    ftx: port::Cells,
-    cover: port::Cells,
-    ranges: port::Cells,
-    memo: port::Cells,
-}
 
 /// Whether this build can turn a `format()` code into an sfnt.
 ///
@@ -5772,36 +5737,6 @@ impl Document {
         n
     }
 
-    /// SPEC §2.2's TEXT stage: every inline formatting context broken into lines,
-    /// written where `rd_run` reads them. Answers how many paragraphs it measured.
-    ///
-    /// THE FIFTH OF THE FIVE STAGES, and the one that is not kin's: shaping needs a
-    /// font and the pass is a loop over paragraphs, which a kin module cannot hold
-    /// (D208, D682) -- the same reason the loop above it is the host's.
-    ///
-    /// IT IS A PASS OF ITS OWN AND NOT PART OF `layout_facts`: `pa_context` asks the
-    /// FACTS arena whether a box establishes an inline formatting context, so the
-    /// facts have to be complete before this can run.
-    ///
-    /// THE OUTPUT IS TWO ARENAS, which `nome.blocklayout` already reads: `lines` is
-    /// two cells per box -- how many line boxes, and where its heights begin -- and
-    /// `heights` holds one height per line. `bl_line_height_at` answers NOUGHT past
-    /// the end, so a paragraph nobody measured behaves as a paragraph of no height.
-    /// An inline-block laid out once everything inside it has its lines, and
-    /// its margin box and baseline written into its metrics row (D944); the Go
-    /// host's `inlineBlockMetrics` has the rest.
-    fn inline_block_metrics(&mut self, b: i32, wmd: &mut port::Cells,
-                            facts: &mut port::Cells, model: &mut port::Cells,
-                            lines: &mut port::Cells, heights: &mut port::Cells,
-                            intr: &mut port::Cells, lmetrics: &mut port::Cells,
-                            last_base: &mut port::Cells) {
-        self.used();
-        let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
-        textpass::tp_inline_block_metrics(&mut boxes, &mut kids, &self.ut_text,
-            &mut self.ut_rows, wmd, facts, model, lines, heights, intr, lmetrics,
-            last_base, b);
-        self.boxes = Some((boxes, kids, root));
-    }
 
     pub fn text_pass(&mut self, e: &Engine, facts: &mut port::Cells,
                      model: &mut port::Cells, lines: &mut port::Cells,
@@ -5810,812 +5745,20 @@ impl Document {
                      atomics: &mut port::Cells, intr: &mut port::Cells,
                      inline: i32, dir: i32) -> i32 {
         self.box_tree(e);
-        let n = self.box_count(e);
-        self.link_rows = port::Cells::new();
-        // THE PREVIOUS ROUND'S FLOAT BANDS (P3.13 S4), cloned out rather than
-        // taken: `rd_para_flts` needs `&mut` to it while the rest of this
-        // function also borrows `self`.
-        let mut tbands = self.bands.clone();
-        // AND EVERY BOX'S INTRINSIC SIZES (D938); the Go host's comment has the rest.
-        port::cells_drop(intr, 0);
-        for _ in 0..n {
-            port::cells_push(intr, 0);
-            port::cells_push(intr, 0);
-        }
-        // EVERY BOX'S USED CONTENT WIDTH (D865), which a paragraph breaks to:
-        // the box model holds the COMPUTED width, `auto` for most paragraphs.
-        let mut widths = port::Cells::new();
-        for _ in 0..n {
-            port::cells_push(&mut widths, 0);
-        }
-        {
-            let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
-            if root >= 0 {
-                blocklayout::bl_content_inline(model, &mut boxes, &mut kids, root,
-                                               inline, dir, &mut widths);
-            }
-            self.boxes = Some((boxes, kids, root));
-        }
-        // THE TEXT INDEX IS FILLED FOR EVERY BOX BEFORE THE LOOP, which is forced
-        // by which box a row belongs to: a paragraph's row is filed under its TEXT
-        // box, and a text box comes AFTER its paragraph in box order.
-        for _ in 0..n {
-            port::cells_push(texts, -1);
-            port::cells_push(texts, 0);
-            port::cells_push(texts, -1);
-            port::cells_push(texts, 0);
-            port::cells_push(texts, dlbuild::bg_none());
-            port::cells_push(texts, 0);
-            port::cells_push(texts, -1);
-            // AND NO DECORATION STROKES (D904).
-            port::cells_push(texts, -1);
-            port::cells_push(texts, 0);
-            port::cells_push(texts, 0);
-        }
-        // THE LINE-BOX METRICS, one `nome.linebox` row per box (D896); the Go
-        // host's `lineMetrics` has the rest.
-        let mut fset = self.face_set();
-        let mut lmetrics = self.line_metrics(&mut fset, model);
-        let mut lbs = port::Cells::new();
-        let mut measured = 0;
-        // THE ARENA IS WIDENED FOR EVERY BOX FIRST, and FROM THE LAST BOX TO THE
-        // FIRST (D944); the Go host's comments have the rest.
-        let mut last_base = port::Cells::new();
-        for _ in 0..n {
-            port::cells_push(lines, 0);
-            port::cells_push(lines, 0);
-            port::cells_push(&mut last_base, -1);
-        }
-        // A BOX WITH NO ELEMENT IS ANONYMOUS (CSS 2.1 §9.2.1.1): the nearest
-        // ancestor box's element is what every inherited property below is
-        // asked of instead; see the Go host's `TextPass`.
-        let mut parent = port::Cells::new();
-        {
-            let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
-            textfaces::tf_box_parents(&mut boxes, &mut kids, &mut parent);
-            self.boxes = Some((boxes, kids, root));
-        }
-        // THE WRITING-MODE TABLE, once: every inline-block below asks it.
+        let mut bands = self.bands.clone().unwrap_or_else(port::Cells::new);
         let mut wmd = self.wm_table();
-        // AND EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), two
-        // cells a box, with every box's parent; see the Go host's `TextPass`.
-        let mut bparents = port::Cells::new();
-        let mut ubidi = port::Cells::new();
-        {
-            let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
-            para::pa_metric_parents(&mut boxes, &mut kids, &mut self.nodes,
-                                    &mut bparents);
-            self.boxes = Some((boxes, kids, root));
-        }
-        for ub in 0..n {
-            let (mut kind, mut rtl) = (para::pa_ub_normal(), 0);
-            let uel = self.box_at(e, ub, boxtree::bf_el());
-            if uel >= 0 && self.box_at(e, ub, boxtree::bf_outer()) == display::ot_inline()
-                && dom::node_at(&mut self.nodes, uel, dom::nf_kind()) == dom::nk_element() {
-                self.used();
-                kind = usedtext::ut_unicode_bidi(&self.ut_text, &mut self.ut_rows, uel);
-                rtl = usedtext::ut_rtl(&self.ut_text, &mut self.ut_rows, uel);
-            }
-            port::cells_push(&mut ubidi, kind);
-            port::cells_push(&mut ubidi, rtl);
-        }
-        for b in (-1..n).rev() {
-            if b + 1 < n {
-                self.inline_block_metrics(b + 1, &mut wmd, facts, model, lines,
-                                          heights, intr, &mut lmetrics, &mut last_base);
-            }
-            if b < 0 {
-                break;
-            }
-            let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
-            let is_para = para::pa_context(&mut boxes, &mut kids, facts, b);
-            self.boxes = Some((boxes, kids, root));
-            if is_para != 1 {
-                continue;
-            }
-            // AND IT NEEDS A FONT: nome has no system font source -- `local()` is a
-            // stated gap (P2.23) -- so the only font a document has is one it
-            // resolved. A paragraph with no font gets no lines.
-            if self.face_count() == 0 {
-                continue;
-            }
-            let mut el = self.box_at(e, b, boxtree::bf_el());
-            if el < 0 {
-                // THE BOX ITSELF HAS NO STYLE TO ASK, BUT IT STILL HAS TEXT
-                // (found in D1005): every read below is an INHERITED
-                // property, so the enclosing box's element is the right one
-                // to ask; a NON-inherited one (background, padding, border)
-                // is never reached through `el` and stays at its initial
-                // value.
-                let (mut boxes, kids, root) = self.boxes.take().unwrap();
-                el = textfaces::tf_ancestor_el(&mut boxes, &mut parent, b);
-                self.boxes = Some((boxes, kids, root));
-                if el < 0 {
-                    continue;
-                }
-            }
-            self.used();
-            let lh = usedlen::ul_used_line_height(&self.ut_text, &mut self.ut_rows,
-                &mut self.ut_lens, &mut self.ut_sizes, el, self.cfg.root_font_size);
-            if lh <= 0 {
-                // `normal` IS NOT A LENGTH: CSS §10.8.1 makes it a factor of the
-                // font's own metrics, which wants the per-box metrics arena
-                // `pa-line-boxes` takes and this does not build.
-                continue;
-            }
-            let mut cps = port::Cells::new();
-            let mut owner = port::Cells::new();
-            let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
-            // AN EMPTY GATHER IS NOT SKIPPED HERE (D1019): `pa-settle` below
-            // still has to say its lines do not count.
-            para::pa_gather_floats(&mut boxes, &mut kids, facts, model,
-                                   &mut self.nodes, &mut self.text, b,
-                                   &mut cps, &mut owner);
-            self.boxes = Some((boxes, kids, root));
-            // AND ITS WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1, EACH
-            // CHARACTER BY ITS OWN INLINE'S `white-space` (D868).
-            let mut modes = port::Cells::new();
-            let (mut last, mut mode) = (-1, 0);
-            for i in 0..port::cells_len(&owner) {
-                let bx = port::cells_at(&owner, i);
-                if bx != last {
-                    last = bx;
-                    let (mut boxes, kids, root) = self.boxes.take().unwrap();
-                    let oe = para::pa_owner_el(&mut boxes, &mut self.nodes, bx);
-                    self.boxes = Some((boxes, kids, root));
-                    mode = self.white_space(if oe >= 0 { oe } else { el });
-                }
-                port::cells_push(&mut modes, mode);
-            }
-            para::pa_white_space(&mut modes, &mut cps, &mut owner,
-                                 &mut port::Cells::new(),
-                                 &mut port::Cells::new(),
-                                 &mut port::Cells::new());
-            // AND §9.4.2 DECIDES WHETHER ITS LINES COUNT (D1019).
-            let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
-            let settled = para::pa_settle(&mut boxes, &mut kids, facts, model,
-                                          &mut self.nodes, &mut cps, &mut owner, b);
-            self.boxes = Some((boxes, kids, root));
-            if settled == 0 {
-                continue;
-            }
-            // AND `text-transform` (D890), each character by its own inline's
-            // value; the paragraph and its owners are replaced, since a
-            // mapping may lengthen the text.
-            let mut tts = port::Cells::new();
-            let (mut tlast, mut tmode) = (-1, casemap::tt_none());
-            for i in 0..port::cells_len(&owner) {
-                let bx = port::cells_at(&owner, i);
-                if bx != tlast {
-                    tlast = bx;
-                    let (mut boxes, kids, root) = self.boxes.take().unwrap();
-                    let oe = para::pa_owner_el(&mut boxes, &mut self.nodes, bx);
-                    self.boxes = Some((boxes, kids, root));
-                    tmode = self.text_transform(if oe >= 0 { oe } else { el });
-                }
-                port::cells_push(&mut tts, tmode);
-            }
-            let mut tcps = port::Cells::new();
-            let mut towner = port::Cells::new();
-            casemap::cm_transform(&mut tts, &mut cps, &mut owner, &mut tcps, &mut towner);
-            cps = tcps;
-            owner = towner;
-            // AND EACH CHARACTER'S EMBEDDING LEVEL (bidi S3), UAX #9 over the
-            // gathered text before it is shaped or broken: lines break in
-            // logical order and each is reordered when drawn. The higher-level
-            // protocol is CSS's -- the paragraph's level is its `direction`,
-            // and its own `unicode-bidi` asks for P2/P3 (`plaintext`) or forces
-            // every character to that direction (`bidi-override`, or
-            // `isolate-override`, which on a block container is the same).
-            // A paragraph whose every level is nought keeps EMPTY levels, which
-            // every walk below reads as the identity -- the order it always had.
-            let mut levels = port::Cells::new();
-            {
-                let (_, plevel) = self.text_align(el);
-                let (mut plain, mut forced) = (0, 0);
-                self.used();
-                let ub = usedtext::ut_unicode_bidi(&self.ut_text, &mut self.ut_rows, el);
-                if ub == para::pa_ub_plaintext() {
-                    plain = 1;
-                } else if ub == para::pa_ub_bidi_override()
-                    || ub == para::pa_ub_isolate_override() {
-                    forced = 1;
-                }
-                // AND EACH INLINE'S OWN `unicode-bidi` (bidi S4), as virtual
-                // explicit controls mapped back to the text.
-                let (mut boxes, kids, root) = self.boxes.take().unwrap();
-                para::pa_bidi_levels_inline(&mut cps, &mut owner, &mut boxes,
-                    &mut self.nodes, &mut bparents, &mut ubidi, b, plevel, plain,
-                    forced, &mut levels,
-                    &mut port::Cells::new(), &mut port::Cells::new(),
-                    &mut port::Cells::new(), &mut port::Cells::new(),
-                    &mut port::Cells::new(), &mut port::Cells::new(),
-                    &mut port::Cells::new(), &mut port::Cells::new(),
-                    &mut port::Cells::new(), &mut port::Cells::new(),
-                    &mut port::Cells::new(), &mut port::Cells::new(),
-                    &mut port::Cells::new(), &mut port::Cells::new(),
-                    &mut port::Cells::new());
-                self.boxes = Some((boxes, kids, root));
-                let mut flat = true;
-                let mut fi = 0;
-                while fi < port::cells_len(&levels) && flat {
-                    flat = port::cells_at(&levels, fi) == 0;
-                    fi += 1;
-                }
-                if flat {
-                    port::cells_drop(&mut levels, 0);
-                }
-            }
-            // AND EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer over the
-            // transformed text: `scripts` holds (end, ICU script) pairs, and a
-            // shaping run ends at a script boundary as well as at a face or a
-            // level one, so each run is shaped with ITS script's OpenType tag
-            // -- Arabic as `arab`, which is what joins it.
-            let mut scripts = port::Cells::new();
-            let mut sr_meta = port::Cells::new();
-            let mut sr_setoff = port::Cells::new();
-            let mut sr_setpool = port::Cells::new();
-            let mut sr_hanset = port::Cells::new();
-            let mut sr_cur = port::Cells::new();
-            let mut sr_nxt = port::Cells::new();
-            let mut sr_ahd = port::Cells::new();
-            let mut sr_brackets = port::Cells::new();
-            let mut sr_st = port::Cells::new();
-            para::pa_script_runs(&mut cps, &mut sr_meta, &mut sr_setoff,
-                &mut sr_setpool, &mut sr_hanset, &mut sr_cur, &mut sr_nxt,
-                &mut sr_ahd, &mut sr_brackets, &mut sr_st, &mut scripts);
-            // EACH CHARACTER IN ITS OWN INLINE'S FACE (D898); the Go host's
-            // comment has the rest.
-            let pface = self.face_of(&mut fset, el);
-            let mut chface = port::Cells::new();
-            let mut box_face: HashMap<i32, i32> = HashMap::new();
-            let (mut flast, mut fcur, mut fel) = (-1, pface, el);
-            for i in 0..port::cells_len(&owner) {
-                let bx = port::cells_at(&owner, i);
-                if bx != flast {
-                    flast = bx;
-                    fcur = pface;
-                    fel = el;
-                    let (mut boxes, kids, root) = self.boxes.take().unwrap();
-                    let oe = para::pa_owner_el(&mut boxes, &mut self.nodes, bx);
-                    self.boxes = Some((boxes, kids, root));
-                    if oe >= 0 {
-                        fcur = self.face_of(&mut fset, oe);
-                        fel = oe;
-                    }
-                    box_face.insert(bx, fcur);
-                }
-                // AND A CHARACTER ITS FACE CANNOT DRAW FALLS BACK (D915).
-                let mut cf = fcur;
-                let cp = port::cells_at(&cps, i);
-                if cp > 32 {
-                    if !self.covers(&mut fset, fcur, cp) {
-                        let g = self.face_drawing(&mut fset, fel, cp);
-                        if g >= 0 {
-                            cf = g;
-                        }
-                    }
-                }
-                port::cells_push(&mut chface, cf);
-            }
-            let size = self.font_size_of(el);
-            // EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895).
-            let mut sizes = port::Cells::new();
-            let (mut zlast, mut zsz) = (-1, size);
-            for i in 0..port::cells_len(&owner) {
-                let bx = port::cells_at(&owner, i);
-                if bx != zlast {
-                    zlast = bx;
-                    zsz = size;
-                    let (mut boxes, kids, root) = self.boxes.take().unwrap();
-                    let oe = para::pa_owner_el(&mut boxes, &mut self.nodes, bx);
-                    self.boxes = Some((boxes, kids, root));
-                    if oe >= 0 {
-                        let v = self.font_size_of(oe);
-                        if v > 0 {
-                            zsz = v;
-                        }
-                    }
-                }
-                port::cells_push(&mut sizes, zsz);
-            }
-            // THE SHAPER, driven exactly as `bb lines` drives it -- once per run
-            // of one face (D898), each run joined by `sh_append` and scaled by
-            // its own face's em square into LAYOUT UNITS.
-            let mut buf = port::Cells::new();
-            let mut norm = port::Cells::new();
-            let mut work = port::Cells::new();
-            let mut plan = port::Cells::new();
-            let mut want = port::Cells::new();
-            shape::sh_default_features(&mut want);
-            let mut part = port::Cells::new();
-            let mut sub = port::Cells::new();
-            let total_cps = port::cells_len(&cps);
-            let mut start = 0;
-            while start < total_cps {
-                let f = port::cells_at(&chface, start);
-                let mut end = start;
-                port::cells_drop(&mut sub, 0);
-                while end < total_cps && port::cells_at(&chface, end) == f {
-                    end += 1;
-                }
-                // AND OF ONE DIRECTION (bidi S3): a run at an odd level is
-                // shaped right to left, which its GSUB and GPOS expect, and
-                // kept in logical order (`sh_shape_logical`), its paired
-                // brackets mirrored first (L4) -- HarfBuzz's own order.
-                end = para::pa_level_run_end(&mut levels, start, end);
-                // AND OF ONE SCRIPT (script S2), shaped with that script's tag;
-                // joining sees only its own run (cross-run context is parked).
-                end = para::pa_script_run_end(&mut scripts, start, end);
-                let mut tag = script::sc_tag_dflt();
-                let mut k = 0;
-                while k + 1 < port::cells_len(&scripts) {
-                    if port::cells_at(&scripts, k) > start {
-                        tag = script::sc_ot_tag(port::cells_at(&scripts, k + 1));
-                        break;
-                    }
-                    k += 2;
-                }
-                let mut rtl_run = 0;
-                if port::cells_len(&levels) > 0 && port::cells_at(&levels, start) % 2 == 1 {
-                    rtl_run = 1;
-                    bidi::bd_mirror_brackets(&mut cps, &mut levels, start, end, &mut sub);
-                } else {
-                    for k in start..end {
-                        port::cells_push(&mut sub, port::cells_at(&cps, k));
-                    }
-                }
-                let face = self.face_bytes(f as usize);
-                shape::sh_shape_logical(&face, &mut sub, tag, DFLT_TAG, &mut want,
-                                &mut part, &mut norm, &mut work, &mut plan, rtl_run);
-                let den = if size > 0 { self.face_at(f as usize).1 } else { 0 };
-                // AND EACH GLYPH CARRIES ITS FACE (D914).
-                shape::sh_append(&mut buf, &mut part, start, &mut sizes, den, f);
-                start = end;
-            }
-            let (_, upem, _) = self.face_at(pface as usize);
-            // AND EACH ATOMIC INLINE'S OBJECT AS WIDE AS ITS MARGIN BOX (D927).
-            let mut owidths = port::Cells::new();
-            for ob in 0..n {
-                let w = para::pa_outer_inline(model, ob);
-                port::cells_push(&mut owidths, w);
-            }
-            para::pa_object_widths(&mut cps, &mut buf, &mut owner, &mut owidths);
-            // AND AN INLINE FLOAT'S PLACEHOLDER NO ADVANCE AT ALL (P3.13
-            // inline floats S3): it marks the float's anchor and takes no
-            // room on the line -- the line is banded round the float instead.
-            para::pa_float_objects(&mut cps, &mut buf, &mut owner, facts, model);
-            // AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE EITHER (P3.16): the
-            // same shape as a float's -- its position is its STATIC-POSITION
-            // anchor and not a glyph with room on the line.
-            para::pa_abs_objects(&mut cps, &mut buf, &mut owner, facts, model);
-            // AND `letter-spacing` AND `word-spacing` (D891), into the advances.
-            let mut letters = port::Cells::new();
-            let mut words = port::Cells::new();
-            let (mut slast, mut ls, mut wsp) = (-1, 0, 0);
-            for i in 0..port::cells_len(&owner) {
-                let bx = port::cells_at(&owner, i);
-                if bx != slast {
-                    slast = bx;
-                    let (mut boxes, kids, root) = self.boxes.take().unwrap();
-                    let oe = para::pa_owner_el(&mut boxes, &mut self.nodes, bx);
-                    self.boxes = Some((boxes, kids, root));
-                    let at = if oe >= 0 { oe } else { el };
-                    self.used();
-                    ls = usedlen::ul_length(&mut self.ut_lens, at, usedlen::ul_letter_spacing());
-                    wsp = usedlen::ul_length(&mut self.ut_lens, at, usedlen::ul_word_spacing());
-                }
-                port::cells_push(&mut letters, ls);
-                port::cells_push(&mut words, wsp);
-            }
-            para::pa_spacing(&mut cps, &mut buf, &mut letters, &mut words);
-            // THE AVAILABLE INLINE SIZE IS THE BOX'S OWN, out of the model the
-            // facts pass wrote -- which is why that pass has to have run.
-            let avail = port::cells_at(&mut widths, b);
-            let mut out = port::Cells::new();
-            // AND `text-indent` (D888): a length, or a percentage of the width.
-            self.used();
-            let tp = usedlen::ul_pct_of(&self.ut_text, &mut self.ut_rows, el,
-                                        usedlen::ul_text_indent());
-            let indent = if tp != sizing::sz_auto() {
-                lu::lu_scale(avail, tp, 6400)
-            } else {
-                usedlen::ul_length(&mut self.ut_lens, el, usedlen::ul_text_indent())
-            };
-            // AND `tab-size` (D905); the Go host has the rest.
-            let tface = self.face_bytes(pface as usize);
-            let space = para::pa_space_advance(&tface, size, upem);
-            let (mut tabw, mut half) = (0, 0);
-            if space > 0 {
-                self.used();
-                tabw = usedlen::ul_tab_width(&mut self.ut_lens, el, space);
-                half = space / 2;
-                para::pa_tabs(&mut cps, &mut buf, tabw, half, indent);
-            }
-            // THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938).
-            {
-                let mut imeas = port::Cells::new();
-                let lo = intrinsic::in_para_min(&mut cps, &mut buf, &mut imeas);
-                port::cells_set(intr, b * intrinsic::in_stride() + intrinsic::in_min(), lo);
-                let hi = intrinsic::in_para_max(&mut cps, &mut buf, &mut imeas);
-                port::cells_set(intr, b * intrinsic::in_stride() + intrinsic::in_max(), hi);
-                // AND ITS INLINE FLOATS (P3.13 inline floats S3), whose
-                // placeholders measured nothing: the paragraph is at least as
-                // wide as its widest float, and its widest line is its text
-                // with every float beside it.
-                let mut pmin = port::cells_at(intr, b * intrinsic::in_stride() + intrinsic::in_min());
-                let mut pmax = port::cells_at(intr, b * intrinsic::in_stride() + intrinsic::in_max());
-                let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
-                for i in 0..port::cells_len(&cps) {
-                    let fb = port::cells_at(&owner, i);
-                    if port::cells_at(&cps, i) != para::pa_object()
-                        || para::pa_float_box(facts, model, fb) != 1
-                    {
-                        continue;
-                    }
-                    let fmin = intrinsic::in_inner(&mut boxes, &mut kids, facts, model, intr, fb,
-                                                   intrinsic::in_min());
-                    let fmax = intrinsic::in_inner(&mut boxes, &mut kids, facts, model, intr, fb,
-                                                   intrinsic::in_max());
-                    let omin = intrinsic::in_outer(model, fb, fmin);
-                    if omin > pmin {
-                        pmin = omin;
-                    }
-                    let omax = intrinsic::in_outer(model, fb, fmax);
-                    pmax += omax;
-                }
-                self.boxes = Some((boxes, kids, root));
-                port::cells_set(intr, b * intrinsic::in_stride() + intrinsic::in_min(), pmin);
-                port::cells_set(intr, b * intrinsic::in_stride() + intrinsic::in_max(), pmax);
-            }
-            let mut count = para::pa_lines_indent(&mut cps, &mut buf, avail, &mut out, indent);
-            // AND BESIDE A FLOAT (P3.13 S4): the previous round's bands for this
-            // paragraph, in its content box, and where there are any the lines
-            // are broken against them -- each line its own room and its own
-            // start (`pa_lines_band`), a line that fits beside no float moved
-            // down past it. `lh` is the height each line is ASSUMED to be when
-            // its band is asked, the paragraph's own `line-height`. Hyphenation
-            // and the tab re-measure are the un-banded breaker's and are not
-            // asked of a banded paragraph.
-            let mut flts = port::Cells::new();
-            let mut spots = port::Cells::new();
-            let (_, frtl) = self.text_align(el);
-            let banded = tbands.is_some()
-                && round::rd_para_flts(tbands.as_mut().unwrap(), b, frtl, avail, &mut flts) > 0;
-            if banded {
-                // THE BANDS ARE PHYSICAL; `rd_para_flts` mirrors them, side
-                // and extents, by the paragraph's own direction (D1018).
-                count = para::pa_lines_band(&mut cps, &mut buf, avail, &mut out, indent,
-                                            &mut flts, &mut spots, 0, lh);
-            }
-            // AND `hyphens` (D894); the Go host's comment has the rest.
-            let mut hflags = port::Cells::new();
-            let (mut hglyph, mut hyw) = (-1, 0);
-            let hmode = self.hyphens_mode(el);
-            if hmode != lines::ln_hy_manual() && !banded {
-                let mut hyps = port::Cells::new();
-                if hmode == lines::ln_hy_auto() && self.english_at(el) {
-                    lines::ln_hyphens(&mut cps, &mut port::Cells::new(), &mut port::Cells::new(),
-                                      &mut port::Cells::new(), &mut hyps, 2, 3, hmode);
-                    let face = self.face_bytes(pface as usize);
-                    hglyph = para::pa_hyphen_glyph(&face);
-                    let hs = self.font_size_of(el);
-                    if hs > 0 {
-                        hyw = para::pa_hyphen_advance(&face, hglyph, hs, upem);
-                    }
-                }
-                count = para::pa_lines_hyphenated(&mut cps, &mut buf, avail, &mut hyps, hyw,
-                                                  hmode, &mut port::Cells::new(), &mut out,
-                                                  &mut hflags, indent);
-            }
-            // AND A TAB ON A WRAPPED LINE (D936); see the Go host.
-            if tabw > 0 && !banded
-                && para::pa_retab(&mut cps, &mut buf, &mut out, tabw, half, indent) > 0
-                && hmode == lines::ln_hy_manual() {
-                count = para::pa_lines_indent(&mut cps, &mut buf, avail, &mut out, indent);
-                para::pa_retab(&mut cps, &mut buf, &mut out, tabw, half, indent);
-            }
-            if count <= 0 {
-                continue;
-            }
-            // EACH BANDED LINE'S DROP, its spot's top less where the line before
-            // it ended: nought for a line that fit where it was, the distance
-            // past a float for one that did not. It is added to that line's
-            // height, so layout makes room for it, and to every baseline from
-            // that line on. And each line's own room and start, which
-            // `text-align` and `justify` measure against instead of `avail`.
-            let mut drop = vec![0i32; count as usize];
-            let mut cum = vec![0i32; count as usize];
-            let mut band_avail = vec![0i32; count as usize];
-            let mut band_start = vec![0i32; count as usize];
-            let (_, prtl) = self.text_align(el);
-            {
-                let (mut prev, mut acc) = (0, 0);
-                for i in 0..count {
-                    let idx = i as usize;
-                    band_avail[idx] = avail;
-                    if !banded {
-                        continue;
-                    }
-                    let top = lines::ln_spot_top(&mut spots, i);
-                    drop[idx] = top - prev;
-                    acc += drop[idx];
-                    cum[idx] = acc;
-                    prev = top + lh;
-                    band_avail[idx] = para::pa_band_avail(&mut flts, &mut spots, i, lh, avail);
-                    band_start[idx] = lines::ln_spot_inline(&mut spots, i);
-                    if prtl == 1 {
-                        band_start[idx] = avail - band_start[idx] - band_avail[idx];
-                    }
-                }
-            }
-            // AND NO LETTER SPACING AT A LINE'S END (D909).
-            para::pa_trim_spacing(&mut cps, &mut buf, &mut letters, &mut out);
-            // AND WHERE EACH INLINE FLOAT IS ANCHORED (P3.13 inline floats
-            // S3), AND EACH ABSPOS BOX (P3.16): the line its placeholder
-            // fell on, paragraph-wide as `lines` and `heights` count them,
-            // and the advance before it there -- the first line's
-            // `text-indent` included, which `pa_anchor_before` leaves to its
-            // caller. REWRITTEN EVERY PASS, as `autoBlock` is: a banded pass
-            // moves the placeholder, and the float or abspos box follows it
-            // next round.
-            for i in 0..port::cells_len(&cps) {
-                let fb = port::cells_at(&owner, i);
-                if port::cells_at(&cps, i) != para::pa_object()
-                    || (para::pa_float_box(facts, model, fb) != 1
-                        && para::pa_abs_box(facts, model, fb) != 1)
-                {
-                    continue;
-                }
-                let aline = para::pa_anchor_line(&mut out, i);
-                let mut before = para::pa_anchor_before(&mut buf, &mut out, i);
-                if aline == 0 {
-                    before += indent;
-                }
-                blocklayout::bm_set_anchor(model, fb, aline, before);
-            }
-            // AND WHERE EACH ATOMIC INLINE LANDED ON ITS LINE (D927). BESIDE A
-            // FLOAT (P3.13), in the line's own band, exactly as the glyphs are.
-            {
-                let (aalign, artl) = self.text_align(el);
-                let ax0 = blocklayout::bm_at(model, b, blocklayout::bm_edges_inline_start());
-                let ay0 = blocklayout::bm_at(model, b, blocklayout::bm_edges_block_start());
-                let mut bs_cells = port::Cells::new();
-                let mut ba_cells = port::Cells::new();
-                let mut cum_cells = port::Cells::new();
-                for i in 0..count {
-                    let idx = i as usize;
-                    port::cells_push(&mut bs_cells, band_start[idx]);
-                    port::cells_push(&mut ba_cells, band_avail[idx]);
-                    port::cells_push(&mut cum_cells, cum[idx]);
-                }
-                let (mut boxes, kids, root) = self.boxes.take().unwrap();
-                // IN VISUAL ORDER (bidi S3), so a box lands where `pa_run_of_v`
-                // leaves room for it.
-                para::pa_place_atomics_v(&mut cps, &mut buf, &mut out, &mut owner,
-                                       &mut lmetrics, &mut boxes, model, b, ax0, ay0,
-                                       aalign, artl, avail, indent, &mut bs_cells,
-                                       &mut ba_cells, &mut cum_cells, &mut levels,
-                                       &mut port::Cells::new(), &mut port::Cells::new(),
-                                       &mut lbs, &mut port::Cells::new(), atomics);
-                self.boxes = Some((boxes, kids, root));
-            }
-            // ONE HEIGHT PER LINE, all the same, which is the ONE-FONT boundary:
-            // `pa_line_height` is "for a paragraph in ONE font".
-            port::cells_set(lines, b * blocklayout::bl_lines_stride(), count);
-            port::cells_set(lines, b * blocklayout::bl_lines_stride() + 1,
-                            port::cells_len(heights));
-            // EACH LINE'S OWN HEIGHT (D896).
-            let mut total = 0;
-            for i in 0..count {
-                let hi = para::pa_counted_height(&mut out, &mut owner, &mut lmetrics, b, i,
-                                                 &mut lbs, facts) + drop[i as usize];
-                port::cells_push(heights, hi);
-                total += hi;
-            }
-            // AND WHERE ITS LAST LINE'S BASELINE IS (D944).
-            if count > 0 {
-                let top = para::pa_line_top_of(&mut out, &mut owner, &mut lmetrics, b,
-                                               &mut lbs, count - 1);
-                let above = para::pa_box_baseline_of(&mut out, &mut owner, &mut lmetrics,
-                                                     b, count - 1, b, &mut lbs);
-                port::cells_set(&mut last_base, b, top + above + cum[(count - 1) as usize]);
-                // AND BOTH INTO THE MODEL (D968).
-                let ftop = para::pa_line_top_of(&mut out, &mut owner, &mut lmetrics, b,
-                                                &mut lbs, 0);
-                let fabove = para::pa_box_baseline_of(&mut out, &mut owner, &mut lmetrics,
-                                                      b, 0, b, &mut lbs);
-                blocklayout::bm_set_baselines(model, b, ftop + fabove + cum[0],
-                                              top + above + cum[(count - 1) as usize]);
-            }
-            // AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is
-            // what `bl_para_size` says the caller must do in its own words.
-            //
-            // WITHOUT IT A PARAGRAPH CANNOT BREAK, and the reason is a circle: a
-            // child is laid out with NO room first, and the parent re-lays it with
-            // the room that is LEFT only when `bl_taller` says it does not fit --
-            // so a paragraph measuring nought always fits and never gets a room.
-            //
-            // ONLY WHEN THE HEIGHT IS AUTO, because a declared one wins (CSS
-            // §10.6.3). Fragmentation cannot tell the difference -- every fragment
-            // is as tall as the lines it took -- but an intrinsic-sizing reader
-            // could, and clobbering a declared value would be wrong for it.
-            // AND AGAIN ON A LATER PASS (P3.13 S4) for a paragraph whose height
-            // was `auto` before the first one wrote it: a banded paragraph has
-            // more lines than it had, and the first pass's answer is not the
-            // author's.
-            if blocklayout::bm_at(model, b, blocklayout::bm_block_size())
-                == sizing::sz_auto() || *self.auto_block.get(&b).unwrap_or(&false) {
-                self.auto_block.insert(b, true);
-                port::cells_set(model, b * blocklayout::bm_stride()
-                    + blocklayout::bm_block_size(), total);
-            }
-            // AND THE GLYPH RUNS, one per line -- the last thing the TEXT stage
-            // owes a backend. The positions are relative to the BOX and not the
-            // page, because this stage runs once and a box may land on any page.
-            // AND WHAT EACH GLYPH STANDS FOR -- 9.10.3's ToUnicode, and the last
-            // point where a glyph and its character are one array read apart.
-            para::pa_unicode_faced(&mut cps, &mut buf, uni);
-            if let Some(colour) = self.colour_of(el, "color") {
-                let (align, rtl) = self.text_align(el);
-                let x0 = blocklayout::bm_at(model, b,
-                                            blocklayout::bm_edges_inline_start());
-                let y0 = blocklayout::bm_at(model, b,
-                                            blocklayout::bm_edges_block_start());
-                // ONE ROW PER TEXT BOX (D893): each holds, per line, only the
-                // glyphs its characters own, in its own colour; a hidden text
-                // box files none (D889). The Go host's comment has the rest.
-                let mut run = port::Cells::new();
-                // EACH LINE'S GLYPHS IN VISUAL ORDER (bidi S3), L2 over the
-                // line's drawn slice -- once a line, and read by every text box.
-                let mut vis: Vec<port::Cells> = (0..count).map(|_| port::Cells::new()).collect();
-                let mut glevels = port::Cells::new();
-                for i in 0..count {
-                    para::pa_visual_glyphs(&mut buf, &mut cps, &mut out, i, &mut levels,
-                                           &mut glevels, &mut vis[i as usize]);
-                }
-                let mut seen: Vec<i32> = Vec::new();
-                for k in 0..port::cells_len(&owner) {
-                    let tb = port::cells_at(&owner, k);
-                    if seen.contains(&tb) {
-                        continue;
-                    }
-                    seen.push(tb);
-                    let tel = self.box_at(e, tb, boxtree::bf_el());
-                    if tel < 0
-                        || dom::node_at(&mut self.nodes, tel, dom::nf_kind()) != dom::nk_text()
-                        || self.hidden(tel)
-                    {
-                        continue;
-                    }
-                    let mut tcolour = colour;
-                    let pe = dom::node_at(&mut self.nodes, tel, dom::nf_parent());
-                    if pe >= 0 {
-                        if let Some(c) = self.colour_of(pe, "color") {
-                            tcolour = c;
-                        }
-                    }
-                    // ITS OWN SIZE (D895).
-                    let mut tsize = size;
-                    if pe >= 0 {
-                        let v = self.font_size_of(pe);
-                        if v > 0 {
-                            tsize = v;
-                        }
-                    }
-                    // AND ITS DECORATIONS (D904); the Go host has the rest.
-                    let mut decs = port::Cells::new();
-                    self.used();
-                    let nd = textpass::tp_decorations(&self.ut_text, &mut self.ut_rows,
-                        &mut self.nodes, &mut self.ut_lens, tel, &mut decs);
-                    let dfi = *box_face.get(&tb).unwrap_or(&0) as usize;
-                    let dface = self.face_bytes(dfi);
-                    let dupem = self.face_at(dfi).1;
-                    let mut strokes = port::Cells::new();
-                    let mut ext = port::Cells::new();
-                    let mut lext = port::Cells::new();
-                    let link = self.link_of(tel, el);
-                    let at = port::cells_len(runs);
-                    for i in 0..count {
-                        // EACH LINE'S OWN TOP AND BASELINE (D896).
-                        let top = para::pa_line_top_of(&mut out, &mut owner, &mut lmetrics, b,
-                                                       &mut lbs, i);
-                        // AND THE TEXT BOX'S OWN BASELINE ON IT (D900).
-                        let above = para::pa_box_baseline_of(&mut out, &mut owner,
-                                                             &mut lmetrics, b, i, tb,
-                                                             &mut lbs);
-                        // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
-                        // BESIDE A FLOAT (S4), in the line's own band.
-                        let off = para::pa_line_offset(&mut cps, &mut out, i, align,
-                                                       rtl, band_avail[i as usize], indent)
-                                   + band_start[i as usize];
-                        // AND WHAT A JUSTIFIED LINE IS STRETCHED TO (D867).
-                        let stretch = para::pa_line_stretch(&mut cps, &mut out, i, align,
-                                                            band_avail[i as usize], indent);
-                        let mut nglyphs = para::pa_run_of_v(&mut cps, &mut buf, &mut out,
-                                                          &mut owner, tb, i, x0 + off,
-                                                          y0 + top + above + cum[i as usize], stretch,
-                                                          &mut vis[i as usize], &mut run);
-                        // AND WHERE A LINK'S TEXT IS (D956); the Go host has the
-                        // rest. ONE RECTANGLE A VISUAL PIECE (bidi S5), not one
-                        // across whatever a reorder put between two of its own.
-                        if link >= 0 {
-                            let np = para::pa_run_pieces_v(&mut cps, &mut buf, &mut out,
-                                                           &mut owner, tb, i, x0 + off, stretch,
-                                                           &mut vis[i as usize], &mut lext);
-                            let asc = para::pa_metric_at(&mut lmetrics, tb, 0);
-                            let desc = para::pa_metric_at(&mut lmetrics, tb, 1);
-                            for pi in 0..np {
-                                let (lo, hi) = (port::cells_at(&lext, pi * 2),
-                                               port::cells_at(&lext, pi * 2 + 1));
-                                for v in [link, b, lo, y0 + top + above + cum[i as usize] - asc,
-                                         hi - lo, asc + desc] {
-                                    port::cells_push(&mut self.link_rows, v);
-                                }
-                            }
-                        }
-                        // AND A DECORATION'S STROKE, the same reason.
-                        if nd > 0 {
-                            let np = para::pa_run_pieces_v(&mut cps, &mut buf, &mut out,
-                                                           &mut owner, tb, i, x0 + off, stretch,
-                                                           &mut vis[i as usize], &mut ext);
-                            for pi in 0..np {
-                                let (lo, hi) = (port::cells_at(&ext, pi * 2),
-                                               port::cells_at(&ext, pi * 2 + 1));
-                                for k in 0..nd {
-                                    textpass::tp_push_strokes(&mut strokes, &mut decs, k,
-                                        &dface, dupem, tsize, lo, hi,
-                                        y0 + top + above + cum[i as usize]);
-                                }
-                            }
-                        }
-                        // THE HYPHEN IS THE LAST CHARACTER'S BOX'S (D894).
-                        if i < port::cells_len(&hflags) && port::cells_at(&hflags, i) == 1
-                            && hglyph >= 0
-                        {
-                            let end = lines::ln_line_end(&mut out, i);
-                            if end > 0 && port::cells_at(&owner, end - 1) == tb {
-                                let lw = lines::ln_line_width(&mut out, i);
-                                // IN THE FACE IT WAS FOUND IN (D914).
-                                port::cells_push(&mut run,
-                                                 hglyph + (pface + 1) * shape::sh_face_unit());
-                                port::cells_push(&mut run, x0 + off + lw - hyw);
-                                port::cells_push(&mut run, y0 + top + above + cum[i as usize]);
-                                nglyphs += 1;
-                            }
-                        }
-                        port::cells_push(runs, nglyphs);
-                        let rn = port::cells_len(&mut run);
-                        for c in 0..rn {
-                            let v = port::cells_at(&mut run, c);
-                            port::cells_push(runs, v);
-                        }
-                    }
-                    let row = tb * dlbuild::tx_stride();
-                    port::cells_set(texts, row, at);
-                    port::cells_set(texts, row + 1, count);
-                    // AND ITS OWN FACE (D898), the `/Fn` its glyphs are drawn in.
-                    port::cells_set(texts, row + 2, *box_face.get(&tb).unwrap_or(&0));
-                    port::cells_set(texts, row + 3, tsize);
-                    port::cells_set(texts, row + 4, displaylist::dl_srgb());
-                    port::cells_set(texts, row + 5, tcolour);
-                    port::cells_set(texts, row + 6, b);
-                    // AND ITS STROKES AFTER ITS RUNS (D904).
-                    port::cells_set(texts, row + 7, -1);
-                    port::cells_set(texts, row + 8, 0);
-                    let k = port::cells_len(&strokes);
-                    if k > 0 {
-                        port::cells_set(texts, row + 7, port::cells_len(runs));
-                        port::cells_set(texts, row + 8, k / dlbuild::dk_stride());
-                        port::cells_set(texts, row + 9, 0);
-                        for c in 0..k {
-                            port::cells_push(runs, port::cells_at(&strokes, c));
-                        }
-                    }
-                }
-            }
-            measured += 1;
-        }
+        let mut imgs = self.image_table();
+        let (fdesc, mut fspan) = self.face_table();
+        self.used();
+        let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
+        let fb: Vec<&[u8]> = self.faces.iter().map(|f| &f.sfnt[..]).collect();
+        let measured = textpass::tp_text_pass(&mut boxes, &mut kids, &mut self.nodes,
+            &mut self.attrs, &mut self.text, &self.ut_text, &mut self.ut_rows,
+            &mut self.ut_sizes, &mut self.ut_lens, &mut wmd, &mut imgs, &fb, &fdesc,
+            &mut fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr,
+            &mut bands, &mut self.auto_block, &mut self.link_rows, root, inline, dir,
+            self.cfg.root_font_size);
+        self.boxes = Some((boxes, kids, root));
         measured
     }
 
@@ -6677,10 +5820,6 @@ impl Document {
         answer
     }
 
-    /// The `<a href>` a text node is inside (D956); the Go host's `linkOf`.
-    fn link_of(&mut self, tel: i32, stop: i32) -> i32 {
-        textpass::tp_link_of(&mut self.nodes, &mut self.attrs, &mut self.text, tel, stop)
-    }
 
 
 
@@ -6748,11 +5887,6 @@ impl Document {
         n
     }
 
-    /// Whether an element's box paints nothing (D889): `pf_hidden`.
-    fn hidden(&mut self, el: i32) -> bool {
-        self.used();
-        paintfill::pf_hidden(&self.ut_text, &mut self.ut_rows, &mut self.nodes, el) == 1
-    }
 
     /// `nome.dlbuild`'s colour arena: `pf_backgrounds` (HK.2).
     pub fn backgrounds(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
@@ -6914,18 +6048,6 @@ impl Document {
         n
     }
 
-    /// One computed colour as `0xAARRGGBB`, or none: `pf_colour`, with
-    /// `currentcolor` resolved (HK.2).
-    fn colour_of(&mut self, el: i32, property: &str) -> Option<i32> {
-        self.used();
-        let mut out = port::Cells::new();
-        if paintfill::pf_colour(&self.ut_text, &mut self.ut_rows, &mut port::Cells::new(),
-            &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
-            &mut port::Cells::new(), &mut out, el, colour_slot(property)) == 0 {
-            return None;
-        }
-        Some(port::cells_at(&out, 0))
-    }
 
     /// How many boxes the tree has.
     pub fn box_count(&mut self, e: &Engine) -> i32 {
@@ -7093,58 +6215,8 @@ impl Document {
         dom::node_put(&mut self.nodes, node, dom::nf_next(), space);
     }
 
-    /// A content list resolved into NODES, and the FIRST of them -- the rest
-    /// follow it by `nf-next`, which is the chain a `pgen` cell names (D779).
-    ///
-    /// ONE NODE PER RUN OF STRINGS AND ONE PER IMAGE, and the Go half's comment
-    /// is the argument for each of the four rules: consecutive strings are one
-    /// text run, an image item is an ELEMENT node (D737), an item this build
-    /// cannot resolve contributes nothing and closes no run, and the image
-    /// INDEX is the resolve phase's -- so an `<image>` that names no url takes
-    /// no key.
-    /// `text-align` as `pa_line_offset`'s logical code, and whether the
-    /// direction is right to left -- both decoded by `nome.usedtext` (D1034).
-    fn text_align(&mut self, el: i32) -> (i32, i32) {
-        self.used();
-        (usedtext::ut_text_align(&self.ut_text, &mut self.ut_rows, el),
-         usedtext::ut_rtl(&self.ut_text, &mut self.ut_rows, el))
-    }
 
-    /// `white-space` as `pa_white_space`'s mode, read from its two longhands:
-    /// the cascade expands the shorthand into them (D869).
-    /// `nome.linebox`'s arena, one seven-cell row per box (D896); see the Go
-    /// host's `lineMetrics`.
-    fn line_metrics(&mut self, fs: &mut FaceSet, model: &mut port::Cells) -> port::Cells {
-        let mut out = port::Cells::new();
-        let mut imgs = self.image_table();
-        self.used();
-        let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
-        let fb: Vec<&[u8]> = self.faces.iter().map(|f| &f.sfnt[..]).collect();
-        textfaces::tf_line_metrics(&mut boxes, &mut kids, &mut self.nodes, &self.ut_text,
-            &mut self.ut_rows, &mut self.ut_sizes, &mut self.ut_lens, &mut imgs, &fb,
-            &mut fs.ff, &mut fs.fnm, &mut fs.ftx, &mut fs.memo, model,
-            self.cfg.root_font_size, &mut out);
-        self.boxes = Some((boxes, kids, root));
-        out
-    }
 
-    /// The document's faces as `fp-describe` rows (D898).
-    fn face_set(&mut self) -> FaceSet {
-        let mut fs = FaceSet {
-            ff: port::Cells::new(),
-            fnm: port::Cells::new(),
-            ftx: port::Cells::new(),
-            cover: port::Cells::new(),
-            ranges: port::Cells::new(),
-            memo: port::Cells::new(),
-        };
-        let (fdesc, mut fspan) = self.face_table();
-        let fb: Vec<&[u8]> = self.faces.iter().map(|f| &f.sfnt[..]).collect();
-        let nodes = dom::node_count(&mut self.nodes);
-        textfaces::tf_face_set(&fb, &fdesc, &mut fspan, nodes, &mut fs.ff, &mut fs.fnm,
-            &mut fs.ftx, &mut fs.cover, &mut fs.ranges, &mut fs.memo);
-        fs
-    }
 
     /// SPEC §5.6's face table (D1054): every face's descriptor text
     /// concatenated, and a start and a length a face into it; the sfnts
@@ -7160,61 +6232,14 @@ impl Document {
         (fdesc, fspan)
     }
 
-    /// The face an element's text is drawn in (D898); see the Go host's
-    /// `faceOf`.
-    fn face_of(&mut self, fs: &mut FaceSet, el: i32) -> i32 {
-        self.used();
-        textfaces::tf_face_of(&self.ut_text, &mut self.ut_rows, &mut self.nodes,
-            &mut fs.ff, &mut fs.fnm, &mut fs.ftx, &mut fs.memo, el)
-    }
-
-    /// An element's COMPUTED `font-size` in LayoutUnits (D901), which
-    /// `nome.usedlen` walks over the computed-text table (D1038).
-    fn font_size_of(&mut self, el: i32) -> i32 {
-        self.used();
-        usedlen::ul_font_size(&mut self.ut_sizes, el, self.cfg.root_font_size)
-    }
-
-    /// Whether face `j` can draw `cp` (D916); see the Go host's `covers`.
-    fn covers(&mut self, fs: &mut FaceSet, j: i32, cp: i32) -> bool {
-        let fb: Vec<&[u8]> = self.faces.iter().map(|f| &f.sfnt[..]).collect();
-        textfaces::tf_covers(&fb, &mut fs.cover, &mut fs.ranges, j, cp) == 1
-    }
-
-    /// The face that draws `cp` for `el` when its own cannot (D915); see the
-    /// Go host's `faceDrawing`.
-    fn face_drawing(&mut self, fs: &mut FaceSet, el: i32, cp: i32) -> i32 {
-        self.used();
-        let fb: Vec<&[u8]> = self.faces.iter().map(|f| &f.sfnt[..]).collect();
-        textfaces::tf_face_drawing(&self.ut_text, &mut self.ut_rows, &mut self.nodes, &fb,
-            &mut fs.ff, &mut fs.fnm, &mut fs.ftx, &mut fs.cover, &mut fs.ranges,
-            &mut fs.memo, el, cp)
-    }
 
 
-    /// `hyphens` as `nome.lines`' mode; `manual` is the initial value (D894).
-    fn hyphens_mode(&mut self, el: i32) -> i32 {
-        self.used();
-        usedtext::ut_hyphens(&self.ut_text, &mut self.ut_rows, el)
-    }
 
-    /// Whether an element's language -- its nearest `lang` -- is English (D894).
-    fn english_at(&mut self, el: i32) -> bool {
-        usedtext::ut_english(&mut self.nodes, &mut self.attrs, &mut self.text, el) == 1
-    }
 
-    /// `text-transform` as `nome.casemap`'s mode, with the nearest `lang`'s
-    /// SpecialCasing bits (D890, D910, D911, D1034).
-    fn text_transform(&mut self, el: i32) -> i32 {
-        self.used();
-        usedtext::ut_text_transform(&self.ut_text, &mut self.ut_rows, &mut self.nodes,
-                                    &mut self.attrs, &mut self.text, el)
-    }
 
-    fn white_space(&mut self, el: i32) -> i32 {
-        self.used();
-        usedtext::ut_white_space(&self.ut_text, &mut self.ut_rows, el)
-    }
+
+
+
 
     /// css-lists-3 §3.2's third condition (D862): `list-style-type` as the
     /// marker's text -- a `<string>` as itself, a counter style through

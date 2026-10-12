@@ -6,14 +6,12 @@ import (
 	"strings"
 
 	"nome/annot"
-	"nome/bidi"
 	"nome/blocklayout"
 	"nome/bookmark"
 	"nome/boxtree"
 	"nome/breaks"
 	"nome/bundle"
 	"nome/cascade"
-	"nome/casemap"
 	"nome/computed"
 	"nome/conds"
 	"nome/contentlist"
@@ -35,14 +33,11 @@ import (
 	"nome/jpeg"
 	"nome/layers"
 	"nome/link"
-	"nome/script"
 	"nome/usedlen"
 	"nome/usedtext"
 	// UNDER A NAME `TextPass`'s `lines` parameter does not shadow.
 	"nome/layoutfill"
-	lnk "nome/lines"
 	"nome/logical"
-	"nome/lu"
 	"nome/marker"
 	"nome/media"
 	"nome/metrics"
@@ -60,10 +55,8 @@ import (
 	"nome/round"
 	"nome/selectors"
 	"nome/settle"
-	"nome/shape"
 	"nome/sheet"
 	"nome/shorthand"
-	"nome/sizing"
 	"nome/slots"
 	"nome/srcset"
 	"nome/stringset"
@@ -91,7 +84,7 @@ type Document struct {
 	// wrote one, so a later pass -- banded lines are more lines -- can write
 	// it again rather than mistake its own answer for the author's.
 	bands     *port.Cells
-	autoBlock map[int32]bool
+	autoBlock *port.Cells
 
 	// THE `list-item` COUNTER'S VALUES AND THE PREDEFINED SYMBOLS, made the
 	// first time a marker asks (D862).
@@ -3360,18 +3353,6 @@ func (d *Document) positionedRows(fixed, abs, posn, rel, relpct *port.Cells) {
 		rel, relpct)
 }
 
-// inlineBlockMetrics lays an inline-block out once everything inside it has its
-// lines (D944), and writes what the line it sits on needs into its metrics row:
-// its margin box as the line height, and its ascent and descent about its own
-// last line's baseline -- or about its bottom margin edge, CSS 2.1 §10.8.1's
-// answer for one with no line or whose `overflow` is not `visible`.
-func (d *Document) inlineBlockMetrics(b int32, wmd, facts, model, lines,
-	heights, intr, lmetrics, lastBase *port.Cells) {
-	t, r := d.used()
-	textpass.TpInlineBlockMetrics(d.boxes, d.boxKids, t, r, wmd, facts, model,
-		lines, heights, intr, lmetrics, lastBase, b)
-}
-
 // bookmarkLabel is an outline item's title (D965): the element's
 // `bookmark-label`, a content list whose strings are themselves and whose
 // `content(text)` -- the initial value -- is the element's text with its white
@@ -3403,12 +3384,6 @@ func (d *Document) bookmarkLabel(el int32) string {
 		}
 	}
 	return out.String()
-}
-
-// linkOf is the `<a href>` a text node is inside (D956), up to and including
-// its paragraph's element, or -1.
-func (d *Document) linkOf(tel, stop int32) int32 {
-	return textpass.TpLinkOf(d.Nodes, d.Attrs, d.Text, tel, stop)
 }
 
 // placementOfID is where a `#name` link lands (D957): the first placement of
@@ -3461,793 +3436,32 @@ func (d *Document) gridColumns() *port.Cells {
 	return out
 }
 
-// The OpenType LANGUAGE tag every run is shaped with, `dflt`. The SCRIPT tag is
-// each run's own (script S2): `sc-ot-tag` of the script `pa-script-runs` gave it.
-const (
-	dfltTag = int32('d')<<24 | int32('f')<<16 | int32('l')<<8 | int32('t')
-)
-
-// TextPass is SPEC 2.2's TEXT stage: every inline formatting context broken into
-// lines, written where `rd-run` reads them. Answers how many paragraphs it measured.
+// TextPass is SPEC 2.2's TEXT stage: every inline formatting context broken
+// into lines, written where `rd-run` reads them -- `tp-text-pass` (HK.3,
+// D1055), over the face table. Answers how many paragraphs it measured.
 //
-// THE FIFTH OF THE FIVE STAGES, and the one that is not kin's: shaping needs a
-// font and the pass is a loop over paragraphs, which a kin module cannot hold
-// (D208, D682). That is the same reason the loop above it is the host's.
-//
-// IT IS A PASS OF ITS OWN AND NOT PART OF `LayoutFacts`, and the ordering is why:
-// `pa-context` asks the FACTS arena whether a box establishes an inline formatting
-// context, so the facts have to be complete before this can run. Folding it into
-// the facts loop asks a half-filled arena about a box it has not reached.
-//
-// THE OUTPUT IS TWO ARENAS, which `nome.blocklayout` already reads: `lines` is two
-// cells per box -- how many line boxes, and where its heights begin -- and
-// `heights` holds one height per line. `bl-line-height-at` answers NOUGHT past the
-// end, so a paragraph nobody measured behaves as a paragraph of no height, which is
-// exactly what a document got before this existed.
+// THE PROJECTION LOOP KEEPS THREE ARENAS BETWEEN PASSES: the float bands the
+// last round derived (empty before the first), which paragraphs' heights the
+// pass itself wrote, and the link rectangles `Emit` places.
 func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 	texts, runs, uni, atomics, intr *port.Cells, inline, dir int32) int32 {
 	d.BoxTree(e)
-	n := boxtree.BxCount(d.boxes)
-	d.linkRows = port.NewCells()
-	// AND EVERY BOX'S INTRINSIC SIZES (D938), a row a box -- the paragraphs'
-	// measured here, the only place with a shaped buffer, and the rest folded
-	// by `in-fill` once the pass is done.
-	port.CellsDrop(intr, 0)
-	for b := int32(0); b < n; b++ {
-		port.CellsPush(intr, 0)
-		port.CellsPush(intr, 0)
+	if d.linkRows == nil {
+		d.linkRows = port.NewCells()
 	}
-	// EVERY BOX'S USED CONTENT WIDTH, which is what a paragraph breaks to
-	// (D865) -- the box model holds the COMPUTED width, and a `width: auto`
-	// paragraph's is the `auto` sentinel and not a width.
-	widths := port.NewCells()
-	for b := int32(0); b < n; b++ {
-		port.CellsPush(widths, 0)
+	if d.autoBlock == nil {
+		d.autoBlock = port.NewCells()
 	}
-	if d.boxRoot >= 0 {
-		blocklayout.BlContentInline(model, d.boxes, d.boxKids, d.boxRoot,
-			inline, dir, widths)
+	bands := d.bands
+	if bands == nil {
+		bands = port.NewCells()
 	}
-	// THE TEXT INDEX IS FILLED FOR EVERY BOX BEFORE THE LOOP AND NOT INSIDE IT,
-	// which is forced by which box a row belongs to: a paragraph's row is filed
-	// under its TEXT box, and a text box comes AFTER its paragraph in box order.
-	// Pushing a row per box as the loop reached it wrote past the end.
-	//
-	// `bg-none` IN THE SPACE IS WHAT MAKES AN UNFILLED ROW SAFE, so a box that is
-	// not a paragraph reads as a box that paints no text rather than reading off
-	// the end and getting the same answer by accident.
-	for b := int32(0); b < n; b++ {
-		port.CellsPush(texts, -1)
-		port.CellsPush(texts, 0)
-		port.CellsPush(texts, -1)
-		port.CellsPush(texts, 0)
-		port.CellsPush(texts, dlbuild.BgNone())
-		port.CellsPush(texts, 0)
-		port.CellsPush(texts, -1)
-		// AND NO DECORATION STROKES (D904).
-		port.CellsPush(texts, -1)
-		port.CellsPush(texts, 0)
-		port.CellsPush(texts, 0)
-	}
-	measured := int32(0)
-	// THE LINE-BOX METRICS, one `nome.linebox` row per box (D896): each box's
-	// own font's ascent and descent at its own size, and its own `line-height`
-	// -- so a line holding a larger span is as tall as §10.8 says rather than
-	// the paragraph's height.
-	fs := d.faceSet()
-	lmetrics := d.lineMetrics(fs, model)
-	lbs := port.NewCells()
-	// THE ARENA IS WIDENED FOR EVERY BOX FIRST, so `bl-line-count` reads a real
-	// nought for a box that is not a paragraph rather than running off the end
-	// of a short arena and getting the same answer by accident -- and before the
-	// loop, because the loop no longer meets the boxes in the arena's order.
-	lastBase := port.NewCells()
-	for b := int32(0); b < n; b++ {
-		port.CellsPush(lines, 0)
-		port.CellsPush(lines, 0)
-		port.CellsPush(lastBase, -1)
-	}
-	// A BOX WITH NO ELEMENT IS ANONYMOUS (CSS 2.1 §9.2.1.1): `bt-build` wraps
-	// a run of inline siblings beside a block one in an anonymous block, and
-	// it takes the nearest ancestor box's element for every inherited
-	// property read below -- `parent` is the same walk `PaintBoxes` makes,
-	// hoisted so both build it once rather than each re-deriving it.
-	parent := port.NewCells()
-	textfaces.TfBoxParents(d.boxes, d.boxKids, parent)
-	// THE WRITING-MODE TABLE, once: every inline-block below asks it.
-	wmd := d.wmTable()
-	// AND EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), two cells
-	// a box, with every box's parent: `pa-bidi-levels-inline` walks each
-	// character's inlines up to its paragraph and adds the controls they
-	// stand for. Only an element's inline box is asked; kin decides again
-	// which boxes the cells apply to.
-	bparents, ubidi := port.NewCells(), port.NewCells()
-	para.PaMetricParents(d.boxes, d.boxKids, d.Nodes, bparents)
-	for b := int32(0); b < n; b++ {
-		kind, rtl := para.PaUbNormal(), int32(0)
-		if el := boxtree.BxAt(d.boxes, b, boxtree.BfEl()); el >= 0 &&
-			boxtree.BxAt(d.boxes, b, boxtree.BfOuter()) == display.OtInline() &&
-			dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkElement() {
-			t, r := d.used()
-			kind, rtl = usedtext.UtUnicodeBidi(t, r, el), usedtext.UtRtl(t, r, el)
-		}
-		port.CellsPush(ubidi, kind)
-		port.CellsPush(ubidi, rtl)
-	}
-	// FROM THE LAST BOX TO THE FIRST (D944), which is inside-out: an inline-
-	// block's own paragraphs are numbered after the paragraph it sits in, so
-	// they are broken first -- and the box itself is laid out, and its height
-	// and baseline written into its metrics row, before the paragraph that
-	// holds it reads that row. The top of each turn does that for the box the
-	// last turn handled, which by then has all its descendants behind it.
-	for b := n - 1; b >= -1; b-- {
-		if b+1 < n {
-			d.inlineBlockMetrics(b+1, wmd, facts, model, lines, heights, intr,
-				lmetrics, lastBase)
-		}
-		if b < 0 {
-			break
-		}
-		if para.PaContext(d.boxes, d.boxKids, facts, b) != 1 {
-			continue
-		}
-		// AND IT NEEDS A FONT, which is why a paragraph can go unmeasured: nome
-		// has no system font source -- `local()` is a stated gap (P2.23) -- so the
-		// only font a document has is one it resolved. A paragraph with no font
-		// gets no lines, which is visibly nothing rather than a guessed height.
-		if d.FaceCount() == 0 {
-			continue
-		}
-		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		if el < 0 {
-			// THE BOX ITSELF HAS NO STYLE TO ASK, BUT IT STILL HAS TEXT: an
-			// anonymous block drawn a run short was this skip reading `el < 0`
-			// as "nothing to measure" instead of "ask the enclosing element"
-			// (found in D1005). Every read below is an INHERITED property, so
-			// the enclosing box's element is the right one to ask; a NON-
-			// inherited one (background, padding, border -- `Backgrounds` and
-			// the box model) is never reached through `el` and stays at its
-			// initial value, which is correct and untouched here.
-			el = textfaces.TfAncestorEl(d.boxes, parent, b)
-			if el < 0 {
-				continue
-			}
-		}
-		ut, ur, us, ul := d.lens()
-		lh := usedlen.UlUsedLineHeight(ut, ur, ul, us, el, d.cfg.RootFontSize)
-		if lh <= 0 {
-			// `normal` IS NOT A LENGTH, and this is a boundary rather than a
-			// default: CSS 10.8.1 makes `normal` a factor of the font's own
-			// metrics, which wants the per-box metrics arena `pa-line-boxes`
-			// takes and this does not build. So a paragraph whose `line-height`
-			// is `normal` is not measured.
-			continue
-		}
-		// AN EMPTY GATHER IS NOT SKIPPED HERE (D1019): `pa-settle` below
-		// still has to say its lines do not count, and an empty inline with
-		// an edge still has one.
-		cps, owner := port.NewCells(), port.NewCells()
-		para.PaGatherFloats(d.boxes, d.boxKids, facts, model, d.Nodes, d.Text, b,
-			cps, owner)
-		// AND ITS WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1 -- which
-		// nothing did, so a newline in the source was a forced break. It is
-		// also where `<br>` becomes one. EACH CHARACTER BY ITS OWN INLINE'S
-		// `white-space` (D868), so a `pre` span keeps its spaces in a normal
-		// paragraph; an anonymous box's characters take the paragraph's.
-		modes := port.NewCells()
-		for i, last, mode := int32(0), int32(-1), int32(0); i < port.CellsLen(owner); i++ {
-			if box := port.CellsAt(owner, i); box != last {
-				last, mode = box, d.whiteSpace(el)
-				if oe := para.PaOwnerEl(d.boxes, d.Nodes, box); oe >= 0 {
-					mode = d.whiteSpace(oe)
-				}
-			}
-			port.CellsPush(modes, mode)
-		}
-		para.PaWhiteSpace(modes, cps, owner, port.NewCells(),
-			port.NewCells(), port.NewCells())
-		// AND §9.4.2 DECIDES WHETHER ITS LINES COUNT (D1019), into
-		// `af-line-box`; an empty inline with an edge gets its character.
-		if para.PaSettle(d.boxes, d.boxKids, facts, model, d.Nodes, cps, owner,
-			b) == 0 {
-			continue
-		}
-		// AND `text-transform` (D890), which no host read: each character by
-		// its own inline's value, after the white space is collapsed, through
-		// `cm-transform` -- which may LENGTHEN the text (`ß` to `SS`), so the
-		// paragraph and its owner map are replaced rather than edited.
-		tts := port.NewCells()
-		for i, last, mode := int32(0), int32(-1), casemap.TtNone(); i < port.CellsLen(owner); i++ {
-			if box := port.CellsAt(owner, i); box != last {
-				last, mode = box, d.textTransform(el)
-				if oe := para.PaOwnerEl(d.boxes, d.Nodes, box); oe >= 0 {
-					mode = d.textTransform(oe)
-				}
-			}
-			port.CellsPush(tts, mode)
-		}
-		tcps, towner := port.NewCells(), port.NewCells()
-		casemap.CmTransform(tts, cps, owner, tcps, towner)
-		cps, owner = tcps, towner
-		// AND EACH CHARACTER'S EMBEDDING LEVEL (bidi S3), UAX #9 over the
-		// gathered text before it is shaped or broken: lines break in
-		// logical order and each is reordered when drawn. The higher-level
-		// protocol is CSS's -- the paragraph's level is its `direction`,
-		// and its own `unicode-bidi` asks for P2/P3 (`plaintext`) or forces
-		// every character to that direction (`bidi-override`, or
-		// `isolate-override`, which on a block container is the same).
-		// A paragraph whose every level is nought keeps EMPTY levels, which
-		// every walk below reads as the identity -- the order it always had.
-		levels := port.NewCells()
-		{
-			_, plevel := d.textAlign(el)
-			plain, forced := int32(0), int32(0)
-			t, r := d.used()
-			switch usedtext.UtUnicodeBidi(t, r, el) {
-			case para.PaUbPlaintext():
-				plain = 1
-			case para.PaUbBidiOverride(), para.PaUbIsolateOverride():
-				forced = 1
-			}
-			// AND EACH INLINE'S OWN `unicode-bidi` (bidi S4), as the
-			// explicit controls css-writing-modes-3 §2.4.2 makes it, added
-			// to a virtual copy of the text and mapped back.
-			para.PaBidiLevelsInline(cps, owner, d.boxes, d.Nodes, bparents, ubidi,
-				b, plevel, plain, forced, levels, port.NewCells(), port.NewCells(),
-				port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells())
-			flat := true
-			for i := int32(0); i < port.CellsLen(levels) && flat; i++ {
-				flat = port.CellsAt(levels, i) == 0
-			}
-			if flat {
-				port.CellsDrop(levels, 0)
-			}
-		}
-		// AND EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer over the
-		// transformed text: `scripts` holds (end, ICU script) pairs, and a
-		// shaping run ends at a script boundary as well as at a face or a
-		// level one, so each run is shaped with ITS script's OpenType tag
-		// -- Arabic as `arab`, which is what joins it.
-		scripts := port.NewCells()
-		para.PaScriptRuns(cps, port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells(), scripts)
-		// EACH CHARACTER IN ITS OWN INLINE'S FACE (D898), which `faceOf`
-		// answers from the element's family, weight, style and stretch; an
-		// anonymous box's characters take the paragraph's. `boxFace` is the
-		// same answer by box, which is what a text row carries.
-		pface := d.faceOf(fs, el)
-		chface := port.NewCells()
-		boxFace := map[int32]int32{}
-		for i, last, f, fel := int32(0), int32(-1), pface, el; i < port.CellsLen(owner); i++ {
-			if box := port.CellsAt(owner, i); box != last {
-				last, f, fel = box, pface, el
-				if oe := para.PaOwnerEl(d.boxes, d.Nodes, box); oe >= 0 {
-					f, fel = d.faceOf(fs, oe), oe
-				}
-				boxFace[box] = f
-			}
-			// AND A CHARACTER ITS FACE CANNOT DRAW FALLS BACK (D915) to a face
-			// that can, down the element's own family list first -- Fonts 4
-			// §5.2 chooses per character, so a `ب` in a Latin face is drawn in
-			// whichever declared face has it rather than as `.notdef`.
-			cf := f
-			if cp := port.CellsAt(cps, i); cp > 32 && !d.covers(fs, f, cp) {
-				if g := d.faceDrawing(fs, fel, cp); g >= 0 {
-					cf = g
-				}
-			}
-			port.CellsPush(chface, cf)
-		}
-		// EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895). A character
-		// whose box gives no size takes the paragraph's.
-		psize := d.fontSizeOf(el)
-		sizes := port.NewCells()
-		for i, last, sz := int32(0), int32(-1), psize; i < port.CellsLen(owner); i++ {
-			if box := port.CellsAt(owner, i); box != last {
-				last, sz = box, psize
-				if oe := para.PaOwnerEl(d.boxes, d.Nodes, box); oe >= 0 {
-					if v := d.fontSizeOf(oe); v > 0 {
-						sz = v
-					}
-				}
-			}
-			port.CellsPush(sizes, sz)
-		}
-		// THE SHAPER, driven exactly as `bb lines` drives it -- ONCE PER RUN
-		// OF ONE FACE (D898), because a different face is a different shaping,
-		// and each run joined to the paragraph by `sh-append`. A paragraph in
-		// one face is one run and the buffer it always was.
-		//
-		// AND THE ADVANCES ARE BROUGHT INTO LAYOUT UNITS as each run is joined:
-		// `hmtx` is in FONT units and `ln-fit` compares a line's width against
-		// `avail`, which is in LAYOUT units. Each run by ITS face's em square,
-		// since two faces need not share one; a face with no em square is not
-		// scaled rather than scaled by nought, and neither is a paragraph with
-		// no size.
-		buf, norm, work, plan := port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells()
-		want := port.NewCells()
-		shape.ShDefaultFeatures(want)
-		part, sub := port.NewCells(), port.NewCells()
-		for start := int32(0); start < port.CellsLen(cps); {
-			f := port.CellsAt(chface, start)
-			end := start
-			port.CellsDrop(sub, 0)
-			for end < port.CellsLen(cps) && port.CellsAt(chface, end) == f {
-				end++
-			}
-			// AND OF ONE DIRECTION (bidi S3): a run at an odd level is
-			// shaped right to left, which its GSUB and GPOS expect, and
-			// kept in logical order (`sh-shape-logical`), its paired
-			// brackets mirrored first (L4) -- HarfBuzz's own order.
-			end = para.PaLevelRunEnd(levels, start, end)
-			// AND OF ONE SCRIPT (script S2), shaped with that script's tag;
-			// joining sees only its own run (cross-run context is parked).
-			end = para.PaScriptRunEnd(scripts, start, end)
-			tag := script.ScTagDflt()
-			for k := int32(0); k+1 < port.CellsLen(scripts); k += 2 {
-				if port.CellsAt(scripts, k) > start {
-					tag = script.ScOtTag(port.CellsAt(scripts, k+1))
-					break
-				}
-			}
-			rtlRun := int32(0)
-			if port.CellsLen(levels) > 0 && port.CellsAt(levels, start)%2 == 1 {
-				rtlRun = 1
-				bidi.BdMirrorBrackets(cps, levels, start, end, sub)
-			} else {
-				for k := start; k < end; k++ {
-					port.CellsPush(sub, port.CellsAt(cps, k))
-				}
-			}
-			shape.ShShapeLogical(d.FaceBytes(int(f)), sub, tag, dfltTag, want,
-				part, norm, work, plan, rtlRun)
-			den := int32(0)
-			if psize > 0 {
-				_, den, _ = d.FaceAt(int(f))
-			}
-			// AND EACH GLYPH CARRIES ITS FACE (D914), so a text box drawn
-			// in two faces is two runs.
-			shape.ShAppend(buf, part, start, sizes, den, f)
-			start = end
-		}
-		_, upem, _ := d.FaceAt(int(pface))
-		// AND EACH ATOMIC INLINE'S OBJECT AS WIDE AS ITS MARGIN BOX (D927),
-		// which D701 said the shaper does and no host did.
-		owidths := port.NewCells()
-		for ob := int32(0); ob < n; ob++ {
-			port.CellsPush(owidths, para.PaOuterInline(model, ob))
-		}
-		para.PaObjectWidths(cps, buf, owner, owidths)
-		// AND AN INLINE FLOAT'S PLACEHOLDER NO ADVANCE AT ALL (P3.13 inline
-		// floats S3): it marks the float's anchor and takes no room on the
-		// line -- the line is banded round the float instead.
-		para.PaFloatObjects(cps, buf, owner, facts, model)
-		// AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE EITHER (P3.16): the same
-		// shape as a float's, for the same reason -- its position in the
-		// text is its STATIC-POSITION anchor and not a glyph with room on
-		// the line.
-		para.PaAbsObjects(cps, buf, owner, facts, model)
-		// AND `letter-spacing` AND `word-spacing` (D891), which no host read:
-		// each character's own inline's, added to the ADVANCES, so the line
-		// breaker below measures with them.
-		letters, words := port.NewCells(), port.NewCells()
-		for i, last, ls, ws := int32(0), int32(-1), int32(0), int32(0); i < port.CellsLen(owner); i++ {
-			if box := port.CellsAt(owner, i); box != last {
-				oe := para.PaOwnerEl(d.boxes, d.Nodes, box)
-				if oe < 0 {
-					oe = el
-				}
-				_, _, _, l := d.lens()
-				last, ls, ws = box, usedlen.UlLength(l, oe, usedlen.UlLetterSpacing()),
-					usedlen.UlLength(l, oe, usedlen.UlWordSpacing())
-			}
-			port.CellsPush(letters, ls)
-			port.CellsPush(words, ws)
-		}
-		para.PaSpacing(cps, buf, letters, words)
-		out := port.NewCells()
-		// THE AVAILABLE INLINE SIZE IS THE BOX'S OWN, out of the model the facts
-		// pass wrote -- which is why that pass has to have run.
-		avail := port.CellsAt(widths, b)
-		// AND `text-indent` (D888), which no host read: a length, or a
-		// percentage of the paragraph's own width.
-		indent := int32(0)
-		if t, r, _, l := d.lens(); usedlen.UlPctOf(t, r, el, usedlen.UlTextIndent()) != sizing.SzAuto() {
-			indent = lu.LuScale(avail, usedlen.UlPctOf(t, r, el, usedlen.UlTextIndent()), 6400)
-		} else {
-			indent = usedlen.UlLength(l, el, usedlen.UlTextIndent())
-		}
-		// AND `tab-size` (D905), which no host read: a preserved tab went as far
-		// as the font's glyph for U+0009, and is set to reach the next stop now.
-		tabw, half := int32(0), int32(0)
-		if space := para.PaSpaceAdvance(d.FaceBytes(int(pface)), psize, upem); space > 0 {
-			_, _, _, l := d.lens()
-			tabw, half = usedlen.UlTabWidth(l, el, space), space/2
-			para.PaTabs(cps, buf, tabw, half, indent)
-		}
-		// THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
-		// with no room and with no limit, in a scratch arena of their own.
-		{
-			imeas := port.NewCells()
-			port.CellsSet(intr, b*intrinsic.InStride()+intrinsic.InMin(),
-				intrinsic.InParaMin(cps, buf, imeas))
-			port.CellsSet(intr, b*intrinsic.InStride()+intrinsic.InMax(),
-				intrinsic.InParaMax(cps, buf, imeas))
-			// AND ITS INLINE FLOATS (P3.13 inline floats S3), whose
-			// placeholders measured nothing: the paragraph is at least as
-			// wide as its widest float, and its widest line is its text with
-			// every float beside it.
-			pmin := port.CellsAt(intr, b*intrinsic.InStride()+intrinsic.InMin())
-			pmax := port.CellsAt(intr, b*intrinsic.InStride()+intrinsic.InMax())
-			for i := int32(0); i < port.CellsLen(cps); i++ {
-				fb := port.CellsAt(owner, i)
-				if port.CellsAt(cps, i) != para.PaObject() ||
-					para.PaFloatBox(facts, model, fb) != 1 {
-					continue
-				}
-				fmin := intrinsic.InInner(d.boxes, d.boxKids, facts, model, intr, fb,
-					intrinsic.InMin())
-				fmax := intrinsic.InInner(d.boxes, d.boxKids, facts, model, intr, fb,
-					intrinsic.InMax())
-				if o := intrinsic.InOuter(model, fb, fmin); o > pmin {
-					pmin = o
-				}
-				pmax += intrinsic.InOuter(model, fb, fmax)
-			}
-			port.CellsSet(intr, b*intrinsic.InStride()+intrinsic.InMin(), pmin)
-			port.CellsSet(intr, b*intrinsic.InStride()+intrinsic.InMax(), pmax)
-		}
-		count := para.PaLinesIndent(cps, buf, avail, out, indent)
-		// AND BESIDE A FLOAT (P3.13 S4): the previous round's bands for this
-		// paragraph, in its content box, and where there are any the lines
-		// are broken against them -- each line its own room and its own
-		// start (`pa-lines-band`), a line that fits beside no float moved
-		// down past it. `lh` is the height each line is ASSUMED to be when
-		// its band is asked, the paragraph's own `line-height`. Hyphenation
-		// and the tab re-measure are the un-banded breaker's and are not
-		// asked of a banded paragraph.
-		flts, spots := port.NewCells(), port.NewCells()
-		_, frtl := d.textAlign(el)
-		banded := d.bands != nil && round.RdParaFlts(d.bands, b, frtl, avail, flts) > 0
-		if banded {
-			// THE BANDS ARE PHYSICAL (`rd-para-bands` reads `placed`), and
-			// `nome.floats` measures from the START edge -- the right one in
-			// right-to-left text -- so `rd-para-flts` mirrors each across the
-			// column, its side with it, by the paragraph's OWN direction
-			// (D1018).
-			count = para.PaLinesBand(cps, buf, avail, out, indent, flts, spots,
-				0, lh)
-		}
-		// AND `hyphens` (D894), which no host read: `auto` adds P3.12's
-		// patterns where the language is one there are patterns for -- css-
-		// text-3 §5.4 hyphenates only a KNOWN language, and the checkout
-		// carries American English -- and `none` takes the author's own soft
-		// hyphens away. A hyphenated line draws a hyphen at its end.
-		hflags := port.NewCells()
-		hglyph, hyw := int32(-1), int32(0)
-		if hmode := d.hyphensMode(el); hmode != lnk.LnHyManual() && !banded {
-			hyps := port.NewCells()
-			if hmode == lnk.LnHyAuto() && d.englishAt(el) {
-				lnk.LnHyphens(cps, port.NewCells(), port.NewCells(), port.NewCells(),
-					hyps, 2, 3, hmode)
-				face := d.FaceBytes(int(pface))
-				hglyph = para.PaHyphenGlyph(face)
-				if size := d.fontSizeOf(el); size > 0 {
-					hyw = para.PaHyphenAdvance(face, hglyph, size, upem)
-				}
-			}
-			count = para.PaLinesHyphenated(cps, buf, avail, hyps, hyw, hmode,
-				port.NewCells(), out, hflags, indent)
-		}
-		// AND A TAB ON A WRAPPED LINE (D936): its stop was measured before the
-		// lines were known, so it is measured again from the start of the line
-		// it landed on, and where that changed an advance the lines are broken
-		// once more with the new widths and the tabs measured once more.
-		// A HYPHENATED paragraph keeps its lines and takes the new advances,
-		// since breaking it again is the hyphenation pass's and not this one's.
-		if tabw > 0 && !banded && para.PaRetab(cps, buf, out, tabw, half, indent) > 0 &&
-			d.hyphensMode(el) == lnk.LnHyManual() {
-			count = para.PaLinesIndent(cps, buf, avail, out, indent)
-			para.PaRetab(cps, buf, out, tabw, half, indent)
-		}
-		if count <= 0 {
-			continue
-		}
-		// EACH BANDED LINE'S DROP, its spot's top less where the line before
-		// it ended: nought for a line that fit where it was, the distance
-		// past a float for one that did not. It is added to that line's
-		// height, so layout makes room for it, and to every baseline from
-		// that line on. And each line's own room and start, which
-		// `text-align` and `justify` measure against instead of `avail`.
-		drop := make([]int32, count)
-		cum := make([]int32, count)
-		bandAvail := make([]int32, count)
-		bandStart := make([]int32, count)
-		_, prtl := d.textAlign(el)
-		for i, prev, acc := int32(0), int32(0), int32(0); i < count; i++ {
-			bandAvail[i] = avail
-			if !banded {
-				continue
-			}
-			top := lnk.LnSpotTop(spots, i)
-			drop[i] = top - prev
-			acc += drop[i]
-			cum[i] = acc
-			prev = top + lh
-			bandAvail[i] = para.PaBandAvail(flts, spots, i, lh, avail)
-			bandStart[i] = lnk.LnSpotInline(spots, i)
-			if prtl == 1 {
-				bandStart[i] = avail - bandStart[i] - bandAvail[i]
-			}
-		}
-		// AND NO LETTER SPACING AT A LINE'S END (D909), css-text-3 §9.2 --
-		// which only now, with the lines broken, has an end to take it off.
-		para.PaTrimSpacing(cps, buf, letters, out)
-		// AND WHERE EACH INLINE FLOAT IS ANCHORED (P3.13 inline floats S3),
-		// AND EACH ABSPOS BOX (P3.16, reusing the same anchor for its
-		// inline-level static position): the line its placeholder fell on,
-		// paragraph-wide as `lines` and `heights` count them, and the
-		// advance before it there -- the first line's `text-indent`
-		// included, which `pa-anchor-before` leaves to its caller. REWRITTEN
-		// EVERY PASS, as `autoBlock` is: a banded pass moves the
-		// placeholder, and the float or abspos box follows it next round.
-		for i := int32(0); i < port.CellsLen(cps); i++ {
-			fb := port.CellsAt(owner, i)
-			if port.CellsAt(cps, i) != para.PaObject() ||
-				(para.PaFloatBox(facts, model, fb) != 1 &&
-					para.PaAbsBox(facts, model, fb) != 1) {
-				continue
-			}
-			aline := para.PaAnchorLine(out, i)
-			before := para.PaAnchorBefore(buf, out, i)
-			if aline == 0 {
-				before += indent
-			}
-			blocklayout.BmSetAnchor(model, fb, aline, before)
-		}
-		// AND WHERE EACH ATOMIC INLINE LANDED ON ITS LINE (D927), which block
-		// layout never sees: `rd-place-atomics` gives each a placement inside
-		// this paragraph's once the paragraph has one.
-		{
-			align, rtl := d.textAlign(el)
-			bsCells, baCells, cumCells := port.NewCells(), port.NewCells(), port.NewCells()
-			for i := int32(0); i < count; i++ {
-				port.CellsPush(bsCells, bandStart[i])
-				port.CellsPush(baCells, bandAvail[i])
-				port.CellsPush(cumCells, cum[i])
-			}
-			// IN VISUAL ORDER (bidi S3), so a box lands where `pa-run-of-v`
-			// leaves room for it.
-			para.PaPlaceAtomicsV(cps, buf, out, owner, lmetrics, d.boxes, model, b,
-				blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart()),
-				blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart()),
-				align, rtl, avail, indent, bsCells, baCells, cumCells, levels,
-				port.NewCells(), port.NewCells(), lbs, port.NewCells(), atomics)
-		}
-		// ONE HEIGHT PER LINE, each line's own (D896): `pa-line-box-height`
-		// over the boxes on it, which is the paragraph's `line-height` for a
-		// line in one font and more for a line holding a larger span.
-		port.CellsSet(lines, b*blocklayout.BlLinesStride(), count)
-		port.CellsSet(lines, b*blocklayout.BlLinesStride()+1,
-			port.CellsLen(heights))
-		total := int32(0)
-		for i := int32(0); i < count; i++ {
-			hi := para.PaCountedHeight(out, owner, lmetrics, b, i, lbs, facts) + drop[i]
-			port.CellsPush(heights, hi)
-			total += hi
-		}
-		// AND WHERE ITS LAST LINE'S BASELINE IS, below its content edge (D944):
-		// an inline-block sits on its parent's line by that baseline, and
-		// `bl-layout` records none.
-		if count > 0 {
-			port.CellsSet(lastBase, b, para.PaLineTopOf(out, owner, lmetrics, b, lbs, count-1)+
-				para.PaBoxBaselineOf(out, owner, lmetrics, b, count-1, b, lbs)+cum[count-1])
-			// AND BOTH INTO THE MODEL (D968), where block layout puts them on
-			// the paragraph's fragment.
-			blocklayout.BmSetBaselines(model, b,
-				para.PaLineTopOf(out, owner, lmetrics, b, lbs, 0)+
-					para.PaBoxBaselineOf(out, owner, lmetrics, b, 0, b, lbs)+cum[0],
-				port.CellsAt(lastBase, b))
-		}
-		// AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is what
-		// `bl-para-size` says the caller must do in its own words: `the caller
-		// resolved the paragraph's height from ALL its lines and wrote it into the
-		// box model, which is right for a paragraph that fits and is exactly the
-		// overflow when it does not`.
-		//
-		// WITHOUT IT A PARAGRAPH CANNOT BREAK, and the reason is a circle: a child
-		// is laid out with NO room first, and the parent re-lays it with the room
-		// that is LEFT only when `bl-taller` says it does not fit. A paragraph
-		// whose model height is `auto` measures nought on that pass, so it always
-		// fits, so the room is never handed down, so its lines are never taken.
-		// The height written here is what breaks the circle.
-		//
-		// ONLY WHEN THE HEIGHT IS AUTO, because a declared one wins -- CSS 10.6.3
-		// sizes a block box by its content only when the property says `auto`, and
-		// a paragraph is a block box like any other.
-		//
-		// AND AGAIN ON A LATER PASS (P3.13 S4) for a paragraph whose height
-		// was `auto` before the first one wrote it: a banded paragraph has
-		// more lines than it had, and the first pass's answer is not the
-		// author's.
-		if blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) ==
-			sizing.SzAuto() || d.autoBlock[b] {
-			if d.autoBlock == nil {
-				d.autoBlock = map[int32]bool{}
-			}
-			d.autoBlock[b] = true
-			port.CellsSet(model, b*blocklayout.BmStride()+
-				blocklayout.BmBlockSize(), total)
-		}
-		// AND THE GLYPH RUNS, one per line, which is the last thing the TEXT
-		// stage owes a backend: everything above says where a line IS, and this
-		// says which glyphs are on it.
-		//
-		// THE POSITIONS ARE RELATIVE TO THE BOX and not to the page, because this
-		// stage runs ONCE and a box may land on any page (D836's loop). The
-		// producer adds the fragment's origin when it draws.
-		//
-		// AND THE ORIGIN IS THE CONTENT BOX INSIDE THE BORDER BOX, because the
-		// fragment's rectangle is the border box -- the same rectangle a
-		// background fills -- so the text starts one edge in on each axis.
-		// AND WHAT EACH GLYPH STANDS FOR, which is 9.10.3's ToUnicode and the
-		// difference between text that DRAWS and text that COPIES. This is the
-		// last point where a glyph and its character are one array read apart:
-		// the runs below carry ids and positions and forget the text.
-		para.PaUnicodeFaced(cps, buf, uni)
-		if colour, ok := d.colourOf(el, "color"); ok {
-			size := d.fontSizeOf(el)
-			// THE ASCENT AND THE DESCENT COME FROM `hhea` AND ARE SCALED LIKE THE
-			// ADVANCES (D838), per box now, in `lineMetrics` (D896).
-			align, rtl := d.textAlign(el)
-			x0 := blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
-			y0 := blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
-			// ONE ROW PER TEXT BOX (D893), which is what Appendix E paints --
-			// `pa-content` per TEXT box -- and what lets a `<span>` be drawn in
-			// its own colour: each text box's row holds, per line, only the
-			// glyphs whose characters it owns, while `pa-run-of` moves the pen
-			// over every glyph, so each lands where the whole line put it. The
-			// runs stay positioned in the paragraph's border box and every row
-			// names the paragraph as their owner. A hidden text box files no row
-			// (D889), which makes `visibility` a span's own too.
-			run := port.NewCells()
-			// EACH LINE'S GLYPHS IN VISUAL ORDER (bidi S3), L2 over the
-			// line's drawn slice -- once a line, and read by every text box.
-			vis := make([]*port.Cells, count)
-			glevels := port.NewCells()
-			for i := int32(0); i < count; i++ {
-				vis[i] = port.NewCells()
-				para.PaVisualGlyphs(buf, cps, out, i, levels, glevels, vis[i])
-			}
-			seen := map[int32]bool{}
-			for k := int32(0); k < port.CellsLen(owner); k++ {
-				tb := port.CellsAt(owner, k)
-				if seen[tb] {
-					continue
-				}
-				seen[tb] = true
-				tel := boxtree.BxAt(d.boxes, tb, boxtree.BfEl())
-				if tel < 0 || dom.NodeAt(d.Nodes, tel, dom.NfKind()) != dom.NkText() || d.hidden(tel) {
-					continue
-				}
-				tcolour := colour
-				if pe := dom.NodeAt(d.Nodes, tel, dom.NfParent()); pe >= 0 {
-					if c, ok := d.colourOf(pe, "color"); ok {
-						tcolour = c
-					}
-				}
-				// ITS OWN SIZE, which the PDF's `Tf` is (D895).
-				tsize := size
-				if pe := dom.NodeAt(d.Nodes, tel, dom.NfParent()); pe >= 0 {
-					if v := d.fontSizeOf(pe); v > 0 {
-						tsize = v
-					}
-				}
-				// AND ITS DECORATIONS (D904): which lines, and the stroke
-				// geometry from its own face at its own size.
-				decs := port.NewCells()
-				dt, dr, _, dl := d.lens()
-				nd := textpass.TpDecorations(dt, dr, d.Nodes, dl, tel, decs)
-				dface := d.FaceBytes(int(boxFace[tb]))
-				_, dupem, _ := d.FaceAt(int(boxFace[tb]))
-				strokes := port.NewCells()
-				ext, lext := port.NewCells(), port.NewCells()
-				at := port.CellsLen(runs)
-				for i := int32(0); i < count; i++ {
-					// A BASELINE AND NOT A LINE TOP: a glyph's origin sits on
-					// the baseline, which is `lb-above` down from the line box's
-					// top. AND WHERE ON ITS LINE IT STARTS, `text-align` (D866),
-					// AND WHAT A JUSTIFIED LINE IS STRETCHED TO (D867).
-					// BESIDE A FLOAT (S4), in the line's own band.
-					lx := x0 + bandStart[i] + para.PaLineOffset(cps, out, i, align, rtl,
-						bandAvail[i], indent)
-					// AND EACH LINE'S OWN TOP AND BASELINE (D896).
-					// AND THE TEXT BOX'S OWN BASELINE ON IT (D900), which its
-					// `vertical-align` raises or lowers from the line's.
-					ly := y0 + para.PaLineTopOf(out, owner, lmetrics, b, lbs, i) +
-						para.PaBoxBaselineOf(out, owner, lmetrics, b, i, tb, lbs) + cum[i]
-					stretch := para.PaLineStretch(cps, out, i, align, bandAvail[i], indent)
-					n := para.PaRunOfV(cps, buf, out, owner, tb, i, lx, ly, stretch,
-						vis[i], run)
-					// AND WHERE A LINK'S TEXT IS (D956): the pen before its first
-					// glyph and after its last on this line, its own ascent above
-					// the baseline and descent below -- the content area a reader
-					// highlights, ONE RECTANGLE A VISUAL PIECE (bidi S5): a
-					// reorder (D1022/D1023) can put a character that is not the
-					// link's between two that are, and a single rectangle across
-					// that gap would highlight glyphs the link does not own.
-					if a := d.linkOf(tel, el); a >= 0 {
-						np := para.PaRunPiecesV(cps, buf, out, owner, tb, i, lx,
-							stretch, vis[i], lext)
-						asc := para.PaMetricAt(lmetrics, tb, 0)
-						desc := para.PaMetricAt(lmetrics, tb, 1)
-						for pi := int32(0); pi < np; pi++ {
-							lo, hi := port.CellsAt(lext, pi*2), port.CellsAt(lext, pi*2+1)
-							for _, v := range []int32{a, b, lo, ly - asc, hi - lo, asc + desc} {
-								port.CellsPush(d.linkRows, v)
-							}
-						}
-					}
-					// AND A DECORATION'S STROKE, the same reason: one per
-					// visual piece, not one across whatever sits in the gap.
-					if nd > 0 {
-						np := para.PaRunPiecesV(cps, buf, out, owner, tb, i, lx,
-							stretch, vis[i], ext)
-						for pi := int32(0); pi < np; pi++ {
-							lo, hi := port.CellsAt(ext, pi*2), port.CellsAt(ext, pi*2+1)
-							for k := int32(0); k < nd; k++ {
-								textpass.TpPushStrokes(strokes, decs, k, dface, dupem,
-									tsize, lo, hi, ly)
-							}
-						}
-					}
-					// THE HYPHEN IS THE LAST CHARACTER'S BOX'S, drawn where the
-					// line's width -- which counts it -- ends (D894).
-					if i < port.CellsLen(hflags) && port.CellsAt(hflags, i) == 1 && hglyph >= 0 {
-						if end := lnk.LnLineEnd(out, i); end > 0 && port.CellsAt(owner, end-1) == tb {
-							// IN THE FACE IT WAS FOUND IN (D914).
-							port.CellsPush(run, hglyph+(pface+1)*shape.ShFaceUnit())
-							port.CellsPush(run, lx+lnk.LnLineWidth(out, i)-hyw)
-							port.CellsPush(run, ly)
-							n++
-						}
-					}
-					port.CellsPush(runs, n)
-					for c := int32(0); c < port.CellsLen(run); c++ {
-						port.CellsPush(runs, port.CellsAt(run, c))
-					}
-				}
-				row := tb * dlbuild.TxStride()
-				port.CellsSet(texts, row, at)
-				port.CellsSet(texts, row+1, count)
-				// AND ITS OWN FACE (D898), the `/Fn` its glyphs are drawn in.
-				port.CellsSet(texts, row+2, boxFace[tb])
-				port.CellsSet(texts, row+3, tsize)
-				port.CellsSet(texts, row+4, displaylist.DlSrgb())
-				port.CellsSet(texts, row+5, tcolour)
-				port.CellsSet(texts, row+6, b)
-				// AND ITS STROKES AFTER ITS RUNS, which `db-glyphs` reads by
-				// index and never walks into.
-				port.CellsSet(texts, row+7, -1)
-				port.CellsSet(texts, row+8, 0)
-				if k := port.CellsLen(strokes); k > 0 {
-					port.CellsSet(texts, row+7, port.CellsLen(runs))
-					port.CellsSet(texts, row+8, k/dlbuild.DkStride())
-					port.CellsSet(texts, row+9, 0)
-					for c := int32(0); c < k; c++ {
-						port.CellsPush(runs, port.CellsAt(strokes, c))
-					}
-				}
-			}
-		}
-		measured++
-	}
-	return measured
+	t, r, sz, l := d.lens()
+	faces, fdesc, fspan := d.faceTable()
+	return textpass.TpTextPass(d.boxes, d.boxKids, d.Nodes, d.Attrs, d.Text, t, r,
+		sz, l, d.wmTable(), d.imageTable(), faces, fdesc, fspan, facts, model,
+		lines, heights, texts, runs, uni, atomics, intr, bands, d.autoBlock,
+		d.linkRows, d.boxRoot, inline, dir, d.cfg.RootFontSize)
 }
 
 // imageTable is `nome.paintfill`'s `imgs` arena (SPEC §5.6): each node's
@@ -4288,12 +3502,6 @@ func (d *Document) PaintBoxes(e *Engine, out *port.Cells) int32 {
 	t, r, _, l := d.lens()
 	return paintfill.PfPaintBoxes(d.boxes, d.boxKids, d.Nodes, t, r, l,
 		d.imageTable(), out)
-}
-
-// hidden is whether an element's box paints nothing (D889): `pf-hidden`.
-func (d *Document) hidden(el int32) bool {
-	t, r := d.used()
-	return paintfill.PfHidden(t, r, d.Nodes, el) == 1
 }
 
 // Backgrounds fills `nome.dlbuild`'s colour arena: `pf-backgrounds` (HK.2).
@@ -4433,40 +3641,6 @@ func (d *Document) Radii(e *Engine, out *port.Cells) int32 {
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), d.cfg.RootFontSize, d.cfg.ViewportWidth,
 		d.cfg.ViewportHeight, out)
-}
-
-// colourSlot is the computed-text table slot a colour property reads
-// (D1041).
-func colourSlot(property string) int32 {
-	switch property {
-	case "color":
-		return usedtext.UsColor()
-	case "text-decoration-color":
-		return usedtext.UsTextDecorationColor()
-	case "background-color":
-		return usedtext.UsBackgroundColor()
-	case "border-top-color":
-		return usedtext.UsBorderTopColor()
-	case "border-right-color":
-		return usedtext.UsBorderRightColor()
-	case "border-bottom-color":
-		return usedtext.UsBorderBottomColor()
-	case "border-left-color":
-		return usedtext.UsBorderLeftColor()
-	}
-	return usedtext.UsColumnRuleColor()
-}
-
-// colourOf is one computed colour as `0xAARRGGBB`, and whether there is one to
-// paint: `pf-colour`, `currentcolor` resolved (HK.2).
-func (d *Document) colourOf(el int32, property string) (int32, bool) {
-	t, r := d.used()
-	out := port.NewCells()
-	if paintfill.PfColour(t, r, port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells(), out, el, colourSlot(property)) == 0 {
-		return 0, false
-	}
-	return port.CellsAt(out, 0), true
 }
 
 // BoxCount is how many boxes the tree has.
@@ -4652,20 +3826,6 @@ func (d *Document) generateMarker(e *Engine, pgen *port.Cells, el int32) {
 	port.CellsPush(d.Text, marker.MkSpaceCp())
 	space := dom.NewNode(d.Nodes, dom.NkText(), at, port.CellsLen(d.Text)-at)
 	dom.NodePut(d.Nodes, node, dom.NfNext(), space)
-}
-
-// textAlign is `text-align` as `pa-line-offset`'s logical code, and whether the
-// direction is right to left -- both decoded by `nome.usedtext` (D1034).
-func (d *Document) textAlign(el int32) (int32, int32) {
-	t, r := d.used()
-	return usedtext.UtTextAlign(t, r, el), usedtext.UtRtl(t, r, el)
-}
-
-// whiteSpace is `white-space` as `pa-ws-mode`'s code, decoded by
-// `nome.usedtext` from its two longhands (D869, D1034).
-func (d *Document) whiteSpace(el int32) int32 {
-	t, r := d.used()
-	return usedtext.UtWhiteSpace(t, r, el)
 }
 
 // markerString is css-lists-3 §3.2's third condition (D862): `list-style-type`
@@ -5220,37 +4380,6 @@ func (d *Document) floatShapes(model *port.Cells) *port.Cells {
 	return out
 }
 
-// lineMetrics is `nome.linebox`'s arena, one seven-cell row per box (D896):
-// the ascent and descent of the box's own face (D898) scaled to its `font-size`, its
-// used `line-height` -- the content area for `normal`, which this measures no
-// better -- and `baseline` alignment hanging from the strut. A text box answers
-// for its parent element, and a box with no element gets nought throughout,
-// which contributes nothing to a line's maximum.
-func (d *Document) lineMetrics(fs *faceSet, model *port.Cells) *port.Cells {
-	out := port.NewCells()
-	t, r, sz, l := d.lens()
-	textfaces.TfLineMetrics(d.boxes, d.boxKids, d.Nodes, t, r, sz, l,
-		d.imageTable(), fs.faces, fs.ff, fs.fnm, fs.ftx, fs.memo, model,
-		d.cfg.RootFontSize, out)
-	return out
-}
-
-// faceSet is the document's faces as `nome.textfaces` reads them (D898,
-// D1054): `tf-face-set`'s five arenas over the face table, and its memo.
-type faceSet struct {
-	faces                             [][]byte
-	ff, fnm, ftx, cover, ranges, memo *port.Cells
-}
-
-func (d *Document) faceSet() *faceSet {
-	faces, fdesc, fspan := d.faceTable()
-	fs := &faceSet{faces, port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells()}
-	textfaces.TfFaceSet(faces, fdesc, fspan, dom.NodeCount(d.Nodes), fs.ff,
-		fs.fnm, fs.ftx, fs.cover, fs.ranges, fs.memo)
-	return fs
-}
-
 // faceTable is SPEC §5.6's face table (D1054): every face's sfnt in the
 // order the document declared them, every face's descriptor text
 // concatenated, and a start and a length a face into it.
@@ -5265,52 +4394,6 @@ func (d *Document) faceTable() ([][]byte, []byte, *port.Cells) {
 		fdesc = append(fdesc, f.Descr...)
 	}
 	return faces, fdesc, fspan
-}
-
-// covers is whether face `j` can draw `cp`: `tf-covers` (D916, D1054).
-func (d *Document) covers(fs *faceSet, j, cp int32) bool {
-	return textfaces.TfCovers(fs.faces, fs.cover, fs.ranges, j, cp) == 1
-}
-
-// faceOf is the face an element's text is drawn in: `tf-face-of` (D898).
-func (d *Document) faceOf(fs *faceSet, el int32) int32 {
-	t, r := d.used()
-	return textfaces.TfFaceOf(t, r, d.Nodes, fs.ff, fs.fnm, fs.ftx, fs.memo, el)
-}
-
-// fontSizeOf is an element's COMPUTED `font-size` in LayoutUnits (D901):
-// `nome.usedlen` walks the chain over the computed-text table (D1038).
-func (d *Document) fontSizeOf(el int32) int32 {
-	_, _, sz, _ := d.lens()
-	return usedlen.UlFontSize(sz, el, d.cfg.RootFontSize)
-}
-
-// faceDrawing is the face that draws `cp` for `el` when its own cannot:
-// `tf-face-drawing` (D915). -1 when none does.
-func (d *Document) faceDrawing(fs *faceSet, el, cp int32) int32 {
-	t, r := d.used()
-	return textfaces.TfFaceDrawing(t, r, d.Nodes, fs.faces, fs.ff, fs.fnm,
-		fs.ftx, fs.cover, fs.ranges, fs.memo, el, cp)
-}
-
-// hyphensMode is an element's `hyphens` as `nome.lines`' mode; `manual` is the
-// initial value (D894).
-func (d *Document) hyphensMode(el int32) int32 {
-	t, r := d.used()
-	return usedtext.UtHyphens(t, r, el)
-}
-
-// englishAt is whether an element's language -- its nearest `lang` attribute --
-// is English, the one language the checkout carries patterns for (D894).
-func (d *Document) englishAt(el int32) bool {
-	return usedtext.UtEnglish(d.Nodes, d.Attrs, d.Text, el) == 1
-}
-
-// textTransform is an element's `text-transform` as `nome.casemap`'s mode,
-// with the nearest `lang`'s SpecialCasing bits (D890, D910, D911, D1034).
-func (d *Document) textTransform(el int32) int32 {
-	t, r := d.used()
-	return usedtext.UtTextTransform(t, r, d.Nodes, d.Attrs, d.Text, el)
 }
 
 // pageGeometry is the page box and page area `@page` makes of a medium (D959),

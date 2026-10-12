@@ -4,7 +4,7 @@
 (ns nome.textpasstest
   (:require [nome.lang :refer [I32 Cells Blob]]
             [nome.test :refer [deftest assert-eq new-cells text-blob
-                               cells-blob]]
+                               cells-blob no-blobs]]
             [nome.port :refer [cells-at cells-push cells-set cells-len]]
             [nome.usedtext :refer [ut-slot-count ut-stride
                                    us-text-decoration-line
@@ -13,7 +13,10 @@
             [nome.dom :refer [nk-element nk-text]]
             [nome.dlbuild :refer [dk-beneath dk-through dk-wavy]]
             [nome.textpass :refer [tp-decoration-lines tp-decorations
-                                   tp-push-strokes tp-link-of]]
+                                   tp-push-strokes tp-link-of tp-text-pass
+                                   tp-lang-dflt]]
+            [nome.boxtree :refer [box-stride]]
+            [nome.dlbuild :refer [tx-stride bg-none]]
             [kin.lang :refer [defn return let set while if do comment + - *
                               < ==]]))
 
@@ -151,3 +154,38 @@
     (assert-eq (tp-link-of nodes attrs text 6 0) 1 "and goes past it otherwise")
     (assert-eq (tp-link-of nodes attrs text 7 0) -1
                "a parent that is not an element ends it")))
+
+;; THE SHELL WITH NO FONT: a document whose face table is empty measures no
+;; paragraph (P2.23: nome has no system font), but every box's rows are still
+;; widened -- a text row reading `bg-none`, two line cells, two intrinsic
+;; cells -- the links are emptied, and `auto` gains a cell a box.
+(deftest test-the-pass-with-no-font-widens-every-row
+  (let [^Cells boxes (new-cells)
+        ^Cells kids (new-cells)
+        ^Cells texts (new-cells)
+        ^Cells lines (new-cells)
+        ^Cells intr (new-cells)
+        ^Cells auto (new-cells)
+        ^Cells links (new-cells)
+        ^:mut ^I32 f 0]
+    (while (< f (* 2 (box-stride)))
+      (do (cells-push boxes -1)
+          (set f (+ f 1))))
+    (cells-set boxes 4 0) (cells-set boxes 5 0)
+    (cells-set boxes (+ (box-stride) 4) 0) (cells-set boxes (+ (box-stride) 5) 0)
+    (cells-push links 9)
+    (assert-eq (tp-text-pass boxes kids (new-cells) (new-cells) (new-cells)
+                             (text-blob "x") (new-cells) (new-cells)
+                             (new-cells) (new-cells) (new-cells) (no-blobs)
+                             (text-blob "x") (new-cells) (new-cells)
+                             (new-cells) lines (new-cells) texts (new-cells)
+                             (new-cells) (new-cells) intr (new-cells) auto
+                             links -1 1000 0 1024)
+               0 "no paragraph is measured")
+    (assert-eq (cells-len texts) (* 2 (tx-stride)) "a text row a box")
+    (assert-eq (cells-at texts (+ (tx-stride) 4)) (bg-none) "reading bg-none")
+    (assert-eq (cells-len lines) 4 "two line cells a box")
+    (assert-eq (cells-len intr) 4 "two intrinsic cells a box")
+    (assert-eq (cells-len auto) 2 "an auto cell a box")
+    (assert-eq (cells-len links) 0 "and the links emptied")
+    (assert-eq (tp-lang-dflt) 1684434036 "dflt is d f l t")))

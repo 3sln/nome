@@ -614,7 +614,7 @@ public sealed class Engine {
         // ROUND 0 BREAKS AGAINST NO BANDS (P3.13 S4), and nothing is left over
         // from an earlier projection of this document.
         d.Bands = null;
-        d.AutoBlock.Clear();
+        nome.Port.CellsDrop(d.AutoBlock, 0);
         d.TextPass(this, facts, model, lines, heights, texts, runs, uni, atomics,
             intr, m.Inline, m.Dir);
         // AND THE INTRINSIC SIZES FOLDED UP THE TREE (D938); the Go host's

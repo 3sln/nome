@@ -993,12 +993,11 @@ guessed at. What this section fixes is that round 0 is a round like any other,
 run in the same stage order, and that the loop's CORRECTNESS does not depend on
 which value is chosen — only its starting point does.
 
-**AND THE LOOP IS THE HOST'S, which this section did not say and which the
-implementation has no choice about.** A round is five stages, and TEXT is not
-kin's: shaping needs a font, and the pass is a loop over paragraphs, which a kin
-module cannot hold because it cannot hold a collection of arenas. So no kin
-function can run a whole round, and nothing that cannot run a round can run the
-loop over rounds. What kin holds is the three stages in between (`nome.round`),
+**AND THE LOOP IS THE HOST'S, which this section did not say.** A round is
+five stages, and TEXT is now kin's too (D1055: `tp-text-pass`, over §5.6's face table), but it is the step the
+loop reruns only when a round's float bands moved, and that decision -- with
+the arenas the passes share -- is the projection loop's, which stays the host's
+until HK.4 (ROADMAP). What kin holds is the three stages in between (`nome.round`),
 the comparison, the cap and the tie-break (`nome.settle`) — everything that has
 to be identical across four targets — and the host holds the sequence.
 
@@ -1347,13 +1346,13 @@ where a glyph goes.
 
 Bidi sits on the same line as shaping: each character's embedding level, a
 line's visual order and every pen walked over it are kin's (`nome.bidi`,
-`nome.para`); the loop over paragraphs that calls them -- reading the
-paragraph's `direction` and `unicode-bidi`, filling each inline's
-`unicode-bidi` and `direction` for kin to walk, and splitting the shaper's runs
-by face and by direction -- is still in the host, but only because the text
-pass has not moved yet (ROADMAP HK.3). D208's reason for it -- that kin could
-not index into a sheet -- is a capability gap that §5.6 closes, not a line
-(D1033). The keyword reads themselves already go through kin (D1034).
+`nome.para`), and so is the loop over paragraphs that calls them --
+`nome.textpass`'s `tp-text-pass` reads each paragraph's `direction` and
+`unicode-bidi`, fills each inline's for the resolver, and splits the shaper's
+runs by face, by level and by script (D1055). D208's reason for keeping it in
+the host -- that kin could not index into a sheet -- was a capability gap that
+§5.6 closed (D1033), and the fonts it shapes with arrive as §5.6's face table
+(D1054).
 
 **DEFLATE is not in the table either, and was.** `nome.inflate` and
 `nome.deflate` implement RFC 1951 and RFC 1950 in kin. The reason is §7:

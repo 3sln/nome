@@ -158,4 +158,32 @@ public static class Textpasstest {
         nome.Port.AssertEq(Textpass.TpLinkOf(nodes, attrs, text, 6, 0), 1, "and goes past it otherwise");
         nome.Port.AssertEq(Textpass.TpLinkOf(nodes, attrs, text, 7, 0), -1, "a parent that is not an element ends it");
     }
+    [Xunit.Fact]
+    public static void TestThePassWithNoFontWidensEveryRow() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells auto = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        int f = 0;
+        while (f < (2 * Boxtree.BoxStride())) {
+            nome.Port.CellsPush(boxes, -1);
+            f += 1;
+        }
+        nome.Port.CellsSet(boxes, 4, 0);
+        nome.Port.CellsSet(boxes, 5, 0);
+        nome.Port.CellsSet(boxes, Boxtree.BoxStride() + 4, 0);
+        nome.Port.CellsSet(boxes, Boxtree.BoxStride() + 5, 0);
+        nome.Port.CellsPush(links, 9);
+        nome.Port.AssertEq(Textpass.TpTextPass(boxes, kids, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.TextBlob("x"), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), new byte[0][], nome.Port.TextBlob("x"), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), lines, nome.Port.NewCells(), texts, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), intr, nome.Port.NewCells(), auto, links, -1, 1000, 0, 1024), 0, "no paragraph is measured");
+        nome.Port.AssertEq(nome.Port.CellsLen(texts), 2 * Dlbuild.TxStride(), "a text row a box");
+        nome.Port.AssertEq(nome.Port.CellsAt(texts, Dlbuild.TxStride() + 4), Dlbuild.BgNone(), "reading bg-none");
+        nome.Port.AssertEq(nome.Port.CellsLen(lines), 4, "two line cells a box");
+        nome.Port.AssertEq(nome.Port.CellsLen(intr), 4, "two intrinsic cells a box");
+        nome.Port.AssertEq(nome.Port.CellsLen(auto), 2, "an auto cell a box");
+        nome.Port.AssertEq(nome.Port.CellsLen(links), 0, "and the links emptied");
+        nome.Port.AssertEq(Textpass.TpLangDflt(), 1684434036, "dflt is d f l t");
+    }
 }

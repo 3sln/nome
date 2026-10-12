@@ -4,20 +4,30 @@
 package textpass
 
 import (
+	"nome/bidi"
 	"nome/blocklayout"
 	"nome/boxtree"
+	"nome/casemap"
+	"nome/display"
+	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/dom"
 	"nome/fragment"
+	"nome/intrinsic"
 	"nome/kwtable"
 	"nome/layoutfill"
 	"nome/linebox"
+	"nome/lines"
 	"nome/lu"
 	"nome/metrics"
 	"nome/paintfill"
 	"nome/para"
 	"nome/port"
 	"nome/round"
+	"nome/script"
+	"nome/shape"
+	"nome/sizing"
+	"nome/textfaces"
 	"nome/usedlen"
 	"nome/usedtext"
 	"nome/wm"
@@ -322,4 +332,797 @@ func TpLinkOf(nodes *port.Cells, attrs *port.Cells, text *port.Cells, tel int32,
 		el = dom.NodeAt(nodes, el, dom.NfParent())
 	}
 	return -1
+}
+
+func TpLangDflt() int32 {
+	// OpenType's `dflt` language tag.
+	return 1684434036
+}
+
+func TpParaText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, b int32, el int32, cps *port.Cells, owner *port.Cells) int32 {
+	// Paragraph `b`'s characters and the box each belongs to: gathered
+	// (an EMPTY gather is not skipped, D1019), its white space
+	// collapsed each character by its own inline's `white-space`
+	// (D863, D868), whether its lines count settled (§9.4.2, D1019),
+	// and `text-transform` applied the same way (D890) -- which may
+	// LENGTHEN the text, so it is written into `cps`/`owner` afresh.
+	// Answers 0 for a paragraph whose lines do not count.
+	var raw *port.Cells = port.NewCells()
+	var rawown *port.Cells = port.NewCells()
+	var modes *port.Cells = port.NewCells()
+	var i int32 = 0
+	var last int32 = -1
+	var mode int32 = 0
+	para.PaGatherFloats(boxes, kids, facts, model, nodes, text, b, raw, rawown)
+	for i < port.CellsLen(rawown) {
+		var box int32 = port.CellsAt(rawown, i)
+		if box != last {
+			var oe int32 = para.PaOwnerEl(boxes, nodes, box)
+			last = box
+			mode = usedtext.UtWhiteSpace(t, rows, el)
+			if oe >= 0 {
+				mode = usedtext.UtWhiteSpace(t, rows, oe)
+			}
+		}
+		port.CellsPush(modes, mode)
+		i += 1
+	}
+	para.PaWhiteSpace(modes, raw, rawown, port.NewCells(), port.NewCells(), port.NewCells())
+	if para.PaSettle(boxes, kids, facts, model, nodes, raw, rawown, b) == 0 {
+		return 0
+	}
+	var tts *port.Cells = port.NewCells()
+	var j int32 = 0
+	var tlast int32 = -1
+	var tmode int32 = casemap.TtNone()
+	for j < port.CellsLen(rawown) {
+		var tbox int32 = port.CellsAt(rawown, j)
+		if tbox != tlast {
+			var toe int32 = para.PaOwnerEl(boxes, nodes, tbox)
+			tlast = tbox
+			tmode = usedtext.UtTextTransform(t, rows, nodes, attrs, text, el)
+			if toe >= 0 {
+				tmode = usedtext.UtTextTransform(t, rows, nodes, attrs, text, toe)
+			}
+		}
+		port.CellsPush(tts, tmode)
+		j += 1
+	}
+	port.CellsDrop(cps, 0)
+	port.CellsDrop(owner, 0)
+	casemap.CmTransform(tts, raw, rawown, cps, owner)
+	return 1
+}
+
+func TpParaLevels(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, bparents *port.Cells, ubidi *port.Cells, cps *port.Cells, owner *port.Cells, b int32, el int32, levels *port.Cells) int32 {
+	// Each character's embedding level (bidi S3, S4): UAX #9 over the
+	// gathered text, the paragraph's level its `direction`, its own
+	// `unicode-bidi` asking for P2/P3 (`plaintext`) or forcing every
+	// character (`bidi-override`, `isolate-override`), and each
+	// inline's as the controls css-writing-modes-3 §2.4.2 makes it. A
+	// paragraph whose every level is nought keeps EMPTY levels, which
+	// every walk reads as the identity.
+	port.CellsDrop(levels, 0)
+	var plevel int32 = usedtext.UtRtl(t, rows, el)
+	var ub int32 = usedtext.UtUnicodeBidi(t, rows, el)
+	var plain int32 = 0
+	var forced int32 = 0
+	if ub == para.PaUbPlaintext() {
+		plain = 1
+	}
+	if ub == para.PaUbBidiOverride() {
+		forced = 1
+	}
+	if ub == para.PaUbIsolateOverride() {
+		forced = 1
+	}
+	para.PaBidiLevelsInline(cps, owner, boxes, nodes, bparents, ubidi, b, plevel, plain, forced, levels, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	var flat int32 = 1
+	var i int32 = 0
+	for (flat == 1) && (i < port.CellsLen(levels)) {
+		if port.CellsAt(levels, i) != 0 {
+			flat = 0
+		}
+		i += 1
+	}
+	if flat == 1 {
+		port.CellsDrop(levels, 0)
+	}
+	return port.CellsLen(levels)
+}
+
+func TpParaFaces(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, cps *port.Cells, owner *port.Cells, el int32, pface int32, root int32, bface *port.Cells, chface *port.Cells, csizes *port.Cells) int32 {
+	// Each character's face and size. ITS OWN INLINE'S FACE (D898),
+	// an anonymous box's characters taking the paragraph's, `bface`
+	// the same answer by box; a character its face cannot draw FALLS
+	// BACK to one that can (D915), Fonts 4 §5.2's per-character
+	// choice. Its own inline's `font-size` (D895), the paragraph's
+	// where the box gives none.
+	port.CellsDrop(chface, 0)
+	port.CellsDrop(csizes, 0)
+	var psize int32 = usedlen.UlFontSize(sizes, el, root)
+	var i int32 = 0
+	var last int32 = -1
+	var f int32 = pface
+	var fel int32 = el
+	var sz int32 = psize
+	for i < port.CellsLen(owner) {
+		var box int32 = port.CellsAt(owner, i)
+		if box != last {
+			var oe int32 = para.PaOwnerEl(boxes, nodes, box)
+			last = box
+			f = pface
+			fel = el
+			sz = psize
+			if oe >= 0 {
+				var v int32 = usedlen.UlFontSize(sizes, oe, root)
+				f = textfaces.TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, oe)
+				fel = oe
+				if v > 0 {
+					sz = v
+				}
+			}
+			port.CellsSet(bface, box, f)
+		}
+		var cp int32 = port.CellsAt(cps, i)
+		var cf int32 = f
+		if cp > 32 {
+			if textfaces.TfCovers(faces, cover, ranges, f, cp) == 0 {
+				var g int32 = textfaces.TfFaceDrawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, fel, cp)
+				if g >= 0 {
+					cf = g
+				}
+			}
+		}
+		port.CellsPush(chface, cf)
+		port.CellsPush(csizes, sz)
+		i += 1
+	}
+	return psize
+}
+
+func TpParaShape(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, csizes *port.Cells, psize int32, buf *port.Cells) int32 {
+	// THE SHAPER, ONCE PER RUN OF ONE FACE (D898), ONE LEVEL (bidi
+	// S3: an odd level shaped right to left in logical order, its
+	// paired brackets mirrored first) AND ONE SCRIPT (script S2, with
+	// that script's OpenType tag), each run joined to the paragraph by
+	// `sh-append` with its advances in LAYOUT units by its own face's
+	// em square -- or unscaled for a paragraph with no size -- and
+	// every glyph carrying its face (D914).
+	port.CellsDrop(buf, 0)
+	var norm *port.Cells = port.NewCells()
+	var work *port.Cells = port.NewCells()
+	var plan *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	var part *port.Cells = port.NewCells()
+	var sub *port.Cells = port.NewCells()
+	var n int32 = port.CellsLen(cps)
+	var start int32 = 0
+	shape.ShDefaultFeatures(want)
+	for start < n {
+		var f int32 = port.CellsAt(chface, start)
+		var end int32 = start
+		var tag int32 = script.ScTagDflt()
+		var rtlRun int32 = 0
+		var den int32 = 0
+		port.CellsDrop(sub, 0)
+		for (end < n) && (port.CellsAt(chface, end) == f) {
+			end += 1
+		}
+		end = para.PaLevelRunEnd(levels, start, end)
+		end = para.PaScriptRunEnd(scripts, start, end)
+		var k int32 = 0
+		var seeking int32 = 1
+		for (seeking == 1) && ((k + 1) < port.CellsLen(scripts)) {
+			if port.CellsAt(scripts, k) > start {
+				tag = script.ScOtTag(port.CellsAt(scripts, k+1))
+				seeking = 0
+			}
+			k += 2
+		}
+		if port.CellsLen(levels) > 0 {
+			if (port.CellsAt(levels, start) % 2) == 1 {
+				rtlRun = 1
+			}
+		}
+		if rtlRun == 1 {
+			bidi.BdMirrorBrackets(cps, levels, start, end, sub)
+		} else {
+			var c int32 = start
+			for c < end {
+				port.CellsPush(sub, port.CellsAt(cps, c))
+				c += 1
+			}
+		}
+		shape.ShShapeLogical((faces)[f], sub, tag, TpLangDflt(), want, part, norm, work, plan, rtlRun)
+		if psize > 0 {
+			den = textfaces.TfUpem(memo, f)
+		}
+		shape.ShAppend(buf, part, start, csizes, den, f)
+		start = end
+	}
+	return port.CellsLen(buf)
+}
+
+func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, cps *port.Cells, buf *port.Cells, owner *port.Cells, b int32) int32 {
+	// THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
+	// with no room and with no limit -- and its INLINE FLOATS (P3.13),
+	// whose placeholders measured nothing: the paragraph is at least
+	// as wide as its widest float, and its widest line is its text
+	// with every float beside it.
+	var imeas *port.Cells = port.NewCells()
+	var at int32 = b * intrinsic.InStride()
+	var lo int32 = intrinsic.InParaMin(cps, buf, imeas)
+	var hi int32 = intrinsic.InParaMax(cps, buf, imeas)
+	var pmin int32 = lo
+	var pmax int32 = hi
+	var i int32 = 0
+	port.CellsSet(intr, at+intrinsic.InMin(), lo)
+	port.CellsSet(intr, at+intrinsic.InMax(), hi)
+	for i < port.CellsLen(cps) {
+		var fb int32 = port.CellsAt(owner, i)
+		if port.CellsAt(cps, i) == para.PaObject() {
+			if para.PaFloatBox(facts, model, fb) == 1 {
+				var fmin int32 = intrinsic.InInner(boxes, kids, facts, model, intr, fb, intrinsic.InMin())
+				var fmax int32 = intrinsic.InInner(boxes, kids, facts, model, intr, fb, intrinsic.InMax())
+				var omin int32 = intrinsic.InOuter(model, fb, fmin)
+				if omin > pmin {
+					pmin = omin
+				}
+				pmax += intrinsic.InOuter(model, fb, fmax)
+			}
+		}
+		i += 1
+	}
+	port.CellsSet(intr, at+intrinsic.InMin(), pmin)
+	port.CellsSet(intr, at+intrinsic.InMax(), pmax)
+	return pmax
+}
+
+func TpParaAnchors(facts *port.Cells, model *port.Cells, cps *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, indent int32) int32 {
+	// WHERE EACH INLINE FLOAT AND EACH ABSPOS BOX IS ANCHORED (P3.13,
+	// P3.16): the line its placeholder fell on, paragraph-wide, and the
+	// advance before it there -- the first line's `text-indent`
+	// included. REWRITTEN EVERY PASS: a banded pass moves the
+	// placeholder, and the box follows it next round.
+	var i int32 = 0
+	for i < port.CellsLen(cps) {
+		var fb int32 = port.CellsAt(owner, i)
+		if port.CellsAt(cps, i) == para.PaObject() {
+			if (para.PaFloatBox(facts, model, fb) == 1) || (para.PaAbsBox(facts, model, fb) == 1) {
+				var aline int32 = para.PaAnchorLine(out, i)
+				var before int32 = para.PaAnchorBefore(buf, out, i)
+				if aline == 0 {
+					before += indent
+				}
+				blocklayout.BmSetAnchor(model, fb, aline, before)
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, lmetrics *port.Cells, lbs *port.Cells, model *port.Cells, b int32, el int32, root int32, colour int32, count int32, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, indent int32, hflags *port.Cells, hglyph int32, hyw int32, pface int32, bface *port.Cells, seen *port.Cells, texts *port.Cells, runs *port.Cells, links *port.Cells) int32 {
+	// THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
+	// line, only the glyphs whose characters that box owns, in VISUAL
+	// order (bidi S3), positioned in the paragraph's border box from
+	// its content edge -- where `text-align` starts the line (D866),
+	// what `justify` stretches it to (D867), its own band beside a
+	// float (S4), its own top and the box's own baseline on it (D896,
+	// D900). The row carries its face (D898), its size (D895), its
+	// colour, and after its runs its decoration strokes (D904) -- one
+	// a VISUAL PIECE, as is each link's rectangle (D956, bidi S5). A
+	// hidden text box files no row (D889). A hyphenated line draws its
+	// hyphen in the paragraph's face where the line ends (D894).
+	var size int32 = usedlen.UlFontSize(sizes, el, root)
+	var align int32 = usedtext.UtTextAlign(t, rows, el)
+	var rtl int32 = usedtext.UtRtl(t, rows, el)
+	var x0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
+	var y0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
+	var run *port.Cells = port.NewCells()
+	var vis *port.Cells = port.NewCells()
+	var visall *port.Cells = port.NewCells()
+	var vstart *port.Cells = port.NewCells()
+	var glevels *port.Cells = port.NewCells()
+	var decs *port.Cells = port.NewCells()
+	var strokes *port.Cells = port.NewCells()
+	var ext *port.Cells = port.NewCells()
+	var lext *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var col *port.Cells = port.NewCells()
+	var li int32 = 0
+	// EACH LINE'S GLYPHS IN VISUAL ORDER, once a line and read by
+	// every text box on it.
+	for li < count {
+		para.PaVisualGlyphs(buf, cps, out, li, levels, glevels, vis)
+		port.CellsPush(vstart, port.CellsLen(visall))
+		var q int32 = 0
+		for q < port.CellsLen(vis) {
+			port.CellsPush(visall, port.CellsAt(vis, q))
+			q += 1
+		}
+		li += 1
+	}
+	port.CellsPush(vstart, port.CellsLen(visall))
+	var k int32 = 0
+	for k < port.CellsLen(owner) {
+		var tb int32 = port.CellsAt(owner, k)
+		if port.CellsAt(seen, tb) != b {
+			var tel int32 = boxtree.BxAt(boxes, tb, boxtree.BfEl())
+			var shown int32 = 1
+			port.CellsSet(seen, tb, b)
+			if tel < 0 {
+				shown = 0
+			} else if dom.NodeAt(nodes, tel, dom.NfKind()) != dom.NkText() {
+				shown = 0
+			} else if paintfill.PfHidden(t, rows, nodes, tel) == 1 {
+				shown = 0
+			}
+			if shown == 1 {
+				var pe int32 = dom.NodeAt(nodes, tel, dom.NfParent())
+				var tcolour int32 = colour
+				var tsize int32 = size
+				var nd int32 = TpDecorations(t, rows, nodes, lens, tel, decs)
+				var tface int32 = port.CellsAt(bface, tb)
+				var dupem int32 = textfaces.TfUpem(memo, tface)
+				var at int32 = port.CellsLen(runs)
+				var link int32 = TpLinkOf(nodes, attrs, text, tel, el)
+				var i int32 = 0
+				if pe >= 0 {
+					var pv int32 = usedlen.UlFontSize(sizes, pe, root)
+					if paintfill.PfColour(t, rows, toks, prog, ops, stack, ctx, col, pe, usedtext.UsColor()) == 1 {
+						tcolour = port.CellsAt(col, 0)
+					}
+					if pv > 0 {
+						tsize = pv
+					}
+				}
+				port.CellsDrop(strokes, 0)
+				for i < count {
+					var bandS int32 = port.CellsAt(bstart, i)
+					var bandA int32 = port.CellsAt(bavail, i)
+					var lx int32 = (x0 + bandS) + para.PaLineOffset(cps, out, i, align, rtl, bandA, indent)
+					var top int32 = para.PaLineTopOf(out, owner, lmetrics, b, lbs, i)
+					var bl int32 = para.PaBoxBaselineOf(out, owner, lmetrics, b, i, tb, lbs)
+					var ly int32 = ((y0 + top) + bl) + port.CellsAt(cum, i)
+					var stretch int32 = para.PaLineStretch(cps, out, i, align, bandA, indent)
+					var vfrom int32 = port.CellsAt(vstart, i)
+					var vto int32 = port.CellsAt(vstart, i+1)
+					var nn int32 = 0
+					port.CellsDrop(vis, 0)
+					var v int32 = vfrom
+					for v < vto {
+						port.CellsPush(vis, port.CellsAt(visall, v))
+						v += 1
+					}
+					nn = para.PaRunOfV(cps, buf, out, owner, tb, i, lx, ly, stretch, vis, run)
+					if link >= 0 {
+						var np int32 = para.PaRunPiecesV(cps, buf, out, owner, tb, i, lx, stretch, vis, lext)
+						var asc int32 = para.PaMetricAt(lmetrics, tb, 0)
+						var desc int32 = para.PaMetricAt(lmetrics, tb, 1)
+						var pi int32 = 0
+						for pi < np {
+							var lo int32 = port.CellsAt(lext, pi*2)
+							var hi int32 = port.CellsAt(lext, (pi*2)+1)
+							port.CellsPush(links, link)
+							port.CellsPush(links, b)
+							port.CellsPush(links, lo)
+							port.CellsPush(links, ly-asc)
+							port.CellsPush(links, hi-lo)
+							port.CellsPush(links, asc+desc)
+							pi += 1
+						}
+					}
+					if nd > 0 {
+						var dp int32 = para.PaRunPiecesV(cps, buf, out, owner, tb, i, lx, stretch, vis, ext)
+						var di int32 = 0
+						for di < dp {
+							var dlo int32 = port.CellsAt(ext, di*2)
+							var dhi int32 = port.CellsAt(ext, (di*2)+1)
+							var dk int32 = 0
+							for dk < nd {
+								TpPushStrokes(strokes, decs, dk, (faces)[tface], dupem, tsize, dlo, dhi, ly)
+								dk += 1
+							}
+							di += 1
+						}
+					}
+					if i < port.CellsLen(hflags) {
+						if port.CellsAt(hflags, i) == 1 {
+							if hglyph >= 0 {
+								var lend int32 = lines.LnLineEnd(out, i)
+								if lend > 0 {
+									if port.CellsAt(owner, lend-1) == tb {
+										var lw int32 = lines.LnLineWidth(out, i)
+										port.CellsPush(run, hglyph+((pface+1)*shape.ShFaceUnit()))
+										port.CellsPush(run, (lx+lw)-hyw)
+										port.CellsPush(run, ly)
+										nn += 1
+									}
+								}
+							}
+						}
+					}
+					port.CellsPush(runs, nn)
+					var c int32 = 0
+					for c < port.CellsLen(run) {
+						port.CellsPush(runs, port.CellsAt(run, c))
+						c += 1
+					}
+					i += 1
+				}
+				var row int32 = tb * dlbuild.TxStride()
+				var ks int32 = port.CellsLen(strokes)
+				port.CellsSet(texts, row, at)
+				port.CellsSet(texts, row+1, count)
+				port.CellsSet(texts, row+2, tface)
+				port.CellsSet(texts, row+3, tsize)
+				port.CellsSet(texts, row+4, displaylist.DlSrgb())
+				port.CellsSet(texts, row+5, tcolour)
+				port.CellsSet(texts, row+6, b)
+				port.CellsSet(texts, row+7, -1)
+				port.CellsSet(texts, row+8, 0)
+				if ks > 0 {
+					var sat int32 = port.CellsLen(runs)
+					var c2 int32 = 0
+					port.CellsSet(texts, row+7, sat)
+					port.CellsSet(texts, row+8, ks/dlbuild.DkStride())
+					port.CellsSet(texts, row+9, 0)
+					for c2 < ks {
+						port.CellsPush(runs, port.CellsAt(strokes, c2))
+						c2 += 1
+					}
+				}
+			}
+		}
+		k += 1
+	}
+	return 0
+}
+
+func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, b int32, root int32) int32 {
+	// Paragraph `b`: its lines into `lines` and `heights`, its height
+	// into the model where it is `auto`, its baselines, its atomics'
+	// and floats' places, its intrinsic sizes, its glyph runs. Answers
+	// 1 when it was measured, 0 when it is not a paragraph, has no
+	// font, no `line-height` that is a length (`normal` wants
+	// per-box metrics this does not build, a boundary and not a
+	// default), or no line that counts.
+	if para.PaContext(boxes, kids, facts, b) != 1 {
+		return 0
+	}
+	// AND IT NEEDS A FONT: nome has no system font source (P2.23).
+	if int32(len(faces)) == 0 {
+		return 0
+	}
+	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+	// AN ANONYMOUS BLOCK STILL HAS TEXT, and every read below is
+	// INHERITED, so the enclosing element answers (D1005).
+	if el < 0 {
+		el = textfaces.TfAncestorEl(boxes, up, b)
+	}
+	if el < 0 {
+		return 0
+	}
+	var lh int32 = usedlen.UlUsedLineHeight(t, rows, lens, sizes, el, root)
+	var cps *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	if lh <= 0 {
+		return 0
+	}
+	if TpParaText(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, cps, owner) == 0 {
+		return 0
+	}
+	var levels *port.Cells = port.NewCells()
+	var scripts *port.Cells = port.NewCells()
+	var chface *port.Cells = port.NewCells()
+	var csizes *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var pface int32 = textfaces.TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, el)
+	TpParaLevels(boxes, nodes, t, rows, bparents, ubidi, cps, owner, b, el, levels)
+	// EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer.
+	para.PaScriptRuns(cps, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), scripts)
+	var psize int32 = TpParaFaces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, cps, owner, el, pface, root, bface, chface, csizes)
+	var upem int32 = textfaces.TfUpem(memo, pface)
+	var nboxes int32 = boxtree.BxCount(boxes)
+	var owidths *port.Cells = port.NewCells()
+	var letters *port.Cells = port.NewCells()
+	var words *port.Cells = port.NewCells()
+	var ob int32 = 0
+	TpParaShape(faces, memo, cps, levels, scripts, chface, csizes, psize, buf)
+	// EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN
+	// INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE
+	// (P3.13, P3.16), its place in the text an anchor.
+	for ob < nboxes {
+		port.CellsPush(owidths, para.PaOuterInline(model, ob))
+		ob += 1
+	}
+	para.PaObjectWidths(cps, buf, owner, owidths)
+	para.PaFloatObjects(cps, buf, owner, facts, model)
+	para.PaAbsObjects(cps, buf, owner, facts, model)
+	// AND `letter-spacing` AND `word-spacing` (D891), each
+	// character's own inline's, added to the advances.
+	var i int32 = 0
+	var last int32 = -1
+	var ls int32 = 0
+	var ws int32 = 0
+	for i < port.CellsLen(owner) {
+		var box int32 = port.CellsAt(owner, i)
+		if box != last {
+			var oe int32 = para.PaOwnerEl(boxes, nodes, box)
+			if oe < 0 {
+				oe = el
+			}
+			last = box
+			ls = usedlen.UlLength(lens, oe, usedlen.UlLetterSpacing())
+			ws = usedlen.UlLength(lens, oe, usedlen.UlWordSpacing())
+		}
+		port.CellsPush(letters, ls)
+		port.CellsPush(words, ws)
+		i += 1
+	}
+	para.PaSpacing(cps, buf, letters, words)
+	var out *port.Cells = port.NewCells()
+	var avail int32 = port.CellsAt(widths, b)
+	var ipct int32 = usedlen.UlPctOf(t, rows, el, usedlen.UlTextIndent())
+	var indent int32 = 0
+	var tabw int32 = 0
+	var half int32 = 0
+	var space int32 = para.PaSpaceAdvance((faces)[pface], psize, upem)
+	// `text-indent` (D888): a length, or a percentage of
+	// the paragraph's own width.
+	if ipct != sizing.SzAuto() {
+		indent = lu.LuScale(avail, ipct, 6400)
+	} else {
+		indent = usedlen.UlLength(lens, el, usedlen.UlTextIndent())
+	}
+	// `tab-size` (D905): a preserved tab reaches the next stop.
+	if space > 0 {
+		tabw = usedlen.UlTabWidth(lens, el, space)
+		half = space / 2
+		para.PaTabs(cps, buf, tabw, half, indent)
+	}
+	TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, owner, b)
+	var count int32 = para.PaLinesIndent(cps, buf, avail, out, indent)
+	var flts *port.Cells = port.NewCells()
+	var spots *port.Cells = port.NewCells()
+	var frtl int32 = usedtext.UtRtl(t, rows, el)
+	var banded int32 = 0
+	var hflags *port.Cells = port.NewCells()
+	var hglyph int32 = -1
+	var hyw int32 = 0
+	var hmode int32 = usedtext.UtHyphens(t, rows, el)
+	// BESIDE A FLOAT (P3.13 S4): the last round's bands for
+	// this paragraph, mirrored by its OWN direction (D1018),
+	// each line its own room and start, `lh` the height a
+	// line is assumed to be when its band is asked.
+	if round.RdParaFlts(bands, b, frtl, avail, flts) > 0 {
+		banded = 1
+		count = para.PaLinesBand(cps, buf, avail, out, indent, flts, spots, 0, lh)
+	}
+	// `hyphens` (D894): `auto` adds P3.12's patterns where
+	// the language is one there are patterns for, `none`
+	// takes the author's soft hyphens away. Not banded.
+	if hmode != lines.LnHyManual() {
+		if banded == 0 {
+			var hyps *port.Cells = port.NewCells()
+			if hmode == lines.LnHyAuto() {
+				if usedtext.UtEnglish(nodes, attrs, text, el) == 1 {
+					var hsize int32 = usedlen.UlFontSize(sizes, el, root)
+					lines.LnHyphens(cps, port.NewCells(), port.NewCells(), port.NewCells(), hyps, 2, 3, hmode)
+					hglyph = para.PaHyphenGlyph((faces)[pface])
+					if hsize > 0 {
+						hyw = para.PaHyphenAdvance((faces)[pface], hglyph, hsize, upem)
+					}
+				}
+			}
+			count = para.PaLinesHyphenated(cps, buf, avail, hyps, hyw, hmode, port.NewCells(), out, hflags, indent)
+		}
+	}
+	// A TAB ON A WRAPPED LINE (D936) is measured again from
+	// its line's start, and where that moved an advance the
+	// lines are broken once more -- unless hyphenated.
+	if tabw > 0 {
+		if banded == 0 {
+			if para.PaRetab(cps, buf, out, tabw, half, indent) > 0 {
+				if hmode == lines.LnHyManual() {
+					count = para.PaLinesIndent(cps, buf, avail, out, indent)
+					para.PaRetab(cps, buf, out, tabw, half, indent)
+				}
+			}
+		}
+	}
+	if count <= 0 {
+		return 0
+	}
+	return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hglyph, hyw, pface)
+}
+
+func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, auto *port.Cells, links *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, seen *port.Cells, bface *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, letters *port.Cells, flts *port.Cells, spots *port.Cells, b int32, el int32, root int32, avail int32, indent int32, banded int32, lh int32, count int32, hflags *port.Cells, hglyph int32, hyw int32, pface int32) int32 {
+	// What a broken paragraph's lines move. EACH BANDED LINE'S DROP
+	// past a float, added to its height and every baseline after it,
+	// and its own room and start; no letter spacing at a line's end
+	// (D909); the floats' and abspos boxes' anchors; the atomics'
+	// places in visual order (D927); ONE HEIGHT PER LINE (D896); the
+	// first and last baselines (D944, D968); the paragraph's height
+	// into the model WHERE IT IS `auto` -- or was, before an earlier
+	// pass wrote it (P3.13 S4), which is what breaks layout's circle --
+	// and the glyph runs.
+	var drops *port.Cells = port.NewCells()
+	var cum *port.Cells = port.NewCells()
+	var bavail *port.Cells = port.NewCells()
+	var bstart *port.Cells = port.NewCells()
+	var prtl int32 = usedtext.UtRtl(t, rows, el)
+	var i int32 = 0
+	var prev int32 = 0
+	var acc int32 = 0
+	for i < count {
+		if banded == 0 {
+			port.CellsPush(drops, 0)
+			port.CellsPush(cum, 0)
+			port.CellsPush(bavail, avail)
+			port.CellsPush(bstart, 0)
+		} else {
+			var top int32 = lines.LnSpotTop(spots, i)
+			var ba int32 = para.PaBandAvail(flts, spots, i, lh, avail)
+			var bs int32 = lines.LnSpotInline(spots, i)
+			port.CellsPush(drops, top-prev)
+			acc += top - prev
+			port.CellsPush(cum, acc)
+			prev = top + lh
+			port.CellsPush(bavail, ba)
+			if prtl == 1 {
+				bs = (avail - bs) - ba
+			}
+			port.CellsPush(bstart, bs)
+		}
+		i += 1
+	}
+	para.PaTrimSpacing(cps, buf, letters, out)
+	TpParaAnchors(facts, model, cps, buf, out, owner, indent)
+	var align int32 = usedtext.UtTextAlign(t, rows, el)
+	var x0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
+	var y0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
+	para.PaPlaceAtomicsV(cps, buf, out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, port.NewCells(), port.NewCells(), lbs, port.NewCells(), atomics)
+	var lrow int32 = b * blocklayout.BlLinesStride()
+	var hat int32 = port.CellsLen(heights)
+	var total int32 = 0
+	var j int32 = 0
+	port.CellsSet(lns, lrow, count)
+	port.CellsSet(lns, lrow+1, hat)
+	for j < count {
+		var hi int32 = para.PaCountedHeight(out, owner, lmetrics, b, j, lbs, facts) + port.CellsAt(drops, j)
+		port.CellsPush(heights, hi)
+		total += hi
+		j += 1
+	}
+	var lt int32 = para.PaLineTopOf(out, owner, lmetrics, b, lbs, count-1)
+	var lbl int32 = para.PaBoxBaselineOf(out, owner, lmetrics, b, count-1, b, lbs)
+	var lastb int32 = (lt + lbl) + port.CellsAt(cum, count-1)
+	var ft int32 = para.PaLineTopOf(out, owner, lmetrics, b, lbs, 0)
+	var fbl int32 = para.PaBoxBaselineOf(out, owner, lmetrics, b, 0, b, lbs)
+	var firstb int32 = (ft + fbl) + port.CellsAt(cum, 0)
+	port.CellsSet(lastBase, b, lastb)
+	blocklayout.BmSetBaselines(model, b, firstb, lastb)
+	if (blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) == sizing.SzAuto()) || (port.CellsAt(auto, b) == 1) {
+		port.CellsSet(auto, b, 1)
+		port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), total)
+	}
+	// WHAT EACH GLYPH STANDS FOR (9.10.3's ToUnicode), the last point
+	// where a glyph and its character are one array read apart.
+	para.PaUnicodeFaced(cps, buf, uni)
+	var col *port.Cells = port.NewCells()
+	if paintfill.PfColour(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), col, el, usedtext.UsColor()) == 1 {
+		var colour int32 = port.CellsAt(col, 0)
+		TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links)
+	}
+	return 1
+}
+
+func TpTextPass(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, broot int32, inline int32, dir int32, root int32) int32 {
+	// SPEC 2.2.1's text stage over the whole box tree -- every host's
+	// `TextPass`. Answers how many paragraphs it measured.
+	//
+	// EVERY ROW IS WIDENED FIRST: a paragraph's text row is filed under
+	// its TEXT box, which comes after it, and `bl-line-count` must read
+	// a real nought for a box that is not a paragraph. FROM THE LAST
+	// BOX TO THE FIRST (D944), so an inline-block's own paragraphs are
+	// broken, and the box laid out and its metrics row written, before
+	// the paragraph holding it reads that row.
+	var n int32 = boxtree.BxCount(boxes)
+	var widths *port.Cells = port.NewCells()
+	var ff *port.Cells = port.NewCells()
+	var fnm *port.Cells = port.NewCells()
+	var ftx *port.Cells = port.NewCells()
+	var cover *port.Cells = port.NewCells()
+	var ranges *port.Cells = port.NewCells()
+	var memo *port.Cells = port.NewCells()
+	var lmetrics *port.Cells = port.NewCells()
+	var lbs *port.Cells = port.NewCells()
+	var lastBase *port.Cells = port.NewCells()
+	var up *port.Cells = port.NewCells()
+	var bparents *port.Cells = port.NewCells()
+	var ubidi *port.Cells = port.NewCells()
+	var bface *port.Cells = port.NewCells()
+	var seen *port.Cells = port.NewCells()
+	var nnodes int32 = dom.NodeCount(nodes)
+	var measured int32 = 0
+	var b int32 = 0
+	port.CellsDrop(links, 0)
+	port.CellsDrop(intr, 0)
+	for b < n {
+		port.CellsPush(intr, 0)
+		port.CellsPush(intr, 0)
+		port.CellsPush(widths, 0)
+		port.CellsPush(texts, -1)
+		port.CellsPush(texts, 0)
+		port.CellsPush(texts, -1)
+		port.CellsPush(texts, 0)
+		port.CellsPush(texts, dlbuild.BgNone())
+		port.CellsPush(texts, 0)
+		port.CellsPush(texts, -1)
+		port.CellsPush(texts, -1)
+		port.CellsPush(texts, 0)
+		port.CellsPush(texts, 0)
+		port.CellsPush(lns, 0)
+		port.CellsPush(lns, 0)
+		port.CellsPush(lastBase, -1)
+		port.CellsPush(bface, 0)
+		port.CellsPush(seen, -1)
+		b += 1
+	}
+	for port.CellsLen(auto) < n {
+		port.CellsPush(auto, 0)
+	}
+	// EVERY BOX'S USED CONTENT WIDTH, which a paragraph breaks to
+	// (D865): the model holds the COMPUTED width.
+	if broot >= 0 {
+		blocklayout.BlContentInline(model, boxes, kids, broot, inline, dir, widths)
+	}
+	textfaces.TfFaceSet(faces, fdesc, fspan, nnodes, ff, fnm, ftx, cover, ranges, memo)
+	textfaces.TfLineMetrics(boxes, kids, nodes, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics)
+	textfaces.TfBoxParents(boxes, kids, up)
+	// EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
+	// every box's parent; only an element's inline box is asked.
+	para.PaMetricParents(boxes, kids, nodes, bparents)
+	b = 0
+	for b < n {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var kind int32 = para.PaUbNormal()
+		var rtl int32 = 0
+		if el >= 0 {
+			if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
+				if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+					kind = usedtext.UtUnicodeBidi(t, rows, el)
+					rtl = usedtext.UtRtl(t, rows, el)
+				}
+			}
+		}
+		port.CellsPush(ubidi, kind)
+		port.CellsPush(ubidi, rtl)
+		b += 1
+	}
+	// NO FACE, NO PARAGRAPH (P2.23), and no inline-block metrics a
+	// paragraph would read: the rows above are all a fontless
+	// document gets.
+	if int32(len(faces)) == 0 {
+		b = -2
+	} else {
+		b = n - 1
+	}
+	for b >= -1 {
+		if (b + 1) < n {
+			TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, b+1)
+		}
+		if b >= 0 {
+			measured += TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, b, root)
+		}
+		b -= 1
+	}
+	return measured
 }

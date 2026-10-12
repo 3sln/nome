@@ -253,6 +253,12 @@
     ;; promotes the temporary to the enclosing block, and `let x = &mut f(y)`
     ;; does not. The difference is a constructor call against a function call,
     ;; and it is the reason these two forms read differently at a call site.
+    ;; AN EMPTY FACE TABLE (D1055): a law about a fontless document has no
+    ;; sfnt to list, and a `Blobs` is otherwise only ever the host's.
+    'no-blobs (kl/call {:go "[][]byte{}"
+                        :rust "(&[] as &[&[u8]])"
+                        :csharp "new byte[0][]"}
+                       {:tag nl/Blobs :arity 0})
     'new-cells (kl/call {:go "port.NewCells()"
                          :rust "(&mut crate::port::Cells::new())"
                          :csharp "nome.Port.NewCells()"}

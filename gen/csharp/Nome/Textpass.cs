@@ -296,4 +296,786 @@ public static class Textpass {
         }
         return -1;
     }
+    public static int TpLangDflt() {
+        // OpenType's `dflt` language tag.
+        return 1684434036;
+    }
+    public static int TpParaText(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells facts, nome.Port.Cells model, int b, int el, nome.Port.Cells cps, nome.Port.Cells owner) {
+        // Paragraph `b`'s characters and the box each belongs to: gathered
+        // (an EMPTY gather is not skipped, D1019), its white space
+        // collapsed each character by its own inline's `white-space`
+        // (D863, D868), whether its lines count settled (§9.4.2, D1019),
+        // and `text-transform` applied the same way (D890) -- which may
+        // LENGTHEN the text, so it is written into `cps`/`owner` afresh.
+        // Answers 0 for a paragraph whose lines do not count.
+        nome.Port.Cells raw = nome.Port.NewCells();
+        nome.Port.Cells rawown = nome.Port.NewCells();
+        nome.Port.Cells modes = nome.Port.NewCells();
+        int i = 0;
+        int last = -1;
+        int mode = 0;
+        Para.PaGatherFloats(boxes, kids, facts, model, nodes, text, b, raw, rawown);
+        while (i < nome.Port.CellsLen(rawown)) {
+            int box = nome.Port.CellsAt(rawown, i);
+            if (box != last) {
+                int oe = Para.PaOwnerEl(boxes, nodes, box);
+                last = box;
+                mode = Usedtext.UtWhiteSpace(t, rows, el);
+                if (oe >= 0) {
+                    mode = Usedtext.UtWhiteSpace(t, rows, oe);
+                }
+            }
+            nome.Port.CellsPush(modes, mode);
+            i += 1;
+        }
+        Para.PaWhiteSpace(modes, raw, rawown, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        if (Para.PaSettle(boxes, kids, facts, model, nodes, raw, rawown, b) == 0) {
+            return 0;
+        }
+        nome.Port.Cells tts = nome.Port.NewCells();
+        int j = 0;
+        int tlast = -1;
+        int tmode = Casemap.TtNone();
+        while (j < nome.Port.CellsLen(rawown)) {
+            int tbox = nome.Port.CellsAt(rawown, j);
+            if (tbox != tlast) {
+                int toe = Para.PaOwnerEl(boxes, nodes, tbox);
+                tlast = tbox;
+                tmode = Usedtext.UtTextTransform(t, rows, nodes, attrs, text, el);
+                if (toe >= 0) {
+                    tmode = Usedtext.UtTextTransform(t, rows, nodes, attrs, text, toe);
+                }
+            }
+            nome.Port.CellsPush(tts, tmode);
+            j += 1;
+        }
+        nome.Port.CellsDrop(cps, 0);
+        nome.Port.CellsDrop(owner, 0);
+        Casemap.CmTransform(tts, raw, rawown, cps, owner);
+        return 1;
+    }
+    public static int TpParaLevels(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells cps, nome.Port.Cells owner, int b, int el, nome.Port.Cells levels) {
+        // Each character's embedding level (bidi S3, S4): UAX #9 over the
+        // gathered text, the paragraph's level its `direction`, its own
+        // `unicode-bidi` asking for P2/P3 (`plaintext`) or forcing every
+        // character (`bidi-override`, `isolate-override`), and each
+        // inline's as the controls css-writing-modes-3 §2.4.2 makes it. A
+        // paragraph whose every level is nought keeps EMPTY levels, which
+        // every walk reads as the identity.
+        nome.Port.CellsDrop(levels, 0);
+        int plevel = Usedtext.UtRtl(t, rows, el);
+        int ub = Usedtext.UtUnicodeBidi(t, rows, el);
+        int plain = 0;
+        int forced = 0;
+        if (ub == Para.PaUbPlaintext()) {
+            plain = 1;
+        }
+        if (ub == Para.PaUbBidiOverride()) {
+            forced = 1;
+        }
+        if (ub == Para.PaUbIsolateOverride()) {
+            forced = 1;
+        }
+        Para.PaBidiLevelsInline(cps, owner, boxes, nodes, bparents, ubidi, b, plevel, plain, forced, levels, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        int flat = 1;
+        int i = 0;
+        while ((flat == 1) && (i < nome.Port.CellsLen(levels))) {
+            if (nome.Port.CellsAt(levels, i) != 0) {
+                flat = 0;
+            }
+            i += 1;
+        }
+        if (flat == 1) {
+            nome.Port.CellsDrop(levels, 0);
+        }
+        return nome.Port.CellsLen(levels);
+    }
+    public static int TpParaFaces(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, int el, int pface, int root, nome.Port.Cells bface, nome.Port.Cells chface, nome.Port.Cells csizes) {
+        // Each character's face and size. ITS OWN INLINE'S FACE (D898),
+        // an anonymous box's characters taking the paragraph's, `bface`
+        // the same answer by box; a character its face cannot draw FALLS
+        // BACK to one that can (D915), Fonts 4 §5.2's per-character
+        // choice. Its own inline's `font-size` (D895), the paragraph's
+        // where the box gives none.
+        nome.Port.CellsDrop(chface, 0);
+        nome.Port.CellsDrop(csizes, 0);
+        int psize = Usedlen.UlFontSize(sizes, el, root);
+        int i = 0;
+        int last = -1;
+        int f = pface;
+        int fel = el;
+        int sz = psize;
+        while (i < nome.Port.CellsLen(owner)) {
+            int box = nome.Port.CellsAt(owner, i);
+            if (box != last) {
+                int oe = Para.PaOwnerEl(boxes, nodes, box);
+                last = box;
+                f = pface;
+                fel = el;
+                sz = psize;
+                if (oe >= 0) {
+                    int v = Usedlen.UlFontSize(sizes, oe, root);
+                    f = Textfaces.TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, oe);
+                    fel = oe;
+                    if (v > 0) {
+                        sz = v;
+                    }
+                }
+                nome.Port.CellsSet(bface, box, f);
+            }
+            int cp = nome.Port.CellsAt(cps, i);
+            int cf = f;
+            if (cp > 32) {
+                if (Textfaces.TfCovers(faces, cover, ranges, f, cp) == 0) {
+                    int g = Textfaces.TfFaceDrawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, fel, cp);
+                    if (g >= 0) {
+                        cf = g;
+                    }
+                }
+            }
+            nome.Port.CellsPush(chface, cf);
+            nome.Port.CellsPush(csizes, sz);
+            i += 1;
+        }
+        return psize;
+    }
+    public static int TpParaShape(byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells csizes, int psize, nome.Port.Cells buf) {
+        // THE SHAPER, ONCE PER RUN OF ONE FACE (D898), ONE LEVEL (bidi
+        // S3: an odd level shaped right to left in logical order, its
+        // paired brackets mirrored first) AND ONE SCRIPT (script S2, with
+        // that script's OpenType tag), each run joined to the paragraph by
+        // `sh-append` with its advances in LAYOUT units by its own face's
+        // em square -- or unscaled for a paragraph with no size -- and
+        // every glyph carrying its face (D914).
+        nome.Port.CellsDrop(buf, 0);
+        nome.Port.Cells norm = nome.Port.NewCells();
+        nome.Port.Cells work = nome.Port.NewCells();
+        nome.Port.Cells plan = nome.Port.NewCells();
+        nome.Port.Cells want = nome.Port.NewCells();
+        nome.Port.Cells part = nome.Port.NewCells();
+        nome.Port.Cells sub = nome.Port.NewCells();
+        int n = nome.Port.CellsLen(cps);
+        int start = 0;
+        Shape.ShDefaultFeatures(want);
+        while (start < n) {
+            int f = nome.Port.CellsAt(chface, start);
+            int end = start;
+            int tag = Script.ScTagDflt();
+            int rtlRun = 0;
+            int den = 0;
+            nome.Port.CellsDrop(sub, 0);
+            while ((end < n) && (nome.Port.CellsAt(chface, end) == f)) {
+                end += 1;
+            }
+            end = Para.PaLevelRunEnd(levels, start, end);
+            end = Para.PaScriptRunEnd(scripts, start, end);
+            int k = 0;
+            int seeking = 1;
+            while ((seeking == 1) && ((k + 1) < nome.Port.CellsLen(scripts))) {
+                if (nome.Port.CellsAt(scripts, k) > start) {
+                    tag = Script.ScOtTag(nome.Port.CellsAt(scripts, k + 1));
+                    seeking = 0;
+                }
+                k += 2;
+            }
+            if (nome.Port.CellsLen(levels) > 0) {
+                if ((nome.Port.CellsAt(levels, start) % 2) == 1) {
+                    rtlRun = 1;
+                }
+            }
+            if (rtlRun == 1) {
+                Bidi.BdMirrorBrackets(cps, levels, start, end, sub);
+            } else {
+                int c = start;
+                while (c < end) {
+                    nome.Port.CellsPush(sub, nome.Port.CellsAt(cps, c));
+                    c += 1;
+                }
+            }
+            Shape.ShShapeLogical((faces)[f], sub, tag, TpLangDflt(), want, part, norm, work, plan, rtlRun);
+            if (psize > 0) {
+                den = Textfaces.TfUpem(memo, f);
+            }
+            Shape.ShAppend(buf, part, start, csizes, den, f);
+            start = end;
+        }
+        return nome.Port.CellsLen(buf);
+    }
+    public static int TpParaIntrinsic(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells owner, int b) {
+        // THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
+        // with no room and with no limit -- and its INLINE FLOATS (P3.13),
+        // whose placeholders measured nothing: the paragraph is at least
+        // as wide as its widest float, and its widest line is its text
+        // with every float beside it.
+        nome.Port.Cells imeas = nome.Port.NewCells();
+        int at = b * Intrinsic.InStride();
+        int lo = Intrinsic.InParaMin(cps, buf, imeas);
+        int hi = Intrinsic.InParaMax(cps, buf, imeas);
+        int pmin = lo;
+        int pmax = hi;
+        int i = 0;
+        nome.Port.CellsSet(intr, at + Intrinsic.InMin(), lo);
+        nome.Port.CellsSet(intr, at + Intrinsic.InMax(), hi);
+        while (i < nome.Port.CellsLen(cps)) {
+            int fb = nome.Port.CellsAt(owner, i);
+            if (nome.Port.CellsAt(cps, i) == Para.PaObject()) {
+                if (Para.PaFloatBox(facts, model, fb) == 1) {
+                    int fmin = Intrinsic.InInner(boxes, kids, facts, model, intr, fb, Intrinsic.InMin());
+                    int fmax = Intrinsic.InInner(boxes, kids, facts, model, intr, fb, Intrinsic.InMax());
+                    int omin = Intrinsic.InOuter(model, fb, fmin);
+                    if (omin > pmin) {
+                        pmin = omin;
+                    }
+                    pmax += Intrinsic.InOuter(model, fb, fmax);
+                }
+            }
+            i += 1;
+        }
+        nome.Port.CellsSet(intr, at + Intrinsic.InMin(), pmin);
+        nome.Port.CellsSet(intr, at + Intrinsic.InMax(), pmax);
+        return pmax;
+    }
+    public static int TpParaAnchors(nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells owner, int indent) {
+        // WHERE EACH INLINE FLOAT AND EACH ABSPOS BOX IS ANCHORED (P3.13,
+        // P3.16): the line its placeholder fell on, paragraph-wide, and the
+        // advance before it there -- the first line's `text-indent`
+        // included. REWRITTEN EVERY PASS: a banded pass moves the
+        // placeholder, and the box follows it next round.
+        int i = 0;
+        while (i < nome.Port.CellsLen(cps)) {
+            int fb = nome.Port.CellsAt(owner, i);
+            if (nome.Port.CellsAt(cps, i) == Para.PaObject()) {
+                if ((Para.PaFloatBox(facts, model, fb) == 1) || (Para.PaAbsBox(facts, model, fb) == 1)) {
+                    int aline = Para.PaAnchorLine(@out, i);
+                    int before = Para.PaAnchorBefore(buf, @out, i);
+                    if (aline == 0) {
+                        before += indent;
+                    }
+                    Blocklayout.BmSetAnchor(model, fb, aline, before);
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int TpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links) {
+        // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
+        // line, only the glyphs whose characters that box owns, in VISUAL
+        // order (bidi S3), positioned in the paragraph's border box from
+        // its content edge -- where `text-align` starts the line (D866),
+        // what `justify` stretches it to (D867), its own band beside a
+        // float (S4), its own top and the box's own baseline on it (D896,
+        // D900). The row carries its face (D898), its size (D895), its
+        // colour, and after its runs its decoration strokes (D904) -- one
+        // a VISUAL PIECE, as is each link's rectangle (D956, bidi S5). A
+        // hidden text box files no row (D889). A hyphenated line draws its
+        // hyphen in the paragraph's face where the line ends (D894).
+        int size = Usedlen.UlFontSize(sizes, el, root);
+        int align = Usedtext.UtTextAlign(t, rows, el);
+        int rtl = Usedtext.UtRtl(t, rows, el);
+        int x0 = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart());
+        int y0 = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart());
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells vis = nome.Port.NewCells();
+        nome.Port.Cells visall = nome.Port.NewCells();
+        nome.Port.Cells vstart = nome.Port.NewCells();
+        nome.Port.Cells glevels = nome.Port.NewCells();
+        nome.Port.Cells decs = nome.Port.NewCells();
+        nome.Port.Cells strokes = nome.Port.NewCells();
+        nome.Port.Cells ext = nome.Port.NewCells();
+        nome.Port.Cells lext = nome.Port.NewCells();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells prog = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells col = nome.Port.NewCells();
+        int li = 0;
+        // EACH LINE'S GLYPHS IN VISUAL ORDER, once a line and read by
+        // every text box on it.
+        while (li < count) {
+            Para.PaVisualGlyphs(buf, cps, @out, li, levels, glevels, vis);
+            nome.Port.CellsPush(vstart, nome.Port.CellsLen(visall));
+            int q = 0;
+            while (q < nome.Port.CellsLen(vis)) {
+                nome.Port.CellsPush(visall, nome.Port.CellsAt(vis, q));
+                q += 1;
+            }
+            li += 1;
+        }
+        nome.Port.CellsPush(vstart, nome.Port.CellsLen(visall));
+        int k = 0;
+        while (k < nome.Port.CellsLen(owner)) {
+            int tb = nome.Port.CellsAt(owner, k);
+            if (nome.Port.CellsAt(seen, tb) != b) {
+                int tel = Boxtree.BxAt(boxes, tb, Boxtree.BfEl());
+                int shown = 1;
+                nome.Port.CellsSet(seen, tb, b);
+                if (tel < 0) {
+                    shown = 0;
+                } else if (Dom.NodeAt(nodes, tel, Dom.NfKind()) != Dom.NkText()) {
+                    shown = 0;
+                } else if (Paintfill.PfHidden(t, rows, nodes, tel) == 1) {
+                    shown = 0;
+                }
+                if (shown == 1) {
+                    int pe = Dom.NodeAt(nodes, tel, Dom.NfParent());
+                    int tcolour = colour;
+                    int tsize = size;
+                    int nd = TpDecorations(t, rows, nodes, lens, tel, decs);
+                    int tface = nome.Port.CellsAt(bface, tb);
+                    int dupem = Textfaces.TfUpem(memo, tface);
+                    int at = nome.Port.CellsLen(runs);
+                    int link = TpLinkOf(nodes, attrs, text, tel, el);
+                    int i = 0;
+                    if (pe >= 0) {
+                        int pv = Usedlen.UlFontSize(sizes, pe, root);
+                        if (Paintfill.PfColour(t, rows, toks, prog, ops, stack, ctx, col, pe, Usedtext.UsColor()) == 1) {
+                            tcolour = nome.Port.CellsAt(col, 0);
+                        }
+                        if (pv > 0) {
+                            tsize = pv;
+                        }
+                    }
+                    nome.Port.CellsDrop(strokes, 0);
+                    while (i < count) {
+                        int bandS = nome.Port.CellsAt(bstart, i);
+                        int bandA = nome.Port.CellsAt(bavail, i);
+                        int lx = (x0 + bandS) + Para.PaLineOffset(cps, @out, i, align, rtl, bandA, indent);
+                        int top = Para.PaLineTopOf(@out, owner, lmetrics, b, lbs, i);
+                        int bl = Para.PaBoxBaselineOf(@out, owner, lmetrics, b, i, tb, lbs);
+                        int ly = ((y0 + top) + bl) + nome.Port.CellsAt(cum, i);
+                        int stretch = Para.PaLineStretch(cps, @out, i, align, bandA, indent);
+                        int vfrom = nome.Port.CellsAt(vstart, i);
+                        int vto = nome.Port.CellsAt(vstart, i + 1);
+                        int nn = 0;
+                        nome.Port.CellsDrop(vis, 0);
+                        int v = vfrom;
+                        while (v < vto) {
+                            nome.Port.CellsPush(vis, nome.Port.CellsAt(visall, v));
+                            v += 1;
+                        }
+                        nn = Para.PaRunOfV(cps, buf, @out, owner, tb, i, lx, ly, stretch, vis, run);
+                        if (link >= 0) {
+                            int np = Para.PaRunPiecesV(cps, buf, @out, owner, tb, i, lx, stretch, vis, lext);
+                            int asc = Para.PaMetricAt(lmetrics, tb, 0);
+                            int desc = Para.PaMetricAt(lmetrics, tb, 1);
+                            int pi = 0;
+                            while (pi < np) {
+                                int lo = nome.Port.CellsAt(lext, pi * 2);
+                                int hi = nome.Port.CellsAt(lext, (pi * 2) + 1);
+                                nome.Port.CellsPush(links, link);
+                                nome.Port.CellsPush(links, b);
+                                nome.Port.CellsPush(links, lo);
+                                nome.Port.CellsPush(links, ly - asc);
+                                nome.Port.CellsPush(links, hi - lo);
+                                nome.Port.CellsPush(links, asc + desc);
+                                pi += 1;
+                            }
+                        }
+                        if (nd > 0) {
+                            int dp = Para.PaRunPiecesV(cps, buf, @out, owner, tb, i, lx, stretch, vis, ext);
+                            int di = 0;
+                            while (di < dp) {
+                                int dlo = nome.Port.CellsAt(ext, di * 2);
+                                int dhi = nome.Port.CellsAt(ext, (di * 2) + 1);
+                                int dk = 0;
+                                while (dk < nd) {
+                                    TpPushStrokes(strokes, decs, dk, (faces)[tface], dupem, tsize, dlo, dhi, ly);
+                                    dk += 1;
+                                }
+                                di += 1;
+                            }
+                        }
+                        if (i < nome.Port.CellsLen(hflags)) {
+                            if (nome.Port.CellsAt(hflags, i) == 1) {
+                                if (hglyph >= 0) {
+                                    int lend = Lines.LnLineEnd(@out, i);
+                                    if (lend > 0) {
+                                        if (nome.Port.CellsAt(owner, lend - 1) == tb) {
+                                            int lw = Lines.LnLineWidth(@out, i);
+                                            nome.Port.CellsPush(run, hglyph + ((pface + 1) * Shape.ShFaceUnit()));
+                                            nome.Port.CellsPush(run, (lx + lw) - hyw);
+                                            nome.Port.CellsPush(run, ly);
+                                            nn += 1;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        nome.Port.CellsPush(runs, nn);
+                        int c = 0;
+                        while (c < nome.Port.CellsLen(run)) {
+                            nome.Port.CellsPush(runs, nome.Port.CellsAt(run, c));
+                            c += 1;
+                        }
+                        i += 1;
+                    }
+                    int row = tb * Dlbuild.TxStride();
+                    int ks = nome.Port.CellsLen(strokes);
+                    nome.Port.CellsSet(texts, row, at);
+                    nome.Port.CellsSet(texts, row + 1, count);
+                    nome.Port.CellsSet(texts, row + 2, tface);
+                    nome.Port.CellsSet(texts, row + 3, tsize);
+                    nome.Port.CellsSet(texts, row + 4, Displaylist.DlSrgb());
+                    nome.Port.CellsSet(texts, row + 5, tcolour);
+                    nome.Port.CellsSet(texts, row + 6, b);
+                    nome.Port.CellsSet(texts, row + 7, -1);
+                    nome.Port.CellsSet(texts, row + 8, 0);
+                    if (ks > 0) {
+                        int sat = nome.Port.CellsLen(runs);
+                        int c2 = 0;
+                        nome.Port.CellsSet(texts, row + 7, sat);
+                        nome.Port.CellsSet(texts, row + 8, ks / Dlbuild.DkStride());
+                        nome.Port.CellsSet(texts, row + 9, 0);
+                        while (c2 < ks) {
+                            nome.Port.CellsPush(runs, nome.Port.CellsAt(strokes, c2));
+                            c2 += 1;
+                        }
+                    }
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int TpParagraph(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells up, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells bface, nome.Port.Cells seen, int b, int root) {
+        // Paragraph `b`: its lines into `lines` and `heights`, its height
+        // into the model where it is `auto`, its baselines, its atomics'
+        // and floats' places, its intrinsic sizes, its glyph runs. Answers
+        // 1 when it was measured, 0 when it is not a paragraph, has no
+        // font, no `line-height` that is a length (`normal` wants
+        // per-box metrics this does not build, a boundary and not a
+        // default), or no line that counts.
+        if (Para.PaContext(boxes, kids, facts, b) != 1) {
+            return 0;
+        }
+        // AND IT NEEDS A FONT: nome has no system font source (P2.23).
+        if ((faces).Length == 0) {
+            return 0;
+        }
+        int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+        // AN ANONYMOUS BLOCK STILL HAS TEXT, and every read below is
+        // INHERITED, so the enclosing element answers (D1005).
+        if (el < 0) {
+            el = Textfaces.TfAncestorEl(boxes, up, b);
+        }
+        if (el < 0) {
+            return 0;
+        }
+        int lh = Usedlen.UlUsedLineHeight(t, rows, lens, sizes, el, root);
+        nome.Port.Cells cps = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        if (lh <= 0) {
+            return 0;
+        }
+        if (TpParaText(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, cps, owner) == 0) {
+            return 0;
+        }
+        nome.Port.Cells levels = nome.Port.NewCells();
+        nome.Port.Cells scripts = nome.Port.NewCells();
+        nome.Port.Cells chface = nome.Port.NewCells();
+        nome.Port.Cells csizes = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        int pface = Textfaces.TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, el);
+        TpParaLevels(boxes, nodes, t, rows, bparents, ubidi, cps, owner, b, el, levels);
+        // EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer.
+        Para.PaScriptRuns(cps, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), scripts);
+        int psize = TpParaFaces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, cps, owner, el, pface, root, bface, chface, csizes);
+        int upem = Textfaces.TfUpem(memo, pface);
+        int nboxes = Boxtree.BxCount(boxes);
+        nome.Port.Cells owidths = nome.Port.NewCells();
+        nome.Port.Cells letters = nome.Port.NewCells();
+        nome.Port.Cells words = nome.Port.NewCells();
+        int ob = 0;
+        TpParaShape(faces, memo, cps, levels, scripts, chface, csizes, psize, buf);
+        // EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN
+        // INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE
+        // (P3.13, P3.16), its place in the text an anchor.
+        while (ob < nboxes) {
+            nome.Port.CellsPush(owidths, Para.PaOuterInline(model, ob));
+            ob += 1;
+        }
+        Para.PaObjectWidths(cps, buf, owner, owidths);
+        Para.PaFloatObjects(cps, buf, owner, facts, model);
+        Para.PaAbsObjects(cps, buf, owner, facts, model);
+        // AND `letter-spacing` AND `word-spacing` (D891), each
+        // character's own inline's, added to the advances.
+        int i = 0;
+        int last = -1;
+        int ls = 0;
+        int ws = 0;
+        while (i < nome.Port.CellsLen(owner)) {
+            int box = nome.Port.CellsAt(owner, i);
+            if (box != last) {
+                int oe = Para.PaOwnerEl(boxes, nodes, box);
+                if (oe < 0) {
+                    oe = el;
+                }
+                last = box;
+                ls = Usedlen.UlLength(lens, oe, Usedlen.UlLetterSpacing());
+                ws = Usedlen.UlLength(lens, oe, Usedlen.UlWordSpacing());
+            }
+            nome.Port.CellsPush(letters, ls);
+            nome.Port.CellsPush(words, ws);
+            i += 1;
+        }
+        Para.PaSpacing(cps, buf, letters, words);
+        nome.Port.Cells @out = nome.Port.NewCells();
+        int avail = nome.Port.CellsAt(widths, b);
+        int ipct = Usedlen.UlPctOf(t, rows, el, Usedlen.UlTextIndent());
+        int indent = 0;
+        int tabw = 0;
+        int half = 0;
+        int space = Para.PaSpaceAdvance((faces)[pface], psize, upem);
+        // `text-indent` (D888): a length, or a percentage of
+        // the paragraph's own width.
+        if (ipct != Sizing.SzAuto()) {
+            indent = Lu.LuScale(avail, ipct, 6400);
+        } else {
+            indent = Usedlen.UlLength(lens, el, Usedlen.UlTextIndent());
+        }
+        // `tab-size` (D905): a preserved tab reaches the next stop.
+        if (space > 0) {
+            tabw = Usedlen.UlTabWidth(lens, el, space);
+            half = space / 2;
+            Para.PaTabs(cps, buf, tabw, half, indent);
+        }
+        TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, owner, b);
+        int count = Para.PaLinesIndent(cps, buf, avail, @out, indent);
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells spots = nome.Port.NewCells();
+        int frtl = Usedtext.UtRtl(t, rows, el);
+        int banded = 0;
+        nome.Port.Cells hflags = nome.Port.NewCells();
+        int hglyph = -1;
+        int hyw = 0;
+        int hmode = Usedtext.UtHyphens(t, rows, el);
+        // BESIDE A FLOAT (P3.13 S4): the last round's bands for
+        // this paragraph, mirrored by its OWN direction (D1018),
+        // each line its own room and start, `lh` the height a
+        // line is assumed to be when its band is asked.
+        if (Round.RdParaFlts(bands, b, frtl, avail, flts) > 0) {
+            banded = 1;
+            count = Para.PaLinesBand(cps, buf, avail, @out, indent, flts, spots, 0, lh);
+        }
+        // `hyphens` (D894): `auto` adds P3.12's patterns where
+        // the language is one there are patterns for, `none`
+        // takes the author's soft hyphens away. Not banded.
+        if (hmode != Lines.LnHyManual()) {
+            if (banded == 0) {
+                nome.Port.Cells hyps = nome.Port.NewCells();
+                if (hmode == Lines.LnHyAuto()) {
+                    if (Usedtext.UtEnglish(nodes, attrs, text, el) == 1) {
+                        int hsize = Usedlen.UlFontSize(sizes, el, root);
+                        Lines.LnHyphens(cps, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), hyps, 2, 3, hmode);
+                        hglyph = Para.PaHyphenGlyph((faces)[pface]);
+                        if (hsize > 0) {
+                            hyw = Para.PaHyphenAdvance((faces)[pface], hglyph, hsize, upem);
+                        }
+                    }
+                }
+                count = Para.PaLinesHyphenated(cps, buf, avail, hyps, hyw, hmode, nome.Port.NewCells(), @out, hflags, indent);
+            }
+        }
+        // A TAB ON A WRAPPED LINE (D936) is measured again from
+        // its line's start, and where that moved an advance the
+        // lines are broken once more -- unless hyphenated.
+        if (tabw > 0) {
+            if (banded == 0) {
+                if (Para.PaRetab(cps, buf, @out, tabw, half, indent) > 0) {
+                    if (hmode == Lines.LnHyManual()) {
+                        count = Para.PaLinesIndent(cps, buf, avail, @out, indent);
+                        Para.PaRetab(cps, buf, @out, tabw, half, indent);
+                    }
+                }
+            }
+        }
+        if (count <= 0) {
+            return 0;
+        }
+        return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, @out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hglyph, hyw, pface);
+    }
+    public static int TpParaLines(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells seen, nome.Port.Cells bface, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells flts, nome.Port.Cells spots, int b, int el, int root, int avail, int indent, int banded, int lh, int count, nome.Port.Cells hflags, int hglyph, int hyw, int pface) {
+        // What a broken paragraph's lines move. EACH BANDED LINE'S DROP
+        // past a float, added to its height and every baseline after it,
+        // and its own room and start; no letter spacing at a line's end
+        // (D909); the floats' and abspos boxes' anchors; the atomics'
+        // places in visual order (D927); ONE HEIGHT PER LINE (D896); the
+        // first and last baselines (D944, D968); the paragraph's height
+        // into the model WHERE IT IS `auto` -- or was, before an earlier
+        // pass wrote it (P3.13 S4), which is what breaks layout's circle --
+        // and the glyph runs.
+        nome.Port.Cells drops = nome.Port.NewCells();
+        nome.Port.Cells cum = nome.Port.NewCells();
+        nome.Port.Cells bavail = nome.Port.NewCells();
+        nome.Port.Cells bstart = nome.Port.NewCells();
+        int prtl = Usedtext.UtRtl(t, rows, el);
+        int i = 0;
+        int prev = 0;
+        int acc = 0;
+        while (i < count) {
+            if (banded == 0) {
+                nome.Port.CellsPush(drops, 0);
+                nome.Port.CellsPush(cum, 0);
+                nome.Port.CellsPush(bavail, avail);
+                nome.Port.CellsPush(bstart, 0);
+            } else {
+                int top = Lines.LnSpotTop(spots, i);
+                int ba = Para.PaBandAvail(flts, spots, i, lh, avail);
+                int bs = Lines.LnSpotInline(spots, i);
+                nome.Port.CellsPush(drops, top - prev);
+                acc += top - prev;
+                nome.Port.CellsPush(cum, acc);
+                prev = top + lh;
+                nome.Port.CellsPush(bavail, ba);
+                if (prtl == 1) {
+                    bs = (avail - bs) - ba;
+                }
+                nome.Port.CellsPush(bstart, bs);
+            }
+            i += 1;
+        }
+        Para.PaTrimSpacing(cps, buf, letters, @out);
+        TpParaAnchors(facts, model, cps, buf, @out, owner, indent);
+        int align = Usedtext.UtTextAlign(t, rows, el);
+        int x0 = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart());
+        int y0 = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart());
+        Para.PaPlaceAtomicsV(cps, buf, @out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, nome.Port.NewCells(), nome.Port.NewCells(), lbs, nome.Port.NewCells(), atomics);
+        int lrow = b * Blocklayout.BlLinesStride();
+        int hat = nome.Port.CellsLen(heights);
+        int total = 0;
+        int j = 0;
+        nome.Port.CellsSet(lns, lrow, count);
+        nome.Port.CellsSet(lns, lrow + 1, hat);
+        while (j < count) {
+            int hi = Para.PaCountedHeight(@out, owner, lmetrics, b, j, lbs, facts) + nome.Port.CellsAt(drops, j);
+            nome.Port.CellsPush(heights, hi);
+            total += hi;
+            j += 1;
+        }
+        int lt = Para.PaLineTopOf(@out, owner, lmetrics, b, lbs, count - 1);
+        int lbl = Para.PaBoxBaselineOf(@out, owner, lmetrics, b, count - 1, b, lbs);
+        int lastb = (lt + lbl) + nome.Port.CellsAt(cum, count - 1);
+        int ft = Para.PaLineTopOf(@out, owner, lmetrics, b, lbs, 0);
+        int fbl = Para.PaBoxBaselineOf(@out, owner, lmetrics, b, 0, b, lbs);
+        int firstb = (ft + fbl) + nome.Port.CellsAt(cum, 0);
+        nome.Port.CellsSet(lastBase, b, lastb);
+        Blocklayout.BmSetBaselines(model, b, firstb, lastb);
+        if ((Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize()) == Sizing.SzAuto()) || (nome.Port.CellsAt(auto, b) == 1)) {
+            nome.Port.CellsSet(auto, b, 1);
+            nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), total);
+        }
+        // WHAT EACH GLYPH STANDS FOR (9.10.3's ToUnicode), the last point
+        // where a glyph and its character are one array read apart.
+        Para.PaUnicodeFaced(cps, buf, uni);
+        nome.Port.Cells col = nome.Port.NewCells();
+        if (Paintfill.PfColour(t, rows, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), col, el, Usedtext.UsColor()) == 1) {
+            int colour = nome.Port.CellsAt(col, 0);
+            TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, @out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links);
+        }
+        return 1;
+    }
+    public static int TpTextPass(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, int broot, int inline, int dir, int root) {
+        // SPEC 2.2.1's text stage over the whole box tree -- every host's
+        // `TextPass`. Answers how many paragraphs it measured.
+        // 
+        // EVERY ROW IS WIDENED FIRST: a paragraph's text row is filed under
+        // its TEXT box, which comes after it, and `bl-line-count` must read
+        // a real nought for a box that is not a paragraph. FROM THE LAST
+        // BOX TO THE FIRST (D944), so an inline-block's own paragraphs are
+        // broken, and the box laid out and its metrics row written, before
+        // the paragraph holding it reads that row.
+        int n = Boxtree.BxCount(boxes);
+        nome.Port.Cells widths = nome.Port.NewCells();
+        nome.Port.Cells ff = nome.Port.NewCells();
+        nome.Port.Cells fnm = nome.Port.NewCells();
+        nome.Port.Cells ftx = nome.Port.NewCells();
+        nome.Port.Cells cover = nome.Port.NewCells();
+        nome.Port.Cells ranges = nome.Port.NewCells();
+        nome.Port.Cells memo = nome.Port.NewCells();
+        nome.Port.Cells lmetrics = nome.Port.NewCells();
+        nome.Port.Cells lbs = nome.Port.NewCells();
+        nome.Port.Cells lastBase = nome.Port.NewCells();
+        nome.Port.Cells up = nome.Port.NewCells();
+        nome.Port.Cells bparents = nome.Port.NewCells();
+        nome.Port.Cells ubidi = nome.Port.NewCells();
+        nome.Port.Cells bface = nome.Port.NewCells();
+        nome.Port.Cells seen = nome.Port.NewCells();
+        int nnodes = Dom.NodeCount(nodes);
+        int measured = 0;
+        int b = 0;
+        nome.Port.CellsDrop(links, 0);
+        nome.Port.CellsDrop(intr, 0);
+        while (b < n) {
+            nome.Port.CellsPush(intr, 0);
+            nome.Port.CellsPush(intr, 0);
+            nome.Port.CellsPush(widths, 0);
+            nome.Port.CellsPush(texts, -1);
+            nome.Port.CellsPush(texts, 0);
+            nome.Port.CellsPush(texts, -1);
+            nome.Port.CellsPush(texts, 0);
+            nome.Port.CellsPush(texts, Dlbuild.BgNone());
+            nome.Port.CellsPush(texts, 0);
+            nome.Port.CellsPush(texts, -1);
+            nome.Port.CellsPush(texts, -1);
+            nome.Port.CellsPush(texts, 0);
+            nome.Port.CellsPush(texts, 0);
+            nome.Port.CellsPush(lns, 0);
+            nome.Port.CellsPush(lns, 0);
+            nome.Port.CellsPush(lastBase, -1);
+            nome.Port.CellsPush(bface, 0);
+            nome.Port.CellsPush(seen, -1);
+            b += 1;
+        }
+        while (nome.Port.CellsLen(auto) < n) {
+            nome.Port.CellsPush(auto, 0);
+        }
+        // EVERY BOX'S USED CONTENT WIDTH, which a paragraph breaks to
+        // (D865): the model holds the COMPUTED width.
+        if (broot >= 0) {
+            Blocklayout.BlContentInline(model, boxes, kids, broot, inline, dir, widths);
+        }
+        Textfaces.TfFaceSet(faces, fdesc, fspan, nnodes, ff, fnm, ftx, cover, ranges, memo);
+        Textfaces.TfLineMetrics(boxes, kids, nodes, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics);
+        Textfaces.TfBoxParents(boxes, kids, up);
+        // EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
+        // every box's parent; only an element's inline box is asked.
+        Para.PaMetricParents(boxes, kids, nodes, bparents);
+        b = 0;
+        while (b < n) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int kind = Para.PaUbNormal();
+            int rtl = 0;
+            if (el >= 0) {
+                if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) {
+                    if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
+                        kind = Usedtext.UtUnicodeBidi(t, rows, el);
+                        rtl = Usedtext.UtRtl(t, rows, el);
+                    }
+                }
+            }
+            nome.Port.CellsPush(ubidi, kind);
+            nome.Port.CellsPush(ubidi, rtl);
+            b += 1;
+        }
+        // NO FACE, NO PARAGRAPH (P2.23), and no inline-block metrics a
+        // paragraph would read: the rows above are all a fontless
+        // document gets.
+        if ((faces).Length == 0) {
+            b = -2;
+        } else {
+            b = n - 1;
+        }
+        while (b >= -1) {
+            if ((b + 1) < n) {
+                TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, b + 1);
+            }
+            if (b >= 0) {
+                measured += TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, b, root);
+            }
+            b -= 1;
+        }
+        return measured;
+    }
 }

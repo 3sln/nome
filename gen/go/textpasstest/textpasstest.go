@@ -4,6 +4,7 @@
 package textpasstest
 
 import (
+	"nome/boxtree"
 	"nome/dlbuild"
 	"nome/dom"
 	"nome/port"
@@ -166,4 +167,32 @@ func TestLinkOf(t *testing.T) {
 	port.AssertEq(t, textpass.TpLinkOf(nodes, attrs, text, 6, 5), -1, "the walk stops at the paragraph")
 	port.AssertEq(t, textpass.TpLinkOf(nodes, attrs, text, 6, 0), 1, "and goes past it otherwise")
 	port.AssertEq(t, textpass.TpLinkOf(nodes, attrs, text, 7, 0), -1, "a parent that is not an element ends it")
+}
+
+func TestThePassWithNoFontWidensEveryRow(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var auto *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var f int32 = 0
+	for f < (2 * boxtree.BoxStride()) {
+		port.CellsPush(boxes, -1)
+		f += 1
+	}
+	port.CellsSet(boxes, 4, 0)
+	port.CellsSet(boxes, 5, 0)
+	port.CellsSet(boxes, boxtree.BoxStride()+4, 0)
+	port.CellsSet(boxes, boxtree.BoxStride()+5, 0)
+	port.CellsPush(links, 9)
+	port.AssertEq(t, textpass.TpTextPass(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), port.TextBlob("x"), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), [][]byte{}, port.TextBlob("x"), port.NewCells(), port.NewCells(), port.NewCells(), lines, port.NewCells(), texts, port.NewCells(), port.NewCells(), port.NewCells(), intr, port.NewCells(), auto, links, -1, 1000, 0, 1024), 0, "no paragraph is measured")
+	port.AssertEq(t, port.CellsLen(texts), 2*dlbuild.TxStride(), "a text row a box")
+	port.AssertEq(t, port.CellsAt(texts, dlbuild.TxStride()+4), dlbuild.BgNone(), "reading bg-none")
+	port.AssertEq(t, port.CellsLen(lines), 4, "two line cells a box")
+	port.AssertEq(t, port.CellsLen(intr), 4, "two intrinsic cells a box")
+	port.AssertEq(t, port.CellsLen(auto), 2, "an auto cell a box")
+	port.AssertEq(t, port.CellsLen(links), 0, "and the links emptied")
+	port.AssertEq(t, textpass.TpLangDflt(), 1684434036, "dflt is d f l t")
 }
