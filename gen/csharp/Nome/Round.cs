@@ -2112,67 +2112,7 @@ public static class Round {
         }
         return -1;
     }
-    internal static int RdBoxParent(nome.Port.Cells boxes, nome.Port.Cells kids, int box) {
-        // The one box that lists `box` among its children, or -1 for the
-        // box nothing does -- the tree's own root, or a box a caller
-        // passed that is not in it at all.
-        int n = Boxtree.BxCount(boxes);
-        int p = 0;
-        while (p < n) {
-            int count = Boxtree.BxAt(boxes, p, Boxtree.BfCount());
-            int k = 0;
-            while (k < count) {
-                if (Boxtree.BxKid(boxes, kids, p, k) == box) {
-                    return p;
-                }
-                k += 1;
-            }
-            p += 1;
-        }
-        return -1;
-    }
-    internal static int RdBfcOf(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, int box) {
-        // The nearest ancestor whose floats `box` would join or be read
-        // against -- `af-bfc`, walked up from `box`'s PARENT, which is
-        // where `bl-isolated` resets the arena for a box that establishes
-        // one: its descendants' floats are its own, and belong to no box
-        // above or below it. The walk also stops at `af-root` (a fragment
-        // parse's own root has no parent to ask), and a box with neither
-        // above it -- the document root -- is its own answer.
-        int p = RdBoxParent(boxes, kids, box);
-        while (p >= 0) {
-            if (Adjoin.AfAt(facts, p, Adjoin.AfBfc()) == 1) {
-                return p;
-            }
-            if (Adjoin.AfAt(facts, p, Adjoin.AfRoot()) == 1) {
-                return p;
-            }
-            p = RdBoxParent(boxes, kids, p);
-        }
-        return box;
-    }
-    internal static int RdPrecedes(nome.Port.Cells boxes, nome.Port.Cells kids, int f, int para) {
-        // Whether float `f` may band paragraph `para` by box order: it
-        // precedes it (a smaller id), or it is inside it -- an inline float
-        // the paragraph itself places (inline floats S2), whose id is
-        // larger, since an element's box is allocated before its
-        // children's.
-        if (f < para) {
-            return 1;
-        }
-        if (f == para) {
-            return 0;
-        }
-        int p = RdBoxParent(boxes, kids, f);
-        while (p >= 0) {
-            if (p == para) {
-                return 1;
-            }
-            p = RdBoxParent(boxes, kids, p);
-        }
-        return 0;
-    }
-    internal static int RdIsFloat(nome.Port.Cells facts, nome.Port.Cells model, int box) {
+    public static int RdIsFloat(nome.Port.Cells facts, nome.Port.Cells model, int box) {
         // The same test `bl-layout` itself makes (D978): a child is a
         // float only once `af-flow` is 0 AND `bm-float` is not -- today
         // every host keeps `af-flow` 1, so this is never true from a real
@@ -2184,6 +2124,264 @@ public static class Round {
             return 0;
         }
         return 1;
+    }
+    internal static int RdBixFill(nome.Port.Cells ix, int n, int v) {
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(ix, v);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int RdBixBump(nome.Port.Cells ix, int at) {
+        int was = nome.Port.CellsAt(ix, at);
+        nome.Port.CellsSet(ix, at, was + 1);
+        return 0;
+    }
+    internal static int RdBixSum(nome.Port.Cells ix, int @base, int n) {
+        int k = 1;
+        while (k <= n) {
+            int here = nome.Port.CellsAt(ix, @base + k);
+            int below = nome.Port.CellsAt(ix, @base + (k - 1));
+            nome.Port.CellsSet(ix, @base + k, here + below);
+            k += 1;
+        }
+        return 0;
+    }
+    public static int RdBixParent(nome.Port.Cells ix, int box) {
+        // The first box listing `box` among its children, or -1.
+        if (box < 0) {
+            return -1;
+        }
+        if (box >= nome.Port.CellsAt(ix, 0)) {
+            return -1;
+        }
+        return nome.Port.CellsAt(ix, nome.Port.CellsAt(ix, 2) + box);
+    }
+    public static int RdBixFirst(nome.Port.Cells ix, int box) {
+        // `rd-first-placement`, read off the index.
+        if (box < 0) {
+            return -1;
+        }
+        if (box >= nome.Port.CellsAt(ix, 0)) {
+            return -1;
+        }
+        return nome.Port.CellsAt(ix, nome.Port.CellsAt(ix, 3) + box);
+    }
+    public static int RdBixPlacedLo(nome.Port.Cells ix, int box) {
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= nome.Port.CellsAt(ix, 0)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(ix, nome.Port.CellsAt(ix, 4) + box);
+    }
+    public static int RdBixPlacedHi(nome.Port.Cells ix, int box) {
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= nome.Port.CellsAt(ix, 0)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(ix, (nome.Port.CellsAt(ix, 4) + box) + 1);
+    }
+    public static int RdBixPlaced(nome.Port.Cells ix, int m) {
+        return nome.Port.CellsAt(ix, nome.Port.CellsAt(ix, 5) + m);
+    }
+    public static int RdBixFloatsLo(nome.Port.Cells ix, int page) {
+        if (page < 0) {
+            return 0;
+        }
+        if (page >= nome.Port.CellsAt(ix, 1)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(ix, nome.Port.CellsAt(ix, 6) + page);
+    }
+    public static int RdBixFloatsHi(nome.Port.Cells ix, int page) {
+        if (page < 0) {
+            return 0;
+        }
+        if (page >= nome.Port.CellsAt(ix, 1)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(ix, (nome.Port.CellsAt(ix, 6) + page) + 1);
+    }
+    public static int RdBixFloat(nome.Port.Cells ix, int m) {
+        return nome.Port.CellsAt(ix, nome.Port.CellsAt(ix, 7) + m);
+    }
+    public static int RdBandIndex(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells placed, nome.Port.Cells ix) {
+        nome.Port.CellsDrop(ix, 0);
+        int n = Boxtree.BxCount(boxes);
+        int m = RdFpCount(placed);
+        int np = 0;
+        int i = 0;
+        while (i < m) {
+            if (RdFpAt(placed, i, RdFpPage()) >= np) {
+                np = RdFpAt(placed, i, RdFpPage()) + 1;
+            }
+            i += 1;
+        }
+        nome.Port.CellsPush(ix, n);
+        nome.Port.CellsPush(ix, np);
+        RdBixFill(ix, 6, 0);
+        // The parents: the first box, in box order, to list each.
+        nome.Port.CellsSet(ix, 2, nome.Port.CellsLen(ix));
+        RdBixFill(ix, n, -1);
+        int pbase = nome.Port.CellsAt(ix, 2);
+        i = 0;
+        while (i < n) {
+            int count = Boxtree.BxAt(boxes, i, Boxtree.BfCount());
+            int k = 0;
+            while (k < count) {
+                int kid = Boxtree.BxKid(boxes, kids, i, k);
+                if (kid >= 0) {
+                    if (kid < n) {
+                        if (nome.Port.CellsAt(ix, pbase + kid) == -1) {
+                            nome.Port.CellsSet(ix, pbase + kid, i);
+                        }
+                    }
+                }
+                k += 1;
+            }
+            i += 1;
+        }
+        // The first placements.
+        nome.Port.CellsSet(ix, 3, nome.Port.CellsLen(ix));
+        RdBixFill(ix, n, -1);
+        int fbase = nome.Port.CellsAt(ix, 3);
+        i = 0;
+        while (i < m) {
+            int b = RdFpAt(placed, i, RdFpBox());
+            if (b >= 0) {
+                if (b < n) {
+                    if (nome.Port.CellsAt(ix, fbase + b) == -1) {
+                        nome.Port.CellsSet(ix, fbase + b, i);
+                    }
+                }
+            }
+            i += 1;
+        }
+        // Each box's placements, ascending: offsets, members, cursors.
+        nome.Port.CellsSet(ix, 4, nome.Port.CellsLen(ix));
+        RdBixFill(ix, n + 1, 0);
+        nome.Port.CellsSet(ix, 5, nome.Port.CellsLen(ix));
+        RdBixFill(ix, m, 0);
+        int ooff = nome.Port.CellsAt(ix, 4);
+        int omem = nome.Port.CellsAt(ix, 5);
+        int ocur = nome.Port.CellsLen(ix);
+        i = 0;
+        while (i < m) {
+            int b2 = RdFpAt(placed, i, RdFpBox());
+            if (b2 >= 0) {
+                if (b2 < n) {
+                    RdBixBump(ix, (ooff + b2) + 1);
+                }
+            }
+            i += 1;
+        }
+        RdBixSum(ix, ooff, n);
+        i = 0;
+        while (i < n) {
+            int o = nome.Port.CellsAt(ix, ooff + i);
+            nome.Port.CellsPush(ix, o);
+            i += 1;
+        }
+        i = 0;
+        while (i < m) {
+            int b3 = RdFpAt(placed, i, RdFpBox());
+            if (b3 >= 0) {
+                if (b3 < n) {
+                    int at = nome.Port.CellsAt(ix, ocur + b3);
+                    nome.Port.CellsSet(ix, omem + at, i);
+                    RdBixBump(ix, ocur + b3);
+                }
+            }
+            i += 1;
+        }
+        // Each page's floats, ascending, by their first placement's page.
+        nome.Port.CellsSet(ix, 6, nome.Port.CellsLen(ix));
+        RdBixFill(ix, np + 1, 0);
+        int foff = nome.Port.CellsAt(ix, 6);
+        int fbase2 = nome.Port.CellsAt(ix, 3);
+        int nf = 0;
+        i = 0;
+        while (i < n) {
+            if (RdIsFloat(facts, model, i) == 1) {
+                int fp = nome.Port.CellsAt(ix, fbase2 + i);
+                if (fp >= 0) {
+                    RdBixBump(ix, (foff + RdFpAt(placed, fp, RdFpPage())) + 1);
+                    nf += 1;
+                }
+            }
+            i += 1;
+        }
+        RdBixSum(ix, foff, np);
+        nome.Port.CellsSet(ix, 7, nome.Port.CellsLen(ix));
+        RdBixFill(ix, nf, 0);
+        int fmem = nome.Port.CellsAt(ix, 7);
+        int fcur = nome.Port.CellsLen(ix);
+        i = 0;
+        while (i < np) {
+            int o2 = nome.Port.CellsAt(ix, foff + i);
+            nome.Port.CellsPush(ix, o2);
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            if (RdIsFloat(facts, model, i) == 1) {
+                int fp2 = nome.Port.CellsAt(ix, fbase2 + i);
+                if (fp2 >= 0) {
+                    int pg = RdFpAt(placed, fp2, RdFpPage());
+                    int at2 = nome.Port.CellsAt(ix, fcur + pg);
+                    nome.Port.CellsSet(ix, fmem + at2, i);
+                    RdBixBump(ix, fcur + pg);
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int RdBfcOf(nome.Port.Cells ix, nome.Port.Cells facts, int box) {
+        // The nearest ancestor whose floats `box` would join or be read
+        // against -- `af-bfc`, walked up from `box`'s PARENT, which is
+        // where `bl-isolated` resets the arena for a box that establishes
+        // one: its descendants' floats are its own, and belong to no box
+        // above or below it. The walk also stops at `af-root` (a fragment
+        // parse's own root has no parent to ask), and a box with neither
+        // above it -- the document root -- is its own answer.
+        int p = RdBixParent(ix, box);
+        while (p >= 0) {
+            if (Adjoin.AfAt(facts, p, Adjoin.AfBfc()) == 1) {
+                return p;
+            }
+            if (Adjoin.AfAt(facts, p, Adjoin.AfRoot()) == 1) {
+                return p;
+            }
+            p = RdBixParent(ix, p);
+        }
+        return box;
+    }
+    internal static int RdPrecedes(nome.Port.Cells ix, int f, int para) {
+        // Whether float `f` may band paragraph `para` by box order: it
+        // precedes it (a smaller id), or it is inside it -- an inline float
+        // the paragraph itself places (inline floats S2), whose id is
+        // larger, since an element's box is allocated before its
+        // children's.
+        if (f < para) {
+            return 1;
+        }
+        if (f == para) {
+            return 0;
+        }
+        int p = RdBixParent(ix, f);
+        while (p >= 0) {
+            if (p == para) {
+                return 1;
+            }
+            p = RdBixParent(ix, p);
+        }
+        return 0;
     }
     public static int RdBandsStride() {
         return 6;
@@ -2212,7 +2410,7 @@ public static class Round {
     public static int RdBandsAt(nome.Port.Cells bands, int i, int field) {
         return nome.Port.CellsAt(bands, (i * RdBandsStride()) + field);
     }
-    internal static int RdFloatSide(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int f) {
+    internal static int RdFloatSide(nome.Port.Cells boxes, nome.Port.Cells ix, nome.Port.Cells facts, nome.Port.Cells model, int f) {
         // Float `f`'s PHYSICAL side, nought line-left and one line-right
         // (D1018). `bm-float` is logical -- start or end -- in the
         // direction of the box whose walk placed it (D1008 encodes it so,
@@ -2222,7 +2420,7 @@ public static class Round {
         // the side is the one the float was drawn on, whatever the
         // direction of the paragraph it bands.
         int side = Blocklayout.BmAt(model, f, Blocklayout.BmFloat()) - 1;
-        int p = RdBoxParent(boxes, kids, f);
+        int p = RdBixParent(ix, f);
         while (p >= 0) {
             if (Boxtree.BxAt(boxes, p, Boxtree.BfOuter()) != Display.OtInline()) {
                 if (Adjoin.AfAt(facts, p, Adjoin.AfDir()) != Wm.WmLtr()) {
@@ -2230,7 +2428,7 @@ public static class Round {
                 }
                 return side;
             }
-            p = RdBoxParent(boxes, kids, p);
+            p = RdBixParent(ix, p);
         }
         return side;
     }
@@ -2363,7 +2561,7 @@ public static class Round {
         }
         return 0;
     }
-    internal static int RdParaBandsAt(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells windows, nome.Port.Cells shapes, int para, int pp, int pbfc, nome.Port.Cells @out) {
+    internal static int RdParaBandsAt(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells windows, nome.Port.Cells shapes, int para, int pp, int pbfc, nome.Port.Cells ix, nome.Port.Cells @out) {
         // The rows one PLACEMENT `pp` of paragraph `para` contributes: the
         // floats on its own page, read in its own frame and translated into
         // the WHOLE paragraph's content box, where its text was broken.
@@ -2387,93 +2585,94 @@ public static class Round {
         int pcy = (pby + RdLwAt(windows, pp, RdLwShift())) + eb;
         int pwidth = Fragment.FrAt(frags, pfrag, Fragment.FfInlineSize()) - (Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineEnd()));
         int windowed = RdLwAt(windows, pp, RdLwTo());
-        int nboxes = Boxtree.BxCount(boxes);
         int pheight = Fragment.FrAt(frags, pfrag, Fragment.FfBlockSize()) - (eb + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockEnd()));
-        int f = 0;
-        while (f < nboxes) {
-            if (RdIsFloat(facts, model, f) == 1) {
-                if (RdPrecedes(boxes, kids, f, para) == 1) {
-                    if (RdBfcOf(boxes, kids, facts, f) == pbfc) {
-                        int fp = RdFirstPlacement(placed, f);
-                        if (fp >= 0) {
-                            if (RdFpAt(placed, fp, RdFpPage()) == ppage) {
-                                int fbx = RdFpAt(placed, fp, RdFpInline());
-                                int fby = RdFpAt(placed, fp, RdFpBlock());
-                                int ffrag = RdFpAt(placed, fp, RdFpFrag());
-                                int side = RdFloatSide(boxes, kids, facts, model, f);
-                                int mis = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginInlineStart()));
-                                int mie = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginInlineEnd()));
-                                int mbs = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginBlockStart()));
-                                int mbe = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginBlockEnd()));
-                                int fw = Fragment.FrAt(frags, ffrag, Fragment.FfInlineSize());
-                                int fh = Fragment.FrAt(frags, ffrag, Fragment.FfBlockSize());
-                                int @is = (fbx - mis) - pcx;
-                                int ie = ((fbx + fw) + mie) - pcx;
-                                int bs = (fby - mbs) - pcy;
-                                int be = ((fby + fh) + mbe) - pcy;
-                                int keep = 0;
-                                if (bs != be) {
-                                    if (ie > 0) {
-                                        if (@is < pwidth) {
-                                            keep = 1;
-                                        }
+        int fhi = RdBixFloatsHi(ix, ppage);
+        int fm = RdBixFloatsLo(ix, ppage);
+        // THE PAGE'S FLOATS ONLY, in box order (D1059): a float whose
+        // first placement is on another page was never kept.
+        while (fm < fhi) {
+            int f = RdBixFloat(ix, fm);
+            if (RdPrecedes(ix, f, para) == 1) {
+                if (RdBfcOf(ix, facts, f) == pbfc) {
+                    int fp = RdBixFirst(ix, f);
+                    if (fp >= 0) {
+                        if (RdFpAt(placed, fp, RdFpPage()) == ppage) {
+                            int fbx = RdFpAt(placed, fp, RdFpInline());
+                            int fby = RdFpAt(placed, fp, RdFpBlock());
+                            int ffrag = RdFpAt(placed, fp, RdFpFrag());
+                            int side = RdFloatSide(boxes, ix, facts, model, f);
+                            int mis = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginInlineStart()));
+                            int mie = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginInlineEnd()));
+                            int mbs = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginBlockStart()));
+                            int mbe = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginBlockEnd()));
+                            int fw = Fragment.FrAt(frags, ffrag, Fragment.FfInlineSize());
+                            int fh = Fragment.FrAt(frags, ffrag, Fragment.FfBlockSize());
+                            int @is = (fbx - mis) - pcx;
+                            int ie = ((fbx + fw) + mie) - pcx;
+                            int bs = (fby - mbs) - pcy;
+                            int be = ((fby + fh) + mbe) - pcy;
+                            int keep = 0;
+                            if (bs != be) {
+                                if (ie > 0) {
+                                    if (@is < pwidth) {
+                                        keep = 1;
                                     }
                                 }
-                                if (windowed < 0) {
-                                    if (keep == 1) {
-                                        if (be <= 0) {
-                                            keep = 0;
-                                        }
-                                        if (bs >= pheight) {
-                                            keep = 0;
-                                        }
-                                    }
-                                }
-                                if (windowed >= 0) {
-                                    if (keep == 1) {
-                                        int low = RdLwAt(windows, pp, RdLwLow());
-                                        int high = RdLwAt(windows, pp, RdLwHigh());
-                                        if (be <= 0) {
-                                            keep = 0;
-                                        }
-                                        if (low != Lu.LuNone()) {
-                                            if (bs < (low - eb)) {
-                                                bs = low - eb;
-                                            }
-                                        }
-                                        if (high != (0 - Lu.LuNone())) {
-                                            if (be > (high - eb)) {
-                                                be = high - eb;
-                                            }
-                                        }
-                                        if (bs >= be) {
-                                            keep = 0;
-                                        }
-                                    }
-                                }
+                            }
+                            if (windowed < 0) {
                                 if (keep == 1) {
-                                    int shaped = Exclusion.ExRecFind(shapes, f);
-                                    if (shaped < 0) {
-                                        nome.Port.CellsPush(@out, para);
-                                        nome.Port.CellsPush(@out, side);
-                                        nome.Port.CellsPush(@out, @is);
-                                        nome.Port.CellsPush(@out, ie);
-                                        nome.Port.CellsPush(@out, bs);
-                                        nome.Port.CellsPush(@out, be);
-                                    } else {
-                                        RdShapeStrips(shapes, shaped, model, facts, f, para, side, @is, ie, (fby - mbs) - pcy, ((fby + fh) + mbe) - pcy, bs, be, fbx - pcx, fby - pcy, fw, fh, pwidth, @out);
+                                    if (be <= 0) {
+                                        keep = 0;
                                     }
+                                    if (bs >= pheight) {
+                                        keep = 0;
+                                    }
+                                }
+                            }
+                            if (windowed >= 0) {
+                                if (keep == 1) {
+                                    int low = RdLwAt(windows, pp, RdLwLow());
+                                    int high = RdLwAt(windows, pp, RdLwHigh());
+                                    if (be <= 0) {
+                                        keep = 0;
+                                    }
+                                    if (low != Lu.LuNone()) {
+                                        if (bs < (low - eb)) {
+                                            bs = low - eb;
+                                        }
+                                    }
+                                    if (high != (0 - Lu.LuNone())) {
+                                        if (be > (high - eb)) {
+                                            be = high - eb;
+                                        }
+                                    }
+                                    if (bs >= be) {
+                                        keep = 0;
+                                    }
+                                }
+                            }
+                            if (keep == 1) {
+                                int shaped = Exclusion.ExRecFind(shapes, f);
+                                if (shaped < 0) {
+                                    nome.Port.CellsPush(@out, para);
+                                    nome.Port.CellsPush(@out, side);
+                                    nome.Port.CellsPush(@out, @is);
+                                    nome.Port.CellsPush(@out, ie);
+                                    nome.Port.CellsPush(@out, bs);
+                                    nome.Port.CellsPush(@out, be);
+                                } else {
+                                    RdShapeStrips(shapes, shaped, model, facts, f, para, side, @is, ie, (fby - mbs) - pcy, ((fby + fh) + mbe) - pcy, bs, be, fbx - pcx, fby - pcy, fw, fh, pwidth, @out);
                                 }
                             }
                         }
                     }
                 }
             }
-            f += 1;
+            fm += 1;
         }
         return 0;
     }
-    internal static int RdParaBandsOne(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells windows, nome.Port.Cells shapes, int para, nome.Port.Cells @out) {
+    internal static int RdParaBandsOne(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells windows, nome.Port.Cells shapes, int para, nome.Port.Cells ix, nome.Port.Cells @out) {
         // One paragraph's rows, appended to `out` -- see `rd-para-bands`
         // for the arena `out` ends up holding.
         // 
@@ -2501,29 +2700,29 @@ public static class Round {
         // EVERY PLACEMENT WITH A WINDOW, and the first one always: a
         // paragraph that did not break has one placement and no window, and
         // a later placement with none is one no window arena describes.
-        int n = RdFpCount(placed);
+        int phi = RdBixPlacedHi(ix, para);
         int pbfc = para;
         int seen = 0;
-        int pp = 0;
+        int pm = RdBixPlacedLo(ix, para);
         if (Adjoin.AfAt(facts, para, Adjoin.AfBfc()) == 0) {
-            pbfc = RdBfcOf(boxes, kids, facts, para);
+            pbfc = RdBfcOf(ix, facts, para);
         }
-        while (pp < n) {
-            if (RdFpAt(placed, pp, RdFpBox()) == para) {
-                if (seen == 0) {
-                    RdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, para, pp, pbfc, @out);
-                } else if (RdLwAt(windows, pp, RdLwTo()) >= 0) {
-                    RdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, para, pp, pbfc, @out);
-                }
-                seen = 1;
+        // The paragraph's own placements, in placement order (D1059).
+        while (pm < phi) {
+            int pp = RdBixPlaced(ix, pm);
+            if (seen == 0) {
+                RdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, para, pp, pbfc, ix, @out);
+            } else if (RdLwAt(windows, pp, RdLwTo()) >= 0) {
+                RdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, para, pp, pbfc, ix, @out);
             }
-            pp += 1;
+            seen = 1;
+            pm += 1;
         }
         return 0;
     }
     public static int RdParaBands(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells windows, nome.Port.Cells shapes, nome.Port.Cells @out) {
         // Every paragraph's float bands, post-layout (P3.13 S3) -- see the
-        // design note above `rd-box-parent` for the arena `out` holds.
+        // design note at the head of this section for the arena `out` holds.
         // `windows` is `rd-line-windows`' for the same `placed` (an empty
         // one reads every paragraph at its first placement only). Answers
         // the row count.
@@ -2534,10 +2733,12 @@ public static class Round {
         // IS THE OLD PATH, row for row.
         nome.Port.CellsDrop(@out, 0);
         int n = Boxtree.BxCount(boxes);
+        nome.Port.Cells ix = nome.Port.NewCells();
         int p = 0;
+        RdBandIndex(boxes, kids, facts, model, placed, ix);
         while (p < n) {
             if (Blocklayout.BlLineCount(lines, p) > 0) {
-                RdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, p, @out);
+                RdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, p, ix, @out);
             }
             p += 1;
         }

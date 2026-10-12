@@ -1,0 +1,204 @@
+;; The paragraph bands' index (D1059, track CP), as laws.
+;;
+;; `rd-para-bands` asked three questions by scanning: a box's parent (every
+;; box's children, once per ancestor level), a box's first placement (every
+;; placement), and which boxes float (every box, for every placement of every
+;; paragraph). `rd-band-index` answers them once, and the bands come out the
+;; same exactly when its lists are what the scans answered -- so these hold
+;; each list to its scan, on random child lists (a box listed by two parents,
+;; whose parent is the FIRST to list it; boxes nobody lists), random facts and
+;; float sides, and random placements (a box placed twice, on two pages).
+;; `roundtest`'s hand-built fixtures still hold the rows themselves.
+(ns nome.bandindextest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop
+                               cells-set]]
+            [nome.boxtree :refer [bx-count bx-at bx-kid bf-count]]
+            [nome.display :refer [ot-block it-flow]]
+            [nome.adjoin :refer [af-push]]
+            [nome.blocklayout :refer [bm-push bm-set-float]]
+            [nome.round :refer [rd-band-index rd-bix-parent rd-bix-first
+                                rd-bix-placed-lo rd-bix-placed-hi
+                                rd-bix-placed rd-bix-floats-lo
+                                rd-bix-floats-hi rd-bix-float rd-is-float
+                                rd-first-placement rd-fp-count rd-fp-at
+                                rd-fp-page rd-fp-box]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != quot]]))
+
+(defn ^I32 bi-next [^I32 s]
+  (let [^I32 m (+ (* s 75) 74)]
+    (return (- m (* (quot m 65537) 65537)))))
+
+(defn ^I32 bi-pick [^I32 s ^I32 n]
+  (return (- s (* (quot s n) n))))
+
+(defn ^I32 bi-fixture [^:mut ^Cells boxes ^:mut ^Cells kids
+                       ^:mut ^Cells facts ^:mut ^Cells model
+                       ^:mut ^Cells placed ^:mut ^Cells par
+                       ^:mut ^Cells extra ^I32 seed ^I32 n ^I32 m
+                       ^I32 pages]
+  (comment "`par` is each box's intended parent (-1: nobody lists it) and")
+  (comment "`extra` a second box that lists it too (-1: none).")
+  (cells-drop boxes 0) (cells-drop kids 0) (cells-drop facts 0)
+  (cells-drop model 0) (cells-drop placed 0) (cells-drop par 0)
+  (cells-drop extra 0)
+  (let [^:mut ^I32 s seed
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set s (bi-next s))
+          (if (== i 0)
+            (cells-push par -1)
+            (if (== (bi-pick s 8) 0)
+              (cells-push par -1)
+              (do (set s (bi-next s))
+                  (cells-push par (bi-pick s i)))))
+          (set s (bi-next s))
+          (if (== (bi-pick s 8) 0)
+            (do (set s (bi-next s))
+                (cells-push extra (bi-pick s n)))
+            (cells-push extra -1))
+          (set s (bi-next s))
+          (let [^I32 flow (bi-pick s 2)]
+            (set s (bi-next s))
+            (af-push facts flow 1 (bi-pick s 2) 0 0 0 0 0 0 0 0 0))
+          (bm-push model 0 0 0 0 0 0 0 0 0 0)
+          (set s (bi-next s))
+          (bm-set-float model i (bi-pick s 3))
+          (set i (+ i 1))))
+    (comment "Each box's children, ascending: those it is the parent or the")
+    (comment "extra lister of.")
+    (set i 0)
+    (while (< i n)
+      (do (let [^I32 first (cells-len kids)
+                ^:mut ^I32 c 0]
+            (while (< c n)
+              (do (if (== (cells-at par c) i)
+                    (cells-push kids c)
+                    (if (== (cells-at extra c) i)
+                      (cells-push kids c)))
+                  (set c (+ c 1))))
+            (cells-push boxes 0) (cells-push boxes (ot-block))
+            (cells-push boxes (it-flow)) (cells-push boxes 0)
+            (cells-push boxes first)
+            (cells-push boxes (- (cells-len kids) first))
+            (cells-push boxes -1))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i m)
+      (do (set s (bi-next s))
+          (cells-push placed (bi-pick s pages))
+          (set s (bi-next s))
+          (cells-push placed (bi-pick s n))
+          (cells-push placed 0) (cells-push placed 0) (cells-push placed 0)
+          (set i (+ i 1))))
+    (return s)))
+
+(defn ^I32 bi-brute-parent [^Cells boxes ^Cells kids ^I32 box]
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 p 0]
+    (while (< p n)
+      (do (let [^I32 count (bx-at boxes p (bf-count))
+                ^:mut ^I32 k 0]
+            (while (< k count)
+              (do (if (== (bx-kid boxes kids p k) box)
+                    (return p))
+                  (set k (+ k 1)))))
+          (set p (+ p 1))))
+    (return -1)))
+
+(defn ^I32 bi-holds [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                     ^Cells placed ^Cells ix ^I32 pages]
+  (let [^I32 n (bx-count boxes)
+        ^I32 m (rd-fp-count placed)
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (if (!= (rd-bix-parent ix b) (bi-brute-parent boxes kids b))
+            (return 0))
+          (if (!= (rd-bix-first ix b) (rd-first-placement placed b))
+            (return 0))
+          (let [^:mut ^I32 j (rd-bix-placed-lo ix b)
+                ^:mut ^I32 i 0]
+            (while (< i m)
+              (do (if (== (rd-fp-at placed i (rd-fp-box)) b)
+                    (do (if (>= j (rd-bix-placed-hi ix b))
+                          (return 0))
+                        (if (!= (rd-bix-placed ix j) i)
+                          (return 0))
+                        (set j (+ j 1))))
+                  (set i (+ i 1))))
+            (if (!= j (rd-bix-placed-hi ix b))
+              (return 0)))
+          (set b (+ b 1))))
+    (let [^:mut ^I32 pg 0]
+      (while (< pg pages)
+        (do (let [^:mut ^I32 fj (rd-bix-floats-lo ix pg)
+                  ^:mut ^I32 f 0]
+              (while (< f n)
+                (do (if (== (rd-is-float facts model f) 1)
+                      (let [^I32 fp (rd-first-placement placed f)]
+                        (if (>= fp 0)
+                          (if (== (rd-fp-at placed fp (rd-fp-page)) pg)
+                            (do (if (>= fj (rd-bix-floats-hi ix pg))
+                                  (return 0))
+                                (if (!= (rd-bix-float ix fj) f)
+                                  (return 0))
+                                (set fj (+ fj 1)))))))
+                    (set f (+ f 1))))
+              (if (!= fj (rd-bix-floats-hi ix pg))
+                (return 0)))
+            (set pg (+ pg 1)))))
+    (return 1)))
+
+(deftest test-the-band-index-is-the-scans
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells placed (new-cells) ^Cells par (new-cells)
+        ^Cells extra (new-cells) ^Cells ix (new-cells)
+        ^:mut ^I32 s 31
+        ^:mut ^I32 tr 0
+        ^:mut ^I32 holds 0
+        ^:mut ^I32 floats 0]
+    (while (< tr 150)
+      (do (let [^I32 n (+ 1 (bi-pick tr 30))
+                ^I32 pages (+ 1 (bi-pick tr 4))]
+            (set s (bi-fixture boxes kids facts model placed par extra s n
+                               (bi-pick tr 40) pages))
+            (rd-band-index boxes kids facts model placed ix)
+            (set holds (+ holds (bi-holds boxes kids facts model placed ix
+                                          pages)))
+            (let [^:mut ^I32 pg 0]
+              (while (< pg pages)
+                (do (set floats (+ floats (- (rd-bix-floats-hi ix pg)
+                                             (rd-bix-floats-lo ix pg))))
+                    (set pg (+ pg 1))))))
+          (set tr (+ tr 1))))
+    (assert-eq holds 150 "parents, first placements, placement and float lists are the scans'")
+    (assert-that (> floats 100) "and the float lists are not empty")))
+
+(deftest test-the-first-lister-is-the-parent
+  (comment "Box 0 lists 2; box 1 lists 2 and 3. Box 2's parent is 0, the")
+  (comment "first in box order to list it; box 4 has none.")
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells placed (new-cells) ^Cells ix (new-cells)
+        ^:mut ^I32 i 0]
+    (cells-push kids 2) (cells-push kids 2) (cells-push kids 3)
+    (while (< i 5)
+      (do (cells-push boxes 0) (cells-push boxes (ot-block))
+          (cells-push boxes (it-flow)) (cells-push boxes 0)
+          (if (== i 0)
+            (do (cells-push boxes 0) (cells-push boxes 1))
+            (if (== i 1)
+              (do (cells-push boxes 1) (cells-push boxes 2))
+              (do (cells-push boxes -1) (cells-push boxes 0))))
+          (cells-push boxes -1)
+          (af-push facts 1 1 0 0 0 0 0 0 0 0 0 0)
+          (bm-push model 0 0 0 0 0 0 0 0 0 0)
+          (set i (+ i 1))))
+    (rd-band-index boxes kids facts model placed ix)
+    (assert-eq (rd-bix-parent ix 2) 0 "the first box to list it")
+    (assert-eq (rd-bix-parent ix 3) 1 "the only one")
+    (assert-eq (rd-bix-parent ix 4) -1 "nobody lists it")
+    (assert-eq (rd-bix-parent ix 9) -1 "and a box outside the tree")))

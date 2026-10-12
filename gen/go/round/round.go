@@ -2235,70 +2235,7 @@ func RdFirstPlacement(placed *port.Cells, box int32) int32 {
 	return -1
 }
 
-func rdBoxParent(boxes *port.Cells, kids *port.Cells, box int32) int32 {
-	// The one box that lists `box` among its children, or -1 for the
-	// box nothing does -- the tree's own root, or a box a caller
-	// passed that is not in it at all.
-	var n int32 = boxtree.BxCount(boxes)
-	var p int32 = 0
-	for p < n {
-		var count int32 = boxtree.BxAt(boxes, p, boxtree.BfCount())
-		var k int32 = 0
-		for k < count {
-			if boxtree.BxKid(boxes, kids, p, k) == box {
-				return p
-			}
-			k += 1
-		}
-		p += 1
-	}
-	return -1
-}
-
-func rdBfcOf(boxes *port.Cells, kids *port.Cells, facts *port.Cells, box int32) int32 {
-	// The nearest ancestor whose floats `box` would join or be read
-	// against -- `af-bfc`, walked up from `box`'s PARENT, which is
-	// where `bl-isolated` resets the arena for a box that establishes
-	// one: its descendants' floats are its own, and belong to no box
-	// above or below it. The walk also stops at `af-root` (a fragment
-	// parse's own root has no parent to ask), and a box with neither
-	// above it -- the document root -- is its own answer.
-	var p int32 = rdBoxParent(boxes, kids, box)
-	for p >= 0 {
-		if adjoin.AfAt(facts, p, adjoin.AfBfc()) == 1 {
-			return p
-		}
-		if adjoin.AfAt(facts, p, adjoin.AfRoot()) == 1 {
-			return p
-		}
-		p = rdBoxParent(boxes, kids, p)
-	}
-	return box
-}
-
-func rdPrecedes(boxes *port.Cells, kids *port.Cells, f int32, para int32) int32 {
-	// Whether float `f` may band paragraph `para` by box order: it
-	// precedes it (a smaller id), or it is inside it -- an inline float
-	// the paragraph itself places (inline floats S2), whose id is
-	// larger, since an element's box is allocated before its
-	// children's.
-	if f < para {
-		return 1
-	}
-	if f == para {
-		return 0
-	}
-	var p int32 = rdBoxParent(boxes, kids, f)
-	for p >= 0 {
-		if p == para {
-			return 1
-		}
-		p = rdBoxParent(boxes, kids, p)
-	}
-	return 0
-}
-
-func rdIsFloat(facts *port.Cells, model *port.Cells, box int32) int32 {
+func RdIsFloat(facts *port.Cells, model *port.Cells, box int32) int32 {
 	// The same test `bl-layout` itself makes (D978): a child is a
 	// float only once `af-flow` is 0 AND `bm-float` is not -- today
 	// every host keeps `af-flow` 1, so this is never true from a real
@@ -2310,6 +2247,278 @@ func rdIsFloat(facts *port.Cells, model *port.Cells, box int32) int32 {
 		return 0
 	}
 	return 1
+}
+
+func rdBixFill(ix *port.Cells, n int32, v int32) int32 {
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(ix, v)
+		i += 1
+	}
+	return 0
+}
+
+func rdBixBump(ix *port.Cells, at int32) int32 {
+	var was int32 = port.CellsAt(ix, at)
+	port.CellsSet(ix, at, was+1)
+	return 0
+}
+
+func rdBixSum(ix *port.Cells, base int32, n int32) int32 {
+	var k int32 = 1
+	for k <= n {
+		var here int32 = port.CellsAt(ix, base+k)
+		var below int32 = port.CellsAt(ix, base+(k-1))
+		port.CellsSet(ix, base+k, here+below)
+		k += 1
+	}
+	return 0
+}
+
+func RdBixParent(ix *port.Cells, box int32) int32 {
+	// The first box listing `box` among its children, or -1.
+	if box < 0 {
+		return -1
+	}
+	if box >= port.CellsAt(ix, 0) {
+		return -1
+	}
+	return port.CellsAt(ix, port.CellsAt(ix, 2)+box)
+}
+
+func RdBixFirst(ix *port.Cells, box int32) int32 {
+	// `rd-first-placement`, read off the index.
+	if box < 0 {
+		return -1
+	}
+	if box >= port.CellsAt(ix, 0) {
+		return -1
+	}
+	return port.CellsAt(ix, port.CellsAt(ix, 3)+box)
+}
+
+func RdBixPlacedLo(ix *port.Cells, box int32) int32 {
+	if box < 0 {
+		return 0
+	}
+	if box >= port.CellsAt(ix, 0) {
+		return 0
+	}
+	return port.CellsAt(ix, port.CellsAt(ix, 4)+box)
+}
+
+func RdBixPlacedHi(ix *port.Cells, box int32) int32 {
+	if box < 0 {
+		return 0
+	}
+	if box >= port.CellsAt(ix, 0) {
+		return 0
+	}
+	return port.CellsAt(ix, (port.CellsAt(ix, 4)+box)+1)
+}
+
+func RdBixPlaced(ix *port.Cells, m int32) int32 {
+	return port.CellsAt(ix, port.CellsAt(ix, 5)+m)
+}
+
+func RdBixFloatsLo(ix *port.Cells, page int32) int32 {
+	if page < 0 {
+		return 0
+	}
+	if page >= port.CellsAt(ix, 1) {
+		return 0
+	}
+	return port.CellsAt(ix, port.CellsAt(ix, 6)+page)
+}
+
+func RdBixFloatsHi(ix *port.Cells, page int32) int32 {
+	if page < 0 {
+		return 0
+	}
+	if page >= port.CellsAt(ix, 1) {
+		return 0
+	}
+	return port.CellsAt(ix, (port.CellsAt(ix, 6)+page)+1)
+}
+
+func RdBixFloat(ix *port.Cells, m int32) int32 {
+	return port.CellsAt(ix, port.CellsAt(ix, 7)+m)
+}
+
+func RdBandIndex(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, placed *port.Cells, ix *port.Cells) int32 {
+	port.CellsDrop(ix, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var m int32 = RdFpCount(placed)
+	var np int32 = 0
+	var i int32 = 0
+	for i < m {
+		if RdFpAt(placed, i, RdFpPage()) >= np {
+			np = RdFpAt(placed, i, RdFpPage()) + 1
+		}
+		i += 1
+	}
+	port.CellsPush(ix, n)
+	port.CellsPush(ix, np)
+	rdBixFill(ix, 6, 0)
+	// The parents: the first box, in box order, to list each.
+	port.CellsSet(ix, 2, port.CellsLen(ix))
+	rdBixFill(ix, n, -1)
+	var pbase int32 = port.CellsAt(ix, 2)
+	i = 0
+	for i < n {
+		var count int32 = boxtree.BxAt(boxes, i, boxtree.BfCount())
+		var k int32 = 0
+		for k < count {
+			var kid int32 = boxtree.BxKid(boxes, kids, i, k)
+			if kid >= 0 {
+				if kid < n {
+					if port.CellsAt(ix, pbase+kid) == -1 {
+						port.CellsSet(ix, pbase+kid, i)
+					}
+				}
+			}
+			k += 1
+		}
+		i += 1
+	}
+	// The first placements.
+	port.CellsSet(ix, 3, port.CellsLen(ix))
+	rdBixFill(ix, n, -1)
+	var fbase int32 = port.CellsAt(ix, 3)
+	i = 0
+	for i < m {
+		var b int32 = RdFpAt(placed, i, RdFpBox())
+		if b >= 0 {
+			if b < n {
+				if port.CellsAt(ix, fbase+b) == -1 {
+					port.CellsSet(ix, fbase+b, i)
+				}
+			}
+		}
+		i += 1
+	}
+	// Each box's placements, ascending: offsets, members, cursors.
+	port.CellsSet(ix, 4, port.CellsLen(ix))
+	rdBixFill(ix, n+1, 0)
+	port.CellsSet(ix, 5, port.CellsLen(ix))
+	rdBixFill(ix, m, 0)
+	var ooff int32 = port.CellsAt(ix, 4)
+	var omem int32 = port.CellsAt(ix, 5)
+	var ocur int32 = port.CellsLen(ix)
+	i = 0
+	for i < m {
+		var b2 int32 = RdFpAt(placed, i, RdFpBox())
+		if b2 >= 0 {
+			if b2 < n {
+				rdBixBump(ix, (ooff+b2)+1)
+			}
+		}
+		i += 1
+	}
+	rdBixSum(ix, ooff, n)
+	i = 0
+	for i < n {
+		var o int32 = port.CellsAt(ix, ooff+i)
+		port.CellsPush(ix, o)
+		i += 1
+	}
+	i = 0
+	for i < m {
+		var b3 int32 = RdFpAt(placed, i, RdFpBox())
+		if b3 >= 0 {
+			if b3 < n {
+				var at int32 = port.CellsAt(ix, ocur+b3)
+				port.CellsSet(ix, omem+at, i)
+				rdBixBump(ix, ocur+b3)
+			}
+		}
+		i += 1
+	}
+	// Each page's floats, ascending, by their first placement's page.
+	port.CellsSet(ix, 6, port.CellsLen(ix))
+	rdBixFill(ix, np+1, 0)
+	var foff int32 = port.CellsAt(ix, 6)
+	var fbase2 int32 = port.CellsAt(ix, 3)
+	var nf int32 = 0
+	i = 0
+	for i < n {
+		if RdIsFloat(facts, model, i) == 1 {
+			var fp int32 = port.CellsAt(ix, fbase2+i)
+			if fp >= 0 {
+				rdBixBump(ix, (foff+RdFpAt(placed, fp, RdFpPage()))+1)
+				nf += 1
+			}
+		}
+		i += 1
+	}
+	rdBixSum(ix, foff, np)
+	port.CellsSet(ix, 7, port.CellsLen(ix))
+	rdBixFill(ix, nf, 0)
+	var fmem int32 = port.CellsAt(ix, 7)
+	var fcur int32 = port.CellsLen(ix)
+	i = 0
+	for i < np {
+		var o2 int32 = port.CellsAt(ix, foff+i)
+		port.CellsPush(ix, o2)
+		i += 1
+	}
+	i = 0
+	for i < n {
+		if RdIsFloat(facts, model, i) == 1 {
+			var fp2 int32 = port.CellsAt(ix, fbase2+i)
+			if fp2 >= 0 {
+				var pg int32 = RdFpAt(placed, fp2, RdFpPage())
+				var at2 int32 = port.CellsAt(ix, fcur+pg)
+				port.CellsSet(ix, fmem+at2, i)
+				rdBixBump(ix, fcur+pg)
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func rdBfcOf(ix *port.Cells, facts *port.Cells, box int32) int32 {
+	// The nearest ancestor whose floats `box` would join or be read
+	// against -- `af-bfc`, walked up from `box`'s PARENT, which is
+	// where `bl-isolated` resets the arena for a box that establishes
+	// one: its descendants' floats are its own, and belong to no box
+	// above or below it. The walk also stops at `af-root` (a fragment
+	// parse's own root has no parent to ask), and a box with neither
+	// above it -- the document root -- is its own answer.
+	var p int32 = RdBixParent(ix, box)
+	for p >= 0 {
+		if adjoin.AfAt(facts, p, adjoin.AfBfc()) == 1 {
+			return p
+		}
+		if adjoin.AfAt(facts, p, adjoin.AfRoot()) == 1 {
+			return p
+		}
+		p = RdBixParent(ix, p)
+	}
+	return box
+}
+
+func rdPrecedes(ix *port.Cells, f int32, para int32) int32 {
+	// Whether float `f` may band paragraph `para` by box order: it
+	// precedes it (a smaller id), or it is inside it -- an inline float
+	// the paragraph itself places (inline floats S2), whose id is
+	// larger, since an element's box is allocated before its
+	// children's.
+	if f < para {
+		return 1
+	}
+	if f == para {
+		return 0
+	}
+	var p int32 = RdBixParent(ix, f)
+	for p >= 0 {
+		if p == para {
+			return 1
+		}
+		p = RdBixParent(ix, p)
+	}
+	return 0
 }
 
 func RdBandsStride() int32 {
@@ -2348,7 +2557,7 @@ func RdBandsAt(bands *port.Cells, i int32, field int32) int32 {
 	return port.CellsAt(bands, (i*RdBandsStride())+field)
 }
 
-func rdFloatSide(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, f int32) int32 {
+func rdFloatSide(boxes *port.Cells, ix *port.Cells, facts *port.Cells, model *port.Cells, f int32) int32 {
 	// Float `f`'s PHYSICAL side, nought line-left and one line-right
 	// (D1018). `bm-float` is logical -- start or end -- in the
 	// direction of the box whose walk placed it (D1008 encodes it so,
@@ -2358,7 +2567,7 @@ func rdFloatSide(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 	// the side is the one the float was drawn on, whatever the
 	// direction of the paragraph it bands.
 	var side int32 = blocklayout.BmAt(model, f, blocklayout.BmFloat()) - 1
-	var p int32 = rdBoxParent(boxes, kids, f)
+	var p int32 = RdBixParent(ix, f)
 	for p >= 0 {
 		if boxtree.BxAt(boxes, p, boxtree.BfOuter()) != display.OtInline() {
 			if adjoin.AfAt(facts, p, adjoin.AfDir()) != wm.WmLtr() {
@@ -2366,7 +2575,7 @@ func rdFloatSide(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 			}
 			return side
 		}
-		p = rdBoxParent(boxes, kids, p)
+		p = RdBixParent(ix, p)
 	}
 	return side
 }
@@ -2502,7 +2711,7 @@ func rdShapeStrips(shapes *port.Cells, at int32, model *port.Cells, facts *port.
 	return 0
 }
 
-func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, para int32, pp int32, pbfc int32, out *port.Cells) int32 {
+func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, para int32, pp int32, pbfc int32, ix *port.Cells, out *port.Cells) int32 {
 	// The rows one PLACEMENT `pp` of paragraph `para` contributes: the
 	// floats on its own page, read in its own frame and translated into
 	// the WHOLE paragraph's content box, where its text was broken.
@@ -2526,94 +2735,95 @@ func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 	var pcy int32 = (pby + RdLwAt(windows, pp, RdLwShift())) + eb
 	var pwidth int32 = fragment.FrAt(frags, pfrag, fragment.FfInlineSize()) - (blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineEnd()))
 	var windowed int32 = RdLwAt(windows, pp, RdLwTo())
-	var nboxes int32 = boxtree.BxCount(boxes)
 	var pheight int32 = fragment.FrAt(frags, pfrag, fragment.FfBlockSize()) - (eb + blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockEnd()))
-	var f int32 = 0
-	for f < nboxes {
-		if rdIsFloat(facts, model, f) == 1 {
-			if rdPrecedes(boxes, kids, f, para) == 1 {
-				if rdBfcOf(boxes, kids, facts, f) == pbfc {
-					var fp int32 = RdFirstPlacement(placed, f)
-					if fp >= 0 {
-						if RdFpAt(placed, fp, RdFpPage()) == ppage {
-							var fbx int32 = RdFpAt(placed, fp, RdFpInline())
-							var fby int32 = RdFpAt(placed, fp, RdFpBlock())
-							var ffrag int32 = RdFpAt(placed, fp, RdFpFrag())
-							var side int32 = rdFloatSide(boxes, kids, facts, model, f)
-							var mis int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginInlineStart()))
-							var mie int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginInlineEnd()))
-							var mbs int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginBlockStart()))
-							var mbe int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginBlockEnd()))
-							var fw int32 = fragment.FrAt(frags, ffrag, fragment.FfInlineSize())
-							var fh int32 = fragment.FrAt(frags, ffrag, fragment.FfBlockSize())
-							var is int32 = (fbx - mis) - pcx
-							var ie int32 = ((fbx + fw) + mie) - pcx
-							var bs int32 = (fby - mbs) - pcy
-							var be int32 = ((fby + fh) + mbe) - pcy
-							var keep int32 = 0
-							if bs != be {
-								if ie > 0 {
-									if is < pwidth {
-										keep = 1
-									}
+	var fhi int32 = RdBixFloatsHi(ix, ppage)
+	var fm int32 = RdBixFloatsLo(ix, ppage)
+	// THE PAGE'S FLOATS ONLY, in box order (D1059): a float whose
+	// first placement is on another page was never kept.
+	for fm < fhi {
+		var f int32 = RdBixFloat(ix, fm)
+		if rdPrecedes(ix, f, para) == 1 {
+			if rdBfcOf(ix, facts, f) == pbfc {
+				var fp int32 = RdBixFirst(ix, f)
+				if fp >= 0 {
+					if RdFpAt(placed, fp, RdFpPage()) == ppage {
+						var fbx int32 = RdFpAt(placed, fp, RdFpInline())
+						var fby int32 = RdFpAt(placed, fp, RdFpBlock())
+						var ffrag int32 = RdFpAt(placed, fp, RdFpFrag())
+						var side int32 = rdFloatSide(boxes, ix, facts, model, f)
+						var mis int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginInlineStart()))
+						var mie int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginInlineEnd()))
+						var mbs int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginBlockStart()))
+						var mbe int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginBlockEnd()))
+						var fw int32 = fragment.FrAt(frags, ffrag, fragment.FfInlineSize())
+						var fh int32 = fragment.FrAt(frags, ffrag, fragment.FfBlockSize())
+						var is int32 = (fbx - mis) - pcx
+						var ie int32 = ((fbx + fw) + mie) - pcx
+						var bs int32 = (fby - mbs) - pcy
+						var be int32 = ((fby + fh) + mbe) - pcy
+						var keep int32 = 0
+						if bs != be {
+							if ie > 0 {
+								if is < pwidth {
+									keep = 1
 								}
 							}
-							if windowed < 0 {
-								if keep == 1 {
-									if be <= 0 {
-										keep = 0
-									}
-									if bs >= pheight {
-										keep = 0
-									}
-								}
-							}
-							if windowed >= 0 {
-								if keep == 1 {
-									var low int32 = RdLwAt(windows, pp, RdLwLow())
-									var high int32 = RdLwAt(windows, pp, RdLwHigh())
-									if be <= 0 {
-										keep = 0
-									}
-									if low != lu.LuNone() {
-										if bs < (low - eb) {
-											bs = low - eb
-										}
-									}
-									if high != (0 - lu.LuNone()) {
-										if be > (high - eb) {
-											be = high - eb
-										}
-									}
-									if bs >= be {
-										keep = 0
-									}
-								}
-							}
+						}
+						if windowed < 0 {
 							if keep == 1 {
-								var shaped int32 = exclusion.ExRecFind(shapes, f)
-								if shaped < 0 {
-									port.CellsPush(out, para)
-									port.CellsPush(out, side)
-									port.CellsPush(out, is)
-									port.CellsPush(out, ie)
-									port.CellsPush(out, bs)
-									port.CellsPush(out, be)
-								} else {
-									rdShapeStrips(shapes, shaped, model, facts, f, para, side, is, ie, (fby-mbs)-pcy, ((fby+fh)+mbe)-pcy, bs, be, fbx-pcx, fby-pcy, fw, fh, pwidth, out)
+								if be <= 0 {
+									keep = 0
 								}
+								if bs >= pheight {
+									keep = 0
+								}
+							}
+						}
+						if windowed >= 0 {
+							if keep == 1 {
+								var low int32 = RdLwAt(windows, pp, RdLwLow())
+								var high int32 = RdLwAt(windows, pp, RdLwHigh())
+								if be <= 0 {
+									keep = 0
+								}
+								if low != lu.LuNone() {
+									if bs < (low - eb) {
+										bs = low - eb
+									}
+								}
+								if high != (0 - lu.LuNone()) {
+									if be > (high - eb) {
+										be = high - eb
+									}
+								}
+								if bs >= be {
+									keep = 0
+								}
+							}
+						}
+						if keep == 1 {
+							var shaped int32 = exclusion.ExRecFind(shapes, f)
+							if shaped < 0 {
+								port.CellsPush(out, para)
+								port.CellsPush(out, side)
+								port.CellsPush(out, is)
+								port.CellsPush(out, ie)
+								port.CellsPush(out, bs)
+								port.CellsPush(out, be)
+							} else {
+								rdShapeStrips(shapes, shaped, model, facts, f, para, side, is, ie, (fby-mbs)-pcy, ((fby+fh)+mbe)-pcy, bs, be, fbx-pcx, fby-pcy, fw, fh, pwidth, out)
 							}
 						}
 					}
 				}
 			}
 		}
-		f += 1
+		fm += 1
 	}
 	return 0
 }
 
-func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, para int32, out *port.Cells) int32 {
+func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, para int32, ix *port.Cells, out *port.Cells) int32 {
 	// One paragraph's rows, appended to `out` -- see `rd-para-bands`
 	// for the arena `out` ends up holding.
 	//
@@ -2641,30 +2851,30 @@ func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, ki
 	// EVERY PLACEMENT WITH A WINDOW, and the first one always: a
 	// paragraph that did not break has one placement and no window, and
 	// a later placement with none is one no window arena describes.
-	var n int32 = RdFpCount(placed)
+	var phi int32 = RdBixPlacedHi(ix, para)
 	var pbfc int32 = para
 	var seen int32 = 0
-	var pp int32 = 0
+	var pm int32 = RdBixPlacedLo(ix, para)
 	if adjoin.AfAt(facts, para, adjoin.AfBfc()) == 0 {
-		pbfc = rdBfcOf(boxes, kids, facts, para)
+		pbfc = rdBfcOf(ix, facts, para)
 	}
-	for pp < n {
-		if RdFpAt(placed, pp, RdFpBox()) == para {
-			if seen == 0 {
-				rdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, para, pp, pbfc, out)
-			} else if RdLwAt(windows, pp, RdLwTo()) >= 0 {
-				rdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, para, pp, pbfc, out)
-			}
-			seen = 1
+	// The paragraph's own placements, in placement order (D1059).
+	for pm < phi {
+		var pp int32 = RdBixPlaced(ix, pm)
+		if seen == 0 {
+			rdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, para, pp, pbfc, ix, out)
+		} else if RdLwAt(windows, pp, RdLwTo()) >= 0 {
+			rdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, para, pp, pbfc, ix, out)
 		}
-		pp += 1
+		seen = 1
+		pm += 1
 	}
 	return 0
 }
 
 func RdParaBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, windows *port.Cells, shapes *port.Cells, out *port.Cells) int32 {
 	// Every paragraph's float bands, post-layout (P3.13 S3) -- see the
-	// design note above `rd-box-parent` for the arena `out` holds.
+	// design note at the head of this section for the arena `out` holds.
 	// `windows` is `rd-line-windows`' for the same `placed` (an empty
 	// one reads every paragraph at its first placement only). Answers
 	// the row count.
@@ -2675,10 +2885,12 @@ func RdParaBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids 
 	// IS THE OLD PATH, row for row.
 	port.CellsDrop(out, 0)
 	var n int32 = boxtree.BxCount(boxes)
+	var ix *port.Cells = port.NewCells()
 	var p int32 = 0
+	RdBandIndex(boxes, kids, facts, model, placed, ix)
 	for p < n {
 		if blocklayout.BlLineCount(lines, p) > 0 {
-			rdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, p, out)
+			rdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, p, ix, out)
 		}
 		p += 1
 	}

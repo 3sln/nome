@@ -54,6 +54,23 @@ pages are the same; `kin/dlindextest.kin` holds both lists to brute-force
 scans on random placement lists. `db-page` keeps its signature and builds the
 index per call, which is linear a page.
 
+### 3. The paragraph bands' index (D1059)
+
+`rd-para-bands` (D979/D980) had no parent pointer and found one by scanning
+every box's children, once per ancestor level; it asked that for every float
+against every paragraph placement (`rd-precedes`, `rd-bfc-of`,
+`rd-float-side`), scanned every box for floats and every placement for each
+float's first, and scanned every placement for each paragraph's own. O(n^2)
+to O(n^3) once S4 called it from the page path, every projection round.
+
+`rd-band-index` writes down once a call: each box's parent (the FIRST box
+listing it, which is what the scan answered), each box's first placement, its
+placements in order, and each page's floats keyed by their first placement's
+page, ascending. A paragraph placement reads only its page's floats, in the
+box order the old scan met them. `kin/bandindextest.kin` holds every list to
+its scan on random child lists (a box listed twice, boxes nobody lists),
+facts, float sides and placements.
+
 ## The curve
 
 `bb bench-doc` totals, seconds (elements: 1197 / 2380 / 4740):
@@ -63,3 +80,4 @@ index per call, which is linear a page.
 | D1056 (before) | 4.5-6.4 | 21.8 | 127 | 2.5 | 53 s |
 | D1057 paint order | 3.5 | 13.9 | 79.4 | 2.5 | ~0 |
 | D1058 display-list pages | 3.2 | 11.4 | 46.6 | 2.0 | ~0 |
+| D1059 paragraph bands | 3.0 | 8.9 | 27.7 | 1.6 | ~0 |

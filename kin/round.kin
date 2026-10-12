@@ -33,7 +33,7 @@
 ;; and it is what lets the projection loop hand the SAME arenas to every round
 ;; -- which is the whole reason the loop can be a loop and not a leak.
 (ns nome.round
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set limit-of limit-breach]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
@@ -2420,63 +2420,10 @@
 ;; same known gap S2 left floats with (an unfitting float overflows whole,
 ;; not fragments), and not a new one.
 ;;
-;; NO PARENT POINTER EXISTS ON A BOX (`kin/boxtree.kin`'s rows are
-;; child-lists, walked top-down only), so `rd-bfc-of` finds one by SCANNING
-;; every box's children for the box asked about -- once per ancestor level,
-;; which is cheap here because nothing calls this from a path `bb engine`
-;; reaches.
+;; THE PARENTS, FIRST PLACEMENTS AND PER-PAGE FLOATS ARE AN INDEX, built once
+;; a call (`rd-band-index`, D1059, below `rd-is-float`).
 
-(defn ^I32 rd-box-parent [^Cells boxes ^Cells kids ^I32 box]
-  (comment "The one box that lists `box` among its children, or -1 for the")
-  (comment "box nothing does -- the tree's own root, or a box a caller")
-  (comment "passed that is not in it at all.")
-  (let [^I32 n (bx-count boxes)
-        ^:mut ^I32 p 0]
-    (while (< p n)
-      (do (let [^I32 count (bx-at boxes p (bf-count))
-                ^:mut ^I32 k 0]
-            (while (< k count)
-              (do (if (== (bx-kid boxes kids p k) box)
-                    (return p))
-                  (set k (+ k 1)))))
-          (set p (+ p 1))))
-    (return -1)))
-
-(defn ^I32 rd-bfc-of [^Cells boxes ^Cells kids ^Cells facts ^I32 box]
-  (comment "The nearest ancestor whose floats `box` would join or be read")
-  (comment "against -- `af-bfc`, walked up from `box`'s PARENT, which is")
-  (comment "where `bl-isolated` resets the arena for a box that establishes")
-  (comment "one: its descendants' floats are its own, and belong to no box")
-  (comment "above or below it. The walk also stops at `af-root` (a fragment")
-  (comment "parse's own root has no parent to ask), and a box with neither")
-  (comment "above it -- the document root -- is its own answer.")
-  (let [^:mut ^I32 p (rd-box-parent boxes kids box)]
-    (while (>= p 0)
-      (do (if (== (af-at facts p (af-bfc)) 1)
-            (return p))
-          (if (== (af-at facts p (af-root)) 1)
-            (return p))
-          (set p (rd-box-parent boxes kids p))))
-    (return box)))
-
-(defn ^I32 rd-precedes [^Cells boxes ^Cells kids ^I32 f ^I32 para]
-  (comment "Whether float `f` may band paragraph `para` by box order: it")
-  (comment "precedes it (a smaller id), or it is inside it -- an inline float")
-  (comment "the paragraph itself places (inline floats S2), whose id is")
-  (comment "larger, since an element's box is allocated before its")
-  (comment "children's.")
-  (if (< f para)
-    (return 1))
-  (if (== f para)
-    (return 0))
-  (let [^:mut ^I32 p (rd-box-parent boxes kids f)]
-    (while (>= p 0)
-      (do (if (== p para)
-            (return 1))
-          (set p (rd-box-parent boxes kids p))))
-    (return 0)))
-
-(defn ^I32 rd-is-float [^Cells facts ^Cells model ^I32 box]
+(defn ^:pub ^I32 rd-is-float [^Cells facts ^Cells model ^I32 box]
   (comment "The same test `bl-layout` itself makes (D978): a child is a")
   (comment "float only once `af-flow` is 0 AND `bm-float` is not -- today")
   (comment "every host keeps `af-flow` 1, so this is never true from a real")
@@ -2486,6 +2433,239 @@
   (if (== (bm-at model box (bm-float)) 0)
     (return 0))
   (return 1))
+
+;; THE BAND INDEX (D1059). No parent pointer exists on a box
+;; (`kin/boxtree.kin`'s rows are child-lists, walked top-down only), and this
+;; used to find one by SCANNING every box's children for the box asked about
+;; -- once per ancestor level, for every float against every paragraph, while
+;; it also scanned every box for floats and every placement for each one's
+;; first. Once S4 called it from the page path that was O(n^2) to O(n^3): 15s
+;; of a 12-chapter book (track CP, D1056).
+;;
+;; SO `rd-band-index` WRITES DOWN, ONCE A CALL: each box's parent (the FIRST
+;; box listing it, which is what the scan answered), each box's first
+;; placement, each box's placements in placement order, and each page's
+;; floats -- the boxes `rd-is-float` says float, keyed by the page of their
+;; first placement, ascending. A paragraph's placement then reads only that
+;; page's floats, in the box order the old scan met them, so the rows come out
+;; the same and in the same order. `bandindextest` holds each list to the scan
+;; it replaces.
+;;
+;; THE ARENA, `bix`: 0 the box count, 1 the page count, 2 where the parents
+;; start, 3 the first placements, 4 the per-box placement offsets, 5 their
+;; members, 6 the per-page float offsets, 7 their members.
+
+(defn ^I32 rd-bix-fill [^:mut ^Cells ix ^I32 n ^I32 v]
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push ix v)
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 rd-bix-bump [^:mut ^Cells ix ^I32 at]
+  (let [^I32 was (cells-at ix at)]
+    (cells-set ix at (+ was 1)))
+  (return 0))
+
+(defn ^I32 rd-bix-sum [^:mut ^Cells ix ^I32 base ^I32 n]
+  (let [^:mut ^I32 k 1]
+    (while (<= k n)
+      (do (let [^I32 here (cells-at ix (+ base k))
+                ^I32 below (cells-at ix (+ base (- k 1)))]
+            (cells-set ix (+ base k) (+ here below)))
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 rd-bix-parent [^Cells ix ^I32 box]
+  (comment "The first box listing `box` among its children, or -1.")
+  (if (< box 0)
+    (return -1))
+  (if (>= box (cells-at ix 0))
+    (return -1))
+  (return (cells-at ix (+ (cells-at ix 2) box))))
+
+(defn ^:pub ^I32 rd-bix-first [^Cells ix ^I32 box]
+  (comment "`rd-first-placement`, read off the index.")
+  (if (< box 0)
+    (return -1))
+  (if (>= box (cells-at ix 0))
+    (return -1))
+  (return (cells-at ix (+ (cells-at ix 3) box))))
+
+(defn ^:pub ^I32 rd-bix-placed-lo [^Cells ix ^I32 box]
+  (if (< box 0)
+    (return 0))
+  (if (>= box (cells-at ix 0))
+    (return 0))
+  (return (cells-at ix (+ (cells-at ix 4) box))))
+
+(defn ^:pub ^I32 rd-bix-placed-hi [^Cells ix ^I32 box]
+  (if (< box 0)
+    (return 0))
+  (if (>= box (cells-at ix 0))
+    (return 0))
+  (return (cells-at ix (+ (+ (cells-at ix 4) box) 1))))
+
+(defn ^:pub ^I32 rd-bix-placed [^Cells ix ^I32 m]
+  (return (cells-at ix (+ (cells-at ix 5) m))))
+
+(defn ^:pub ^I32 rd-bix-floats-lo [^Cells ix ^I32 page]
+  (if (< page 0)
+    (return 0))
+  (if (>= page (cells-at ix 1))
+    (return 0))
+  (return (cells-at ix (+ (cells-at ix 6) page))))
+
+(defn ^:pub ^I32 rd-bix-floats-hi [^Cells ix ^I32 page]
+  (if (< page 0)
+    (return 0))
+  (if (>= page (cells-at ix 1))
+    (return 0))
+  (return (cells-at ix (+ (+ (cells-at ix 6) page) 1))))
+
+(defn ^:pub ^I32 rd-bix-float [^Cells ix ^I32 m]
+  (return (cells-at ix (+ (cells-at ix 7) m))))
+
+(defn ^:pub ^I32 rd-band-index [^Cells boxes ^Cells kids ^Cells facts
+                                ^Cells model ^Cells placed ^:mut ^Cells ix]
+  (cells-drop ix 0)
+  (let [^I32 n (bx-count boxes)
+        ^I32 m (rd-fp-count placed)
+        ^:mut ^I32 np 0
+        ^:mut ^I32 i 0]
+    (while (< i m)
+      (do (if (>= (rd-fp-at placed i (rd-fp-page)) np)
+            (set np (+ (rd-fp-at placed i (rd-fp-page)) 1)))
+          (set i (+ i 1))))
+    (cells-push ix n) (cells-push ix np)
+    (rd-bix-fill ix 6 0)
+    (comment "The parents: the first box, in box order, to list each.")
+    (cells-set ix 2 (cells-len ix))
+    (rd-bix-fill ix n -1)
+    (let [^I32 pbase (cells-at ix 2)]
+      (set i 0)
+      (while (< i n)
+        (do (let [^I32 count (bx-at boxes i (bf-count))
+                  ^:mut ^I32 k 0]
+              (while (< k count)
+                (do (let [^I32 kid (bx-kid boxes kids i k)]
+                      (if (>= kid 0)
+                        (if (< kid n)
+                          (if (== (cells-at ix (+ pbase kid)) -1)
+                            (cells-set ix (+ pbase kid) i)))))
+                    (set k (+ k 1)))))
+            (set i (+ i 1)))))
+    (comment "The first placements.")
+    (cells-set ix 3 (cells-len ix))
+    (rd-bix-fill ix n -1)
+    (let [^I32 fbase (cells-at ix 3)]
+      (set i 0)
+      (while (< i m)
+        (do (let [^I32 b (rd-fp-at placed i (rd-fp-box))]
+              (if (>= b 0)
+                (if (< b n)
+                  (if (== (cells-at ix (+ fbase b)) -1)
+                    (cells-set ix (+ fbase b) i)))))
+            (set i (+ i 1)))))
+    (comment "Each box's placements, ascending: offsets, members, cursors.")
+    (cells-set ix 4 (cells-len ix))
+    (rd-bix-fill ix (+ n 1) 0)
+    (cells-set ix 5 (cells-len ix))
+    (rd-bix-fill ix m 0)
+    (let [^I32 ooff (cells-at ix 4)
+          ^I32 omem (cells-at ix 5)
+          ^I32 ocur (cells-len ix)]
+      (set i 0)
+      (while (< i m)
+        (do (let [^I32 b2 (rd-fp-at placed i (rd-fp-box))]
+              (if (>= b2 0)
+                (if (< b2 n)
+                  (rd-bix-bump ix (+ (+ ooff b2) 1)))))
+            (set i (+ i 1))))
+      (rd-bix-sum ix ooff n)
+      (set i 0)
+      (while (< i n)
+        (do (let [^I32 o (cells-at ix (+ ooff i))]
+              (cells-push ix o))
+            (set i (+ i 1))))
+      (set i 0)
+      (while (< i m)
+        (do (let [^I32 b3 (rd-fp-at placed i (rd-fp-box))]
+              (if (>= b3 0)
+                (if (< b3 n)
+                  (let [^I32 at (cells-at ix (+ ocur b3))]
+                    (cells-set ix (+ omem at) i)
+                    (rd-bix-bump ix (+ ocur b3))))))
+            (set i (+ i 1)))))
+    (comment "Each page's floats, ascending, by their first placement's page.")
+    (cells-set ix 6 (cells-len ix))
+    (rd-bix-fill ix (+ np 1) 0)
+    (let [^I32 foff (cells-at ix 6)
+          ^I32 fbase2 (cells-at ix 3)
+          ^:mut ^I32 nf 0]
+      (set i 0)
+      (while (< i n)
+        (do (if (== (rd-is-float facts model i) 1)
+              (let [^I32 fp (cells-at ix (+ fbase2 i))]
+                (if (>= fp 0)
+                  (do (rd-bix-bump ix (+ (+ foff (rd-fp-at placed fp (rd-fp-page))) 1))
+                      (set nf (+ nf 1))))))
+            (set i (+ i 1))))
+      (rd-bix-sum ix foff np)
+      (cells-set ix 7 (cells-len ix))
+      (rd-bix-fill ix nf 0)
+      (let [^I32 fmem (cells-at ix 7)
+            ^I32 fcur (cells-len ix)]
+        (set i 0)
+        (while (< i np)
+          (do (let [^I32 o2 (cells-at ix (+ foff i))]
+                (cells-push ix o2))
+              (set i (+ i 1))))
+        (set i 0)
+        (while (< i n)
+          (do (if (== (rd-is-float facts model i) 1)
+                (let [^I32 fp2 (cells-at ix (+ fbase2 i))]
+                  (if (>= fp2 0)
+                    (let [^I32 pg (rd-fp-at placed fp2 (rd-fp-page))
+                          ^I32 at2 (cells-at ix (+ fcur pg))]
+                      (cells-set ix (+ fmem at2) i)
+                      (rd-bix-bump ix (+ fcur pg))))))
+              (set i (+ i 1)))))))
+  (return 0))
+
+(defn ^I32 rd-bfc-of [^Cells ix ^Cells facts ^I32 box]
+  (comment "The nearest ancestor whose floats `box` would join or be read")
+  (comment "against -- `af-bfc`, walked up from `box`'s PARENT, which is")
+  (comment "where `bl-isolated` resets the arena for a box that establishes")
+  (comment "one: its descendants' floats are its own, and belong to no box")
+  (comment "above or below it. The walk also stops at `af-root` (a fragment")
+  (comment "parse's own root has no parent to ask), and a box with neither")
+  (comment "above it -- the document root -- is its own answer.")
+  (let [^:mut ^I32 p (rd-bix-parent ix box)]
+    (while (>= p 0)
+      (do (if (== (af-at facts p (af-bfc)) 1)
+            (return p))
+          (if (== (af-at facts p (af-root)) 1)
+            (return p))
+          (set p (rd-bix-parent ix p))))
+    (return box)))
+
+(defn ^I32 rd-precedes [^Cells ix ^I32 f ^I32 para]
+  (comment "Whether float `f` may band paragraph `para` by box order: it")
+  (comment "precedes it (a smaller id), or it is inside it -- an inline float")
+  (comment "the paragraph itself places (inline floats S2), whose id is")
+  (comment "larger, since an element's box is allocated before its")
+  (comment "children's.")
+  (if (< f para)
+    (return 1))
+  (if (== f para)
+    (return 0))
+  (let [^:mut ^I32 p (rd-bix-parent ix f)]
+    (while (>= p 0)
+      (do (if (== p para)
+            (return 1))
+          (set p (rd-bix-parent ix p))))
+    (return 0)))
 
 (defn ^:pub ^I32 rd-bands-stride [] (return 6))
 (defn ^:pub ^I32 rd-bands-para [] (return 0))
@@ -2501,7 +2681,7 @@
 (defn ^:pub ^I32 rd-bands-at [^Cells bands ^I32 i ^I32 field]
   (return (cells-at bands (+ (* i (rd-bands-stride)) field))))
 
-(defn ^I32 rd-float-side [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+(defn ^I32 rd-float-side [^Cells boxes ^Cells ix ^Cells facts ^Cells model
                           ^I32 f]
   (comment "Float `f`'s PHYSICAL side, nought line-left and one line-right")
   (comment "(D1018). `bm-float` is logical -- start or end -- in the")
@@ -2512,13 +2692,13 @@
   (comment "the side is the one the float was drawn on, whatever the")
   (comment "direction of the paragraph it bands.")
   (let [^:mut ^I32 side (- (bm-at model f (bm-float)) 1)
-        ^:mut ^I32 p (rd-box-parent boxes kids f)]
+        ^:mut ^I32 p (rd-bix-parent ix f)]
     (while (>= p 0)
       (do (if (!= (bx-at boxes p (bf-outer)) (ot-inline))
             (do (if (!= (af-at facts p (af-dir)) (wm-ltr))
                   (set side (- 1 side)))
                 (return side)))
-          (set p (rd-box-parent boxes kids p))))
+          (set p (rd-bix-parent ix p))))
     (return side)))
 
 (defn ^I32 if-rtl [^Cells facts ^I32 f]
@@ -2633,7 +2813,7 @@
 (defn ^I32 rd-para-bands-at [^Cells frags ^Cells placed ^Cells boxes
                             ^Cells kids ^Cells facts ^Cells model
                             ^Cells windows ^Cells shapes ^I32 para ^I32 pp
-                            ^I32 pbfc ^:mut ^Cells out]
+                            ^I32 pbfc ^Cells ix ^:mut ^Cells out]
   (comment "The rows one PLACEMENT `pp` of paragraph `para` contributes: the")
   (comment "floats on its own page, read in its own frame and translated into")
   (comment "the WHOLE paragraph's content box, where its text was broken.")
@@ -2659,21 +2839,23 @@
                        (+ (bm-at model para (bm-edges-inline-start))
                           (bm-at model para (bm-edges-inline-end))))
         ^I32 windowed (rd-lw-at windows pp (rd-lw-to))
-        ^I32 nboxes (bx-count boxes)
         ^I32 pheight (- (fr-at frags pfrag (ff-block-size))
                         (+ eb (bm-at model para (bm-edges-block-end))))
-        ^:mut ^I32 f 0]
-    (while (< f nboxes)
-      (do (if (== (rd-is-float facts model f) 1)
-            (if (== (rd-precedes boxes kids f para) 1)
-             (if (== (rd-bfc-of boxes kids facts f) pbfc)
-              (let [^I32 fp (rd-first-placement placed f)]
+        ^I32 fhi (rd-bix-floats-hi ix ppage)
+        ^:mut ^I32 fm (rd-bix-floats-lo ix ppage)]
+    (comment "THE PAGE'S FLOATS ONLY, in box order (D1059): a float whose")
+    (comment "first placement is on another page was never kept.")
+    (while (< fm fhi)
+      (do (let [^I32 f (rd-bix-float ix fm)]
+            (if (== (rd-precedes ix f para) 1)
+             (if (== (rd-bfc-of ix facts f) pbfc)
+              (let [^I32 fp (rd-bix-first ix f)]
                 (if (>= fp 0)
                   (if (== (rd-fp-at placed fp (rd-fp-page)) ppage)
                     (let [^I32 fbx (rd-fp-at placed fp (rd-fp-inline))
                           ^I32 fby (rd-fp-at placed fp (rd-fp-block))
                           ^I32 ffrag (rd-fp-at placed fp (rd-fp-frag))
-                          ^I32 side (rd-float-side boxes kids facts model f)
+                          ^I32 side (rd-float-side boxes ix facts model f)
                           ^I32 mis (bl-margin (bm-at model f
                                                      (bm-margin-inline-start)))
                           ^I32 mie (bl-margin (bm-at model f
@@ -2728,13 +2910,13 @@
                                              (- (+ (+ fby fh) mbe) pcy)
                                              bs be (- fbx pcx) (- fby pcy)
                                              fw fh pwidth out)))))))))))
-          (set f (+ f 1))))
+          (set fm (+ fm 1))))
     (return 0)))
 
 (defn ^I32 rd-para-bands-one [^Cells frags ^Cells placed ^Cells boxes
                              ^Cells kids ^Cells facts ^Cells model
                              ^Cells windows ^Cells shapes ^I32 para
-                             ^:mut ^Cells out]
+                             ^Cells ix ^:mut ^Cells out]
   (comment "One paragraph's rows, appended to `out` -- see `rd-para-bands`")
   (comment "for the arena `out` ends up holding.")
   (comment "")
@@ -2762,22 +2944,23 @@
   (comment "EVERY PLACEMENT WITH A WINDOW, and the first one always: a")
   (comment "paragraph that did not break has one placement and no window, and")
   (comment "a later placement with none is one no window arena describes.")
-  (let [^I32 n (rd-fp-count placed)
+  (let [^I32 phi (rd-bix-placed-hi ix para)
         ^:mut ^I32 pbfc para
         ^:mut ^I32 seen 0
-        ^:mut ^I32 pp 0]
+        ^:mut ^I32 pm (rd-bix-placed-lo ix para)]
     (if (== (af-at facts para (af-bfc)) 0)
-      (set pbfc (rd-bfc-of boxes kids facts para)))
-    (while (< pp n)
-      (do (if (== (rd-fp-at placed pp (rd-fp-box)) para)
+      (set pbfc (rd-bfc-of ix facts para)))
+    (comment "The paragraph's own placements, in placement order (D1059).")
+    (while (< pm phi)
+      (do (let [^I32 pp (rd-bix-placed ix pm)]
             (do (if (== seen 0)
                   (rd-para-bands-at frags placed boxes kids facts model windows
-                                    shapes para pp pbfc out)
+                                    shapes para pp pbfc ix out)
                   (if (>= (rd-lw-at windows pp (rd-lw-to)) 0)
                     (rd-para-bands-at frags placed boxes kids facts model
-                                      windows shapes para pp pbfc out)))
+                                      windows shapes para pp pbfc ix out)))
                 (set seen 1)))
-          (set pp (+ pp 1))))
+          (set pm (+ pm 1))))
     (return 0)))
 
 (defn ^:pub ^I32 rd-para-bands [^Cells frags ^Cells placed ^Cells boxes
@@ -2785,7 +2968,7 @@
                                 ^Cells lines ^Cells windows ^Cells shapes
                                 ^:mut ^Cells out]
   (comment "Every paragraph's float bands, post-layout (P3.13 S3) -- see the")
-  (comment "design note above `rd-box-parent` for the arena `out` holds.")
+  (comment "design note at the head of this section for the arena `out` holds.")
   (comment "`windows` is `rd-line-windows`' for the same `placed` (an empty")
   (comment "one reads every paragraph at its first placement only). Answers")
   (comment "the row count.")
@@ -2796,11 +2979,13 @@
   (comment "IS THE OLD PATH, row for row.")
   (cells-drop out 0)
   (let [^I32 n (bx-count boxes)
+        ^Cells ix (new-cells)
         ^:mut ^I32 p 0]
+    (rd-band-index boxes kids facts model placed ix)
     (while (< p n)
       (do (if (> (bl-line-count lines p) 0)
             (rd-para-bands-one frags placed boxes kids facts model windows
-                               shapes p out))
+                               shapes p ix out))
           (set p (+ p 1))))
     (return (rd-bands-count out))))
 
