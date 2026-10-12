@@ -4,6 +4,26 @@
 `bb bench-doc [chapters] [runs]` and found the cascade linear and three later
 stages super-linear. This note records each fix and the growth curve after it.*
 
+## The goal
+
+Agreed with the project owner (D1062), in this order:
+
+1. **Linear scaling.** Twice the book, twice the time, at every size.
+2. **Single-threaded throughput toward ~1,000 pages a second**: a
+   50,000-page document in under a minute. Single-threaded because wasm
+   stays single-threaded (D800, `stylo-cascade.md` section 3), so it is the
+   number every host and embedder gets.
+3. **Per-page parallel layout and emit** on a desktop: ~5-15 s for 50,000
+   pages, through the `Task` port with SPEC §6's serial/parallel byte
+   compare.
+
+**50,000 pages in under a second was considered and judged infeasible**:
+~20 us a page including writing the PDF, less than formatting one page's
+content stream costs on its own.
+
+**Every performance step is measured with `bb bench-doc`** before and after,
+and the curve below records it.
+
 ## The method
 
 - **The document** is `kin/scripts/benchbook.py`'s book: ~400 elements a
