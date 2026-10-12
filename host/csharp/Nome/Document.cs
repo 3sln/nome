@@ -1653,16 +1653,9 @@ public sealed class Document {
         return boxRoot;
     }
 
-    /// <summary>Fills the two arenas `rd-run` reads -- `nome.adjoin`'s facts and
-    /// `nome.blocklayout`'s box model -- one row per box in box order.</summary>
-    ///
-    /// THE SECOND OF THE PROJECTION DRIVER'S THREE PREREQUISITES (D824). And the
-    /// logical-to-physical mapping is ASKED, not copied: `wm-physical` turns a
-    /// logical term plus a mode into a side, because writing 6.4's table out here
-    /// would be a fifth copy of a table kin owns.
     /// <summary>`nome.exclusion`'s `shapes` arena (D1032); see the Go host's
     /// `floatShapes`.</summary>
-    public nome.Port.Cells FloatShapes(nome.Engine e, nome.Port.Cells model) {
+    internal nome.Port.Cells FloatShapes(nome.Engine e, nome.Port.Cells model) {
         var outs = nome.Port.NewCells();
         int n = BoxCount(e);
         for (int b = 0; b < n; b++) {
@@ -1692,6 +1685,13 @@ public sealed class Document {
         return outs;
     }
 
+    /// <summary>Fills the two arenas `rd-run` reads -- `nome.adjoin`'s facts and
+    /// `nome.blocklayout`'s box model -- one row per box in box order.</summary>
+    ///
+    /// THE SECOND OF THE PROJECTION DRIVER'S THREE PREREQUISITES (D824). And the
+    /// logical-to-physical mapping is ASKED, not copied: `wm-physical` turns a
+    /// logical term plus a mode into a side, because writing 6.4's table out here
+    /// would be a fifth copy of a table kin owns.
     /// <summary>`nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
     /// row each a box: `LoLayoutFacts` (HK.2).</summary>
     public int LayoutFacts(nome.Engine e, nome.Port.Cells facts,

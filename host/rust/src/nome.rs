@@ -5697,23 +5697,9 @@ impl Document {
         root
     }
 
-    /// Fills the two arenas `rd_run` reads -- `nome.adjoin`'s facts and
-    /// `nome.blocklayout`'s box model -- one row per box in box order. Answers how
-    /// many rows it wrote.
-    ///
-    /// THE SECOND OF THE PROJECTION DRIVER'S THREE PREREQUISITES (D824). The laws
-    /// in `roundtest` fill these by hand with `af-push` and `bm-push`; this reads
-    /// them out of the cascade, which is what the roadmap has called `who fills it`
-    /// since D688.
-    ///
-    /// AND THE LOGICAL-TO-PHYSICAL MAPPING IS ASKED, NOT COPIED: `bm_push` takes
-    /// BLOCK and INLINE values and the cascade answers PHYSICAL ones, so
-    /// `wm_physical` is asked which side a logical term names in this box's mode.
-    /// A host that wrote §6.4's table out would be a fifth copy of a table kin
-    /// owns, which is what D593 removed from `bb logical`.
     /// `nome.exclusion`'s `shapes` arena (D1032); see the Go host's
     /// `floatShapes`.
-    pub fn float_shapes(&mut self, e: &Engine, model: &mut port::Cells) -> port::Cells {
+    pub(crate) fn float_shapes(&mut self, e: &Engine, model: &mut port::Cells) -> port::Cells {
         let mut out = port::Cells::new();
         let n = self.box_count(e);
         for b in 0..n {
@@ -5751,6 +5737,21 @@ impl Document {
         out
     }
 
+    /// Fills the two arenas `rd_run` reads -- `nome.adjoin`'s facts and
+    /// `nome.blocklayout`'s box model -- one row per box in box order. Answers how
+    /// many rows it wrote.
+    ///
+    /// THE SECOND OF THE PROJECTION DRIVER'S THREE PREREQUISITES (D824). The laws
+    /// in `roundtest` fill these by hand with `af-push` and `bm-push`; this reads
+    /// them out of the cascade, which is what the roadmap has called `who fills it`
+    /// since D688.
+    ///
+    /// AND THE LOGICAL-TO-PHYSICAL MAPPING IS ASKED, NOT COPIED: `bm_push` takes
+    /// BLOCK and INLINE values and the cascade answers PHYSICAL ones, so
+    /// `wm_physical` is asked which side a logical term names in this box's mode.
+    /// A host that wrote §6.4's table out would be a fifth copy of a table kin
+    /// owns, which is what D593 removed from `bb logical`.
+    ///
     /// `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one row each
     /// a box: `lo_layout_facts` (HK.2).
     pub fn layout_facts(&mut self, e: &Engine, facts: &mut port::Cells,
