@@ -383,28 +383,7 @@ func dbRing(path *port.Cells, quad *port.Cells) int32 {
 	return 0
 }
 
-func dbPlacementOf(placed *port.Cells, page int32, box int32, from int32) int32 {
-	// The first placement of `box` on `page` at or past `from`, or -1.
-	//
-	// A BOX MAY HAVE SEVERAL ON ONE PAGE (D1013): a paragraph that
-	// broke at the foot of one column carries on in the next, so the
-	// walk asks again past each one it painted -- in placement order,
-	// which is the columns' order, and which `rd-line-windows` leans on
-	// to give each its own lines.
-	var n int32 = round.RdFpCount(placed)
-	var i int32 = from
-	for i < n {
-		if round.RdFpAt(placed, i, round.RdFpPage()) == page {
-			if round.RdFpAt(placed, i, round.RdFpBox()) == box {
-				return i
-			}
-		}
-		i += 1
-	}
-	return -1
-}
-
-func dbAnswers(phase int32) int32 {
+func DbAnswers(phase int32) int32 {
 	// Is this a phase this producer writes commands for? THE LIST IS
 	// SHORT AND THE REST IS THE ROADMAP'S: `pa-bg-image` needs the
 	// lattice `nome.background` answers and a resource id, and
@@ -435,7 +414,7 @@ func dbAnswers(phase int32) int32 {
 	return 0
 }
 
-func dbTarget(texts *port.Cells, box int32, phase int32) int32 {
+func DbTarget(texts *port.Cells, box int32, phase int32) int32 {
 	// Whose placement a step is drawn at.
 	//
 	// FOR EVERY PHASE BUT THE CONTENT IT IS THE STEP'S OWN BOX. A
@@ -1356,7 +1335,212 @@ func dbRules(borders *port.Cells, windows *port.Cells, p int32, box int32, x int
 	return count
 }
 
-func DbPage(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+func dbIxPushZeros(ix *port.Cells, n int32) int32 {
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(ix, 0)
+		i += 1
+	}
+	return 0
+}
+
+func dbIxBump(ix *port.Cells, at int32) int32 {
+	port.CellsSet(ix, at, port.CellsAt(ix, at)+1)
+	return 0
+}
+
+func dbIxSum(ix *port.Cells, base int32, n int32) int32 {
+	// Counts in cells base+1..base+n become offsets: cell k is how
+	// many members have a key below k.
+	var k int32 = 1
+	for k <= n {
+		port.CellsSet(ix, base+k, port.CellsAt(ix, base+k)+port.CellsAt(ix, base+(k-1)))
+		k += 1
+	}
+	return 0
+}
+
+func DbIxPlacements(ix *port.Cells, box int32) int32 {
+	// Where `box`'s placement list starts, or -1 for a box outside.
+	if box < 0 {
+		return -1
+	}
+	if box >= port.CellsAt(ix, 0) {
+		return -1
+	}
+	return port.CellsAt(ix, 2) + box
+}
+
+func DbIxNext(ix *port.Cells, placed *port.Cells, page int32, box int32, after int32) int32 {
+	// The first placement of `box` on `page` past `after`, or -1.
+	//
+	// A BOX MAY HAVE SEVERAL ON ONE PAGE (D1013): a paragraph that
+	// broke at the foot of one column carries on in the next, so the
+	// walk asks again past each one it painted -- in placement order,
+	// which is the columns' order, and which `rd-line-windows` leans on
+	// to give each its own lines.
+	var at int32 = DbIxPlacements(ix, box)
+	if at < 0 {
+		return -1
+	}
+	var nb int32 = port.CellsAt(ix, 0)
+	var mem int32 = (port.CellsAt(ix, 2) + nb) + 1
+	var hi int32 = port.CellsAt(ix, at+1)
+	var m int32 = port.CellsAt(ix, at)
+	for m < hi {
+		var p int32 = port.CellsAt(ix, mem+m)
+		if p > after {
+			if round.RdFpAt(placed, p, round.RdFpPage()) == page {
+				return p
+			}
+		}
+		m += 1
+	}
+	return -1
+}
+
+func DbIxPages(ix *port.Cells) int32 {
+	return port.CellsAt(ix, 1)
+}
+
+func DbIxLo(ix *port.Cells, page int32) int32 {
+	// The page's steps are members lo..hi of the step list.
+	if page < 0 {
+		return 0
+	}
+	if page >= port.CellsAt(ix, 1) {
+		return 0
+	}
+	return port.CellsAt(ix, port.CellsAt(ix, 3)+page)
+}
+
+func DbIxHi(ix *port.Cells, page int32) int32 {
+	if page < 0 {
+		return 0
+	}
+	if page >= port.CellsAt(ix, 1) {
+		return 0
+	}
+	return port.CellsAt(ix, (port.CellsAt(ix, 3)+page)+1)
+}
+
+func DbIxStep(ix *port.Cells, j int32) int32 {
+	return port.CellsAt(ix, port.CellsAt(ix, 4)+j)
+}
+
+func dbIxPairs(ix *port.Cells, order *port.Cells, placed *port.Cells, texts *port.Cells, marks int32, fill int32, cursors int32, out int32) int32 {
+	// Every (page, step) pair once: count them per page when `fill`
+	// is 0, write them at the page's cursor when it is 1. `marks` holds,
+	// per page, one past the last step counted there.
+	var steps int32 = paint.PaSteps(order)
+	var nb int32 = port.CellsAt(ix, 0)
+	var mem int32 = (port.CellsAt(ix, 2) + nb) + 1
+	var pbase int32 = port.CellsAt(ix, 3)
+	var i int32 = 0
+	for i < steps {
+		var phase int32 = paint.PaPhaseAt(order, i)
+		if DbAnswers(phase) == 1 {
+			var at int32 = DbIxPlacements(ix, DbTarget(texts, paint.PaBoxAt(order, i), phase))
+			if at >= 0 {
+				var hi int32 = port.CellsAt(ix, at+1)
+				var m int32 = port.CellsAt(ix, at)
+				for m < hi {
+					var pg int32 = round.RdFpAt(placed, port.CellsAt(ix, mem+m), round.RdFpPage())
+					if pg >= 0 {
+						if port.CellsAt(ix, marks+pg) != (i + 1) {
+							port.CellsSet(ix, marks+pg, i+1)
+							if fill == 0 {
+								dbIxBump(ix, (pbase+pg)+1)
+							}
+							if fill == 1 {
+								port.CellsSet(ix, out+port.CellsAt(ix, cursors+pg), i)
+								dbIxBump(ix, cursors+pg)
+							}
+						}
+					}
+					m += 1
+				}
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func DbIndex(order *port.Cells, placed *port.Cells, texts *port.Cells, ix *port.Cells) int32 {
+	// Build both lists. Linear in steps + placements + boxes + pages,
+	// plus each step's target's placements.
+	port.CellsDrop(ix, 0)
+	var n int32 = round.RdFpCount(placed)
+	var nb int32 = 0
+	var np int32 = 0
+	var i int32 = 0
+	for i < n {
+		if round.RdFpAt(placed, i, round.RdFpBox()) >= nb {
+			nb = round.RdFpAt(placed, i, round.RdFpBox()) + 1
+		}
+		if round.RdFpAt(placed, i, round.RdFpPage()) >= np {
+			np = round.RdFpAt(placed, i, round.RdFpPage()) + 1
+		}
+		i += 1
+	}
+	port.CellsPush(ix, nb)
+	port.CellsPush(ix, np)
+	port.CellsPush(ix, 5)
+	port.CellsPush(ix, 0)
+	port.CellsPush(ix, 0)
+	// The per-box offsets, the placements, the cursors.
+	dbIxPushZeros(ix, (nb+1)+(n+nb))
+	var boff int32 = 5
+	var bmem int32 = boff + (nb + 1)
+	var bcur int32 = bmem + n
+	i = 0
+	for i < n {
+		var b int32 = round.RdFpAt(placed, i, round.RdFpBox())
+		if b >= 0 {
+			dbIxBump(ix, (boff+b)+1)
+		}
+		i += 1
+	}
+	dbIxSum(ix, boff, nb)
+	i = 0
+	for i < nb {
+		port.CellsSet(ix, bcur+i, port.CellsAt(ix, boff+i))
+		i += 1
+	}
+	i = 0
+	for i < n {
+		var b2 int32 = round.RdFpAt(placed, i, round.RdFpBox())
+		if b2 >= 0 {
+			port.CellsSet(ix, bmem+port.CellsAt(ix, bcur+b2), i)
+			dbIxBump(ix, bcur+b2)
+		}
+		i += 1
+	}
+	// The per-page offsets, then the marks and cursors, counted;
+	// then the step list, filled.
+	var poff int32 = port.CellsLen(ix)
+	port.CellsSet(ix, 3, poff)
+	dbIxPushZeros(ix, np+1)
+	var marks int32 = port.CellsLen(ix)
+	dbIxPushZeros(ix, np)
+	dbIxPairs(ix, order, placed, texts, marks, 0, 0, 0)
+	dbIxSum(ix, poff, np)
+	var cursors int32 = port.CellsLen(ix)
+	i = 0
+	for i < np {
+		port.CellsPush(ix, port.CellsAt(ix, poff+i))
+		port.CellsSet(ix, marks+i, 0)
+		i += 1
+	}
+	var out int32 = port.CellsLen(ix)
+	port.CellsSet(ix, 4, out)
+	dbIxPushZeros(ix, port.CellsAt(ix, poff+np))
+	dbIxPairs(ix, order, placed, texts, marks, 1, cursors, out)
+	return 0
+}
+
+func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells) int32 {
 	// One page's display list, in PAINT ORDER. Answers how many
 	// commands it wrote.
 	//
@@ -1379,15 +1563,19 @@ func DbPage(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *p
 	// value is `border-box` and a border is the frame between that box
 	// and the padding box. A narrower painting area is P5.8's leaf.
 	port.CellsDrop(tape, 0)
-	var steps int32 = paint.PaSteps(order)
-	var i int32 = 0
+	//
+	// THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps
+	// a page skips are not visited at all.
+	var shi int32 = DbIxHi(ix, page)
+	var si int32 = DbIxLo(ix, page)
 	var wrote int32 = 0
-	for i < steps {
+	for si < shi {
+		var i int32 = DbIxStep(ix, si)
 		var box int32 = paint.PaBoxAt(order, i)
 		var phase int32 = paint.PaPhaseAt(order, i)
-		if dbAnswers(phase) == 1 {
-			var target int32 = dbTarget(texts, box, phase)
-			var p int32 = dbPlacementOf(placed, page, target, 0)
+		if DbAnswers(phase) == 1 {
+			var target int32 = DbTarget(texts, box, phase)
+			var p int32 = DbIxNext(ix, placed, page, target, -1)
 			for p >= 0 {
 				var f int32 = round.RdFpAt(placed, p, round.RdFpFrag())
 				var isize int32 = fragment.FrAt(frags, f, fragment.FfInlineSize())
@@ -1452,13 +1640,21 @@ func DbPage(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *p
 				} else if phase == paint.PaGroupEnd() {
 					p = -1
 				} else {
-					p = dbPlacementOf(placed, page, target, p+1)
+					p = DbIxNext(ix, placed, page, target, p)
 				}
 			}
 		}
-		i += 1
+		si += 1
 	}
 	return wrote
+}
+
+func DbPage(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	// `db-page-ix` with the index built for this one call. A host that
+	// paints every page builds the index ONCE and calls `db-page-ix`.
+	var ix *port.Cells = port.NewCells()
+	DbIndex(order, placed, texts, ix)
+	return DbPageIx(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix)
 }
 
 func Probe(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {

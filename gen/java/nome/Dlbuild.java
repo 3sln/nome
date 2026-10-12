@@ -320,26 +320,6 @@ public final class Dlbuild {
         }
         return 0;
     }
-    public static int dbPlacementOf(nome.Port.Cells placed, int page, int box, int from) {
-        // The first placement of `box` on `page` at or past `from`, or -1.
-        // 
-        // A BOX MAY HAVE SEVERAL ON ONE PAGE (D1013): a paragraph that
-        // broke at the foot of one column carries on in the next, so the
-        // walk asks again past each one it painted -- in placement order,
-        // which is the columns' order, and which `rd-line-windows` leans on
-        // to give each its own lines.
-        int n = Round.rdFpCount(placed);
-        int i = from;
-        while (i < n) {
-            if (Round.rdFpAt(placed, i, Round.rdFpPage()) == page) {
-                if (Round.rdFpAt(placed, i, Round.rdFpBox()) == box) {
-                    return i;
-                }
-            }
-            i += 1;
-        }
-        return -1;
-    }
     public static int dbAnswers(int phase) {
         // Is this a phase this producer writes commands for? THE LIST IS
         // SHORT AND THE REST IS THE ROADMAP'S: `pa-bg-image` needs the
@@ -1264,7 +1244,201 @@ public final class Dlbuild {
         }
         return count;
     }
-    public static int dbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int dbIxPushZeros(nome.Port.Cells ix, int n) {
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(ix, 0);
+            i += 1;
+        }
+        return 0;
+    }
+    public static int dbIxBump(nome.Port.Cells ix, int at) {
+        nome.Port.cellsSet(ix, at, nome.Port.cellsAt(ix, at) + 1);
+        return 0;
+    }
+    public static int dbIxSum(nome.Port.Cells ix, int base, int n) {
+        // Counts in cells base+1..base+n become offsets: cell k is how
+        // many members have a key below k.
+        int k = 1;
+        while (k <= n) {
+            nome.Port.cellsSet(ix, base + k, nome.Port.cellsAt(ix, base + k) + nome.Port.cellsAt(ix, base + (k - 1)));
+            k += 1;
+        }
+        return 0;
+    }
+    public static int dbIxPlacements(nome.Port.Cells ix, int box) {
+        // Where `box`'s placement list starts, or -1 for a box outside.
+        if (box < 0) {
+            return -1;
+        }
+        if (box >= nome.Port.cellsAt(ix, 0)) {
+            return -1;
+        }
+        return nome.Port.cellsAt(ix, 2) + box;
+    }
+    public static int dbIxNext(nome.Port.Cells ix, nome.Port.Cells placed, int page, int box, int after) {
+        // The first placement of `box` on `page` past `after`, or -1.
+        // 
+        // A BOX MAY HAVE SEVERAL ON ONE PAGE (D1013): a paragraph that
+        // broke at the foot of one column carries on in the next, so the
+        // walk asks again past each one it painted -- in placement order,
+        // which is the columns' order, and which `rd-line-windows` leans on
+        // to give each its own lines.
+        int at = dbIxPlacements(ix, box);
+        if (at < 0) {
+            return -1;
+        }
+        int nb = nome.Port.cellsAt(ix, 0);
+        int mem = (nome.Port.cellsAt(ix, 2) + nb) + 1;
+        int hi = nome.Port.cellsAt(ix, at + 1);
+        int m = nome.Port.cellsAt(ix, at);
+        while (m < hi) {
+            int p = nome.Port.cellsAt(ix, mem + m);
+            if (p > after) {
+                if (Round.rdFpAt(placed, p, Round.rdFpPage()) == page) {
+                    return p;
+                }
+            }
+            m += 1;
+        }
+        return -1;
+    }
+    public static int dbIxPages(nome.Port.Cells ix) {
+        return nome.Port.cellsAt(ix, 1);
+    }
+    public static int dbIxLo(nome.Port.Cells ix, int page) {
+        // The page's steps are members lo..hi of the step list.
+        if (page < 0) {
+            return 0;
+        }
+        if (page >= nome.Port.cellsAt(ix, 1)) {
+            return 0;
+        }
+        return nome.Port.cellsAt(ix, nome.Port.cellsAt(ix, 3) + page);
+    }
+    public static int dbIxHi(nome.Port.Cells ix, int page) {
+        if (page < 0) {
+            return 0;
+        }
+        if (page >= nome.Port.cellsAt(ix, 1)) {
+            return 0;
+        }
+        return nome.Port.cellsAt(ix, (nome.Port.cellsAt(ix, 3) + page) + 1);
+    }
+    public static int dbIxStep(nome.Port.Cells ix, int j) {
+        return nome.Port.cellsAt(ix, nome.Port.cellsAt(ix, 4) + j);
+    }
+    public static int dbIxPairs(nome.Port.Cells ix, nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells texts, int marks, int fill, int cursors, int out) {
+        // Every (page, step) pair once: count them per page when `fill`
+        // is 0, write them at the page's cursor when it is 1. `marks` holds,
+        // per page, one past the last step counted there.
+        int steps = Paint.paSteps(order);
+        int nb = nome.Port.cellsAt(ix, 0);
+        int mem = (nome.Port.cellsAt(ix, 2) + nb) + 1;
+        int pbase = nome.Port.cellsAt(ix, 3);
+        int i = 0;
+        while (i < steps) {
+            int phase = Paint.paPhaseAt(order, i);
+            if (dbAnswers(phase) == 1) {
+                int at = dbIxPlacements(ix, dbTarget(texts, Paint.paBoxAt(order, i), phase));
+                if (at >= 0) {
+                    int hi = nome.Port.cellsAt(ix, at + 1);
+                    int m = nome.Port.cellsAt(ix, at);
+                    while (m < hi) {
+                        int pg = Round.rdFpAt(placed, nome.Port.cellsAt(ix, mem + m), Round.rdFpPage());
+                        if (pg >= 0) {
+                            if (nome.Port.cellsAt(ix, marks + pg) != (i + 1)) {
+                                nome.Port.cellsSet(ix, marks + pg, i + 1);
+                                if (fill == 0) {
+                                    dbIxBump(ix, (pbase + pg) + 1);
+                                }
+                                if (fill == 1) {
+                                    nome.Port.cellsSet(ix, out + nome.Port.cellsAt(ix, cursors + pg), i);
+                                    dbIxBump(ix, cursors + pg);
+                                }
+                            }
+                        }
+                        m += 1;
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int dbIndex(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells ix) {
+        // Build both lists. Linear in steps + placements + boxes + pages,
+        // plus each step's target's placements.
+        nome.Port.cellsDrop(ix, 0);
+        int n = Round.rdFpCount(placed);
+        int nb = 0;
+        int np = 0;
+        int i = 0;
+        while (i < n) {
+            if (Round.rdFpAt(placed, i, Round.rdFpBox()) >= nb) {
+                nb = Round.rdFpAt(placed, i, Round.rdFpBox()) + 1;
+            }
+            if (Round.rdFpAt(placed, i, Round.rdFpPage()) >= np) {
+                np = Round.rdFpAt(placed, i, Round.rdFpPage()) + 1;
+            }
+            i += 1;
+        }
+        nome.Port.cellsPush(ix, nb);
+        nome.Port.cellsPush(ix, np);
+        nome.Port.cellsPush(ix, 5);
+        nome.Port.cellsPush(ix, 0);
+        nome.Port.cellsPush(ix, 0);
+        // The per-box offsets, the placements, the cursors.
+        dbIxPushZeros(ix, (nb + 1) + (n + nb));
+        int boff = 5;
+        int bmem = boff + (nb + 1);
+        int bcur = bmem + n;
+        i = 0;
+        while (i < n) {
+            int b = Round.rdFpAt(placed, i, Round.rdFpBox());
+            if (b >= 0) {
+                dbIxBump(ix, (boff + b) + 1);
+            }
+            i += 1;
+        }
+        dbIxSum(ix, boff, nb);
+        i = 0;
+        while (i < nb) {
+            nome.Port.cellsSet(ix, bcur + i, nome.Port.cellsAt(ix, boff + i));
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            int b2 = Round.rdFpAt(placed, i, Round.rdFpBox());
+            if (b2 >= 0) {
+                nome.Port.cellsSet(ix, bmem + nome.Port.cellsAt(ix, bcur + b2), i);
+                dbIxBump(ix, bcur + b2);
+            }
+            i += 1;
+        }
+        // The per-page offsets, then the marks and cursors, counted;
+        // then the step list, filled.
+        int poff = nome.Port.cellsLen(ix);
+        nome.Port.cellsSet(ix, 3, poff);
+        dbIxPushZeros(ix, np + 1);
+        int marks = nome.Port.cellsLen(ix);
+        dbIxPushZeros(ix, np);
+        dbIxPairs(ix, order, placed, texts, marks, 0, 0, 0);
+        dbIxSum(ix, poff, np);
+        int cursors = nome.Port.cellsLen(ix);
+        i = 0;
+        while (i < np) {
+            nome.Port.cellsPush(ix, nome.Port.cellsAt(ix, poff + i));
+            nome.Port.cellsSet(ix, marks + i, 0);
+            i += 1;
+        }
+        int out = nome.Port.cellsLen(ix);
+        nome.Port.cellsSet(ix, 4, out);
+        dbIxPushZeros(ix, nome.Port.cellsAt(ix, poff + np));
+        dbIxPairs(ix, order, placed, texts, marks, 1, cursors, out);
+        return 0;
+    }
+    public static int dbPageIx(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
         // 
@@ -1287,15 +1461,19 @@ public final class Dlbuild {
         // value is `border-box` and a border is the frame between that box
         // and the padding box. A narrower painting area is P5.8's leaf.
         nome.Port.cellsDrop(tape, 0);
-        int steps = Paint.paSteps(order);
-        int i = 0;
+        // 
+        // THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps
+        // a page skips are not visited at all.
+        int shi = dbIxHi(ix, page);
+        int si = dbIxLo(ix, page);
         int wrote = 0;
-        while (i < steps) {
+        while (si < shi) {
+            int i = dbIxStep(ix, si);
             int box = Paint.paBoxAt(order, i);
             int phase = Paint.paPhaseAt(order, i);
             if (dbAnswers(phase) == 1) {
                 int target = dbTarget(texts, box, phase);
-                int p = dbPlacementOf(placed, page, target, 0);
+                int p = dbIxNext(ix, placed, page, target, -1);
                 while (p >= 0) {
                     int f = Round.rdFpAt(placed, p, Round.rdFpFrag());
                     int isize = Fragment.frAt(frags, f, Fragment.ffInlineSize());
@@ -1360,13 +1538,20 @@ public final class Dlbuild {
                     } else if (phase == Paint.paGroupEnd()) {
                         p = -1;
                     } else {
-                        p = dbPlacementOf(placed, page, target, p + 1);
+                        p = dbIxNext(ix, placed, page, target, p);
                     }
                 }
             }
-            i += 1;
+            si += 1;
         }
         return wrote;
+    }
+    public static int dbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // `db-page-ix` with the index built for this one call. A host that
+        // paints every page builds the index ONCE and calls `db-page-ix`.
+        nome.Port.Cells ix = nome.Port.newCells();
+        dbIndex(order, placed, texts, ix);
+        return dbPageIx(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix);
     }
     public static int probe(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         int acc = 7351;

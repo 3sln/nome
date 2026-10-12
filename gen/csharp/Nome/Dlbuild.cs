@@ -320,27 +320,7 @@ public static class Dlbuild {
         }
         return 0;
     }
-    internal static int DbPlacementOf(nome.Port.Cells placed, int page, int box, int from) {
-        // The first placement of `box` on `page` at or past `from`, or -1.
-        // 
-        // A BOX MAY HAVE SEVERAL ON ONE PAGE (D1013): a paragraph that
-        // broke at the foot of one column carries on in the next, so the
-        // walk asks again past each one it painted -- in placement order,
-        // which is the columns' order, and which `rd-line-windows` leans on
-        // to give each its own lines.
-        int n = Round.RdFpCount(placed);
-        int i = from;
-        while (i < n) {
-            if (Round.RdFpAt(placed, i, Round.RdFpPage()) == page) {
-                if (Round.RdFpAt(placed, i, Round.RdFpBox()) == box) {
-                    return i;
-                }
-            }
-            i += 1;
-        }
-        return -1;
-    }
-    internal static int DbAnswers(int phase) {
+    public static int DbAnswers(int phase) {
         // Is this a phase this producer writes commands for? THE LIST IS
         // SHORT AND THE REST IS THE ROADMAP'S: `pa-bg-image` needs the
         // lattice `nome.background` answers and a resource id, and
@@ -370,7 +350,7 @@ public static class Dlbuild {
         }
         return 0;
     }
-    internal static int DbTarget(nome.Port.Cells texts, int box, int phase) {
+    public static int DbTarget(nome.Port.Cells texts, int box, int phase) {
         // Whose placement a step is drawn at.
         // 
         // FOR EVERY PHASE BUT THE CONTENT IT IS THE STEP'S OWN BOX. A
@@ -1264,7 +1244,201 @@ public static class Dlbuild {
         }
         return count;
     }
-    public static int DbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    internal static int DbIxPushZeros(nome.Port.Cells ix, int n) {
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(ix, 0);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int DbIxBump(nome.Port.Cells ix, int at) {
+        nome.Port.CellsSet(ix, at, nome.Port.CellsAt(ix, at) + 1);
+        return 0;
+    }
+    internal static int DbIxSum(nome.Port.Cells ix, int @base, int n) {
+        // Counts in cells base+1..base+n become offsets: cell k is how
+        // many members have a key below k.
+        int k = 1;
+        while (k <= n) {
+            nome.Port.CellsSet(ix, @base + k, nome.Port.CellsAt(ix, @base + k) + nome.Port.CellsAt(ix, @base + (k - 1)));
+            k += 1;
+        }
+        return 0;
+    }
+    public static int DbIxPlacements(nome.Port.Cells ix, int box) {
+        // Where `box`'s placement list starts, or -1 for a box outside.
+        if (box < 0) {
+            return -1;
+        }
+        if (box >= nome.Port.CellsAt(ix, 0)) {
+            return -1;
+        }
+        return nome.Port.CellsAt(ix, 2) + box;
+    }
+    public static int DbIxNext(nome.Port.Cells ix, nome.Port.Cells placed, int page, int box, int after) {
+        // The first placement of `box` on `page` past `after`, or -1.
+        // 
+        // A BOX MAY HAVE SEVERAL ON ONE PAGE (D1013): a paragraph that
+        // broke at the foot of one column carries on in the next, so the
+        // walk asks again past each one it painted -- in placement order,
+        // which is the columns' order, and which `rd-line-windows` leans on
+        // to give each its own lines.
+        int at = DbIxPlacements(ix, box);
+        if (at < 0) {
+            return -1;
+        }
+        int nb = nome.Port.CellsAt(ix, 0);
+        int mem = (nome.Port.CellsAt(ix, 2) + nb) + 1;
+        int hi = nome.Port.CellsAt(ix, at + 1);
+        int m = nome.Port.CellsAt(ix, at);
+        while (m < hi) {
+            int p = nome.Port.CellsAt(ix, mem + m);
+            if (p > after) {
+                if (Round.RdFpAt(placed, p, Round.RdFpPage()) == page) {
+                    return p;
+                }
+            }
+            m += 1;
+        }
+        return -1;
+    }
+    public static int DbIxPages(nome.Port.Cells ix) {
+        return nome.Port.CellsAt(ix, 1);
+    }
+    public static int DbIxLo(nome.Port.Cells ix, int page) {
+        // The page's steps are members lo..hi of the step list.
+        if (page < 0) {
+            return 0;
+        }
+        if (page >= nome.Port.CellsAt(ix, 1)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(ix, nome.Port.CellsAt(ix, 3) + page);
+    }
+    public static int DbIxHi(nome.Port.Cells ix, int page) {
+        if (page < 0) {
+            return 0;
+        }
+        if (page >= nome.Port.CellsAt(ix, 1)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(ix, (nome.Port.CellsAt(ix, 3) + page) + 1);
+    }
+    public static int DbIxStep(nome.Port.Cells ix, int j) {
+        return nome.Port.CellsAt(ix, nome.Port.CellsAt(ix, 4) + j);
+    }
+    internal static int DbIxPairs(nome.Port.Cells ix, nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells texts, int marks, int fill, int cursors, int @out) {
+        // Every (page, step) pair once: count them per page when `fill`
+        // is 0, write them at the page's cursor when it is 1. `marks` holds,
+        // per page, one past the last step counted there.
+        int steps = Paint.PaSteps(order);
+        int nb = nome.Port.CellsAt(ix, 0);
+        int mem = (nome.Port.CellsAt(ix, 2) + nb) + 1;
+        int pbase = nome.Port.CellsAt(ix, 3);
+        int i = 0;
+        while (i < steps) {
+            int phase = Paint.PaPhaseAt(order, i);
+            if (DbAnswers(phase) == 1) {
+                int at = DbIxPlacements(ix, DbTarget(texts, Paint.PaBoxAt(order, i), phase));
+                if (at >= 0) {
+                    int hi = nome.Port.CellsAt(ix, at + 1);
+                    int m = nome.Port.CellsAt(ix, at);
+                    while (m < hi) {
+                        int pg = Round.RdFpAt(placed, nome.Port.CellsAt(ix, mem + m), Round.RdFpPage());
+                        if (pg >= 0) {
+                            if (nome.Port.CellsAt(ix, marks + pg) != (i + 1)) {
+                                nome.Port.CellsSet(ix, marks + pg, i + 1);
+                                if (fill == 0) {
+                                    DbIxBump(ix, (pbase + pg) + 1);
+                                }
+                                if (fill == 1) {
+                                    nome.Port.CellsSet(ix, @out + nome.Port.CellsAt(ix, cursors + pg), i);
+                                    DbIxBump(ix, cursors + pg);
+                                }
+                            }
+                        }
+                        m += 1;
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int DbIndex(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells ix) {
+        // Build both lists. Linear in steps + placements + boxes + pages,
+        // plus each step's target's placements.
+        nome.Port.CellsDrop(ix, 0);
+        int n = Round.RdFpCount(placed);
+        int nb = 0;
+        int np = 0;
+        int i = 0;
+        while (i < n) {
+            if (Round.RdFpAt(placed, i, Round.RdFpBox()) >= nb) {
+                nb = Round.RdFpAt(placed, i, Round.RdFpBox()) + 1;
+            }
+            if (Round.RdFpAt(placed, i, Round.RdFpPage()) >= np) {
+                np = Round.RdFpAt(placed, i, Round.RdFpPage()) + 1;
+            }
+            i += 1;
+        }
+        nome.Port.CellsPush(ix, nb);
+        nome.Port.CellsPush(ix, np);
+        nome.Port.CellsPush(ix, 5);
+        nome.Port.CellsPush(ix, 0);
+        nome.Port.CellsPush(ix, 0);
+        // The per-box offsets, the placements, the cursors.
+        DbIxPushZeros(ix, (nb + 1) + (n + nb));
+        int boff = 5;
+        int bmem = boff + (nb + 1);
+        int bcur = bmem + n;
+        i = 0;
+        while (i < n) {
+            int b = Round.RdFpAt(placed, i, Round.RdFpBox());
+            if (b >= 0) {
+                DbIxBump(ix, (boff + b) + 1);
+            }
+            i += 1;
+        }
+        DbIxSum(ix, boff, nb);
+        i = 0;
+        while (i < nb) {
+            nome.Port.CellsSet(ix, bcur + i, nome.Port.CellsAt(ix, boff + i));
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            int b2 = Round.RdFpAt(placed, i, Round.RdFpBox());
+            if (b2 >= 0) {
+                nome.Port.CellsSet(ix, bmem + nome.Port.CellsAt(ix, bcur + b2), i);
+                DbIxBump(ix, bcur + b2);
+            }
+            i += 1;
+        }
+        // The per-page offsets, then the marks and cursors, counted;
+        // then the step list, filled.
+        int poff = nome.Port.CellsLen(ix);
+        nome.Port.CellsSet(ix, 3, poff);
+        DbIxPushZeros(ix, np + 1);
+        int marks = nome.Port.CellsLen(ix);
+        DbIxPushZeros(ix, np);
+        DbIxPairs(ix, order, placed, texts, marks, 0, 0, 0);
+        DbIxSum(ix, poff, np);
+        int cursors = nome.Port.CellsLen(ix);
+        i = 0;
+        while (i < np) {
+            nome.Port.CellsPush(ix, nome.Port.CellsAt(ix, poff + i));
+            nome.Port.CellsSet(ix, marks + i, 0);
+            i += 1;
+        }
+        int @out = nome.Port.CellsLen(ix);
+        nome.Port.CellsSet(ix, 4, @out);
+        DbIxPushZeros(ix, nome.Port.CellsAt(ix, poff + np));
+        DbIxPairs(ix, order, placed, texts, marks, 1, cursors, @out);
+        return 0;
+    }
+    public static int DbPageIx(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
         // 
@@ -1287,15 +1461,19 @@ public static class Dlbuild {
         // value is `border-box` and a border is the frame between that box
         // and the padding box. A narrower painting area is P5.8's leaf.
         nome.Port.CellsDrop(tape, 0);
-        int steps = Paint.PaSteps(order);
-        int i = 0;
+        // 
+        // THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps
+        // a page skips are not visited at all.
+        int shi = DbIxHi(ix, page);
+        int si = DbIxLo(ix, page);
         int wrote = 0;
-        while (i < steps) {
+        while (si < shi) {
+            int i = DbIxStep(ix, si);
             int box = Paint.PaBoxAt(order, i);
             int phase = Paint.PaPhaseAt(order, i);
             if (DbAnswers(phase) == 1) {
                 int target = DbTarget(texts, box, phase);
-                int p = DbPlacementOf(placed, page, target, 0);
+                int p = DbIxNext(ix, placed, page, target, -1);
                 while (p >= 0) {
                     int f = Round.RdFpAt(placed, p, Round.RdFpFrag());
                     int isize = Fragment.FrAt(frags, f, Fragment.FfInlineSize());
@@ -1360,13 +1538,20 @@ public static class Dlbuild {
                     } else if (phase == Paint.PaGroupEnd()) {
                         p = -1;
                     } else {
-                        p = DbPlacementOf(placed, page, target, p + 1);
+                        p = DbIxNext(ix, placed, page, target, p);
                     }
                 }
             }
-            i += 1;
+            si += 1;
         }
         return wrote;
+    }
+    public static int DbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // `db-page-ix` with the index built for this one call. A host that
+        // paints every page builds the index ONCE and calls `db-page-ix`.
+        nome.Port.Cells ix = nome.Port.NewCells();
+        DbIndex(order, placed, texts, ix);
+        return DbPageIx(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix);
     }
     public static int Probe(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         int acc = 7351;

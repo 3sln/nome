@@ -331,27 +331,7 @@ pub(crate) fn db_ring(mut path: &mut crate::port::Cells, quad: &mut crate::port:
     }
     return 0;
 }
-pub(crate) fn db_placement_of(placed: &mut crate::port::Cells, page: i32, r#box: i32, from: i32) -> i32 {
-    // The first placement of `box` on `page` at or past `from`, or -1.
-    // 
-    // A BOX MAY HAVE SEVERAL ON ONE PAGE (D1013): a paragraph that
-    // broke at the foot of one column carries on in the next, so the
-    // walk asks again past each one it painted -- in placement order,
-    // which is the columns' order, and which `rd-line-windows` leans on
-    // to give each its own lines.
-    let n: i32 = rd_fp_count(placed);
-    let mut i: i32 = from;
-    while i < n {
-        if rd_fp_at(placed, i, rd_fp_page()) == page {
-            if rd_fp_at(placed, i, rd_fp_box()) == r#box {
-                return i;
-            }
-        }
-        i += 1;
-    }
-    return -1;
-}
-pub(crate) fn db_answers(phase: i32) -> i32 {
+pub fn db_answers(phase: i32) -> i32 {
     // Is this a phase this producer writes commands for? THE LIST IS
     // SHORT AND THE REST IS THE ROADMAP'S: `pa-bg-image` needs the
     // lattice `nome.background` answers and a resource id, and
@@ -381,7 +361,7 @@ pub(crate) fn db_answers(phase: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn db_target(texts: &mut crate::port::Cells, r#box: i32, phase: i32) -> i32 {
+pub fn db_target(texts: &mut crate::port::Cells, r#box: i32, phase: i32) -> i32 {
     // Whose placement a step is drawn at.
     // 
     // FOR EVERY PHASE BUT THE CONTENT IT IS THE STEP'S OWN BOX. A
@@ -1275,7 +1255,201 @@ pub(crate) fn db_rules(borders: &mut crate::port::Cells, windows: &mut crate::po
     }
     return count;
 }
-pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_ix_push_zeros(mut ix: &mut crate::port::Cells, n: i32) -> i32 {
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(ix, 0);
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn db_ix_bump(mut ix: &mut crate::port::Cells, at: i32) -> i32 {
+    crate::port::cells_set(ix, at, crate::port::cells_at(ix, at) + 1);
+    return 0;
+}
+pub(crate) fn db_ix_sum(mut ix: &mut crate::port::Cells, base: i32, n: i32) -> i32 {
+    // Counts in cells base+1..base+n become offsets: cell k is how
+    // many members have a key below k.
+    let mut k: i32 = 1;
+    while k <= n {
+        crate::port::cells_set(ix, base + k, crate::port::cells_at(ix, base + k) + crate::port::cells_at(ix, base + (k - 1)));
+        k += 1;
+    }
+    return 0;
+}
+pub fn db_ix_placements(ix: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Where `box`'s placement list starts, or -1 for a box outside.
+    if r#box < 0 {
+        return -1;
+    }
+    if r#box >= crate::port::cells_at(ix, 0) {
+        return -1;
+    }
+    return crate::port::cells_at(ix, 2) + r#box;
+}
+pub fn db_ix_next(ix: &mut crate::port::Cells, placed: &mut crate::port::Cells, page: i32, r#box: i32, after: i32) -> i32 {
+    // The first placement of `box` on `page` past `after`, or -1.
+    // 
+    // A BOX MAY HAVE SEVERAL ON ONE PAGE (D1013): a paragraph that
+    // broke at the foot of one column carries on in the next, so the
+    // walk asks again past each one it painted -- in placement order,
+    // which is the columns' order, and which `rd-line-windows` leans on
+    // to give each its own lines.
+    let at: i32 = db_ix_placements(ix, r#box);
+    if at < 0 {
+        return -1;
+    }
+    let nb: i32 = crate::port::cells_at(ix, 0);
+    let mem: i32 = (crate::port::cells_at(ix, 2) + nb) + 1;
+    let hi: i32 = crate::port::cells_at(ix, at + 1);
+    let mut m: i32 = crate::port::cells_at(ix, at);
+    while m < hi {
+        let p: i32 = crate::port::cells_at(ix, mem + m);
+        if p > after {
+            if rd_fp_at(placed, p, rd_fp_page()) == page {
+                return p;
+            }
+        }
+        m += 1;
+    }
+    return -1;
+}
+pub fn db_ix_pages(ix: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_at(ix, 1);
+}
+pub fn db_ix_lo(ix: &mut crate::port::Cells, page: i32) -> i32 {
+    // The page's steps are members lo..hi of the step list.
+    if page < 0 {
+        return 0;
+    }
+    if page >= crate::port::cells_at(ix, 1) {
+        return 0;
+    }
+    return crate::port::cells_at(ix, crate::port::cells_at(ix, 3) + page);
+}
+pub fn db_ix_hi(ix: &mut crate::port::Cells, page: i32) -> i32 {
+    if page < 0 {
+        return 0;
+    }
+    if page >= crate::port::cells_at(ix, 1) {
+        return 0;
+    }
+    return crate::port::cells_at(ix, (crate::port::cells_at(ix, 3) + page) + 1);
+}
+pub fn db_ix_step(ix: &mut crate::port::Cells, j: i32) -> i32 {
+    return crate::port::cells_at(ix, crate::port::cells_at(ix, 4) + j);
+}
+pub(crate) fn db_ix_pairs(mut ix: &mut crate::port::Cells, order: &mut crate::port::Cells, placed: &mut crate::port::Cells, texts: &mut crate::port::Cells, marks: i32, fill: i32, cursors: i32, out: i32) -> i32 {
+    // Every (page, step) pair once: count them per page when `fill`
+    // is 0, write them at the page's cursor when it is 1. `marks` holds,
+    // per page, one past the last step counted there.
+    let steps: i32 = pa_steps(order);
+    let nb: i32 = crate::port::cells_at(ix, 0);
+    let mem: i32 = (crate::port::cells_at(ix, 2) + nb) + 1;
+    let pbase: i32 = crate::port::cells_at(ix, 3);
+    let mut i: i32 = 0;
+    while i < steps {
+        let phase: i32 = pa_phase_at(order, i);
+        if db_answers(phase) == 1 {
+            let at: i32 = db_ix_placements(ix, db_target(texts, pa_box_at(order, i), phase));
+            if at >= 0 {
+                let hi: i32 = crate::port::cells_at(ix, at + 1);
+                let mut m: i32 = crate::port::cells_at(ix, at);
+                while m < hi {
+                    let pg: i32 = rd_fp_at(placed, crate::port::cells_at(ix, mem + m), rd_fp_page());
+                    if pg >= 0 {
+                        if crate::port::cells_at(ix, marks + pg) != (i + 1) {
+                            crate::port::cells_set(ix, marks + pg, i + 1);
+                            if fill == 0 {
+                                db_ix_bump(ix, (pbase + pg) + 1);
+                            }
+                            if fill == 1 {
+                                crate::port::cells_set(ix, out + crate::port::cells_at(ix, cursors + pg), i);
+                                db_ix_bump(ix, cursors + pg);
+                            }
+                        }
+                    }
+                    m += 1;
+                }
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub fn db_index(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, texts: &mut crate::port::Cells, mut ix: &mut crate::port::Cells) -> i32 {
+    // Build both lists. Linear in steps + placements + boxes + pages,
+    // plus each step's target's placements.
+    crate::port::cells_drop(ix, 0);
+    let n: i32 = rd_fp_count(placed);
+    let mut nb: i32 = 0;
+    let mut np: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        if rd_fp_at(placed, i, rd_fp_box()) >= nb {
+            nb = rd_fp_at(placed, i, rd_fp_box()) + 1;
+        }
+        if rd_fp_at(placed, i, rd_fp_page()) >= np {
+            np = rd_fp_at(placed, i, rd_fp_page()) + 1;
+        }
+        i += 1;
+    }
+    crate::port::cells_push(ix, nb);
+    crate::port::cells_push(ix, np);
+    crate::port::cells_push(ix, 5);
+    crate::port::cells_push(ix, 0);
+    crate::port::cells_push(ix, 0);
+    // The per-box offsets, the placements, the cursors.
+    db_ix_push_zeros(ix, (nb + 1) + (n + nb));
+    let boff: i32 = 5;
+    let bmem: i32 = boff + (nb + 1);
+    let bcur: i32 = bmem + n;
+    i = 0;
+    while i < n {
+        let b: i32 = rd_fp_at(placed, i, rd_fp_box());
+        if b >= 0 {
+            db_ix_bump(ix, (boff + b) + 1);
+        }
+        i += 1;
+    }
+    db_ix_sum(ix, boff, nb);
+    i = 0;
+    while i < nb {
+        crate::port::cells_set(ix, bcur + i, crate::port::cells_at(ix, boff + i));
+        i += 1;
+    }
+    i = 0;
+    while i < n {
+        let b2: i32 = rd_fp_at(placed, i, rd_fp_box());
+        if b2 >= 0 {
+            crate::port::cells_set(ix, bmem + crate::port::cells_at(ix, bcur + b2), i);
+            db_ix_bump(ix, bcur + b2);
+        }
+        i += 1;
+    }
+    // The per-page offsets, then the marks and cursors, counted;
+    // then the step list, filled.
+    let poff: i32 = crate::port::cells_len(ix);
+    crate::port::cells_set(ix, 3, poff);
+    db_ix_push_zeros(ix, np + 1);
+    let marks: i32 = crate::port::cells_len(ix);
+    db_ix_push_zeros(ix, np);
+    db_ix_pairs(ix, order, placed, texts, marks, 0, 0, 0);
+    db_ix_sum(ix, poff, np);
+    let cursors: i32 = crate::port::cells_len(ix);
+    i = 0;
+    while i < np {
+        crate::port::cells_push(ix, crate::port::cells_at(ix, poff + i));
+        crate::port::cells_set(ix, marks + i, 0);
+        i += 1;
+    }
+    let out: i32 = crate::port::cells_len(ix);
+    crate::port::cells_set(ix, 4, out);
+    db_ix_push_zeros(ix, crate::port::cells_at(ix, poff + np));
+    db_ix_pairs(ix, order, placed, texts, marks, 1, cursors, out);
+    return 0;
+}
+pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, ix: &mut crate::port::Cells) -> i32 {
     // One page's display list, in PAINT ORDER. Answers how many
     // commands it wrote.
     // 
@@ -1298,15 +1472,19 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
     // value is `border-box` and a border is the frame between that box
     // and the padding box. A narrower painting area is P5.8's leaf.
     crate::port::cells_drop(tape, 0);
-    let steps: i32 = pa_steps(order);
-    let mut i: i32 = 0;
+    // 
+    // THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps
+    // a page skips are not visited at all.
+    let shi: i32 = db_ix_hi(ix, page);
+    let mut si: i32 = db_ix_lo(ix, page);
     let mut wrote: i32 = 0;
-    while i < steps {
+    while si < shi {
+        let i: i32 = db_ix_step(ix, si);
         let r#box: i32 = pa_box_at(order, i);
         let phase: i32 = pa_phase_at(order, i);
         if db_answers(phase) == 1 {
             let target: i32 = db_target(texts, r#box, phase);
-            let mut p: i32 = db_placement_of(placed, page, target, 0);
+            let mut p: i32 = db_ix_next(ix, placed, page, target, -1);
             while p >= 0 {
                 let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
                 let isize: i32 = fr_at(frags, f, ff_inline_size());
@@ -1371,13 +1549,20 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
                 } else if phase == pa_group_end() {
                     p = -1;
                 } else {
-                    p = db_placement_of(placed, page, target, p + 1);
+                    p = db_ix_next(ix, placed, page, target, p);
                 }
             }
         }
-        i += 1;
+        si += 1;
     }
     return wrote;
+}
+pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // `db-page-ix` with the index built for this one call. A host that
+    // paints every page builds the index ONCE and calls `db-page-ix`.
+    let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    db_index(order, placed, texts, ix);
+    return db_page_ix(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix);
 }
 pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut radii: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let mut acc: i32 = 7351;

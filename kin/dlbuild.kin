@@ -21,7 +21,7 @@
 ;; division the box model and the adjoining facts already use: the host reads the
 ;; declarations, kin does the arithmetic.
 (ns nome.dlbuild
-  (:require [nome.lang :refer [I32 I64 Cells i64 i32]]
+  (:require [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
             [nome.displaylist :refer [dl-put-fill dl-put-glyphs
@@ -446,24 +446,7 @@
 
 ;; --------------------------------------------------------------- the walk
 
-(defn ^I32 db-placement-of [^Cells placed ^I32 page ^I32 box ^I32 from]
-  (comment "The first placement of `box` on `page` at or past `from`, or -1.")
-  (comment "")
-  (comment "A BOX MAY HAVE SEVERAL ON ONE PAGE (D1013): a paragraph that")
-  (comment "broke at the foot of one column carries on in the next, so the")
-  (comment "walk asks again past each one it painted -- in placement order,")
-  (comment "which is the columns' order, and which `rd-line-windows` leans on")
-  (comment "to give each its own lines.")
-  (let [^I32 n (rd-fp-count placed)
-        ^:mut ^I32 i from]
-    (while (< i n)
-      (do (if (== (rd-fp-at placed i (rd-fp-page)) page)
-            (if (== (rd-fp-at placed i (rd-fp-box)) box)
-              (return i)))
-          (set i (+ i 1))))
-    (return -1)))
-
-(defn ^I32 db-answers [^I32 phase]
+(defn ^:pub ^I32 db-answers [^I32 phase]
   (comment "Is this a phase this producer writes commands for? THE LIST IS")
   (comment "SHORT AND THE REST IS THE ROADMAP'S: `pa-bg-image` needs the")
   (comment "lattice `nome.background` answers and a resource id, and")
@@ -487,7 +470,7 @@
     (return 1))
   (return 0))
 
-(defn ^I32 db-target [^Cells texts ^I32 box ^I32 phase]
+(defn ^:pub ^I32 db-target [^Cells texts ^I32 box ^I32 phase]
   (comment "Whose placement a step is drawn at.")
   (comment "")
   (comment "FOR EVERY PHASE BUT THE CONTENT IT IS THE STEP'S OWN BOX. A")
@@ -1351,14 +1334,216 @@
             (set i (+ i 1)))))
     (return count)))
 
-(defn ^:pub ^I32 db-page [^Cells order ^Cells placed ^Cells windows
-                          ^Cells frags
-                          ^Cells colours ^Cells borders ^Cells radii
-                          ^Cells texts
-                          ^Cells runs ^Cells images ^Cells lattice
-                          ^I32 page ^I32 mode
-                          ^:mut ^Cells path ^:mut ^Cells quad
-                          ^:mut ^Cells tape]
+;; ------------------------------------------------------- the index (D1058)
+;;
+;; `db-page` used to walk EVERY step of the whole document's order for every
+;; page, and for each step scan EVERY placement from the first for one on this
+;; page with this box -- O(steps x placements) a page, O(n^3) a book: 16s of a
+;; 12-chapter book's emission (track CP, D1056).
+;;
+;; THE INDEX IS TWO LISTS, BUILT ONCE FOR EVERY PAGE:
+;;
+;;   - per BOX, its placements in placement order (ascending), so the
+;;     placements of one box on one page are a scan of that box's few;
+;;   - per PAGE, the steps whose target has a placement there, in paint
+;;     order (ascending), each once however many placements it has there.
+;;
+;; A step whose target has no placement on a page wrote nothing on it, so
+;; skipping it is the old walk's own behaviour; the steps that remain are
+;; visited in the same order and each meets the same placements in the same
+;; order. `dlbuildtest` holds both lists to their definitions -- the next
+;; placement against a scan of all of them, a page's steps against a scan of
+;; the whole order -- on random placements, which is that argument as laws.
+;;
+;; THE ARENA, `ix`:
+;;
+;;     0  nb, one past the highest box a placement names
+;;     1  np, one past the highest page a placement names
+;;     2  where the per-box offsets start (nb+1 cells), the placements after
+;;     3  where the per-page offsets start (np+1 cells)
+;;     4  where the page's steps start
+;;     5.. the lists, and scratch cursors and marks beside them
+
+(defn ^I32 db-ix-push-zeros [^:mut ^Cells ix ^I32 n]
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push ix 0)
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 db-ix-bump [^:mut ^Cells ix ^I32 at]
+  (cells-set ix at (+ (cells-at ix at) 1))
+  (return 0))
+
+(defn ^I32 db-ix-sum [^:mut ^Cells ix ^I32 base ^I32 n]
+  (comment "Counts in cells base+1..base+n become offsets: cell k is how")
+  (comment "many members have a key below k.")
+  (let [^:mut ^I32 k 1]
+    (while (<= k n)
+      (do (cells-set ix (+ base k) (+ (cells-at ix (+ base k))
+                                     (cells-at ix (+ base (- k 1)))))
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 db-ix-placements [^Cells ix ^I32 box]
+  (comment "Where `box`'s placement list starts, or -1 for a box outside.")
+  (if (< box 0)
+    (return -1))
+  (if (>= box (cells-at ix 0))
+    (return -1))
+  (return (+ (cells-at ix 2) box)))
+
+(defn ^:pub ^I32 db-ix-next [^Cells ix ^Cells placed ^I32 page ^I32 box
+                             ^I32 after]
+  (comment "The first placement of `box` on `page` past `after`, or -1.")
+  (comment "")
+  (comment "A BOX MAY HAVE SEVERAL ON ONE PAGE (D1013): a paragraph that")
+  (comment "broke at the foot of one column carries on in the next, so the")
+  (comment "walk asks again past each one it painted -- in placement order,")
+  (comment "which is the columns' order, and which `rd-line-windows` leans on")
+  (comment "to give each its own lines.")
+  (let [^I32 at (db-ix-placements ix box)]
+    (if (< at 0)
+      (return -1))
+    (let [^I32 nb (cells-at ix 0)
+          ^I32 mem (+ (+ (cells-at ix 2) nb) 1)
+          ^I32 hi (cells-at ix (+ at 1))
+          ^:mut ^I32 m (cells-at ix at)]
+      (while (< m hi)
+        (do (let [^I32 p (cells-at ix (+ mem m))]
+              (if (> p after)
+                (if (== (rd-fp-at placed p (rd-fp-page)) page)
+                  (return p))))
+            (set m (+ m 1))))
+      (return -1))))
+
+(defn ^:pub ^I32 db-ix-pages [^Cells ix]
+  (return (cells-at ix 1)))
+
+(defn ^:pub ^I32 db-ix-lo [^Cells ix ^I32 page]
+  (comment "The page's steps are members lo..hi of the step list.")
+  (if (< page 0)
+    (return 0))
+  (if (>= page (cells-at ix 1))
+    (return 0))
+  (return (cells-at ix (+ (cells-at ix 3) page))))
+
+(defn ^:pub ^I32 db-ix-hi [^Cells ix ^I32 page]
+  (if (< page 0)
+    (return 0))
+  (if (>= page (cells-at ix 1))
+    (return 0))
+  (return (cells-at ix (+ (+ (cells-at ix 3) page) 1))))
+
+(defn ^:pub ^I32 db-ix-step [^Cells ix ^I32 j]
+  (return (cells-at ix (+ (cells-at ix 4) j))))
+
+(defn ^I32 db-ix-pairs [^:mut ^Cells ix ^Cells order ^Cells placed
+                        ^Cells texts ^I32 marks ^I32 fill ^I32 cursors
+                        ^I32 out]
+  (comment "Every (page, step) pair once: count them per page when `fill`")
+  (comment "is 0, write them at the page's cursor when it is 1. `marks` holds,")
+  (comment "per page, one past the last step counted there.")
+  (let [^I32 steps (pa-steps order)
+        ^I32 nb (cells-at ix 0)
+        ^I32 mem (+ (+ (cells-at ix 2) nb) 1)
+        ^I32 pbase (cells-at ix 3)
+        ^:mut ^I32 i 0]
+    (while (< i steps)
+      (do (let [^I32 phase (pa-phase-at order i)]
+            (if (== (db-answers phase) 1)
+              (let [^I32 at (db-ix-placements ix
+                                              (db-target texts
+                                                         (pa-box-at order i)
+                                                         phase))]
+                (if (>= at 0)
+                  (let [^I32 hi (cells-at ix (+ at 1))
+                        ^:mut ^I32 m (cells-at ix at)]
+                    (while (< m hi)
+                      (do (let [^I32 pg (rd-fp-at placed (cells-at ix (+ mem m))
+                                                  (rd-fp-page))]
+                            (if (>= pg 0)
+                              (if (!= (cells-at ix (+ marks pg)) (+ i 1))
+                                (do (cells-set ix (+ marks pg) (+ i 1))
+                                    (if (== fill 0)
+                                      (db-ix-bump ix (+ (+ pbase pg) 1)))
+                                    (if (== fill 1)
+                                      (do (cells-set ix (+ out (cells-at ix (+ cursors pg)))
+                                                     i)
+                                          (db-ix-bump ix (+ cursors pg))))))))
+                          (set m (+ m 1)))))))))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 db-index [^Cells order ^Cells placed ^Cells texts
+                           ^:mut ^Cells ix]
+  (comment "Build both lists. Linear in steps + placements + boxes + pages,")
+  (comment "plus each step's target's placements.")
+  (cells-drop ix 0)
+  (let [^I32 n (rd-fp-count placed)
+        ^:mut ^I32 nb 0
+        ^:mut ^I32 np 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (>= (rd-fp-at placed i (rd-fp-box)) nb)
+            (set nb (+ (rd-fp-at placed i (rd-fp-box)) 1)))
+          (if (>= (rd-fp-at placed i (rd-fp-page)) np)
+            (set np (+ (rd-fp-at placed i (rd-fp-page)) 1)))
+          (set i (+ i 1))))
+    (cells-push ix nb) (cells-push ix np)
+    (cells-push ix 5) (cells-push ix 0) (cells-push ix 0)
+    (comment "The per-box offsets, the placements, the cursors.")
+    (db-ix-push-zeros ix (+ (+ nb 1) (+ n nb)))
+    (let [^I32 boff 5
+          ^I32 bmem (+ boff (+ nb 1))
+          ^I32 bcur (+ bmem n)]
+      (set i 0)
+      (while (< i n)
+        (do (let [^I32 b (rd-fp-at placed i (rd-fp-box))]
+              (if (>= b 0)
+                (db-ix-bump ix (+ (+ boff b) 1))))
+            (set i (+ i 1))))
+      (db-ix-sum ix boff nb)
+      (set i 0)
+      (while (< i nb)
+        (do (cells-set ix (+ bcur i) (cells-at ix (+ boff i)))
+            (set i (+ i 1))))
+      (set i 0)
+      (while (< i n)
+        (do (let [^I32 b2 (rd-fp-at placed i (rd-fp-box))]
+              (if (>= b2 0)
+                (do (cells-set ix (+ bmem (cells-at ix (+ bcur b2))) i)
+                    (db-ix-bump ix (+ bcur b2)))))
+            (set i (+ i 1)))))
+    (comment "The per-page offsets, then the marks and cursors, counted;")
+    (comment "then the step list, filled.")
+    (let [^I32 poff (cells-len ix)]
+      (cells-set ix 3 poff)
+      (db-ix-push-zeros ix (+ np 1))
+      (let [^I32 marks (cells-len ix)]
+        (db-ix-push-zeros ix np)
+        (db-ix-pairs ix order placed texts marks 0 0 0)
+        (db-ix-sum ix poff np)
+        (let [^I32 cursors (cells-len ix)]
+          (set i 0)
+          (while (< i np)
+            (do (cells-push ix (cells-at ix (+ poff i)))
+                (cells-set ix (+ marks i) 0)
+                (set i (+ i 1))))
+          (let [^I32 out (cells-len ix)]
+            (cells-set ix 4 out)
+            (db-ix-push-zeros ix (cells-at ix (+ poff np)))
+            (db-ix-pairs ix order placed texts marks 1 cursors out))))))
+  (return 0))
+
+(defn ^:pub ^I32 db-page-ix [^Cells order ^Cells placed ^Cells windows
+                             ^Cells frags
+                             ^Cells colours ^Cells borders ^Cells radii
+                             ^Cells texts
+                             ^Cells runs ^Cells images ^Cells lattice
+                             ^I32 page ^I32 mode
+                             ^:mut ^Cells path ^:mut ^Cells quad
+                             ^:mut ^Cells tape ^Cells ix]
   (comment "One page's display list, in PAINT ORDER. Answers how many")
   (comment "commands it wrote.")
   (comment "")
@@ -1381,15 +1566,19 @@
   (comment "value is `border-box` and a border is the frame between that box")
   (comment "and the padding box. A narrower painting area is P5.8's leaf.")
   (cells-drop tape 0)
-  (let [^I32 steps (pa-steps order)
-        ^:mut ^I32 i 0
+  (comment "")
+  (comment "THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps")
+  (comment "a page skips are not visited at all.")
+  (let [^I32 shi (db-ix-hi ix page)
+        ^:mut ^I32 si (db-ix-lo ix page)
         ^:mut ^I32 wrote 0]
-    (while (< i steps)
-      (do (let [^I32 box (pa-box-at order i)
+    (while (< si shi)
+      (do (let [^I32 i (db-ix-step ix si)
+                ^I32 box (pa-box-at order i)
                 ^I32 phase (pa-phase-at order i)]
             (if (== (db-answers phase) 1)
               (let [^I32 target (db-target texts box phase)
-                    ^:mut ^I32 p (db-placement-of placed page target 0)]
+                    ^:mut ^I32 p (db-ix-next ix placed page target -1)]
                 (while (>= p 0)
                   (do (let [^I32 f (rd-fp-at placed p (rd-fp-frag))
                         ^I32 isize (fr-at frags f (ff-inline-size))
@@ -1453,10 +1642,25 @@
                         (set p -1)
                         (if (== phase (pa-group-end))
                           (set p -1)
-                          (set p (db-placement-of placed page target
-                                                  (+ p 1))))))))))
-          (set i (+ i 1))))
+                          (set p (db-ix-next ix placed page target p)))))))))
+          (set si (+ si 1))))
     (return wrote)))
+
+(defn ^:pub ^I32 db-page [^Cells order ^Cells placed ^Cells windows
+                          ^Cells frags
+                          ^Cells colours ^Cells borders ^Cells radii
+                          ^Cells texts
+                          ^Cells runs ^Cells images ^Cells lattice
+                          ^I32 page ^I32 mode
+                          ^:mut ^Cells path ^:mut ^Cells quad
+                          ^:mut ^Cells tape]
+  (comment "`db-page-ix` with the index built for this one call. A host that")
+  (comment "paints every page builds the index ONCE and calls `db-page-ix`.")
+  (let [^Cells ix (new-cells)]
+    (db-index order placed texts ix)
+    (return (db-page-ix order placed windows frags colours borders radii
+                        texts runs images lattice page mode path quad tape
+                        ix))))
 
 ;; ------------------------------------------------------------- the probe
 ;;

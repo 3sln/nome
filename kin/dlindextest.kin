@@ -1,0 +1,191 @@
+;; The display list's index (D1058, track CP), as laws.
+;;
+;; `db-page` paints one page from the whole document's order and the whole
+;; placement list. It used to scan the order once a page and the placements
+;; once a step; `db-index` builds two lists instead, and `db-page-ix` reads
+;; them. The pages come out the same exactly when the two lists are what they
+;; replace, so these hold each to its definition by a brute-force scan:
+;;
+;;   - `db-ix-next page box after` is the first placement past `after` with
+;;     that page and that box, or -1 -- for every page, every box (and one
+;;     each side of the range) and every `after`;
+;;   - a page's steps are exactly the steps whose phase `db-answers` and whose
+;;     target has a placement on that page, ascending, each once.
+;;
+;; On random placement lists -- boxes with several placements, several on one
+;; page, pages with none -- and random orders over every phase.
+(ns nome.dlindextest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.dlbuild :refer [db-index db-ix-next db-ix-lo db-ix-hi
+                                  db-ix-step db-ix-pages db-answers
+                                  db-target]]
+            [nome.paint :refer [pa-steps pa-box-at pa-phase-at]]
+            [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != quot]]))
+
+(defn ^I32 di-next [^I32 s]
+  (let [^I32 m (+ (* s 75) 74)]
+    (return (- m (* (quot m 65537) 65537)))))
+
+(defn ^I32 di-pick [^I32 s ^I32 n]
+  (return (- s (* (quot s n) n))))
+
+(defn ^I32 di-fixture [^:mut ^Cells placed ^:mut ^Cells order ^I32 seed
+                       ^I32 boxes ^I32 pages ^I32 n ^I32 steps]
+  (cells-drop placed 0)
+  (cells-drop order 0)
+  (let [^:mut ^I32 s seed
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set s (di-next s))
+          (cells-push placed (di-pick s pages))
+          (set s (di-next s))
+          (cells-push placed (di-pick s boxes))
+          (cells-push placed i) (cells-push placed 0) (cells-push placed 0)
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i steps)
+      (do (set s (di-next s))
+          (comment "a box one past the range too: a step with no placement")
+          (cells-push order (di-pick s (+ boxes 1)))
+          (set s (di-next s))
+          (comment "every phase 0..7 and the two group marks")
+          (let [^I32 ph (di-pick s 10)]
+            (if (< ph 8)
+              (cells-push order ph))
+            (if (== ph 8)
+              (cells-push order 100))
+            (if (== ph 9)
+              (cells-push order 101)))
+          (set i (+ i 1))))
+    (return s)))
+
+(defn ^I32 di-brute-next [^Cells placed ^I32 page ^I32 box ^I32 after]
+  (let [^I32 n (rd-fp-count placed)
+        ^:mut ^I32 i (+ after 1)]
+    (while (< i n)
+      (do (if (== (rd-fp-at placed i (rd-fp-page)) page)
+            (if (== (rd-fp-at placed i (rd-fp-box)) box)
+              (return i)))
+          (set i (+ i 1))))
+    (return -1)))
+
+(defn ^I32 di-next-holds [^Cells placed ^Cells ix ^I32 boxes ^I32 pages]
+  (let [^I32 n (rd-fp-count placed)
+        ^:mut ^I32 pg -1]
+    (while (<= pg pages)
+      (do (let [^:mut ^I32 b -1]
+            (while (<= b boxes)
+              (do (let [^:mut ^I32 a -1]
+                    (while (< a n)
+                      (do (if (!= (db-ix-next ix placed pg b a)
+                                  (di-brute-next placed pg b a))
+                            (return 0))
+                          (set a (+ a 1)))))
+                  (set b (+ b 1)))))
+          (set pg (+ pg 1))))
+    (return 1)))
+
+(defn ^I32 di-steps-hold [^Cells order ^Cells placed ^Cells texts ^Cells ix
+                          ^I32 pages]
+  (let [^I32 steps (pa-steps order)
+        ^:mut ^I32 pg -1]
+    (while (<= pg pages)
+      (do (let [^:mut ^I32 j (db-ix-lo ix pg)
+                ^:mut ^I32 i 0]
+            (while (< i steps)
+              (do (let [^I32 phase (pa-phase-at order i)
+                        ^:mut ^I32 want 0]
+                    (if (== (db-answers phase) 1)
+                      (if (>= (di-brute-next placed pg
+                                             (db-target texts (pa-box-at order i)
+                                                        phase)
+                                             -1)
+                              0)
+                        (set want 1)))
+                    (if (== want 1)
+                      (do (if (>= j (db-ix-hi ix pg))
+                            (return 0))
+                          (if (!= (db-ix-step ix j) i)
+                            (return 0))
+                          (set j (+ j 1)))))
+                  (set i (+ i 1))))
+            (if (!= j (db-ix-hi ix pg))
+              (return 0)))
+          (set pg (+ pg 1))))
+    (return 1)))
+
+(deftest test-the-next-placement-is-the-scan
+  (let [^Cells placed (new-cells)
+        ^Cells order (new-cells)
+        ^Cells ix (new-cells)
+        ^:mut ^I32 s 99
+        ^:mut ^I32 tr 0
+        ^:mut ^I32 holds 0]
+    (while (< tr 120)
+      (do (let [^I32 boxes (+ 1 (di-pick tr 9))
+                ^I32 pages (+ 1 (di-pick tr 5))
+                ^I32 n (di-pick tr 30)]
+            (set s (di-fixture placed order s boxes pages n 20))
+            (db-index order placed (new-cells) ix)
+            (set holds (+ holds (di-next-holds placed ix boxes pages))))
+          (set tr (+ tr 1))))
+    (assert-eq holds 120 "db-ix-next answers what a scan of every placement does")))
+
+(deftest test-a-pages-steps-are-the-scan
+  (let [^Cells placed (new-cells)
+        ^Cells order (new-cells)
+        ^Cells ix (new-cells)
+        ^Cells texts (new-cells)
+        ^:mut ^I32 s 1234
+        ^:mut ^I32 tr 0
+        ^:mut ^I32 holds 0
+        ^:mut ^I32 listed 0]
+    (while (< tr 120)
+      (do (let [^I32 boxes (+ 1 (di-pick tr 11))
+                ^I32 pages (+ 1 (di-pick tr 4))
+                ^I32 n (di-pick tr 40)]
+            (set s (di-fixture placed order s boxes pages n 60))
+            (db-index order placed texts ix)
+            (set holds (+ holds (di-steps-hold order placed texts ix pages)))
+            (let [^:mut ^I32 pg 0]
+              (while (< pg (db-ix-pages ix))
+                (do (set listed (+ listed (- (db-ix-hi ix pg) (db-ix-lo ix pg))))
+                    (set pg (+ pg 1))))))
+          (set tr (+ tr 1))))
+    (assert-eq holds 120 "every page lists exactly its answering steps, in order")
+    (assert-that (> listed 1000) "and the lists are not empty")))
+
+(deftest test-a-box-on-two-pages-and-twice-on-one
+  (comment "Placements: 0 page 1 box 2; 1 page 0 box 2; 2 page 1 box 2;")
+  (comment "3 page 1 box 0. Order: box 2 background, box 0 border, box 2")
+  (comment "outline (which no page draws).")
+  (let [^Cells placed (new-cells)
+        ^Cells order (new-cells)
+        ^Cells ix (new-cells)]
+    (cells-push placed 1) (cells-push placed 2) (cells-push placed 0)
+    (cells-push placed 0) (cells-push placed 0)
+    (cells-push placed 0) (cells-push placed 2) (cells-push placed 1)
+    (cells-push placed 0) (cells-push placed 0)
+    (cells-push placed 1) (cells-push placed 2) (cells-push placed 2)
+    (cells-push placed 0) (cells-push placed 0)
+    (cells-push placed 1) (cells-push placed 0) (cells-push placed 3)
+    (cells-push placed 0) (cells-push placed 0)
+    (cells-push order 2) (cells-push order 2)
+    (cells-push order 0) (cells-push order 4)
+    (cells-push order 2) (cells-push order 7)
+    (db-index order placed (new-cells) ix)
+    (assert-eq (db-ix-next ix placed 1 2 -1) 0 "box 2's first on page 1")
+    (assert-eq (db-ix-next ix placed 1 2 0) 2 "and its second, past the first")
+    (assert-eq (db-ix-next ix placed 1 2 2) -1 "and no third")
+    (assert-eq (db-ix-next ix placed 0 2 -1) 1 "box 2 on page 0")
+    (assert-eq (db-ix-next ix placed 0 0 -1) -1 "box 0 is not on page 0")
+    (assert-eq (- (db-ix-hi ix 1) (db-ix-lo ix 1)) 2
+               "page 1 lists the two steps, box 2's once")
+    (let [^I32 lo1 (db-ix-lo ix 1)]
+      (assert-eq (db-ix-step ix lo1) 0 "in paint order"))
+    (assert-eq (- (db-ix-hi ix 0) (db-ix-lo ix 0)) 1 "page 0 lists one")
+    (assert-eq (- (db-ix-hi ix 5) (db-ix-lo ix 5)) 0 "a page past the end none")))

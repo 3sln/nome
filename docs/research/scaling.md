@@ -39,6 +39,21 @@ group's members only. The walk stays as `pa-unit-walk`/`pa-order-walk`, the
 reference `kin/painttest.kin` holds the indexed order equal to on 300 random
 trees.
 
+### 2. The display list's two lists (D1058)
+
+`db-page` paints one page from the whole document's order and placement list.
+It walked EVERY step of the order for every page, and for each step scanned
+the placements from the first for one with this page and this box
+(`db-placement-of`): O(steps x placements) a page, so O(n^3) over a book.
+
+`db-index` builds, once, each box's placements in placement order and each
+page's steps (those whose target has a placement there, once each, in paint
+order); `db-page-ix` visits only the page's steps and walks only the target's
+placements. A step skipped this way wrote nothing on that page before, so the
+pages are the same; `kin/dlindextest.kin` holds both lists to brute-force
+scans on random placement lists. `db-page` keeps its signature and builds the
+index per call, which is linear a page.
+
 ## The curve
 
 `bb bench-doc` totals, seconds (elements: 1197 / 2380 / 4740):
@@ -47,3 +62,4 @@ trees.
 |---|---|---|---|---|---|
 | D1056 (before) | 4.5-6.4 | 21.8 | 127 | 2.5 | 53 s |
 | D1057 paint order | 3.5 | 13.9 | 79.4 | 2.5 | ~0 |
+| D1058 display-list pages | 3.2 | 11.4 | 46.6 | 2.0 | ~0 |
