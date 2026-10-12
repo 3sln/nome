@@ -336,7 +336,7 @@ public static class Paint {
         }
         return 0;
     }
-    internal static int PaLineOwner(nome.Port.Cells boxes, int i) {
+    public static int PaLineOwner(nome.Port.Cells boxes, int i) {
         // Whose line boxes an inline-level box is painted in: walk up
         // through the INLINE boxes, which are transparent to this -- an
         // inline box's children sit in the same line boxes it does --
@@ -499,7 +499,7 @@ public static class Paint {
         }
         return 1;
     }
-    public static int PaUnit(nome.Port.Cells boxes, int g, int mode, nome.Port.Cells @out) {
+    public static int PaUnitWalk(nome.Port.Cells boxes, int g, int mode, nome.Port.Cells @out) {
         // One painting unit: `mode` 0 is a real stacking context and
         // runs all ten of Appendix E's steps; `mode` 1 is a PSEUDO one
         // -- a float, a `z-index: auto` positioned box, an inline-block
@@ -555,7 +555,7 @@ public static class Paint {
                         PaEmit(@out, c, PaBorder());
                     }
                     if (PaKind(boxes, c) == PaInlineBlock()) {
-                        PaUnit(boxes, c, 1, @out);
+                        PaUnitWalk(boxes, c, 1, @out);
                     }
                 }
                 c += 1;
@@ -570,7 +570,7 @@ public static class Paint {
         if (mode == 0) {
             int neg = PaLeast(boxes, g, -1, -1);
             while (neg >= 0) {
-                PaUnit(boxes, neg, 0, @out);
+                PaUnitWalk(boxes, neg, 0, @out);
                 neg = PaLeast(boxes, g, -1, neg);
             }
         }
@@ -593,7 +593,7 @@ public static class Paint {
             if (PaIn(boxes, j, g) == 1) {
                 if (PaPositioned(boxes, j) == 0) {
                     if (PaFloating(boxes, j) == 1) {
-                        PaUnit(boxes, j, 1, @out);
+                        PaUnitWalk(boxes, j, 1, @out);
                     }
                 }
             }
@@ -603,11 +603,11 @@ public static class Paint {
         // in-flow, non-positioned, block-level descendants in tree
         // order`, and for each of those either the replaced content
         // `atomically` or the boxes of its line boxes IN TREE ORDER.
-        PaUnit(boxes, g, 2, @out);
+        PaUnitWalk(boxes, g, 2, @out);
         int k = 0;
         while (k < n) {
             if (PaFlows(boxes, g, k) == 1) {
-                PaUnit(boxes, k, 2, @out);
+                PaUnitWalk(boxes, k, 2, @out);
             }
             k += 1;
         }
@@ -630,11 +630,11 @@ public static class Paint {
                 if (PaIn(boxes, p, g) == 1) {
                     if (PaPositioned(boxes, p) == 1) {
                         if (PaZAuto(boxes, p) == 1) {
-                            PaUnit(boxes, p, 1, @out);
+                            PaUnitWalk(boxes, p, 1, @out);
                         }
                         if (PaZAuto(boxes, p) == 0) {
                             if (PaZ(boxes, p) == 0) {
-                                PaUnit(boxes, p, 0, @out);
+                                PaUnitWalk(boxes, p, 0, @out);
                             }
                         }
                     }
@@ -648,7 +648,7 @@ public static class Paint {
         if (mode == 0) {
             int pos = PaLeast(boxes, g, 1, -1);
             while (pos >= 0) {
-                PaUnit(boxes, pos, 0, @out);
+                PaUnitWalk(boxes, pos, 0, @out);
                 pos = PaLeast(boxes, g, 1, pos);
             }
         }
@@ -675,13 +675,310 @@ public static class Paint {
         }
         return 0;
     }
+    public static int PaIxGroup() {
+        return 1;
+    }
+    public static int PaIxOwner() {
+        return 2;
+    }
+    public static int PaIxContext() {
+        return 3;
+    }
+    internal static int PaCsr(nome.Port.Cells ix, int which) {
+        int n = nome.Port.CellsAt(ix, 0);
+        int key = 4 + ((which - 1) * n);
+        int @base = nome.Port.CellsLen(ix);
+        int cur = @base + (n + 1);
+        int mem = cur + n;
+        int i = 0;
+        nome.Port.CellsSet(ix, which, @base);
+        while (i < ((n * 3) + 1)) {
+            nome.Port.CellsPush(ix, 0);
+            i += 1;
+        }
+        // Count each key into the cell after it, then sum: offset k is
+        // the number of members with a key below k.
+        i = 0;
+        while (i < n) {
+            int k = nome.Port.CellsAt(ix, key + i);
+            if (k >= 0) {
+                nome.Port.CellsSet(ix, @base + (k + 1), nome.Port.CellsAt(ix, @base + (k + 1)) + 1);
+            }
+            i += 1;
+        }
+        i = 1;
+        while (i <= n) {
+            nome.Port.CellsSet(ix, @base + i, nome.Port.CellsAt(ix, @base + i) + nome.Port.CellsAt(ix, @base + (i - 1)));
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            nome.Port.CellsSet(ix, cur + i, nome.Port.CellsAt(ix, @base + i));
+            i += 1;
+        }
+        // Fill in index order, so every list comes out ascending.
+        i = 0;
+        while (i < n) {
+            int k2 = nome.Port.CellsAt(ix, key + i);
+            if (k2 >= 0) {
+                nome.Port.CellsSet(ix, mem + nome.Port.CellsAt(ix, cur + k2), i);
+                nome.Port.CellsSet(ix, cur + k2, nome.Port.CellsAt(ix, cur + k2) + 1);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int PaIndex(nome.Port.Cells boxes, nome.Port.Cells ix) {
+        nome.Port.CellsDrop(ix, 0);
+        int n = PaCount(boxes);
+        int i = 0;
+        nome.Port.CellsPush(ix, n);
+        nome.Port.CellsPush(ix, 0);
+        nome.Port.CellsPush(ix, 0);
+        nome.Port.CellsPush(ix, 0);
+        while (i < n) {
+            nome.Port.CellsPush(ix, PaGroup(boxes, i));
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(ix, PaLineOwner(boxes, i));
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(ix, PaContextOf(boxes, i));
+            i += 1;
+        }
+        PaCsr(ix, PaIxGroup());
+        PaCsr(ix, PaIxOwner());
+        PaCsr(ix, PaIxContext());
+        return 0;
+    }
+    public static int PaIxKey(nome.Port.Cells ix, int which, int i) {
+        return nome.Port.CellsAt(ix, (4 + ((which - 1) * nome.Port.CellsAt(ix, 0))) + i);
+    }
+    public static int PaIxLo(nome.Port.Cells ix, int which, int g) {
+        return nome.Port.CellsAt(ix, nome.Port.CellsAt(ix, which) + g);
+    }
+    public static int PaIxHi(nome.Port.Cells ix, int which, int g) {
+        return nome.Port.CellsAt(ix, (nome.Port.CellsAt(ix, which) + g) + 1);
+    }
+    public static int PaIxMember(nome.Port.Cells ix, int which, int j) {
+        // The `j`th member over all owners: the lists sit end to end,
+        // and `pa-ix-lo`/`pa-ix-hi` bound one owner's.
+        int n = nome.Port.CellsAt(ix, 0);
+        return nome.Port.CellsAt(ix, (nome.Port.CellsAt(ix, which) + ((n * 2) + 1)) + j);
+    }
+    internal static int PaLeastIn(nome.Port.Cells boxes, nome.Port.Cells ix, int g, int sign, int after) {
+        // `pa-least`, over the group's members instead of the tree.
+        int hi = PaIxHi(ix, PaIxGroup(), g);
+        int best = -1;
+        int m = PaIxLo(ix, PaIxGroup(), g);
+        while (m < hi) {
+            int i = PaIxMember(ix, PaIxGroup(), m);
+            if (PaMakesContext(boxes, i) == 1) {
+                if (PaPositioned(boxes, i) == 1) {
+                    int z = PaZ(boxes, i);
+                    int want = 0;
+                    int later = 0;
+                    int take = 0;
+                    if (sign < 0) {
+                        if (z < 0) {
+                            want = 1;
+                        }
+                    }
+                    if (sign > 0) {
+                        if (z >= 1) {
+                            want = 1;
+                        }
+                    }
+                    if (after < 0) {
+                        later = 1;
+                    }
+                    if (after >= 0) {
+                        if (z > PaZ(boxes, after)) {
+                            later = 1;
+                        }
+                        if (z == PaZ(boxes, after)) {
+                            if (i > after) {
+                                later = 1;
+                            }
+                        }
+                    }
+                    if (best < 0) {
+                        take = 1;
+                    }
+                    if (best >= 0) {
+                        if (z < PaZ(boxes, best)) {
+                            take = 1;
+                        }
+                        if (z == PaZ(boxes, best)) {
+                            if (i < best) {
+                                take = 1;
+                            }
+                        }
+                    }
+                    if (want == 1) {
+                        if (later == 1) {
+                            if (take == 1) {
+                                best = i;
+                            }
+                        }
+                    }
+                }
+            }
+            m += 1;
+        }
+        return best;
+    }
+    internal static int PaFlowing(nome.Port.Cells boxes, int g, int i) {
+        // `pa-flows` for a box already known to be in `g`'s group.
+        if (i == g) {
+            return 0;
+        }
+        if (PaPositioned(boxes, i) == 1) {
+            return 0;
+        }
+        if (PaFloating(boxes, i) == 1) {
+            return 0;
+        }
+        if (PaKind(boxes, i) == PaBlock()) {
+            return 1;
+        }
+        if (PaKind(boxes, i) == PaTable()) {
+            return 1;
+        }
+        if (PaKind(boxes, i) == PaReplaced()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int PaUnit(nome.Port.Cells boxes, nome.Port.Cells ix, int g, int mode, nome.Port.Cells @out) {
+        // `pa-unit-walk`, step for step, each `for every box ... if it
+        // belongs` scan replaced by the member list it was filtering
+        // for. The step comments are the walk's.
+        int glo = PaIxLo(ix, PaIxGroup(), g);
+        int ghi = PaIxHi(ix, PaIxGroup(), g);
+        if (mode == 2) {
+            if (PaKind(boxes, g) == PaReplaced()) {
+                PaEmit(@out, g, PaContent());
+                return 0;
+            }
+            int ohi = PaIxHi(ix, PaIxOwner(), g);
+            int oc = PaIxLo(ix, PaIxOwner(), g);
+            while (oc < ohi) {
+                int c = PaIxMember(ix, PaIxOwner(), oc);
+                if (PaKind(boxes, c) == PaText()) {
+                    PaEmit(@out, c, PaContent());
+                }
+                if (PaKind(boxes, c) == PaInlineReplaced()) {
+                    PaEmit(@out, c, PaContent());
+                }
+                if (PaKind(boxes, c) == PaInline()) {
+                    PaEmit(@out, c, PaBgColor());
+                    PaEmit(@out, c, PaBgImage());
+                    PaEmit(@out, c, PaBorder());
+                }
+                if (PaKind(boxes, c) == PaInlineBlock()) {
+                    PaUnit(boxes, ix, c, 1, @out);
+                }
+                oc += 1;
+            }
+            return 0;
+        }
+        PaBackgrounds(boxes, g, @out);
+        if (mode == 0) {
+            int neg = PaLeastIn(boxes, ix, g, -1, -1);
+            while (neg >= 0) {
+                PaUnit(boxes, ix, neg, 0, @out);
+                neg = PaLeastIn(boxes, ix, g, -1, neg);
+            }
+        }
+        int si = glo;
+        while (si < ghi) {
+            int i = PaIxMember(ix, PaIxGroup(), si);
+            if (PaFlowing(boxes, g, i) == 1) {
+                PaBackgrounds(boxes, i, @out);
+            }
+            si += 1;
+        }
+        int sj = glo;
+        while (sj < ghi) {
+            int j = PaIxMember(ix, PaIxGroup(), sj);
+            if (PaPositioned(boxes, j) == 0) {
+                if (PaFloating(boxes, j) == 1) {
+                    PaUnit(boxes, ix, j, 1, @out);
+                }
+            }
+            sj += 1;
+        }
+        PaUnit(boxes, ix, g, 2, @out);
+        int sk = glo;
+        while (sk < ghi) {
+            int k = PaIxMember(ix, PaIxGroup(), sk);
+            if (PaFlowing(boxes, g, k) == 1) {
+                PaUnit(boxes, ix, k, 2, @out);
+            }
+            sk += 1;
+        }
+        if (mode == 0) {
+            int sp = glo;
+            while (sp < ghi) {
+                int p = PaIxMember(ix, PaIxGroup(), sp);
+                if (PaPositioned(boxes, p) == 1) {
+                    if (PaZAuto(boxes, p) == 1) {
+                        PaUnit(boxes, ix, p, 1, @out);
+                    }
+                    if (PaZAuto(boxes, p) == 0) {
+                        if (PaZ(boxes, p) == 0) {
+                            PaUnit(boxes, ix, p, 0, @out);
+                        }
+                    }
+                }
+                sp += 1;
+            }
+        }
+        if (mode == 0) {
+            int pos = PaLeastIn(boxes, ix, g, 1, -1);
+            while (pos >= 0) {
+                PaUnit(boxes, ix, pos, 0, @out);
+                pos = PaLeastIn(boxes, ix, g, 1, pos);
+            }
+        }
+        if (mode == 0) {
+            PaEmit(@out, g, PaOutline());
+            int qhi = PaIxHi(ix, PaIxContext(), g);
+            int sq = PaIxLo(ix, PaIxContext(), g);
+            while (sq < qhi) {
+                int q = PaIxMember(ix, PaIxContext(), sq);
+                if (PaMakesContext(boxes, q) == 0) {
+                    PaEmit(@out, q, PaOutline());
+                }
+                sq += 1;
+            }
+        }
+        return 0;
+    }
+    public static int PaOrderWalk(nome.Port.Cells boxes, nome.Port.Cells @out) {
+        // The order by the walk -- the reference `painttest` holds
+        // `pa-order` equal to.
+        nome.Port.CellsDrop(@out, 0);
+        if (PaCount(boxes) > 0) {
+            PaUnitWalk(boxes, 0, 0, @out);
+        }
+        return 0;
+    }
     public static int PaOrder(nome.Port.Cells boxes, nome.Port.Cells @out) {
         // The whole painting order, from the root down. The root always
         // makes a stacking context, so there is exactly one place to
         // start.
+        // THE INDEX IS BUILT ONCE HERE (D1057) and every unit reads it.
         nome.Port.CellsDrop(@out, 0);
         if (PaCount(boxes) > 0) {
-            PaUnit(boxes, 0, 0, @out);
+            nome.Port.Cells ix = nome.Port.NewCells();
+            PaIndex(boxes, ix);
+            PaUnit(boxes, ix, 0, 0, @out);
         }
         return 0;
     }

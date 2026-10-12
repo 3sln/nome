@@ -1,0 +1,194 @@
+;; The painting order's index (D1057, track CP), as laws.
+;;
+;; `bb paint` holds `pa-order` to CSS 2.1 Appendix E on seventeen trees built to
+;; tell its steps apart. These hold the INDEXED order to the WALK it replaced --
+;; `pa-order-walk`, Appendix E read aloud, every unit scanning the whole tree --
+;; on a few hundred random trees in tree order, with every kind, both float
+;; flags, positioned boxes with and without `z-index`, and negative, zero and
+;; positive z. The index is only a faster way to ask the same three questions,
+;; so the two orders must agree cell for cell.
+;;
+;; AND THE INDEX ITSELF: every box's three keys are `pa-group`'s,
+;; `pa-line-owner`'s and `pa-context-of`'s answers, and every owner's member
+;; list is exactly the boxes with that key, ASCENDING -- the property the
+;; indexed order's tree-order claim rests on.
+(ns nome.painttest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.paint :refer [pa-order pa-order-walk pa-index pa-count
+                                pa-group pa-context-of pa-line-owner
+                                pa-ix-group pa-ix-owner pa-ix-context
+                                pa-ix-key pa-ix-lo pa-ix-hi pa-ix-member]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != quot]]))
+
+(defn ^I32 pt-next [^I32 s]
+  (comment "The ZX81's generator, mod the prime 65537: no product leaves")
+  (comment "32 bits, so every target computes it alike.")
+  (let [^I32 m (+ (* s 75) 74)]
+    (return (- m (* (quot m 65537) 65537)))))
+
+(defn ^I32 pt-pick [^I32 s ^I32 n]
+  (return (- s (* (quot s n) n))))
+
+(defn ^I32 pt-tree [^:mut ^Cells boxes ^:mut ^Cells path ^I32 seed ^I32 n]
+  (comment "A random tree IN TREE ORDER: each new box's parent is a box")
+  (comment "on the current root path, so the indices are a preorder.")
+  (cells-drop boxes 0)
+  (cells-drop path 0)
+  (let [^:mut ^I32 s seed
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^:mut ^I32 parent -1]
+            (if (> i 0)
+              (do (set s (pt-next s))
+                  (let [^I32 keep (+ (pt-pick s (cells-len path)) 1)]
+                    (cells-drop path keep)
+                    (set parent (cells-at path (- keep 1))))))
+            (set s (pt-next s))
+            (let [^:mut ^I32 kind (pt-pick s 7)
+                  ^:mut ^I32 posed 0
+                  ^:mut ^I32 zauto 1
+                  ^:mut ^I32 z 0
+                  ^:mut ^I32 floats 0]
+              (if (== i 0)
+                (set kind 0))
+              (set s (pt-next s))
+              (if (== (pt-pick s 4) 0)
+                (if (> i 0)
+                  (set posed 1)))
+              (set s (pt-next s))
+              (if (== posed 1)
+                (if (< (pt-pick s 3) 2)
+                  (do (set zauto 0)
+                      (set s (pt-next s))
+                      (set z (- (pt-pick s 5) 2)))))
+              (set s (pt-next s))
+              (if (== (pt-pick s 5) 0)
+                (if (> i 0)
+                  (set floats 1)))
+              (cells-push boxes parent) (cells-push boxes kind)
+              (cells-push boxes posed) (cells-push boxes zauto)
+              (cells-push boxes z) (cells-push boxes floats))
+            (cells-push path i))
+          (set i (+ i 1))))
+    (return s)))
+
+(defn ^I32 pt-same [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b))
+    (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i))
+            (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 pt-key [^Cells boxes ^I32 which ^I32 i]
+  (if (== which (pa-ix-group))
+    (return (pa-group boxes i)))
+  (if (== which (pa-ix-owner))
+    (return (pa-line-owner boxes i)))
+  (return (pa-context-of boxes i)))
+
+(defn ^I32 pt-index-holds [^Cells boxes ^Cells ix]
+  (let [^I32 n (pa-count boxes)
+        ^:mut ^I32 w 1]
+    (while (<= w 3)
+      (do (let [^:mut ^I32 keyed 0
+                ^:mut ^I32 i 0]
+            (while (< i n)
+              (do (if (!= (pa-ix-key ix w i) (pt-key boxes w i))
+                    (return 0))
+                  (if (>= (pt-key boxes w i) 0)
+                    (set keyed (+ keyed 1)))
+                  (set i (+ i 1))))
+            (if (!= (pa-ix-hi ix w (- n 1)) keyed)
+              (return 0))
+            (let [^:mut ^I32 g 0]
+              (while (< g n)
+                (do (let [^:mut ^I32 m (pa-ix-lo ix w g)
+                          ^:mut ^I32 prev -1
+                          ^:mut ^I32 want 0
+                          ^:mut ^I32 c 0]
+                      (while (< m (pa-ix-hi ix w g))
+                        (do (if (!= (pt-key boxes w (pa-ix-member ix w m)) g)
+                              (return 0))
+                            (if (<= (pa-ix-member ix w m) prev)
+                              (return 0))
+                            (set prev (pa-ix-member ix w m))
+                            (set m (+ m 1))))
+                      (while (< c n)
+                        (do (if (== (pt-key boxes w c) g)
+                              (set want (+ want 1)))
+                            (set c (+ c 1))))
+                      (if (!= (- (pa-ix-hi ix w g) (pa-ix-lo ix w g)) want)
+                        (return 0)))
+                    (set g (+ g 1))))))
+          (set w (+ w 1))))
+    (return 1)))
+
+(deftest test-the-indexed-order-is-the-walk
+  (let [^Cells boxes (new-cells)
+        ^Cells path (new-cells)
+        ^Cells fast (new-cells)
+        ^Cells slow (new-cells)
+        ^:mut ^I32 s 777
+        ^:mut ^I32 tr 0
+        ^:mut ^I32 agree 0
+        ^:mut ^I32 steps 0]
+    (while (< tr 300)
+      (do (set s (pt-tree boxes path s (+ 1 (- tr (* (quot tr 60) 60)))))
+          (pa-order boxes fast)
+          (pa-order-walk boxes slow)
+          (set agree (+ agree (pt-same fast slow)))
+          (set steps (+ steps (cells-len slow)))
+          (set tr (+ tr 1))))
+    (assert-eq agree 300 "every random tree paints in the walk's order")
+    (assert-that (> steps 5000) "and the trees are not trivially small")))
+
+(deftest test-the-index-inverts-the-three-memberships
+  (let [^Cells boxes (new-cells)
+        ^Cells path (new-cells)
+        ^Cells ix (new-cells)
+        ^:mut ^I32 s 4242
+        ^:mut ^I32 tr 0
+        ^:mut ^I32 holds 0]
+    (while (< tr 200)
+      (do (set s (pt-tree boxes path s (+ 1 (- tr (* (quot tr 40) 40)))))
+          (pa-index boxes ix)
+          (set holds (+ holds (pt-index-holds boxes ix)))
+          (set tr (+ tr 1))))
+    (assert-eq holds 200 "keys are the walks' answers; lists are exact and ascending")))
+
+(deftest test-the-index-on-a-known-tree
+  (comment "Root 0; block 1 with an inline 2 holding text 3; a float 4")
+  (comment "under the root holding text 5; a z-0 context 6 under 1.")
+  (let [^Cells boxes (new-cells)
+        ^Cells ix (new-cells)]
+    (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
+    (cells-push boxes 1) (cells-push boxes 0) (cells-push boxes 0)
+    (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+    (cells-push boxes 1) (cells-push boxes 0) (cells-push boxes 0)
+    (cells-push boxes 1) (cells-push boxes 1) (cells-push boxes 0)
+    (cells-push boxes 1) (cells-push boxes 0) (cells-push boxes 0)
+    (cells-push boxes 2) (cells-push boxes 5) (cells-push boxes 0)
+    (cells-push boxes 1) (cells-push boxes 0) (cells-push boxes 0)
+    (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+    (cells-push boxes 1) (cells-push boxes 0) (cells-push boxes 1)
+    (cells-push boxes 4) (cells-push boxes 5) (cells-push boxes 0)
+    (cells-push boxes 1) (cells-push boxes 0) (cells-push boxes 0)
+    (cells-push boxes 1) (cells-push boxes 0) (cells-push boxes 1)
+    (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+    (pa-index boxes ix)
+    (assert-eq (- (pa-ix-hi ix (pa-ix-group) 0) (pa-ix-lo ix (pa-ix-group) 0)) 5
+               "the root's group: 1, 2, 3, the float 4 and the escaping 6 -- 5 is the float's")
+    (assert-eq (pa-ix-key ix (pa-ix-group) 5) 4 "the float's text is the float's")
+    (assert-eq (pa-ix-key ix (pa-ix-owner) 3) 1 "the text's line owner skips the inline")
+    (assert-eq (pa-ix-key ix (pa-ix-owner) 1) -1 "a block has no line owner")
+    (let [^I32 first (pa-ix-lo ix (pa-ix-owner) 1)]
+      (assert-eq (pa-ix-member ix (pa-ix-owner) first) 2
+                 "block 1's line members start with the inline"))
+    (assert-eq (- (pa-ix-hi ix (pa-ix-context) 0) (pa-ix-lo ix (pa-ix-context) 0)) 6
+               "every other box draws its outline in the root's step 10")))

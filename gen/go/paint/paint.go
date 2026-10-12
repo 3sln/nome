@@ -384,7 +384,7 @@ func paInlineLevel(boxes *port.Cells, i int32) int32 {
 	return 0
 }
 
-func paLineOwner(boxes *port.Cells, i int32) int32 {
+func PaLineOwner(boxes *port.Cells, i int32) int32 {
 	// Whose line boxes an inline-level box is painted in: walk up
 	// through the INLINE boxes, which are transparent to this -- an
 	// inline box's children sit in the same line boxes it does --
@@ -552,7 +552,7 @@ func PaGroupMarks(boxes *port.Cells, steps *port.Cells, g int32, out *port.Cells
 	return 1
 }
 
-func PaUnit(boxes *port.Cells, g int32, mode int32, out *port.Cells) int32 {
+func PaUnitWalk(boxes *port.Cells, g int32, mode int32, out *port.Cells) int32 {
 	// One painting unit: `mode` 0 is a real stacking context and
 	// runs all ten of Appendix E's steps; `mode` 1 is a PSEUDO one
 	// -- a float, a `z-index: auto` positioned box, an inline-block
@@ -595,7 +595,7 @@ func PaUnit(boxes *port.Cells, g int32, mode int32, out *port.Cells) int32 {
 		// is part of the line.
 		var c int32 = 0
 		for c < n {
-			if paLineOwner(boxes, c) == g {
+			if PaLineOwner(boxes, c) == g {
 				if PaKind(boxes, c) == PaText() {
 					paEmit(out, c, PaContent())
 				}
@@ -608,7 +608,7 @@ func PaUnit(boxes *port.Cells, g int32, mode int32, out *port.Cells) int32 {
 					paEmit(out, c, PaBorder())
 				}
 				if PaKind(boxes, c) == PaInlineBlock() {
-					PaUnit(boxes, c, 1, out)
+					PaUnitWalk(boxes, c, 1, out)
 				}
 			}
 			c += 1
@@ -623,7 +623,7 @@ func PaUnit(boxes *port.Cells, g int32, mode int32, out *port.Cells) int32 {
 	if mode == 0 {
 		var neg int32 = paLeast(boxes, g, -1, -1)
 		for neg >= 0 {
-			PaUnit(boxes, neg, 0, out)
+			PaUnitWalk(boxes, neg, 0, out)
 			neg = paLeast(boxes, g, -1, neg)
 		}
 	}
@@ -646,7 +646,7 @@ func PaUnit(boxes *port.Cells, g int32, mode int32, out *port.Cells) int32 {
 		if paIn(boxes, j, g) == 1 {
 			if PaPositioned(boxes, j) == 0 {
 				if PaFloating(boxes, j) == 1 {
-					PaUnit(boxes, j, 1, out)
+					PaUnitWalk(boxes, j, 1, out)
 				}
 			}
 		}
@@ -656,11 +656,11 @@ func PaUnit(boxes *port.Cells, g int32, mode int32, out *port.Cells) int32 {
 	// in-flow, non-positioned, block-level descendants in tree
 	// order`, and for each of those either the replaced content
 	// `atomically` or the boxes of its line boxes IN TREE ORDER.
-	PaUnit(boxes, g, 2, out)
+	PaUnitWalk(boxes, g, 2, out)
 	var k int32 = 0
 	for k < n {
 		if paFlows(boxes, g, k) == 1 {
-			PaUnit(boxes, k, 2, out)
+			PaUnitWalk(boxes, k, 2, out)
 		}
 		k += 1
 	}
@@ -683,11 +683,11 @@ func PaUnit(boxes *port.Cells, g int32, mode int32, out *port.Cells) int32 {
 			if paIn(boxes, p, g) == 1 {
 				if PaPositioned(boxes, p) == 1 {
 					if PaZAuto(boxes, p) == 1 {
-						PaUnit(boxes, p, 1, out)
+						PaUnitWalk(boxes, p, 1, out)
 					}
 					if PaZAuto(boxes, p) == 0 {
 						if PaZ(boxes, p) == 0 {
-							PaUnit(boxes, p, 0, out)
+							PaUnitWalk(boxes, p, 0, out)
 						}
 					}
 				}
@@ -701,7 +701,7 @@ func PaUnit(boxes *port.Cells, g int32, mode int32, out *port.Cells) int32 {
 	if mode == 0 {
 		var pos int32 = paLeast(boxes, g, 1, -1)
 		for pos >= 0 {
-			PaUnit(boxes, pos, 0, out)
+			PaUnitWalk(boxes, pos, 0, out)
 			pos = paLeast(boxes, g, 1, pos)
 		}
 	}
@@ -729,13 +729,323 @@ func PaUnit(boxes *port.Cells, g int32, mode int32, out *port.Cells) int32 {
 	return 0
 }
 
+func PaIxGroup() int32 {
+	return 1
+}
+
+func PaIxOwner() int32 {
+	return 2
+}
+
+func PaIxContext() int32 {
+	return 3
+}
+
+func paCsr(ix *port.Cells, which int32) int32 {
+	var n int32 = port.CellsAt(ix, 0)
+	var key int32 = 4 + ((which - 1) * n)
+	var base int32 = port.CellsLen(ix)
+	var cur int32 = base + (n + 1)
+	var mem int32 = cur + n
+	var i int32 = 0
+	port.CellsSet(ix, which, base)
+	for i < ((n * 3) + 1) {
+		port.CellsPush(ix, 0)
+		i += 1
+	}
+	// Count each key into the cell after it, then sum: offset k is
+	// the number of members with a key below k.
+	i = 0
+	for i < n {
+		var k int32 = port.CellsAt(ix, key+i)
+		if k >= 0 {
+			port.CellsSet(ix, base+(k+1), port.CellsAt(ix, base+(k+1))+1)
+		}
+		i += 1
+	}
+	i = 1
+	for i <= n {
+		port.CellsSet(ix, base+i, port.CellsAt(ix, base+i)+port.CellsAt(ix, base+(i-1)))
+		i += 1
+	}
+	i = 0
+	for i < n {
+		port.CellsSet(ix, cur+i, port.CellsAt(ix, base+i))
+		i += 1
+	}
+	// Fill in index order, so every list comes out ascending.
+	i = 0
+	for i < n {
+		var k2 int32 = port.CellsAt(ix, key+i)
+		if k2 >= 0 {
+			port.CellsSet(ix, mem+port.CellsAt(ix, cur+k2), i)
+			port.CellsSet(ix, cur+k2, port.CellsAt(ix, cur+k2)+1)
+		}
+		i += 1
+	}
+	return 0
+}
+
+func PaIndex(boxes *port.Cells, ix *port.Cells) int32 {
+	port.CellsDrop(ix, 0)
+	var n int32 = PaCount(boxes)
+	var i int32 = 0
+	port.CellsPush(ix, n)
+	port.CellsPush(ix, 0)
+	port.CellsPush(ix, 0)
+	port.CellsPush(ix, 0)
+	for i < n {
+		port.CellsPush(ix, PaGroup(boxes, i))
+		i += 1
+	}
+	i = 0
+	for i < n {
+		port.CellsPush(ix, PaLineOwner(boxes, i))
+		i += 1
+	}
+	i = 0
+	for i < n {
+		port.CellsPush(ix, PaContextOf(boxes, i))
+		i += 1
+	}
+	paCsr(ix, PaIxGroup())
+	paCsr(ix, PaIxOwner())
+	paCsr(ix, PaIxContext())
+	return 0
+}
+
+func PaIxKey(ix *port.Cells, which int32, i int32) int32 {
+	return port.CellsAt(ix, (4+((which-1)*port.CellsAt(ix, 0)))+i)
+}
+
+func PaIxLo(ix *port.Cells, which int32, g int32) int32 {
+	return port.CellsAt(ix, port.CellsAt(ix, which)+g)
+}
+
+func PaIxHi(ix *port.Cells, which int32, g int32) int32 {
+	return port.CellsAt(ix, (port.CellsAt(ix, which)+g)+1)
+}
+
+func PaIxMember(ix *port.Cells, which int32, j int32) int32 {
+	// The `j`th member over all owners: the lists sit end to end,
+	// and `pa-ix-lo`/`pa-ix-hi` bound one owner's.
+	var n int32 = port.CellsAt(ix, 0)
+	return port.CellsAt(ix, (port.CellsAt(ix, which)+((n*2)+1))+j)
+}
+
+func paLeastIn(boxes *port.Cells, ix *port.Cells, g int32, sign int32, after int32) int32 {
+	// `pa-least`, over the group's members instead of the tree.
+	var hi int32 = PaIxHi(ix, PaIxGroup(), g)
+	var best int32 = -1
+	var m int32 = PaIxLo(ix, PaIxGroup(), g)
+	for m < hi {
+		var i int32 = PaIxMember(ix, PaIxGroup(), m)
+		if PaMakesContext(boxes, i) == 1 {
+			if PaPositioned(boxes, i) == 1 {
+				var z int32 = PaZ(boxes, i)
+				var want int32 = 0
+				var later int32 = 0
+				var take int32 = 0
+				if sign < 0 {
+					if z < 0 {
+						want = 1
+					}
+				}
+				if sign > 0 {
+					if z >= 1 {
+						want = 1
+					}
+				}
+				if after < 0 {
+					later = 1
+				}
+				if after >= 0 {
+					if z > PaZ(boxes, after) {
+						later = 1
+					}
+					if z == PaZ(boxes, after) {
+						if i > after {
+							later = 1
+						}
+					}
+				}
+				if best < 0 {
+					take = 1
+				}
+				if best >= 0 {
+					if z < PaZ(boxes, best) {
+						take = 1
+					}
+					if z == PaZ(boxes, best) {
+						if i < best {
+							take = 1
+						}
+					}
+				}
+				if want == 1 {
+					if later == 1 {
+						if take == 1 {
+							best = i
+						}
+					}
+				}
+			}
+		}
+		m += 1
+	}
+	return best
+}
+
+func paFlowing(boxes *port.Cells, g int32, i int32) int32 {
+	// `pa-flows` for a box already known to be in `g`'s group.
+	if i == g {
+		return 0
+	}
+	if PaPositioned(boxes, i) == 1 {
+		return 0
+	}
+	if PaFloating(boxes, i) == 1 {
+		return 0
+	}
+	if PaKind(boxes, i) == PaBlock() {
+		return 1
+	}
+	if PaKind(boxes, i) == PaTable() {
+		return 1
+	}
+	if PaKind(boxes, i) == PaReplaced() {
+		return 1
+	}
+	return 0
+}
+
+func PaUnit(boxes *port.Cells, ix *port.Cells, g int32, mode int32, out *port.Cells) int32 {
+	// `pa-unit-walk`, step for step, each `for every box ... if it
+	// belongs` scan replaced by the member list it was filtering
+	// for. The step comments are the walk's.
+	var glo int32 = PaIxLo(ix, PaIxGroup(), g)
+	var ghi int32 = PaIxHi(ix, PaIxGroup(), g)
+	if mode == 2 {
+		if PaKind(boxes, g) == PaReplaced() {
+			paEmit(out, g, PaContent())
+			return 0
+		}
+		var ohi int32 = PaIxHi(ix, PaIxOwner(), g)
+		var oc int32 = PaIxLo(ix, PaIxOwner(), g)
+		for oc < ohi {
+			var c int32 = PaIxMember(ix, PaIxOwner(), oc)
+			if PaKind(boxes, c) == PaText() {
+				paEmit(out, c, PaContent())
+			}
+			if PaKind(boxes, c) == PaInlineReplaced() {
+				paEmit(out, c, PaContent())
+			}
+			if PaKind(boxes, c) == PaInline() {
+				paEmit(out, c, PaBgColor())
+				paEmit(out, c, PaBgImage())
+				paEmit(out, c, PaBorder())
+			}
+			if PaKind(boxes, c) == PaInlineBlock() {
+				PaUnit(boxes, ix, c, 1, out)
+			}
+			oc += 1
+		}
+		return 0
+	}
+	paBackgrounds(boxes, g, out)
+	if mode == 0 {
+		var neg int32 = paLeastIn(boxes, ix, g, -1, -1)
+		for neg >= 0 {
+			PaUnit(boxes, ix, neg, 0, out)
+			neg = paLeastIn(boxes, ix, g, -1, neg)
+		}
+	}
+	var si int32 = glo
+	for si < ghi {
+		var i int32 = PaIxMember(ix, PaIxGroup(), si)
+		if paFlowing(boxes, g, i) == 1 {
+			paBackgrounds(boxes, i, out)
+		}
+		si += 1
+	}
+	var sj int32 = glo
+	for sj < ghi {
+		var j int32 = PaIxMember(ix, PaIxGroup(), sj)
+		if PaPositioned(boxes, j) == 0 {
+			if PaFloating(boxes, j) == 1 {
+				PaUnit(boxes, ix, j, 1, out)
+			}
+		}
+		sj += 1
+	}
+	PaUnit(boxes, ix, g, 2, out)
+	var sk int32 = glo
+	for sk < ghi {
+		var k int32 = PaIxMember(ix, PaIxGroup(), sk)
+		if paFlowing(boxes, g, k) == 1 {
+			PaUnit(boxes, ix, k, 2, out)
+		}
+		sk += 1
+	}
+	if mode == 0 {
+		var sp int32 = glo
+		for sp < ghi {
+			var p int32 = PaIxMember(ix, PaIxGroup(), sp)
+			if PaPositioned(boxes, p) == 1 {
+				if PaZAuto(boxes, p) == 1 {
+					PaUnit(boxes, ix, p, 1, out)
+				}
+				if PaZAuto(boxes, p) == 0 {
+					if PaZ(boxes, p) == 0 {
+						PaUnit(boxes, ix, p, 0, out)
+					}
+				}
+			}
+			sp += 1
+		}
+	}
+	if mode == 0 {
+		var pos int32 = paLeastIn(boxes, ix, g, 1, -1)
+		for pos >= 0 {
+			PaUnit(boxes, ix, pos, 0, out)
+			pos = paLeastIn(boxes, ix, g, 1, pos)
+		}
+	}
+	if mode == 0 {
+		paEmit(out, g, PaOutline())
+		var qhi int32 = PaIxHi(ix, PaIxContext(), g)
+		var sq int32 = PaIxLo(ix, PaIxContext(), g)
+		for sq < qhi {
+			var q int32 = PaIxMember(ix, PaIxContext(), sq)
+			if PaMakesContext(boxes, q) == 0 {
+				paEmit(out, q, PaOutline())
+			}
+			sq += 1
+		}
+	}
+	return 0
+}
+
+func PaOrderWalk(boxes *port.Cells, out *port.Cells) int32 {
+	// The order by the walk -- the reference `painttest` holds
+	// `pa-order` equal to.
+	port.CellsDrop(out, 0)
+	if PaCount(boxes) > 0 {
+		PaUnitWalk(boxes, 0, 0, out)
+	}
+	return 0
+}
+
 func PaOrder(boxes *port.Cells, out *port.Cells) int32 {
 	// The whole painting order, from the root down. The root always
 	// makes a stacking context, so there is exactly one place to
 	// start.
+	// THE INDEX IS BUILT ONCE HERE (D1057) and every unit reads it.
 	port.CellsDrop(out, 0)
 	if PaCount(boxes) > 0 {
-		PaUnit(boxes, 0, 0, out)
+		var ix *port.Cells = port.NewCells()
+		PaIndex(boxes, ix)
+		PaUnit(boxes, ix, 0, 0, out)
 	}
 	return 0
 }

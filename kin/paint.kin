@@ -33,8 +33,9 @@
 ;; the whole difference between step 8's two halves -- one is treated
 ;; `atomically` and the other is not.
 (ns nome.paint
-  (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot bit-and]]))
 
@@ -364,7 +365,7 @@
     (return 1))
   (return 0))
 
-(defn ^I32 pa-line-owner [^Cells boxes ^I32 i]
+(defn ^:pub ^I32 pa-line-owner [^Cells boxes ^I32 i]
   (comment "Whose line boxes an inline-level box is painted in: walk up")
   (comment "through the INLINE boxes, which are transparent to this -- an")
   (comment "inline box's children sit in the same line boxes it does --")
@@ -493,7 +494,7 @@
       (return 0))
     (return 1)))
 
-(defn ^:pub ^I32 pa-unit [^Cells boxes ^I32 g ^I32 mode ^:mut ^Cells out]
+(defn ^:pub ^I32 pa-unit-walk [^Cells boxes ^I32 g ^I32 mode ^:mut ^Cells out]
   (comment "One painting unit: `mode` 0 is a real stacking context and")
   (comment "runs all ten of Appendix E's steps; `mode` 1 is a PSEUDO one")
   (comment "-- a float, a `z-index: auto` positioned box, an inline-block")
@@ -545,7 +546,7 @@
                               (pa-emit out c (pa-bg-image))
                               (pa-emit out c (pa-border))))
                         (if (== (pa-kind boxes c) (pa-inline-block))
-                          (pa-unit boxes c 1 out))))
+                          (pa-unit-walk boxes c 1 out))))
                   (set c (+ c 1)))))
           (return 0)))
 
@@ -558,7 +559,7 @@
     (if (== mode 0)
       (let [^:mut ^I32 neg (pa-least boxes g -1 -1)]
         (while (>= neg 0)
-          (do (pa-unit boxes neg 0 out)
+          (do (pa-unit-walk boxes neg 0 out)
               (set neg (pa-least boxes g -1 neg))))))
 
     (comment "4: `for all its in-flow, non-positioned, block-level")
@@ -579,18 +580,18 @@
         (do (if (== (pa-in boxes j g) 1)
               (if (== (pa-positioned boxes j) 0)
                 (if (== (pa-floating boxes j) 1)
-                  (pa-unit boxes j 1 out))))
+                  (pa-unit-walk boxes j 1 out))))
             (set j (+ j 1)))))
 
     (comment "6: the content -- `first for the element, then for all its")
     (comment "in-flow, non-positioned, block-level descendants in tree")
     (comment "order`, and for each of those either the replaced content")
     (comment "`atomically` or the boxes of its line boxes IN TREE ORDER.")
-    (pa-unit boxes g 2 out)
+    (pa-unit-walk boxes g 2 out)
     (let [^:mut ^I32 k 0]
       (while (< k n)
         (do (if (== (pa-flows boxes g k) 1)
-              (pa-unit boxes k 2 out))
+              (pa-unit-walk boxes k 2 out))
             (set k (+ k 1)))))
 
     (comment "8: `all positioned descendants with z-index: auto or")
@@ -612,10 +613,10 @@
           (do (if (== (pa-in boxes p g) 1)
                 (if (== (pa-positioned boxes p) 1)
                   (do (if (== (pa-z-auto boxes p) 1)
-                        (pa-unit boxes p 1 out))
+                        (pa-unit-walk boxes p 1 out))
                       (if (== (pa-z-auto boxes p) 0)
                         (if (== (pa-z boxes p) 0)
-                          (pa-unit boxes p 0 out))))))
+                          (pa-unit-walk boxes p 0 out))))))
               (set p (+ p 1))))))
 
     (comment "9: `stacking contexts formed by positioned descendants with")
@@ -624,7 +625,7 @@
     (if (== mode 0)
       (let [^:mut ^I32 pos (pa-least boxes g 1 -1)]
         (while (>= pos 0)
-          (do (pa-unit boxes pos 0 out)
+          (do (pa-unit-walk boxes pos 0 out)
               (set pos (pa-least boxes g 1 pos))))))
 
     (comment "10: `implementations that do not draw outlines in steps")
@@ -646,13 +647,279 @@
                   (set q (+ q 1))))))))
   (return 0))
 
+;; ============ THE INDEX (D1057, track CP) ===================================
+;;
+;; `pa-unit-walk` above is Appendix E read aloud, and it scans EVERY box of the
+;; tree for every unit and for every block's step 6 -- each scan asking
+;; `pa-group` or `pa-line-owner`, which are walks up the parent chain. A book is
+;; one stacking context with thousands of blocks, so the walk is O(blocks x
+;; boxes x depth): 0.8s of a 1.2k-element book's paint order became 53s at
+;; 4.7k (D1056).
+;;
+;; THE THREE MEMBERSHIPS ARE FUNCTIONS OF THE BOX ALONE -- which unit's steps
+;; 4-8 it takes part in (`pa-group`), whose line boxes it sits in
+;; (`pa-line-owner`), whose step 10 draws its outline (`pa-context-of`) -- so
+;; they are computed once, and each is inverted into a member list per owner
+;; by a counting sort. A counting sort that fills in index order leaves every
+;; list ASCENDING, and ascending index is tree order, so iterating a list
+;; visits exactly the boxes the walk's filter passed, in the walk's order. The
+;; output is the walk's, step for step; `painttest` holds the two equal.
+;;
+;; THE ARENA, `ix`:
+;;
+;;     0         n, the box count
+;;     1-3       where the three member lists start (`pa-ix-group`,
+;;               `pa-ix-owner`, `pa-ix-context`)
+;;     4..       the three keys, n cells each, in that order
+;;     then, per membership: n+1 offsets, n scratch cursors, the members
+;;
+;; Steps 3 and 9 still pick the least remaining z by a scan, but of the
+;; GROUP'S members rather than the tree: quadratic only in the number of
+;; z-indexed contexts one context holds.
+(defn ^:pub ^I32 pa-ix-group [] (return 1))
+(defn ^:pub ^I32 pa-ix-owner [] (return 2))
+(defn ^:pub ^I32 pa-ix-context [] (return 3))
+
+(defn ^I32 pa-csr [^:mut ^Cells ix ^I32 which]
+  (let [^I32 n (cells-at ix 0)
+        ^I32 key (+ 4 (* (- which 1) n))
+        ^I32 base (cells-len ix)
+        ^I32 cur (+ base (+ n 1))
+        ^I32 mem (+ cur n)
+        ^:mut ^I32 i 0]
+    (cells-set ix which base)
+    (while (< i (+ (* n 3) 1))
+      (do (cells-push ix 0)
+          (set i (+ i 1))))
+    (comment "Count each key into the cell after it, then sum: offset k is")
+    (comment "the number of members with a key below k.")
+    (set i 0)
+    (while (< i n)
+      (do (let [^I32 k (cells-at ix (+ key i))]
+            (if (>= k 0)
+              (cells-set ix (+ base (+ k 1))
+                         (+ (cells-at ix (+ base (+ k 1))) 1))))
+          (set i (+ i 1))))
+    (set i 1)
+    (while (<= i n)
+      (do (cells-set ix (+ base i)
+                     (+ (cells-at ix (+ base i)) (cells-at ix (+ base (- i 1)))))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i n)
+      (do (cells-set ix (+ cur i) (cells-at ix (+ base i)))
+          (set i (+ i 1))))
+    (comment "Fill in index order, so every list comes out ascending.")
+    (set i 0)
+    (while (< i n)
+      (do (let [^I32 k2 (cells-at ix (+ key i))]
+            (if (>= k2 0)
+              (do (cells-set ix (+ mem (cells-at ix (+ cur k2))) i)
+                  (cells-set ix (+ cur k2) (+ (cells-at ix (+ cur k2)) 1)))))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 pa-index [^Cells boxes ^:mut ^Cells ix]
+  (cells-drop ix 0)
+  (let [^I32 n (pa-count boxes)
+        ^:mut ^I32 i 0]
+    (cells-push ix n)
+    (cells-push ix 0) (cells-push ix 0) (cells-push ix 0)
+    (while (< i n)
+      (do (cells-push ix (pa-group boxes i))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i n)
+      (do (cells-push ix (pa-line-owner boxes i))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i n)
+      (do (cells-push ix (pa-context-of boxes i))
+          (set i (+ i 1)))))
+  (pa-csr ix (pa-ix-group))
+  (pa-csr ix (pa-ix-owner))
+  (pa-csr ix (pa-ix-context))
+  (return 0))
+
+(defn ^:pub ^I32 pa-ix-key [^Cells ix ^I32 which ^I32 i]
+  (return (cells-at ix (+ (+ 4 (* (- which 1) (cells-at ix 0))) i))))
+
+(defn ^:pub ^I32 pa-ix-lo [^Cells ix ^I32 which ^I32 g]
+  (return (cells-at ix (+ (cells-at ix which) g))))
+
+(defn ^:pub ^I32 pa-ix-hi [^Cells ix ^I32 which ^I32 g]
+  (return (cells-at ix (+ (+ (cells-at ix which) g) 1))))
+
+(defn ^:pub ^I32 pa-ix-member [^Cells ix ^I32 which ^I32 j]
+  (comment "The `j`th member over all owners: the lists sit end to end,")
+  (comment "and `pa-ix-lo`/`pa-ix-hi` bound one owner's.")
+  (let [^I32 n (cells-at ix 0)]
+    (return (cells-at ix (+ (+ (cells-at ix which) (+ (* n 2) 1)) j)))))
+
+(defn ^I32 pa-least-in [^Cells boxes ^Cells ix ^I32 g ^I32 sign ^I32 after]
+  (comment "`pa-least`, over the group's members instead of the tree.")
+  (let [^I32 hi (pa-ix-hi ix (pa-ix-group) g)
+        ^:mut ^I32 best -1
+        ^:mut ^I32 m (pa-ix-lo ix (pa-ix-group) g)]
+    (while (< m hi)
+      (do (let [^I32 i (pa-ix-member ix (pa-ix-group) m)]
+            (if (== (pa-makes-context boxes i) 1)
+              (if (== (pa-positioned boxes i) 1)
+                (let [^I32 z (pa-z boxes i)
+                      ^:mut ^I32 want 0
+                      ^:mut ^I32 later 0
+                      ^:mut ^I32 take 0]
+                  (if (< sign 0)
+                    (if (< z 0)
+                      (set want 1)))
+                  (if (> sign 0)
+                    (if (>= z 1)
+                      (set want 1)))
+                  (if (< after 0)
+                    (set later 1))
+                  (if (>= after 0)
+                    (do (if (> z (pa-z boxes after))
+                          (set later 1))
+                        (if (== z (pa-z boxes after))
+                          (if (> i after)
+                            (set later 1)))))
+                  (if (< best 0)
+                    (set take 1))
+                  (if (>= best 0)
+                    (do (if (< z (pa-z boxes best))
+                          (set take 1))
+                        (if (== z (pa-z boxes best))
+                          (if (< i best)
+                            (set take 1)))))
+                  (if (== want 1)
+                    (if (== later 1)
+                      (if (== take 1)
+                        (set best i))))))))
+          (set m (+ m 1))))
+    (return best)))
+
+(defn ^I32 pa-flowing [^Cells boxes ^I32 g ^I32 i]
+  (comment "`pa-flows` for a box already known to be in `g`'s group.")
+  (if (== i g)
+    (return 0))
+  (if (== (pa-positioned boxes i) 1)
+    (return 0))
+  (if (== (pa-floating boxes i) 1)
+    (return 0))
+  (if (== (pa-kind boxes i) (pa-block))
+    (return 1))
+  (if (== (pa-kind boxes i) (pa-table))
+    (return 1))
+  (if (== (pa-kind boxes i) (pa-replaced))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 pa-unit [^Cells boxes ^Cells ix ^I32 g ^I32 mode
+                          ^:mut ^Cells out]
+  (comment "`pa-unit-walk`, step for step, each `for every box ... if it")
+  (comment "belongs` scan replaced by the member list it was filtering")
+  (comment "for. The step comments are the walk's.")
+  (let [^I32 glo (pa-ix-lo ix (pa-ix-group) g)
+        ^I32 ghi (pa-ix-hi ix (pa-ix-group) g)]
+    (if (== mode 2)
+      (do (if (== (pa-kind boxes g) (pa-replaced))
+            (do (pa-emit out g (pa-content))
+                (return 0)))
+          (let [^I32 ohi (pa-ix-hi ix (pa-ix-owner) g)
+                ^:mut ^I32 oc (pa-ix-lo ix (pa-ix-owner) g)]
+            (while (< oc ohi)
+              (do (let [^I32 c (pa-ix-member ix (pa-ix-owner) oc)]
+                    (if (== (pa-kind boxes c) (pa-text))
+                      (pa-emit out c (pa-content)))
+                    (if (== (pa-kind boxes c) (pa-inline-replaced))
+                      (pa-emit out c (pa-content)))
+                    (if (== (pa-kind boxes c) (pa-inline))
+                      (do (pa-emit out c (pa-bg-color))
+                          (pa-emit out c (pa-bg-image))
+                          (pa-emit out c (pa-border))))
+                    (if (== (pa-kind boxes c) (pa-inline-block))
+                      (pa-unit boxes ix c 1 out)))
+                  (set oc (+ oc 1)))))
+          (return 0)))
+
+    (pa-backgrounds boxes g out)
+
+    (if (== mode 0)
+      (let [^:mut ^I32 neg (pa-least-in boxes ix g -1 -1)]
+        (while (>= neg 0)
+          (do (pa-unit boxes ix neg 0 out)
+              (set neg (pa-least-in boxes ix g -1 neg))))))
+
+    (let [^:mut ^I32 si glo]
+      (while (< si ghi)
+        (do (let [^I32 i (pa-ix-member ix (pa-ix-group) si)]
+              (if (== (pa-flowing boxes g i) 1)
+                (pa-backgrounds boxes i out)))
+            (set si (+ si 1)))))
+
+    (let [^:mut ^I32 sj glo]
+      (while (< sj ghi)
+        (do (let [^I32 j (pa-ix-member ix (pa-ix-group) sj)]
+              (if (== (pa-positioned boxes j) 0)
+                (if (== (pa-floating boxes j) 1)
+                  (pa-unit boxes ix j 1 out))))
+            (set sj (+ sj 1)))))
+
+    (pa-unit boxes ix g 2 out)
+    (let [^:mut ^I32 sk glo]
+      (while (< sk ghi)
+        (do (let [^I32 k (pa-ix-member ix (pa-ix-group) sk)]
+              (if (== (pa-flowing boxes g k) 1)
+                (pa-unit boxes ix k 2 out)))
+            (set sk (+ sk 1)))))
+
+    (if (== mode 0)
+      (let [^:mut ^I32 sp glo]
+        (while (< sp ghi)
+          (do (let [^I32 p (pa-ix-member ix (pa-ix-group) sp)]
+                (if (== (pa-positioned boxes p) 1)
+                  (do (if (== (pa-z-auto boxes p) 1)
+                        (pa-unit boxes ix p 1 out))
+                      (if (== (pa-z-auto boxes p) 0)
+                        (if (== (pa-z boxes p) 0)
+                          (pa-unit boxes ix p 0 out))))))
+              (set sp (+ sp 1))))))
+
+    (if (== mode 0)
+      (let [^:mut ^I32 pos (pa-least-in boxes ix g 1 -1)]
+        (while (>= pos 0)
+          (do (pa-unit boxes ix pos 0 out)
+              (set pos (pa-least-in boxes ix g 1 pos))))))
+
+    (if (== mode 0)
+      (do (pa-emit out g (pa-outline))
+          (let [^I32 qhi (pa-ix-hi ix (pa-ix-context) g)
+                ^:mut ^I32 sq (pa-ix-lo ix (pa-ix-context) g)]
+            (while (< sq qhi)
+              (do (let [^I32 q (pa-ix-member ix (pa-ix-context) sq)]
+                    (if (== (pa-makes-context boxes q) 0)
+                      (pa-emit out q (pa-outline))))
+                  (set sq (+ sq 1))))))))
+  (return 0))
+
+(defn ^:pub ^I32 pa-order-walk [^Cells boxes ^:mut ^Cells out]
+  (comment "The order by the walk -- the reference `painttest` holds")
+  (comment "`pa-order` equal to.")
+  (cells-drop out 0)
+  (if (> (pa-count boxes) 0)
+    (pa-unit-walk boxes 0 0 out))
+  (return 0))
+
 (defn ^:pub ^I32 pa-order [^Cells boxes ^:mut ^Cells out]
   (comment "The whole painting order, from the root down. The root always")
   (comment "makes a stacking context, so there is exactly one place to")
   (comment "start.")
+  (comment "THE INDEX IS BUILT ONCE HERE (D1057) and every unit reads it.")
   (cells-drop out 0)
   (if (> (pa-count boxes) 0)
-    (pa-unit boxes 0 0 out))
+    (let [^Cells ix (new-cells)]
+      (pa-index boxes ix)
+      (pa-unit boxes ix 0 0 out)))
   (return 0))
 
 (defn ^:pub ^I32 pa-steps [^Cells out]
