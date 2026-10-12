@@ -352,3 +352,11 @@ element and resolve cascades, without the pseudo passes.)
   the later stages are linear; when that happens, S4 (one shared match pass,
   removing the pseudo passes' re-match) and S1 (rule buckets, shrinking the
   collect) are the two the profile says pay.
+
+**After the super-linear stages were fixed** (D1057-D1061,
+`docs/research/scaling.md`): the 12-chapter book went from 127 s to ~9 s, and
+the cascade's share of it rose from 1.25% back to ~15% -- every pass together
+is ~1.4 s of it, the text pass about half the rest. That is the share at which
+S0 said S1-S4 pay, so they are worth revisiting next to the two causes
+`scaling.md` still records (the projection loop's round count and the
+break walk's per-page re-layout).

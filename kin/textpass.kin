@@ -836,7 +836,8 @@
                                ^Cells widths ^Cells lmetrics
                                ^:mut ^Cells lbs ^:mut ^Cells last-base
                                ^Cells up ^Cells bparents ^Cells ubidi
-                               ^:mut ^Cells bface ^:mut ^Cells seen ^I32 b
+                               ^:mut ^Cells bface ^:mut ^Cells seen
+                               ^:mut ^Cells owidths ^I32 b
                                ^I32 root]
   (comment "Paragraph `b`: its lines into `lines` and `heights`, its height")
   (comment "into the model where it is `auto`, its baselines, its atomics'")
@@ -882,8 +883,7 @@
                                         ftx cover ranges memo cps owner el
                                         pface root bface chface csizes)
               ^I32 upem (tf-upem memo pface)
-              ^I32 nboxes (bx-count boxes)
-              ^Cells owidths (new-cells)
+              ^I32 nboxes (cells-len owidths)
               ^Cells letters (new-cells)
               ^Cells words (new-cells)
               ^:mut ^I32 ob 0]
@@ -892,8 +892,16 @@
           (comment "EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN")
           (comment "INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE")
           (comment "(P3.13, P3.16), its place in the text an anchor.")
-          (while (< ob nboxes)
-            (do (cells-push owidths (pa-outer-inline model ob))
+          (comment "ONLY THE PARAGRAPH'S OWN BOXES (D1061): `owidths` is one")
+          (comment "cell a box, the text pass's, and `pa-object-widths` reads")
+          (comment "it only at a character's owner -- so those are the cells")
+          (comment "written, fresh from the model as it is now. Filling every")
+          (comment "box's for every paragraph was O(paragraphs x boxes).")
+          (while (< ob (cells-len owner))
+            (do (let [^I32 obox (cells-at owner ob)]
+                  (if (>= obox 0)
+                    (if (< obox nboxes)
+                      (cells-set owidths obox (pa-outer-inline model obox)))))
                 (set ob (+ ob 1))))
           (pa-object-widths cps buf owner owidths)
           (pa-float-objects cps buf owner facts model)
@@ -1129,6 +1137,7 @@
         ^Cells ubidi (new-cells)
         ^Cells bface (new-cells)
         ^Cells seen (new-cells)
+        ^Cells owidths (new-cells)
         ^I32 nnodes (node-count nodes)
         ^:mut ^I32 measured 0
         ^:mut ^I32 b 0]
@@ -1153,6 +1162,7 @@
           (cells-push last-base -1)
           (cells-push bface 0)
           (cells-push seen -1)
+          (cells-push owidths 0)
           (set b (+ b 1))))
     (while (< (cells-len auto) n)
       (cells-push auto 0))
@@ -1198,6 +1208,6 @@
                                            heights texts runs uni atomics intr
                                            bands auto links widths lmetrics
                                            lbs last-base up bparents ubidi
-                                           bface seen b root))))
+                                           bface seen owidths b root))))
           (set b (- b 1))))
     (return measured)))

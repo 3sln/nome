@@ -739,7 +739,7 @@ public static class Textpass {
         }
         return 0;
     }
-    public static int TpParagraph(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells up, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells bface, nome.Port.Cells seen, int b, int root) {
+    public static int TpParagraph(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells up, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells owidths, int b, int root) {
         // Paragraph `b`: its lines into `lines` and `heights`, its height
         // into the model where it is `auto`, its baselines, its atomics'
         // and floats' places, its intrinsic sizes, its glyph runs. Answers
@@ -783,8 +783,7 @@ public static class Textpass {
         Para.PaScriptRuns(cps, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), scripts);
         int psize = TpParaFaces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, cps, owner, el, pface, root, bface, chface, csizes);
         int upem = Textfaces.TfUpem(memo, pface);
-        int nboxes = Boxtree.BxCount(boxes);
-        nome.Port.Cells owidths = nome.Port.NewCells();
+        int nboxes = nome.Port.CellsLen(owidths);
         nome.Port.Cells letters = nome.Port.NewCells();
         nome.Port.Cells words = nome.Port.NewCells();
         int ob = 0;
@@ -792,8 +791,18 @@ public static class Textpass {
         // EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN
         // INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE
         // (P3.13, P3.16), its place in the text an anchor.
-        while (ob < nboxes) {
-            nome.Port.CellsPush(owidths, Para.PaOuterInline(model, ob));
+        // ONLY THE PARAGRAPH'S OWN BOXES (D1061): `owidths` is one
+        // cell a box, the text pass's, and `pa-object-widths` reads
+        // it only at a character's owner -- so those are the cells
+        // written, fresh from the model as it is now. Filling every
+        // box's for every paragraph was O(paragraphs x boxes).
+        while (ob < nome.Port.CellsLen(owner)) {
+            int obox = nome.Port.CellsAt(owner, ob);
+            if (obox >= 0) {
+                if (obox < nboxes) {
+                    nome.Port.CellsSet(owidths, obox, Para.PaOuterInline(model, obox));
+                }
+            }
             ob += 1;
         }
         Para.PaObjectWidths(cps, buf, owner, owidths);
@@ -1002,6 +1011,7 @@ public static class Textpass {
         nome.Port.Cells ubidi = nome.Port.NewCells();
         nome.Port.Cells bface = nome.Port.NewCells();
         nome.Port.Cells seen = nome.Port.NewCells();
+        nome.Port.Cells owidths = nome.Port.NewCells();
         int nnodes = Dom.NodeCount(nodes);
         int measured = 0;
         int b = 0;
@@ -1026,6 +1036,7 @@ public static class Textpass {
             nome.Port.CellsPush(lastBase, -1);
             nome.Port.CellsPush(bface, 0);
             nome.Port.CellsPush(seen, -1);
+            nome.Port.CellsPush(owidths, 0);
             b += 1;
         }
         while (nome.Port.CellsLen(auto) < n) {
@@ -1072,7 +1083,7 @@ public static class Textpass {
                 TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, b + 1);
             }
             if (b >= 0) {
-                measured += TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, b, root);
+                measured += TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, b, root);
             }
             b -= 1;
         }

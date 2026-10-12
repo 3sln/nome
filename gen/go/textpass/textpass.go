@@ -785,7 +785,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	return 0
 }
 
-func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, b int32, root int32) int32 {
+func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, b int32, root int32) int32 {
 	// Paragraph `b`: its lines into `lines` and `heights`, its height
 	// into the model where it is `auto`, its baselines, its atomics'
 	// and floats' places, its intrinsic sizes, its glyph runs. Answers
@@ -829,8 +829,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	para.PaScriptRuns(cps, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), scripts)
 	var psize int32 = TpParaFaces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, cps, owner, el, pface, root, bface, chface, csizes)
 	var upem int32 = textfaces.TfUpem(memo, pface)
-	var nboxes int32 = boxtree.BxCount(boxes)
-	var owidths *port.Cells = port.NewCells()
+	var nboxes int32 = port.CellsLen(owidths)
 	var letters *port.Cells = port.NewCells()
 	var words *port.Cells = port.NewCells()
 	var ob int32 = 0
@@ -838,8 +837,18 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	// EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN
 	// INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE
 	// (P3.13, P3.16), its place in the text an anchor.
-	for ob < nboxes {
-		port.CellsPush(owidths, para.PaOuterInline(model, ob))
+	// ONLY THE PARAGRAPH'S OWN BOXES (D1061): `owidths` is one
+	// cell a box, the text pass's, and `pa-object-widths` reads
+	// it only at a character's owner -- so those are the cells
+	// written, fresh from the model as it is now. Filling every
+	// box's for every paragraph was O(paragraphs x boxes).
+	for ob < port.CellsLen(owner) {
+		var obox int32 = port.CellsAt(owner, ob)
+		if obox >= 0 {
+			if obox < nboxes {
+				port.CellsSet(owidths, obox, para.PaOuterInline(model, obox))
+			}
+		}
 		ob += 1
 	}
 	para.PaObjectWidths(cps, buf, owner, owidths)
@@ -1050,6 +1059,7 @@ func TpTextPass(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	var ubidi *port.Cells = port.NewCells()
 	var bface *port.Cells = port.NewCells()
 	var seen *port.Cells = port.NewCells()
+	var owidths *port.Cells = port.NewCells()
 	var nnodes int32 = dom.NodeCount(nodes)
 	var measured int32 = 0
 	var b int32 = 0
@@ -1074,6 +1084,7 @@ func TpTextPass(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 		port.CellsPush(lastBase, -1)
 		port.CellsPush(bface, 0)
 		port.CellsPush(seen, -1)
+		port.CellsPush(owidths, 0)
 		b += 1
 	}
 	for port.CellsLen(auto) < n {
@@ -1120,7 +1131,7 @@ func TpTextPass(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 			TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, b+1)
 		}
 		if b >= 0 {
-			measured += TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, b, root)
+			measured += TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, b, root)
 		}
 		b -= 1
 	}

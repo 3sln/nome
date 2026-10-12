@@ -84,6 +84,15 @@ the top of `Emit` and hands them to both page walks (`displayListWith`, which
 calls `db-page-ix`). The public `DisplayList` builds them for its one call, as
 before.
 
+### 5. The atomic widths, only at the paragraph's own boxes (D1061)
+
+`tp-paragraph` filled a fresh arena with EVERY box's margin-box width
+(`pa-outer-inline`) for every paragraph, and `pa-object-widths` reads it only
+at the paragraph's characters' owners: O(paragraphs x boxes) a text pass. The
+arena is now the text pass's, one cell a box, and each paragraph writes only
+its owners' cells, fresh from the model as it stands then (the inline-block
+metrics between paragraphs change it).
+
 ## The curve
 
 `bb bench-doc` totals, seconds (elements: 1197 / 2380 / 4740):
@@ -95,3 +104,36 @@ before.
 | D1058 display-list pages | 3.2 | 11.4 | 46.6 | 2.0 | ~0 |
 | D1059 paragraph bands | 3.0 | 8.9 | 27.7 | 1.6 | ~0 |
 | D1060 paint inputs once | 2.3 | 4.7 | 9.8 | 1.1 | ~0 |
+| D1061 atomic widths | 2.1 | 4.7 | 9.2 | 1.0 | ~0 |
+
+(The machine was shared with another session's gates from D1059 on -- load
+average 8-20 -- so the later rows carry more noise than the early ones.)
+
+**All four hosts, `--stage=render` wall-clock, 6 chapters** (D1056 -> after
+D1061, ~1s resolution): Go 21.3s -> ~5s, Rust 12.1s -> ~3s, C# 17.9s -> ~6s,
+Java 16.5s -> ~5s; the 3- and 6-chapter books render to the same bytes in all
+four as before track CP's fixes.
+
+## What is still super-linear
+
+Past 12 chapters the curve bends again: 24 chapters (9461 elements) take
+34.5s, 3.8x the 12-chapter book. Two causes, both measured with an
+instrumented copy of the Go build, and neither a contained index fix:
+
+- **The projection loop takes more rounds on a longer book**: 3 / 4 / 4 / 7 /
+  8 rounds for 3 / 6 / 12 / 18 / 24 chapters (each round a text pass and a
+  `rd-break`). Every round is linear now, but the loop runs until the whole
+  document's page vector settles, so the slowest-settling chapter sets the
+  count for all of them. Settling regions independently is a change to the
+  fixpoint, not an index.
+- **Each page's walk lays out every chapter after it.** `rd-page-frags` lays
+  the root out once a page; BlLayout calls per page fall through a round from
+  ~4.1k to ~0.6k at 6 chapters and from ~7.5k to ~0.5k at 12 -- proportional
+  to what REMAINS. A trace of one page shows the root walk's first pass
+  laying out every later `<article>` (and their sections twice, the float
+  re-layout), then the retreat pass (D688's `upto`) laying out only up to the
+  break. So `rd-break` is O(pages x boxes) a round: 0.3s a round at 12
+  chapters, 1.1s at 24. Stopping the first pass at the first kid past the
+  page's room would make it linear, but the stop rules (forced breaks,
+  `avoid`, deferred floats, multicol) decide where that is, so it belongs to
+  `nome.blocklayout`'s own break work, with its own gates.
