@@ -345,6 +345,8 @@
             :task (shell "kin/scripts/tasks")}
   bench-tasks {:doc "Does the parallel task runner win on a real document? (SPEC 6)"
                :task (apply shell "kin/scripts/bench-tasks" *command-line-args*)}
+  bench-doc {:doc "Where does a book's time go -- is it the cascade? (track CP, SPEC 10)"
+             :task (apply shell "kin/scripts/bench-doc" *command-line-args*)}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"
           :task (apply shell "kin/scripts/engine" (concat *command-line-args* ["" ""]))}
   fontmatch {:doc "Does nome choose the face CSS Fonts 4 5.2 says?"

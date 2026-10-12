@@ -308,6 +308,47 @@ independent of style.
 - [servo/stylo style/driver.rs](https://github.com/servo/stylo/blob/main/style/driver.rs), [style/parallel.rs](https://github.com/servo/stylo/blob/main/style/parallel.rs), [style/sharing/mod.rs](https://github.com/servo/stylo/blob/main/style/sharing/mod.rs), [selectors/bloom.rs](https://github.com/servo/stylo/blob/main/selectors/bloom.rs)
 - nome: SPEC.md §6 (Concurrency), §7, §10; ROADMAP HK.6, D198, D800, D1034; `kin/cascade.kin`, `kin/selectors.kin`, `kin/computed.kin`, `host/go/nome/document.go:2695–2936`, `host/rust/src/port.rs:270–350`, `host/go/port/port.go:205–245`, `bench/README.md`.
 
-## Measurements
+## Measurements (track CP's S0, D1056)
 
-None yet; S0 of track CP fills this section in.
+`bb bench-doc [chapters] [runs]` measures a generated, deterministic book
+(`kin/scripts/benchbook.py`: headings, paragraphs with inline markup, lists,
+tables, quotes, figures; the UA sheet, a ~30-rule author sheet with classes,
+descendant selectors, `::before`/`::after`/`::marker`, `:nth-child`; one
+`@font-face`) through the Go host's public stages, with a CPU profile. Go
+rather than the Rust-only harness section 4 proposed, because `go tool pprof`
+gives the per-function attribution for free; the other three hosts were timed
+end to end through `kin/scripts/driver build`'s binaries.
+
+**Cumulative CPU share, Go host** (one run each, 2026-10-12, Apple silicon):
+
+| Book | Elements | Total | Every cascade pass | of which collect | of which pseudo passes | Paint order (`pa-order`) |
+|---|---|---|---|---|---|---|
+| 3 chapters | 1197 | 4.5 s | 7.1% | 6.6% | 3.7% | 0.8 s |
+| 6 chapters | 2380 | 21.4 s | 3.1% | 3.0% | 1.7% | 6.5 s |
+| 12 chapters | 4740 | 127 s | 1.25% | 1.1% | 0.5% | 53 s |
+
+**Wall-clock `--stage=render`, all four hosts:**
+
+| Book | Go | Rust | C# | Java | Go `--stage=bundle` share | Rust `--stage=bundle` share |
+|---|---|---|---|---|---|---|
+| 3 chapters | 4406 ms | 2487 ms | 5183 ms | 3841 ms | 7.3% | 6.7% |
+| 6 chapters | 21254 ms | 12056 ms | 17926 ms | 16507 ms | 3.0% | 2.6% |
+
+(`--stage=bundle` is expand, resolve and marshal: an upper bound on the
+element and resolve cascades, without the pseudo passes.)
+
+**What it says.**
+
+- The spike's per-element estimate was about right: ~250-300 µs an element
+  over all passes, ~93% of it in the collect, about half of it in the three
+  pseudo-element passes. Its *conclusion* was wrong: the cascade is linear
+  and what follows it is not, so its share **falls** as the document grows.
+- The time is in `Emit`'s paint order (`pa-order` via `pa-unit` and
+  `pa-line-owner`) and display-list pages (`db-page`, `db-placement-of`), and
+  in `Project`'s paragraph bands (`rd-para-bands`, `rd-box-parent`). The
+  paint order grows ~8x per doubling of the document. A 30-chapter book
+  (11.8k elements, no fonts) takes 173 s in the Go host.
+- **So track CP stopped after S0.** S1-S4 stay the plan for the cascade once
+  the later stages are linear; when that happens, S4 (one shared match pass,
+  removing the pseudo passes' re-match) and S1 (rule buckets, shrinking the
+  collect) are the two the profile says pay.

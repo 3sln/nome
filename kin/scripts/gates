@@ -19,7 +19,7 @@
 # `bb check`.
 #
 # BENCHMARKS ARE NOT GATES and are excluded by name, with the reason: `bench`,
-# `throwcost` and `bench-tasks` MEASURE. Each exits 0 whatever the number says --
+# `throwcost`, `bench-tasks` and `bench-doc` MEASURE. Each exits 0 whatever the number says --
 # `bb bench-tasks` prints `verdict SERIAL WINS` and succeeds -- so including them
 # would add minutes and assert nothing.
 #
@@ -38,7 +38,7 @@ os.chdir(repo)
 tasks = re.findall(r"\n  ([a-z][a-z0-9-]*) +\{:doc", open("bb.edn").read())
 # `emit` IS A UTILITY AND NOT A GATE -- it writes `gen/`, and `bb drift` is the
 # gate over whether what it writes is what is committed.
-skip = {"gates", "bench", "throwcost", "bench-tasks", "emit"}
+skip = {"gates", "bench", "throwcost", "bench-tasks", "bench-doc", "emit"}
 
 # AND A FEW GATES CANNOT BE RUN WITHOUT AN ARGUMENT, which a sweep has to know
 # because the failure looks exactly like a broken gate: `bb driverdocs` with no

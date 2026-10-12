@@ -9,4 +9,5 @@ the reasoning and the sources a decision row has no room for.
   progress.
 - [stylo-cascade.md](stylo-cascade.md) — should nome adopt Stylo's parallel
   style system? No, not yet: single-threaded matching wins first. The plan
-  behind track CP, with its measurements.
+  behind track CP, and its measurement (D1056): the cascade is 1-7% of a
+  book's time, so CP stopped after S0.
