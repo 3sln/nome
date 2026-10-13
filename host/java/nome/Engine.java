@@ -462,12 +462,11 @@ public final class Engine {
      * an arena, and a kin module cannot hold a collection of arenas.
      */
     public byte[] emit(nome.Projection p, nome.Document d) {
-        // THE PAINT INPUTS ONCE (D1060), for both walks over the pages below.
+        // THE PAINT INPUTS ONCE (D1060), `epPaintInputs`.
         nome.Projection.PaintInputs paint = p.paintInputs(this, d);
         nome.Port.Cells streams = nome.Port.newCells();
         nome.Port.Cells index = nome.Port.newCells();
         nome.Port.Cells sizes = nome.Port.newCells();
-        nome.Port.Cells ops = nome.Port.newCells();
         // THE PICTURES, one row an image id. ONLY A JPEG IS GIVEN BYTES, because
         // only a JPEG passes through whole (SPEC 2.3).
         nome.Port.Cells imgbytes = nome.Port.newCells();
@@ -490,89 +489,18 @@ public final class Engine {
                 }
             }
         }
-        // A TILE IS A TILING PATTERN (D856), which `pd-ops` records in
-        // `patterns` -- one row a tile, across every page -- and `pd-file` writes.
+        // THE PAGES, ONE WALK (HK.4, D1074): `epPages` turns each page's display
+        // list into its content stream and reads the same tape for the alphas and
+        // each face's glyphs; the Go host has the rest.
         nome.Port.Cells patterns = nome.Port.newCells();
-        // AN OPACITY GROUP IS A FORM (D919), which `pd-ops` cuts out of the
-        // page into `gforms` -- one row a group, across every page -- and its
-        // bytes into `gbytes`, and `pd-body` writes as a transparency group.
         nome.Port.Cells gforms = nome.Port.newCells();
         nome.Port.Cells gbytes = nome.Port.newCells();
-        for (int pg = 0; pg < p.pages(); pg++) {
-            nome.Port.Cells tape = nome.Port.newCells();
-            p.displayListWith(paint, pg, tape);
-            // THE AREA IN ITS BOX (D959): flipped against the box less the top
-            // margin, and moved right by the left one ahead of everything else.
-            nome.Pdfdl.pdOps(tape, p.flip(pg), images, bgBase, pg, patterns, ops,
-                gforms, gbytes);
-            nome.Port.Cells shift = nome.Port.newCells();
-            nome.Pdfdl.pdShift(shift, p.areaLeft(pg));
-            nome.Port.cellsPush(index, nome.Port.cellsLen(streams));
-            nome.Port.cellsPush(index, nome.Port.cellsLen(shift) + nome.Port.cellsLen(ops));
-            for (int i = 0; i < nome.Port.cellsLen(shift); i++) {
-                nome.Port.cellsPush(streams, nome.Port.cellsAt(shift, i));
-            }
-            for (int i = 0; i < nome.Port.cellsLen(ops); i++) {
-                nome.Port.cellsPush(streams, nome.Port.cellsAt(ops, i));
-            }
-            nome.Port.cellsPush(sizes, p.boxWidth(pg));
-            nome.Port.cellsPush(sizes, p.boxHeight(pg));
-        }
-        // AND THE FONT, when any page drew a glyph. `keep` is the set of glyph
-        // ids the document used, and an EMPTY one is how `pdFile` is told there is
-        // no text. THE WHOLE FACE IS EMBEDDED AND NOT A SUBSET.
-        // ONE `keep` PER FACE (D898): a glyph id means nothing outside its own
-        // font, so each run's ids go to the face the tape says drew them.
-        java.util.HashMap<Integer, nome.Port.Cells> keeps = new java.util.HashMap<>();
-        java.util.HashMap<Integer, java.util.HashSet<Integer>> seen = new java.util.HashMap<>();
-        // THE PAIRS ARE THE PROJECTION'S, which the TEXT stage wrote.
-        nome.Port.Cells uni = p.uniPairs();
-        // AND EVERY DISTINCT ALPHA BELOW 255, which the page's `/ExtGState` has
-        // to declare so that `pdOps`' `/A128 gs` resolves.
         nome.Port.Cells alphas = nome.Port.newCells();
-        java.util.HashSet<Integer> seenAlpha = new java.util.HashSet<>();
-        for (int pg = 0; pg < p.pages(); pg++) {
-            nome.Port.Cells tape = nome.Port.newCells();
-            p.displayListWith(paint, pg, tape);
-            int at = 0;
-            int len = nome.Port.cellsLen(tape);
-            while (at < len) {
-                int op = nome.Displaylist.dlOp(tape, at);
-                if (op == nome.Displaylist.dlFill()
-                        || op == nome.Displaylist.dlGlyphs()) {
-                    int word = op == nome.Displaylist.dlFill()
-                        ? nome.Displaylist.dlFillColour(tape, at)
-                        : nome.Displaylist.dlGlyphColour(tape, at);
-                    int a = nome.Pdfdl.pdAlpha(word);
-                    if (a < 255 && seenAlpha.add(a)) {
-                        nome.Port.cellsPush(alphas, a);
-                    }
-                }
-                // A GROUP'S ALPHA IS A BYTE AND NOT A WORD, so it is put where
-                // `pd-alpha` finds it.
-                if (op == nome.Displaylist.dlGroup()) {
-                    int ga = nome.Pdfdl.pdAlpha(nome.Displaylist.dlGroupAlpha(tape, at) << 24);
-                    if (ga < 255 && seenAlpha.add(ga)) {
-                        nome.Port.cellsPush(alphas, ga);
-                    }
-                }
-                if (nome.Displaylist.dlOp(tape, at) ==
-                        nome.Displaylist.dlGlyphs()) {
-                    int g = nome.Displaylist.dlGlyphCount(tape, at);
-                    int gf = nome.Displaylist.dlGlyphFont(tape, at);
-                    nome.Port.Cells fk = keeps.computeIfAbsent(gf, x -> nome.Port.newCells());
-                    java.util.HashSet<Integer> fseen = seen.computeIfAbsent(gf,
-                        x -> new java.util.HashSet<>());
-                    for (int k = 0; k < g; k++) {
-                        int id = nome.Displaylist.dlGlyphId(tape, at, k);
-                        if (fseen.add(id)) {
-                            nome.Port.cellsPush(fk, id);
-                        }
-                    }
-                }
-                at = nome.Displaylist.dlNext(tape, at);
-            }
-        }
+        nome.Port.Cells keeps = nome.Port.newCells();
+        nome.Port.Cells kspan = nome.Port.newCells();
+        p.emitPages(paint, images, bgBase, d.faceCount(), streams, index, sizes,
+            patterns, gforms, gbytes, alphas, keeps, kspan);
+        nome.Port.Cells uni = p.uniPairs();
         // A DOCUMENT OF NO PAGES IS NO FILE, asked FIRST because the fonts are
         // written before `pdBody`.
         if (nome.Pdfdl.pdPages(index) <= 0) {
@@ -595,10 +523,15 @@ public final class Engine {
         // `fonts`; a face nothing drew is -1. The Go host has the rest.
         nome.Port.Cells fonts = nome.Port.newCells();
         for (int f = 0; f < d.faceCount(); f++) {
-            nome.Port.Cells keep = keeps.get(f);
-            if (keep == null || nome.Port.cellsLen(keep) == 0) {
+            int kn = nome.Emitloop.epKeepCount(kspan, f);
+            if (kn == 0) {
                 nome.Port.cellsPush(fonts, -1);
                 continue;
+            }
+            nome.Port.Cells keep = nome.Port.newCells();
+            int kat = nome.Emitloop.epKeepFace(kspan, f);
+            for (int i = 0; i < kn; i++) {
+                nome.Port.cellsPush(keep, nome.Port.cellsAt(keeps, kat + i));
             }
             byte[] face = d.faceBytes(f);
             nome.Port.Cells sub = nome.Port.newCells();

@@ -134,37 +134,28 @@ public sealed class Projection {
     }
 
     internal PaintInputs PaintInputsOf(nome.Engine e, nome.Document d) {
-        nome.Port.Cells order = nome.Port.NewCells();
-        d.PaintBoxes(e, order);
-        // THE ORDER ARENA IS NOT THE BOX ARENA: `PaOrder` READS six cells a box
-        // and WRITES two cells a step, so the input and the output are two
-        // arenas that happen to describe one tree.
-        nome.Port.Cells steps = nome.Port.NewCells();
-        nome.Paint.PaOrder(order, steps);
-        nome.Port.Cells colours = nome.Port.NewCells();
-        d.Backgrounds(e, colours);
-        // AND A GROUP AROUND EVERY BOX WHOSE `opacity` IS BELOW ONE (D918).
-        for (int b = 0; b < nome.Paint.PaCount(order); b++) {
-            if (nome.Dlbuild.BgOpacity(colours, b) < 255) {
-                var marked = nome.Port.NewCells();
-                nome.Paint.PaGroupMarks(order, steps, b, marked);
-                steps = marked;
-            }
-        }
-        nome.Port.Cells borders = nome.Port.NewCells();
-        d.Borders(e, borders);
-        nome.Port.Cells radii = nome.Port.NewCells();
-        d.Radii(e, radii);
-        nome.Port.Cells images = nome.Port.NewCells();
-        d.Images(e, images);
-        nome.Port.Cells lattice = nome.Port.NewCells();
-        d.Lattices(e, lattice);
-        nome.Port.Cells index = nome.Port.NewCells();
-        nome.Dlbuild.DbIndex(steps, placed, texts, index);
-        return new PaintInputs {
-            Steps = steps, Colours = colours, Borders = borders, Radii = radii,
-            Images = images, Lattice = lattice, Index = index,
+        var pin = new PaintInputs {
+            Steps = nome.Port.NewCells(), Colours = nome.Port.NewCells(),
+            Borders = nome.Port.NewCells(), Radii = nome.Port.NewCells(),
+            Images = nome.Port.NewCells(), Lattice = nome.Port.NewCells(),
+            Index = nome.Port.NewCells(),
         };
+        d.PaintInputs(e, placed, texts, pin.Steps, pin.Colours, pin.Borders,
+            pin.Radii, pin.Images, pin.Lattice, pin.Index);
+        return pin;
+    }
+
+    /// <summary>Every page's content stream, and off the same tapes the alphas
+    /// and each face's glyphs: `EpPages` (HK.4, D1074).</summary>
+    internal int EmitPages(PaintInputs pin, nome.Port.Cells imgrows, int bgBase,
+            int nfaces, nome.Port.Cells streams, nome.Port.Cells index,
+            nome.Port.Cells sizes, nome.Port.Cells patterns, nome.Port.Cells gforms,
+            nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps,
+            nome.Port.Cells kspan) {
+        return nome.Emitloop.EpPages(pin.Steps, pin.Colours, pin.Borders, pin.Radii,
+            pin.Images, pin.Lattice, pin.Index, placed, windows, frags, texts, runs,
+            mode, geo, prog, pages, imgrows, bgBase, nfaces, streams, index, sizes,
+            patterns, gforms, gbytes, alphas, keeps, kspan);
     }
 
     /// <summary>One page's display list over inputs built once.</summary>

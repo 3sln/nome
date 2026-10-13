@@ -26,6 +26,7 @@ use crate::nome::paintfill;
 use crate::nome::layoutfill;
 use crate::nome::textpass;
 use crate::nome::projloop;
+use crate::nome::emitloop;
 use crate::nome::border;
 use crate::nome::objectfit;
 use crate::nome::round;
@@ -1091,35 +1092,27 @@ impl Projection {
     /// building them once a page made emission O(pages x boxes) -- `emit`
     /// builds them once and hands them to every page.
     fn paint_inputs(&mut self, e: &Engine, d: &mut Document) -> PaintInputs {
-        let mut order = port::Cells::new();
-        d.paint_boxes(e, &mut order);
-        // THE ORDER ARENA IS NOT THE BOX ARENA: `pa_order` READS six cells a box
-        // and WRITES two cells a step, so the input and the output are two
-        // arenas that happen to describe one tree.
-        let mut steps = port::Cells::new();
-        paint::pa_order(&mut order, &mut steps);
-        let mut colours = port::Cells::new();
-        d.backgrounds(e, &mut colours);
-        // AND A GROUP AROUND EVERY BOX WHOSE `opacity` IS BELOW ONE (D918).
-        let nboxes = paint::pa_count(&mut order);
-        for b in 0..nboxes {
-            if dlbuild::bg_opacity(&mut colours, b) < 255 {
-                let mut marked = port::Cells::new();
-                paint::pa_group_marks(&mut order, &mut steps, b, &mut marked);
-                steps = marked;
-            }
-        }
-        let mut borders = port::Cells::new();
-        d.borders(e, &mut borders);
-        let mut radii = port::Cells::new();
-        d.radii(e, &mut radii);
-        let mut images = port::Cells::new();
-        d.images(e, &mut images);
-        let mut lattice = port::Cells::new();
-        d.lattices(e, &mut lattice);
-        let mut index = port::Cells::new();
-        dlbuild::db_index(&mut steps, &mut self.placed, &mut self.texts, &mut index);
-        PaintInputs { steps, colours, borders, radii, images, lattice, index }
+        // `ep_paint_inputs` (HK.4): the order, its opacity groups and the paint
+        // arenas, over the document's tables.
+        d.box_tree(e);
+        d.used();
+        let mut imgs = d.image_table();
+        let (mut bgx, mut bgl) = d.layer_tables();
+        let (mut boxes, mut kids, root) = d.boxes.take().unwrap();
+        let mut paint = PaintInputs {
+            steps: port::Cells::new(), colours: port::Cells::new(),
+            borders: port::Cells::new(), radii: port::Cells::new(),
+            images: port::Cells::new(), lattice: port::Cells::new(),
+            index: port::Cells::new(),
+        };
+        emitloop::ep_paint_inputs(&mut boxes, &mut kids, &mut d.nodes, &d.ut_text,
+            &mut d.ut_rows, &mut d.ut_sizes, &mut d.ut_lens, &mut imgs, &mut bgx,
+            &mut bgl, &mut self.placed, &mut self.texts, &mut paint.steps,
+            &mut paint.colours, &mut paint.borders, &mut paint.radii,
+            &mut paint.images, &mut paint.lattice, &mut paint.index,
+            d.cfg.root_font_size, d.cfg.viewport_width, d.cfg.viewport_height);
+        d.boxes = Some((boxes, kids, root));
+        paint
     }
 
     /// One page's display list over inputs built once.
@@ -2108,12 +2101,11 @@ impl Engine {
     /// and the loop over paragraphs are (D208, D824): each page's display list is
     /// an arena, and a kin module cannot hold a collection of arenas.
     pub fn emit(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {
-        // THE PAINT INPUTS ONCE (D1060), for both walks over the pages below.
+        // THE PAINT INPUTS ONCE (D1060), `ep_paint_inputs`.
         let mut paint = p.paint_inputs(self, d);
         let mut streams = port::Cells::new();
         let mut index = port::Cells::new();
         let mut sizes = port::Cells::new();
-        let mut ops = port::Cells::new();
         let pages = p.pages();
         // THE PICTURES, one row an image id. ONLY A JPEG IS GIVEN BYTES, because
         // only a JPEG passes through whole (SPEC §2.3); a row with no bytes is how
@@ -2153,96 +2145,23 @@ impl Engine {
                 }
             }
         }
-        // A TILE IS A TILING PATTERN (D856), which `pd_ops` records in
-        // `patterns` -- one row a tile, across every page -- and `pd_file` writes.
+        // THE PAGES, ONE WALK (HK.4, D1074): `ep_pages` turns each page's
+        // display list into its content stream and reads the same tape for the
+        // alphas and each face's glyphs; the Go host has the rest.
         let mut patterns = port::Cells::new();
-        // AN OPACITY GROUP IS A FORM (D919), which `pd_ops` cuts out of the
-        // page into `gforms` -- one row a group, across every page -- and its
-        // bytes into `gbytes`, and `pd_body` writes as a transparency group.
         let mut gforms = port::Cells::new();
         let mut gbytes = port::Cells::new();
-        for pg in 0..pages {
-            let mut tape = port::Cells::new();
-            p.display_list_with(&mut paint, pg, &mut tape);
-            // THE AREA IN ITS BOX (D959): flipped against the box less the top
-            // margin, and moved right by the left one ahead of everything else.
-            let flip = p.flip(pg);
-            pdfdl::pd_ops(&mut tape, flip, &mut images, bg_base, pg, &mut patterns,
-                          &mut ops, &mut gforms, &mut gbytes);
-            let mut shift = port::Cells::new();
-            let left = p.area_left(pg);
-            pdfdl::pd_shift(&mut shift, left);
-            let at = port::cells_len(&mut streams);
-            let moved = port::cells_len(&mut shift);
-            let many = port::cells_len(&mut ops);
-            port::cells_push(&mut index, at);
-            port::cells_push(&mut index, moved + many);
-            for i in 0..moved {
-                let v = port::cells_at(&mut shift, i);
-                port::cells_push(&mut streams, v);
-            }
-            for i in 0..many {
-                let v = port::cells_at(&mut ops, i);
-                port::cells_push(&mut streams, v);
-            }
-            let w = p.box_width(pg);
-            let h = p.box_height(pg);
-            port::cells_push(&mut sizes, w);
-            port::cells_push(&mut sizes, h);
-        }
-        // AND THE FONT, when any page drew a glyph. `keep` is the set of glyph
-        // ids the document used, and an EMPTY one is how `pd_file` is told there
-        // is no text. THE WHOLE FACE IS EMBEDDED AND NOT A SUBSET, which is a
-        // slice of its own -- a whole face is a larger file, not a wrong one.
-        // ONE `keep` PER FACE (D898): a glyph id means nothing outside its own
-        // font, so each run's ids go to the face the tape says drew them.
-        let mut keeps: HashMap<i32, (port::Cells, Vec<i32>)> = HashMap::new();
-        // THE PAIRS ARE THE PROJECTION'S, which the TEXT stage wrote.
-        let mut uni = p.uni_pairs();
-        // AND EVERY DISTINCT ALPHA BELOW 255, which the page's `/ExtGState` has
-        // to declare so that `pd_ops`' `/A128 gs` resolves.
         let mut alphas = port::Cells::new();
-        let mut seen_alpha: Vec<i32> = Vec::new();
-        for pg in 0..pages {
-            let mut tape = port::Cells::new();
-            p.display_list_with(&mut paint, pg, &mut tape);
-            let mut at = 0;
-            let n = port::cells_len(&mut tape);
-            while at < n {
-                let op = displaylist::dl_op(&mut tape, at);
-                let word = if op == displaylist::dl_fill() {
-                    Some(displaylist::dl_fill_colour(&mut tape, at))
-                } else if op == displaylist::dl_glyphs() {
-                    Some(displaylist::dl_glyph_colour(&mut tape, at))
-                } else if op == displaylist::dl_group() {
-                    // A GROUP'S ALPHA IS A BYTE AND NOT A WORD, so it is put
-                    // where `pd_alpha` finds it.
-                    Some(displaylist::dl_group_alpha(&mut tape, at) << 24)
-                } else {
-                    None
-                };
-                if let Some(w) = word {
-                    let a = pdfdl::pd_alpha(w);
-                    if a < 255 && !seen_alpha.contains(&a) {
-                        seen_alpha.push(a);
-                        port::cells_push(&mut alphas, a);
-                    }
-                }
-                if displaylist::dl_op(&mut tape, at) == displaylist::dl_glyphs() {
-                    let g = displaylist::dl_glyph_count(&mut tape, at);
-                    let f = displaylist::dl_glyph_font(&mut tape, at);
-                    let entry = keeps.entry(f).or_insert_with(|| (port::Cells::new(), Vec::new()));
-                    for k in 0..g {
-                        let id = displaylist::dl_glyph_id(&mut tape, at, k);
-                        if !entry.1.contains(&id) {
-                            entry.1.push(id);
-                            port::cells_push(&mut entry.0, id);
-                        }
-                    }
-                }
-                at = displaylist::dl_next(&mut tape, at);
-            }
-        }
+        let mut keeps = port::Cells::new();
+        let mut kspan = port::Cells::new();
+        emitloop::ep_pages(&mut paint.steps, &mut paint.colours, &mut paint.borders,
+            &mut paint.radii, &mut paint.images, &mut paint.lattice, &mut paint.index,
+            &mut p.placed, &mut p.windows, &mut p.frags, &mut p.texts, &mut p.runs,
+            p.mode, &mut p.geo, p.prog, pages, &mut images, bg_base,
+            d.face_count() as i32, &mut streams, &mut index, &mut sizes,
+            &mut patterns, &mut gforms, &mut gbytes, &mut alphas, &mut keeps,
+            &mut kspan);
+        let mut uni = p.uni_pairs();
         // A DOCUMENT OF NO PAGES IS NO FILE, asked FIRST because the fonts are
         // written before `pd_body`.
         if pdfdl::pd_pages(&mut index) <= 0 {
@@ -2265,13 +2184,18 @@ impl Engine {
         // `fonts`; a face nothing drew is -1. The Go host has the rest.
         let mut fonts = port::Cells::new();
         for f in 0..d.face_count() {
-            let keep = match keeps.get_mut(&(f as i32)) {
-                Some((k, _)) if port::cells_len(k) > 0 => k,
-                _ => {
-                    port::cells_push(&mut fonts, -1);
-                    continue;
-                }
-            };
+            let n = emitloop::ep_keep_count(&mut kspan, f as i32);
+            if n == 0 {
+                port::cells_push(&mut fonts, -1);
+                continue;
+            }
+            let from = emitloop::ep_keep_face(&mut kspan, f as i32);
+            let mut kept = port::Cells::new();
+            for i in 0..n {
+                let v = port::cells_at(&mut keeps, from + i);
+                port::cells_push(&mut kept, v);
+            }
+            let keep = &mut kept;
             let face = d.face_bytes(f);
             let mut sub = port::Cells::new();
             for b in &face {

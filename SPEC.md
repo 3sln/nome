@@ -1607,6 +1607,11 @@ line-name arenas, and the medium's five numbers after `pageGeometry` (whose
 keeps -- fragments, placements, line windows, text rows, glyph runs, ToUnicode
 pairs, the winner's state -- and four numbers in `info`; the link rows and the
 `auto` flags the text pass writes are the document's, handed in to fill.
+**And emission's page walk (D1074)** takes the same tables plus the background
+layer tables, the projection's arenas, the page geometry and the PDF image
+rows -- the one input that needs the codecs and the picture bytes -- and
+answers the content streams with their index and page boxes, the patterns and
+group forms, the alphas and each face's glyphs (`nome.emitloop`).
 
 **A callback port into the host (`StyleSource`) is not one of them.** It
 would hold a closure the core calls, which §6 forbids; it stays the fallback

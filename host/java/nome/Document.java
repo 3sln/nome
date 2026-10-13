@@ -1177,6 +1177,22 @@ public final class Document {
         return new nome.Port.Cells[] {bgx, bgl};
     }
 
+    /** The paint inputs every page reads, {@code epPaintInputs} (HK.4): the
+     * order with its opacity groups and the paint arenas, over this
+     * document's tables and a projection's placements and text rows. */
+    void paintInputs(nome.Engine e, nome.Port.Cells placed, nome.Port.Cells texts,
+            nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders,
+            nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice,
+            nome.Port.Cells index) {
+        boxTree(e);
+        used();
+        nome.Port.Cells[] lt = layerTables();
+        nome.Emitloop.epPaintInputs(boxes, boxKids, nodes, utText, utRows, utSizes,
+            utLens, imageTable(), lt[0], lt[1], placed, texts, steps, colours,
+            borders, radii, images, lattice, index, cfg.rootFontSize,
+            cfg.viewportWidth, cfg.viewportHeight);
+    }
+
     /** {@code nome.paint}'s box arena: {@code pfPaintBoxes} (HK.2). */
     public int paintBoxes(nome.Engine e, nome.Port.Cells out) {
         boxTree(e);

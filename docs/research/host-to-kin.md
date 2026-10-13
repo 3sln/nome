@@ -71,14 +71,14 @@ unchanged.
 | HK.1 | used-style decoding: keywords, lengths, colours, layer lists, radii | done (D1034-D1045) |
 | HK.2 | layout and paint arena builders | done but `pageGeometry` (D1047-D1052) |
 | HK.3 | the text pass | done (D1054, D1055: `tp-text-pass`) |
-| HK.4 | `Project`, `Emit`, `DisplayList`, `Render` and the projection loop | `Project` done (D1070: `pj-project`); `Emit` next |
+| HK.4 | `Project`, `Emit`, `DisplayList`, `Render` and the projection loop | `Project` done (D1070: `pj-project`); the page walk done (D1074: `nome.emitloop`); images, fonts, links and outline left |
 | HK.5 | generated content and markers | open |
 | HK.6 | substitution and the computed value: `Value`, `cascadeAs`, `pseudo*` | open |
 | HK.7 | the resolve phase as a kin state machine | open |
 
 **Host lines** (the four main host files: `document.go`, `nome.rs`,
 `Document.java`, `Document.cs`): **34143 at D1033, 22843 at D1055, 22355 at
-D1070** (and Java's and C#'s `Engine` files, which held their loops, lost
+D1070, 22224 at D1074** (and Java's and C#'s `Engine` files, which held their loops, lost
 ~240 lines each).
 
 ### What remains

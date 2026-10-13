@@ -1,0 +1,62 @@
+;; Emission's page walk (D1074), as laws over its pure pieces: the glyphs
+;; each face drew, grouped by face in the order first drawn; an alpha declared
+;; once however many times the pages use it; and which geometry row a page
+;; reads.
+(ns nome.emitlooptest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at]]
+            [nome.emitloop :refer [ep-group-keeps ep-keep-face ep-keep-count
+                                   ep-note-alpha ep-page-geo]]
+            [nome.pagectx :refer [pcx-geo-stride pcx-geo-box-width]]
+            [kin.lang :refer [defn return let set while if do comment + - *
+                              <]]))
+
+(defn ^I32 eg-pair [^:mut ^Cells pairs ^I32 face ^I32 id]
+  (cells-push pairs face)
+  (cells-push pairs id)
+  (return 0))
+
+(deftest test-each-face-s-glyphs-are-grouped-in-the-order-first-drawn
+  (let [^Cells pairs (new-cells) ^Cells keeps (new-cells)
+        ^Cells kspan (new-cells)]
+    (eg-pair pairs 1 50)
+    (eg-pair pairs 0 70)
+    (eg-pair pairs 1 30)
+    (eg-pair pairs 2 9)
+    (eg-pair pairs 1 40)
+    (assert-eq (ep-group-keeps pairs 4 keeps kspan) 5 "five ids placed")
+    (assert-eq (ep-keep-count kspan 0) 1 "face 0 drew one")
+    (assert-eq (cells-at keeps (ep-keep-face kspan 0)) 70 "id 70")
+    (assert-eq (ep-keep-count kspan 1) 3 "face 1 drew three")
+    (assert-eq (cells-at keeps (ep-keep-face kspan 1)) 50 "50 first")
+    (assert-eq (cells-at keeps (+ (ep-keep-face kspan 1) 1)) 30 "then 30")
+    (assert-eq (cells-at keeps (+ (ep-keep-face kspan 1) 2)) 40 "then 40")
+    (assert-eq (cells-at keeps (ep-keep-face kspan 2)) 9 "face 2's own")
+    (assert-eq (ep-keep-count kspan 3) 0 "and face 3 none")))
+
+(deftest test-an-alpha-is-declared-once-and-only-below-255
+  (let [^Cells alphas (new-cells) ^Cells seen (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i 256)
+      (do (cells-push seen 0)
+          (set i (+ i 1))))
+    (ep-note-alpha alphas seen 128)
+    (ep-note-alpha alphas seen 255)
+    (ep-note-alpha alphas seen 128)
+    (ep-note-alpha alphas seen 0)
+    (assert-eq (cells-len alphas) 2 "128 once, and nought; 255 is opaque")
+    (assert-eq (cells-at alphas 0) 128 "in the order first used")
+    (assert-eq (cells-at alphas 1) 0 "nought too")))
+
+(deftest test-a-page-reads-the-first-a-left-or-a-right-row
+  (let [^Cells geo (new-cells) ^:mut ^I32 i 0]
+    (while (< i (* 3 (pcx-geo-stride)))
+      (do (cells-push geo i)
+          (set i (+ i 1))))
+    (assert-eq (ep-page-geo geo 0 0 (pcx-geo-box-width)) 0
+               "page 0 reads the first row")
+    (assert-eq (ep-page-geo geo 0 1 (pcx-geo-box-width)) (pcx-geo-stride)
+               "page 1 of a left-to-right progression is a left page")
+    (assert-eq (ep-page-geo geo 0 2 (pcx-geo-box-width))
+               (* 2 (pcx-geo-stride)) "and page 2 a right one")))

@@ -137,38 +137,26 @@ public final class Projection {
     }
 
     PaintInputs paintInputs(nome.Engine e, nome.Document d) {
-        nome.Port.Cells order = nome.Port.newCells();
-        d.paintBoxes(e, order);
-        // THE ORDER ARENA IS NOT THE BOX ARENA: `paOrder` READS six cells a box
-        // and WRITES two cells a step, so the input and the output are two arenas
-        // that happen to describe one tree.
-        nome.Port.Cells steps = nome.Port.newCells();
-        nome.Paint.paOrder(order, steps);
-        nome.Port.Cells colours = nome.Port.newCells();
-        d.backgrounds(e, colours);
-        // AND A GROUP AROUND EVERY BOX WHOSE `opacity` IS BELOW ONE (D918).
-        for (int b = 0; b < nome.Paint.paCount(order); b++) {
-            if (nome.Dlbuild.bgOpacity(colours, b) < 255) {
-                nome.Port.Cells marked = nome.Port.newCells();
-                nome.Paint.paGroupMarks(order, steps, b, marked);
-                steps = marked;
-            }
-        }
-        nome.Port.Cells borders = nome.Port.newCells();
-        d.borders(e, borders);
-        nome.Port.Cells radii = nome.Port.newCells();
-        d.radii(e, radii);
-        nome.Port.Cells images = nome.Port.newCells();
-        d.images(e, images);
-        nome.Port.Cells lattice = nome.Port.newCells();
-        d.lattices(e, lattice);
-        nome.Port.Cells index = nome.Port.newCells();
-        nome.Dlbuild.dbIndex(steps, placed, texts, index);
         PaintInputs in = new PaintInputs();
-        in.steps = steps; in.colours = colours; in.borders = borders;
-        in.radii = radii; in.images = images; in.lattice = lattice;
-        in.index = index;
+        in.steps = nome.Port.newCells(); in.colours = nome.Port.newCells();
+        in.borders = nome.Port.newCells(); in.radii = nome.Port.newCells();
+        in.images = nome.Port.newCells(); in.lattice = nome.Port.newCells();
+        in.index = nome.Port.newCells();
+        d.paintInputs(e, placed, texts, in.steps, in.colours, in.borders, in.radii,
+            in.images, in.lattice, in.index);
         return in;
+    }
+
+    /** Every page's content stream, and off the same tapes the alphas and
+     * each face's glyphs: {@code epPages} (HK.4, D1074). */
+    int emitPages(PaintInputs in, nome.Port.Cells imgrows, int bgBase, int nfaces,
+            nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes,
+            nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes,
+            nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan) {
+        return nome.Emitloop.epPages(in.steps, in.colours, in.borders, in.radii,
+            in.images, in.lattice, in.index, placed, windows, frags, texts, runs,
+            mode, geo, prog, pages, imgrows, bgBase, nfaces, streams, index, sizes,
+            patterns, gforms, gbytes, alphas, keeps, kspan);
     }
 
     /** One page's display list over inputs built once. */

@@ -21,11 +21,11 @@ import (
 	"nome/cssvalues"
 	"nome/custom"
 	"nome/display"
-	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/docurl"
 	"nome/dom"
 	"nome/exclusion"
+	"nome/emitloop"
 	"nome/expand"
 	"nome/fontface"
 	"nome/imageset"
@@ -41,7 +41,6 @@ import (
 	"nome/media"
 	"nome/metrics"
 	"nome/pagectx"
-	"nome/paint"
 	"nome/paintfill"
 	"nome/para"
 	"nome/pdfdl"
@@ -5244,33 +5243,16 @@ type paintInputs struct {
 }
 
 func (p *Projection) paintInputs(e *Engine, d *Document) *paintInputs {
-	order, colours, borders := port.NewCells(), port.NewCells(),
-		port.NewCells()
-	images, lattice := port.NewCells(), port.NewCells()
-	d.PaintBoxes(e, order)
-	// THE ORDER ARENA IS NOT THE BOX ARENA, and reusing the name would be the
-	// bug: `pa-order` READS six cells a box and WRITES two cells a step, so the
-	// input and the output are two arenas that happen to describe one tree.
-	steps := port.NewCells()
-	paint.PaOrder(order, steps)
-	d.Backgrounds(e, colours)
-	// AND A GROUP AROUND EVERY BOX WHOSE `opacity` IS BELOW ONE (D918), each
-	// bracketing its own subtree's steps; nested ones nest.
-	for b := int32(0); b < paint.PaCount(order); b++ {
-		if dlbuild.BgOpacity(colours, b) < 255 {
-			marked := port.NewCells()
-			paint.PaGroupMarks(order, steps, b, marked)
-			steps = marked
-		}
-	}
-	d.Borders(e, borders)
-	radii := port.NewCells()
-	d.Radii(e, radii)
-	d.Images(e, images)
-	d.Lattices(e, lattice)
-	index := port.NewCells()
-	dlbuild.DbIndex(steps, p.placed, p.texts, index)
-	return &paintInputs{steps, colours, borders, radii, images, lattice, index}
+	d.BoxTree(e)
+	t, r, sz, l := d.lens()
+	bgx, bgl := d.layerTables()
+	in := &paintInputs{port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()}
+	emitloop.EpPaintInputs(d.boxes, d.boxKids, d.Nodes, t, r, sz, l,
+		d.imageTable(), bgx, bgl, p.placed, p.texts, in.steps, in.colours,
+		in.borders, in.radii, in.images, in.lattice, in.index,
+		d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight)
+	return in
 }
 
 // displayListWith is one page's display list over inputs built once.
@@ -5309,10 +5291,8 @@ func (p *Projection) PageOf(box int32) int32 {
 // (D842), what a page contains is the producer's (D836 to D841), and the object
 // numbering is `pd-file`'s. What is left here is the sequence.
 func (e *Engine) Emit(p *Projection, d *Document) []byte {
-	// THE PAINT INPUTS ONCE (D1060), for both walks over the pages below.
+	// THE PAINT INPUTS ONCE (D1060), `ep-paint-inputs`.
 	paint := p.paintInputs(e, d)
-	streams, index, sizes := port.NewCells(), port.NewCells(), port.NewCells()
-	ops := port.NewCells()
 	// THE PICTURES, one row an image id: where its bytes are, how many, and the
 	// four numbers `pi-jpeg` writes into the XObject -- read here with `jg-*`
 	// because this is where the image is a `Blob`.
@@ -5358,90 +5338,19 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 			}
 		}
 	}
-	// A TILE IS A TILING PATTERN (D856), which `pd-ops` records in `patterns`
-	// -- one row a tile, across every page -- and `pd-file` writes.
-	patterns := port.NewCells()
-	// AN OPACITY GROUP IS A FORM (D919), which `pd-ops` cuts out of the page
-	// into `gforms` -- one row a group, across every page -- and its bytes
-	// into `gbytes`, and `pd-body` writes as a transparency group XObject.
-	gforms, gbytes := port.NewCells(), port.NewCells()
-	for pg := int32(0); pg < p.Pages(); pg++ {
-		tape := port.NewCells()
-		p.displayListWith(paint, pg, tape)
-		// THE AREA IN ITS BOX (D959): flipped against the box less the top
-		// margin, and moved right by the left one ahead of everything else.
-		pdfdl.PdOps(tape, p.flip(pg), images, bgBase, pg, patterns, ops,
-			gforms, gbytes)
-		shift := port.NewCells()
-		pdfdl.PdShift(shift, p.AreaLeft(pg))
-		port.CellsPush(index, port.CellsLen(streams))
-		port.CellsPush(index, port.CellsLen(shift)+port.CellsLen(ops))
-		for i := int32(0); i < port.CellsLen(shift); i++ {
-			port.CellsPush(streams, port.CellsAt(shift, i))
-		}
-		for i := int32(0); i < port.CellsLen(ops); i++ {
-			port.CellsPush(streams, port.CellsAt(ops, i))
-		}
-		port.CellsPush(sizes, p.BoxWidth(pg))
-		port.CellsPush(sizes, p.BoxHeight(pg))
-	}
-	// AND THE FONT, when any page drew a glyph. `keep` is the set of glyph ids
-	// the document used, which is what the `/W` widths array is written from --
-	// and an EMPTY one is how `pd-file` is told there is no text, so a document
-	// of nothing but backgrounds carries no typeface.
-	//
-	// THE WHOLE FACE IS EMBEDDED AND NOT A SUBSET. `nome.fontsubset` and
-	// `nome.cffsubset` answer what to keep and `bb pdffont` gates them; wiring
-	// one in is a slice of its own, and a whole face is a larger file rather
-	// than a wrong one.
-	// THE PAIRS ARE THE PROJECTION'S, which the TEXT stage wrote: until D847
-	// this was an empty arena and every PDF's text drew and did not copy.
-	// ONE `keep` PER FACE (D898), because a glyph id means nothing outside
-	// its own font: each run's ids go to the face the tape says drew them.
+	// THE PAGES, ONE WALK (HK.4, D1074): `ep-pages` turns each page's display
+	// list into its content stream and reads the same tape for the alphas the
+	// page states declare and the glyphs each face drew -- the tiling patterns
+	// (D856) and opacity-group forms (D919) `pd-ops` cuts out with them.
+	streams, index, sizes := port.NewCells(), port.NewCells(), port.NewCells()
+	patterns, gforms, gbytes := port.NewCells(), port.NewCells(), port.NewCells()
+	alphas, keeps, kspan := port.NewCells(), port.NewCells(), port.NewCells()
+	emitloop.EpPages(paint.steps, paint.colours, paint.borders, paint.radii,
+		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
+		p.texts, p.runs, p.mode, p.geo, p.prog, p.Pages(), images, bgBase,
+		int32(d.FaceCount()), streams, index, sizes, patterns, gforms, gbytes,
+		alphas, keeps, kspan)
 	uni := p.uni
-	keeps := map[int32]*port.Cells{}
-	seen := map[int32]map[int32]bool{}
-	// AND EVERY DISTINCT ALPHA BELOW 255, which the page's `/ExtGState` has to
-	// declare so that `pd-ops`' `/A128 gs` resolves. Collected in the same walk
-	// as the glyphs, because both are questions about what the tapes contain.
-	alphas := port.NewCells()
-	seenAlpha := map[int32]bool{}
-	noteAlpha := func(word int32) {
-		if a := pdfdl.PdAlpha(word); a < 255 && !seenAlpha[a] {
-			seenAlpha[a] = true
-			port.CellsPush(alphas, a)
-		}
-	}
-	for pg := int32(0); pg < p.Pages(); pg++ {
-		tape := port.NewCells()
-		p.displayListWith(paint, pg, tape)
-		for at := int32(0); at < port.CellsLen(tape); at =
-			displaylist.DlNext(tape, at) {
-			if displaylist.DlOp(tape, at) == displaylist.DlFill() {
-				noteAlpha(displaylist.DlFillColour(tape, at))
-			}
-			// A GROUP'S ALPHA IS A BYTE AND NOT A WORD, so it is put where
-			// `pd-alpha` finds it: the `/A128 gs` that paints its form.
-			if displaylist.DlOp(tape, at) == displaylist.DlGroup() {
-				noteAlpha(displaylist.DlGroupAlpha(tape, at) << 24)
-			}
-			if displaylist.DlOp(tape, at) != displaylist.DlGlyphs() {
-				continue
-			}
-			noteAlpha(displaylist.DlGlyphColour(tape, at))
-			f := displaylist.DlGlyphFont(tape, at)
-			if keeps[f] == nil {
-				keeps[f], seen[f] = port.NewCells(), map[int32]bool{}
-			}
-			for g := int32(0); g < displaylist.DlGlyphCount(tape, at); g++ {
-				id := displaylist.DlGlyphId(tape, at, g)
-				if !seen[f][id] {
-					seen[f][id] = true
-					port.CellsPush(keeps[f], id)
-				}
-			}
-		}
-	}
 	// A DOCUMENT OF NO PAGES IS NO FILE, which `pd-pages` decides and this
 	// reports as it was given: nought bytes rather than a header with nothing
 	// after it. Asked FIRST, because the fonts are written before `pd-body`.
@@ -5464,10 +5373,14 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	// document in one face is the file it always was.
 	fonts := port.NewCells()
 	for f := 0; f < d.FaceCount(); f++ {
-		keep := keeps[int32(f)]
-		if keep == nil || port.CellsLen(keep) == 0 {
+		n := emitloop.EpKeepCount(kspan, int32(f))
+		if n == 0 {
 			port.CellsPush(fonts, -1)
 			continue
+		}
+		keep := port.NewCells()
+		for i, at := int32(0), emitloop.EpKeepFace(kspan, int32(f)); i < n; i++ {
+			port.CellsPush(keep, port.CellsAt(keeps, at+i))
 		}
 		face := d.FaceBytes(f)
 		sub := port.NewCells()

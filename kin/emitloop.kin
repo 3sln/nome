@@ -1,0 +1,262 @@
+;; Emission's page walk, written once (track HK.4).
+;;
+;; WHY THIS IS KIN'S NOW. Every host's `Emit` built the paint inputs -- the
+;; paint order and its opacity groups, the background, border, radius, image
+;; and lattice arenas, `db-index`'s lists -- and then walked the pages TWICE:
+;; once turning each page's display list into content-stream operators, and
+;; again rebuilding every display list to find which glyphs each face drew
+;; and which alphas the page states need. Every step of both was already a
+;; kin call over arenas; what the hosts held was the sequence, four times.
+;;
+;; THE HOST HANDS IN DATA (SPEC 5.6): the box tree and DOM, the computed-text
+;; table and `nome.usedlen`'s arenas, the image table and the background
+;; layer tables, the projection's arenas, the page geometry `@page` made, and
+;; the PDF image rows -- which need the codecs and the picture bytes, and so
+;; stay the host's. It reads back the content streams with their index and
+;; page sizes, the tiling patterns and opacity-group forms `pd-ops` cut out,
+;; the alphas the page states must declare, and each face's glyphs in the
+;; order the pages first drew them.
+;;
+;; ONE WALK, NOT TWO (D1074): the second walk rebuilt the same tapes to read
+;; them, so the glyphs and alphas are read off each tape as it is made --
+;; the same tapes, read in the same order, so the same lists.
+(ns nome.emitloop
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop
+                               cells-set]]
+            [nome.paint :refer [pa-count pa-order pa-group-marks]]
+            [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders
+                                    pf-radii pf-images pf-lattices]]
+            [nome.dlbuild :refer [bg-opacity db-index db-page-ix]]
+            [nome.displaylist :refer [dl-op dl-next dl-fill dl-fill-colour
+                                      dl-group dl-group-alpha dl-glyphs
+                                      dl-glyph-colour dl-glyph-font
+                                      dl-glyph-count dl-glyph-id]]
+            [nome.pdfdl :refer [pd-ops pd-shift pd-alpha]]
+            [nome.pagectx :refer [pcx-geo-stride pcx-geo-box-width
+                                  pcx-geo-box-height pcx-geo-area-left
+                                  pcx-geo-area-top]]
+            [nome.round :refer [rd-page-left]]
+            [kin.lang :refer [defn return let set while if do comment rem quot
+                              + - * < > <= >= == != and or]]))
+
+(defn ^:pub ^I32 ep-page-geo [^Cells geo ^I32 prog ^I32 page ^I32 field]
+  (comment "One cell of the geometry row a page reads: the first page's, else")
+  (comment "a left or a right page's by css-page-3 3.3's parity (D959).")
+  (let [^:mut ^I32 row 0]
+    (if (> page 0)
+      (do (set row 2)
+          (if (== (rd-page-left page prog) 1)
+            (set row 1))))
+    (return (cells-at geo (+ (* row (pcx-geo-stride)) field)))))
+
+(defn ^:pub ^I32 ep-flip [^Cells geo ^I32 prog ^I32 page]
+  (comment "The height a page's y is flipped against: its box's, less the top")
+  (comment "margin -- so `flip - y` is the file's y of a point `y` down the area.")
+  (return (- (ep-page-geo geo prog page (pcx-geo-box-height))
+             (ep-page-geo geo prog page (pcx-geo-area-top)))))
+
+(defn ^I32 ep-copy [^Cells from ^:mut ^Cells to]
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len from))
+      (do (cells-push to (cells-at from i))
+          (set i (+ i 1)))))
+  (return (cells-len from)))
+
+(defn ^:pub ^I32 ep-paint-inputs [^Cells boxes ^Cells kids ^Cells nodes
+                                  ^Blob t ^Cells rows ^Cells sizes
+                                  ^Cells lens ^Cells imgs ^Cells bgx
+                                  ^Cells bgl ^Cells placed ^Cells texts
+                                  ^:mut ^Cells steps ^:mut ^Cells colours
+                                  ^:mut ^Cells borders ^:mut ^Cells radii
+                                  ^:mut ^Cells images ^:mut ^Cells lattice
+                                  ^:mut ^Cells index ^I32 root ^I32 vw
+                                  ^I32 vh]
+  (comment "What every page's display list reads and no page changes (D1060):")
+  (comment "the paint order with a group around every box whose `opacity` is")
+  (comment "below one (D918), the background, border, radius, image and")
+  (comment "lattice arenas, and `db-index`'s lists over them. Answers the")
+  (comment "step count.")
+  (let [^Cells order (new-cells)]
+    (cells-drop steps 0)
+    (pf-paint-boxes boxes kids nodes t rows lens imgs order)
+    (comment "THE ORDER ARENA IS NOT THE BOX ARENA: `pa-order` reads six")
+    (comment "cells a box and writes two a step.")
+    (pa-order order steps)
+    (pf-backgrounds boxes nodes t rows lens (new-cells) (new-cells)
+                    (new-cells) (new-cells) (new-cells) (new-cells)
+                    (new-cells) colours)
+    (let [^I32 nb (pa-count order)
+          ^:mut ^I32 g 0]
+      (while (< g nb)
+        (do (if (< (bg-opacity colours g) 255)
+              (let [^Cells marked (new-cells)]
+                (pa-group-marks order steps g marked)
+                (cells-drop steps 0)
+                (ep-copy marked steps)))
+            (set g (+ g 1)))))
+    (pf-borders boxes nodes t rows lens (new-cells) (new-cells) (new-cells)
+                (new-cells) (new-cells) (new-cells) borders)
+    (pf-radii boxes nodes t rows sizes (new-cells) (new-cells) (new-cells)
+              (new-cells) (new-cells) (new-cells) root vw vh radii)
+    (pf-images boxes nodes t rows sizes imgs (new-cells) (new-cells)
+               (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
+               (new-cells) (new-cells) root vw vh images)
+    (pf-lattices boxes t rows sizes bgx bgl (new-cells) (new-cells)
+                 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
+                 (new-cells) (new-cells) (new-cells) (new-cells) root vw vh
+                 lattice)
+    (db-index steps placed texts index)
+    (return (cells-len steps))))
+
+(defn ^:pub ^I32 ep-note-alpha [^:mut ^Cells alphas ^:mut ^Cells aseen ^I32 a]
+  (comment "An alpha below 255 the page states must declare, once each, in")
+  (comment "the order the pages first used it.")
+  (if (< a 255)
+    (if (>= a 0)
+      (if (== (cells-at aseen a) 0)
+        (do (cells-set aseen a 1)
+            (cells-push alphas a)))))
+  (return 0))
+
+(defn ^:pub ^I32 ep-keep-face [^Cells kspan ^I32 face]
+  (comment "Where face `face`'s glyphs start in `keeps`.")
+  (return (cells-at kspan (* face 2))))
+
+(defn ^:pub ^I32 ep-keep-count [^Cells kspan ^I32 face]
+  (comment "And how many there are -- nought for a face no page drew.")
+  (return (cells-at kspan (+ (* face 2) 1))))
+
+(defn ^:pub ^I32 ep-group-keeps [^Cells pairs ^I32 nfaces ^:mut ^Cells keeps
+                                 ^:mut ^Cells kspan]
+  (comment "`pairs` -- a face and a glyph id each, in the order first drawn --")
+  (comment "grouped by face into `keeps`, each face's ids in their order, and")
+  (comment "`kspan` a start and a count a face. A counting sort. Answers how")
+  (comment "many ids it placed.")
+    (cells-drop keeps 0)
+    (cells-drop kspan 0)
+    (let [^I32 np (quot (cells-len pairs) 2)
+          ^:mut ^I32 f 0
+          ^:mut ^I32 i 0
+          ^:mut ^I32 acc 0]
+      (while (< f nfaces)
+        (do (cells-push kspan 0)
+            (cells-push kspan 0)
+            (set f (+ f 1))))
+      (set i 0)
+      (while (< i np)
+        (do (let [^I32 pf (cells-at pairs (* i 2))
+                  ^I32 had (cells-at kspan (+ (* pf 2) 1))]
+              (cells-set kspan (+ (* pf 2) 1) (+ had 1)))
+            (set i (+ i 1))))
+      (set f 0)
+      (while (< f nfaces)
+        (do (let [^I32 many (cells-at kspan (+ (* f 2) 1))]
+              (cells-set kspan (* f 2) acc)
+              (set acc (+ acc many)))
+            (set f (+ f 1))))
+      (set i 0)
+      (while (< i acc)
+        (do (cells-push keeps 0)
+            (set i (+ i 1))))
+      (let [^Cells cur (new-cells)]
+        (set f 0)
+        (while (< f nfaces)
+          (do (cells-push cur (cells-at kspan (* f 2)))
+              (set f (+ f 1))))
+        (set i 0)
+        (while (< i np)
+          (do (let [^I32 qf (cells-at pairs (* i 2))
+                    ^I32 slot (cells-at cur qf)]
+                (cells-set keeps slot (cells-at pairs (+ (* i 2) 1)))
+                (cells-set cur qf (+ slot 1)))
+              (set i (+ i 1))))))
+    (return (cells-len keeps)))
+
+(defn ^:pub ^I32 ep-pages [^Cells steps ^Cells colours ^Cells borders
+                           ^Cells radii ^Cells images ^Cells lattice
+                           ^Cells index ^Cells placed ^Cells windows
+                           ^Cells frags ^Cells texts ^Cells runs ^I32 mode
+                           ^Cells geo ^I32 prog ^I32 pages ^Cells imgrows
+                           ^I32 bgbase ^I32 nfaces
+                           ^:mut ^Cells streams ^:mut ^Cells pindex
+                           ^:mut ^Cells psizes ^:mut ^Cells patterns
+                           ^:mut ^Cells gforms ^:mut ^Cells gbytes
+                           ^:mut ^Cells alphas ^:mut ^Cells keeps
+                           ^:mut ^Cells kspan]
+  (comment "Every page's display list as a content stream: the area moved")
+  (comment "right by the left margin ahead of the page's operators (D959),")
+  (comment "flipped against the box less the top margin, one entry of")
+  (comment "`pindex` (start, length) and of `psizes` (the page box) a page.")
+  (comment "AND OFF THE SAME TAPES, the alphas every fill, group and glyph run")
+  (comment "used (`/ExtGState`), and the glyph ids each face drew -- grouped by")
+  (comment "face into `keeps`, each in the order first drawn, `kspan` a start")
+  (comment "and a count a face. Answers the page count.")
+  (let [^Cells ops (new-cells)
+        ^Cells path (new-cells)
+        ^Cells quad (new-cells)
+        ^Cells aseen (new-cells)
+        ^Cells kseen (new-cells)
+        ^Cells pairs (new-cells)
+        ^I32 gspan 65536
+        ^:mut ^I32 pg 0
+        ^:mut ^I32 i 0]
+    (while (< i 256)
+      (do (cells-push aseen 0)
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (* nfaces gspan))
+      (do (cells-push kseen 0)
+          (set i (+ i 1))))
+    (while (< pg pages)
+      (let [^Cells tape (new-cells)
+            ^Cells shift (new-cells)
+            ^:mut ^I32 at 0]
+        (db-page-ix steps placed windows frags colours borders radii texts
+                    runs images lattice pg mode path quad tape index)
+        (pd-ops tape (ep-flip geo prog pg) imgrows bgbase pg patterns ops
+                gforms gbytes)
+        (pd-shift shift (ep-page-geo geo prog pg (pcx-geo-area-left)))
+        (cells-push pindex (cells-len streams))
+        (cells-push pindex (+ (cells-len shift) (cells-len ops)))
+        (ep-copy shift streams)
+        (ep-copy ops streams)
+        (cells-push psizes (ep-page-geo geo prog pg (pcx-geo-box-width)))
+        (cells-push psizes (ep-page-geo geo prog pg (pcx-geo-box-height)))
+        (while (< at (cells-len tape))
+          (do (let [^I32 op (dl-op tape at)]
+                (if (== op (dl-fill))
+                  (ep-note-alpha alphas aseen (pd-alpha (dl-fill-colour tape
+                                                                        at))))
+                (comment "A GROUP'S ALPHA IS A BYTE AND NOT A WORD: the one")
+                (comment "`pd-alpha` would read off it shifted into the top")
+                (comment "byte, which is its low byte.")
+                (if (== op (dl-group))
+                  (let [^I32 ga (rem (dl-group-alpha tape at) 256)]
+                    (if (< ga 0)
+                      (ep-note-alpha alphas aseen (+ ga 256))
+                      (ep-note-alpha alphas aseen ga))))
+                (if (== op (dl-glyphs))
+                  (let [^I32 gf (dl-glyph-font tape at)
+                        ^I32 ng (dl-glyph-count tape at)
+                        ^:mut ^I32 g 0]
+                    (ep-note-alpha alphas aseen
+                                   (pd-alpha (dl-glyph-colour tape at)))
+                    (if (>= gf 0)
+                      (if (< gf nfaces)
+                        (while (< g ng)
+                          (do (let [^I32 id (dl-glyph-id tape at g)]
+                                (if (>= id 0)
+                                  (if (< id gspan)
+                                    (if (== (cells-at kseen
+                                                      (+ (* gf gspan) id))
+                                            0)
+                                      (do (cells-set kseen (+ (* gf gspan) id)
+                                                     1)
+                                          (cells-push pairs gf)
+                                          (cells-push pairs id))))))
+                              (set g (+ g 1)))))))))
+              (set at (dl-next tape at))))
+        (set pg (+ pg 1))))
+    (ep-group-keeps pairs nfaces keeps kspan)
+    (return pages)))

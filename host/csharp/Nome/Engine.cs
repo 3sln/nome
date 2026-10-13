@@ -598,12 +598,11 @@ public sealed class Engine {
     /// and the loop over paragraphs are (D208, D824): each page's display list is
     /// an arena, and a kin module cannot hold a collection of arenas.
     public byte[] Emit(nome.Projection p, nome.Document d) {
-        // THE PAINT INPUTS ONCE (D1060), for both walks over the pages below.
+        // THE PAINT INPUTS ONCE (D1060), `EpPaintInputs`.
         var paint = p.PaintInputsOf(this, d);
         nome.Port.Cells streams = nome.Port.NewCells();
         nome.Port.Cells index = nome.Port.NewCells();
         nome.Port.Cells sizes = nome.Port.NewCells();
-        nome.Port.Cells ops = nome.Port.NewCells();
         // THE PICTURES, one row an image id. ONLY A JPEG IS GIVEN BYTES, because
         // only a JPEG passes through whole (SPEC 2.3).
         nome.Port.Cells imgbytes = nome.Port.NewCells();
@@ -626,90 +625,18 @@ public sealed class Engine {
                 }
             }
         }
-        // A TILE IS A TILING PATTERN (D856), which `pd-ops` records in
-        // `patterns` -- one row a tile, across every page -- and `pd-file` writes.
+        // THE PAGES, ONE WALK (HK.4, D1074): `EpPages` turns each page's display
+        // list into its content stream and reads the same tape for the alphas and
+        // each face's glyphs; the Go host has the rest.
         nome.Port.Cells patterns = nome.Port.NewCells();
-        // AN OPACITY GROUP IS A FORM (D919), which `pd-ops` cuts out of the
-        // page into `gforms` -- one row a group, across every page -- and its
-        // bytes into `gbytes`, and `pd-body` writes as a transparency group.
         nome.Port.Cells gforms = nome.Port.NewCells();
         nome.Port.Cells gbytes = nome.Port.NewCells();
-        for (int pg = 0; pg < p.Pages(); pg++) {
-            nome.Port.Cells tape = nome.Port.NewCells();
-            p.DisplayListWith(paint, pg, tape);
-            // THE AREA IN ITS BOX (D959): flipped against the box less the top
-            // margin, and moved right by the left one ahead of everything else.
-            nome.Pdfdl.PdOps(tape, p.Flip(pg), images, bgBase, pg, patterns, ops,
-                gforms, gbytes);
-            nome.Port.Cells shift = nome.Port.NewCells();
-            nome.Pdfdl.PdShift(shift, p.AreaLeft(pg));
-            nome.Port.CellsPush(index, nome.Port.CellsLen(streams));
-            nome.Port.CellsPush(index, nome.Port.CellsLen(shift) + nome.Port.CellsLen(ops));
-            for (int i = 0; i < nome.Port.CellsLen(shift); i++) {
-                nome.Port.CellsPush(streams, nome.Port.CellsAt(shift, i));
-            }
-            for (int i = 0; i < nome.Port.CellsLen(ops); i++) {
-                nome.Port.CellsPush(streams, nome.Port.CellsAt(ops, i));
-            }
-            nome.Port.CellsPush(sizes, p.BoxWidth(pg));
-            nome.Port.CellsPush(sizes, p.BoxHeight(pg));
-        }
-        // AND THE FONTS, one for each face a page drew a glyph in. THE WHOLE
-        // FACE IS EMBEDDED AND NOT A SUBSET.
-        // THE PAIRS ARE THE PROJECTION'S, which the TEXT stage wrote.
-        nome.Port.Cells uni = p.UniPairs();
-        // ONE `keep` PER FACE (D898): a glyph id means nothing outside its own
-        // font, so each run's ids go to the face the tape says drew them.
-        var keeps = new System.Collections.Generic.Dictionary<int, nome.Port.Cells>();
-        var seen = new System.Collections.Generic.Dictionary<int,
-            System.Collections.Generic.HashSet<int>>();
-        // AND EVERY DISTINCT ALPHA BELOW 255, which the page's `/ExtGState` has
-        // to declare so that `PdOps`' `/A128 gs` resolves.
         nome.Port.Cells alphas = nome.Port.NewCells();
-        var seenAlpha = new System.Collections.Generic.HashSet<int>();
-        for (int pg = 0; pg < p.Pages(); pg++) {
-            nome.Port.Cells tape = nome.Port.NewCells();
-            p.DisplayListWith(paint, pg, tape);
-            int at = 0;
-            int len = nome.Port.CellsLen(tape);
-            while (at < len) {
-                int op = nome.Displaylist.DlOp(tape, at);
-                if (op == nome.Displaylist.DlFill()
-                        || op == nome.Displaylist.DlGlyphs()) {
-                    int word = op == nome.Displaylist.DlFill()
-                        ? nome.Displaylist.DlFillColour(tape, at)
-                        : nome.Displaylist.DlGlyphColour(tape, at);
-                    int a = nome.Pdfdl.PdAlpha(word);
-                    if (a < 255 && seenAlpha.Add(a)) {
-                        nome.Port.CellsPush(alphas, a);
-                    }
-                }
-                // A GROUP'S ALPHA IS A BYTE AND NOT A WORD, so it is put where
-                // `pd-alpha` finds it.
-                if (op == nome.Displaylist.DlGroup()) {
-                    int ga = nome.Pdfdl.PdAlpha(nome.Displaylist.DlGroupAlpha(tape, at) << 24);
-                    if (ga < 255 && seenAlpha.Add(ga)) {
-                        nome.Port.CellsPush(alphas, ga);
-                    }
-                }
-                if (nome.Displaylist.DlOp(tape, at) ==
-                        nome.Displaylist.DlGlyphs()) {
-                    int g = nome.Displaylist.DlGlyphCount(tape, at);
-                    int gf = nome.Displaylist.DlGlyphFont(tape, at);
-                    if (!keeps.ContainsKey(gf)) {
-                        keeps[gf] = nome.Port.NewCells();
-                        seen[gf] = new System.Collections.Generic.HashSet<int>();
-                    }
-                    for (int k = 0; k < g; k++) {
-                        int id = nome.Displaylist.DlGlyphId(tape, at, k);
-                        if (seen[gf].Add(id)) {
-                            nome.Port.CellsPush(keeps[gf], id);
-                        }
-                    }
-                }
-                at = nome.Displaylist.DlNext(tape, at);
-            }
-        }
+        nome.Port.Cells keeps = nome.Port.NewCells();
+        nome.Port.Cells kspan = nome.Port.NewCells();
+        p.EmitPages(paint, images, bgBase, d.FaceCount(), streams, index, sizes,
+            patterns, gforms, gbytes, alphas, keeps, kspan);
+        nome.Port.Cells uni = p.UniPairs();
         // A DOCUMENT OF NO PAGES IS NO FILE, asked FIRST because the fonts are
         // written before `PdBody`.
         if (nome.Pdfdl.PdPages(index) <= 0) {
@@ -732,10 +659,15 @@ public sealed class Engine {
         // `fonts`; a face nothing drew is -1. The Go host has the rest.
         nome.Port.Cells fonts = nome.Port.NewCells();
         for (int fi = 0; fi < d.FaceCount(); fi++) {
-            if (!keeps.TryGetValue(fi, out nome.Port.Cells fkeep)
-                    || nome.Port.CellsLen(fkeep) == 0) {
+            int kn = nome.Emitloop.EpKeepCount(kspan, fi);
+            if (kn == 0) {
                 nome.Port.CellsPush(fonts, -1);
                 continue;
+            }
+            nome.Port.Cells fkeep = nome.Port.NewCells();
+            int kat = nome.Emitloop.EpKeepFace(kspan, fi);
+            for (int i = 0; i < kn; i++) {
+                nome.Port.CellsPush(fkeep, nome.Port.CellsAt(keeps, kat + i));
             }
             byte[] face = d.FaceBytes(fi);
             nome.Port.Cells sub = nome.Port.NewCells();

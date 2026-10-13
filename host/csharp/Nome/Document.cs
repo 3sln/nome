@@ -1930,6 +1930,22 @@ public sealed class Document {
         return new nome.Port.Cells[] {bgx, bgl};
     }
 
+    /// <summary>The paint inputs every page reads, `EpPaintInputs` (HK.4):
+    /// the order with its opacity groups and the paint arenas, over this
+    /// document's tables and a projection's placements and text rows.</summary>
+    internal void PaintInputs(nome.Engine e, nome.Port.Cells placed,
+            nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours,
+            nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images,
+            nome.Port.Cells lattice, nome.Port.Cells index) {
+        BoxTree(e);
+        Used();
+        nome.Port.Cells[] lt = LayerTables();
+        nome.Emitloop.EpPaintInputs(boxes, boxKids, Nodes, utText, utRows, utSizes,
+            utLens, ImageTable(), lt[0], lt[1], placed, texts, steps, colours,
+            borders, radii, images, lattice, index, Cfg.RootFontSize,
+            Cfg.ViewportWidth, Cfg.ViewportHeight);
+    }
+
     /// <summary>`nome.paint`'s box arena: `PfPaintBoxes` (HK.2).</summary>
     public int PaintBoxes(nome.Engine e, nome.Port.Cells outp) {
         BoxTree(e);
