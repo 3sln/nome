@@ -344,10 +344,15 @@ public static class Adjoin {
                 return 0;
             }
         }
+        // AND THE FIRST CHILD THROUGH WHICH NOTHING COLLAPSES ENDS IT
+        // (D1077): `all` only ever goes from 1 to 0, so the children after
+        // it cannot change the answer -- and layout asks this of every box it
+        // places, on every page, so walking them all made a page's layout
+        // visit each block's children again for nothing.
         int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
         int k = 0;
         int all = 1;
-        while (k < n) {
+        while ((k < n) && (all == 1)) {
             int kid = Boxtree.BxKid(boxes, kids, box, k);
             if (AfAt(facts, kid, AfFlow()) == 1) {
                 if (AjInLines(facts, box, kid) == 0) {

@@ -344,10 +344,15 @@ public final class Adjoin {
                 return 0;
             }
         }
+        // AND THE FIRST CHILD THROUGH WHICH NOTHING COLLAPSES ENDS IT
+        // (D1077): `all` only ever goes from 1 to 0, so the children after
+        // it cannot change the answer -- and layout asks this of every box it
+        // places, on every page, so walking them all made a page's layout
+        // visit each block's children again for nothing.
         int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
         int k = 0;
         int all = 1;
-        while (k < n) {
+        while ((k < n) && (all == 1)) {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
             if (afAt(facts, kid, afFlow()) == 1) {
                 if (ajInLines(facts, box, kid) == 0) {

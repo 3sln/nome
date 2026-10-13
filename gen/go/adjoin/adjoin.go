@@ -375,10 +375,15 @@ func AjThrough(boxes *port.Cells, kids *port.Cells, facts *port.Cells, box int32
 			return 0
 		}
 	}
+	// AND THE FIRST CHILD THROUGH WHICH NOTHING COLLAPSES ENDS IT
+	// (D1077): `all` only ever goes from 1 to 0, so the children after
+	// it cannot change the answer -- and layout asks this of every box it
+	// places, on every page, so walking them all made a page's layout
+	// visit each block's children again for nothing.
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var k int32 = 0
 	var all int32 = 1
-	for k < n {
+	for (k < n) && (all == 1) {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
 		if AfAt(facts, kid, AfFlow()) == 1 {
 			if AjInLines(facts, box, kid) == 0 {

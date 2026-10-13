@@ -343,10 +343,15 @@ pub fn aj_through(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
             return 0;
         }
     }
+    // AND THE FIRST CHILD THROUGH WHICH NOTHING COLLAPSES ENDS IT
+    // (D1077): `all` only ever goes from 1 to 0, so the children after
+    // it cannot change the answer -- and layout asks this of every box it
+    // places, on every page, so walking them all made a page's layout
+    // visit each block's children again for nothing.
     let n: i32 = bx_at(boxes, r#box, bf_count());
     let mut k: i32 = 0;
     let mut all: i32 = 1;
-    while k < n {
+    while (k < n) && (all == 1) {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
         if af_at(facts, kid, af_flow()) == 1 {
             if aj_in_lines(facts, r#box, kid) == 0 {

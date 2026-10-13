@@ -161,6 +161,7 @@ an instrumented 48-chapter run put at ~180 s. It is one pass over the rows.
 | D1074 emission's page walk in kin, one walk (pages/s 37 / 36 / 35 / 33 / 30) | 0.75 | 1.52 | 3.14 | 6.53 | 14.7 | 1.05 | ~0 |
 | D1075 one resolver for the computed-text table (pages/s 44 / 42 / 39 / 37 / 34) | 0.64 | 1.31 | 2.77 | 5.81 | 12.6 | 1.08 | ~0 |
 | D1076 deflate's powers of two a table (pages/s 44 / 43 / 41 / 41 / 37) | 0.64 | 1.28 | 2.68 | 5.33 | 11.7 | 1.07 | ~0 |
+| D1077 margins stop collapsing through at the first solid child (pages/s 45 / 44 / 43 / 42 / 38) | 0.63 | 1.24 | 2.53 | 5.13 | 11.6 | 1.03 | ~0 |
 
 \* 9 projection rounds, past the default limit of 8 (`NOME_LIMIT_ROUNDS=40`);
 the book was refused before D1064 too.
