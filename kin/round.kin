@@ -108,7 +108,7 @@
                                         fg-block-count fg-block-height
                                         fg-start fg-blocks]]
             [nome.impose :refer [im-sheets im-sides im-slots im-order]]
-            [kin.lang :refer [defn return let set while if comment do
+            [kin.lang :refer [defn return let set while if comment do or
                               + - * < > <= >= == != quot bit-and rem]]))
 
 ;; ---------------------------------------------------- the blocks to paginate
@@ -3273,6 +3273,262 @@
             (cells-push state dg))
           (set b (+ b 1))))
     (return n)))
+
+;; ---------------------------------------- the bands' cycle and its pins (D1069)
+;;
+;; SPEC §2.2.1: a round is a pure function of the bands its text is broken
+;; against, `T(n)`. So the loop asks about `T(n+1)` -- what the NEXT round would
+;; read -- and not about the state the round left: `T(n+1) = T(n)` is settled
+;; (the caller pushes its state again rather than running a round that would
+;; repeat it), and `T(n+1) = T(j)` for an earlier `j < n` is a cycle that would
+;; never end. A cycle is answered by PINNING each paragraph whose rows differ
+;; across it to the union of its rows over the cycle; a pinned paragraph reads
+;; its pin and whatever it derives, kept (`Pin(p) := Pin(p) ∪ B(n)(p)`), an
+;; unpinned one reads `B(n)(p)`. `docs/research/fixpoint.md` §4 has why.
+;;
+;; THREE ARENAS THE CALLER KEEPS ACROSS ROUNDS. `hist` is every `T` so far, rows
+;; of `rd-bands-stride` cells laid end to end; `hix` is the round index: cell
+;; nought the earliest round a cycle may start at (the round after the last
+;; pin), then each round's first row in `hist`; `pins` is the pinned rows. Rows
+;; are in paragraph order in all three, as `rd-para-bands` writes them.
+
+(defn ^I32 rd-bh-row-same [^Cells a ^I32 ra ^Cells b ^I32 rb]
+  (comment "Are row `ra` of `a` and row `rb` of `b` the same six cells?")
+  (let [^I32 w (rd-bands-stride)
+        ^:mut ^I32 c 0]
+    (while (< c w)
+      (do (if (!= (cells-at a (+ (* ra w) c)) (cells-at b (+ (* rb w) c)))
+            (return 0))
+          (set c (+ c 1))))
+    (return 1)))
+
+(defn ^I32 rd-bh-row-in [^Cells a ^I32 lo ^I32 hi ^Cells b ^I32 rb]
+  (comment "Is row `rb` of `b` among rows `lo` to `hi` of `a`?")
+  (let [^:mut ^I32 r lo]
+    (while (< r hi)
+      (do (if (== (rd-bh-row-same a r b rb) 1)
+            (return 1))
+          (set r (+ r 1))))
+    (return 0)))
+
+(defn ^I32 rd-bh-push-row [^Cells a ^I32 ra ^:mut ^Cells out]
+  (let [^I32 w (rd-bands-stride)
+        ^:mut ^I32 c 0]
+    (while (< c w)
+      (do (cells-push out (cells-at a (+ (* ra w) c)))
+          (set c (+ c 1)))))
+  (return 0))
+
+(defn ^I32 rd-bh-run-end [^Cells a ^I32 r ^I32 hi]
+  (comment "The row after the run of rows from `r` that band one paragraph.")
+  (let [^I32 p (rd-bands-at a r (rd-bands-para))
+        ^:mut ^I32 e (+ r 1)]
+    (while (< e hi)
+      (do (if (!= (rd-bands-at a e (rd-bands-para)) p)
+            (return e))
+          (set e (+ e 1))))
+    (return hi)))
+
+(defn ^I32 rd-bh-copy [^Cells from ^:mut ^Cells to]
+  (cells-drop to 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len from))
+      (do (cells-push to (cells-at from i))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 rd-bands-merge [^Cells bands ^:mut ^Cells pins
+                                 ^:mut ^Cells out]
+  (comment "`T(n+1)` from `B(n)` and the pins: an unpinned paragraph's rows are")
+  (comment "its own; a pinned one's are its pin, then each derived row the pin")
+  (comment "lacks -- which the pin then KEEPS, so a pin only grows. Both inputs")
+  (comment "and `out` are in paragraph order. Answers `out`'s row count.")
+  (cells-drop out 0)
+  (let [^Cells grown (new-cells)
+        ^I32 nb (rd-bands-count bands)
+        ^I32 np (rd-bands-count pins)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 k 0]
+    (while (or (< i nb) (< k np))
+      (let [^:mut ^I32 take 0]
+        (comment "0 the bands' run, 1 the pin's, 2 both: a paragraph")
+        (comment "pinned and derived.")
+        (if (>= i nb)
+          (set take 1)
+          (if (< k np)
+            (let [^I32 pb (rd-bands-at bands i (rd-bands-para))
+                  ^I32 pk (rd-bands-at pins k (rd-bands-para))]
+              (if (< pk pb)
+                (set take 1))
+              (if (== pk pb)
+                (set take 2)))))
+        (if (== take 0)
+          (let [^I32 ie (rd-bh-run-end bands i nb)]
+            (while (< i ie)
+              (do (rd-bh-push-row bands i out)
+                  (set i (+ i 1))))))
+        (if (>= take 1)
+          (let [^I32 k0 k
+                ^I32 ke (rd-bh-run-end pins k np)]
+            (while (< k ke)
+              (do (rd-bh-push-row pins k out)
+                  (rd-bh-push-row pins k grown)
+                  (set k (+ k 1))))
+            (if (== take 2)
+              (let [^I32 je (rd-bh-run-end bands i nb)]
+                (while (< i je)
+                  (do (if (== (rd-bh-row-in pins k0 ke bands i) 0)
+                        (do (rd-bh-push-row bands i out)
+                            (rd-bh-push-row bands i grown)))
+                      (set i (+ i 1))))))))))
+    (rd-bh-copy grown pins)
+    (return (rd-bands-count out))))
+
+(defn ^:pub ^I32 rd-bands-begin [^:mut ^Cells hist ^:mut ^Cells hix]
+  (comment "A loop's history before its first round: `T(1)` is no bands, and")
+  (comment "a cycle may start at round one.")
+  (cells-drop hist 0)
+  (cells-drop hix 0)
+  (cells-push hix 1)
+  (cells-push hix 0)
+  (return 0))
+
+(defn ^:pub ^I32 rd-bh-rounds [^Cells hix]
+  (comment "How many `T`s the history holds.")
+  (return (- (cells-len hix) 1)))
+
+(defn ^I32 rd-bh-lo [^Cells hix ^I32 r]
+  (return (cells-at hix r)))
+
+(defn ^I32 rd-bh-hi [^Cells hist ^Cells hix ^I32 r]
+  (if (< (+ r 1) (cells-len hix))
+    (return (cells-at hix (+ r 1))))
+  (return (rd-bands-count hist)))
+
+(defn ^I32 rd-bh-equals [^Cells hist ^Cells hix ^I32 r ^Cells t]
+  (comment "Does round `r`'s `T` (from one) hold exactly `t`'s rows?")
+  (let [^I32 lo (rd-bh-lo hix r)
+        ^I32 hi (rd-bh-hi hist hix r)
+        ^:mut ^I32 q 0]
+    (if (!= (- hi lo) (rd-bands-count t))
+      (return 0))
+    (while (< q (- hi lo))
+      (do (if (== (rd-bh-row-same hist (+ lo q) t q) 0)
+            (return 0))
+          (set q (+ q 1))))
+    (return 1)))
+
+(defn ^I32 rd-bh-para-rows [^Cells hist ^I32 lo ^I32 hi ^I32 p
+                            ^:mut ^Cells out]
+  (comment "Paragraph `p`'s rows among rows `lo` to `hi`, into `out`.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 r lo]
+    (while (< r hi)
+      (do (if (== (rd-bands-at hist r (rd-bands-para)) p)
+            (rd-bh-push-row hist r out))
+          (set r (+ r 1)))))
+  (return (rd-bands-count out)))
+
+(defn ^:pub ^I32 rd-bands-next [^Cells bands ^:mut ^Cells hist
+                                ^:mut ^Cells hix ^:mut ^Cells pins
+                                ^:mut ^Cells next]
+  (comment "`T(n+1)` into `next`, from this round's derived bands `B(n)` and")
+  (comment "the pins, pinning first where it would repeat an EARLIER `T(j)`;")
+  (comment "`next` is then appended to the history. Answers how many")
+  (comment "paragraphs this call pinned.")
+  (rd-bands-merge bands pins next)
+  (let [^I32 n (rd-bh-rounds hix)
+        ^:mut ^I32 found -1
+        ^:mut ^I32 pinned 0
+        ^:mut ^I32 j (cells-at hix 0)]
+    (comment "A REPEAT OF THE LAST ROUND IS SETTLING, not a cycle; only one")
+    (comment "further back is. The earliest, so the cycle is the whole of it.")
+    (if (== (rd-bh-equals hist hix n next) 0)
+      (while (< j n)
+        (do (if (< found 0)
+              (if (== (rd-bh-equals hist hix j next) 1)
+                (set found j)))
+            (set j (+ j 1)))))
+    (if (>= found 0)
+      (let [^Cells marks (new-cells)
+            ^Cells adds (new-cells)
+            ^Cells first-rows (new-cells)
+            ^Cells round-rows (new-cells)
+            ^Cells union (new-cells)
+            ^Cells merged (new-cells)
+            ^I32 lo (rd-bh-lo hix found)
+            ^I32 hi (rd-bh-hi hist hix n)
+            ^:mut ^I32 most -1
+            ^:mut ^I32 r lo]
+        (comment "Every paragraph the cycle's rounds band, in paragraph order:")
+        (comment "the rows of rounds `found` to `n` are contiguous in `hist`.")
+        (while (< r hi)
+          (do (let [^I32 pr (rd-bands-at hist r (rd-bands-para))]
+                (if (> pr most)
+                  (set most pr)))
+              (set r (+ r 1))))
+        (let [^:mut ^I32 m 0]
+          (while (<= m most)
+            (do (cells-push marks 0)
+                (set m (+ m 1)))))
+        (set r lo)
+        (while (< r hi)
+          (do (let [^I32 pq (rd-bands-at hist r (rd-bands-para))]
+                (if (>= pq 0)
+                  (cells-set marks pq 1)))
+              (set r (+ r 1))))
+        (let [^:mut ^I32 p 0]
+          (while (<= p most)
+            (do (if (== (cells-at marks p) 1)
+                  (let [^:mut ^I32 differ 0
+                        ^:mut ^I32 rr (+ found 1)
+                        ^I32 flo (rd-bh-lo hix found)
+                        ^I32 fhi (rd-bh-hi hist hix found)]
+                    (rd-bh-para-rows hist flo fhi p first-rows)
+                    (rd-bh-copy first-rows union)
+                    (while (<= rr n)
+                      (do (let [^I32 rlo (rd-bh-lo hix rr)
+                                ^I32 rhi (rd-bh-hi hist hix rr)
+                                ^I32 got (rd-bh-para-rows hist rlo rhi p
+                                                          round-rows)]
+                            (if (!= got (rd-bands-count first-rows))
+                              (set differ 1)
+                              (let [^:mut ^I32 q 0]
+                                (while (< q got)
+                                  (do (if (== (rd-bh-row-same round-rows q
+                                                              first-rows q)
+                                              0)
+                                        (set differ 1))
+                                      (set q (+ q 1))))))
+                            (let [^:mut ^I32 q2 0]
+                              (while (< q2 got)
+                                (do (let [^I32 ucount (rd-bands-count union)]
+                                      (if (== (rd-bh-row-in union 0 ucount
+                                                            round-rows q2)
+                                              0)
+                                        (rd-bh-push-row round-rows q2 union)))
+                                    (set q2 (+ q2 1))))))
+                          (set rr (+ rr 1))))
+                    (if (== differ 1)
+                      (let [^:mut ^I32 u 0]
+                        (set pinned (+ pinned 1))
+                        (while (< u (rd-bands-count union))
+                          (do (rd-bh-push-row union u adds)
+                              (set u (+ u 1))))))))
+                (set p (+ p 1)))))
+        (comment "The new pins join the old in paragraph order -- a paragraph")
+        (comment "that differs across a cycle is not pinned already, since a")
+        (comment "pin only grows and the cycle returns to where it began.")
+        (rd-bands-merge adds pins merged)
+        (rd-bh-copy merged pins)
+        (rd-bands-merge bands pins next)
+        (cells-set hix 0 (+ n 1))))
+    (cells-push hix (rd-bands-count hist))
+    (let [^:mut ^I32 c 0]
+      (while (< c (cells-len next))
+        (do (cells-push hist (cells-at next c))
+            (set c (+ c 1)))))
+    (return pinned)))
 
 (defn ^:pub ^I32 rd-link-stride [] (return 6))
 

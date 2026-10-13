@@ -2554,6 +2554,11 @@ impl Engine {
         // runs on, pushing nothing, until the round in hand is the winner --
         // so the arenas below and the state `rd-absolute` reads are one round's.
         let mut chase = 0;
+        let mut hist = port::Cells::new();
+        let mut hix = port::Cells::new();
+        let mut pins = port::Cells::new();
+        let mut next = port::Cells::new();
+        round::rd_bands_begin(&mut hist, &mut hix);
         loop {
             // THE ARENAS ARE REUSED BETWEEN ROUNDS BY DESIGN, which is why
             // `se_push` copies out of `state`: the next round writes over it.
@@ -2589,7 +2594,13 @@ impl Engine {
             round::rd_para_bands(&mut frags, &mut rplaced, &mut boxes, &mut kids,
                                  &mut facts, &mut model, &mut lines, &mut rwindows,
                                  &mut shapes, &mut bands);
-            round::rd_push_band_digests(&mut bands, boxtree::bx_count(&mut boxes),
+            // THE BANDS THE NEXT ROUND READS (D1069): this round's, with every pinned
+            // paragraph's pin -- and where they would repeat an EARLIER round's, the
+            // loop could never settle, so each paragraph that moves in that cycle is
+            // pinned to the union of its rows over it (SPEC 2.2.1). The state's digest
+            // is of these, and they are what the text is broken against.
+            round::rd_bands_next(&mut bands, &mut hist, &mut hix, &mut pins, &mut next);
+            round::rd_push_band_digests(&mut next, boxtree::bx_count(&mut boxes),
                                         &mut state);
             if width == 0 {
                 width = port::cells_len(&mut state);
@@ -2603,6 +2614,15 @@ impl Engine {
                 }
             } else {
                 settle::se_push(&mut history, &mut state, width);
+                // THE ROUND THAT WOULD REPEAT THIS ONE IS PUSHED, NOT RUN (D1069): when
+                // the bands the next round would read are the ones this round read, it is
+                // this round again -- a round is a pure function of them -- so its state
+                // goes in twice and the loop is settled without the second `rd-break`.
+                if settle::se_status(&mut history, width) == settle::se_running()
+                    && round::rd_bands_same(&mut next, &mut text_bands) == 1 {
+                    settle::se_push(&mut history, &mut state, width);
+                    rounds += 1;
+                }
                 // THE CAP IS A NAMED ERROR AND NOT A SILENT STOP (SPEC §2.2):
                 // only a loop still MOVING when the rounds run out reaches it.
                 // Its behaviour is gated in `settletest`.
@@ -2624,10 +2644,10 @@ impl Engine {
             // loop above re-runs, with the same arenas cleared, and the
             // intrinsic sizes folded again since the pass refills the
             // paragraphs' rows.
-            if round::rd_bands_same(&mut bands, &mut text_bands) == 0 {
+            if round::rd_bands_same(&mut next, &mut text_bands) == 0 {
                 port::cells_drop(&mut text_bands, 0);
-                for i in 0..port::cells_len(&mut bands) {
-                    let v = port::cells_at(&mut bands, i);
+                for i in 0..port::cells_len(&mut next) {
+                    let v = port::cells_at(&mut next, i);
                     port::cells_push(&mut text_bands, v);
                 }
                 d.bands = Some(text_bands.clone());

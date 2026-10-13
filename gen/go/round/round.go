@@ -3175,6 +3175,295 @@ func RdPushBandDigests(bands *port.Cells, n int32, state *port.Cells) int32 {
 	return n
 }
 
+func rdBhRowSame(a *port.Cells, ra int32, b *port.Cells, rb int32) int32 {
+	// Are row `ra` of `a` and row `rb` of `b` the same six cells?
+	var w int32 = RdBandsStride()
+	var c int32 = 0
+	for c < w {
+		if port.CellsAt(a, (ra*w)+c) != port.CellsAt(b, (rb*w)+c) {
+			return 0
+		}
+		c += 1
+	}
+	return 1
+}
+
+func rdBhRowIn(a *port.Cells, lo int32, hi int32, b *port.Cells, rb int32) int32 {
+	// Is row `rb` of `b` among rows `lo` to `hi` of `a`?
+	var r int32 = lo
+	for r < hi {
+		if rdBhRowSame(a, r, b, rb) == 1 {
+			return 1
+		}
+		r += 1
+	}
+	return 0
+}
+
+func rdBhPushRow(a *port.Cells, ra int32, out *port.Cells) int32 {
+	var w int32 = RdBandsStride()
+	var c int32 = 0
+	for c < w {
+		port.CellsPush(out, port.CellsAt(a, (ra*w)+c))
+		c += 1
+	}
+	return 0
+}
+
+func rdBhRunEnd(a *port.Cells, r int32, hi int32) int32 {
+	// The row after the run of rows from `r` that band one paragraph.
+	var p int32 = RdBandsAt(a, r, RdBandsPara())
+	var e int32 = r + 1
+	for e < hi {
+		if RdBandsAt(a, e, RdBandsPara()) != p {
+			return e
+		}
+		e += 1
+	}
+	return hi
+}
+
+func rdBhCopy(from *port.Cells, to *port.Cells) int32 {
+	port.CellsDrop(to, 0)
+	var i int32 = 0
+	for i < port.CellsLen(from) {
+		port.CellsPush(to, port.CellsAt(from, i))
+		i += 1
+	}
+	return 0
+}
+
+func RdBandsMerge(bands *port.Cells, pins *port.Cells, out *port.Cells) int32 {
+	// `T(n+1)` from `B(n)` and the pins: an unpinned paragraph's rows are
+	// its own; a pinned one's are its pin, then each derived row the pin
+	// lacks -- which the pin then KEEPS, so a pin only grows. Both inputs
+	// and `out` are in paragraph order. Answers `out`'s row count.
+	port.CellsDrop(out, 0)
+	var grown *port.Cells = port.NewCells()
+	var nb int32 = RdBandsCount(bands)
+	var np int32 = RdBandsCount(pins)
+	var i int32 = 0
+	var k int32 = 0
+	for (i < nb) || (k < np) {
+		var take int32 = 0
+		// 0 the bands' run, 1 the pin's, 2 both: a paragraph
+		// pinned and derived.
+		if i >= nb {
+			take = 1
+		} else if k < np {
+			var pb int32 = RdBandsAt(bands, i, RdBandsPara())
+			var pk int32 = RdBandsAt(pins, k, RdBandsPara())
+			if pk < pb {
+				take = 1
+			}
+			if pk == pb {
+				take = 2
+			}
+		}
+		if take == 0 {
+			var ie int32 = rdBhRunEnd(bands, i, nb)
+			for i < ie {
+				rdBhPushRow(bands, i, out)
+				i += 1
+			}
+		}
+		if take >= 1 {
+			var k0 int32 = k
+			var ke int32 = rdBhRunEnd(pins, k, np)
+			for k < ke {
+				rdBhPushRow(pins, k, out)
+				rdBhPushRow(pins, k, grown)
+				k += 1
+			}
+			if take == 2 {
+				var je int32 = rdBhRunEnd(bands, i, nb)
+				for i < je {
+					if rdBhRowIn(pins, k0, ke, bands, i) == 0 {
+						rdBhPushRow(bands, i, out)
+						rdBhPushRow(bands, i, grown)
+					}
+					i += 1
+				}
+			}
+		}
+	}
+	rdBhCopy(grown, pins)
+	return RdBandsCount(out)
+}
+
+func RdBandsBegin(hist *port.Cells, hix *port.Cells) int32 {
+	// A loop's history before its first round: `T(1)` is no bands, and
+	// a cycle may start at round one.
+	port.CellsDrop(hist, 0)
+	port.CellsDrop(hix, 0)
+	port.CellsPush(hix, 1)
+	port.CellsPush(hix, 0)
+	return 0
+}
+
+func RdBhRounds(hix *port.Cells) int32 {
+	// How many `T`s the history holds.
+	return port.CellsLen(hix) - 1
+}
+
+func rdBhLo(hix *port.Cells, r int32) int32 {
+	return port.CellsAt(hix, r)
+}
+
+func rdBhHi(hist *port.Cells, hix *port.Cells, r int32) int32 {
+	if (r + 1) < port.CellsLen(hix) {
+		return port.CellsAt(hix, r+1)
+	}
+	return RdBandsCount(hist)
+}
+
+func rdBhEquals(hist *port.Cells, hix *port.Cells, r int32, t *port.Cells) int32 {
+	// Does round `r`'s `T` (from one) hold exactly `t`'s rows?
+	var lo int32 = rdBhLo(hix, r)
+	var hi int32 = rdBhHi(hist, hix, r)
+	var q int32 = 0
+	if (hi - lo) != RdBandsCount(t) {
+		return 0
+	}
+	for q < (hi - lo) {
+		if rdBhRowSame(hist, lo+q, t, q) == 0 {
+			return 0
+		}
+		q += 1
+	}
+	return 1
+}
+
+func rdBhParaRows(hist *port.Cells, lo int32, hi int32, p int32, out *port.Cells) int32 {
+	// Paragraph `p`'s rows among rows `lo` to `hi`, into `out`.
+	port.CellsDrop(out, 0)
+	var r int32 = lo
+	for r < hi {
+		if RdBandsAt(hist, r, RdBandsPara()) == p {
+			rdBhPushRow(hist, r, out)
+		}
+		r += 1
+	}
+	return RdBandsCount(out)
+}
+
+func RdBandsNext(bands *port.Cells, hist *port.Cells, hix *port.Cells, pins *port.Cells, next *port.Cells) int32 {
+	// `T(n+1)` into `next`, from this round's derived bands `B(n)` and
+	// the pins, pinning first where it would repeat an EARLIER `T(j)`;
+	// `next` is then appended to the history. Answers how many
+	// paragraphs this call pinned.
+	RdBandsMerge(bands, pins, next)
+	var n int32 = RdBhRounds(hix)
+	var found int32 = -1
+	var pinned int32 = 0
+	var j int32 = port.CellsAt(hix, 0)
+	// A REPEAT OF THE LAST ROUND IS SETTLING, not a cycle; only one
+	// further back is. The earliest, so the cycle is the whole of it.
+	if rdBhEquals(hist, hix, n, next) == 0 {
+		for j < n {
+			if found < 0 {
+				if rdBhEquals(hist, hix, j, next) == 1 {
+					found = j
+				}
+			}
+			j += 1
+		}
+	}
+	if found >= 0 {
+		var marks *port.Cells = port.NewCells()
+		var adds *port.Cells = port.NewCells()
+		var firstRows *port.Cells = port.NewCells()
+		var roundRows *port.Cells = port.NewCells()
+		var union *port.Cells = port.NewCells()
+		var merged *port.Cells = port.NewCells()
+		var lo int32 = rdBhLo(hix, found)
+		var hi int32 = rdBhHi(hist, hix, n)
+		var most int32 = -1
+		var r int32 = lo
+		// Every paragraph the cycle's rounds band, in paragraph order:
+		// the rows of rounds `found` to `n` are contiguous in `hist`.
+		for r < hi {
+			var pr int32 = RdBandsAt(hist, r, RdBandsPara())
+			if pr > most {
+				most = pr
+			}
+			r += 1
+		}
+		var m int32 = 0
+		for m <= most {
+			port.CellsPush(marks, 0)
+			m += 1
+		}
+		r = lo
+		for r < hi {
+			var pq int32 = RdBandsAt(hist, r, RdBandsPara())
+			if pq >= 0 {
+				port.CellsSet(marks, pq, 1)
+			}
+			r += 1
+		}
+		var p int32 = 0
+		for p <= most {
+			if port.CellsAt(marks, p) == 1 {
+				var differ int32 = 0
+				var rr int32 = found + 1
+				var flo int32 = rdBhLo(hix, found)
+				var fhi int32 = rdBhHi(hist, hix, found)
+				rdBhParaRows(hist, flo, fhi, p, firstRows)
+				rdBhCopy(firstRows, union)
+				for rr <= n {
+					var rlo int32 = rdBhLo(hix, rr)
+					var rhi int32 = rdBhHi(hist, hix, rr)
+					var got int32 = rdBhParaRows(hist, rlo, rhi, p, roundRows)
+					if got != RdBandsCount(firstRows) {
+						differ = 1
+					} else {
+						var q int32 = 0
+						for q < got {
+							if rdBhRowSame(roundRows, q, firstRows, q) == 0 {
+								differ = 1
+							}
+							q += 1
+						}
+					}
+					var q2 int32 = 0
+					for q2 < got {
+						var ucount int32 = RdBandsCount(union)
+						if rdBhRowIn(union, 0, ucount, roundRows, q2) == 0 {
+							rdBhPushRow(roundRows, q2, union)
+						}
+						q2 += 1
+					}
+					rr += 1
+				}
+				if differ == 1 {
+					var u int32 = 0
+					pinned += 1
+					for u < RdBandsCount(union) {
+						rdBhPushRow(union, u, adds)
+						u += 1
+					}
+				}
+			}
+			p += 1
+		}
+		// The new pins join the old in paragraph order -- a paragraph
+		// that differs across a cycle is not pinned already, since a
+		// pin only grows and the cycle returns to where it began.
+		RdBandsMerge(adds, pins, merged)
+		rdBhCopy(merged, pins)
+		RdBandsMerge(bands, pins, next)
+		port.CellsSet(hix, 0, n+1)
+	}
+	port.CellsPush(hix, RdBandsCount(hist))
+	var c int32 = 0
+	for c < port.CellsLen(next) {
+		port.CellsPush(hist, port.CellsAt(next, c))
+		c += 1
+	}
+	return pinned
+}
+
 func RdLinkStride() int32 {
 	return 6
 }

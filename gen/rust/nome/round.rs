@@ -3032,6 +3032,282 @@ pub fn rd_push_band_digests(bands: &mut crate::port::Cells, n: i32, mut state: &
     }
     return n;
 }
+pub(crate) fn rd_bh_row_same(a: &mut crate::port::Cells, ra: i32, b: &mut crate::port::Cells, rb: i32) -> i32 {
+    // Are row `ra` of `a` and row `rb` of `b` the same six cells?
+    let w: i32 = rd_bands_stride();
+    let mut c: i32 = 0;
+    while c < w {
+        if crate::port::cells_at(a, (ra * w) + c) != crate::port::cells_at(b, (rb * w) + c) {
+            return 0;
+        }
+        c += 1;
+    }
+    return 1;
+}
+pub(crate) fn rd_bh_row_in(a: &mut crate::port::Cells, lo: i32, hi: i32, b: &mut crate::port::Cells, rb: i32) -> i32 {
+    // Is row `rb` of `b` among rows `lo` to `hi` of `a`?
+    let mut r: i32 = lo;
+    while r < hi {
+        if rd_bh_row_same(a, r, b, rb) == 1 {
+            return 1;
+        }
+        r += 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_bh_push_row(a: &mut crate::port::Cells, ra: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let w: i32 = rd_bands_stride();
+    let mut c: i32 = 0;
+    while c < w {
+        crate::port::cells_push(out, crate::port::cells_at(a, (ra * w) + c));
+        c += 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_bh_run_end(a: &mut crate::port::Cells, r: i32, hi: i32) -> i32 {
+    // The row after the run of rows from `r` that band one paragraph.
+    let p: i32 = rd_bands_at(a, r, rd_bands_para());
+    let mut e: i32 = r + 1;
+    while e < hi {
+        if rd_bands_at(a, e, rd_bands_para()) != p {
+            return e;
+        }
+        e += 1;
+    }
+    return hi;
+}
+pub(crate) fn rd_bh_copy(from: &mut crate::port::Cells, mut to: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(to, 0);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(from) {
+        crate::port::cells_push(to, crate::port::cells_at(from, i));
+        i += 1;
+    }
+    return 0;
+}
+pub fn rd_bands_merge(bands: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `T(n+1)` from `B(n)` and the pins: an unpinned paragraph's rows are
+    // its own; a pinned one's are its pin, then each derived row the pin
+    // lacks -- which the pin then KEEPS, so a pin only grows. Both inputs
+    // and `out` are in paragraph order. Answers `out`'s row count.
+    crate::port::cells_drop(out, 0);
+    let grown: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nb: i32 = rd_bands_count(bands);
+    let np: i32 = rd_bands_count(pins);
+    let mut i: i32 = 0;
+    let mut k: i32 = 0;
+    while (i < nb) || (k < np) {
+        let mut take: i32 = 0;
+        // 0 the bands' run, 1 the pin's, 2 both: a paragraph
+        // pinned and derived.
+        if i >= nb {
+            take = 1;
+        } else if k < np {
+            let pb: i32 = rd_bands_at(bands, i, rd_bands_para());
+            let pk: i32 = rd_bands_at(pins, k, rd_bands_para());
+            if pk < pb {
+                take = 1;
+            }
+            if pk == pb {
+                take = 2;
+            }
+        }
+        if take == 0 {
+            let ie: i32 = rd_bh_run_end(bands, i, nb);
+            while i < ie {
+                rd_bh_push_row(bands, i, out);
+                i += 1;
+            }
+        }
+        if take >= 1 {
+            let k0: i32 = k;
+            let ke: i32 = rd_bh_run_end(pins, k, np);
+            while k < ke {
+                rd_bh_push_row(pins, k, out);
+                rd_bh_push_row(pins, k, grown);
+                k += 1;
+            }
+            if take == 2 {
+                let je: i32 = rd_bh_run_end(bands, i, nb);
+                while i < je {
+                    if rd_bh_row_in(pins, k0, ke, bands, i) == 0 {
+                        rd_bh_push_row(bands, i, out);
+                        rd_bh_push_row(bands, i, grown);
+                    }
+                    i += 1;
+                }
+            }
+        }
+    }
+    rd_bh_copy(grown, pins);
+    return rd_bands_count(out);
+}
+pub fn rd_bands_begin(mut hist: &mut crate::port::Cells, mut hix: &mut crate::port::Cells) -> i32 {
+    // A loop's history before its first round: `T(1)` is no bands, and
+    // a cycle may start at round one.
+    crate::port::cells_drop(hist, 0);
+    crate::port::cells_drop(hix, 0);
+    crate::port::cells_push(hix, 1);
+    crate::port::cells_push(hix, 0);
+    return 0;
+}
+pub fn rd_bh_rounds(hix: &mut crate::port::Cells) -> i32 {
+    // How many `T`s the history holds.
+    return crate::port::cells_len(hix) - 1;
+}
+pub(crate) fn rd_bh_lo(hix: &mut crate::port::Cells, r: i32) -> i32 {
+    return crate::port::cells_at(hix, r);
+}
+pub(crate) fn rd_bh_hi(hist: &mut crate::port::Cells, hix: &mut crate::port::Cells, r: i32) -> i32 {
+    if (r + 1) < crate::port::cells_len(hix) {
+        return crate::port::cells_at(hix, r + 1);
+    }
+    return rd_bands_count(hist);
+}
+pub(crate) fn rd_bh_equals(hist: &mut crate::port::Cells, hix: &mut crate::port::Cells, r: i32, t: &mut crate::port::Cells) -> i32 {
+    // Does round `r`'s `T` (from one) hold exactly `t`'s rows?
+    let lo: i32 = rd_bh_lo(hix, r);
+    let hi: i32 = rd_bh_hi(hist, hix, r);
+    let mut q: i32 = 0;
+    if (hi - lo) != rd_bands_count(t) {
+        return 0;
+    }
+    while q < (hi - lo) {
+        if rd_bh_row_same(hist, lo + q, t, q) == 0 {
+            return 0;
+        }
+        q += 1;
+    }
+    return 1;
+}
+pub(crate) fn rd_bh_para_rows(hist: &mut crate::port::Cells, lo: i32, hi: i32, p: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Paragraph `p`'s rows among rows `lo` to `hi`, into `out`.
+    crate::port::cells_drop(out, 0);
+    let mut r: i32 = lo;
+    while r < hi {
+        if rd_bands_at(hist, r, rd_bands_para()) == p {
+            rd_bh_push_row(hist, r, out);
+        }
+        r += 1;
+    }
+    return rd_bands_count(out);
+}
+pub fn rd_bands_next(bands: &mut crate::port::Cells, mut hist: &mut crate::port::Cells, mut hix: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, mut next: &mut crate::port::Cells) -> i32 {
+    // `T(n+1)` into `next`, from this round's derived bands `B(n)` and
+    // the pins, pinning first where it would repeat an EARLIER `T(j)`;
+    // `next` is then appended to the history. Answers how many
+    // paragraphs this call pinned.
+    rd_bands_merge(bands, pins, next);
+    let n: i32 = rd_bh_rounds(hix);
+    let mut found: i32 = -1;
+    let mut pinned: i32 = 0;
+    let mut j: i32 = crate::port::cells_at(hix, 0);
+    // A REPEAT OF THE LAST ROUND IS SETTLING, not a cycle; only one
+    // further back is. The earliest, so the cycle is the whole of it.
+    if rd_bh_equals(hist, hix, n, next) == 0 {
+        while j < n {
+            if found < 0 {
+                if rd_bh_equals(hist, hix, j, next) == 1 {
+                    found = j;
+                }
+            }
+            j += 1;
+        }
+    }
+    if found >= 0 {
+        let marks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let adds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let first_rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let round_rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let union: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let merged: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let lo: i32 = rd_bh_lo(hix, found);
+        let hi: i32 = rd_bh_hi(hist, hix, n);
+        let mut most: i32 = -1;
+        let mut r: i32 = lo;
+        // Every paragraph the cycle's rounds band, in paragraph order:
+        // the rows of rounds `found` to `n` are contiguous in `hist`.
+        while r < hi {
+            let pr: i32 = rd_bands_at(hist, r, rd_bands_para());
+            if pr > most {
+                most = pr;
+            }
+            r += 1;
+        }
+        let mut m: i32 = 0;
+        while m <= most {
+            crate::port::cells_push(marks, 0);
+            m += 1;
+        }
+        r = lo;
+        while r < hi {
+            let pq: i32 = rd_bands_at(hist, r, rd_bands_para());
+            if pq >= 0 {
+                crate::port::cells_set(marks, pq, 1);
+            }
+            r += 1;
+        }
+        let mut p: i32 = 0;
+        while p <= most {
+            if crate::port::cells_at(marks, p) == 1 {
+                let mut differ: i32 = 0;
+                let mut rr: i32 = found + 1;
+                let flo: i32 = rd_bh_lo(hix, found);
+                let fhi: i32 = rd_bh_hi(hist, hix, found);
+                rd_bh_para_rows(hist, flo, fhi, p, first_rows);
+                rd_bh_copy(first_rows, union);
+                while rr <= n {
+                    let rlo: i32 = rd_bh_lo(hix, rr);
+                    let rhi: i32 = rd_bh_hi(hist, hix, rr);
+                    let got: i32 = rd_bh_para_rows(hist, rlo, rhi, p, round_rows);
+                    if got != rd_bands_count(first_rows) {
+                        differ = 1;
+                    } else {
+                        let mut q: i32 = 0;
+                        while q < got {
+                            if rd_bh_row_same(round_rows, q, first_rows, q) == 0 {
+                                differ = 1;
+                            }
+                            q += 1;
+                        }
+                    }
+                    let mut q2: i32 = 0;
+                    while q2 < got {
+                        let ucount: i32 = rd_bands_count(union);
+                        if rd_bh_row_in(union, 0, ucount, round_rows, q2) == 0 {
+                            rd_bh_push_row(round_rows, q2, union);
+                        }
+                        q2 += 1;
+                    }
+                    rr += 1;
+                }
+                if differ == 1 {
+                    let mut u: i32 = 0;
+                    pinned += 1;
+                    while u < rd_bands_count(union) {
+                        rd_bh_push_row(union, u, adds);
+                        u += 1;
+                    }
+                }
+            }
+            p += 1;
+        }
+        // The new pins join the old in paragraph order -- a paragraph
+        // that differs across a cycle is not pinned already, since a
+        // pin only grows and the cycle returns to where it began.
+        rd_bands_merge(adds, pins, merged);
+        rd_bh_copy(merged, pins);
+        rd_bands_merge(bands, pins, next);
+        crate::port::cells_set(hix, 0, n + 1);
+    }
+    crate::port::cells_push(hix, rd_bands_count(hist));
+    let mut c: i32 = 0;
+    while c < crate::port::cells_len(next) {
+        crate::port::cells_push(hist, crate::port::cells_at(next, c));
+        c += 1;
+    }
+    return pinned;
+}
 pub fn rd_link_stride() -> i32 {
     return 6;
 }

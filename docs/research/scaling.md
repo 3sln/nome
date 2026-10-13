@@ -152,6 +152,8 @@ an instrumented 48-chapter run put at ~180 s. It is one pass over the rows.
 | D1060 paint inputs once | 2.3 | 4.7 | 9.8 | | | 1.1 | ~0 |
 | D1061 atomic widths | 2.1 | 4.7 | 9.2 | 34.5 | | 1.0 | ~0 |
 | D1064 capped measure, one-pass state (before: 2.1 / 5.2 / 9.1 / 34.7) | 1.75 | 4.0 | 8.2 | 24.9 | 54.8* | 1.0 | ~0 |
+| D1068 chapters on their own pages (break propagation) | 1.8 | 3.9 | 10.8 | 22.0 | 59.3 | 1.5 | ~0 |
+| D1069 band cycles pinned (rounds 3/3/7/7/8, all settle) | 1.7 | 3.4 | 10.5 | 19.8 | 51.6 | 1.6 | ~0 |
 
 \* 9 projection rounds, past the default limit of 8 (`NOME_LIMIT_ROUNDS=40`);
 the book was refused before D1064 too.
@@ -230,3 +232,14 @@ paragraph's rows, makes a round cost what changed; it needs the text pass's
 append-only arenas (lines, heights, runs, glyphs, atomics, links) to take one
 paragraph's rows back, which is a change to the text pass's shape across the
 four hosts, not an index.
+
+### After D1066-D1069
+
+The round count no longer grows with the book: 3 / 3 / 7 / 7 / 8 rounds for
+3 / 6 / 12 / 24 / 48 chapters, every book settles, and 48 chapters is accepted
+at the default limit (`fixpoint.md`). The 6 -> 12 step is now the one that
+jumps (3 -> 7 rounds: from 12 chapters a chapter cycles and needs pinning), and
+past it the curve is linear (24 -> 48: 2.6x on a loaded machine). What is left
+is per-round cost: the text pass is ~65% of the total and runs in full every
+round a band moved -- the incremental text pass (CP P6c, `fixpoint.md` §6).
+

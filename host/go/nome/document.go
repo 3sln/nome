@@ -5762,6 +5762,9 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	// round in hand is the winner. A round is a pure function of the one
 	// before, so the cycle comes round within its length.
 	chase := int32(0)
+	hist, hix, pins, next := port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells()
+	round.RdBandsBegin(hist, hix)
 	for {
 		// THE ARENAS ARE REUSED BETWEEN ROUNDS BY DESIGN, which is why `se-push`
 		// copies out of `state` rather than keeping it: the next round writes
@@ -5795,7 +5798,13 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 			port.NewCells(), rwindows)
 		round.RdParaBands(frags, rplaced, d.boxes, d.boxKids, facts, model, lines,
 			rwindows, shapes, bands)
-		round.RdPushBandDigests(bands, boxtree.BxCount(d.boxes), state)
+		// THE BANDS THE NEXT ROUND READS (D1069): this round's, with every pinned
+		// paragraph's pin -- and where they would repeat an EARLIER round's, the
+		// loop could never settle, so each paragraph that moves in that cycle is
+		// pinned to the union of its rows over it (SPEC 2.2.1). The state's digest
+		// is of these, and they are what the text is broken against.
+		round.RdBandsNext(bands, hist, hix, pins, next)
+		round.RdPushBandDigests(next, boxtree.BxCount(d.boxes), state)
 		if width == 0 {
 			width = port.CellsLen(state)
 		}
@@ -5808,6 +5817,15 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 			}
 		} else {
 			settle.SePush(history, state, width)
+			// THE ROUND THAT WOULD REPEAT THIS ONE IS PUSHED, NOT RUN (D1069): when
+			// the bands the next round would read are the ones this round read, it is
+			// this round again -- a round is a pure function of them -- so its state
+			// goes in twice and the loop is settled without the second `rd-break`.
+			if settle.SeStatus(history, width) == settle.SeRunning() &&
+				round.RdBandsSame(next, textBands) == 1 {
+				settle.SePush(history, state, width)
+				rounds++
+			}
 			// THE CAP IS A NAMED ERROR AND NOT A SILENT STOP, which SPEC 2.2
 			// requires: `se-check-cap` raises rather than returning, so this cannot
 			// forget to check the answer.
@@ -5842,10 +5860,10 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		// float never pays for it. The pass is the same one the shrink loop
 		// above re-runs, with the same arenas cleared, and the intrinsic
 		// sizes folded again since the pass refills the paragraphs' rows.
-		if round.RdBandsSame(bands, textBands) == 0 {
+		if round.RdBandsSame(next, textBands) == 0 {
 			port.CellsDrop(textBands, 0)
-			for i := int32(0); i < port.CellsLen(bands); i++ {
-				port.CellsPush(textBands, port.CellsAt(bands, i))
+			for i := int32(0); i < port.CellsLen(next); i++ {
+				port.CellsPush(textBands, port.CellsAt(next, i))
 			}
 			d.bands = textBands
 			for _, a := range []*port.Cells{lines, heights, texts, runs, uni, atomics} {

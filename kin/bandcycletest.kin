@@ -1,0 +1,136 @@
+;; The bands' cycle and its pins (D1069, SPEC §2.2.1), as laws.
+;;
+;; `rd-bands-next` answers `T(n+1)`, the bands the next round breaks its text
+;; against: the derived ones with every pin, and -- where they would repeat an
+;; EARLIER round's -- each paragraph that moves in that cycle pinned to the
+;; union of its rows over it. These hold it to that on histories written by
+;; hand: a two-round flip pins, a settled repeat does not, only the paragraph
+;; that moves is pinned, a pin only grows, and a repeat from before the last
+;; pin is not a cycle.
+(ns nome.bandcycletest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.round :refer [rd-bands-next rd-bands-begin rd-bands-merge
+                                rd-bands-count rd-bands-at rd-bands-para
+                                rd-bands-block-start rd-bands-block-end
+                                rd-bh-rounds]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != quot]]))
+
+(defn ^I32 bc-row [^:mut ^Cells a ^I32 para ^I32 bs ^I32 be]
+  (comment "A start float 100 wide over block offsets `bs` to `be`.")
+  (cells-push a para)
+  (cells-push a 0)
+  (cells-push a 0)
+  (cells-push a 6400)
+  (cells-push a bs)
+  (cells-push a be)
+  (return 0))
+
+(defn ^I32 bc-ends [^Cells a]
+  (comment "Every row's paragraph and block end, as one number to compare.")
+  (let [^:mut ^I32 h 0
+        ^:mut ^I32 i 0]
+    (while (< i (rd-bands-count a))
+      (do (set h (+ (* h 131) (+ (* (rd-bands-at a i (rd-bands-para)) 10007)
+                                 (rd-bands-at a i (rd-bands-block-end)))))
+          (set h (- h (* (quot h 1000003) 1000003)))
+          (set i (+ i 1))))
+    (return h)))
+
+(deftest test-a-flip-pins-the-union-and-then-settles
+  (let [^Cells hist (new-cells) ^Cells hix (new-cells) ^Cells pins (new-cells)
+        ^Cells b (new-cells) ^Cells next (new-cells) ^Cells want (new-cells)]
+    (rd-bands-begin hist hix)
+    (comment "round 1: four lines' band; round 2: clipped to three; round 3:")
+    (comment "four again -- which would repeat round 2's T, so it pins.")
+    (bc-row b 3 0 4160)
+    (assert-eq (rd-bands-next b hist hix pins next) 0 "round one pins nothing")
+    (cells-drop b 0)
+    (bc-row b 3 0 3840)
+    (assert-eq (rd-bands-next b hist hix pins next) 0 "nor round two")
+    (cells-drop b 0)
+    (bc-row b 3 0 4160)
+    (assert-eq (rd-bands-next b hist hix pins next) 1
+               "round three repeats round two's bands, a round back: one pin")
+    (bc-row want 3 0 4160)
+    (bc-row want 3 0 3840)
+    (assert-eq (bc-ends next) (bc-ends want)
+               "and the next round reads the union of the cycle's rows")
+    (assert-eq (bc-ends pins) (bc-ends want) "which is the pin")
+    (cells-drop b 0)
+    (bc-row b 3 0 3840)
+    (assert-eq (rd-bands-next b hist hix pins next) 0
+               "a derived row the pin holds adds nothing")
+    (assert-eq (bc-ends next) (bc-ends want) "so the bands repeat: settled")
+    (assert-eq (rd-bh-rounds hix) 5 "five T's: none, then four rounds'")))
+
+(deftest test-a-settled-repeat-pins-nothing
+  (let [^Cells hist (new-cells) ^Cells hix (new-cells) ^Cells pins (new-cells)
+        ^Cells b (new-cells) ^Cells next (new-cells)]
+    (rd-bands-begin hist hix)
+    (bc-row b 3 0 4160)
+    (rd-bands-next b hist hix pins next)
+    (rd-bands-next b hist hix pins next)
+    (assert-eq (rd-bands-next b hist hix pins next) 0
+               "the same bands three times is settling, not a cycle")
+    (assert-eq (cells-len pins) 0 "and leaves no pin")))
+
+(deftest test-only-the-paragraph-that-moves-is-pinned
+  (let [^Cells hist (new-cells) ^Cells hix (new-cells) ^Cells pins (new-cells)
+        ^Cells b (new-cells) ^Cells next (new-cells)
+        ^:mut ^I32 r 0]
+    (rd-bands-begin hist hix)
+    (while (< r 3)
+      (do (cells-drop b 0)
+          (bc-row b 2 -100 300)
+          (if (== (- r (* 2 (quot r 2))) 0)
+            (bc-row b 5 0 4160)
+            (bc-row b 5 0 3840))
+          (rd-bands-next b hist hix pins next)
+          (set r (+ r 1))))
+    (assert-eq (rd-bands-count pins) 2 "two rows pinned")
+    (assert-eq (rd-bands-at pins 0 (rd-bands-para)) 5 "both paragraph five's")
+    (assert-eq (rd-bands-at pins 1 (rd-bands-para)) 5 "the second too")
+    (assert-eq (rd-bands-count next) 3
+               "and the still paragraph reads its own row, in order")
+    (assert-eq (rd-bands-at next 0 (rd-bands-para)) 2 "first")))
+
+(deftest test-a-pin-only-grows
+  (let [^Cells pins (new-cells) ^Cells b (new-cells) ^Cells out (new-cells)]
+    (bc-row pins 4 0 100)
+    (bc-row b 1 0 50)
+    (bc-row b 4 0 200)
+    (bc-row b 4 0 100)
+    (bc-row b 9 0 70)
+    (rd-bands-merge b pins out)
+    (assert-eq (rd-bands-count out) 4 "every derived row, the pinned one once")
+    (assert-eq (rd-bands-at out 1 (rd-bands-block-end)) 100
+               "a pinned paragraph's pin comes first")
+    (assert-eq (rd-bands-at out 2 (rd-bands-block-end)) 200
+               "then the row it lacked")
+    (assert-eq (rd-bands-count pins) 2 "which the pin keeps")
+    (cells-drop b 0)
+    (rd-bands-merge b pins out)
+    (assert-eq (rd-bands-count out) 2
+               "and a round that derives nothing still reads the pin")))
+
+(deftest test-a-repeat-from-before-the-last-pin-is-not-a-cycle
+  (let [^Cells hist (new-cells) ^Cells hix (new-cells) ^Cells pins (new-cells)
+        ^Cells b (new-cells) ^Cells next (new-cells)]
+    (rd-bands-begin hist hix)
+    (bc-row b 3 0 4160)
+    (rd-bands-next b hist hix pins next)
+    (cells-drop b 0)
+    (bc-row b 3 0 3840)
+    (rd-bands-next b hist hix pins next)
+    (cells-drop b 0)
+    (bc-row b 3 0 4160)
+    (rd-bands-next b hist hix pins next)
+    (comment "Pinned now. A derived set that empties is the pin alone -- a")
+    (comment "T seen before the pin is not looked for.")
+    (cells-drop b 0)
+    (assert-eq (rd-bands-next b hist hix pins next) 0
+               "the pin's own T is not a new cycle")
+    (assert-eq (rd-bands-count next) 2 "and the pin is what is read")))

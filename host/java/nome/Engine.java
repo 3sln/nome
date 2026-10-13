@@ -533,6 +533,11 @@ public final class Engine {
         // runs on, pushing nothing, until the round in hand is the winner --
         // so the arenas below and the state `rd-absolute` reads are one round's.
         int chase = 0;
+        nome.Port.Cells hist = nome.Port.newCells();
+        nome.Port.Cells hix = nome.Port.newCells();
+        nome.Port.Cells pins = nome.Port.newCells();
+        nome.Port.Cells next = nome.Port.newCells();
+        nome.Round.rdBandsBegin(hist, hix);
         while (true) {
             // AND IT IS `rd-break` AND NOT `rd-run`: the two are INDEPENDENT
             // IMPLEMENTATIONS OF ONE QUESTION (D685) -- `rd-run` fills finished
@@ -557,7 +562,13 @@ public final class Engine {
                 nome.Port.newCells(), rwindows);
             nome.Round.rdParaBands(frags, rplaced, d.boxesArena(), d.boxKidsArena(),
                 facts, model, lines, rwindows, shapes, bands);
-            nome.Round.rdPushBandDigests(bands, nome.Boxtree.bxCount(d.boxesArena()),
+            // THE BANDS THE NEXT ROUND READS (D1069): this round's, with every pinned
+            // paragraph's pin -- and where they would repeat an EARLIER round's, the
+            // loop could never settle, so each paragraph that moves in that cycle is
+            // pinned to the union of its rows over it (SPEC 2.2.1). The state's digest
+            // is of these, and they are what the text is broken against.
+            nome.Round.rdBandsNext(bands, hist, hix, pins, next);
+            nome.Round.rdPushBandDigests(next, nome.Boxtree.bxCount(d.boxesArena()),
                 state);
             if (width == 0) {
                 width = nome.Port.cellsLen(state);
@@ -571,6 +582,15 @@ public final class Engine {
                 }
             } else {
                 nome.Settle.sePush(history, state, width);
+                // THE ROUND THAT WOULD REPEAT THIS ONE IS PUSHED, NOT RUN (D1069): when
+                // the bands the next round would read are the ones this round read, it is
+                // this round again -- a round is a pure function of them -- so its state
+                // goes in twice and the loop is settled without the second `rd-break`.
+                if (nome.Settle.seStatus(history, width) == nome.Settle.seRunning()
+                        && nome.Round.rdBandsSame(next, textBands) == 1) {
+                    nome.Settle.sePush(history, state, width);
+                    rounds++;
+                }
                 // THE CAP IS A NAMED ERROR AND NOT A SILENT STOP (SPEC 2.2):
                 // only a loop still MOVING when the rounds run out reaches it.
                 // Its behaviour is gated in `settletest`.
@@ -592,10 +612,10 @@ public final class Engine {
             // loop above re-runs, with the same arenas cleared, and the
             // intrinsic sizes folded again since the pass refills the
             // paragraphs' rows.
-            if (nome.Round.rdBandsSame(bands, textBands) == 0) {
+            if (nome.Round.rdBandsSame(next, textBands) == 0) {
                 nome.Port.cellsDrop(textBands, 0);
-                for (int i = 0; i < nome.Port.cellsLen(bands); i++) {
-                    nome.Port.cellsPush(textBands, nome.Port.cellsAt(bands, i));
+                for (int i = 0; i < nome.Port.cellsLen(next); i++) {
+                    nome.Port.cellsPush(textBands, nome.Port.cellsAt(next, i));
                 }
                 d.bands = textBands;
                 for (nome.Port.Cells a : new nome.Port.Cells[] {lines, heights, texts, runs, uni, atomics}) {

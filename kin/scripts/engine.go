@@ -7012,10 +7012,36 @@ func main() {
 					afterBox = b
 				}
 			}
+			// AND SINCE D1069 IT DOES NOT CYCLE AT ALL: the bands repeat a
+			// round further back than the last, so the paragraph is PINNED to
+			// the union of the two -- the float's whole height, five lines,
+			// split 3|2 -- and the loop settles. The block and its absolute
+			// child follow the paragraph's last two lines onto page 1, at
+			// 40px (2560), both drawn there and `PageOf` saying so. (D1067's
+			// expectation was the winner's round, page 0 at 52160.)
 			check("a cycling document draws a positioned box where its block is drawn",
-				where[40800]+" "+where[640], "0 52160 0 52160")
+				where[40800]+" "+where[640], "1 2560 1 2560")
 			check("and PageOf names the page the block is drawn on",
-				fmt.Sprint(pr.PageOf(afterBox)), "0")
+				fmt.Sprint(pr.PageOf(afterBox)), "1")
+			// AND THE UNION IS WHAT ITS TEXT WAS BROKEN AGAINST: the fourth
+			// line -- page 1's first -- still starts past the float (100px,
+			// 6400) though the float stayed on page 0, and the fifth and the
+			// next paragraph start at nought.
+			{
+				tape := port.NewCells()
+				pr.DisplayList(g, d, 1, tape)
+				var xs []string
+				for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+					pa := displaylist.DlFillPathAt(tape, at)
+					if port.CellsAt(tape, pa) != 1 {
+						xs = append(xs, fmt.Sprint(port.CellsAt(tape, pa+2)))
+					}
+				}
+				check("and the pinned paragraph's text avoids every band of the cycle",
+					strings.Join(xs, " "), "6400 0 0")
+			}
+			check("and the pinned loop settles: three rounds, a pinned fourth, a free fifth",
+				fmt.Sprint(pr.Settled(), " ", pr.Rounds()), "true 5")
 		}
 
 		// AND AN ATOMIC INLINE (D927) BESIDE A FLOAT SITS IN THE LINE'S OWN

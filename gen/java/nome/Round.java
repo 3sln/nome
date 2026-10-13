@@ -3012,6 +3012,282 @@ public final class Round {
         }
         return n;
     }
+    public static int rdBhRowSame(nome.Port.Cells a, int ra, nome.Port.Cells b, int rb) {
+        // Are row `ra` of `a` and row `rb` of `b` the same six cells?
+        int w = rdBandsStride();
+        int c = 0;
+        while (c < w) {
+            if (nome.Port.cellsAt(a, (ra * w) + c) != nome.Port.cellsAt(b, (rb * w) + c)) {
+                return 0;
+            }
+            c += 1;
+        }
+        return 1;
+    }
+    public static int rdBhRowIn(nome.Port.Cells a, int lo, int hi, nome.Port.Cells b, int rb) {
+        // Is row `rb` of `b` among rows `lo` to `hi` of `a`?
+        int r = lo;
+        while (r < hi) {
+            if (rdBhRowSame(a, r, b, rb) == 1) {
+                return 1;
+            }
+            r += 1;
+        }
+        return 0;
+    }
+    public static int rdBhPushRow(nome.Port.Cells a, int ra, nome.Port.Cells out) {
+        int w = rdBandsStride();
+        int c = 0;
+        while (c < w) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(a, (ra * w) + c));
+            c += 1;
+        }
+        return 0;
+    }
+    public static int rdBhRunEnd(nome.Port.Cells a, int r, int hi) {
+        // The row after the run of rows from `r` that band one paragraph.
+        int p = rdBandsAt(a, r, rdBandsPara());
+        int e = r + 1;
+        while (e < hi) {
+            if (rdBandsAt(a, e, rdBandsPara()) != p) {
+                return e;
+            }
+            e += 1;
+        }
+        return hi;
+    }
+    public static int rdBhCopy(nome.Port.Cells from, nome.Port.Cells to) {
+        nome.Port.cellsDrop(to, 0);
+        int i = 0;
+        while (i < nome.Port.cellsLen(from)) {
+            nome.Port.cellsPush(to, nome.Port.cellsAt(from, i));
+            i += 1;
+        }
+        return 0;
+    }
+    public static int rdBandsMerge(nome.Port.Cells bands, nome.Port.Cells pins, nome.Port.Cells out) {
+        // `T(n+1)` from `B(n)` and the pins: an unpinned paragraph's rows are
+        // its own; a pinned one's are its pin, then each derived row the pin
+        // lacks -- which the pin then KEEPS, so a pin only grows. Both inputs
+        // and `out` are in paragraph order. Answers `out`'s row count.
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.Cells grown = nome.Port.newCells();
+        int nb = rdBandsCount(bands);
+        int np = rdBandsCount(pins);
+        int i = 0;
+        int k = 0;
+        while ((i < nb) || (k < np)) {
+            int take = 0;
+            // 0 the bands' run, 1 the pin's, 2 both: a paragraph
+            // pinned and derived.
+            if (i >= nb) {
+                take = 1;
+            } else if (k < np) {
+                int pb = rdBandsAt(bands, i, rdBandsPara());
+                int pk = rdBandsAt(pins, k, rdBandsPara());
+                if (pk < pb) {
+                    take = 1;
+                }
+                if (pk == pb) {
+                    take = 2;
+                }
+            }
+            if (take == 0) {
+                int ie = rdBhRunEnd(bands, i, nb);
+                while (i < ie) {
+                    rdBhPushRow(bands, i, out);
+                    i += 1;
+                }
+            }
+            if (take >= 1) {
+                int k0 = k;
+                int ke = rdBhRunEnd(pins, k, np);
+                while (k < ke) {
+                    rdBhPushRow(pins, k, out);
+                    rdBhPushRow(pins, k, grown);
+                    k += 1;
+                }
+                if (take == 2) {
+                    int je = rdBhRunEnd(bands, i, nb);
+                    while (i < je) {
+                        if (rdBhRowIn(pins, k0, ke, bands, i) == 0) {
+                            rdBhPushRow(bands, i, out);
+                            rdBhPushRow(bands, i, grown);
+                        }
+                        i += 1;
+                    }
+                }
+            }
+        }
+        rdBhCopy(grown, pins);
+        return rdBandsCount(out);
+    }
+    public static int rdBandsBegin(nome.Port.Cells hist, nome.Port.Cells hix) {
+        // A loop's history before its first round: `T(1)` is no bands, and
+        // a cycle may start at round one.
+        nome.Port.cellsDrop(hist, 0);
+        nome.Port.cellsDrop(hix, 0);
+        nome.Port.cellsPush(hix, 1);
+        nome.Port.cellsPush(hix, 0);
+        return 0;
+    }
+    public static int rdBhRounds(nome.Port.Cells hix) {
+        // How many `T`s the history holds.
+        return nome.Port.cellsLen(hix) - 1;
+    }
+    public static int rdBhLo(nome.Port.Cells hix, int r) {
+        return nome.Port.cellsAt(hix, r);
+    }
+    public static int rdBhHi(nome.Port.Cells hist, nome.Port.Cells hix, int r) {
+        if ((r + 1) < nome.Port.cellsLen(hix)) {
+            return nome.Port.cellsAt(hix, r + 1);
+        }
+        return rdBandsCount(hist);
+    }
+    public static int rdBhEquals(nome.Port.Cells hist, nome.Port.Cells hix, int r, nome.Port.Cells t) {
+        // Does round `r`'s `T` (from one) hold exactly `t`'s rows?
+        int lo = rdBhLo(hix, r);
+        int hi = rdBhHi(hist, hix, r);
+        int q = 0;
+        if ((hi - lo) != rdBandsCount(t)) {
+            return 0;
+        }
+        while (q < (hi - lo)) {
+            if (rdBhRowSame(hist, lo + q, t, q) == 0) {
+                return 0;
+            }
+            q += 1;
+        }
+        return 1;
+    }
+    public static int rdBhParaRows(nome.Port.Cells hist, int lo, int hi, int p, nome.Port.Cells out) {
+        // Paragraph `p`'s rows among rows `lo` to `hi`, into `out`.
+        nome.Port.cellsDrop(out, 0);
+        int r = lo;
+        while (r < hi) {
+            if (rdBandsAt(hist, r, rdBandsPara()) == p) {
+                rdBhPushRow(hist, r, out);
+            }
+            r += 1;
+        }
+        return rdBandsCount(out);
+    }
+    public static int rdBandsNext(nome.Port.Cells bands, nome.Port.Cells hist, nome.Port.Cells hix, nome.Port.Cells pins, nome.Port.Cells next) {
+        // `T(n+1)` into `next`, from this round's derived bands `B(n)` and
+        // the pins, pinning first where it would repeat an EARLIER `T(j)`;
+        // `next` is then appended to the history. Answers how many
+        // paragraphs this call pinned.
+        rdBandsMerge(bands, pins, next);
+        int n = rdBhRounds(hix);
+        int found = -1;
+        int pinned = 0;
+        int j = nome.Port.cellsAt(hix, 0);
+        // A REPEAT OF THE LAST ROUND IS SETTLING, not a cycle; only one
+        // further back is. The earliest, so the cycle is the whole of it.
+        if (rdBhEquals(hist, hix, n, next) == 0) {
+            while (j < n) {
+                if (found < 0) {
+                    if (rdBhEquals(hist, hix, j, next) == 1) {
+                        found = j;
+                    }
+                }
+                j += 1;
+            }
+        }
+        if (found >= 0) {
+            nome.Port.Cells marks = nome.Port.newCells();
+            nome.Port.Cells adds = nome.Port.newCells();
+            nome.Port.Cells firstRows = nome.Port.newCells();
+            nome.Port.Cells roundRows = nome.Port.newCells();
+            nome.Port.Cells union = nome.Port.newCells();
+            nome.Port.Cells merged = nome.Port.newCells();
+            int lo = rdBhLo(hix, found);
+            int hi = rdBhHi(hist, hix, n);
+            int most = -1;
+            int r = lo;
+            // Every paragraph the cycle's rounds band, in paragraph order:
+            // the rows of rounds `found` to `n` are contiguous in `hist`.
+            while (r < hi) {
+                int pr = rdBandsAt(hist, r, rdBandsPara());
+                if (pr > most) {
+                    most = pr;
+                }
+                r += 1;
+            }
+            int m = 0;
+            while (m <= most) {
+                nome.Port.cellsPush(marks, 0);
+                m += 1;
+            }
+            r = lo;
+            while (r < hi) {
+                int pq = rdBandsAt(hist, r, rdBandsPara());
+                if (pq >= 0) {
+                    nome.Port.cellsSet(marks, pq, 1);
+                }
+                r += 1;
+            }
+            int p = 0;
+            while (p <= most) {
+                if (nome.Port.cellsAt(marks, p) == 1) {
+                    int differ = 0;
+                    int rr = found + 1;
+                    int flo = rdBhLo(hix, found);
+                    int fhi = rdBhHi(hist, hix, found);
+                    rdBhParaRows(hist, flo, fhi, p, firstRows);
+                    rdBhCopy(firstRows, union);
+                    while (rr <= n) {
+                        int rlo = rdBhLo(hix, rr);
+                        int rhi = rdBhHi(hist, hix, rr);
+                        int got = rdBhParaRows(hist, rlo, rhi, p, roundRows);
+                        if (got != rdBandsCount(firstRows)) {
+                            differ = 1;
+                        } else {
+                            int q = 0;
+                            while (q < got) {
+                                if (rdBhRowSame(roundRows, q, firstRows, q) == 0) {
+                                    differ = 1;
+                                }
+                                q += 1;
+                            }
+                        }
+                        int q2 = 0;
+                        while (q2 < got) {
+                            int ucount = rdBandsCount(union);
+                            if (rdBhRowIn(union, 0, ucount, roundRows, q2) == 0) {
+                                rdBhPushRow(roundRows, q2, union);
+                            }
+                            q2 += 1;
+                        }
+                        rr += 1;
+                    }
+                    if (differ == 1) {
+                        int u = 0;
+                        pinned += 1;
+                        while (u < rdBandsCount(union)) {
+                            rdBhPushRow(union, u, adds);
+                            u += 1;
+                        }
+                    }
+                }
+                p += 1;
+            }
+            // The new pins join the old in paragraph order -- a paragraph
+            // that differs across a cycle is not pinned already, since a
+            // pin only grows and the cycle returns to where it began.
+            rdBandsMerge(adds, pins, merged);
+            rdBhCopy(merged, pins);
+            rdBandsMerge(bands, pins, next);
+            nome.Port.cellsSet(hix, 0, n + 1);
+        }
+        nome.Port.cellsPush(hix, rdBandsCount(hist));
+        int c = 0;
+        while (c < nome.Port.cellsLen(next)) {
+            nome.Port.cellsPush(hist, nome.Port.cellsAt(next, c));
+            c += 1;
+        }
+        return pinned;
+    }
     public static int rdLinkStride() {
         return 6;
     }
