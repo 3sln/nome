@@ -5857,6 +5857,10 @@ impl Document {
     /// comments are the argument for the order, for why `none` stops here, and
     /// for the space that follows the image (D749, D778).
     fn generate_marker(&mut self, e: &Engine, pgen: &mut port::Cells, el: i32) {
+        // ONLY A LIST ITEM HAS A ::marker (D1085); the Go half has why.
+        if !self.value(el, "display").trim().contains("list-item") {
+            return;
+        }
         let base = el * boxtree::pg_stride()
             + boxtree::pg_marker() * boxtree::pg_size();
         let text = self.pseudo_winner(e, el, "marker", "content")

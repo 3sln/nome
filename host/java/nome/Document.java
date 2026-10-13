@@ -2739,6 +2739,10 @@ public final class Document {
     /// The `::marker`'s own `content`, which is §3.2's first condition -- and the
     /// only one of the four a cascade can settle on its own.
     private void generateMarker(nome.Engine e, nome.Port.Cells pg, int el) {
+        // ONLY A LIST ITEM HAS A ::marker (D1085); the Go half has why.
+        if (!value(el, "display").trim().contains("list-item")) {
+            return;
+        }
         int base = el * nome.Boxtree.pgStride()
                  + nome.Boxtree.pgMarker() * nome.Boxtree.pgSize();
         String txt = pseudoWinner(e, el, "marker", "content").trim();

@@ -3750,6 +3750,13 @@ func (d *Document) generateSelf(e *Engine, pgen *port.Cells, el int32) bool {
 // a marker image and the counter style -- are the caller's other answers. What
 // this adds is `own-content`, which nothing could ask before D773.
 func (d *Document) generateMarker(e *Engine, pgen *port.Cells, el int32) {
+	// ONLY A LIST ITEM HAS A ::marker (css-lists-3 §3; D1085): the box tree
+	// asks `marker-of` before it reads the slot, and that is a list item's
+	// `display`. Every element made its marker's text node before -- half
+	// the nodes of a book, each a row of the computed-text table.
+	if !strings.Contains(strings.TrimSpace(d.Value(el, "display")), "list-item") {
+		return
+	}
 	base := el*boxtree.PgStride() + boxtree.PgMarker()*boxtree.PgSize()
 	text := strings.TrimSpace(d.PseudoWinner(e, el, "marker", "content"))
 	tb := []byte(text)

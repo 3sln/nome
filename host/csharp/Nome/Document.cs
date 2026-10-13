@@ -3792,6 +3792,10 @@ public sealed class Document {
     // The `::marker`'s own `content`, which is §3.2's first condition -- and the
     // only one of the four a cascade can settle on its own.
     private void GenerateMarker(nome.Engine e, nome.Port.Cells pg, int el) {
+        // ONLY A LIST ITEM HAS A ::marker (D1085); the Go half has why.
+        if (!Value(el, "display").Trim().Contains("list-item")) {
+            return;
+        }
         int b = el * nome.Boxtree.PgStride()
               + nome.Boxtree.PgMarker() * nome.Boxtree.PgSize();
         string txt = PseudoWinner(e, el, "marker", "content").Trim();
