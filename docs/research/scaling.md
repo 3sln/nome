@@ -216,6 +216,11 @@ cycling loop the pages come from the last round while `se-winner`'s state --
 the smallest in the cycle, which `rd-absolute` and `Projection.state` read --
 may be the other one. D825 assumed nothing cycles; float bands do.)
 
+**D1066 found the premise above wrong** (`fixpoint.md`): chapters do NOT
+start on pages of their own -- the `h1`'s `break-before` is a first child's and
+break propagation was never wired -- so the transient runs down the whole book,
+and the cycles are paragraphs whose bands depend on their own page break.
+
 **What would make it linear, keeping the bytes:** an incremental text pass.
 Past round 2 at most a few dozen paragraphs' bands change, while every round
 re-shapes, re-measures (the intrinsic widths, 40% of the pass and not band

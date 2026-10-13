@@ -11,3 +11,9 @@ the reasoning and the sources a decision row has no room for.
   style system? No, not yet: single-threaded matching wins first. The plan
   behind track CP, and its measurement (D1056): the cascade is 1-7% of a
   book's time, so CP stopped after S0.
+- [scaling.md](scaling.md) — how nome's time grows with the document (track
+  CP from D1057): each super-linear stage, its fix and the curve after it.
+- [fixpoint.md](fixpoint.md) — why the projection loop's rounds grow with a
+  book and why some documents never settle (D1066): chapters were one flow
+  (break propagation unwired), and a paragraph's bands can depend on its own
+  page break. The rule that ends a band cycle, and the steps after it.

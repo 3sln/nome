@@ -1039,13 +1039,53 @@ round is a cycle.** Two consecutive equal states is a fixpoint. A state equal
 to an EARLIER one is an oscillation, and the earliest such round is what names
 the cycle — so the cycle found is the whole cycle and not a suffix of it.
 
+**And the bands a round READS are what decide both, a round before the state
+does** (D1069, `docs/research/fixpoint.md`). Call the bands round *n* breaks its
+text against `T(n)` — none for the first round — and the bands it derives
+`B(n)`. Because a round is a pure function of `T(n)`, two rounds that read equal
+bands are the same round:
+
+* **`T(n+1) = T(n)` is settled.** The round that would read `T(n+1)` is round
+  *n* again, so it is not run: round *n*'s state is pushed a second time, and
+  `nome.settle` sees the two equal states it always needed — the second costs
+  nothing.
+* **`T(n+1) = T(j)` for an earlier `j < n` is a cycle in the bands**, which
+  never ends: every round after it repeats rounds *j* to *n*. It is answered
+  rather than tie-broken. **Each paragraph whose bands differ among `T(j)` to
+  `T(n)` is PINNED to the union of its rows over the cycle**, and from then on
+  reads `Pin(p) := Pin(p) ∪ B(n)(p)` — its own bands, kept — where an unpinned
+  paragraph reads `B(n)(p)`. The loop then carries on. The union is the
+  answer because every row in it is a float the paragraph's text met in some
+  round of the cycle: the text avoids every position the cycle visits, so no
+  line is drawn under a float. (The smallest state in a band cycle is one half
+  of an oscillation — a layout whose own bands say it is wrong.)
+* **Nothing else changes.** A pin is made only where the bands repeat a round
+  further back than the last, which is a document that never settles without
+  one, so every document that settles has the loop it had, round for round —
+  less the round it no longer runs. A pinned paragraph's bands only grow, so it
+  cannot be part of a later cycle, and each cycle pins at least one paragraph
+  more: a document pins at most once a paragraph, and the cap stays the error
+  for a document that neither settles nor repeats.
+
+**The state's band digest is of `T(n+1)`**, what the next round reads, which is
+`B(n)` wherever nothing is pinned.
+
+**The tie-break below is for the cycles bands do not make** — the page
+references and running heads still to come (P6.1, P6.4) — and **the arenas
+are the winner's** (D1067): a loop that stops on a cycle runs on until its
+round's state is the winner's, at most the cycle's length less one more
+rounds, so `rd-absolute` and `Projection.state` read the round whose fragments
+are drawn. A cycle repeats, so the winner comes round.
+
 **The tie-break is the smallest state in the cycle, lexicographically.** Its
 one required property is that the answer must not depend on where the cycle was
 noticed, which is why it is a property of the SET of states in the cycle rather
 than of the round the engine happened to be holding when it saw the repeat.
 
 `nome.settle` is this, and only this: it owns the history, the comparison, the
-cycle detection, the cap and the tie-break. It does not own a round. The caller
+cycle detection, the cap and the tie-break; the bands' history, their cycle
+test and the pins are `nome.round`'s, beside the bands (D1069). It does not own
+a round. The caller
 runs the round and pushes the state, which is what keeps the fixpoint testable
 without a pipeline to drive it.
 
