@@ -7,7 +7,13 @@ import (
 	"nome/port"
 )
 
-func dzPow2(n int32) int32 {
+// / Two to the power of each index, nought to thirty.
+var dzPows [31]int32 = [31]int32{
+	1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768,
+	65536, 131072, 262144, 524288, 1048576, 2097152, 4194304, 8388608, 16777216, 33554432, 67108864, 134217728, 268435456, 536870912, 1073741824,
+}
+
+func dzPow2Loop(n int32) int32 {
 	var v int32 = 1
 	var i int32 = 0
 	for i < n {
@@ -15,6 +21,32 @@ func dzPow2(n int32) int32 {
 		i += 1
 	}
 	return v
+}
+
+func DzPow2(n int32) int32 {
+	// Two to the `n`, which every bit written asks (D1076): a read of
+	// `dz-pows` from nought to thirty, where it was a loop of `n`
+	// doublings a bit; anything else is the loop's answer, as it was.
+	if n >= 0 {
+		if n < 31 {
+			return dzPows[n]
+		}
+	}
+	return dzPow2Loop(n)
+}
+
+func DzPow2Check(from int32, to int32) int32 {
+	// How many `n` from..to the table answers differently from the
+	// loop -- nought, which a law asserts.
+	var bad int32 = 0
+	var n int32 = from
+	for n < to {
+		if DzPow2(n) != dzPow2Loop(n) {
+			bad += 1
+		}
+		n += 1
+	}
+	return bad
 }
 
 func DzWindow() int32 {
@@ -71,7 +103,7 @@ func DzStart(st *port.Cells) int32 {
 func dzBit(out *port.Cells, st *port.Cells, b int32) int32 {
 	var acc int32 = port.CellsAt(st, 0)
 	var n int32 = port.CellsAt(st, 1)
-	port.CellsSet(st, 0, acc+(b*dzPow2(n)))
+	port.CellsSet(st, 0, acc+(b*DzPow2(n)))
 	if (n + 1) >= 8 {
 		port.CellsPush(out, port.CellsAt(st, 0))
 		port.CellsSet(st, 0, 0)
@@ -87,7 +119,7 @@ func DzBits(out *port.Cells, st *port.Cells, v int32, n int32) int32 {
 	// and the stored block's lengths.
 	var i int32 = 0
 	for i < n {
-		dzBit(out, st, (v/dzPow2(i))&1)
+		dzBit(out, st, (v/DzPow2(i))&1)
 		i += 1
 	}
 	return 0
@@ -99,7 +131,7 @@ func DzCode(out *port.Cells, st *port.Cells, code int32, n int32) int32 {
 	// format and the one a writer is most likely to get backwards.
 	var i int32 = n - 1
 	for i >= 0 {
-		dzBit(out, st, (code/dzPow2(i))&1)
+		dzBit(out, st, (code/DzPow2(i))&1)
 		i -= 1
 	}
 	return 0
@@ -155,8 +187,8 @@ func dzBase(code int32) int32 {
 	}
 	var group int32 = (i - 8) / 4
 	var within int32 = (i - 8) % 4
-	var span int32 = dzPow2(group + 1)
-	return (11 + ((dzPow2(group+2) - 4) * 2)) + (within * span)
+	var span int32 = DzPow2(group + 1)
+	return (11 + ((DzPow2(group+2) - 4) * 2)) + (within * span)
 }
 
 func dzExtra(code int32) int32 {
@@ -176,7 +208,7 @@ func dzDbase(code int32) int32 {
 	}
 	var group int32 = (code - 2) / 2
 	var within int32 = code % 2
-	var span int32 = dzPow2(group)
+	var span int32 = DzPow2(group)
 	return (1 + (span * 2)) + (within * span)
 }
 

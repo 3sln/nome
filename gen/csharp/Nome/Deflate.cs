@@ -4,7 +4,12 @@
 namespace nome;
 
 public static class Deflate {
-    internal static int DzPow2(int n) {
+    /// Two to the power of each index, nought to thirty.
+    internal static readonly int[] DzPows = new int[] {
+        1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768,
+        65536, 131072, 262144, 524288, 1048576, 2097152, 4194304, 8388608, 16777216, 33554432, 67108864, 134217728, 268435456, 536870912, 1073741824
+    };
+    internal static int DzPow2Loop(int n) {
         int v = 1;
         int i = 0;
         while (i < n) {
@@ -12,6 +17,30 @@ public static class Deflate {
             i += 1;
         }
         return v;
+    }
+    public static int DzPow2(int n) {
+        // Two to the `n`, which every bit written asks (D1076): a read of
+        // `dz-pows` from nought to thirty, where it was a loop of `n`
+        // doublings a bit; anything else is the loop's answer, as it was.
+        if (n >= 0) {
+            if (n < 31) {
+                return DzPows[n];
+            }
+        }
+        return DzPow2Loop(n);
+    }
+    public static int DzPow2Check(int from, int to) {
+        // How many `n` from..to the table answers differently from the
+        // loop -- nought, which a law asserts.
+        int bad = 0;
+        int n = from;
+        while (n < to) {
+            if (DzPow2(n) != DzPow2Loop(n)) {
+                bad += 1;
+            }
+            n += 1;
+        }
+        return bad;
     }
     public static int DzWindow() {
         // `The distance is drawn from (1..32,768)`, so a match may look

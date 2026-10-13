@@ -36,16 +36,45 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot rem bit-and]]))
+            [kin.lang :refer [defn defdata return let set while if comment
+                              do + - * < > <= >= == != quot rem bit-and]]))
 
-(defn ^I32 dz-pow2 [^I32 n]
+(defdata dz-pows
+  "Two to the power of each index, nought to thirty."
+  :emitter kin.lang/flat-array
+  :data [1 2 4 8 16 32 64 128 256 512 1024 2048 4096 8192 16384 32768 65536
+         131072 262144 524288 1048576 2097152 4194304 8388608 16777216
+         33554432 67108864 134217728 268435456 536870912 1073741824]
+  :accessors {^I32 dz-pows-count [^I32 ignored]
+              ^I32 dz-pows-at [^I32 ignored ^I32 i]})
+
+(defn ^I32 dz-pow2-loop [^I32 n]
   (let [^:mut ^I32 v 1
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (set v (* v 2))
           (set i (+ i 1))))
     (return v)))
+
+(defn ^:pub ^I32 dz-pow2 [^I32 n]
+  (comment "Two to the `n`, which every bit written asks (D1076): a read of")
+  (comment "`dz-pows` from nought to thirty, where it was a loop of `n`")
+  (comment "doublings a bit; anything else is the loop's answer, as it was.")
+  (if (>= n 0)
+    (if (< n (dz-pows-count 0))
+      (return (dz-pows-at 0 n))))
+  (return (dz-pow2-loop n)))
+
+(defn ^:pub ^I32 dz-pow2-check [^I32 from ^I32 to]
+  (comment "How many `n` from..to the table answers differently from the")
+  (comment "loop -- nought, which a law asserts.")
+  (let [^:mut ^I32 bad 0
+        ^:mut ^I32 n from]
+    (while (< n to)
+      (do (if (!= (dz-pow2 n) (dz-pow2-loop n))
+            (set bad (+ bad 1)))
+          (set n (+ n 1))))
+    (return bad)))
 
 (defn ^:pub ^I32 dz-window []
   (comment "`The distance is drawn from (1..32,768)`, so a match may look")

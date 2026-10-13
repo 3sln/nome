@@ -160,6 +160,7 @@ an instrumented 48-chapter run put at ~180 s. It is one pass over the rows.
 | D1073 one walk of a rule's selectors, one scan each (pages/s 37 / 36 / 34 / 33 / 30) | 0.76 | 1.53 | 3.18 | 6.51 | 14.4 | 1.06 | ~0 |
 | D1074 emission's page walk in kin, one walk (pages/s 37 / 36 / 35 / 33 / 30) | 0.75 | 1.52 | 3.14 | 6.53 | 14.7 | 1.05 | ~0 |
 | D1075 one resolver for the computed-text table (pages/s 44 / 42 / 39 / 37 / 34) | 0.64 | 1.31 | 2.77 | 5.81 | 12.6 | 1.08 | ~0 |
+| D1076 deflate's powers of two a table (pages/s 44 / 43 / 41 / 41 / 37) | 0.64 | 1.28 | 2.68 | 5.33 | 11.7 | 1.07 | ~0 |
 
 \* 9 projection rounds, past the default limit of 8 (`NOME_LIMIT_ROUNDS=40`);
 the book was refused before D1064 too.
