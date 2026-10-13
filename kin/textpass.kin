@@ -59,6 +59,7 @@
                                pa-float-objects pa-abs-objects pa-spacing
                                pa-space-advance pa-tabs pa-lines-indent
                                pa-lines-band pa-hyphen-glyph
+                               pa-lines-indent-x pa-lines-band-x
                                pa-hyphen-advance pa-lines-hyphenated
                                pa-retab pa-band-avail pa-trim-spacing
                                pa-object pa-float-box pa-abs-box
@@ -75,11 +76,12 @@
             [nome.script :refer [sc-tag-dflt sc-ot-tag]]
             [nome.shape :refer [sh-default-features sh-shape-logical
                                 sh-append sh-face-unit]]
-            [nome.lines :refer [ln-hy-manual ln-hy-auto ln-hyphens
+            [nome.lines :refer [ln-index ln-hy-manual ln-hy-auto ln-hyphens
                                 ln-spot-top ln-spot-inline ln-line-end
                                 ln-line-width]]
             [nome.intrinsic :refer [in-stride in-min in-max in-para-min
-                                    in-para-max in-inner in-outer]]
+                                    in-para-max in-inner in-outer
+                                    in-para-min-x in-para-max-x]]
             [nome.round :refer [rd-is-inline-block rd-ib-layout
                                 rd-last-baseline rd-para-flts rd-bands-count
                                 rd-bands-at rd-bands-para rd-bands-stride]]
@@ -578,8 +580,8 @@
 
 (defn ^:pub ^I32 tp-para-intrinsic [^Cells boxes ^Cells kids ^Cells facts
                                     ^Cells model ^:mut ^Cells intr
-                                    ^Cells cps ^Cells buf ^Cells owner
-                                    ^I32 b]
+                                    ^Cells cps ^Cells buf ^Cells lx
+                                    ^Cells owner ^I32 b]
   (comment "THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker")
   (comment "with no room and with no limit -- and its INLINE FLOATS (P3.13),")
   (comment "whose placeholders measured nothing: the paragraph is at least")
@@ -587,8 +589,8 @@
   (comment "with every float beside it.")
   (let [^Cells imeas (new-cells)
         ^I32 at (* b (in-stride))
-        ^I32 lo (in-para-min cps buf imeas)
-        ^I32 hi (in-para-max cps buf imeas)
+        ^I32 lo (in-para-min-x cps buf lx imeas)
+        ^I32 hi (in-para-max-x cps buf lx imeas)
         ^:mut ^I32 pmin lo
         ^:mut ^I32 pmax hi
         ^:mut ^I32 i 0]
@@ -932,6 +934,7 @@
                   (set i (+ i 1)))))
           (pa-spacing cps buf letters words)
           (let [^Cells out (new-cells)
+                ^Cells lx (new-cells)
                 ^I32 avail (cells-at widths b)
                 ^I32 ipct (ul-pct-of t rows el (ul-text-indent))
                 ^:mut ^I32 indent 0
@@ -948,8 +951,12 @@
               (do (set tabw (ul-tab-width lens el space))
                   (set half (quot space 2))
                   (pa-tabs cps buf tabw half indent)))
-            (tp-para-intrinsic boxes kids facts model intr cps buf owner b)
-            (let [^:mut ^I32 count (pa-lines-indent cps buf avail out indent)
+            (comment "THE LINE INDEX (D1082): every width and opportunity the")
+            (comment "three fits below ask, once, now the advances are final.")
+            (ln-index cps buf lx 0)
+            (tp-para-intrinsic boxes kids facts model intr cps buf lx owner b)
+            (let [^:mut ^I32 count (pa-lines-indent-x cps buf lx avail out
+                                                      indent)
                   ^Cells flts (new-cells)
                   ^Cells spots (new-cells)
                   ^I32 frtl (ut-rtl t rows el)
@@ -964,8 +971,8 @@
               (comment "line is assumed to be when its band is asked.")
               (if (> (rd-para-flts bands b frtl avail flts) 0)
                 (do (set banded 1)
-                    (set count (pa-lines-band cps buf avail out indent flts
-                                              spots 0 lh))))
+                    (set count (pa-lines-band-x cps buf lx avail out indent
+                                                flts spots 0 lh))))
               (comment "`hyphens` (D894): `auto` adds P3.12's patterns where")
               (comment "the language is one there are patterns for, `none`")
               (comment "takes the author's soft hyphens away. Not banded.")

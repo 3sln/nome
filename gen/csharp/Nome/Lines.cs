@@ -51,6 +51,89 @@ public static class Lines {
         // of the clusters it covers, less what hangs off the end of it.
         return Shape.ShSliceWidth(buf, start, LnVisibleEnd(text, start, end));
     }
+    public static int LnIndex(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int tailor) {
+        // Builds `lx` for `text` shaped into `buf` under `tailor`; answers
+        // 1, or 0 with `lx` empty when the buffer's clusters decrease or
+        // leave the text.
+        nome.Port.CellsDrop(lx, 0);
+        int n = nome.Port.CellsLen(text);
+        int g = Shape.ShBufferLen(buf);
+        int prev = 0;
+        int i = 0;
+        while (i < g) {
+            int c = Shape.ShClusterAt(buf, i);
+            if (c < prev) {
+                return 0;
+            }
+            if (c >= n) {
+                return 0;
+            }
+            prev = c;
+            i += 1;
+        }
+        nome.Port.CellsPush(lx, n);
+        nome.Port.CellsPush(lx, tailor);
+        int j = 0;
+        int w = 0;
+        int x = 0;
+        while (x <= n) {
+            while ((j < g) && (Shape.ShClusterAt(buf, j) < x)) {
+                w += Shape.ShAdvanceAt(buf, j);
+                j += 1;
+            }
+            nome.Port.CellsPush(lx, w);
+            x += 1;
+        }
+        int at = 0;
+        while (at < n) {
+            nome.Port.CellsPush(lx, Linebreak.LbBreakBetweenT(tailor, text, at));
+            at += 1;
+        }
+        return 1;
+    }
+    internal static int LnIndexed(nome.Port.Cells text, nome.Port.Cells lx) {
+        // 1 when `lx` is an index of a text this long.
+        if (nome.Port.CellsLen(lx) == 0) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(lx, 0) != nome.Port.CellsLen(text)) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int LnWidthX(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int start, int end) {
+        // `ln-width`, read from the index when there is one.
+        if (LnIndexed(text, lx) == 0) {
+            return LnWidth(text, buf, start, end);
+        }
+        int n = nome.Port.CellsAt(lx, 0);
+        int from = start;
+        int to = LnVisibleEnd(text, start, end);
+        if (from < 0) {
+            from = 0;
+        }
+        if (to > n) {
+            to = n;
+        }
+        if (to <= from) {
+            return 0;
+        }
+        return nome.Port.CellsAt(lx, 2 + to) - nome.Port.CellsAt(lx, 2 + from);
+    }
+    public static int LnBreakX(nome.Port.Cells text, nome.Port.Cells lx, int tailor, int at) {
+        // `lb-break-between-t`, read from the index when it was built
+        // under this tailoring.
+        if (LnIndexed(text, lx) == 1) {
+            if (nome.Port.CellsAt(lx, 1) == tailor) {
+                if (at >= 0) {
+                    if (at < nome.Port.CellsAt(lx, 0)) {
+                        return nome.Port.CellsAt(lx, (3 + nome.Port.CellsAt(lx, 0)) + at);
+                    }
+                }
+            }
+        }
+        return Linebreak.LbBreakBetweenT(tailor, text, at);
+    }
     public static int LnOwNormal() {
         return 0;
     }
@@ -60,7 +143,7 @@ public static class Lines {
     public static int LnOwAnywhere() {
         return 2;
     }
-    internal static int LnScanLine(nome.Port.Cells text, nome.Port.Cells buf, int avail, int start, int tailor) {
+    internal static int LnScanLine(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int avail, int start, int tailor) {
         // Where ONE line ends: the last break opportunity that fits, or the
         // first one when none does, or the end of the text when there is no
         // opportunity at all. The greedy first fit, for one line.
@@ -77,10 +160,10 @@ public static class Lines {
             if (i >= n) {
                 going = 0;
             } else {
-                int b = Linebreak.LbBreakBetweenT(tailor, text, i);
+                int b = LnBreakX(text, lx, tailor, i);
                 if (b > 0) {
                     int end = i + 1;
-                    int w = LnWidth(text, buf, start, end);
+                    int w = LnWidthX(text, buf, lx, start, end);
                     if (w <= avail) {
                         best = end;
                         if (b == 2) {
@@ -101,7 +184,7 @@ public static class Lines {
         }
         return best;
     }
-    internal static int LnClusterFit(nome.Port.Cells text, nome.Port.Cells buf, int avail, int start, int limit) {
+    internal static int LnClusterFit(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int avail, int start, int limit) {
         // The last cluster boundary at or before `limit` that fits the
         // available width -- and the FIRST one when even that does not,
         // because a line has to advance and one cluster is the smallest
@@ -122,7 +205,7 @@ public static class Lines {
                 going = 0;
             } else if (Graphemes.GrBreakBetween(text, i) == 1) {
                 int end = i + 1;
-                if (LnWidth(text, buf, start, end) <= avail) {
+                if (LnWidthX(text, buf, lx, start, end) <= avail) {
                     best = end;
                 } else {
                     if (best < 0) {
@@ -135,7 +218,7 @@ public static class Lines {
         }
         return best;
     }
-    public static int LnLineBreakAt(nome.Port.Cells text, nome.Port.Cells buf, int avail, int start, int tailor, int overflow) {
+    public static int LnLineBreakAtX(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int avail, int start, int tailor, int overflow) {
         // Where ONE line ends, with both fallbacks applied: the greedy
         // scan, and then what to do when what it found does not fit.
         // 
@@ -148,20 +231,25 @@ public static class Lines {
         // loop is not the only caller any more. A paragraph beside a float
         // asks the same question of a different width per line, and the
         // rules about what to do when nothing fits are the same rules.
-        int best = LnScanLine(text, buf, avail, start, tailor);
-        if (LnWidth(text, buf, start, best) > avail) {
+        int best = LnScanLine(text, buf, lx, avail, start, tailor);
+        if (LnWidthX(text, buf, lx, start, best) > avail) {
             if (Linebreak.LbTailorWords(tailor) == Linebreak.LbWbKeepAll()) {
-                best = LnScanLine(text, buf, avail, start, Linebreak.LbTailor(Linebreak.LbTailorStrict(tailor), Linebreak.LbWbNormal(), Linebreak.LbTailorCjk(tailor)));
+                best = LnScanLine(text, buf, lx, avail, start, Linebreak.LbTailor(Linebreak.LbTailorStrict(tailor), Linebreak.LbWbNormal(), Linebreak.LbTailorCjk(tailor)));
             }
         }
         if (overflow != LnOwNormal()) {
-            if (LnWidth(text, buf, start, best) > avail) {
-                best = LnClusterFit(text, buf, avail, start, best);
+            if (LnWidthX(text, buf, lx, start, best) > avail) {
+                best = LnClusterFit(text, buf, lx, avail, start, best);
             }
         }
         return best;
     }
-    public static int LnFitTi(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells @out, int tailor, int overflow, int indent) {
+    public static int LnLineBreakAt(nome.Port.Cells text, nome.Port.Cells buf, int avail, int start, int tailor, int overflow) {
+        // `ln-line-break-at-x` with no index.
+        nome.Port.Cells none = nome.Port.NewCells();
+        return LnLineBreakAtX(text, buf, none, avail, start, tailor, overflow);
+    }
+    public static int LnFitTiX(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int avail, nome.Port.Cells @out, int tailor, int overflow, int indent) {
         // The paragraph into lines: one row of (START, END, WIDTH) each,
         // where the two indices are into the TEXT and the width is what
         // the line measures with its trailing spaces hanging.
@@ -184,13 +272,18 @@ public static class Lines {
             if (start == 0) {
                 room = avail - indent;
             }
-            int best = LnLineBreakAt(text, buf, room, start, tailor, overflow);
+            int best = LnLineBreakAtX(text, buf, lx, room, start, tailor, overflow);
             nome.Port.CellsPush(@out, start);
             nome.Port.CellsPush(@out, best);
-            nome.Port.CellsPush(@out, LnWidth(text, buf, start, best));
+            nome.Port.CellsPush(@out, LnWidthX(text, buf, lx, start, best));
             start = best;
         }
         return 0;
+    }
+    public static int LnFitTi(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells @out, int tailor, int overflow, int indent) {
+        // `ln-fit-ti-x` with no index.
+        nome.Port.Cells none = nome.Port.NewCells();
+        return LnFitTiX(text, buf, none, avail, @out, tailor, overflow, indent);
     }
     public static int LnFitT(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells @out, int tailor, int overflow) {
         // `ln-fit-ti` with no indent.
@@ -245,7 +338,7 @@ public static class Lines {
         }
         return n;
     }
-    public static int LnLineShift(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells flts, int top, int height, int start) {
+    public static int LnLineShiftX(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int avail, nome.Port.Cells flts, int top, int height, int start) {
         // Where a line actually goes: `top`, unless the band there cannot
         // hold the first typographic character unit of what is left -- and
         // then the next float bottom, and so on.
@@ -264,7 +357,7 @@ public static class Lines {
         int at = top;
         int going = 1;
         while (going == 1) {
-            if (LnWidth(text, buf, start, unit) <= Floats.FlBandWidth(flts, at, LnBandTo(at, height), avail)) {
+            if (LnWidthX(text, buf, lx, start, unit) <= Floats.FlBandWidth(flts, at, LnBandTo(at, height), avail)) {
                 going = 0;
             } else {
                 int nxt = Floats.FlNextBottom(flts, at);
@@ -276,6 +369,11 @@ public static class Lines {
             }
         }
         return at;
+    }
+    public static int LnLineShift(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells flts, int top, int height, int start) {
+        // `ln-line-shift-x` with no index.
+        nome.Port.Cells none = nome.Port.NewCells();
+        return LnLineShiftX(text, buf, none, avail, flts, top, height, start);
     }
     public static int LnFitBand(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells @out, int tailor, int overflow, nome.Port.Cells flts, nome.Port.Cells spots, int top, int height) {
         // The paragraph into lines BESIDE THE FLOATS. `out` is what the fit

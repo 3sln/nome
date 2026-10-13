@@ -501,7 +501,7 @@ public final class Textpass {
         }
         return nome.Port.cellsLen(buf);
     }
-    public static int tpParaIntrinsic(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells owner, int b) {
+    public static int tpParaIntrinsic(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells owner, int b) {
         // THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
         // with no room and with no limit -- and its INLINE FLOATS (P3.13),
         // whose placeholders measured nothing: the paragraph is at least
@@ -509,8 +509,8 @@ public final class Textpass {
         // with every float beside it.
         nome.Port.Cells imeas = nome.Port.newCells();
         int at = b * Intrinsic.inStride();
-        int lo = Intrinsic.inParaMin(cps, buf, imeas);
-        int hi = Intrinsic.inParaMax(cps, buf, imeas);
+        int lo = Intrinsic.inParaMinX(cps, buf, lx, imeas);
+        int hi = Intrinsic.inParaMaxX(cps, buf, lx, imeas);
         int pmin = lo;
         int pmax = hi;
         int i = 0;
@@ -833,6 +833,7 @@ public final class Textpass {
         }
         Para.paSpacing(cps, buf, letters, words);
         nome.Port.Cells out = nome.Port.newCells();
+        nome.Port.Cells lx = nome.Port.newCells();
         int avail = nome.Port.cellsAt(widths, b);
         int ipct = Usedlen.ulPctOf(t, rows, el, Usedlen.ulTextIndent());
         int indent = 0;
@@ -852,8 +853,11 @@ public final class Textpass {
             half = space / 2;
             Para.paTabs(cps, buf, tabw, half, indent);
         }
-        tpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, owner, b);
-        int count = Para.paLinesIndent(cps, buf, avail, out, indent);
+        // THE LINE INDEX (D1082): every width and opportunity the
+        // three fits below ask, once, now the advances are final.
+        Lines.lnIndex(cps, buf, lx, 0);
+        tpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
+        int count = Para.paLinesIndentX(cps, buf, lx, avail, out, indent);
         nome.Port.Cells flts = nome.Port.newCells();
         nome.Port.Cells spots = nome.Port.newCells();
         int frtl = Usedtext.utRtl(t, rows, el);
@@ -868,7 +872,7 @@ public final class Textpass {
         // line is assumed to be when its band is asked.
         if (Round.rdParaFlts(bands, b, frtl, avail, flts) > 0) {
             banded = 1;
-            count = Para.paLinesBand(cps, buf, avail, out, indent, flts, spots, 0, lh);
+            count = Para.paLinesBandX(cps, buf, lx, avail, out, indent, flts, spots, 0, lh);
         }
         // `hyphens` (D894): `auto` adds P3.12's patterns where
         // the language is one there are patterns for, `none`

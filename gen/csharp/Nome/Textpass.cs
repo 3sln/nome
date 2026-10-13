@@ -501,7 +501,7 @@ public static class Textpass {
         }
         return nome.Port.CellsLen(buf);
     }
-    public static int TpParaIntrinsic(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells owner, int b) {
+    public static int TpParaIntrinsic(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells owner, int b) {
         // THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
         // with no room and with no limit -- and its INLINE FLOATS (P3.13),
         // whose placeholders measured nothing: the paragraph is at least
@@ -509,8 +509,8 @@ public static class Textpass {
         // with every float beside it.
         nome.Port.Cells imeas = nome.Port.NewCells();
         int at = b * Intrinsic.InStride();
-        int lo = Intrinsic.InParaMin(cps, buf, imeas);
-        int hi = Intrinsic.InParaMax(cps, buf, imeas);
+        int lo = Intrinsic.InParaMinX(cps, buf, lx, imeas);
+        int hi = Intrinsic.InParaMaxX(cps, buf, lx, imeas);
         int pmin = lo;
         int pmax = hi;
         int i = 0;
@@ -833,6 +833,7 @@ public static class Textpass {
         }
         Para.PaSpacing(cps, buf, letters, words);
         nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells lx = nome.Port.NewCells();
         int avail = nome.Port.CellsAt(widths, b);
         int ipct = Usedlen.UlPctOf(t, rows, el, Usedlen.UlTextIndent());
         int indent = 0;
@@ -852,8 +853,11 @@ public static class Textpass {
             half = space / 2;
             Para.PaTabs(cps, buf, tabw, half, indent);
         }
-        TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, owner, b);
-        int count = Para.PaLinesIndent(cps, buf, avail, @out, indent);
+        // THE LINE INDEX (D1082): every width and opportunity the
+        // three fits below ask, once, now the advances are final.
+        Lines.LnIndex(cps, buf, lx, 0);
+        TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
+        int count = Para.PaLinesIndentX(cps, buf, lx, avail, @out, indent);
         nome.Port.Cells flts = nome.Port.NewCells();
         nome.Port.Cells spots = nome.Port.NewCells();
         int frtl = Usedtext.UtRtl(t, rows, el);
@@ -868,7 +872,7 @@ public static class Textpass {
         // line is assumed to be when its band is asked.
         if (Round.RdParaFlts(bands, b, frtl, avail, flts) > 0) {
             banded = 1;
-            count = Para.PaLinesBand(cps, buf, avail, @out, indent, flts, spots, 0, lh);
+            count = Para.PaLinesBandX(cps, buf, lx, avail, @out, indent, flts, spots, 0, lh);
         }
         // `hyphens` (D894): `auto` adds P3.12's patterns where
         // the language is one there are patterns for, `none`

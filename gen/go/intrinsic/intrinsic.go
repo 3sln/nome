@@ -93,6 +93,19 @@ func InParaMaxT(run *port.Cells, buf *port.Cells, out *port.Cells, tailor int32,
 	return InWidest(out)
 }
 
+func InParaMinX(run *port.Cells, buf *port.Cells, lx *port.Cells, out *port.Cells) int32 {
+	// `in-para-min` over the paragraph's line index (D1082), which
+	// must be built under no tailoring to be read.
+	para.PaLinesTX(run, buf, lx, 0, out, 0, inMinOverflow(lines.LnOwNormal()))
+	return InWidest(out)
+}
+
+func InParaMaxX(run *port.Cells, buf *port.Cells, lx *port.Cells, out *port.Cells) int32 {
+	// And `in-para-max` over it.
+	para.PaLinesTX(run, buf, lx, lu.LuLimit(), out, 0, lines.LnOwNormal())
+	return InWidest(out)
+}
+
 func InParaMin(run *port.Cells, buf *port.Cells, out *port.Cells) int32 {
 	// css-sizing-3 §5.1's min-content inline size of one inline
 	// formatting context: THE LINE BREAKER WITH NO ROOM AT ALL. `ln-fit`

@@ -29,7 +29,7 @@
 ;; either all inline or all block, and a box with both is not a case this has
 ;; to answer for.
 (ns nome.para
-  (:require [nome.lang :refer [I32 Cells Blob]]
+  (:require [nome.lang :refer [I32 Cells Blob new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
             [nome.dom :refer [node-at nf-kind nf-start nf-span nk-text
@@ -51,7 +51,9 @@
                                 ln-expansion ln-word-separator
                                 ln-fit-hyphens ln-fit-hyphens-ti
                                 ln-line-shift ln-line-break-at ln-band-to
-                                ln-width ln-spot-top]]
+                                ln-width ln-spot-top ln-fit-ti-x
+                                ln-line-shift-x ln-line-break-at-x
+                                ln-width-x]]
             [nome.floats :refer [fl-band-width fl-band-start]]
             [nome.bidi :refer [bc-class bc-b bc-bn bc-l bc-r bd-paragraphs
                                bd-para-start bd-para-end bd-paragraph-level
@@ -831,6 +833,12 @@
 
 ;; -------------------------------------------------------------- the lines
 
+(defn ^:pub ^I32 pa-lines-t-x [^Cells para ^Cells buf ^Cells lx ^I32 avail
+                               ^:mut ^Cells out ^I32 tailor ^I32 overflow]
+  (comment "`pa-lines-t` over the paragraph's line index (D1082).")
+  (ln-fit-ti-x para buf lx avail out tailor overflow 0)
+  (return (ln-line-count out)))
+
 (defn ^:pub ^I32 pa-lines-t [^Cells para ^Cells buf ^I32 avail
                              ^:mut ^Cells out ^I32 tailor ^I32 overflow]
   (comment "The tailored break, which is the same answer under a `line-break`,")
@@ -838,6 +846,12 @@
   (comment "§5.4. The values are the box's computed ones and so the caller's:")
   (comment "this module is the pass and not the cascade.")
   (ln-fit-t para buf avail out tailor overflow)
+  (return (ln-line-count out)))
+
+(defn ^:pub ^I32 pa-lines-indent-x [^Cells para ^Cells buf ^Cells lx
+                                    ^I32 avail ^:mut ^Cells out ^I32 indent]
+  (comment "`pa-lines-indent` over the paragraph's line index (D1082).")
+  (ln-fit-ti-x para buf lx avail out 0 (ln-ow-normal) indent)
   (return (ln-line-count out)))
 
 (defn ^:pub ^I32 pa-lines-indent [^Cells para ^Cells buf ^I32 avail
@@ -859,10 +873,10 @@
 ;; text position 0. A line's PLACE never moves for it -- `indent` narrows
 ;; what fits, not where the band starts -- which is why `spots` still comes
 ;; straight from `ln-line-shift` and `fl-band-start`.
-(defn ^:pub ^I32 pa-lines-band [^Cells para ^Cells buf ^I32 avail
-                                ^:mut ^Cells out ^I32 indent
-                                ^Cells flts ^:mut ^Cells spots
-                                ^I32 top ^I32 height]
+(defn ^:pub ^I32 pa-lines-band-x [^Cells para ^Cells buf ^Cells lx
+                                  ^I32 avail ^:mut ^Cells out ^I32 indent
+                                  ^Cells flts ^:mut ^Cells spots
+                                  ^I32 top ^I32 height]
   (comment "`ln-fit-band` with the first line `indent` narrower (D888),")
   (comment "dormant until S4 feeds it a real `flts`: an empty one leaves")
   (comment "every band the whole column, the same column `pa-lines-indent`")
@@ -875,23 +889,32 @@
     (if (== n 0)
       (return 0))
     (while (< start n)
-      (do (set at (ln-line-shift para buf avail flts at height start))
+      (do (set at (ln-line-shift-x para buf lx avail flts at height start))
           (let [^I32 band (fl-band-width flts at (ln-band-to at height) avail)
                 ^:mut ^I32 room band]
             (if (== start 0)
               (set room (- band indent)))
             (if (< room 0)
               (set room 0))
-            (let [^I32 best (ln-line-break-at para buf room start 0
-                                              (ln-ow-normal))]
+            (let [^I32 best (ln-line-break-at-x para buf lx room start 0
+                                                (ln-ow-normal))]
               (cells-push out start)
               (cells-push out best)
-              (cells-push out (ln-width para buf start best))
+              (cells-push out (ln-width-x para buf lx start best))
               (cells-push spots (fl-band-start flts at (ln-band-to at height)))
               (cells-push spots at)
               (set start best)
               (set at (+ at height))))))
     (return (ln-line-count out))))
+
+(defn ^:pub ^I32 pa-lines-band [^Cells para ^Cells buf ^I32 avail
+                                ^:mut ^Cells out ^I32 indent
+                                ^Cells flts ^:mut ^Cells spots
+                                ^I32 top ^I32 height]
+  (comment "`pa-lines-band-x` with no index.")
+  (let [^Cells none (new-cells)]
+    (return (pa-lines-band-x para buf none avail out indent flts spots top
+                             height))))
 
 (defn ^:pub ^I32 pa-band-avail [^Cells flts ^Cells spots ^I32 line ^I32 height
                                 ^I32 avail]

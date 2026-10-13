@@ -814,6 +814,11 @@ pub fn pa_lines_hyphenated(para: &mut crate::port::Cells, buf: &mut crate::port:
     }
     return n;
 }
+pub fn pa_lines_t_x(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32, overflow: i32) -> i32 {
+    // `pa-lines-t` over the paragraph's line index (D1082).
+    ln_fit_ti_x(para, buf, lx, avail, out, tailor, overflow, 0);
+    return ln_line_count(out);
+}
 pub fn pa_lines_t(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32, overflow: i32) -> i32 {
     // The tailored break, which is the same answer under a `line-break`,
     // a `word-break` and an `overflow-wrap` -- css-text-3 §5.1, §5.2 and
@@ -822,13 +827,18 @@ pub fn pa_lines_t(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, a
     ln_fit_t(para, buf, avail, out, tailor, overflow);
     return ln_line_count(out);
 }
+pub fn pa_lines_indent_x(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, indent: i32) -> i32 {
+    // `pa-lines-indent` over the paragraph's line index (D1082).
+    ln_fit_ti_x(para, buf, lx, avail, out, 0, ln_ow_normal(), indent);
+    return ln_line_count(out);
+}
 pub fn pa_lines_indent(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, indent: i32) -> i32 {
     // `pa-lines` with the first line `indent` narrower -- the box's
     // `text-indent`, already a length (D888).
     ln_fit_ti(para, buf, avail, out, 0, ln_ow_normal(), indent);
     return ln_line_count(out);
 }
-pub fn pa_lines_band(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, indent: i32, flts: &mut crate::port::Cells, mut spots: &mut crate::port::Cells, top: i32, height: i32) -> i32 {
+pub fn pa_lines_band_x(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, indent: i32, flts: &mut crate::port::Cells, mut spots: &mut crate::port::Cells, top: i32, height: i32) -> i32 {
     // `ln-fit-band` with the first line `indent` narrower (D888),
     // dormant until S4 feeds it a real `flts`: an empty one leaves
     // every band the whole column, the same column `pa-lines-indent`
@@ -842,7 +852,7 @@ pub fn pa_lines_band(para: &mut crate::port::Cells, buf: &mut crate::port::Cells
         return 0;
     }
     while start < n {
-        at = ln_line_shift(para, buf, avail, flts, at, height, start);
+        at = ln_line_shift_x(para, buf, lx, avail, flts, at, height, start);
         let band: i32 = fl_band_width(flts, at, ln_band_to(at, height), avail);
         let mut room: i32 = band;
         if start == 0 {
@@ -851,16 +861,21 @@ pub fn pa_lines_band(para: &mut crate::port::Cells, buf: &mut crate::port::Cells
         if room < 0 {
             room = 0;
         }
-        let best: i32 = ln_line_break_at(para, buf, room, start, 0, ln_ow_normal());
+        let best: i32 = ln_line_break_at_x(para, buf, lx, room, start, 0, ln_ow_normal());
         crate::port::cells_push(out, start);
         crate::port::cells_push(out, best);
-        crate::port::cells_push(out, ln_width(para, buf, start, best));
+        crate::port::cells_push(out, ln_width_x(para, buf, lx, start, best));
         crate::port::cells_push(spots, fl_band_start(flts, at, ln_band_to(at, height)));
         crate::port::cells_push(spots, at);
         start = best;
         at += height;
     }
     return ln_line_count(out);
+}
+pub fn pa_lines_band(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, indent: i32, flts: &mut crate::port::Cells, mut spots: &mut crate::port::Cells, top: i32, height: i32) -> i32 {
+    // `pa-lines-band-x` with no index.
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return pa_lines_band_x(para, buf, none, avail, out, indent, flts, spots, top, height);
 }
 pub fn pa_band_avail(flts: &mut crate::port::Cells, spots: &mut crate::port::Cells, line: i32, height: i32, avail: i32) -> i32 {
     // The room a banded line's own alignment has, which is not

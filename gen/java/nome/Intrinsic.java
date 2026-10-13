@@ -74,6 +74,17 @@ public final class Intrinsic {
         Para.paLinesT(run, buf, Lu.luLimit(), out, tailor, overflow);
         return inWidest(out);
     }
+    public static int inParaMinX(nome.Port.Cells run, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells out) {
+        // `in-para-min` over the paragraph's line index (D1082), which
+        // must be built under no tailoring to be read.
+        Para.paLinesTX(run, buf, lx, 0, out, 0, inMinOverflow(Lines.lnOwNormal()));
+        return inWidest(out);
+    }
+    public static int inParaMaxX(nome.Port.Cells run, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells out) {
+        // And `in-para-max` over it.
+        Para.paLinesTX(run, buf, lx, Lu.luLimit(), out, 0, Lines.lnOwNormal());
+        return inWidest(out);
+    }
     public static int inParaMin(nome.Port.Cells run, nome.Port.Cells buf, nome.Port.Cells out) {
         // css-sizing-3 §5.1's min-content inline size of one inline
         // formatting context: THE LINE BREAKER WITH NO ROOM AT ALL. `ln-fit`

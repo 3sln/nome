@@ -545,7 +545,7 @@ func TpParaShape(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port
 	return port.CellsLen(buf)
 }
 
-func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, cps *port.Cells, buf *port.Cells, owner *port.Cells, b int32) int32 {
+func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, cps *port.Cells, buf *port.Cells, lx *port.Cells, owner *port.Cells, b int32) int32 {
 	// THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
 	// with no room and with no limit -- and its INLINE FLOATS (P3.13),
 	// whose placeholders measured nothing: the paragraph is at least
@@ -553,8 +553,8 @@ func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, mod
 	// with every float beside it.
 	var imeas *port.Cells = port.NewCells()
 	var at int32 = b * intrinsic.InStride()
-	var lo int32 = intrinsic.InParaMin(cps, buf, imeas)
-	var hi int32 = intrinsic.InParaMax(cps, buf, imeas)
+	var lo int32 = intrinsic.InParaMinX(cps, buf, lx, imeas)
+	var hi int32 = intrinsic.InParaMaxX(cps, buf, lx, imeas)
 	var pmin int32 = lo
 	var pmax int32 = hi
 	var i int32 = 0
@@ -880,6 +880,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	}
 	para.PaSpacing(cps, buf, letters, words)
 	var out *port.Cells = port.NewCells()
+	var lx *port.Cells = port.NewCells()
 	var avail int32 = port.CellsAt(widths, b)
 	var ipct int32 = usedlen.UlPctOf(t, rows, el, usedlen.UlTextIndent())
 	var indent int32 = 0
@@ -899,8 +900,11 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		half = space / 2
 		para.PaTabs(cps, buf, tabw, half, indent)
 	}
-	TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, owner, b)
-	var count int32 = para.PaLinesIndent(cps, buf, avail, out, indent)
+	// THE LINE INDEX (D1082): every width and opportunity the
+	// three fits below ask, once, now the advances are final.
+	lines.LnIndex(cps, buf, lx, 0)
+	TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b)
+	var count int32 = para.PaLinesIndentX(cps, buf, lx, avail, out, indent)
 	var flts *port.Cells = port.NewCells()
 	var spots *port.Cells = port.NewCells()
 	var frtl int32 = usedtext.UtRtl(t, rows, el)
@@ -915,7 +919,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	// line is assumed to be when its band is asked.
 	if round.RdParaFlts(bands, b, frtl, avail, flts) > 0 {
 		banded = 1
-		count = para.PaLinesBand(cps, buf, avail, out, indent, flts, spots, 0, lh)
+		count = para.PaLinesBandX(cps, buf, lx, avail, out, indent, flts, spots, 0, lh)
 	}
 	// `hyphens` (D894): `auto` adds P3.12's patterns where
 	// the language is one there are patterns for, `none`

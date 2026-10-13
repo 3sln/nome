@@ -82,7 +82,7 @@
             [nome.sizing :refer [sz-is-auto sz-auto]]
             [nome.lines :refer [ln-line-count ln-line-width ln-ow-normal
                                 ln-ow-anywhere]]
-            [nome.para :refer [pa-context pa-lines pa-lines-t]]
+            [nome.para :refer [pa-context pa-lines pa-lines-t pa-lines-t-x]]
             [kin.lang :refer [defn declarefn return let set while if comment
                               do + - * < > <= >= == != quot]]))
 
@@ -164,6 +164,19 @@
   (comment "it ignored would wonder; a signature that refused it would make")
   (comment "the caller ask why.")
   (pa-lines-t run buf (lu-limit) out tailor overflow)
+  (return (in-widest out)))
+
+(defn ^:pub ^I32 in-para-min-x [^Cells run ^Cells buf ^Cells lx
+                                ^:mut ^Cells out]
+  (comment "`in-para-min` over the paragraph's line index (D1082), which")
+  (comment "must be built under no tailoring to be read.")
+  (pa-lines-t-x run buf lx 0 out 0 (in-min-overflow (ln-ow-normal)))
+  (return (in-widest out)))
+
+(defn ^:pub ^I32 in-para-max-x [^Cells run ^Cells buf ^Cells lx
+                                ^:mut ^Cells out]
+  (comment "And `in-para-max` over it.")
+  (pa-lines-t-x run buf lx (lu-limit) out 0 (ln-ow-normal))
   (return (in-widest out)))
 
 (defn ^:pub ^I32 in-para-min [^Cells run ^Cells buf ^:mut ^Cells out]

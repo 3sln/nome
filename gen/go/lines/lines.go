@@ -61,6 +61,93 @@ func LnWidth(text *port.Cells, buf *port.Cells, start int32, end int32) int32 {
 	return shape.ShSliceWidth(buf, start, LnVisibleEnd(text, start, end))
 }
 
+func LnIndex(text *port.Cells, buf *port.Cells, lx *port.Cells, tailor int32) int32 {
+	// Builds `lx` for `text` shaped into `buf` under `tailor`; answers
+	// 1, or 0 with `lx` empty when the buffer's clusters decrease or
+	// leave the text.
+	port.CellsDrop(lx, 0)
+	var n int32 = port.CellsLen(text)
+	var g int32 = shape.ShBufferLen(buf)
+	var prev int32 = 0
+	var i int32 = 0
+	for i < g {
+		var c int32 = shape.ShClusterAt(buf, i)
+		if c < prev {
+			return 0
+		}
+		if c >= n {
+			return 0
+		}
+		prev = c
+		i += 1
+	}
+	port.CellsPush(lx, n)
+	port.CellsPush(lx, tailor)
+	var j int32 = 0
+	var w int32 = 0
+	var x int32 = 0
+	for x <= n {
+		for (j < g) && (shape.ShClusterAt(buf, j) < x) {
+			w += shape.ShAdvanceAt(buf, j)
+			j += 1
+		}
+		port.CellsPush(lx, w)
+		x += 1
+	}
+	var at int32 = 0
+	for at < n {
+		port.CellsPush(lx, linebreak.LbBreakBetweenT(tailor, text, at))
+		at += 1
+	}
+	return 1
+}
+
+func lnIndexed(text *port.Cells, lx *port.Cells) int32 {
+	// 1 when `lx` is an index of a text this long.
+	if port.CellsLen(lx) == 0 {
+		return 0
+	}
+	if port.CellsAt(lx, 0) != port.CellsLen(text) {
+		return 0
+	}
+	return 1
+}
+
+func LnWidthX(text *port.Cells, buf *port.Cells, lx *port.Cells, start int32, end int32) int32 {
+	// `ln-width`, read from the index when there is one.
+	if lnIndexed(text, lx) == 0 {
+		return LnWidth(text, buf, start, end)
+	}
+	var n int32 = port.CellsAt(lx, 0)
+	var from int32 = start
+	var to int32 = LnVisibleEnd(text, start, end)
+	if from < 0 {
+		from = 0
+	}
+	if to > n {
+		to = n
+	}
+	if to <= from {
+		return 0
+	}
+	return port.CellsAt(lx, 2+to) - port.CellsAt(lx, 2+from)
+}
+
+func LnBreakX(text *port.Cells, lx *port.Cells, tailor int32, at int32) int32 {
+	// `lb-break-between-t`, read from the index when it was built
+	// under this tailoring.
+	if lnIndexed(text, lx) == 1 {
+		if port.CellsAt(lx, 1) == tailor {
+			if at >= 0 {
+				if at < port.CellsAt(lx, 0) {
+					return port.CellsAt(lx, (3+port.CellsAt(lx, 0))+at)
+				}
+			}
+		}
+	}
+	return linebreak.LbBreakBetweenT(tailor, text, at)
+}
+
 func LnOwNormal() int32 {
 	return 0
 }
@@ -73,7 +160,7 @@ func LnOwAnywhere() int32 {
 	return 2
 }
 
-func lnScanLine(text *port.Cells, buf *port.Cells, avail int32, start int32, tailor int32) int32 {
+func lnScanLine(text *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, start int32, tailor int32) int32 {
 	// Where ONE line ends: the last break opportunity that fits, or the
 	// first one when none does, or the end of the text when there is no
 	// opportunity at all. The greedy first fit, for one line.
@@ -90,10 +177,10 @@ func lnScanLine(text *port.Cells, buf *port.Cells, avail int32, start int32, tai
 		if i >= n {
 			going = 0
 		} else {
-			var b int32 = linebreak.LbBreakBetweenT(tailor, text, i)
+			var b int32 = LnBreakX(text, lx, tailor, i)
 			if b > 0 {
 				var end int32 = i + 1
-				var w int32 = LnWidth(text, buf, start, end)
+				var w int32 = LnWidthX(text, buf, lx, start, end)
 				if w <= avail {
 					best = end
 					if b == 2 {
@@ -115,7 +202,7 @@ func lnScanLine(text *port.Cells, buf *port.Cells, avail int32, start int32, tai
 	return best
 }
 
-func lnClusterFit(text *port.Cells, buf *port.Cells, avail int32, start int32, limit int32) int32 {
+func lnClusterFit(text *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, start int32, limit int32) int32 {
 	// The last cluster boundary at or before `limit` that fits the
 	// available width -- and the FIRST one when even that does not,
 	// because a line has to advance and one cluster is the smallest
@@ -136,7 +223,7 @@ func lnClusterFit(text *port.Cells, buf *port.Cells, avail int32, start int32, l
 			going = 0
 		} else if graphemes.GrBreakBetween(text, i) == 1 {
 			var end int32 = i + 1
-			if LnWidth(text, buf, start, end) <= avail {
+			if LnWidthX(text, buf, lx, start, end) <= avail {
 				best = end
 			} else {
 				if best < 0 {
@@ -150,7 +237,7 @@ func lnClusterFit(text *port.Cells, buf *port.Cells, avail int32, start int32, l
 	return best
 }
 
-func LnLineBreakAt(text *port.Cells, buf *port.Cells, avail int32, start int32, tailor int32, overflow int32) int32 {
+func LnLineBreakAtX(text *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, start int32, tailor int32, overflow int32) int32 {
 	// Where ONE line ends, with both fallbacks applied: the greedy
 	// scan, and then what to do when what it found does not fit.
 	//
@@ -163,21 +250,27 @@ func LnLineBreakAt(text *port.Cells, buf *port.Cells, avail int32, start int32, 
 	// loop is not the only caller any more. A paragraph beside a float
 	// asks the same question of a different width per line, and the
 	// rules about what to do when nothing fits are the same rules.
-	var best int32 = lnScanLine(text, buf, avail, start, tailor)
-	if LnWidth(text, buf, start, best) > avail {
+	var best int32 = lnScanLine(text, buf, lx, avail, start, tailor)
+	if LnWidthX(text, buf, lx, start, best) > avail {
 		if linebreak.LbTailorWords(tailor) == linebreak.LbWbKeepAll() {
-			best = lnScanLine(text, buf, avail, start, linebreak.LbTailor(linebreak.LbTailorStrict(tailor), linebreak.LbWbNormal(), linebreak.LbTailorCjk(tailor)))
+			best = lnScanLine(text, buf, lx, avail, start, linebreak.LbTailor(linebreak.LbTailorStrict(tailor), linebreak.LbWbNormal(), linebreak.LbTailorCjk(tailor)))
 		}
 	}
 	if overflow != LnOwNormal() {
-		if LnWidth(text, buf, start, best) > avail {
-			best = lnClusterFit(text, buf, avail, start, best)
+		if LnWidthX(text, buf, lx, start, best) > avail {
+			best = lnClusterFit(text, buf, lx, avail, start, best)
 		}
 	}
 	return best
 }
 
-func LnFitTi(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32, indent int32) int32 {
+func LnLineBreakAt(text *port.Cells, buf *port.Cells, avail int32, start int32, tailor int32, overflow int32) int32 {
+	// `ln-line-break-at-x` with no index.
+	var none *port.Cells = port.NewCells()
+	return LnLineBreakAtX(text, buf, none, avail, start, tailor, overflow)
+}
+
+func LnFitTiX(text *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32, indent int32) int32 {
 	// The paragraph into lines: one row of (START, END, WIDTH) each,
 	// where the two indices are into the TEXT and the width is what
 	// the line measures with its trailing spaces hanging.
@@ -200,13 +293,19 @@ func LnFitTi(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, ta
 		if start == 0 {
 			room = avail - indent
 		}
-		var best int32 = LnLineBreakAt(text, buf, room, start, tailor, overflow)
+		var best int32 = LnLineBreakAtX(text, buf, lx, room, start, tailor, overflow)
 		port.CellsPush(out, start)
 		port.CellsPush(out, best)
-		port.CellsPush(out, LnWidth(text, buf, start, best))
+		port.CellsPush(out, LnWidthX(text, buf, lx, start, best))
 		start = best
 	}
 	return 0
+}
+
+func LnFitTi(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32, indent int32) int32 {
+	// `ln-fit-ti-x` with no index.
+	var none *port.Cells = port.NewCells()
+	return LnFitTiX(text, buf, none, avail, out, tailor, overflow, indent)
 }
 
 func LnFitT(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32) int32 {
@@ -269,7 +368,7 @@ func lnUnitEnd(text *port.Cells, start int32) int32 {
 	return n
 }
 
-func LnLineShift(text *port.Cells, buf *port.Cells, avail int32, flts *port.Cells, top int32, height int32, start int32) int32 {
+func LnLineShiftX(text *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, flts *port.Cells, top int32, height int32, start int32) int32 {
 	// Where a line actually goes: `top`, unless the band there cannot
 	// hold the first typographic character unit of what is left -- and
 	// then the next float bottom, and so on.
@@ -288,7 +387,7 @@ func LnLineShift(text *port.Cells, buf *port.Cells, avail int32, flts *port.Cell
 	var at int32 = top
 	var going int32 = 1
 	for going == 1 {
-		if LnWidth(text, buf, start, unit) <= floats.FlBandWidth(flts, at, LnBandTo(at, height), avail) {
+		if LnWidthX(text, buf, lx, start, unit) <= floats.FlBandWidth(flts, at, LnBandTo(at, height), avail) {
 			going = 0
 		} else {
 			var nxt int32 = floats.FlNextBottom(flts, at)
@@ -300,6 +399,12 @@ func LnLineShift(text *port.Cells, buf *port.Cells, avail int32, flts *port.Cell
 		}
 	}
 	return at
+}
+
+func LnLineShift(text *port.Cells, buf *port.Cells, avail int32, flts *port.Cells, top int32, height int32, start int32) int32 {
+	// `ln-line-shift-x` with no index.
+	var none *port.Cells = port.NewCells()
+	return LnLineShiftX(text, buf, none, avail, flts, top, height, start)
 }
 
 func LnFitBand(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32, flts *port.Cells, spots *port.Cells, top int32, height int32) int32 {

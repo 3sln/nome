@@ -799,6 +799,11 @@ public final class Para {
         }
         return n;
     }
+    public static int paLinesTX(nome.Port.Cells para, nome.Port.Cells buf, nome.Port.Cells lx, int avail, nome.Port.Cells out, int tailor, int overflow) {
+        // `pa-lines-t` over the paragraph's line index (D1082).
+        Lines.lnFitTiX(para, buf, lx, avail, out, tailor, overflow, 0);
+        return Lines.lnLineCount(out);
+    }
     public static int paLinesT(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells out, int tailor, int overflow) {
         // The tailored break, which is the same answer under a `line-break`,
         // a `word-break` and an `overflow-wrap` -- css-text-3 §5.1, §5.2 and
@@ -807,13 +812,18 @@ public final class Para {
         Lines.lnFitT(para, buf, avail, out, tailor, overflow);
         return Lines.lnLineCount(out);
     }
+    public static int paLinesIndentX(nome.Port.Cells para, nome.Port.Cells buf, nome.Port.Cells lx, int avail, nome.Port.Cells out, int indent) {
+        // `pa-lines-indent` over the paragraph's line index (D1082).
+        Lines.lnFitTiX(para, buf, lx, avail, out, 0, Lines.lnOwNormal(), indent);
+        return Lines.lnLineCount(out);
+    }
     public static int paLinesIndent(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells out, int indent) {
         // `pa-lines` with the first line `indent` narrower -- the box's
         // `text-indent`, already a length (D888).
         Lines.lnFitTi(para, buf, avail, out, 0, Lines.lnOwNormal(), indent);
         return Lines.lnLineCount(out);
     }
-    public static int paLinesBand(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells out, int indent, nome.Port.Cells flts, nome.Port.Cells spots, int top, int height) {
+    public static int paLinesBandX(nome.Port.Cells para, nome.Port.Cells buf, nome.Port.Cells lx, int avail, nome.Port.Cells out, int indent, nome.Port.Cells flts, nome.Port.Cells spots, int top, int height) {
         // `ln-fit-band` with the first line `indent` narrower (D888),
         // dormant until S4 feeds it a real `flts`: an empty one leaves
         // every band the whole column, the same column `pa-lines-indent`
@@ -827,7 +837,7 @@ public final class Para {
             return 0;
         }
         while (start < n) {
-            at = Lines.lnLineShift(para, buf, avail, flts, at, height, start);
+            at = Lines.lnLineShiftX(para, buf, lx, avail, flts, at, height, start);
             int band = Floats.flBandWidth(flts, at, Lines.lnBandTo(at, height), avail);
             int room = band;
             if (start == 0) {
@@ -836,16 +846,21 @@ public final class Para {
             if (room < 0) {
                 room = 0;
             }
-            int best = Lines.lnLineBreakAt(para, buf, room, start, 0, Lines.lnOwNormal());
+            int best = Lines.lnLineBreakAtX(para, buf, lx, room, start, 0, Lines.lnOwNormal());
             nome.Port.cellsPush(out, start);
             nome.Port.cellsPush(out, best);
-            nome.Port.cellsPush(out, Lines.lnWidth(para, buf, start, best));
+            nome.Port.cellsPush(out, Lines.lnWidthX(para, buf, lx, start, best));
             nome.Port.cellsPush(spots, Floats.flBandStart(flts, at, Lines.lnBandTo(at, height)));
             nome.Port.cellsPush(spots, at);
             start = best;
             at += height;
         }
         return Lines.lnLineCount(out);
+    }
+    public static int paLinesBand(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells out, int indent, nome.Port.Cells flts, nome.Port.Cells spots, int top, int height) {
+        // `pa-lines-band-x` with no index.
+        nome.Port.Cells none = nome.Port.newCells();
+        return paLinesBandX(para, buf, none, avail, out, indent, flts, spots, top, height);
     }
     public static int paBandAvail(nome.Port.Cells flts, nome.Port.Cells spots, int line, int height, int avail) {
         // The room a banded line's own alignment has, which is not

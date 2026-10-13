@@ -17,7 +17,7 @@
 ;; `hello world ` fits wherever `hello world` does. Measuring it would break
 ;; lines a browser does not.
 (ns nome.lines
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.linebreak :refer [lb-break-between lb-break-between-t
                                     lb-tailor lb-tailor-strict lb-tailor-words
@@ -28,9 +28,10 @@
             [nome.floats :refer [fl-band-start fl-band-width fl-next-bottom
                                  fl-side-start fl-side-end]]
             [nome.shape :refer [sh-slice-width sh-shape sh-default-features
-                                sh-tag-latn sh-tag-dflt-lang]]
+                                sh-tag-latn sh-tag-dflt-lang sh-buffer-len
+                                sh-cluster-at sh-advance-at]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              and + - * < > <= >= == != quot]]))
 
 (declarefn ln-letter)
 (declarefn ln-line-count)
@@ -78,6 +79,93 @@
   (comment "of the clusters it covers, less what hangs off the end of it.")
   (return (sh-slice-width buf start (ln-visible-end text start end))))
 
+;; ------------------------------------ a paragraph's line index (D1082)
+;;
+;; THE FIT ASKS THE SAME TWO QUESTIONS OVER AND OVER: how wide is the text from
+;; this line's start to that opportunity, and is there an opportunity here.
+;; `ln-width` answered the first by `sh-slice-width`, a walk of the WHOLE shaped
+;; paragraph, at every opportunity of every line -- O(length x opportunities) a
+;; fit -- and a paragraph is fitted three times (its min-content, its
+;; max-content and its lines), each asking UAX #14 again at every position.
+;;
+;; `ln-index` answers both once a paragraph: the text's length and the
+;; tailoring, then W[x] for x = 0..n -- the advances of every glyph whose
+;; cluster is below x -- then the opportunity at each position under that
+;; tailoring. A width is then W[to] - W[from], WHICH IS `sh-slice-width`'s
+;; ANSWER ONLY WHEN THE BUFFER'S CLUSTERS NEVER DECREASE (the glyphs of the
+;; clusters [from, to) are then one range) and lie in [0, n), so the index is
+;; not built otherwise and every `-x` function asks the old way when `lx` is
+;; empty, holds another length of text or another tailoring.
+
+(defn ^:pub ^I32 ln-index [^Cells text ^Cells buf ^:mut ^Cells lx
+                           ^I32 tailor]
+  (comment "Builds `lx` for `text` shaped into `buf` under `tailor`; answers")
+  (comment "1, or 0 with `lx` empty when the buffer's clusters decrease or")
+  (comment "leave the text.")
+  (cells-drop lx 0)
+  (let [^I32 n (cells-len text)
+        ^I32 g (sh-buffer-len buf)
+        ^:mut ^I32 prev 0
+        ^:mut ^I32 i 0]
+    (while (< i g)
+      (let [^I32 c (sh-cluster-at buf i)]
+        (if (< c prev)
+          (return 0))
+        (if (>= c n)
+          (return 0))
+        (set prev c)
+        (set i (+ i 1))))
+    (cells-push lx n)
+    (cells-push lx tailor)
+    (let [^:mut ^I32 j 0
+          ^:mut ^I32 w 0
+          ^:mut ^I32 x 0]
+      (while (<= x n)
+        (do (while (and (< j g) (< (sh-cluster-at buf j) x))
+              (do (set w (+ w (sh-advance-at buf j)))
+                  (set j (+ j 1))))
+            (cells-push lx w)
+            (set x (+ x 1)))))
+    (let [^:mut ^I32 at 0]
+      (while (< at n)
+        (do (cells-push lx (lb-break-between-t tailor text at))
+            (set at (+ at 1))))))
+  (return 1))
+
+(defn ^I32 ln-indexed [^Cells text ^Cells lx]
+  (comment "1 when `lx` is an index of a text this long.")
+  (if (== (cells-len lx) 0)
+    (return 0))
+  (if (!= (cells-at lx 0) (cells-len text))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 ln-width-x [^Cells text ^Cells buf ^Cells lx ^I32 start
+                             ^I32 end]
+  (comment "`ln-width`, read from the index when there is one.")
+  (if (== (ln-indexed text lx) 0)
+    (return (ln-width text buf start end)))
+  (let [^I32 n (cells-at lx 0)
+        ^:mut ^I32 from start
+        ^:mut ^I32 to (ln-visible-end text start end)]
+    (if (< from 0)
+      (set from 0))
+    (if (> to n)
+      (set to n))
+    (if (<= to from)
+      (return 0))
+    (return (- (cells-at lx (+ 2 to)) (cells-at lx (+ 2 from))))))
+
+(defn ^:pub ^I32 ln-break-x [^Cells text ^Cells lx ^I32 tailor ^I32 at]
+  (comment "`lb-break-between-t`, read from the index when it was built")
+  (comment "under this tailoring.")
+  (if (== (ln-indexed text lx) 1)
+    (if (== (cells-at lx 1) tailor)
+      (if (>= at 0)
+        (if (< at (cells-at lx 0))
+          (return (cells-at lx (+ (+ 3 (cells-at lx 0)) at)))))))
+  (return (lb-break-between-t tailor text at)))
+
 ;; ------------------------------------ overflow wrapping (D704)
 ;;
 ;; css-text-3 §5.4, which is the one tailoring that is NOT about where the
@@ -106,8 +194,8 @@
 (defn ^:pub ^I32 ln-ow-break-word [] (return 1))
 (defn ^:pub ^I32 ln-ow-anywhere [] (return 2))
 
-(defn ^I32 ln-scan-line [^Cells text ^Cells buf ^I32 avail ^I32 start
-                         ^I32 tailor]
+(defn ^I32 ln-scan-line [^Cells text ^Cells buf ^Cells lx ^I32 avail
+                         ^I32 start ^I32 tailor]
   (comment "Where ONE line ends: the last break opportunity that fits, or the")
   (comment "first one when none does, or the end of the text when there is no")
   (comment "opportunity at all. The greedy first fit, for one line.")
@@ -123,10 +211,10 @@
     (while (== going 1)
       (do (if (>= i n)
             (set going 0)
-            (let [^I32 b (lb-break-between-t tailor text i)]
+            (let [^I32 b (ln-break-x text lx tailor i)]
               (if (> b 0)
                 (let [^I32 end (+ i 1)
-                      ^I32 w (ln-width text buf start end)]
+                      ^I32 w (ln-width-x text buf lx start end)]
                   (if (<= w avail)
                     (do (set best end)
                         (if (== b 2)
@@ -139,8 +227,8 @@
       (return n))
     (return best)))
 
-(defn ^I32 ln-cluster-fit [^Cells text ^Cells buf ^I32 avail ^I32 start
-                           ^I32 limit]
+(defn ^I32 ln-cluster-fit [^Cells text ^Cells buf ^Cells lx ^I32 avail
+                           ^I32 start ^I32 limit]
   (comment "The last cluster boundary at or before `limit` that fits the")
   (comment "available width -- and the FIRST one when even that does not,")
   (comment "because a line has to advance and one cluster is the smallest")
@@ -161,7 +249,7 @@
             (set going 0)
             (if (== (gr-break-between text i) 1)
               (let [^I32 end (+ i 1)]
-                (if (<= (ln-width text buf start end) avail)
+                (if (<= (ln-width-x text buf lx start end) avail)
                   (set best end)
                   (do (if (< best 0)
                         (set best end))
@@ -169,8 +257,9 @@
           (set i (+ i 1))))
     (return best)))
 
-(defn ^:pub ^I32 ln-line-break-at [^Cells text ^Cells buf ^I32 avail ^I32 start
-                                   ^I32 tailor ^I32 overflow]
+(defn ^:pub ^I32 ln-line-break-at-x [^Cells text ^Cells buf ^Cells lx
+                                     ^I32 avail ^I32 start ^I32 tailor
+                                     ^I32 overflow]
   (comment "Where ONE line ends, with both fallbacks applied: the greedy")
   (comment "scan, and then what to do when what it found does not fit.")
   (comment "")
@@ -183,7 +272,7 @@
   (comment "loop is not the only caller any more. A paragraph beside a float")
   (comment "asks the same question of a different width per line, and the")
   (comment "rules about what to do when nothing fits are the same rules.")
-  (let [^:mut ^I32 best (ln-scan-line text buf avail start tailor)]
+  (let [^:mut ^I32 best (ln-scan-line text buf lx avail start tailor)]
     ;; AND THE TWO FALLBACKS, IN THE ORDER OF HOW MUCH THEY CHANGE
     ;; (D706). §5.4 offers the smaller one under `overflow-wrap:
     ;; normal`: `the restrictions introduced by word-break: keep-all MAY be
@@ -206,9 +295,9 @@
     ;; the breaks `keep-all` suppressed -- and those are between
     ;; letterish units, where none of §5.2's language-dependent
     ;; additions live.
-    (if (> (ln-width text buf start best) avail)
+    (if (> (ln-width-x text buf lx start best) avail)
       (if (== (lb-tailor-words tailor) (lb-wb-keep-all))
-        (set best (ln-scan-line text buf avail start
+        (set best (ln-scan-line text buf lx avail start
                                 (lb-tailor (lb-tailor-strict tailor)
                                            (lb-wb-normal)
                                            (lb-tailor-cjk tailor))))))
@@ -224,13 +313,19 @@
     ;; end, because a break opportunity is always a cluster boundary. The test
     ;; saves the scan and changes no answer.
     (if (!= overflow (ln-ow-normal))
-      (if (> (ln-width text buf start best) avail)
-        (set best (ln-cluster-fit text buf avail start best))))
+      (if (> (ln-width-x text buf lx start best) avail)
+        (set best (ln-cluster-fit text buf lx avail start best))))
     (return best)))
 
-(defn ^:pub ^I32 ln-fit-ti [^Cells text ^Cells buf ^I32 avail
-                            ^:mut ^Cells out ^I32 tailor ^I32 overflow
-                            ^I32 indent]
+(defn ^:pub ^I32 ln-line-break-at [^Cells text ^Cells buf ^I32 avail ^I32 start
+                                   ^I32 tailor ^I32 overflow]
+  (comment "`ln-line-break-at-x` with no index.")
+  (let [^Cells none (new-cells)]
+    (return (ln-line-break-at-x text buf none avail start tailor overflow))))
+
+(defn ^:pub ^I32 ln-fit-ti-x [^Cells text ^Cells buf ^Cells lx ^I32 avail
+                              ^:mut ^Cells out ^I32 tailor ^I32 overflow
+                              ^I32 indent]
   (comment "The paragraph into lines: one row of (START, END, WIDTH) each,")
   (comment "where the two indices are into the TEXT and the width is what")
   (comment "the line measures with its trailing spaces hanging.")
@@ -251,13 +346,20 @@
       (do (let [^:mut ^I32 room avail]
             (if (== start 0)
               (set room (- avail indent)))
-            (let [^I32 best (ln-line-break-at text buf room start tailor
-                                              overflow)]
+            (let [^I32 best (ln-line-break-at-x text buf lx room start
+                                                tailor overflow)]
               (cells-push out start)
               (cells-push out best)
-              (cells-push out (ln-width text buf start best))
+              (cells-push out (ln-width-x text buf lx start best))
               (set start best))))))
   (return 0))
+
+(defn ^:pub ^I32 ln-fit-ti [^Cells text ^Cells buf ^I32 avail
+                            ^:mut ^Cells out ^I32 tailor ^I32 overflow
+                            ^I32 indent]
+  (comment "`ln-fit-ti-x` with no index.")
+  (let [^Cells none (new-cells)]
+    (return (ln-fit-ti-x text buf none avail out tailor overflow indent))))
 
 (defn ^:pub ^I32 ln-fit-t [^Cells text ^Cells buf ^I32 avail ^:mut ^Cells out
                            ^I32 tailor ^I32 overflow]
@@ -345,9 +447,9 @@
           (set i (+ i 1))))
     (return n)))
 
-(defn ^:pub ^I32 ln-line-shift [^Cells text ^Cells buf ^I32 avail
-                                ^Cells flts ^I32 top ^I32 height
-                                ^I32 start]
+(defn ^:pub ^I32 ln-line-shift-x [^Cells text ^Cells buf ^Cells lx
+                                  ^I32 avail ^Cells flts ^I32 top
+                                  ^I32 height ^I32 start]
   (comment "Where a line actually goes: `top`, unless the band there cannot")
   (comment "hold the first typographic character unit of what is left -- and")
   (comment "then the next float bottom, and so on.")
@@ -366,7 +468,7 @@
         ^:mut ^I32 at top
         ^:mut ^I32 going 1]
     (while (== going 1)
-      (do (if (<= (ln-width text buf start unit)
+      (do (if (<= (ln-width-x text buf lx start unit)
                   (fl-band-width flts at (ln-band-to at height) avail))
             (set going 0)
             (let [^I32 nxt (fl-next-bottom flts at)]
@@ -374,6 +476,13 @@
                 (set going 0)
                 (set at nxt))))))
     (return at)))
+
+(defn ^:pub ^I32 ln-line-shift [^Cells text ^Cells buf ^I32 avail
+                                ^Cells flts ^I32 top ^I32 height
+                                ^I32 start]
+  (comment "`ln-line-shift-x` with no index.")
+  (let [^Cells none (new-cells)]
+    (return (ln-line-shift-x text buf none avail flts top height start))))
 
 (defn ^:pub ^I32 ln-fit-band [^Cells text ^Cells buf ^I32 avail
                               ^:mut ^Cells out ^I32 tailor ^I32 overflow

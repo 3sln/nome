@@ -525,7 +525,7 @@ pub fn tp_para_shape(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut c
     }
     return crate::port::cells_len(buf);
 }
-pub fn tp_para_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, cps: &mut crate::port::Cells, buf: &mut crate::port::Cells, owner: &mut crate::port::Cells, b: i32) -> i32 {
+pub fn tp_para_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, cps: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, owner: &mut crate::port::Cells, b: i32) -> i32 {
     // THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
     // with no room and with no limit -- and its INLINE FLOATS (P3.13),
     // whose placeholders measured nothing: the paragraph is at least
@@ -533,8 +533,8 @@ pub fn tp_para_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port:
     // with every float beside it.
     let imeas: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let at: i32 = b * in_stride();
-    let lo: i32 = in_para_min(cps, buf, imeas);
-    let hi: i32 = in_para_max(cps, buf, imeas);
+    let lo: i32 = in_para_min_x(cps, buf, lx, imeas);
+    let hi: i32 = in_para_max_x(cps, buf, lx, imeas);
     let mut pmin: i32 = lo;
     let mut pmax: i32 = hi;
     let mut i: i32 = 0;
@@ -857,6 +857,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     }
     pa_spacing(cps, buf, letters, words);
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let avail: i32 = crate::port::cells_at(widths, b);
     let ipct: i32 = ul_pct_of(t, rows, el, ul_text_indent());
     let mut indent: i32 = 0;
@@ -876,8 +877,11 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         half = space / 2;
         pa_tabs(cps, buf, tabw, half, indent);
     }
-    tp_para_intrinsic(boxes, kids, facts, model, intr, cps, buf, owner, b);
-    let mut count: i32 = pa_lines_indent(cps, buf, avail, out, indent);
+    // THE LINE INDEX (D1082): every width and opportunity the
+    // three fits below ask, once, now the advances are final.
+    ln_index(cps, buf, lx, 0);
+    tp_para_intrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
+    let mut count: i32 = pa_lines_indent_x(cps, buf, lx, avail, out, indent);
     let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let spots: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let frtl: i32 = ut_rtl(t, rows, el);
@@ -892,7 +896,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     // line is assumed to be when its band is asked.
     if rd_para_flts(bands, b, frtl, avail, flts) > 0 {
         banded = 1;
-        count = pa_lines_band(cps, buf, avail, out, indent, flts, spots, 0, lh);
+        count = pa_lines_band_x(cps, buf, lx, avail, out, indent, flts, spots, 0, lh);
     }
     // `hyphens` (D894): `auto` adds P3.12's patterns where
     // the language is one there are patterns for, `none`

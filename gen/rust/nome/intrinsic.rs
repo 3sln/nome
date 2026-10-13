@@ -78,6 +78,17 @@ pub fn in_para_max_t(run: &mut crate::port::Cells, buf: &mut crate::port::Cells,
     pa_lines_t(run, buf, lu_limit(), out, tailor, overflow);
     return in_widest(out);
 }
+pub fn in_para_min_x(run: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `in-para-min` over the paragraph's line index (D1082), which
+    // must be built under no tailoring to be read.
+    pa_lines_t_x(run, buf, lx, 0, out, 0, in_min_overflow(ln_ow_normal()));
+    return in_widest(out);
+}
+pub fn in_para_max_x(run: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // And `in-para-max` over it.
+    pa_lines_t_x(run, buf, lx, lu_limit(), out, 0, ln_ow_normal());
+    return in_widest(out);
+}
 pub fn in_para_min(run: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // css-sizing-3 §5.1's min-content inline size of one inline
     // formatting context: THE LINE BREAKER WITH NO ROOM AT ALL. `ln-fit`

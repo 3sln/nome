@@ -1,0 +1,197 @@
+;; D1082: a paragraph's line index answers every width and opportunity the
+;; fit asks exactly as the walks did.
+;;
+;; `ln-index` keeps, once a paragraph, W[x] (the advances of the glyphs whose
+;; cluster is below x) and each position's UAX #14 answer, and the `-x` fits
+;; read them. The claim is that every answer is the one `ln-width`
+;; (`sh-slice-width`'s walk of the whole buffer) and `lb-break-between-t`
+;; gave, so the laws ask both on texts and buffers built to stress it:
+;; letters, spaces, hyphens, ideographs, a combining mark, a soft hyphen and a
+;; hard break, shaped one glyph a character, two characters to one glyph (a
+;; ligature), and one character to two glyphs (a base and its mark) -- with
+;; advances that differ glyph to glyph, so a width off by one glyph is a
+;; different number. And a buffer whose clusters go BACKWARDS, which the
+;; index must refuse, leaving every answer to the walk.
+(ns nome.lineindextest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.linebreak :refer [lb-break-between-t]]
+            [nome.lines :refer [ln-index ln-width ln-width-x ln-break-x
+                                ln-fit-ti ln-fit-ti-x ln-ow-normal
+                                ln-ow-anywhere ln-ow-break-word]]
+            [nome.intrinsic :refer [in-para-min in-para-max in-para-min-x
+                                    in-para-max-x]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^I32 li-cp [^I32 k]
+  (comment "The alphabet: mostly letters and spaces, the rest rarer.")
+  (let [^I32 r (rem k 23)]
+    (if (< r 9) (return (+ 97 r)))
+    (if (< r 14) (return 32))
+    (if (== r 14) (return 45))
+    (if (== r 15) (return 19968))
+    (if (== r 16) (return 19969))
+    (if (== r 17) (return 769))
+    (if (== r 18) (return 173))
+    (if (== r 19) (return 10))
+    (if (== r 20) (return 12290))
+    (return 33)))
+
+(defn ^I32 li-text [^:mut ^Cells text ^I32 n ^I32 seed]
+  (cells-drop text 0)
+  (let [^:mut ^I32 x seed
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set x (rem (+ (* x 1103) 12345) 65521))
+          (cells-push text (li-cp x))
+          (set i (+ i 1)))))
+  (return n))
+
+(defn ^I32 li-glyph [^:mut ^Cells buf ^I32 cluster ^I32 advance]
+  (cells-push buf 1)
+  (cells-push buf cluster)
+  (cells-push buf 0)
+  (cells-push buf advance)
+  (let [^:mut ^I32 f 0]
+    (while (< f 8)
+      (do (cells-push buf 0)
+          (set f (+ f 1)))))
+  (return 0))
+
+(defn ^I32 li-shape [^:mut ^Cells buf ^Cells text ^I32 kind]
+  (comment "kind 0: a glyph a character; 1: every fifth character joins the")
+  (comment "one before (a ligature); 2: every seventh character gets a second")
+  (comment "glyph (a mark); 3: as 0 with two clusters swapped (backwards).")
+  (cells-drop buf 0)
+  (let [^I32 n (cells-len text)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 adv (+ 7 (rem (* i 13) 11))]
+            (if (== kind 1)
+              (if (== (rem i 5) 4)
+                (comment "joined to the glyph before: no glyph of its own")
+                (li-glyph buf i adv))
+              (li-glyph buf i adv))
+            (if (== kind 2)
+              (if (== (rem i 7) 3)
+                (li-glyph buf i 3))))
+          (set i (+ i 1)))))
+  (if (== kind 3)
+    (if (> (cells-len buf) 36)
+      (do (comment "glyph 1's cluster becomes 2 and glyph 2's 1")
+          (cells-drop buf (cells-len buf))
+          (let [^Cells tmp (new-cells)
+                ^:mut ^I32 j 0]
+            (while (< j (cells-len buf))
+              (do (cells-push tmp (cells-at buf j))
+                  (set j (+ j 1))))
+            (cells-drop buf 0)
+            (let [^:mut ^I32 k 0]
+              (while (< k (cells-len tmp))
+                (do (if (== k 13)
+                      (cells-push buf 2)
+                      (if (== k 25)
+                        (cells-push buf 1)
+                        (cells-push buf (cells-at tmp k))))
+                    (set k (+ k 1)))))))))
+  (return (quot (cells-len buf) 12)))
+
+(defn ^I32 li-widths-differ [^Cells text ^Cells buf ^Cells lx]
+  (comment "How many (start, end) pairs, 0 <= start <= end <= n, the index")
+  (comment "measures differently from the walk.")
+  (let [^I32 n (cells-len text)
+        ^:mut ^I32 bad 0
+        ^:mut ^I32 s 0]
+    (while (<= s n)
+      (let [^:mut ^I32 e s]
+        (while (<= e n)
+          (do (if (!= (ln-width-x text buf lx s e) (ln-width text buf s e))
+                (set bad (+ bad 1)))
+              (set e (+ e 1))))
+        (set s (+ s 1))))
+    (return bad)))
+
+(defn ^I32 li-breaks-differ [^Cells text ^Cells lx ^I32 tailor]
+  (let [^I32 n (cells-len text)
+        ^:mut ^I32 bad 0
+        ^:mut ^I32 i -1]
+    (while (<= i n)
+      (do (if (!= (ln-break-x text lx tailor i)
+                  (lb-break-between-t tailor text i))
+            (set bad (+ bad 1)))
+          (set i (+ i 1))))
+    (return bad)))
+
+(defn ^I32 li-fits-differ [^Cells text ^Cells buf ^Cells lx ^I32 tailor]
+  (comment "How many (room, indent, overflow) fits differ, row for row.")
+  (let [^Cells a (new-cells)
+        ^Cells b (new-cells)
+        ^:mut ^I32 bad 0
+        ^:mut ^I32 room 0]
+    (while (< room 400)
+      (let [^:mut ^I32 ow 0]
+        (while (< ow 3)
+          (let [^I32 indent (- (rem room 30) 10)]
+            (ln-fit-ti-x text buf lx room a tailor ow indent)
+            (ln-fit-ti text buf room b tailor ow indent)
+            (if (!= (cells-len a) (cells-len b))
+              (set bad (+ bad 1))
+              (let [^:mut ^I32 j 0]
+                (while (< j (cells-len a))
+                  (do (if (!= (cells-at a j) (cells-at b j))
+                        (set bad (+ bad 1)))
+                      (set j (+ j 1))))))
+            (set ow (+ ow 1))))
+        (set room (+ room 17))))
+    (return bad)))
+
+(defn ^I32 li-all-differ [^I32 n ^I32 seed ^I32 kind ^I32 tailor]
+  (let [^Cells text (new-cells)
+        ^Cells buf (new-cells)
+        ^Cells lx (new-cells)
+        ^Cells out (new-cells)
+        ^:mut ^I32 bad 0]
+    (li-text text n seed)
+    (li-shape buf text kind)
+    (ln-index text buf lx tailor)
+    (set bad (+ bad (li-widths-differ text buf lx)))
+    (set bad (+ bad (li-breaks-differ text lx tailor)))
+    (set bad (+ bad (li-fits-differ text buf lx tailor)))
+    (if (== tailor 0)
+      (do (if (!= (in-para-min-x text buf lx out) (in-para-min text buf out))
+            (set bad (+ bad 1)))
+          (if (!= (in-para-max-x text buf lx out) (in-para-max text buf out))
+            (set bad (+ bad 1)))))
+    (return bad)))
+
+(deftest test-the-index-is-the-walk-a-glyph-a-character
+  (assert-eq (li-all-differ 60 1 0 0) 0 "sixty characters")
+  (assert-eq (li-all-differ 97 2 0 0) 0 "ninety-seven, another seed")
+  (assert-eq (li-all-differ 0 3 0 0) 0 "no text")
+  (assert-eq (li-all-differ 1 4 0 0) 0 "one character"))
+
+(deftest test-the-index-is-the-walk-with-ligatures-and-marks
+  (assert-eq (li-all-differ 80 5 1 0) 0 "two characters to a glyph")
+  (assert-eq (li-all-differ 80 6 2 0) 0 "a character to two glyphs"))
+
+(deftest test-the-index-is-the-walk-under-another-tailoring
+  (comment "Built under one tailoring and asked under it; the fits under")
+  (comment "it ask the keep-all relaxation's other tailoring the old way.")
+  (assert-eq (li-all-differ 70 7 0 11) 0 "strict, keep-all: the relaxation")
+  (assert-eq (li-all-differ 70 8 0 4) 0 "anywhere")
+  (assert-eq (li-all-differ 70 10 1 80) 0 "break-all, Chinese or Japanese"))
+
+(deftest test-backwards-clusters-are-not-indexed
+  (let [^Cells text (new-cells)
+        ^Cells buf (new-cells)
+        ^Cells lx (new-cells)]
+    (li-text text 40 9)
+    (li-shape buf text 3)
+    (assert-eq (ln-index text buf lx 0) 0 "refused")
+    (assert-eq (cells-len lx) 0 "and left empty")
+    (li-shape buf text 0)
+    (assert-eq (ln-index text buf lx 0) 1 "the same text in order is indexed")
+    (assert-eq (cells-len lx) (+ 3 (* 2 40)) "n, tailoring, n + 1 widths, n breaks"))
+  (assert-eq (li-all-differ 40 9 3 0) 0 "and every answer is the walk's"))

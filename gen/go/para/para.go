@@ -850,12 +850,24 @@ func PaLinesHyphenated(para *port.Cells, buf *port.Cells, avail int32, hyps *por
 	return n
 }
 
+func PaLinesTX(para *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32) int32 {
+	// `pa-lines-t` over the paragraph's line index (D1082).
+	lines.LnFitTiX(para, buf, lx, avail, out, tailor, overflow, 0)
+	return lines.LnLineCount(out)
+}
+
 func PaLinesT(para *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32) int32 {
 	// The tailored break, which is the same answer under a `line-break`,
 	// a `word-break` and an `overflow-wrap` -- css-text-3 §5.1, §5.2 and
 	// §5.4. The values are the box's computed ones and so the caller's:
 	// this module is the pass and not the cascade.
 	lines.LnFitT(para, buf, avail, out, tailor, overflow)
+	return lines.LnLineCount(out)
+}
+
+func PaLinesIndentX(para *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, out *port.Cells, indent int32) int32 {
+	// `pa-lines-indent` over the paragraph's line index (D1082).
+	lines.LnFitTiX(para, buf, lx, avail, out, 0, lines.LnOwNormal(), indent)
 	return lines.LnLineCount(out)
 }
 
@@ -866,7 +878,7 @@ func PaLinesIndent(para *port.Cells, buf *port.Cells, avail int32, out *port.Cel
 	return lines.LnLineCount(out)
 }
 
-func PaLinesBand(para *port.Cells, buf *port.Cells, avail int32, out *port.Cells, indent int32, flts *port.Cells, spots *port.Cells, top int32, height int32) int32 {
+func PaLinesBandX(para *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, out *port.Cells, indent int32, flts *port.Cells, spots *port.Cells, top int32, height int32) int32 {
 	// `ln-fit-band` with the first line `indent` narrower (D888),
 	// dormant until S4 feeds it a real `flts`: an empty one leaves
 	// every band the whole column, the same column `pa-lines-indent`
@@ -880,7 +892,7 @@ func PaLinesBand(para *port.Cells, buf *port.Cells, avail int32, out *port.Cells
 		return 0
 	}
 	for start < n {
-		at = lines.LnLineShift(para, buf, avail, flts, at, height, start)
+		at = lines.LnLineShiftX(para, buf, lx, avail, flts, at, height, start)
 		var band int32 = floats.FlBandWidth(flts, at, lines.LnBandTo(at, height), avail)
 		var room int32 = band
 		if start == 0 {
@@ -889,16 +901,22 @@ func PaLinesBand(para *port.Cells, buf *port.Cells, avail int32, out *port.Cells
 		if room < 0 {
 			room = 0
 		}
-		var best int32 = lines.LnLineBreakAt(para, buf, room, start, 0, lines.LnOwNormal())
+		var best int32 = lines.LnLineBreakAtX(para, buf, lx, room, start, 0, lines.LnOwNormal())
 		port.CellsPush(out, start)
 		port.CellsPush(out, best)
-		port.CellsPush(out, lines.LnWidth(para, buf, start, best))
+		port.CellsPush(out, lines.LnWidthX(para, buf, lx, start, best))
 		port.CellsPush(spots, floats.FlBandStart(flts, at, lines.LnBandTo(at, height)))
 		port.CellsPush(spots, at)
 		start = best
 		at += height
 	}
 	return lines.LnLineCount(out)
+}
+
+func PaLinesBand(para *port.Cells, buf *port.Cells, avail int32, out *port.Cells, indent int32, flts *port.Cells, spots *port.Cells, top int32, height int32) int32 {
+	// `pa-lines-band-x` with no index.
+	var none *port.Cells = port.NewCells()
+	return PaLinesBandX(para, buf, none, avail, out, indent, flts, spots, top, height)
 }
 
 func PaBandAvail(flts *port.Cells, spots *port.Cells, line int32, height int32, avail int32) int32 {

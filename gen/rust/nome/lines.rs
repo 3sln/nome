@@ -53,6 +53,89 @@ pub fn ln_width(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, sta
     // of the clusters it covers, less what hangs off the end of it.
     return sh_slice_width(buf, start, ln_visible_end(text, start, end));
 }
+pub fn ln_index(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, tailor: i32) -> i32 {
+    // Builds `lx` for `text` shaped into `buf` under `tailor`; answers
+    // 1, or 0 with `lx` empty when the buffer's clusters decrease or
+    // leave the text.
+    crate::port::cells_drop(lx, 0);
+    let n: i32 = crate::port::cells_len(text);
+    let g: i32 = sh_buffer_len(buf);
+    let mut prev: i32 = 0;
+    let mut i: i32 = 0;
+    while i < g {
+        let c: i32 = sh_cluster_at(buf, i);
+        if c < prev {
+            return 0;
+        }
+        if c >= n {
+            return 0;
+        }
+        prev = c;
+        i += 1;
+    }
+    crate::port::cells_push(lx, n);
+    crate::port::cells_push(lx, tailor);
+    let mut j: i32 = 0;
+    let mut w: i32 = 0;
+    let mut x: i32 = 0;
+    while x <= n {
+        while (j < g) && (sh_cluster_at(buf, j) < x) {
+            w += sh_advance_at(buf, j);
+            j += 1;
+        }
+        crate::port::cells_push(lx, w);
+        x += 1;
+    }
+    let mut at: i32 = 0;
+    while at < n {
+        crate::port::cells_push(lx, lb_break_between_t(tailor, text, at));
+        at += 1;
+    }
+    return 1;
+}
+pub(crate) fn ln_indexed(text: &mut crate::port::Cells, lx: &mut crate::port::Cells) -> i32 {
+    // 1 when `lx` is an index of a text this long.
+    if crate::port::cells_len(lx) == 0 {
+        return 0;
+    }
+    if crate::port::cells_at(lx, 0) != crate::port::cells_len(text) {
+        return 0;
+    }
+    return 1;
+}
+pub fn ln_width_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, start: i32, end: i32) -> i32 {
+    // `ln-width`, read from the index when there is one.
+    if ln_indexed(text, lx) == 0 {
+        return ln_width(text, buf, start, end);
+    }
+    let n: i32 = crate::port::cells_at(lx, 0);
+    let mut from: i32 = start;
+    let mut to: i32 = ln_visible_end(text, start, end);
+    if from < 0 {
+        from = 0;
+    }
+    if to > n {
+        to = n;
+    }
+    if to <= from {
+        return 0;
+    }
+    return crate::port::cells_at(lx, 2 + to) - crate::port::cells_at(lx, 2 + from);
+}
+pub fn ln_break_x(text: &mut crate::port::Cells, lx: &mut crate::port::Cells, tailor: i32, at: i32) -> i32 {
+    // `lb-break-between-t`, read from the index when it was built
+    // under this tailoring.
+    if ln_indexed(text, lx) == 1 {
+        if crate::port::cells_at(lx, 1) == tailor {
+            if at >= 0 {
+                if at < crate::port::cells_at(lx, 0) {
+                    return crate::port::cells_at(lx, (3 + crate::port::cells_at(lx, 0)) + at);
+                }
+            }
+        }
+    }
+    return lb_break_between_t(tailor, text, at);
+}
 pub fn ln_ow_normal() -> i32 {
     return 0;
 }
@@ -62,7 +145,7 @@ pub fn ln_ow_break_word() -> i32 {
 pub fn ln_ow_anywhere() -> i32 {
     return 2;
 }
-pub(crate) fn ln_scan_line(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, start: i32, tailor: i32) -> i32 {
+pub(crate) fn ln_scan_line(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, avail: i32, start: i32, tailor: i32) -> i32 {
     // Where ONE line ends: the last break opportunity that fits, or the
     // first one when none does, or the end of the text when there is no
     // opportunity at all. The greedy first fit, for one line.
@@ -79,10 +162,10 @@ pub(crate) fn ln_scan_line(text: &mut crate::port::Cells, buf: &mut crate::port:
         if i >= n {
             going = 0;
         } else {
-            let b: i32 = lb_break_between_t(tailor, text, i);
+            let b: i32 = ln_break_x(text, lx, tailor, i);
             if b > 0 {
                 let end: i32 = i + 1;
-                let w: i32 = ln_width(text, buf, start, end);
+                let w: i32 = ln_width_x(text, buf, lx, start, end);
                 if w <= avail {
                     best = end;
                     if b == 2 {
@@ -103,7 +186,7 @@ pub(crate) fn ln_scan_line(text: &mut crate::port::Cells, buf: &mut crate::port:
     }
     return best;
 }
-pub(crate) fn ln_cluster_fit(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, start: i32, limit: i32) -> i32 {
+pub(crate) fn ln_cluster_fit(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, avail: i32, start: i32, limit: i32) -> i32 {
     // The last cluster boundary at or before `limit` that fits the
     // available width -- and the FIRST one when even that does not,
     // because a line has to advance and one cluster is the smallest
@@ -124,7 +207,7 @@ pub(crate) fn ln_cluster_fit(text: &mut crate::port::Cells, buf: &mut crate::por
             going = 0;
         } else if gr_break_between(text, i) == 1 {
             let end: i32 = i + 1;
-            if ln_width(text, buf, start, end) <= avail {
+            if ln_width_x(text, buf, lx, start, end) <= avail {
                 best = end;
             } else {
                 if best < 0 {
@@ -137,7 +220,7 @@ pub(crate) fn ln_cluster_fit(text: &mut crate::port::Cells, buf: &mut crate::por
     }
     return best;
 }
-pub fn ln_line_break_at(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, start: i32, tailor: i32, overflow: i32) -> i32 {
+pub fn ln_line_break_at_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, avail: i32, start: i32, tailor: i32, overflow: i32) -> i32 {
     // Where ONE line ends, with both fallbacks applied: the greedy
     // scan, and then what to do when what it found does not fit.
     // 
@@ -150,20 +233,25 @@ pub fn ln_line_break_at(text: &mut crate::port::Cells, buf: &mut crate::port::Ce
     // loop is not the only caller any more. A paragraph beside a float
     // asks the same question of a different width per line, and the
     // rules about what to do when nothing fits are the same rules.
-    let mut best: i32 = ln_scan_line(text, buf, avail, start, tailor);
-    if ln_width(text, buf, start, best) > avail {
+    let mut best: i32 = ln_scan_line(text, buf, lx, avail, start, tailor);
+    if ln_width_x(text, buf, lx, start, best) > avail {
         if lb_tailor_words(tailor) == lb_wb_keep_all() {
-            best = ln_scan_line(text, buf, avail, start, lb_tailor(lb_tailor_strict(tailor), lb_wb_normal(), lb_tailor_cjk(tailor)));
+            best = ln_scan_line(text, buf, lx, avail, start, lb_tailor(lb_tailor_strict(tailor), lb_wb_normal(), lb_tailor_cjk(tailor)));
         }
     }
     if overflow != ln_ow_normal() {
-        if ln_width(text, buf, start, best) > avail {
-            best = ln_cluster_fit(text, buf, avail, start, best);
+        if ln_width_x(text, buf, lx, start, best) > avail {
+            best = ln_cluster_fit(text, buf, lx, avail, start, best);
         }
     }
     return best;
 }
-pub fn ln_fit_ti(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32, overflow: i32, indent: i32) -> i32 {
+pub fn ln_line_break_at(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, start: i32, tailor: i32, overflow: i32) -> i32 {
+    // `ln-line-break-at-x` with no index.
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return ln_line_break_at_x(text, buf, none, avail, start, tailor, overflow);
+}
+pub fn ln_fit_ti_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32, overflow: i32, indent: i32) -> i32 {
     // The paragraph into lines: one row of (START, END, WIDTH) each,
     // where the two indices are into the TEXT and the width is what
     // the line measures with its trailing spaces hanging.
@@ -186,13 +274,18 @@ pub fn ln_fit_ti(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, av
         if start == 0 {
             room = avail - indent;
         }
-        let best: i32 = ln_line_break_at(text, buf, room, start, tailor, overflow);
+        let best: i32 = ln_line_break_at_x(text, buf, lx, room, start, tailor, overflow);
         crate::port::cells_push(out, start);
         crate::port::cells_push(out, best);
-        crate::port::cells_push(out, ln_width(text, buf, start, best));
+        crate::port::cells_push(out, ln_width_x(text, buf, lx, start, best));
         start = best;
     }
     return 0;
+}
+pub fn ln_fit_ti(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32, overflow: i32, indent: i32) -> i32 {
+    // `ln-fit-ti-x` with no index.
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return ln_fit_ti_x(text, buf, none, avail, out, tailor, overflow, indent);
 }
 pub fn ln_fit_t(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32, overflow: i32) -> i32 {
     // `ln-fit-ti` with no indent.
@@ -247,7 +340,7 @@ pub(crate) fn ln_unit_end(text: &mut crate::port::Cells, start: i32) -> i32 {
     }
     return n;
 }
-pub fn ln_line_shift(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, flts: &mut crate::port::Cells, top: i32, height: i32, start: i32) -> i32 {
+pub fn ln_line_shift_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, avail: i32, flts: &mut crate::port::Cells, top: i32, height: i32, start: i32) -> i32 {
     // Where a line actually goes: `top`, unless the band there cannot
     // hold the first typographic character unit of what is left -- and
     // then the next float bottom, and so on.
@@ -266,7 +359,7 @@ pub fn ln_line_shift(text: &mut crate::port::Cells, buf: &mut crate::port::Cells
     let mut at: i32 = top;
     let mut going: i32 = 1;
     while going == 1 {
-        if ln_width(text, buf, start, unit) <= fl_band_width(flts, at, ln_band_to(at, height), avail) {
+        if ln_width_x(text, buf, lx, start, unit) <= fl_band_width(flts, at, ln_band_to(at, height), avail) {
             going = 0;
         } else {
             let nxt: i32 = fl_next_bottom(flts, at);
@@ -278,6 +371,11 @@ pub fn ln_line_shift(text: &mut crate::port::Cells, buf: &mut crate::port::Cells
         }
     }
     return at;
+}
+pub fn ln_line_shift(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, flts: &mut crate::port::Cells, top: i32, height: i32, start: i32) -> i32 {
+    // `ln-line-shift-x` with no index.
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return ln_line_shift_x(text, buf, none, avail, flts, top, height, start);
 }
 pub fn ln_fit_band(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32, overflow: i32, flts: &mut crate::port::Cells, mut spots: &mut crate::port::Cells, top: i32, height: i32) -> i32 {
     // The paragraph into lines BESIDE THE FLOATS. `out` is what the fit
