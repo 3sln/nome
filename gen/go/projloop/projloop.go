@@ -30,6 +30,18 @@ func PjInfoBoxes() int32 {
 	return 3
 }
 
+func PjInfoBroken() int32 {
+	return 4
+}
+
+func PjInfoReplayed() int32 {
+	return 5
+}
+
+func PjInfoForgot() int32 {
+	return 6
+}
+
 func pjClearText(lines *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells) int32 {
 	// The six arenas a text pass refills, emptied before it does.
 	port.CellsDrop(lines, 0)
@@ -69,6 +81,11 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	var hix *port.Cells = port.NewCells()
 	var pins *port.Cells = port.NewCells()
 	var next *port.Cells = port.NewCells()
+	var tc *port.Cells = port.NewCells()
+	var tdata *port.Cells = port.NewCells()
+	var tdirty *port.Cells = port.NewCells()
+	var tsnap *port.Cells = port.NewCells()
+	var tstat *port.Cells = port.NewCells()
 	var width int32 = 0
 	var rounds int32 = 0
 	var status int32 = settle.SeRunning()
@@ -85,7 +102,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	// STAGE TWO OF THE FIVE, round 0's text against NO bands (P3.13
 	// S4), and nothing left over from an earlier projection.
 	port.CellsDrop(auto, 0)
-	textpass.TpTextPass(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, broot, inline, dir, root)
+	textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, broot, inline, dir, root, 1)
 	if broot >= 0 {
 		var gridcols *port.Cells = port.NewCells()
 		var moved int32 = 0
@@ -103,7 +120,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		moved = (shrunk + flexed) + gridded
 		for (moved > 0) && (pass < 4) {
 			pjClearText(lines, heights, texts, runs, uni, atomics)
-			textpass.TpTextPass(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, broot, inline, dir, root)
+			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, broot, inline, dir, root, 1)
 			intrinsic.InFill(boxes, kids, facts, model, intr, broot)
 			moved = round.RdShrinkInlineBlocks(model, boxes, kids, intr, port.NewCells(), broot, inline, dir)
 			pass += 1
@@ -182,7 +199,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 					i += 1
 				}
 				pjClearText(lines, heights, texts, runs, uni, atomics)
-				textpass.TpTextPass(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, broot, inline, dir, root)
+				textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, broot, inline, dir, root, 1)
 				if broot >= 0 {
 					intrinsic.InFill(boxes, kids, facts, model, intr, broot)
 				}
@@ -242,5 +259,13 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		port.CellsPush(info, 0)
 	}
 	port.CellsPush(info, width)
+	// AND WHAT THE TEXT PASS'S CACHE DID (CP P6c): paragraphs broken,
+	// paragraphs replayed, passes that forgot it.
+	for port.CellsLen(tstat) < 4 {
+		port.CellsPush(tstat, 0)
+	}
+	port.CellsPush(info, port.CellsAt(tstat, textpass.TcStatBroken()))
+	port.CellsPush(info, port.CellsAt(tstat, textpass.TcStatReplayed()))
+	port.CellsPush(info, port.CellsAt(tstat, textpass.TcStatForgot()))
 	return port.CellsLen(pagefrags)
 }

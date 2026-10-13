@@ -21,6 +21,15 @@ pub fn pj_info_settled() -> i32 {
 pub fn pj_info_boxes() -> i32 {
     return 3;
 }
+pub fn pj_info_broken() -> i32 {
+    return 4;
+}
+pub fn pj_info_replayed() -> i32 {
+    return 5;
+}
+pub fn pj_info_forgot() -> i32 {
+    return 6;
+}
 pub(crate) fn pj_clear_text(mut lines: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells) -> i32 {
     // The six arenas a text pass refills, emptied before it does.
     crate::port::cells_drop(lines, 0);
@@ -59,6 +68,11 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     let hix: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pins: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tdata: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tdirty: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tsnap: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tstat: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut width: i32 = 0;
     let mut rounds: i32 = 0;
     let mut status: i32 = se_running();
@@ -75,7 +89,7 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     // STAGE TWO OF THE FIVE, round 0's text against NO bands (P3.13
     // S4), and nothing left over from an earlier projection.
     crate::port::cells_drop(auto, 0);
-    tp_text_pass(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, broot, inline, dir, root);
+    tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, broot, inline, dir, root, 1);
     if broot >= 0 {
         let gridcols: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut moved: i32 = 0;
@@ -93,7 +107,7 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
         moved = (shrunk + flexed) + gridded;
         while (moved > 0) && (pass < 4) {
             pj_clear_text(lines, heights, texts, runs, uni, atomics);
-            tp_text_pass(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, broot, inline, dir, root);
+            tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, broot, inline, dir, root, 1);
             in_fill(boxes, kids, facts, model, intr, broot);
             moved = rd_shrink_inline_blocks(model, boxes, kids, intr, &mut crate::port::Cells::new(), broot, inline, dir);
             pass += 1;
@@ -172,7 +186,7 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
                     i += 1;
                 }
                 pj_clear_text(lines, heights, texts, runs, uni, atomics);
-                tp_text_pass(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, broot, inline, dir, root);
+                tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, broot, inline, dir, root, 1);
                 if broot >= 0 {
                     in_fill(boxes, kids, facts, model, intr, broot);
                 }
@@ -232,5 +246,13 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
         crate::port::cells_push(info, 0);
     }
     crate::port::cells_push(info, width);
+    // AND WHAT THE TEXT PASS'S CACHE DID (CP P6c): paragraphs broken,
+    // paragraphs replayed, passes that forgot it.
+    while crate::port::cells_len(tstat) < 4 {
+        crate::port::cells_push(tstat, 0);
+    }
+    crate::port::cells_push(info, crate::port::cells_at(tstat, tc_stat_broken()));
+    crate::port::cells_push(info, crate::port::cells_at(tstat, tc_stat_replayed()));
+    crate::port::cells_push(info, crate::port::cells_at(tstat, tc_stat_forgot()));
     return crate::port::cells_len(pagefrags);
 }

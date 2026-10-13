@@ -25,7 +25,8 @@
                                new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-u8]]
-            [nome.boxtree :refer [bx-count bx-at bf-el bf-outer]]
+            [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-outer
+                                  bf-count]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nf-start nf-span
                               nf-attrs nk-text nk-element attr-at af-next
                               af-name af-name-span af-value af-value-span]]
@@ -80,8 +81,10 @@
             [nome.intrinsic :refer [in-stride in-min in-max in-para-min
                                     in-para-max in-inner in-outer]]
             [nome.round :refer [rd-is-inline-block rd-ib-layout
-                                rd-last-baseline rd-para-flts]]
+                                rd-last-baseline rd-para-flts rd-bands-count
+                                rd-bands-at rd-bands-para rd-bands-stride]]
             [nome.fragment :refer [fr-at ff-block-size]]
+            [nome.adjoin :refer [af-stride]]
             [nome.blocklayout :refer [bm-at bm-stride bm-block-size
                                       bm-edges-inline-start
                                       bm-edges-block-start
@@ -105,6 +108,7 @@
                               >= == != and or]]))
 
 (declarefn tp-para-lines)
+(declarefn tp-text-pass-inc)
 
 ;; ---------------------------------------------------------- inline-blocks
 
@@ -640,7 +644,7 @@
                                ^Cells hflags ^I32 hglyph ^I32 hyw
                                ^I32 pface ^Cells bface ^:mut ^Cells seen
                                ^:mut ^Cells texts ^:mut ^Cells runs
-                               ^:mut ^Cells links]
+                               ^:mut ^Cells links ^:mut ^Cells wrote]
   (comment "THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per")
   (comment "line, only the glyphs whose characters that box owns, in VISUAL")
   (comment "order (bidi S3), positioned in the paragraph's border box from")
@@ -801,6 +805,8 @@
                             (set i (+ i 1))))
                       (let [^I32 row (* tb (tx-stride))
                             ^I32 ks (cells-len strokes)]
+                        (comment "AND WHICH ROWS (CP P6c): the cache keeps them.")
+                        (cells-push wrote tb)
                         (cells-set texts row at)
                         (cells-set texts (+ row 1) count)
                         (cells-set texts (+ row 2) tface)
@@ -837,8 +843,8 @@
                                ^:mut ^Cells lbs ^:mut ^Cells last-base
                                ^Cells up ^Cells bparents ^Cells ubidi
                                ^:mut ^Cells bface ^:mut ^Cells seen
-                               ^:mut ^Cells owidths ^I32 b
-                               ^I32 root]
+                               ^:mut ^Cells owidths ^:mut ^Cells wrote
+                               ^I32 b ^I32 root]
   (comment "Paragraph `b`: its lines into `lines` and `heights`, its height")
   (comment "into the model where it is `auto`, its baselines, its atomics'")
   (comment "and floats' places, its intrinsic sizes, its glyph runs. Answers")
@@ -996,7 +1002,7 @@
                                      last-base seen bface cps owner buf out
                                      levels letters flts spots b el root avail
                                      indent banded lh count hflags hglyph hyw
-                                     pface)))))))))
+                                     pface wrote)))))))))
 
 (defn ^:pub ^I32 tp-para-lines [^Cells boxes ^Cells nodes ^Cells attrs
                                 ^Cells text ^Blob t ^Cells rows
@@ -1014,7 +1020,7 @@
                                 ^Cells spots ^I32 b ^I32 el ^I32 root
                                 ^I32 avail ^I32 indent ^I32 banded ^I32 lh
                                 ^I32 count ^Cells hflags ^I32 hglyph
-                                ^I32 hyw ^I32 pface]
+                                ^I32 hyw ^I32 pface ^:mut ^Cells wrote]
   (comment "What a broken paragraph's lines move. EACH BANDED LINE'S DROP")
   (comment "past a float, added to its height and every baseline after it,")
   (comment "and its own room and start; no letter spacing at a line's end")
@@ -1095,10 +1101,508 @@
           (tp-para-runs boxes nodes attrs text t rows sizes lens faces memo
                         cps owner buf out levels lmetrics lbs model b el root
                         colour count bstart bavail cum indent hflags hglyph
-                        hyw pface bface seen texts runs links))))
+                        hyw pface bface seen texts runs links wrote))))
     (return 1)))
 
+;; ------------------------------------- the incremental pass (CP P6c, D1071)
+;;
+;; THE PROJECTION LOOP RE-RUNS THE TEXT PASS EVERY ROUND A FLOAT BAND MOVED,
+;; and a round past the first moves a few dozen paragraphs' bands out of
+;; thousands (D1065). A paragraph's answer is a function of what it reads, so
+;; one whose reads are the same as when it was last broken is REPLAYED -- its
+;; rows written again from a cache -- rather than shaped and broken again.
+;;
+;; WHAT A PARAGRAPH READS THAT CAN CHANGE between two passes of one
+;; projection, and how each is keyed:
+;;
+;; * ITS OWN FLOAT BANDS, the rows of `bands` whose paragraph it is: the key,
+;;   compared row for row with the ones its cache was made against.
+;; * THE BOX MODEL AND THE FACTS (and `auto`), which the shrink passes and
+;;   `bm-resolve-blocks` change between passes before the round loop and only
+;;   the text pass changes inside it: a snapshot is taken after every pass,
+;;   and a box whose row the next pass finds moved TAINTS every box above it
+;;   and below it -- a paragraph reads its own rows, its ancestors' (its
+;;   width) and its descendants' (its atomics, floats, inline-blocks and the
+;;   inlines down to its text), and no others. Inside the loop nothing moves
+;;   -- a replayed paragraph's own cells still hold what it wrote.
+;; * WHAT A PARAGRAPH INSIDE ONE OF ITS ATOMICS WROTE THIS PASS: an
+;;   inline-block's metrics (`tp-inline-block-metrics`, run every pass, from
+;;   the lines and heights inside it), an inline float's intrinsic sizes. So a
+;;   paragraph broken afresh TAINTS every box above it, and a tainted
+;;   paragraph is broken afresh too -- in this pass if it comes later in the
+;;   walk, in the next if it came earlier (an anonymous block follows its
+;;   contents), which is when it would first read the new rows.
+;;
+;; Everything else a paragraph reads is the projection's and fixed: the box
+;; tree, the DOM, the computed-text, face, image and writing-mode tables, the
+;; widths `bl-content-inline` derives from the model. The per-pass arenas
+;; (`memo`, `lmetrics`, `bface`, `seen`, `owidths`) are rebuilt by every pass
+;; and read, past `lmetrics`, only inside one paragraph.
+;;
+;; WHAT A PARAGRAPH WRITES, and so what a replay writes: segments appended to
+;; `heights`, `runs`, `uni`, `atomics` and `links`; its `lines` row (a count
+;; and where its heights start); the `texts` rows of its text boxes (where
+;; their runs and strokes start); its `intr` and `last-base` cells. Every
+;; offset is kept relative to the segment and moved to where the replay
+;; writes it, so a replay in a pass where an earlier paragraph changed length
+;; still points into its own rows -- and where nothing changed length the
+;; arenas are the ones a full pass writes, cell for cell. The model cells it
+;; writes (anchors, baselines, an `auto` block size) are left where they are:
+;; only this paragraph writes them, and the snapshot proves nothing else did.
+;;
+;; THE CACHE IS FIVE ARENAS THE CALLER KEEPS ACROSS PASSES: `tc`, a row of
+;; `tc-stride` cells a box; `tdata`, the rows themselves end to end (a
+;; paragraph broken again appends a new record, and the old one is garbage
+;; until `tc-compact` copies the live ones out); `tdirty`, one taint a box;
+;; `tsnap`, the model, facts and `auto` after the last pass; and `tstat`,
+;; four counters: live data cells, paragraphs broken, paragraphs replayed,
+;; passes that forgot the cache (a model of another shape).
+
+(defn ^:pub ^I32 tc-stride [] (return 22))
+(defn ^:pub ^I32 tc-valid [] (return 0))
+(defn ^:pub ^I32 tc-result [] (return 1))
+(defn ^:pub ^I32 tc-bands-at [] (return 2))
+(defn ^:pub ^I32 tc-bands-len [] (return 3))
+(defn ^:pub ^I32 tc-heights-at [] (return 4))
+(defn ^:pub ^I32 tc-heights-len [] (return 5))
+(defn ^:pub ^I32 tc-runs-at [] (return 6))
+(defn ^:pub ^I32 tc-runs-len [] (return 7))
+(defn ^:pub ^I32 tc-uni-at [] (return 8))
+(defn ^:pub ^I32 tc-uni-len [] (return 9))
+(defn ^:pub ^I32 tc-atomics-at [] (return 10))
+(defn ^:pub ^I32 tc-atomics-len [] (return 11))
+(defn ^:pub ^I32 tc-links-at [] (return 12))
+(defn ^:pub ^I32 tc-links-len [] (return 13))
+(defn ^:pub ^I32 tc-texts-at [] (return 14))
+(defn ^:pub ^I32 tc-texts-count [] (return 15))
+(defn ^:pub ^I32 tc-lines-count [] (return 16))
+(defn ^:pub ^I32 tc-lines-rel [] (return 17))
+(defn ^:pub ^I32 tc-intr-min [] (return 18))
+(defn ^:pub ^I32 tc-intr-max [] (return 19))
+(defn ^:pub ^I32 tc-last-base [] (return 20))
+(defn ^:pub ^I32 tc-runs-base [] (return 21))
+
+(defn ^:pub ^I32 tc-stat-live [] (return 0))
+(defn ^:pub ^I32 tc-stat-broken [] (return 1))
+(defn ^:pub ^I32 tc-stat-replayed [] (return 2))
+(defn ^:pub ^I32 tc-stat-forgot [] (return 3))
+
+(defn ^:pub ^I32 tc-at [^Cells tc ^I32 b ^I32 field]
+  (comment "One cell of box `b`'s cache row; nought past the end.")
+  (let [^I32 at (+ (* b (tc-stride)) field)]
+    (if (>= at (cells-len tc))
+      (return 0))
+    (return (cells-at tc at))))
+
+(defn ^I32 tc-bump [^:mut ^Cells tstat ^I32 field ^I32 by]
+  (while (< (cells-len tstat) 4)
+    (cells-push tstat 0))
+  (let [^I32 was (cells-at tstat field)]
+    (cells-set tstat field (+ was by)))
+  (return 0))
+
+(defn ^:pub ^I32 tc-band-index [^Cells bands ^I32 n ^:mut ^Cells ix
+                                ^:mut ^Cells rowlist]
+  (comment "Each box's rows of `bands`, in row order, by a counting sort:")
+  (comment "`ix` two cells a box (its first entry in `rowlist`, its count),")
+  (comment "`rowlist` row numbers. A row naming no box 0..n-1 is no box's.")
+  (comment "Answers the row count.")
+  (cells-drop ix 0)
+  (cells-drop rowlist 0)
+  (let [^I32 nr (rd-bands-count bands)
+        ^Cells cur (new-cells)
+        ^:mut ^I32 p 0
+        ^:mut ^I32 i 0
+        ^:mut ^I32 acc 0]
+    (while (< p n)
+      (do (cells-push ix 0)
+          (cells-push ix 0)
+          (set p (+ p 1))))
+    (while (< i nr)
+      (do (let [^I32 para (rd-bands-at bands i (rd-bands-para))]
+            (if (>= para 0)
+              (if (< para n)
+                (let [^I32 had (cells-at ix (+ (* para 2) 1))]
+                  (cells-set ix (+ (* para 2) 1) (+ had 1))))))
+          (set i (+ i 1))))
+    (set p 0)
+    (while (< p n)
+      (do (let [^I32 many (cells-at ix (+ (* p 2) 1))]
+            (cells-set ix (* p 2) acc)
+            (cells-push cur acc)
+            (set acc (+ acc many)))
+          (set p (+ p 1))))
+    (while (< (cells-len rowlist) acc)
+      (cells-push rowlist 0))
+    (set i 0)
+    (while (< i nr)
+      (do (let [^I32 pa (rd-bands-at bands i (rd-bands-para))]
+            (if (>= pa 0)
+              (if (< pa n)
+                (let [^I32 slot (cells-at cur pa)]
+                  (cells-set rowlist slot i)
+                  (cells-set cur pa (+ slot 1))))))
+          (set i (+ i 1))))
+    (return nr)))
+
+(defn ^:pub ^I32 tc-bands-same [^Cells tc ^Cells tdata ^I32 b ^Cells bands
+                                ^Cells ix ^Cells rowlist]
+  (comment "1 when box `b`'s rows of `bands` are, row for row and cell for")
+  (comment "cell, the rows its cache was made against -- the key.")
+  (let [^I32 w (rd-bands-stride)
+        ^I32 at (tc-at tc b (tc-bands-at))
+        ^I32 blen (tc-at tc b (tc-bands-len))
+        ^I32 first (cells-at ix (* b 2))
+        ^I32 many (cells-at ix (+ (* b 2) 1))
+        ^:mut ^I32 k 0]
+    (if (!= (* many w) blen)
+      (return 0))
+    (while (< k many)
+      (do (let [^I32 r (cells-at rowlist (+ first k))
+                ^:mut ^I32 c 0]
+            (while (< c w)
+              (do (if (!= (cells-at bands (+ (* r w) c))
+                          (cells-at tdata (+ at (+ (* k w) c))))
+                    (return 0))
+                  (set c (+ c 1)))))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 tc-taint [^Cells up ^:mut ^Cells tdirty ^I32 b]
+  (comment "Every box above `b` is tainted -- not `b` itself. Bounded by")
+  (comment "the box count, so a parent array with a loop in it ends.")
+  (let [^I32 n (cells-len up)
+        ^:mut ^I32 p -1
+        ^:mut ^I32 steps 0]
+    (if (>= b 0)
+      (if (< b n)
+        (set p (cells-at up b))))
+    (while (and (>= p 0) (< steps n))
+      (do (cells-set tdirty p 1)
+          (set p (cells-at up p))
+          (set steps (+ steps 1))))
+    (return steps)))
+
+(defn ^I32 tc-copy [^Cells from ^I32 at ^I32 end ^:mut ^Cells to]
+  (comment "`from`'s cells at..end pushed onto `to`; answers how many.")
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (do (cells-push to (cells-at from i))
+          (set i (+ i 1))))
+    (return (- end at))))
+
+(defn ^:pub ^I32 tc-record [^:mut ^Cells tc ^:mut ^Cells tdata
+                            ^:mut ^Cells tstat ^I32 b ^I32 got
+                            ^Cells bands ^Cells ix ^Cells rowlist
+                            ^Cells heights ^I32 h0 ^Cells runs ^I32 r0
+                            ^Cells uni ^I32 u0 ^Cells atomics ^I32 a0
+                            ^Cells links ^I32 l0 ^Cells texts ^Cells wrote
+                            ^Cells lns ^Cells intr ^Cells last-base]
+  (comment "Box `b` was just broken, writing past `h0`, `r0`, `u0`, `a0` and")
+  (comment "`l0`: its record appended to `tdata` and its row of `tc` set.")
+  (comment "Answers the record's size in cells.")
+  (let [^I32 stride (tc-stride)
+        ^I32 w (rd-bands-stride)
+        ^I32 start (cells-len tdata)
+        ^I32 first (cells-at ix (* b 2))
+        ^I32 many (cells-at ix (+ (* b 2) 1))
+        ^I32 lrow (* b (bl-lines-stride))
+        ^I32 lcount (cells-at lns lrow)
+        ^I32 irow (* b (in-stride))
+        ^:mut ^I32 k 0]
+    (while (< (cells-len tc) (* (+ b 1) stride))
+      (cells-push tc 0))
+    (comment "THE OLD RECORD'S CELLS ARE GARBAGE NOW: `live` loses them.")
+    (if (== (tc-at tc b (tc-valid)) 1)
+      (let [^I32 osize (+ (+ (+ (tc-at tc b (tc-bands-len))
+                                (tc-at tc b (tc-heights-len)))
+                             (+ (tc-at tc b (tc-runs-len))
+                                (tc-at tc b (tc-uni-len))))
+                          (+ (+ (tc-at tc b (tc-atomics-len))
+                                (tc-at tc b (tc-links-len)))
+                             (* (tc-at tc b (tc-texts-count))
+                                (+ (tx-stride) 1))))]
+        (tc-bump tstat (tc-stat-live) (- 0 osize))))
+    (cells-set tc (+ (* b stride) (tc-bands-at)) (cells-len tdata))
+    (while (< k many)
+      (do (let [^I32 r (cells-at rowlist (+ first k))]
+            (tc-copy bands (* r w) (* (+ r 1) w) tdata))
+          (set k (+ k 1))))
+    (cells-set tc (+ (* b stride) (tc-bands-len)) (* many w))
+    (cells-set tc (+ (* b stride) (tc-heights-at)) (cells-len tdata))
+    (cells-set tc (+ (* b stride) (tc-heights-len))
+               (tc-copy heights h0 (cells-len heights) tdata))
+    (cells-set tc (+ (* b stride) (tc-runs-at)) (cells-len tdata))
+    (cells-set tc (+ (* b stride) (tc-runs-len))
+               (tc-copy runs r0 (cells-len runs) tdata))
+    (cells-set tc (+ (* b stride) (tc-uni-at)) (cells-len tdata))
+    (cells-set tc (+ (* b stride) (tc-uni-len))
+               (tc-copy uni u0 (cells-len uni) tdata))
+    (cells-set tc (+ (* b stride) (tc-atomics-at)) (cells-len tdata))
+    (cells-set tc (+ (* b stride) (tc-atomics-len))
+               (tc-copy atomics a0 (cells-len atomics) tdata))
+    (cells-set tc (+ (* b stride) (tc-links-at)) (cells-len tdata))
+    (cells-set tc (+ (* b stride) (tc-links-len))
+               (tc-copy links l0 (cells-len links) tdata))
+    (cells-set tc (+ (* b stride) (tc-texts-at)) (cells-len tdata))
+    (cells-set tc (+ (* b stride) (tc-texts-count)) (cells-len wrote))
+    (let [^:mut ^I32 q 0]
+      (while (< q (cells-len wrote))
+        (do (let [^I32 tb (cells-at wrote q)
+                  ^I32 trow (* tb (tx-stride))]
+              (cells-push tdata tb)
+              (tc-copy texts trow (+ trow (tx-stride)) tdata))
+            (set q (+ q 1)))))
+    (cells-set tc (+ (* b stride) (tc-lines-count)) lcount)
+    (if (> lcount 0)
+      (cells-set tc (+ (* b stride) (tc-lines-rel))
+                 (- (cells-at lns (+ lrow 1)) h0))
+      (cells-set tc (+ (* b stride) (tc-lines-rel)) 0))
+    (cells-set tc (+ (* b stride) (tc-intr-min))
+               (cells-at intr (+ irow (in-min))))
+    (cells-set tc (+ (* b stride) (tc-intr-max))
+               (cells-at intr (+ irow (in-max))))
+    (cells-set tc (+ (* b stride) (tc-last-base)) (cells-at last-base b))
+    (cells-set tc (+ (* b stride) (tc-runs-base)) r0)
+    (cells-set tc (+ (* b stride) (tc-result)) got)
+    (cells-set tc (+ (* b stride) (tc-valid)) 1)
+    (let [^I32 size (- (cells-len tdata) start)]
+      (tc-bump tstat (tc-stat-live) size)
+      (tc-bump tstat (tc-stat-broken) 1)
+      (return size))))
+
+(defn ^:pub ^I32 tc-replay [^Cells tc ^Cells tdata ^:mut ^Cells tstat
+                            ^I32 b ^:mut ^Cells heights ^:mut ^Cells runs
+                            ^:mut ^Cells uni ^:mut ^Cells atomics
+                            ^:mut ^Cells links ^:mut ^Cells texts
+                            ^:mut ^Cells lns ^:mut ^Cells intr
+                            ^:mut ^Cells last-base]
+  (comment "Box `b`'s cached rows written where a pass would write them, every")
+  (comment "offset moved to where its segment now starts. Answers what the")
+  (comment "paragraph answered when it was broken.")
+  (let [^I32 h0 (cells-len heights)
+        ^I32 r0 (cells-len runs)
+        ^I32 shift (- r0 (tc-at tc b (tc-runs-base)))
+        ^I32 hat (tc-at tc b (tc-heights-at))
+        ^I32 rat (tc-at tc b (tc-runs-at))
+        ^I32 uat (tc-at tc b (tc-uni-at))
+        ^I32 aat (tc-at tc b (tc-atomics-at))
+        ^I32 kat (tc-at tc b (tc-links-at))
+        ^I32 tat (tc-at tc b (tc-texts-at))
+        ^I32 tcount (tc-at tc b (tc-texts-count))
+        ^I32 lcount (tc-at tc b (tc-lines-count))
+        ^I32 lrow (* b (bl-lines-stride))
+        ^I32 irow (* b (in-stride))
+        ^:mut ^I32 q 0]
+    (tc-copy tdata hat (+ hat (tc-at tc b (tc-heights-len))) heights)
+    (tc-copy tdata rat (+ rat (tc-at tc b (tc-runs-len))) runs)
+    (tc-copy tdata uat (+ uat (tc-at tc b (tc-uni-len))) uni)
+    (tc-copy tdata aat (+ aat (tc-at tc b (tc-atomics-len))) atomics)
+    (tc-copy tdata kat (+ kat (tc-at tc b (tc-links-len))) links)
+    (while (< q tcount)
+      (do (let [^I32 rec (+ tat (* q (+ (tx-stride) 1)))
+                ^I32 tb (cells-at tdata rec)
+                ^I32 trow (* tb (tx-stride))
+                ^:mut ^I32 c 0]
+            (while (< c (tx-stride))
+              (do (let [^:mut ^I32 v (cells-at tdata (+ (+ rec 1) c))]
+                    (comment "WHERE ITS RUNS AND ITS STROKES START, moved.")
+                    (if (== c 0)
+                      (set v (+ v shift)))
+                    (if (== c 7)
+                      (if (>= v 0)
+                        (set v (+ v shift))))
+                    (cells-set texts (+ trow c) v))
+                  (set c (+ c 1)))))
+          (set q (+ q 1))))
+    (if (> lcount 0)
+      (do (cells-set lns lrow lcount)
+          (cells-set lns (+ lrow 1) (+ h0 (tc-at tc b (tc-lines-rel))))))
+    (cells-set intr (+ irow (in-min)) (tc-at tc b (tc-intr-min)))
+    (cells-set intr (+ irow (in-max)) (tc-at tc b (tc-intr-max)))
+    (cells-set last-base b (tc-at tc b (tc-last-base)))
+    (tc-bump tstat (tc-stat-replayed) 1)
+    (return (tc-at tc b (tc-result)))))
+
+(defn ^:pub ^I32 tc-forget [^:mut ^Cells tc ^:mut ^Cells tdata
+                            ^:mut ^Cells tdirty ^:mut ^Cells tstat]
+  (comment "No paragraph's record is kept.")
+  (cells-drop tc 0)
+  (cells-drop tdata 0)
+  (cells-drop tdirty 0)
+  (while (< (cells-len tstat) 4)
+    (cells-push tstat 0))
+  (cells-set tstat (tc-stat-live) 0)
+  (return 0))
+
+(defn ^:pub ^I32 tc-compact [^:mut ^Cells tc ^:mut ^Cells tdata
+                             ^:mut ^Cells tstat ^I32 n]
+  (comment "Every live record copied out to the front, in box order, once")
+  (comment "the garbage is more than the records -- so `tdata` stays within")
+  (comment "twice what the paragraphs hold. Answers 1 when it compacted.")
+  (if (< (cells-len tstat) 4)
+    (return 0))
+  (if (<= (cells-len tdata) (+ (* 2 (cells-at tstat (tc-stat-live))) 4096))
+    (return 0))
+  (let [^Cells fresh (new-cells)
+        ^I32 stride (tc-stride)
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (if (== (tc-at tc b (tc-valid)) 1)
+            (let [^I32 row (* b stride)
+                  ^:mut ^I32 f 0]
+              (comment "THE SEVEN SEGMENTS, each `at` moved to `fresh`.")
+              (while (< f 7)
+                (do (let [^I32 af (+ (tc-bands-at) (* f 2))
+                          ^I32 from (cells-at tc (+ row af))
+                          ^:mut ^I32 slen (cells-at tc (+ (+ row af) 1))]
+                      (if (== f 6)
+                        (set slen (* slen (+ (tx-stride) 1))))
+                      (cells-set tc (+ row af) (cells-len fresh))
+                      (tc-copy tdata from (+ from slen) fresh))
+                    (set f (+ f 1))))))
+          (set b (+ b 1))))
+    (cells-drop tdata 0)
+    (tc-copy fresh 0 (cells-len fresh) tdata)
+    (cells-set tstat (tc-stat-live) (cells-len tdata))
+    (return 1)))
+
+(defn ^I32 tc-taint-down [^Cells boxes ^Cells kids ^:mut ^Cells tdirty
+                          ^:mut ^Cells down ^I32 x]
+  (comment "Box `x` and every box under it tainted; `down` marks a subtree")
+  (comment "already walked, so overlapping ones are walked once.")
+  (cells-set tdirty x 1)
+  (cells-set down x 1)
+  (let [^I32 nk (bx-at boxes x (bf-count))
+        ^:mut ^I32 k 0]
+    (while (< k nk)
+      (do (let [^I32 kid (bx-kid boxes kids x k)]
+            (if (>= kid 0)
+              (if (< kid (cells-len down))
+                (if (== (cells-at down kid) 0)
+                  (tc-taint-down boxes kids tdirty down kid)))))
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^I32 tc-rows-differ [^Cells a ^Cells snap ^I32 base ^I32 from ^I32 to]
+  (comment "1 when `a`'s cells from..to differ from `snap`'s at `base` on.")
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (if (!= (cells-at a i) (cells-at snap (+ base i)))
+            (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 tc-snap-taint [^Cells tsnap ^Cells model ^Cells facts
+                                ^Cells auto ^Cells boxes ^Cells kids
+                                ^Cells up ^:mut ^Cells tdirty]
+  (comment "Every box whose model row, facts row or `auto` cell is not the")
+  (comment "snapshot's is tainted, with every box above it and every box")
+  (comment "under it: a paragraph reads its own rows, its ancestors' (its")
+  (comment "width, `bl-content-inline`) and its descendants' (its atomics,")
+  (comment "floats and inline-blocks, the chain of inlines to its text) and no")
+  (comment "others. Answers how many boxes differed, or -1 when the arenas")
+  (comment "are not the snapshot's shape, which only forgetting answers.")
+  (let [^I32 nm (cells-len model)
+        ^I32 nf (cells-len facts)
+        ^I32 na (cells-len auto)
+        ^I32 n (cells-len up)
+        ^I32 ms (bm-stride)
+        ^I32 fs (af-stride)
+        ^I32 fbase (+ nm 3)
+        ^I32 abase (+ (+ nm nf) 3)
+        ^Cells down (new-cells)
+        ^:mut ^I32 changed 0
+        ^:mut ^I32 x 0]
+    (if (!= (cells-len tsnap) (+ (+ nm nf) (+ na 3)))
+      (return -1))
+    (if (!= (cells-at tsnap 0) nm)
+      (return -1))
+    (if (!= (cells-at tsnap 1) nf)
+      (return -1))
+    (comment "CELLS PAST THE LAST BOX'S ROW are nobody's: any change forgets.")
+    (if (< nm (* n ms))
+      (return -1))
+    (if (< nf (* n fs))
+      (return -1))
+    (if (== (tc-rows-differ model tsnap 3 (* n ms) nm) 1)
+      (return -1))
+    (if (== (tc-rows-differ facts tsnap fbase (* n fs) nf) 1)
+      (return -1))
+    (while (< (cells-len down) n)
+      (cells-push down 0))
+    (while (< x n)
+      (do (let [^:mut ^I32 differ (tc-rows-differ model tsnap 3 (* x ms)
+                                                   (* (+ x 1) ms))]
+            (if (== differ 0)
+              (set differ (tc-rows-differ facts tsnap fbase (* x fs)
+                                          (* (+ x 1) fs))))
+            (if (== differ 0)
+              (if (< x na)
+                (set differ (tc-rows-differ auto tsnap abase x (+ x 1)))))
+            (if (== differ 1)
+              (do (set changed (+ changed 1))
+                  (tc-taint up tdirty x)
+                  (if (== (cells-at down x) 0)
+                    (tc-taint-down boxes kids tdirty down x)))))
+          (set x (+ x 1))))
+    (if (> na n)
+      (if (== (tc-rows-differ auto tsnap abase n na) 1)
+        (return -1)))
+    (return changed)))
+
+(defn ^:pub ^I32 tc-snap [^:mut ^Cells tsnap ^Cells model ^Cells facts
+                          ^Cells auto]
+  (comment "The model, the facts and `auto` as they are, for the next pass.")
+  (cells-drop tsnap 0)
+  (cells-push tsnap (cells-len model))
+  (cells-push tsnap (cells-len facts))
+  (cells-push tsnap (cells-len auto))
+  (tc-copy model 0 (cells-len model) tsnap)
+  (tc-copy facts 0 (cells-len facts) tsnap)
+  (tc-copy auto 0 (cells-len auto) tsnap)
+  (return 0))
+
 ;; ---------------------------------------------------------------- the pass
+
+(defn ^I32 tp-paragraph-kept [^Cells boxes ^Cells kids ^Cells nodes
+                              ^Cells attrs ^Cells text ^Blob t ^Cells rows
+                              ^Cells sizes ^Cells lens ^Blobs faces
+                              ^Cells ff ^Cells fnm ^Cells ftx ^Cells cover
+                              ^Cells ranges ^:mut ^Cells memo
+                              ^:mut ^Cells facts ^:mut ^Cells model
+                              ^:mut ^Cells lns ^:mut ^Cells heights
+                              ^:mut ^Cells texts ^:mut ^Cells runs
+                              ^:mut ^Cells uni ^:mut ^Cells atomics
+                              ^:mut ^Cells intr ^Cells bands
+                              ^:mut ^Cells auto ^:mut ^Cells links
+                              ^Cells widths ^Cells lmetrics
+                              ^:mut ^Cells lbs ^:mut ^Cells last-base
+                              ^Cells up ^Cells bparents ^Cells ubidi
+                              ^:mut ^Cells bface ^:mut ^Cells seen
+                              ^:mut ^Cells owidths ^:mut ^Cells wrote
+                              ^:mut ^Cells tc ^:mut ^Cells tdata
+                              ^:mut ^Cells tdirty ^:mut ^Cells tstat
+                              ^Cells bix ^Cells blist ^I32 b ^I32 root]
+  (comment "Paragraph `b` broken afresh, its record kept, and every box")
+  (comment "above it tainted: what it wrote may be what one of them reads.")
+  (let [^I32 h0 (cells-len heights)
+        ^I32 r0 (cells-len runs)
+        ^I32 u0 (cells-len uni)
+        ^I32 a0 (cells-len atomics)
+        ^I32 l0 (cells-len links)]
+    (cells-drop wrote 0)
+    (let [^I32 got (tp-paragraph boxes kids nodes attrs text t rows sizes lens
+                                 faces ff fnm ftx cover ranges memo facts model
+                                 lns heights texts runs uni atomics intr bands
+                                 auto links widths lmetrics lbs last-base up
+                                 bparents ubidi bface seen owidths wrote b
+                                 root)]
+      (tc-record tc tdata tstat b got bands bix blist heights h0 runs r0 uni u0
+                 atomics a0 links l0 texts wrote lns intr last-base)
+      (cells-set tdirty b 0)
+      (tc-taint up tdirty b)
+      (return got))))
 
 (defn ^:pub ^I32 tp-text-pass [^Cells boxes ^Cells kids ^Cells nodes
                                ^Cells attrs ^Cells text ^Blob t ^Cells rows
@@ -1112,8 +1616,37 @@
                                ^Cells bands ^:mut ^Cells auto
                                ^:mut ^Cells links ^I32 broot ^I32 inline
                                ^I32 dir ^I32 root]
+  (comment "SPEC 2.2.1's text stage over the whole box tree, every paragraph")
+  (comment "broken: `tp-text-pass-inc` with no cache. Answers how many")
+  (comment "paragraphs it measured.")
+  (return (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens wmd
+                            imgs faces fdesc fspan facts model lns heights
+                            texts runs uni atomics intr bands auto links
+                            (new-cells) (new-cells) (new-cells) (new-cells)
+                            (new-cells) broot inline dir root -1)))
+
+(defn ^:pub ^I32 tp-text-pass-inc [^Cells boxes ^Cells kids ^Cells nodes
+                                   ^Cells attrs ^Cells text ^Blob t
+                                   ^Cells rows ^Cells sizes ^Cells lens
+                                   ^Cells wmd ^Cells imgs ^Blobs faces
+                                   ^Blob fdesc ^Cells fspan
+                                   ^:mut ^Cells facts ^:mut ^Cells model
+                                   ^:mut ^Cells lns ^:mut ^Cells heights
+                                   ^:mut ^Cells texts ^:mut ^Cells runs
+                                   ^:mut ^Cells uni ^:mut ^Cells atomics
+                                   ^:mut ^Cells intr ^Cells bands
+                                   ^:mut ^Cells auto ^:mut ^Cells links
+                                   ^:mut ^Cells tc ^:mut ^Cells tdata
+                                   ^:mut ^Cells tdirty ^:mut ^Cells tsnap
+                                   ^:mut ^Cells tstat ^I32 broot
+                                   ^I32 inline ^I32 dir ^I32 root
+                                   ^I32 reuse]
   (comment "SPEC 2.2.1's text stage over the whole box tree -- every host's")
   (comment "`TextPass`. Answers how many paragraphs it measured.")
+  (comment "")
+  (comment "`reuse` 1 keeps the cache above (CP P6c): a paragraph whose key")
+  (comment "holds is replayed and every other one broken and recorded; -1")
+  (comment "breaks every paragraph and keeps nothing, the pass as it was.")
   (comment "")
   (comment "EVERY ROW IS WIDENED FIRST: a paragraph's text row is filed under")
   (comment "its TEXT box, which comes after it, and `bl-line-count` must read")
@@ -1138,7 +1671,11 @@
         ^Cells bface (new-cells)
         ^Cells seen (new-cells)
         ^Cells owidths (new-cells)
+        ^Cells wrote (new-cells)
+        ^Cells bix (new-cells)
+        ^Cells blist (new-cells)
         ^I32 nnodes (node-count nodes)
+        ^:mut ^I32 keep reuse
         ^:mut ^I32 measured 0
         ^:mut ^I32 b 0]
     (cells-drop links 0)
@@ -1166,6 +1703,21 @@
           (set b (+ b 1))))
     (while (< (cells-len auto) n)
       (cells-push auto 0))
+    (tf-box-parents boxes kids up)
+    (comment "A PASS THAT STARTS ON ANOTHER MODEL TAINTS WHAT IT REACHES: the")
+    (comment "shrink passes and the percentage heights change rows a")
+    (comment "paragraph reads, which no key of its own would see. One the")
+    (comment "snapshot cannot even be laid against forgets the cache.")
+    (if (== keep 1)
+      (do (while (< (cells-len tdirty) n)
+            (cells-push tdirty 0))
+          (if (== (tc-snap-taint tsnap model facts auto boxes kids up tdirty)
+                  -1)
+            (do (tc-forget tc tdata tdirty tstat)
+                (tc-bump tstat (tc-stat-forgot) 1)
+                (while (< (cells-len tdirty) n)
+                  (cells-push tdirty 0))))
+          (tc-band-index bands n bix blist)))
     (comment "EVERY BOX'S USED CONTENT WIDTH, which a paragraph breaks to")
     (comment "(D865): the model holds the COMPUTED width.")
     (if (>= broot 0)
@@ -1173,7 +1725,6 @@
     (tf-face-set faces fdesc fspan nnodes ff fnm ftx cover ranges memo)
     (tf-line-metrics boxes kids nodes t rows sizes lens imgs faces ff fnm ftx
                      memo model root lmetrics)
-    (tf-box-parents boxes kids up)
     (comment "EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with")
     (comment "every box's parent; only an element's inline box is asked.")
     (pa-metric-parents boxes kids nodes bparents)
@@ -1201,13 +1752,59 @@
             (tp-inline-block-metrics boxes kids t rows wmd facts model lns
                                      heights intr lmetrics last-base (+ b 1)))
           (if (>= b 0)
-            (set measured (+ measured
-                             (tp-paragraph boxes kids nodes attrs text t rows
-                                           sizes lens faces ff fnm ftx cover
-                                           ranges memo facts model lns
-                                           heights texts runs uni atomics intr
-                                           bands auto links widths lmetrics
-                                           lbs last-base up bparents ubidi
-                                           bface seen owidths b root))))
+            (if (== keep -1)
+              (set measured (+ measured
+                               (tp-paragraph boxes kids nodes attrs text t rows
+                                             sizes lens faces ff fnm ftx cover
+                                             ranges memo facts model lns
+                                             heights texts runs uni atomics intr
+                                             bands auto links widths lmetrics
+                                             lbs last-base up bparents ubidi
+                                             bface seen owidths wrote b root)))
+              (if (== (pa-context boxes kids facts b) 1)
+                (if (== (tc-at tc b (tc-valid)) 1)
+                  (if (== (cells-at tdirty b) 0)
+                    (if (== (tc-bands-same tc tdata b bands bix blist) 1)
+                      (set measured
+                           (+ measured
+                              (tc-replay tc tdata tstat b heights runs uni
+                                         atomics links texts lns intr
+                                         last-base)))
+                      (set measured
+                           (+ measured
+                              (tp-paragraph-kept boxes kids nodes attrs text t
+                                                 rows sizes lens faces ff fnm
+                                                 ftx cover ranges memo facts
+                                                 model lns heights texts runs
+                                                 uni atomics intr bands auto
+                                                 links widths lmetrics lbs
+                                                 last-base up bparents ubidi
+                                                 bface seen owidths wrote tc
+                                                 tdata tdirty tstat bix blist
+                                                 b root))))
+                    (set measured
+                         (+ measured
+                            (tp-paragraph-kept boxes kids nodes attrs text t rows
+                                               sizes lens faces ff fnm ftx cover
+                                               ranges memo facts model lns
+                                               heights texts runs uni atomics
+                                               intr bands auto links widths
+                                               lmetrics lbs last-base up
+                                               bparents ubidi bface seen
+                                               owidths wrote tc tdata tdirty
+                                               tstat bix blist b root))))
+                  (set measured
+                       (+ measured
+                          (tp-paragraph-kept boxes kids nodes attrs text t rows
+                                             sizes lens faces ff fnm ftx cover
+                                             ranges memo facts model lns heights
+                                             texts runs uni atomics intr bands
+                                             auto links widths lmetrics lbs
+                                             last-base up bparents ubidi bface
+                                             seen owidths wrote tc tdata tdirty
+                                             tstat bix blist b root)))))))
           (set b (- b 1))))
+    (if (>= keep 0)
+      (do (tc-snap tsnap model facts auto)
+          (tc-compact tc tdata tstat n)))
     (return measured)))

@@ -1,0 +1,282 @@
+;; The incremental text pass's cache (CP P6c, D1071), as laws.
+;;
+;; `tp-text-pass-inc` replays a paragraph whose key holds and breaks every
+;; other one afresh. These hold the pieces to what that needs: the key (each
+;; box's rows of the bands, row for row), the taint (every box above one broken
+;; afresh, and every box above AND below a box whose model, facts or `auto`
+;; moved), and the record and its replay (every segment written again, every
+;; offset moved to where the segment now starts) -- on arenas written by hand.
+(ns nome.textcachetest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-set
+                               cells-drop]]
+            [nome.textpass :refer [tc-band-index tc-bands-same tc-taint
+                                   tc-record tc-replay tc-snap tc-snap-taint
+                                   tc-compact tc-forget tc-at tc-valid
+                                   tc-stat-broken tc-stat-replayed]]
+            [nome.blocklayout :refer [bm-stride]]
+            [nome.adjoin :refer [af-stride]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != quot]]))
+
+(defn ^I32 ct-row [^:mut ^Cells a ^I32 para ^I32 bs ^I32 be]
+  (comment "A start float 100 wide beside `para` over block offsets bs..be.")
+  (cells-push a para)
+  (cells-push a 0)
+  (cells-push a 0)
+  (cells-push a 6400)
+  (cells-push a bs)
+  (cells-push a be)
+  (return 0))
+
+(defn ^I32 ct-fill [^:mut ^Cells a ^I32 n ^I32 v]
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push a v)
+          (set i (+ i 1)))))
+  (return n))
+
+(defn ^I32 ct-tree [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells up]
+  (comment "Box 0 holds 1 and 2; box 1 holds 3. Seven cells a box: element,")
+  (comment "outer, inner, marker, first kid, kid count, split.")
+  (cells-push kids 1)
+  (cells-push kids 2)
+  (cells-push kids 3)
+  (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
+  (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 2)
+  (cells-push boxes -1)
+  (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
+  (cells-push boxes -1) (cells-push boxes 2) (cells-push boxes 1)
+  (cells-push boxes -1)
+  (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
+  (cells-push boxes -1) (cells-push boxes 3) (cells-push boxes 0)
+  (cells-push boxes -1)
+  (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes 0)
+  (cells-push boxes -1) (cells-push boxes 3) (cells-push boxes 0)
+  (cells-push boxes -1)
+  (cells-push up -1)
+  (cells-push up 0)
+  (cells-push up 0)
+  (cells-push up 1)
+  (return 4))
+
+(defn ^I32 ct-record-one [^:mut ^Cells tc ^:mut ^Cells tdata
+                          ^:mut ^Cells tstat ^Cells bands ^Cells ix
+                          ^Cells rowlist ^I32 b ^I32 extra]
+  (comment "Box `b` as a paragraph that wrote, past two heights, three run")
+  (comment "cells and one ToUnicode cell already there: two line heights, five")
+  (comment "run cells (and `extra` more), one text row for box 3 with its")
+  (comment "strokes three cells in, two pairs, one atomic, one link; its")
+  (comment "intrinsic sizes 11 and 22 and last baseline 33. Answers the")
+  (comment "record's size.")
+  (let [^Cells heights (new-cells)
+        ^Cells runs (new-cells)
+        ^Cells uni (new-cells)
+        ^Cells atomics (new-cells)
+        ^Cells links (new-cells)
+        ^Cells texts (new-cells)
+        ^Cells wrote (new-cells)
+        ^Cells lns (new-cells)
+        ^Cells intr (new-cells)
+        ^Cells last-base (new-cells)]
+    (ct-fill heights 2 7)
+    (ct-fill runs 3 9)
+    (ct-fill uni 1 5)
+    (ct-fill texts 40 0)
+    (ct-fill lns 8 0)
+    (ct-fill intr 8 0)
+    (ct-fill last-base 4 -1)
+    (cells-push heights 100)
+    (cells-push heights 200)
+    (cells-set lns (* b 2) 2)
+    (cells-set lns (+ (* b 2) 1) 2)
+    (cells-push runs 1) (cells-push runs 2) (cells-push runs 3)
+    (cells-push runs 4) (cells-push runs 5)
+    (ct-fill runs extra 8)
+    (cells-set texts 30 3)
+    (cells-set texts 31 2)
+    (cells-set texts 37 6)
+    (cells-set texts 38 1)
+    (cells-push wrote 3)
+    (cells-push uni 65) (cells-push uni 66)
+    (ct-fill atomics 6 4)
+    (ct-fill links 6 3)
+    (cells-set intr (* b 2) 11)
+    (cells-set intr (+ (* b 2) 1) 22)
+    (cells-set last-base b 33)
+    (return (tc-record tc tdata tstat b 1 bands ix rowlist heights 2 runs 3
+                       uni 1 atomics 0 links 0 texts wrote lns intr
+                       last-base))))
+
+(deftest test-the-band-index-groups-each-box-s-rows-in-row-order
+  (let [^Cells bands (new-cells) ^Cells ix (new-cells) ^Cells rl (new-cells)]
+    (ct-row bands 3 0 100)
+    (ct-row bands 1 0 200)
+    (ct-row bands 3 300 400)
+    (ct-row bands 9 0 500)
+    (assert-eq (tc-band-index bands 4 ix rl) 4 "four rows read")
+    (assert-eq (cells-at ix 7) 2 "box 3 has two")
+    (assert-eq (cells-at rl (cells-at ix 6)) 0 "its first is row 0")
+    (assert-eq (cells-at rl (+ (cells-at ix 6) 1)) 2 "its second row 2")
+    (assert-eq (cells-at ix 3) 1 "box 1 has one")
+    (assert-eq (cells-at rl (cells-at ix 2)) 1 "row 1")
+    (assert-eq (cells-at ix 1) 0 "box 0 none")
+    (assert-eq (cells-len rl) 3 "and a row naming no box is nobody's")))
+
+(deftest test-the-key-is-a-box-s-own-rows-row-for-row
+  (let [^Cells bands (new-cells) ^Cells ix (new-cells) ^Cells rl (new-cells)
+        ^Cells tc (new-cells) ^Cells td (new-cells) ^Cells ts (new-cells)]
+    (ct-row bands 3 0 100)
+    (ct-row bands 1 0 200)
+    (ct-row bands 3 300 400)
+    (tc-band-index bands 4 ix rl)
+    (ct-record-one tc td ts bands ix rl 3 0)
+    (ct-record-one tc td ts bands ix rl 1 0)
+    (assert-eq (tc-bands-same tc td 3 bands ix rl) 1 "the same rows: replay")
+    (assert-eq (tc-bands-same tc td 1 bands ix rl) 1 "for box 1 too")
+    (cells-set bands 17 401)
+    (tc-band-index bands 4 ix rl)
+    (assert-eq (tc-bands-same tc td 3 bands ix rl) 0
+               "one cell of box 3's second row moved: break it again")
+    (assert-eq (tc-bands-same tc td 1 bands ix rl) 1
+               "and box 1, whose rows did not move, is still replayed")
+    (cells-set bands 17 400)
+    (ct-row bands 3 500 600)
+    (tc-band-index bands 4 ix rl)
+    (assert-eq (tc-bands-same tc td 3 bands ix rl) 0 "a row more: break it")
+    (cells-drop bands 0)
+    (ct-row bands 3 0 100)
+    (ct-row bands 1 0 200)
+    (tc-band-index bands 4 ix rl)
+    (assert-eq (tc-bands-same tc td 3 bands ix rl) 0 "a row fewer: break it")
+    (cells-drop bands 0)
+    (tc-band-index bands 4 ix rl)
+    (assert-eq (tc-bands-same tc td 1 bands ix rl) 0
+               "no rows where it had one: break it")))
+
+(deftest test-a-replay-moves-every-offset-to-where-its-segment-starts
+  (let [^Cells bands (new-cells) ^Cells ix (new-cells) ^Cells rl (new-cells)
+        ^Cells tc (new-cells) ^Cells td (new-cells) ^Cells ts (new-cells)
+        ^Cells heights (new-cells) ^Cells runs (new-cells)
+        ^Cells uni (new-cells) ^Cells atomics (new-cells)
+        ^Cells links (new-cells) ^Cells texts (new-cells)
+        ^Cells lns (new-cells) ^Cells intr (new-cells)
+        ^Cells lb (new-cells)]
+    (tc-band-index bands 4 ix rl)
+    (ct-record-one tc td ts bands ix rl 1 0)
+    (assert-eq (tc-at tc 1 (tc-valid)) 1 "box 1 is recorded")
+    (ct-fill heights 5 0)
+    (ct-fill runs 10 0)
+    (ct-fill texts 40 0)
+    (ct-fill lns 8 0)
+    (ct-fill intr 8 0)
+    (ct-fill lb 4 -1)
+    (assert-eq (tc-replay tc td ts 1 heights runs uni atomics links texts lns
+                          intr lb)
+               1 "the paragraph's own answer")
+    (assert-eq (cells-at heights 5) 100 "its heights, after the five there")
+    (assert-eq (cells-at heights 6) 200 "both")
+    (assert-eq (cells-at lns 2) 2 "two lines")
+    (assert-eq (cells-at lns 3) 5 "whose heights start where they now do")
+    (assert-eq (cells-at texts 30) 10 "box 3's runs start where they now do")
+    (assert-eq (cells-at texts 37) 13 "and its strokes, as far in as before")
+    (assert-eq (cells-at texts 31) 2 "a count is not an offset")
+    (assert-eq (cells-at runs 14) 5 "the runs follow the ten there")
+    (assert-eq (cells-len runs) 15 "five of them")
+    (assert-eq (cells-len uni) 2 "its ToUnicode pairs")
+    (assert-eq (cells-len atomics) 6 "its atomic")
+    (assert-eq (cells-len links) 6 "its link")
+    (assert-eq (cells-at intr 2) 11 "its min-content size")
+    (assert-eq (cells-at intr 3) 22 "its max-content size")
+    (assert-eq (cells-at lb 1) 33 "its last baseline")
+    (assert-eq (cells-at ts (tc-stat-broken)) 1 "one record")
+    (assert-eq (cells-at ts (tc-stat-replayed)) 1 "one replay")))
+
+(deftest test-a-box-broken-afresh-taints-every-box-above-it
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells up (new-cells)
+        ^Cells dirty (new-cells)]
+    (ct-tree boxes kids up)
+    (ct-fill dirty 4 0)
+    (assert-eq (tc-taint up dirty 3) 2 "two boxes above box 3")
+    (assert-eq (cells-at dirty 1) 1 "its parent")
+    (assert-eq (cells-at dirty 0) 1 "and the root")
+    (assert-eq (cells-at dirty 3) 0 "not itself")
+    (assert-eq (cells-at dirty 2) 0 "nor its parent's sibling")
+    (cells-set up 0 1)
+    (assert-eq (tc-taint up dirty 3) 4
+               "a parent array with a loop in it still ends")))
+
+(deftest test-a-moved-model-row-taints-above-and-below-not-beside
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells up (new-cells)
+        ^Cells dirty (new-cells) ^Cells model (new-cells)
+        ^Cells facts (new-cells) ^Cells auto (new-cells)
+        ^Cells snap (new-cells)]
+    (ct-tree boxes kids up)
+    (ct-fill dirty 4 0)
+    (ct-fill model (* 4 (bm-stride)) 0)
+    (ct-fill facts (* 4 (af-stride)) 0)
+    (ct-fill auto 4 0)
+    (tc-snap snap model facts auto)
+    (assert-eq (tc-snap-taint snap model facts auto boxes kids up dirty) 0
+               "nothing moved, nothing tainted")
+    (assert-eq (+ (+ (cells-at dirty 0) (cells-at dirty 1))
+                  (+ (cells-at dirty 2) (cells-at dirty 3)))
+               0 "none")
+    (cells-set model (+ (bm-stride) 5) 9)
+    (assert-eq (tc-snap-taint snap model facts auto boxes kids up dirty) 1
+               "box 1's row moved")
+    (assert-eq (cells-at dirty 1) 1 "box 1 is tainted")
+    (assert-eq (cells-at dirty 0) 1 "the box above it")
+    (assert-eq (cells-at dirty 3) 1 "the box below it")
+    (assert-eq (cells-at dirty 2) 0 "not the box beside it")
+    (cells-set model (+ (bm-stride) 5) 0)
+    (cells-drop dirty 0)
+    (ct-fill dirty 4 0)
+    (cells-set facts (+ (* 2 (af-stride)) 1) 1)
+    (assert-eq (tc-snap-taint snap model facts auto boxes kids up dirty) 1
+               "box 2's facts moved")
+    (assert-eq (cells-at dirty 2) 1 "box 2")
+    (assert-eq (cells-at dirty 1) 0 "not box 1")
+    (cells-drop dirty 0)
+    (ct-fill dirty 4 0)
+    (cells-set facts (+ (* 2 (af-stride)) 1) 0)
+    (cells-set auto 3 1)
+    (assert-eq (tc-snap-taint snap model facts auto boxes kids up dirty) 1
+               "box 3's `auto` moved")
+    (assert-eq (cells-at dirty 1) 1 "box 3's parent")
+    (cells-push model 0)
+    (assert-eq (tc-snap-taint snap model facts auto boxes kids up dirty) -1
+               "a model of another length is forgotten, not tainted")))
+
+(deftest test-compacting-keeps-what-a-replay-writes
+  (let [^Cells bands (new-cells) ^Cells ix (new-cells) ^Cells rl (new-cells)
+        ^Cells tc (new-cells) ^Cells td (new-cells) ^Cells ts (new-cells)
+        ^Cells heights (new-cells) ^Cells runs (new-cells)
+        ^Cells uni (new-cells) ^Cells atomics (new-cells)
+        ^Cells links (new-cells) ^Cells texts (new-cells)
+        ^Cells lns (new-cells) ^Cells intr (new-cells)
+        ^Cells lb (new-cells)
+        ^:mut ^I32 i 0]
+    (tc-band-index bands 4 ix rl)
+    (while (< i 5)
+      (do (ct-record-one tc td ts bands ix rl 1 3000)
+          (set i (+ i 1))))
+    (ct-record-one tc td ts bands ix rl 2 0)
+    (assert-eq (tc-compact tc td ts 4) 1
+               "four dead records of box 1 are more than the live ones")
+    (assert-eq (tc-compact tc td ts 4) 0 "and once is enough")
+    (ct-fill texts 40 0)
+    (ct-fill lns 8 0)
+    (ct-fill intr 8 0)
+    (ct-fill lb 4 -1)
+    (tc-replay tc td ts 2 heights runs uni atomics links texts lns intr lb)
+    (assert-eq (cells-len runs) 5 "box 2's five run cells")
+    (assert-eq (cells-at heights 1) 200 "its heights")
+    (assert-eq (cells-at lns 5) 0 "from where they now start")
+    (tc-replay tc td ts 1 heights runs uni atomics links texts lns intr lb)
+    (assert-eq (cells-len runs) 3010 "then box 1's, the last record of it")
+    (assert-eq (cells-at runs 9) 5 "in order")
+    (assert-eq (cells-at texts 30) 5 "its runs start after box 2's")
+    (tc-forget tc td (new-cells) ts)
+    (assert-eq (tc-at tc 1 (tc-valid)) 0 "forgotten")))

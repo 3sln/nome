@@ -38,7 +38,8 @@
                                 rd-inline-blocks rd-statics rd-fixed
                                 rd-place-out rd-absolute rd-rel-percent
                                 rd-place-shift]]
-            [nome.textpass :refer [tp-text-pass]]
+            [nome.textpass :refer [tp-text-pass-inc tc-stat-broken
+                                   tc-stat-replayed tc-stat-forgot]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > >= == != and or]]))
 
@@ -48,6 +49,9 @@
 (defn ^:pub ^I32 pj-info-rounds [] (return 1))
 (defn ^:pub ^I32 pj-info-settled [] (return 2))
 (defn ^:pub ^I32 pj-info-boxes [] (return 3))
+(defn ^:pub ^I32 pj-info-broken [] (return 4))
+(defn ^:pub ^I32 pj-info-replayed [] (return 5))
+(defn ^:pub ^I32 pj-info-forgot [] (return 6))
 
 (defn ^I32 pj-clear-text [^:mut ^Cells lines ^:mut ^Cells heights
                           ^:mut ^Cells texts ^:mut ^Cells runs
@@ -105,6 +109,11 @@
         ^Cells hix (new-cells)
         ^Cells pins (new-cells)
         ^Cells next (new-cells)
+        ^Cells tc (new-cells)
+        ^Cells tdata (new-cells)
+        ^Cells tdirty (new-cells)
+        ^Cells tsnap (new-cells)
+        ^Cells tstat (new-cells)
         ^:mut ^I32 width 0
         ^:mut ^I32 rounds 0
         ^:mut ^I32 status (se-running)
@@ -121,9 +130,10 @@
     (comment "STAGE TWO OF THE FIVE, round 0's text against NO bands (P3.13")
     (comment "S4), and nothing left over from an earlier projection.")
     (cells-drop auto 0)
-    (tp-text-pass boxes kids nodes attrs text t rows sizes lens wmd imgs faces
-                  fdesc fspan facts model lines heights texts runs uni atomics
-                  intr tbands auto tlinks broot inline dir root)
+    (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens wmd imgs
+                      faces fdesc fspan facts model lines heights texts runs uni
+                      atomics intr tbands auto tlinks tc tdata tdirty tsnap
+                      tstat broot inline dir root 1)
     (if (>= broot 0)
       (let [^Cells gridcols (new-cells)
             ^:mut ^I32 moved 0
@@ -154,10 +164,11 @@
           (set moved (+ (+ shrunk flexed) gridded)))
         (while (and (> moved 0) (< pass 4))
           (do (pj-clear-text lines heights texts runs uni atomics)
-              (tp-text-pass boxes kids nodes attrs text t rows sizes lens wmd
-                            imgs faces fdesc fspan facts model lines heights
-                            texts runs uni atomics intr tbands auto tlinks
-                            broot inline dir root)
+              (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens
+                                wmd imgs faces fdesc fspan facts model lines
+                                heights texts runs uni atomics intr tbands auto
+                                tlinks tc tdata tdirty tsnap tstat broot inline
+                                dir root 1)
               (in-fill boxes kids facts model intr broot)
               (set moved (rd-shrink-inline-blocks model boxes kids intr
                                                   (new-cells) broot inline
@@ -227,10 +238,11 @@
                   (do (cells-push tbands (cells-at next i))
                       (set i (+ i 1))))
                 (pj-clear-text lines heights texts runs uni atomics)
-                (tp-text-pass boxes kids nodes attrs text t rows sizes lens
-                              wmd imgs faces fdesc fspan facts model lines
-                              heights texts runs uni atomics intr tbands auto
-                              tlinks broot inline dir root)
+                (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens
+                                  wmd imgs faces fdesc fspan facts model lines
+                                  heights texts runs uni atomics intr tbands
+                                  auto tlinks tc tdata tdirty tsnap tstat broot
+                                  inline dir root 1)
                 (if (>= broot 0)
                   (in-fill boxes kids facts model intr broot)))))))
     (comment "THE WINNER'S STATE, and the arenas are that round's (D1067).")
@@ -290,4 +302,11 @@
       (cells-push info 1)
       (cells-push info 0))
     (cells-push info width)
+    (comment "AND WHAT THE TEXT PASS'S CACHE DID (CP P6c): paragraphs broken,")
+    (comment "paragraphs replayed, passes that forgot it.")
+    (while (< (cells-len tstat) 4)
+      (cells-push tstat 0))
+    (cells-push info (cells-at tstat (tc-stat-broken)))
+    (cells-push info (cells-at tstat (tc-stat-replayed)))
+    (cells-push info (cells-at tstat (tc-stat-forgot)))
     (return (cells-len pagefrags))))

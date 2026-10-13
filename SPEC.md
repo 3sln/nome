@@ -960,7 +960,10 @@ carried between rounds and nothing else: those assignments, and each
 paragraph's FLOAT BANDS** (P3.13, D880) — the floats beside it, derived after
 layout from where they landed (`rd-para-bands`). Round *n*'s TEXT stage breaks
 each paragraph against round *n−1*'s bands, round 0 against none, and the text
-is broken again only when the bands changed. That is feedback BETWEEN rounds,
+is broken again only when the bands changed -- and then ONLY THE PARAGRAPHS
+WHOSE READS CHANGED (D1071): a paragraph whose own bands, model rows and
+atomics' metrics are the ones it was last broken against is replayed from the
+text pass's cache (`tp-text-pass-inc`), cell for cell what a full pass writes. That is feedback BETWEEN rounds,
 like the page assignments, and not a stage revisited inside one: a paragraph's
 lines cannot know a float's band before layout has placed the float, so the
 first round lays out unbanded lines and the next one corrects them.

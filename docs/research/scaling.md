@@ -154,6 +154,8 @@ an instrumented 48-chapter run put at ~180 s. It is one pass over the rows.
 | D1064 capped measure, one-pass state (before: 2.1 / 5.2 / 9.1 / 34.7) | 1.75 | 4.0 | 8.2 | 24.9 | 54.8* | 1.0 | ~0 |
 | D1068 chapters on their own pages (break propagation) | 1.8 | 3.9 | 10.8 | 22.0 | 59.3 | 1.5 | ~0 |
 | D1069 band cycles pinned (rounds 3/3/7/7/8, all settle) | 1.7 | 3.4 | 10.5 | 19.8 | 51.6 | 1.6 | ~0 |
+| D1070 the loop in kin, same work (before: 1.77 / 3.45 / 10.6 / 24.2 / 72.4, load ~5) | 1.69 | 3.39 | 9.87 | 19.6 | 43.7 | 1.5 | ~0 |
+| D1071 incremental text pass (pages/s 27 / 27 / 25 / 25 / 24) | 1.03 | 2.06 | 4.31 | 8.56 | 18.0 | 1.07 | ~0 |
 
 \* 9 projection rounds, past the default limit of 8 (`NOME_LIMIT_ROUNDS=40`);
 the book was refused before D1064 too.
@@ -242,4 +244,13 @@ jumps (3 -> 7 rounds: from 12 chapters a chapter cycles and needs pinning), and
 past it the curve is linear (24 -> 48: 2.6x on a loaded machine). What is left
 is per-round cost: the text pass is ~65% of the total and runs in full every
 round a band moved -- the incremental text pass (CP P6c, `fixpoint.md` §6).
+
+### After D1071
+
+A round past the first breaks only the paragraphs whose reads moved (CP P6c
+step 1): the 48-chapter book breaks 14,753 paragraphs and replays 80,223
+across its passes (56,410 boxes), and the curve is linear again from 6
+chapters on -- 24 pages a second at 433 pages, against 6-10 before. The text
+pass is no longer the round's cost; what is left is per page and per
+document, not per round.
 

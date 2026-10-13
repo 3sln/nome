@@ -17,6 +17,15 @@ public final class Projloop {
     public static int pjInfoBoxes() {
         return 3;
     }
+    public static int pjInfoBroken() {
+        return 4;
+    }
+    public static int pjInfoReplayed() {
+        return 5;
+    }
+    public static int pjInfoForgot() {
+        return 6;
+    }
     public static int pjClearText(nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics) {
         // The six arenas a text pass refills, emptied before it does.
         nome.Port.cellsDrop(lines, 0);
@@ -55,6 +64,11 @@ public final class Projloop {
         nome.Port.Cells hix = nome.Port.newCells();
         nome.Port.Cells pins = nome.Port.newCells();
         nome.Port.Cells next = nome.Port.newCells();
+        nome.Port.Cells tc = nome.Port.newCells();
+        nome.Port.Cells tdata = nome.Port.newCells();
+        nome.Port.Cells tdirty = nome.Port.newCells();
+        nome.Port.Cells tsnap = nome.Port.newCells();
+        nome.Port.Cells tstat = nome.Port.newCells();
         int width = 0;
         int rounds = 0;
         int status = Settle.seRunning();
@@ -71,7 +85,7 @@ public final class Projloop {
         // STAGE TWO OF THE FIVE, round 0's text against NO bands (P3.13
         // S4), and nothing left over from an earlier projection.
         nome.Port.cellsDrop(auto, 0);
-        Textpass.tpTextPass(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, broot, inline, dir, root);
+        Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, broot, inline, dir, root, 1);
         if (broot >= 0) {
             nome.Port.Cells gridcols = nome.Port.newCells();
             int moved = 0;
@@ -89,7 +103,7 @@ public final class Projloop {
             moved = (shrunk + flexed) + gridded;
             while ((moved > 0) && (pass < 4)) {
                 pjClearText(lines, heights, texts, runs, uni, atomics);
-                Textpass.tpTextPass(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, broot, inline, dir, root);
+                Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, broot, inline, dir, root, 1);
                 Intrinsic.inFill(boxes, kids, facts, model, intr, broot);
                 moved = Round.rdShrinkInlineBlocks(model, boxes, kids, intr, nome.Port.newCells(), broot, inline, dir);
                 pass += 1;
@@ -168,7 +182,7 @@ public final class Projloop {
                         i += 1;
                     }
                     pjClearText(lines, heights, texts, runs, uni, atomics);
-                    Textpass.tpTextPass(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, broot, inline, dir, root);
+                    Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, broot, inline, dir, root, 1);
                     if (broot >= 0) {
                         Intrinsic.inFill(boxes, kids, facts, model, intr, broot);
                     }
@@ -228,6 +242,14 @@ public final class Projloop {
             nome.Port.cellsPush(info, 0);
         }
         nome.Port.cellsPush(info, width);
+        // AND WHAT THE TEXT PASS'S CACHE DID (CP P6c): paragraphs broken,
+        // paragraphs replayed, passes that forgot it.
+        while (nome.Port.cellsLen(tstat) < 4) {
+            nome.Port.cellsPush(tstat, 0);
+        }
+        nome.Port.cellsPush(info, nome.Port.cellsAt(tstat, Textpass.tcStatBroken()));
+        nome.Port.cellsPush(info, nome.Port.cellsAt(tstat, Textpass.tcStatReplayed()));
+        nome.Port.cellsPush(info, nome.Port.cellsAt(tstat, Textpass.tcStatForgot()));
         return nome.Port.cellsLen(pagefrags);
     }
 }

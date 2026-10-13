@@ -17,6 +17,15 @@ public static class Projloop {
     public static int PjInfoBoxes() {
         return 3;
     }
+    public static int PjInfoBroken() {
+        return 4;
+    }
+    public static int PjInfoReplayed() {
+        return 5;
+    }
+    public static int PjInfoForgot() {
+        return 6;
+    }
     internal static int PjClearText(nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics) {
         // The six arenas a text pass refills, emptied before it does.
         nome.Port.CellsDrop(lines, 0);
@@ -55,6 +64,11 @@ public static class Projloop {
         nome.Port.Cells hix = nome.Port.NewCells();
         nome.Port.Cells pins = nome.Port.NewCells();
         nome.Port.Cells next = nome.Port.NewCells();
+        nome.Port.Cells tc = nome.Port.NewCells();
+        nome.Port.Cells tdata = nome.Port.NewCells();
+        nome.Port.Cells tdirty = nome.Port.NewCells();
+        nome.Port.Cells tsnap = nome.Port.NewCells();
+        nome.Port.Cells tstat = nome.Port.NewCells();
         int width = 0;
         int rounds = 0;
         int status = Settle.SeRunning();
@@ -71,7 +85,7 @@ public static class Projloop {
         // STAGE TWO OF THE FIVE, round 0's text against NO bands (P3.13
         // S4), and nothing left over from an earlier projection.
         nome.Port.CellsDrop(auto, 0);
-        Textpass.TpTextPass(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, broot, inline, dir, root);
+        Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, broot, inline, dir, root, 1);
         if (broot >= 0) {
             nome.Port.Cells gridcols = nome.Port.NewCells();
             int moved = 0;
@@ -89,7 +103,7 @@ public static class Projloop {
             moved = (shrunk + flexed) + gridded;
             while ((moved > 0) && (pass < 4)) {
                 PjClearText(lines, heights, texts, runs, uni, atomics);
-                Textpass.TpTextPass(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, broot, inline, dir, root);
+                Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, broot, inline, dir, root, 1);
                 Intrinsic.InFill(boxes, kids, facts, model, intr, broot);
                 moved = Round.RdShrinkInlineBlocks(model, boxes, kids, intr, nome.Port.NewCells(), broot, inline, dir);
                 pass += 1;
@@ -168,7 +182,7 @@ public static class Projloop {
                         i += 1;
                     }
                     PjClearText(lines, heights, texts, runs, uni, atomics);
-                    Textpass.TpTextPass(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, broot, inline, dir, root);
+                    Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, broot, inline, dir, root, 1);
                     if (broot >= 0) {
                         Intrinsic.InFill(boxes, kids, facts, model, intr, broot);
                     }
@@ -228,6 +242,14 @@ public static class Projloop {
             nome.Port.CellsPush(info, 0);
         }
         nome.Port.CellsPush(info, width);
+        // AND WHAT THE TEXT PASS'S CACHE DID (CP P6c): paragraphs broken,
+        // paragraphs replayed, passes that forgot it.
+        while (nome.Port.CellsLen(tstat) < 4) {
+            nome.Port.CellsPush(tstat, 0);
+        }
+        nome.Port.CellsPush(info, nome.Port.CellsAt(tstat, Textpass.TcStatBroken()));
+        nome.Port.CellsPush(info, nome.Port.CellsAt(tstat, Textpass.TcStatReplayed()));
+        nome.Port.CellsPush(info, nome.Port.CellsAt(tstat, Textpass.TcStatForgot()));
         return nome.Port.CellsLen(pagefrags);
     }
 }

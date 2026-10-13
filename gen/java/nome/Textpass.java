@@ -558,7 +558,7 @@ public final class Textpass {
         }
         return 0;
     }
-    public static int tpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links) {
+    public static int tpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links, nome.Port.Cells wrote) {
         // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
         // line, only the glyphs whose characters that box owns, in VISUAL
         // order (bidi S3), positioned in the paragraph's border box from
@@ -713,6 +713,8 @@ public final class Textpass {
                     }
                     int row = tb * Dlbuild.txStride();
                     int ks = nome.Port.cellsLen(strokes);
+                    // AND WHICH ROWS (CP P6c): the cache keeps them.
+                    nome.Port.cellsPush(wrote, tb);
                     nome.Port.cellsSet(texts, row, at);
                     nome.Port.cellsSet(texts, row + 1, count);
                     nome.Port.cellsSet(texts, row + 2, tface);
@@ -739,7 +741,7 @@ public final class Textpass {
         }
         return 0;
     }
-    public static int tpParagraph(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells up, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells owidths, int b, int root) {
+    public static int tpParagraph(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells up, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells owidths, nome.Port.Cells wrote, int b, int root) {
         // Paragraph `b`: its lines into `lines` and `heights`, its height
         // into the model where it is `auto`, its baselines, its atomics'
         // and floats' places, its intrinsic sizes, its glyph runs. Answers
@@ -903,9 +905,9 @@ public final class Textpass {
         if (count <= 0) {
             return 0;
         }
-        return tpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hglyph, hyw, pface);
+        return tpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hglyph, hyw, pface, wrote);
     }
-    public static int tpParaLines(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells seen, nome.Port.Cells bface, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells flts, nome.Port.Cells spots, int b, int el, int root, int avail, int indent, int banded, int lh, int count, nome.Port.Cells hflags, int hglyph, int hyw, int pface) {
+    public static int tpParaLines(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells seen, nome.Port.Cells bface, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells flts, nome.Port.Cells spots, int b, int el, int root, int avail, int indent, int banded, int lh, int count, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells wrote) {
         // What a broken paragraph's lines move. EACH BANDED LINE'S DROP
         // past a float, added to its height and every baseline after it,
         // and its own room and start; no letter spacing at a line's end
@@ -981,13 +983,518 @@ public final class Textpass {
         nome.Port.Cells col = nome.Port.newCells();
         if (Paintfill.pfColour(t, rows, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), col, el, Usedtext.usColor()) == 1) {
             int colour = nome.Port.cellsAt(col, 0);
-            tpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links);
+            tpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote);
         }
         return 1;
     }
+    public static int tcStride() {
+        return 22;
+    }
+    public static int tcValid() {
+        return 0;
+    }
+    public static int tcResult() {
+        return 1;
+    }
+    public static int tcBandsAt() {
+        return 2;
+    }
+    public static int tcBandsLen() {
+        return 3;
+    }
+    public static int tcHeightsAt() {
+        return 4;
+    }
+    public static int tcHeightsLen() {
+        return 5;
+    }
+    public static int tcRunsAt() {
+        return 6;
+    }
+    public static int tcRunsLen() {
+        return 7;
+    }
+    public static int tcUniAt() {
+        return 8;
+    }
+    public static int tcUniLen() {
+        return 9;
+    }
+    public static int tcAtomicsAt() {
+        return 10;
+    }
+    public static int tcAtomicsLen() {
+        return 11;
+    }
+    public static int tcLinksAt() {
+        return 12;
+    }
+    public static int tcLinksLen() {
+        return 13;
+    }
+    public static int tcTextsAt() {
+        return 14;
+    }
+    public static int tcTextsCount() {
+        return 15;
+    }
+    public static int tcLinesCount() {
+        return 16;
+    }
+    public static int tcLinesRel() {
+        return 17;
+    }
+    public static int tcIntrMin() {
+        return 18;
+    }
+    public static int tcIntrMax() {
+        return 19;
+    }
+    public static int tcLastBase() {
+        return 20;
+    }
+    public static int tcRunsBase() {
+        return 21;
+    }
+    public static int tcStatLive() {
+        return 0;
+    }
+    public static int tcStatBroken() {
+        return 1;
+    }
+    public static int tcStatReplayed() {
+        return 2;
+    }
+    public static int tcStatForgot() {
+        return 3;
+    }
+    public static int tcAt(nome.Port.Cells tc, int b, int field) {
+        // One cell of box `b`'s cache row; nought past the end.
+        int at = (b * tcStride()) + field;
+        if (at >= nome.Port.cellsLen(tc)) {
+            return 0;
+        }
+        return nome.Port.cellsAt(tc, at);
+    }
+    public static int tcBump(nome.Port.Cells tstat, int field, int by) {
+        while (nome.Port.cellsLen(tstat) < 4) {
+            nome.Port.cellsPush(tstat, 0);
+        }
+        int was = nome.Port.cellsAt(tstat, field);
+        nome.Port.cellsSet(tstat, field, was + by);
+        return 0;
+    }
+    public static int tcBandIndex(nome.Port.Cells bands, int n, nome.Port.Cells ix, nome.Port.Cells rowlist) {
+        // Each box's rows of `bands`, in row order, by a counting sort:
+        // `ix` two cells a box (its first entry in `rowlist`, its count),
+        // `rowlist` row numbers. A row naming no box 0..n-1 is no box's.
+        // Answers the row count.
+        nome.Port.cellsDrop(ix, 0);
+        nome.Port.cellsDrop(rowlist, 0);
+        int nr = Round.rdBandsCount(bands);
+        nome.Port.Cells cur = nome.Port.newCells();
+        int p = 0;
+        int i = 0;
+        int acc = 0;
+        while (p < n) {
+            nome.Port.cellsPush(ix, 0);
+            nome.Port.cellsPush(ix, 0);
+            p += 1;
+        }
+        while (i < nr) {
+            int para = Round.rdBandsAt(bands, i, Round.rdBandsPara());
+            if (para >= 0) {
+                if (para < n) {
+                    int had = nome.Port.cellsAt(ix, (para * 2) + 1);
+                    nome.Port.cellsSet(ix, (para * 2) + 1, had + 1);
+                }
+            }
+            i += 1;
+        }
+        p = 0;
+        while (p < n) {
+            int many = nome.Port.cellsAt(ix, (p * 2) + 1);
+            nome.Port.cellsSet(ix, p * 2, acc);
+            nome.Port.cellsPush(cur, acc);
+            acc += many;
+            p += 1;
+        }
+        while (nome.Port.cellsLen(rowlist) < acc) {
+            nome.Port.cellsPush(rowlist, 0);
+        }
+        i = 0;
+        while (i < nr) {
+            int pa = Round.rdBandsAt(bands, i, Round.rdBandsPara());
+            if (pa >= 0) {
+                if (pa < n) {
+                    int slot = nome.Port.cellsAt(cur, pa);
+                    nome.Port.cellsSet(rowlist, slot, i);
+                    nome.Port.cellsSet(cur, pa, slot + 1);
+                }
+            }
+            i += 1;
+        }
+        return nr;
+    }
+    public static int tcBandsSame(nome.Port.Cells tc, nome.Port.Cells tdata, int b, nome.Port.Cells bands, nome.Port.Cells ix, nome.Port.Cells rowlist) {
+        // 1 when box `b`'s rows of `bands` are, row for row and cell for
+        // cell, the rows its cache was made against -- the key.
+        int w = Round.rdBandsStride();
+        int at = tcAt(tc, b, tcBandsAt());
+        int blen = tcAt(tc, b, tcBandsLen());
+        int first = nome.Port.cellsAt(ix, b * 2);
+        int many = nome.Port.cellsAt(ix, (b * 2) + 1);
+        int k = 0;
+        if ((many * w) != blen) {
+            return 0;
+        }
+        while (k < many) {
+            int r = nome.Port.cellsAt(rowlist, first + k);
+            int c = 0;
+            while (c < w) {
+                if (nome.Port.cellsAt(bands, (r * w) + c) != nome.Port.cellsAt(tdata, at + ((k * w) + c))) {
+                    return 0;
+                }
+                c += 1;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    public static int tcTaint(nome.Port.Cells up, nome.Port.Cells tdirty, int b) {
+        // Every box above `b` is tainted -- not `b` itself. Bounded by
+        // the box count, so a parent array with a loop in it ends.
+        int n = nome.Port.cellsLen(up);
+        int p = -1;
+        int steps = 0;
+        if (b >= 0) {
+            if (b < n) {
+                p = nome.Port.cellsAt(up, b);
+            }
+        }
+        while ((p >= 0) && (steps < n)) {
+            nome.Port.cellsSet(tdirty, p, 1);
+            p = nome.Port.cellsAt(up, p);
+            steps += 1;
+        }
+        return steps;
+    }
+    public static int tcCopy(nome.Port.Cells from, int at, int end, nome.Port.Cells to) {
+        // `from`'s cells at..end pushed onto `to`; answers how many.
+        int i = at;
+        while (i < end) {
+            nome.Port.cellsPush(to, nome.Port.cellsAt(from, i));
+            i += 1;
+        }
+        return end - at;
+    }
+    public static int tcRecord(nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tstat, int b, int got, nome.Port.Cells bands, nome.Port.Cells ix, nome.Port.Cells rowlist, nome.Port.Cells heights, int h0, nome.Port.Cells runs, int r0, nome.Port.Cells uni, int u0, nome.Port.Cells atomics, int a0, nome.Port.Cells links, int l0, nome.Port.Cells texts, nome.Port.Cells wrote, nome.Port.Cells lns, nome.Port.Cells intr, nome.Port.Cells lastBase) {
+        // Box `b` was just broken, writing past `h0`, `r0`, `u0`, `a0` and
+        // `l0`: its record appended to `tdata` and its row of `tc` set.
+        // Answers the record's size in cells.
+        int stride = tcStride();
+        int w = Round.rdBandsStride();
+        int start = nome.Port.cellsLen(tdata);
+        int first = nome.Port.cellsAt(ix, b * 2);
+        int many = nome.Port.cellsAt(ix, (b * 2) + 1);
+        int lrow = b * Blocklayout.blLinesStride();
+        int lcount = nome.Port.cellsAt(lns, lrow);
+        int irow = b * Intrinsic.inStride();
+        int k = 0;
+        while (nome.Port.cellsLen(tc) < ((b + 1) * stride)) {
+            nome.Port.cellsPush(tc, 0);
+        }
+        // THE OLD RECORD'S CELLS ARE GARBAGE NOW: `live` loses them.
+        if (tcAt(tc, b, tcValid()) == 1) {
+            int osize = ((tcAt(tc, b, tcBandsLen()) + tcAt(tc, b, tcHeightsLen())) + (tcAt(tc, b, tcRunsLen()) + tcAt(tc, b, tcUniLen()))) + ((tcAt(tc, b, tcAtomicsLen()) + tcAt(tc, b, tcLinksLen())) + (tcAt(tc, b, tcTextsCount()) * (Dlbuild.txStride() + 1)));
+            tcBump(tstat, tcStatLive(), 0 - osize);
+        }
+        nome.Port.cellsSet(tc, (b * stride) + tcBandsAt(), nome.Port.cellsLen(tdata));
+        while (k < many) {
+            int r = nome.Port.cellsAt(rowlist, first + k);
+            tcCopy(bands, r * w, (r + 1) * w, tdata);
+            k += 1;
+        }
+        nome.Port.cellsSet(tc, (b * stride) + tcBandsLen(), many * w);
+        nome.Port.cellsSet(tc, (b * stride) + tcHeightsAt(), nome.Port.cellsLen(tdata));
+        nome.Port.cellsSet(tc, (b * stride) + tcHeightsLen(), tcCopy(heights, h0, nome.Port.cellsLen(heights), tdata));
+        nome.Port.cellsSet(tc, (b * stride) + tcRunsAt(), nome.Port.cellsLen(tdata));
+        nome.Port.cellsSet(tc, (b * stride) + tcRunsLen(), tcCopy(runs, r0, nome.Port.cellsLen(runs), tdata));
+        nome.Port.cellsSet(tc, (b * stride) + tcUniAt(), nome.Port.cellsLen(tdata));
+        nome.Port.cellsSet(tc, (b * stride) + tcUniLen(), tcCopy(uni, u0, nome.Port.cellsLen(uni), tdata));
+        nome.Port.cellsSet(tc, (b * stride) + tcAtomicsAt(), nome.Port.cellsLen(tdata));
+        nome.Port.cellsSet(tc, (b * stride) + tcAtomicsLen(), tcCopy(atomics, a0, nome.Port.cellsLen(atomics), tdata));
+        nome.Port.cellsSet(tc, (b * stride) + tcLinksAt(), nome.Port.cellsLen(tdata));
+        nome.Port.cellsSet(tc, (b * stride) + tcLinksLen(), tcCopy(links, l0, nome.Port.cellsLen(links), tdata));
+        nome.Port.cellsSet(tc, (b * stride) + tcTextsAt(), nome.Port.cellsLen(tdata));
+        nome.Port.cellsSet(tc, (b * stride) + tcTextsCount(), nome.Port.cellsLen(wrote));
+        int q = 0;
+        while (q < nome.Port.cellsLen(wrote)) {
+            int tb = nome.Port.cellsAt(wrote, q);
+            int trow = tb * Dlbuild.txStride();
+            nome.Port.cellsPush(tdata, tb);
+            tcCopy(texts, trow, trow + Dlbuild.txStride(), tdata);
+            q += 1;
+        }
+        nome.Port.cellsSet(tc, (b * stride) + tcLinesCount(), lcount);
+        if (lcount > 0) {
+            nome.Port.cellsSet(tc, (b * stride) + tcLinesRel(), nome.Port.cellsAt(lns, lrow + 1) - h0);
+        } else {
+            nome.Port.cellsSet(tc, (b * stride) + tcLinesRel(), 0);
+        }
+        nome.Port.cellsSet(tc, (b * stride) + tcIntrMin(), nome.Port.cellsAt(intr, irow + Intrinsic.inMin()));
+        nome.Port.cellsSet(tc, (b * stride) + tcIntrMax(), nome.Port.cellsAt(intr, irow + Intrinsic.inMax()));
+        nome.Port.cellsSet(tc, (b * stride) + tcLastBase(), nome.Port.cellsAt(lastBase, b));
+        nome.Port.cellsSet(tc, (b * stride) + tcRunsBase(), r0);
+        nome.Port.cellsSet(tc, (b * stride) + tcResult(), got);
+        nome.Port.cellsSet(tc, (b * stride) + tcValid(), 1);
+        int size = nome.Port.cellsLen(tdata) - start;
+        tcBump(tstat, tcStatLive(), size);
+        tcBump(tstat, tcStatBroken(), 1);
+        return size;
+    }
+    public static int tcReplay(nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tstat, int b, nome.Port.Cells heights, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells links, nome.Port.Cells texts, nome.Port.Cells lns, nome.Port.Cells intr, nome.Port.Cells lastBase) {
+        // Box `b`'s cached rows written where a pass would write them, every
+        // offset moved to where its segment now starts. Answers what the
+        // paragraph answered when it was broken.
+        int h0 = nome.Port.cellsLen(heights);
+        int r0 = nome.Port.cellsLen(runs);
+        int shift = r0 - tcAt(tc, b, tcRunsBase());
+        int hat = tcAt(tc, b, tcHeightsAt());
+        int rat = tcAt(tc, b, tcRunsAt());
+        int uat = tcAt(tc, b, tcUniAt());
+        int aat = tcAt(tc, b, tcAtomicsAt());
+        int kat = tcAt(tc, b, tcLinksAt());
+        int tat = tcAt(tc, b, tcTextsAt());
+        int tcount = tcAt(tc, b, tcTextsCount());
+        int lcount = tcAt(tc, b, tcLinesCount());
+        int lrow = b * Blocklayout.blLinesStride();
+        int irow = b * Intrinsic.inStride();
+        int q = 0;
+        tcCopy(tdata, hat, hat + tcAt(tc, b, tcHeightsLen()), heights);
+        tcCopy(tdata, rat, rat + tcAt(tc, b, tcRunsLen()), runs);
+        tcCopy(tdata, uat, uat + tcAt(tc, b, tcUniLen()), uni);
+        tcCopy(tdata, aat, aat + tcAt(tc, b, tcAtomicsLen()), atomics);
+        tcCopy(tdata, kat, kat + tcAt(tc, b, tcLinksLen()), links);
+        while (q < tcount) {
+            int rec = tat + (q * (Dlbuild.txStride() + 1));
+            int tb = nome.Port.cellsAt(tdata, rec);
+            int trow = tb * Dlbuild.txStride();
+            int c = 0;
+            while (c < Dlbuild.txStride()) {
+                int v = nome.Port.cellsAt(tdata, (rec + 1) + c);
+                // WHERE ITS RUNS AND ITS STROKES START, moved.
+                if (c == 0) {
+                    v += shift;
+                }
+                if (c == 7) {
+                    if (v >= 0) {
+                        v += shift;
+                    }
+                }
+                nome.Port.cellsSet(texts, trow + c, v);
+                c += 1;
+            }
+            q += 1;
+        }
+        if (lcount > 0) {
+            nome.Port.cellsSet(lns, lrow, lcount);
+            nome.Port.cellsSet(lns, lrow + 1, h0 + tcAt(tc, b, tcLinesRel()));
+        }
+        nome.Port.cellsSet(intr, irow + Intrinsic.inMin(), tcAt(tc, b, tcIntrMin()));
+        nome.Port.cellsSet(intr, irow + Intrinsic.inMax(), tcAt(tc, b, tcIntrMax()));
+        nome.Port.cellsSet(lastBase, b, tcAt(tc, b, tcLastBase()));
+        tcBump(tstat, tcStatReplayed(), 1);
+        return tcAt(tc, b, tcResult());
+    }
+    public static int tcForget(nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tstat) {
+        // No paragraph's record is kept.
+        nome.Port.cellsDrop(tc, 0);
+        nome.Port.cellsDrop(tdata, 0);
+        nome.Port.cellsDrop(tdirty, 0);
+        while (nome.Port.cellsLen(tstat) < 4) {
+            nome.Port.cellsPush(tstat, 0);
+        }
+        nome.Port.cellsSet(tstat, tcStatLive(), 0);
+        return 0;
+    }
+    public static int tcCompact(nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tstat, int n) {
+        // Every live record copied out to the front, in box order, once
+        // the garbage is more than the records -- so `tdata` stays within
+        // twice what the paragraphs hold. Answers 1 when it compacted.
+        if (nome.Port.cellsLen(tstat) < 4) {
+            return 0;
+        }
+        if (nome.Port.cellsLen(tdata) <= ((2 * nome.Port.cellsAt(tstat, tcStatLive())) + 4096)) {
+            return 0;
+        }
+        nome.Port.Cells fresh = nome.Port.newCells();
+        int stride = tcStride();
+        int b = 0;
+        while (b < n) {
+            if (tcAt(tc, b, tcValid()) == 1) {
+                int row = b * stride;
+                int f = 0;
+                // THE SEVEN SEGMENTS, each `at` moved to `fresh`.
+                while (f < 7) {
+                    int af = tcBandsAt() + (f * 2);
+                    int from = nome.Port.cellsAt(tc, row + af);
+                    int slen = nome.Port.cellsAt(tc, (row + af) + 1);
+                    if (f == 6) {
+                        slen *= Dlbuild.txStride() + 1;
+                    }
+                    nome.Port.cellsSet(tc, row + af, nome.Port.cellsLen(fresh));
+                    tcCopy(tdata, from, from + slen, fresh);
+                    f += 1;
+                }
+            }
+            b += 1;
+        }
+        nome.Port.cellsDrop(tdata, 0);
+        tcCopy(fresh, 0, nome.Port.cellsLen(fresh), tdata);
+        nome.Port.cellsSet(tstat, tcStatLive(), nome.Port.cellsLen(tdata));
+        return 1;
+    }
+    public static int tcTaintDown(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells tdirty, nome.Port.Cells down, int x) {
+        // Box `x` and every box under it tainted; `down` marks a subtree
+        // already walked, so overlapping ones are walked once.
+        nome.Port.cellsSet(tdirty, x, 1);
+        nome.Port.cellsSet(down, x, 1);
+        int nk = Boxtree.bxAt(boxes, x, Boxtree.bfCount());
+        int k = 0;
+        while (k < nk) {
+            int kid = Boxtree.bxKid(boxes, kids, x, k);
+            if (kid >= 0) {
+                if (kid < nome.Port.cellsLen(down)) {
+                    if (nome.Port.cellsAt(down, kid) == 0) {
+                        tcTaintDown(boxes, kids, tdirty, down, kid);
+                    }
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int tcRowsDiffer(nome.Port.Cells a, nome.Port.Cells snap, int base, int from, int to) {
+        // 1 when `a`'s cells from..to differ from `snap`'s at `base` on.
+        int i = from;
+        while (i < to) {
+            if (nome.Port.cellsAt(a, i) != nome.Port.cellsAt(snap, base + i)) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int tcSnapTaint(nome.Port.Cells tsnap, nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells auto, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells up, nome.Port.Cells tdirty) {
+        // Every box whose model row, facts row or `auto` cell is not the
+        // snapshot's is tainted, with every box above it and every box
+        // under it: a paragraph reads its own rows, its ancestors' (its
+        // width, `bl-content-inline`) and its descendants' (its atomics,
+        // floats and inline-blocks, the chain of inlines to its text) and no
+        // others. Answers how many boxes differed, or -1 when the arenas
+        // are not the snapshot's shape, which only forgetting answers.
+        int nm = nome.Port.cellsLen(model);
+        int nf = nome.Port.cellsLen(facts);
+        int na = nome.Port.cellsLen(auto);
+        int n = nome.Port.cellsLen(up);
+        int ms = Blocklayout.bmStride();
+        int fs = Adjoin.afStride();
+        int fbase = nm + 3;
+        int abase = (nm + nf) + 3;
+        nome.Port.Cells down = nome.Port.newCells();
+        int changed = 0;
+        int x = 0;
+        if (nome.Port.cellsLen(tsnap) != ((nm + nf) + (na + 3))) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(tsnap, 0) != nm) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(tsnap, 1) != nf) {
+            return -1;
+        }
+        // CELLS PAST THE LAST BOX'S ROW are nobody's: any change forgets.
+        if (nm < (n * ms)) {
+            return -1;
+        }
+        if (nf < (n * fs)) {
+            return -1;
+        }
+        if (tcRowsDiffer(model, tsnap, 3, n * ms, nm) == 1) {
+            return -1;
+        }
+        if (tcRowsDiffer(facts, tsnap, fbase, n * fs, nf) == 1) {
+            return -1;
+        }
+        while (nome.Port.cellsLen(down) < n) {
+            nome.Port.cellsPush(down, 0);
+        }
+        while (x < n) {
+            int differ = tcRowsDiffer(model, tsnap, 3, x * ms, (x + 1) * ms);
+            if (differ == 0) {
+                differ = tcRowsDiffer(facts, tsnap, fbase, x * fs, (x + 1) * fs);
+            }
+            if (differ == 0) {
+                if (x < na) {
+                    differ = tcRowsDiffer(auto, tsnap, abase, x, x + 1);
+                }
+            }
+            if (differ == 1) {
+                changed += 1;
+                tcTaint(up, tdirty, x);
+                if (nome.Port.cellsAt(down, x) == 0) {
+                    tcTaintDown(boxes, kids, tdirty, down, x);
+                }
+            }
+            x += 1;
+        }
+        if (na > n) {
+            if (tcRowsDiffer(auto, tsnap, abase, n, na) == 1) {
+                return -1;
+            }
+        }
+        return changed;
+    }
+    public static int tcSnap(nome.Port.Cells tsnap, nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells auto) {
+        // The model, the facts and `auto` as they are, for the next pass.
+        nome.Port.cellsDrop(tsnap, 0);
+        nome.Port.cellsPush(tsnap, nome.Port.cellsLen(model));
+        nome.Port.cellsPush(tsnap, nome.Port.cellsLen(facts));
+        nome.Port.cellsPush(tsnap, nome.Port.cellsLen(auto));
+        tcCopy(model, 0, nome.Port.cellsLen(model), tsnap);
+        tcCopy(facts, 0, nome.Port.cellsLen(facts), tsnap);
+        tcCopy(auto, 0, nome.Port.cellsLen(auto), tsnap);
+        return 0;
+    }
+    public static int tpParagraphKept(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells up, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells owidths, nome.Port.Cells wrote, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tstat, nome.Port.Cells bix, nome.Port.Cells blist, int b, int root) {
+        // Paragraph `b` broken afresh, its record kept, and every box
+        // above it tainted: what it wrote may be what one of them reads.
+        int h0 = nome.Port.cellsLen(heights);
+        int r0 = nome.Port.cellsLen(runs);
+        int u0 = nome.Port.cellsLen(uni);
+        int a0 = nome.Port.cellsLen(atomics);
+        int l0 = nome.Port.cellsLen(links);
+        nome.Port.cellsDrop(wrote, 0);
+        int got = tpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root);
+        tcRecord(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, lastBase);
+        nome.Port.cellsSet(tdirty, b, 0);
+        tcTaint(up, tdirty, b);
+        return got;
+    }
     public static int tpTextPass(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, int broot, int inline, int dir, int root) {
+        // SPEC 2.2.1's text stage over the whole box tree, every paragraph
+        // broken: `tp-text-pass-inc` with no cache. Answers how many
+        // paragraphs it measured.
+        return tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), broot, inline, dir, root, -1);
+    }
+    public static int tpTextPassInc(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tsnap, nome.Port.Cells tstat, int broot, int inline, int dir, int root, int reuse) {
         // SPEC 2.2.1's text stage over the whole box tree -- every host's
         // `TextPass`. Answers how many paragraphs it measured.
+        // 
+        // `reuse` 1 keeps the cache above (CP P6c): a paragraph whose key
+        // holds is replayed and every other one broken and recorded; -1
+        // breaks every paragraph and keeps nothing, the pass as it was.
         // 
         // EVERY ROW IS WIDENED FIRST: a paragraph's text row is filed under
         // its TEXT box, which comes after it, and `bl-line-count` must read
@@ -1012,7 +1519,11 @@ public final class Textpass {
         nome.Port.Cells bface = nome.Port.newCells();
         nome.Port.Cells seen = nome.Port.newCells();
         nome.Port.Cells owidths = nome.Port.newCells();
+        nome.Port.Cells wrote = nome.Port.newCells();
+        nome.Port.Cells bix = nome.Port.newCells();
+        nome.Port.Cells blist = nome.Port.newCells();
         int nnodes = Dom.nodeCount(nodes);
+        int keep = reuse;
         int measured = 0;
         int b = 0;
         nome.Port.cellsDrop(links, 0);
@@ -1042,6 +1553,24 @@ public final class Textpass {
         while (nome.Port.cellsLen(auto) < n) {
             nome.Port.cellsPush(auto, 0);
         }
+        Textfaces.tfBoxParents(boxes, kids, up);
+        // A PASS THAT STARTS ON ANOTHER MODEL TAINTS WHAT IT REACHES: the
+        // shrink passes and the percentage heights change rows a
+        // paragraph reads, which no key of its own would see. One the
+        // snapshot cannot even be laid against forgets the cache.
+        if (keep == 1) {
+            while (nome.Port.cellsLen(tdirty) < n) {
+                nome.Port.cellsPush(tdirty, 0);
+            }
+            if (tcSnapTaint(tsnap, model, facts, auto, boxes, kids, up, tdirty) == -1) {
+                tcForget(tc, tdata, tdirty, tstat);
+                tcBump(tstat, tcStatForgot(), 1);
+                while (nome.Port.cellsLen(tdirty) < n) {
+                    nome.Port.cellsPush(tdirty, 0);
+                }
+            }
+            tcBandIndex(bands, n, bix, blist);
+        }
         // EVERY BOX'S USED CONTENT WIDTH, which a paragraph breaks to
         // (D865): the model holds the COMPUTED width.
         if (broot >= 0) {
@@ -1049,7 +1578,6 @@ public final class Textpass {
         }
         Textfaces.tfFaceSet(faces, fdesc, fspan, nnodes, ff, fnm, ftx, cover, ranges, memo);
         Textfaces.tfLineMetrics(boxes, kids, nodes, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics);
-        Textfaces.tfBoxParents(boxes, kids, up);
         // EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
         // every box's parent; only an element's inline box is asked.
         Para.paMetricParents(boxes, kids, nodes, bparents);
@@ -1083,9 +1611,29 @@ public final class Textpass {
                 tpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, b + 1);
             }
             if (b >= 0) {
-                measured += tpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, b, root);
+                if (keep == -1) {
+                    measured += tpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root);
+                } else if (Para.paContext(boxes, kids, facts, b) == 1) {
+                    if (tcAt(tc, b, tcValid()) == 1) {
+                        if (nome.Port.cellsAt(tdirty, b) == 0) {
+                            if (tcBandsSame(tc, tdata, b, bands, bix, blist) == 1) {
+                                measured += tcReplay(tc, tdata, tstat, b, heights, runs, uni, atomics, links, texts, lns, intr, lastBase);
+                            } else {
+                                measured += tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root);
+                            }
+                        } else {
+                            measured += tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root);
+                        }
+                    } else {
+                        measured += tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root);
+                    }
+                }
             }
             b -= 1;
+        }
+        if (keep >= 0) {
+            tcSnap(tsnap, model, facts, auto);
+            tcCompact(tc, tdata, tstat, n);
         }
         return measured;
     }
