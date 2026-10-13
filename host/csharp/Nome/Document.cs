@@ -3530,13 +3530,15 @@ public sealed class Document {
         if (el >= nome.Dom.NodeCount(Nodes)) {
             return;
         }
+        // ONE RESOLVER FOR THE WHOLE FILL (D1075); the Go host has why.
+        nome.Resolver res = Resolver_();
         for (; el < nome.Dom.NodeCount(Nodes); el++) {
             for (int s = 0; s < slots; s++) {
                 // `ValueRow`'s answer, and THE WRITER (D1038): where a relative
                 // length in it resolves.
                 int row = nome.Usedtext.UtSlotRow(s);
-                nome.Resolver.Resolved r = Resolver_().Value(el, row, 0);
-                string v = r.Initial ? ValueRow(el, row)
+                nome.Resolver.Resolved r = res.Value(el, row, 0);
+                string v = r.Initial ? InitialOf(row)
                     : System.Text.Encoding.UTF8.GetString(r.Text);
                 int w = !r.Initial && r.At >= 0 ? r.At : el;
                 byte[] b = System.Text.Encoding.UTF8.GetBytes(v);
@@ -3574,6 +3576,13 @@ public sealed class Document {
             b[i] = (byte) nome.Propname.InitialChar(at + i);
         }
         return System.Text.Encoding.UTF8.GetString(b);
+    }
+
+    /// `ValueRow`'s answer for a row the cascade gave nothing (D1075), without
+    /// resolving it a second time: nothing for a custom property, else the
+    /// initial value's text.
+    private static string InitialOf(int row) {
+        return nome.Custom.CpIsCustom(row) == 1 ? "" : InitialText(row);
     }
 
         // Whether the parser put the document in quirks mode. KEPT FROM THE PARSER

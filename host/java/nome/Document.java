@@ -4349,13 +4349,15 @@ public final class Document {
         if (el >= nome.Dom.nodeCount(nodes)) {
             return;
         }
+        // ONE RESOLVER FOR THE WHOLE FILL (D1075); the Go host has why.
+        nome.Resolver res = resolver();
         for (; el < nome.Dom.nodeCount(nodes); el++) {
             for (int s = 0; s < slots; s++) {
                 // `valueRow`'s answer, and THE WRITER (D1038): where a relative
                 // length in it resolves.
                 int row = nome.Usedtext.utSlotRow(s);
-                nome.Resolver.Resolved r = resolver().value(el, row, 0);
-                String v = r.initial ? valueRow(el, row)
+                nome.Resolver.Resolved r = res.value(el, row, 0);
+                String v = r.initial ? initialOf(row)
                     : new String(r.text, java.nio.charset.StandardCharsets.UTF_8);
                 int w = !r.initial && r.at >= 0 ? r.at : el;
                 byte[] b = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -4395,6 +4397,13 @@ public final class Document {
             b[i] = (byte) nome.Propname.initialChar(at + i);
         }
         return new String(b, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /// `valueRow`'s answer for a row the cascade gave nothing (D1075), without
+    /// resolving it a second time: nothing for a custom property, else the
+    /// initial value's text.
+    private static String initialOf(int row) {
+        return nome.Custom.cpIsCustom(row) == 1 ? "" : initialText(row);
     }
 
     /// What `propRow` answers for a name nothing knows.

@@ -159,6 +159,7 @@ an instrumented 48-chapter run put at ~180 s. It is one pass over the rows.
 | D1072 Latin-1 line-break rows (pages/s 31 / 30 / 29 / 28 / 27) | 0.91 | 1.82 | 3.79 | 7.71 | 16.1 | 1.06 | ~0 |
 | D1073 one walk of a rule's selectors, one scan each (pages/s 37 / 36 / 34 / 33 / 30) | 0.76 | 1.53 | 3.18 | 6.51 | 14.4 | 1.06 | ~0 |
 | D1074 emission's page walk in kin, one walk (pages/s 37 / 36 / 35 / 33 / 30) | 0.75 | 1.52 | 3.14 | 6.53 | 14.7 | 1.05 | ~0 |
+| D1075 one resolver for the computed-text table (pages/s 44 / 42 / 39 / 37 / 34) | 0.64 | 1.31 | 2.77 | 5.81 | 12.6 | 1.08 | ~0 |
 
 \* 9 projection rounds, past the default limit of 8 (`NOME_LIMIT_ROUNDS=40`);
 the book was refused before D1064 too.

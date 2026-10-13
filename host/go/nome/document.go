@@ -4261,11 +4261,14 @@ func (d *Document) used() ([]byte, *port.Cells) {
 		d.utSizes, d.utLens = port.NewCells(), port.NewCells()
 	}
 	slots := usedtext.UtSlotCount()
+	// ONE RESOLVER FOR THE WHOLE FILL (D1075): it closes over arenas this
+	// loop does not change, and building one a cell was a tenth of a book.
+	resolve := d.resolver()
 	for el := port.CellsLen(d.utRows) / (slots * usedtext.UtStride()); el < dom.NodeCount(d.Nodes); el++ {
 		for s := int32(0); s < slots; s++ {
 			// `valueRow`'s answer, and THE WRITER (D1038): where a relative
 			// length in it resolves. No slot is a custom property.
-			r := d.resolver()(el, usedtext.UtSlotRow(s), 0)
+			r := resolve(el, usedtext.UtSlotRow(s), 0)
 			v, w := r.Text, el
 			if r.Initial {
 				v = initialText(usedtext.UtSlotRow(s))
