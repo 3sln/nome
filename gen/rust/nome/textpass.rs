@@ -1520,9 +1520,9 @@ pub fn tp_text_pass(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     // SPEC 2.2.1's text stage over the whole box tree, every paragraph
     // broken: `tp-text-pass-inc` with no cache. Answers how many
     // paragraphs it measured.
-    return tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, inline, dir, root, -1);
+    return tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, inline, dir, root, -1);
 }
-pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tsnap: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, broot: i32, inline: i32, dir: i32, root: i32, reuse: i32) -> i32 {
+pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tsnap: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, broot: i32, inline: i32, dir: i32, root: i32, reuse: i32) -> i32 {
     // SPEC 2.2.1's text stage over the whole box tree -- every host's
     // `TextPass`. Answers how many paragraphs it measured.
     // 
@@ -1538,13 +1538,6 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     // the paragraph holding it reads that row.
     let n: i32 = bx_count(boxes);
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let ff: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let fnm: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let ftx: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let cover: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let ranges: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let pd: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lmetrics: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lbs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let last_base: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1611,8 +1604,14 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     if broot >= 0 {
         bl_content_inline(model, boxes, kids, broot, inline, dir, widths);
     }
-    tf_face_set(faces, fdesc, fspan, nnodes, ff, fnm, ftx, cover, ranges, memo);
-    // AND A SLOT A FACE FOR ITS LOOKUPS' DIGESTS (D1086), a pass's.
+    // THE FACE SET AND ITS MEMO ONCE A PROJECTION (D1087): they are
+    // functions of the faces, the descriptors and the nodes, which no
+    // pass changes, and the memo's per-node answers stay right -- so a
+    // pass after the first finds them built. And a slot a face for its
+    // lookups' digests (D1086), kept as long.
+    if crate::port::cells_len(memo) == 0 {
+        tf_face_set(faces, fdesc, fspan, nnodes, ff, fnm, ftx, cover, ranges, memo);
+    }
     sh_pos_digest_start(pd, (faces).len() as i32);
     tf_line_metrics(boxes, kids, nodes, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics);
     // EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with

@@ -1642,7 +1642,9 @@
                             imgs faces fdesc fspan facts model lns heights
                             texts runs uni atomics intr bands auto links
                             (new-cells) (new-cells) (new-cells) (new-cells)
-                            (new-cells) broot inline dir root -1)))
+                            (new-cells) (new-cells) (new-cells) (new-cells)
+                            (new-cells) (new-cells) (new-cells) (new-cells)
+                            broot inline dir root -1)))
 
 (defn ^:pub ^I32 tp-text-pass-inc [^Cells boxes ^Cells kids ^Cells nodes
                                    ^Cells attrs ^Cells text ^Blob t
@@ -1657,8 +1659,11 @@
                                    ^:mut ^Cells auto ^:mut ^Cells links
                                    ^:mut ^Cells tc ^:mut ^Cells tdata
                                    ^:mut ^Cells tdirty ^:mut ^Cells tsnap
-                                   ^:mut ^Cells tstat ^I32 broot
-                                   ^I32 inline ^I32 dir ^I32 root
+                                   ^:mut ^Cells tstat ^:mut ^Cells ff
+                                   ^:mut ^Cells fnm ^:mut ^Cells ftx
+                                   ^:mut ^Cells cover ^:mut ^Cells ranges
+                                   ^:mut ^Cells memo ^:mut ^Cells pd
+                                   ^I32 broot ^I32 inline ^I32 dir ^I32 root
                                    ^I32 reuse]
   (comment "SPEC 2.2.1's text stage over the whole box tree -- every host's")
   (comment "`TextPass`. Answers how many paragraphs it measured.")
@@ -1675,13 +1680,6 @@
   (comment "the paragraph holding it reads that row.")
   (let [^I32 n (bx-count boxes)
         ^Cells widths (new-cells)
-        ^Cells ff (new-cells)
-        ^Cells fnm (new-cells)
-        ^Cells ftx (new-cells)
-        ^Cells cover (new-cells)
-        ^Cells ranges (new-cells)
-        ^Cells memo (new-cells)
-        ^Cells pd (new-cells)
         ^Cells lmetrics (new-cells)
         ^Cells lbs (new-cells)
         ^Cells last-base (new-cells)
@@ -1742,8 +1740,13 @@
     (comment "(D865): the model holds the COMPUTED width.")
     (if (>= broot 0)
       (bl-content-inline model boxes kids broot inline dir widths))
-    (tf-face-set faces fdesc fspan nnodes ff fnm ftx cover ranges memo)
-    (comment "AND A SLOT A FACE FOR ITS LOOKUPS' DIGESTS (D1086), a pass's.")
+    (comment "THE FACE SET AND ITS MEMO ONCE A PROJECTION (D1087): they are")
+    (comment "functions of the faces, the descriptors and the nodes, which no")
+    (comment "pass changes, and the memo's per-node answers stay right -- so a")
+    (comment "pass after the first finds them built. And a slot a face for its")
+    (comment "lookups' digests (D1086), kept as long.")
+    (if (== (cells-len memo) 0)
+      (tf-face-set faces fdesc fspan nnodes ff fnm ftx cover ranges memo))
     (sh-pos-digest-start pd (blobs-len faces))
     (tf-line-metrics boxes kids nodes t rows sizes lens imgs faces ff fnm ftx
                      memo model root lmetrics)

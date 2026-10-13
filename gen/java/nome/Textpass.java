@@ -1496,9 +1496,9 @@ public final class Textpass {
         // SPEC 2.2.1's text stage over the whole box tree, every paragraph
         // broken: `tp-text-pass-inc` with no cache. Answers how many
         // paragraphs it measured.
-        return tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), broot, inline, dir, root, -1);
+        return tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), broot, inline, dir, root, -1);
     }
-    public static int tpTextPassInc(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tsnap, nome.Port.Cells tstat, int broot, int inline, int dir, int root, int reuse) {
+    public static int tpTextPassInc(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tsnap, nome.Port.Cells tstat, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells pd, int broot, int inline, int dir, int root, int reuse) {
         // SPEC 2.2.1's text stage over the whole box tree -- every host's
         // `TextPass`. Answers how many paragraphs it measured.
         // 
@@ -1514,13 +1514,6 @@ public final class Textpass {
         // the paragraph holding it reads that row.
         int n = Boxtree.bxCount(boxes);
         nome.Port.Cells widths = nome.Port.newCells();
-        nome.Port.Cells ff = nome.Port.newCells();
-        nome.Port.Cells fnm = nome.Port.newCells();
-        nome.Port.Cells ftx = nome.Port.newCells();
-        nome.Port.Cells cover = nome.Port.newCells();
-        nome.Port.Cells ranges = nome.Port.newCells();
-        nome.Port.Cells memo = nome.Port.newCells();
-        nome.Port.Cells pd = nome.Port.newCells();
         nome.Port.Cells lmetrics = nome.Port.newCells();
         nome.Port.Cells lbs = nome.Port.newCells();
         nome.Port.Cells lastBase = nome.Port.newCells();
@@ -1587,8 +1580,14 @@ public final class Textpass {
         if (broot >= 0) {
             Blocklayout.blContentInline(model, boxes, kids, broot, inline, dir, widths);
         }
-        Textfaces.tfFaceSet(faces, fdesc, fspan, nnodes, ff, fnm, ftx, cover, ranges, memo);
-        // AND A SLOT A FACE FOR ITS LOOKUPS' DIGESTS (D1086), a pass's.
+        // THE FACE SET AND ITS MEMO ONCE A PROJECTION (D1087): they are
+        // functions of the faces, the descriptors and the nodes, which no
+        // pass changes, and the memo's per-node answers stay right -- so a
+        // pass after the first finds them built. And a slot a face for its
+        // lookups' digests (D1086), kept as long.
+        if (nome.Port.cellsLen(memo) == 0) {
+            Textfaces.tfFaceSet(faces, fdesc, fspan, nnodes, ff, fnm, ftx, cover, ranges, memo);
+        }
         Shape.shPosDigestStart(pd, (faces).length);
         Textfaces.tfLineMetrics(boxes, kids, nodes, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics);
         // EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with

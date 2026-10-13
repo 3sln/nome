@@ -170,6 +170,7 @@ an instrumented 48-chapter run put at ~180 s. It is one pass over the rows.
 | D1084 `:is`/`:where` alternatives, type verdicts per name (best of 2, load 10-20; `cc-collect-ix` 18% -> 10% of the samples; pages/s 53 / 56 / 50 / 59 / 59) | 0.52 | 0.98 | 2.18 | 3.65 | 7.37 | 1.15 | ~0 |
 | D1085 only a list item's marker (best of 2, load 10-14; D1084 back to back 1.12/2.25/2.20/4.91/9.73; pages/s 58 / 50 / 53 / 51 / 46) | 0.48 | 1.10 | 2.05 | 4.23 | 9.42 | 1.0 | ~0 |
 | D1086 GPOS lookup digests (best of 2, load ~8; 24 ch a load spike; interleaved 48 ch: D1085 5.75 -> 5.54 s, D1080 8.58 -> 5.50 s; pages/s 77 / 76 / 69 / 47 / 66) | 0.36 | 0.72 | 1.57 | 4.64 | 6.56 | 1.1 | ~0 |
+| D1087 the face set once a projection (best of 3, load ~13; D1086 back to back 0.31/0.61/1.31/2.63/5.47, D1080 2.08 at 12 and 8.62 at 48; pages/s 90 / 91 / 86 / 85 / 81) | 0.31 | 0.60 | 1.27 | 2.54 | 5.32 | 1.08 | ~0 |
 
 \* 9 projection rounds, past the default limit of 8 (`NOME_LIMIT_ROUNDS=40`);
 the book was refused before D1064 too.
@@ -304,3 +305,27 @@ one function. The order of attack, largest contained win first: deflate
 Adler pass; length and distance codes by arithmetic), the computed-text table,
 the paragraph's three breaks sharing one opportunity scan, S1's rule buckets,
 then the round count.
+
+### After D1081-D1087
+
+The same sitting, best of 3: **50 -> 81 pages a second at 48 chapters, 52 ->
+86 at 12** (8.62 -> 5.32 s and 2.08 -> 1.27 s), every book byte-identical.
+What each took, in the order done: deflate's bit writer and codes (D1081), a
+paragraph's line index (D1082 -- the three fits each re-walked the shaped
+paragraph per opportunity), a link's landing and the table's slot rows
+(D1083), the UA hints' `:where()` alternatives and per-name type verdicts
+(D1084), only a list item's marker (D1085), GPOS lookup digests (D1086, 12M
+`sh-pos-at`s to 320k), and the face set once a projection (D1087).
+
+**A measuring note.** From D1085 on the breakdown comes from `defer` timers in
+an instrumented copy of the Go build (`port.ProfAdd` around named functions),
+not from pprof's per-line attribution: with kin's arena reads inlined, pprof
+put 10% of the run on one `ut-white-space` call that timers measured at 3 ms.
+Timed at D1087 (48 chapters, ~6.4 s with the timers): the text pass 2.5 s
+(paragraphs broken 1.9 s: shaping 0.67, lines and runs 0.75, the line index
+0.24, bidi levels 0.23), `Emit` 1.7 s (deflate 0.80, the page walk 0.45, the
+content streams 0.29, the paint inputs 0.25), the box tree with the
+computed-text table 0.82, the cascade 0.60, `rd-break` 0.45 over 7 rounds, the
+intrinsic fold 0.36 over 8 passes. The round count is still not the cost:
+P6c step 2 would save `rd-break`'s later rounds and the ~20% of paragraphs
+broken again, ~10% together.
