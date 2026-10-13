@@ -12,4 +12,28 @@ public static class Deflatetest {
         nome.Port.AssertEq(Deflate.DzPow2(10), 1024, "two to the ten");
         nome.Port.AssertEq(Deflate.DzPow2(30), 1073741824, "two to the thirty");
     }
+    [Xunit.Fact]
+    public static void TestTheCodesAreTheWalk() {
+        nome.Port.AssertEq(Deflate.DzCodesCheck(), 0, "every run 0-300, every distance -2-40000");
+        nome.Port.AssertEq(Deflate.DzLengthCode(3), 257, "the shortest run");
+        nome.Port.AssertEq(Deflate.DzLengthCode(11), 265, "the first run with an extra bit");
+        nome.Port.AssertEq(Deflate.DzLengthCode(257), 284, "the longest run of 284");
+        nome.Port.AssertEq(Deflate.DzLengthCode(258), 285, "the longest run");
+        nome.Port.AssertEq(Deflate.DzDistCode(5), 4, "the first distance with an extra bit");
+        nome.Port.AssertEq(Deflate.DzDistCode(7), 5, "the upper half of code 4's pair");
+        nome.Port.AssertEq(Deflate.DzDistCode(32768), 29, "the window");
+    }
+    [Xunit.Fact]
+    public static void TestTheWholeValueWriterIsTheBitWalk() {
+        nome.Port.AssertEq(Deflate.DzBitsCheck(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells()), 0, "3000 writes of widths 0-16, codes among them");
+    }
+    [Xunit.Fact]
+    public static void TestOneAdlerWalkIsTheTwoSums() {
+        nome.Port.AssertEq(Deflate.DzAdlerCheck(nome.Port.NewCells(), nome.Port.NewCells(), 0, 0), 0, "empty");
+        nome.Port.AssertEq(Deflate.DzAdlerCheck(nome.Port.NewCells(), nome.Port.NewCells(), 1, 0), 0, "one byte");
+        nome.Port.AssertEq(Deflate.DzAdlerCheck(nome.Port.NewCells(), nome.Port.NewCells(), 3800, 0), 0, "one chunk of 255");
+        nome.Port.AssertEq(Deflate.DzAdlerCheck(nome.Port.NewCells(), nome.Port.NewCells(), 3801, 0), 0, "past a chunk");
+        nome.Port.AssertEq(Deflate.DzAdlerCheck(nome.Port.NewCells(), nome.Port.NewCells(), 20000, 0), 0, "many chunks of 255");
+        nome.Port.AssertEq(Deflate.DzAdlerCheck(nome.Port.NewCells(), nome.Port.NewCells(), 20000, 1), 0, "many chunks, mixed");
+    }
 }

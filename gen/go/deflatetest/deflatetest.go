@@ -15,3 +15,27 @@ func TestThePowerTableIsTheLoop(t *testing.T) {
 	port.AssertEq(t, deflate.DzPow2(10), 1024, "two to the ten")
 	port.AssertEq(t, deflate.DzPow2(30), 1073741824, "two to the thirty")
 }
+
+func TestTheCodesAreTheWalk(t *testing.T) {
+	port.AssertEq(t, deflate.DzCodesCheck(), 0, "every run 0-300, every distance -2-40000")
+	port.AssertEq(t, deflate.DzLengthCode(3), 257, "the shortest run")
+	port.AssertEq(t, deflate.DzLengthCode(11), 265, "the first run with an extra bit")
+	port.AssertEq(t, deflate.DzLengthCode(257), 284, "the longest run of 284")
+	port.AssertEq(t, deflate.DzLengthCode(258), 285, "the longest run")
+	port.AssertEq(t, deflate.DzDistCode(5), 4, "the first distance with an extra bit")
+	port.AssertEq(t, deflate.DzDistCode(7), 5, "the upper half of code 4's pair")
+	port.AssertEq(t, deflate.DzDistCode(32768), 29, "the window")
+}
+
+func TestTheWholeValueWriterIsTheBitWalk(t *testing.T) {
+	port.AssertEq(t, deflate.DzBitsCheck(port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), 0, "3000 writes of widths 0-16, codes among them")
+}
+
+func TestOneAdlerWalkIsTheTwoSums(t *testing.T) {
+	port.AssertEq(t, deflate.DzAdlerCheck(port.NewCells(), port.NewCells(), 0, 0), 0, "empty")
+	port.AssertEq(t, deflate.DzAdlerCheck(port.NewCells(), port.NewCells(), 1, 0), 0, "one byte")
+	port.AssertEq(t, deflate.DzAdlerCheck(port.NewCells(), port.NewCells(), 3800, 0), 0, "one chunk of 255")
+	port.AssertEq(t, deflate.DzAdlerCheck(port.NewCells(), port.NewCells(), 3801, 0), 0, "past a chunk")
+	port.AssertEq(t, deflate.DzAdlerCheck(port.NewCells(), port.NewCells(), 20000, 0), 0, "many chunks of 255")
+	port.AssertEq(t, deflate.DzAdlerCheck(port.NewCells(), port.NewCells(), 20000, 1), 0, "many chunks, mixed")
+}

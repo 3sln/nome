@@ -164,6 +164,7 @@ an instrumented 48-chapter run put at ~180 s. It is one pass over the rows.
 | D1077 margins stop collapsing through at the first solid child (pages/s 45 / 44 / 43 / 42 / 38) | 0.63 | 1.24 | 2.53 | 5.13 | 11.6 | 1.03 | ~0 |
 | D1078 each sheet indexed once a pass, unmatchable selectors unscanned (pages/s 50 / 50 / 48 / 47 / 46) | 0.56 | 1.10 | 2.28 | 4.59 | 9.36 | 1.05 | ~0 |
 | D1079 deflate skips candidates that cannot beat the best (pages/s 54 / 52 / 52 / 47 / 48) | 0.52 | 1.05 | 2.11 | 4.65 | 9.12 | 1.0 | ~0 |
+| D1081 deflate writes whole values (load 8-18; the D1080 build under the same load: 1.01 / 1.66 / 5.14 / 10.6 / 31.0; pages/s 31 / 32 / 27 / 34 / 41) | 0.91 | 1.73 | 4.03 | 6.44 | 10.7 | 1.2 | ~0 |
 
 \* 9 projection rounds, past the default limit of 8 (`NOME_LIMIT_ROUNDS=40`);
 the book was refused before D1064 too.
@@ -262,3 +263,39 @@ chapters on -- 24 pages a second at 433 pages, against 6-10 before. The text
 pass is no longer the round's cost; what is left is per page and per
 document, not per round.
 
+
+## Where the time goes at D1080
+
+Profiled at D1080 (`bench-doc`'s Go arm under the CPU profiler, the machine
+shared with another project's builds, so the shares are the number and not the
+seconds). CUMULATIVE share of the samples, 12 chapters (109 pages, 7 rounds)
+and 48 chapters (433 pages, 8 rounds):
+
+| stage | 12 ch | 48 ch | what it is |
+|---|---|---|---|
+| `Expand`: the cascade (`cascadeAs`, every pass) | 18% | 17% | `cc-collect-ix` 14% / 13%: every element against every rule (S1) |
+| `Project`: `BoxTree`, of which the computed-text table | 9% | 11% | `used()`, first asked by `markerString`: a resolver call per node and slot |
+| `Project`: `pj-project` | 37% | 38% | |
+| -- the text pass (`tp-text-pass-inc`) | 34% | 32% | of which shaping 8%, the two intrinsic measures 8%, breaking and runs 7% |
+| -- `rd-break` (every round) | 3% | 4% | |
+| `Emit` | 27% | 28% | |
+| -- deflate (`dz-zlib`) | 16% | 17% | matching 6%, writing bits one at a time 5%, pricing 2%, Adler-32 4% |
+| -- the page walk and paint inputs | 8% | 8% | |
+| the Go allocator (`growslice`, `mallocgc`) | 15% | 12% | arenas grown a cell at a time, scratch `new-cells` per call |
+
+**The rounds are not the cost any more.** Of 14,753 paragraphs the 48-chapter
+book breaks, ~11.9k are the FIRST pass (80,223 replays over 8 passes is ~11.9k
+paragraphs a pass); the rounds after it break ~2.9k between them, about 6% of
+the run, and `rd-break` is 4%. Breaking inside layout (P6c step 2) would
+remove at most those ~10%, so it is not first. What a paragraph costs once is:
+it is SHAPED, then its lines are found THREE TIMES -- `in-para-min` (every
+opportunity), `in-para-max` (no wrapping) and the real break -- each a full
+UAX #14 scan (`ln-line-break-at`, 2.1 s of 23 s sampled).
+
+**Flat, the top is the arena read itself** (`CellsAt` 15-18%, `CellsPush`
+8-14% with its `growslice`): the cost is spread over loops, not concentrated in
+one function. The order of attack, largest contained win first: deflate
+(byte-identical by construction: whole codes and values a write, not bits; one
+Adler pass; length and distance codes by arithmetic), the computed-text table,
+the paragraph's three breaks sharing one opportunity scan, S1's rule buckets,
+then the round count.

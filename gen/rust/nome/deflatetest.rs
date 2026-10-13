@@ -10,3 +10,27 @@ fn test_the_power_table_is_the_loop() {
     crate::port::assert_eq(dz_pow2(10), 1024, "two to the ten");
     crate::port::assert_eq(dz_pow2(30), 1073741824, "two to the thirty");
 }
+#[test]
+fn test_the_codes_are_the_walk() {
+    crate::port::assert_eq(dz_codes_check(), 0, "every run 0-300, every distance -2-40000");
+    crate::port::assert_eq(dz_length_code(3), 257, "the shortest run");
+    crate::port::assert_eq(dz_length_code(11), 265, "the first run with an extra bit");
+    crate::port::assert_eq(dz_length_code(257), 284, "the longest run of 284");
+    crate::port::assert_eq(dz_length_code(258), 285, "the longest run");
+    crate::port::assert_eq(dz_dist_code(5), 4, "the first distance with an extra bit");
+    crate::port::assert_eq(dz_dist_code(7), 5, "the upper half of code 4's pair");
+    crate::port::assert_eq(dz_dist_code(32768), 29, "the window");
+}
+#[test]
+fn test_the_whole_value_writer_is_the_bit_walk() {
+    crate::port::assert_eq(dz_bits_check(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new()), 0, "3000 writes of widths 0-16, codes among them");
+}
+#[test]
+fn test_one_adler_walk_is_the_two_sums() {
+    crate::port::assert_eq(dz_adler_check(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 0), 0, "empty");
+    crate::port::assert_eq(dz_adler_check(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1, 0), 0, "one byte");
+    crate::port::assert_eq(dz_adler_check(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 3800, 0), 0, "one chunk of 255");
+    crate::port::assert_eq(dz_adler_check(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 3801, 0), 0, "past a chunk");
+    crate::port::assert_eq(dz_adler_check(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 20000, 0), 0, "many chunks of 255");
+    crate::port::assert_eq(dz_adler_check(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 20000, 1), 0, "many chunks, mixed");
+}

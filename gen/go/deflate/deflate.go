@@ -114,9 +114,9 @@ func dzBit(out *port.Cells, st *port.Cells, b int32) int32 {
 	return 0
 }
 
-func DzBits(out *port.Cells, st *port.Cells, v int32, n int32) int32 {
-	// A value, least-significant bit first -- headers, extra bits,
-	// and the stored block's lengths.
+func DzBitsWalk(out *port.Cells, st *port.Cells, v int32, n int32) int32 {
+	// The bit-at-a-time writer `dz-bits` was before D1081, kept as
+	// the law's reference.
 	var i int32 = 0
 	for i < n {
 		dzBit(out, st, (v/DzPow2(i))&1)
@@ -125,15 +125,50 @@ func DzBits(out *port.Cells, st *port.Cells, v int32, n int32) int32 {
 	return 0
 }
 
-func DzCode(out *port.Cells, st *port.Cells, code int32, n int32) int32 {
-	// A Huffman code, MOST-significant bit first. The same bits in
-	// the other order, which is the one asymmetry in the whole
-	// format and the one a writer is most likely to get backwards.
+func DzCodeWalk(out *port.Cells, st *port.Cells, code int32, n int32) int32 {
+	// And `dz-code`'s, most significant bit first.
 	var i int32 = n - 1
 	for i >= 0 {
 		dzBit(out, st, (code/DzPow2(i))&1)
 		i -= 1
 	}
+	return 0
+}
+
+func DzBits(out *port.Cells, st *port.Cells, v int32, n int32) int32 {
+	// A value, least-significant bit first -- headers, extra bits,
+	// and the stored block's lengths. ITS `n` LOW BITS IN ONE ADD
+	// (D1081): they land above the `k` already waiting, and every
+	// whole byte goes out, lowest first -- the bytes the bit-at-a-time
+	// walk wrote. `v` is never negative and `n` at most sixteen, so
+	// the sum stays below two to the twenty-three.
+	var k int32 = port.CellsAt(st, 1)
+	var a int32 = port.CellsAt(st, 0) + ((v & (DzPow2(n) - 1)) * DzPow2(k))
+	var c int32 = k + n
+	for c >= 8 {
+		port.CellsPush(out, a&255)
+		a = a / 256
+		c -= 8
+	}
+	port.CellsSet(st, 0, a)
+	port.CellsSet(st, 1, c)
+	return 0
+}
+
+func DzCode(out *port.Cells, st *port.Cells, code int32, n int32) int32 {
+	// A Huffman code, MOST-significant bit first. The same bits in
+	// the other order, which is the one asymmetry in the whole
+	// format and the one a writer is most likely to get backwards.
+	// Reversed here, then written as a value (D1081).
+	var r int32 = 0
+	var c int32 = code
+	var i int32 = 0
+	for i < n {
+		r = (r * 2) + (c & 1)
+		c = c / 2
+		i += 1
+	}
+	DzBits(out, st, r, n)
 	return 0
 }
 
@@ -219,7 +254,7 @@ func dzDextra(code int32) int32 {
 	return (code - 2) / 2
 }
 
-func DzLengthCode(run int32) int32 {
+func DzLengthCodeWalk(run int32) int32 {
 	// Which of §3.2.5's twenty-nine length codes covers a run, found
 	// by walking them rather than by arithmetic -- the table has an
 	// exception at each end and a closed form would have to carry
@@ -236,7 +271,7 @@ func DzLengthCode(run int32) int32 {
 	return 257
 }
 
-func DzDistCode(back int32) int32 {
+func DzDistCodeWalk(back int32) int32 {
 	var code int32 = 29
 	for code > 0 {
 		if dzDbase(code) <= back {
@@ -245,6 +280,77 @@ func DzDistCode(back int32) int32 {
 		code -= 1
 	}
 	return 0
+}
+
+func dzLog2(x int32) int32 {
+	// The largest `g` with two to the `g` at most `x`, for x >= 1.
+	var g int32 = 0
+	for (g < 30) && (DzPow2(g+1) <= x) {
+		g += 1
+	}
+	return g
+}
+
+func DzLengthCode(run int32) int32 {
+	// The walk's row by arithmetic (D1081), which every match written
+	// and priced asks. The exceptions at each end are the walk's own:
+	// 3-10 are codes 257-264 one apiece, 258 is 285 (whose base it is)
+	// and a run below 3 is 257. Between them, the group `g` of runs
+	// starting at 3 + 2^(g+3) has four codes of 2^(g+1) runs each from
+	// 265 + 4g; `dz-codes-check` holds it to the walk at every run.
+	if run < 11 {
+		if run < 3 {
+			return 257
+		} else {
+			return 254 + run
+		}
+	}
+	if run >= 258 {
+		return 285
+	}
+	var x int32 = run - 3
+	var g int32 = dzLog2(x) - 3
+	return (265 + (4 * g)) + ((x - DzPow2(g+3)) / DzPow2(g+1))
+}
+
+func DzDistCode(back int32) int32 {
+	// And the distance code (D1081): 1-4 are codes 0-3, then each
+	// power of two `g` of `back - 1` holds codes 2g and 2g + 1, split
+	// at its middle. A distance below 1 is code 0, as the walk said.
+	if back < 5 {
+		if back < 1 {
+			return 0
+		} else {
+			return back - 1
+		}
+	}
+	if back > 24576 {
+		return 29
+	}
+	var x int32 = back - 1
+	var g int32 = dzLog2(x)
+	return (2 * g) + ((x / DzPow2(g-1)) & 1)
+}
+
+func DzCodesCheck() int32 {
+	// How many runs (0 to 300) and distances (-2 to 40000) the
+	// arithmetic answers differently from the walk. Zero.
+	var bad int32 = 0
+	var r int32 = 0
+	var d int32 = -2
+	for r <= 300 {
+		if DzLengthCode(r) != DzLengthCodeWalk(r) {
+			bad += 1
+		}
+		r += 1
+	}
+	for d <= 40000 {
+		if DzDistCode(d) != DzDistCodeWalk(d) {
+			bad += 1
+		}
+		d += 1
+	}
+	return bad
 }
 
 func dzSame(src *port.Cells, a int32, b int32, stop int32) int32 {
@@ -547,6 +653,111 @@ func DzAdlerS2(src *port.Cells) int32 {
 	return s2
 }
 
+func DzAdlerPush(src *port.Cells, out *port.Cells) int32 {
+	// Both sums in ONE walk, and the remainder taken once every 3800
+	// bytes rather than every byte (D1081; zlib's NMAX): a sum taken
+	// modulo 65521 later is the same sum. From s1 < 65521 and s2 <
+	// 65521, 3800 bytes of 255 bring s2 to at most 2,090,626,020,
+	// under an i32's 2,147,483,647. Pushes s2 then s1, two bytes
+	// each, most significant first -- what `dz-zlib` wrote from
+	// `dz-adler-s1` and `dz-adler-s2`.
+	var n int32 = port.CellsLen(src)
+	var s1 int32 = 1
+	var s2 int32 = 0
+	var i int32 = 0
+	for i < n {
+		var stop int32 = i + 3800
+		if stop > n {
+			stop = n
+		}
+		for i < stop {
+			s1 += port.CellsAt(src, i)
+			s2 += s1
+			i += 1
+		}
+		s1 = s1 % 65521
+		s2 = s2 % 65521
+	}
+	port.CellsPush(out, s2/256)
+	port.CellsPush(out, s2%256)
+	port.CellsPush(out, s1/256)
+	port.CellsPush(out, s1%256)
+	return 0
+}
+
+func DzBitsCheck(a *port.Cells, b *port.Cells, sa *port.Cells, sb *port.Cells) int32 {
+	// How many bytes the whole-value writers (D1081) put out
+	// differently from the bit walk, over 3000 writes of every width
+	// nought to sixteen, values wider than their width included, a
+	// code every third write, then a flush. Zero.
+	port.CellsDrop(a, 0)
+	port.CellsDrop(b, 0)
+	DzStart(sa)
+	DzStart(sb)
+	var i int32 = 0
+	for i < 3000 {
+		var n int32 = (i * 7) % 17
+		var v int32 = ((i * 7919) + (i * i)) % 131072
+		if (i % 3) == 0 {
+			var w int32 = n % 10
+			var code int32 = v & (DzPow2(w) - 1)
+			DzCode(a, sa, code, w)
+			DzCodeWalk(b, sb, code, w)
+		} else {
+			DzBits(a, sa, v, n)
+			DzBitsWalk(b, sb, v, n)
+		}
+		i += 1
+	}
+	DzFlush(a, sa)
+	DzFlush(b, sb)
+	if port.CellsLen(a) != port.CellsLen(b) {
+		return -1
+	}
+	var bad int32 = 0
+	var j int32 = 0
+	for j < port.CellsLen(a) {
+		if port.CellsAt(a, j) != port.CellsAt(b, j) {
+			bad += 1
+		}
+		j += 1
+	}
+	return bad
+}
+
+func DzAdlerCheck(src *port.Cells, out *port.Cells, n int32, kind int32) int32 {
+	// Whether the one-walk Adler-32 (D1081) of `n` bytes -- all 255
+	// for kind 0, the probe's quadratic fill for kind 1 -- is the two
+	// sums' bytes: 0 when it is.
+	port.CellsDrop(src, 0)
+	var i int32 = 0
+	for i < n {
+		if kind == 0 {
+			port.CellsPush(src, 255)
+		} else {
+			port.CellsPush(src, ((i*i)+(i*13))%199)
+		}
+		i += 1
+	}
+	port.CellsDrop(out, 0)
+	DzAdlerPush(src, out)
+	var s1 int32 = DzAdlerS1(src)
+	var s2 int32 = DzAdlerS2(src)
+	if port.CellsAt(out, 0) != (s2 / 256) {
+		return 1
+	}
+	if port.CellsAt(out, 1) != (s2 % 256) {
+		return 2
+	}
+	if port.CellsAt(out, 2) != (s1 / 256) {
+		return 3
+	}
+	if port.CellsAt(out, 3) != (s1 % 256) {
+		return 4
+	}
+	return 0
+}
+
 func DzCmf() int32 {
 	// RFC 1950 §2.2. CM is bits 0-3 and `CM = 8 denotes the
 	// deflate compression method`; CINFO is bits 4-7 and is `the
@@ -601,12 +812,7 @@ func DzZlib(src *port.Cells, out *port.Cells, tmp *port.Cells, st *port.Cells, h
 		port.CellsPush(out, b)
 		i += 1
 	}
-	var s1 int32 = DzAdlerS1(src)
-	var s2 int32 = DzAdlerS2(src)
-	port.CellsPush(out, s2/256)
-	port.CellsPush(out, s2%256)
-	port.CellsPush(out, s1/256)
-	port.CellsPush(out, s1%256)
+	DzAdlerPush(src, out)
 	return 0
 }
 

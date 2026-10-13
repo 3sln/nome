@@ -3,8 +3,10 @@
 ;; the doubling loop answers.
 (ns nome.deflatetest
   (:require [nome.lang :refer [I32]]
-            [nome.test :refer [deftest assert-eq]]
-            [nome.deflate :refer [dz-pow2 dz-pow2-check]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.deflate :refer [dz-pow2 dz-pow2-check dz-codes-check
+                                  dz-bits-check dz-adler-check
+                                  dz-length-code dz-dist-code]]
             [kin.lang :refer [defn return]]))
 
 (deftest test-the-power-table-is-the-loop
@@ -12,3 +14,29 @@
   (assert-eq (dz-pow2 0) 1 "two to the nought")
   (assert-eq (dz-pow2 10) 1024 "two to the ten")
   (assert-eq (dz-pow2 30) 1073741824 "two to the thirty"))
+
+;; D1081: the bit writer writes whole values, the length and distance codes
+;; are arithmetic, and Adler-32 is one walk -- each the same answer as the
+;; walk it replaced, which stays as the reference.
+
+(deftest test-the-codes-are-the-walk
+  (assert-eq (dz-codes-check) 0 "every run 0-300, every distance -2-40000")
+  (assert-eq (dz-length-code 3) 257 "the shortest run")
+  (assert-eq (dz-length-code 11) 265 "the first run with an extra bit")
+  (assert-eq (dz-length-code 257) 284 "the longest run of 284")
+  (assert-eq (dz-length-code 258) 285 "the longest run")
+  (assert-eq (dz-dist-code 5) 4 "the first distance with an extra bit")
+  (assert-eq (dz-dist-code 7) 5 "the upper half of code 4's pair")
+  (assert-eq (dz-dist-code 32768) 29 "the window"))
+
+(deftest test-the-whole-value-writer-is-the-bit-walk
+  (assert-eq (dz-bits-check (new-cells) (new-cells) (new-cells) (new-cells))
+             0 "3000 writes of widths 0-16, codes among them"))
+
+(deftest test-one-adler-walk-is-the-two-sums
+  (assert-eq (dz-adler-check (new-cells) (new-cells) 0 0) 0 "empty")
+  (assert-eq (dz-adler-check (new-cells) (new-cells) 1 0) 0 "one byte")
+  (assert-eq (dz-adler-check (new-cells) (new-cells) 3800 0) 0 "one chunk of 255")
+  (assert-eq (dz-adler-check (new-cells) (new-cells) 3801 0) 0 "past a chunk")
+  (assert-eq (dz-adler-check (new-cells) (new-cells) 20000 0) 0 "many chunks of 255")
+  (assert-eq (dz-adler-check (new-cells) (new-cells) 20000 1) 0 "many chunks, mixed"))

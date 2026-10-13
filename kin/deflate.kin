@@ -36,7 +36,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [kin.lang :refer [defn defdata return let set while if comment
+            [kin.lang :refer [defn defdata return let set while if comment and
                               do + - * < > <= >= == != quot rem bit-and]]))
 
 (defdata dz-pows
@@ -135,13 +135,42 @@
       (cells-set st 1 (+ n 1))))
   (return 0))
 
-(defn ^:pub ^I32 dz-bits [^:mut ^Cells out ^:mut ^Cells st ^I32 v ^I32 n]
-  (comment "A value, least-significant bit first -- headers, extra bits,")
-  (comment "and the stored block's lengths.")
+(defn ^:pub ^I32 dz-bits-walk [^:mut ^Cells out ^:mut ^Cells st ^I32 v
+                               ^I32 n]
+  (comment "The bit-at-a-time writer `dz-bits` was before D1081, kept as")
+  (comment "the law's reference.")
   (let [^:mut ^I32 i 0]
     (while (< i n)
       (do (dz-bit out st (bit-and (quot v (dz-pow2 i)) 1))
           (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 dz-code-walk [^:mut ^Cells out ^:mut ^Cells st ^I32 code
+                               ^I32 n]
+  (comment "And `dz-code`'s, most significant bit first.")
+  (let [^:mut ^I32 i (- n 1)]
+    (while (>= i 0)
+      (do (dz-bit out st (bit-and (quot code (dz-pow2 i)) 1))
+          (set i (- i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 dz-bits [^:mut ^Cells out ^:mut ^Cells st ^I32 v ^I32 n]
+  (comment "A value, least-significant bit first -- headers, extra bits,")
+  (comment "and the stored block's lengths. ITS `n` LOW BITS IN ONE ADD")
+  (comment "(D1081): they land above the `k` already waiting, and every")
+  (comment "whole byte goes out, lowest first -- the bytes the bit-at-a-time")
+  (comment "walk wrote. `v` is never negative and `n` at most sixteen, so")
+  (comment "the sum stays below two to the twenty-three.")
+  (let [^I32 k (cells-at st 1)
+        ^:mut ^I32 a (+ (cells-at st 0)
+                        (* (bit-and v (- (dz-pow2 n) 1)) (dz-pow2 k)))
+        ^:mut ^I32 c (+ k n)]
+    (while (>= c 8)
+      (do (cells-push out (bit-and a 255))
+          (set a (quot a 256))
+          (set c (- c 8))))
+    (cells-set st 0 a)
+    (cells-set st 1 c))
   (return 0))
 
 (defn ^:pub ^I32 dz-code [^:mut ^Cells out ^:mut ^Cells st ^I32 code
@@ -149,10 +178,15 @@
   (comment "A Huffman code, MOST-significant bit first. The same bits in")
   (comment "the other order, which is the one asymmetry in the whole")
   (comment "format and the one a writer is most likely to get backwards.")
-  (let [^:mut ^I32 i (- n 1)]
-    (while (>= i 0)
-      (do (dz-bit out st (bit-and (quot code (dz-pow2 i)) 1))
-          (set i (- i 1)))))
+  (comment "Reversed here, then written as a value (D1081).")
+  (let [^:mut ^I32 r 0
+        ^:mut ^I32 c code
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set r (+ (* r 2) (bit-and c 1)))
+          (set c (quot c 2))
+          (set i (+ i 1))))
+    (dz-bits out st r n))
   (return 0))
 
 (defn ^:pub ^I32 dz-flush [^:mut ^Cells out ^:mut ^Cells st]
@@ -220,7 +254,7 @@
   (if (< code 4) (return 0))
   (return (quot (- code 2) 2)))
 
-(defn ^:pub ^I32 dz-length-code [^I32 run]
+(defn ^:pub ^I32 dz-length-code-walk [^I32 run]
   (comment "Which of §3.2.5's twenty-nine length codes covers a run, found")
   (comment "by walking them rather than by arithmetic -- the table has an")
   (comment "exception at each end and a closed form would have to carry")
@@ -234,13 +268,68 @@
           (set code (- code 1))))
     (return 257)))
 
-(defn ^:pub ^I32 dz-dist-code [^I32 back]
+(defn ^:pub ^I32 dz-dist-code-walk [^I32 back]
   (let [^:mut ^I32 code 29]
     (while (> code 0)
       (do (if (<= (dz-dbase code) back)
             (return code))
           (set code (- code 1))))
     (return 0)))
+
+(defn ^I32 dz-log2 [^I32 x]
+  (comment "The largest `g` with two to the `g` at most `x`, for x >= 1.")
+  (let [^:mut ^I32 g 0]
+    (while (and (< g 30) (<= (dz-pow2 (+ g 1)) x))
+      (set g (+ g 1)))
+    (return g)))
+
+(defn ^:pub ^I32 dz-length-code [^I32 run]
+  (comment "The walk's row by arithmetic (D1081), which every match written")
+  (comment "and priced asks. The exceptions at each end are the walk's own:")
+  (comment "3-10 are codes 257-264 one apiece, 258 is 285 (whose base it is)")
+  (comment "and a run below 3 is 257. Between them, the group `g` of runs")
+  (comment "starting at 3 + 2^(g+3) has four codes of 2^(g+1) runs each from")
+  (comment "265 + 4g; `dz-codes-check` holds it to the walk at every run.")
+  (if (< run 11)
+    (if (< run 3)
+      (return 257)
+      (return (+ 254 run))))
+  (if (>= run 258)
+    (return 285))
+  (let [^I32 x (- run 3)
+        ^I32 g (- (dz-log2 x) 3)]
+    (return (+ (+ 265 (* 4 g))
+               (quot (- x (dz-pow2 (+ g 3))) (dz-pow2 (+ g 1)))))))
+
+(defn ^:pub ^I32 dz-dist-code [^I32 back]
+  (comment "And the distance code (D1081): 1-4 are codes 0-3, then each")
+  (comment "power of two `g` of `back - 1` holds codes 2g and 2g + 1, split")
+  (comment "at its middle. A distance below 1 is code 0, as the walk said.")
+  (if (< back 5)
+    (if (< back 1)
+      (return 0)
+      (return (- back 1))))
+  (if (> back 24576)
+    (return 29))
+  (let [^I32 x (- back 1)
+        ^I32 g (dz-log2 x)]
+    (return (+ (* 2 g) (bit-and (quot x (dz-pow2 (- g 1))) 1)))))
+
+(defn ^:pub ^I32 dz-codes-check []
+  (comment "How many runs (0 to 300) and distances (-2 to 40000) the")
+  (comment "arithmetic answers differently from the walk. Zero.")
+  (let [^:mut ^I32 bad 0
+        ^:mut ^I32 r 0
+        ^:mut ^I32 d -2]
+    (while (<= r 300)
+      (do (if (!= (dz-length-code r) (dz-length-code-walk r))
+            (set bad (+ bad 1)))
+          (set r (+ r 1))))
+    (while (<= d 40000)
+      (do (if (!= (dz-dist-code d) (dz-dist-code-walk d))
+            (set bad (+ bad 1)))
+          (set d (+ d 1))))
+    (return bad)))
 
 ;; ------------------------------------------------------- finding matches
 ;;
@@ -523,6 +612,90 @@
           (set i (+ i 1))))
     (return s2)))
 
+(defn ^:pub ^I32 dz-adler-push [^Cells src ^:mut ^Cells out]
+  (comment "Both sums in ONE walk, and the remainder taken once every 3800")
+  (comment "bytes rather than every byte (D1081; zlib's NMAX): a sum taken")
+  (comment "modulo 65521 later is the same sum. From s1 < 65521 and s2 <")
+  (comment "65521, 3800 bytes of 255 bring s2 to at most 2,090,626,020,")
+  (comment "under an i32's 2,147,483,647. Pushes s2 then s1, two bytes")
+  (comment "each, most significant first -- what `dz-zlib` wrote from")
+  (comment "`dz-adler-s1` and `dz-adler-s2`.")
+  (let [^I32 n (cells-len src)
+        ^:mut ^I32 s1 1
+        ^:mut ^I32 s2 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^:mut ^I32 stop (+ i 3800)]
+        (if (> stop n)
+          (set stop n))
+        (while (< i stop)
+          (do (set s1 (+ s1 (cells-at src i)))
+              (set s2 (+ s2 s1))
+              (set i (+ i 1))))
+        (set s1 (rem s1 65521))
+        (set s2 (rem s2 65521))))
+    (cells-push out (quot s2 256))
+    (cells-push out (rem s2 256))
+    (cells-push out (quot s1 256))
+    (cells-push out (rem s1 256)))
+  (return 0))
+
+(defn ^:pub ^I32 dz-bits-check [^:mut ^Cells a ^:mut ^Cells b
+                                ^:mut ^Cells sa ^:mut ^Cells sb]
+  (comment "How many bytes the whole-value writers (D1081) put out")
+  (comment "differently from the bit walk, over 3000 writes of every width")
+  (comment "nought to sixteen, values wider than their width included, a")
+  (comment "code every third write, then a flush. Zero.")
+  (cells-drop a 0)
+  (cells-drop b 0)
+  (dz-start sa)
+  (dz-start sb)
+  (let [^:mut ^I32 i 0]
+    (while (< i 3000)
+      (let [^I32 n (rem (* i 7) 17)
+            ^I32 v (rem (+ (* i 7919) (* i i)) 131072)]
+        (if (== (rem i 3) 0)
+          (let [^I32 w (rem n 10)
+                ^I32 code (bit-and v (- (dz-pow2 w) 1))]
+            (dz-code a sa code w)
+            (dz-code-walk b sb code w))
+          (do (dz-bits a sa v n)
+              (dz-bits-walk b sb v n)))
+        (set i (+ i 1)))))
+  (dz-flush a sa)
+  (dz-flush b sb)
+  (if (!= (cells-len a) (cells-len b))
+    (return -1))
+  (let [^:mut ^I32 bad 0
+        ^:mut ^I32 j 0]
+    (while (< j (cells-len a))
+      (do (if (!= (cells-at a j) (cells-at b j))
+            (set bad (+ bad 1)))
+          (set j (+ j 1))))
+    (return bad)))
+
+(defn ^:pub ^I32 dz-adler-check [^:mut ^Cells src ^:mut ^Cells out
+                                 ^I32 n ^I32 kind]
+  (comment "Whether the one-walk Adler-32 (D1081) of `n` bytes -- all 255")
+  (comment "for kind 0, the probe's quadratic fill for kind 1 -- is the two")
+  (comment "sums' bytes: 0 when it is.")
+  (cells-drop src 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== kind 0)
+            (cells-push src 255)
+            (cells-push src (rem (+ (* i i) (* i 13)) 199)))
+          (set i (+ i 1)))))
+  (cells-drop out 0)
+  (dz-adler-push src out)
+  (let [^I32 s1 (dz-adler-s1 src)
+        ^I32 s2 (dz-adler-s2 src)]
+    (if (!= (cells-at out 0) (quot s2 256)) (return 1))
+    (if (!= (cells-at out 1) (rem s2 256)) (return 2))
+    (if (!= (cells-at out 2) (quot s1 256)) (return 3))
+    (if (!= (cells-at out 3) (rem s1 256)) (return 4)))
+  (return 0))
+
 (defn ^:pub ^I32 dz-cmf []
   (comment "RFC 1950 §2.2. CM is bits 0-3 and `CM = 8 denotes the")
   (comment "deflate compression method`; CINFO is bits 4-7 and is `the")
@@ -575,12 +748,7 @@
       (do (let [^I32 b (cells-at tmp i)]
             (cells-push out b))
           (set i (+ i 1)))))
-  (let [^I32 s1 (dz-adler-s1 src)
-        ^I32 s2 (dz-adler-s2 src)]
-    (cells-push out (quot s2 256))
-    (cells-push out (rem s2 256))
-    (cells-push out (quot s1 256))
-    (cells-push out (rem s1 256)))
+  (dz-adler-push src out)
   (return 0))
 
 ;; --------------------------------------------- showing the price working
