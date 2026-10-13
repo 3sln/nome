@@ -20,7 +20,7 @@
 ;; features` is HarfBuzz's list for horizontal text, and a caller that wants
 ;; something else passes its own.
 (ns nome.shape
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [blob-u16 cells-len cells-at cells-push cells-set
                                cells-drop]]
             [nome.cmap :refer [table-offset glyph-for]]
@@ -2289,6 +2289,199 @@
           (set j (+ j 1))))
     (return took)))
 
+;; ------------------------------------------- which glyphs a lookup can start at
+;;
+;; D1086: `sh-position` asked every positioning lookup at every glyph, and
+;; every subtable looked the glyph up in its coverage table -- eleven
+;; `sh-pos-at`s a glyph over a book. But each subtable `sh-pos-at` reads
+;; answers 0 at once unless the glyph at `at` is in its PRIMARY coverage (a
+;; single, pair, cursive or chained-format-1 subtable's coverage, a mark
+;; attachment's first-mark coverage, a context's or chained context's FIRST
+;; input coverage), so a glyph in none of a lookup's primary coverages is a
+;; glyph the lookup leaves alone, and the cursor moves on by one either way.
+;; The DIGEST is that union, a cell a glyph, built once a face and lookup a
+;; projection into the caller's arena `pd`; a subtable whose primary coverage
+;; this cannot name (a context with no input glyphs, a coverage format the
+;; font invents) makes the lookup ALL, asked at every glyph as before.
+;;
+;; `pd`: cell 0 the face slots, then a cell a face (its block, or -1); a
+;; face's block is its lookup count and then a cell a lookup (-1 not built,
+;; -2 all, else its digest: the size and then a cell a glyph id).
+
+(defn ^I32 sh-sub-primary [^Blob b ^I32 lk ^I32 j]
+  (comment "Subtable `j` of the lookup at `lk`'s primary coverage, -1 for a")
+  (comment "subtable `sh-pos-at` never applies, -2 for one it may apply at")
+  (comment "any glyph. The same decoding `sh-pos-at` does.")
+  (let [^:mut ^I32 ty (blob-u16 b lk)
+        ^:mut ^I32 st (+ lk (blob-u16 b (+ (+ lk 6) (* j 2))))]
+    (if (== ty 9)
+      (do (set ty (blob-u16 b (+ st 2)))
+          (set st (+ st (sh-u32 b (+ st 4))))))
+    (if (>= ty 1)
+      (if (<= ty 6)
+        (return (+ st (blob-u16 b (+ st 2))))))
+    (if (== ty 7)
+      (if (== (blob-u16 b st) 3)
+        (if (== (blob-u16 b (+ st 2)) 0)
+          (return -2)
+          (return (+ st (blob-u16 b (+ st 6)))))))
+    (if (== ty 8)
+      (do (if (== (blob-u16 b st) 1)
+            (return (+ st (blob-u16 b (+ st 2)))))
+          (if (== (blob-u16 b st) 3)
+            (let [^I32 in-off (+ (+ st 4) (* (blob-u16 b (+ st 2)) 2))]
+              (if (== (blob-u16 b in-off) 0)
+                (return -2))
+              (return (+ st (blob-u16 b (+ in-off 2))))))))
+    (return -1)))
+
+(defn ^I32 sh-cov-max [^Blob b ^I32 cov]
+  (comment "The largest glyph id a coverage table names, -1 for none, -2")
+  (comment "for a format this does not read.")
+  (let [^I32 fmt (blob-u16 b cov)
+        ^I32 n (blob-u16 b (+ cov 2))
+        ^:mut ^I32 hi -1
+        ^:mut ^I32 k 0]
+    (if (== fmt 1)
+      (while (< k n)
+        (do (let [^I32 g (blob-u16 b (+ (+ cov 4) (* k 2)))]
+              (if (> g hi)
+                (set hi g)))
+            (set k (+ k 1))))
+      (if (== fmt 2)
+        (while (< k n)
+          (do (let [^I32 g (blob-u16 b (+ (+ (+ cov 4) (* k 6)) 2))]
+                (if (> g hi)
+                  (set hi g)))
+              (set k (+ k 1))))
+        (return -2)))
+    (return hi)))
+
+(defn ^I32 sh-cov-mark [^Blob b ^I32 cov ^:mut ^Cells pd ^I32 at]
+  (comment "Every glyph the coverage table names, marked 1 in the digest")
+  (comment "whose glyph cells start at `at`.")
+  (let [^I32 fmt (blob-u16 b cov)
+        ^I32 n (blob-u16 b (+ cov 2))
+        ^:mut ^I32 k 0]
+    (if (== fmt 1)
+      (while (< k n)
+        (do (cells-set pd (+ at (blob-u16 b (+ (+ cov 4) (* k 2)))) 1)
+            (set k (+ k 1)))))
+    (if (== fmt 2)
+      (while (< k n)
+        (do (let [^I32 rec (+ (+ cov 4) (* k 6))
+                  ^I32 last (blob-u16 b (+ rec 2))
+                  ^:mut ^I32 g (blob-u16 b rec)]
+              (while (<= g last)
+                (do (cells-set pd (+ at g) 1)
+                    (set g (+ g 1)))))
+            (set k (+ k 1))))))
+  (return 0))
+
+(defn ^:pub ^I32 sh-pos-digest [^Blob b ^I32 tbl ^I32 idx ^:mut ^Cells pd
+                                ^I32 f]
+  (comment "Face `f`'s lookup `idx`'s digest in `pd`, built the first time:")
+  (comment "where it starts, or -2 when the lookup is asked at every glyph")
+  (comment "(also for a face or lookup `pd` has no slot for).")
+  (if (< f 0)
+    (return -2))
+  (if (== (cells-len pd) 0)
+    (return -2))
+  (if (>= f (cells-at pd 0))
+    (return -2))
+  (if (< (cells-at pd (+ 1 f)) 0)
+    (let [^I32 ll (+ tbl (blob-u16 b (+ tbl 8)))
+          ^I32 count (blob-u16 b ll)
+          ^:mut ^I32 q 0]
+      (cells-set pd (+ 1 f) (cells-len pd))
+      (cells-push pd count)
+      (while (< q count)
+        (do (cells-push pd -1)
+            (set q (+ q 1))))))
+  (let [^I32 block (cells-at pd (+ 1 f))]
+    (if (>= idx (cells-at pd block))
+      (return -2))
+    (if (< idx 0)
+      (return -2))
+    (if (== (cells-at pd (+ (+ block 1) idx)) -1)
+      (let [^I32 lk (sh-lookup-at b tbl idx)
+            ^I32 subs (blob-u16 b (+ lk 4))
+            ^:mut ^I32 hi -1
+            ^:mut ^I32 all 0
+            ^:mut ^I32 j 0]
+        (while (< j subs)
+          (do (let [^I32 cov (sh-sub-primary b lk j)]
+                (if (== cov -2)
+                  (set all 1)
+                  (if (>= cov 0)
+                    (let [^I32 m (sh-cov-max b cov)]
+                      (if (== m -2)
+                        (set all 1)
+                        (if (> m hi)
+                          (set hi m)))))))
+              (set j (+ j 1))))
+        (if (== all 1)
+          (cells-set pd (+ (+ block 1) idx) -2)
+          (let [^I32 start (cells-len pd)
+                ^:mut ^I32 g 0
+                ^:mut ^I32 k 0]
+            (cells-push pd (+ hi 1))
+            (while (<= g hi)
+              (do (cells-push pd 0)
+                  (set g (+ g 1))))
+            (while (< k subs)
+              (do (let [^I32 c2 (sh-sub-primary b lk k)]
+                    (if (>= c2 0)
+                      (sh-cov-mark b c2 pd (+ start 1))))
+                  (set k (+ k 1))))
+            (cells-set pd (+ (+ block 1) idx) start)))))
+    (return (cells-at pd (+ (+ block 1) idx)))))
+
+(defn ^:pub ^I32 sh-pos-may [^Cells pd ^I32 d ^I32 g]
+  (comment "1 when the lookup whose digest is `d` may apply at glyph `g`.")
+  (if (< d 0)
+    (return 1))
+  (if (< g 0)
+    (return 0))
+  (if (>= g (cells-at pd d))
+    (return 0))
+  (return (cells-at pd (+ (+ d 1) g))))
+
+(defn ^:pub ^I32 sh-position-x [^Blob b ^Cells plan ^:mut ^Cells buf ^I32 rtl
+                                ^:mut ^Cells pd ^I32 f]
+  (comment "`sh-position`, passing over a glyph a lookup's digest says it")
+  (comment "cannot start at (D1086): `sh-pos-at` would have answered 0 there.")
+  (let [^I32 gpos (sh-table b (sh-tag-gpos))]
+    (if (< gpos 0)
+      (return 0))
+    (let [^I32 n (sh-plan-len plan)
+          ^:mut ^I32 i 0]
+      (while (< i n)
+        (do (let [^I32 idx (sh-plan-lookup plan i)
+                  ^I32 mask (sh-plan-mask plan i)
+                  ^I32 d (sh-pos-digest b gpos idx pd f)
+                  ^:mut ^I32 at 0]
+              (while (< at (sh-buffer-len buf))
+                (do (let [^:mut ^I32 took 0]
+                      (if (== (sh-mask-match mask (sh-mask-at buf at)) 1)
+                        (if (== (sh-pos-may pd d (sh-glyph-at buf at)) 1)
+                          (set took (sh-pos-at b gpos idx buf at rtl))))
+                      (if (> took 0)
+                        (set at (+ at took))
+                        (set at (+ at 1)))))))
+            (set i (+ i 1))))))
+  (return 0))
+
+(defn ^:pub ^I32 sh-pos-digest-start [^:mut ^Cells pd ^I32 faces]
+  (comment "An empty `pd` given a slot for each of `faces` faces.")
+  (if (== (cells-len pd) 0)
+    (let [^:mut ^I32 q 0]
+      (cells-push pd faces)
+      (while (< q faces)
+        (do (cells-push pd -1)
+            (set q (+ q 1))))))
+  (return 0))
+
 (defn ^:pub ^I32 sh-position [^Blob b ^Cells plan ^:mut ^Cells buf ^I32 rtl]
   (comment "Every positioning lookup in the plan over the whole buffer.")
   (comment "")
@@ -2653,7 +2846,7 @@
 (defn ^I32 sh-shape-native [^Blob b ^Cells cps ^I32 script ^I32 lang
                             ^Cells want ^:mut ^Cells buf ^:mut ^Cells norm
                             ^:mut ^Cells work ^:mut ^Cells plan ^I32 rtl
-                            ^I32 flip]
+                            ^I32 flip ^:mut ^Cells pd ^I32 f]
   (sh-normalize b cps norm work)
   (cells-drop buf 0)
   (let [^I32 n (quot (cells-len norm) 2)
@@ -2710,7 +2903,7 @@
           (set gi (+ gi 1)))))
   (let [^I32 gpos (sh-table b (sh-tag-gpos))]
     (sh-plan b gpos script lang want plan)
-    (sh-position b plan buf rtl))
+    (sh-position-x b plan buf rtl pd f))
   (sh-zero-marks b buf)
   (sh-propagate buf rtl)
   (sh-hide b buf)
@@ -2727,9 +2920,20 @@
   (comment "script is shaped left to right with its graphemes reversed")
   (comment "(`sh-script-direction`), which leaves it in visual order too.")
   (let [^I32 flip (sh-flips script dir)
+        ^I32 rtl (- dir flip)
+        ^Cells none (new-cells)]
+    (return (sh-shape-native b cps script lang want buf norm work plan rtl
+                             flip none -1))))
+
+(defn ^:pub ^I32 sh-shape-x [^Blob b ^Cells cps ^I32 script ^I32 lang
+                             ^Cells want ^:mut ^Cells buf ^:mut ^Cells norm
+                             ^:mut ^Cells work ^:mut ^Cells plan ^I32 dir
+                             ^:mut ^Cells pd ^I32 f]
+  (comment "`sh-shape` with face `f`'s lookup digests in `pd` (D1086).")
+  (let [^I32 flip (sh-flips script dir)
         ^I32 rtl (- dir flip)]
     (return (sh-shape-native b cps script lang want buf norm work plan rtl
-                             flip))))
+                             flip pd f))))
 
 ;; A PARAGRAPH IS STORED IN LOGICAL ORDER AND DRAWN IN VISUAL ORDER (bidi S2).
 ;; Lines break over the characters, and `nome.para` reorders each line's glyphs
@@ -2746,6 +2950,17 @@
   (comment "order: every glyph's cluster non-decreasing, whichever the")
   (comment "direction.")
   (sh-shape b cps script lang want buf norm work plan rtl)
+  (if (== rtl 1)
+    (sh-reverse buf))
+  (return 0))
+
+(defn ^:pub ^I32 sh-shape-logical-x [^Blob b ^Cells cps ^I32 script ^I32 lang
+                                     ^Cells want ^:mut ^Cells buf
+                                     ^:mut ^Cells norm ^:mut ^Cells work
+                                     ^:mut ^Cells plan ^I32 rtl
+                                     ^:mut ^Cells pd ^I32 f]
+  (comment "`sh-shape-logical` with face `f`'s lookup digests (D1086).")
+  (sh-shape-x b cps script lang want buf norm work plan rtl pd f)
   (if (== rtl 1)
     (sh-reverse buf))
   (return 0))

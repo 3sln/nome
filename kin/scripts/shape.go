@@ -259,6 +259,8 @@ func main() {
 	repo := os.Args[1]
 	verbose := len(os.Args) > 3 && os.Args[3] == "-v"
 	pass, fail, cuts, held, logical := 0, 0, 0, 0, 0
+	digested := 0
+	dbuf := port.NewCells()
 	var shown []string
 	note := func(what string) {
 		fail++
@@ -529,6 +531,11 @@ func main() {
 			note(fmt.Sprintf("%v", err))
 			continue
 		}
+		// ONE DIGEST ARENA A BATCH (D1086), as the text pass keeps one a
+		// pass: every case below is shaped again through it and must give
+		// the same row HarfBuzz printed.
+		pd := port.NewCells()
+		shape.ShPosDigestStart(pd, 1)
 		for i, row := range batch {
 			wanted(row.features, want)
 			raw := port.NewCells()
@@ -573,6 +580,21 @@ func main() {
 				continue
 			}
 			pass++
+			shape.ShShapeX(blob, cps, otScript(row.script), tag(row.lang),
+				want, dbuf, norm, work, plan, rtl, pd, 0)
+			var dgot []int32
+			for j := int32(0); j < shape.ShBufferLen(dbuf); j++ {
+				dgot = append(dgot, shape.ShGlyphAt(dbuf, j),
+					shape.ShClusterAt(dbuf, j), shape.ShAdvanceAt(dbuf, j),
+					shape.ShXOffsetAt(dbuf, j), shape.ShYOffsetAt(dbuf, j),
+					shape.ShUnsafeAt(dbuf, j))
+			}
+			if show(dgot) != show(theirs[i]) {
+				note(fmt.Sprintf("%s (line %d), through the lookup digests: %s, HarfBuzz says %s",
+					row.name, row.line, show(dgot), show(theirs[i])))
+				continue
+			}
+			digested++
 
 			// STORED LOGICAL, DRAWN VISUAL (bidi S2): `sh-shape-logical`
 			// turns a right-to-left run back into logical order, and L2 at
@@ -693,6 +715,8 @@ func main() {
 		cuts, held)
 	fmt.Printf("  %d right-to-left runs stored logical and reordered\n",
 		logical)
+	fmt.Printf("  %d shaped again through the lookup digests (D1086)\n",
+		digested)
 	if len(rows) < 20 {
 		fmt.Printf("  FAIL only %d cases\n", len(rows))
 		fail++

@@ -2868,6 +2868,228 @@ pub(crate) fn sh_pos_at(b: &[u8], tbl: i32, idx: i32, mut buf: &mut crate::port:
     }
     return took;
 }
+pub(crate) fn sh_sub_primary(b: &[u8], lk: i32, j: i32) -> i32 {
+    // Subtable `j` of the lookup at `lk`'s primary coverage, -1 for a
+    // subtable `sh-pos-at` never applies, -2 for one it may apply at
+    // any glyph. The same decoding `sh-pos-at` does.
+    let mut ty: i32 = crate::port::blob_u16(b, lk);
+    let mut st: i32 = lk + crate::port::blob_u16(b, (lk + 6) + (j * 2));
+    if ty == 9 {
+        ty = crate::port::blob_u16(b, st + 2);
+        st += sh_u32(b, st + 4);
+    }
+    if ty >= 1 {
+        if ty <= 6 {
+            return st + crate::port::blob_u16(b, st + 2);
+        }
+    }
+    if ty == 7 {
+        if crate::port::blob_u16(b, st) == 3 {
+            if crate::port::blob_u16(b, st + 2) == 0 {
+                return -2;
+            } else {
+                return st + crate::port::blob_u16(b, st + 6);
+            }
+        }
+    }
+    if ty == 8 {
+        if crate::port::blob_u16(b, st) == 1 {
+            return st + crate::port::blob_u16(b, st + 2);
+        }
+        if crate::port::blob_u16(b, st) == 3 {
+            let in_off: i32 = (st + 4) + (crate::port::blob_u16(b, st + 2) * 2);
+            if crate::port::blob_u16(b, in_off) == 0 {
+                return -2;
+            }
+            return st + crate::port::blob_u16(b, in_off + 2);
+        }
+    }
+    return -1;
+}
+pub(crate) fn sh_cov_max(b: &[u8], cov: i32) -> i32 {
+    // The largest glyph id a coverage table names, -1 for none, -2
+    // for a format this does not read.
+    let fmt: i32 = crate::port::blob_u16(b, cov);
+    let n: i32 = crate::port::blob_u16(b, cov + 2);
+    let mut hi: i32 = -1;
+    let mut k: i32 = 0;
+    if fmt == 1 {
+        while k < n {
+            let g: i32 = crate::port::blob_u16(b, (cov + 4) + (k * 2));
+            if g > hi {
+                hi = g;
+            }
+            k += 1;
+        }
+    } else if fmt == 2 {
+        while k < n {
+            let g: i32 = crate::port::blob_u16(b, ((cov + 4) + (k * 6)) + 2);
+            if g > hi {
+                hi = g;
+            }
+            k += 1;
+        }
+    } else {
+        return -2;
+    }
+    return hi;
+}
+pub(crate) fn sh_cov_mark(b: &[u8], cov: i32, mut pd: &mut crate::port::Cells, at: i32) -> i32 {
+    // Every glyph the coverage table names, marked 1 in the digest
+    // whose glyph cells start at `at`.
+    let fmt: i32 = crate::port::blob_u16(b, cov);
+    let n: i32 = crate::port::blob_u16(b, cov + 2);
+    let mut k: i32 = 0;
+    if fmt == 1 {
+        while k < n {
+            crate::port::cells_set(pd, at + crate::port::blob_u16(b, (cov + 4) + (k * 2)), 1);
+            k += 1;
+        }
+    }
+    if fmt == 2 {
+        while k < n {
+            let rec: i32 = (cov + 4) + (k * 6);
+            let last: i32 = crate::port::blob_u16(b, rec + 2);
+            let mut g: i32 = crate::port::blob_u16(b, rec);
+            while g <= last {
+                crate::port::cells_set(pd, at + g, 1);
+                g += 1;
+            }
+            k += 1;
+        }
+    }
+    return 0;
+}
+pub fn sh_pos_digest(b: &[u8], tbl: i32, idx: i32, mut pd: &mut crate::port::Cells, f: i32) -> i32 {
+    // Face `f`'s lookup `idx`'s digest in `pd`, built the first time:
+    // where it starts, or -2 when the lookup is asked at every glyph
+    // (also for a face or lookup `pd` has no slot for).
+    if f < 0 {
+        return -2;
+    }
+    if crate::port::cells_len(pd) == 0 {
+        return -2;
+    }
+    if f >= crate::port::cells_at(pd, 0) {
+        return -2;
+    }
+    if crate::port::cells_at(pd, 1 + f) < 0 {
+        let ll: i32 = tbl + crate::port::blob_u16(b, tbl + 8);
+        let count: i32 = crate::port::blob_u16(b, ll);
+        let mut q: i32 = 0;
+        crate::port::cells_set(pd, 1 + f, crate::port::cells_len(pd));
+        crate::port::cells_push(pd, count);
+        while q < count {
+            crate::port::cells_push(pd, -1);
+            q += 1;
+        }
+    }
+    let block: i32 = crate::port::cells_at(pd, 1 + f);
+    if idx >= crate::port::cells_at(pd, block) {
+        return -2;
+    }
+    if idx < 0 {
+        return -2;
+    }
+    if crate::port::cells_at(pd, (block + 1) + idx) == -1 {
+        let lk: i32 = sh_lookup_at(b, tbl, idx);
+        let subs: i32 = crate::port::blob_u16(b, lk + 4);
+        let mut hi: i32 = -1;
+        let mut all: i32 = 0;
+        let mut j: i32 = 0;
+        while j < subs {
+            let cov: i32 = sh_sub_primary(b, lk, j);
+            if cov == -2 {
+                all = 1;
+            } else if cov >= 0 {
+                let m: i32 = sh_cov_max(b, cov);
+                if m == -2 {
+                    all = 1;
+                } else if m > hi {
+                    hi = m;
+                }
+            }
+            j += 1;
+        }
+        if all == 1 {
+            crate::port::cells_set(pd, (block + 1) + idx, -2);
+        } else {
+            let start: i32 = crate::port::cells_len(pd);
+            let mut g: i32 = 0;
+            let mut k: i32 = 0;
+            crate::port::cells_push(pd, hi + 1);
+            while g <= hi {
+                crate::port::cells_push(pd, 0);
+                g += 1;
+            }
+            while k < subs {
+                let c2: i32 = sh_sub_primary(b, lk, k);
+                if c2 >= 0 {
+                    sh_cov_mark(b, c2, pd, start + 1);
+                }
+                k += 1;
+            }
+            crate::port::cells_set(pd, (block + 1) + idx, start);
+        }
+    }
+    return crate::port::cells_at(pd, (block + 1) + idx);
+}
+pub fn sh_pos_may(pd: &mut crate::port::Cells, d: i32, g: i32) -> i32 {
+    // 1 when the lookup whose digest is `d` may apply at glyph `g`.
+    if d < 0 {
+        return 1;
+    }
+    if g < 0 {
+        return 0;
+    }
+    if g >= crate::port::cells_at(pd, d) {
+        return 0;
+    }
+    return crate::port::cells_at(pd, (d + 1) + g);
+}
+pub fn sh_position_x(b: &[u8], plan: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, rtl: i32, mut pd: &mut crate::port::Cells, f: i32) -> i32 {
+    // `sh-position`, passing over a glyph a lookup's digest says it
+    // cannot start at (D1086): `sh-pos-at` would have answered 0 there.
+    let gpos: i32 = sh_table(b, sh_tag_gpos());
+    if gpos < 0 {
+        return 0;
+    }
+    let n: i32 = sh_plan_len(plan);
+    let mut i: i32 = 0;
+    while i < n {
+        let idx: i32 = sh_plan_lookup(plan, i);
+        let mask: i32 = sh_plan_mask(plan, i);
+        let d: i32 = sh_pos_digest(b, gpos, idx, pd, f);
+        let mut at: i32 = 0;
+        while at < sh_buffer_len(buf) {
+            let mut took: i32 = 0;
+            if sh_mask_match(mask, sh_mask_at(buf, at)) == 1 {
+                if sh_pos_may(pd, d, sh_glyph_at(buf, at)) == 1 {
+                    took = sh_pos_at(b, gpos, idx, buf, at, rtl);
+                }
+            }
+            if took > 0 {
+                at += took;
+            } else {
+                at += 1;
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub fn sh_pos_digest_start(mut pd: &mut crate::port::Cells, faces: i32) -> i32 {
+    // An empty `pd` given a slot for each of `faces` faces.
+    if crate::port::cells_len(pd) == 0 {
+        let mut q: i32 = 0;
+        crate::port::cells_push(pd, faces);
+        while q < faces {
+            crate::port::cells_push(pd, -1);
+            q += 1;
+        }
+    }
+    return 0;
+}
 pub fn sh_position(b: &[u8], plan: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, rtl: i32) -> i32 {
     // Every positioning lookup in the plan over the whole buffer.
     // 
@@ -3340,7 +3562,7 @@ pub(crate) fn sh_native_index(norm: &mut crate::port::Cells, n: i32, i: i32, fli
     }
     return found;
 }
-pub(crate) fn sh_shape_native(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, flip: i32) -> i32 {
+pub(crate) fn sh_shape_native(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, flip: i32, mut pd: &mut crate::port::Cells, f: i32) -> i32 {
     sh_normalize(b, cps, norm, work);
     crate::port::cells_drop(buf, 0);
     let n: i32 = crate::port::cells_len(norm) / 2;
@@ -3398,7 +3620,7 @@ pub(crate) fn sh_shape_native(b: &[u8], cps: &mut crate::port::Cells, script: i3
     }
     let gpos: i32 = sh_table(b, sh_tag_gpos());
     sh_plan(b, gpos, script, lang, want, plan);
-    sh_position(b, plan, buf, rtl);
+    sh_position_x(b, plan, buf, rtl, pd, f);
     sh_zero_marks(b, buf);
     sh_propagate(buf, rtl);
     sh_hide(b, buf);
@@ -3415,13 +3637,28 @@ pub fn sh_shape(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, 
     // (`sh-script-direction`), which leaves it in visual order too.
     let flip: i32 = sh_flips(script, dir);
     let rtl: i32 = dir - flip;
-    return sh_shape_native(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip);
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return sh_shape_native(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, none, -1);
+}
+pub fn sh_shape_x(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, dir: i32, mut pd: &mut crate::port::Cells, f: i32) -> i32 {
+    // `sh-shape` with face `f`'s lookup digests in `pd` (D1086).
+    let flip: i32 = sh_flips(script, dir);
+    let rtl: i32 = dir - flip;
+    return sh_shape_native(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f);
 }
 pub fn sh_shape_logical(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32) -> i32 {
     // `sh-shape`, with a right-to-left run's glyphs left in LOGICAL
     // order: every glyph's cluster non-decreasing, whichever the
     // direction.
     sh_shape(b, cps, script, lang, want, buf, norm, work, plan, rtl);
+    if rtl == 1 {
+        sh_reverse(buf);
+    }
+    return 0;
+}
+pub fn sh_shape_logical_x(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, mut pd: &mut crate::port::Cells, f: i32) -> i32 {
+    // `sh-shape-logical` with face `f`'s lookup digests (D1086).
+    sh_shape_x(b, cps, script, lang, want, buf, norm, work, plan, rtl, pd, f);
     if rtl == 1 {
         sh_reverse(buf);
     }

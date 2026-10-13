@@ -463,7 +463,7 @@ pub fn tp_para_faces(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     }
     return psize;
 }
-pub fn tp_para_shape(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, csizes: &mut crate::port::Cells, psize: i32, mut buf: &mut crate::port::Cells) -> i32 {
+pub fn tp_para_shape_x(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, csizes: &mut crate::port::Cells, psize: i32, mut buf: &mut crate::port::Cells, mut pd: &mut crate::port::Cells) -> i32 {
     // THE SHAPER, ONCE PER RUN OF ONE FACE (D898), ONE LEVEL (bidi
     // S3: an odd level shaped right to left in logical order, its
     // paired brackets mirrored first) AND ONE SCRIPT (script S2, with
@@ -516,7 +516,7 @@ pub fn tp_para_shape(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut c
                 c += 1;
             }
         }
-        sh_shape_logical((faces)[(f) as usize], sub, tag, tp_lang_dflt(), want, part, norm, work, plan, rtl_run);
+        sh_shape_logical_x((faces)[(f) as usize], sub, tag, tp_lang_dflt(), want, part, norm, work, plan, rtl_run, pd, f);
         if psize > 0 {
             den = tf_upem(memo, f);
         }
@@ -524,6 +524,12 @@ pub fn tp_para_shape(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut c
         start = end;
     }
     return crate::port::cells_len(buf);
+}
+pub fn tp_para_shape(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, csizes: &mut crate::port::Cells, psize: i32, mut buf: &mut crate::port::Cells) -> i32 {
+    // `tp-para-shape-x` with no lookup digests: every lookup asked at
+    // every glyph.
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return tp_para_shape_x(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, none);
 }
 pub fn tp_para_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, cps: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, owner: &mut crate::port::Cells, b: i32) -> i32 {
     // THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
@@ -765,7 +771,7 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     }
     return 0;
 }
-pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, widths: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut last_base: &mut crate::port::Cells, up: &mut crate::port::Cells, bparents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, mut bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, b: i32, root: i32) -> i32 {
+pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, widths: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut last_base: &mut crate::port::Cells, up: &mut crate::port::Cells, bparents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, mut bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, b: i32, root: i32, mut pd: &mut crate::port::Cells) -> i32 {
     // Paragraph `b`: its lines into `lines` and `heights`, its height
     // into the model where it is `auto`, its baselines, its atomics'
     // and floats' places, its intrinsic sizes, its glyph runs. Answers
@@ -813,7 +819,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let letters: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut ob: i32 = 0;
-    tp_para_shape(faces, memo, cps, levels, scripts, chface, csizes, psize, buf);
+    tp_para_shape_x(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd);
     // EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN
     // INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE
     // (P3.13, P3.16), its place in the text an anchor.
@@ -1495,7 +1501,7 @@ pub fn tc_snap(mut tsnap: &mut crate::port::Cells, model: &mut crate::port::Cell
     tc_copy(auto, 0, crate::port::cells_len(auto), tsnap);
     return 0;
 }
-pub(crate) fn tp_paragraph_kept(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, widths: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut last_base: &mut crate::port::Cells, up: &mut crate::port::Cells, bparents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, mut bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, bix: &mut crate::port::Cells, blist: &mut crate::port::Cells, b: i32, root: i32) -> i32 {
+pub(crate) fn tp_paragraph_kept(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, widths: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut last_base: &mut crate::port::Cells, up: &mut crate::port::Cells, bparents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, mut bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, bix: &mut crate::port::Cells, blist: &mut crate::port::Cells, b: i32, root: i32, mut pd: &mut crate::port::Cells) -> i32 {
     // Paragraph `b` broken afresh, its record kept, and every box
     // above it tainted: what it wrote may be what one of them reads.
     let h0: i32 = crate::port::cells_len(heights);
@@ -1504,7 +1510,7 @@ pub(crate) fn tp_paragraph_kept(boxes: &mut crate::port::Cells, kids: &mut crate
     let a0: i32 = crate::port::cells_len(atomics);
     let l0: i32 = crate::port::cells_len(links);
     crate::port::cells_drop(wrote, 0);
-    let got: i32 = tp_paragraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, b, root);
+    let got: i32 = tp_paragraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd);
     tc_record(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, last_base);
     crate::port::cells_set(tdirty, b, 0);
     tc_taint(up, tdirty, b);
@@ -1538,6 +1544,7 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     let cover: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ranges: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pd: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lmetrics: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lbs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let last_base: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1605,6 +1612,8 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
         bl_content_inline(model, boxes, kids, broot, inline, dir, widths);
     }
     tf_face_set(faces, fdesc, fspan, nnodes, ff, fnm, ftx, cover, ranges, memo);
+    // AND A SLOT A FACE FOR ITS LOOKUPS' DIGESTS (D1086), a pass's.
+    sh_pos_digest_start(pd, (faces).len() as i32);
     tf_line_metrics(boxes, kids, nodes, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics);
     // EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
     // every box's parent; only an element's inline box is asked.
@@ -1640,20 +1649,20 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
         }
         if b >= 0 {
             if keep == -1 {
-                measured += tp_paragraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, b, root);
+                measured += tp_paragraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd);
             } else if pa_context(boxes, kids, facts, b) == 1 {
                 if tc_at(tc, b, tc_valid()) == 1 {
                     if crate::port::cells_at(tdirty, b) == 0 {
                         if tc_bands_same(tc, tdata, b, bands, bix, blist) == 1 {
                             measured += tc_replay(tc, tdata, tstat, b, heights, runs, uni, atomics, links, texts, lns, intr, last_base);
                         } else {
-                            measured += tp_paragraph_kept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root);
+                            measured += tp_paragraph_kept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root, pd);
                         }
                     } else {
-                        measured += tp_paragraph_kept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root);
+                        measured += tp_paragraph_kept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root, pd);
                     }
                 } else {
-                    measured += tp_paragraph_kept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root);
+                    measured += tp_paragraph_kept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root, pd);
                 }
             }
         }

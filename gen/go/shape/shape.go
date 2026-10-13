@@ -2981,6 +2981,235 @@ func shPosAt(b []byte, tbl int32, idx int32, buf *port.Cells, at int32, rtl int3
 	return took
 }
 
+func shSubPrimary(b []byte, lk int32, j int32) int32 {
+	// Subtable `j` of the lookup at `lk`'s primary coverage, -1 for a
+	// subtable `sh-pos-at` never applies, -2 for one it may apply at
+	// any glyph. The same decoding `sh-pos-at` does.
+	var ty int32 = port.BlobU16(b, lk)
+	var st int32 = lk + port.BlobU16(b, (lk+6)+(j*2))
+	if ty == 9 {
+		ty = port.BlobU16(b, st+2)
+		st += shU32(b, st+4)
+	}
+	if ty >= 1 {
+		if ty <= 6 {
+			return st + port.BlobU16(b, st+2)
+		}
+	}
+	if ty == 7 {
+		if port.BlobU16(b, st) == 3 {
+			if port.BlobU16(b, st+2) == 0 {
+				return -2
+			} else {
+				return st + port.BlobU16(b, st+6)
+			}
+		}
+	}
+	if ty == 8 {
+		if port.BlobU16(b, st) == 1 {
+			return st + port.BlobU16(b, st+2)
+		}
+		if port.BlobU16(b, st) == 3 {
+			var inOff int32 = (st + 4) + (port.BlobU16(b, st+2) * 2)
+			if port.BlobU16(b, inOff) == 0 {
+				return -2
+			}
+			return st + port.BlobU16(b, inOff+2)
+		}
+	}
+	return -1
+}
+
+func shCovMax(b []byte, cov int32) int32 {
+	// The largest glyph id a coverage table names, -1 for none, -2
+	// for a format this does not read.
+	var fmt int32 = port.BlobU16(b, cov)
+	var n int32 = port.BlobU16(b, cov+2)
+	var hi int32 = -1
+	var k int32 = 0
+	if fmt == 1 {
+		for k < n {
+			var g int32 = port.BlobU16(b, (cov+4)+(k*2))
+			if g > hi {
+				hi = g
+			}
+			k += 1
+		}
+	} else if fmt == 2 {
+		for k < n {
+			var g int32 = port.BlobU16(b, ((cov+4)+(k*6))+2)
+			if g > hi {
+				hi = g
+			}
+			k += 1
+		}
+	} else {
+		return -2
+	}
+	return hi
+}
+
+func shCovMark(b []byte, cov int32, pd *port.Cells, at int32) int32 {
+	// Every glyph the coverage table names, marked 1 in the digest
+	// whose glyph cells start at `at`.
+	var fmt int32 = port.BlobU16(b, cov)
+	var n int32 = port.BlobU16(b, cov+2)
+	var k int32 = 0
+	if fmt == 1 {
+		for k < n {
+			port.CellsSet(pd, at+port.BlobU16(b, (cov+4)+(k*2)), 1)
+			k += 1
+		}
+	}
+	if fmt == 2 {
+		for k < n {
+			var rec int32 = (cov + 4) + (k * 6)
+			var last int32 = port.BlobU16(b, rec+2)
+			var g int32 = port.BlobU16(b, rec)
+			for g <= last {
+				port.CellsSet(pd, at+g, 1)
+				g += 1
+			}
+			k += 1
+		}
+	}
+	return 0
+}
+
+func ShPosDigest(b []byte, tbl int32, idx int32, pd *port.Cells, f int32) int32 {
+	// Face `f`'s lookup `idx`'s digest in `pd`, built the first time:
+	// where it starts, or -2 when the lookup is asked at every glyph
+	// (also for a face or lookup `pd` has no slot for).
+	if f < 0 {
+		return -2
+	}
+	if port.CellsLen(pd) == 0 {
+		return -2
+	}
+	if f >= port.CellsAt(pd, 0) {
+		return -2
+	}
+	if port.CellsAt(pd, 1+f) < 0 {
+		var ll int32 = tbl + port.BlobU16(b, tbl+8)
+		var count int32 = port.BlobU16(b, ll)
+		var q int32 = 0
+		port.CellsSet(pd, 1+f, port.CellsLen(pd))
+		port.CellsPush(pd, count)
+		for q < count {
+			port.CellsPush(pd, -1)
+			q += 1
+		}
+	}
+	var block int32 = port.CellsAt(pd, 1+f)
+	if idx >= port.CellsAt(pd, block) {
+		return -2
+	}
+	if idx < 0 {
+		return -2
+	}
+	if port.CellsAt(pd, (block+1)+idx) == -1 {
+		var lk int32 = shLookupAt(b, tbl, idx)
+		var subs int32 = port.BlobU16(b, lk+4)
+		var hi int32 = -1
+		var all int32 = 0
+		var j int32 = 0
+		for j < subs {
+			var cov int32 = shSubPrimary(b, lk, j)
+			if cov == -2 {
+				all = 1
+			} else if cov >= 0 {
+				var m int32 = shCovMax(b, cov)
+				if m == -2 {
+					all = 1
+				} else if m > hi {
+					hi = m
+				}
+			}
+			j += 1
+		}
+		if all == 1 {
+			port.CellsSet(pd, (block+1)+idx, -2)
+		} else {
+			var start int32 = port.CellsLen(pd)
+			var g int32 = 0
+			var k int32 = 0
+			port.CellsPush(pd, hi+1)
+			for g <= hi {
+				port.CellsPush(pd, 0)
+				g += 1
+			}
+			for k < subs {
+				var c2 int32 = shSubPrimary(b, lk, k)
+				if c2 >= 0 {
+					shCovMark(b, c2, pd, start+1)
+				}
+				k += 1
+			}
+			port.CellsSet(pd, (block+1)+idx, start)
+		}
+	}
+	return port.CellsAt(pd, (block+1)+idx)
+}
+
+func ShPosMay(pd *port.Cells, d int32, g int32) int32 {
+	// 1 when the lookup whose digest is `d` may apply at glyph `g`.
+	if d < 0 {
+		return 1
+	}
+	if g < 0 {
+		return 0
+	}
+	if g >= port.CellsAt(pd, d) {
+		return 0
+	}
+	return port.CellsAt(pd, (d+1)+g)
+}
+
+func ShPositionX(b []byte, plan *port.Cells, buf *port.Cells, rtl int32, pd *port.Cells, f int32) int32 {
+	// `sh-position`, passing over a glyph a lookup's digest says it
+	// cannot start at (D1086): `sh-pos-at` would have answered 0 there.
+	var gpos int32 = ShTable(b, ShTagGpos())
+	if gpos < 0 {
+		return 0
+	}
+	var n int32 = shPlanLen(plan)
+	var i int32 = 0
+	for i < n {
+		var idx int32 = shPlanLookup(plan, i)
+		var mask int32 = shPlanMask(plan, i)
+		var d int32 = ShPosDigest(b, gpos, idx, pd, f)
+		var at int32 = 0
+		for at < ShBufferLen(buf) {
+			var took int32 = 0
+			if ShMaskMatch(mask, ShMaskAt(buf, at)) == 1 {
+				if ShPosMay(pd, d, ShGlyphAt(buf, at)) == 1 {
+					took = shPosAt(b, gpos, idx, buf, at, rtl)
+				}
+			}
+			if took > 0 {
+				at += took
+			} else {
+				at += 1
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func ShPosDigestStart(pd *port.Cells, faces int32) int32 {
+	// An empty `pd` given a slot for each of `faces` faces.
+	if port.CellsLen(pd) == 0 {
+		var q int32 = 0
+		port.CellsPush(pd, faces)
+		for q < faces {
+			port.CellsPush(pd, -1)
+			q += 1
+		}
+	}
+	return 0
+}
+
 func ShPosition(b []byte, plan *port.Cells, buf *port.Cells, rtl int32) int32 {
 	// Every positioning lookup in the plan over the whole buffer.
 	//
@@ -3462,7 +3691,7 @@ func shNativeIndex(norm *port.Cells, n int32, i int32, flip int32) int32 {
 	return found
 }
 
-func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, flip int32) int32 {
+func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, flip int32, pd *port.Cells, f int32) int32 {
 	ShNormalize(b, cps, norm, work)
 	port.CellsDrop(buf, 0)
 	var n int32 = port.CellsLen(norm) / 2
@@ -3520,7 +3749,7 @@ func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *po
 	}
 	var gpos int32 = ShTable(b, ShTagGpos())
 	ShPlan(b, gpos, script, lang, want, plan)
-	ShPosition(b, plan, buf, rtl)
+	ShPositionX(b, plan, buf, rtl, pd, f)
 	ShZeroMarks(b, buf)
 	ShPropagate(buf, rtl)
 	shHide(b, buf)
@@ -3538,7 +3767,15 @@ func ShShape(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cel
 	// (`sh-script-direction`), which leaves it in visual order too.
 	var flip int32 = ShFlips(script, dir)
 	var rtl int32 = dir - flip
-	return shShapeNative(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip)
+	var none *port.Cells = port.NewCells()
+	return shShapeNative(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, none, -1)
+}
+
+func ShShapeX(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, dir int32, pd *port.Cells, f int32) int32 {
+	// `sh-shape` with face `f`'s lookup digests in `pd` (D1086).
+	var flip int32 = ShFlips(script, dir)
+	var rtl int32 = dir - flip
+	return shShapeNative(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f)
 }
 
 func ShShapeLogical(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32) int32 {
@@ -3546,6 +3783,15 @@ func ShShapeLogical(b []byte, cps *port.Cells, script int32, lang int32, want *p
 	// order: every glyph's cluster non-decreasing, whichever the
 	// direction.
 	ShShape(b, cps, script, lang, want, buf, norm, work, plan, rtl)
+	if rtl == 1 {
+		ShReverse(buf)
+	}
+	return 0
+}
+
+func ShShapeLogicalX(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, pd *port.Cells, f int32) int32 {
+	// `sh-shape-logical` with face `f`'s lookup digests (D1086).
+	ShShapeX(b, cps, script, lang, want, buf, norm, work, plan, rtl, pd, f)
 	if rtl == 1 {
 		ShReverse(buf)
 	}

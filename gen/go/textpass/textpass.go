@@ -482,7 +482,7 @@ func TpParaFaces(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cell
 	return psize
 }
 
-func TpParaShape(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, csizes *port.Cells, psize int32, buf *port.Cells) int32 {
+func TpParaShapeX(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, csizes *port.Cells, psize int32, buf *port.Cells, pd *port.Cells) int32 {
 	// THE SHAPER, ONCE PER RUN OF ONE FACE (D898), ONE LEVEL (bidi
 	// S3: an odd level shaped right to left in logical order, its
 	// paired brackets mirrored first) AND ONE SCRIPT (script S2, with
@@ -535,7 +535,7 @@ func TpParaShape(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port
 				c += 1
 			}
 		}
-		shape.ShShapeLogical((faces)[f], sub, tag, TpLangDflt(), want, part, norm, work, plan, rtlRun)
+		shape.ShShapeLogicalX((faces)[f], sub, tag, TpLangDflt(), want, part, norm, work, plan, rtlRun, pd, f)
 		if psize > 0 {
 			den = textfaces.TfUpem(memo, f)
 		}
@@ -543,6 +543,13 @@ func TpParaShape(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port
 		start = end
 	}
 	return port.CellsLen(buf)
+}
+
+func TpParaShape(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, csizes *port.Cells, psize int32, buf *port.Cells) int32 {
+	// `tp-para-shape-x` with no lookup digests: every lookup asked at
+	// every glyph.
+	var none *port.Cells = port.NewCells()
+	return TpParaShapeX(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, none)
 }
 
 func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, cps *port.Cells, buf *port.Cells, lx *port.Cells, owner *port.Cells, b int32) int32 {
@@ -788,7 +795,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	return 0
 }
 
-func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, b int32, root int32) int32 {
+func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, b int32, root int32, pd *port.Cells) int32 {
 	// Paragraph `b`: its lines into `lines` and `heights`, its height
 	// into the model where it is `auto`, its baselines, its atomics'
 	// and floats' places, its intrinsic sizes, its glyph runs. Answers
@@ -836,7 +843,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var letters *port.Cells = port.NewCells()
 	var words *port.Cells = port.NewCells()
 	var ob int32 = 0
-	TpParaShape(faces, memo, cps, levels, scripts, chface, csizes, psize, buf)
+	TpParaShapeX(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd)
 	// EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN
 	// INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE
 	// (P3.13, P3.16), its place in the text an anchor.
@@ -1561,7 +1568,7 @@ func TcSnap(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *port.
 	return 0
 }
 
-func tpParagraphKept(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, bix *port.Cells, blist *port.Cells, b int32, root int32) int32 {
+func tpParagraphKept(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, bix *port.Cells, blist *port.Cells, b int32, root int32, pd *port.Cells) int32 {
 	// Paragraph `b` broken afresh, its record kept, and every box
 	// above it tainted: what it wrote may be what one of them reads.
 	var h0 int32 = port.CellsLen(heights)
@@ -1570,7 +1577,7 @@ func tpParagraphKept(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, att
 	var a0 int32 = port.CellsLen(atomics)
 	var l0 int32 = port.CellsLen(links)
 	port.CellsDrop(wrote, 0)
-	var got int32 = TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root)
+	var got int32 = TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd)
 	TcRecord(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, lastBase)
 	port.CellsSet(tdirty, b, 0)
 	TcTaint(up, tdirty, b)
@@ -1606,6 +1613,7 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	var cover *port.Cells = port.NewCells()
 	var ranges *port.Cells = port.NewCells()
 	var memo *port.Cells = port.NewCells()
+	var pd *port.Cells = port.NewCells()
 	var lmetrics *port.Cells = port.NewCells()
 	var lbs *port.Cells = port.NewCells()
 	var lastBase *port.Cells = port.NewCells()
@@ -1673,6 +1681,8 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 		blocklayout.BlContentInline(model, boxes, kids, broot, inline, dir, widths)
 	}
 	textfaces.TfFaceSet(faces, fdesc, fspan, nnodes, ff, fnm, ftx, cover, ranges, memo)
+	// AND A SLOT A FACE FOR ITS LOOKUPS' DIGESTS (D1086), a pass's.
+	shape.ShPosDigestStart(pd, int32(len(faces)))
 	textfaces.TfLineMetrics(boxes, kids, nodes, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, model, root, lmetrics)
 	// EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
 	// every box's parent; only an element's inline box is asked.
@@ -1708,20 +1718,20 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 		}
 		if b >= 0 {
 			if keep == -1 {
-				measured += TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root)
+				measured += TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd)
 			} else if para.PaContext(boxes, kids, facts, b) == 1 {
 				if TcAt(tc, b, TcValid()) == 1 {
 					if port.CellsAt(tdirty, b) == 0 {
 						if TcBandsSame(tc, tdata, b, bands, bix, blist) == 1 {
 							measured += TcReplay(tc, tdata, tstat, b, heights, runs, uni, atomics, links, texts, lns, intr, lastBase)
 						} else {
-							measured += tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root)
+							measured += tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root, pd)
 						}
 					} else {
-						measured += tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root)
+						measured += tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root, pd)
 					}
 				} else {
-					measured += tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root)
+					measured += tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root, pd)
 				}
 			}
 		}

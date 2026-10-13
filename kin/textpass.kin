@@ -74,7 +74,8 @@
             [nome.casemap :refer [cm-transform tt-none]]
             [nome.bidi :refer [bd-mirror-brackets]]
             [nome.script :refer [sc-tag-dflt sc-ot-tag]]
-            [nome.shape :refer [sh-default-features sh-shape-logical
+            [nome.shape :refer [sh-shape-logical-x sh-pos-digest-start
+                                sh-default-features sh-shape-logical
                                 sh-append sh-face-unit]]
             [nome.lines :refer [ln-index ln-hy-manual ln-hy-auto ln-hyphens
                                 ln-spot-top ln-spot-inline ln-line-end
@@ -523,9 +524,10 @@
           (set i (+ i 1))))
     (return psize)))
 
-(defn ^:pub ^I32 tp-para-shape [^Blobs faces ^Cells memo ^Cells cps
-                                ^Cells levels ^Cells scripts ^Cells chface
-                                ^Cells csizes ^I32 psize ^:mut ^Cells buf]
+(defn ^:pub ^I32 tp-para-shape-x [^Blobs faces ^Cells memo ^Cells cps
+                                  ^Cells levels ^Cells scripts ^Cells chface
+                                  ^Cells csizes ^I32 psize ^:mut ^Cells buf
+                                  ^:mut ^Cells pd]
   (comment "THE SHAPER, ONCE PER RUN OF ONE FACE (D898), ONE LEVEL (bidi")
   (comment "S3: an odd level shaped right to left in logical order, its")
   (comment "paired brackets mirrored first) AND ONE SCRIPT (script S2, with")
@@ -570,14 +572,23 @@
                 (while (< c end)
                   (do (cells-push sub (cells-at cps c))
                       (set c (+ c 1))))))
-            (sh-shape-logical (blobs-at faces f) sub tag (tp-lang-dflt) want
-                              part norm work plan rtl-run)
+            (sh-shape-logical-x (blobs-at faces f) sub tag (tp-lang-dflt)
+                                want part norm work plan rtl-run pd f)
             (if (> psize 0)
               (set den (tf-upem memo f)))
             (sh-append buf part start csizes den f)
             (set start end))))
     (return (cells-len buf))))
 
+
+(defn ^:pub ^I32 tp-para-shape [^Blobs faces ^Cells memo ^Cells cps
+                                ^Cells levels ^Cells scripts ^Cells chface
+                                ^Cells csizes ^I32 psize ^:mut ^Cells buf]
+  (comment "`tp-para-shape-x` with no lookup digests: every lookup asked at")
+  (comment "every glyph.")
+  (let [^Cells none (new-cells)]
+    (return (tp-para-shape-x faces memo cps levels scripts chface csizes psize
+                             buf none))))
 (defn ^:pub ^I32 tp-para-intrinsic [^Cells boxes ^Cells kids ^Cells facts
                                     ^Cells model ^:mut ^Cells intr
                                     ^Cells cps ^Cells buf ^Cells lx
@@ -846,7 +857,7 @@
                                ^Cells up ^Cells bparents ^Cells ubidi
                                ^:mut ^Cells bface ^:mut ^Cells seen
                                ^:mut ^Cells owidths ^:mut ^Cells wrote
-                               ^I32 b ^I32 root]
+                               ^I32 b ^I32 root ^:mut ^Cells pd]
   (comment "Paragraph `b`: its lines into `lines` and `heights`, its height")
   (comment "into the model where it is `auto`, its baselines, its atomics'")
   (comment "and floats' places, its intrinsic sizes, its glyph runs. Answers")
@@ -895,8 +906,8 @@
               ^Cells letters (new-cells)
               ^Cells words (new-cells)
               ^:mut ^I32 ob 0]
-          (tp-para-shape faces memo cps levels scripts chface csizes psize
-                         buf)
+          (tp-para-shape-x faces memo cps levels scripts chface csizes psize
+                           buf pd)
           (comment "EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN")
           (comment "INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE")
           (comment "(P3.13, P3.16), its place in the text an anchor.")
@@ -1590,7 +1601,8 @@
                               ^:mut ^Cells owidths ^:mut ^Cells wrote
                               ^:mut ^Cells tc ^:mut ^Cells tdata
                               ^:mut ^Cells tdirty ^:mut ^Cells tstat
-                              ^Cells bix ^Cells blist ^I32 b ^I32 root]
+                              ^Cells bix ^Cells blist ^I32 b ^I32 root
+                              ^:mut ^Cells pd]
   (comment "Paragraph `b` broken afresh, its record kept, and every box")
   (comment "above it tainted: what it wrote may be what one of them reads.")
   (let [^I32 h0 (cells-len heights)
@@ -1604,7 +1616,7 @@
                                  lns heights texts runs uni atomics intr bands
                                  auto links widths lmetrics lbs last-base up
                                  bparents ubidi bface seen owidths wrote b
-                                 root)]
+                                 root pd)]
       (tc-record tc tdata tstat b got bands bix blist heights h0 runs r0 uni u0
                  atomics a0 links l0 texts wrote lns intr last-base)
       (cells-set tdirty b 0)
@@ -1669,6 +1681,7 @@
         ^Cells cover (new-cells)
         ^Cells ranges (new-cells)
         ^Cells memo (new-cells)
+        ^Cells pd (new-cells)
         ^Cells lmetrics (new-cells)
         ^Cells lbs (new-cells)
         ^Cells last-base (new-cells)
@@ -1730,6 +1743,8 @@
     (if (>= broot 0)
       (bl-content-inline model boxes kids broot inline dir widths))
     (tf-face-set faces fdesc fspan nnodes ff fnm ftx cover ranges memo)
+    (comment "AND A SLOT A FACE FOR ITS LOOKUPS' DIGESTS (D1086), a pass's.")
+    (sh-pos-digest-start pd (blobs-len faces))
     (tf-line-metrics boxes kids nodes t rows sizes lens imgs faces ff fnm ftx
                      memo model root lmetrics)
     (comment "EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with")
@@ -1767,7 +1782,8 @@
                                              heights texts runs uni atomics intr
                                              bands auto links widths lmetrics
                                              lbs last-base up bparents ubidi
-                                             bface seen owidths wrote b root)))
+                                             bface seen owidths wrote b root
+                                             pd)))
               (if (== (pa-context boxes kids facts b) 1)
                 (if (== (tc-at tc b (tc-valid)) 1)
                   (if (== (cells-at tdirty b) 0)
@@ -1788,7 +1804,7 @@
                                                  last-base up bparents ubidi
                                                  bface seen owidths wrote tc
                                                  tdata tdirty tstat bix blist
-                                                 b root))))
+                                                 b root pd))))
                     (set measured
                          (+ measured
                             (tp-paragraph-kept boxes kids nodes attrs text t rows
@@ -1799,7 +1815,7 @@
                                                lmetrics lbs last-base up
                                                bparents ubidi bface seen
                                                owidths wrote tc tdata tdirty
-                                               tstat bix blist b root))))
+                                               tstat bix blist b root pd))))
                   (set measured
                        (+ measured
                           (tp-paragraph-kept boxes kids nodes attrs text t rows
@@ -1809,7 +1825,7 @@
                                              auto links widths lmetrics lbs
                                              last-base up bparents ubidi bface
                                              seen owidths wrote tc tdata tdirty
-                                             tstat bix blist b root)))))))
+                                             tstat bix blist b root pd)))))))
           (set b (- b 1))))
     (if (>= keep 0)
       (do (tc-snap tsnap model facts auto)

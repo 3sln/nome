@@ -2865,6 +2865,228 @@ public final class Shape {
         }
         return took;
     }
+    public static int shSubPrimary(byte[] b, int lk, int j) {
+        // Subtable `j` of the lookup at `lk`'s primary coverage, -1 for a
+        // subtable `sh-pos-at` never applies, -2 for one it may apply at
+        // any glyph. The same decoding `sh-pos-at` does.
+        int ty = nome.Port.blobU16(b, lk);
+        int st = lk + nome.Port.blobU16(b, (lk + 6) + (j * 2));
+        if (ty == 9) {
+            ty = nome.Port.blobU16(b, st + 2);
+            st += shU32(b, st + 4);
+        }
+        if (ty >= 1) {
+            if (ty <= 6) {
+                return st + nome.Port.blobU16(b, st + 2);
+            }
+        }
+        if (ty == 7) {
+            if (nome.Port.blobU16(b, st) == 3) {
+                if (nome.Port.blobU16(b, st + 2) == 0) {
+                    return -2;
+                } else {
+                    return st + nome.Port.blobU16(b, st + 6);
+                }
+            }
+        }
+        if (ty == 8) {
+            if (nome.Port.blobU16(b, st) == 1) {
+                return st + nome.Port.blobU16(b, st + 2);
+            }
+            if (nome.Port.blobU16(b, st) == 3) {
+                int inOff = (st + 4) + (nome.Port.blobU16(b, st + 2) * 2);
+                if (nome.Port.blobU16(b, inOff) == 0) {
+                    return -2;
+                }
+                return st + nome.Port.blobU16(b, inOff + 2);
+            }
+        }
+        return -1;
+    }
+    public static int shCovMax(byte[] b, int cov) {
+        // The largest glyph id a coverage table names, -1 for none, -2
+        // for a format this does not read.
+        int fmt = nome.Port.blobU16(b, cov);
+        int n = nome.Port.blobU16(b, cov + 2);
+        int hi = -1;
+        int k = 0;
+        if (fmt == 1) {
+            while (k < n) {
+                int g = nome.Port.blobU16(b, (cov + 4) + (k * 2));
+                if (g > hi) {
+                    hi = g;
+                }
+                k += 1;
+            }
+        } else if (fmt == 2) {
+            while (k < n) {
+                int g = nome.Port.blobU16(b, ((cov + 4) + (k * 6)) + 2);
+                if (g > hi) {
+                    hi = g;
+                }
+                k += 1;
+            }
+        } else {
+            return -2;
+        }
+        return hi;
+    }
+    public static int shCovMark(byte[] b, int cov, nome.Port.Cells pd, int at) {
+        // Every glyph the coverage table names, marked 1 in the digest
+        // whose glyph cells start at `at`.
+        int fmt = nome.Port.blobU16(b, cov);
+        int n = nome.Port.blobU16(b, cov + 2);
+        int k = 0;
+        if (fmt == 1) {
+            while (k < n) {
+                nome.Port.cellsSet(pd, at + nome.Port.blobU16(b, (cov + 4) + (k * 2)), 1);
+                k += 1;
+            }
+        }
+        if (fmt == 2) {
+            while (k < n) {
+                int rec = (cov + 4) + (k * 6);
+                int last = nome.Port.blobU16(b, rec + 2);
+                int g = nome.Port.blobU16(b, rec);
+                while (g <= last) {
+                    nome.Port.cellsSet(pd, at + g, 1);
+                    g += 1;
+                }
+                k += 1;
+            }
+        }
+        return 0;
+    }
+    public static int shPosDigest(byte[] b, int tbl, int idx, nome.Port.Cells pd, int f) {
+        // Face `f`'s lookup `idx`'s digest in `pd`, built the first time:
+        // where it starts, or -2 when the lookup is asked at every glyph
+        // (also for a face or lookup `pd` has no slot for).
+        if (f < 0) {
+            return -2;
+        }
+        if (nome.Port.cellsLen(pd) == 0) {
+            return -2;
+        }
+        if (f >= nome.Port.cellsAt(pd, 0)) {
+            return -2;
+        }
+        if (nome.Port.cellsAt(pd, 1 + f) < 0) {
+            int ll = tbl + nome.Port.blobU16(b, tbl + 8);
+            int count = nome.Port.blobU16(b, ll);
+            int q = 0;
+            nome.Port.cellsSet(pd, 1 + f, nome.Port.cellsLen(pd));
+            nome.Port.cellsPush(pd, count);
+            while (q < count) {
+                nome.Port.cellsPush(pd, -1);
+                q += 1;
+            }
+        }
+        int block = nome.Port.cellsAt(pd, 1 + f);
+        if (idx >= nome.Port.cellsAt(pd, block)) {
+            return -2;
+        }
+        if (idx < 0) {
+            return -2;
+        }
+        if (nome.Port.cellsAt(pd, (block + 1) + idx) == -1) {
+            int lk = shLookupAt(b, tbl, idx);
+            int subs = nome.Port.blobU16(b, lk + 4);
+            int hi = -1;
+            int all = 0;
+            int j = 0;
+            while (j < subs) {
+                int cov = shSubPrimary(b, lk, j);
+                if (cov == -2) {
+                    all = 1;
+                } else if (cov >= 0) {
+                    int m = shCovMax(b, cov);
+                    if (m == -2) {
+                        all = 1;
+                    } else if (m > hi) {
+                        hi = m;
+                    }
+                }
+                j += 1;
+            }
+            if (all == 1) {
+                nome.Port.cellsSet(pd, (block + 1) + idx, -2);
+            } else {
+                int start = nome.Port.cellsLen(pd);
+                int g = 0;
+                int k = 0;
+                nome.Port.cellsPush(pd, hi + 1);
+                while (g <= hi) {
+                    nome.Port.cellsPush(pd, 0);
+                    g += 1;
+                }
+                while (k < subs) {
+                    int c2 = shSubPrimary(b, lk, k);
+                    if (c2 >= 0) {
+                        shCovMark(b, c2, pd, start + 1);
+                    }
+                    k += 1;
+                }
+                nome.Port.cellsSet(pd, (block + 1) + idx, start);
+            }
+        }
+        return nome.Port.cellsAt(pd, (block + 1) + idx);
+    }
+    public static int shPosMay(nome.Port.Cells pd, int d, int g) {
+        // 1 when the lookup whose digest is `d` may apply at glyph `g`.
+        if (d < 0) {
+            return 1;
+        }
+        if (g < 0) {
+            return 0;
+        }
+        if (g >= nome.Port.cellsAt(pd, d)) {
+            return 0;
+        }
+        return nome.Port.cellsAt(pd, (d + 1) + g);
+    }
+    public static int shPositionX(byte[] b, nome.Port.Cells plan, nome.Port.Cells buf, int rtl, nome.Port.Cells pd, int f) {
+        // `sh-position`, passing over a glyph a lookup's digest says it
+        // cannot start at (D1086): `sh-pos-at` would have answered 0 there.
+        int gpos = shTable(b, shTagGpos());
+        if (gpos < 0) {
+            return 0;
+        }
+        int n = shPlanLen(plan);
+        int i = 0;
+        while (i < n) {
+            int idx = shPlanLookup(plan, i);
+            int mask = shPlanMask(plan, i);
+            int d = shPosDigest(b, gpos, idx, pd, f);
+            int at = 0;
+            while (at < shBufferLen(buf)) {
+                int took = 0;
+                if (shMaskMatch(mask, shMaskAt(buf, at)) == 1) {
+                    if (shPosMay(pd, d, shGlyphAt(buf, at)) == 1) {
+                        took = shPosAt(b, gpos, idx, buf, at, rtl);
+                    }
+                }
+                if (took > 0) {
+                    at += took;
+                } else {
+                    at += 1;
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int shPosDigestStart(nome.Port.Cells pd, int faces) {
+        // An empty `pd` given a slot for each of `faces` faces.
+        if (nome.Port.cellsLen(pd) == 0) {
+            int q = 0;
+            nome.Port.cellsPush(pd, faces);
+            while (q < faces) {
+                nome.Port.cellsPush(pd, -1);
+                q += 1;
+            }
+        }
+        return 0;
+    }
     public static int shPosition(byte[] b, nome.Port.Cells plan, nome.Port.Cells buf, int rtl) {
         // Every positioning lookup in the plan over the whole buffer.
         // 
@@ -3337,7 +3559,7 @@ public final class Shape {
         }
         return found;
     }
-    public static int shShapeNative(byte[] b, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int rtl, int flip) {
+    public static int shShapeNative(byte[] b, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int rtl, int flip, nome.Port.Cells pd, int f) {
         shNormalize(b, cps, norm, work);
         nome.Port.cellsDrop(buf, 0);
         int n = nome.Port.cellsLen(norm) / 2;
@@ -3395,7 +3617,7 @@ public final class Shape {
         }
         int gpos = shTable(b, shTagGpos());
         shPlan(b, gpos, script, lang, want, plan);
-        shPosition(b, plan, buf, rtl);
+        shPositionX(b, plan, buf, rtl, pd, f);
         shZeroMarks(b, buf);
         shPropagate(buf, rtl);
         shHide(b, buf);
@@ -3412,13 +3634,28 @@ public final class Shape {
         // (`sh-script-direction`), which leaves it in visual order too.
         int flip = shFlips(script, dir);
         int rtl = dir - flip;
-        return shShapeNative(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip);
+        nome.Port.Cells none = nome.Port.newCells();
+        return shShapeNative(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, none, -1);
+    }
+    public static int shShapeX(byte[] b, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int dir, nome.Port.Cells pd, int f) {
+        // `sh-shape` with face `f`'s lookup digests in `pd` (D1086).
+        int flip = shFlips(script, dir);
+        int rtl = dir - flip;
+        return shShapeNative(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f);
     }
     public static int shShapeLogical(byte[] b, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int rtl) {
         // `sh-shape`, with a right-to-left run's glyphs left in LOGICAL
         // order: every glyph's cluster non-decreasing, whichever the
         // direction.
         shShape(b, cps, script, lang, want, buf, norm, work, plan, rtl);
+        if (rtl == 1) {
+            shReverse(buf);
+        }
+        return 0;
+    }
+    public static int shShapeLogicalX(byte[] b, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int rtl, nome.Port.Cells pd, int f) {
+        // `sh-shape-logical` with face `f`'s lookup digests (D1086).
+        shShapeX(b, cps, script, lang, want, buf, norm, work, plan, rtl, pd, f);
         if (rtl == 1) {
             shReverse(buf);
         }

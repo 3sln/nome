@@ -169,6 +169,7 @@ an instrumented 48-chapter run put at ~180 s. It is one pass over the rows.
 | D1083 a link's landing once an emission, the table's slot rows once (load 8-20: wall-clock is noise; `placementOfID` 3% -> ~0, `used()` 11.6% -> 8.3% of the samples; pages/s 58 / 55 / 51 / 51) | 0.49 | 1.00 | 2.14 | 4.24 | | | ~0 |
 | D1084 `:is`/`:where` alternatives, type verdicts per name (best of 2, load 10-20; `cc-collect-ix` 18% -> 10% of the samples; pages/s 53 / 56 / 50 / 59 / 59) | 0.52 | 0.98 | 2.18 | 3.65 | 7.37 | 1.15 | ~0 |
 | D1085 only a list item's marker (best of 2, load 10-14; D1084 back to back 1.12/2.25/2.20/4.91/9.73; pages/s 58 / 50 / 53 / 51 / 46) | 0.48 | 1.10 | 2.05 | 4.23 | 9.42 | 1.0 | ~0 |
+| D1086 GPOS lookup digests (best of 2, load ~8; 24 ch a load spike; interleaved 48 ch: D1085 5.75 -> 5.54 s, D1080 8.58 -> 5.50 s; pages/s 77 / 76 / 69 / 47 / 66) | 0.36 | 0.72 | 1.57 | 4.64 | 6.56 | 1.1 | ~0 |
 
 \* 9 projection rounds, past the default limit of 8 (`NOME_LIMIT_ROUNDS=40`);
 the book was refused before D1064 too.
