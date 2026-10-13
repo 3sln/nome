@@ -82,12 +82,8 @@ public sealed class Document {
     internal nome.Port.Cells LinkRows = nome.Port.NewCells();
     private System.Collections.Generic.Dictionary<int, int> dirOfEl =
         new System.Collections.Generic.Dictionary<int, int>();
-    // THE FLOAT BANDS THE TEXT PASS BREAKS AGAINST (P3.13 S4): the previous
-    // round's `rd-para-bands` rows, null before the first round has any. And
-    // which paragraphs' block size was `auto` before the text pass first
-    // wrote one, so a later pass -- banded lines are more lines -- can write
-    // it again rather than mistake its own answer for the author's.
-    internal nome.Port.Cells Bands;
+    // WHICH PARAGRAPHS' BLOCK SIZE WAS `auto` before the text pass first
+    // wrote one; the float bands a pass breaks against are `PjProject`'s.
     internal nome.Port.Cells AutoBlock = nome.Port.NewCells();
 
     internal Document(nome.Port.Cells nodes, nome.Port.Cells attrs,
@@ -1710,24 +1706,54 @@ public sealed class Document {
         nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni,
         nome.Port.Cells atomics, nome.Port.Cells intr, int inline, int dir) {
         BoxTree(e);
-        var tbands = Bands ?? nome.Port.NewCells();
-        var fdesc = new System.Collections.Generic.List<byte>();
         var fspan = nome.Port.NewCells();
+        byte[] fdesc = FaceTable(fspan);
+        Used();
+        return nome.Textpass.TpTextPass(boxes, boxKids, Nodes, Attrs, Text, utText, utRows,
+            utSizes, utLens, WmTable(), ImageTable(), FaceBlobs(), fdesc, fspan, facts,
+            model, lines, heights, texts, runs, uni, atomics, intr, nome.Port.NewCells(),
+            AutoBlock, LinkRows, boxRoot, inline, dir, Cfg.RootFontSize);
+    }
+
+    /// <summary>SPEC 5.6's face table (D1054): every face's descriptor text
+    /// concatenated, with a start and a length a face into it.</summary>
+    private byte[] FaceTable(nome.Port.Cells fspan) {
+        var fdesc = new System.Collections.Generic.List<byte>();
         foreach (var f in faces) {
             byte[] d = System.Text.Encoding.UTF8.GetBytes(f.Descr);
             nome.Port.CellsPush(fspan, fdesc.Count);
             nome.Port.CellsPush(fspan, d.Length);
             fdesc.AddRange(d);
         }
+        return fdesc.ToArray();
+    }
+
+    /// <summary>And every face's sfnt, in the order they were declared.</summary>
+    private byte[][] FaceBlobs() {
         var fb = new byte[faces.Count][];
         for (int i = 0; i < fb.Length; i++) {
             fb[i] = faces[i].Sfnt;
         }
+        return fb;
+    }
+
+    /// <summary>SPEC 2.2's loop, `PjProject` (HK.4), over this document's
+    /// tables: the text, the rounds, the settle check and every placement.
+    /// The Go host's `Project` has the rest.</summary>
+    internal void ProjectLoop(nome.Port.Cells facts, nome.Port.Cells model,
+        nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells frags,
+        nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts,
+        nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells outp,
+        nome.Port.Cells info, nome.Medium m) {
+        var fspan = nome.Port.NewCells();
+        byte[] fdesc = FaceTable(fspan);
         Used();
-        return nome.Textpass.TpTextPass(boxes, boxKids, Nodes, Attrs, Text, utText, utRows,
-            utSizes, utLens, WmTable(), ImageTable(), fb, fdesc.ToArray(), fspan, facts,
-            model, lines, heights, texts, runs, uni, atomics, intr, tbands, AutoBlock,
-            LinkRows, boxRoot, inline, dir, Cfg.RootFontSize);
+        nome.Projloop.PjProject(boxes, boxKids, Nodes, Attrs, Text, utText, utRows,
+            utSizes, utLens, WmTable(), ImageTable(), FaceBlobs(), fdesc, fspan, facts,
+            model, brk, shapes, gridNames, gridText, AutoBlock, LinkRows, frags, placed,
+            windows, texts, runs, uni, outp, info, boxRoot, m.Inline, m.FirstRoom,
+            m.NextRoom, m.Mode, m.Dir, Cfg.RootFontSize, Cfg.ViewportWidth,
+            Cfg.ViewportHeight);
     }
 
 
@@ -1749,16 +1775,6 @@ public sealed class Document {
             nome.Port.CellsPush(wmd, dirOfEl.ContainsKey(el) ? dirOfEl[el] : 0);
         }
         return wmd;
-    }
-
-    /// <summary>`nome.round`'s positioned arenas: `LoPositionedRows`
-    /// (HK.2).</summary>
-    internal void PositionedRows(nome.Port.Cells fixedRows, nome.Port.Cells absRows,
-                                 nome.Port.Cells posn, nome.Port.Cells rel,
-                                 nome.Port.Cells relpct) {
-        Used();
-        nome.Layoutfill.LoPositionedRows(boxes, utText, utRows, utLens, WmTable(),
-            fixedRows, absRows, posn, rel, relpct);
     }
 
     // Where a `#name` link lands (D957); the Go host's `placementOfID`.
@@ -1794,31 +1810,6 @@ public sealed class Document {
     // The document's line-name arenas (D991); the Go host's `gridIdents`.
     private readonly nome.Port.Cells gridNames = nome.Port.NewCells();
     private readonly nome.Port.Cells gridText = nome.Port.NewCells();
-
-    /// <summary>Every grid container's track lists and areas:
-    /// `LoGridColumns` (HK.2).</summary>
-    internal nome.Port.Cells GridColumns() {
-        nome.Port.Cells outc = nome.Port.NewCells();
-        Used();
-        nome.Layoutfill.LoGridColumns(boxes, utText, utRows, utSizes, gridNames, gridText,
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), Cfg.RootFontSize,
-            Cfg.ViewportWidth, Cfg.ViewportHeight, outc);
-        return outc;
-    }
-
-
-
-
-
-
-
-
-
-
-
-
 
     /// <summary>The box arena, for `Engine.Project`.</summary>
     internal nome.Port.Cells BoxesArena() { return boxes; }

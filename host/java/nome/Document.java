@@ -952,24 +952,58 @@ public final class Document {
         if (autoBlock == null) {
             autoBlock = nome.Port.newCells();
         }
-        nome.Port.Cells tbands = bands != null ? bands : nome.Port.newCells();
-        java.io.ByteArrayOutputStream fdesc = new java.io.ByteArrayOutputStream();
         nome.Port.Cells fspan = nome.Port.newCells();
+        byte[] fdesc = faceTable(fspan);
+        used();
+        return nome.Textpass.tpTextPass(boxes, boxKids, nodes, attrs, text, utText, utRows,
+            utSizes, utLens, wmTable(), imageTable(), faceBlobs(), fdesc, fspan,
+            facts, model, lines, heights, texts, runs, uni, atomics, intr,
+            nome.Port.newCells(), autoBlock, linkRows, boxRoot, inline, dir,
+            cfg.rootFontSize);
+    }
+
+    /** SPEC 5.6's face table (D1054): every face's descriptor text
+     * concatenated, with a start and a length a face into it. */
+    private byte[] faceTable(nome.Port.Cells fspan) {
+        java.io.ByteArrayOutputStream fdesc = new java.io.ByteArrayOutputStream();
         for (nome.Face f : faces) {
             byte[] d = f.descr.getBytes(java.nio.charset.StandardCharsets.UTF_8);
             nome.Port.cellsPush(fspan, fdesc.size());
             nome.Port.cellsPush(fspan, d.length);
             fdesc.write(d, 0, d.length);
         }
+        return fdesc.toByteArray();
+    }
+
+    /** And every face's sfnt, in the order they were declared. */
+    private byte[][] faceBlobs() {
         byte[][] fb = new byte[faces.size()][];
         for (int i = 0; i < fb.length; i++) {
             fb[i] = faces.get(i).sfnt;
         }
+        return fb;
+    }
+
+    /** SPEC 2.2's loop, {@code pjProject} (HK.4), over this document's tables:
+     * the text, the rounds, the settle check and every placement. The Go
+     * host's {@code Project} has the rest. */
+    void projectLoop(nome.Port.Cells facts, nome.Port.Cells model,
+            nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells frags,
+            nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts,
+            nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells out,
+            nome.Port.Cells info, nome.Medium m) {
+        if (autoBlock == null) {
+            autoBlock = nome.Port.newCells();
+        }
+        nome.Port.Cells fspan = nome.Port.newCells();
+        byte[] fdesc = faceTable(fspan);
         used();
-        return nome.Textpass.tpTextPass(boxes, boxKids, nodes, attrs, text, utText, utRows,
-            utSizes, utLens, wmTable(), imageTable(), fb, fdesc.toByteArray(), fspan,
-            facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands,
-            autoBlock, linkRows, boxRoot, inline, dir, cfg.rootFontSize);
+        nome.Projloop.pjProject(boxes, boxKids, nodes, attrs, text, utText, utRows,
+            utSizes, utLens, wmTable(), imageTable(), faceBlobs(), fdesc, fspan, facts,
+            model, brk, shapes, gridNames, gridText, autoBlock, linkRows, frags, placed,
+            windows, texts, runs, uni, out, info, boxRoot, m.inline, m.firstRoom,
+            m.nextRoom, m.mode, m.dir, cfg.rootFontSize, cfg.viewportWidth,
+            cfg.viewportHeight);
     }
 
 
@@ -990,15 +1024,6 @@ public final class Document {
             nome.Port.cellsPush(wmd, dirOfEl.containsKey(el) ? dirOfEl.get(el) : 0);
         }
         return wmd;
-    }
-
-    /** {@code nome.round}'s positioned arenas: {@code loPositionedRows} (HK.2). */
-    void positionedRows(nome.Port.Cells fixed, nome.Port.Cells abs,
-                        nome.Port.Cells posn, nome.Port.Cells rel,
-                        nome.Port.Cells relpct) {
-        used();
-        nome.Layoutfill.loPositionedRows(boxes, utText, utRows, utLens, wmTable(), fixed,
-            abs, posn, rel, relpct);
     }
 
     // Where a `#name` link lands (D957); the Go host's `placementOfID`.
@@ -1034,31 +1059,6 @@ public final class Document {
     // The document's line-name arenas (D991); the Go host's `gridIdents`.
     private final nome.Port.Cells gridNames = nome.Port.newCells();
     private final nome.Port.Cells gridText = nome.Port.newCells();
-
-    /** Every grid container's track lists and areas: {@code loGridColumns}
-     * (HK.2). */
-    nome.Port.Cells gridColumns() {
-        nome.Port.Cells outc = nome.Port.newCells();
-        used();
-        nome.Layoutfill.loGridColumns(boxes, utText, utRows, utSizes, gridNames, gridText,
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), cfg.rootFontSize,
-            cfg.viewportWidth, cfg.viewportHeight, outc);
-        return outc;
-    }
-
-
-
-
-
-
-
-
-
-
-
-
 
     /** The box arena, for `Engine.project` -- package-private on purpose. */
     nome.Port.Cells boxesArena() { return boxes; }
@@ -3809,12 +3809,8 @@ public final class Document {
     nome.Port.Cells linkRows = nome.Port.newCells();
     private java.util.Map<Integer, Integer> dirOfEl =
         new java.util.HashMap<>();
-    // THE FLOAT BANDS THE TEXT PASS BREAKS AGAINST (P3.13 S4): the previous
-    // round's `rd-para-bands` rows, null before the first round has any. And
-    // which paragraphs' block size was `auto` before the text pass first
-    // wrote one, so a later pass -- banded lines are more lines -- can write
-    // it again rather than mistake its own answer for the author's.
-    nome.Port.Cells bands;
+    // WHICH PARAGRAPHS' BLOCK SIZE WAS `auto` before the text pass first
+    // wrote one; the float bands a pass breaks against are `pjProject`'s.
     nome.Port.Cells autoBlock;
 
     /// Where `ctx.resource` fetches, made on first use.

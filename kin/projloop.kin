@@ -1,0 +1,293 @@
+;; The projection loop: SPEC 2.2.1's rounds, written once (track HK.4).
+;;
+;; WHY THIS IS KIN'S NOW. SPEC 2.2.1 kept the loop in the host because "a
+;; reader who tried to put the loop in kin would get as far as TEXT and stop":
+;; the text stage shaped with host fonts and read host strings. Since D1055
+;; TEXT is kin's (`tp-text-pass`, over SPEC 5.6's face table), so every stage
+;; of a round is kin vocabulary over arenas -- and so are the settle check,
+;; the bands' pins (D1069), the chase to the winner (D1067) and the
+;; incremental text pass's cache (CP P6c). Four hosts held four copies of the
+;; sequence; `pj-project` is the one.
+;;
+;; THE HOST HANDS IN DATA, and nothing else (SPEC 5.6): the box tree and the
+;; DOM, the computed-text table and `nome.usedlen`'s arenas over it, the
+;; writing-mode, image and face tables, the layout facts and box model
+;; (`lo-layout-facts`), the break values, the floats' `shape-outside` records,
+;; the grid line-name arenas, and the medium's five numbers after `@page`.
+;; It reads back the arenas a `Projection` keeps: the fragments, their
+;; placements and line windows, the text rows, glyph runs and ToUnicode
+;; pairs, the winner's state, and four numbers in `info`. The link rows the
+;; text pass writes and the paragraphs whose heights it wrote are the
+;; DOCUMENT's (emission places the links), so they are handed in to fill.
+(ns nome.projloop
+  (:require [nome.lang :refer [I32 Blob Blobs Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+            [nome.boxtree :refer [bx-count]]
+            [nome.intrinsic :refer [in-fill]]
+            [nome.blocklayout :refer [bm-resolve-blocks]]
+            [nome.layoutfill :refer [lo-positioned-rows lo-grid-columns]]
+            [nome.settle :refer [se-running se-settled se-cycling se-push
+                                 se-status se-check-cap se-winner se-holds
+                                 se-cycle-length]]
+            [nome.round :refer [rd-break rd-placements rd-line-windows
+                                rd-para-bands rd-bands-begin rd-bands-next
+                                rd-bands-same rd-push-band-digests
+                                rd-propagate-breaks rd-flex-widths
+                                rd-grid-widths rd-shrink-inline-blocks
+                                rd-column-rules rd-place-atomics
+                                rd-inline-blocks rd-statics rd-fixed
+                                rd-place-out rd-absolute rd-rel-percent
+                                rd-place-shift]]
+            [nome.textpass :refer [tp-text-pass]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > >= == != and or]]))
+
+;; ------------------------------------------------------------- the answer
+
+(defn ^:pub ^I32 pj-info-pages [] (return 0))
+(defn ^:pub ^I32 pj-info-rounds [] (return 1))
+(defn ^:pub ^I32 pj-info-settled [] (return 2))
+(defn ^:pub ^I32 pj-info-boxes [] (return 3))
+
+(defn ^I32 pj-clear-text [^:mut ^Cells lines ^:mut ^Cells heights
+                          ^:mut ^Cells texts ^:mut ^Cells runs
+                          ^:mut ^Cells uni ^:mut ^Cells atomics]
+  (comment "The six arenas a text pass refills, emptied before it does.")
+  (cells-drop lines 0)
+  (cells-drop heights 0)
+  (cells-drop texts 0)
+  (cells-drop runs 0)
+  (cells-drop uni 0)
+  (cells-drop atomics 0)
+  (return 0))
+
+;; ---------------------------------------------------------------- the loop
+
+(defn ^:pub ^I32 pj-project [^Cells boxes ^Cells kids ^Cells nodes
+                             ^Cells attrs ^Cells text ^Blob t ^Cells rows
+                             ^Cells sizes ^Cells lens ^Cells wmd ^Cells imgs
+                             ^Blobs faces ^Blob fdesc ^Cells fspan
+                             ^:mut ^Cells facts ^:mut ^Cells model
+                             ^:mut ^Cells brk ^Cells shapes
+                             ^:mut ^Cells gnames ^:mut ^Cells gtext
+                             ^:mut ^Cells auto ^:mut ^Cells tlinks
+                             ^:mut ^Cells frags ^:mut ^Cells placed
+                             ^:mut ^Cells windows ^:mut ^Cells texts
+                             ^:mut ^Cells runs ^:mut ^Cells uni
+                             ^:mut ^Cells out ^:mut ^Cells info
+                             ^I32 broot ^I32 inline ^I32 first-room
+                             ^I32 next-room ^I32 mode ^I32 dir ^I32 root
+                             ^I32 vw ^I32 vh]
+  (comment "SPEC 2.2's loop over a document already cascaded and boxed:")
+  (comment "the text, the shrink passes, then rounds until `nome.settle`")
+  (comment "says the state settled or cycled, then every placement the")
+  (comment "producer reads. Answers the page count; `info` gets the pages,")
+  (comment "the rounds run, 1 for a settled loop and the state's width.")
+  (let [^Cells links (new-cells)
+        ^Cells results (new-cells)
+        ^Cells struts (new-cells)
+        ^Cells pagefrags (new-cells)
+        ^Cells pages (new-cells)
+        ^Cells state (new-cells)
+        ^Cells kidbuf (new-cells)
+        ^Cells cands (new-cells)
+        ^Cells tokens (new-cells)
+        ^Cells intr (new-cells)
+        ^Cells heights (new-cells)
+        ^Cells flts (new-cells)
+        ^Cells lines (new-cells)
+        ^Cells atomics (new-cells)
+        ^Cells history (new-cells)
+        ^Cells psizes (new-cells)
+        ^Cells tbands (new-cells)
+        ^Cells bands (new-cells)
+        ^Cells hist (new-cells)
+        ^Cells hix (new-cells)
+        ^Cells pins (new-cells)
+        ^Cells next (new-cells)
+        ^:mut ^I32 width 0
+        ^:mut ^I32 rounds 0
+        ^:mut ^I32 status (se-running)
+        ^:mut ^I32 chase 0
+        ^:mut ^I32 going 1]
+    (comment "AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's")
+    (comment "`break-before` and a last child's `break-after` are its")
+    (comment "container's too (css-break-3 3.1.1).")
+    (rd-propagate-breaks boxes kids facts model broot brk)
+    (comment "THE PAGE SIZES: one row, page 0's; every page after it falls")
+    (comment "back to `next-room` (`rd-page-avail`/`rd-page-room`).")
+    (cells-push psizes inline)
+    (cells-push psizes first-room)
+    (comment "STAGE TWO OF THE FIVE, round 0's text against NO bands (P3.13")
+    (comment "S4), and nothing left over from an earlier projection.")
+    (cells-drop auto 0)
+    (tp-text-pass boxes kids nodes attrs text t rows sizes lens wmd imgs faces
+                  fdesc fspan facts model lines heights texts runs uni atomics
+                  intr tbands auto tlinks broot inline dir root)
+    (if (>= broot 0)
+      (let [^Cells gridcols (new-cells)
+            ^:mut ^I32 moved 0
+            ^:mut ^I32 pass 0]
+        (comment "THE INTRINSIC SIZES FOLDED UP THE TREE (D938); a `width:")
+        (comment "auto` inline-block shrinks to fit (D944), a flex row's items")
+        (comment "take their widths (D946), a grid's are placed and sized")
+        (comment "(D951), and the pass runs again while a shrunk width moves")
+        (comment "(D967) -- capped, as every loop over passes is.")
+        (in-fill boxes kids facts model intr broot)
+        (lo-grid-columns boxes t rows sizes gnames gtext (new-cells)
+                         (new-cells) (new-cells) (new-cells) (new-cells)
+                         (new-cells) (new-cells) (new-cells) root vw vh
+                         gridcols)
+        (let [^I32 flexed (rd-flex-widths model boxes kids facts intr
+                                          (new-cells) (new-cells) (new-cells)
+                                          (new-cells) (new-cells) (new-cells)
+                                          (new-cells) (new-cells) broot inline
+                                          dir)
+              ^I32 gridded (rd-grid-widths model boxes kids facts intr
+                                           gridcols (new-cells) (new-cells)
+                                           (new-cells) (new-cells) (new-cells)
+                                           (new-cells) (new-cells) (new-cells)
+                                           (new-cells) broot inline dir)
+              ^I32 shrunk (rd-shrink-inline-blocks model boxes kids intr
+                                                   (new-cells) broot inline
+                                                   dir)]
+          (set moved (+ (+ shrunk flexed) gridded)))
+        (while (and (> moved 0) (< pass 4))
+          (do (pj-clear-text lines heights texts runs uni atomics)
+              (tp-text-pass boxes kids nodes attrs text t rows sizes lens wmd
+                            imgs faces fdesc fspan facts model lines heights
+                            texts runs uni atomics intr tbands auto tlinks
+                            broot inline dir root)
+              (in-fill boxes kids facts model intr broot)
+              (set moved (rd-shrink-inline-blocks model boxes kids intr
+                                                  (new-cells) broot inline
+                                                  dir))
+              (set pass (+ pass 1))))))
+    (comment "AND EVERY PERCENTAGE HEIGHT against a definite containing")
+    (comment "block's (D883), after the text pass's percentage paddings.")
+    (bm-resolve-blocks model facts boxes kids broot first-room)
+    (rd-bands-begin hist hix)
+    (while (== going 1)
+      (do (comment "`rd-break`, not `rd-run` (D685): layout with a page's")
+          (comment "ROOM, the token it gives back, and again.")
+          (rd-break frags links results struts kidbuf pagefrags cands tokens
+                    intr heights pages state boxes kids facts model flts brk
+                    lines psizes broot inline next-room mode dir)
+          (comment "EACH PARAGRAPH'S BANDS from this round's placements, read")
+          (comment "through each placement's window (D1015).")
+          (let [^Cells rplaced (new-cells)
+                ^Cells rwindows (new-cells)]
+            (rd-placements frags links pagefrags psizes inline next-room
+                           rplaced)
+            (rd-line-windows frags rplaced lines heights model brk
+                             (new-cells) rwindows)
+            (rd-para-bands frags rplaced boxes kids facts model lines
+                           rwindows shapes bands))
+          (comment "THE BANDS THE NEXT ROUND READS (D1069), with every pin;")
+          (comment "the state's digest is of these.")
+          (rd-bands-next bands hist hix pins next)
+          (rd-push-band-digests next (bx-count boxes) state)
+          (if (== width 0)
+            (set width (cells-len state)))
+          (set rounds (+ rounds 1))
+          (if (> chase 0)
+            (do (comment "RUNNING ON TO THE WINNER (D1067), pushing nothing.")
+                (set chase (- chase 1))
+                (if (== chase 0)
+                  (set going 0)
+                  (let [^I32 cwon (se-winner history width)]
+                    (if (== (se-holds history width cwon state) 1)
+                      (set going 0)))))
+            (do (se-push history state width)
+                (comment "THE ROUND THAT WOULD REPEAT THIS ONE IS PUSHED, NOT")
+                (comment "RUN (D1069): a round is a pure function of its bands.")
+                (if (== (se-status history width) (se-running))
+                  (if (== (rd-bands-same next tbands) 1)
+                    (do (se-push history state width)
+                        (set rounds (+ rounds 1)))))
+                (comment "THE CAP IS A NAMED ERROR and fires only on a loop")
+                (comment "still moving; a cycle is not a breach.")
+                (se-check-cap history width)
+                (set status (se-status history width))
+                (if (== status (se-settled))
+                  (set going 0))
+                (if (== going 1)
+                  (if (== status (se-cycling))
+                    (let [^I32 winner (se-winner history width)]
+                      (if (== (se-holds history width winner state) 1)
+                        (set going 0)
+                        (set chase (se-cycle-length history width))))))))
+          (comment "THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED.")
+          (if (== going 1)
+            (if (== (rd-bands-same next tbands) 0)
+              (let [^I32 nb (cells-len next)
+                    ^:mut ^I32 i 0]
+                (cells-drop tbands 0)
+                (while (< i nb)
+                  (do (cells-push tbands (cells-at next i))
+                      (set i (+ i 1))))
+                (pj-clear-text lines heights texts runs uni atomics)
+                (tp-text-pass boxes kids nodes attrs text t rows sizes lens
+                              wmd imgs faces fdesc fspan facts model lines
+                              heights texts runs uni atomics intr tbands auto
+                              tlinks broot inline dir root)
+                (if (>= broot 0)
+                  (in-fill boxes kids facts model intr broot)))))))
+    (comment "THE WINNER'S STATE, and the arenas are that round's (D1067).")
+    (let [^I32 won (se-winner history width)
+          ^:mut ^I32 c 0]
+      (cells-drop out 0)
+      (while (< c width)
+        (do (cells-push out (cells-at history (+ (* won width) c)))
+            (set c (+ c 1)))))
+    (comment "WHERE EVERY FRAGMENT LANDED (D832), which lines each placement")
+    (comment "of a paragraph holds (D987), the column rules (D1012), every")
+    (comment "atomic inline (D927) and inline-block (D944) inside it.")
+    (cells-drop placed 0)
+    (cells-drop windows 0)
+    (rd-placements frags links pagefrags psizes inline next-room placed)
+    (rd-line-windows frags placed lines heights model brk (new-cells) windows)
+    (rd-column-rules frags links facts model brk placed windows)
+    (rd-place-atomics frags placed atomics boxes model windows)
+    (rd-inline-blocks frags links results struts kidbuf cands (new-cells) boxes
+                      kids facts model flts brk lines intr heights placed
+                      atomics windows mode dir)
+    (comment "AND EVERY OUT-OF-FLOW BOX'S (P3.16): static positions first")
+    (comment "(D942), the fixed boxes on every page, then the absolute ones")
+    (comment "in their containing blocks against the WINNER's state.")
+    (let [^Cells fixed (new-cells)
+          ^Cells abs (new-cells)
+          ^Cells posn (new-cells)
+          ^Cells rel (new-cells)
+          ^Cells relpct (new-cells)]
+      (lo-positioned-rows boxes t rows lens wmd fixed abs posn rel relpct)
+      (if (or (> (cells-len fixed) 0) (> (cells-len abs) 0))
+        (let [^Cells oof (new-cells)
+              ^Cells oftok (new-cells)
+              ^Cells poi (new-cells)
+              ^Cells pob (new-cells)
+              ^I32 used (cells-len pagefrags)]
+          (rd-statics frags links boxes kids model posn lines heights facts
+                      (new-cells) fixed 0)
+          (rd-fixed frags links results struts kidbuf oof oftok cands poi pob
+                    boxes kids facts model flts brk lines intr heights fixed
+                    psizes used inline next-room mode dir)
+          (rd-place-out frags links oof placed)
+          (rd-statics frags links boxes kids model posn lines heights facts
+                      (new-cells) abs 1)
+          (rd-absolute frags links results struts kidbuf oof oftok cands poi
+                       pob (new-cells) boxes kids facts model flts brk lines
+                       intr heights abs posn out inline first-room mode dir)
+          (rd-place-out frags links oof placed)))
+      (comment "AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)")
+      (comment "against the containing block's laid-out size.")
+      (rd-rel-percent rel relpct boxes kids frags model placed (new-cells))
+      (rd-place-shift boxes kids rel (new-cells) placed))
+    (cells-drop info 0)
+    (cells-push info (cells-len pagefrags))
+    (cells-push info rounds)
+    (if (== status (se-settled))
+      (cells-push info 1)
+      (cells-push info 0))
+    (cells-push info width)
+    (return (cells-len pagefrags))))

@@ -548,21 +548,12 @@ public sealed class Engine {
         return reg;
     }
 
-    // Parses a document. SPEC §2.0's stage 0 ends with an artefact that is
-    // ordinary HTML text, and this is the half of it that turns text into a tree
-    // -- the expansion loop itself is a later slice.
-    /// <summary>Runs SPEC 2.2's loop and answers the `Projection` it settled
-    /// on.</summary>
+    /// <summary>SPEC 2.2's loop, and the `Projection` it settled on.</summary>
     ///
-    /// THE LOOP IS THE HOST'S (SPEC 2.2.1, D824): TEXT is one of the five stages,
-    /// shaping needs a font, and the pass is a loop over paragraphs a kin module
-    /// cannot hold. kin owns the three stages in the middle, the comparison, the
-    /// cap and the tie-break.
-    ///
-    /// AND TEXT IS NOT WIRED YET, stated rather than hidden: `lines` goes in empty.
-    /// THREE ARENAS GO IN EMPTY ON PURPOSE -- `brk` empty means every box at its
-    /// INITIAL break values, `flts` empty means no floats, `lines` empty is the
-    /// TEXT gap.
+    /// THE LOOP IS KIN'S (HK.4): `PjProject` runs the text, the rounds with their
+    /// bands, pins and settle check, and every placement after them. This builds
+    /// its inputs -- the page geometry, the layout facts, the break values, the
+    /// floats' shapes -- and reads the arenas a `Projection` keeps.
     public nome.Projection Project(nome.Document d, nome.Medium given) {
         d.BoxTree(this);
         // THE PAGE `@page` MAKES OF THE MEDIUM (D959), laid out in its AREA: the
@@ -577,258 +568,26 @@ public sealed class Engine {
         nome.Port.Cells facts = nome.Port.NewCells();
         nome.Port.Cells model = nome.Port.NewCells();
         d.LayoutFacts(this, facts, model);
-        // EACH FLOAT'S `shape-outside` (D1032); see the Go host's `Project`.
         nome.Port.Cells shapes = d.FloatShapes(this, model);
-        int rootBox = d.BoxTree(this);
-
-        nome.Port.Cells frags = nome.Port.NewCells();
-        nome.Port.Cells links = nome.Port.NewCells();
-        nome.Port.Cells results = nome.Port.NewCells();
-        nome.Port.Cells struts = nome.Port.NewCells();
-        nome.Port.Cells pagefrags = nome.Port.NewCells();
-        nome.Port.Cells pages = nome.Port.NewCells();
-        nome.Port.Cells state = nome.Port.NewCells();
-        nome.Port.Cells kidbuf = nome.Port.NewCells();
-        nome.Port.Cells cands = nome.Port.NewCells();
-        nome.Port.Cells tokens = nome.Port.NewCells();
-        nome.Port.Cells intr = nome.Port.NewCells();
-        nome.Port.Cells heights = nome.Port.NewCells();
-        nome.Port.Cells flts = nome.Port.NewCells();
+        d.BoxTree(this);
         nome.Port.Cells brk = nome.Port.NewCells();
-        // AND THE BREAK VALUES (D887), which went in empty.
         d.BreakValues(brk);
-        // AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
-        // `break-before` and a last child's `break-after` are its container's
-        // too (css-break-3 §3.1.1), which no host had ever applied.
-        nome.Round.RdPropagateBreaks(d.BoxesArena(), d.BoxKidsArena(), facts, model,
-            rootBox, brk);
-        nome.Port.Cells lines = nome.Port.NewCells();
-        nome.Port.Cells history = nome.Port.NewCells();
-        // THE PAGE SIZES, an arena because `RdPageAvail`/`RdPageRoom` answer a
-        // FALLBACK for any page it does not describe. One row is all a medium with
-        // a first page and a rest needs.
-        nome.Port.Cells sizes = nome.Port.NewCells();
-        nome.Port.CellsPush(sizes, m.Inline);
-        nome.Port.CellsPush(sizes, m.FirstRoom);
-        // STAGE TWO OF THE FIVE, BEFORE THE THREE `rd-run` HOLDS (SPEC 2.2.1), and
-        // it runs ONCE and not per round.
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells windows = nome.Port.NewCells();
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells uni = nome.Port.NewCells();
-        nome.Port.Cells atomics = nome.Port.NewCells();
-        // ROUND 0 BREAKS AGAINST NO BANDS (P3.13 S4), and nothing is left over
-        // from an earlier projection of this document.
-        d.Bands = null;
-        nome.Port.CellsDrop(d.AutoBlock, 0);
-        d.TextPass(this, facts, model, lines, heights, texts, runs, uni, atomics,
-            intr, m.Inline, m.Dir);
-        // AND THE INTRINSIC SIZES FOLDED UP THE TREE (D938); the Go host's
-        // comment has the rest.
-        if (rootBox >= 0) {
-            nome.Intrinsic.InFill(d.BoxesArena(), d.BoxKidsArena(), facts, model,
-                intr, rootBox);
-            // AND A `width: auto` INLINE-BLOCK SHRINKS TO FIT (D944); the Go
-            // host's comment has the rest.
-            // AND A FLEX ROW'S ITEMS ARE RESOLVED TO THEIR WIDTHS (D946).
-            int flexed = nome.Round.RdFlexWidths(model, d.BoxesArena(), d.BoxKidsArena(), facts, intr, nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), rootBox, m.Inline, m.Dir);
-            // AND A GRID'S ITEMS ARE PLACED AND ITS COLUMNS SIZED (D951).
-            int gridded = nome.Round.RdGridWidths(model, d.BoxesArena(), d.BoxKidsArena(), facts, intr, d.GridColumns(),
-                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), rootBox, m.Inline, m.Dir);
-            // AND AGAIN WHILE A SHRUNK WIDTH MOVES (D967); the Go host's
-            // comment has the rest.
-            int moved = nome.Round.RdShrinkInlineBlocks(model, d.BoxesArena(), d.BoxKidsArena(), intr,
-                nome.Port.NewCells(), rootBox, m.Inline, m.Dir) + flexed + gridded;
-            for (int pass = 0; moved > 0 && pass < 4; pass++) {
-                foreach (nome.Port.Cells a in new nome.Port.Cells[] {lines, heights, texts, runs, uni, atomics}) {
-                    nome.Port.CellsDrop(a, 0);
-                }
-                d.TextPass(this, facts, model, lines, heights, texts, runs, uni, atomics, intr,
-                    m.Inline, m.Dir);
-                nome.Intrinsic.InFill(d.BoxesArena(), d.BoxKidsArena(), facts, model, intr, rootBox);
-                moved = nome.Round.RdShrinkInlineBlocks(model, d.BoxesArena(), d.BoxKidsArena(), intr,
-                    nome.Port.NewCells(), rootBox, m.Inline, m.Dir);
-            }
-        }
-        // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
-        // (D883), after the text pass's percentage paddings (D885).
-        nome.Blocklayout.BmResolveBlocks(model, facts, d.BoxesArena(), d.BoxKidsArena(),
-            rootBox, m.FirstRoom);
-
-        int width = 0;
-        int rounds = 0;
-        int status = nome.Settle.SeRunning();
-        // THE BANDS THE CURRENT TEXT WAS BROKEN AGAINST, and this round's
-        // (P3.13 S4): each round derives every paragraph's float bands from
-        // where its floats landed, and when they differ from the ones the
-        // text used, the text is broken again before the next round --
-        // feedback BETWEEN rounds, as SPEC 2.2.1 has it, never a stage
-        // revisited inside one.
-        nome.Port.Cells textBands = nome.Port.NewCells();
-        // THE ROUNDS STILL TO RUN TO REACH THE WINNER (D1067): nought until the
-        // loop stops on a CYCLE whose winner is not the round in hand, when it
-        // runs on, pushing nothing, until the round in hand is the winner --
-        // so the arenas below and the state `rd-absolute` reads are one round's.
-        int chase = 0;
-        nome.Port.Cells hist = nome.Port.NewCells();
-        nome.Port.Cells hix = nome.Port.NewCells();
-        nome.Port.Cells pins = nome.Port.NewCells();
-        nome.Port.Cells next = nome.Port.NewCells();
-        nome.Round.RdBandsBegin(hist, hix);
-        nome.Port.Cells bands = nome.Port.NewCells();
-        while (true) {
-            // AND IT IS `rd-break` AND NOT `rd-run`: INDEPENDENT
-            // IMPLEMENTATIONS OF ONE QUESTION (D685) -- the fill cannot split a
-            // block, the token loop can.
-            nome.Round.RdBreak(frags, links, results, struts, kidbuf, pagefrags,
-                cands, tokens, intr, heights, pages, state,
-                d.BoxesArena(), d.BoxKidsArena(), facts, model, flts, brk, lines,
-                sizes, rootBox, m.Inline, m.NextRoom, m.Mode, m.Dir);
-            // AND EACH PARAGRAPH'S BANDS, post-layout, from this round's
-            // placements -- and one digest a box after the page assignments,
-            // so a round whose bands moved is a round whose STATE moved,
-            // which is what keeps `nome.settle` from calling a loop settled
-            // while its text is stale.
-            nome.Port.Cells rplaced = nome.Port.NewCells();
-            nome.Round.RdPlacements(frags, links, pagefrags, sizes, m.Inline,
-                m.NextRoom, rplaced);
-            // READ THROUGH EACH PLACEMENT'S WINDOW (D1015): a paragraph split
-            // across columns has pieces side by side on one page.
-            nome.Port.Cells rwindows = nome.Port.NewCells();
-            nome.Round.RdLineWindows(frags, rplaced, lines, heights, model, brk,
-                nome.Port.NewCells(), rwindows);
-            nome.Round.RdParaBands(frags, rplaced, d.BoxesArena(), d.BoxKidsArena(),
-                facts, model, lines, rwindows, shapes, bands);
-            // THE BANDS THE NEXT ROUND READS (D1069): this round's, with every pinned
-            // paragraph's pin -- and where they would repeat an EARLIER round's, the
-            // loop could never settle, so each paragraph that moves in that cycle is
-            // pinned to the union of its rows over it (SPEC 2.2.1). The state's digest
-            // is of these, and they are what the text is broken against.
-            nome.Round.RdBandsNext(bands, hist, hix, pins, next);
-            nome.Round.RdPushBandDigests(next, nome.Boxtree.BxCount(d.BoxesArena()),
-                state);
-            if (width == 0) {
-                width = nome.Port.CellsLen(state);
-            }
-            rounds++;
-            if (chase > 0) {
-                chase--;
-                if (chase == 0 || nome.Settle.SeHolds(history, width,
-                        nome.Settle.SeWinner(history, width), state) == 1) {
-                    break;
-                }
-            } else {
-                nome.Settle.SePush(history, state, width);
-                // THE ROUND THAT WOULD REPEAT THIS ONE IS PUSHED, NOT RUN (D1069): when
-                // the bands the next round would read are the ones this round read, it is
-                // this round again -- a round is a pure function of them -- so its state
-                // goes in twice and the loop is settled without the second `rd-break`.
-                if (nome.Settle.SeStatus(history, width) == nome.Settle.SeRunning()
-                        && nome.Round.RdBandsSame(next, textBands) == 1) {
-                    nome.Settle.SePush(history, state, width);
-                    rounds++;
-                }
-                // THE CAP IS A NAMED ERROR AND NOT A SILENT STOP (SPEC 2.2):
-                // only a loop still MOVING when the rounds run out reaches it.
-                nome.Settle.SeCheckCap(history, width);
-                status = nome.Settle.SeStatus(history, width);
-                if (status == nome.Settle.SeSettled()) {
-                    break;
-                }
-                if (status == nome.Settle.SeCycling()) {
-                    if (nome.Settle.SeHolds(history, width,
-                            nome.Settle.SeWinner(history, width), state) == 1) {
-                        break;
-                    }
-                    chase = nome.Settle.SeCycleLength(history, width);
-                }
-            }
-            // THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED: a document with no
-            // float never pays for it. The pass is the same one the shrink
-            // loop above re-runs, with the same arenas cleared, and the
-            // intrinsic sizes folded again since the pass refills the
-            // paragraphs' rows.
-            if (nome.Round.RdBandsSame(next, textBands) == 0) {
-                nome.Port.CellsDrop(textBands, 0);
-                for (int i = 0; i < nome.Port.CellsLen(next); i++) {
-                    nome.Port.CellsPush(textBands, nome.Port.CellsAt(next, i));
-                }
-                d.Bands = textBands;
-                foreach (nome.Port.Cells a in new nome.Port.Cells[] {lines, heights, texts, runs, uni, atomics}) {
-                    nome.Port.CellsDrop(a, 0);
-                }
-                d.TextPass(this, facts, model, lines, heights, texts, runs, uni, atomics, intr,
-                    m.Inline, m.Dir);
-                if (rootBox >= 0) {
-                    nome.Intrinsic.InFill(d.BoxesArena(), d.BoxKidsArena(), facts, model, intr,
-                        rootBox);
-                }
-            }
-        }
-        // THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE (D825), and the arenas
-        // are that round's (D1067): a cycling loop ran on above until it held it.
-        int won = nome.Settle.SeWinner(history, width);
         nome.Port.Cells outp = nome.Port.NewCells();
-        for (int i = 0; i < width; i++) {
-            nome.Port.CellsPush(outp, nome.Port.CellsAt(history, won * width + i));
-        }
-        // WHERE EVERY FRAGMENT LANDED, from the arenas the last round left
-        // behind. `RdPlacements` accumulates each parent's offset down the
-        // path (D832).
-        nome.Port.Cells placed = nome.Port.NewCells();
-        nome.Round.RdPlacements(frags, links, pagefrags, sizes, m.Inline,
-            m.NextRoom, placed);
-        // AND WHICH LINES EACH PLACEMENT OF A PARAGRAPH HOLDS (D987).
-        nome.Port.Cells windows = nome.Port.NewCells();
-        nome.Round.RdLineWindows(frags, placed, lines, heights, model, brk,
-            nome.Port.NewCells(), windows);
-        // AND EACH MULTICOL PLACEMENT'S COLUMN RULES, on the same row (D1012).
-        nome.Round.RdColumnRules(frags, links, facts, model, brk, placed, windows);
-        // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
-        nome.Round.RdPlaceAtomics(frags, placed, atomics, d.BoxesArena(), model,
-            windows);
-        // AND EVERY INLINE-BLOCK'S (D944); the Go host's comment has the rest.
-        nome.Round.RdInlineBlocks(frags, links, results, struts, kidbuf, cands,
-            nome.Port.NewCells(), d.BoxesArena(), d.BoxKidsArena(), facts, model, flts,
-            brk, lines, intr, heights, placed, atomics, windows, m.Mode, m.Dir);
-        // AND EVERY OUT-OF-FLOW BOX'S (P3.16); the Go host's comment has the rest.
-        nome.Port.Cells fixedRows = nome.Port.NewCells();
-        nome.Port.Cells absRows = nome.Port.NewCells();
-        nome.Port.Cells posn = nome.Port.NewCells();
-        nome.Port.Cells rel = nome.Port.NewCells();
-        nome.Port.Cells relpct = nome.Port.NewCells();
-        d.PositionedRows(fixedRows, absRows, posn, rel, relpct);
-        if (nome.Port.CellsLen(fixedRows) > 0 || nome.Port.CellsLen(absRows) > 0) {
-            nome.Port.Cells oof = nome.Port.NewCells();
-            nome.Port.Cells oftok = nome.Port.NewCells();
-            nome.Port.Cells poi = nome.Port.NewCells();
-            nome.Port.Cells pob = nome.Port.NewCells();
-            // THE STATIC POSITIONS FIRST (D942); the Go host's comment has the rest.
-            nome.Round.RdStatics(frags, links, d.BoxesArena(), d.BoxKidsArena(), model,
-                posn, lines, heights, facts, nome.Port.NewCells(), fixedRows, 0);
-            nome.Round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok,
-                cands, poi, pob, d.BoxesArena(), d.BoxKidsArena(), facts, model,
-                flts, brk, lines, intr, heights, fixedRows, sizes, nome.Port.CellsLen(pagefrags),
-                m.Inline, m.NextRoom, m.Mode, m.Dir);
-            nome.Round.RdPlaceOut(frags, links, oof, placed);
-            nome.Round.RdStatics(frags, links, d.BoxesArena(), d.BoxKidsArena(), model,
-                posn, lines, heights, facts, nome.Port.NewCells(), absRows, 1);
-            nome.Round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok,
-                cands, poi, pob, nome.Port.NewCells(), d.BoxesArena(),
-                d.BoxKidsArena(), facts, model, flts, brk, lines, intr, heights,
-                absRows, posn, outp, m.Inline, m.FirstRoom, m.Mode, m.Dir);
-            nome.Round.RdPlaceOut(frags, links, oof, placed);
-        }
-        // A PERCENTAGE OFFSET (D966) needs the containing block's laid-out size.
-        nome.Round.RdRelPercent(rel, relpct, d.BoxesArena(), d.BoxKidsArena(), frags,
-            model, placed, nome.Port.NewCells());
-        // AND LAST, §9.4.3's SHIFT (D940).
-        nome.Round.RdPlaceShift(d.BoxesArena(), d.BoxKidsArena(), rel,
-            nome.Port.NewCells(), placed);
-        // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
-        return new nome.Projection(outp, width, nome.Port.CellsLen(pagefrags),
-            rounds, status == nome.Settle.SeSettled(), frags, placed, windows, m.Mode,
-            texts, runs, uni, m.Inline, m.FirstRoom, m.NextRoom, geo,
+        nome.Port.Cells info = nome.Port.NewCells();
+        d.ProjectLoop(facts, model, brk, shapes, frags, placed, windows, texts, runs,
+            uni, outp, info, m);
+        return new nome.Projection(outp,
+            nome.Port.CellsAt(info, nome.Projloop.PjInfoBoxes()),
+            nome.Port.CellsAt(info, nome.Projloop.PjInfoPages()),
+            nome.Port.CellsAt(info, nome.Projloop.PjInfoRounds()),
+            nome.Port.CellsAt(info, nome.Projloop.PjInfoSettled()) == 1, frags, placed,
+            windows, m.Mode, texts, runs, uni, m.Inline, m.FirstRoom, m.NextRoom, geo,
             nome.Round.RdProgression(m.Mode, m.Dir));
     }
 

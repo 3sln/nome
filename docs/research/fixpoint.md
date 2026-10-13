@@ -283,4 +283,6 @@ second at 413 pages.
    settling round; `nome.settle`'s and `nome.round`'s functions, called by four
    hosts. Byte-identical for every document that settles today.
 4. **Then** the incremental text pass (CP P6c) and `Project` in kin (HK.4),
-   each re-measured with `bb bench-doc` at 3/6/12/24/48 chapters.
+   each re-measured with `bb bench-doc` at 3/6/12/24/48 chapters. `Project`
+   went first (D1070, `nome.projloop`'s `pj-project`), so the cache is
+   written once.

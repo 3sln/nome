@@ -18,7 +18,6 @@ use std::rc::Rc;
 use crate::nome::annot;
 use crate::nome::bundle;
 use crate::nome::boxtree;
-use crate::nome::intrinsic;
 use crate::nome::breaks;
 use crate::nome::adjoin;
 use crate::nome::blocklayout;
@@ -26,6 +25,7 @@ use crate::nome::clip;
 use crate::nome::paintfill;
 use crate::nome::layoutfill;
 use crate::nome::textpass;
+use crate::nome::projloop;
 use crate::nome::border;
 use crate::nome::objectfit;
 use crate::nome::round;
@@ -35,7 +35,6 @@ use crate::nome::gridtemplate;
 use crate::nome::flexmain;
 use crate::nome::flexcross;
 use crate::nome::positioned;
-use crate::nome::settle;
 use crate::nome::para;
 use crate::nome::pdfdl;
 use crate::nome::pagectx;
@@ -1298,12 +1297,8 @@ pub struct Document {
     dir_of: HashMap<i32, i32>,
     /// The link rectangles the text pass found (D956); the Go host has the rest.
     link_rows: port::Cells,
-    /// THE FLOAT BANDS THE TEXT PASS BREAKS AGAINST (P3.13 S4): the previous
-    /// round's `rd-para-bands` rows, `None` before the first round has any. And
-    /// which paragraphs' block size was `auto` before the text pass first
-    /// wrote one, so a later pass -- banded lines are more lines -- can write
-    /// it again rather than mistake its own answer for the author's.
-    bands: Option<port::Cells>,
+    /// WHICH PARAGRAPHS' BLOCK SIZE WAS `auto` before the text pass first
+    /// wrote one; the float bands a pass breaks against are `pj_project`'s.
     auto_block: port::Cells,
     cnames: port::Cells,
     ctext: port::Cells,
@@ -1542,7 +1537,6 @@ impl Document {
             wm_of: HashMap::new(),
             dir_of: HashMap::new(),
             link_rows: port::Cells::new(),
-            bands: None,
             auto_block: port::Cells::new(),
             cnames: port::Cells::new(),
             ctext: port::Cells::new(),
@@ -2421,6 +2415,9 @@ impl Engine {
         self.emit(&mut p, &mut d)
     }
 
+    /// SPEC 2.2's loop, `pj_project` (HK.4): this builds its inputs -- §5.6's
+    /// tables, the page geometry, the break values, the floats' shapes -- and
+    /// reads the arenas a `Projection` keeps. The Go host's comment has the rest.
     pub fn project(&self, d: &mut Document, m: Medium) -> Projection {
         d.box_tree(self);
         // THE PAGE `@page` MAKES OF THE MEDIUM (D959), laid out in its AREA:
@@ -2435,315 +2432,40 @@ impl Engine {
         let mut facts = port::Cells::new();
         let mut model = port::Cells::new();
         d.layout_facts(self, &mut facts, &mut model);
-        // EACH FLOAT'S `shape-outside` (D1032); see the Go host's `Project`.
         let mut shapes = d.float_shapes(self, &mut model);
         let root_box = d.box_tree(self);
+        let mut wmd = d.wm_table();
+        let mut imgs = d.image_table();
+        let (fdesc, mut fspan) = d.face_table();
+        d.used();
         let (mut boxes, mut kids, _) = d.boxes.take().unwrap();
-
-        let mut frags = port::Cells::new();
-        let mut links = port::Cells::new();
-        let mut results = port::Cells::new();
-        let mut struts = port::Cells::new();
-        let mut pagefrags = port::Cells::new();
-        let mut pages = port::Cells::new();
-        let mut state = port::Cells::new();
-        let mut kidbuf = port::Cells::new();
-        let mut cands = port::Cells::new();
-        let mut tokens = port::Cells::new();
-        let mut intr = port::Cells::new();
-        let mut heights = port::Cells::new();
-        let mut flts = port::Cells::new();
         let mut brk = port::Cells::new();
-        // AND THE BREAK VALUES (D887), which went in empty.
         d.break_values(&mut boxes, &mut kids, &mut brk);
-        // AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
-        // `break-before` and a last child's `break-after` are its container's
-        // too (css-break-3 §3.1.1), which no host had ever applied.
-        round::rd_propagate_breaks(&mut boxes, &mut kids, &mut facts, &mut model,
-                                   root_box, &mut brk);
-        let mut lines = port::Cells::new();
-        let mut history = port::Cells::new();
-        // THE PAGE SIZES, an arena rather than two numbers because
-        // `rd_page_avail`/`rd_page_room` answer a FALLBACK for any page the arena
-        // does not describe. So ONE ROW is all a medium with a first page and a
-        // rest needs: page 0 gets its own room and the rest fall back.
-        let mut sizes = port::Cells::new();
-        port::cells_push(&mut sizes, m.inline);
-        port::cells_push(&mut sizes, m.first_room);
-        // STAGE TWO OF THE FIVE, BEFORE THE THREE `rd_run` HOLDS -- SPEC §2.2.1
-        // fixes the order. It runs ONCE and not per round: a paragraph's lines
-        // depend on the box tree and the cascade and on neither the page
-        // assignments nor the previous round.
+        let mut frags = port::Cells::new();
+        let mut placed = port::Cells::new();
+        let mut windows = port::Cells::new();
         let mut texts = port::Cells::new();
         let mut runs = port::Cells::new();
         let mut uni = port::Cells::new();
-        let mut atomics = port::Cells::new();
-        // ROUND 0 BREAKS AGAINST NO BANDS (P3.13 S4), and nothing is left over
-        // from an earlier projection of this document.
-        d.bands = None;
-        port::cells_drop(&mut d.auto_block, 0);
-        d.text_pass(self, &mut facts, &mut model, &mut lines, &mut heights,
-                    &mut texts, &mut runs, &mut uni, &mut atomics, &mut intr,
-                    m.inline, m.dir);
-        // AND THE INTRINSIC SIZES FOLDED UP THE TREE (D938); the Go host's
-        // comment has the rest.
-        if root_box >= 0 {
-            intrinsic::in_fill(&mut boxes, &mut kids, &mut facts, &mut model, &mut intr,
-                               root_box);
-            // AND A `width: auto` INLINE-BLOCK SHRINKS TO FIT (D944); the Go
-            // host's comment has the rest.
-            // AND A FLEX ROW'S ITEMS ARE RESOLVED TO THEIR WIDTHS (D946).
-            let flexed = round::rd_flex_widths(&mut model, &mut boxes, &mut kids, &mut facts,
-                                               &mut intr, &mut port::Cells::new(),
-                                               &mut port::Cells::new(), &mut port::Cells::new(),
-                                               &mut port::Cells::new(), &mut port::Cells::new(),
-                                               &mut port::Cells::new(), &mut port::Cells::new(),
-                                               &mut port::Cells::new(),
-                                               root_box, m.inline, m.dir);
-            // AND A GRID'S ITEMS ARE PLACED AND ITS COLUMNS SIZED (D951).
-            let mut gridcols = d.grid_columns(&mut boxes);
-            let gridded = round::rd_grid_widths(&mut model, &mut boxes, &mut kids, &mut facts,
-                                                &mut intr, &mut gridcols,
-                                                &mut port::Cells::new(), &mut port::Cells::new(),
-                                                &mut port::Cells::new(), &mut port::Cells::new(),
-                                                &mut port::Cells::new(), &mut port::Cells::new(),
-                                                &mut port::Cells::new(), &mut port::Cells::new(),
-                                                &mut port::Cells::new(), root_box, m.inline,
-                                                m.dir);
-            // AND AGAIN WHILE A SHRUNK WIDTH MOVES (D967); the Go host's
-            // comment has the rest.
-            let mut moved = round::rd_shrink_inline_blocks(&mut model, &mut boxes, &mut kids,
-                                                           &mut intr, &mut port::Cells::new(),
-                                                           root_box, m.inline, m.dir)
-                + flexed + gridded;
-            let mut pass = 0;
-            while moved > 0 && pass < 4 {
-                for a in [&mut lines, &mut heights, &mut texts, &mut runs, &mut uni,
-                          &mut atomics] {
-                    port::cells_drop(a, 0);
-                }
-                d.text_pass(self, &mut facts, &mut model, &mut lines, &mut heights,
-                            &mut texts, &mut runs, &mut uni, &mut atomics, &mut intr,
-                            m.inline, m.dir);
-                intrinsic::in_fill(&mut boxes, &mut kids, &mut facts, &mut model,
-                                   &mut intr, root_box);
-                moved = round::rd_shrink_inline_blocks(&mut model, &mut boxes, &mut kids,
-                                                       &mut intr, &mut port::Cells::new(),
-                                                       root_box, m.inline, m.dir);
-                pass += 1;
-            }
-        }
-        // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
-        // (D883), after the text pass's percentage paddings (D885).
-        blocklayout::bm_resolve_blocks(&mut model, &mut facts, &mut boxes, &mut kids, root_box,
-                                       m.first_room);
-
-        let mut width = 0;
-        let mut rounds = 0;
-        let mut status = settle::se_running();
-        // THE BANDS THE CURRENT TEXT WAS BROKEN AGAINST, and this round's
-        // (P3.13 S4): each round derives every paragraph's float bands from
-        // where its floats landed, and when they differ from the ones the
-        // text used, the text is broken again before the next round --
-        // feedback BETWEEN rounds, as SPEC 2.2.1 has it, never a stage
-        // revisited inside one.
-        let mut text_bands = port::Cells::new();
-        let mut bands = port::Cells::new();
-        // THE ROUNDS STILL TO RUN TO REACH THE WINNER (D1067): nought until the
-        // loop stops on a CYCLE whose winner is not the round in hand, when it
-        // runs on, pushing nothing, until the round in hand is the winner --
-        // so the arenas below and the state `rd-absolute` reads are one round's.
-        let mut chase = 0;
-        let mut hist = port::Cells::new();
-        let mut hix = port::Cells::new();
-        let mut pins = port::Cells::new();
-        let mut next = port::Cells::new();
-        round::rd_bands_begin(&mut hist, &mut hix);
-        loop {
-            // THE ARENAS ARE REUSED BETWEEN ROUNDS BY DESIGN, which is why
-            // `se_push` copies out of `state`: the next round writes over it.
-            // AND IT IS `rd_break` AND NOT `rd_run`. The two are INDEPENDENT
-            // IMPLEMENTATIONS OF ONE QUESTION and D685 kept both on purpose:
-            // `rd_run` fills a flow of FINISHED blocks into fragmentainers, which
-            // is what multicol needs and cannot split a block; `rd_break` calls
-            // layout with a page's ROOM, takes the token and calls again, which is
-            // what a breakable document needs. A law asserts they agree wherever a
-            // block is unbreakable, so this changes the answer only where the old
-            // one was wrong.
-            round::rd_break(&mut frags, &mut links, &mut results, &mut struts,
-                            &mut kidbuf, &mut pagefrags, &mut cands,
-                            &mut tokens, &mut intr, &mut heights, &mut pages,
-                            &mut state, &mut boxes, &mut kids, &mut facts,
-                            &mut model, &mut flts, &mut brk, &mut lines,
-                            &mut sizes, root_box, m.inline, m.next_room,
-                            m.mode, m.dir);
-            // AND EACH PARAGRAPH'S BANDS, post-layout, from this round's
-            // placements -- and one digest a box after the page assignments,
-            // so a round whose bands moved is a round whose STATE moved,
-            // which is what keeps `nome.settle` from calling a loop settled
-            // while its text is stale.
-            let mut rplaced = port::Cells::new();
-            round::rd_placements(&mut frags, &mut links, &mut pagefrags, &mut sizes,
-                                 m.inline, m.next_room, &mut rplaced);
-            // READ THROUGH EACH PLACEMENT'S WINDOW (D1015): a paragraph split
-            // across columns has pieces side by side on one page.
-            let mut rwindows = port::Cells::new();
-            round::rd_line_windows(&mut frags, &mut rplaced, &mut lines, &mut heights,
-                                   &mut model, &mut brk, &mut port::Cells::new(),
-                                   &mut rwindows);
-            round::rd_para_bands(&mut frags, &mut rplaced, &mut boxes, &mut kids,
-                                 &mut facts, &mut model, &mut lines, &mut rwindows,
-                                 &mut shapes, &mut bands);
-            // THE BANDS THE NEXT ROUND READS (D1069): this round's, with every pinned
-            // paragraph's pin -- and where they would repeat an EARLIER round's, the
-            // loop could never settle, so each paragraph that moves in that cycle is
-            // pinned to the union of its rows over it (SPEC 2.2.1). The state's digest
-            // is of these, and they are what the text is broken against.
-            round::rd_bands_next(&mut bands, &mut hist, &mut hix, &mut pins, &mut next);
-            round::rd_push_band_digests(&mut next, boxtree::bx_count(&mut boxes),
-                                        &mut state);
-            if width == 0 {
-                width = port::cells_len(&mut state);
-            }
-            rounds += 1;
-            if chase > 0 {
-                chase -= 1;
-                let won = settle::se_winner(&mut history, width);
-                if chase == 0 || settle::se_holds(&mut history, width, won, &mut state) == 1 {
-                    break;
-                }
-            } else {
-                settle::se_push(&mut history, &mut state, width);
-                // THE ROUND THAT WOULD REPEAT THIS ONE IS PUSHED, NOT RUN (D1069): when
-                // the bands the next round would read are the ones this round read, it is
-                // this round again -- a round is a pure function of them -- so its state
-                // goes in twice and the loop is settled without the second `rd-break`.
-                if settle::se_status(&mut history, width) == settle::se_running()
-                    && round::rd_bands_same(&mut next, &mut text_bands) == 1 {
-                    settle::se_push(&mut history, &mut state, width);
-                    rounds += 1;
-                }
-                // THE CAP IS A NAMED ERROR AND NOT A SILENT STOP (SPEC §2.2):
-                // only a loop still MOVING when the rounds run out reaches it.
-                // Its behaviour is gated in `settletest`.
-                settle::se_check_cap(&mut history, width);
-                status = settle::se_status(&mut history, width);
-                if status == settle::se_settled() {
-                    break;
-                }
-                if status == settle::se_cycling() {
-                    let won = settle::se_winner(&mut history, width);
-                    if settle::se_holds(&mut history, width, won, &mut state) == 1 {
-                        break;
-                    }
-                    chase = settle::se_cycle_length(&mut history, width);
-                }
-            }
-            // THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED: a document with no
-            // float never pays for it. The pass is the same one the shrink
-            // loop above re-runs, with the same arenas cleared, and the
-            // intrinsic sizes folded again since the pass refills the
-            // paragraphs' rows.
-            if round::rd_bands_same(&mut next, &mut text_bands) == 0 {
-                port::cells_drop(&mut text_bands, 0);
-                for i in 0..port::cells_len(&mut next) {
-                    let v = port::cells_at(&mut next, i);
-                    port::cells_push(&mut text_bands, v);
-                }
-                d.bands = Some(text_bands.clone());
-                for a in [&mut lines, &mut heights, &mut texts, &mut runs, &mut uni,
-                          &mut atomics] {
-                    port::cells_drop(a, 0);
-                }
-                d.text_pass(self, &mut facts, &mut model, &mut lines, &mut heights,
-                            &mut texts, &mut runs, &mut uni, &mut atomics, &mut intr,
-                            m.inline, m.dir);
-                if root_box >= 0 {
-                    intrinsic::in_fill(&mut boxes, &mut kids, &mut facts, &mut model,
-                                       &mut intr, root_box);
-                }
-            }
-        }
-        // THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE, and the arenas are
-        // that round's (D1067): a settled loop's rounds all hold one state
-        // (D825), and a cycling one ran on above until it held the winner's.
-        let won = settle::se_winner(&mut history, width);
         let mut out = port::Cells::new();
-        for i in 0..width {
-            port::cells_push(&mut out, port::cells_at(&mut history, won * width + i));
-        }
-        // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
-        let used = port::cells_len(&mut pagefrags);
-        // WHERE EVERY FRAGMENT LANDED, from the arenas the last round left behind.
-        // `rd-placements` accumulates each parent's offset down the path (D832).
-        let mut placed = port::Cells::new();
-        round::rd_placements(&mut frags, &mut links, &mut pagefrags, &mut sizes,
-                             m.inline, m.next_room, &mut placed);
-        // AND WHICH LINES EACH PLACEMENT OF A PARAGRAPH HOLDS (D987).
-        let mut windows = port::Cells::new();
-        round::rd_line_windows(&mut frags, &mut placed, &mut lines, &mut heights,
-                               &mut model, &mut brk, &mut port::Cells::new(),
-                               &mut windows);
-        // AND EACH MULTICOL PLACEMENT'S COLUMN RULES, on the same row (D1012).
-        round::rd_column_rules(&mut frags, &mut links, &mut facts, &mut model,
-                               &mut brk, &mut placed, &mut windows);
-        // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
-        round::rd_place_atomics(&mut frags, &mut placed, &mut atomics, &mut boxes,
-                                &mut model, &mut windows);
-        // AND EVERY INLINE-BLOCK'S (D944); the Go host's comment has the rest.
-        round::rd_inline_blocks(&mut frags, &mut links, &mut results, &mut struts,
-                                &mut kidbuf, &mut cands, &mut port::Cells::new(),
-                                &mut boxes, &mut kids, &mut facts, &mut model,
-                                &mut flts, &mut brk, &mut lines, &mut intr,
-                                &mut heights, &mut placed, &mut atomics, &mut windows,
-                                m.mode, m.dir);
-        // AND EVERY OUT-OF-FLOW BOX'S (P3.16); the Go host's comment has the rest.
-        let mut fixed = port::Cells::new();
-        let mut abs = port::Cells::new();
-        let mut posn = port::Cells::new();
-        let mut rel = port::Cells::new();
-        let mut relpct = port::Cells::new();
-        d.positioned_rows(&mut boxes, &mut fixed, &mut abs, &mut posn, &mut rel, &mut relpct);
-        if port::cells_len(&mut fixed) > 0 || port::cells_len(&mut abs) > 0 {
-            let mut oof = port::Cells::new();
-            let mut oftok = port::Cells::new();
-            let mut poi = port::Cells::new();
-            let mut pob = port::Cells::new();
-            // THE STATIC POSITIONS FIRST (D942); the Go host's comment has the rest.
-            round::rd_statics(&mut frags, &mut links, &mut boxes, &mut kids, &mut model,
-                              &mut posn, &mut lines, &mut heights, &mut facts,
-                              &mut port::Cells::new(), &mut fixed, 0);
-            round::rd_fixed(&mut frags, &mut links, &mut results, &mut struts,
-                            &mut kidbuf, &mut oof, &mut oftok, &mut cands, &mut poi,
-                            &mut pob, &mut boxes, &mut kids, &mut facts, &mut model,
-                            &mut flts, &mut brk, &mut lines, &mut intr, &mut heights,
-                            &mut fixed, &mut sizes, used, m.inline, m.next_room, m.mode,
-                            m.dir);
-            round::rd_place_out(&mut frags, &mut links, &mut oof, &mut placed);
-            round::rd_statics(&mut frags, &mut links, &mut boxes, &mut kids, &mut model,
-                              &mut posn, &mut lines, &mut heights, &mut facts,
-                              &mut port::Cells::new(), &mut abs, 1);
-            round::rd_absolute(&mut frags, &mut links, &mut results, &mut struts,
-                               &mut kidbuf, &mut oof, &mut oftok, &mut cands, &mut poi,
-                               &mut pob, &mut port::Cells::new(), &mut boxes, &mut kids,
-                               &mut facts, &mut model, &mut flts, &mut brk, &mut lines,
-                               &mut intr, &mut heights, &mut abs, &mut posn, &mut out,
-                               m.inline, m.first_room, m.mode, m.dir);
-            round::rd_place_out(&mut frags, &mut links, &mut oof, &mut placed);
-        }
-        // A PERCENTAGE OFFSET (D966) needs the containing block's laid-out size.
-        round::rd_rel_percent(&mut rel, &mut relpct, &mut boxes, &mut kids, &mut frags,
-                              &mut model, &mut placed, &mut port::Cells::new());
-        // AND LAST, §9.4.3's SHIFT (D940).
-        round::rd_place_shift(&mut boxes, &mut kids, &mut rel, &mut port::Cells::new(),
-                              &mut placed);
+        let mut info = port::Cells::new();
+        let fb: Vec<&[u8]> = d.faces.iter().map(|f| &f.sfnt[..]).collect();
+        projloop::pj_project(&mut boxes, &mut kids, &mut d.nodes, &mut d.attrs,
+            &mut d.text, &d.ut_text, &mut d.ut_rows, &mut d.ut_sizes, &mut d.ut_lens,
+            &mut wmd, &mut imgs, &fb, &fdesc, &mut fspan, &mut facts, &mut model,
+            &mut brk, &mut shapes, &mut d.grid_names, &mut d.grid_text,
+            &mut d.auto_block, &mut d.link_rows, &mut frags, &mut placed,
+            &mut windows, &mut texts, &mut runs, &mut uni, &mut out, &mut info,
+            root_box, m.inline, m.first_room, m.next_room, m.mode, m.dir,
+            d.cfg.root_font_size, d.cfg.viewport_width, d.cfg.viewport_height);
+        drop(fb);
         d.boxes = Some((boxes, kids, root_box));
         Projection {
             state: out,
-            boxes: width,
-            pages: used,
-            rounds,
-            settled: status == settle::se_settled(),
+            boxes: port::cells_at(&mut info, projloop::pj_info_boxes()),
+            pages: port::cells_at(&mut info, projloop::pj_info_pages()),
+            rounds: port::cells_at(&mut info, projloop::pj_info_rounds()),
+            settled: port::cells_at(&mut info, projloop::pj_info_settled()) == 1,
             frags,
             placed,
             windows,
@@ -5821,7 +5543,7 @@ impl Document {
                      atomics: &mut port::Cells, intr: &mut port::Cells,
                      inline: i32, dir: i32) -> i32 {
         self.box_tree(e);
-        let mut bands = self.bands.clone().unwrap_or_else(port::Cells::new);
+        let mut bands = port::Cells::new();
         let mut wmd = self.wm_table();
         let mut imgs = self.image_table();
         let (fdesc, mut fspan) = self.face_table();
@@ -5850,16 +5572,6 @@ impl Document {
             port::cells_push(&mut wmd, *self.dir_of.get(&el).unwrap_or(&0));
         }
         wmd
-    }
-
-    /// `nome.round`'s positioned arenas: `lo_positioned_rows` (HK.2).
-    fn positioned_rows(&mut self, boxes: &mut port::Cells, fixed: &mut port::Cells,
-                       abs: &mut port::Cells, posn: &mut port::Cells,
-                       rel: &mut port::Cells, relpct: &mut port::Cells) {
-        self.used();
-        let mut wmd = self.wm_table();
-        layoutfill::lo_positioned_rows(boxes, &self.ut_text, &mut self.ut_rows,
-            &mut self.ut_lens, &mut wmd, fixed, abs, posn, rel, relpct);
     }
 
     /// Where a `#name` link lands (D957); the Go host's `placementOfID`.
@@ -5895,27 +5607,6 @@ impl Document {
         self.boxes = Some((boxes, kids, root));
         answer
     }
-
-
-
-
-    /// Every grid container's track lists and areas: `lo_grid_columns` (HK.2).
-    fn grid_columns(&mut self, boxes: &mut port::Cells) -> port::Cells {
-        let mut out = port::Cells::new();
-        self.used();
-        layoutfill::lo_grid_columns(boxes, &self.ut_text, &mut self.ut_rows,
-            &mut self.ut_sizes, &mut self.grid_names, &mut self.grid_text,
-            &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
-            &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
-            &mut port::Cells::new(), &mut port::Cells::new(), self.cfg.root_font_size,
-            self.cfg.viewport_width, self.cfg.viewport_height, &mut out);
-        out
-    }
-
-
-
-
-
 
 
 

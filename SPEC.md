@@ -993,19 +993,18 @@ guessed at. What this section fixes is that round 0 is a round like any other,
 run in the same stage order, and that the loop's CORRECTNESS does not depend on
 which value is chosen — only its starting point does.
 
-**AND THE LOOP IS THE HOST'S, which this section did not say.** A round is
-five stages, and TEXT is now kin's too (D1055: `tp-text-pass`, over §5.6's face table), but it is the step the
-loop reruns only when a round's float bands moved, and that decision -- with
-the arenas the passes share -- is the projection loop's, which stays the host's
-until HK.4 (ROADMAP). What kin holds is the three stages in between (`nome.round`),
-the comparison, the cap and the tie-break (`nome.settle`) — everything that has
-to be identical across four targets — and the host holds the sequence.
-
-This is the same division §2.0.3 reached for expansion, by a different route:
-**kin owns the ORDER and the arithmetic, the host owns the loop, because holding
-the loop is how the host holds the stack.** Saying it here matters because the
-order above reads like an algorithm one function could run, and it is not one;
-a reader who tried to put the loop in kin would get as far as TEXT and stop.
+**AND THE LOOP IS KIN'S (HK.4, D1070), which this section once denied.** It
+said the loop was the host's because "a reader who tried to put the loop in kin
+would get as far as TEXT and stop": the text stage shaped with host fonts and
+read host strings. Since D1055 TEXT is kin's too (`tp-text-pass`, over §5.6's
+face table), so every stage of a round is kin vocabulary over arenas, and
+`nome.projloop`'s `pj-project` runs the whole sequence -- the text and the
+shrink passes, the rounds, the bands and their pins, the settle check, the chase
+to the winner, and every placement after the loop -- once, for four targets.
+**The host builds the inputs and reads the answer** (§5.6's last table): what it
+still holds is the cascade and what only the cascade can answer -- the page
+geometry `@page` makes, the break values, the floats' `shape-outside` -- and the
+stack, which the loop over rounds never needed: a round calls nothing back.
 
 **The state a round is compared on is the page assignment of every BOX, in box
 order, followed by one BAND DIGEST per box** (`rd-bands-digest`: nought for a
@@ -1592,6 +1591,19 @@ it always was a law's: the text pass needs some forty a paragraph, and four
 hosts handing each one in was the four-way copy this section exists to end.
 The norm is to hoist a scratch arena to the top of the loop it serves and
 `cells-drop` it, not to make one a turn.
+
+**And the projection loop's inputs (HK.4, D1070)** are these tables and three
+more arenas the cascade fills, and nothing else: `pj-project` takes the box
+tree and the DOM, the computed-text table with `nome.usedlen`'s arenas, the
+writing-mode, image and face tables, the layout facts and box model
+(`lo-layout-facts`), `brk` (each box's break values, decoded from the computed
+text -- the host's until its integer parse is kin's), `shapes` (each float's
+`shape-outside` record, read from the computed VALUE's tokens, HK.6's), the grid
+line-name arenas, and the medium's five numbers after `pageGeometry` (whose
+`@page` cascade is HK.6's as well). It answers into the arenas a `Projection`
+keeps -- fragments, placements, line windows, text rows, glyph runs, ToUnicode
+pairs, the winner's state -- and four numbers in `info`; the link rows and the
+`auto` flags the text pass writes are the document's, handed in to fill.
 
 **A callback port into the host (`StyleSource`) is not one of them.** It
 would hold a closure the core calls, which §6 forbids; it stays the fallback

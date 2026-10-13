@@ -410,19 +410,12 @@ public final class Engine {
     /// `build` a fresh arena and dropped it on the floor is why five blocks of
     /// HTML's rendering section had nothing to ask (D-note in the Go half).
     /**
-     * Runs SPEC 2.2's loop and answers the `Projection` it settled on.
+     * SPEC 2.2's loop, and the `Projection` it settled on.
      *
-     * THE LOOP IS THE HOST'S (SPEC 2.2.1, D824): TEXT is one of the five stages,
-     * shaping needs a font, and the pass is a loop over paragraphs a kin module
-     * cannot hold -- so no kin function can run a whole round. kin owns the three
-     * stages in the middle, the comparison, the cap and the tie-break.
-     *
-     * AND TEXT IS NOT WIRED YET, stated rather than hidden: `lines` goes in empty,
-     * so a paragraph contributes no line boxes. A document of BLOCKS is unaffected.
-     *
-     * THREE ARENAS GO IN EMPTY ON PURPOSE: `brk` empty means every box at its
-     * INITIAL break values, which `blBreakAt` answers by reading off the end
-     * deliberately; `flts` empty means no floats; `lines` empty is the TEXT gap.
+     * THE LOOP IS KIN'S (HK.4): {@code pjProject} runs the text, the rounds with
+     * their bands, pins and settle check, and every placement after them. This
+     * builds its inputs -- the page geometry, the layout facts, the break values,
+     * the floats' shapes -- and reads the arenas a `Projection` keeps.
      */
     public nome.Projection project(nome.Document d, nome.Medium given) {
         d.boxTree(this);
@@ -438,262 +431,26 @@ public final class Engine {
         nome.Port.Cells facts = nome.Port.newCells();
         nome.Port.Cells model = nome.Port.newCells();
         d.layoutFacts(this, facts, model);
-        // EACH FLOAT'S `shape-outside` (D1032); see the Go host's `Project`.
         nome.Port.Cells shapes = d.floatShapes(this, model);
-        int rootBox = d.boxTree(this);
-
-        nome.Port.Cells frags = nome.Port.newCells();
-        nome.Port.Cells links = nome.Port.newCells();
-        nome.Port.Cells results = nome.Port.newCells();
-        nome.Port.Cells struts = nome.Port.newCells();
-        nome.Port.Cells pagefrags = nome.Port.newCells();
-        nome.Port.Cells pages = nome.Port.newCells();
-        nome.Port.Cells state = nome.Port.newCells();
-        nome.Port.Cells kidbuf = nome.Port.newCells();
-        nome.Port.Cells cands = nome.Port.newCells();
-        nome.Port.Cells tokens = nome.Port.newCells();
-        nome.Port.Cells intr = nome.Port.newCells();
-        nome.Port.Cells heights = nome.Port.newCells();
-        nome.Port.Cells flts = nome.Port.newCells();
+        d.boxTree(this);
         nome.Port.Cells brk = nome.Port.newCells();
-        // AND THE BREAK VALUES (D887), which went in empty.
         d.breakValues(brk);
-        // AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
-        // `break-before` and a last child's `break-after` are its container's
-        // too (css-break-3 §3.1.1), which no host had ever applied.
-        nome.Round.rdPropagateBreaks(d.boxesArena(), d.boxKidsArena(), facts, model,
-            rootBox, brk);
-        nome.Port.Cells lines = nome.Port.newCells();
-        nome.Port.Cells history = nome.Port.newCells();
-        // THE PAGE SIZES, an arena rather than two numbers because `rdPageAvail`
-        // and `rdPageRoom` answer a FALLBACK for any page the arena does not
-        // describe. ONE ROW is all a medium with a first page and a rest needs.
-        nome.Port.Cells sizes = nome.Port.newCells();
-        nome.Port.cellsPush(sizes, m.inline);
-        nome.Port.cellsPush(sizes, m.firstRoom);
-        // STAGE TWO OF THE FIVE, BEFORE THE THREE `rd-run` HOLDS (SPEC 2.2.1). It
-        // runs ONCE and not per round: a paragraph's lines depend on the box tree
-        // and the cascade and on neither the pages nor the previous round.
+        nome.Port.Cells frags = nome.Port.newCells();
+        nome.Port.Cells placed = nome.Port.newCells();
+        nome.Port.Cells windows = nome.Port.newCells();
         nome.Port.Cells texts = nome.Port.newCells();
         nome.Port.Cells runs = nome.Port.newCells();
         nome.Port.Cells uni = nome.Port.newCells();
-        nome.Port.Cells atomics = nome.Port.newCells();
-        // ROUND 0 BREAKS AGAINST NO BANDS (P3.13 S4), and nothing is left over
-        // from an earlier projection of this document.
-        d.bands = null;
-        d.autoBlock = null;
-        d.textPass(this, facts, model, lines, heights, texts, runs, uni,
-            atomics, intr, m.inline, m.dir);
-        // AND THE INTRINSIC SIZES FOLDED UP THE TREE (D938); the Go host's
-        // comment has the rest.
-        if (rootBox >= 0) {
-            nome.Intrinsic.inFill(d.boxesArena(), d.boxKidsArena(), facts, model,
-                intr, rootBox);
-            // AND A `width: auto` INLINE-BLOCK SHRINKS TO FIT (D944); the Go
-            // host's comment has the rest.
-            // AND A FLEX ROW'S ITEMS ARE RESOLVED TO THEIR WIDTHS (D946).
-            int flexed = nome.Round.rdFlexWidths(model, d.boxesArena(), d.boxKidsArena(), facts, intr, nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), rootBox, m.inline, m.dir);
-            // AND A GRID'S ITEMS ARE PLACED AND ITS COLUMNS SIZED (D951).
-            int gridded = nome.Round.rdGridWidths(model, d.boxesArena(), d.boxKidsArena(), facts, intr, d.gridColumns(),
-                nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), rootBox, m.inline, m.dir);
-            // AND AGAIN WHILE A SHRUNK WIDTH MOVES (D967); the Go host's
-            // comment has the rest.
-            int moved = nome.Round.rdShrinkInlineBlocks(model, d.boxesArena(), d.boxKidsArena(), intr,
-                nome.Port.newCells(), rootBox, m.inline, m.dir) + flexed + gridded;
-            for (int pass = 0; moved > 0 && pass < 4; pass++) {
-                for (nome.Port.Cells a : new nome.Port.Cells[] {lines, heights, texts, runs, uni, atomics}) {
-                    nome.Port.cellsDrop(a, 0);
-                }
-                d.textPass(this, facts, model, lines, heights, texts, runs, uni, atomics, intr,
-                    m.inline, m.dir);
-                nome.Intrinsic.inFill(d.boxesArena(), d.boxKidsArena(), facts, model, intr, rootBox);
-                moved = nome.Round.rdShrinkInlineBlocks(model, d.boxesArena(), d.boxKidsArena(), intr,
-                    nome.Port.newCells(), rootBox, m.inline, m.dir);
-            }
-        }
-        // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
-        // (D883), after the text pass's percentage paddings (D885).
-        nome.Blocklayout.bmResolveBlocks(model, facts, d.boxesArena(), d.boxKidsArena(),
-            rootBox, m.firstRoom);
-
-        int width = 0;
-        int rounds = 0;
-        int status = nome.Settle.seRunning();
-        // THE BANDS THE CURRENT TEXT WAS BROKEN AGAINST, and this round's
-        // (P3.13 S4): each round derives every paragraph's float bands from
-        // where its floats landed, and when they differ from the ones the
-        // text used, the text is broken again before the next round --
-        // feedback BETWEEN rounds, as SPEC 2.2.1 has it, never a stage
-        // revisited inside one.
-        nome.Port.Cells textBands = nome.Port.newCells();
-        nome.Port.Cells bands = nome.Port.newCells();
-        // THE ROUNDS STILL TO RUN TO REACH THE WINNER (D1067): nought until the
-        // loop stops on a CYCLE whose winner is not the round in hand, when it
-        // runs on, pushing nothing, until the round in hand is the winner --
-        // so the arenas below and the state `rd-absolute` reads are one round's.
-        int chase = 0;
-        nome.Port.Cells hist = nome.Port.newCells();
-        nome.Port.Cells hix = nome.Port.newCells();
-        nome.Port.Cells pins = nome.Port.newCells();
-        nome.Port.Cells next = nome.Port.newCells();
-        nome.Round.rdBandsBegin(hist, hix);
-        while (true) {
-            // AND IT IS `rd-break` AND NOT `rd-run`: the two are INDEPENDENT
-            // IMPLEMENTATIONS OF ONE QUESTION (D685) -- `rd-run` fills finished
-            // blocks into fragmentainers and cannot split a block, `rd-break`
-            // calls layout with a page's ROOM and takes the token.
-            nome.Round.rdBreak(frags, links, results, struts, kidbuf, pagefrags,
-                cands, tokens, intr, heights, pages, state,
-                d.boxesArena(), d.boxKidsArena(), facts, model, flts, brk, lines,
-                sizes, rootBox, m.inline, m.nextRoom, m.mode, m.dir);
-            // AND EACH PARAGRAPH'S BANDS, post-layout, from this round's
-            // placements -- and one digest a box after the page assignments,
-            // so a round whose bands moved is a round whose STATE moved,
-            // which is what keeps `nome.settle` from calling a loop settled
-            // while its text is stale.
-            nome.Port.Cells rplaced = nome.Port.newCells();
-            nome.Round.rdPlacements(frags, links, pagefrags, sizes, m.inline,
-                m.nextRoom, rplaced);
-            // READ THROUGH EACH PLACEMENT'S WINDOW (D1015): a paragraph split
-            // across columns has pieces side by side on one page.
-            nome.Port.Cells rwindows = nome.Port.newCells();
-            nome.Round.rdLineWindows(frags, rplaced, lines, heights, model, brk,
-                nome.Port.newCells(), rwindows);
-            nome.Round.rdParaBands(frags, rplaced, d.boxesArena(), d.boxKidsArena(),
-                facts, model, lines, rwindows, shapes, bands);
-            // THE BANDS THE NEXT ROUND READS (D1069): this round's, with every pinned
-            // paragraph's pin -- and where they would repeat an EARLIER round's, the
-            // loop could never settle, so each paragraph that moves in that cycle is
-            // pinned to the union of its rows over it (SPEC 2.2.1). The state's digest
-            // is of these, and they are what the text is broken against.
-            nome.Round.rdBandsNext(bands, hist, hix, pins, next);
-            nome.Round.rdPushBandDigests(next, nome.Boxtree.bxCount(d.boxesArena()),
-                state);
-            if (width == 0) {
-                width = nome.Port.cellsLen(state);
-            }
-            rounds++;
-            if (chase > 0) {
-                chase--;
-                if (chase == 0 || nome.Settle.seHolds(history, width,
-                        nome.Settle.seWinner(history, width), state) == 1) {
-                    break;
-                }
-            } else {
-                nome.Settle.sePush(history, state, width);
-                // THE ROUND THAT WOULD REPEAT THIS ONE IS PUSHED, NOT RUN (D1069): when
-                // the bands the next round would read are the ones this round read, it is
-                // this round again -- a round is a pure function of them -- so its state
-                // goes in twice and the loop is settled without the second `rd-break`.
-                if (nome.Settle.seStatus(history, width) == nome.Settle.seRunning()
-                        && nome.Round.rdBandsSame(next, textBands) == 1) {
-                    nome.Settle.sePush(history, state, width);
-                    rounds++;
-                }
-                // THE CAP IS A NAMED ERROR AND NOT A SILENT STOP (SPEC 2.2):
-                // only a loop still MOVING when the rounds run out reaches it.
-                // Its behaviour is gated in `settletest`.
-                nome.Settle.seCheckCap(history, width);
-                status = nome.Settle.seStatus(history, width);
-                if (status == nome.Settle.seSettled()) {
-                    break;
-                }
-                if (status == nome.Settle.seCycling()) {
-                    if (nome.Settle.seHolds(history, width,
-                            nome.Settle.seWinner(history, width), state) == 1) {
-                        break;
-                    }
-                    chase = nome.Settle.seCycleLength(history, width);
-                }
-            }
-            // THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED: a document with no
-            // float never pays for it. The pass is the same one the shrink
-            // loop above re-runs, with the same arenas cleared, and the
-            // intrinsic sizes folded again since the pass refills the
-            // paragraphs' rows.
-            if (nome.Round.rdBandsSame(next, textBands) == 0) {
-                nome.Port.cellsDrop(textBands, 0);
-                for (int i = 0; i < nome.Port.cellsLen(next); i++) {
-                    nome.Port.cellsPush(textBands, nome.Port.cellsAt(next, i));
-                }
-                d.bands = textBands;
-                for (nome.Port.Cells a : new nome.Port.Cells[] {lines, heights, texts, runs, uni, atomics}) {
-                    nome.Port.cellsDrop(a, 0);
-                }
-                d.textPass(this, facts, model, lines, heights, texts, runs, uni, atomics, intr,
-                    m.inline, m.dir);
-                if (rootBox >= 0) {
-                    nome.Intrinsic.inFill(d.boxesArena(), d.boxKidsArena(), facts, model, intr,
-                        rootBox);
-                }
-            }
-        }
-        // THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE, and the arenas are
-        // that round's (D1067): a settled loop's rounds all hold one state
-        // (D825), and a cycling one ran on above until it held the winner's.
-        int won = nome.Settle.seWinner(history, width);
         nome.Port.Cells out = nome.Port.newCells();
-        for (int i = 0; i < width; i++) {
-            nome.Port.cellsPush(out, nome.Port.cellsAt(history, won * width + i));
-        }
-        // WHERE EVERY FRAGMENT LANDED, from the arenas the last round left
-        // behind. `rdPlacements` accumulates each parent's offset down the
-        // path (D832).
-        nome.Port.Cells placed = nome.Port.newCells();
-        nome.Round.rdPlacements(frags, links, pagefrags, sizes, m.inline,
-            m.nextRoom, placed);
-        // AND WHICH LINES EACH PLACEMENT OF A PARAGRAPH HOLDS (D987).
-        nome.Port.Cells windows = nome.Port.newCells();
-        nome.Round.rdLineWindows(frags, placed, lines, heights, model, brk,
-            nome.Port.newCells(), windows);
-        // AND EACH MULTICOL PLACEMENT'S COLUMN RULES, on the same row (D1012).
-        nome.Round.rdColumnRules(frags, links, facts, model, brk, placed, windows);
-        // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
-        nome.Round.rdPlaceAtomics(frags, placed, atomics, d.boxesArena(), model,
-            windows);
-        // AND EVERY INLINE-BLOCK'S (D944); the Go host's comment has the rest.
-        nome.Round.rdInlineBlocks(frags, links, results, struts, kidbuf, cands,
-            nome.Port.newCells(), d.boxesArena(), d.boxKidsArena(), facts, model, flts,
-            brk, lines, intr, heights, placed, atomics, windows, m.mode, m.dir);
-        // AND EVERY OUT-OF-FLOW BOX'S (P3.16); the Go host's comment has the rest.
-        nome.Port.Cells fixed = nome.Port.newCells();
-        nome.Port.Cells abs = nome.Port.newCells();
-        nome.Port.Cells posn = nome.Port.newCells();
-        nome.Port.Cells rel = nome.Port.newCells();
-        nome.Port.Cells relpct = nome.Port.newCells();
-        d.positionedRows(fixed, abs, posn, rel, relpct);
-        if (nome.Port.cellsLen(fixed) > 0 || nome.Port.cellsLen(abs) > 0) {
-            nome.Port.Cells oof = nome.Port.newCells();
-            nome.Port.Cells oftok = nome.Port.newCells();
-            nome.Port.Cells poi = nome.Port.newCells();
-            nome.Port.Cells pob = nome.Port.newCells();
-            // THE STATIC POSITIONS FIRST (D942); the Go host's comment has the rest.
-            nome.Round.rdStatics(frags, links, d.boxesArena(), d.boxKidsArena(), model,
-                posn, lines, heights, facts, nome.Port.newCells(), fixed, 0);
-            nome.Round.rdFixed(frags, links, results, struts, kidbuf, oof, oftok,
-                cands, poi, pob, d.boxesArena(), d.boxKidsArena(), facts, model,
-                flts, brk, lines, intr, heights, fixed, sizes, nome.Port.cellsLen(pagefrags),
-                m.inline, m.nextRoom, m.mode, m.dir);
-            nome.Round.rdPlaceOut(frags, links, oof, placed);
-            nome.Round.rdStatics(frags, links, d.boxesArena(), d.boxKidsArena(), model,
-                posn, lines, heights, facts, nome.Port.newCells(), abs, 1);
-            nome.Round.rdAbsolute(frags, links, results, struts, kidbuf, oof, oftok,
-                cands, poi, pob, nome.Port.newCells(), d.boxesArena(),
-                d.boxKidsArena(), facts, model, flts, brk, lines, intr, heights, abs,
-                posn, out, m.inline, m.firstRoom, m.mode, m.dir);
-            nome.Round.rdPlaceOut(frags, links, oof, placed);
-        }
-        // A PERCENTAGE OFFSET (D966) needs the containing block's laid-out size.
-        nome.Round.rdRelPercent(rel, relpct, d.boxesArena(), d.boxKidsArena(), frags,
-            model, placed, nome.Port.newCells());
-        // AND LAST, §9.4.3's SHIFT (D940).
-        nome.Round.rdPlaceShift(d.boxesArena(), d.boxKidsArena(), rel,
-            nome.Port.newCells(), placed);
-        // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
-        return new nome.Projection(out, width, nome.Port.cellsLen(pagefrags),
-            rounds, status == nome.Settle.seSettled(), frags, placed, windows, m.mode,
-            texts, runs, uni, m.inline, m.firstRoom, m.nextRoom, geo,
+        nome.Port.Cells info = nome.Port.newCells();
+        d.projectLoop(facts, model, brk, shapes, frags, placed, windows, texts, runs,
+            uni, out, info, m);
+        return new nome.Projection(out,
+            nome.Port.cellsAt(info, nome.Projloop.pjInfoBoxes()),
+            nome.Port.cellsAt(info, nome.Projloop.pjInfoPages()),
+            nome.Port.cellsAt(info, nome.Projloop.pjInfoRounds()),
+            nome.Port.cellsAt(info, nome.Projloop.pjInfoSettled()) == 1, frags, placed,
+            windows, m.mode, texts, runs, uni, m.inline, m.firstRoom, m.nextRoom, geo,
             nome.Round.rdProgression(m.mode, m.dir));
     }
 

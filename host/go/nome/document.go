@@ -29,7 +29,6 @@ import (
 	"nome/expand"
 	"nome/fontface"
 	"nome/imageset"
-	"nome/intrinsic"
 	"nome/jpeg"
 	"nome/layers"
 	"nome/link"
@@ -49,12 +48,12 @@ import (
 	"nome/pdfwrite"
 	"nome/pngread"
 	"nome/port"
+	"nome/projloop"
 	"nome/propname"
 	"nome/registry"
 	"nome/resources"
 	"nome/round"
 	"nome/selectors"
-	"nome/settle"
 	"nome/sheet"
 	"nome/shorthand"
 	"nome/slots"
@@ -78,12 +77,10 @@ type Document struct {
 	// in each paragraph's border box, for `Emit` to place and annotate.
 	linkRows *port.Cells
 
-	// THE FLOAT BANDS THE TEXT PASS BREAKS AGAINST (P3.13 S4): the previous
-	// round's `rd-para-bands` rows, nil before the first round has any. And
-	// which paragraphs' block size was `auto` before the text pass first
+	// WHICH PARAGRAPHS' BLOCK SIZE WAS `auto` before the text pass first
 	// wrote one, so a later pass -- banded lines are more lines -- can write
-	// it again rather than mistake its own answer for the author's.
-	bands     *port.Cells
+	// it again rather than mistake its own answer for the author's. The
+	// float bands a pass breaks against are `pj-project`'s own (HK.4).
 	autoBlock *port.Cells
 
 	// THE `list-item` COUNTER'S VALUES AND THE PREDEFINED SYMBOLS, made the
@@ -3345,14 +3342,6 @@ func (d *Document) wmTable() *port.Cells {
 	return wmd
 }
 
-// positionedRows fills `nome.round`'s positioned arenas: `lo-positioned-rows`
-// (HK.2).
-func (d *Document) positionedRows(fixed, abs, posn, rel, relpct *port.Cells) {
-	t, r, _, l := d.lens()
-	layoutfill.LoPositionedRows(d.boxes, t, r, l, d.wmTable(), fixed, abs, posn,
-		rel, relpct)
-}
-
 // bookmarkLabel is an outline item's title (D965): the element's
 // `bookmark-label`, a content list whose strings are themselves and whose
 // `content(text)` -- the initial value -- is the element's text with its white
@@ -3423,26 +3412,12 @@ func (d *Document) gridIdents() (*port.Cells, *port.Cells) {
 	return d.gridNames, d.gridText
 }
 
-// gridColumns is every grid container's track lists and areas, in the arena
-// `rd-grid-widths` takes: `lo-grid-columns` (HK.2).
-func (d *Document) gridColumns() *port.Cells {
-	out := port.NewCells()
-	t, r, sz, _ := d.lens()
-	names, text := d.gridIdents()
-	layoutfill.LoGridColumns(d.boxes, t, r, sz, names, text, port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells(), d.cfg.RootFontSize,
-		d.cfg.ViewportWidth, d.cfg.ViewportHeight, out)
-	return out
-}
-
 // TextPass is SPEC 2.2's TEXT stage: every inline formatting context broken
 // into lines, written where `rd-run` reads them -- `tp-text-pass` (HK.3,
 // D1055), over the face table. Answers how many paragraphs it measured.
 //
-// THE PROJECTION LOOP KEEPS THREE ARENAS BETWEEN PASSES: the float bands the
-// last round derived (empty before the first), which paragraphs' heights the
-// pass itself wrote, and the link rectangles `Emit` places.
+// ONE PASS AGAINST NO FLOAT BANDS, which is what a caller outside the
+// projection loop has: the loop's own passes are `pj-project`'s (HK.4).
 func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 	texts, runs, uni, atomics, intr *port.Cells, inline, dir int32) int32 {
 	d.BoxTree(e)
@@ -3452,10 +3427,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 	if d.autoBlock == nil {
 		d.autoBlock = port.NewCells()
 	}
-	bands := d.bands
-	if bands == nil {
-		bands = port.NewCells()
-	}
+	bands := port.NewCells()
 	t, r, sz, l := d.lens()
 	faces, fdesc, fspan := d.faceTable()
 	return textpass.TpTextPass(d.boxes, d.boxKids, d.Nodes, d.Attrs, d.Text, t, r,
@@ -5632,25 +5604,12 @@ func (e *Engine) Render(source string, m Medium) []byte {
 
 // Project runs SPEC 2.2's loop and answers the `Projection` it settled on.
 //
-// THE LOOP IS THE HOST'S, which SPEC 2.2.1 says and D824 established: TEXT is one
-// of the five stages, shaping needs a font, and the pass is a loop over paragraphs
-// a kin module cannot hold -- so no kin function can run a whole round, and
-// nothing that cannot run a round can run the loop over rounds. kin owns the three
-// stages in the middle (`rd-run`), the comparison, the cap and the tie-break
-// (`nome.settle`); this owns the sequence.
-//
-// AND TEXT IS NOT WIRED YET, which is the one stage missing and is stated rather
-// than hidden: `lines` goes in empty, so a paragraph contributes no line boxes and
-// a document of text paginates as though its text had no height. `nome.para`
-// exists (D682) and the loop over paragraphs that feeds it is the next slice. A
-// document of BLOCKS -- which is what `roundtest` models and what this can be
-// gated on -- is unaffected, because its heights come from the cascade.
-//
-// `flts` GOES IN EMPTY AND IS LAYOUT'S OWN: `bl-layout` places each float into
-// it as it reaches one (D978) and `rd-break` empties it per page. What crosses
-// rounds is each paragraph's FLOAT BANDS (P3.13 S4, SPEC 2.2.1), below. `brk` was the third until D887 --
-// every box at its INITIAL break values -- which meant no author's page break
-// was ever honoured; `breakValues` fills it now.
+// THE LOOP IS KIN'S (HK.4): `pj-project` runs the text, the shrink passes, the
+// rounds with their bands, pins and settle check, and every placement after
+// them -- written once for four hosts. What is left here is building its
+// inputs, which are SPEC §5.6's tables and the cascade's own answers (the page
+// geometry `@page` makes, the break values, the floats' `shape-outside`), and
+// reading the arenas a `Projection` keeps.
 func (e *Engine) Project(d *Document, m Medium) *Projection {
 	d.BoxTree(e)
 	// THE PAGE `@page` MAKES OF THE MEDIUM (D959), and the projection is laid
@@ -5664,293 +5623,29 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	facts, model := port.NewCells(), port.NewCells()
 	d.LayoutFacts(e, facts, model)
 	rootBox := d.BoxTree(e)
-	// EACH FLOAT'S `shape-outside` (D1031), read once: `rd-para-bands` cuts
-	// a float with a record into strips that follow the shape.
-	shapes := d.floatShapes(model)
-
-	frags, links, results := port.NewCells(), port.NewCells(), port.NewCells()
-	struts, pagefrags := port.NewCells(), port.NewCells()
-	pages, state := port.NewCells(), port.NewCells()
-	kidbuf, cands, tokens := port.NewCells(), port.NewCells(), port.NewCells()
-	intr, heights := port.NewCells(), port.NewCells()
-	flts, brk, lines := port.NewCells(), port.NewCells(), port.NewCells()
-	// AND THE BREAK VALUES (D887), which went in empty: no author's
-	// `break-before: page` or `page-break-after: always` had ever broken a page.
+	brk := port.NewCells()
 	d.breakValues(brk)
-	// AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
-	// `break-before` and a last child's `break-after` are its container's
-	// too (css-break-3 §3.1.1), which no host had ever applied.
-	round.RdPropagateBreaks(d.boxes, d.boxKids, facts, model, rootBox, brk)
-	history := port.NewCells()
-	// THE PAGE SIZES, and an arena rather than two numbers because a page's two
-	// axes come from one `size` and `rd-page-avail`/`rd-page-room` answer a
-	// FALLBACK for any page the arena does not describe. So ONE ROW is all a
-	// medium with a first page and a rest needs: page 0 gets its own room, and
-	// every page after it falls back to `NextRoom`.
-	sizes := port.NewCells()
-	port.CellsPush(sizes, m.Inline)
-	port.CellsPush(sizes, m.FirstRoom)
-	// STAGE TWO OF THE FIVE, BEFORE THE THREE `rd-run` HOLDS. SPEC 2.2.1 fixes
-	// the order -- box tree, text, layout, fragmentation, sheeting -- and this is
-	// where text goes: after the facts that `pa-context` reads and before the
-	// layout that reads the lines.
-	//
-	// AND IT RUNS HERE ONCE, and again in the loop only when a round's FLOAT
-	// BANDS changed (P3.13 S4): a paragraph's lines depend on the box tree, the
-	// cascade and the floats beside it, and the last is known only after a
-	// round has placed them -- so the state vector carries a digest of them.
+	if d.linkRows == nil {
+		d.linkRows = port.NewCells()
+	}
+	if d.autoBlock == nil {
+		d.autoBlock = port.NewCells()
+	}
+	t, r, sz, l := d.lens()
+	faces, fdesc, fspan := d.faceTable()
+	names, gtext := d.gridIdents()
+	frags, placed, windows := port.NewCells(), port.NewCells(), port.NewCells()
 	texts, runs, uni := port.NewCells(), port.NewCells(), port.NewCells()
-	atomics := port.NewCells()
-	// ROUND 0 BREAKS AGAINST NO BANDS (P3.13 S4), and nothing is left over
-	// from an earlier projection of this document.
-	d.bands, d.autoBlock = nil, nil
-	d.TextPass(e, facts, model, lines, heights, texts, runs, uni, atomics,
-		intr, m.Inline, m.Dir)
-	// AND THE INTRINSIC SIZES FOLDED UP THE TREE (D938): until then `intr`
-	// went into layout empty, so every min- and max-content size was nought.
-	if rootBox >= 0 {
-		intrinsic.InFill(d.boxes, d.boxKids, facts, model, intr, rootBox)
-		// AND A `width: auto` INLINE-BLOCK SHRINKS TO FIT (D944), which needs
-		// the sizes just folded -- so where there is one, its width goes into
-		// the model and the pass runs again, its paragraphs breaking to it.
-		// AND A FLEX ROW'S ITEMS ARE RESOLVED TO THEIR WIDTHS (D946), the same
-		// way and for the same reason.
-		flexed := round.RdFlexWidths(model, d.boxes, d.boxKids, facts, intr,
-			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-			rootBox, m.Inline, m.Dir)
-		// AND A GRID'S ITEMS ARE PLACED AND ITS COLUMNS SIZED (D951).
-		gridded := round.RdGridWidths(model, d.boxes, d.boxKids, facts, intr,
-			d.gridColumns(), port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells(), rootBox, m.Inline, m.Dir)
-		// AND AGAIN WHILE A SHRUNK WIDTH MOVES (D967): an inline-block inside
-		// another is measured at nought the first time, so each pass knows one
-		// more level of nesting -- capped, as every loop over passes is.
-		moved := round.RdShrinkInlineBlocks(model, d.boxes, d.boxKids, intr,
-			port.NewCells(), rootBox, m.Inline, m.Dir) + flexed + gridded
-		for pass := 0; moved > 0 && pass < 4; pass++ {
-			for _, a := range []*port.Cells{lines, heights, texts, runs, uni, atomics} {
-				port.CellsDrop(a, 0)
-			}
-			d.TextPass(e, facts, model, lines, heights, texts, runs, uni, atomics,
-				intr, m.Inline, m.Dir)
-			intrinsic.InFill(d.boxes, d.boxKids, facts, model, intr, rootBox)
-			moved = round.RdShrinkInlineBlocks(model, d.boxes, d.boxKids, intr,
-				port.NewCells(), rootBox, m.Inline, m.Dir)
-		}
-	}
-	// AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's (D883):
-	// the root's is the initial containing block's, the first page's area. AFTER
-	// the text pass, whose walk resolves the percentage paddings a
-	// `box-sizing: border-box` height has to come off (D885).
-	blocklayout.BmResolveBlocks(model, facts, d.boxes, d.boxKids, rootBox, m.FirstRoom)
-
-	width := int32(0)
-	rounds := int32(0)
-	status := settle.SeRunning()
-	// THE BANDS THE CURRENT TEXT WAS BROKEN AGAINST, and this round's (P3.13
-	// S4): each round derives every paragraph's float bands from where its
-	// floats landed, and when they differ from the ones the text used, the
-	// text is broken again before the next round -- feedback BETWEEN rounds,
-	// as SPEC 2.2.1 has it, never a stage revisited inside one.
-	textBands, bands := port.NewCells(), port.NewCells()
-	// THE ROUNDS STILL TO RUN TO REACH THE WINNER (D1067): nought until the
-	// loop stops on a CYCLE whose winner is not the round in hand -- the
-	// arenas below are the last round's and `rd-absolute`, `PageOf` and the
-	// state read the winner's, so the loop runs on, pushing nothing, until the
-	// round in hand is the winner. A round is a pure function of the one
-	// before, so the cycle comes round within its length.
-	chase := int32(0)
-	hist, hix, pins, next := port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells()
-	round.RdBandsBegin(hist, hix)
-	for {
-		// THE ARENAS ARE REUSED BETWEEN ROUNDS BY DESIGN, which is why `se-push`
-		// copies out of `state` rather than keeping it: the next round writes
-		// over it.
-		//
-		// AND IT IS `rd-break` AND NOT `rd-run`, which is the whole of this
-		// slice. The two are INDEPENDENT IMPLEMENTATIONS OF ONE QUESTION and
-		// D685 kept both on purpose: `rd-run` fills a flow of FINISHED blocks
-		// into fragmentainers, which is what multicol needs and which cannot
-		// split a block; `rd-break` calls layout with a page's ROOM, takes the
-		// token it gives back and calls again, which is what a breakable
-		// document needs. A law asserts they agree box for box over eight room
-		// sizes wherever a block is unbreakable, so this is a change of answer
-		// only where the old one was wrong.
-		round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands,
-			tokens, intr, heights, pages, state,
-			d.boxes, d.boxKids, facts, model, flts, brk, lines, sizes,
-			rootBox, m.Inline, m.NextRoom, m.Mode, m.Dir)
-		// AND EACH PARAGRAPH'S BANDS, post-layout, from this round's
-		// placements -- and one digest a box after the page assignments, so
-		// a round whose bands moved is a round whose STATE moved, which is
-		// what keeps `nome.settle` from calling a loop settled while its text
-		// is stale.
-		rplaced := port.NewCells()
-		round.RdPlacements(frags, links, pagefrags, sizes, m.Inline, m.NextRoom,
-			rplaced)
-		// READ THROUGH EACH PLACEMENT'S WINDOW (D1015): a paragraph split
-		// across columns has pieces side by side on one page.
-		rwindows := port.NewCells()
-		round.RdLineWindows(frags, rplaced, lines, heights, model, brk,
-			port.NewCells(), rwindows)
-		round.RdParaBands(frags, rplaced, d.boxes, d.boxKids, facts, model, lines,
-			rwindows, shapes, bands)
-		// THE BANDS THE NEXT ROUND READS (D1069): this round's, with every pinned
-		// paragraph's pin -- and where they would repeat an EARLIER round's, the
-		// loop could never settle, so each paragraph that moves in that cycle is
-		// pinned to the union of its rows over it (SPEC 2.2.1). The state's digest
-		// is of these, and they are what the text is broken against.
-		round.RdBandsNext(bands, hist, hix, pins, next)
-		round.RdPushBandDigests(next, boxtree.BxCount(d.boxes), state)
-		if width == 0 {
-			width = port.CellsLen(state)
-		}
-		rounds++
-		if chase > 0 {
-			chase--
-			if chase == 0 || settle.SeHolds(history, width,
-				settle.SeWinner(history, width), state) == 1 {
-				break
-			}
-		} else {
-			settle.SePush(history, state, width)
-			// THE ROUND THAT WOULD REPEAT THIS ONE IS PUSHED, NOT RUN (D1069): when
-			// the bands the next round would read are the ones this round read, it is
-			// this round again -- a round is a pure function of them -- so its state
-			// goes in twice and the loop is settled without the second `rd-break`.
-			if settle.SeStatus(history, width) == settle.SeRunning() &&
-				round.RdBandsSame(next, textBands) == 1 {
-				settle.SePush(history, state, width)
-				rounds++
-			}
-			// THE CAP IS A NAMED ERROR AND NOT A SILENT STOP, which SPEC 2.2
-			// requires: `se-check-cap` raises rather than returning, so this cannot
-			// forget to check the answer.
-			//
-			// AND IT FIRES ONLY ON A LOOP STILL MOVING when the rounds run out:
-			// a cycle is not a breach. Float bands do move a state between
-			// rounds (D980) and can cycle (D1065), and the 48-chapter bench
-			// book was refused when its cycle was seen only at round 9. The
-			// cap's own behaviour is gated in `kin/settletest.kin` over states
-			// written by hand.
-			//
-			// THE LOOP'S ONLY BOUND IS THE CAP, and the cap counts what `se-push`
-			// pushed -- so a loop that stopped pushing would spin forever. The
-			// mutation that removes the push does not terminate, which is the
-			// honest shape of the dependency rather than a defect: pushing IS the
-			// progress, and a bound that did not count progress would be a
-			// different bound.
-			settle.SeCheckCap(history, width)
-			status = settle.SeStatus(history, width)
-			if status == settle.SeSettled() {
-				break
-			}
-			if status == settle.SeCycling() {
-				if settle.SeHolds(history, width, settle.SeWinner(history, width),
-					state) == 1 {
-					break
-				}
-				chase = settle.SeCycleLength(history, width)
-			}
-		}
-		// THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED: a document with no
-		// float never pays for it. The pass is the same one the shrink loop
-		// above re-runs, with the same arenas cleared, and the intrinsic
-		// sizes folded again since the pass refills the paragraphs' rows.
-		if round.RdBandsSame(next, textBands) == 0 {
-			port.CellsDrop(textBands, 0)
-			for i := int32(0); i < port.CellsLen(next); i++ {
-				port.CellsPush(textBands, port.CellsAt(next, i))
-			}
-			d.bands = textBands
-			for _, a := range []*port.Cells{lines, heights, texts, runs, uni, atomics} {
-				port.CellsDrop(a, 0)
-			}
-			d.TextPass(e, facts, model, lines, heights, texts, runs, uni, atomics,
-				intr, m.Inline, m.Dir)
-			if rootBox >= 0 {
-				intrinsic.InFill(d.boxes, d.boxKids, facts, model, intr, rootBox)
-			}
-		}
-	}
-	// THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE: for a settled loop the
-	// two are interchangeable (D825), and for a cycling one the tie-break is the
-	// whole point -- the answer must not depend on where the cycle was noticed.
-	//
-	// AND THE ARENAS ARE THE WINNER'S ROUND (D1067). For a settled loop every
-	// round of its one-round cycle holds the same state (D825); for a cycling
-	// one -- a paragraph whose float bands depend on its own page break does
-	// cycle -- the loop above ran on until the round in hand held the winner's
-	// state, so the fragments and lines below and the state `rd-absolute`
-	// reads are one round's.
-	won := settle.SeWinner(history, width)
-	out := port.NewCells()
-	for i := int32(0); i < width; i++ {
-		port.CellsPush(out, port.CellsAt(history, won*width+i))
-	}
-	// WHERE EVERY FRAGMENT LANDED, from the arenas the last round left behind.
-	// `rd-placements` walks the fragment tree once and accumulates each parent's
-	// offset down the path (D832), which is what turns a tree of relative
-	// offsets into a page and a point.
-	placed := port.NewCells()
-	round.RdPlacements(frags, links, pagefrags, sizes, m.Inline, m.NextRoom, placed)
-	// AND WHICH LINES EACH PLACEMENT OF A PARAGRAPH HOLDS (D987), before
-	// anything inside a paragraph is placed from its placements.
-	windows := port.NewCells()
-	round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(),
-		windows)
-	// AND EACH MULTICOL PLACEMENT'S COLUMN RULES, on the same row (D1012).
-	round.RdColumnRules(frags, links, facts, model, brk, placed, windows)
-	// AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
-	round.RdPlaceAtomics(frags, placed, atomics, d.boxes, model, windows)
-	// AND EVERY INLINE-BLOCK'S, laid out in its own width and placed with its
-	// contents where its line put it (D944).
-	round.RdInlineBlocks(frags, links, results, struts, kidbuf, cands,
-		port.NewCells(), d.boxes, d.boxKids, facts, model, flts, brk, lines, intr,
-		heights, placed, atomics, windows, m.Mode, m.Dir)
-	// AND EVERY OUT-OF-FLOW BOX'S (P3.16). `rd-fixed` and `rd-absolute` had
-	// answered since D716 and D741 and nothing on this path called them, so a
-	// fixed or absolute box was skipped by layout and drawn by nobody. A fixed
-	// box goes on every page against the page area and an absolute one once, in
-	// its containing block; each pushes only its own placement, and
-	// `rd-place-out` adds everything under it.
-	fixed, abs, posn, rel, relpct := port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells()
-	d.positionedRows(fixed, abs, posn, rel, relpct)
-	if port.CellsLen(fixed) > 0 || port.CellsLen(abs) > 0 {
-		oof, oftok, poi, pob := port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells()
-		// THE STATIC POSITIONS FIRST (D942), read out of the finished flow:
-		// a fixed box's against the page area, and -- after the fixed boxes
-		// are laid out, since one may contain an absolute box -- an absolute
-		// box's against its containing block's padding box.
-		round.RdStatics(frags, links, d.boxes, d.boxKids, model, posn, lines,
-			heights, facts, port.NewCells(), fixed, 0)
-		round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands,
-			poi, pob, d.boxes, d.boxKids, facts, model, flts, brk, lines, intr,
-			heights, fixed, sizes, port.CellsLen(pagefrags), m.Inline, m.NextRoom,
-			m.Mode, m.Dir)
-		round.RdPlaceOut(frags, links, oof, placed)
-		round.RdStatics(frags, links, d.boxes, d.boxKids, model, posn, lines,
-			heights, facts, port.NewCells(), abs, 1)
-		round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands,
-			poi, pob, port.NewCells(), d.boxes, d.boxKids, facts, model, flts, brk,
-			lines, intr, heights, abs, posn, out, m.Inline, m.FirstRoom, m.Mode,
-			m.Dir)
-		round.RdPlaceOut(frags, links, oof, placed)
-	}
-	// AND LAST, §9.4.3's SHIFT (D940): a relatively positioned box and
-	// everything placed under it, after layout, which is what makes it a shift.
-	// A PERCENTAGE OFFSET (D966) needs the containing block's laid-out size.
-	round.RdRelPercent(rel, relpct, d.boxes, d.boxKids, frags, model, placed,
-		port.NewCells())
-	round.RdPlaceShift(d.boxes, d.boxKids, rel, port.NewCells(), placed)
+	out, info := port.NewCells(), port.NewCells()
+	projloop.PjProject(d.boxes, d.boxKids, d.Nodes, d.Attrs, d.Text, t, r, sz, l,
+		d.wmTable(), d.imageTable(), faces, fdesc, fspan, facts, model, brk,
+		d.floatShapes(model), names, gtext, d.autoBlock, d.linkRows, frags,
+		placed, windows, texts, runs, uni, out, info, rootBox, m.Inline,
+		m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize,
+		d.cfg.ViewportWidth, d.cfg.ViewportHeight)
 	return &Projection{
 		state:     out,
-		boxes:     width,
+		boxes:     port.CellsAt(info, projloop.PjInfoBoxes()),
 		frags:     frags,
 		placed:    placed,
 		windows:   windows,
@@ -5963,10 +5658,8 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		nextRoom:  m.NextRoom,
 		geo:       geo,
 		prog:      round.RdProgression(m.Mode, m.Dir),
-		// THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page, which is what
-		// `rd-page-frags` fills -- where the fill path counted fragmentainers.
-		pages:   port.CellsLen(pagefrags),
-		rounds:  rounds,
-		settled: status == settle.SeSettled(),
+		pages:     port.CellsAt(info, projloop.PjInfoPages()),
+		rounds:    port.CellsAt(info, projloop.PjInfoRounds()),
+		settled:   port.CellsAt(info, projloop.PjInfoSettled()) == 1,
 	}
 }
