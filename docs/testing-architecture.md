@@ -911,6 +911,19 @@ and it is independent of everything else.* It can be applied to the existing
 gates too, by making `kin/scripts/emit` a no-op when `gen/` already matches
 the sources.
 
+Below `driver build`'s own cache sits Go's: every OTHER gate builds its own
+generated code in a fresh `mktemp -d`, a new absolute path each time, and Go's
+action id folds that path in — so without help, the SAME gate run twice on
+the SAME tree misses its own cache from a moment ago. D1080 gives nome's
+gates a GOCACHE of their own (`.cache/go-build`, instead of the machine-wide
+`~/Library/Caches/go-build`) built with `GOFLAGS=-trimpath`, which normalises
+the recorded path and turns that miss into a hit (measured on `bb engine`: a
+second run on an unchanged tree added zero new cache files where it had
+added hundreds before), and bounds both it and `kin/scripts/driver`'s own
+`.cache/driver` by age and by total size — all set once in `bb.edn`'s
+`:init` for every `shell` a task runs; see `bb.edn` and `kin/scripts/driver`
+for the thresholds and their env var overrides.
+
 **Stage 2 — the row driver, and Java and C# arms for it.** A
 `driver rows --kind=<gate>` subcommand reading a corpus on stdin and writing
 one integer record per row. It needs only the `Port`, which all four

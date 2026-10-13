@@ -46,6 +46,18 @@
 # AND THE COMPILER VERSIONS ARE IN IT, for D566's reason one level up: a
 # toolchain upgrade changes the binary with no source changing, and a cache
 # that missed that would report yesterday's answer about today's compiler.
+#
+# `.cache/driver` IS ITSELF BOUNDED, D1080: a stamp never reused once its
+# sources move on is dead weight, and this script does not delete its own --
+# it only ever adds one. `bb.edn`'s `:init` sweeps the oldest stamps (whole
+# directories; a stamp is all-or-nothing, so there is nothing finer worth
+# deleting) once an hour, by age (`NOME_DRIVER_CACHE_MAX_AGE_HOURS`, default
+# 168) and then by total size (`NOME_DRIVER_CACHE_MAX_BYTES`, default 4 GiB,
+# oldest-touched-first). The same `:init` points every `go` this script runs
+# at a GOCACHE of nome's own, built with `-trimpath` so two runs of the same
+# gate -- different `mktemp -d`s every time -- actually hit each other's
+# cache instead of each paying for its own pile of never-reused entries:
+# see bb.edn.
 set -e
 cd "$(dirname "$0")/../.."
 # EVERY PROGRAM THIS RUNS ON A FOREIGN RUNTIME IS CAPPED -- see `kin/scripts/cap`,

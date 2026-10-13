@@ -11,7 +11,156 @@
 ;;      :deps {io.github.3sln/kin {:local/root "../kin"}}}
 {:paths ["kin/src" "../kin/src"]
  :tasks
- {gen   {:doc "Print what a source generates.   bb gen kin/hello.kin"
+ {:init
+  ;; EVERY GATE BUILDS GENERATED CODE IN A FRESH `mktemp -d`, so the SHARED
+  ;; ~/Library/Caches/go-build only ever grew -- to 46 GB and then the disk
+  ;; to 170 MB free. The fix is not to stop using a cache -- a cold `go
+  ;; build` of everything a gate touches is the slow part of every single
+  ;; gate -- it is to give nome's gates a cache of their OWN, under this
+  ;; repo, that this repo also bounds, and to fix WHY a run never hit its
+  ;; own last run's cache in the first place: Go's action id folds in the
+  ;; recorded source path, and a `mktemp -d` is a new absolute path every
+  ;; run, so `-trimpath` (below) is not an optimization on top of this, it
+  ;; is most of the point.
+  ;;
+  ;; THIS IS THE ONE PLACE THAT SETS EITHER, rather than a line added to
+  ;; each of the ~150 scripts under kin/scripts: `babashka.process/*defaults*`
+  ;; is the map every `shell` call in a bb task is built from, so altering it
+  ;; once, here, before any task body runs, reaches `go`/`cargo`/`javac`/
+  ;; `dotnet` wherever a script shells out to them -- including a `go run`
+  ;; three `cd`s deep in a gate's own `mktemp` -- because an env var set on a
+  ;; process is inherited by everything that process goes on to exec. A gate
+  ;; run any other way than `bb <gate>` does not get this; that is also true
+  ;; of every other thing bb.edn already assumes (the tasks above resolve
+  ;; `kin/scripts/...` as a relative path, which only works from the repo
+  ;; root `bb` itself is run from).
+  ;;
+  ;; THE SAME BLOCK TRIMS, so the dedicated cache does not do what the
+  ;; shared one did. Two caches are bounded:
+  ;;   .cache/go-build -- flat and content-addressed, like Go's own cache:
+  ;;     any file in it can be deleted on its own and is just a future
+  ;;     cache miss, so it is trimmed file-by-file.
+  ;;   .cache/driver   -- one subdirectory per build stamp (kin/scripts/driver);
+  ;;     a stamp is an all-or-nothing unit (half of it gone just means the
+  ;;     missing arm rebuilds), so it is trimmed directory-by-directory, by
+  ;;     the newest file any stamp contains.
+  ;; Each is swept by AGE first (an entry untouched -- Go and this script
+  ;; alike update mtime on use -- for longer than its *_MAX_AGE_HOURS is
+  ;; just gone), then by SIZE (oldest-touched entries removed until the
+  ;; survivors fit *_MAX_BYTES). Rust, Java and C# are not cached here:
+  ;; `bb unit`'s `cargo test --offline` and the driver's `javac`/`dotnet`
+  ;; steps all build inside a gate's own `mktemp -d`, which a `trap ... EXIT`
+  ;; already removes when the gate exits -- there is nothing of theirs left
+  ;; on disk a moment after the gate that made it, so there is nothing to
+  ;; bound.
+  ;;
+  ;; TRIMMING ONLY WALKS THE TREE ONCE AN HOUR (NOME_CACHE_TRIM_INTERVAL_SECONDS),
+  ;; gated by a sentinel file's mtime, so that this -- which runs before
+  ;; EVERY `bb` invocation, not only a gate -- stays cheap when there is
+  ;; nothing to do: an `ls`-sized stat of one file, not a walk of a cache
+  ;; that can hold tens of thousands of entries.
+  ;;
+  ;; ALL FIVE THRESHOLDS ARE OVERRIDABLE (NOME_GOCACHE,
+  ;; NOME_GOCACHE_MAX_AGE_HOURS, NOME_GOCACHE_MAX_BYTES,
+  ;; NOME_DRIVER_CACHE_MAX_AGE_HOURS, NOME_DRIVER_CACHE_MAX_BYTES) -- see
+  ;; SPEC's decision log, Dnnn, for the defaults and the reasoning.
+  (do
+    (require '[babashka.fs :as fs])
+    (require '[babashka.process :as proc])
+
+    (defn- nome-env-long [name default]
+      (if-let [v (System/getenv name)]
+        (try (Long/parseLong (clojure.string/trim v)) (catch Exception _ default))
+        default))
+
+    (def nome-repo-root (System/getProperty "user.dir"))
+    (def nome-gocache (or (System/getenv "NOME_GOCACHE") (str nome-repo-root "/.cache/go-build")))
+    ;; `-trimpath` (merged onto any GOFLAGS the caller already set, never
+    ;; clobbered) is most of why this needs a TRIM at all: every gate builds
+    ;; in its own `mktemp -d`, a different absolute path each run, and Go's
+    ;; action id folds the recorded source path in -- so without this, two
+    ;; runs of the SAME gate on the SAME tree still miss each other's cache.
+    ;; Measured (a two-line `main.go`, built from two different directories):
+    ;; 7 new cache files the second build without it, 2 with it. `NOME_GO_TRIMPATH=0`
+    ;; turns it off, for a caller that wants absolute paths in a panic.
+    (def nome-goflags
+      (let [base (System/getenv "GOFLAGS")]
+        (if (= "0" (System/getenv "NOME_GO_TRIMPATH"))
+          base
+          (if (seq base) (str base " -trimpath") "-trimpath"))))
+    (def nome-gocache-max-age-hours (nome-env-long "NOME_GOCACHE_MAX_AGE_HOURS" 72))
+    (def nome-gocache-max-bytes (nome-env-long "NOME_GOCACHE_MAX_BYTES" (* 8 1024 1024 1024)))
+    (def nome-driver-cache-dir (str nome-repo-root "/.cache/driver"))
+    (def nome-driver-cache-max-age-hours (nome-env-long "NOME_DRIVER_CACHE_MAX_AGE_HOURS" 168))
+    (def nome-driver-cache-max-bytes (nome-env-long "NOME_DRIVER_CACHE_MAX_BYTES" (* 4 1024 1024 1024)))
+    (def nome-cache-trim-interval-seconds (nome-env-long "NOME_CACHE_TRIM_INTERVAL_SECONDS" 3600))
+    (def nome-trim-marker (str nome-repo-root "/.cache/.last-trim"))
+
+    (fs/create-dirs nome-gocache)
+
+    ;; EVERY `shell` CALL IN A bb TASK GOES THROUGH THIS MAP, merged under the
+    ;; call site's own opts -- so GOCACHE reaches every task without a second
+    ;; edit anywhere else in this file.
+    (alter-var-root (var proc/*defaults*)
+                     (fn [m] (update m :extra-env merge {"GOCACHE" nome-gocache "GOFLAGS" nome-goflags})))
+
+    (defn- nome-ms [f] (try (.toMillis (fs/last-modified-time f)) (catch Exception _ 0)))
+    (defn- nome-size [f] (try (fs/size f) (catch Exception _ 0)))
+
+    (defn- nome-trim-file-cache!
+      "A flat, content-addressed cache (GOCACHE): any one file is a safe
+       delete on its own. Age first, then oldest-touched-first by size."
+      [root max-age-hours max-bytes]
+      (when (fs/exists? root)
+        (let [cutoff (- (System/currentTimeMillis) (* max-age-hours 3600000))
+              kept (doall
+                    (for [f (filter fs/regular-file? (file-seq (fs/file root)))
+                          :let [t (nome-ms f)]
+                          :when (if (< t cutoff)
+                                  (do (try (fs/delete-if-exists f) (catch Exception _ nil)) false)
+                                  true)]
+                      {:f f :t t :s (nome-size f)}))]
+          (loop [xs (sort-by :t kept) total (reduce + 0 (map :s kept))]
+            (when (and (> total max-bytes) (seq xs))
+              (let [{:keys [f s]} (first xs)]
+                (try (fs/delete-if-exists f) (catch Exception _ nil))
+                (recur (rest xs) (- total s))))))))
+
+    (defn- nome-dir-size [d] (reduce + 0 (map nome-size (filter fs/regular-file? (file-seq (fs/file d))))))
+    (defn- nome-dir-touched-ms [d]
+      (let [ts (map nome-ms (filter fs/regular-file? (file-seq (fs/file d))))]
+        (if (seq ts) (apply max ts) (nome-ms d))))
+
+    (defn- nome-trim-dir-cache!
+      "A cache of whole subdirectory entries (.cache/driver/<stamp>): a stamp
+       is all-or-nothing, so it is deleted as a unit, keyed on the newest
+       file it contains. Age first, then oldest-touched-first by size."
+      [root max-age-hours max-bytes]
+      (when (fs/exists? root)
+        (let [cutoff (- (System/currentTimeMillis) (* max-age-hours 3600000))
+              kept (doall
+                    (for [d (filter fs/directory? (fs/list-dir root))
+                          :let [t (nome-dir-touched-ms d)]
+                          :when (if (< t cutoff)
+                                  (do (try (fs/delete-tree d) (catch Exception _ nil)) false)
+                                  true)]
+                      {:d d :t t :s (nome-dir-size d)}))]
+          (loop [xs (sort-by :t kept) total (reduce + 0 (map :s kept))]
+            (when (and (> total max-bytes) (seq xs))
+              (let [{:keys [d s]} (first xs)]
+                (try (fs/delete-tree d) (catch Exception _ nil))
+                (recur (rest xs) (- total s))))))))
+
+    (let [due? (or (not (fs/exists? nome-trim-marker))
+                   (> (- (System/currentTimeMillis) (nome-ms (fs/file nome-trim-marker)))
+                      (* nome-cache-trim-interval-seconds 1000)))]
+      (when due?
+        (nome-trim-file-cache! nome-gocache nome-gocache-max-age-hours nome-gocache-max-bytes)
+        (nome-trim-dir-cache! nome-driver-cache-dir nome-driver-cache-max-age-hours nome-driver-cache-max-bytes)
+        (fs/create-dirs (str nome-repo-root "/.cache"))
+        (spit nome-trim-marker ""))))
+
+  gen   {:doc "Print what a source generates.   bb gen kin/hello.kin"
          :task (apply shell "kin/scripts/gen" *command-line-args*)}
   emit  {:doc "Write a source's modules.        bb emit kin/hello.kin"
          :task (apply shell "kin/scripts/emit" *command-line-args*)}
