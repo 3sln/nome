@@ -1936,6 +1936,38 @@ func main() {
 			[]byte("/Type /Page ")))
 	}
 	check("a forced break inside body breaks the page", nested("")+" "+nested("<div>"), "2 2")
+	// AND A FIRST CHILD'S FORCED BREAK IS ITS CONTAINER'S (D1068), css-break-3
+	// §3.1.1 -- `h1 { break-before: page }` inside an `<article>` is how a
+	// book's chapters are written, and no host had ever propagated it, so the
+	// break sat between a box and its container where none is allowed and the
+	// second article ran on. A last child's `break-after` the same. But a page
+	// break STOPS BELOW THE ROOT: css-page-3 §3.3 answers one that reaches it
+	// with a suppressed empty page (D722), which no host suppresses yet, so the
+	// first article's would print a blank first page. It stops at the start of
+	// the document, where no break is taken, as browsers do.
+	propagated := func(body string) string {
+		return fmt.Sprint(bytes.Count(render(`<html><head><style>p,h1{height:100px;width:200px;margin:0}</style></head><body>`+
+			body+`</body></html>`), []byte("/Type /Page ")))
+	}
+	check("a first child's break-before breaks before its container",
+		propagated(`<article><p>a</p></article><article><h1 style="break-before:page">b</h1><p>c</p></article>`), "2")
+	check("and a last child's break-after after its container",
+		propagated(`<article><p>a</p><p style="break-after:page">b</p></article><article><p>c</p></article>`), "2")
+	check("and the first article's stops below the root and prints no empty page",
+		propagated(`<article><h1 style="break-before:page">a</h1></article><article><p>b</p></article>`), "1")
+	// NOT FROM A CHILD OUT OF FLOW (the 2017 change §3.1.1 names), and NOT
+	// OUT OF A FLEX CONTAINER, which §3.1.1 leaves to its layout mode.
+	check("an out-of-flow first child's break-before stays its own",
+		propagated(`<p>a</p><div><p style="float:left;break-before:page">b</p><p>c</p></div>`), "1")
+	// AND THE ROOT'S OWN `break-before` NO LONGER PANICS: §3.3's suppressed
+	// page is a -1 in `pagefrags` (D722) and `rd-placements` read a fragment
+	// at it -- unreachable while nothing propagated, reachable by an author
+	// writing it on `html` all along.
+	check("a root break-before renders",
+		fmt.Sprint(bytes.HasPrefix(render(`<html style="break-before:page"><body><p>a</p></body></html>`),
+			[]byte("%PDF-"))), "true")
+	check("and a flex item's does not leave its container",
+		propagated(`<p>a</p><div style="display:flex"><p style="break-before:page">b</p></div>`), "1")
 	// AND THE LEGACY ONE IS A SHORTHAND OF THE MODERN (D937), css-break-3 §3.4,
 	// so the later of the two declarations wins: the hosts read the legacy
 	// property when `break-*` said `auto`, so a later `break-before: auto`

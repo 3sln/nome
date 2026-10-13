@@ -5677,6 +5677,10 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	// AND THE BREAK VALUES (D887), which went in empty: no author's
 	// `break-before: page` or `page-break-after: always` had ever broken a page.
 	d.breakValues(brk)
+	// AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
+	// `break-before` and a last child's `break-after` are its container's
+	// too (css-break-3 §3.1.1), which no host had ever applied.
+	round.RdPropagateBreaks(d.boxes, d.boxKids, facts, model, rootBox, brk)
 	history := port.NewCells()
 	// THE PAGE SIZES, and an arena rather than two numbers because a page's two
 	// axes come from one `size` and `rd-page-avail`/`rd-page-room` answer a

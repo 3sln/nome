@@ -7,6 +7,7 @@ import (
 	"nome/adjoin"
 	"nome/blocklayout"
 	"nome/boxtree"
+	"nome/breakprop"
 	"nome/breaks"
 	"nome/display"
 	"nome/exclusion"
@@ -22,6 +23,7 @@ import (
 	"nome/impose"
 	"nome/limits"
 	"nome/lu"
+	"nome/multicol"
 	"nome/port"
 	"nome/positioned"
 	"nome/sizing"
@@ -644,6 +646,159 @@ func RdPagePrinted(pagefrags *port.Cells, page int32) int32 {
 		return -1
 	}
 	return page - first
+}
+
+func rdPrWalk(boxes *port.Cells, kids *port.Cells, b int32, order *port.Cells, pos *port.Cells) int32 {
+	port.CellsSet(pos, b, port.CellsLen(order))
+	port.CellsPush(order, b)
+	var n int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+	var k int32 = 0
+	for k < n {
+		var c int32 = boxtree.BxKid(boxes, kids, b, k)
+		if c >= 0 {
+			if c < boxtree.BxCount(boxes) {
+				if port.CellsAt(pos, c) < 0 {
+					rdPrWalk(boxes, kids, c, order, pos)
+				}
+			}
+		}
+		k += 1
+	}
+	return 0
+}
+
+func rdPrTakes(boxes *port.Cells, facts *port.Cells, c int32) int32 {
+	// Whether child `c` counts as an in-flow block-level child.
+	if adjoin.AfAt(facts, c, adjoin.AfFlow()) != 1 {
+		return 0
+	}
+	if boxtree.BxAt(boxes, c, boxtree.BfOuter()) == display.OtInline() {
+		return 0
+	}
+	return 1
+}
+
+func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, root int32, brk *port.Cells) int32 {
+	var n int32 = boxtree.BxCount(boxes)
+	var order *port.Cells = port.NewCells()
+	var pos *port.Cells = port.NewCells()
+	var parent *port.Cells = port.NewCells()
+	var firsts *port.Cells = port.NewCells()
+	var lasts *port.Cells = port.NewCells()
+	var arena *port.Cells = port.NewCells()
+	var before *port.Cells = port.NewCells()
+	var after *port.Cells = port.NewCells()
+	var changed int32 = 0
+	var i int32 = 0
+	if root < 0 {
+		return 0
+	}
+	if root >= n {
+		return 0
+	}
+	for i < n {
+		port.CellsPush(pos, -1)
+		port.CellsPush(parent, -1)
+		port.CellsPush(firsts, 0)
+		port.CellsPush(lasts, 0)
+		i += 1
+	}
+	rdPrWalk(boxes, kids, root, order, pos)
+	// Each walked box's parent, and its first and last in-flow
+	// block-level children -- the first box to list a child is its
+	// parent, as the walk took it.
+	i = 0
+	for i < port.CellsLen(order) {
+		var b int32 = port.CellsAt(order, i)
+		var nk int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+		var lo int32 = -1
+		var hi int32 = -1
+		var k int32 = 0
+		for k < nk {
+			var c int32 = boxtree.BxKid(boxes, kids, b, k)
+			if c >= 0 {
+				if c < n {
+					if port.CellsAt(parent, c) < 0 {
+						if c != root {
+							port.CellsSet(parent, c, b)
+						}
+					}
+					if rdPrTakes(boxes, facts, c) == 1 {
+						if lo < 0 {
+							lo = c
+						}
+						hi = c
+					}
+				}
+			}
+			k += 1
+		}
+		if lo >= 0 {
+			port.CellsSet(firsts, lo, 1)
+		}
+		if hi >= 0 {
+			port.CellsSet(lasts, hi, 1)
+		}
+		i += 1
+	}
+	i = 0
+	for i < port.CellsLen(order) {
+		var b int32 = port.CellsAt(order, i)
+		var p int32 = port.CellsAt(parent, b)
+		var pp int32 = -1
+		var ctx int32 = breakprop.PrNoContext()
+		var reorders int32 = 0
+		if p >= 0 {
+			pp = port.CellsAt(pos, p)
+		}
+		// THE ROOT TAKES NO PAGE BREAK FROM BELOW. css-page-3 §3.3
+		// answers one that reaches it with a SUPPRESSED empty page
+		// (D722) -- and no host suppresses one yet: `rd-printed`,
+		// `rd-page-printed` and `:first` on the printed page are laws
+		// only, so every book whose first heading breaks before it
+		// would print a blank first page. So the page is the root's
+		// context here: a page value stops below it (`pr-stops`),
+		// at the document's start, where no break is taken -- what
+		// browsers do. The root's OWN value is untouched.
+		if b == root {
+			ctx = breaks.BkTypePage()
+		}
+		if multicol.MuIsMulticol(blocklayout.BmAt(model, b, blocklayout.BmMcWidth()), blocklayout.BmAt(model, b, blocklayout.BmMcCount())) == 1 {
+			ctx = breaks.BkTypeColumn()
+		}
+		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlex() {
+			reorders = 1
+		}
+		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItGrid() {
+			reorders = 1
+		}
+		port.CellsPush(arena, pp)
+		port.CellsPush(arena, blocklayout.BlBreakAt(brk, b, blocklayout.BlBefore()))
+		port.CellsPush(arena, blocklayout.BlBreakAt(brk, b, blocklayout.BlAfter()))
+		port.CellsPush(arena, port.CellsAt(firsts, b))
+		port.CellsPush(arena, port.CellsAt(lasts, b))
+		port.CellsPush(arena, ctx)
+		port.CellsPush(arena, reorders)
+		i += 1
+	}
+	breakprop.PrPropagate(arena, before, after)
+	i = 0
+	for i < port.CellsLen(order) {
+		var b int32 = port.CellsAt(order, i)
+		var at int32 = b * blocklayout.BlStride()
+		if (at + 1) < port.CellsLen(brk) {
+			if port.CellsAt(brk, at) != port.CellsAt(before, i) {
+				port.CellsSet(brk, at, port.CellsAt(before, i))
+				changed += 1
+			}
+			if port.CellsAt(brk, at+1) != port.CellsAt(after, i) {
+				port.CellsSet(brk, at+1, port.CellsAt(after, i))
+				changed += 1
+			}
+		}
+		i += 1
+	}
+	return changed
 }
 
 func RdLeadBlanks(brk *port.Cells, rootbox int32, progression int32) int32 {
@@ -3079,12 +3234,17 @@ func RdPlacements(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, s
 	// EACH PAGE'S AREA, `rd-page-avail` and `rd-page-room` with the
 	// medium's sizes as the fallback, made physical in the page
 	// fragment's mode (D931).
+	// AND A SUPPRESSED PAGE (D722, -1 in `pagefrags`) HAS NOTHING ON IT:
+	// a break that reached the root was never propagated there before
+	// D1068, so no host had read a placement list with one in front.
 	for p < n {
 		var pf int32 = port.CellsAt(pagefrags, p)
-		var pmode int32 = fragment.FrAt(frags, pf, fragment.FfMode())
-		var ai int32 = RdPageAvail(sizes, p, avail)
-		var ab int32 = RdPageRoom(sizes, p, room)
-		rdPlaceDescend(frags, links, pf, p, 0, 0, geom.GmWidth(ai, ab, pmode), geom.GmHeight(ai, ab, pmode), placed)
+		if pf >= 0 {
+			var pmode int32 = fragment.FrAt(frags, pf, fragment.FfMode())
+			var ai int32 = RdPageAvail(sizes, p, avail)
+			var ab int32 = RdPageRoom(sizes, p, room)
+			rdPlaceDescend(frags, links, pf, p, 0, 0, geom.GmWidth(ai, ab, pmode), geom.GmHeight(ai, ab, pmode), placed)
+		}
 		p += 1
 	}
 	return RdFpCount(placed)

@@ -236,6 +236,7 @@ and box are in the page.</p>
 <!-- A paragraph whose float band depends on its own page break (D1067): banded
 over four lines it takes five and splits 3|2, which clips the band to three;
 over three it takes four and fits. The loop cycles, and the positioned block
-after it must be drawn from the winner's round in every host. -->
-<div style="break-before: page; height: 762px"></div><div style="float: left; width: 100px; height: 65px"></div><p style="width: 400px">ab cd ef gh ij kl mn op qr st uv wx yz ab cd ef gh ij kl mn op qr st uv wx yz ab cd ef gh ij kl mn op qr st uv wx yz ab cd ef gh ij kl mn op qr st uv wx yz ab cd ef gh</p><div style="height: 5px; position: relative; background-color: #ffcccc"><div style="position: absolute; top: 0; left: 0; width: 10px; height: 10px; background-color: #ccffcc"></div></div><p>the end</p>
+after it must be drawn from the winner's round in every host. The page break
+is a section's first child's, so it is the section's too (D1068). -->
+<section><div style="break-before: page; height: 762px"></div><div style="float: left; width: 100px; height: 65px"></div><p style="width: 400px">ab cd ef gh ij kl mn op qr st uv wx yz ab cd ef gh ij kl mn op qr st uv wx yz ab cd ef gh ij kl mn op qr st uv wx yz ab cd ef gh ij kl mn op qr st uv wx yz ab cd ef gh</p><div style="height: 5px; position: relative; background-color: #ffcccc"><div style="position: absolute; top: 0; left: 0; width: 10px; height: 10px; background-color: #ccffcc"></div></div><p>the end</p></section>
 </body></html>

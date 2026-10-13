@@ -2456,6 +2456,11 @@ impl Engine {
         let mut brk = port::Cells::new();
         // AND THE BREAK VALUES (D887), which went in empty.
         d.break_values(&mut boxes, &mut kids, &mut brk);
+        // AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
+        // `break-before` and a last child's `break-after` are its container's
+        // too (css-break-3 §3.1.1), which no host had ever applied.
+        round::rd_propagate_breaks(&mut boxes, &mut kids, &mut facts, &mut model,
+                                   root_box, &mut brk);
         let mut lines = port::Cells::new();
         let mut history = port::Cells::new();
         // THE PAGE SIZES, an arena rather than two numbers because

@@ -4,6 +4,7 @@
 use crate::nome::adjoin::*;
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
+use crate::nome::breakprop::*;
 use crate::nome::breaks::*;
 use crate::nome::display::*;
 use crate::nome::exclusion::*;
@@ -19,6 +20,7 @@ use crate::nome::gridtrack::*;
 use crate::nome::impose::*;
 use crate::nome::limits::*;
 use crate::nome::lu::*;
+use crate::nome::multicol::*;
 use crate::nome::positioned::*;
 use crate::nome::sizing::*;
 use crate::nome::wm::*;
@@ -607,6 +609,156 @@ pub fn rd_page_printed(pagefrags: &mut crate::port::Cells, page: i32) -> i32 {
         return -1;
     }
     return page - first;
+}
+pub(crate) fn rd_pr_walk(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, b: i32, mut order: &mut crate::port::Cells, mut pos: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_set(pos, b, crate::port::cells_len(order));
+    crate::port::cells_push(order, b);
+    let n: i32 = bx_at(boxes, b, bf_count());
+    let mut k: i32 = 0;
+    while k < n {
+        let c: i32 = bx_kid(boxes, kids, b, k);
+        if c >= 0 {
+            if c < bx_count(boxes) {
+                if crate::port::cells_at(pos, c) < 0 {
+                    rd_pr_walk(boxes, kids, c, order, pos);
+                }
+            }
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_pr_takes(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, c: i32) -> i32 {
+    // Whether child `c` counts as an in-flow block-level child.
+    if af_at(facts, c, af_flow()) != 1 {
+        return 0;
+    }
+    if bx_at(boxes, c, bf_outer()) == ot_inline() {
+        return 0;
+    }
+    return 1;
+}
+pub fn rd_propagate_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, mut brk: &mut crate::port::Cells) -> i32 {
+    let n: i32 = bx_count(boxes);
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pos: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let parent: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let firsts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lasts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let arena: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let before: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let after: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut changed: i32 = 0;
+    let mut i: i32 = 0;
+    if root < 0 {
+        return 0;
+    }
+    if root >= n {
+        return 0;
+    }
+    while i < n {
+        crate::port::cells_push(pos, -1);
+        crate::port::cells_push(parent, -1);
+        crate::port::cells_push(firsts, 0);
+        crate::port::cells_push(lasts, 0);
+        i += 1;
+    }
+    rd_pr_walk(boxes, kids, root, order, pos);
+    // Each walked box's parent, and its first and last in-flow
+    // block-level children -- the first box to list a child is its
+    // parent, as the walk took it.
+    i = 0;
+    while i < crate::port::cells_len(order) {
+        let b: i32 = crate::port::cells_at(order, i);
+        let nk: i32 = bx_at(boxes, b, bf_count());
+        let mut lo: i32 = -1;
+        let mut hi: i32 = -1;
+        let mut k: i32 = 0;
+        while k < nk {
+            let c: i32 = bx_kid(boxes, kids, b, k);
+            if c >= 0 {
+                if c < n {
+                    if crate::port::cells_at(parent, c) < 0 {
+                        if c != root {
+                            crate::port::cells_set(parent, c, b);
+                        }
+                    }
+                    if rd_pr_takes(boxes, facts, c) == 1 {
+                        if lo < 0 {
+                            lo = c;
+                        }
+                        hi = c;
+                    }
+                }
+            }
+            k += 1;
+        }
+        if lo >= 0 {
+            crate::port::cells_set(firsts, lo, 1);
+        }
+        if hi >= 0 {
+            crate::port::cells_set(lasts, hi, 1);
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(order) {
+        let b: i32 = crate::port::cells_at(order, i);
+        let p: i32 = crate::port::cells_at(parent, b);
+        let mut pp: i32 = -1;
+        let mut ctx: i32 = pr_no_context();
+        let mut reorders: i32 = 0;
+        if p >= 0 {
+            pp = crate::port::cells_at(pos, p);
+        }
+        // THE ROOT TAKES NO PAGE BREAK FROM BELOW. css-page-3 §3.3
+        // answers one that reaches it with a SUPPRESSED empty page
+        // (D722) -- and no host suppresses one yet: `rd-printed`,
+        // `rd-page-printed` and `:first` on the printed page are laws
+        // only, so every book whose first heading breaks before it
+        // would print a blank first page. So the page is the root's
+        // context here: a page value stops below it (`pr-stops`),
+        // at the document's start, where no break is taken -- what
+        // browsers do. The root's OWN value is untouched.
+        if b == root {
+            ctx = bk_type_page();
+        }
+        if mu_is_multicol(bm_at(model, b, bm_mc_width()), bm_at(model, b, bm_mc_count())) == 1 {
+            ctx = bk_type_column();
+        }
+        if bx_at(boxes, b, bf_inner()) == it_flex() {
+            reorders = 1;
+        }
+        if bx_at(boxes, b, bf_inner()) == it_grid() {
+            reorders = 1;
+        }
+        crate::port::cells_push(arena, pp);
+        crate::port::cells_push(arena, bl_break_at(brk, b, bl_before()));
+        crate::port::cells_push(arena, bl_break_at(brk, b, bl_after()));
+        crate::port::cells_push(arena, crate::port::cells_at(firsts, b));
+        crate::port::cells_push(arena, crate::port::cells_at(lasts, b));
+        crate::port::cells_push(arena, ctx);
+        crate::port::cells_push(arena, reorders);
+        i += 1;
+    }
+    pr_propagate(arena, before, after);
+    i = 0;
+    while i < crate::port::cells_len(order) {
+        let b: i32 = crate::port::cells_at(order, i);
+        let at: i32 = b * bl_stride();
+        if (at + 1) < crate::port::cells_len(brk) {
+            if crate::port::cells_at(brk, at) != crate::port::cells_at(before, i) {
+                crate::port::cells_set(brk, at, crate::port::cells_at(before, i));
+                changed += 1;
+            }
+            if crate::port::cells_at(brk, at + 1) != crate::port::cells_at(after, i) {
+                crate::port::cells_set(brk, at + 1, crate::port::cells_at(after, i));
+                changed += 1;
+            }
+        }
+        i += 1;
+    }
+    return changed;
 }
 pub fn rd_lead_blanks(brk: &mut crate::port::Cells, rootbox: i32, progression: i32) -> i32 {
     // How many empty pages a root-level break puts before the content:
@@ -2937,12 +3089,17 @@ pub fn rd_placements(frags: &mut crate::port::Cells, links: &mut crate::port::Ce
     // EACH PAGE'S AREA, `rd-page-avail` and `rd-page-room` with the
     // medium's sizes as the fallback, made physical in the page
     // fragment's mode (D931).
+    // AND A SUPPRESSED PAGE (D722, -1 in `pagefrags`) HAS NOTHING ON IT:
+    // a break that reached the root was never propagated there before
+    // D1068, so no host had read a placement list with one in front.
     while p < n {
         let pf: i32 = crate::port::cells_at(pagefrags, p);
-        let pmode: i32 = fr_at(frags, pf, ff_mode());
-        let ai: i32 = rd_page_avail(sizes, p, avail);
-        let ab: i32 = rd_page_room(sizes, p, room);
-        rd_place_descend(frags, links, pf, p, 0, 0, gm_width(ai, ab, pmode), gm_height(ai, ab, pmode), placed);
+        if pf >= 0 {
+            let pmode: i32 = fr_at(frags, pf, ff_mode());
+            let ai: i32 = rd_page_avail(sizes, p, avail);
+            let ab: i32 = rd_page_room(sizes, p, room);
+            rd_place_descend(frags, links, pf, p, 0, 0, gm_width(ai, ab, pmode), gm_height(ai, ab, pmode), placed);
+        }
         p += 1;
     }
     return rd_fp_count(placed);

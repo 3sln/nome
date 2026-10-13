@@ -590,6 +590,156 @@ public final class Round {
         }
         return page - first;
     }
+    public static int rdPrWalk(nome.Port.Cells boxes, nome.Port.Cells kids, int b, nome.Port.Cells order, nome.Port.Cells pos) {
+        nome.Port.cellsSet(pos, b, nome.Port.cellsLen(order));
+        nome.Port.cellsPush(order, b);
+        int n = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+        int k = 0;
+        while (k < n) {
+            int c = Boxtree.bxKid(boxes, kids, b, k);
+            if (c >= 0) {
+                if (c < Boxtree.bxCount(boxes)) {
+                    if (nome.Port.cellsAt(pos, c) < 0) {
+                        rdPrWalk(boxes, kids, c, order, pos);
+                    }
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int rdPrTakes(nome.Port.Cells boxes, nome.Port.Cells facts, int c) {
+        // Whether child `c` counts as an in-flow block-level child.
+        if (Adjoin.afAt(facts, c, Adjoin.afFlow()) != 1) {
+            return 0;
+        }
+        if (Boxtree.bxAt(boxes, c, Boxtree.bfOuter()) == Display.otInline()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int rdPropagateBreaks(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int root, nome.Port.Cells brk) {
+        int n = Boxtree.bxCount(boxes);
+        nome.Port.Cells order = nome.Port.newCells();
+        nome.Port.Cells pos = nome.Port.newCells();
+        nome.Port.Cells parent = nome.Port.newCells();
+        nome.Port.Cells firsts = nome.Port.newCells();
+        nome.Port.Cells lasts = nome.Port.newCells();
+        nome.Port.Cells arena = nome.Port.newCells();
+        nome.Port.Cells before = nome.Port.newCells();
+        nome.Port.Cells after = nome.Port.newCells();
+        int changed = 0;
+        int i = 0;
+        if (root < 0) {
+            return 0;
+        }
+        if (root >= n) {
+            return 0;
+        }
+        while (i < n) {
+            nome.Port.cellsPush(pos, -1);
+            nome.Port.cellsPush(parent, -1);
+            nome.Port.cellsPush(firsts, 0);
+            nome.Port.cellsPush(lasts, 0);
+            i += 1;
+        }
+        rdPrWalk(boxes, kids, root, order, pos);
+        // Each walked box's parent, and its first and last in-flow
+        // block-level children -- the first box to list a child is its
+        // parent, as the walk took it.
+        i = 0;
+        while (i < nome.Port.cellsLen(order)) {
+            int b = nome.Port.cellsAt(order, i);
+            int nk = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+            int lo = -1;
+            int hi = -1;
+            int k = 0;
+            while (k < nk) {
+                int c = Boxtree.bxKid(boxes, kids, b, k);
+                if (c >= 0) {
+                    if (c < n) {
+                        if (nome.Port.cellsAt(parent, c) < 0) {
+                            if (c != root) {
+                                nome.Port.cellsSet(parent, c, b);
+                            }
+                        }
+                        if (rdPrTakes(boxes, facts, c) == 1) {
+                            if (lo < 0) {
+                                lo = c;
+                            }
+                            hi = c;
+                        }
+                    }
+                }
+                k += 1;
+            }
+            if (lo >= 0) {
+                nome.Port.cellsSet(firsts, lo, 1);
+            }
+            if (hi >= 0) {
+                nome.Port.cellsSet(lasts, hi, 1);
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < nome.Port.cellsLen(order)) {
+            int b = nome.Port.cellsAt(order, i);
+            int p = nome.Port.cellsAt(parent, b);
+            int pp = -1;
+            int ctx = Breakprop.prNoContext();
+            int reorders = 0;
+            if (p >= 0) {
+                pp = nome.Port.cellsAt(pos, p);
+            }
+            // THE ROOT TAKES NO PAGE BREAK FROM BELOW. css-page-3 §3.3
+            // answers one that reaches it with a SUPPRESSED empty page
+            // (D722) -- and no host suppresses one yet: `rd-printed`,
+            // `rd-page-printed` and `:first` on the printed page are laws
+            // only, so every book whose first heading breaks before it
+            // would print a blank first page. So the page is the root's
+            // context here: a page value stops below it (`pr-stops`),
+            // at the document's start, where no break is taken -- what
+            // browsers do. The root's OWN value is untouched.
+            if (b == root) {
+                ctx = Breaks.bkTypePage();
+            }
+            if (Multicol.muIsMulticol(Blocklayout.bmAt(model, b, Blocklayout.bmMcWidth()), Blocklayout.bmAt(model, b, Blocklayout.bmMcCount())) == 1) {
+                ctx = Breaks.bkTypeColumn();
+            }
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itFlex()) {
+                reorders = 1;
+            }
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itGrid()) {
+                reorders = 1;
+            }
+            nome.Port.cellsPush(arena, pp);
+            nome.Port.cellsPush(arena, Blocklayout.blBreakAt(brk, b, Blocklayout.blBefore()));
+            nome.Port.cellsPush(arena, Blocklayout.blBreakAt(brk, b, Blocklayout.blAfter()));
+            nome.Port.cellsPush(arena, nome.Port.cellsAt(firsts, b));
+            nome.Port.cellsPush(arena, nome.Port.cellsAt(lasts, b));
+            nome.Port.cellsPush(arena, ctx);
+            nome.Port.cellsPush(arena, reorders);
+            i += 1;
+        }
+        Breakprop.prPropagate(arena, before, after);
+        i = 0;
+        while (i < nome.Port.cellsLen(order)) {
+            int b = nome.Port.cellsAt(order, i);
+            int at = b * Blocklayout.blStride();
+            if ((at + 1) < nome.Port.cellsLen(brk)) {
+                if (nome.Port.cellsAt(brk, at) != nome.Port.cellsAt(before, i)) {
+                    nome.Port.cellsSet(brk, at, nome.Port.cellsAt(before, i));
+                    changed += 1;
+                }
+                if (nome.Port.cellsAt(brk, at + 1) != nome.Port.cellsAt(after, i)) {
+                    nome.Port.cellsSet(brk, at + 1, nome.Port.cellsAt(after, i));
+                    changed += 1;
+                }
+            }
+            i += 1;
+        }
+        return changed;
+    }
     public static int rdLeadBlanks(nome.Port.Cells brk, int rootbox, int progression) {
         // How many empty pages a root-level break puts before the content:
         // nought when nothing forces one, one for a plain page break, and two
@@ -2919,12 +3069,17 @@ public final class Round {
         // EACH PAGE'S AREA, `rd-page-avail` and `rd-page-room` with the
         // medium's sizes as the fallback, made physical in the page
         // fragment's mode (D931).
+        // AND A SUPPRESSED PAGE (D722, -1 in `pagefrags`) HAS NOTHING ON IT:
+        // a break that reached the root was never propagated there before
+        // D1068, so no host had read a placement list with one in front.
         while (p < n) {
             int pf = nome.Port.cellsAt(pagefrags, p);
-            int pmode = Fragment.frAt(frags, pf, Fragment.ffMode());
-            int ai = rdPageAvail(sizes, p, avail);
-            int ab = rdPageRoom(sizes, p, room);
-            rdPlaceDescend(frags, links, pf, p, 0, 0, Geom.gmWidth(ai, ab, pmode), Geom.gmHeight(ai, ab, pmode), placed);
+            if (pf >= 0) {
+                int pmode = Fragment.frAt(frags, pf, Fragment.ffMode());
+                int ai = rdPageAvail(sizes, p, avail);
+                int ab = rdPageRoom(sizes, p, room);
+                rdPlaceDescend(frags, links, pf, p, 0, 0, Geom.gmWidth(ai, ab, pmode), Geom.gmHeight(ai, ab, pmode), placed);
+            }
             p += 1;
         }
         return rdFpCount(placed);

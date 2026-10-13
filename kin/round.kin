@@ -50,7 +50,7 @@
                                  af-dir]]
             [nome.flexline :refer [fx-resolve fx-collect fx-count fx-hypothetical
                                    fx-extra fx-single-line fx-multi-line]]
-            [nome.blocklayout :refer [bl-layout bl-break-at bl-before
+            [nome.blocklayout :refer [bl-layout bl-break-at bl-before bl-stride
                                       bl-token-at
                                       bm-at bm-inline-of bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
@@ -76,7 +76,9 @@
                                       bm-anchor-line bm-anchor-before
                                       bm-min-block bm-max-block
                                       bm-border-block-end bm-count
-                                      bm-edge-pct]]
+                                      bm-edge-pct bm-mc-width bm-mc-count]]
+            [nome.breakprop :refer [pr-propagate pr-no-context]]
+            [nome.multicol :refer [mu-is-multicol]]
             [nome.exclusion :refer [ex-rec-find ex-rec-at ex-rec-ref
                                     ex-rec-taken ex-ref-margin ex-ref-border
                                     ex-ref-padding]]
@@ -100,7 +102,8 @@
                              lu-max]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
             [nome.breaks :refer [bk-type-page bk-forces bk-auto bk-combine
-                                 bk-left bk-right bk-recto bk-verso]]
+                                 bk-left bk-right bk-recto bk-verso
+                                 bk-type-column]]
             [nome.fragmentainer :refer [fg-fill fg-count fg-page-of fg-state
                                         fg-block-count fg-block-height
                                         fg-start fg-blocks]]
@@ -844,6 +847,163 @@
     (if (< page first)
       (return -1))
     (return (- page first))))
+
+;; ------------------------------------------ break propagation (D1068)
+;;
+;; css-break-3 §3.1.1: `a break-before value on a first in-flow child box is
+;; propagated to its container. Likewise a break-after value on a last in-flow
+;; child box`, stopping `before it breaks through the nearest matching
+;; fragmentation context`. `nome.breakprop` has done the propagating since P3.14
+;; and NO HOST EVER CALLED IT: every `brk` arena held each box's own values, so a
+;; forced break on a FIRST child -- `h1 { break-before: page }` inside an
+;; `<article>`, which is how a book's chapters are written -- asked for a break
+;; between a box and its container, where none is allowed, and was never
+;; honoured. The bench book was one flow, and a float's correction in one
+;; chapter moved every page after it (D1066).
+;;
+;; THIS BUILDS `pr-propagate`'s seven cells a box and writes the answers back
+;; into `brk`'s before and after cells. Two things the arena needs that the box
+;; arena does not give directly:
+;;
+;; * TREE ORDER, every box after its parent. Box numbers are not that -- an
+;;   anonymous block is allocated after the contents it wraps -- so the boxes
+;;   are numbered by a pre-order walk from the root, and boxes the walk does not
+;;   reach keep their own values.
+;; * WHICH CHILD IS FIRST AND LAST: the first and last IN-FLOW BLOCK-LEVEL
+;;   children. A float and an absolutely positioned box are out of flow (the
+;;   2017 change §3.1.1 names), and an inline box takes no break at all -- a
+;;   `break-before` on a `<span>` would otherwise reach the paragraph.
+;;
+;; A MULTICOL CONTAINER is the one fragmentation context inside a page: a
+;; column break stops at it and a page break travels past (`pr-target`). A
+;; FLEX OR GRID CONTAINER takes nothing from its children, which §3.1.1 exempts
+;; to its layout modes. Answers how many boxes' values changed.
+
+(defn ^I32 rd-pr-walk [^Cells boxes ^Cells kids ^I32 b ^:mut ^Cells order
+                       ^:mut ^Cells pos]
+  (cells-set pos b (cells-len order))
+  (cells-push order b)
+  (let [^I32 n (bx-at boxes b (bf-count))
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 c (bx-kid boxes kids b k)]
+            (if (>= c 0)
+              (if (< c (bx-count boxes))
+                (if (< (cells-at pos c) 0)
+                  (rd-pr-walk boxes kids c order pos)))))
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^I32 rd-pr-takes [^Cells boxes ^Cells facts ^I32 c]
+  (comment "Whether child `c` counts as an in-flow block-level child.")
+  (if (!= (af-at facts c (af-flow)) 1)
+    (return 0))
+  (if (== (bx-at boxes c (bf-outer)) (ot-inline))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 rd-propagate-breaks [^Cells boxes ^Cells kids ^Cells facts
+                                      ^Cells model ^I32 root
+                                      ^:mut ^Cells brk]
+  (let [^I32 n (bx-count boxes)
+        ^Cells order (new-cells)
+        ^Cells pos (new-cells)
+        ^Cells parent (new-cells)
+        ^Cells firsts (new-cells)
+        ^Cells lasts (new-cells)
+        ^Cells arena (new-cells)
+        ^Cells before (new-cells)
+        ^Cells after (new-cells)
+        ^:mut ^I32 changed 0
+        ^:mut ^I32 i 0]
+    (if (< root 0)
+      (return 0))
+    (if (>= root n)
+      (return 0))
+    (while (< i n)
+      (do (cells-push pos -1)
+          (cells-push parent -1)
+          (cells-push firsts 0)
+          (cells-push lasts 0)
+          (set i (+ i 1))))
+    (rd-pr-walk boxes kids root order pos)
+    (comment "Each walked box's parent, and its first and last in-flow")
+    (comment "block-level children -- the first box to list a child is its")
+    (comment "parent, as the walk took it.")
+    (set i 0)
+    (while (< i (cells-len order))
+      (do (let [^I32 b (cells-at order i)
+                ^I32 nk (bx-at boxes b (bf-count))
+                ^:mut ^I32 lo -1
+                ^:mut ^I32 hi -1
+                ^:mut ^I32 k 0]
+            (while (< k nk)
+              (do (let [^I32 c (bx-kid boxes kids b k)]
+                    (if (>= c 0)
+                      (if (< c n)
+                        (do (if (< (cells-at parent c) 0)
+                              (if (!= c root)
+                                (cells-set parent c b)))
+                            (if (== (rd-pr-takes boxes facts c) 1)
+                              (do (if (< lo 0)
+                                    (set lo c))
+                                  (set hi c)))))))
+                  (set k (+ k 1))))
+            (if (>= lo 0)
+              (cells-set firsts lo 1))
+            (if (>= hi 0)
+              (cells-set lasts hi 1)))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len order))
+      (do (let [^I32 b (cells-at order i)
+                ^I32 p (cells-at parent b)
+                ^:mut ^I32 pp -1
+                ^:mut ^I32 ctx (pr-no-context)
+                ^:mut ^I32 reorders 0]
+            (if (>= p 0)
+              (set pp (cells-at pos p)))
+            (comment "THE ROOT TAKES NO PAGE BREAK FROM BELOW. css-page-3 §3.3")
+            (comment "answers one that reaches it with a SUPPRESSED empty page")
+            (comment "(D722) -- and no host suppresses one yet: `rd-printed`,")
+            (comment "`rd-page-printed` and `:first` on the printed page are laws")
+            (comment "only, so every book whose first heading breaks before it")
+            (comment "would print a blank first page. So the page is the root's")
+            (comment "context here: a page value stops below it (`pr-stops`),")
+            (comment "at the document's start, where no break is taken -- what")
+            (comment "browsers do. The root's OWN value is untouched.")
+            (if (== b root)
+              (set ctx (bk-type-page)))
+            (if (== (mu-is-multicol (bm-at model b (bm-mc-width))
+                                    (bm-at model b (bm-mc-count)))
+                    1)
+              (set ctx (bk-type-column)))
+            (if (== (bx-at boxes b (bf-inner)) (it-flex))
+              (set reorders 1))
+            (if (== (bx-at boxes b (bf-inner)) (it-grid))
+              (set reorders 1))
+            (cells-push arena pp)
+            (cells-push arena (bl-break-at brk b (bl-before)))
+            (cells-push arena (bl-break-at brk b (bl-after)))
+            (cells-push arena (cells-at firsts b))
+            (cells-push arena (cells-at lasts b))
+            (cells-push arena ctx)
+            (cells-push arena reorders))
+          (set i (+ i 1))))
+    (pr-propagate arena before after)
+    (set i 0)
+    (while (< i (cells-len order))
+      (do (let [^I32 b (cells-at order i)
+                ^I32 at (* b (bl-stride))]
+            (if (< (+ at 1) (cells-len brk))
+              (do (if (!= (cells-at brk at) (cells-at before i))
+                    (do (cells-set brk at (cells-at before i))
+                        (set changed (+ changed 1))))
+                  (if (!= (cells-at brk (+ at 1)) (cells-at after i))
+                    (do (cells-set brk (+ at 1) (cells-at after i))
+                        (set changed (+ changed 1)))))))
+          (set i (+ i 1))))
+    (return changed)))
 
 (defn ^:pub ^I32 rd-lead-blanks [^Cells brk ^I32 rootbox ^I32 progression]
   (comment "How many empty pages a root-level break puts before the content:")
@@ -3173,13 +3333,17 @@
     (comment "EACH PAGE'S AREA, `rd-page-avail` and `rd-page-room` with the")
     (comment "medium's sizes as the fallback, made physical in the page")
     (comment "fragment's mode (D931).")
+    (comment "AND A SUPPRESSED PAGE (D722, -1 in `pagefrags`) HAS NOTHING ON IT:")
+    (comment "a break that reached the root was never propagated there before")
+    (comment "D1068, so no host had read a placement list with one in front.")
     (while (< p n)
-      (do (let [^I32 pf (cells-at pagefrags p)
-                ^I32 pmode (fr-at frags pf (ff-mode))
-                ^I32 ai (rd-page-avail sizes p avail)
-                ^I32 ab (rd-page-room sizes p room)]
-            (rd-place-descend frags links pf p 0 0 (gm-width ai ab pmode)
-                              (gm-height ai ab pmode) placed))
+      (do (let [^I32 pf (cells-at pagefrags p)]
+            (if (>= pf 0)
+              (let [^I32 pmode (fr-at frags pf (ff-mode))
+                    ^I32 ai (rd-page-avail sizes p avail)
+                    ^I32 ab (rd-page-room sizes p room)]
+                (rd-place-descend frags links pf p 0 0 (gm-width ai ab pmode)
+                                  (gm-height ai ab pmode) placed))))
           (set p (+ p 1))))
     (return (rd-fp-count placed))))
 

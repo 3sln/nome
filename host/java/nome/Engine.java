@@ -458,6 +458,11 @@ public final class Engine {
         nome.Port.Cells brk = nome.Port.newCells();
         // AND THE BREAK VALUES (D887), which went in empty.
         d.breakValues(brk);
+        // AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
+        // `break-before` and a last child's `break-after` are its container's
+        // too (css-break-3 §3.1.1), which no host had ever applied.
+        nome.Round.rdPropagateBreaks(d.boxesArena(), d.boxKidsArena(), facts, model,
+            rootBox, brk);
         nome.Port.Cells lines = nome.Port.newCells();
         nome.Port.Cells history = nome.Port.newCells();
         // THE PAGE SIZES, an arena rather than two numbers because `rdPageAvail`
