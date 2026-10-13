@@ -2233,6 +2233,7 @@ impl Engine {
             let base = d.base_url();
             let res = resources::Resources::new(&base);
             let rows = port::cells_len(&placed_links) / round::rd_link_stride();
+            let mut anchors: Option<(port::Cells, HashMap<String, i32>)> = None;
             for r in 0..rows {
                 let at = r * round::rd_link_stride();
                 let pg = port::cells_at(&placed_links, at);
@@ -2245,7 +2246,13 @@ impl Engine {
                 link::lk_flip(&mut rect, x + left, y, w, h, flip);
                 // A PLACE IN THIS DOCUMENT (D957); the Go host's comment has the rest.
                 if let Some(name) = href.strip_prefix('#') {
-                    let q = d.placement_of_id(&mut p.placed, name);
+                    if anchors.is_none() {
+                        anchors = Some(d.anchor_index(&mut p.placed));
+                    }
+                    let (ax, ids) = anchors.as_ref().unwrap();
+                    let q = if name.is_empty() { -1 } else {
+                        match ids.get(name) { Some(&el) => port::cells_at(ax, el), None => -1 }
+                    };
                     if q >= 0 {
                         let tp = round::rd_fp_at(&mut p.placed, q, round::rd_fp_page());
                         let ty = round::rd_fp_at(&mut p.placed, q, round::rd_fp_block());
@@ -5506,38 +5513,26 @@ impl Document {
         wmd
     }
 
-    /// Where a `#name` link lands (D957); the Go host's `placementOfID`.
-    fn placement_of_id(&mut self, placed: &mut port::Cells, name: &str) -> i32 {
-        if name.is_empty() {
-            return -1;
-        }
+    /// Where every `#name` link lands (D957), at once (D1083): each node's
+    /// landing (`rd-anchor-places`) and each `id`'s element, the first box's
+    /// in box order -- the Go host's `placementOfID`, built once an emission.
+    fn anchor_index(&mut self, placed: &mut port::Cells) -> (port::Cells, HashMap<String, i32>) {
         let (mut boxes, kids, root) = self.boxes.take().unwrap();
+        let mut anchors = port::Cells::new();
+        round::rd_anchor_places(&mut boxes, &mut self.nodes, placed, &mut anchors);
+        let mut ids: HashMap<String, i32> = HashMap::new();
         let n = boxtree::bx_count(&mut boxes);
-        let mut target = -1;
         for b in 0..n {
             let el = boxtree::bx_at(&mut boxes, b, boxtree::bf_el());
-            if el >= 0 && dom::node_at(&mut self.nodes, el, dom::nf_kind()) == dom::nk_element()
-                && self.attr(el, "id") == name {
-                target = el;
-                break;
-            }
-        }
-        let mut answer = -1;
-        let mut el = target;
-        'up: while el >= 0 {
-            for b in 0..n {
-                if boxtree::bx_at(&mut boxes, b, boxtree::bf_el()) == el {
-                    let q = round::rd_first_placement(placed, b);
-                    if q >= 0 {
-                        answer = q;
-                        break 'up;
-                    }
+            if el >= 0 && dom::node_at(&mut self.nodes, el, dom::nf_kind()) == dom::nk_element() {
+                let id = self.attr(el, "id");
+                if !id.is_empty() && !ids.contains_key(&id) {
+                    ids.insert(id, el);
                 }
             }
-            el = dom::node_at(&mut self.nodes, el, dom::nf_parent());
         }
         self.boxes = Some((boxes, kids, root));
-        answer
+        (anchors, ids)
     }
 
 

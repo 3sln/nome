@@ -1777,31 +1777,35 @@ public sealed class Document {
         return wmd;
     }
 
-    // Where a `#name` link lands (D957); the Go host's `placementOfID`.
+    // Where a `#name` link lands (D957); the Go host's `placementOfID`:
+    // every node's landing and each `id`'s element, once an emission (D1083).
+    private nome.Port.Cells anchorPlaced, anchors;
+    private System.Collections.Generic.Dictionary<string, int> anchorIds;
+
     internal int PlacementOfId(nome.Port.Cells placed, string name) {
         if (name == "") {
             return -1;
         }
-        int n = nome.Boxtree.BxCount(boxes);
-        int target = -1;
-        for (int b = 0; b < n && target < 0; b++) {
-            int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
-            if (el >= 0 && nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) == nome.Dom.NkElement()
-                    && Attr(el, "id") == name) {
-                target = el;
-            }
-        }
-        for (int el = target; el >= 0; el = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent())) {
+        if (anchorIds == null || !ReferenceEquals(anchorPlaced, placed)) {
+            anchorPlaced = placed;
+            anchors = nome.Port.NewCells();
+            anchorIds = new System.Collections.Generic.Dictionary<string, int>();
+            nome.Round.RdAnchorPlaces(boxes, Nodes, placed, anchors);
+            int n = nome.Boxtree.BxCount(boxes);
             for (int b = 0; b < n; b++) {
-                if (nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl()) == el) {
-                    int q = nome.Round.RdFirstPlacement(placed, b);
-                    if (q >= 0) {
-                        return q;
+                int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
+                if (el >= 0 && nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
+                    string id = Attr(el, "id");
+                    if (id != "" && !anchorIds.ContainsKey(id)) {
+                        anchorIds[id] = el;
                     }
                 }
             }
         }
-        return -1;
+        if (!anchorIds.TryGetValue(name, out int target)) {
+            return -1;
+        }
+        return nome.Port.CellsAt(anchors, target);
     }
 
 

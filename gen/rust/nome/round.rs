@@ -7,6 +7,7 @@ use crate::nome::boxtree::*;
 use crate::nome::breakprop::*;
 use crate::nome::breaks::*;
 use crate::nome::display::*;
+use crate::nome::dom::*;
 use crate::nome::exclusion::*;
 use crate::nome::flexcross::*;
 use crate::nome::flexline::*;
@@ -2306,6 +2307,70 @@ pub fn rd_first_placement(placed: &mut crate::port::Cells, r#box: i32) -> i32 {
         p += 1;
     }
     return -1;
+}
+pub fn rd_anchor_places(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Where a link to each node lands (D957), every node at once
+    // (D1083): one cell a node, the first placement of the first box
+    // (in box order) of the node that has one -- or of its nearest
+    // ancestor's -- or -1. What `rd-first-placement` answered asked
+    // box by box up the ancestors, which every host did per link:
+    // O(links x boxes x placements) for a book's table of contents.
+    let nb: i32 = bx_count(boxes);
+    let nn: i32 = node_count(nodes);
+    let np: i32 = rd_fp_count(placed);
+    let fp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let own: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut b: i32 = 0;
+    let mut p: i32 = 0;
+    let mut e: i32 = 0;
+    while b < nb {
+        crate::port::cells_push(fp, -1);
+        b += 1;
+    }
+    while p < np {
+        let pb: i32 = rd_fp_at(placed, p, rd_fp_box());
+        if pb >= 0 {
+            if pb < nb {
+                if crate::port::cells_at(fp, pb) < 0 {
+                    crate::port::cells_set(fp, pb, p);
+                }
+            }
+        }
+        p += 1;
+    }
+    while e < nn {
+        crate::port::cells_push(own, -1);
+        e += 1;
+    }
+    b = 0;
+    while b < nb {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        if el >= 0 {
+            if el < nn {
+                if crate::port::cells_at(own, el) < 0 {
+                    crate::port::cells_set(own, el, crate::port::cells_at(fp, b));
+                }
+            }
+        }
+        b += 1;
+    }
+    crate::port::cells_drop(out, 0);
+    e = 0;
+    while e < nn {
+        let mut up: i32 = e;
+        let mut got: i32 = -1;
+        while up >= 0 {
+            if crate::port::cells_at(own, up) >= 0 {
+                got = crate::port::cells_at(own, up);
+                up = -1;
+            } else {
+                up = node_at(nodes, up, nf_parent());
+            }
+        }
+        crate::port::cells_push(out, got);
+        e += 1;
+    }
+    return 0;
 }
 pub fn rd_is_float(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
     // The same test `bl-layout` itself makes (D978): a child is a

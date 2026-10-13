@@ -1,6 +1,7 @@
 package nome
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -247,6 +248,12 @@ type Document struct {
 	utText          []byte
 	utRows          *port.Cells
 	utSeen          map[string]int32
+	utSlotRow       []int32  // each slot's property row, once (D1083)
+	utInitial       []string // each slot's initial text, once asked (D1083)
+	utHaveInitial   []bool
+	anchorPlaced    *port.Cells      // the placements `anchors` was built over (D1083)
+	anchors         *port.Cells      // `rd-anchor-places`: each node's link landing
+	anchorIDs       map[string]int32 // each `id`'s element, the first box's
 	utSizes, utLens *port.Cells
 }
 
@@ -3388,25 +3395,28 @@ func (d *Document) placementOfID(placed *port.Cells, name string) int32 {
 	if name == "" {
 		return -1
 	}
-	n := boxtree.BxCount(d.boxes)
-	target := int32(-1)
-	for b := int32(0); b < n && target < 0; b++ {
-		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		if el >= 0 && dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkElement() &&
-			d.attr(el, "id") == name {
-			target = el
-		}
-	}
-	for el := target; el >= 0; el = dom.NodeAt(d.Nodes, el, dom.NfParent()) {
-		for b := int32(0); b < n; b++ {
-			if boxtree.BxAt(d.boxes, b, boxtree.BfEl()) == el {
-				if q := round.RdFirstPlacement(placed, b); q >= 0 {
-					return q
+	if d.anchorIDs == nil || d.anchorPlaced != placed {
+		// EVERY NODE'S LANDING AT ONCE (D1083), and each `id`'s element --
+		// the first box's, in box order -- once an emission: asked per link
+		// this was O(links x boxes x placements).
+		d.anchorPlaced, d.anchorIDs, d.anchors = placed, map[string]int32{}, port.NewCells()
+		round.RdAnchorPlaces(d.boxes, d.Nodes, placed, d.anchors)
+		for b := int32(0); b < boxtree.BxCount(d.boxes); b++ {
+			el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+			if el >= 0 && dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkElement() {
+				if id := d.attr(el, "id"); id != "" {
+					if _, ok := d.anchorIDs[id]; !ok {
+						d.anchorIDs[id] = el
+					}
 				}
 			}
 		}
 	}
-	return -1
+	target, ok := d.anchorIDs[name]
+	if !ok {
+		return -1
+	}
+	return port.CellsAt(d.anchors, target)
 }
 
 // gridIdents is the document's pair of line-name arenas (D991), made the
@@ -4271,14 +4281,33 @@ func (d *Document) used() ([]byte, *port.Cells) {
 	// ONE RESOLVER FOR THE WHOLE FILL (D1075): it closes over arenas this
 	// loop does not change, and building one a cell was a tenth of a book.
 	resolve := d.resolver()
-	for el := port.CellsLen(d.utRows) / (slots * usedtext.UtStride()); el < dom.NodeCount(d.Nodes); el++ {
+	// EACH SLOT'S ROW AND INITIAL TEXT ONCE A DOCUMENT, and the rows' room
+	// once a fill (D1083): both were asked again for every cell -- and the
+	// fill runs once per marker after the first, a node at a time.
+	if d.utSlotRow == nil {
+		d.utSlotRow = make([]int32, slots)
+		d.utInitial = make([]string, slots)
+		d.utHaveInitial = make([]bool, slots)
+		for s := int32(0); s < slots; s++ {
+			d.utSlotRow[s] = usedtext.UtSlotRow(s)
+		}
+	}
+	slotRow, initial, haveInitial := d.utSlotRow, d.utInitial, d.utHaveInitial
+	from := port.CellsLen(d.utRows) / (slots * usedtext.UtStride())
+	if need := int(dom.NodeCount(d.Nodes)-from) * int(slots) * int(usedtext.UtStride()); need > 0 {
+		d.utRows.V = slices.Grow(d.utRows.V, need)
+	}
+	for el := from; el < dom.NodeCount(d.Nodes); el++ {
 		for s := int32(0); s < slots; s++ {
 			// `valueRow`'s answer, and THE WRITER (D1038): where a relative
 			// length in it resolves. No slot is a custom property.
-			r := resolve(el, usedtext.UtSlotRow(s), 0)
+			r := resolve(el, slotRow[s], 0)
 			v, w := r.Text, el
 			if r.Initial {
-				v = initialText(usedtext.UtSlotRow(s))
+				if !haveInitial[s] {
+					initial[s], haveInitial[s] = initialText(slotRow[s]), true
+				}
+				v = initial[s]
 			} else if r.At >= 0 {
 				w = r.At
 			}

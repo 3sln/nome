@@ -10,6 +10,7 @@ import (
 	"nome/breakprop"
 	"nome/breaks"
 	"nome/display"
+	"nome/dom"
 	"nome/exclusion"
 	"nome/flexcross"
 	"nome/flexline"
@@ -2414,6 +2415,71 @@ func RdFirstPlacement(placed *port.Cells, box int32) int32 {
 		p += 1
 	}
 	return -1
+}
+
+func RdAnchorPlaces(boxes *port.Cells, nodes *port.Cells, placed *port.Cells, out *port.Cells) int32 {
+	// Where a link to each node lands (D957), every node at once
+	// (D1083): one cell a node, the first placement of the first box
+	// (in box order) of the node that has one -- or of its nearest
+	// ancestor's -- or -1. What `rd-first-placement` answered asked
+	// box by box up the ancestors, which every host did per link:
+	// O(links x boxes x placements) for a book's table of contents.
+	var nb int32 = boxtree.BxCount(boxes)
+	var nn int32 = dom.NodeCount(nodes)
+	var np int32 = RdFpCount(placed)
+	var fp *port.Cells = port.NewCells()
+	var own *port.Cells = port.NewCells()
+	var b int32 = 0
+	var p int32 = 0
+	var e int32 = 0
+	for b < nb {
+		port.CellsPush(fp, -1)
+		b += 1
+	}
+	for p < np {
+		var pb int32 = RdFpAt(placed, p, RdFpBox())
+		if pb >= 0 {
+			if pb < nb {
+				if port.CellsAt(fp, pb) < 0 {
+					port.CellsSet(fp, pb, p)
+				}
+			}
+		}
+		p += 1
+	}
+	for e < nn {
+		port.CellsPush(own, -1)
+		e += 1
+	}
+	b = 0
+	for b < nb {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if el >= 0 {
+			if el < nn {
+				if port.CellsAt(own, el) < 0 {
+					port.CellsSet(own, el, port.CellsAt(fp, b))
+				}
+			}
+		}
+		b += 1
+	}
+	port.CellsDrop(out, 0)
+	e = 0
+	for e < nn {
+		var up int32 = e
+		var got int32 = -1
+		for up >= 0 {
+			if port.CellsAt(own, up) >= 0 {
+				got = port.CellsAt(own, up)
+				up = -1
+			} else {
+				up = dom.NodeAt(nodes, up, dom.NfParent())
+			}
+		}
+		port.CellsPush(out, got)
+		e += 1
+	}
+	return 0
 }
 
 func RdIsFloat(facts *port.Cells, model *port.Cells, box int32) int32 {

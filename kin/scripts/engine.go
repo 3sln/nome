@@ -4063,6 +4063,21 @@ func main() {
 			got = fmt.Sprintln(strings.Count(jump, "/Subtype /Link"), dest[0][1] == pagesObj[1][1], dest[0][2])
 		}
 		check("a #name link goes to its target's page and top", got, "1 true 603.75\n")
+		// AND TWO ELEMENTS WITH ONE `id` ARE THE FIRST'S (D1083): HTML's
+		// indicated part is `the first element in tree order` with the id, so
+		// the link lands on page two, not three, whichever way the hosts
+		// index the ids.
+		twice := string(renderText(`<html><head><style>` + fontCSS +
+			`body{margin:0}p{font:16px A;line-height:20px;margin:0}</style></head><body>` +
+			`<p><a href="#far">jump</a></p><p id="far" style="break-before:page">x</p>` +
+			`<p id="far" style="break-before:page">y</p></body></html>`))
+		dest2 := regexp.MustCompile(`/Dest \[([0-9]+) 0 R /XYZ`).FindAllStringSubmatch(twice, -1)
+		pages2 := regexp.MustCompile(`([0-9]+) 0 obj\s*<</Type /Page `).FindAllStringSubmatch(twice, -1)
+		got = fmt.Sprint(len(dest2), " dests ", len(pages2), " pages")
+		if len(dest2) == 1 && len(pages2) == 3 {
+			got = fmt.Sprint(dest2[0][1] == pages2[1][1])
+		}
+		check("an id two elements carry is the first's", got, "true")
 		// AND IN A PAGE WITH MARGINS (D959) BOTH ARE MOVED WITH THE AREA: the
 		// link starts 30px = 22.5pt in, and the target at the top of page
 		// two's area is 300px - 20px = 280px = 210pt up.

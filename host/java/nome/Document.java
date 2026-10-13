@@ -1026,31 +1026,36 @@ public final class Document {
         return wmd;
     }
 
-    // Where a `#name` link lands (D957); the Go host's `placementOfID`.
+    // Where a `#name` link lands (D957); the Go host's `placementOfID`:
+    // every node's landing and each `id`'s element, once an emission (D1083).
+    private nome.Port.Cells anchorPlaced, anchors;
+    private java.util.HashMap<String, Integer> anchorIds;
+
     int placementOfId(nome.Port.Cells placed, String name) {
         if (name.isEmpty()) {
             return -1;
         }
-        int n = nome.Boxtree.bxCount(boxes);
-        int target = -1;
-        for (int b = 0; b < n && target < 0; b++) {
-            int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
-            if (el >= 0 && nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) == nome.Dom.nkElement()
-                    && attr(el, "id").equals(name)) {
-                target = el;
-            }
-        }
-        for (int el = target; el >= 0; el = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent())) {
+        if (anchorIds == null || anchorPlaced != placed) {
+            anchorPlaced = placed;
+            anchors = nome.Port.newCells();
+            anchorIds = new java.util.HashMap<>();
+            nome.Round.rdAnchorPlaces(boxes, nodes, placed, anchors);
+            int n = nome.Boxtree.bxCount(boxes);
             for (int b = 0; b < n; b++) {
-                if (nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl()) == el) {
-                    int q = nome.Round.rdFirstPlacement(placed, b);
-                    if (q >= 0) {
-                        return q;
+                int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
+                if (el >= 0 && nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
+                    String id = attr(el, "id");
+                    if (!id.isEmpty()) {
+                        anchorIds.putIfAbsent(id, el);
                     }
                 }
             }
         }
-        return -1;
+        Integer target = anchorIds.get(name);
+        if (target == null) {
+            return -1;
+        }
+        return nome.Port.cellsAt(anchors, target);
     }
 
 

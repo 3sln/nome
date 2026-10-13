@@ -2287,6 +2287,70 @@ public static class Round {
         }
         return -1;
     }
+    public static int RdAnchorPlaces(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells placed, nome.Port.Cells @out) {
+        // Where a link to each node lands (D957), every node at once
+        // (D1083): one cell a node, the first placement of the first box
+        // (in box order) of the node that has one -- or of its nearest
+        // ancestor's -- or -1. What `rd-first-placement` answered asked
+        // box by box up the ancestors, which every host did per link:
+        // O(links x boxes x placements) for a book's table of contents.
+        int nb = Boxtree.BxCount(boxes);
+        int nn = Dom.NodeCount(nodes);
+        int np = RdFpCount(placed);
+        nome.Port.Cells fp = nome.Port.NewCells();
+        nome.Port.Cells own = nome.Port.NewCells();
+        int b = 0;
+        int p = 0;
+        int e = 0;
+        while (b < nb) {
+            nome.Port.CellsPush(fp, -1);
+            b += 1;
+        }
+        while (p < np) {
+            int pb = RdFpAt(placed, p, RdFpBox());
+            if (pb >= 0) {
+                if (pb < nb) {
+                    if (nome.Port.CellsAt(fp, pb) < 0) {
+                        nome.Port.CellsSet(fp, pb, p);
+                    }
+                }
+            }
+            p += 1;
+        }
+        while (e < nn) {
+            nome.Port.CellsPush(own, -1);
+            e += 1;
+        }
+        b = 0;
+        while (b < nb) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if (el >= 0) {
+                if (el < nn) {
+                    if (nome.Port.CellsAt(own, el) < 0) {
+                        nome.Port.CellsSet(own, el, nome.Port.CellsAt(fp, b));
+                    }
+                }
+            }
+            b += 1;
+        }
+        nome.Port.CellsDrop(@out, 0);
+        e = 0;
+        while (e < nn) {
+            int up = e;
+            int got = -1;
+            while (up >= 0) {
+                if (nome.Port.CellsAt(own, up) >= 0) {
+                    got = nome.Port.CellsAt(own, up);
+                    up = -1;
+                } else {
+                    up = Dom.NodeAt(nodes, up, Dom.NfParent());
+                }
+            }
+            nome.Port.CellsPush(@out, got);
+            e += 1;
+        }
+        return 0;
+    }
     public static int RdIsFloat(nome.Port.Cells facts, nome.Port.Cells model, int box) {
         // The same test `bl-layout` itself makes (D978): a child is a
         // float only once `af-flow` is 0 AND `bm-float` is not -- today

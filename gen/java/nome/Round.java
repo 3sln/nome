@@ -2287,6 +2287,70 @@ public final class Round {
         }
         return -1;
     }
+    public static int rdAnchorPlaces(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells placed, nome.Port.Cells out) {
+        // Where a link to each node lands (D957), every node at once
+        // (D1083): one cell a node, the first placement of the first box
+        // (in box order) of the node that has one -- or of its nearest
+        // ancestor's -- or -1. What `rd-first-placement` answered asked
+        // box by box up the ancestors, which every host did per link:
+        // O(links x boxes x placements) for a book's table of contents.
+        int nb = Boxtree.bxCount(boxes);
+        int nn = Dom.nodeCount(nodes);
+        int np = rdFpCount(placed);
+        nome.Port.Cells fp = nome.Port.newCells();
+        nome.Port.Cells own = nome.Port.newCells();
+        int b = 0;
+        int p = 0;
+        int e = 0;
+        while (b < nb) {
+            nome.Port.cellsPush(fp, -1);
+            b += 1;
+        }
+        while (p < np) {
+            int pb = rdFpAt(placed, p, rdFpBox());
+            if (pb >= 0) {
+                if (pb < nb) {
+                    if (nome.Port.cellsAt(fp, pb) < 0) {
+                        nome.Port.cellsSet(fp, pb, p);
+                    }
+                }
+            }
+            p += 1;
+        }
+        while (e < nn) {
+            nome.Port.cellsPush(own, -1);
+            e += 1;
+        }
+        b = 0;
+        while (b < nb) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            if (el >= 0) {
+                if (el < nn) {
+                    if (nome.Port.cellsAt(own, el) < 0) {
+                        nome.Port.cellsSet(own, el, nome.Port.cellsAt(fp, b));
+                    }
+                }
+            }
+            b += 1;
+        }
+        nome.Port.cellsDrop(out, 0);
+        e = 0;
+        while (e < nn) {
+            int up = e;
+            int got = -1;
+            while (up >= 0) {
+                if (nome.Port.cellsAt(own, up) >= 0) {
+                    got = nome.Port.cellsAt(own, up);
+                    up = -1;
+                } else {
+                    up = Dom.nodeAt(nodes, up, Dom.nfParent());
+                }
+            }
+            nome.Port.cellsPush(out, got);
+            e += 1;
+        }
+        return 0;
+    }
     public static int rdIsFloat(nome.Port.Cells facts, nome.Port.Cells model, int box) {
         // The same test `bl-layout` itself makes (D978): a child is a
         // float only once `af-flow` is 0 AND `bm-float` is not -- today

@@ -36,6 +36,7 @@
   (:require [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set limit-of limit-breach]]
+            [nome.dom :refer [node-count node-at nf-parent]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer bf-el bf-inner]]
             [nome.display :refer [ot-inline it-flow it-flex it-grid]]
@@ -2574,6 +2575,57 @@
             (return p))
           (set p (+ p 1))))
     (return -1)))
+
+(defn ^:pub ^I32 rd-anchor-places [^Cells boxes ^Cells nodes ^Cells placed
+                                  ^:mut ^Cells out]
+  (comment "Where a link to each node lands (D957), every node at once")
+  (comment "(D1083): one cell a node, the first placement of the first box")
+  (comment "(in box order) of the node that has one -- or of its nearest")
+  (comment "ancestor's -- or -1. What `rd-first-placement` answered asked")
+  (comment "box by box up the ancestors, which every host did per link:")
+  (comment "O(links x boxes x placements) for a book's table of contents.")
+  (let [^I32 nb (bx-count boxes)
+        ^I32 nn (node-count nodes)
+        ^I32 np (rd-fp-count placed)
+        ^Cells fp (new-cells)
+        ^Cells own (new-cells)
+        ^:mut ^I32 b 0
+        ^:mut ^I32 p 0
+        ^:mut ^I32 e 0]
+    (while (< b nb)
+      (do (cells-push fp -1)
+          (set b (+ b 1))))
+    (while (< p np)
+      (let [^I32 pb (rd-fp-at placed p (rd-fp-box))]
+        (if (>= pb 0)
+          (if (< pb nb)
+            (if (< (cells-at fp pb) 0)
+              (cells-set fp pb p))))
+        (set p (+ p 1))))
+    (while (< e nn)
+      (do (cells-push own -1)
+          (set e (+ e 1))))
+    (set b 0)
+    (while (< b nb)
+      (let [^I32 el (bx-at boxes b (bf-el))]
+        (if (>= el 0)
+          (if (< el nn)
+            (if (< (cells-at own el) 0)
+              (cells-set own el (cells-at fp b)))))
+        (set b (+ b 1))))
+    (cells-drop out 0)
+    (set e 0)
+    (while (< e nn)
+      (let [^:mut ^I32 up e
+            ^:mut ^I32 got -1]
+        (while (>= up 0)
+          (if (>= (cells-at own up) 0)
+            (do (set got (cells-at own up))
+                (set up -1))
+            (set up (node-at nodes up (nf-parent)))))
+        (cells-push out got)
+        (set e (+ e 1)))))
+  (return 0))
 
 ;; ---------------------------------------- a paragraph's float bands (S3)
 ;;

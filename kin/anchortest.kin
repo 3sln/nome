@@ -1,0 +1,102 @@
+;; D1083: where a `#name` link lands, for every node at once.
+;;
+;; Every host found a link's landing by asking `rd-first-placement` -- a scan
+;; of the placements -- for each box of the target element, then each box of
+;; its parent, and so up (D957). `rd-anchor-places` answers it for every node
+;; in one pass of each arena. The law holds it to that walk on random trees:
+;; nodes whose parent is an earlier node or none, boxes over random nodes (an
+;; element with several boxes, anonymous boxes, nodes with none), and random
+;; placements (a box placed twice, boxes never placed).
+(ns nome.anchortest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop
+                               cells-set]]
+            [nome.dom :refer [node-stride node-count node-at nf-parent]]
+            [nome.boxtree :refer [box-stride bx-count bx-at bf-el]]
+            [nome.round :refer [rd-anchor-places rd-first-placement]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != quot]]))
+
+(defn ^I32 an-next [^I32 s]
+  (let [^I32 m (+ (* s 75) 74)]
+    (return (- m (* (quot m 65537) 65537)))))
+
+(defn ^I32 an-pick [^I32 s ^I32 n]
+  (return (- s (* (quot s n) n))))
+
+(defn ^I32 an-walk [^Cells boxes ^Cells nodes ^Cells placed ^I32 target]
+  (comment "The hosts' walk (D957): up from the target, the first box of")
+  (comment "each node in box order that has a placement.")
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 el target]
+    (while (>= el 0)
+      (do (let [^:mut ^I32 b 0]
+            (while (< b n)
+              (do (if (== (bx-at boxes b (bf-el)) el)
+                    (let [^I32 q (rd-first-placement placed b)]
+                      (if (>= q 0)
+                        (return q))))
+                  (set b (+ b 1)))))
+          (set el (node-at nodes el (nf-parent)))))
+    (return -1)))
+
+(defn ^I32 an-differ [^I32 seed ^I32 nn ^I32 nb ^I32 np]
+  (let [^Cells nodes (new-cells)
+        ^Cells boxes (new-cells)
+        ^Cells placed (new-cells)
+        ^Cells out (new-cells)
+        ^:mut ^I32 s seed
+        ^:mut ^I32 i 0
+        ^:mut ^I32 bad 0]
+    (while (< i nn)
+      (do (let [^:mut ^I32 f 0]
+            (while (< f (node-stride))
+              (do (cells-push nodes 0)
+                  (set f (+ f 1)))))
+          (set s (an-next s))
+          (if (== i 0)
+            (cells-set nodes (+ (* i (node-stride)) (nf-parent)) -1)
+            (if (== (an-pick s 6) 0)
+              (cells-set nodes (+ (* i (node-stride)) (nf-parent)) -1)
+              (do (set s (an-next s))
+                  (cells-set nodes (+ (* i (node-stride)) (nf-parent))
+                             (an-pick s i)))))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i nb)
+      (do (let [^:mut ^I32 f 0]
+            (while (< f (box-stride))
+              (do (cells-push boxes 0)
+                  (set f (+ f 1)))))
+          (set s (an-next s))
+          (if (== (an-pick s 5) 0)
+            (cells-set boxes (+ (* i (box-stride)) (bf-el)) -1)
+            (do (set s (an-next s))
+                (cells-set boxes (+ (* i (box-stride)) (bf-el))
+                           (an-pick s nn))))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i np)
+      (do (set s (an-next s))
+          (cells-push placed (an-pick s 9))
+          (set s (an-next s))
+          (cells-push placed (an-pick s nb))
+          (cells-push placed 0) (cells-push placed 0) (cells-push placed 0)
+          (set i (+ i 1))))
+    (rd-anchor-places boxes nodes placed out)
+    (if (!= (cells-len out) (node-count nodes))
+      (return -1))
+    (set i 0)
+    (while (< i nn)
+      (do (if (!= (cells-at out i) (an-walk boxes nodes placed i))
+            (set bad (+ bad 1)))
+          (set i (+ i 1))))
+    (return bad)))
+
+(deftest test-every-node-lands-where-the-walk-lands
+  (assert-eq (an-differ 1 40 60 30) 0 "forty nodes, sixty boxes")
+  (assert-eq (an-differ 2 120 90 200) 0 "more placements than boxes")
+  (assert-eq (an-differ 3 60 120 15) 0 "most boxes never placed")
+  (assert-eq (an-differ 4 1 1 0) 0 "one node, nothing placed")
+  (assert-eq (an-differ 5 30 0 0) 0 "no boxes"))

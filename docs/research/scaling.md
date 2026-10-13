@@ -166,6 +166,7 @@ an instrumented 48-chapter run put at ~180 s. It is one pass over the rows.
 | D1079 deflate skips candidates that cannot beat the best (pages/s 54 / 52 / 52 / 47 / 48) | 0.52 | 1.05 | 2.11 | 4.65 | 9.12 | 1.0 | ~0 |
 | D1081 deflate writes whole values (load 8-18; the D1080 build under the same load: 1.01 / 1.66 / 5.14 / 10.6 / 31.0; pages/s 31 / 32 / 27 / 34 / 41) | 0.91 | 1.73 | 4.03 | 6.44 | 10.7 | 1.2 | ~0 |
 | D1082 a paragraph's line index (best of 2, load 5-10; D1080/D1081 back to back: 0.62/1.33/2.70/6.70/11.9 and 0.73/1.49/2.67/4.87/11.0; pages/s 59 / 58 / 53 / 50 / 48) | 0.47 | 0.94 | 2.04 | 4.35 | 9.01 | 1.1 | ~0 |
+| D1083 a link's landing once an emission, the table's slot rows once (load 8-20: wall-clock is noise; `placementOfID` 3% -> ~0, `used()` 11.6% -> 8.3% of the samples; pages/s 58 / 55 / 51 / 51) | 0.49 | 1.00 | 2.14 | 4.24 | | | ~0 |
 
 \* 9 projection rounds, past the default limit of 8 (`NOME_LIMIT_ROUNDS=40`);
 the book was refused before D1064 too.

@@ -31,7 +31,7 @@ p { margin: 0 }
 in the middle of it, <span class="auto-ib">an outer <span class="auto-ib">inner</span> pair</span>,
 and <span style="overflow: hidden" class="auto-ib">a hidden one</span>.
 <a href="https://example.com/far">A link that <b>runs across</b> the end of a line</a>, a
-<a href="near/page.html">relative one</a> and <a href="#two">an internal one</a>.</p>
+<a href="near/page.html">relative one</a>, <a href="#two">an internal one</a> and <a href="#nobody">one to nowhere</a> (D1083).</p>
 <h2 style="bookmark-state: closed">Flex — rows and columns</h2>
 <h3 style="bookmark-label: 'Section: ' content(text)">Grow and align</h3>
 <div class="flex"><p style="flex: 1">grow one</p><p style="flex: 2">grow two</p>
@@ -56,7 +56,7 @@ and <span style="overflow: hidden" class="auto-ib">a hidden one</span>.
 <div style="float: right; width: 80px; height: 90px; padding-left: 10px; shape-outside: polygon(0 0, 100% 50%, 0 100%) content-box"></div>
 <p>Shaped floats (D1032): the lines beside the circle follow it and the lines beside the triangle follow its edges,
 which all four hosts must cut into the same strips and wrap the same way down to the end of this paragraph.</p></div>
-<h3>Keywords read through the computed-text table (D1034)</h3>
+<h3 id="two">Keywords read through the computed-text table (D1034), and an id already taken (D1083)</h3>
 <p style="white-space: pre-wrap; text-align: justify; hyphens: auto" lang="en-GB">Two  spaces kept, and hyphenation
 candidates in extraordinarily uncharacteristically long words that wrap across the width of the page here.</p>
 <p style="white-space-collapse: break-spaces; text-wrap-mode: nowrap">break   spaces, nowrap</p>
