@@ -163,9 +163,9 @@ pub fn lb_opportunity() -> i32 {
 pub fn lb_mandatory() -> i32 {
     return 2;
 }
-pub(crate) fn lb_row(cp: i32) -> i32 {
-    // The row covering a code point, or -1. One search answers both the
-    // class and the flags, which is why they share a table.
+pub(crate) fn lb_row_search(cp: i32) -> i32 {
+    // The row covering a code point, or -1, by binary search -- the
+    // answer for every code point, and the law `lb-row` is held to.
     let mut lo: i32 = 0;
     let mut hi: i32 = 3283 - 1;
     let mut found: i32 = -1;
@@ -183,6 +183,31 @@ pub(crate) fn lb_row(cp: i32) -> i32 {
         }
     }
     return found;
+}
+pub(crate) fn lb_row(cp: i32) -> i32 {
+    // The row covering a code point, or -1. One search answers both the
+    // class and the flags, which is why they share a table. BELOW 256 IT
+    // IS ONE READ (D1072): `lb-low` is each Latin-1 code point's row,
+    // generated from the same ranges.
+    if cp >= 0 {
+        if cp < 256 {
+            return LB_LOW[(cp) as usize];
+        }
+    }
+    return lb_row_search(cp);
+}
+pub fn lb_row_check(from: i32, to: i32) -> i32 {
+    // How many code points from..to `lb-row` answers differently from
+    // the binary search -- nought, which a law asserts over Latin-1.
+    let mut bad: i32 = 0;
+    let mut cp: i32 = from;
+    while cp < to {
+        if lb_row(cp) != lb_row_search(cp) {
+            bad += 1;
+        }
+        cp += 1;
+    }
+    return bad;
 }
 pub fn lb_raw_class(cp: i32) -> i32 {
     // The Line_Break property as the file states it, unresolved.

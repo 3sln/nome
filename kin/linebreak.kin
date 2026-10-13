@@ -19,7 +19,8 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.graphemes :refer [gr-break-between]]
-            [nome.lbtable :refer [lb-range-count lb-range-at]]
+            [nome.lbtable :refer [lb-range-count lb-range-at lb-low-count
+                                  lb-low-at]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -89,9 +90,9 @@
 
 ;; ------------------------------------------------------------- the lookup
 
-(defn ^I32 lb-row [^I32 cp]
-  (comment "The row covering a code point, or -1. One search answers both the")
-  (comment "class and the flags, which is why they share a table.")
+(defn ^I32 lb-row-search [^I32 cp]
+  (comment "The row covering a code point, or -1, by binary search -- the")
+  (comment "answer for every code point, and the law `lb-row` is held to.")
   (let [^:mut ^I32 lo 0
         ^:mut ^I32 hi (- (lb-range-count 0) 1)
         ^:mut ^I32 found -1]
@@ -106,6 +107,27 @@
                 (do (set found mid)
                     (set lo (+ hi 1))))))))
     (return found)))
+
+(defn ^I32 lb-row [^I32 cp]
+  (comment "The row covering a code point, or -1. One search answers both the")
+  (comment "class and the flags, which is why they share a table. BELOW 256 IT")
+  (comment "IS ONE READ (D1072): `lb-low` is each Latin-1 code point's row,")
+  (comment "generated from the same ranges.")
+  (if (>= cp 0)
+    (if (< cp (lb-low-count 0))
+      (return (lb-low-at 0 cp))))
+  (return (lb-row-search cp)))
+
+(defn ^:pub ^I32 lb-row-check [^I32 from ^I32 to]
+  (comment "How many code points from..to `lb-row` answers differently from")
+  (comment "the binary search -- nought, which a law asserts over Latin-1.")
+  (let [^:mut ^I32 bad 0
+        ^:mut ^I32 cp from]
+    (while (< cp to)
+      (do (if (!= (lb-row cp) (lb-row-search cp))
+            (set bad (+ bad 1)))
+          (set cp (+ cp 1))))
+    (return bad)))
 
 (defn ^:pub ^I32 lb-raw-class [^I32 cp]
   (comment "The Line_Break property as the file states it, unresolved.")

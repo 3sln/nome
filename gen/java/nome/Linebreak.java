@@ -164,9 +164,9 @@ public final class Linebreak {
     public static int lbMandatory() {
         return 2;
     }
-    public static int lbRow(int cp) {
-        // The row covering a code point, or -1. One search answers both the
-        // class and the flags, which is why they share a table.
+    public static int lbRowSearch(int cp) {
+        // The row covering a code point, or -1, by binary search -- the
+        // answer for every code point, and the law `lb-row` is held to.
         int lo = 0;
         int hi = 3283 - 1;
         int found = -1;
@@ -184,6 +184,31 @@ public final class Linebreak {
             }
         }
         return found;
+    }
+    public static int lbRow(int cp) {
+        // The row covering a code point, or -1. One search answers both the
+        // class and the flags, which is why they share a table. BELOW 256 IT
+        // IS ONE READ (D1072): `lb-low` is each Latin-1 code point's row,
+        // generated from the same ranges.
+        if (cp >= 0) {
+            if (cp < 256) {
+                return Lbtable.LB_LOW[cp];
+            }
+        }
+        return lbRowSearch(cp);
+    }
+    public static int lbRowCheck(int from, int to) {
+        // How many code points from..to `lb-row` answers differently from
+        // the binary search -- nought, which a law asserts over Latin-1.
+        int bad = 0;
+        int cp = from;
+        while (cp < to) {
+            if (lbRow(cp) != lbRowSearch(cp)) {
+                bad += 1;
+            }
+            cp += 1;
+        }
+        return bad;
     }
     public static int lbRawClass(int cp) {
         // The Line_Break property as the file states it, unresolved.

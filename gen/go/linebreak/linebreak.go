@@ -221,9 +221,9 @@ func LbMandatory() int32 {
 	return 2
 }
 
-func lbRow(cp int32) int32 {
-	// The row covering a code point, or -1. One search answers both the
-	// class and the flags, which is why they share a table.
+func lbRowSearch(cp int32) int32 {
+	// The row covering a code point, or -1, by binary search -- the
+	// answer for every code point, and the law `lb-row` is held to.
 	var lo int32 = 0
 	var hi int32 = 3283 - 1
 	var found int32 = -1
@@ -241,6 +241,33 @@ func lbRow(cp int32) int32 {
 		}
 	}
 	return found
+}
+
+func lbRow(cp int32) int32 {
+	// The row covering a code point, or -1. One search answers both the
+	// class and the flags, which is why they share a table. BELOW 256 IT
+	// IS ONE READ (D1072): `lb-low` is each Latin-1 code point's row,
+	// generated from the same ranges.
+	if cp >= 0 {
+		if cp < 256 {
+			return lbtable.LbLow[cp]
+		}
+	}
+	return lbRowSearch(cp)
+}
+
+func LbRowCheck(from int32, to int32) int32 {
+	// How many code points from..to `lb-row` answers differently from
+	// the binary search -- nought, which a law asserts over Latin-1.
+	var bad int32 = 0
+	var cp int32 = from
+	for cp < to {
+		if lbRow(cp) != lbRowSearch(cp) {
+			bad += 1
+		}
+		cp += 1
+	}
+	return bad
 }
 
 func LbRawClass(cp int32) int32 {

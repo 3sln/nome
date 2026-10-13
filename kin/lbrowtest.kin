@@ -1,0 +1,17 @@
+;; `lb-row`'s Latin-1 table (D1072), as a law: every code point below 512 --
+;; the table's 256 and the ones past its end -- gets the row the binary search
+;; over the ranges gives, so the table is a faster way to the same answer.
+(ns nome.lbrowtest
+  (:require [nome.lang :refer [I32]]
+            [nome.test :refer [deftest assert-eq]]
+            [nome.linebreak :refer [lb-row-check lb-raw-class lb-al
+                                    lb-sp lb-gl]]
+            [kin.lang :refer [defn return let]]))
+
+(deftest test-the-latin-1-table-is-the-ranges
+  (assert-eq (lb-row-check 0 512) 0
+             "no code point below 512 is given another row")
+  (assert-eq (lb-row-check -3 0) 0 "nor one below nought")
+  (assert-eq (lb-raw-class 65) (lb-al) "A is alphabetic")
+  (assert-eq (lb-raw-class 32) (lb-sp) "space is a space")
+  (assert-eq (lb-raw-class 160) (lb-gl) "a no-break space glues"))

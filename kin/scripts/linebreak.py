@@ -233,3 +233,27 @@ for i, row in enumerate(rows):
 print("]")
 print("  :accessors {^I32 lb-range-count [^I32 ignored]")
 print("              ^I32 lb-range-at [^I32 ignored ^I32 row ^I32 field]})")
+
+# --- each Latin-1 code point's row (D1072) -----------------------------------
+low = []
+for cp in range(256):
+    r = -1
+    for i, row in enumerate(rows):
+        if row[0] <= cp <= row[1]:
+            r = i
+            break
+    low.append(r)
+print()
+print(";; THE ROW OF EACH CODE POINT BELOW 256, -1 for one no range covers")
+print(";; (D1072). Latin-1 is most of what a book breaks, and every class the")
+print(";; rules ask for was a binary search of the ranges above -- a dozen")
+print(";; probes a lookup, several lookups a break opportunity -- where this is")
+print(";; one read. The ranges stay the answer; this is where they are.")
+print("(defdata ^:pub lb-low")
+print("  :emitter kin.lang/flat-array")
+print("  :data [", end="")
+for i in range(0, 256, 16):
+    print(("\n         " if i else "") + " ".join("%d" % v for v in low[i:i + 16]), end="")
+print("]")
+print("  :accessors {^I32 lb-low-count [^I32 ignored]")
+print("              ^I32 lb-low-at [^I32 ignored ^I32 cp]})")
