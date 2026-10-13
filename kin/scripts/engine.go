@@ -6928,6 +6928,63 @@ func main() {
 			check("and a document with a float settles in at most three rounds",
 				fmt.Sprint(pr.Settled(), pr.Rounds() <= 3), "true true")
 		}
+		// AND A DOCUMENT THAT CYCLES IS DRAWN FROM ITS WINNER'S ROUND (D1067).
+		// A paragraph whose float band depends on its own page break: banded
+		// over four lines it takes five and splits 3|2, so the band is clipped
+		// to three; banded over three it takes four and fits, so the band is
+		// the whole float again. The loop stops on the repeat with the LAST
+		// round's arenas in hand, and `rd-absolute` read the WINNER's state --
+		// so the absolute box was drawn on the winner's page (0) at the
+		// offset its containing block had on the other round's page (1), and
+		// `PageOf` named a page the block was not drawn on. Now the loop runs
+		// on to the winner's round: both on page 0, the block at 815px
+		// (52160) under the 735px fill and four 20px lines.
+		{
+			cfg := nomeapi.NewConfig()
+			cfg.BaseURL = "https://example.org/t/"
+			cfg.Resolver("https", func(u string) resources.Outcome {
+				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+			})
+			g := nomeapi.New(cfg)
+			d := g.Expand(`<html><head><style>` + fontCSS +
+				`body{margin:0;display:contents}p{font:16px A;line-height:20px;width:400px;margin:0}` +
+				`#fill{height:735px}#f{float:left;width:100px;height:65px}` +
+				`#after{height:5px;position:relative;background-color:#ff0000}` +
+				`#abs{position:absolute;top:0;left:0;width:10px;height:10px;background-color:#00ff00}` +
+				`</style></head><body><div id=fill></div><div id=f></div><p>` +
+				strings.Repeat("ab cd ef gh ij kl mn op qr st uv wx yz ", 4) + `ab cd</p>` +
+				`<div id=after><div id=abs></div></div><p>tail</p></body></html>`)
+			d.Resolve(g)
+			pr := g.Project(d, nomeapi.Medium{
+				Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+			})
+			// EACH FILL'S PAGE AND TOP, told apart by width: the block is the
+			// page's width, the absolute box 10px.
+			where := map[int32]string{}
+			for page := int32(0); page < pr.Pages(); page++ {
+				tape := port.NewCells()
+				pr.DisplayList(g, d, page, tape)
+				for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+					pa := displaylist.DlFillPathAt(tape, at)
+					if port.CellsAt(tape, pa) != 1 {
+						continue
+					}
+					w := port.CellsAt(tape, pa+4) - port.CellsAt(tape, pa+2)
+					where[w] = fmt.Sprint(page, " ", port.CellsAt(tape, pa+3))
+				}
+			}
+			afterBox := int32(-1)
+			for b := int32(0); b < d.BoxCount(g); b++ {
+				if d.BoxAt(g, b, boxtree.BfEl()) == byID(d, "after") {
+					afterBox = b
+				}
+			}
+			check("a cycling document draws a positioned box where its block is drawn",
+				where[40800]+" "+where[640], "0 52160 0 52160")
+			check("and PageOf names the page the block is drawn on",
+				fmt.Sprint(pr.PageOf(afterBox)), "0")
+		}
 
 		// AND AN ATOMIC INLINE (D927) BESIDE A FLOAT SITS IN THE LINE'S OWN
 		// BAND, exactly where the text around it does -- `pa-place-atomics`

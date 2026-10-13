@@ -523,6 +523,11 @@ public final class Engine {
         // revisited inside one.
         nome.Port.Cells textBands = nome.Port.newCells();
         nome.Port.Cells bands = nome.Port.newCells();
+        // THE ROUNDS STILL TO RUN TO REACH THE WINNER (D1067): nought until the
+        // loop stops on a CYCLE whose winner is not the round in hand, when it
+        // runs on, pushing nothing, until the round in hand is the winner --
+        // so the arenas below and the state `rd-absolute` reads are one round's.
+        int chase = 0;
         while (true) {
             // AND IT IS `rd-break` AND NOT `rd-run`: the two are INDEPENDENT
             // IMPLEMENTATIONS OF ONE QUESTION (D685) -- `rd-run` fills finished
@@ -552,15 +557,30 @@ public final class Engine {
             if (width == 0) {
                 width = nome.Port.cellsLen(state);
             }
-            nome.Settle.sePush(history, state, width);
             rounds++;
-            // THE CAP IS A NAMED ERROR AND NOT A SILENT STOP (SPEC 2.2), and
-            // nothing here can make it fire: only a loop still MOVING when the
-            // rounds run out reaches it. Its behaviour is gated in `settletest`.
-            nome.Settle.seCheckCap(history, width);
-            status = nome.Settle.seStatus(history, width);
-            if (status != nome.Settle.seRunning()) {
-                break;
+            if (chase > 0) {
+                chase--;
+                if (chase == 0 || nome.Settle.seHolds(history, width,
+                        nome.Settle.seWinner(history, width), state) == 1) {
+                    break;
+                }
+            } else {
+                nome.Settle.sePush(history, state, width);
+                // THE CAP IS A NAMED ERROR AND NOT A SILENT STOP (SPEC 2.2):
+                // only a loop still MOVING when the rounds run out reaches it.
+                // Its behaviour is gated in `settletest`.
+                nome.Settle.seCheckCap(history, width);
+                status = nome.Settle.seStatus(history, width);
+                if (status == nome.Settle.seSettled()) {
+                    break;
+                }
+                if (status == nome.Settle.seCycling()) {
+                    if (nome.Settle.seHolds(history, width,
+                            nome.Settle.seWinner(history, width), state) == 1) {
+                        break;
+                    }
+                    chase = nome.Settle.seCycleLength(history, width);
+                }
             }
             // THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED: a document with no
             // float never pays for it. The pass is the same one the shrink
@@ -584,8 +604,9 @@ public final class Engine {
                 }
             }
         }
-        // THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE. For a settled loop the
-        // last round would do (D825); the two differ only for a CYCLING loop.
+        // THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE, and the arenas are
+        // that round's (D1067): a settled loop's rounds all hold one state
+        // (D825), and a cycling one ran on above until it held the winner's.
         int won = nome.Settle.seWinner(history, width);
         nome.Port.Cells out = nome.Port.newCells();
         for (int i = 0; i < width; i++) {

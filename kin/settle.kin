@@ -140,6 +140,40 @@
             (set i (+ i 1))))
       (return best))))
 
+;; THE ARENAS ARE ONE ROUND'S AND THE WINNER MAY BE ANOTHER (D1067). A caller
+;; keeps the arenas its LAST round wrote -- fragments, placements, lines -- and
+;; reads the winner's STATE, and for a cycling loop the two need not be the same
+;; round: the smallest state is wherever in the cycle it is, and the last round
+;; is wherever the repeat was noticed. So a caller that stops on a cycle runs on,
+;; without pushing, until the round in hand holds the winner's state. A round is
+;; a pure function of the one before (SPEC §2.2.1), so the cycle repeats and the
+;; winner comes round within `se-cycle-length` less one rounds.
+
+(defn ^:pub ^I32 se-holds [^Cells history ^I32 width ^I32 r ^Cells state]
+  (comment "Does `state` hold round `r`'s state? Its first `width` cells,")
+  (comment "cell by cell -- the whole state, as `se-same` compares it.")
+  (let [^:mut ^I32 i 0]
+    (if (< r 0)
+      (return 0))
+    (if (>= r (se-rounds history width))
+      (return 0))
+    (if (< (cells-len state) width)
+      (return 0))
+    (while (< i width)
+      (do (if (!= (cells-at state i) (cells-at history (+ (* r width) i)))
+            (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 se-cycle-length [^Cells history ^I32 width]
+  (comment "How many rounds the cycle the last round closes holds: from the")
+  (comment "earliest round it repeats to the round before it. Nought when the")
+  (comment "last round repeats none, one for a loop that settled on its second.")
+  (let [^I32 from (se-repeat-of history width)]
+    (if (< from 0)
+      (return 0))
+    (return (- (- (se-rounds history width) 1) from))))
+
 (defn ^:pub ^I32 se-check-cap [^Cells history ^I32 width]
   (comment "The cap, which SPEC §2.2 requires be a NAMED ERROR rather than a")
   (comment "silent stop at a half-converged document. `limit-breach` does")

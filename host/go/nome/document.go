@@ -5751,6 +5751,13 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	// text is broken again before the next round -- feedback BETWEEN rounds,
 	// as SPEC 2.2.1 has it, never a stage revisited inside one.
 	textBands, bands := port.NewCells(), port.NewCells()
+	// THE ROUNDS STILL TO RUN TO REACH THE WINNER (D1067): nought until the
+	// loop stops on a CYCLE whose winner is not the round in hand -- the
+	// arenas below are the last round's and `rd-absolute`, `PageOf` and the
+	// state read the winner's, so the loop runs on, pushing nothing, until the
+	// round in hand is the winner. A round is a pure function of the one
+	// before, so the cycle comes round within its length.
+	chase := int32(0)
 	for {
 		// THE ARENAS ARE REUSED BETWEEN ROUNDS BY DESIGN, which is why `se-push`
 		// copies out of `state` rather than keeping it: the next round writes
@@ -5788,31 +5795,44 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		if width == 0 {
 			width = port.CellsLen(state)
 		}
-		settle.SePush(history, state, width)
 		rounds++
-		// THE CAP IS A NAMED ERROR AND NOT A SILENT STOP, which SPEC 2.2
-		// requires: `se-check-cap` raises rather than returning, so this cannot
-		// forget to check the answer.
-		//
-		// AND NOTHING HERE CAN MAKE IT FIRE, which a surviving mutation
-		// established and which is worth stating rather than arguing away: the
-		// cap is reached only by a loop still MOVING when the rounds run out,
-		// and nothing in this pipeline can make a state change between rounds
-		// -- that is P6.1's running headers and P6.4's page references. The
-		// cap's own behaviour is gated in `kin/settletest.kin` over states
-		// written by hand; what is untested is this call, and it will stay so
-		// until a document can fail to settle.
-		//
-		// THE LOOP'S ONLY BOUND IS THE CAP, and the cap counts what `se-push`
-		// pushed -- so a loop that stopped pushing would spin forever. The
-		// mutation that removes the push does not terminate, which is the
-		// honest shape of the dependency rather than a defect: pushing IS the
-		// progress, and a bound that did not count progress would be a
-		// different bound.
-		settle.SeCheckCap(history, width)
-		status = settle.SeStatus(history, width)
-		if status != settle.SeRunning() {
-			break
+		if chase > 0 {
+			chase--
+			if chase == 0 || settle.SeHolds(history, width,
+				settle.SeWinner(history, width), state) == 1 {
+				break
+			}
+		} else {
+			settle.SePush(history, state, width)
+			// THE CAP IS A NAMED ERROR AND NOT A SILENT STOP, which SPEC 2.2
+			// requires: `se-check-cap` raises rather than returning, so this cannot
+			// forget to check the answer.
+			//
+			// AND IT FIRES ONLY ON A LOOP STILL MOVING when the rounds run out:
+			// a cycle is not a breach. Float bands do move a state between
+			// rounds (D980) and can cycle (D1065), and the 48-chapter bench
+			// book was refused when its cycle was seen only at round 9. The
+			// cap's own behaviour is gated in `kin/settletest.kin` over states
+			// written by hand.
+			//
+			// THE LOOP'S ONLY BOUND IS THE CAP, and the cap counts what `se-push`
+			// pushed -- so a loop that stopped pushing would spin forever. The
+			// mutation that removes the push does not terminate, which is the
+			// honest shape of the dependency rather than a defect: pushing IS the
+			// progress, and a bound that did not count progress would be a
+			// different bound.
+			settle.SeCheckCap(history, width)
+			status = settle.SeStatus(history, width)
+			if status == settle.SeSettled() {
+				break
+			}
+			if status == settle.SeCycling() {
+				if settle.SeHolds(history, width, settle.SeWinner(history, width),
+					state) == 1 {
+					break
+				}
+				chase = settle.SeCycleLength(history, width)
+			}
 		}
 		// THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED: a document with no
 		// float never pays for it. The pass is the same one the shrink loop
@@ -5838,13 +5858,12 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	// two are interchangeable (D825), and for a cycling one the tie-break is the
 	// whole point -- the answer must not depend on where the cycle was noticed.
 	//
-	// SO TAKING THE LAST ROUND INSTEAD SURVIVES EVERY GATE HERE, and for the
-	// reason D825 wrote down: a round is a pure function of the previous state,
-	// so `f(A) = A` makes every round in a settled loop's cycle hold the same
-	// state. The two differ only for a CYCLING loop, which nothing in this
-	// pipeline can produce. Asking `se-winner` is still what the code does,
-	// because the day a document cycles is not the day to discover that the
-	// answer depended on where the cycle was noticed.
+	// AND THE ARENAS ARE THE WINNER'S ROUND (D1067). For a settled loop every
+	// round of its one-round cycle holds the same state (D825); for a cycling
+	// one -- a paragraph whose float bands depend on its own page break does
+	// cycle -- the loop above ran on until the round in hand held the winner's
+	// state, so the fragments and lines below and the state `rd-absolute`
+	// reads are one round's.
 	won := settle.SeWinner(history, width)
 	out := port.NewCells()
 	for i := int32(0); i < width; i++ {

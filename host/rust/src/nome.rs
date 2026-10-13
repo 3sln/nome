@@ -2544,6 +2544,11 @@ impl Engine {
         // revisited inside one.
         let mut text_bands = port::Cells::new();
         let mut bands = port::Cells::new();
+        // THE ROUNDS STILL TO RUN TO REACH THE WINNER (D1067): nought until the
+        // loop stops on a CYCLE whose winner is not the round in hand, when it
+        // runs on, pushing nothing, until the round in hand is the winner --
+        // so the arenas below and the state `rd-absolute` reads are one round's.
+        let mut chase = 0;
         loop {
             // THE ARENAS ARE REUSED BETWEEN ROUNDS BY DESIGN, which is why
             // `se_push` copies out of `state`: the next round writes over it.
@@ -2584,16 +2589,30 @@ impl Engine {
             if width == 0 {
                 width = port::cells_len(&mut state);
             }
-            settle::se_push(&mut history, &mut state, width);
             rounds += 1;
-            // THE CAP IS A NAMED ERROR AND NOT A SILENT STOP (SPEC §2.2), and
-            // nothing here can make it fire: only a loop still MOVING when the
-            // rounds run out reaches it, and nothing in this pipeline can change
-            // a state between rounds. Its behaviour is gated in `settletest`.
-            settle::se_check_cap(&mut history, width);
-            status = settle::se_status(&mut history, width);
-            if status != settle::se_running() {
-                break;
+            if chase > 0 {
+                chase -= 1;
+                let won = settle::se_winner(&mut history, width);
+                if chase == 0 || settle::se_holds(&mut history, width, won, &mut state) == 1 {
+                    break;
+                }
+            } else {
+                settle::se_push(&mut history, &mut state, width);
+                // THE CAP IS A NAMED ERROR AND NOT A SILENT STOP (SPEC §2.2):
+                // only a loop still MOVING when the rounds run out reaches it.
+                // Its behaviour is gated in `settletest`.
+                settle::se_check_cap(&mut history, width);
+                status = settle::se_status(&mut history, width);
+                if status == settle::se_settled() {
+                    break;
+                }
+                if status == settle::se_cycling() {
+                    let won = settle::se_winner(&mut history, width);
+                    if settle::se_holds(&mut history, width, won, &mut state) == 1 {
+                        break;
+                    }
+                    chase = settle::se_cycle_length(&mut history, width);
+                }
             }
             // THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED: a document with no
             // float never pays for it. The pass is the same one the shrink
@@ -2620,9 +2639,9 @@ impl Engine {
                 }
             }
         }
-        // THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE. For a settled loop
-        // the last round would do -- D825's argument -- and the two differ only
-        // for a CYCLING loop, which is exactly the case not to get wrong later.
+        // THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE, and the arenas are
+        // that round's (D1067): a settled loop's rounds all hold one state
+        // (D825), and a cycling one ran on above until it held the winner's.
         let won = settle::se_winner(&mut history, width);
         let mut out = port::Cells::new();
         for i in 0..width {

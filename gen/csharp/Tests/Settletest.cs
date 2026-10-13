@@ -455,4 +455,83 @@ public static class Settletest {
         FillFlipping(h, nome.Port.LimitOf(Limits.LkRounds()));
         nome.Port.AssertNoThrow("a cycling loop does not breach, it has an answer", () => { _ = Settle.SeCheckCap(h, 1); });
     }
+    internal static int MemberState(nome.Port.Cells s, int c, int k) {
+        nome.Port.CellsDrop(s, 0);
+        int i = 0;
+        while (i < CycleWidth(c)) {
+            nome.Port.CellsPush(s, CycleCell(c, k, i));
+            i += 1;
+        }
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestRunningOnReachesTheWinnerWithinTheCycle() {
+        nome.Port.Cells h = nome.Port.NewCells();
+        nome.Port.Cells s = nome.Port.NewCells();
+        int c = 0;
+        while (c < CycleCount()) {
+            int n = CycleLen(c);
+            int width = CycleWidth(c);
+            int best = SmallestMember(c);
+            int start = 0;
+            while (start < n) {
+                int j = 0;
+                nome.Port.CellsDrop(h, 0);
+                while (j < n) {
+                    PushMember(h, c, (start + j) - (n * ((start + j) / n)));
+                    j += 1;
+                }
+                PushMember(h, c, start);
+                nome.Port.AssertEqAt(Settle.SeCycleLength(h, width), n, "the cycle is as long as its members", c, start, 0);
+                int w = Settle.SeWinner(h, width);
+                int k = 0;
+                int at = start;
+                int reached = -1;
+                while (k < n) {
+                    MemberState(s, c, at);
+                    if (Settle.SeHolds(h, width, w, s) == 1) {
+                        if (reached < 0) {
+                            reached = k;
+                        }
+                        nome.Port.AssertEqAt(at, best, "only the winner holds the winner's state", c, start, 1);
+                    }
+                    at = (at + 1) - (n * ((at + 1) / n));
+                    k += 1;
+                }
+                nome.Port.AssertThatAt(reached >= 0, "the winner comes round", c, start, 2);
+                nome.Port.AssertThatAt(reached < n, "within the cycle's length less one", c, start, 3);
+                start += 1;
+            }
+            c += 1;
+        }
+    }
+    [Xunit.Fact]
+    public static void TestHoldingAStateIsTheWholeState() {
+        nome.Port.Cells h = nome.Port.NewCells();
+        nome.Port.Cells s = nome.Port.NewCells();
+        PushMember(h, 4, 0);
+        PushMember(h, 4, 1);
+        MemberState(s, 4, 1);
+        nome.Port.AssertEq(Settle.SeHolds(h, 2, 1, s), 1, "a round holds its own state");
+        nome.Port.AssertEq(Settle.SeHolds(h, 2, 0, s), 0, "and not another round's");
+        nome.Port.AssertEq(Settle.SeHolds(h, 2, 2, s), 0, "and no round past the last");
+        nome.Port.AssertEq(Settle.SeHolds(h, 2, -1, s), 0, "nor before the first");
+        nome.Port.CellsDrop(s, 0);
+        nome.Port.CellsPush(s, CycleCell(4, 1, 0));
+        nome.Port.AssertEq(Settle.SeHolds(h, 2, 1, s), 0, "and a state too short holds nothing");
+        nome.Port.CellsDrop(s, 0);
+        nome.Port.CellsPush(s, CycleCell(4, 1, 0));
+        nome.Port.CellsPush(s, 99);
+        nome.Port.AssertEq(Settle.SeHolds(h, 2, 1, s), 0, "the second cell counts too");
+    }
+    [Xunit.Fact]
+    public static void TestACycleLengthIsZeroWithoutARepeat() {
+        nome.Port.Cells h = nome.Port.NewCells();
+        FillMoving(h, 5);
+        nome.Port.AssertEq(Settle.SeCycleLength(h, 1), 0, "a moving loop has no cycle");
+        FillStill(h, 2);
+        nome.Port.AssertEq(Settle.SeCycleLength(h, 1), 1, "a loop settled at once is one round");
+        FillFlipping(h, 4);
+        nome.Port.AssertEq(Settle.SeCycleLength(h, 1), 2, "a flip is two");
+    }
 }

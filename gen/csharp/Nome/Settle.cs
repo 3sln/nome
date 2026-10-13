@@ -133,6 +133,37 @@ public static class Settle {
         }
         return best;
     }
+    public static int SeHolds(nome.Port.Cells history, int width, int r, nome.Port.Cells state) {
+        // Does `state` hold round `r`'s state? Its first `width` cells,
+        // cell by cell -- the whole state, as `se-same` compares it.
+        int i = 0;
+        if (r < 0) {
+            return 0;
+        }
+        if (r >= SeRounds(history, width)) {
+            return 0;
+        }
+        if (nome.Port.CellsLen(state) < width) {
+            return 0;
+        }
+        while (i < width) {
+            if (nome.Port.CellsAt(state, i) != nome.Port.CellsAt(history, (r * width) + i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int SeCycleLength(nome.Port.Cells history, int width) {
+        // How many rounds the cycle the last round closes holds: from the
+        // earliest round it repeats to the round before it. Nought when the
+        // last round repeats none, one for a loop that settled on its second.
+        int from = SeRepeatOf(history, width);
+        if (from < 0) {
+            return 0;
+        }
+        return (SeRounds(history, width) - 1) - from;
+    }
     public static int SeCheckCap(nome.Port.Cells history, int width) {
         // The cap, which SPEC §2.2 requires be a NAMED ERROR rather than a
         // silent stop at a half-converged document. `limit-breach` does

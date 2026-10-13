@@ -27,7 +27,7 @@
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-status
                                  se-repeat-of se-winner se-check-cap
-                                 se-push]]
+                                 se-push se-holds se-cycle-length]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == != quot]]))
 
@@ -314,3 +314,85 @@
     (fill-flipping h (limit-of (lk-rounds)))
     (assert-no-throw (se-check-cap h 1)
                      "a cycling loop does not breach, it has an answer")))
+
+;; ------------------------------------------- running on to the winner (D1067)
+;;
+;; A CALLER HOLDS THE LAST ROUND'S ARENAS AND READS THE WINNER'S STATE, so for a
+;; cycle it runs on -- not pushing -- until the round in hand is the winner's.
+;; Each rotation of each cycle above: after the closing repeat the round in hand
+;; is the entry member; the next rounds are the members after it, and the winner
+;; must come round within `se-cycle-length` less one of them -- and no member but
+;; the winner may be said to hold the winner's state.
+
+(defn ^I32 member-state [^:mut ^Cells s ^I32 c ^I32 k]
+  (cells-drop s 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cycle-width c))
+      (do (cells-push s (cycle-cell c k i))
+          (set i (+ i 1)))))
+  (return 0))
+
+(deftest test-running-on-reaches-the-winner-within-the-cycle
+  (let [^Cells h (new-cells)
+        ^Cells s (new-cells)
+        ^:mut ^I32 c 0]
+    (while (< c (cycle-count))
+      (let [^I32 n (cycle-len c)
+            ^I32 width (cycle-width c)
+            ^I32 best (smallest-member c)
+            ^:mut ^I32 start 0]
+        (while (< start n)
+          (let [^:mut ^I32 j 0]
+            (cells-drop h 0)
+            (while (< j n)
+              (do (push-member h c (- (+ start j) (* n (quot (+ start j) n))))
+                  (set j (+ j 1))))
+            (push-member h c start)
+            (assert-eq-at (se-cycle-length h width) n
+                          "the cycle is as long as its members" c start 0)
+            (let [^I32 w (se-winner h width)
+                  ^:mut ^I32 k 0
+                  ^:mut ^I32 at start
+                  ^:mut ^I32 reached -1]
+              (while (< k n)
+                (do (member-state s c at)
+                    (if (== (se-holds h width w s) 1)
+                      (do (if (< reached 0)
+                            (set reached k))
+                          (assert-eq-at at best
+                                        "only the winner holds the winner's state"
+                                        c start 1)))
+                    (set at (- (+ at 1) (* n (quot (+ at 1) n))))
+                    (set k (+ k 1))))
+              (assert-that-at (>= reached 0) "the winner comes round" c start 2)
+              (assert-that-at (< reached n)
+                              "within the cycle's length less one" c start 3))
+            (set start (+ start 1))))
+        (set c (+ c 1))))))
+
+(deftest test-holding-a-state-is-the-whole-state
+  (let [^Cells h (new-cells)
+        ^Cells s (new-cells)]
+    (push-member h 4 0)
+    (push-member h 4 1)
+    (member-state s 4 1)
+    (assert-eq (se-holds h 2 1 s) 1 "a round holds its own state")
+    (assert-eq (se-holds h 2 0 s) 0 "and not another round's")
+    (assert-eq (se-holds h 2 2 s) 0 "and no round past the last")
+    (assert-eq (se-holds h 2 -1 s) 0 "nor before the first")
+    (cells-drop s 0)
+    (cells-push s (cycle-cell 4 1 0))
+    (assert-eq (se-holds h 2 1 s) 0 "and a state too short holds nothing")
+    (cells-drop s 0)
+    (cells-push s (cycle-cell 4 1 0))
+    (cells-push s 99)
+    (assert-eq (se-holds h 2 1 s) 0 "the second cell counts too")))
+
+(deftest test-a-cycle-length-is-zero-without-a-repeat
+  (let [^Cells h (new-cells)]
+    (fill-moving h 5)
+    (assert-eq (se-cycle-length h 1) 0 "a moving loop has no cycle")
+    (fill-still h 2)
+    (assert-eq (se-cycle-length h 1) 1 "a loop settled at once is one round")
+    (fill-flipping h 4)
+    (assert-eq (se-cycle-length h 1) 2 "a flip is two")))

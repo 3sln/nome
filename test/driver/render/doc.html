@@ -233,4 +233,9 @@ and box are in the page.</p>
 <p style="text-decoration-line: underline; text-decoration-style: DOTTED; text-decoration-thickness: from-font">dotted, the font's own thickness</p>
 <p><a href="  ">a blank href is no link</a> and <a href="x.html">one that is</a></p>
 <p>an <span style="display: inline-block; width: 60px; overflow-x: HIDDEN">inline-block that clips</span> on a line</p>
+<!-- A paragraph whose float band depends on its own page break (D1067): banded
+over four lines it takes five and splits 3|2, which clips the band to three;
+over three it takes four and fits. The loop cycles, and the positioned block
+after it must be drawn from the winner's round in every host. -->
+<div style="break-before: page; height: 762px"></div><div style="float: left; width: 100px; height: 65px"></div><p style="width: 400px">ab cd ef gh ij kl mn op qr st uv wx yz ab cd ef gh ij kl mn op qr st uv wx yz ab cd ef gh ij kl mn op qr st uv wx yz ab cd ef gh ij kl mn op qr st uv wx yz ab cd ef gh</p><div style="height: 5px; position: relative; background-color: #ffcccc"><div style="position: absolute; top: 0; left: 0; width: 10px; height: 10px; background-color: #ccffcc"></div></div><p>the end</p>
 </body></html>

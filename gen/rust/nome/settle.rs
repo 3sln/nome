@@ -131,6 +131,37 @@ pub fn se_winner(history: &mut crate::port::Cells, width: i32) -> i32 {
     }
     return best;
 }
+pub fn se_holds(history: &mut crate::port::Cells, width: i32, r: i32, state: &mut crate::port::Cells) -> i32 {
+    // Does `state` hold round `r`'s state? Its first `width` cells,
+    // cell by cell -- the whole state, as `se-same` compares it.
+    let mut i: i32 = 0;
+    if r < 0 {
+        return 0;
+    }
+    if r >= se_rounds(history, width) {
+        return 0;
+    }
+    if crate::port::cells_len(state) < width {
+        return 0;
+    }
+    while i < width {
+        if crate::port::cells_at(state, i) != crate::port::cells_at(history, (r * width) + i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub fn se_cycle_length(history: &mut crate::port::Cells, width: i32) -> i32 {
+    // How many rounds the cycle the last round closes holds: from the
+    // earliest round it repeats to the round before it. Nought when the
+    // last round repeats none, one for a loop that settled on its second.
+    let from: i32 = se_repeat_of(history, width);
+    if from < 0 {
+        return 0;
+    }
+    return (se_rounds(history, width) - 1) - from;
+}
 pub fn se_check_cap(history: &mut crate::port::Cells, width: i32) -> i32 {
     // The cap, which SPEC §2.2 requires be a NAMED ERROR rather than a
     // silent stop at a half-converged document. `limit-breach` does

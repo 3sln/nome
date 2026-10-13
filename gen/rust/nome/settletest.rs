@@ -454,3 +454,82 @@ fn test_a_cycling_loop_does_not_breach() {
     fill_flipping(h, crate::port::limit_of(lk_rounds()));
     crate::port::assert_no_throw("a cycling loop does not breach, it has an answer", || { se_check_cap(h, 1); });
 }
+pub(crate) fn member_state(mut s: &mut crate::port::Cells, c: i32, k: i32) -> i32 {
+    crate::port::cells_drop(s, 0);
+    let mut i: i32 = 0;
+    while i < cycle_width(c) {
+        crate::port::cells_push(s, cycle_cell(c, k, i));
+        i += 1;
+    }
+    return 0;
+}
+#[test]
+fn test_running_on_reaches_the_winner_within_the_cycle() {
+    let h: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let s: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut c: i32 = 0;
+    while c < cycle_count() {
+        let n: i32 = cycle_len(c);
+        let width: i32 = cycle_width(c);
+        let best: i32 = smallest_member(c);
+        let mut start: i32 = 0;
+        while start < n {
+            let mut j: i32 = 0;
+            crate::port::cells_drop(h, 0);
+            while j < n {
+                push_member(h, c, (start + j) - (n * ((start + j) / n)));
+                j += 1;
+            }
+            push_member(h, c, start);
+            crate::port::assert_eq_at(se_cycle_length(h, width), n, "the cycle is as long as its members", c, start, 0);
+            let w: i32 = se_winner(h, width);
+            let mut k: i32 = 0;
+            let mut at: i32 = start;
+            let mut reached: i32 = -1;
+            while k < n {
+                member_state(s, c, at);
+                if se_holds(h, width, w, s) == 1 {
+                    if reached < 0 {
+                        reached = k;
+                    }
+                    crate::port::assert_eq_at(at, best, "only the winner holds the winner's state", c, start, 1);
+                }
+                at = (at + 1) - (n * ((at + 1) / n));
+                k += 1;
+            }
+            crate::port::assert_that_at(reached >= 0, "the winner comes round", c, start, 2);
+            crate::port::assert_that_at(reached < n, "within the cycle's length less one", c, start, 3);
+            start += 1;
+        }
+        c += 1;
+    }
+}
+#[test]
+fn test_holding_a_state_is_the_whole_state() {
+    let h: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let s: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_member(h, 4, 0);
+    push_member(h, 4, 1);
+    member_state(s, 4, 1);
+    crate::port::assert_eq(se_holds(h, 2, 1, s), 1, "a round holds its own state");
+    crate::port::assert_eq(se_holds(h, 2, 0, s), 0, "and not another round's");
+    crate::port::assert_eq(se_holds(h, 2, 2, s), 0, "and no round past the last");
+    crate::port::assert_eq(se_holds(h, 2, -1, s), 0, "nor before the first");
+    crate::port::cells_drop(s, 0);
+    crate::port::cells_push(s, cycle_cell(4, 1, 0));
+    crate::port::assert_eq(se_holds(h, 2, 1, s), 0, "and a state too short holds nothing");
+    crate::port::cells_drop(s, 0);
+    crate::port::cells_push(s, cycle_cell(4, 1, 0));
+    crate::port::cells_push(s, 99);
+    crate::port::assert_eq(se_holds(h, 2, 1, s), 0, "the second cell counts too");
+}
+#[test]
+fn test_a_cycle_length_is_zero_without_a_repeat() {
+    let h: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fill_moving(h, 5);
+    crate::port::assert_eq(se_cycle_length(h, 1), 0, "a moving loop has no cycle");
+    fill_still(h, 2);
+    crate::port::assert_eq(se_cycle_length(h, 1), 1, "a loop settled at once is one round");
+    fill_flipping(h, 4);
+    crate::port::assert_eq(se_cycle_length(h, 1), 2, "a flip is two");
+}

@@ -660,6 +660,11 @@ public sealed class Engine {
         // feedback BETWEEN rounds, as SPEC 2.2.1 has it, never a stage
         // revisited inside one.
         nome.Port.Cells textBands = nome.Port.NewCells();
+        // THE ROUNDS STILL TO RUN TO REACH THE WINNER (D1067): nought until the
+        // loop stops on a CYCLE whose winner is not the round in hand, when it
+        // runs on, pushing nothing, until the round in hand is the winner --
+        // so the arenas below and the state `rd-absolute` reads are one round's.
+        int chase = 0;
         nome.Port.Cells bands = nome.Port.NewCells();
         while (true) {
             // AND IT IS `rd-break` AND NOT `rd-run`: INDEPENDENT
@@ -689,15 +694,29 @@ public sealed class Engine {
             if (width == 0) {
                 width = nome.Port.CellsLen(state);
             }
-            nome.Settle.SePush(history, state, width);
             rounds++;
-            // THE CAP IS A NAMED ERROR AND NOT A SILENT STOP (SPEC 2.2), and
-            // nothing here can make it fire: only a loop still MOVING when the
-            // rounds run out reaches it.
-            nome.Settle.SeCheckCap(history, width);
-            status = nome.Settle.SeStatus(history, width);
-            if (status != nome.Settle.SeRunning()) {
-                break;
+            if (chase > 0) {
+                chase--;
+                if (chase == 0 || nome.Settle.SeHolds(history, width,
+                        nome.Settle.SeWinner(history, width), state) == 1) {
+                    break;
+                }
+            } else {
+                nome.Settle.SePush(history, state, width);
+                // THE CAP IS A NAMED ERROR AND NOT A SILENT STOP (SPEC 2.2):
+                // only a loop still MOVING when the rounds run out reaches it.
+                nome.Settle.SeCheckCap(history, width);
+                status = nome.Settle.SeStatus(history, width);
+                if (status == nome.Settle.SeSettled()) {
+                    break;
+                }
+                if (status == nome.Settle.SeCycling()) {
+                    if (nome.Settle.SeHolds(history, width,
+                            nome.Settle.SeWinner(history, width), state) == 1) {
+                        break;
+                    }
+                    chase = nome.Settle.SeCycleLength(history, width);
+                }
             }
             // THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED: a document with no
             // float never pays for it. The pass is the same one the shrink
@@ -721,7 +740,8 @@ public sealed class Engine {
                 }
             }
         }
-        // THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE (D825).
+        // THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE (D825), and the arenas
+        // are that round's (D1067): a cycling loop ran on above until it held it.
         int won = nome.Settle.SeWinner(history, width);
         nome.Port.Cells outp = nome.Port.NewCells();
         for (int i = 0; i < width; i++) {

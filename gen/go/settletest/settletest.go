@@ -479,3 +479,83 @@ func TestACyclingLoopDoesNotBreach(t *testing.T) {
 	fillFlipping(h, port.LimitOf(limits.LkRounds()))
 	port.AssertNoThrow(t, "a cycling loop does not breach, it has an answer", func() { _ = settle.SeCheckCap(h, 1) })
 }
+
+func memberState(s *port.Cells, c int32, k int32) int32 {
+	port.CellsDrop(s, 0)
+	var i int32 = 0
+	for i < cycleWidth(c) {
+		port.CellsPush(s, cycleCell(c, k, i))
+		i += 1
+	}
+	return 0
+}
+
+func TestRunningOnReachesTheWinnerWithinTheCycle(t *testing.T) {
+	var h *port.Cells = port.NewCells()
+	var s *port.Cells = port.NewCells()
+	var c int32 = 0
+	for c < cycleCount() {
+		var n int32 = cycleLen(c)
+		var width int32 = cycleWidth(c)
+		var best int32 = smallestMember(c)
+		var start int32 = 0
+		for start < n {
+			var j int32 = 0
+			port.CellsDrop(h, 0)
+			for j < n {
+				pushMember(h, c, (start+j)-(n*((start+j)/n)))
+				j += 1
+			}
+			pushMember(h, c, start)
+			port.AssertEqAt(t, settle.SeCycleLength(h, width), n, "the cycle is as long as its members", c, start, 0)
+			var w int32 = settle.SeWinner(h, width)
+			var k int32 = 0
+			var at int32 = start
+			var reached int32 = -1
+			for k < n {
+				memberState(s, c, at)
+				if settle.SeHolds(h, width, w, s) == 1 {
+					if reached < 0 {
+						reached = k
+					}
+					port.AssertEqAt(t, at, best, "only the winner holds the winner's state", c, start, 1)
+				}
+				at = (at + 1) - (n * ((at + 1) / n))
+				k += 1
+			}
+			port.AssertThatAt(t, reached >= 0, "the winner comes round", c, start, 2)
+			port.AssertThatAt(t, reached < n, "within the cycle's length less one", c, start, 3)
+			start += 1
+		}
+		c += 1
+	}
+}
+
+func TestHoldingAStateIsTheWholeState(t *testing.T) {
+	var h *port.Cells = port.NewCells()
+	var s *port.Cells = port.NewCells()
+	pushMember(h, 4, 0)
+	pushMember(h, 4, 1)
+	memberState(s, 4, 1)
+	port.AssertEq(t, settle.SeHolds(h, 2, 1, s), 1, "a round holds its own state")
+	port.AssertEq(t, settle.SeHolds(h, 2, 0, s), 0, "and not another round's")
+	port.AssertEq(t, settle.SeHolds(h, 2, 2, s), 0, "and no round past the last")
+	port.AssertEq(t, settle.SeHolds(h, 2, -1, s), 0, "nor before the first")
+	port.CellsDrop(s, 0)
+	port.CellsPush(s, cycleCell(4, 1, 0))
+	port.AssertEq(t, settle.SeHolds(h, 2, 1, s), 0, "and a state too short holds nothing")
+	port.CellsDrop(s, 0)
+	port.CellsPush(s, cycleCell(4, 1, 0))
+	port.CellsPush(s, 99)
+	port.AssertEq(t, settle.SeHolds(h, 2, 1, s), 0, "the second cell counts too")
+}
+
+func TestACycleLengthIsZeroWithoutARepeat(t *testing.T) {
+	var h *port.Cells = port.NewCells()
+	fillMoving(h, 5)
+	port.AssertEq(t, settle.SeCycleLength(h, 1), 0, "a moving loop has no cycle")
+	fillStill(h, 2)
+	port.AssertEq(t, settle.SeCycleLength(h, 1), 1, "a loop settled at once is one round")
+	fillFlipping(h, 4)
+	port.AssertEq(t, settle.SeCycleLength(h, 1), 2, "a flip is two")
+}
