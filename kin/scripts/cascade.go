@@ -623,6 +623,41 @@ func main() {
 			fmt.Printf("  FAIL %s: the indexed collect is not the full walk's\n", cs.Name)
 			ixFail++
 		}
+		// AND OVER EVERY ELEMENT OF THE DOCUMENT WITH ONE INDEX A SHEET
+		// (D1084), as the hosts keep it for a pass: its name table's verdicts
+		// are read by every later element of a name -- with sixty-four slots,
+		// and with ONE, so that every new name evicts the last.
+		for _, slots := range []int32{64, 1} {
+			shared := make([]*port.Cells, len(ins))
+			for i := range ins {
+				shared[i] = port.NewCells()
+				cascade.CcSheetIndexK(sheets[i].rules, sheets[i].sels,
+					port.NewCells(), shared[i], slots)
+			}
+			for e := int32(0); e < dom.NodeCount(nodes); e++ {
+				if dom.NodeAt(nodes, e, dom.NfKind()) != dom.NkElement() {
+					continue
+				}
+				wc, ic, wreg, xreg := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
+				for i, s := range ins {
+					o := originOf(s.origin)
+					b := sheets[i]
+					cascade.CcCollectAs(wc, b.rules, b.decls, b.sels, nodes, attrs,
+						text, b.src, b.toks, port.NewCells(), b.owner, ords[o], b.applies, e,
+						docEl, slotof, wreg, s.tree, int32(i), o, s.ctx,
+						pseudoCode(cs.Pseudo))
+					cascade.CcCollectIx(ic, b.rules, b.decls, b.sels, shared[i], nodes,
+						attrs, text, b.src, b.toks, port.NewCells(), b.owner, ords[o],
+						b.applies, e, docEl, slotof, xreg, s.tree, int32(i), o, s.ctx,
+						pseudoCode(cs.Pseudo))
+				}
+				sharedAsked++
+				if !sameCells(wc, ic) {
+					fmt.Printf("  FAIL %s: element %d's collect over a shared index (%d slots) is not the full walk's\n", cs.Name, e, slots)
+					ixFail++
+				}
+			}
+		}
 
 		// THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and
 		// says something: an inline declaration wins its tier on the style
@@ -730,6 +765,7 @@ func main() {
 	total := pass + fail
 	fmt.Printf("  cascade: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
+	fmt.Printf("  %d element collects compared over shared indexes\n", sharedAsked)
 	if ixFail > 0 {
 		fmt.Printf("  FAIL %d cases' indexed collect is not the full walk's\n", ixFail)
 	} else {
@@ -743,6 +779,10 @@ func main() {
 // ixFail counts the element cases whose collect over the sheet index
 // (`cc-collect-ix`, D1078) differs from the full walk's.
 var ixFail int
+
+// sharedAsked counts the element collects compared over a shared index
+// (D1084).
+var sharedAsked int
 
 // sameCells is whether two arenas hold the same cells.
 func sameCells(a, b *port.Cells) bool {

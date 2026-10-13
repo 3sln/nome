@@ -41,9 +41,10 @@
             [nome.selectors :refer [sel-every-tree sel-member-spec
                                     selector-next subject-pseudo
                                     pseudo-selects-element sel-subject-info
-                                    sel-type-allows]]
+                                    sel-type-allows sel-subject-alts
+                                    sel-name-hash sel-same-name]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot rem]]))
 
 ;; ------------------------------------------------------------- the origins
 ;;
@@ -372,19 +373,42 @@
 ;; element, before scanning anything. Every other selector is asked exactly as
 ;; before, in the same order, so the candidates are the same candidates.
 
-(defn ^:pub ^I32 cc-ix-stride [] (return 4))
+;; D1084: AND WHAT A SUBJECT'S NAME ALLOWS, kept per name. A selector row
+;; also holds its subject's ALTERNATIVES (`sel-subject-alts`: the types of an
+;; `:is()`/`:where()` whose members are all typed), and the index ends in a
+;; small table, one slot per name hash, of an element whose name the slot
+;; holds and a verdict per selector row -- 0 not yet asked, 1 its subject's
+;; type (or one of its alternatives) allows the name, 2 none does. A type
+;; selector's answer is the name's (`sel-same-name`), so the verdict is the
+;; one the next element of that name would compute; a slot another name
+;; hashes to is cleared and taken. The candidates are the same candidates.
 
-(defn ^:pub ^I32 cc-sheet-index [^Cells rules ^Cells sels ^:mut ^Cells bounds
-                                 ^:mut ^Cells ix]
-  (comment "Two cells a rule -- its first selector row and how many -- then a")
-  (comment "row of `cc-ix-stride` a selector: where it starts, the")
-  (comment "pseudo-element it is about, its subject compound's start and its")
-  (comment "type selector's place (`sel-subject-info`). Answers the rows.")
+(defn ^:pub ^I32 cc-ix-stride [] (return 6))
+(defn ^:pub ^I32 cc-ix-head [] (return 4))
+(defn ^:pub ^I32 cc-ix-slots [] (return 64))
+
+(defn ^:pub ^I32 cc-sheet-index-k [^Cells rules ^Cells sels ^:mut ^Cells bounds
+                                   ^:mut ^Cells ix ^I32 slots]
+  (comment "`cc-sheet-index` with `slots` name slots (one makes every new")
+  (comment "name evict the last, which the cascade gate asks for).")
+  (comment "")
+  (comment "Four cells first -- the selector rows, where the alternatives")
+  (comment "start, where the name table starts, its slots -- then two a rule")
+  (comment "(its first selector row and how many), then `cc-ix-stride` a")
+  (comment "selector: where it starts, the pseudo-element it is about, its")
+  (comment "subject compound's start, its type selector's place, and where")
+  (comment "its alternatives start and how many; then the alternatives; then")
+  (comment "the table. Answers the rows.")
   (cells-drop ix 0)
   (let [^I32 n (rule-count rules)
         ^Cells rows (new-cells)
+        ^Cells alts (new-cells)
         ^:mut ^I32 r 0
         ^:mut ^I32 m 0]
+    (cells-push ix 0)
+    (cells-push ix 0)
+    (cells-push ix 0)
+    (cells-push ix slots)
     (while (< r n)
       (do (cells-push ix 0)
           (cells-push ix 0)
@@ -393,7 +417,7 @@
     (while (< r n)
       (do (let [^I32 base (rule-at rules r (rf-sel))
                 ^I32 span (rule-at rules r (rf-sel-len))]
-            (cells-set ix (* r 2) m)
+            (cells-set ix (+ (cc-ix-head) (* r 2)) m)
             (if (== (rule-at rules r (rf-kind)) (rk-style))
               (if (>= base 0)
                 (if (> span 0)
@@ -401,45 +425,118 @@
                         ^:mut ^I32 at base
                         ^:mut ^I32 many 0]
                     (while (>= at 0)
-                      (do (cells-push rows at)
-                          (sel-subject-info sels bounds at stop rows)
-                          (set many (+ many 1))
-                          (set at (selector-next sels at))))
-                    (cells-set ix (+ (* r 2) 1) many)
+                      (let [^I32 rbase (cells-len rows)
+                            ^I32 astart (cells-len alts)]
+                        (cells-push rows at)
+                        (sel-subject-info sels bounds at stop rows)
+                        (comment "`sel-subject-info` pushed the member, the")
+                        (comment "subject's start and its type's place.")
+                        (cells-push rows astart)
+                        (if (< (cells-at rows (+ rbase 3)) 0)
+                          (cells-push rows
+                                      (sel-subject-alts
+                                       sels bounds (cells-at rows (+ rbase 2))
+                                       stop alts))
+                          (cells-push rows 0))
+                        (set many (+ many 1))
+                        (set at (selector-next sels at))))
+                    (cells-set ix (+ (+ (cc-ix-head) (* r 2)) 1) many)
                     (set m (+ m many)))))))
           (set r (+ r 1))))
     (let [^:mut ^I32 i 0]
       (while (< i (cells-len rows))
         (do (cells-push ix (cells-at rows i))
             (set i (+ i 1)))))
+    (cells-set ix 0 m)
+    (cells-set ix 1 (cells-len ix))
+    (let [^:mut ^I32 ai 0]
+      (while (< ai (cells-len alts))
+        (do (cells-push ix (cells-at alts ai))
+            (set ai (+ ai 1)))))
+    (cells-set ix 2 (cells-len ix))
+    (let [^:mut ^I32 q 0]
+      (while (< q (* slots (+ m 1)))
+        (do (if (== (rem q (+ m 1)) 0)
+              (cells-push ix -1)
+              (cells-push ix 0))
+            (set q (+ q 1)))))
     (return m)))
 
-(defn ^I32 best-spec-ix [^Cells rules ^Cells sels ^Cells ix ^Cells nodes
+(defn ^:pub ^I32 cc-sheet-index [^Cells rules ^Cells sels ^:mut ^Cells bounds
+                                 ^:mut ^Cells ix]
+  (comment "Each selector's facts once a sheet a cascade pass (D1078,")
+  (comment "D1084), with `cc-ix-slots` name slots.")
+  (return (cc-sheet-index-k rules sels bounds ix (cc-ix-slots))))
+
+(defn ^I32 cc-name-slot [^:mut ^Cells ix ^Cells nodes ^Cells text ^I32 el]
+  (comment "Where `el`'s name's verdicts start in the table: its slot, taken")
+  (comment "and cleared (every verdict 0) when it held another name or none.")
+  (let [^I32 m (cells-at ix 0)
+        ^I32 slots (cells-at ix 3)
+        ^I32 slot (rem (sel-name-hash nodes text el) slots)
+        ^I32 at (+ (cells-at ix 2) (* slot (+ m 1)))
+        ^I32 rep (cells-at ix at)]
+    (if (>= rep 0)
+      (if (== (sel-same-name nodes text rep el) 1)
+        (return (+ at 1))))
+    (cells-set ix at el)
+    (let [^:mut ^I32 q 1]
+      (while (<= q m)
+        (do (cells-set ix (+ at q) 0)
+            (set q (+ q 1)))))
+    (return (+ at 1))))
+
+(defn ^I32 best-spec-ix [^Cells rules ^Cells sels ^:mut ^Cells ix ^Cells nodes
                          ^Cells attrs ^Cells text ^Blob b ^Cells toks
                          ^:mut ^Cells bounds ^I32 r ^I32 el ^I32 root
-                         ^Cells slotof ^Cells reg ^I32 scope ^I32 want]
+                         ^Cells slotof ^Cells reg ^I32 scope ^I32 want
+                         ^I32 verdicts]
   (comment "`best-spec` over the sheet's index: the same members in the same")
-  (comment "order, a member about another pseudo-element or whose subject's")
-  (comment "type does not allow `el` passed over unscanned -- both are a -1")
-  (comment "`sel-member-spec` would have answered.")
+  (comment "order, a member about another pseudo-element, or whose subject's")
+  (comment "type and alternatives do not allow `el`'s name, passed over")
+  (comment "unscanned -- both are a -1 `sel-member-spec` would have answered.")
+  (comment "`verdicts` is where `el`'s name's verdicts start.")
   (let [^I32 nr (rule-count rules)
-        ^I32 first (cells-at ix (* r 2))
-        ^I32 many (cells-at ix (+ (* r 2) 1))
+        ^I32 first (cells-at ix (+ (cc-ix-head) (* r 2)))
+        ^I32 many (cells-at ix (+ (+ (cc-ix-head) (* r 2)) 1))
         ^I32 stop (+ (rule-at rules r (rf-sel)) (rule-at rules r (rf-sel-len)))
+        ^I32 abase (cells-at ix 1)
         ^:mut ^I32 k 0
         ^:mut ^I32 best -1]
     (while (< k many)
-      (do (let [^I32 row (+ (* nr 2) (* (+ first k) (cc-ix-stride)))
+      (do (let [^I32 sel (+ first k)
+                ^I32 row (+ (+ (cc-ix-head) (* nr 2)) (* sel (cc-ix-stride)))
                 ^I32 at (cells-at ix row)
-                ^I32 typeat (cells-at ix (+ row 3))
                 ^:mut ^I32 asked 1]
             (if (!= (cells-at ix (+ row 1)) want)
               (set asked 0))
             (if (== asked 1)
-              (if (>= typeat 0)
-                (if (== (sel-type-allows nodes attrs text b toks sels bounds
-                                         typeat el root slotof reg scope want)
-                        0)
+              (let [^:mut ^I32 v (cells-at ix (+ verdicts sel))]
+                (if (== v 0)
+                  (let [^I32 typeat (cells-at ix (+ row 3))
+                        ^I32 astart (+ abase (cells-at ix (+ row 4)))
+                        ^I32 acount (cells-at ix (+ row 5))]
+                    (set v 1)
+                    (if (>= typeat 0)
+                      (if (== (sel-type-allows nodes attrs text b toks sels
+                                               bounds typeat el root slotof reg
+                                               scope want)
+                              0)
+                        (set v 2))
+                      (if (> acount 0)
+                        (let [^:mut ^I32 j 0]
+                          (set v 2)
+                          (while (< j acount)
+                            (do (if (== (sel-type-allows
+                                         nodes attrs text b toks sels bounds
+                                         (cells-at ix (+ astart j)) el root
+                                         slotof reg scope want)
+                                        1)
+                                  (do (set v 1)
+                                      (set j acount)))
+                                (set j (+ j 1)))))))
+                    (cells-set ix (+ verdicts sel) v)))
+                (if (== v 2)
                   (set asked 0))))
             (if (== asked 1)
               (let [^I32 sp (sel-member-spec nodes attrs text b toks sels
@@ -451,25 +548,28 @@
     (return best)))
 
 (defn ^:pub ^I32 cc-collect-ix
-  [^:mut ^Cells cand ^Cells rules ^Cells decls ^Cells sels ^Cells ix
+  [^:mut ^Cells cand ^Cells rules ^Cells decls ^Cells sels ^:mut ^Cells ix
    ^Cells nodes ^Cells attrs ^Cells text ^Blob b ^Cells toks
    ^:mut ^Cells bounds ^Cells owner ^Cells ord ^Cells applies
    ^I32 el ^I32 root ^Cells slotof ^Cells reg ^I32 scope ^I32 which
    ^I32 origin ^I32 ctx ^I32 want]
   (comment "`cc-collect-as` over the sheet's index, `cc-sheet-index`: the")
-  (comment "same rules in the same tree order and the same candidates.")
+  (comment "same rules in the same tree order and the same candidates. The")
+  (comment "index's name table is written (D1084), so it is the caller's")
+  (comment "for one document and one cascade pass.")
   (let [^I32 n (rule-count rules)
         ^:mut ^I32 added 0]
     (if (<= n 0)
       (return 0))
-    (let [^:mut ^I32 r (rule-at rules 0 (rf-first-kid))]
+    (let [^I32 verdicts (cc-name-slot ix nodes text el)
+          ^:mut ^I32 r (rule-at rules 0 (rf-first-kid))]
       (while (>= r 0)
         (do (if (== (cd-applies applies r) 1)
               (if (== (rule-at rules r (rf-kind)) (rk-style))
               (let [^I32 spec (best-spec-ix rules sels ix nodes attrs text b
                                             toks bounds r el root slotof reg
                                             (cc-reach-scope origin scope)
-                                            want)]
+                                            want verdicts)]
                 (if (>= spec 0)
                   (let [^:mut ^I32 d (rule-at rules r (rf-first-decl))]
                     (while (>= d 0)

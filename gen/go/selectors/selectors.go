@@ -3636,6 +3636,131 @@ func SelTypeAllows(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 	return simpleMatches(nodes, attrs, text, b, toks, prog, bounds, typeat, el, root, slotof, reg, scope, want)
 }
 
+func SelCompoundType(prog *port.Cells, at int32, stop int32) int32 {
+	// Where the compound at `at`'s first type selector is, or -1: none,
+	// or a `::slotted()`/`::part()` compound, which is about another
+	// element. `match-compound`'s own walk of the compound.
+	if SlottedAt(prog, at, stop) >= 0 {
+		return -1
+	}
+	if PartAt(prog, at, stop) >= 0 {
+		return -1
+	}
+	var i int32 = at
+	for i < stop {
+		var op int32 = port.CellsAt(prog, i)
+		if op == OpEnd() {
+			return -1
+		}
+		if op == OpOr() {
+			return -1
+		}
+		if isCombinator(op) == 1 {
+			return -1
+		}
+		if op == OpType() {
+			return i
+		}
+		i += opWidth(prog, i)
+	}
+	return -1
+}
+
+func SelSubjectAlts(prog *port.Cells, bounds *port.Cells, last int32, stop int32, out *port.Cells) int32 {
+	// The subject compound at `last`'s ALTERNATIVES: the first `:is()` or
+	// `:where()` in it whose every member's subject has a type selector,
+	// those types' places pushed onto `out`. Answers how many, 0 for
+	// none (and pushes nothing).
+	if SlottedAt(prog, last, stop) >= 0 {
+		return 0
+	}
+	if PartAt(prog, last, stop) >= 0 {
+		return 0
+	}
+	var mark int32 = port.CellsLen(out)
+	var i int32 = last
+	for i < stop {
+		var op int32 = port.CellsAt(prog, i)
+		if op == OpEnd() {
+			return 0
+		}
+		if op == OpOr() {
+			return 0
+		}
+		if isCombinator(op) == 1 {
+			return 0
+		}
+		if op == OpSub() {
+			var code int32 = port.CellsAt(prog, i+1)
+			var from int32 = i + 3
+			var sstop int32 = (i + 3) + port.CellsAt(prog, i+2)
+			if (code == PsIs()) || (code == PsWhere()) {
+				if from < sstop {
+					var m int32 = from
+					var ok int32 = 1
+					for m >= 0 {
+						var base int32 = port.CellsLen(bounds)
+						var count int32 = ScanCompounds(bounds, prog, m, sstop)
+						var t int32 = -1
+						if count > 0 {
+							t = SelCompoundType(prog, port.CellsAt(bounds, base+(((count-1)*2)+1)), sstop)
+						}
+						port.CellsDrop(bounds, base)
+						if t < 0 {
+							ok = 0
+							m = -1
+						} else {
+							port.CellsPush(out, t)
+							m = nextAlternative(prog, m, sstop)
+						}
+					}
+					if ok == 1 {
+						return port.CellsLen(out) - mark
+					}
+					port.CellsDrop(out, mark)
+				}
+			}
+		}
+		i += opWidth(prog, i)
+	}
+	return 0
+}
+
+func SelNameHash(nodes *port.Cells, text *port.Cells, el int32) int32 {
+	// A hash of the element's name as `text-matches` folds it.
+	var at int32 = dom.NodeAt(nodes, el, dom.NfStart())
+	var span int32 = dom.NodeAt(nodes, el, dom.NfSpan())
+	var h int32 = span
+	var k int32 = 0
+	for k < span {
+		h = ((h * 31) + lower(port.CellsAt(text, at+k))) % 1000003
+		k += 1
+	}
+	if h < 0 {
+		h = 0 - h
+	}
+	return h
+}
+
+func SelSameName(nodes *port.Cells, text *port.Cells, a int32, b int32) int32 {
+	// 1 when two elements' names are the same as `text-matches` folds
+	// them -- so every type selector answers both alike.
+	var aa int32 = dom.NodeAt(nodes, a, dom.NfStart())
+	var ba int32 = dom.NodeAt(nodes, b, dom.NfStart())
+	var span int32 = dom.NodeAt(nodes, a, dom.NfSpan())
+	var k int32 = 0
+	if span != dom.NodeAt(nodes, b, dom.NfSpan()) {
+		return 0
+	}
+	for k < span {
+		if lower(port.CellsAt(text, aa+k)) != lower(port.CellsAt(text, ba+k)) {
+			return 0
+		}
+		k += 1
+	}
+	return 1
+}
+
 func SelectorNext(prog *port.Cells, at int32) int32 {
 	// Where the complex selector after the one at `at` begins, or -1
 	// at the end of the list -- `selector-at`'s walk taken one step at a

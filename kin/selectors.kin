@@ -33,7 +33,7 @@
                                     ct-lbracket ct-rbracket ct-rparen
                                     ct-comment cs-space cs-digit]]
             [kin.lang :refer [defn declarefn return let set while if comment
-                              do + - * < > <= >= == != quot rem]]))
+                              do or + - * < > <= >= == != quot rem]]))
 
 ;; THE PARSER IS MUTUALLY RECURSIVE and says so. A compound may hold `:not(…)`,
 ;; whose argument is a selector list, whose compounds may hold `:not(…)` again.
@@ -2980,6 +2980,119 @@
   (comment "must hold of its one subject -- and the selector cannot match.")
   (return (simple-matches nodes attrs text b toks prog bounds typeat el root
                           slotof reg scope want)))
+
+;; ------------------------------------- what a subject's name allows (D1084)
+;;
+;; D1078 passed over a selector whose subject compound's TYPE selector refuses
+;; the element. The UA sheet's presentational hints are mostly
+;; `:where(p[align=left i], h1[align=left i], ...)` -- a subject with no type of
+;; its own, every member typed -- so every element ran each member's match. A
+;; compound holds only when each of its simple selectors does, and `:is()` /
+;; `:where()` only when one of its members matches the element as ITS subject,
+;; so the member's own subject type must allow it: those types are the
+;; subject's ALTERNATIVES, and a selector none of them allows cannot match.
+;; And a type selector's answer depends on the element's NAME ALONE
+;; (`ns-allows` reads no element; `text-matches` folds with `lower`), so the
+;; cascade can keep it per name (`sel-name-hash`, `sel-same-name`).
+
+(defn ^:pub ^I32 sel-compound-type [^Cells prog ^I32 at ^I32 stop]
+  (comment "Where the compound at `at`'s first type selector is, or -1: none,")
+  (comment "or a `::slotted()`/`::part()` compound, which is about another")
+  (comment "element. `match-compound`'s own walk of the compound.")
+  (if (>= (slotted-at prog at stop) 0)
+    (return -1))
+  (if (>= (part-at prog at stop) 0)
+    (return -1))
+  (let [^:mut ^I32 i at]
+    (while (< i stop)
+      (let [^I32 op (cells-at prog i)]
+        (if (== op (op-end))
+          (return -1))
+        (if (== op (op-or))
+          (return -1))
+        (if (== (is-combinator op) 1)
+          (return -1))
+        (if (== op (op-type))
+          (return i))
+        (set i (+ i (op-width prog i)))))
+    (return -1)))
+
+(defn ^:pub ^I32 sel-subject-alts [^Cells prog ^:mut ^Cells bounds ^I32 last
+                                   ^I32 stop ^:mut ^Cells out]
+  (comment "The subject compound at `last`'s ALTERNATIVES: the first `:is()` or")
+  (comment "`:where()` in it whose every member's subject has a type selector,")
+  (comment "those types' places pushed onto `out`. Answers how many, 0 for")
+  (comment "none (and pushes nothing).")
+  (if (>= (slotted-at prog last stop) 0)
+    (return 0))
+  (if (>= (part-at prog last stop) 0)
+    (return 0))
+  (let [^I32 mark (cells-len out)
+        ^:mut ^I32 i last]
+    (while (< i stop)
+      (let [^I32 op (cells-at prog i)]
+        (if (== op (op-end))
+          (return 0))
+        (if (== op (op-or))
+          (return 0))
+        (if (== (is-combinator op) 1)
+          (return 0))
+        (if (== op (op-sub))
+          (let [^I32 code (cells-at prog (+ i 1))
+                ^I32 from (+ i 3)
+                ^I32 sstop (+ (+ i 3) (cells-at prog (+ i 2)))]
+            (if (or (== code (ps-is)) (== code (ps-where)))
+              (if (< from sstop)
+                (let [^:mut ^I32 m from
+                      ^:mut ^I32 ok 1]
+                  (while (>= m 0)
+                    (let [^I32 base (cells-len bounds)
+                          ^I32 count (scan-compounds bounds prog m sstop)
+                          ^:mut ^I32 t -1]
+                      (if (> count 0)
+                        (set t (sel-compound-type
+                                prog
+                                (cells-at bounds (+ base (+ (* (- count 1) 2) 1)))
+                                sstop)))
+                      (cells-drop bounds base)
+                      (if (< t 0)
+                        (do (set ok 0)
+                            (set m -1))
+                        (do (cells-push out t)
+                            (set m (next-alternative prog m sstop))))))
+                  (if (== ok 1)
+                    (return (- (cells-len out) mark)))
+                  (cells-drop out mark))))))
+        (set i (+ i (op-width prog i)))))
+    (return 0)))
+
+(defn ^:pub ^I32 sel-name-hash [^Cells nodes ^Cells text ^I32 el]
+  (comment "A hash of the element's name as `text-matches` folds it.")
+  (let [^I32 at (node-at nodes el (nf-start))
+        ^I32 span (node-at nodes el (nf-span))
+        ^:mut ^I32 h span
+        ^:mut ^I32 k 0]
+    (while (< k span)
+      (do (set h (rem (+ (* h 31) (lower (cells-at text (+ at k)))) 1000003))
+          (set k (+ k 1))))
+    (if (< h 0)
+      (set h (- 0 h)))
+    (return h)))
+
+(defn ^:pub ^I32 sel-same-name [^Cells nodes ^Cells text ^I32 a ^I32 b]
+  (comment "1 when two elements' names are the same as `text-matches` folds")
+  (comment "them -- so every type selector answers both alike.")
+  (let [^I32 aa (node-at nodes a (nf-start))
+        ^I32 ba (node-at nodes b (nf-start))
+        ^I32 span (node-at nodes a (nf-span))
+        ^:mut ^I32 k 0]
+    (if (!= span (node-at nodes b (nf-span)))
+      (return 0))
+    (while (< k span)
+      (do (if (!= (lower (cells-at text (+ aa k))) (lower (cells-at text (+ ba k))))
+            (return 0))
+          (set k (+ k 1))))
+    (return 1)))
 
 (defn ^:pub ^I32 selector-next [^Cells prog ^I32 at]
   (comment "Where the complex selector after the one at `at` begins, or -1")

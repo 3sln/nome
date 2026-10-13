@@ -4683,6 +4683,74 @@
    },
    "vw": 51200,
    "vh": 38400
+  },
+  {
+   "name": ":where() of typed members is its members' names (D1084)",
+   "html": "<html><body><h1 id=a>x</h1><h2 id=b>y</h2><p id=p class=k>z</p><ul id=u><li id=l>w</li></ul><ol id=o></ol></body></html>",
+   "sheets": [
+    {
+     "css": ":where(h2, p) { color: green } :where(h1, h2) { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "green"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "and the second of two names that differ in their last letter (D1084)",
+   "html": "<html><body><h1 id=a>x</h1><h2 id=b>y</h2><p id=p class=k>z</p><ul id=u><li id=l>w</li></ul><ol id=o></ol></body></html>",
+   "sheets": [
+    {
+     "css": ":where(h2, p) { color: green } :where(h1, ol) { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "b",
+   "want": {
+    "color": "green"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": ":is() with an untyped member allows every name (D1084)",
+   "html": "<html><body><h1 id=a>x</h1><h2 id=b>y</h2><p id=p class=k>z</p><ul id=u><li id=l>w</li></ul><ol id=o></ol></body></html>",
+   "sheets": [
+    {
+     "css": ":is(h1, .k) { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": ":not() names no alternative (D1084)",
+   "html": "<html><body><h1 id=a>x</h1><h2 id=b>y</h2><p id=p class=k>z</p><ul id=u><li id=l>w</li></ul><ol id=o></ol></body></html>",
+   "sheets": [
+    {
+     "css": ":not(h1) { color: olive }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "olive"
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

@@ -3429,6 +3429,127 @@ pub fn sel_type_allows(nodes: &mut crate::port::Cells, attrs: &mut crate::port::
     // must hold of its one subject -- and the selector cannot match.
     return simple_matches(nodes, attrs, text, b, toks, prog, bounds, typeat, el, root, slotof, reg, scope, want);
 }
+pub fn sel_compound_type(prog: &mut crate::port::Cells, at: i32, stop: i32) -> i32 {
+    // Where the compound at `at`'s first type selector is, or -1: none,
+    // or a `::slotted()`/`::part()` compound, which is about another
+    // element. `match-compound`'s own walk of the compound.
+    if slotted_at(prog, at, stop) >= 0 {
+        return -1;
+    }
+    if part_at(prog, at, stop) >= 0 {
+        return -1;
+    }
+    let mut i: i32 = at;
+    while i < stop {
+        let op: i32 = crate::port::cells_at(prog, i);
+        if op == op_end() {
+            return -1;
+        }
+        if op == op_or() {
+            return -1;
+        }
+        if is_combinator(op) == 1 {
+            return -1;
+        }
+        if op == op_type() {
+            return i;
+        }
+        i += op_width(prog, i);
+    }
+    return -1;
+}
+pub fn sel_subject_alts(prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, last: i32, stop: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The subject compound at `last`'s ALTERNATIVES: the first `:is()` or
+    // `:where()` in it whose every member's subject has a type selector,
+    // those types' places pushed onto `out`. Answers how many, 0 for
+    // none (and pushes nothing).
+    if slotted_at(prog, last, stop) >= 0 {
+        return 0;
+    }
+    if part_at(prog, last, stop) >= 0 {
+        return 0;
+    }
+    let mark: i32 = crate::port::cells_len(out);
+    let mut i: i32 = last;
+    while i < stop {
+        let op: i32 = crate::port::cells_at(prog, i);
+        if op == op_end() {
+            return 0;
+        }
+        if op == op_or() {
+            return 0;
+        }
+        if is_combinator(op) == 1 {
+            return 0;
+        }
+        if op == op_sub() {
+            let code: i32 = crate::port::cells_at(prog, i + 1);
+            let from: i32 = i + 3;
+            let sstop: i32 = (i + 3) + crate::port::cells_at(prog, i + 2);
+            if (code == ps_is()) || (code == ps_where()) {
+                if from < sstop {
+                    let mut m: i32 = from;
+                    let mut ok: i32 = 1;
+                    while m >= 0 {
+                        let base: i32 = crate::port::cells_len(bounds);
+                        let count: i32 = scan_compounds(bounds, prog, m, sstop);
+                        let mut t: i32 = -1;
+                        if count > 0 {
+                            t = sel_compound_type(prog, crate::port::cells_at(bounds, base + (((count - 1) * 2) + 1)), sstop);
+                        }
+                        crate::port::cells_drop(bounds, base);
+                        if t < 0 {
+                            ok = 0;
+                            m = -1;
+                        } else {
+                            crate::port::cells_push(out, t);
+                            m = next_alternative(prog, m, sstop);
+                        }
+                    }
+                    if ok == 1 {
+                        return crate::port::cells_len(out) - mark;
+                    }
+                    crate::port::cells_drop(out, mark);
+                }
+            }
+        }
+        i += op_width(prog, i);
+    }
+    return 0;
+}
+pub fn sel_name_hash(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    // A hash of the element's name as `text-matches` folds it.
+    let at: i32 = node_at(nodes, el, nf_start());
+    let span: i32 = node_at(nodes, el, nf_span());
+    let mut h: i32 = span;
+    let mut k: i32 = 0;
+    while k < span {
+        h = ((h * 31) + lower(crate::port::cells_at(text, at + k))) % 1000003;
+        k += 1;
+    }
+    if h < 0 {
+        h = 0 - h;
+    }
+    return h;
+}
+pub fn sel_same_name(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, a: i32, b: i32) -> i32 {
+    // 1 when two elements' names are the same as `text-matches` folds
+    // them -- so every type selector answers both alike.
+    let aa: i32 = node_at(nodes, a, nf_start());
+    let ba: i32 = node_at(nodes, b, nf_start());
+    let span: i32 = node_at(nodes, a, nf_span());
+    let mut k: i32 = 0;
+    if span != node_at(nodes, b, nf_span()) {
+        return 0;
+    }
+    while k < span {
+        if lower(crate::port::cells_at(text, aa + k)) != lower(crate::port::cells_at(text, ba + k)) {
+            return 0;
+        }
+        k += 1;
+    }
+    return 1;
+}
 pub fn selector_next(prog: &mut crate::port::Cells, at: i32) -> i32 {
     // Where the complex selector after the one at `at` begins, or -1
     // at the end of the list -- `selector-at`'s walk taken one step at a

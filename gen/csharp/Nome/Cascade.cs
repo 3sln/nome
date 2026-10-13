@@ -314,18 +314,35 @@ public static class Cascade {
         return scope;
     }
     public static int CcIxStride() {
+        return 6;
+    }
+    public static int CcIxHead() {
         return 4;
     }
-    public static int CcSheetIndex(nome.Port.Cells rules, nome.Port.Cells sels, nome.Port.Cells bounds, nome.Port.Cells ix) {
-        // Two cells a rule -- its first selector row and how many -- then a
-        // row of `cc-ix-stride` a selector: where it starts, the
-        // pseudo-element it is about, its subject compound's start and its
-        // type selector's place (`sel-subject-info`). Answers the rows.
+    public static int CcIxSlots() {
+        return 64;
+    }
+    public static int CcSheetIndexK(nome.Port.Cells rules, nome.Port.Cells sels, nome.Port.Cells bounds, nome.Port.Cells ix, int slots) {
+        // `cc-sheet-index` with `slots` name slots (one makes every new
+        // name evict the last, which the cascade gate asks for).
+        // 
+        // Four cells first -- the selector rows, where the alternatives
+        // start, where the name table starts, its slots -- then two a rule
+        // (its first selector row and how many), then `cc-ix-stride` a
+        // selector: where it starts, the pseudo-element it is about, its
+        // subject compound's start, its type selector's place, and where
+        // its alternatives start and how many; then the alternatives; then
+        // the table. Answers the rows.
         nome.Port.CellsDrop(ix, 0);
         int n = Sheet.RuleCount(rules);
         nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells alts = nome.Port.NewCells();
         int r = 0;
         int m = 0;
+        nome.Port.CellsPush(ix, 0);
+        nome.Port.CellsPush(ix, 0);
+        nome.Port.CellsPush(ix, 0);
+        nome.Port.CellsPush(ix, slots);
         while (r < n) {
             nome.Port.CellsPush(ix, 0);
             nome.Port.CellsPush(ix, 0);
@@ -335,7 +352,7 @@ public static class Cascade {
         while (r < n) {
             int @base = Sheet.RuleAt(rules, r, Sheet.RfSel());
             int span = Sheet.RuleAt(rules, r, Sheet.RfSelLen());
-            nome.Port.CellsSet(ix, r * 2, m);
+            nome.Port.CellsSet(ix, CcIxHead() + (r * 2), m);
             if (Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkStyle()) {
                 if (@base >= 0) {
                     if (span > 0) {
@@ -343,12 +360,22 @@ public static class Cascade {
                         int at = @base;
                         int many = 0;
                         while (at >= 0) {
+                            int rbase = nome.Port.CellsLen(rows);
+                            int astart = nome.Port.CellsLen(alts);
                             nome.Port.CellsPush(rows, at);
                             Selectors.SelSubjectInfo(sels, bounds, at, stop, rows);
+                            // `sel-subject-info` pushed the member, the
+                            // subject's start and its type's place.
+                            nome.Port.CellsPush(rows, astart);
+                            if (nome.Port.CellsAt(rows, rbase + 3) < 0) {
+                                nome.Port.CellsPush(rows, Selectors.SelSubjectAlts(sels, bounds, nome.Port.CellsAt(rows, rbase + 2), stop, alts));
+                            } else {
+                                nome.Port.CellsPush(rows, 0);
+                            }
                             many += 1;
                             at = Selectors.SelectorNext(sels, at);
                         }
-                        nome.Port.CellsSet(ix, (r * 2) + 1, many);
+                        nome.Port.CellsSet(ix, (CcIxHead() + (r * 2)) + 1, many);
                         m += many;
                     }
                 }
@@ -360,32 +387,98 @@ public static class Cascade {
             nome.Port.CellsPush(ix, nome.Port.CellsAt(rows, i));
             i += 1;
         }
+        nome.Port.CellsSet(ix, 0, m);
+        nome.Port.CellsSet(ix, 1, nome.Port.CellsLen(ix));
+        int ai = 0;
+        while (ai < nome.Port.CellsLen(alts)) {
+            nome.Port.CellsPush(ix, nome.Port.CellsAt(alts, ai));
+            ai += 1;
+        }
+        nome.Port.CellsSet(ix, 2, nome.Port.CellsLen(ix));
+        int q = 0;
+        while (q < (slots * (m + 1))) {
+            if ((q % (m + 1)) == 0) {
+                nome.Port.CellsPush(ix, -1);
+            } else {
+                nome.Port.CellsPush(ix, 0);
+            }
+            q += 1;
+        }
         return m;
     }
-    internal static int BestSpecIx(nome.Port.Cells rules, nome.Port.Cells sels, nome.Port.Cells ix, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, int r, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int want) {
+    public static int CcSheetIndex(nome.Port.Cells rules, nome.Port.Cells sels, nome.Port.Cells bounds, nome.Port.Cells ix) {
+        // Each selector's facts once a sheet a cascade pass (D1078,
+        // D1084), with `cc-ix-slots` name slots.
+        return CcSheetIndexK(rules, sels, bounds, ix, CcIxSlots());
+    }
+    internal static int CcNameSlot(nome.Port.Cells ix, nome.Port.Cells nodes, nome.Port.Cells text, int el) {
+        // Where `el`'s name's verdicts start in the table: its slot, taken
+        // and cleared (every verdict 0) when it held another name or none.
+        int m = nome.Port.CellsAt(ix, 0);
+        int slots = nome.Port.CellsAt(ix, 3);
+        int slot = Selectors.SelNameHash(nodes, text, el) % slots;
+        int at = nome.Port.CellsAt(ix, 2) + (slot * (m + 1));
+        int rep = nome.Port.CellsAt(ix, at);
+        if (rep >= 0) {
+            if (Selectors.SelSameName(nodes, text, rep, el) == 1) {
+                return at + 1;
+            }
+        }
+        nome.Port.CellsSet(ix, at, el);
+        int q = 1;
+        while (q <= m) {
+            nome.Port.CellsSet(ix, at + q, 0);
+            q += 1;
+        }
+        return at + 1;
+    }
+    internal static int BestSpecIx(nome.Port.Cells rules, nome.Port.Cells sels, nome.Port.Cells ix, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, int r, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int want, int verdicts) {
         // `best-spec` over the sheet's index: the same members in the same
-        // order, a member about another pseudo-element or whose subject's
-        // type does not allow `el` passed over unscanned -- both are a -1
-        // `sel-member-spec` would have answered.
+        // order, a member about another pseudo-element, or whose subject's
+        // type and alternatives do not allow `el`'s name, passed over
+        // unscanned -- both are a -1 `sel-member-spec` would have answered.
+        // `verdicts` is where `el`'s name's verdicts start.
         int nr = Sheet.RuleCount(rules);
-        int first = nome.Port.CellsAt(ix, r * 2);
-        int many = nome.Port.CellsAt(ix, (r * 2) + 1);
+        int first = nome.Port.CellsAt(ix, CcIxHead() + (r * 2));
+        int many = nome.Port.CellsAt(ix, (CcIxHead() + (r * 2)) + 1);
         int stop = Sheet.RuleAt(rules, r, Sheet.RfSel()) + Sheet.RuleAt(rules, r, Sheet.RfSelLen());
+        int abase = nome.Port.CellsAt(ix, 1);
         int k = 0;
         int best = -1;
         while (k < many) {
-            int row = (nr * 2) + ((first + k) * CcIxStride());
+            int sel = first + k;
+            int row = (CcIxHead() + (nr * 2)) + (sel * CcIxStride());
             int at = nome.Port.CellsAt(ix, row);
-            int typeat = nome.Port.CellsAt(ix, row + 3);
             int asked = 1;
             if (nome.Port.CellsAt(ix, row + 1) != want) {
                 asked = 0;
             }
             if (asked == 1) {
-                if (typeat >= 0) {
-                    if (Selectors.SelTypeAllows(nodes, attrs, text, b, toks, sels, bounds, typeat, el, root, slotof, reg, scope, want) == 0) {
-                        asked = 0;
+                int v = nome.Port.CellsAt(ix, verdicts + sel);
+                if (v == 0) {
+                    int typeat = nome.Port.CellsAt(ix, row + 3);
+                    int astart = abase + nome.Port.CellsAt(ix, row + 4);
+                    int acount = nome.Port.CellsAt(ix, row + 5);
+                    v = 1;
+                    if (typeat >= 0) {
+                        if (Selectors.SelTypeAllows(nodes, attrs, text, b, toks, sels, bounds, typeat, el, root, slotof, reg, scope, want) == 0) {
+                            v = 2;
+                        }
+                    } else if (acount > 0) {
+                        int j = 0;
+                        v = 2;
+                        while (j < acount) {
+                            if (Selectors.SelTypeAllows(nodes, attrs, text, b, toks, sels, bounds, nome.Port.CellsAt(ix, astart + j), el, root, slotof, reg, scope, want) == 1) {
+                                v = 1;
+                                j = acount;
+                            }
+                            j += 1;
+                        }
                     }
+                    nome.Port.CellsSet(ix, verdicts + sel, v);
+                }
+                if (v == 2) {
+                    asked = 0;
                 }
             }
             if (asked == 1) {
@@ -400,17 +493,20 @@ public static class Cascade {
     }
     public static int CcCollectIx(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells ix, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int which, int origin, int ctx, int want) {
         // `cc-collect-as` over the sheet's index, `cc-sheet-index`: the
-        // same rules in the same tree order and the same candidates.
+        // same rules in the same tree order and the same candidates. The
+        // index's name table is written (D1084), so it is the caller's
+        // for one document and one cascade pass.
         int n = Sheet.RuleCount(rules);
         int added = 0;
         if (n <= 0) {
             return 0;
         }
+        int verdicts = CcNameSlot(ix, nodes, text, el);
         int r = Sheet.RuleAt(rules, 0, Sheet.RfFirstKid());
         while (r >= 0) {
             if (Conds.CdApplies(applies, r) == 1) {
                 if (Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkStyle()) {
-                    int spec = BestSpecIx(rules, sels, ix, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, CcReachScope(origin, scope), want);
+                    int spec = BestSpecIx(rules, sels, ix, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, CcReachScope(origin, scope), want, verdicts);
                     if (spec >= 0) {
                         int d = Sheet.RuleAt(rules, r, Sheet.RfFirstDecl());
                         while (d >= 0) {

@@ -3427,6 +3427,127 @@ public static class Selectors {
         // must hold of its one subject -- and the selector cannot match.
         return SimpleMatches(nodes, attrs, text, b, toks, prog, bounds, typeat, el, root, slotof, reg, scope, want);
     }
+    public static int SelCompoundType(nome.Port.Cells prog, int at, int stop) {
+        // Where the compound at `at`'s first type selector is, or -1: none,
+        // or a `::slotted()`/`::part()` compound, which is about another
+        // element. `match-compound`'s own walk of the compound.
+        if (SlottedAt(prog, at, stop) >= 0) {
+            return -1;
+        }
+        if (PartAt(prog, at, stop) >= 0) {
+            return -1;
+        }
+        int i = at;
+        while (i < stop) {
+            int op = nome.Port.CellsAt(prog, i);
+            if (op == OpEnd()) {
+                return -1;
+            }
+            if (op == OpOr()) {
+                return -1;
+            }
+            if (IsCombinator(op) == 1) {
+                return -1;
+            }
+            if (op == OpType()) {
+                return i;
+            }
+            i += OpWidth(prog, i);
+        }
+        return -1;
+    }
+    public static int SelSubjectAlts(nome.Port.Cells prog, nome.Port.Cells bounds, int last, int stop, nome.Port.Cells @out) {
+        // The subject compound at `last`'s ALTERNATIVES: the first `:is()` or
+        // `:where()` in it whose every member's subject has a type selector,
+        // those types' places pushed onto `out`. Answers how many, 0 for
+        // none (and pushes nothing).
+        if (SlottedAt(prog, last, stop) >= 0) {
+            return 0;
+        }
+        if (PartAt(prog, last, stop) >= 0) {
+            return 0;
+        }
+        int mark = nome.Port.CellsLen(@out);
+        int i = last;
+        while (i < stop) {
+            int op = nome.Port.CellsAt(prog, i);
+            if (op == OpEnd()) {
+                return 0;
+            }
+            if (op == OpOr()) {
+                return 0;
+            }
+            if (IsCombinator(op) == 1) {
+                return 0;
+            }
+            if (op == OpSub()) {
+                int code = nome.Port.CellsAt(prog, i + 1);
+                int from = i + 3;
+                int sstop = (i + 3) + nome.Port.CellsAt(prog, i + 2);
+                if ((code == PsIs()) || (code == PsWhere())) {
+                    if (from < sstop) {
+                        int m = from;
+                        int ok = 1;
+                        while (m >= 0) {
+                            int @base = nome.Port.CellsLen(bounds);
+                            int count = ScanCompounds(bounds, prog, m, sstop);
+                            int t = -1;
+                            if (count > 0) {
+                                t = SelCompoundType(prog, nome.Port.CellsAt(bounds, @base + (((count - 1) * 2) + 1)), sstop);
+                            }
+                            nome.Port.CellsDrop(bounds, @base);
+                            if (t < 0) {
+                                ok = 0;
+                                m = -1;
+                            } else {
+                                nome.Port.CellsPush(@out, t);
+                                m = NextAlternative(prog, m, sstop);
+                            }
+                        }
+                        if (ok == 1) {
+                            return nome.Port.CellsLen(@out) - mark;
+                        }
+                        nome.Port.CellsDrop(@out, mark);
+                    }
+                }
+            }
+            i += OpWidth(prog, i);
+        }
+        return 0;
+    }
+    public static int SelNameHash(nome.Port.Cells nodes, nome.Port.Cells text, int el) {
+        // A hash of the element's name as `text-matches` folds it.
+        int at = Dom.NodeAt(nodes, el, Dom.NfStart());
+        int span = Dom.NodeAt(nodes, el, Dom.NfSpan());
+        int h = span;
+        int k = 0;
+        while (k < span) {
+            h = ((h * 31) + Lower(nome.Port.CellsAt(text, at + k))) % 1000003;
+            k += 1;
+        }
+        if (h < 0) {
+            h = 0 - h;
+        }
+        return h;
+    }
+    public static int SelSameName(nome.Port.Cells nodes, nome.Port.Cells text, int a, int b) {
+        // 1 when two elements' names are the same as `text-matches` folds
+        // them -- so every type selector answers both alike.
+        int aa = Dom.NodeAt(nodes, a, Dom.NfStart());
+        int ba = Dom.NodeAt(nodes, b, Dom.NfStart());
+        int span = Dom.NodeAt(nodes, a, Dom.NfSpan());
+        int k = 0;
+        if (span != Dom.NodeAt(nodes, b, Dom.NfSpan())) {
+            return 0;
+        }
+        while (k < span) {
+            if (Lower(nome.Port.CellsAt(text, aa + k)) != Lower(nome.Port.CellsAt(text, ba + k))) {
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
     public static int SelectorNext(nome.Port.Cells prog, int at) {
         // Where the complex selector after the one at `at` begins, or -1
         // at the end of the list -- `selector-at`'s walk taken one step at a

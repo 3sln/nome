@@ -316,18 +316,35 @@ pub(crate) fn cc_reach_scope(origin: i32, scope: i32) -> i32 {
     return scope;
 }
 pub fn cc_ix_stride() -> i32 {
+    return 6;
+}
+pub fn cc_ix_head() -> i32 {
     return 4;
 }
-pub fn cc_sheet_index(rules: &mut crate::port::Cells, sels: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, mut ix: &mut crate::port::Cells) -> i32 {
-    // Two cells a rule -- its first selector row and how many -- then a
-    // row of `cc-ix-stride` a selector: where it starts, the
-    // pseudo-element it is about, its subject compound's start and its
-    // type selector's place (`sel-subject-info`). Answers the rows.
+pub fn cc_ix_slots() -> i32 {
+    return 64;
+}
+pub fn cc_sheet_index_k(rules: &mut crate::port::Cells, sels: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, slots: i32) -> i32 {
+    // `cc-sheet-index` with `slots` name slots (one makes every new
+    // name evict the last, which the cascade gate asks for).
+    // 
+    // Four cells first -- the selector rows, where the alternatives
+    // start, where the name table starts, its slots -- then two a rule
+    // (its first selector row and how many), then `cc-ix-stride` a
+    // selector: where it starts, the pseudo-element it is about, its
+    // subject compound's start, its type selector's place, and where
+    // its alternatives start and how many; then the alternatives; then
+    // the table. Answers the rows.
     crate::port::cells_drop(ix, 0);
     let n: i32 = rule_count(rules);
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let alts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut r: i32 = 0;
     let mut m: i32 = 0;
+    crate::port::cells_push(ix, 0);
+    crate::port::cells_push(ix, 0);
+    crate::port::cells_push(ix, 0);
+    crate::port::cells_push(ix, slots);
     while r < n {
         crate::port::cells_push(ix, 0);
         crate::port::cells_push(ix, 0);
@@ -337,7 +354,7 @@ pub fn cc_sheet_index(rules: &mut crate::port::Cells, sels: &mut crate::port::Ce
     while r < n {
         let base: i32 = rule_at(rules, r, rf_sel());
         let span: i32 = rule_at(rules, r, rf_sel_len());
-        crate::port::cells_set(ix, r * 2, m);
+        crate::port::cells_set(ix, cc_ix_head() + (r * 2), m);
         if rule_at(rules, r, rf_kind()) == rk_style() {
             if base >= 0 {
                 if span > 0 {
@@ -345,12 +362,22 @@ pub fn cc_sheet_index(rules: &mut crate::port::Cells, sels: &mut crate::port::Ce
                     let mut at: i32 = base;
                     let mut many: i32 = 0;
                     while at >= 0 {
+                        let rbase: i32 = crate::port::cells_len(rows);
+                        let astart: i32 = crate::port::cells_len(alts);
                         crate::port::cells_push(rows, at);
                         sel_subject_info(sels, bounds, at, stop, rows);
+                        // `sel-subject-info` pushed the member, the
+                        // subject's start and its type's place.
+                        crate::port::cells_push(rows, astart);
+                        if crate::port::cells_at(rows, rbase + 3) < 0 {
+                            crate::port::cells_push(rows, sel_subject_alts(sels, bounds, crate::port::cells_at(rows, rbase + 2), stop, alts));
+                        } else {
+                            crate::port::cells_push(rows, 0);
+                        }
                         many += 1;
                         at = selector_next(sels, at);
                     }
-                    crate::port::cells_set(ix, (r * 2) + 1, many);
+                    crate::port::cells_set(ix, (cc_ix_head() + (r * 2)) + 1, many);
                     m += many;
                 }
             }
@@ -362,32 +389,98 @@ pub fn cc_sheet_index(rules: &mut crate::port::Cells, sels: &mut crate::port::Ce
         crate::port::cells_push(ix, crate::port::cells_at(rows, i));
         i += 1;
     }
+    crate::port::cells_set(ix, 0, m);
+    crate::port::cells_set(ix, 1, crate::port::cells_len(ix));
+    let mut ai: i32 = 0;
+    while ai < crate::port::cells_len(alts) {
+        crate::port::cells_push(ix, crate::port::cells_at(alts, ai));
+        ai += 1;
+    }
+    crate::port::cells_set(ix, 2, crate::port::cells_len(ix));
+    let mut q: i32 = 0;
+    while q < (slots * (m + 1)) {
+        if (q % (m + 1)) == 0 {
+            crate::port::cells_push(ix, -1);
+        } else {
+            crate::port::cells_push(ix, 0);
+        }
+        q += 1;
+    }
     return m;
 }
-pub(crate) fn best_spec_ix(rules: &mut crate::port::Cells, sels: &mut crate::port::Cells, ix: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, r: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, want: i32) -> i32 {
+pub fn cc_sheet_index(rules: &mut crate::port::Cells, sels: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, mut ix: &mut crate::port::Cells) -> i32 {
+    // Each selector's facts once a sheet a cascade pass (D1078,
+    // D1084), with `cc-ix-slots` name slots.
+    return cc_sheet_index_k(rules, sels, bounds, ix, cc_ix_slots());
+}
+pub(crate) fn cc_name_slot(mut ix: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    // Where `el`'s name's verdicts start in the table: its slot, taken
+    // and cleared (every verdict 0) when it held another name or none.
+    let m: i32 = crate::port::cells_at(ix, 0);
+    let slots: i32 = crate::port::cells_at(ix, 3);
+    let slot: i32 = sel_name_hash(nodes, text, el) % slots;
+    let at: i32 = crate::port::cells_at(ix, 2) + (slot * (m + 1));
+    let rep: i32 = crate::port::cells_at(ix, at);
+    if rep >= 0 {
+        if sel_same_name(nodes, text, rep, el) == 1 {
+            return at + 1;
+        }
+    }
+    crate::port::cells_set(ix, at, el);
+    let mut q: i32 = 1;
+    while q <= m {
+        crate::port::cells_set(ix, at + q, 0);
+        q += 1;
+    }
+    return at + 1;
+}
+pub(crate) fn best_spec_ix(rules: &mut crate::port::Cells, sels: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, r: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, want: i32, verdicts: i32) -> i32 {
     // `best-spec` over the sheet's index: the same members in the same
-    // order, a member about another pseudo-element or whose subject's
-    // type does not allow `el` passed over unscanned -- both are a -1
-    // `sel-member-spec` would have answered.
+    // order, a member about another pseudo-element, or whose subject's
+    // type and alternatives do not allow `el`'s name, passed over
+    // unscanned -- both are a -1 `sel-member-spec` would have answered.
+    // `verdicts` is where `el`'s name's verdicts start.
     let nr: i32 = rule_count(rules);
-    let first: i32 = crate::port::cells_at(ix, r * 2);
-    let many: i32 = crate::port::cells_at(ix, (r * 2) + 1);
+    let first: i32 = crate::port::cells_at(ix, cc_ix_head() + (r * 2));
+    let many: i32 = crate::port::cells_at(ix, (cc_ix_head() + (r * 2)) + 1);
     let stop: i32 = rule_at(rules, r, rf_sel()) + rule_at(rules, r, rf_sel_len());
+    let abase: i32 = crate::port::cells_at(ix, 1);
     let mut k: i32 = 0;
     let mut best: i32 = -1;
     while k < many {
-        let row: i32 = (nr * 2) + ((first + k) * cc_ix_stride());
+        let sel: i32 = first + k;
+        let row: i32 = (cc_ix_head() + (nr * 2)) + (sel * cc_ix_stride());
         let at: i32 = crate::port::cells_at(ix, row);
-        let typeat: i32 = crate::port::cells_at(ix, row + 3);
         let mut asked: i32 = 1;
         if crate::port::cells_at(ix, row + 1) != want {
             asked = 0;
         }
         if asked == 1 {
-            if typeat >= 0 {
-                if sel_type_allows(nodes, attrs, text, b, toks, sels, bounds, typeat, el, root, slotof, reg, scope, want) == 0 {
-                    asked = 0;
+            let mut v: i32 = crate::port::cells_at(ix, verdicts + sel);
+            if v == 0 {
+                let typeat: i32 = crate::port::cells_at(ix, row + 3);
+                let astart: i32 = abase + crate::port::cells_at(ix, row + 4);
+                let acount: i32 = crate::port::cells_at(ix, row + 5);
+                v = 1;
+                if typeat >= 0 {
+                    if sel_type_allows(nodes, attrs, text, b, toks, sels, bounds, typeat, el, root, slotof, reg, scope, want) == 0 {
+                        v = 2;
+                    }
+                } else if acount > 0 {
+                    let mut j: i32 = 0;
+                    v = 2;
+                    while j < acount {
+                        if sel_type_allows(nodes, attrs, text, b, toks, sels, bounds, crate::port::cells_at(ix, astart + j), el, root, slotof, reg, scope, want) == 1 {
+                            v = 1;
+                            j = acount;
+                        }
+                        j += 1;
+                    }
                 }
+                crate::port::cells_set(ix, verdicts + sel, v);
+            }
+            if v == 2 {
+                asked = 0;
             }
         }
         if asked == 1 {
@@ -400,19 +493,22 @@ pub(crate) fn best_spec_ix(rules: &mut crate::port::Cells, sels: &mut crate::por
     }
     return best;
 }
-pub fn cc_collect_ix(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, ix: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, which: i32, origin: i32, ctx: i32, want: i32) -> i32 {
+pub fn cc_collect_ix(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, which: i32, origin: i32, ctx: i32, want: i32) -> i32 {
     // `cc-collect-as` over the sheet's index, `cc-sheet-index`: the
-    // same rules in the same tree order and the same candidates.
+    // same rules in the same tree order and the same candidates. The
+    // index's name table is written (D1084), so it is the caller's
+    // for one document and one cascade pass.
     let n: i32 = rule_count(rules);
     let mut added: i32 = 0;
     if n <= 0 {
         return 0;
     }
+    let verdicts: i32 = cc_name_slot(ix, nodes, text, el);
     let mut r: i32 = rule_at(rules, 0, rf_first_kid());
     while r >= 0 {
         if cd_applies(applies, r) == 1 {
             if rule_at(rules, r, rf_kind()) == rk_style() {
-                let spec: i32 = best_spec_ix(rules, sels, ix, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, cc_reach_scope(origin, scope), want);
+                let spec: i32 = best_spec_ix(rules, sels, ix, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, cc_reach_scope(origin, scope), want, verdicts);
                 if spec >= 0 {
                     let mut d: i32 = rule_at(rules, r, rf_first_decl());
                     while d >= 0 {
