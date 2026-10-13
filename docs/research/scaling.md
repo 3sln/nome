@@ -163,6 +163,7 @@ an instrumented 48-chapter run put at ~180 s. It is one pass over the rows.
 | D1076 deflate's powers of two a table (pages/s 44 / 43 / 41 / 41 / 37) | 0.64 | 1.28 | 2.68 | 5.33 | 11.7 | 1.07 | ~0 |
 | D1077 margins stop collapsing through at the first solid child (pages/s 45 / 44 / 43 / 42 / 38) | 0.63 | 1.24 | 2.53 | 5.13 | 11.6 | 1.03 | ~0 |
 | D1078 each sheet indexed once a pass, unmatchable selectors unscanned (pages/s 50 / 50 / 48 / 47 / 46) | 0.56 | 1.10 | 2.28 | 4.59 | 9.36 | 1.05 | ~0 |
+| D1079 deflate skips candidates that cannot beat the best (pages/s 54 / 52 / 52 / 47 / 48) | 0.52 | 1.05 | 2.11 | 4.65 | 9.12 | 1.0 | ~0 |
 
 \* 9 projection rounds, past the default limit of 8 (`NOME_LIMIT_ROUNDS=40`);
 the book was refused before D1064 too.

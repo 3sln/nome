@@ -264,11 +264,27 @@ public static class Deflate {
             if ((at - cand) > DzWindow()) {
                 return 0;
             }
-            int n = DzSame(src, cand, at, stop);
-            if (n >= DzMinMatch()) {
-                if (n > nome.Port.CellsAt(best, 0)) {
-                    nome.Port.CellsSet(best, 0, n);
-                    nome.Port.CellsSet(best, 1, at - cand);
+            // A CANDIDATE THAT CANNOT BEAT THE BEST IS NOT COMPARED
+            // (D1079): only a strictly longer match replaces the best, and
+            // a match longer than `bl` agrees at offset `bl` -- so one byte
+            // that differs there, or no byte there before `stop`, settles
+            // it, and the best is the one the full comparison finds.
+            int bl = nome.Port.CellsAt(best, 0);
+            int ask = 1;
+            if (bl > 0) {
+                if ((at + bl) >= stop) {
+                    ask = 0;
+                } else if (nome.Port.CellsAt(src, cand + bl) != nome.Port.CellsAt(src, at + bl)) {
+                    ask = 0;
+                }
+            }
+            if (ask == 1) {
+                int n = DzSame(src, cand, at, stop);
+                if (n >= DzMinMatch()) {
+                    if (n > bl) {
+                        nome.Port.CellsSet(best, 0, n);
+                        nome.Port.CellsSet(best, 1, at - cand);
+                    }
                 }
             }
             cand = nome.Port.CellsAt(prev, cand % DzWindow());

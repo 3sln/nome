@@ -261,11 +261,27 @@ pub(crate) fn dz_find(src: &mut crate::port::Cells, head: &mut crate::port::Cell
         if (at - cand) > dz_window() {
             return 0;
         }
-        let n: i32 = dz_same(src, cand, at, stop);
-        if n >= dz_min_match() {
-            if n > crate::port::cells_at(best, 0) {
-                crate::port::cells_set(best, 0, n);
-                crate::port::cells_set(best, 1, at - cand);
+        // A CANDIDATE THAT CANNOT BEAT THE BEST IS NOT COMPARED
+        // (D1079): only a strictly longer match replaces the best, and
+        // a match longer than `bl` agrees at offset `bl` -- so one byte
+        // that differs there, or no byte there before `stop`, settles
+        // it, and the best is the one the full comparison finds.
+        let bl: i32 = crate::port::cells_at(best, 0);
+        let mut ask: i32 = 1;
+        if bl > 0 {
+            if (at + bl) >= stop {
+                ask = 0;
+            } else if crate::port::cells_at(src, cand + bl) != crate::port::cells_at(src, at + bl) {
+                ask = 0;
+            }
+        }
+        if ask == 1 {
+            let n: i32 = dz_same(src, cand, at, stop);
+            if n >= dz_min_match() {
+                if n > bl {
+                    crate::port::cells_set(best, 0, n);
+                    crate::port::cells_set(best, 1, at - cand);
+                }
             }
         }
         cand = crate::port::cells_at(prev, cand % dz_window());

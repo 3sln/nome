@@ -292,11 +292,27 @@ func dzFind(src *port.Cells, head *port.Cells, prev *port.Cells, at int32, stop 
 		if (at - cand) > DzWindow() {
 			return 0
 		}
-		var n int32 = dzSame(src, cand, at, stop)
-		if n >= DzMinMatch() {
-			if n > port.CellsAt(best, 0) {
-				port.CellsSet(best, 0, n)
-				port.CellsSet(best, 1, at-cand)
+		// A CANDIDATE THAT CANNOT BEAT THE BEST IS NOT COMPARED
+		// (D1079): only a strictly longer match replaces the best, and
+		// a match longer than `bl` agrees at offset `bl` -- so one byte
+		// that differs there, or no byte there before `stop`, settles
+		// it, and the best is the one the full comparison finds.
+		var bl int32 = port.CellsAt(best, 0)
+		var ask int32 = 1
+		if bl > 0 {
+			if (at + bl) >= stop {
+				ask = 0
+			} else if port.CellsAt(src, cand+bl) != port.CellsAt(src, at+bl) {
+				ask = 0
+			}
+		}
+		if ask == 1 {
+			var n int32 = dzSame(src, cand, at, stop)
+			if n >= DzMinMatch() {
+				if n > bl {
+					port.CellsSet(best, 0, n)
+					port.CellsSet(best, 1, at-cand)
+				}
 			}
 		}
 		cand = port.CellsAt(prev, cand%DzWindow())
