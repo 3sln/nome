@@ -3364,6 +3364,69 @@ public final class Selectors {
         }
         return -1;
     }
+    public static int selSubjectInfo(nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, nome.Port.Cells out) {
+        // What the cascade can know of ONE complex selector before it meets
+        // an element (D1078), pushed onto `out` as three cells: the generated
+        // pseudo-element it is about (-1 an element, as `sel-member-spec`
+        // decides it), where its subject compound starts, and where in that
+        // compound its type selector is -- -1 when it has none, or when the
+        // compound carries `::slotted()` or `::part()` and so is about
+        // another element than the one matched. Answers the type's place.
+        int base = nome.Port.cellsLen(bounds);
+        int count = scanCompounds(bounds, prog, at, stop);
+        int member = -1;
+        int last = -1;
+        int typeat = -1;
+        if (count > 0) {
+            last = nome.Port.cellsAt(bounds, base + (((count - 1) * 2) + 1));
+            int p = compoundPseudo(prog, last, stop);
+            if (p >= 0) {
+                if (pseudoSelectsElement(p) == 0) {
+                    member = p;
+                }
+            }
+            if (slottedAt(prog, last, stop) < 0) {
+                if (partAt(prog, last, stop) < 0) {
+                    int i = last;
+                    int more = 1;
+                    // `match-compound`'s own walk of the compound.
+                    while (more == 1) {
+                        if (i >= stop) {
+                            more = 0;
+                        } else {
+                            int op = nome.Port.cellsAt(prog, i);
+                            if (op == opEnd()) {
+                                more = 0;
+                            } else if (op == opOr()) {
+                                more = 0;
+                            } else if (isCombinator(op) == 1) {
+                                more = 0;
+                            } else {
+                                if (op == opType()) {
+                                    if (typeat < 0) {
+                                        typeat = i;
+                                    }
+                                }
+                                i += opWidth(prog, i);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        nome.Port.cellsDrop(bounds, base);
+        nome.Port.cellsPush(out, member);
+        nome.Port.cellsPush(out, last);
+        nome.Port.cellsPush(out, typeat);
+        return typeat;
+    }
+    public static int selTypeAllows(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int typeat, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int want) {
+        // Does the subject compound's type selector at `typeat` allow `el`?
+        // `simple-matches` itself, so a nought here is the nought
+        // `match-compound` would reach -- every simple selector of a compound
+        // must hold of its one subject -- and the selector cannot match.
+        return simpleMatches(nodes, attrs, text, b, toks, prog, bounds, typeat, el, root, slotof, reg, scope, want);
+    }
     public static int selectorNext(nome.Port.Cells prog, int at) {
         // Where the complex selector after the one at `at` begins, or -1
         // at the end of the list -- `selector-at`'s walk taken one step at a

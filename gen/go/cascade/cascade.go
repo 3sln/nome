@@ -346,6 +346,124 @@ func ccReachScope(origin int32, scope int32) int32 {
 	return scope
 }
 
+func CcIxStride() int32 {
+	return 4
+}
+
+func CcSheetIndex(rules *port.Cells, sels *port.Cells, bounds *port.Cells, ix *port.Cells) int32 {
+	// Two cells a rule -- its first selector row and how many -- then a
+	// row of `cc-ix-stride` a selector: where it starts, the
+	// pseudo-element it is about, its subject compound's start and its
+	// type selector's place (`sel-subject-info`). Answers the rows.
+	port.CellsDrop(ix, 0)
+	var n int32 = sheet.RuleCount(rules)
+	var rows *port.Cells = port.NewCells()
+	var r int32 = 0
+	var m int32 = 0
+	for r < n {
+		port.CellsPush(ix, 0)
+		port.CellsPush(ix, 0)
+		r += 1
+	}
+	r = 0
+	for r < n {
+		var base int32 = sheet.RuleAt(rules, r, sheet.RfSel())
+		var span int32 = sheet.RuleAt(rules, r, sheet.RfSelLen())
+		port.CellsSet(ix, r*2, m)
+		if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkStyle() {
+			if base >= 0 {
+				if span > 0 {
+					var stop int32 = base + span
+					var at int32 = base
+					var many int32 = 0
+					for at >= 0 {
+						port.CellsPush(rows, at)
+						selectors.SelSubjectInfo(sels, bounds, at, stop, rows)
+						many += 1
+						at = selectors.SelectorNext(sels, at)
+					}
+					port.CellsSet(ix, (r*2)+1, many)
+					m += many
+				}
+			}
+		}
+		r += 1
+	}
+	var i int32 = 0
+	for i < port.CellsLen(rows) {
+		port.CellsPush(ix, port.CellsAt(rows, i))
+		i += 1
+	}
+	return m
+}
+
+func bestSpecIx(rules *port.Cells, sels *port.Cells, ix *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, r int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
+	// `best-spec` over the sheet's index: the same members in the same
+	// order, a member about another pseudo-element or whose subject's
+	// type does not allow `el` passed over unscanned -- both are a -1
+	// `sel-member-spec` would have answered.
+	var nr int32 = sheet.RuleCount(rules)
+	var first int32 = port.CellsAt(ix, r*2)
+	var many int32 = port.CellsAt(ix, (r*2)+1)
+	var stop int32 = sheet.RuleAt(rules, r, sheet.RfSel()) + sheet.RuleAt(rules, r, sheet.RfSelLen())
+	var k int32 = 0
+	var best int32 = -1
+	for k < many {
+		var row int32 = (nr * 2) + ((first + k) * CcIxStride())
+		var at int32 = port.CellsAt(ix, row)
+		var typeat int32 = port.CellsAt(ix, row+3)
+		var asked int32 = 1
+		if port.CellsAt(ix, row+1) != want {
+			asked = 0
+		}
+		if asked == 1 {
+			if typeat >= 0 {
+				if selectors.SelTypeAllows(nodes, attrs, text, b, toks, sels, bounds, typeat, el, root, slotof, reg, scope, want) == 0 {
+					asked = 0
+				}
+			}
+		}
+		if asked == 1 {
+			var sp int32 = selectors.SelMemberSpec(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want)
+			if sp > best {
+				best = sp
+			}
+		}
+		k += 1
+	}
+	return best
+}
+
+func CcCollectIx(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, ix *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, which int32, origin int32, ctx int32, want int32) int32 {
+	// `cc-collect-as` over the sheet's index, `cc-sheet-index`: the
+	// same rules in the same tree order and the same candidates.
+	var n int32 = sheet.RuleCount(rules)
+	var added int32 = 0
+	if n <= 0 {
+		return 0
+	}
+	var r int32 = sheet.RuleAt(rules, 0, sheet.RfFirstKid())
+	for r >= 0 {
+		if conds.CdApplies(applies, r) == 1 {
+			if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkStyle() {
+				var spec int32 = bestSpecIx(rules, sels, ix, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, ccReachScope(origin, scope), want)
+				if spec >= 0 {
+					var d int32 = sheet.RuleAt(rules, r, sheet.RfFirstDecl())
+					for d >= 0 {
+						var prop int32 = sheet.DeclAt(decls, d, sheet.DfProp())
+						var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+						CcAdd(cand, prop, which, d, CcRank(origin, imp, ctx, 0, layers.LySlot(ord, port.CellsAt(owner, r))), spec, origin)
+						added += 1
+						d = sheet.DeclAt(decls, d, sheet.DfNext())
+					}
+				}
+			}
+		}
+		r = sheet.NextInTree(rules, r)
+	}
+	return added
+}
+
 func bestSpec(rules *port.Cells, decls *port.Cells, sels *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, r int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
 	// The highest specificity among the rule's selectors that match, or
 	// -1 when none does.

@@ -2844,13 +2844,21 @@ public sealed class Document {
             wmOf = wmOfEl;
             dirOf = dirOfEl;
         }
+        // EACH SHEET'S INDEX, once a pass (D1078); the Go half has why.
+        var sheetIx = new nome.Port.Cells[Sheets.Count];
+        for (int i = 0; i < Sheets.Count; i++) {
+            sheetIx[i] = nome.Port.NewCells();
+            nome.Cascade.CcSheetIndex(Sheets[i].Rules, Sheets[i].Sels,
+                nome.Port.NewCells(), sheetIx[i]);
+        }
         foreach (int el in Elements()) {
             var cand = nome.Port.NewCells();
             for (int i = 0; i < Sheets.Count; i++) {
                 nome.StyleSheet sh = Sheets[i];
                 LayerArenas(sh.Origin);
-                nome.Cascade.CcCollectAs(cand, sh.Rules, sh.Decls, sh.Sels,
-                    Nodes, Attrs, Text, sh.Src, sh.Toks, nome.Port.NewCells(),
+                nome.Cascade.CcCollectIx(cand, sh.Rules, sh.Decls, sh.Sels,
+                    sheetIx[i], Nodes, Attrs, Text, sh.Src, sh.Toks,
+                    nome.Port.NewCells(),
                     sh.Owner, Ords[sh.Origin], sh.Applies, el, docEl,
                     SlotOf, reg, sh.Tree, i, sh.Origin, sh.Ctx,
                     want);

@@ -313,6 +313,120 @@ public final class Cascade {
         }
         return scope;
     }
+    public static int ccIxStride() {
+        return 4;
+    }
+    public static int ccSheetIndex(nome.Port.Cells rules, nome.Port.Cells sels, nome.Port.Cells bounds, nome.Port.Cells ix) {
+        // Two cells a rule -- its first selector row and how many -- then a
+        // row of `cc-ix-stride` a selector: where it starts, the
+        // pseudo-element it is about, its subject compound's start and its
+        // type selector's place (`sel-subject-info`). Answers the rows.
+        nome.Port.cellsDrop(ix, 0);
+        int n = Sheet.ruleCount(rules);
+        nome.Port.Cells rows = nome.Port.newCells();
+        int r = 0;
+        int m = 0;
+        while (r < n) {
+            nome.Port.cellsPush(ix, 0);
+            nome.Port.cellsPush(ix, 0);
+            r += 1;
+        }
+        r = 0;
+        while (r < n) {
+            int base = Sheet.ruleAt(rules, r, Sheet.rfSel());
+            int span = Sheet.ruleAt(rules, r, Sheet.rfSelLen());
+            nome.Port.cellsSet(ix, r * 2, m);
+            if (Sheet.ruleAt(rules, r, Sheet.rfKind()) == Sheet.rkStyle()) {
+                if (base >= 0) {
+                    if (span > 0) {
+                        int stop = base + span;
+                        int at = base;
+                        int many = 0;
+                        while (at >= 0) {
+                            nome.Port.cellsPush(rows, at);
+                            Selectors.selSubjectInfo(sels, bounds, at, stop, rows);
+                            many += 1;
+                            at = Selectors.selectorNext(sels, at);
+                        }
+                        nome.Port.cellsSet(ix, (r * 2) + 1, many);
+                        m += many;
+                    }
+                }
+            }
+            r += 1;
+        }
+        int i = 0;
+        while (i < nome.Port.cellsLen(rows)) {
+            nome.Port.cellsPush(ix, nome.Port.cellsAt(rows, i));
+            i += 1;
+        }
+        return m;
+    }
+    public static int bestSpecIx(nome.Port.Cells rules, nome.Port.Cells sels, nome.Port.Cells ix, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, int r, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int want) {
+        // `best-spec` over the sheet's index: the same members in the same
+        // order, a member about another pseudo-element or whose subject's
+        // type does not allow `el` passed over unscanned -- both are a -1
+        // `sel-member-spec` would have answered.
+        int nr = Sheet.ruleCount(rules);
+        int first = nome.Port.cellsAt(ix, r * 2);
+        int many = nome.Port.cellsAt(ix, (r * 2) + 1);
+        int stop = Sheet.ruleAt(rules, r, Sheet.rfSel()) + Sheet.ruleAt(rules, r, Sheet.rfSelLen());
+        int k = 0;
+        int best = -1;
+        while (k < many) {
+            int row = (nr * 2) + ((first + k) * ccIxStride());
+            int at = nome.Port.cellsAt(ix, row);
+            int typeat = nome.Port.cellsAt(ix, row + 3);
+            int asked = 1;
+            if (nome.Port.cellsAt(ix, row + 1) != want) {
+                asked = 0;
+            }
+            if (asked == 1) {
+                if (typeat >= 0) {
+                    if (Selectors.selTypeAllows(nodes, attrs, text, b, toks, sels, bounds, typeat, el, root, slotof, reg, scope, want) == 0) {
+                        asked = 0;
+                    }
+                }
+            }
+            if (asked == 1) {
+                int sp = Selectors.selMemberSpec(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want);
+                if (sp > best) {
+                    best = sp;
+                }
+            }
+            k += 1;
+        }
+        return best;
+    }
+    public static int ccCollectIx(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells ix, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int which, int origin, int ctx, int want) {
+        // `cc-collect-as` over the sheet's index, `cc-sheet-index`: the
+        // same rules in the same tree order and the same candidates.
+        int n = Sheet.ruleCount(rules);
+        int added = 0;
+        if (n <= 0) {
+            return 0;
+        }
+        int r = Sheet.ruleAt(rules, 0, Sheet.rfFirstKid());
+        while (r >= 0) {
+            if (Conds.cdApplies(applies, r) == 1) {
+                if (Sheet.ruleAt(rules, r, Sheet.rfKind()) == Sheet.rkStyle()) {
+                    int spec = bestSpecIx(rules, sels, ix, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, ccReachScope(origin, scope), want);
+                    if (spec >= 0) {
+                        int d = Sheet.ruleAt(rules, r, Sheet.rfFirstDecl());
+                        while (d >= 0) {
+                            int prop = Sheet.declAt(decls, d, Sheet.dfProp());
+                            int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
+                            ccAdd(cand, prop, which, d, ccRank(origin, imp, ctx, 0, Layers.lySlot(ord, nome.Port.cellsAt(owner, r))), spec, origin);
+                            added += 1;
+                            d = Sheet.declAt(decls, d, Sheet.dfNext());
+                        }
+                    }
+                }
+            }
+            r = Sheet.nextInTree(rules, r);
+        }
+        return added;
+    }
     public static int bestSpec(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, int r, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int want) {
         // The highest specificity among the rule's selectors that match, or
         // -1 when none does.

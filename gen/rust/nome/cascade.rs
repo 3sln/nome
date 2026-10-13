@@ -315,6 +315,120 @@ pub(crate) fn cc_reach_scope(origin: i32, scope: i32) -> i32 {
     }
     return scope;
 }
+pub fn cc_ix_stride() -> i32 {
+    return 4;
+}
+pub fn cc_sheet_index(rules: &mut crate::port::Cells, sels: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, mut ix: &mut crate::port::Cells) -> i32 {
+    // Two cells a rule -- its first selector row and how many -- then a
+    // row of `cc-ix-stride` a selector: where it starts, the
+    // pseudo-element it is about, its subject compound's start and its
+    // type selector's place (`sel-subject-info`). Answers the rows.
+    crate::port::cells_drop(ix, 0);
+    let n: i32 = rule_count(rules);
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut r: i32 = 0;
+    let mut m: i32 = 0;
+    while r < n {
+        crate::port::cells_push(ix, 0);
+        crate::port::cells_push(ix, 0);
+        r += 1;
+    }
+    r = 0;
+    while r < n {
+        let base: i32 = rule_at(rules, r, rf_sel());
+        let span: i32 = rule_at(rules, r, rf_sel_len());
+        crate::port::cells_set(ix, r * 2, m);
+        if rule_at(rules, r, rf_kind()) == rk_style() {
+            if base >= 0 {
+                if span > 0 {
+                    let stop: i32 = base + span;
+                    let mut at: i32 = base;
+                    let mut many: i32 = 0;
+                    while at >= 0 {
+                        crate::port::cells_push(rows, at);
+                        sel_subject_info(sels, bounds, at, stop, rows);
+                        many += 1;
+                        at = selector_next(sels, at);
+                    }
+                    crate::port::cells_set(ix, (r * 2) + 1, many);
+                    m += many;
+                }
+            }
+        }
+        r += 1;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(rows) {
+        crate::port::cells_push(ix, crate::port::cells_at(rows, i));
+        i += 1;
+    }
+    return m;
+}
+pub(crate) fn best_spec_ix(rules: &mut crate::port::Cells, sels: &mut crate::port::Cells, ix: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, r: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, want: i32) -> i32 {
+    // `best-spec` over the sheet's index: the same members in the same
+    // order, a member about another pseudo-element or whose subject's
+    // type does not allow `el` passed over unscanned -- both are a -1
+    // `sel-member-spec` would have answered.
+    let nr: i32 = rule_count(rules);
+    let first: i32 = crate::port::cells_at(ix, r * 2);
+    let many: i32 = crate::port::cells_at(ix, (r * 2) + 1);
+    let stop: i32 = rule_at(rules, r, rf_sel()) + rule_at(rules, r, rf_sel_len());
+    let mut k: i32 = 0;
+    let mut best: i32 = -1;
+    while k < many {
+        let row: i32 = (nr * 2) + ((first + k) * cc_ix_stride());
+        let at: i32 = crate::port::cells_at(ix, row);
+        let typeat: i32 = crate::port::cells_at(ix, row + 3);
+        let mut asked: i32 = 1;
+        if crate::port::cells_at(ix, row + 1) != want {
+            asked = 0;
+        }
+        if asked == 1 {
+            if typeat >= 0 {
+                if sel_type_allows(nodes, attrs, text, b, toks, sels, bounds, typeat, el, root, slotof, reg, scope, want) == 0 {
+                    asked = 0;
+                }
+            }
+        }
+        if asked == 1 {
+            let sp: i32 = sel_member_spec(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want);
+            if sp > best {
+                best = sp;
+            }
+        }
+        k += 1;
+    }
+    return best;
+}
+pub fn cc_collect_ix(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, ix: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, which: i32, origin: i32, ctx: i32, want: i32) -> i32 {
+    // `cc-collect-as` over the sheet's index, `cc-sheet-index`: the
+    // same rules in the same tree order and the same candidates.
+    let n: i32 = rule_count(rules);
+    let mut added: i32 = 0;
+    if n <= 0 {
+        return 0;
+    }
+    let mut r: i32 = rule_at(rules, 0, rf_first_kid());
+    while r >= 0 {
+        if cd_applies(applies, r) == 1 {
+            if rule_at(rules, r, rf_kind()) == rk_style() {
+                let spec: i32 = best_spec_ix(rules, sels, ix, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, cc_reach_scope(origin, scope), want);
+                if spec >= 0 {
+                    let mut d: i32 = rule_at(rules, r, rf_first_decl());
+                    while d >= 0 {
+                        let prop: i32 = decl_at(decls, d, df_prop());
+                        let imp: i32 = decl_at(decls, d, df_important());
+                        cc_add(cand, prop, which, d, cc_rank(origin, imp, ctx, 0, ly_slot(ord, crate::port::cells_at(owner, r))), spec, origin);
+                        added += 1;
+                        d = decl_at(decls, d, df_next());
+                    }
+                }
+            }
+        }
+        r = next_in_tree(rules, r);
+    }
+    return added;
+}
 pub(crate) fn best_spec(rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, r: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, want: i32) -> i32 {
     // The highest specificity among the rule's selectors that match, or
     // -1 when none does.

@@ -601,6 +601,10 @@ func main() {
 		cand := port.NewCells()
 		reg := port.NewCells()
 		sheets, ords := buildSheets(ins, cs.Vw, cs.Vh)
+		// AND THE SAME COLLECT OVER EACH SHEET'S INDEX (D1078), which is what
+		// the hosts run: it must answer the full walk's candidates, cell for
+		// cell, on every case of the corpus.
+		icand, ireg := port.NewCells(), port.NewCells()
 		for i, s := range ins {
 			o := originOf(s.origin)
 			b := sheets[i]
@@ -608,6 +612,16 @@ func main() {
 				text, b.src, b.toks, port.NewCells(), b.owner, ords[o], b.applies, el,
 				docEl, slotof, reg, s.tree, int32(i), o, s.ctx,
 				pseudoCode(cs.Pseudo))
+			ix := port.NewCells()
+			cascade.CcSheetIndex(b.rules, b.sels, port.NewCells(), ix)
+			cascade.CcCollectIx(icand, b.rules, b.decls, b.sels, ix, nodes,
+				attrs, text, b.src, b.toks, port.NewCells(), b.owner, ords[o],
+				b.applies, el, docEl, slotof, ireg, s.tree, int32(i), o, s.ctx,
+				pseudoCode(cs.Pseudo))
+		}
+		if !sameCells(cand, icand) {
+			fmt.Printf("  FAIL %s: the indexed collect is not the full walk's\n", cs.Name)
+			ixFail++
 		}
 
 		// THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and
@@ -716,9 +730,31 @@ func main() {
 	total := pass + fail
 	fmt.Printf("  cascade: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
-	if fail > 0 {
+	if ixFail > 0 {
+		fmt.Printf("  FAIL %d cases' indexed collect is not the full walk's\n", ixFail)
+	} else {
+		fmt.Println("  ok   the indexed collect is the full walk's on every element case")
+	}
+	if fail > 0 || ixFail > 0 {
 		os.Exit(1)
 	}
+}
+
+// ixFail counts the element cases whose collect over the sheet index
+// (`cc-collect-ix`, D1078) differs from the full walk's.
+var ixFail int
+
+// sameCells is whether two arenas hold the same cells.
+func sameCells(a, b *port.Cells) bool {
+	if port.CellsLen(a) != port.CellsLen(b) {
+		return false
+	}
+	for i := int32(0); i < port.CellsLen(a); i++ {
+		if port.CellsAt(a, i) != port.CellsAt(b, i) {
+			return false
+		}
+	}
+	return true
 }
 
 // mark is `nome.conds` with its dozen scratch arenas supplied.

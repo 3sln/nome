@@ -3437,6 +3437,14 @@ impl Engine {
         // does not have to say so — which is the one place the two layers
         // differ in shape rather than in spelling.
         let mut rows: Vec<(i32, i32, i32, i32, i32, i32, i32)> = Vec::new();
+        // EACH SHEET'S INDEX, once a pass (D1078); the Go half has why.
+        let mut sheet_ix: Vec<port::Cells> = Vec::new();
+        for i in 0..d.sheets.len() {
+            let mut ix = port::Cells::new();
+            let Sheet { rules, sels, .. } = &mut d.sheets[i];
+            cascade::cc_sheet_index(rules, sels, &mut port::Cells::new(), &mut ix);
+            sheet_ix.push(ix);
+        }
         for el in els {
             let mut cand = port::Cells::new();
             for i in 0..d.sheets.len() {
@@ -3451,8 +3459,8 @@ impl Engine {
                     tree, ..
                 } = &mut d.sheets[i];
                 let oi = d.ords.iter().position(|(o, _)| o == origin).unwrap();
-                cascade::cc_collect_as(
-                    &mut cand, rules, decls, sels, &mut d.nodes,
+                cascade::cc_collect_ix(
+                    &mut cand, rules, decls, sels, &mut sheet_ix[i], &mut d.nodes,
                     &mut d.attrs, &mut d.text, src, toks,
                     &mut port::Cells::new(), owner, &mut d.ords[oi].1,
                     applies, el, doc_el, &mut d.slot_of, &mut reg, *tree,

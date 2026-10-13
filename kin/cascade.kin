@@ -23,7 +23,7 @@
 ;; "later wins a tie" is "a bigger index wins a tie", and the order of
 ;; appearance costs no storage at all.
 (ns nome.cascade
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
             [nome.sheet :refer [rule-count rule-at rf-kind rf-next rf-parent
@@ -40,7 +40,8 @@
             [nome.logical :refer [lg-of-row lg-physical-row]]
             [nome.selectors :refer [sel-every-tree sel-member-spec
                                     selector-next subject-pseudo
-                                    pseudo-selects-element]]
+                                    pseudo-selects-element sel-subject-info
+                                    sel-type-allows]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -359,6 +360,130 @@
   (if (!= origin (or-author))
     (return (sel-every-tree)))
   (return scope))
+
+;; ------------------------------------------------- the sheet's own index
+;;
+;; D1078: `cc-collect-as` asks every rule's every selector, for every element,
+;; which pseudo-element it is about and -- by scanning its compounds -- whether
+;; it matches. The first question and where the subject compound and its type
+;; selector are do not depend on the element, so `cc-sheet-index` answers them
+;; once a sheet a cascade pass, and `cc-collect-ix` skips a selector about
+;; another pseudo-element, or whose subject's type selector does not allow the
+;; element, before scanning anything. Every other selector is asked exactly as
+;; before, in the same order, so the candidates are the same candidates.
+
+(defn ^:pub ^I32 cc-ix-stride [] (return 4))
+
+(defn ^:pub ^I32 cc-sheet-index [^Cells rules ^Cells sels ^:mut ^Cells bounds
+                                 ^:mut ^Cells ix]
+  (comment "Two cells a rule -- its first selector row and how many -- then a")
+  (comment "row of `cc-ix-stride` a selector: where it starts, the")
+  (comment "pseudo-element it is about, its subject compound's start and its")
+  (comment "type selector's place (`sel-subject-info`). Answers the rows.")
+  (cells-drop ix 0)
+  (let [^I32 n (rule-count rules)
+        ^Cells rows (new-cells)
+        ^:mut ^I32 r 0
+        ^:mut ^I32 m 0]
+    (while (< r n)
+      (do (cells-push ix 0)
+          (cells-push ix 0)
+          (set r (+ r 1))))
+    (set r 0)
+    (while (< r n)
+      (do (let [^I32 base (rule-at rules r (rf-sel))
+                ^I32 span (rule-at rules r (rf-sel-len))]
+            (cells-set ix (* r 2) m)
+            (if (== (rule-at rules r (rf-kind)) (rk-style))
+              (if (>= base 0)
+                (if (> span 0)
+                  (let [^I32 stop (+ base span)
+                        ^:mut ^I32 at base
+                        ^:mut ^I32 many 0]
+                    (while (>= at 0)
+                      (do (cells-push rows at)
+                          (sel-subject-info sels bounds at stop rows)
+                          (set many (+ many 1))
+                          (set at (selector-next sels at))))
+                    (cells-set ix (+ (* r 2) 1) many)
+                    (set m (+ m many)))))))
+          (set r (+ r 1))))
+    (let [^:mut ^I32 i 0]
+      (while (< i (cells-len rows))
+        (do (cells-push ix (cells-at rows i))
+            (set i (+ i 1)))))
+    (return m)))
+
+(defn ^I32 best-spec-ix [^Cells rules ^Cells sels ^Cells ix ^Cells nodes
+                         ^Cells attrs ^Cells text ^Blob b ^Cells toks
+                         ^:mut ^Cells bounds ^I32 r ^I32 el ^I32 root
+                         ^Cells slotof ^Cells reg ^I32 scope ^I32 want]
+  (comment "`best-spec` over the sheet's index: the same members in the same")
+  (comment "order, a member about another pseudo-element or whose subject's")
+  (comment "type does not allow `el` passed over unscanned -- both are a -1")
+  (comment "`sel-member-spec` would have answered.")
+  (let [^I32 nr (rule-count rules)
+        ^I32 first (cells-at ix (* r 2))
+        ^I32 many (cells-at ix (+ (* r 2) 1))
+        ^I32 stop (+ (rule-at rules r (rf-sel)) (rule-at rules r (rf-sel-len)))
+        ^:mut ^I32 k 0
+        ^:mut ^I32 best -1]
+    (while (< k many)
+      (do (let [^I32 row (+ (* nr 2) (* (+ first k) (cc-ix-stride)))
+                ^I32 at (cells-at ix row)
+                ^I32 typeat (cells-at ix (+ row 3))
+                ^:mut ^I32 asked 1]
+            (if (!= (cells-at ix (+ row 1)) want)
+              (set asked 0))
+            (if (== asked 1)
+              (if (>= typeat 0)
+                (if (== (sel-type-allows nodes attrs text b toks sels bounds
+                                         typeat el root slotof reg scope want)
+                        0)
+                  (set asked 0))))
+            (if (== asked 1)
+              (let [^I32 sp (sel-member-spec nodes attrs text b toks sels
+                                             bounds at stop el root slotof
+                                             reg scope want)]
+                (if (> sp best)
+                  (set best sp)))))
+          (set k (+ k 1))))
+    (return best)))
+
+(defn ^:pub ^I32 cc-collect-ix
+  [^:mut ^Cells cand ^Cells rules ^Cells decls ^Cells sels ^Cells ix
+   ^Cells nodes ^Cells attrs ^Cells text ^Blob b ^Cells toks
+   ^:mut ^Cells bounds ^Cells owner ^Cells ord ^Cells applies
+   ^I32 el ^I32 root ^Cells slotof ^Cells reg ^I32 scope ^I32 which
+   ^I32 origin ^I32 ctx ^I32 want]
+  (comment "`cc-collect-as` over the sheet's index, `cc-sheet-index`: the")
+  (comment "same rules in the same tree order and the same candidates.")
+  (let [^I32 n (rule-count rules)
+        ^:mut ^I32 added 0]
+    (if (<= n 0)
+      (return 0))
+    (let [^:mut ^I32 r (rule-at rules 0 (rf-first-kid))]
+      (while (>= r 0)
+        (do (if (== (cd-applies applies r) 1)
+              (if (== (rule-at rules r (rf-kind)) (rk-style))
+              (let [^I32 spec (best-spec-ix rules sels ix nodes attrs text b
+                                            toks bounds r el root slotof reg
+                                            (cc-reach-scope origin scope)
+                                            want)]
+                (if (>= spec 0)
+                  (let [^:mut ^I32 d (rule-at rules r (rf-first-decl))]
+                    (while (>= d 0)
+                      (do (let [^I32 prop (decl-at decls d (df-prop))
+                                ^I32 imp (decl-at decls d (df-important))]
+                            (cc-add cand prop which d
+                                    (cc-rank origin imp ctx 0
+                                             (ly-slot ord
+                                                      (cells-at owner r)))
+                                    spec origin)
+                            (set added (+ added 1)))
+                          (set d (decl-at decls d (df-next))))))))))
+            (set r (next-in-tree rules r)))))
+    (return added)))
 
 (defn ^I32 best-spec [^Cells rules ^Cells decls ^Cells sels ^Cells nodes
                       ^Cells attrs ^Cells text ^Blob b ^Cells toks

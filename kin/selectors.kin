@@ -2924,6 +2924,63 @@
           (return (specificity prog at)))
         (return -1)))))
 
+(defn ^:pub ^I32 sel-subject-info [^Cells prog ^:mut ^Cells bounds ^I32 at
+                                   ^I32 stop ^:mut ^Cells out]
+  (comment "What the cascade can know of ONE complex selector before it meets")
+  (comment "an element (D1078), pushed onto `out` as three cells: the generated")
+  (comment "pseudo-element it is about (-1 an element, as `sel-member-spec`")
+  (comment "decides it), where its subject compound starts, and where in that")
+  (comment "compound its type selector is -- -1 when it has none, or when the")
+  (comment "compound carries `::slotted()` or `::part()` and so is about")
+  (comment "another element than the one matched. Answers the type's place.")
+  (let [^I32 base (cells-len bounds)
+        ^I32 count (scan-compounds bounds prog at stop)
+        ^:mut ^I32 member -1
+        ^:mut ^I32 last -1
+        ^:mut ^I32 typeat -1]
+    (if (> count 0)
+      (do (set last (cells-at bounds (+ base (+ (* (- count 1) 2) 1))))
+          (let [^I32 p (compound-pseudo prog last stop)]
+            (if (>= p 0)
+              (if (== (pseudo-selects-element p) 0)
+                (set member p))))
+          (if (< (slotted-at prog last stop) 0)
+            (if (< (part-at prog last stop) 0)
+              (let [^:mut ^I32 i last
+                    ^:mut ^I32 more 1]
+                (comment "`match-compound`'s own walk of the compound.")
+                (while (== more 1)
+                  (if (>= i stop)
+                    (set more 0)
+                    (let [^I32 op (cells-at prog i)]
+                      (if (== op (op-end))
+                        (set more 0)
+                        (if (== op (op-or))
+                          (set more 0)
+                          (if (== (is-combinator op) 1)
+                            (set more 0)
+                            (do (if (== op (op-type))
+                                  (if (< typeat 0)
+                                    (set typeat i)))
+                                (set i (+ i (op-width prog i)))))))))))))))
+    (cells-drop bounds base)
+    (cells-push out member)
+    (cells-push out last)
+    (cells-push out typeat)
+    (return typeat)))
+
+(defn ^:pub ^I32 sel-type-allows [^Cells nodes ^Cells attrs ^Cells text
+                                  ^Blob b ^Cells toks ^Cells prog
+                                  ^:mut ^Cells bounds ^I32 typeat ^I32 el
+                                  ^I32 root ^Cells slotof ^Cells reg
+                                  ^I32 scope ^I32 want]
+  (comment "Does the subject compound's type selector at `typeat` allow `el`?")
+  (comment "`simple-matches` itself, so a nought here is the nought")
+  (comment "`match-compound` would reach -- every simple selector of a compound")
+  (comment "must hold of its one subject -- and the selector cannot match.")
+  (return (simple-matches nodes attrs text b toks prog bounds typeat el root
+                          slotof reg scope want)))
+
 (defn ^:pub ^I32 selector-next [^Cells prog ^I32 at]
   (comment "Where the complex selector after the one at `at` begins, or -1")
   (comment "at the end of the list -- `selector-at`'s walk taken one step at a")

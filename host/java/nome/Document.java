@@ -3522,13 +3522,21 @@ public final class Document {
             wmOf = wmOfEl;
             dirOf = dirOfEl;
         }
+        // EACH SHEET'S INDEX, once a pass (D1078); the Go half has why.
+        nome.Port.Cells[] sheetIx = new nome.Port.Cells[sheets.size()];
+        for (int i = 0; i < sheets.size(); i++) {
+            sheetIx[i] = nome.Port.newCells();
+            nome.Cascade.ccSheetIndex(sheets.get(i).rules, sheets.get(i).sels,
+                nome.Port.newCells(), sheetIx[i]);
+        }
         for (int el : elements()) {
             nome.Port.Cells cand = nome.Port.newCells();
             for (int i = 0; i < sheets.size(); i++) {
                 nome.StyleSheet sh = sheets.get(i);
                 layerArenas(sh.origin);
-                nome.Cascade.ccCollectAs(cand, sh.rules, sh.decls, sh.sels,
-                    nodes, attrs, text, sh.src, sh.toks, nome.Port.newCells(),
+                nome.Cascade.ccCollectIx(cand, sh.rules, sh.decls, sh.sels,
+                    sheetIx[i], nodes, attrs, text, sh.src, sh.toks,
+                    nome.Port.newCells(),
                     sh.owner, ords.get(sh.origin), sh.applies, el, docEl,
                     slotOf, reg, sh.tree, i, sh.origin, sh.ctx, want);
             }

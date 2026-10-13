@@ -3366,6 +3366,69 @@ pub fn sel_member_spec(nodes: &mut crate::port::Cells, attrs: &mut crate::port::
     }
     return -1;
 }
+pub fn sel_subject_info(prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, stop: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // What the cascade can know of ONE complex selector before it meets
+    // an element (D1078), pushed onto `out` as three cells: the generated
+    // pseudo-element it is about (-1 an element, as `sel-member-spec`
+    // decides it), where its subject compound starts, and where in that
+    // compound its type selector is -- -1 when it has none, or when the
+    // compound carries `::slotted()` or `::part()` and so is about
+    // another element than the one matched. Answers the type's place.
+    let base: i32 = crate::port::cells_len(bounds);
+    let count: i32 = scan_compounds(bounds, prog, at, stop);
+    let mut member: i32 = -1;
+    let mut last: i32 = -1;
+    let mut typeat: i32 = -1;
+    if count > 0 {
+        last = crate::port::cells_at(bounds, base + (((count - 1) * 2) + 1));
+        let p: i32 = compound_pseudo(prog, last, stop);
+        if p >= 0 {
+            if pseudo_selects_element(p) == 0 {
+                member = p;
+            }
+        }
+        if slotted_at(prog, last, stop) < 0 {
+            if part_at(prog, last, stop) < 0 {
+                let mut i: i32 = last;
+                let mut more: i32 = 1;
+                // `match-compound`'s own walk of the compound.
+                while more == 1 {
+                    if i >= stop {
+                        more = 0;
+                    } else {
+                        let op: i32 = crate::port::cells_at(prog, i);
+                        if op == op_end() {
+                            more = 0;
+                        } else if op == op_or() {
+                            more = 0;
+                        } else if is_combinator(op) == 1 {
+                            more = 0;
+                        } else {
+                            if op == op_type() {
+                                if typeat < 0 {
+                                    typeat = i;
+                                }
+                            }
+                            i += op_width(prog, i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    crate::port::cells_drop(bounds, base);
+    crate::port::cells_push(out, member);
+    crate::port::cells_push(out, last);
+    crate::port::cells_push(out, typeat);
+    return typeat;
+}
+pub fn sel_type_allows(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, typeat: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, want: i32) -> i32 {
+    // Does the subject compound's type selector at `typeat` allow `el`?
+    // `simple-matches` itself, so a nought here is the nought
+    // `match-compound` would reach -- every simple selector of a compound
+    // must hold of its one subject -- and the selector cannot match.
+    return simple_matches(nodes, attrs, text, b, toks, prog, bounds, typeat, el, root, slotof, reg, scope, want);
+}
 pub fn selector_next(prog: &mut crate::port::Cells, at: i32) -> i32 {
     // Where the complex selector after the one at `at` begins, or -1
     // at the end of the list -- `selector-at`'s walk taken one step at a

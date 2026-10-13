@@ -4602,6 +4602,34 @@
    "vh": 38400
   },
   {
+   "name": "a ::part() rule's type selector is about the host, not the part (D1078)",
+   "html": "<html><body><div id=host><template shadowrootmode=open><p id=p part=label>t</p></template></div></body></html>",
+   "sheets": [
+    {
+     "css": "div::part(label) { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a ::slotted() rule's type selector is about the slot, not the slotted element (D1078)",
+   "html": "<html><body><div id=host><template shadowrootmode=open><style>slot::slotted(span) { color: red }</style><slot></slot></template><span id=s>t</span></div></body></html>",
+   "sheets": [],
+   "on": "s",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
    "name": "a style attribute contributes nothing to ::before",
    "html": "<html><body><div id=outer><p id=p class=c style=\"color: red\">t</p></div></body></html>",
    "sheets": [

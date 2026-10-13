@@ -2832,11 +2832,18 @@ func (e *Engine) cascadeAs(d *Document, want int32, into *port.Cells) {
 		// two and the fold needs them before any winner is asked for.
 		wmOf, dirOf = d.wmOf, d.dirOf
 	}
+	// EACH SHEET'S INDEX, once a pass (D1078): what each selector is about and
+	// where its subject's type selector is, which no element changes.
+	sheetIx := make([]*port.Cells, len(d.sheets))
+	for i, s := range d.sheets {
+		sheetIx[i] = port.NewCells()
+		cascade.CcSheetIndex(s.Rules, s.Sels, port.NewCells(), sheetIx[i])
+	}
 	for _, el := range d.Elements() {
 		cand := port.NewCells()
 		for i, s := range d.sheets {
-			cascade.CcCollectAs(cand, s.Rules, s.Decls, s.Sels, d.Nodes,
-				d.Attrs, d.Text, s.Src, s.Toks, port.NewCells(), s.Owner,
+			cascade.CcCollectIx(cand, s.Rules, s.Decls, s.Sels, sheetIx[i],
+				d.Nodes, d.Attrs, d.Text, s.Src, s.Toks, port.NewCells(), s.Owner,
 				d.ords[s.Origin], s.Applies, el, docEl, d.SlotOf, reg,
 				s.Tree-1, int32(i), s.Origin, s.Ctx, want)
 		}

@@ -3571,6 +3571,71 @@ func SelMemberSpec(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 	return -1
 }
 
+func SelSubjectInfo(prog *port.Cells, bounds *port.Cells, at int32, stop int32, out *port.Cells) int32 {
+	// What the cascade can know of ONE complex selector before it meets
+	// an element (D1078), pushed onto `out` as three cells: the generated
+	// pseudo-element it is about (-1 an element, as `sel-member-spec`
+	// decides it), where its subject compound starts, and where in that
+	// compound its type selector is -- -1 when it has none, or when the
+	// compound carries `::slotted()` or `::part()` and so is about
+	// another element than the one matched. Answers the type's place.
+	var base int32 = port.CellsLen(bounds)
+	var count int32 = ScanCompounds(bounds, prog, at, stop)
+	var member int32 = -1
+	var last int32 = -1
+	var typeat int32 = -1
+	if count > 0 {
+		last = port.CellsAt(bounds, base+(((count-1)*2)+1))
+		var p int32 = CompoundPseudo(prog, last, stop)
+		if p >= 0 {
+			if PseudoSelectsElement(p) == 0 {
+				member = p
+			}
+		}
+		if SlottedAt(prog, last, stop) < 0 {
+			if PartAt(prog, last, stop) < 0 {
+				var i int32 = last
+				var more int32 = 1
+				// `match-compound`'s own walk of the compound.
+				for more == 1 {
+					if i >= stop {
+						more = 0
+					} else {
+						var op int32 = port.CellsAt(prog, i)
+						if op == OpEnd() {
+							more = 0
+						} else if op == OpOr() {
+							more = 0
+						} else if isCombinator(op) == 1 {
+							more = 0
+						} else {
+							if op == OpType() {
+								if typeat < 0 {
+									typeat = i
+								}
+							}
+							i += opWidth(prog, i)
+						}
+					}
+				}
+			}
+		}
+	}
+	port.CellsDrop(bounds, base)
+	port.CellsPush(out, member)
+	port.CellsPush(out, last)
+	port.CellsPush(out, typeat)
+	return typeat
+}
+
+func SelTypeAllows(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, typeat int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
+	// Does the subject compound's type selector at `typeat` allow `el`?
+	// `simple-matches` itself, so a nought here is the nought
+	// `match-compound` would reach -- every simple selector of a compound
+	// must hold of its one subject -- and the selector cannot match.
+	return simpleMatches(nodes, attrs, text, b, toks, prog, bounds, typeat, el, root, slotof, reg, scope, want)
+}
+
 func SelectorNext(prog *port.Cells, at int32) int32 {
 	// Where the complex selector after the one at `at` begins, or -1
 	// at the end of the list -- `selector-at`'s walk taken one step at a
