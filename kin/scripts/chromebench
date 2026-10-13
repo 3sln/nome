@@ -1,0 +1,289 @@
+#!/bin/sh
+# `kin/scripts/chromebench [sizes] [runs]` -- HOW FAST IS HEADLESS CHROME AT
+# THE SAME JOB -- HTML -> paginated PDF -- ON THE SAME DOCUMENTS nome's own
+# `bb bench-doc` (D1056) measures? docs/research/chrome-baseline.md's
+# question, and the premise track CP answers to: if nome cannot beat a
+# mature engine by a wide margin, single-threaded throughput work is moot.
+#
+# REUSES `benchbook.py` UNCHANGED -- the identical, deterministic book
+# `bb bench-doc` measures, fonts included -- and feeds the same bytes to
+# headless Chrome two ways:
+#
+#   1. A FRESH CHROME PROCESS PER DOCUMENT (`--headless --print-to-pdf`),
+#      the common CLI use, cold (first run on a size) and warm (median of
+#      the rest, same file, fresh --user-data-dir each time so no run
+#      benefits from another's profile). An "empty" page is timed the same
+#      way so Chrome's fixed process-startup cost can be subtracted back
+#      out of the book timings (SPEC 10's own rule: measure the thing, not
+#      the harness around it).
+#
+#   2. ONE ALREADY-RUNNING CHROME, driven over the DevTools protocol
+#      (`--remote-debugging-port`) -- `Page.navigate` + `Page.printToPDF`
+#      over a plain WebSocket (Node's built-in `WebSocket`/`fetch`, no
+#      package install) -- because that is how a production PDF service
+#      actually runs Chrome: one browser, many jobs, no process start each
+#      time.
+#
+# A `@page { size: ...; margin: 0 }` rule is appended to Chrome's copy of
+# the book (the ONLY difference from the bytes `bb bench-doc` renders) so
+# Chrome's content box matches nome's `Medium` exactly: SPEC.md's LayoutUnit
+# is 1/64 CSS px, and `benchdoc.go`/`driver.go` both call `Project` with
+# Inline 40800, FirstRoom/NextRoom 52800 -- 637.5 x 825 CSS px. Without this
+# Chrome would paginate onto US Letter at its own default margins, and a
+# page-count or pages/s comparison would be about two different page sizes,
+# not two engines on the same job. Page counts still differ some (different
+# line-breaking, font fallback, widow/orphan rules) -- that is Chrome's and
+# nome's own text layout, not a geometry mismatch, and is reported as such.
+#
+# NOT A GATE: informational, exits 0 regardless, and not wired into bb.edn
+# (shared with other work in flight -- see docs/research/chrome-baseline.md
+# for the numbers and the methodology notes, including machine load).
+#
+# Usage:
+#   kin/scripts/chromebench                   # sizes "3 6 12 24 48", 5 runs
+#   kin/scripts/chromebench "3 6 12" 7         # custom sizes/runs
+#   NOME_CHROME=/path/to/chrome kin/scripts/chromebench
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v python3 > /dev/null || { echo "  SKIP python3 not on PATH"; exit 0; }
+
+find_chrome() {
+  if [ -n "$NOME_CHROME" ]; then echo "$NOME_CHROME"; return; fi
+  for c in \
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+    "/Applications/Chromium.app/Contents/MacOS/Chromium" \
+    chrome-headless-shell chromium chromium-browser google-chrome; do
+    if [ -x "$c" ] 2>/dev/null || command -v "$c" > /dev/null 2>&1; then
+      echo "$c"; return
+    fi
+  done
+}
+CHROME=$(find_chrome)
+if [ -z "$CHROME" ]; then echo "  SKIP no headless Chrome/Chromium found"; exit 0; fi
+echo "  chrome: $("$CHROME" --version 2>/dev/null || echo "$CHROME")"
+
+SIZES=${1:-"3 6 12 24 48"}
+RUNS=${2:-5}
+CDP_RUNS=3
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-chromebench.XXXXXX")
+trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
+
+font="$repo/test/fonts/LiberationSansBold.ttf"
+
+# nome's own content box for this book (`Medium`, LayoutUnit = 1/64 CSS px):
+# Inline 40800 -> 637.5px, FirstRoom/NextRoom 52800 -> 825px.
+PAGE_CSS='<style>@page { size: 637.5px 825px; margin: 0 }</style>'
+
+gen_doc() {
+  # gen_doc <chapters-or-"empty"> <dir>
+  n=$1; dir=$2
+  mkdir -p "$dir/fonts"
+  cp "$font" "$dir/fonts/"
+  if [ "$n" = empty ]; then
+    printf '<!DOCTYPE html><html><head><meta charset=utf-8><title>empty</title>%s</head><body></body></html>' "$PAGE_CSS" > "$dir/book.html"
+  else
+    python3 kin/scripts/benchbook.py "$n" > "$dir/book.html.tmp"
+    python3 - "$dir/book.html.tmp" "$dir/book.html" <<'PYEOF'
+import sys
+src, dst = sys.argv[1], sys.argv[2]
+html = open(src, encoding="utf-8").read()
+html = html.replace("</head>", '<style>@page { size: 637.5px 825px; margin: 0 }</style></head>', 1)
+open(dst, "w", encoding="utf-8").write(html)
+PYEOF
+    rm -f "$dir/book.html.tmp"
+  fi
+}
+
+page_count() {
+  pdf=$1
+  if command -v pdfinfo > /dev/null 2>&1; then
+    pdfinfo "$pdf" 2>/dev/null | awk -F': *' '/^Pages/ {print $2}'
+  else
+    python3 - "$pdf" <<'PYEOF'
+import re, sys
+b = open(sys.argv[1], "rb").read()
+print(len(re.findall(rb"/Type\s*/Page[^s]", b)))
+PYEOF
+  fi
+}
+
+median() {
+  # median of space-separated numbers on stdin (one per line)
+  python3 -c "import sys,statistics; v=[float(x) for x in sys.stdin.read().split()]; print(f'{statistics.median(v):.1f}')"
+}
+
+run_proc_once() {
+  # run_proc_once <url> <outpdf> -> prints "real user sys maxrss_kb" to stdout
+  url=$1; out=$2
+  udata=$(mktemp -d "$work/udata.XXXXXX")
+  tlog=$(mktemp "$work/time.XXXXXX")
+  /usr/bin/time -l "$CHROME" --headless --disable-gpu --no-sandbox \
+    --user-data-dir="$udata" --print-to-pdf="$out" --no-pdf-header-footer \
+    "$url" > /dev/null 2>"$tlog" || true
+  awk '
+    /real/ {real=$1} /user/ {user=$1} /sys/ {sys=$1}
+    /maximum resident set size/ {rss=$1}
+    END {printf "%s %s %s %s\n", real, user, sys, rss/1024/1024}' "$tlog"
+  chmod -R u+w "$udata" 2>/dev/null || true
+  rm -rf "$udata" "$tlog"
+}
+
+echo "  load average at start: $(uptime | sed 's/.*load average[s]*: //')"
+echo
+
+echo "== process-per-document (cold = first run, warm = median of the rest; $RUNS runs) =="
+printf '%-8s %6s %10s %10s %10s %10s %10s\n' size pages cold_s warm_s warm_cpu_s warm_rss_mb pages/s
+results=$(mktemp "$work/results.XXXXXX")
+
+bench_one() {
+  label=$1; n=$2
+  dir="$work/doc-$label"
+  gen_doc "$n" "$dir"
+  url="file://$dir/book.html"
+  reals=""; users=""; syss=""; rsss=""
+  i=1
+  while [ "$i" -le "$RUNS" ]; do
+    out="$dir/out-$i.pdf"
+    line=$(run_proc_once "$url" "$out")
+    r=$(echo "$line" | awk '{print $1}')
+    u=$(echo "$line" | awk '{print $2}')
+    s=$(echo "$line" | awk '{print $3}')
+    m=$(echo "$line" | awk '{print $4}')
+    if [ "$i" = 1 ]; then cold=$r; coldpdf="$out"; fi
+    reals="$reals $r"; users="$users $u"; syss="$syss $s"; rsss="$rsss $m"
+    i=$((i + 1))
+  done
+  if [ "$RUNS" -le 1 ]; then
+    # no warm runs possible -- fall back to the one (cold) sample
+    warm_reals=$reals; warm_users=$users; warm_syss=$syss; warm_rsss=$rsss
+  else
+    warm_reals=$(echo "$reals" | cut -d' ' -f3-)
+    warm_users=$(echo "$users" | cut -d' ' -f3-)
+    warm_syss=$(echo "$syss" | cut -d' ' -f3-)
+    warm_rsss=$(echo "$rsss" | cut -d' ' -f3-)
+  fi
+  warm=$(echo "$warm_reals" | tr ' ' '\n' | median)
+  wu=$(echo "$warm_users" | tr ' ' '\n' | median)
+  ws=$(echo "$warm_syss" | tr ' ' '\n' | median)
+  wrss=$(echo "$warm_rsss" | tr ' ' '\n' | median)
+  wcpu=$(python3 -c "print(f'{$wu+$ws:.2f}')")
+  if [ "$n" = empty ]; then
+    pages=0
+  else
+    pages=$(page_count "$out")
+  fi
+  pps="-"
+  if [ "$n" != empty ] && [ "$pages" -gt 0 ] 2>/dev/null; then
+    pps=$(python3 -c "print(f'{$pages/$warm:.1f}')")
+  fi
+  printf '%-8s %6s %10s %10s %10s %10s %10s\n' "$label" "$pages" "$cold" "$warm" "$wcpu" "$wrss" "$pps"
+  echo "$label pages=$pages cold=$cold warm=$warm warm_cpu=$wcpu warm_rss_mb=$wrss" >> "$results"
+}
+
+bench_one empty empty
+for n in $SIZES; do bench_one "$n" "$n"; done
+
+echo
+echo "  raw results also in: $results (kept until this script exits)"
+
+echo
+echo "== single warm, already-running Chrome over DevTools (Page.navigate + Page.printToPDF; $CDP_RUNS runs/size, median) =="
+if ! command -v node > /dev/null 2>&1; then
+  echo "  SKIP node not on PATH"
+else
+  port=$((9200 + ($$ % 300)))
+  udata=$(mktemp -d "$work/udata-cdp.XXXXXX")
+  "$CHROME" --headless --disable-gpu --no-sandbox --remote-debugging-port="$port" \
+    --user-data-dir="$udata" about:blank > "$work/cdp-chrome.log" 2>&1 &
+  cdppid=$!
+  trap 'kill '"$cdppid"' 2>/dev/null; chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
+  tries=0
+  until curl -s -o /dev/null "http://127.0.0.1:$port/json/version"; do
+    tries=$((tries + 1))
+    if [ "$tries" -gt 50 ]; then echo "  SKIP chrome did not open the devtools port"; break; fi
+    sleep 0.1
+  done
+
+  cat > "$work/cdp.mjs" <<'NODEEOF'
+const [,, base, url, runsArg] = process.argv;
+const runs = parseInt(runsArg, 10);
+let id = 0;
+function call(ws, method, params) {
+  return new Promise((resolve, reject) => {
+    const myId = ++id;
+    const onmsg = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id === myId) {
+        ws.removeEventListener('message', onmsg);
+        msg.error ? reject(new Error(JSON.stringify(msg.error))) : resolve(msg.result);
+      }
+    };
+    ws.addEventListener('message', onmsg);
+    ws.send(JSON.stringify({ id: myId, method, params }));
+  });
+}
+async function once() {
+  const r = await fetch(`${base}/json/new?about:blank`, { method: 'PUT' });
+  const info = await r.json();
+  const ws = new WebSocket(info.webSocketDebuggerUrl);
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+  await call(ws, 'Page.enable', {});
+  const loaded = new Promise((resolve) => {
+    const h = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.method === 'Page.loadEventFired') { ws.removeEventListener('message', h); resolve(); }
+    };
+    ws.addEventListener('message', h);
+  });
+  const t0 = performance.now();
+  await call(ws, 'Page.navigate', { url });
+  await loaded;
+  const t1 = performance.now();
+  const res = await call(ws, 'Page.printToPDF', { preferCSSPageSize: true, printBackground: true });
+  const t2 = performance.now();
+  await call(ws, 'Target.closeTarget', { targetId: info.id }).catch(() => {});
+  ws.close();
+  return { nav: t1 - t0, print: t2 - t1, data: res.data };
+}
+(async () => {
+  const fs = await import('node:fs');
+  const navs = [], prints = [];
+  let lastData = null;
+  for (let i = 0; i < runs; i++) {
+    const r = await once();
+    navs.push(r.nav); prints.push(r.print); lastData = r.data;
+  }
+  navs.sort((a, b) => a - b); prints.sort((a, b) => a - b);
+  const mid = Math.floor(navs.length / 2);
+  const outfile = process.argv[5];
+  if (outfile) fs.writeFileSync(outfile, Buffer.from(lastData, 'base64'));
+  console.log(JSON.stringify({ nav_ms: navs[mid], print_ms: prints[mid], bytes: Buffer.from(lastData, 'base64').length }));
+})().catch(e => { console.error(e); process.exit(1); });
+NODEEOF
+
+  if [ "$tries" -le 50 ]; then
+    printf '%-8s %10s %10s %10s %10s\n' size nav_ms print_ms pages pages/s
+    for n in $SIZES; do
+      dir="$work/doc-$n"
+      [ -d "$dir" ] || gen_doc "$n" "$dir"
+      cdpout="$dir/cdp-out.pdf"
+      out=$(node "$work/cdp.mjs" "http://127.0.0.1:$port" "file://$dir/book.html" "$CDP_RUNS" "$cdpout" 2>"$work/cdp-$n.err") || {
+        echo "  $n: node error, see $work/cdp-$n.err"; continue; }
+      nav=$(echo "$out" | python3 -c "import sys,json; print(json.load(sys.stdin)['nav_ms'])")
+      pr=$(echo "$out" | python3 -c "import sys,json; print(json.load(sys.stdin)['print_ms'])")
+      pages=$(page_count "$cdpout")
+      pps="-"
+      if [ "$pages" -gt 0 ] 2>/dev/null; then
+        pps=$(python3 -c "print(f'{$pages/($pr/1000):.1f}')")
+      fi
+      printf '%-8s %10.1f %10.1f %10s %10s\n' "$n" "$nav" "$pr" "$pages" "$pps"
+    done
+  fi
+  kill "$cdppid" 2>/dev/null || true
+fi
+
+echo
+echo "  load average at end: $(uptime | sed 's/.*load average[s]*: //')"
