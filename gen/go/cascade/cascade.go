@@ -364,25 +364,20 @@ func bestSpec(rules *port.Cells, decls *port.Cells, sels *port.Cells, nodes *por
 	if span <= 0 {
 		return -1
 	}
+	// ONE WALK OF THE LIST AND ONE SCAN A MEMBER (D1073):
+	// `selector-next` steps to each member where `selector-at` walked
+	// from the list's start for every one, and `sel-member-spec` asks
+	// the pseudo-element, the reach and the match over one scan of the
+	// compounds -- the same members, in the same order, the same answer.
 	var stop int32 = base + span
-	var count int32 = selectors.SelectorCount(sels, base)
-	var k int32 = 0
+	var at int32 = base
 	var best int32 = -1
-	for k < count {
-		var at int32 = selectors.SelectorAt(sels, base, k)
-		if at >= 0 {
-			if CcMemberPseudo(sels, bounds, at, stop) == want {
-				if selectors.SelReach(nodes, sels, bounds, at, stop, el, scope) == 1 {
-					if selectors.MatchComplexAs(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want) == 1 {
-						var sp int32 = selectors.Specificity(sels, at)
-						if sp > best {
-							best = sp
-						}
-					}
-				}
-			}
+	for at >= 0 {
+		var sp int32 = selectors.SelMemberSpec(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want)
+		if sp > best {
+			best = sp
 		}
-		k += 1
+		at = selectors.SelectorNext(sels, at)
 	}
 	return best
 }

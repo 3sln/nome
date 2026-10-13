@@ -3274,29 +3274,8 @@ public static class Selectors {
         // tree, and this sheet belongs to none.
         return -2;
     }
-    public static int SelReach(nome.Port.Cells nodes, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, int el, int scope) {
-        // Can the complex selector at `at`, written in the tree `scope`
-        // (a shadow root, or -1 for the document), reach `el` AT ALL?
-        // 
-        // CSS Scoping 1 §3: a stylesheet's rules match elements IN ITS OWN
-        // TREE, and cross a shadow boundary only by the three doors the
-        // specification gives them -- `:host` reaches the tree's HOST (and
-        // only a compound carrying it does: from inside, the host is
-        // `featureless`), `::slotted()` reaches the host's children the
-        // tree's slots took, and `::part()` reaches INTO a shadow tree from
-        // outside. `match-compound` already answers what each door
-        // matches; this answers whether the element is behind one at all.
-        // 
-        // UNTIL D859 NOTHING ASKED: a shadow tree's `<style>` styled the
-        // whole document, a document rule styled every shadow tree, and no
-        // host passed a sheet's tree, so `:host` never matched either. It is
-        // asked about the SUBJECT, once, by the cascade -- an ancestor a
-        // combinator walks to may stand in another tree, which is how
-        // `:host(.a) p` works.
-        int @base = nome.Port.CellsLen(bounds);
-        int count = ScanCompounds(bounds, prog, at, stop);
-        int start = nome.Port.CellsAt(bounds, @base + (((count - 1) * 2) + 1));
-        nome.Port.CellsDrop(bounds, @base);
+    internal static int SelReachFrom(nome.Port.Cells nodes, nome.Port.Cells prog, int start, int stop, int el, int scope) {
+        // `sel-reach` once the subject compound's start is known.
         if (scope == SelEveryTree()) {
             return 1;
         }
@@ -3320,6 +3299,89 @@ public static class Selectors {
             return 1;
         }
         return 0;
+    }
+    public static int SelReach(nome.Port.Cells nodes, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, int el, int scope) {
+        // Can the complex selector at `at`, written in the tree `scope`
+        // (a shadow root, or -1 for the document), reach `el` AT ALL?
+        // 
+        // CSS Scoping 1 §3: a stylesheet's rules match elements IN ITS OWN
+        // TREE, and cross a shadow boundary only by the three doors the
+        // specification gives them -- `:host` reaches the tree's HOST (and
+        // only a compound carrying it does: from inside, the host is
+        // `featureless`), `::slotted()` reaches the host's children the
+        // tree's slots took, and `::part()` reaches INTO a shadow tree from
+        // outside. `match-compound` already answers what each door
+        // matches; this answers whether the element is behind one at all.
+        // 
+        // UNTIL D859 NOTHING ASKED: a shadow tree's `<style>` styled the
+        // whole document, a document rule styled every shadow tree, and no
+        // host passed a sheet's tree, so `:host` never matched either. It is
+        // asked about the SUBJECT, once, by the cascade -- an ancestor a
+        // combinator walks to may stand in another tree, which is how
+        // `:host(.a) p` works.
+        int @base = nome.Port.CellsLen(bounds);
+        int count = ScanCompounds(bounds, prog, at, stop);
+        int start = nome.Port.CellsAt(bounds, @base + (((count - 1) * 2) + 1));
+        nome.Port.CellsDrop(bounds, @base);
+        return SelReachFrom(nodes, prog, start, stop, el, scope);
+    }
+    public static int SelMemberSpec(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int want) {
+        // ONE complex selector of a rule as the cascade asks it: its
+        // specificity when it is about `want` (-1 the element itself, else
+        // a generated pseudo-element, D732), can reach `el` from `scope`
+        // (D859) and matches it -- else -1. The cascade's three questions
+        // and the answer, in ONE scan of the compounds (D1073) where
+        // `subject-pseudo`, `sel-reach` and `match-complex-as` each scanned
+        // them again for every element and every rule.
+        int @base = nome.Port.CellsLen(bounds);
+        int count = ScanCompounds(bounds, prog, at, stop);
+        if (count <= 0) {
+            nome.Port.CellsDrop(bounds, @base);
+            return -1;
+        }
+        int last = nome.Port.CellsAt(bounds, @base + (((count - 1) * 2) + 1));
+        int p = CompoundPseudo(prog, last, stop);
+        int member = -1;
+        // `::slotted()` AND `::part()` name a real element, so a
+        // selector ending in one is about an element (`cc-member-pseudo`).
+        if (p >= 0) {
+            if (PseudoSelectsElement(p) == 0) {
+                member = p;
+            }
+        }
+        if (member != want) {
+            nome.Port.CellsDrop(bounds, @base);
+            return -1;
+        }
+        if (SelReachFrom(nodes, prog, last, stop, el, scope) == 0) {
+            nome.Port.CellsDrop(bounds, @base);
+            return -1;
+        }
+        int r = MatchFrom(nodes, attrs, text, b, toks, prog, bounds, @base, count - 1, stop, el, root, slotof, reg, scope, want);
+        nome.Port.CellsDrop(bounds, @base);
+        if (r == 1) {
+            return Specificity(prog, at);
+        }
+        return -1;
+    }
+    public static int SelectorNext(nome.Port.Cells prog, int at) {
+        // Where the complex selector after the one at `at` begins, or -1
+        // at the end of the list -- `selector-at`'s walk taken one step at a
+        // time, so a rule's members are visited in one pass and not
+        // re-walked from the start for each (D1073).
+        int i = at;
+        int n = nome.Port.CellsLen(prog);
+        while (i < n) {
+            int op = nome.Port.CellsAt(prog, i);
+            if (op == OpEnd()) {
+                return -1;
+            }
+            if (op == OpOr()) {
+                return i + 1;
+            }
+            i += OpWidth(prog, i);
+        }
+        return -1;
     }
     public static int MatchComplexAs(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int want) {
         // ONE complex selector, matched as the pseudo-element `want` asks

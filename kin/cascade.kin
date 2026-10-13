@@ -38,9 +38,8 @@
             ;; file's whole closure, sheets and layers and conditions, into
             ;; a module that answers one naming question. See D561.
             [nome.logical :refer [lg-of-row lg-physical-row]]
-            [nome.selectors :refer [match-complex-as sel-reach sel-every-tree
-                                    selector-at selector-count
-                                    specificity subject-pseudo
+            [nome.selectors :refer [sel-every-tree sel-member-spec
+                                    selector-next subject-pseudo
                                     pseudo-selects-element]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
@@ -380,22 +379,21 @@
       (return -1))
     (if (<= span 0)
       (return -1))
+    (comment "ONE WALK OF THE LIST AND ONE SCAN A MEMBER (D1073):")
+    (comment "`selector-next` steps to each member where `selector-at` walked")
+    (comment "from the list's start for every one, and `sel-member-spec` asks")
+    (comment "the pseudo-element, the reach and the match over one scan of the")
+    (comment "compounds -- the same members, in the same order, the same answer.")
     (let [^I32 stop (+ base span)
-          ^I32 count (selector-count sels base)
-          ^:mut ^I32 k 0
+          ^:mut ^I32 at base
           ^:mut ^I32 best -1]
-      (while (< k count)
-        (do (let [^I32 at (selector-at sels base k)]
-              (if (>= at 0)
-                (if (== (cc-member-pseudo sels bounds at stop) want)
-                  (if (== (sel-reach nodes sels bounds at stop el scope) 1)
-                  (if (== (match-complex-as nodes attrs text b toks sels bounds
-                                            at stop el root slotof reg scope
-                                            want) 1)
-                    (let [^I32 sp (specificity sels at)]
-                      (if (> sp best)
-                        (set best sp))))))))
-            (set k (+ k 1))))
+      (while (>= at 0)
+        (do (let [^I32 sp (sel-member-spec nodes attrs text b toks sels bounds
+                                           at stop el root slotof reg scope
+                                           want)]
+              (if (> sp best)
+                (set best sp)))
+            (set at (selector-next sels at))))
       (return best))))
 
 ;; -------------------------------------------------------------- the winner

@@ -157,6 +157,7 @@ an instrumented 48-chapter run put at ~180 s. It is one pass over the rows.
 | D1070 the loop in kin, same work (before: 1.77 / 3.45 / 10.6 / 24.2 / 72.4, load ~5) | 1.69 | 3.39 | 9.87 | 19.6 | 43.7 | 1.5 | ~0 |
 | D1071 incremental text pass (pages/s 27 / 27 / 25 / 25 / 24) | 1.03 | 2.06 | 4.31 | 8.56 | 18.0 | 1.07 | ~0 |
 | D1072 Latin-1 line-break rows (pages/s 31 / 30 / 29 / 28 / 27) | 0.91 | 1.82 | 3.79 | 7.71 | 16.1 | 1.06 | ~0 |
+| D1073 one walk of a rule's selectors, one scan each (pages/s 37 / 36 / 34 / 33 / 30) | 0.76 | 1.53 | 3.18 | 6.51 | 14.4 | 1.06 | ~0 |
 
 \* 9 projection rounds, past the default limit of 8 (`NOME_LIMIT_ROUNDS=40`);
 the book was refused before D1064 too.

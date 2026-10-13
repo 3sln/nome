@@ -331,25 +331,20 @@ public static class Cascade {
         if (span <= 0) {
             return -1;
         }
+        // ONE WALK OF THE LIST AND ONE SCAN A MEMBER (D1073):
+        // `selector-next` steps to each member where `selector-at` walked
+        // from the list's start for every one, and `sel-member-spec` asks
+        // the pseudo-element, the reach and the match over one scan of the
+        // compounds -- the same members, in the same order, the same answer.
         int stop = @base + span;
-        int count = Selectors.SelectorCount(sels, @base);
-        int k = 0;
+        int at = @base;
         int best = -1;
-        while (k < count) {
-            int at = Selectors.SelectorAt(sels, @base, k);
-            if (at >= 0) {
-                if (CcMemberPseudo(sels, bounds, at, stop) == want) {
-                    if (Selectors.SelReach(nodes, sels, bounds, at, stop, el, scope) == 1) {
-                        if (Selectors.MatchComplexAs(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want) == 1) {
-                            int sp = Selectors.Specificity(sels, at);
-                            if (sp > best) {
-                                best = sp;
-                            }
-                        }
-                    }
-                }
+        while (at >= 0) {
+            int sp = Selectors.SelMemberSpec(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want);
+            if (sp > best) {
+                best = sp;
             }
-            k += 1;
+            at = Selectors.SelectorNext(sels, at);
         }
         return best;
     }

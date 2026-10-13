@@ -2839,6 +2839,27 @@
   (comment "tree, and this sheet belongs to none.")
   (return -2))
 
+(defn ^I32 sel-reach-from [^Cells nodes ^Cells prog ^I32 start ^I32 stop
+                           ^I32 el ^I32 scope]
+  (comment "`sel-reach` once the subject compound's start is known.")
+  (if (== scope (sel-every-tree))
+    (return 1))
+  (if (>= (part-at prog start stop) 0)
+    (return 1))
+  (if (>= (slotted-at prog start stop) 0)
+    (return 1))
+  (comment "THE HOST IS BEHIND A DOOR TOO, and which compound may open it")
+  (comment "is `match-compound`'s question -- the featureless rule, one")
+  (comment "carrying `:host` -- so this lets it through and that decides.")
+  (comment "Asking here as well would be the same rule twice (a mutation")
+  (comment "showed the second copy could not be told from the first).")
+  (if (>= scope 0)
+    (if (== el (node-at nodes scope (nf-parent)))
+      (return 1)))
+  (if (== (tree-of nodes el) scope)
+    (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 sel-reach [^Cells nodes ^Cells prog ^:mut ^Cells bounds
                             ^I32 at ^I32 stop ^I32 el ^I32 scope]
   (comment "Can the complex selector at `at`, written in the tree `scope`")
@@ -2863,23 +2884,61 @@
         ^I32 count (scan-compounds bounds prog at stop)
         ^I32 start (cells-at bounds (+ base (+ (* (- count 1) 2) 1)))]
     (cells-drop bounds base)
-    (if (== scope (sel-every-tree))
-      (return 1))
-    (if (>= (part-at prog start stop) 0)
-      (return 1))
-    (if (>= (slotted-at prog start stop) 0)
-      (return 1))
-    (comment "THE HOST IS BEHIND A DOOR TOO, and which compound may open it")
-    (comment "is `match-compound`'s question -- the featureless rule, one")
-    (comment "carrying `:host` -- so this lets it through and that decides.")
-    (comment "Asking here as well would be the same rule twice (a mutation")
-    (comment "showed the second copy could not be told from the first).")
-    (if (>= scope 0)
-      (if (== el (node-at nodes scope (nf-parent)))
-        (return 1)))
-    (if (== (tree-of nodes el) scope)
-      (return 1))
-    (return 0)))
+    (return (sel-reach-from nodes prog start stop el scope))))
+
+(defn ^:pub ^I32 sel-member-spec [^Cells nodes ^Cells attrs ^Cells text
+                                  ^Blob b ^Cells toks ^Cells prog
+                                  ^:mut ^Cells bounds ^I32 at ^I32 stop
+                                  ^I32 el ^I32 root ^Cells slotof ^Cells reg
+                                  ^I32 scope ^I32 want]
+  (comment "ONE complex selector of a rule as the cascade asks it: its")
+  (comment "specificity when it is about `want` (-1 the element itself, else")
+  (comment "a generated pseudo-element, D732), can reach `el` from `scope`")
+  (comment "(D859) and matches it -- else -1. The cascade's three questions")
+  (comment "and the answer, in ONE scan of the compounds (D1073) where")
+  (comment "`subject-pseudo`, `sel-reach` and `match-complex-as` each scanned")
+  (comment "them again for every element and every rule.")
+  (let [^I32 base (cells-len bounds)
+        ^I32 count (scan-compounds bounds prog at stop)]
+    (if (<= count 0)
+      (do (cells-drop bounds base)
+          (return -1)))
+    (let [^I32 last (cells-at bounds (+ base (+ (* (- count 1) 2) 1)))
+          ^I32 p (compound-pseudo prog last stop)
+          ^:mut ^I32 member -1]
+      (comment "`::slotted()` AND `::part()` name a real element, so a")
+      (comment "selector ending in one is about an element (`cc-member-pseudo`).")
+      (if (>= p 0)
+        (if (== (pseudo-selects-element p) 0)
+          (set member p)))
+      (if (!= member want)
+        (do (cells-drop bounds base)
+            (return -1)))
+      (if (== (sel-reach-from nodes prog last stop el scope) 0)
+        (do (cells-drop bounds base)
+            (return -1)))
+      (let [^I32 r (match-from nodes attrs text b toks prog bounds base
+                               (- count 1) stop el root slotof reg scope want)]
+        (cells-drop bounds base)
+        (if (== r 1)
+          (return (specificity prog at)))
+        (return -1)))))
+
+(defn ^:pub ^I32 selector-next [^Cells prog ^I32 at]
+  (comment "Where the complex selector after the one at `at` begins, or -1")
+  (comment "at the end of the list -- `selector-at`'s walk taken one step at a")
+  (comment "time, so a rule's members are visited in one pass and not")
+  (comment "re-walked from the start for each (D1073).")
+  (let [^:mut ^I32 i at
+        ^I32 n (cells-len prog)]
+    (while (< i n)
+      (let [^I32 op (cells-at prog i)]
+        (if (== op (op-end))
+          (return -1))
+        (if (== op (op-or))
+          (return (+ i 1)))
+        (set i (+ i (op-width prog i)))))
+    (return -1)))
 
 (defn ^:pub ^I32 match-complex-as [^Cells nodes ^Cells attrs ^Cells text
                                    ^Blob b ^Cells toks ^Cells prog

@@ -3478,29 +3478,8 @@ func SelEveryTree() int32 {
 	return -2
 }
 
-func SelReach(nodes *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, scope int32) int32 {
-	// Can the complex selector at `at`, written in the tree `scope`
-	// (a shadow root, or -1 for the document), reach `el` AT ALL?
-	//
-	// CSS Scoping 1 §3: a stylesheet's rules match elements IN ITS OWN
-	// TREE, and cross a shadow boundary only by the three doors the
-	// specification gives them -- `:host` reaches the tree's HOST (and
-	// only a compound carrying it does: from inside, the host is
-	// `featureless`), `::slotted()` reaches the host's children the
-	// tree's slots took, and `::part()` reaches INTO a shadow tree from
-	// outside. `match-compound` already answers what each door
-	// matches; this answers whether the element is behind one at all.
-	//
-	// UNTIL D859 NOTHING ASKED: a shadow tree's `<style>` styled the
-	// whole document, a document rule styled every shadow tree, and no
-	// host passed a sheet's tree, so `:host` never matched either. It is
-	// asked about the SUBJECT, once, by the cascade -- an ancestor a
-	// combinator walks to may stand in another tree, which is how
-	// `:host(.a) p` works.
-	var base int32 = port.CellsLen(bounds)
-	var count int32 = ScanCompounds(bounds, prog, at, stop)
-	var start int32 = port.CellsAt(bounds, base+(((count-1)*2)+1))
-	port.CellsDrop(bounds, base)
+func selReachFrom(nodes *port.Cells, prog *port.Cells, start int32, stop int32, el int32, scope int32) int32 {
+	// `sel-reach` once the subject compound's start is known.
 	if scope == SelEveryTree() {
 		return 1
 	}
@@ -3524,6 +3503,92 @@ func SelReach(nodes *port.Cells, prog *port.Cells, bounds *port.Cells, at int32,
 		return 1
 	}
 	return 0
+}
+
+func SelReach(nodes *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, scope int32) int32 {
+	// Can the complex selector at `at`, written in the tree `scope`
+	// (a shadow root, or -1 for the document), reach `el` AT ALL?
+	//
+	// CSS Scoping 1 §3: a stylesheet's rules match elements IN ITS OWN
+	// TREE, and cross a shadow boundary only by the three doors the
+	// specification gives them -- `:host` reaches the tree's HOST (and
+	// only a compound carrying it does: from inside, the host is
+	// `featureless`), `::slotted()` reaches the host's children the
+	// tree's slots took, and `::part()` reaches INTO a shadow tree from
+	// outside. `match-compound` already answers what each door
+	// matches; this answers whether the element is behind one at all.
+	//
+	// UNTIL D859 NOTHING ASKED: a shadow tree's `<style>` styled the
+	// whole document, a document rule styled every shadow tree, and no
+	// host passed a sheet's tree, so `:host` never matched either. It is
+	// asked about the SUBJECT, once, by the cascade -- an ancestor a
+	// combinator walks to may stand in another tree, which is how
+	// `:host(.a) p` works.
+	var base int32 = port.CellsLen(bounds)
+	var count int32 = ScanCompounds(bounds, prog, at, stop)
+	var start int32 = port.CellsAt(bounds, base+(((count-1)*2)+1))
+	port.CellsDrop(bounds, base)
+	return selReachFrom(nodes, prog, start, stop, el, scope)
+}
+
+func SelMemberSpec(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
+	// ONE complex selector of a rule as the cascade asks it: its
+	// specificity when it is about `want` (-1 the element itself, else
+	// a generated pseudo-element, D732), can reach `el` from `scope`
+	// (D859) and matches it -- else -1. The cascade's three questions
+	// and the answer, in ONE scan of the compounds (D1073) where
+	// `subject-pseudo`, `sel-reach` and `match-complex-as` each scanned
+	// them again for every element and every rule.
+	var base int32 = port.CellsLen(bounds)
+	var count int32 = ScanCompounds(bounds, prog, at, stop)
+	if count <= 0 {
+		port.CellsDrop(bounds, base)
+		return -1
+	}
+	var last int32 = port.CellsAt(bounds, base+(((count-1)*2)+1))
+	var p int32 = CompoundPseudo(prog, last, stop)
+	var member int32 = -1
+	// `::slotted()` AND `::part()` name a real element, so a
+	// selector ending in one is about an element (`cc-member-pseudo`).
+	if p >= 0 {
+		if PseudoSelectsElement(p) == 0 {
+			member = p
+		}
+	}
+	if member != want {
+		port.CellsDrop(bounds, base)
+		return -1
+	}
+	if selReachFrom(nodes, prog, last, stop, el, scope) == 0 {
+		port.CellsDrop(bounds, base)
+		return -1
+	}
+	var r int32 = matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, count-1, stop, el, root, slotof, reg, scope, want)
+	port.CellsDrop(bounds, base)
+	if r == 1 {
+		return Specificity(prog, at)
+	}
+	return -1
+}
+
+func SelectorNext(prog *port.Cells, at int32) int32 {
+	// Where the complex selector after the one at `at` begins, or -1
+	// at the end of the list -- `selector-at`'s walk taken one step at a
+	// time, so a rule's members are visited in one pass and not
+	// re-walked from the start for each (D1073).
+	var i int32 = at
+	var n int32 = port.CellsLen(prog)
+	for i < n {
+		var op int32 = port.CellsAt(prog, i)
+		if op == OpEnd() {
+			return -1
+		}
+		if op == OpOr() {
+			return i + 1
+		}
+		i += opWidth(prog, i)
+	}
+	return -1
 }
 
 func MatchComplexAs(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {

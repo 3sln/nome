@@ -333,25 +333,20 @@ pub(crate) fn best_spec(rules: &mut crate::port::Cells, decls: &mut crate::port:
     if span <= 0 {
         return -1;
     }
+    // ONE WALK OF THE LIST AND ONE SCAN A MEMBER (D1073):
+    // `selector-next` steps to each member where `selector-at` walked
+    // from the list's start for every one, and `sel-member-spec` asks
+    // the pseudo-element, the reach and the match over one scan of the
+    // compounds -- the same members, in the same order, the same answer.
     let stop: i32 = base + span;
-    let count: i32 = selector_count(sels, base);
-    let mut k: i32 = 0;
+    let mut at: i32 = base;
     let mut best: i32 = -1;
-    while k < count {
-        let at: i32 = selector_at(sels, base, k);
-        if at >= 0 {
-            if cc_member_pseudo(sels, bounds, at, stop) == want {
-                if sel_reach(nodes, sels, bounds, at, stop, el, scope) == 1 {
-                    if match_complex_as(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want) == 1 {
-                        let sp: i32 = specificity(sels, at);
-                        if sp > best {
-                            best = sp;
-                        }
-                    }
-                }
-            }
+    while at >= 0 {
+        let sp: i32 = sel_member_spec(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want);
+        if sp > best {
+            best = sp;
         }
-        k += 1;
+        at = selector_next(sels, at);
     }
     return best;
 }

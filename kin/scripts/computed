@@ -23,10 +23,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-computed.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in computed cascade conds supports layers custom shorthand values grammar sheet propname props media \
-         mediafeatures csstokens cssparse annot base64 expand \
-         selectors registry cssvalues mathfn trig trigtable mix convert cxtable pow lu colornames dom tags tree tokens \
-         entities cells slots limits logical logicaltable wm wmtable srcset; do
+# EVERY GENERATED MODULE, not a list: a list went stale the day `wmkeyword.go`
+# began importing `nome.usedtext` (D1073 found both gates refusing to build).
+for m in $(ls gen/go); do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

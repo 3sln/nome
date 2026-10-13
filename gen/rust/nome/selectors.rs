@@ -3276,29 +3276,8 @@ pub fn sel_every_tree() -> i32 {
     // tree, and this sheet belongs to none.
     return -2;
 }
-pub fn sel_reach(nodes: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, stop: i32, el: i32, scope: i32) -> i32 {
-    // Can the complex selector at `at`, written in the tree `scope`
-    // (a shadow root, or -1 for the document), reach `el` AT ALL?
-    // 
-    // CSS Scoping 1 §3: a stylesheet's rules match elements IN ITS OWN
-    // TREE, and cross a shadow boundary only by the three doors the
-    // specification gives them -- `:host` reaches the tree's HOST (and
-    // only a compound carrying it does: from inside, the host is
-    // `featureless`), `::slotted()` reaches the host's children the
-    // tree's slots took, and `::part()` reaches INTO a shadow tree from
-    // outside. `match-compound` already answers what each door
-    // matches; this answers whether the element is behind one at all.
-    // 
-    // UNTIL D859 NOTHING ASKED: a shadow tree's `<style>` styled the
-    // whole document, a document rule styled every shadow tree, and no
-    // host passed a sheet's tree, so `:host` never matched either. It is
-    // asked about the SUBJECT, once, by the cascade -- an ancestor a
-    // combinator walks to may stand in another tree, which is how
-    // `:host(.a) p` works.
-    let base: i32 = crate::port::cells_len(bounds);
-    let count: i32 = scan_compounds(bounds, prog, at, stop);
-    let start: i32 = crate::port::cells_at(bounds, base + (((count - 1) * 2) + 1));
-    crate::port::cells_drop(bounds, base);
+pub(crate) fn sel_reach_from(nodes: &mut crate::port::Cells, prog: &mut crate::port::Cells, start: i32, stop: i32, el: i32, scope: i32) -> i32 {
+    // `sel-reach` once the subject compound's start is known.
     if scope == sel_every_tree() {
         return 1;
     }
@@ -3322,6 +3301,89 @@ pub fn sel_reach(nodes: &mut crate::port::Cells, prog: &mut crate::port::Cells, 
         return 1;
     }
     return 0;
+}
+pub fn sel_reach(nodes: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, stop: i32, el: i32, scope: i32) -> i32 {
+    // Can the complex selector at `at`, written in the tree `scope`
+    // (a shadow root, or -1 for the document), reach `el` AT ALL?
+    // 
+    // CSS Scoping 1 §3: a stylesheet's rules match elements IN ITS OWN
+    // TREE, and cross a shadow boundary only by the three doors the
+    // specification gives them -- `:host` reaches the tree's HOST (and
+    // only a compound carrying it does: from inside, the host is
+    // `featureless`), `::slotted()` reaches the host's children the
+    // tree's slots took, and `::part()` reaches INTO a shadow tree from
+    // outside. `match-compound` already answers what each door
+    // matches; this answers whether the element is behind one at all.
+    // 
+    // UNTIL D859 NOTHING ASKED: a shadow tree's `<style>` styled the
+    // whole document, a document rule styled every shadow tree, and no
+    // host passed a sheet's tree, so `:host` never matched either. It is
+    // asked about the SUBJECT, once, by the cascade -- an ancestor a
+    // combinator walks to may stand in another tree, which is how
+    // `:host(.a) p` works.
+    let base: i32 = crate::port::cells_len(bounds);
+    let count: i32 = scan_compounds(bounds, prog, at, stop);
+    let start: i32 = crate::port::cells_at(bounds, base + (((count - 1) * 2) + 1));
+    crate::port::cells_drop(bounds, base);
+    return sel_reach_from(nodes, prog, start, stop, el, scope);
+}
+pub fn sel_member_spec(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, stop: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, want: i32) -> i32 {
+    // ONE complex selector of a rule as the cascade asks it: its
+    // specificity when it is about `want` (-1 the element itself, else
+    // a generated pseudo-element, D732), can reach `el` from `scope`
+    // (D859) and matches it -- else -1. The cascade's three questions
+    // and the answer, in ONE scan of the compounds (D1073) where
+    // `subject-pseudo`, `sel-reach` and `match-complex-as` each scanned
+    // them again for every element and every rule.
+    let base: i32 = crate::port::cells_len(bounds);
+    let count: i32 = scan_compounds(bounds, prog, at, stop);
+    if count <= 0 {
+        crate::port::cells_drop(bounds, base);
+        return -1;
+    }
+    let last: i32 = crate::port::cells_at(bounds, base + (((count - 1) * 2) + 1));
+    let p: i32 = compound_pseudo(prog, last, stop);
+    let mut member: i32 = -1;
+    // `::slotted()` AND `::part()` name a real element, so a
+    // selector ending in one is about an element (`cc-member-pseudo`).
+    if p >= 0 {
+        if pseudo_selects_element(p) == 0 {
+            member = p;
+        }
+    }
+    if member != want {
+        crate::port::cells_drop(bounds, base);
+        return -1;
+    }
+    if sel_reach_from(nodes, prog, last, stop, el, scope) == 0 {
+        crate::port::cells_drop(bounds, base);
+        return -1;
+    }
+    let r: i32 = match_from(nodes, attrs, text, b, toks, prog, bounds, base, count - 1, stop, el, root, slotof, reg, scope, want);
+    crate::port::cells_drop(bounds, base);
+    if r == 1 {
+        return specificity(prog, at);
+    }
+    return -1;
+}
+pub fn selector_next(prog: &mut crate::port::Cells, at: i32) -> i32 {
+    // Where the complex selector after the one at `at` begins, or -1
+    // at the end of the list -- `selector-at`'s walk taken one step at a
+    // time, so a rule's members are visited in one pass and not
+    // re-walked from the start for each (D1073).
+    let mut i: i32 = at;
+    let n: i32 = crate::port::cells_len(prog);
+    while i < n {
+        let op: i32 = crate::port::cells_at(prog, i);
+        if op == op_end() {
+            return -1;
+        }
+        if op == op_or() {
+            return i + 1;
+        }
+        i += op_width(prog, i);
+    }
+    return -1;
 }
 pub fn match_complex_as(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, stop: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, want: i32) -> i32 {
     // ONE complex selector, matched as the pseudo-element `want` asks
