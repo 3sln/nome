@@ -396,7 +396,8 @@ fn test_the_radius_slots_name_their_properties() {
     crate::port::assert_eq(ut_slot_row(us_font_stretch()), prop_font_stretch(), "font-stretch");
     crate::port::assert_eq(ut_slot_row(us_text_decoration_line()), prop_text_decoration_line(), "text-decoration-line");
     crate::port::assert_eq(ut_slot_row(us_text_decoration_style()), prop_text_decoration_style(), "text-decoration-style");
-    crate::port::assert_eq(ut_slot_count(), 116, "and the table's last slot");
+    crate::port::assert_eq(ut_slot_row(us_background_image()), prop_background_image(), "background-image");
+    crate::port::assert_eq(ut_slot_count(), 117, "and the table's last slot");
 }
 #[test]
 fn test_bg_repeat_half() {

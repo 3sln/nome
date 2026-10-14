@@ -486,8 +486,12 @@ func UsTextDecorationStyle() int32 {
 	return 115
 }
 
-func UtSlotCount() int32 {
+func UsBackgroundImage() int32 {
 	return 116
+}
+
+func UtSlotCount() int32 {
+	return 117
 }
 
 func UtStride() int32 {
@@ -842,6 +846,9 @@ func UtSlotRow(slot int32) int32 {
 	}
 	if slot == UsTextDecorationStyle() {
 		return props.PropTextDecorationStyle()
+	}
+	if slot == UsBackgroundImage() {
+		return props.PropBackgroundImage()
 	}
 	return props.PropCaptionSide()
 }

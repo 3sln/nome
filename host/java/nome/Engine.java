@@ -481,12 +481,10 @@ public final class Engine {
         // AND THE BACKGROUND PICTURES AFTER THEM, in the same table: the two are
         // numbered from nought by two walks, so the backgrounds start at `bgBase`.
         int bgBase = d.imageElements(this).size();
-        for (int el : d.bgImageElements(this)) {
-            // EACH LAYER'S PICTURE, top first (D930).
-            for (Document.BgLayer ly : d.bgLayers(el)) {
-                for (int v : rowOf(seenRow, ly.image, imgbytes)) {
-                    nome.Port.cellsPush(images, v);
-                }
+        // EACH LAYER'S PICTURE, top first, in box order (D930, D1095).
+        for (nome.Image im : d.bgPictures(this)) {
+            for (int v : rowOf(seenRow, im, imgbytes)) {
+                nome.Port.cellsPush(images, v);
             }
         }
         // THE PAGES, ONE WALK (HK.4, D1074): `epPages` turns each page's display

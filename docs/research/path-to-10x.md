@@ -337,9 +337,16 @@ job from `smalldocs.sh` in the same sitting.
 | **S-A done** (D1090: scratch pool, one codegen unit) | 0.784 | **3.236** | 13.499 | 133.8 | 0.47 / 0.34 / 0.43 | 127.4 (10.3x) | **met**: 48 ch ≤3.4 s; 192 ch 4.3% above 48 per page (≤5%) |
 | style sharing (D1091; the plan's S-C, taken first) -- before / after, one sitting | 0.821 / 0.705 | 3.357 / **2.894** | 13.883 / 12.101 | 129.0 / 149.6 | 0.54 / 0.33 / 0.43 to 0.62 / 0.39 / 0.49 | 119.9 / 129.1 (10.4x) | S-C's (≤2.0 s) not yet met |
 | a colour parsed once a text (D1092) -- same sitting, D1091's binary before | 0.705 / 0.681 | 2.894 / **2.796** | 12.101 / 11.543 | 149.6 / 154.9 | 0.62 / 0.39 / 0.49 to 0.65 / 0.40 / 0.52 | 129.1 / 131.2 (10.6x) | S-C's not yet met |
+| S-C: background layers read in kin (D1095) -- one sitting, D1094's binary before | 0.653 / 0.641 | 2.692 / **2.638** | 11.370 / 11.043 | 160.8 / 164.1 | 0.55 / 0.41 / 0.50 to 0.56 / 0.41 / 0.52 | 142.2 / 142.6 (11.6x) | S-C's not yet met |
+
+Rows from D1095 on label the style stage S-C, the plan's own letter
+(D1091 and D1092 were committed as "S-B: style"). D1095's "before" (2.692 s)
+is below D1092's "after" (2.796 s) with no hot-path change between them
+(D1093 and D1094 touch a gate script and the outline): that is the sitting.
 
 Chrome in the S-A sitting: 0.370 / 1.100 / 5.86 CPU-s at 12 / 48 / 192
 chapters; 12.1 small documents per CPU-second. In the D1091 sitting (load
-6-10): 0.440 / 1.120 / 5.95. Rows that say "before / after" were measured
+6-10): 0.440 / 1.120 / 5.95. In D1095's (load 3-5): 0.360 / 1.090 / 5.73,
+and 12.3 small documents per CPU-second (`smalldocs.sh 200`). Rows that say "before / after" were measured
 in one interleaved sitting, the before binary rebuilt from the previous
 commit; compare across rows with care.

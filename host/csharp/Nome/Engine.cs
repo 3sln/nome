@@ -617,12 +617,10 @@ public sealed class Engine {
         // AND THE BACKGROUND PICTURES AFTER THEM, in the same table: the two are
         // numbered from nought by two walks, so the backgrounds start at `bgBase`.
         int bgBase = d.ImageElements(this).Count;
-        foreach (int el in d.BgImageElements(this)) {
-            // EACH LAYER'S PICTURE, top first (D930).
-            foreach (var ly in d.BgLayers(el)) {
-                foreach (int v in RowOf(seenRow, ly.Image, imgbytes)) {
-                    nome.Port.CellsPush(images, v);
-                }
+        // EACH LAYER'S PICTURE, top first, in box order (D930, D1095).
+        foreach (nome.Image im in d.BgPictures(this)) {
+            foreach (int v in RowOf(seenRow, im, imgbytes)) {
+                nome.Port.CellsPush(images, v);
             }
         }
         // THE PAGES, ONE WALK (HK.4, D1074): `EpPages` turns each page's display

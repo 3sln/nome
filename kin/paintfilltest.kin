@@ -21,13 +21,16 @@
                                    us-border-top-color us-border-right-color
                                    us-column-rule-color us-color
                                    us-background-color us-background-clip
-                                   us-border-top-left-radius us-z-index]]
+                                   us-border-top-left-radius us-z-index
+                                   us-background-image]]
             [nome.dom :refer [node-stride nk-element nk-text]]
             [nome.boxtree :refer [box-stride]]
             [nome.paintfill :refer [pf-hidden pf-colour pf-colour-memo
                                     pf-backgrounds
                                     pf-borders pf-radii pf-z-index
-                                    pf-paint-boxes pf-images pf-lattices]]
+                                    pf-paint-boxes pf-images pf-lattices
+                                    pf-layer-tables pf-bg-pictures]]
+            [nome.props :refer [prop-background-image prop-background-color]]
             [nome.paint :refer [pa-block pa-replaced pa-text]]
             [nome.dlbuild :refer [bg-none]]
             [nome.displaylist :refer [dl-srgb]]
@@ -459,3 +462,131 @@
     (assert-eq (cells-at out 100) 2 "row 5 is its third, id 2")
     (assert-eq (cells-at out 101) 448 "7px wide")
     (assert-eq (cells-at out 119) 0 "and the last of its chain")))
+
+;; ------------------------------------------- the layer tables (D1095)
+;;
+;; Node 0's `background-image` is five items -- a url, `none`, an
+;; `image-set()` with no `url(` in it whose quoted text has a comma, a gradient whose
+;; comma is in parentheses, and a url -- so pictures 0, 1 and 2 are items 0, 2
+;; and 4. Picture 1 is not one this build reads. Node 2 names a picture
+;; nothing fetched; node 3 is `none` though a picture is keyed to it; node 4's
+;; first item is a quoted `(` before a url, which must not open a parenthesis.
+;; `cimg` holds them OUT OF ORDER, with rows for another property, a
+;; pseudo-element and a node past the arena, none of which is a layer.
+
+(defn ^I32 cimg-row [^:mut ^Cells c ^I32 el ^I32 prop ^I32 m ^I32 code
+                     ^I32 nw ^I32 nh]
+  (cells-push c el)
+  (cells-push c prop)
+  (cells-push c m)
+  (cells-push c code)
+  (cells-push c nw)
+  (return (cells-push c nh)))
+
+(defn ^I32 layer-fixture [^:mut ^Cells nodes ^:mut ^Cells rows
+                          ^:mut ^Cells cimg]
+  (node nodes (nk-element) -1)
+  (node nodes (nk-text) 0)
+  (node nodes (nk-element) -1)
+  (node nodes (nk-element) -1)
+  (node nodes (nk-element) -1)
+  (blank rows 5)
+  (put rows 0 (us-background-image) 0 81)
+  (put rows 2 (us-background-image) 81 10)
+  (put rows 3 (us-background-image) 91 4)
+  (put rows 4 (us-background-image) 95 26)
+  (cimg-row cimg 0 (prop-background-image) 2 0 30 40)
+  (cimg-row cimg 4 (prop-background-image) 1 0 7 8)
+  (cimg-row cimg 0 (prop-background-image) 0 0 10 20)
+  (cimg-row cimg 99 (prop-background-image) 0 0 1 1)
+  (cimg-row cimg 0 (prop-background-image) 1 0 -1 -1)
+  (cimg-row cimg 3 (prop-background-image) 0 0 1 1)
+  (comment "LAST, so a lookup that did not filter would meet them first.")
+  (cimg-row cimg 0 (prop-background-color) 0 0 5 5)
+  (cimg-row cimg 0 (prop-background-image) 0 7 9 9)
+  (return 0))
+
+(deftest test-layer-tables
+  (let [^Blob txt (text-blob
+                   "url(a.png), none, image-set(\"b,c.png\" 1x), linear-gradient(red, blue), url(d.png)url(x.png)none'(' url(e.png), url(f.png)")
+        ^Cells nodes (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells cimg (new-cells)
+        ^Cells bgx (new-cells)
+        ^Cells bgl (new-cells)
+        ^Cells bgn (new-cells)]
+    (layer-fixture nodes rows cimg)
+    (assert-eq (pf-layer-tables nodes txt rows cimg bgx bgl bgn) 3
+               "three layers in all")
+    (assert-eq (cells-len bgx) 10 "two cells a node")
+    (assert-eq (cells-at bgx 0) 0 "node 0's start")
+    (assert-eq (cells-at bgx 1) 2 "node 0: pictures 0 and 2; 1 does not read")
+    (assert-eq (cells-at bgl 0) 0 "picture 0 is item 0")
+    (assert-eq (cells-at bgl 1) 10 "its width")
+    (assert-eq (cells-at bgl 2) 20 "its height")
+    (assert-eq (cells-at bgl 3) 4 "picture 2 is item 4: quotes and parens hold commas")
+    (assert-eq (cells-at bgl 4) 30 "its width")
+    (assert-eq (cells-at bgl 5) 40 "its height")
+    (assert-eq (cells-at bgn 0) 0 "which picture")
+    (assert-eq (cells-at bgn 1) 2 "and the other")
+    (assert-eq (cells-at bgx 3) 0 "a text node has none")
+    (assert-eq (cells-at bgx 5) 0 "a url nothing fetched is no layer")
+    (assert-eq (cells-at bgx 7) 0 "a picture keyed to `none` is no layer")
+    (assert-eq (cells-at bgx 8) 2 "node 4's start")
+    (assert-eq (cells-at bgx 9) 1 "node 4: one layer")
+    (assert-eq (cells-at bgl 6) 1 "a quoted paren opens nothing: item 1")
+    (assert-eq (cells-at bgl 7) 7 "its width")
+    (assert-eq (cells-at bgn 2) 1 "and it is picture 1")))
+
+(deftest test-layer-tables-start-empty
+  (let [^Blob txt (text-blob
+                   "url(a.png), none, image-set(\"b,c.png\" 1x), linear-gradient(red, blue), url(d.png)url(x.png)none'(' url(e.png), url(f.png)")
+        ^Cells nodes (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells cimg (new-cells)
+        ^Cells bgx (new-cells)
+        ^Cells bgl (new-cells)
+        ^Cells bgn (new-cells)]
+    (layer-fixture nodes rows cimg)
+    (cells-push bgx 5)
+    (cells-push bgl 5)
+    (cells-push bgn 5)
+    (pf-layer-tables nodes txt rows cimg bgx bgl bgn)
+    (assert-eq (cells-len bgx) 10 "what the arenas held is gone")
+    (assert-eq (cells-len bgl) 9 "three cells a layer")
+    (assert-eq (cells-len bgn) 3 "one a layer")))
+
+(deftest test-bg-pictures
+  (let [^Blob txt (text-blob
+                   "url(a.png), none, image-set(\"b,c.png\" 1x), linear-gradient(red, blue), url(d.png)url(x.png)none'(' url(e.png), url(f.png)")
+        ^Cells nodes (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells cimg (new-cells)
+        ^Cells bgx (new-cells)
+        ^Cells bgl (new-cells)
+        ^Cells bgn (new-cells)
+        ^Cells boxes (new-cells)
+        ^Cells out (new-cells)]
+    (layer-fixture nodes rows cimg)
+    (pf-layer-tables nodes txt rows cimg bgx bgl bgn)
+    (let [^:mut ^I32 b 0]
+      (while (< b 4)
+        (do (let [^:mut ^I32 el 4
+                  ^:mut ^I32 f 0]
+              (if (== b 1) (set el 0))
+              (if (== b 2) (set el -1))
+              (if (== b 3) (set el 2))
+              (while (< f (box-stride))
+                (do (if (== f 0)
+                      (cells-push boxes el)
+                      (cells-push boxes 0))
+                    (set f (+ f 1)))))
+            (set b (+ b 1)))))
+    (cells-push out 9)
+    (assert-eq (pf-bg-pictures boxes bgx bgn out) 3 "box order, top first")
+    (assert-eq (cells-len out) 6 "two cells a picture, from empty")
+    (assert-eq (cells-at out 0) 4 "the first box's element")
+    (assert-eq (cells-at out 1) 1 "and its picture")
+    (assert-eq (cells-at out 2) 0 "then node 0's top layer")
+    (assert-eq (cells-at out 3) 0 "picture 0")
+    (assert-eq (cells-at out 5) 2 "then picture 2")))

@@ -330,6 +330,199 @@ public static class Paintfill {
         }
         return nome.Port.CellsAt(bgx, (el * 2) + 1);
     }
+    public static int PfCimgStride() {
+        return 6;
+    }
+    internal static int PfNamesPicture(byte[] t, int from, int to) {
+        // Whether `from`..`to` holds `url(` or `image-set(` -- every host's
+        // byte-substring test on a layer's item, kept exactly: a `(` with
+        // the name's bytes right before it, inside the item.
+        int i = from;
+        while (i < to) {
+            if (nome.Port.BlobU8(t, i) == 40) {
+                if ((i - 3) >= from) {
+                    if (nome.Port.BlobU8(t, i - 3) == 117) {
+                        if (nome.Port.BlobU8(t, i - 2) == 114) {
+                            if (nome.Port.BlobU8(t, i - 1) == 108) {
+                                return 1;
+                            }
+                        }
+                    }
+                }
+                if ((i - 9) >= from) {
+                    if (nome.Port.BlobU8(t, i - 9) == 105) {
+                        if (nome.Port.BlobU8(t, i - 8) == 109) {
+                            if (nome.Port.BlobU8(t, i - 7) == 97) {
+                                if (nome.Port.BlobU8(t, i - 6) == 103) {
+                                    if (nome.Port.BlobU8(t, i - 5) == 101) {
+                                        if (nome.Port.BlobU8(t, i - 4) == 45) {
+                                            if (nome.Port.BlobU8(t, i - 3) == 115) {
+                                                if (nome.Port.BlobU8(t, i - 2) == 101) {
+                                                    if (nome.Port.BlobU8(t, i - 1) == 116) {
+                                                        return 1;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int PfCimgFind(nome.Port.Cells cimg, nome.Port.Cells head, nome.Port.Cells next, int el, int m) {
+        // The `cimg` row of `el`'s own `background-image` picture `m`, or
+        // -1: a walk down `el`'s chain of rows.
+        int r = nome.Port.CellsAt(head, el);
+        while (r >= 0) {
+            int at = r * PfCimgStride();
+            if (nome.Port.CellsAt(cimg, at + 2) == m) {
+                return r;
+            }
+            r = nome.Port.CellsAt(next, r);
+        }
+        return -1;
+    }
+    internal static int PfLayerItem(byte[] t, int from, int to, nome.Port.Cells cimg, nome.Port.Cells head, nome.Port.Cells next, int el, int k, int m, nome.Port.Cells bgl, nome.Port.Cells bgn) {
+        // One item `k` of `el`'s list: -1 when it names no picture, else
+        // it is picture `m` -- pushed as a layer when that picture was
+        // fetched and reads (1), skipped when not (0).
+        if (PfNamesPicture(t, from, to) == 0) {
+            return -1;
+        }
+        int r = PfCimgFind(cimg, head, next, el, m);
+        if (r < 0) {
+            return 0;
+        }
+        int at = r * PfCimgStride();
+        int nw = nome.Port.CellsAt(cimg, at + 4);
+        if (nw < 0) {
+            return 0;
+        }
+        nome.Port.CellsPush(bgl, k);
+        nome.Port.CellsPush(bgl, nw);
+        nome.Port.CellsPush(bgl, nome.Port.CellsAt(cimg, at + 5));
+        nome.Port.CellsPush(bgn, m);
+        return 1;
+    }
+    public static int PfLayerTables(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells cimg, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells bgn) {
+        // `bgx` and `bgl` (above), and `bgn`: a cell a `bgl` layer, which
+        // of the value's pictures it is, so the host can name its bytes.
+        // A layer is a top-level item of the comma list -- a comma inside
+        // parentheses or quotes does not split -- that names `url(` or
+        // `image-set(`; the m-th such item is picture m, and a layer only
+        // when `cimg` has picture m for the element's own value and it
+        // reads. Only a node with some such picture has its text read:
+        // no other can have a layer. Answers the layer count.
+        nome.Port.CellsDrop(bgx, 0);
+        nome.Port.CellsDrop(bgl, 0);
+        nome.Port.CellsDrop(bgn, 0);
+        int n = Dom.NodeCount(nodes);
+        int nr = nome.Port.CellsLen(cimg) / PfCimgStride();
+        nome.Port.Cells head = nome.Port.NewCells();
+        nome.Port.Cells next = nome.Port.NewCells();
+        int row = Props.PropBackgroundImage();
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(head, -1);
+            i += 1;
+        }
+        int r = 0;
+        while (r < nr) {
+            int at = r * PfCimgStride();
+            int ce = nome.Port.CellsAt(cimg, at);
+            nome.Port.CellsPush(next, -1);
+            if ((ce >= 0) && (ce < n)) {
+                if (nome.Port.CellsAt(cimg, at + 1) == row) {
+                    if (nome.Port.CellsAt(cimg, at + 3) == 0) {
+                        nome.Port.CellsSet(next, r, nome.Port.CellsAt(head, ce));
+                        nome.Port.CellsSet(head, ce, r);
+                    }
+                }
+            }
+            r += 1;
+        }
+        int el = 0;
+        while (el < n) {
+            nome.Port.CellsPush(bgx, nome.Port.CellsLen(bgl) / 3);
+            int count = 0;
+            int u = Usedtext.UtAt(rows, el, Usedtext.UsBackgroundImage());
+            if (nome.Port.CellsAt(head, el) >= 0) {
+                if (u >= 0) {
+                    int from = nome.Port.CellsAt(rows, u);
+                    int to = from + nome.Port.CellsAt(rows, u + 1);
+                    int j = from;
+                    int start = from;
+                    int depth = 0;
+                    int quote = 0;
+                    int k = 0;
+                    int m = 0;
+                    while (j < to) {
+                        int c = nome.Port.BlobU8(t, j);
+                        if (quote != 0) {
+                            if (c == quote) {
+                                quote = 0;
+                            }
+                        } else if ((c == 34) || (c == 39)) {
+                            quote = c;
+                        } else if (c == 40) {
+                            depth += 1;
+                        } else if (c == 41) {
+                            if (depth > 0) {
+                                depth -= 1;
+                            }
+                        } else if ((c == 44) && (depth == 0)) {
+                            int got = PfLayerItem(t, start, j, cimg, head, next, el, k, m, bgl, bgn);
+                            if (got >= 0) {
+                                m += 1;
+                                count += got;
+                            }
+                            k += 1;
+                            start = j + 1;
+                        }
+                        j += 1;
+                    }
+                    int last = PfLayerItem(t, start, to, cimg, head, next, el, k, m, bgl, bgn);
+                    if (last > 0) {
+                        count += last;
+                    }
+                }
+            }
+            nome.Port.CellsPush(bgx, count);
+            el += 1;
+        }
+        return nome.Port.CellsLen(bgn);
+    }
+    public static int PfBgPictures(nome.Port.Cells boxes, nome.Port.Cells bgx, nome.Port.Cells bgn, nome.Port.Cells @out) {
+        // Which pictures the PDF embeds for the backgrounds, in the order
+        // `pf-lattices` numbers their layers: every box's element's layers,
+        // top first, in box order (D930) -- two cells each, the element
+        // and which of its value's pictures, for the host to name the
+        // bytes by. Answers how many.
+        nome.Port.CellsDrop(@out, 0);
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int cnt = PfLayerCount(bgx, el);
+            if (cnt > 0) {
+                int start = nome.Port.CellsAt(bgx, el * 2);
+                int j = 0;
+                while (j < cnt) {
+                    nome.Port.CellsPush(@out, el);
+                    nome.Port.CellsPush(@out, nome.Port.CellsAt(bgn, start + j));
+                    j += 1;
+                }
+            }
+            b += 1;
+        }
+        return nome.Port.CellsLen(@out) / 2;
+    }
     public static long PfZIndex(byte[] t, nome.Port.Cells rows, int el) {
         // `z-index` as an integer, or 2^32 for `auto`: `auto` is the
         // initial value and an integer the only other thing it can be, so

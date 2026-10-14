@@ -1888,22 +1888,55 @@ public sealed class Document {
         return imgs;
     }
 
-    /// <summary>`nome.paintfill`'s `bgx` and `bgl` arenas (SPEC 5.6): each
-    /// node's `BgLayers`, top first.</summary>
+    /// <summary>`nome.paintfill`'s `bgx`, `bgl` and `bgn` arenas (SPEC 5.6),
+    /// which `PfLayerTables` builds from the table and `CssImageTable`.</summary>
     private nome.Port.Cells[] LayerTables() {
+        Used();
         nome.Port.Cells bgx = nome.Port.NewCells();
         nome.Port.Cells bgl = nome.Port.NewCells();
-        for (int el = 0; el < nome.Dom.NodeCount(Nodes); el++) {
-            var layers = BgLayers(el);
-            nome.Port.CellsPush(bgx, nome.Port.CellsLen(bgl) / 3);
-            nome.Port.CellsPush(bgx, layers.Count);
-            foreach (BgLayer ly in layers) {
-                nome.Port.CellsPush(bgl, ly.Layer);
-                nome.Port.CellsPush(bgl, ly.Nw);
-                nome.Port.CellsPush(bgl, ly.Nh);
+        nome.Port.Cells bgn = nome.Port.NewCells();
+        nome.Paintfill.PfLayerTables(Nodes, utText, utRows, CssImageTable(), bgx, bgl, bgn);
+        return new nome.Port.Cells[] {bgx, bgl, bgn};
+    }
+
+    /// <summary>`nome.paintfill`'s `cimg` arena (SPEC 5.6): every picture the
+    /// resolve phase fetched for a computed value, by its key, with its natural
+    /// size after its density (-1 and -1 for bytes no codec reads).</summary>
+    private nome.Port.Cells CssImageTable() {
+        nome.Port.Cells outc = nome.Port.NewCells();
+        foreach (var en in cssImages) {
+            nome.Image im = en.Value;
+            int nw = -1, nh = -1;
+            if (im != null && im.Kind.Length > 0) {
+                int d = cssDensity.ContainsKey(en.Key) && cssDensity[en.Key] > 0
+                    ? cssDensity[en.Key] : nome.Srcset.SsOne();
+                nw = AtDensity(im.Width, d);
+                nh = AtDensity(im.Height, d);
             }
+            foreach (string c in en.Key.Split(':')) {
+                nome.Port.CellsPush(outc, int.Parse(c));
+            }
+            nome.Port.CellsPush(outc, nw);
+            nome.Port.CellsPush(outc, nh);
         }
-        return new nome.Port.Cells[] {bgx, bgl};
+        return outc;
+    }
+
+    /// <summary>The background pictures the PDF embeds, in the order
+    /// `Lattices` numbers their layers: `PfBgPictures`' (element, picture)
+    /// pairs (D930, D1095).</summary>
+    internal System.Collections.Generic.List<nome.Image> BgPictures(nome.Engine e) {
+        BoxTree(e);
+        nome.Port.Cells[] lt = LayerTables();
+        nome.Port.Cells pics = nome.Port.NewCells();
+        int n = nome.Paintfill.PfBgPictures(boxes, lt[0], lt[2], pics);
+        var outl = new System.Collections.Generic.List<nome.Image>();
+        for (int i = 0; i < n; i++) {
+            string k = Key(nome.Port.CellsAt(pics, 2 * i), nome.Props.PropBackgroundImage(),
+                nome.Port.CellsAt(pics, 2 * i + 1), 0);
+            outl.Add(cssImages.ContainsKey(k) ? cssImages[k] : null);
+        }
+        return outl;
     }
 
     /// <summary>The paint inputs every page reads, `EpPaintInputs` (HK.4):
@@ -1978,80 +2011,6 @@ public sealed class Document {
             return null;
         }
         return images[el];
-    }
-
-    /// <summary>An element's first `background-image` picture, or null -- the
-    /// key `ImageIn` reads.</summary>
-    /// <summary>One image layer of `background-image` (D930); see the Go
-    /// host's `bgLayer`.</summary>
-    internal sealed class BgLayer {
-        internal int Layer;
-        internal nome.Image Image;
-        internal int Nw, Nh;
-    }
-
-    /// <summary>Every layer of `background-image` with a picture, top first
-    /// (D930).</summary>
-    internal System.Collections.Generic.List<BgLayer> BgLayers(int el) {
-        var outl = new System.Collections.Generic.List<BgLayer>();
-        int row = PropRow("background-image");
-        if (row == NO_ROW) {
-            return outl;
-        }
-        var items = ListItems(Value(el, "background-image"));
-        int m = 0;
-        for (int k = 0; k < items.Count; k++) {
-            string item = items[k];
-            if (!item.Contains("url(") && !item.Contains("image-set(")) {
-                continue;
-            }
-            int[] nat = ImageIn(el, "background-image", m);
-            string key = Key(el, row, m, 0);
-            if (nat[2] != 0 && cssImages.ContainsKey(key)) {
-                outl.Add(new BgLayer { Layer = k, Image = cssImages[key], Nw = nat[0], Nh = nat[1] });
-            }
-            m++;
-        }
-        return outl;
-    }
-
-    /// <summary>A comma-separated value's items at the TOP LEVEL (D930); see
-    /// the Go host's `listItems`.</summary>
-    internal static System.Collections.Generic.List<string> ListItems(string text) {
-        var outl = new System.Collections.Generic.List<string>();
-        int depth = 0, start = 0;
-        char quote = '\0';
-        for (int i = 0; i < text.Length; i++) {
-            char c = text[i];
-            if (quote != '\0') {
-                if (c == quote) quote = '\0';
-            } else if (c == '"' || c == '\'') {
-                quote = c;
-            } else if (c == '(') {
-                depth++;
-            } else if (c == ')') {
-                if (depth > 0) depth--;
-            } else if (c == ',' && depth == 0) {
-                outl.Add(text.Substring(start, i - start).Trim());
-                start = i + 1;
-            }
-        }
-        outl.Add(text.Substring(start).Trim());
-        return outl;
-    }
-
-    /// <summary>Every element a box paints a background image for, in box
-    /// order -- the order `Lattices` assigns tile ids in.</summary>
-    internal System.Collections.Generic.List<int> BgImageElements(nome.Engine e) {
-        int n = BoxCount(e);
-        var outl = new System.Collections.Generic.List<int>();
-        for (int b = 0; b < n; b++) {
-            int el = BoxAt(e, b, nome.Boxtree.BfEl());
-            if (el >= 0 && BgLayers(el).Count > 0) {
-                outl.Add(el);
-            }
-        }
-        return outl;
     }
 
     /// <summary>An element's image as a PNG's bytes, or null for one that is

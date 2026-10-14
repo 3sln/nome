@@ -9,6 +9,7 @@ use crate::nome::dlbuild::*;
 use crate::nome::dom::*;
 use crate::nome::paint::*;
 use crate::nome::paintfill::*;
+use crate::nome::props::*;
 use crate::nome::radius::*;
 use crate::nome::usedtext::*;
 
@@ -439,4 +440,128 @@ fn test_lattices() {
     crate::port::assert_eq(crate::port::cells_at(out, 100), 2, "row 5 is its third, id 2");
     crate::port::assert_eq(crate::port::cells_at(out, 101), 448, "7px wide");
     crate::port::assert_eq(crate::port::cells_at(out, 119), 0, "and the last of its chain");
+}
+pub(crate) fn cimg_row(mut c: &mut crate::port::Cells, el: i32, prop: i32, m: i32, code: i32, nw: i32, nh: i32) -> i32 {
+    crate::port::cells_push(c, el);
+    crate::port::cells_push(c, prop);
+    crate::port::cells_push(c, m);
+    crate::port::cells_push(c, code);
+    crate::port::cells_push(c, nw);
+    return crate::port::cells_push(c, nh);
+}
+pub(crate) fn layer_fixture(mut nodes: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut cimg: &mut crate::port::Cells) -> i32 {
+    node(nodes, nk_element(), -1);
+    node(nodes, nk_text(), 0);
+    node(nodes, nk_element(), -1);
+    node(nodes, nk_element(), -1);
+    node(nodes, nk_element(), -1);
+    blank(rows, 5);
+    put(rows, 0, us_background_image(), 0, 81);
+    put(rows, 2, us_background_image(), 81, 10);
+    put(rows, 3, us_background_image(), 91, 4);
+    put(rows, 4, us_background_image(), 95, 26);
+    cimg_row(cimg, 0, prop_background_image(), 2, 0, 30, 40);
+    cimg_row(cimg, 4, prop_background_image(), 1, 0, 7, 8);
+    cimg_row(cimg, 0, prop_background_image(), 0, 0, 10, 20);
+    cimg_row(cimg, 99, prop_background_image(), 0, 0, 1, 1);
+    cimg_row(cimg, 0, prop_background_image(), 1, 0, -1, -1);
+    cimg_row(cimg, 3, prop_background_image(), 0, 0, 1, 1);
+    // LAST, so a lookup that did not filter would meet them first.
+    cimg_row(cimg, 0, prop_background_color(), 0, 0, 5, 5);
+    cimg_row(cimg, 0, prop_background_image(), 0, 7, 9, 9);
+    return 0;
+}
+#[test]
+fn test_layer_tables() {
+    let txt: &[u8] = (&crate::port::text_blob("url(a.png), none, image-set(\"b,c.png\" 1x), linear-gradient(red, blue), url(d.png)url(x.png)none'(' url(e.png), url(f.png)")[..]);
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cimg: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bgx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bgl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bgn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    layer_fixture(nodes, rows, cimg);
+    crate::port::assert_eq(pf_layer_tables(nodes, txt, rows, cimg, bgx, bgl, bgn), 3, "three layers in all");
+    crate::port::assert_eq(crate::port::cells_len(bgx), 10, "two cells a node");
+    crate::port::assert_eq(crate::port::cells_at(bgx, 0), 0, "node 0's start");
+    crate::port::assert_eq(crate::port::cells_at(bgx, 1), 2, "node 0: pictures 0 and 2; 1 does not read");
+    crate::port::assert_eq(crate::port::cells_at(bgl, 0), 0, "picture 0 is item 0");
+    crate::port::assert_eq(crate::port::cells_at(bgl, 1), 10, "its width");
+    crate::port::assert_eq(crate::port::cells_at(bgl, 2), 20, "its height");
+    crate::port::assert_eq(crate::port::cells_at(bgl, 3), 4, "picture 2 is item 4: quotes and parens hold commas");
+    crate::port::assert_eq(crate::port::cells_at(bgl, 4), 30, "its width");
+    crate::port::assert_eq(crate::port::cells_at(bgl, 5), 40, "its height");
+    crate::port::assert_eq(crate::port::cells_at(bgn, 0), 0, "which picture");
+    crate::port::assert_eq(crate::port::cells_at(bgn, 1), 2, "and the other");
+    crate::port::assert_eq(crate::port::cells_at(bgx, 3), 0, "a text node has none");
+    crate::port::assert_eq(crate::port::cells_at(bgx, 5), 0, "a url nothing fetched is no layer");
+    crate::port::assert_eq(crate::port::cells_at(bgx, 7), 0, "a picture keyed to `none` is no layer");
+    crate::port::assert_eq(crate::port::cells_at(bgx, 8), 2, "node 4's start");
+    crate::port::assert_eq(crate::port::cells_at(bgx, 9), 1, "node 4: one layer");
+    crate::port::assert_eq(crate::port::cells_at(bgl, 6), 1, "a quoted paren opens nothing: item 1");
+    crate::port::assert_eq(crate::port::cells_at(bgl, 7), 7, "its width");
+    crate::port::assert_eq(crate::port::cells_at(bgn, 2), 1, "and it is picture 1");
+}
+#[test]
+fn test_layer_tables_start_empty() {
+    let txt: &[u8] = (&crate::port::text_blob("url(a.png), none, image-set(\"b,c.png\" 1x), linear-gradient(red, blue), url(d.png)url(x.png)none'(' url(e.png), url(f.png)")[..]);
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cimg: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bgx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bgl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bgn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    layer_fixture(nodes, rows, cimg);
+    crate::port::cells_push(bgx, 5);
+    crate::port::cells_push(bgl, 5);
+    crate::port::cells_push(bgn, 5);
+    pf_layer_tables(nodes, txt, rows, cimg, bgx, bgl, bgn);
+    crate::port::assert_eq(crate::port::cells_len(bgx), 10, "what the arenas held is gone");
+    crate::port::assert_eq(crate::port::cells_len(bgl), 9, "three cells a layer");
+    crate::port::assert_eq(crate::port::cells_len(bgn), 3, "one a layer");
+}
+#[test]
+fn test_bg_pictures() {
+    let txt: &[u8] = (&crate::port::text_blob("url(a.png), none, image-set(\"b,c.png\" 1x), linear-gradient(red, blue), url(d.png)url(x.png)none'(' url(e.png), url(f.png)")[..]);
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cimg: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bgx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bgl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bgn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    layer_fixture(nodes, rows, cimg);
+    pf_layer_tables(nodes, txt, rows, cimg, bgx, bgl, bgn);
+    let mut b: i32 = 0;
+    while b < 4 {
+        let mut el: i32 = 4;
+        let mut f: i32 = 0;
+        if b == 1 {
+            el = 0;
+        }
+        if b == 2 {
+            el = -1;
+        }
+        if b == 3 {
+            el = 2;
+        }
+        while f < box_stride() {
+            if f == 0 {
+                crate::port::cells_push(boxes, el);
+            } else {
+                crate::port::cells_push(boxes, 0);
+            }
+            f += 1;
+        }
+        b += 1;
+    }
+    crate::port::cells_push(out, 9);
+    crate::port::assert_eq(pf_bg_pictures(boxes, bgx, bgn, out), 3, "box order, top first");
+    crate::port::assert_eq(crate::port::cells_len(out), 6, "two cells a picture, from empty");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 4, "the first box's element");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 1, "and its picture");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 0, "then node 0's top layer");
+    crate::port::assert_eq(crate::port::cells_at(out, 3), 0, "picture 0");
+    crate::port::assert_eq(crate::port::cells_at(out, 5), 2, "then picture 2");
 }

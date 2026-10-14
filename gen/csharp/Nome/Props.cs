@@ -1517,4 +1517,7 @@ public static class Props {
     public static int PropTextDecorationStyle() {
         return 445;
     }
+    public static int PropBackgroundImage() {
+        return 27;
+    }
 }

@@ -1514,3 +1514,6 @@ pub fn prop_text_decoration_line() -> i32 {
 pub fn prop_text_decoration_style() -> i32 {
     return 445;
 }
+pub fn prop_background_image() -> i32 {
+    return 27;
+}

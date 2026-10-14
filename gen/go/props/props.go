@@ -1646,3 +1646,7 @@ func PropTextDecorationLine() int32 {
 func PropTextDecorationStyle() int32 {
 	return 445
 }
+
+func PropBackgroundImage() int32 {
+	return 27
+}

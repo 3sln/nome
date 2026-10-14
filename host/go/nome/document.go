@@ -43,6 +43,7 @@ import (
 	"nome/metrics"
 	"nome/pagectx"
 	"nome/paintfill"
+	"nome/props"
 	"nome/para"
 	"nome/pdfdl"
 	"nome/pdfwrite"
@@ -1040,80 +1041,6 @@ func (d *Document) ImageBytes(el int32) []byte {
 	return im.Bytes
 }
 
-// bgLayer is one image layer of an element's `background-image` (D930): which
-// item of the list it is, its picture, and the picture's natural size.
-type bgLayer struct {
-	layer  int
-	image  *Image
-	nw, nh int32
-}
-
-// bgLayers is every layer of an element's `background-image` that has a
-// picture, FIRST -- the top -- first. The list's n-th `url()` or `image-set()`
-// is the n-th image the resolve phase fetched, which is how `fetchValueImages`
-// numbers them; a `none` or a gradient is a layer with none.
-func (d *Document) bgLayers(el int32) []bgLayer {
-	row := d.propRow("background-image")
-	if row == noRow {
-		return nil
-	}
-	var out []bgLayer
-	m := 0
-	for k, item := range listItems(d.Value(el, "background-image")) {
-		if !strings.Contains(item, "url(") && !strings.Contains(item, "image-set(") {
-			continue
-		}
-		im := d.cssImages[imgKey{el, row, int32(m), 0}]
-		if nw, nh, ok := d.ImageIn(el, "background-image", m); ok && im != nil {
-			out = append(out, bgLayer{k, im, nw, nh})
-		}
-		m++
-	}
-	return out
-}
-
-// listItems is a comma-separated value's items at the TOP LEVEL -- a comma
-// inside parentheses or quotes, as in a `data:` URL, does not split.
-func listItems(text string) []string {
-	var out []string
-	depth, quote, start := 0, byte(0), 0
-	for i := 0; i < len(text); i++ {
-		c := text[i]
-		switch {
-		case quote != 0:
-			if c == quote {
-				quote = 0
-			}
-		case c == '"' || c == '\'':
-			quote = c
-		case c == '(':
-			depth++
-		case c == ')':
-			if depth > 0 {
-				depth--
-			}
-		case c == ',' && depth == 0:
-			out = append(out, strings.TrimSpace(text[start:i]))
-			start = i + 1
-		}
-	}
-	return append(out, strings.TrimSpace(text[start:]))
-}
-
-// bgImageElements is every element a box paints a background image for, in box
-// order -- the order `Lattices` numbers their layers in.
-func (d *Document) bgImageElements(e *Engine) []int32 {
-	d.BoxTree(e)
-	var out []int32
-	for b := int32(0); b < boxtree.BxCount(d.boxes); b++ {
-		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		if el >= 0 && len(d.bgLayers(el)) > 0 {
-			out = append(out, el)
-		}
-	}
-	return out
-}
-
 // ImageIn is the intrinsic size of the nth image a computed value names --
 // `background-image: url(cat.png)` is n = 0 -- and false when there is no
 // nth image, or its URL did not resolve, or what came back was not an image
@@ -1127,7 +1054,11 @@ func (d *Document) ImageIn(el int32, property string, n int) (int32, int32, bool
 	if row == noRow {
 		return 0, 0, false
 	}
-	k := imgKey{el, row, int32(n), 0}
+	return d.imageSize(imgKey{el, row, int32(n), 0})
+}
+
+// imageSize is `ImageIn` for a key: a picture's natural size after its density.
+func (d *Document) imageSize(k imgKey) (int32, int32, bool) {
 	im := d.cssImages[k]
 	if im == nil || im.Kind == "" {
 		return 0, 0, false
@@ -3431,21 +3362,31 @@ func (d *Document) imageTable() *port.Cells {
 	return imgs
 }
 
-// layerTables is `nome.paintfill`'s `bgx` and `bgl` arenas (SPEC §5.6):
-// each node's `bgLayers`, top first.
-func (d *Document) layerTables() (*port.Cells, *port.Cells) {
-	bgx, bgl := port.NewCells(), port.NewCells()
-	for el := int32(0); el < dom.NodeCount(d.Nodes); el++ {
-		layers := d.bgLayers(el)
-		port.CellsPush(bgx, port.CellsLen(bgl)/3)
-		port.CellsPush(bgx, int32(len(layers)))
-		for _, ly := range layers {
-			port.CellsPush(bgl, int32(ly.layer))
-			port.CellsPush(bgl, ly.nw)
-			port.CellsPush(bgl, ly.nh)
+// layerTables is `nome.paintfill`'s `bgx`, `bgl` and `bgn` arenas (SPEC
+// §5.6), which `pf-layer-tables` builds from the table and `cssImageTable`.
+func (d *Document) layerTables() (*port.Cells, *port.Cells, *port.Cells) {
+	t, r := d.used()
+	bgx, bgl, bgn := port.NewCells(), port.NewCells(), port.NewCells()
+	paintfill.PfLayerTables(d.Nodes, t, r, d.cssImageTable(), bgx, bgl, bgn)
+	return bgx, bgl, bgn
+}
+
+// cssImageTable is `nome.paintfill`'s `cimg` arena (SPEC §5.6): every
+// picture the resolve phase fetched for a computed value, by its key, with
+// its natural size after its density (-1 and -1 for bytes no codec reads).
+// In map order: kin's lookups do not depend on it.
+func (d *Document) cssImageTable() *port.Cells {
+	out := port.NewCells()
+	for k := range d.cssImages {
+		nw, nh, ok := d.imageSize(k)
+		if !ok {
+			nw, nh = -1, -1
+		}
+		for _, v := range []int32{k.el, k.prop, k.n, k.pseudo, nw, nh} {
+			port.CellsPush(out, v)
 		}
 	}
-	return bgx, bgl
+	return out
 }
 
 // PaintBoxes fills `nome.paint`'s box arena: `pf-paint-boxes` (HK.2).
@@ -3568,7 +3509,7 @@ func (d *Document) imageElements(e *Engine) []int32 {
 func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 	d.BoxTree(e)
 	t, r, sz, _ := d.lens()
-	bgx, bgl := d.layerTables()
+	bgx, bgl, _ := d.layerTables()
 	return paintfill.PfLattices(d.boxes, t, r, sz, bgx, bgl, port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
@@ -5245,7 +5186,7 @@ type paintInputs struct {
 func (p *Projection) paintInputs(e *Engine, d *Document) *paintInputs {
 	d.BoxTree(e)
 	t, r, sz, l := d.lens()
-	bgx, bgl := d.layerTables()
+	bgx, bgl, _ := d.layerTables()
 	in := &paintInputs{port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()}
 	emitloop.EpPaintInputs(d.boxes, d.boxKids, d.Nodes, t, r, sz, l,
@@ -5328,14 +5269,16 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	// AND THE BACKGROUND PICTURES AFTER THEM, in the same table: a tile's picture
 	// and a replaced element's are numbered from nought by two walks, so the
 	// backgrounds start at `bgBase` and `dl-flatten-tiles` adds it to every tile.
+	// EACH LAYER'S PICTURE, top first, in box order: `pf-bg-pictures` answers
+	// which (element, picture) pairs, in the order `Lattices` numbers them
+	// (D930, D1095).
 	bgBase := int32(len(d.imageElements(e)))
-	for _, el := range d.bgImageElements(e) {
-		// EACH LAYER'S PICTURE, top first, which is the order `Lattices`
-		// numbers them in (D930).
-		for _, ly := range d.bgLayers(el) {
-			for _, v := range imageRow(ly.image, imgbytes) {
-				port.CellsPush(images, v)
-			}
+	bgx, _, bgn := d.layerTables()
+	pics := port.NewCells()
+	for i := int32(0); i < paintfill.PfBgPictures(d.boxes, bgx, bgn, pics); i++ {
+		k := imgKey{port.CellsAt(pics, 2*i), props.PropBackgroundImage(), port.CellsAt(pics, 2*i+1), 0}
+		for _, v := range imageRow(d.cssImages[k], imgbytes) {
+			port.CellsPush(images, v)
 		}
 	}
 	// THE PAGES, ONE WALK (HK.4, D1074): `ep-pages` turns each page's display

@@ -1557,7 +1557,10 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               # AND THE TEXT PASS'S (HK.3): the font properties `fp-choose`
               # reads and the decoration words `nome.textpass` splits.
               "font-family", "font-weight", "font-style", "font-stretch",
-              "text-decoration-line", "text-decoration-style"]
+              "text-decoration-line", "text-decoration-style",
+              # AND THE BACKGROUND PICTURES (D1095): `nome.paintfill`'s
+              # `pf-layer-tables` reads `background-image`'s comma list.
+              "background-image"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

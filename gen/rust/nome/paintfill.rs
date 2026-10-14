@@ -13,6 +13,7 @@ use crate::nome::kwtable::*;
 use crate::nome::lu::*;
 use crate::nome::objectfit::*;
 use crate::nome::paint::*;
+use crate::nome::props::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
 
@@ -340,6 +341,199 @@ pub fn pf_layer_count(bgx: &mut crate::port::Cells, el: i32) -> i32 {
         return 0;
     }
     return crate::port::cells_at(bgx, (el * 2) + 1);
+}
+pub fn pf_cimg_stride() -> i32 {
+    return 6;
+}
+pub(crate) fn pf_names_picture(t: &[u8], from: i32, to: i32) -> i32 {
+    // Whether `from`..`to` holds `url(` or `image-set(` -- every host's
+    // byte-substring test on a layer's item, kept exactly: a `(` with
+    // the name's bytes right before it, inside the item.
+    let mut i: i32 = from;
+    while i < to {
+        if crate::port::blob_u8(t, i) == 40 {
+            if (i - 3) >= from {
+                if crate::port::blob_u8(t, i - 3) == 117 {
+                    if crate::port::blob_u8(t, i - 2) == 114 {
+                        if crate::port::blob_u8(t, i - 1) == 108 {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            if (i - 9) >= from {
+                if crate::port::blob_u8(t, i - 9) == 105 {
+                    if crate::port::blob_u8(t, i - 8) == 109 {
+                        if crate::port::blob_u8(t, i - 7) == 97 {
+                            if crate::port::blob_u8(t, i - 6) == 103 {
+                                if crate::port::blob_u8(t, i - 5) == 101 {
+                                    if crate::port::blob_u8(t, i - 4) == 45 {
+                                        if crate::port::blob_u8(t, i - 3) == 115 {
+                                            if crate::port::blob_u8(t, i - 2) == 101 {
+                                                if crate::port::blob_u8(t, i - 1) == 116 {
+                                                    return 1;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn pf_cimg_find(cimg: &mut crate::port::Cells, head: &mut crate::port::Cells, next: &mut crate::port::Cells, el: i32, m: i32) -> i32 {
+    // The `cimg` row of `el`'s own `background-image` picture `m`, or
+    // -1: a walk down `el`'s chain of rows.
+    let mut r: i32 = crate::port::cells_at(head, el);
+    while r >= 0 {
+        let at: i32 = r * pf_cimg_stride();
+        if crate::port::cells_at(cimg, at + 2) == m {
+            return r;
+        }
+        r = crate::port::cells_at(next, r);
+    }
+    return -1;
+}
+pub(crate) fn pf_layer_item(t: &[u8], from: i32, to: i32, cimg: &mut crate::port::Cells, head: &mut crate::port::Cells, next: &mut crate::port::Cells, el: i32, k: i32, m: i32, mut bgl: &mut crate::port::Cells, mut bgn: &mut crate::port::Cells) -> i32 {
+    // One item `k` of `el`'s list: -1 when it names no picture, else
+    // it is picture `m` -- pushed as a layer when that picture was
+    // fetched and reads (1), skipped when not (0).
+    if pf_names_picture(t, from, to) == 0 {
+        return -1;
+    }
+    let r: i32 = pf_cimg_find(cimg, head, next, el, m);
+    if r < 0 {
+        return 0;
+    }
+    let at: i32 = r * pf_cimg_stride();
+    let nw: i32 = crate::port::cells_at(cimg, at + 4);
+    if nw < 0 {
+        return 0;
+    }
+    crate::port::cells_push(bgl, k);
+    crate::port::cells_push(bgl, nw);
+    crate::port::cells_push(bgl, crate::port::cells_at(cimg, at + 5));
+    crate::port::cells_push(bgn, m);
+    return 1;
+}
+pub fn pf_layer_tables(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut bgx: &mut crate::port::Cells, mut bgl: &mut crate::port::Cells, mut bgn: &mut crate::port::Cells) -> i32 {
+    // `bgx` and `bgl` (above), and `bgn`: a cell a `bgl` layer, which
+    // of the value's pictures it is, so the host can name its bytes.
+    // A layer is a top-level item of the comma list -- a comma inside
+    // parentheses or quotes does not split -- that names `url(` or
+    // `image-set(`; the m-th such item is picture m, and a layer only
+    // when `cimg` has picture m for the element's own value and it
+    // reads. Only a node with some such picture has its text read:
+    // no other can have a layer. Answers the layer count.
+    crate::port::cells_drop(bgx, 0);
+    crate::port::cells_drop(bgl, 0);
+    crate::port::cells_drop(bgn, 0);
+    let n: i32 = node_count(nodes);
+    let nr: i32 = crate::port::cells_len(cimg) / pf_cimg_stride();
+    let head: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let row: i32 = prop_background_image();
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(head, -1);
+        i += 1;
+    }
+    let mut r: i32 = 0;
+    while r < nr {
+        let at: i32 = r * pf_cimg_stride();
+        let ce: i32 = crate::port::cells_at(cimg, at);
+        crate::port::cells_push(next, -1);
+        if (ce >= 0) && (ce < n) {
+            if crate::port::cells_at(cimg, at + 1) == row {
+                if crate::port::cells_at(cimg, at + 3) == 0 {
+                    crate::port::cells_set(next, r, crate::port::cells_at(head, ce));
+                    crate::port::cells_set(head, ce, r);
+                }
+            }
+        }
+        r += 1;
+    }
+    let mut el: i32 = 0;
+    while el < n {
+        crate::port::cells_push(bgx, crate::port::cells_len(bgl) / 3);
+        let mut count: i32 = 0;
+        let u: i32 = ut_at(rows, el, us_background_image());
+        if crate::port::cells_at(head, el) >= 0 {
+            if u >= 0 {
+                let from: i32 = crate::port::cells_at(rows, u);
+                let to: i32 = from + crate::port::cells_at(rows, u + 1);
+                let mut j: i32 = from;
+                let mut start: i32 = from;
+                let mut depth: i32 = 0;
+                let mut quote: i32 = 0;
+                let mut k: i32 = 0;
+                let mut m: i32 = 0;
+                while j < to {
+                    let c: i32 = crate::port::blob_u8(t, j);
+                    if quote != 0 {
+                        if c == quote {
+                            quote = 0;
+                        }
+                    } else if (c == 34) || (c == 39) {
+                        quote = c;
+                    } else if c == 40 {
+                        depth += 1;
+                    } else if c == 41 {
+                        if depth > 0 {
+                            depth -= 1;
+                        }
+                    } else if (c == 44) && (depth == 0) {
+                        let got: i32 = pf_layer_item(t, start, j, cimg, head, next, el, k, m, bgl, bgn);
+                        if got >= 0 {
+                            m += 1;
+                            count += got;
+                        }
+                        k += 1;
+                        start = j + 1;
+                    }
+                    j += 1;
+                }
+                let last: i32 = pf_layer_item(t, start, to, cimg, head, next, el, k, m, bgl, bgn);
+                if last > 0 {
+                    count += last;
+                }
+            }
+        }
+        crate::port::cells_push(bgx, count);
+        el += 1;
+    }
+    return crate::port::cells_len(bgn);
+}
+pub fn pf_bg_pictures(boxes: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgn: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Which pictures the PDF embeds for the backgrounds, in the order
+    // `pf-lattices` numbers their layers: every box's element's layers,
+    // top first, in box order (D930) -- two cells each, the element
+    // and which of its value's pictures, for the host to name the
+    // bytes by. Answers how many.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    while b < n {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        let cnt: i32 = pf_layer_count(bgx, el);
+        if cnt > 0 {
+            let start: i32 = crate::port::cells_at(bgx, el * 2);
+            let mut j: i32 = 0;
+            while j < cnt {
+                crate::port::cells_push(out, el);
+                crate::port::cells_push(out, crate::port::cells_at(bgn, start + j));
+                j += 1;
+            }
+        }
+        b += 1;
+    }
+    return crate::port::cells_len(out) / 2;
 }
 pub fn pf_z_index(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i64 {
     // `z-index` as an integer, or 2^32 for `auto`: `auto` is the

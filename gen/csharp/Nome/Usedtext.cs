@@ -353,8 +353,11 @@ public static class Usedtext {
     public static int UsTextDecorationStyle() {
         return 115;
     }
-    public static int UtSlotCount() {
+    public static int UsBackgroundImage() {
         return 116;
+    }
+    public static int UtSlotCount() {
+        return 117;
     }
     public static int UtStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -707,6 +710,9 @@ public static class Usedtext {
         }
         if (slot == UsTextDecorationStyle()) {
             return Props.PropTextDecorationStyle();
+        }
+        if (slot == UsBackgroundImage()) {
+            return Props.PropBackgroundImage();
         }
         return Props.PropCaptionSide();
     }

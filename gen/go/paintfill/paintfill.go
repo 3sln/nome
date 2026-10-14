@@ -17,6 +17,7 @@ import (
 	"nome/objectfit"
 	"nome/paint"
 	"nome/port"
+	"nome/props"
 	"nome/usedlen"
 	"nome/usedtext"
 )
@@ -356,6 +357,205 @@ func PfLayerCount(bgx *port.Cells, el int32) int32 {
 		return 0
 	}
 	return port.CellsAt(bgx, (el*2)+1)
+}
+
+func PfCimgStride() int32 {
+	return 6
+}
+
+func pfNamesPicture(t []byte, from int32, to int32) int32 {
+	// Whether `from`..`to` holds `url(` or `image-set(` -- every host's
+	// byte-substring test on a layer's item, kept exactly: a `(` with
+	// the name's bytes right before it, inside the item.
+	var i int32 = from
+	for i < to {
+		if port.BlobU8(t, i) == 40 {
+			if (i - 3) >= from {
+				if port.BlobU8(t, i-3) == 117 {
+					if port.BlobU8(t, i-2) == 114 {
+						if port.BlobU8(t, i-1) == 108 {
+							return 1
+						}
+					}
+				}
+			}
+			if (i - 9) >= from {
+				if port.BlobU8(t, i-9) == 105 {
+					if port.BlobU8(t, i-8) == 109 {
+						if port.BlobU8(t, i-7) == 97 {
+							if port.BlobU8(t, i-6) == 103 {
+								if port.BlobU8(t, i-5) == 101 {
+									if port.BlobU8(t, i-4) == 45 {
+										if port.BlobU8(t, i-3) == 115 {
+											if port.BlobU8(t, i-2) == 101 {
+												if port.BlobU8(t, i-1) == 116 {
+													return 1
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func pfCimgFind(cimg *port.Cells, head *port.Cells, next *port.Cells, el int32, m int32) int32 {
+	// The `cimg` row of `el`'s own `background-image` picture `m`, or
+	// -1: a walk down `el`'s chain of rows.
+	var r int32 = port.CellsAt(head, el)
+	for r >= 0 {
+		var at int32 = r * PfCimgStride()
+		if port.CellsAt(cimg, at+2) == m {
+			return r
+		}
+		r = port.CellsAt(next, r)
+	}
+	return -1
+}
+
+func pfLayerItem(t []byte, from int32, to int32, cimg *port.Cells, head *port.Cells, next *port.Cells, el int32, k int32, m int32, bgl *port.Cells, bgn *port.Cells) int32 {
+	// One item `k` of `el`'s list: -1 when it names no picture, else
+	// it is picture `m` -- pushed as a layer when that picture was
+	// fetched and reads (1), skipped when not (0).
+	if pfNamesPicture(t, from, to) == 0 {
+		return -1
+	}
+	var r int32 = pfCimgFind(cimg, head, next, el, m)
+	if r < 0 {
+		return 0
+	}
+	var at int32 = r * PfCimgStride()
+	var nw int32 = port.CellsAt(cimg, at+4)
+	if nw < 0 {
+		return 0
+	}
+	port.CellsPush(bgl, k)
+	port.CellsPush(bgl, nw)
+	port.CellsPush(bgl, port.CellsAt(cimg, at+5))
+	port.CellsPush(bgn, m)
+	return 1
+}
+
+func PfLayerTables(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port.Cells, bgx *port.Cells, bgl *port.Cells, bgn *port.Cells) int32 {
+	// `bgx` and `bgl` (above), and `bgn`: a cell a `bgl` layer, which
+	// of the value's pictures it is, so the host can name its bytes.
+	// A layer is a top-level item of the comma list -- a comma inside
+	// parentheses or quotes does not split -- that names `url(` or
+	// `image-set(`; the m-th such item is picture m, and a layer only
+	// when `cimg` has picture m for the element's own value and it
+	// reads. Only a node with some such picture has its text read:
+	// no other can have a layer. Answers the layer count.
+	port.CellsDrop(bgx, 0)
+	port.CellsDrop(bgl, 0)
+	port.CellsDrop(bgn, 0)
+	var n int32 = dom.NodeCount(nodes)
+	var nr int32 = port.CellsLen(cimg) / PfCimgStride()
+	var head *port.Cells = port.NewCells()
+	var next *port.Cells = port.NewCells()
+	var row int32 = props.PropBackgroundImage()
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(head, -1)
+		i += 1
+	}
+	var r int32 = 0
+	for r < nr {
+		var at int32 = r * PfCimgStride()
+		var ce int32 = port.CellsAt(cimg, at)
+		port.CellsPush(next, -1)
+		if (ce >= 0) && (ce < n) {
+			if port.CellsAt(cimg, at+1) == row {
+				if port.CellsAt(cimg, at+3) == 0 {
+					port.CellsSet(next, r, port.CellsAt(head, ce))
+					port.CellsSet(head, ce, r)
+				}
+			}
+		}
+		r += 1
+	}
+	var el int32 = 0
+	for el < n {
+		port.CellsPush(bgx, port.CellsLen(bgl)/3)
+		var count int32 = 0
+		var u int32 = usedtext.UtAt(rows, el, usedtext.UsBackgroundImage())
+		if port.CellsAt(head, el) >= 0 {
+			if u >= 0 {
+				var from int32 = port.CellsAt(rows, u)
+				var to int32 = from + port.CellsAt(rows, u+1)
+				var j int32 = from
+				var start int32 = from
+				var depth int32 = 0
+				var quote int32 = 0
+				var k int32 = 0
+				var m int32 = 0
+				for j < to {
+					var c int32 = port.BlobU8(t, j)
+					if quote != 0 {
+						if c == quote {
+							quote = 0
+						}
+					} else if (c == 34) || (c == 39) {
+						quote = c
+					} else if c == 40 {
+						depth += 1
+					} else if c == 41 {
+						if depth > 0 {
+							depth -= 1
+						}
+					} else if (c == 44) && (depth == 0) {
+						var got int32 = pfLayerItem(t, start, j, cimg, head, next, el, k, m, bgl, bgn)
+						if got >= 0 {
+							m += 1
+							count += got
+						}
+						k += 1
+						start = j + 1
+					}
+					j += 1
+				}
+				var last int32 = pfLayerItem(t, start, to, cimg, head, next, el, k, m, bgl, bgn)
+				if last > 0 {
+					count += last
+				}
+			}
+		}
+		port.CellsPush(bgx, count)
+		el += 1
+	}
+	return port.CellsLen(bgn)
+}
+
+func PfBgPictures(boxes *port.Cells, bgx *port.Cells, bgn *port.Cells, out *port.Cells) int32 {
+	// Which pictures the PDF embeds for the backgrounds, in the order
+	// `pf-lattices` numbers their layers: every box's element's layers,
+	// top first, in box order (D930) -- two cells each, the element
+	// and which of its value's pictures, for the host to name the
+	// bytes by. Answers how many.
+	port.CellsDrop(out, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var cnt int32 = PfLayerCount(bgx, el)
+		if cnt > 0 {
+			var start int32 = port.CellsAt(bgx, el*2)
+			var j int32 = 0
+			for j < cnt {
+				port.CellsPush(out, el)
+				port.CellsPush(out, port.CellsAt(bgn, start+j))
+				j += 1
+			}
+		}
+		b += 1
+	}
+	return port.CellsLen(out) / 2
 }
 
 func PfZIndex(t []byte, rows *port.Cells, el int32) int64 {

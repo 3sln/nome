@@ -13,6 +13,7 @@ import (
 	"nome/paint"
 	"nome/paintfill"
 	"nome/port"
+	"nome/props"
 	"nome/radius"
 	"nome/usedtext"
 	"testing"
@@ -451,4 +452,130 @@ func TestLattices(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(out, 100), 2, "row 5 is its third, id 2")
 	port.AssertEq(t, port.CellsAt(out, 101), 448, "7px wide")
 	port.AssertEq(t, port.CellsAt(out, 119), 0, "and the last of its chain")
+}
+
+func cimgRow(c *port.Cells, el int32, prop int32, m int32, code int32, nw int32, nh int32) int32 {
+	port.CellsPush(c, el)
+	port.CellsPush(c, prop)
+	port.CellsPush(c, m)
+	port.CellsPush(c, code)
+	port.CellsPush(c, nw)
+	return port.CellsPush(c, nh)
+}
+
+func layerFixture(nodes *port.Cells, rows *port.Cells, cimg *port.Cells) int32 {
+	node(nodes, dom.NkElement(), -1)
+	node(nodes, dom.NkText(), 0)
+	node(nodes, dom.NkElement(), -1)
+	node(nodes, dom.NkElement(), -1)
+	node(nodes, dom.NkElement(), -1)
+	blank(rows, 5)
+	put(rows, 0, usedtext.UsBackgroundImage(), 0, 81)
+	put(rows, 2, usedtext.UsBackgroundImage(), 81, 10)
+	put(rows, 3, usedtext.UsBackgroundImage(), 91, 4)
+	put(rows, 4, usedtext.UsBackgroundImage(), 95, 26)
+	cimgRow(cimg, 0, props.PropBackgroundImage(), 2, 0, 30, 40)
+	cimgRow(cimg, 4, props.PropBackgroundImage(), 1, 0, 7, 8)
+	cimgRow(cimg, 0, props.PropBackgroundImage(), 0, 0, 10, 20)
+	cimgRow(cimg, 99, props.PropBackgroundImage(), 0, 0, 1, 1)
+	cimgRow(cimg, 0, props.PropBackgroundImage(), 1, 0, -1, -1)
+	cimgRow(cimg, 3, props.PropBackgroundImage(), 0, 0, 1, 1)
+	// LAST, so a lookup that did not filter would meet them first.
+	cimgRow(cimg, 0, props.PropBackgroundColor(), 0, 0, 5, 5)
+	cimgRow(cimg, 0, props.PropBackgroundImage(), 0, 7, 9, 9)
+	return 0
+}
+
+func TestLayerTables(t *testing.T) {
+	var txt []byte = port.TextBlob("url(a.png), none, image-set(\"b,c.png\" 1x), linear-gradient(red, blue), url(d.png)url(x.png)none'(' url(e.png), url(f.png)")
+	var nodes *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var cimg *port.Cells = port.NewCells()
+	var bgx *port.Cells = port.NewCells()
+	var bgl *port.Cells = port.NewCells()
+	var bgn *port.Cells = port.NewCells()
+	layerFixture(nodes, rows, cimg)
+	port.AssertEq(t, paintfill.PfLayerTables(nodes, txt, rows, cimg, bgx, bgl, bgn), 3, "three layers in all")
+	port.AssertEq(t, port.CellsLen(bgx), 10, "two cells a node")
+	port.AssertEq(t, port.CellsAt(bgx, 0), 0, "node 0's start")
+	port.AssertEq(t, port.CellsAt(bgx, 1), 2, "node 0: pictures 0 and 2; 1 does not read")
+	port.AssertEq(t, port.CellsAt(bgl, 0), 0, "picture 0 is item 0")
+	port.AssertEq(t, port.CellsAt(bgl, 1), 10, "its width")
+	port.AssertEq(t, port.CellsAt(bgl, 2), 20, "its height")
+	port.AssertEq(t, port.CellsAt(bgl, 3), 4, "picture 2 is item 4: quotes and parens hold commas")
+	port.AssertEq(t, port.CellsAt(bgl, 4), 30, "its width")
+	port.AssertEq(t, port.CellsAt(bgl, 5), 40, "its height")
+	port.AssertEq(t, port.CellsAt(bgn, 0), 0, "which picture")
+	port.AssertEq(t, port.CellsAt(bgn, 1), 2, "and the other")
+	port.AssertEq(t, port.CellsAt(bgx, 3), 0, "a text node has none")
+	port.AssertEq(t, port.CellsAt(bgx, 5), 0, "a url nothing fetched is no layer")
+	port.AssertEq(t, port.CellsAt(bgx, 7), 0, "a picture keyed to `none` is no layer")
+	port.AssertEq(t, port.CellsAt(bgx, 8), 2, "node 4's start")
+	port.AssertEq(t, port.CellsAt(bgx, 9), 1, "node 4: one layer")
+	port.AssertEq(t, port.CellsAt(bgl, 6), 1, "a quoted paren opens nothing: item 1")
+	port.AssertEq(t, port.CellsAt(bgl, 7), 7, "its width")
+	port.AssertEq(t, port.CellsAt(bgn, 2), 1, "and it is picture 1")
+}
+
+func TestLayerTablesStartEmpty(t *testing.T) {
+	var txt []byte = port.TextBlob("url(a.png), none, image-set(\"b,c.png\" 1x), linear-gradient(red, blue), url(d.png)url(x.png)none'(' url(e.png), url(f.png)")
+	var nodes *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var cimg *port.Cells = port.NewCells()
+	var bgx *port.Cells = port.NewCells()
+	var bgl *port.Cells = port.NewCells()
+	var bgn *port.Cells = port.NewCells()
+	layerFixture(nodes, rows, cimg)
+	port.CellsPush(bgx, 5)
+	port.CellsPush(bgl, 5)
+	port.CellsPush(bgn, 5)
+	paintfill.PfLayerTables(nodes, txt, rows, cimg, bgx, bgl, bgn)
+	port.AssertEq(t, port.CellsLen(bgx), 10, "what the arenas held is gone")
+	port.AssertEq(t, port.CellsLen(bgl), 9, "three cells a layer")
+	port.AssertEq(t, port.CellsLen(bgn), 3, "one a layer")
+}
+
+func TestBgPictures(t *testing.T) {
+	var txt []byte = port.TextBlob("url(a.png), none, image-set(\"b,c.png\" 1x), linear-gradient(red, blue), url(d.png)url(x.png)none'(' url(e.png), url(f.png)")
+	var nodes *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var cimg *port.Cells = port.NewCells()
+	var bgx *port.Cells = port.NewCells()
+	var bgl *port.Cells = port.NewCells()
+	var bgn *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	layerFixture(nodes, rows, cimg)
+	paintfill.PfLayerTables(nodes, txt, rows, cimg, bgx, bgl, bgn)
+	var b int32 = 0
+	for b < 4 {
+		var el int32 = 4
+		var f int32 = 0
+		if b == 1 {
+			el = 0
+		}
+		if b == 2 {
+			el = -1
+		}
+		if b == 3 {
+			el = 2
+		}
+		for f < boxtree.BoxStride() {
+			if f == 0 {
+				port.CellsPush(boxes, el)
+			} else {
+				port.CellsPush(boxes, 0)
+			}
+			f += 1
+		}
+		b += 1
+	}
+	port.CellsPush(out, 9)
+	port.AssertEq(t, paintfill.PfBgPictures(boxes, bgx, bgn, out), 3, "box order, top first")
+	port.AssertEq(t, port.CellsLen(out), 6, "two cells a picture, from empty")
+	port.AssertEq(t, port.CellsAt(out, 0), 4, "the first box's element")
+	port.AssertEq(t, port.CellsAt(out, 1), 1, "and its picture")
+	port.AssertEq(t, port.CellsAt(out, 2), 0, "then node 0's top layer")
+	port.AssertEq(t, port.CellsAt(out, 3), 0, "picture 0")
+	port.AssertEq(t, port.CellsAt(out, 5), 2, "then picture 2")
 }

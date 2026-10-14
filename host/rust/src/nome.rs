@@ -23,6 +23,7 @@ use crate::nome::adjoin;
 use crate::nome::blocklayout;
 use crate::nome::clip;
 use crate::nome::paintfill;
+use crate::nome::props;
 use crate::nome::layoutfill;
 use crate::nome::textpass;
 use crate::nome::projloop;
@@ -862,32 +863,6 @@ pub struct Medium {
 
 
 
-fn list_items(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let (mut depth, mut quote, mut start) = (0i32, 0u8, 0usize);
-    let b = text.as_bytes();
-    for i in 0..b.len() {
-        let c = b[i];
-        if quote != 0 {
-            if c == quote {
-                quote = 0;
-            }
-        } else if c == b'"' || c == b'\'' {
-            quote = c;
-        } else if c == b'(' {
-            depth += 1;
-        } else if c == b')' {
-            if depth > 0 {
-                depth -= 1;
-            }
-        } else if c == b',' && depth == 0 {
-            out.push(text[start..i].trim().to_string());
-            start = i + 1;
-        }
-    }
-    out.push(text[start..].trim().to_string());
-    out
-}
 
 /// What a medium makes of a `Document` -- SPEC §8's second value, SPEC §2.2's
 /// stage 2.
@@ -1098,7 +1073,7 @@ impl Projection {
         d.box_tree(e);
         d.used();
         let mut imgs = d.image_table();
-        let (mut bgx, mut bgl) = d.layer_tables();
+        let (mut bgx, mut bgl, _) = d.layer_tables();
         let (mut boxes, mut kids, root) = d.boxes.take().unwrap();
         let mut paint = PaintInputs {
             steps: port::Cells::new(), colours: port::Cells::new(),
@@ -2101,12 +2076,19 @@ impl Engine {
         // numbered from nought by two walks, so the backgrounds start at `bg_base`
         // and `dl_flatten_tiles` adds it to every tile.
         let bg_base = d.image_elements(self).len() as i32;
-        for el in d.bg_image_elements(self) {
-            // EACH LAYER'S PICTURE, top first (D930).
-            for ly in d.bg_layers(el) {
-                for v in row_of(Some((ly.1, ly.2)), &mut imgbytes) {
-                    port::cells_push(&mut images, v);
-                }
+        // EACH LAYER'S PICTURE, top first, in box order: `pf_bg_pictures`
+        // answers which (element, picture) pairs (D930, D1095).
+        let (mut bgx, _, mut bgn) = d.layer_tables();
+        let mut pics = port::Cells::new();
+        let (mut boxes, kids, root) = d.boxes.take().unwrap();
+        let npics = paintfill::pf_bg_pictures(&mut boxes, &mut bgx, &mut bgn, &mut pics);
+        d.boxes = Some((boxes, kids, root));
+        for i in 0..npics {
+            let key = (port::cells_at(&mut pics, 2 * i), props::prop_background_image(),
+                       port::cells_at(&mut pics, 2 * i + 1), 0);
+            let pic = d.css_images.get(&key).map(|&j| (d.imgs[j].kind.clone(), d.imgs[j].bytes.clone()));
+            for v in row_of(pic, &mut imgbytes) {
+                port::cells_push(&mut images, v);
             }
         }
         // THE PAGES, ONE WALK (HK.4, D1074): `ep_pages` turns each page's
@@ -5514,23 +5496,39 @@ impl Document {
         imgs
     }
 
-    /// `nome.paintfill`'s `bgx` and `bgl` arenas (SPEC §5.6): each node's
-    /// `bg_layers`, top first.
-    fn layer_tables(&mut self) -> (port::Cells, port::Cells) {
-        let mut bgx = port::Cells::new();
-        let mut bgl = port::Cells::new();
-        for el in 0..dom::node_count(&mut self.nodes) {
-            let layers = self.bg_layers(el);
-            let at = port::cells_len(&mut bgl) / 3;
-            port::cells_push(&mut bgx, at);
-            port::cells_push(&mut bgx, layers.len() as i32);
-            for ly in layers {
-                port::cells_push(&mut bgl, ly.0 as i32);
-                port::cells_push(&mut bgl, ly.3);
-                port::cells_push(&mut bgl, ly.4);
+    /// `nome.paintfill`'s `bgx`, `bgl` and `bgn` arenas (SPEC §5.6), which
+    /// `pf_layer_tables` builds from the table and `css_image_table`.
+    fn layer_tables(&mut self) -> (port::Cells, port::Cells, port::Cells) {
+        self.used();
+        let mut cimg = self.css_image_table();
+        let (mut bgx, mut bgl, mut bgn) = (port::Cells::new(), port::Cells::new(), port::Cells::new());
+        paintfill::pf_layer_tables(&mut self.nodes, &self.ut_text, &mut self.ut_rows,
+            &mut cimg, &mut bgx, &mut bgl, &mut bgn);
+        (bgx, bgl, bgn)
+    }
+
+    /// `nome.paintfill`'s `cimg` arena (SPEC §5.6): every picture the resolve
+    /// phase fetched for a computed value, by its key, with its natural size
+    /// after its density (-1 and -1 for bytes no codec reads). In map order:
+    /// kin's lookups do not depend on it.
+    fn css_image_table(&self) -> port::Cells {
+        let mut out = port::Cells::new();
+        for (&(el, prop, n, code), &i) in &self.css_images {
+            let im = &self.imgs[i];
+            let (mut nw, mut nh) = (-1, -1);
+            if !im.kind.is_empty() {
+                let den = match self.css_density.get(&(el, prop, n, code)) {
+                    Some(&d) if d > 0 => d,
+                    _ => srcset::ss_one(),
+                };
+                nw = at_density(im.width, den);
+                nh = at_density(im.height, den);
+            }
+            for v in [el, prop, n, code, nw, nh] {
+                port::cells_push(&mut out, v);
             }
         }
-        (bgx, bgl)
+        out
     }
 
     /// `nome.paint`'s box arena: `pf_paint_boxes` (HK.2).
@@ -5618,55 +5616,11 @@ impl Document {
         }
     }
 
-    /// An element's first `background-image` picture as its kind and bytes, or
-    /// `None` -- the same key `image_in` reads.
-    /// Every layer of an element's `background-image` with a picture, top
-    /// first (D930): its item index, kind and bytes, and natural size. See the
-    /// Go host's `bgLayers`.
-    fn bg_layers(&mut self, el: i32) -> Vec<(usize, String, Vec<u8>, i32, i32)> {
-        let row = self.prop_row("background-image");
-        if row == i32::MIN {
-            return Vec::new();
-        }
-        let v = self.value(el, "background-image");
-        let mut out = Vec::new();
-        let mut m = 0;
-        for (k, item) in list_items(&v).iter().enumerate() {
-            if !item.contains("url(") && !item.contains("image-set(") {
-                continue;
-            }
-            let (nw, nh, ok) = self.image_in(el, "background-image", m);
-            if ok {
-                if let Some(im) = self.css_images.get(&(el, row, m, 0)).map(|&i| &self.imgs[i]) {
-                    out.push((k, im.kind.clone(), im.bytes.clone(), nw, nh));
-                }
-            }
-            m += 1;
-        }
-        out
-    }
-
-    /// Every element a box paints a background image for, in box order -- the
-    /// order `lattices` assigns tile ids in.
-    fn bg_image_elements(&mut self, e: &Engine) -> Vec<i32> {
-        let n = self.box_count(e);
-        let mut out = Vec::new();
-        for b in 0..n {
-            let el = self.box_at(e, b, boxtree::bf_el());
-            if el >= 0 && !self.bg_layers(el).is_empty() {
-                out.push(el);
-            }
-        }
-        out
-    }
-
-
-
     /// `nome.dlbuild`'s background-image arena: `pf_lattices` (HK.2).
     pub fn lattices(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
         self.box_tree(e);
         self.used();
-        let (mut bgx, mut bgl) = self.layer_tables();
+        let (mut bgx, mut bgl, _) = self.layer_tables();
         let (mut boxes, kids, root) = self.boxes.take().unwrap();
         let n = paintfill::pf_lattices(&mut boxes, &self.ut_text, &mut self.ut_rows,
             &mut self.ut_sizes, &mut bgx, &mut bgl, &mut port::Cells::new(),

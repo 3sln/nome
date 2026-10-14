@@ -81,7 +81,8 @@
                                 prop-caption-side prop-font-family
                                 prop-font-weight prop-font-style
                                 prop-font-stretch prop-text-decoration-line
-                                prop-text-decoration-style]]
+                                prop-text-decoration-style
+                                prop-background-image]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold kw-trim-left kw-trim-right
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
@@ -284,7 +285,12 @@
 (defn ^:pub ^I32 us-text-decoration-line [] (return 114))
 (defn ^:pub ^I32 us-text-decoration-style [] (return 115))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 116))
+;; THE BACKGROUND PICTURES (D1095): `background-image`'s comma list, which
+;; `nome.paintfill`'s `pf-layer-tables` reads for the items naming a picture
+;; -- every host's `bgLayers` read it by name, a node at a time, before.
+(defn ^:pub ^I32 us-background-image [] (return 116))
+
+(defn ^:pub ^I32 ut-slot-count [] (return 117))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, its length, and the")
@@ -418,6 +424,7 @@
     (return (prop-text-decoration-line)))
   (if (== slot (us-text-decoration-style))
     (return (prop-text-decoration-style)))
+  (if (== slot (us-background-image)) (return (prop-background-image)))
   (return (prop-caption-side)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]

@@ -433,4 +433,128 @@ public static class Paintfilltest {
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 101), 448, "7px wide");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 119), 0, "and the last of its chain");
     }
+    internal static int CimgRow(nome.Port.Cells c, int el, int prop, int m, int code, int nw, int nh) {
+        nome.Port.CellsPush(c, el);
+        nome.Port.CellsPush(c, prop);
+        nome.Port.CellsPush(c, m);
+        nome.Port.CellsPush(c, code);
+        nome.Port.CellsPush(c, nw);
+        return nome.Port.CellsPush(c, nh);
+    }
+    internal static int LayerFixture(nome.Port.Cells nodes, nome.Port.Cells rows, nome.Port.Cells cimg) {
+        Node(nodes, Dom.NkElement(), -1);
+        Node(nodes, Dom.NkText(), 0);
+        Node(nodes, Dom.NkElement(), -1);
+        Node(nodes, Dom.NkElement(), -1);
+        Node(nodes, Dom.NkElement(), -1);
+        Blank(rows, 5);
+        Put(rows, 0, Usedtext.UsBackgroundImage(), 0, 81);
+        Put(rows, 2, Usedtext.UsBackgroundImage(), 81, 10);
+        Put(rows, 3, Usedtext.UsBackgroundImage(), 91, 4);
+        Put(rows, 4, Usedtext.UsBackgroundImage(), 95, 26);
+        CimgRow(cimg, 0, Props.PropBackgroundImage(), 2, 0, 30, 40);
+        CimgRow(cimg, 4, Props.PropBackgroundImage(), 1, 0, 7, 8);
+        CimgRow(cimg, 0, Props.PropBackgroundImage(), 0, 0, 10, 20);
+        CimgRow(cimg, 99, Props.PropBackgroundImage(), 0, 0, 1, 1);
+        CimgRow(cimg, 0, Props.PropBackgroundImage(), 1, 0, -1, -1);
+        CimgRow(cimg, 3, Props.PropBackgroundImage(), 0, 0, 1, 1);
+        // LAST, so a lookup that did not filter would meet them first.
+        CimgRow(cimg, 0, Props.PropBackgroundColor(), 0, 0, 5, 5);
+        CimgRow(cimg, 0, Props.PropBackgroundImage(), 0, 7, 9, 9);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestLayerTables() {
+        byte[] txt = nome.Port.TextBlob("url(a.png), none, image-set(\"b,c.png\" 1x), linear-gradient(red, blue), url(d.png)url(x.png)none'(' url(e.png), url(f.png)");
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells cimg = nome.Port.NewCells();
+        nome.Port.Cells bgx = nome.Port.NewCells();
+        nome.Port.Cells bgl = nome.Port.NewCells();
+        nome.Port.Cells bgn = nome.Port.NewCells();
+        LayerFixture(nodes, rows, cimg);
+        nome.Port.AssertEq(Paintfill.PfLayerTables(nodes, txt, rows, cimg, bgx, bgl, bgn), 3, "three layers in all");
+        nome.Port.AssertEq(nome.Port.CellsLen(bgx), 10, "two cells a node");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgx, 0), 0, "node 0's start");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgx, 1), 2, "node 0: pictures 0 and 2; 1 does not read");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgl, 0), 0, "picture 0 is item 0");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgl, 1), 10, "its width");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgl, 2), 20, "its height");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgl, 3), 4, "picture 2 is item 4: quotes and parens hold commas");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgl, 4), 30, "its width");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgl, 5), 40, "its height");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgn, 0), 0, "which picture");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgn, 1), 2, "and the other");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgx, 3), 0, "a text node has none");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgx, 5), 0, "a url nothing fetched is no layer");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgx, 7), 0, "a picture keyed to `none` is no layer");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgx, 8), 2, "node 4's start");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgx, 9), 1, "node 4: one layer");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgl, 6), 1, "a quoted paren opens nothing: item 1");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgl, 7), 7, "its width");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgn, 2), 1, "and it is picture 1");
+    }
+    [Xunit.Fact]
+    public static void TestLayerTablesStartEmpty() {
+        byte[] txt = nome.Port.TextBlob("url(a.png), none, image-set(\"b,c.png\" 1x), linear-gradient(red, blue), url(d.png)url(x.png)none'(' url(e.png), url(f.png)");
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells cimg = nome.Port.NewCells();
+        nome.Port.Cells bgx = nome.Port.NewCells();
+        nome.Port.Cells bgl = nome.Port.NewCells();
+        nome.Port.Cells bgn = nome.Port.NewCells();
+        LayerFixture(nodes, rows, cimg);
+        nome.Port.CellsPush(bgx, 5);
+        nome.Port.CellsPush(bgl, 5);
+        nome.Port.CellsPush(bgn, 5);
+        Paintfill.PfLayerTables(nodes, txt, rows, cimg, bgx, bgl, bgn);
+        nome.Port.AssertEq(nome.Port.CellsLen(bgx), 10, "what the arenas held is gone");
+        nome.Port.AssertEq(nome.Port.CellsLen(bgl), 9, "three cells a layer");
+        nome.Port.AssertEq(nome.Port.CellsLen(bgn), 3, "one a layer");
+    }
+    [Xunit.Fact]
+    public static void TestBgPictures() {
+        byte[] txt = nome.Port.TextBlob("url(a.png), none, image-set(\"b,c.png\" 1x), linear-gradient(red, blue), url(d.png)url(x.png)none'(' url(e.png), url(f.png)");
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells cimg = nome.Port.NewCells();
+        nome.Port.Cells bgx = nome.Port.NewCells();
+        nome.Port.Cells bgl = nome.Port.NewCells();
+        nome.Port.Cells bgn = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        LayerFixture(nodes, rows, cimg);
+        Paintfill.PfLayerTables(nodes, txt, rows, cimg, bgx, bgl, bgn);
+        int b = 0;
+        while (b < 4) {
+            int el = 4;
+            int f = 0;
+            if (b == 1) {
+                el = 0;
+            }
+            if (b == 2) {
+                el = -1;
+            }
+            if (b == 3) {
+                el = 2;
+            }
+            while (f < Boxtree.BoxStride()) {
+                if (f == 0) {
+                    nome.Port.CellsPush(boxes, el);
+                } else {
+                    nome.Port.CellsPush(boxes, 0);
+                }
+                f += 1;
+            }
+            b += 1;
+        }
+        nome.Port.CellsPush(@out, 9);
+        nome.Port.AssertEq(Paintfill.PfBgPictures(boxes, bgx, bgn, @out), 3, "box order, top first");
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 6, "two cells a picture, from empty");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 4, "the first box's element");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 1, "and its picture");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 0, "then node 0's top layer");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 0, "picture 0");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 5), 2, "then picture 2");
+    }
 }

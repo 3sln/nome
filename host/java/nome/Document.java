@@ -1137,22 +1137,56 @@ public final class Document {
         return imgs;
     }
 
-    /** {@code nome.paintfill}'s {@code bgx} and {@code bgl} arenas (SPEC 5.6):
-     * each node's {@code bgLayers}, top first. */
+    /** {@code nome.paintfill}'s {@code bgx}, {@code bgl} and {@code bgn}
+     * arenas (SPEC 5.6), which {@code pfLayerTables} builds from the table and
+     * {@code cssImageTable}. */
     private nome.Port.Cells[] layerTables() {
+        used();
         nome.Port.Cells bgx = nome.Port.newCells();
         nome.Port.Cells bgl = nome.Port.newCells();
-        for (int el = 0; el < nome.Dom.nodeCount(nodes); el++) {
-            java.util.List<BgLayer> layers = bgLayers(el);
-            nome.Port.cellsPush(bgx, nome.Port.cellsLen(bgl) / 3);
-            nome.Port.cellsPush(bgx, layers.size());
-            for (BgLayer ly : layers) {
-                nome.Port.cellsPush(bgl, ly.layer);
-                nome.Port.cellsPush(bgl, ly.nw);
-                nome.Port.cellsPush(bgl, ly.nh);
+        nome.Port.Cells bgn = nome.Port.newCells();
+        nome.Paintfill.pfLayerTables(nodes, utText, utRows, cssImageTable(), bgx, bgl, bgn);
+        return new nome.Port.Cells[] {bgx, bgl, bgn};
+    }
+
+    /** {@code nome.paintfill}'s {@code cimg} arena (SPEC 5.6): every picture
+     * the resolve phase fetched for a computed value, by its key, with its
+     * natural size after its density (-1 and -1 for bytes no codec reads). */
+    private nome.Port.Cells cssImageTable() {
+        nome.Port.Cells out = nome.Port.newCells();
+        for (java.util.Map.Entry<String, nome.Image> en : cssImages.entrySet()) {
+            String[] k = en.getKey().split(":");
+            nome.Image im = en.getValue();
+            int nw = -1, nh = -1;
+            if (im != null && !im.kind.isEmpty()) {
+                Integer den = cssDensity.get(en.getKey());
+                int d = den == null || den <= 0 ? nome.Srcset.ssOne() : den;
+                nw = atDensity(im.width, d);
+                nh = atDensity(im.height, d);
             }
+            for (String c : k) {
+                nome.Port.cellsPush(out, Integer.parseInt(c));
+            }
+            nome.Port.cellsPush(out, nw);
+            nome.Port.cellsPush(out, nh);
         }
-        return new nome.Port.Cells[] {bgx, bgl};
+        return out;
+    }
+
+    /** The background pictures the PDF embeds, in the order {@code lattices}
+     * numbers their layers: {@code pfBgPictures}' (element, picture) pairs
+     * (D930, D1095). */
+    java.util.List<nome.Image> bgPictures(nome.Engine e) {
+        boxTree(e);
+        nome.Port.Cells[] lt = layerTables();
+        nome.Port.Cells pics = nome.Port.newCells();
+        int n = nome.Paintfill.pfBgPictures(boxes, lt[0], lt[2], pics);
+        java.util.List<nome.Image> out = new java.util.ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            out.add(cssImages.get(key(nome.Port.cellsAt(pics, 2 * i),
+                nome.Props.propBackgroundImage(), nome.Port.cellsAt(pics, 2 * i + 1), 0)));
+        }
+        return out;
     }
 
     /** The paint inputs every page reads, {@code epPaintInputs} (HK.4): the
@@ -1225,80 +1259,6 @@ public final class Document {
     nome.Image pictureOf(int el) {
         nome.Image im = images.get(el);
         return im == null || im.kind.isEmpty() ? null : im;
-    }
-
-    /** An element's first `background-image` picture, or null -- the key `imageIn`
-     * reads. */
-    /** One image layer of `background-image` (D930); see the Go host's `bgLayer`. */
-    static final class BgLayer {
-        final int layer;
-        final nome.Image image;
-        final int nw, nh;
-        BgLayer(int layer, nome.Image image, int nw, int nh) {
-            this.layer = layer; this.image = image; this.nw = nw; this.nh = nh;
-        }
-    }
-
-    /** Every layer of `background-image` with a picture, top first (D930). */
-    java.util.List<BgLayer> bgLayers(int el) {
-        java.util.List<BgLayer> out = new java.util.ArrayList<>();
-        int row = propRow("background-image");
-        if (row == NO_ROW) {
-            return out;
-        }
-        java.util.List<String> items = listItems(value(el, "background-image"));
-        int m = 0;
-        for (int k = 0; k < items.size(); k++) {
-            String item = items.get(k);
-            if (!item.contains("url(") && !item.contains("image-set(")) {
-                continue;
-            }
-            int[] nat = imageIn(el, "background-image", m);
-            nome.Image im = cssImages.get(key(el, row, m, 0));
-            if (nat[2] != 0 && im != null) {
-                out.add(new BgLayer(k, im, nat[0], nat[1]));
-            }
-            m++;
-        }
-        return out;
-    }
-
-    /** A comma-separated value's items at the TOP LEVEL (D930); see the Go host's `listItems`. */
-    static java.util.List<String> listItems(String text) {
-        java.util.List<String> out = new java.util.ArrayList<>();
-        int depth = 0, start = 0;
-        char quote = 0;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (quote != 0) {
-                if (c == quote) quote = 0;
-            } else if (c == '"' || c == '\'') {
-                quote = c;
-            } else if (c == '(') {
-                depth++;
-            } else if (c == ')') {
-                if (depth > 0) depth--;
-            } else if (c == ',' && depth == 0) {
-                out.add(text.substring(start, i).trim());
-                start = i + 1;
-            }
-        }
-        out.add(text.substring(start).trim());
-        return out;
-    }
-
-    /** Every element a box paints a background image for, in box order -- the
-     * order `lattices` assigns tile ids in. */
-    java.util.List<Integer> bgImageElements(nome.Engine e) {
-        int n = boxCount(e);
-        java.util.List<Integer> out = new java.util.ArrayList<>();
-        for (int b = 0; b < n; b++) {
-            int el = boxAt(e, b, nome.Boxtree.bfEl());
-            if (el >= 0 && !bgLayers(el).isEmpty()) {
-                out.add(el);
-            }
-        }
-        return out;
     }
 
     /** An element's image as a PNG's bytes, or null for one that is not one. */

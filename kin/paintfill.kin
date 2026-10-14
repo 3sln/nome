@@ -22,7 +22,9 @@
                                cells-set blob-u8 blob-len]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-outer
                                   bf-count]]
-            [nome.dom :refer [node-at nf-kind nf-parent nk-text nk-element]]
+            [nome.dom :refer [node-at node-count nf-kind nf-parent nk-text
+                              nk-element]]
+            [nome.props :refer [prop-background-image]]
             [nome.usedtext :refer [ut-word ut-colour-word ut-border-style
                                    ut-box-code-last ut-box-code ut-at
                                    ut-floats ut-bg-repeat-half ut-integer
@@ -37,7 +39,8 @@
                                    us-border-top-left-radius
                                    us-border-top-right-radius
                                    us-border-bottom-right-radius
-                                   us-border-bottom-left-radius]]
+                                   us-border-bottom-left-radius
+                                   us-background-image]]
             [nome.usedlen :refer [ul-alpha ul-line-width ul-box-edge
                                   ul-padding ul-border-width
                                   ul-column-rule-width ul-radius-half
@@ -402,6 +405,185 @@
   (if (>= (+ (* el 2) 1) (cells-len bgx))
     (return 0))
   (return (cells-at bgx (+ (* el 2) 1))))
+
+;; ------------------------------------------- the layer tables (D1095)
+;;
+;; `bgx` and `bgl` WERE THE HOST'S, each host walking every node and reading
+;; `background-image` BY NAME -- a property-name lookup and a substitution a
+;; node, ~10% of a book's run for a value that is `none` on nearly all of
+;; them. They are built here now from the computed-text table and ONE table
+;; the host fills from its resolve phase, because which picture a URL fetched
+;; is the host's (§5.3) and what a picture measures is a codec's (§5.2):
+;;
+;;     cimg   six cells a picture some computed value named: the element,
+;;            the property row, WHICH of the value's images (the resolve
+;;            phase's numbering), the pseudo-element code (0 for the
+;;            element's own value), and the natural width and height in CSS
+;;            pixels after its density -- -1 and -1 for bytes that are not a
+;;            picture this build reads. In ANY order: no two rows share the
+;;            first four cells, so a lookup is order-free.
+
+(defn ^:pub ^I32 pf-cimg-stride [] (return 6))
+
+(defn ^I32 pf-names-picture [^Blob t ^I32 from ^I32 to]
+  (comment "Whether `from`..`to` holds `url(` or `image-set(` -- every host's")
+  (comment "byte-substring test on a layer's item, kept exactly: a `(` with")
+  (comment "the name's bytes right before it, inside the item.")
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (if (== (blob-u8 t i) 40)
+            (do (if (>= (- i 3) from)
+                  (if (== (blob-u8 t (- i 3)) 117)
+                    (if (== (blob-u8 t (- i 2)) 114)
+                      (if (== (blob-u8 t (- i 1)) 108)
+                        (return 1)))))
+                (if (>= (- i 9) from)
+                  (if (== (blob-u8 t (- i 9)) 105)
+                    (if (== (blob-u8 t (- i 8)) 109)
+                      (if (== (blob-u8 t (- i 7)) 97)
+                        (if (== (blob-u8 t (- i 6)) 103)
+                          (if (== (blob-u8 t (- i 5)) 101)
+                            (if (== (blob-u8 t (- i 4)) 45)
+                              (if (== (blob-u8 t (- i 3)) 115)
+                                (if (== (blob-u8 t (- i 2)) 101)
+                                  (if (== (blob-u8 t (- i 1)) 116)
+                                    (return 1)))))))))))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 pf-cimg-find [^Cells cimg ^Cells head ^Cells next ^I32 el ^I32 m]
+  (comment "The `cimg` row of `el`'s own `background-image` picture `m`, or")
+  (comment "-1: a walk down `el`'s chain of rows.")
+  (let [^:mut ^I32 r (cells-at head el)]
+    (while (>= r 0)
+      (let [^I32 at (* r (pf-cimg-stride))]
+        (if (== (cells-at cimg (+ at 2)) m)
+          (return r))
+        (set r (cells-at next r)))))
+  (return -1))
+
+(defn ^I32 pf-layer-item [^Blob t ^I32 from ^I32 to ^Cells cimg ^Cells head
+                          ^Cells next ^I32 el ^I32 k ^I32 m ^:mut ^Cells bgl
+                          ^:mut ^Cells bgn]
+  (comment "One item `k` of `el`'s list: -1 when it names no picture, else")
+  (comment "it is picture `m` -- pushed as a layer when that picture was")
+  (comment "fetched and reads (1), skipped when not (0).")
+  (if (== (pf-names-picture t from to) 0)
+    (return -1))
+  (let [^I32 r (pf-cimg-find cimg head next el m)]
+    (if (< r 0)
+      (return 0))
+    (let [^I32 at (* r (pf-cimg-stride))
+          ^I32 nw (cells-at cimg (+ at 4))]
+      (if (< nw 0)
+        (return 0))
+      (cells-push bgl k)
+      (cells-push bgl nw)
+      (cells-push bgl (cells-at cimg (+ at 5)))
+      (cells-push bgn m)
+      (return 1))))
+
+(defn ^:pub ^I32 pf-layer-tables [^Cells nodes ^Blob t ^Cells rows
+                                  ^Cells cimg ^:mut ^Cells bgx
+                                  ^:mut ^Cells bgl ^:mut ^Cells bgn]
+  (comment "`bgx` and `bgl` (above), and `bgn`: a cell a `bgl` layer, which")
+  (comment "of the value's pictures it is, so the host can name its bytes.")
+  (comment "A layer is a top-level item of the comma list -- a comma inside")
+  (comment "parentheses or quotes does not split -- that names `url(` or")
+  (comment "`image-set(`; the m-th such item is picture m, and a layer only")
+  (comment "when `cimg` has picture m for the element's own value and it")
+  (comment "reads. Only a node with some such picture has its text read:")
+  (comment "no other can have a layer. Answers the layer count.")
+  (cells-drop bgx 0)
+  (cells-drop bgl 0)
+  (cells-drop bgn 0)
+  (let [^I32 n (node-count nodes)
+        ^I32 nr (quot (cells-len cimg) (pf-cimg-stride))
+        ^Cells head (new-cells)
+        ^Cells next (new-cells)
+        ^I32 row (prop-background-image)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push head -1)
+          (set i (+ i 1))))
+    (let [^:mut ^I32 r 0]
+      (while (< r nr)
+        (let [^I32 at (* r (pf-cimg-stride))
+              ^I32 ce (cells-at cimg at)]
+          (cells-push next -1)
+          (if (and (>= ce 0) (< ce n))
+            (if (== (cells-at cimg (+ at 1)) row)
+              (if (== (cells-at cimg (+ at 3)) 0)
+                (do (cells-set next r (cells-at head ce))
+                    (cells-set head ce r)))))
+          (set r (+ r 1)))))
+    (let [^:mut ^I32 el 0]
+      (while (< el n)
+        (do (cells-push bgx (quot (cells-len bgl) 3))
+            (let [^:mut ^I32 count 0
+                  ^I32 u (ut-at rows el (us-background-image))]
+              (if (>= (cells-at head el) 0)
+                (if (>= u 0)
+                  (let [^I32 from (cells-at rows u)
+                        ^I32 to (+ from (cells-at rows (+ u 1)))
+                        ^:mut ^I32 j from
+                        ^:mut ^I32 start from
+                        ^:mut ^I32 depth 0
+                        ^:mut ^I32 quote 0
+                        ^:mut ^I32 k 0
+                        ^:mut ^I32 m 0]
+                    (while (< j to)
+                      (let [^I32 c (blob-u8 t j)]
+                        (if (!= quote 0)
+                          (if (== c quote)
+                            (set quote 0))
+                          (if (or (== c 34) (== c 39))
+                            (set quote c)
+                            (if (== c 40)
+                              (set depth (+ depth 1))
+                              (if (== c 41)
+                                (if (> depth 0)
+                                  (set depth (- depth 1)))
+                                (if (and (== c 44) (== depth 0))
+                                  (let [^I32 got (pf-layer-item t start j cimg
+                                                                head next el k m
+                                                                bgl bgn)]
+                                    (if (>= got 0)
+                                      (do (set m (+ m 1))
+                                          (set count (+ count got))))
+                                    (set k (+ k 1))
+                                    (set start (+ j 1))))))))
+                        (set j (+ j 1))))
+                    (let [^I32 last (pf-layer-item t start to cimg head next el
+                                                   k m bgl bgn)]
+                      (if (> last 0)
+                        (set count (+ count last)))))))
+              (cells-push bgx count))
+            (set el (+ el 1)))))
+    (return (cells-len bgn))))
+
+(defn ^:pub ^I32 pf-bg-pictures [^Cells boxes ^Cells bgx ^Cells bgn
+                                 ^:mut ^Cells out]
+  (comment "Which pictures the PDF embeds for the backgrounds, in the order")
+  (comment "`pf-lattices` numbers their layers: every box's element's layers,")
+  (comment "top first, in box order (D930) -- two cells each, the element")
+  (comment "and which of its value's pictures, for the host to name the")
+  (comment "bytes by. Answers how many.")
+  (cells-drop out 0)
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 el (bx-at boxes b (bf-el))
+                ^I32 cnt (pf-layer-count bgx el)]
+            (if (> cnt 0)
+              (let [^I32 start (cells-at bgx (* el 2))
+                    ^:mut ^I32 j 0]
+                (while (< j cnt)
+                  (do (cells-push out el)
+                      (cells-push out (cells-at bgn (+ start j)))
+                      (set j (+ j 1)))))))
+          (set b (+ b 1)))))
+  (return (quot (cells-len out) 2)))
 
 ;; ------------------------------------------------------ the paint order
 
