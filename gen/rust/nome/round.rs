@@ -784,7 +784,7 @@ pub fn rd_lead_blanks(brk: &mut crate::port::Cells, rootbox: i32, progression: i
     }
     return 2;
 }
-pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mark: i32, boxes: i32) -> i32 {
+pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, prevmark: i32, mark: i32, boxes: i32) -> i32 {
     // The token for the NEXT page, read off the page just laid out:
     // every fragment row this call added that STOPPED names where its
     // box carries on, and a row that finished names nothing. One cell
@@ -799,11 +799,29 @@ pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::C
     // stopped on one page appears again on the next, and the last write
     // for a box wins. So scanning everything answers the same thing at
     // a cost that grows with the square of the document.
-    crate::port::cells_drop(tokens, 0);
-    let mut b: i32 = 0;
-    while b < boxes {
+    // 
+    // AND THE ARENA IS NOT REBUILT EVERY CALL (path-to-10x.md S-A): a
+    // fresh `boxes`-long fill of `fr-complete` before every page made
+    // this O(pages x boxes), for a cost that is really O(rows). NOTHING
+    // WRITES A BOX'S CELL BETWEEN TWO CALLS except this function, so the
+    // only cells that can differ from `fr-complete` when this call starts
+    // are the ones the PREVIOUS call set -- rows `[prevmark, mark)`,
+    // `prevmark` being the mark THAT call used. Undoing just those (back
+    // to `fr-complete`) leaves the arena where a fresh rebuild would
+    // have. The first call passes `prevmark = mark` (both nought), so
+    // this undoes nothing, which is right: `rd-token-room` already
+    // filled the arena with `fr-complete` before the first page ever
+    // laid out, and the padding below is a no-op whenever it did.
+    while crate::port::cells_len(tokens) < boxes {
         crate::port::cells_push(tokens, fr_complete());
-        b += 1;
+    }
+    let mut u: i32 = prevmark;
+    while u < mark {
+        let undobox: i32 = fr_at(frags, u, ff_box());
+        if undobox < boxes {
+            crate::port::cells_set(tokens, undobox, fr_complete());
+        }
+        u += 1;
     }
     let n: i32 = fr_count(frags);
     let mut r: i32 = mark;
@@ -909,6 +927,7 @@ pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::
     let most: i32 = crate::port::limit_of(lk_pages());
     let capped: i32 = rd_margins_safe(model);
     let mut going: i32 = 1;
+    let mut prevmark: i32 = 0;
     while going == 1 {
         let mark: i32 = fr_count(frags);
         // AND THIS PAGE'S OWN SIZE, which is `avail` and `room`
@@ -933,7 +952,8 @@ pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::
         if fr_is_complete(frags, frag) == 1 {
             going = 0;
         } else {
-            rd_tokens(frags, tokens, mark, bx_count(boxes));
+            rd_tokens(frags, tokens, prevmark, mark, bx_count(boxes));
+            prevmark = mark;
             // AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
             // (D721): `break-before: left` forces `one or two
             // page breaks`, and the second one is a page with
@@ -3087,13 +3107,50 @@ pub fn rd_bands_digest(bands: &mut crate::port::Cells, r#box: i32) -> i32 {
     return ((h * 16) + (rows % 15)) + 1;
 }
 pub fn rd_push_band_digests(bands: &mut crate::port::Cells, n: i32, mut state: &mut crate::port::Cells) -> i32 {
-    // `rd-bands-digest` for every box 0..n, pushed after whatever the
-    // state already holds -- the page assignments `rd-break` wrote.
-    let mut b: i32 = 0;
-    while b < n {
-        let dg: i32 = rd_bands_digest(bands, b);
-        crate::port::cells_push(state, dg);
-        b += 1;
+    // `rd-bands-digest`'s own answer for every box 0..n, pushed after
+    // whatever the state already holds -- the page assignments
+    // `rd-break` wrote.
+    // 
+    // FOLDED IN ONE WALK OF `bands` (path-to-10x.md S-A), not one walk
+    // PER BOX: `rd-bands-digest` alone is O(rows), and calling it `n`
+    // times made the whole round O(boxes x rows). A scratch pair of
+    // cells per box (`acc`: a running hash, a running row count) is
+    // folded by ONE pass over `bands`' rows -- exactly `rd-bands-digest`'s
+    // own polynomial, column by column, wherever a row names a box --
+    // and a second pass over 0..n reads each box's pair and writes the
+    // same formula `rd-bands-digest` would have, so the sequence pushed
+    // is the same `rd-bands-digest` would push `n` times, box for box.
+    let acc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: i32 = rd_bands_count(bands);
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(acc, 0);
+        crate::port::cells_push(acc, 0);
+        i += 1;
+    }
+    i = 0;
+    while i < rows {
+        let r#box: i32 = rd_bands_at(bands, i, rd_bands_para());
+        if r#box < n {
+            crate::port::cells_set(acc, (r#box * 2) + 1, crate::port::cells_at(acc, (r#box * 2) + 1) + 1);
+            let mut c: i32 = 1;
+            while c < rd_bands_stride() {
+                crate::port::cells_set(acc, r#box * 2, ((crate::port::cells_at(acc, r#box * 2) * 31) + (rd_bands_at(bands, i, c) % 1000003)) % 1000003);
+                c += 1;
+            }
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < n {
+        let rowc: i32 = crate::port::cells_at(acc, (i * 2) + 1);
+        if rowc == 0 {
+            crate::port::cells_push(state, 0);
+        }
+        if rowc != 0 {
+            crate::port::cells_push(state, ((crate::port::cells_at(acc, i * 2) * 16) + (rowc % 15)) + 1);
+        }
+        i += 1;
     }
     return n;
 }

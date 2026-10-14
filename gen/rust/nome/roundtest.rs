@@ -2889,6 +2889,13 @@ fn test_rd_para_bands_filters_by_order_page_bfc_and_overlap() {
     rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, again);
     crate::port::assert_eq(rd_bands_same(out, again), 1, "the same rows twice are the same");
     crate::port::assert_eq(rd_bands_same(out, scratch), 0, "and not as an empty one");
+    let pbd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(rd_push_band_digests(out, 9, pbd), 9, "one cell a box");
+    let mut pbi: i32 = 0;
+    while pbi < 9 {
+        crate::port::assert_eq(crate::port::cells_at(pbd, pbi), rd_bands_digest(out, pbi), "matches a fresh per-box digest");
+        pbi += 1;
+    }
     af_set(facts, 7, af_bfc(), 1);
     crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, out), 0, "a paragraph that roots its own context gets no bands");
 }
@@ -3165,7 +3172,23 @@ fn test_a_finished_row_undoes_an_earlier_stop_on_the_same_page() {
     fr_push(frags, 1, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 3);
     fr_push(frags, 1, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
     fr_push(frags, 2, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 5);
-    rd_tokens(frags, tokens, 0, 3);
+    rd_tokens(frags, tokens, 0, 0, 3);
     crate::port::assert_eq(crate::port::cells_at(tokens, 1), fr_complete(), "the paragraph that finished");
     crate::port::assert_eq(crate::port::cells_at(tokens, 2), 5, "and the one that only stopped");
+}
+#[test]
+fn test_a_later_page_undoes_exactly_what_an_earlier_page_set() {
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fr_push(frags, 2, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 1, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 5);
+    rd_tokens(frags, tokens, 0, 0, 3);
+    crate::port::assert_eq(crate::port::cells_at(tokens, 0), fr_complete(), "box 0 untouched on page one");
+    crate::port::assert_eq(crate::port::cells_at(tokens, 1), 5, "box 1 stops on page one");
+    crate::port::assert_eq(crate::port::cells_at(tokens, 2), fr_complete(), "box 2 finishes on page one");
+    fr_push(frags, 0, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 9);
+    rd_tokens(frags, tokens, 0, 2, 3);
+    crate::port::assert_eq(crate::port::cells_at(tokens, 0), 9, "box 0 now resumes at 9");
+    crate::port::assert_eq(crate::port::cells_at(tokens, 1), fr_complete(), "box 1's stale stop is undone, not left at 5");
+    crate::port::assert_eq(crate::port::cells_at(tokens, 2), fr_complete(), "box 2 stays finished");
 }

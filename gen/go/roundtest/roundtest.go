@@ -2906,6 +2906,13 @@ func TestRdParaBandsFiltersByOrderPageBfcAndOverlap(t *testing.T) {
 	round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, again)
 	port.AssertEq(t, round.RdBandsSame(out, again), 1, "the same rows twice are the same")
 	port.AssertEq(t, round.RdBandsSame(out, scratch), 0, "and not as an empty one")
+	var pbd *port.Cells = port.NewCells()
+	port.AssertEq(t, round.RdPushBandDigests(out, 9, pbd), 9, "one cell a box")
+	var pbi int32 = 0
+	for pbi < 9 {
+		port.AssertEq(t, port.CellsAt(pbd, pbi), round.RdBandsDigest(out, pbi), "matches a fresh per-box digest")
+		pbi += 1
+	}
 	adjoin.AfSet(facts, 7, adjoin.AfBfc(), 1)
 	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, out), 0, "a paragraph that roots its own context gets no bands")
 }
@@ -3186,7 +3193,23 @@ func TestAFinishedRowUndoesAnEarlierStopOnTheSamePage(t *testing.T) {
 	fragment.FrPush(frags, 1, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), 3)
 	fragment.FrPush(frags, 1, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
 	fragment.FrPush(frags, 2, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), 5)
-	round.RdTokens(frags, tokens, 0, 3)
+	round.RdTokens(frags, tokens, 0, 0, 3)
 	port.AssertEq(t, port.CellsAt(tokens, 1), fragment.FrComplete(), "the paragraph that finished")
 	port.AssertEq(t, port.CellsAt(tokens, 2), 5, "and the one that only stopped")
+}
+
+func TestALaterPageUndoesExactlyWhatAnEarlierPageSet(t *testing.T) {
+	var frags *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	fragment.FrPush(frags, 2, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	fragment.FrPush(frags, 1, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), 5)
+	round.RdTokens(frags, tokens, 0, 0, 3)
+	port.AssertEq(t, port.CellsAt(tokens, 0), fragment.FrComplete(), "box 0 untouched on page one")
+	port.AssertEq(t, port.CellsAt(tokens, 1), 5, "box 1 stops on page one")
+	port.AssertEq(t, port.CellsAt(tokens, 2), fragment.FrComplete(), "box 2 finishes on page one")
+	fragment.FrPush(frags, 0, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), 9)
+	round.RdTokens(frags, tokens, 0, 2, 3)
+	port.AssertEq(t, port.CellsAt(tokens, 0), 9, "box 0 now resumes at 9")
+	port.AssertEq(t, port.CellsAt(tokens, 1), fragment.FrComplete(), "box 1's stale stop is undone, not left at 5")
+	port.AssertEq(t, port.CellsAt(tokens, 2), fragment.FrComplete(), "box 2 stays finished")
 }

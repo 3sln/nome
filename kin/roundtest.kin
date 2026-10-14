@@ -72,7 +72,8 @@
                                 rd-bands-at rd-bands-para rd-bands-side
                                 rd-bands-inline-start rd-bands-inline-end
                                 rd-bands-block-start rd-bands-block-end
-                                rd-bands-digest rd-bands-same]]
+                                rd-bands-digest rd-bands-same
+                                rd-push-band-digests]]
             [nome.impose :refer [im-cut im-fold im-flip-long]]
             [nome.breaks :refer [bk-slice bk-auto bk-page bk-left bk-right
                                  bk-recto bk-verso]]
@@ -3125,6 +3126,18 @@
       (rd-para-bands frags placed boxes kids facts model lines nowin noshape again)
       (assert-eq (rd-bands-same out again) 1 "the same rows twice are the same"))
     (assert-eq (rd-bands-same out scratch) 0 "and not as an empty one")
+    ;; AND `rd-push-band-digests` ANSWERS THE SAME SEQUENCE A FRESH
+    ;; `rd-bands-digest` WOULD, BOX BY BOX (path-to-10x.md S-A): it folds
+    ;; one walk of `bands` instead of one walk of `bands` PER BOX now, so
+    ;; this is the law that ties the fold back to the walk it replaced --
+    ;; nought for every box but the paragraph, which is 926610 either way.
+    (let [^Cells pbd (new-cells)]
+      (assert-eq (rd-push-band-digests out 9 pbd) 9 "one cell a box")
+      (let [^:mut ^I32 pbi 0]
+        (while (< pbi 9)
+          (do (assert-eq (cells-at pbd pbi) (rd-bands-digest out pbi)
+                          "matches a fresh per-box digest")
+              (set pbi (+ pbi 1))))))
     ;; AND A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT IS NOT
     ;; BANDED (S4 review): layout already kept its border box clear of the
     ;; float, so its lines would be narrowed twice.
@@ -3413,6 +3426,31 @@
     (fr-push frags 1 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) 3)
     (fr-push frags 1 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) (fr-complete))
     (fr-push frags 2 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) 5)
-    (rd-tokens frags tokens 0 3)
+    (rd-tokens frags tokens 0 0 3)
     (assert-eq (cells-at tokens 1) (fr-complete) "the paragraph that finished")
     (assert-eq (cells-at tokens 2) 5 "and the one that only stopped")))
+
+;; A LATER PAGE UNDOES EXACTLY WHAT THE EARLIER PAGE SET (path-to-10x.md S-A):
+;; `rd-tokens` no longer rebuilds all `boxes` cells before every call, so the
+;; cell a box stopped at on an earlier page must still read `fr-complete` on
+;; a later page where that box writes NO row at all -- the case a full
+;; rebuild made free and a targeted undo has to earn. Box 1 stops at 5 on
+;; page one and writes nothing on page two (its ancestor finished without
+;; it, the synthetic case); box 0 -- untouched on page one -- resumes at 9.
+;; BOX 1'S ROW IS LAST ON PAGE ONE ON PURPOSE: an undo loop that stops one
+;; row short of `mark` would miss exactly this row (box 2's, ahead of it,
+;; is already `fr-complete` and an undo skipped there is invisible).
+(deftest test-a-later-page-undoes-exactly-what-an-earlier-page-set
+  (let [^Cells frags (new-cells) ^Cells tokens (new-cells)]
+    (fr-push frags 2 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) (fr-complete))
+    (fr-push frags 1 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) 5)
+    (rd-tokens frags tokens 0 0 3)
+    (assert-eq (cells-at tokens 0) (fr-complete) "box 0 untouched on page one")
+    (assert-eq (cells-at tokens 1) 5 "box 1 stops on page one")
+    (assert-eq (cells-at tokens 2) (fr-complete) "box 2 finishes on page one")
+    (fr-push frags 0 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) 9)
+    (rd-tokens frags tokens 0 2 3)
+    (assert-eq (cells-at tokens 0) 9 "box 0 now resumes at 9")
+    (assert-eq (cells-at tokens 1) (fr-complete)
+               "box 1's stale stop is undone, not left at 5")
+    (assert-eq (cells-at tokens 2) (fr-complete) "box 2 stays finished")))

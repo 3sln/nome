@@ -1046,7 +1046,8 @@
 ;; terminates -- and a loop whose termination is an argument rather than a bound
 ;; is a loop that hangs the day the argument is wrong.
 
-(defn ^:pub ^I32 rd-tokens [^Cells frags ^:mut ^Cells tokens ^I32 mark ^I32 boxes]
+(defn ^:pub ^I32 rd-tokens [^Cells frags ^:mut ^Cells tokens ^I32 prevmark
+                            ^I32 mark ^I32 boxes]
   (comment "The token for the NEXT page, read off the page just laid out:")
   (comment "every fragment row this call added that STOPPED names where its")
   (comment "box carries on, and a row that finished names nothing. One cell")
@@ -1061,11 +1062,27 @@
   (comment "stopped on one page appears again on the next, and the last write")
   (comment "for a box wins. So scanning everything answers the same thing at")
   (comment "a cost that grows with the square of the document.")
-  (cells-drop tokens 0)
-  (let [^:mut ^I32 b 0]
-    (while (< b boxes)
-      (do (cells-push tokens (fr-complete))
-          (set b (+ b 1)))))
+  (comment "")
+  (comment "AND THE ARENA IS NOT REBUILT EVERY CALL (path-to-10x.md S-A): a")
+  (comment "fresh `boxes`-long fill of `fr-complete` before every page made")
+  (comment "this O(pages x boxes), for a cost that is really O(rows). NOTHING")
+  (comment "WRITES A BOX'S CELL BETWEEN TWO CALLS except this function, so the")
+  (comment "only cells that can differ from `fr-complete` when this call starts")
+  (comment "are the ones the PREVIOUS call set -- rows `[prevmark, mark)`,")
+  (comment "`prevmark` being the mark THAT call used. Undoing just those (back")
+  (comment "to `fr-complete`) leaves the arena where a fresh rebuild would")
+  (comment "have. The first call passes `prevmark = mark` (both nought), so")
+  (comment "this undoes nothing, which is right: `rd-token-room` already")
+  (comment "filled the arena with `fr-complete` before the first page ever")
+  (comment "laid out, and the padding below is a no-op whenever it did.")
+  (while (< (cells-len tokens) boxes)
+    (cells-push tokens (fr-complete)))
+  (let [^:mut ^I32 u prevmark]
+    (while (< u mark)
+      (do (let [^I32 undobox (fr-at frags u (ff-box))]
+            (if (< undobox boxes)
+              (cells-set tokens undobox (fr-complete))))
+          (set u (+ u 1)))))
   (let [^I32 n (fr-count frags)
         ^:mut ^I32 r mark]
     (while (< r n)
@@ -1167,7 +1184,8 @@
           (set l (+ l 1)))))
   (let [^I32 most (limit-of (lk-pages))
         ^I32 capped (rd-margins-safe model)
-        ^:mut ^I32 going 1]
+        ^:mut ^I32 going 1
+        ^:mut ^I32 prevmark 0]
     (while (== going 1)
       (do (let [^I32 mark (fr-count frags)]
             (comment "AND THIS PAGE'S OWN SIZE, which is `avail` and `room`")
@@ -1197,7 +1215,8 @@
                 (limit-breach (lk-pages) (cells-len pagefrags)))
               (if (== (fr-is-complete frags frag) 1)
                 (set going 0)
-                (do (rd-tokens frags tokens mark (bx-count boxes))
+                (do (rd-tokens frags tokens prevmark mark (bx-count boxes))
+                    (set prevmark mark)
                     (comment "AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST")
                     (comment "(D721): `break-before: left` forces `one or two")
                     (comment "page breaks`, and the second one is a page with")
@@ -3317,13 +3336,51 @@
     (return (+ (+ (* h 16) (rem rows 15)) 1))))
 
 (defn ^:pub ^I32 rd-push-band-digests [^Cells bands ^I32 n ^:mut ^Cells state]
-  (comment "`rd-bands-digest` for every box 0..n, pushed after whatever the")
-  (comment "state already holds -- the page assignments `rd-break` wrote.")
-  (let [^:mut ^I32 b 0]
-    (while (< b n)
-      (do (let [^I32 dg (rd-bands-digest bands b)]
-            (cells-push state dg))
-          (set b (+ b 1))))
+  (comment "`rd-bands-digest`'s own answer for every box 0..n, pushed after")
+  (comment "whatever the state already holds -- the page assignments")
+  (comment "`rd-break` wrote.")
+  (comment "")
+  (comment "FOLDED IN ONE WALK OF `bands` (path-to-10x.md S-A), not one walk")
+  (comment "PER BOX: `rd-bands-digest` alone is O(rows), and calling it `n`")
+  (comment "times made the whole round O(boxes x rows). A scratch pair of")
+  (comment "cells per box (`acc`: a running hash, a running row count) is")
+  (comment "folded by ONE pass over `bands`' rows -- exactly `rd-bands-digest`'s")
+  (comment "own polynomial, column by column, wherever a row names a box --")
+  (comment "and a second pass over 0..n reads each box's pair and writes the")
+  (comment "same formula `rd-bands-digest` would have, so the sequence pushed")
+  (comment "is the same `rd-bands-digest` would push `n` times, box for box.")
+  (let [^Cells acc (new-cells)
+        ^I32 rows (rd-bands-count bands)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push acc 0)
+          (cells-push acc 0)
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i rows)
+      (do (let [^I32 box (rd-bands-at bands i (rd-bands-para))]
+            (if (< box n)
+              (do (cells-set acc (+ (* box 2) 1)
+                             (+ (cells-at acc (+ (* box 2) 1)) 1))
+                  (let [^:mut ^I32 c 1]
+                    (while (< c (rd-bands-stride))
+                      (do (cells-set acc (* box 2)
+                                     (rem (+ (* (cells-at acc (* box 2)) 31)
+                                             (rem (rd-bands-at bands i c)
+                                                  1000003))
+                                          1000003))
+                          (set c (+ c 1))))))))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i n)
+      (do (let [^I32 rowc (cells-at acc (+ (* i 2) 1))]
+            (if (== rowc 0)
+              (cells-push state 0))
+            (if (!= rowc 0)
+              (cells-push state (+ (+ (* (cells-at acc (* i 2)) 16)
+                                       (rem rowc 15))
+                                   1))))
+          (set i (+ i 1))))
     (return n)))
 
 ;; ---------------------------------------- the bands' cycle and its pins (D1069)

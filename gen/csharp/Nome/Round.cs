@@ -763,7 +763,7 @@ public static class Round {
         }
         return 2;
     }
-    public static int RdTokens(nome.Port.Cells frags, nome.Port.Cells tokens, int mark, int boxes) {
+    public static int RdTokens(nome.Port.Cells frags, nome.Port.Cells tokens, int prevmark, int mark, int boxes) {
         // The token for the NEXT page, read off the page just laid out:
         // every fragment row this call added that STOPPED names where its
         // box carries on, and a row that finished names nothing. One cell
@@ -778,11 +778,29 @@ public static class Round {
         // stopped on one page appears again on the next, and the last write
         // for a box wins. So scanning everything answers the same thing at
         // a cost that grows with the square of the document.
-        nome.Port.CellsDrop(tokens, 0);
-        int b = 0;
-        while (b < boxes) {
+        // 
+        // AND THE ARENA IS NOT REBUILT EVERY CALL (path-to-10x.md S-A): a
+        // fresh `boxes`-long fill of `fr-complete` before every page made
+        // this O(pages x boxes), for a cost that is really O(rows). NOTHING
+        // WRITES A BOX'S CELL BETWEEN TWO CALLS except this function, so the
+        // only cells that can differ from `fr-complete` when this call starts
+        // are the ones the PREVIOUS call set -- rows `[prevmark, mark)`,
+        // `prevmark` being the mark THAT call used. Undoing just those (back
+        // to `fr-complete`) leaves the arena where a fresh rebuild would
+        // have. The first call passes `prevmark = mark` (both nought), so
+        // this undoes nothing, which is right: `rd-token-room` already
+        // filled the arena with `fr-complete` before the first page ever
+        // laid out, and the padding below is a no-op whenever it did.
+        while (nome.Port.CellsLen(tokens) < boxes) {
             nome.Port.CellsPush(tokens, Fragment.FrComplete());
-            b += 1;
+        }
+        int u = prevmark;
+        while (u < mark) {
+            int undobox = Fragment.FrAt(frags, u, Fragment.FfBox());
+            if (undobox < boxes) {
+                nome.Port.CellsSet(tokens, undobox, Fragment.FrComplete());
+            }
+            u += 1;
         }
         int n = Fragment.FrCount(frags);
         int r = mark;
@@ -888,6 +906,7 @@ public static class Round {
         int most = nome.Port.LimitOf(Limits.LkPages());
         int capped = RdMarginsSafe(model);
         int going = 1;
+        int prevmark = 0;
         while (going == 1) {
             int mark = Fragment.FrCount(frags);
             // AND THIS PAGE'S OWN SIZE, which is `avail` and `room`
@@ -912,7 +931,8 @@ public static class Round {
             if (Fragment.FrIsComplete(frags, frag) == 1) {
                 going = 0;
             } else {
-                RdTokens(frags, tokens, mark, Boxtree.BxCount(boxes));
+                RdTokens(frags, tokens, prevmark, mark, Boxtree.BxCount(boxes));
+                prevmark = mark;
                 // AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
                 // (D721): `break-before: left` forces `one or two
                 // page breaks`, and the second one is a page with
@@ -3066,13 +3086,50 @@ public static class Round {
         return ((h * 16) + (rows % 15)) + 1;
     }
     public static int RdPushBandDigests(nome.Port.Cells bands, int n, nome.Port.Cells state) {
-        // `rd-bands-digest` for every box 0..n, pushed after whatever the
-        // state already holds -- the page assignments `rd-break` wrote.
-        int b = 0;
-        while (b < n) {
-            int dg = RdBandsDigest(bands, b);
-            nome.Port.CellsPush(state, dg);
-            b += 1;
+        // `rd-bands-digest`'s own answer for every box 0..n, pushed after
+        // whatever the state already holds -- the page assignments
+        // `rd-break` wrote.
+        // 
+        // FOLDED IN ONE WALK OF `bands` (path-to-10x.md S-A), not one walk
+        // PER BOX: `rd-bands-digest` alone is O(rows), and calling it `n`
+        // times made the whole round O(boxes x rows). A scratch pair of
+        // cells per box (`acc`: a running hash, a running row count) is
+        // folded by ONE pass over `bands`' rows -- exactly `rd-bands-digest`'s
+        // own polynomial, column by column, wherever a row names a box --
+        // and a second pass over 0..n reads each box's pair and writes the
+        // same formula `rd-bands-digest` would have, so the sequence pushed
+        // is the same `rd-bands-digest` would push `n` times, box for box.
+        nome.Port.Cells acc = nome.Port.NewCells();
+        int rows = RdBandsCount(bands);
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(acc, 0);
+            nome.Port.CellsPush(acc, 0);
+            i += 1;
+        }
+        i = 0;
+        while (i < rows) {
+            int box = RdBandsAt(bands, i, RdBandsPara());
+            if (box < n) {
+                nome.Port.CellsSet(acc, (box * 2) + 1, nome.Port.CellsAt(acc, (box * 2) + 1) + 1);
+                int c = 1;
+                while (c < RdBandsStride()) {
+                    nome.Port.CellsSet(acc, box * 2, ((nome.Port.CellsAt(acc, box * 2) * 31) + (RdBandsAt(bands, i, c) % 1000003)) % 1000003);
+                    c += 1;
+                }
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            int rowc = nome.Port.CellsAt(acc, (i * 2) + 1);
+            if (rowc == 0) {
+                nome.Port.CellsPush(state, 0);
+            }
+            if (rowc != 0) {
+                nome.Port.CellsPush(state, ((nome.Port.CellsAt(acc, i * 2) * 16) + (rowc % 15)) + 1);
+            }
+            i += 1;
         }
         return n;
     }

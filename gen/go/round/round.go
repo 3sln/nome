@@ -826,7 +826,7 @@ func RdLeadBlanks(brk *port.Cells, rootbox int32, progression int32) int32 {
 	return 2
 }
 
-func RdTokens(frags *port.Cells, tokens *port.Cells, mark int32, boxes int32) int32 {
+func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32, boxes int32) int32 {
 	// The token for the NEXT page, read off the page just laid out:
 	// every fragment row this call added that STOPPED names where its
 	// box carries on, and a row that finished names nothing. One cell
@@ -841,11 +841,29 @@ func RdTokens(frags *port.Cells, tokens *port.Cells, mark int32, boxes int32) in
 	// stopped on one page appears again on the next, and the last write
 	// for a box wins. So scanning everything answers the same thing at
 	// a cost that grows with the square of the document.
-	port.CellsDrop(tokens, 0)
-	var b int32 = 0
-	for b < boxes {
+	//
+	// AND THE ARENA IS NOT REBUILT EVERY CALL (path-to-10x.md S-A): a
+	// fresh `boxes`-long fill of `fr-complete` before every page made
+	// this O(pages x boxes), for a cost that is really O(rows). NOTHING
+	// WRITES A BOX'S CELL BETWEEN TWO CALLS except this function, so the
+	// only cells that can differ from `fr-complete` when this call starts
+	// are the ones the PREVIOUS call set -- rows `[prevmark, mark)`,
+	// `prevmark` being the mark THAT call used. Undoing just those (back
+	// to `fr-complete`) leaves the arena where a fresh rebuild would
+	// have. The first call passes `prevmark = mark` (both nought), so
+	// this undoes nothing, which is right: `rd-token-room` already
+	// filled the arena with `fr-complete` before the first page ever
+	// laid out, and the padding below is a no-op whenever it did.
+	for port.CellsLen(tokens) < boxes {
 		port.CellsPush(tokens, fragment.FrComplete())
-		b += 1
+	}
+	var u int32 = prevmark
+	for u < mark {
+		var undobox int32 = fragment.FrAt(frags, u, fragment.FfBox())
+		if undobox < boxes {
+			port.CellsSet(tokens, undobox, fragment.FrComplete())
+		}
+		u += 1
 	}
 	var n int32 = fragment.FrCount(frags)
 	var r int32 = mark
@@ -954,6 +972,7 @@ func RdPageFrags(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	var most int32 = port.LimitOf(limits.LkPages())
 	var capped int32 = RdMarginsSafe(model)
 	var going int32 = 1
+	var prevmark int32 = 0
 	for going == 1 {
 		var mark int32 = fragment.FrCount(frags)
 		// AND THIS PAGE'S OWN SIZE, which is `avail` and `room`
@@ -978,7 +997,8 @@ func RdPageFrags(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 		if fragment.FrIsComplete(frags, frag) == 1 {
 			going = 0
 		} else {
-			RdTokens(frags, tokens, mark, boxtree.BxCount(boxes))
+			RdTokens(frags, tokens, prevmark, mark, boxtree.BxCount(boxes))
+			prevmark = mark
 			// AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
 			// (D721): `break-before: left` forces `one or two
 			// page breaks`, and the second one is a page with
@@ -3230,13 +3250,50 @@ func RdBandsDigest(bands *port.Cells, box int32) int32 {
 }
 
 func RdPushBandDigests(bands *port.Cells, n int32, state *port.Cells) int32 {
-	// `rd-bands-digest` for every box 0..n, pushed after whatever the
-	// state already holds -- the page assignments `rd-break` wrote.
-	var b int32 = 0
-	for b < n {
-		var dg int32 = RdBandsDigest(bands, b)
-		port.CellsPush(state, dg)
-		b += 1
+	// `rd-bands-digest`'s own answer for every box 0..n, pushed after
+	// whatever the state already holds -- the page assignments
+	// `rd-break` wrote.
+	//
+	// FOLDED IN ONE WALK OF `bands` (path-to-10x.md S-A), not one walk
+	// PER BOX: `rd-bands-digest` alone is O(rows), and calling it `n`
+	// times made the whole round O(boxes x rows). A scratch pair of
+	// cells per box (`acc`: a running hash, a running row count) is
+	// folded by ONE pass over `bands`' rows -- exactly `rd-bands-digest`'s
+	// own polynomial, column by column, wherever a row names a box --
+	// and a second pass over 0..n reads each box's pair and writes the
+	// same formula `rd-bands-digest` would have, so the sequence pushed
+	// is the same `rd-bands-digest` would push `n` times, box for box.
+	var acc *port.Cells = port.NewCells()
+	var rows int32 = RdBandsCount(bands)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(acc, 0)
+		port.CellsPush(acc, 0)
+		i += 1
+	}
+	i = 0
+	for i < rows {
+		var box int32 = RdBandsAt(bands, i, RdBandsPara())
+		if box < n {
+			port.CellsSet(acc, (box*2)+1, port.CellsAt(acc, (box*2)+1)+1)
+			var c int32 = 1
+			for c < RdBandsStride() {
+				port.CellsSet(acc, box*2, ((port.CellsAt(acc, box*2)*31)+(RdBandsAt(bands, i, c)%1000003))%1000003)
+				c += 1
+			}
+		}
+		i += 1
+	}
+	i = 0
+	for i < n {
+		var rowc int32 = port.CellsAt(acc, (i*2)+1)
+		if rowc == 0 {
+			port.CellsPush(state, 0)
+		}
+		if rowc != 0 {
+			port.CellsPush(state, ((port.CellsAt(acc, i*2)*16)+(rowc%15))+1)
+		}
+		i += 1
 	}
 	return n
 }

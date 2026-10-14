@@ -2874,6 +2874,13 @@ public static class Roundtest {
         Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, again);
         nome.Port.AssertEq(Round.RdBandsSame(@out, again), 1, "the same rows twice are the same");
         nome.Port.AssertEq(Round.RdBandsSame(@out, scratch), 0, "and not as an empty one");
+        nome.Port.Cells pbd = nome.Port.NewCells();
+        nome.Port.AssertEq(Round.RdPushBandDigests(@out, 9, pbd), 9, "one cell a box");
+        int pbi = 0;
+        while (pbi < 9) {
+            nome.Port.AssertEq(nome.Port.CellsAt(pbd, pbi), Round.RdBandsDigest(@out, pbi), "matches a fresh per-box digest");
+            pbi += 1;
+        }
         Adjoin.AfSet(facts, 7, Adjoin.AfBfc(), 1);
         nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, @out), 0, "a paragraph that roots its own context gets no bands");
     }
@@ -3150,8 +3157,24 @@ public static class Roundtest {
         Fragment.FrPush(frags, 1, 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), 3);
         Fragment.FrPush(frags, 1, 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
         Fragment.FrPush(frags, 2, 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), 5);
-        Round.RdTokens(frags, tokens, 0, 3);
+        Round.RdTokens(frags, tokens, 0, 0, 3);
         nome.Port.AssertEq(nome.Port.CellsAt(tokens, 1), Fragment.FrComplete(), "the paragraph that finished");
         nome.Port.AssertEq(nome.Port.CellsAt(tokens, 2), 5, "and the one that only stopped");
+    }
+    [Xunit.Fact]
+    public static void TestALaterPageUndoesExactlyWhatAnEarlierPageSet() {
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        Fragment.FrPush(frags, 2, 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        Fragment.FrPush(frags, 1, 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), 5);
+        Round.RdTokens(frags, tokens, 0, 0, 3);
+        nome.Port.AssertEq(nome.Port.CellsAt(tokens, 0), Fragment.FrComplete(), "box 0 untouched on page one");
+        nome.Port.AssertEq(nome.Port.CellsAt(tokens, 1), 5, "box 1 stops on page one");
+        nome.Port.AssertEq(nome.Port.CellsAt(tokens, 2), Fragment.FrComplete(), "box 2 finishes on page one");
+        Fragment.FrPush(frags, 0, 0, 0, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), 9);
+        Round.RdTokens(frags, tokens, 0, 2, 3);
+        nome.Port.AssertEq(nome.Port.CellsAt(tokens, 0), 9, "box 0 now resumes at 9");
+        nome.Port.AssertEq(nome.Port.CellsAt(tokens, 1), Fragment.FrComplete(), "box 1's stale stop is undone, not left at 5");
+        nome.Port.AssertEq(nome.Port.CellsAt(tokens, 2), Fragment.FrComplete(), "box 2 stays finished");
     }
 }
