@@ -15,6 +15,7 @@ import (
 	"nome/port"
 	"nome/radius"
 	"nome/sizing"
+	"nome/styleshare"
 	"nome/usedtext"
 	"nome/valuelist"
 	"nome/wm"
@@ -294,10 +295,18 @@ func ulHasPctAt(t []byte, from int32, to int32) int32 {
 	return 0
 }
 
-func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, root int32, vw int32, vh int32) int32 {
+func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, share *port.Cells, root int32, vw int32, vh int32) int32 {
 	// Extend `sizes` and `lens` to every node the table has rows for.
 	// The four scratch arenas and `ctx` are the host's, handed in once;
 	// nothing in them is read after this returns.
+	//
+	// SHARED BY STYLE CLASS (`nome.styleshare`, track CP): a node whose
+	// rows `sy-rep` took from an earlier node of its class takes that
+	// node's font size and lengths too. Both are functions of the
+	// class -- the texts, the writers' distances up the tree, the node
+	// kind (`ul-size-get` reads it) and every ancestor's own class --
+	// so the copy is the answer the evaluation would give. An empty
+	// `share` shares nothing: every node is evaluated.
 	var n int32 = port.CellsLen(rows) / (usedtext.UtSlotCount() * usedtext.UtStride())
 	var first int32 = port.CellsLen(sizes)
 	var e int32 = first
@@ -307,12 +316,31 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 	}
 	e = first
 	for e < n {
+		var rep int32 = styleshare.SyRepOf(share, e)
+		if rep < e {
+			var known int32 = port.CellsAt(sizes, rep)
+			if known >= 0 {
+				port.CellsSet(sizes, e, known)
+			}
+		}
 		ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, root, vw, vh, e)
 		e += 1
 	}
 	var el int32 = port.CellsLen(lens) / (UlCount() * UlStride())
 	for el < n {
+		var lrep int32 = styleshare.SyRepOf(share, el)
 		var k int32 = 0
+		if lrep < el {
+			var lbase int32 = (lrep * UlCount()) * UlStride()
+			var lcount int32 = UlCount() * UlStride()
+			var q int32 = 0
+			for q < lcount {
+				var lv int32 = port.CellsAt(lens, lbase+q)
+				port.CellsPush(lens, lv)
+				q += 1
+			}
+			k = UlCount()
+		}
 		for k < UlCount() {
 			var slot int32 = UlSlot(k)
 			var i int32 = usedtext.UtAt(rows, el, slot)

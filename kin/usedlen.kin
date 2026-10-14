@@ -34,6 +34,7 @@
   (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
             [nome.port :refer [cells-at cells-len cells-push cells-set
                                cells-drop blob-u8]]
+            [nome.styleshare :refer [sy-rep-of]]
             [nome.usedtext :refer [ut-at ut-writer ut-slot-count ut-stride
                                    us-font-size us-line-height
                                    us-letter-spacing us-word-spacing
@@ -238,10 +239,19 @@
                           ^:mut ^Cells lens ^:mut ^Cells toks
                           ^:mut ^Cells prog ^:mut ^Cells ops
                           ^:mut ^Cells stack ^:mut ^Cells ctx
-                          ^:mut ^Cells split ^I32 root ^I32 vw ^I32 vh]
+                          ^:mut ^Cells split ^Cells share ^I32 root ^I32 vw
+                          ^I32 vh]
   (comment "Extend `sizes` and `lens` to every node the table has rows for.")
   (comment "The four scratch arenas and `ctx` are the host's, handed in once;")
   (comment "nothing in them is read after this returns.")
+  (comment "")
+  (comment "SHARED BY STYLE CLASS (`nome.styleshare`, track CP): a node whose")
+  (comment "rows `sy-rep` took from an earlier node of its class takes that")
+  (comment "node's font size and lengths too. Both are functions of the")
+  (comment "class -- the texts, the writers' distances up the tree, the node")
+  (comment "kind (`ul-size-get` reads it) and every ancestor's own class --")
+  (comment "so the copy is the answer the evaluation would give. An empty")
+  (comment "`share` shares nothing: every node is evaluated.")
   (let [^I32 n (quot (cells-len rows) (* (ut-slot-count) (ut-stride)))
         ^I32 first (cells-len sizes)
         ^:mut ^I32 e first]
@@ -250,11 +260,26 @@
           (set e (+ e 1))))
     (set e first)
     (while (< e n)
-      (do (ul-size-get t rows nodes sizes toks prog ops stack ctx root vw vh e)
+      (do (let [^I32 rep (sy-rep-of share e)]
+            (if (< rep e)
+              (let [^I32 known (cells-at sizes rep)]
+                (if (>= known 0)
+                  (cells-set sizes e known)))))
+          (ul-size-get t rows nodes sizes toks prog ops stack ctx root vw vh e)
           (set e (+ e 1))))
     (let [^:mut ^I32 el (quot (cells-len lens) (* (ul-count) (ul-stride)))]
       (while (< el n)
-        (do (let [^:mut ^I32 k 0]
+        (do (let [^I32 lrep (sy-rep-of share el)
+                  ^:mut ^I32 k 0]
+              (if (< lrep el)
+                (let [^I32 lbase (* (* lrep (ul-count)) (ul-stride))
+                      ^I32 lcount (* (ul-count) (ul-stride))
+                      ^:mut ^I32 q 0]
+                  (while (< q lcount)
+                    (do (let [^I32 lv (cells-at lens (+ lbase q))]
+                          (cells-push lens lv))
+                        (set q (+ q 1))))
+                  (set k (ul-count))))
               (while (< k (ul-count))
                 (do (let [^I32 slot (ul-slot k)
                           ^I32 i (ut-at rows el slot)

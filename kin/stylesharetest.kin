@@ -1,0 +1,387 @@
+;; D1091: style sharing's laws.
+;;
+;; A class is (parent class, node kind, own style rows field for field), and
+;; the host resolves one node a class; every other node of it copies that
+;; node's rows with its own writers (`nome.styleshare`). The byte-identity of
+;; every document is the hosts' check; these are the claims it rests on, each
+;; on a tree built to separate them:
+;;
+;;   * equal rows under equal parents share; a row that differs in any field
+;;     but the element, or a parent of another class, or another node kind,
+;;     does not;
+;;   * a parent made AFTER its child (the adoption agency) is classified
+;;     first;
+;;   * the first node of a class filled is its representative, the rest take
+;;     it, and a copied writer is the copying node's OWN ancestor at the
+;;     representative's distance;
+;;   * a class whose writer is not an ancestor shares nothing;
+;;   * an empty table empties the arenas, and `ul-fill` copies a shared
+;;     node's font size and lengths.
+(ns nome.stylesharetest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells
+                               text-blob]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.dom :refer [new-node append-child node-put nf-parent
+                              nk-element nk-text]]
+            [nome.computed :refer [sv-add]]
+            [nome.usedtext :refer [ut-slot-count ut-writer ut-at
+                                   us-font-size]]
+            [nome.usedlen :refer [ul-fill ul-font-size]]
+            [nome.styleshare :refer [sy-classify sy-class-of sy-rep sy-copy
+                                     sy-rep-of sy-classes]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < == !=]]))
+
+(defn ^I32 st-row [^Cells style ^I32 el ^I32 prop ^I32 decl]
+  (comment "One cascade winner: author origin, overall, sheet 0.")
+  (return (sv-add style el prop 2 1 0 decl -1 100)))
+
+(defn ^I32 st-tree [^Cells nodes ^Cells style]
+  (comment "0 html > 1 p, 2 p, 3 div, 4 text; 1 > 5 em, 6 text;")
+  (comment "2 > 7 em; 3 > 8 em. Rows: 1 and 2 alike, 3 differs in a")
+  (comment "declaration; 5, 7 and 8 alike.")
+  (let [^I32 n0 (new-node nodes (nk-element) 0 0)
+        ^I32 n1 (new-node nodes (nk-element) 0 0)
+        ^I32 n2 (new-node nodes (nk-element) 0 0)
+        ^I32 n3 (new-node nodes (nk-element) 0 0)
+        ^I32 n4 (new-node nodes (nk-text) 0 0)
+        ^I32 n5 (new-node nodes (nk-element) 0 0)
+        ^I32 n6 (new-node nodes (nk-text) 0 0)
+        ^I32 n7 (new-node nodes (nk-element) 0 0)
+        ^I32 n8 (new-node nodes (nk-element) 0 0)]
+    (append-child nodes n0 n1)
+    (append-child nodes n0 n2)
+    (append-child nodes n0 n3)
+    (append-child nodes n0 n4)
+    (append-child nodes n1 n5)
+    (append-child nodes n1 n6)
+    (append-child nodes n2 n7)
+    (append-child nodes n3 n8)
+    (st-row style n0 10 1)
+    (st-row style n1 11 2)
+    (st-row style n1 12 3)
+    (st-row style n2 11 2)
+    (st-row style n2 12 3)
+    (st-row style n3 11 2)
+    (st-row style n3 12 4)
+    (st-row style n5 13 5)
+    (st-row style n7 13 5)
+    (st-row style n8 13 5)
+    (return 9)))
+
+(deftest test-classes-are-parent-kind-and-rows
+  (let [^Cells nodes (new-cells)
+        ^Cells style (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells byel (new-cells)
+        ^Cells sy (new-cells)
+        ^Cells classes (new-cells)
+        ^Cells buckets (new-cells)]
+    (st-tree nodes style)
+    (assert-eq (sy-classify style nodes rows byel sy classes buckets) 0
+               "the first call classifies from node nought")
+    (assert-eq (sy-class-of sy 1) (sy-class-of sy 2)
+               "two p with the same rows under one parent share")
+    (assert-that (!= (sy-class-of sy 1) (sy-class-of sy 3))
+                 "a declaration that differs is another class")
+    (assert-eq (sy-class-of sy 5) (sy-class-of sy 7)
+               "equal rows under parents of one class share")
+    (assert-that (!= (sy-class-of sy 5) (sy-class-of sy 8))
+                 "equal rows under a parent of another class do not")
+    (assert-that (!= (sy-class-of sy 4) (sy-class-of sy 6))
+                 "two texts under parents of different classes do not")
+    (assert-that (!= (sy-class-of sy 0) (sy-class-of sy 1))
+                 "nor do a root and its child")
+    (assert-eq (sy-classes classes) 7
+               "nine nodes, seven classes: 1 with 2 and 5 with 7")))
+
+(deftest test-kind-is-in-the-key
+  (comment "An element with no rows and a text node, side by side: the")
+  (comment "resolution would agree, but `ul-fill`'s font size would not.")
+  (let [^Cells nodes (new-cells)
+        ^Cells style (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells byel (new-cells)
+        ^Cells sy (new-cells)
+        ^Cells classes (new-cells)
+        ^Cells buckets (new-cells)
+        ^I32 r (new-node nodes (nk-element) 0 0)
+        ^I32 a (new-node nodes (nk-element) 0 0)
+        ^I32 b (new-node nodes (nk-text) 0 0)
+        ^I32 c (new-node nodes (nk-text) 0 0)]
+    (append-child nodes r a)
+    (append-child nodes r b)
+    (append-child nodes r c)
+    (sy-classify style nodes rows byel sy classes buckets)
+    (assert-that (!= (sy-class-of sy a) (sy-class-of sy b))
+                 "an element and a text, neither with rows, differ")
+    (assert-eq (sy-class-of sy b) (sy-class-of sy c) "two texts share")))
+
+(deftest test-a-row-differs-in-any-field
+  (comment "Same property, same declaration; the origin, the importance")
+  (comment "kind, the sheet, the CSS-wide keyword or the rank differing")
+  (comment "each makes another class -- and the count differing too.")
+  (let [^Cells nodes (new-cells)
+        ^Cells style (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells byel (new-cells)
+        ^Cells sy (new-cells)
+        ^Cells classes (new-cells)
+        ^Cells buckets (new-cells)
+        ^I32 r (new-node nodes (nk-element) 0 0)
+        ^:mut ^I32 i 0]
+    (while (< i 8)
+      (do (let [^I32 k (new-node nodes (nk-element) 0 0)]
+            (append-child nodes r k))
+          (set i (+ i 1))))
+    (sv-add style 1 7 2 1 0 3 -1 100)
+    (sv-add style 2 7 2 1 0 3 -1 100)
+    (sv-add style 3 7 1 1 0 3 -1 100)
+    (sv-add style 4 7 2 0 0 3 -1 100)
+    (sv-add style 5 7 2 1 1 3 -1 100)
+    (sv-add style 6 7 2 1 0 3 2 100)
+    (sv-add style 7 7 2 1 0 3 -1 101)
+    (sv-add style 8 7 2 1 0 3 -1 100)
+    (sv-add style 8 9 2 1 0 3 -1 100)
+    (sy-classify style nodes rows byel sy classes buckets)
+    (assert-eq (sy-class-of sy 1) (sy-class-of sy 2) "the same row shares")
+    (assert-that (!= (sy-class-of sy 1) (sy-class-of sy 3)) "origin")
+    (assert-that (!= (sy-class-of sy 1) (sy-class-of sy 4)) "overall")
+    (assert-that (!= (sy-class-of sy 1) (sy-class-of sy 5)) "sheet")
+    (assert-that (!= (sy-class-of sy 1) (sy-class-of sy 6)) "keyword")
+    (assert-that (!= (sy-class-of sy 1) (sy-class-of sy 7)) "rank")
+    (assert-that (!= (sy-class-of sy 1) (sy-class-of sy 8))
+                 "one more row")))
+
+;; A HASH ONLY FINDS CANDIDATES. Declarations 5 and 5 + 1000003 fold to the
+;; same hash (the fold is modulo 1000003), so these two rows COLLIDE -- and
+;; the field-for-field check is the only thing that tells them apart.
+(deftest test-a-collision-is-not-a-match
+  (let [^Cells nodes (new-cells)
+        ^Cells style (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells byel (new-cells)
+        ^Cells sy (new-cells)
+        ^Cells classes (new-cells)
+        ^Cells buckets (new-cells)
+        ^I32 r (new-node nodes (nk-element) 0 0)
+        ^I32 a (new-node nodes (nk-element) 0 0)
+        ^I32 b (new-node nodes (nk-element) 0 0)]
+    (append-child nodes r a)
+    (append-child nodes r b)
+    (st-row style a 7 5)
+    (st-row style b 7 1000008)
+    (sy-classify style nodes rows byel sy classes buckets)
+    (assert-that (!= (sy-class-of sy a) (sy-class-of sy b))
+                 "colliding rows are two classes")))
+
+(deftest test-a-parent-made-later-is-classified-first
+  (comment "Node 1's parent is node 2 (the adoption agency moved it);")
+  (comment "node 3 is node 0's child with node 1's rows. Had 1 been")
+  (comment "classified before 2, its parent class would read as none.")
+  (let [^Cells nodes (new-cells)
+        ^Cells style (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells byel (new-cells)
+        ^Cells sy (new-cells)
+        ^Cells classes (new-cells)
+        ^Cells buckets (new-cells)
+        ^I32 n0 (new-node nodes (nk-element) 0 0)
+        ^I32 n1 (new-node nodes (nk-element) 0 0)
+        ^I32 n2 (new-node nodes (nk-element) 0 0)
+        ^I32 n3 (new-node nodes (nk-element) 0 0)]
+    (append-child nodes n0 n2)
+    (append-child nodes n0 n3)
+    (node-put nodes n1 (nf-parent) n2)
+    (st-row style n1 5 6)
+    (st-row style n3 5 6)
+    (st-row style n2 8 9)
+    (sy-classify style nodes rows byel sy classes buckets)
+    (assert-that (!= (sy-class-of sy n1) (sy-class-of sy n3))
+                 "same rows, parents of different classes")
+    (assert-that (!= (sy-class-of sy n1) -1) "and node 1 has a class")))
+
+(defn ^I32 st-push-rows [^Cells rows ^I32 n ^I32 w0 ^I32 w1 ^I32 w2]
+  (comment "Node `n`'s rows: slot s's text at s, length 1; the writers of")
+  (comment "slots 0, 1 and 2 as given, the rest the node itself.")
+  (let [^:mut ^I32 s 0]
+    (while (< s (ut-slot-count))
+      (do (cells-push rows s)
+          (cells-push rows 1)
+          (if (== s 0)
+            (cells-push rows w0)
+            (if (== s 1)
+              (cells-push rows w1)
+              (if (== s 2)
+                (cells-push rows w2)
+                (cells-push rows n))))
+          (set s (+ s 1)))))
+  (return n))
+
+(deftest test-the-representative-and-the-writers
+  (comment "0 > 1 > 3 and 0 > 2 > 4: 1 and 2 alike, 3 and 4 alike. Node")
+  (comment "3's writers are itself, its parent and its grandparent; node 4")
+  (comment "copies 3 and must name ITS OWN parent and grandparent.")
+  (let [^Cells nodes (new-cells)
+        ^Cells style (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells byel (new-cells)
+        ^Cells sy (new-cells)
+        ^Cells classes (new-cells)
+        ^Cells buckets (new-cells)
+        ^I32 n0 (new-node nodes (nk-element) 0 0)
+        ^I32 n1 (new-node nodes (nk-element) 0 0)
+        ^I32 n2 (new-node nodes (nk-element) 0 0)
+        ^I32 n3 (new-node nodes (nk-element) 0 0)
+        ^I32 n4 (new-node nodes (nk-element) 0 0)]
+    (append-child nodes n0 n1)
+    (append-child nodes n0 n2)
+    (append-child nodes n1 n3)
+    (append-child nodes n2 n4)
+    (st-row style n1 5 6)
+    (st-row style n2 5 6)
+    (st-row style n3 7 8)
+    (st-row style n4 7 8)
+    (sy-classify style nodes rows byel sy classes buckets)
+    (assert-eq (sy-rep sy classes rows nodes n0) n0 "the root resolves")
+    (st-push-rows rows n0 n0 n0 n0)
+    (assert-eq (sy-rep sy classes rows nodes n1) n1 "1 is its class's first")
+    (st-push-rows rows n1 n1 n0 n1)
+    (assert-eq (sy-rep sy classes rows nodes n2) n1 "2 takes 1")
+    (sy-copy rows sy classes nodes n2)
+    (assert-eq (sy-rep sy classes rows nodes n3) n3 "3 is its class's first")
+    (st-push-rows rows n3 n3 n1 n0)
+    (assert-eq (sy-rep sy classes rows nodes n4) n3 "4 takes 3")
+    (sy-copy rows sy classes nodes n4)
+    (assert-eq (ut-writer rows n2 0) n2 "2's own slot is its own")
+    (assert-eq (ut-writer rows n2 1) n0 "2's inherited slot is the root")
+    (assert-eq (ut-writer rows n4 0) n4 "4 wrote slot 0 itself")
+    (assert-eq (ut-writer rows n4 1) n2 "slot 1 is 4's parent, not 3's")
+    (assert-eq (ut-writer rows n4 2) n0 "slot 2 its grandparent")
+    (assert-eq (ut-writer rows n4 50) n4 "the rest itself")
+    (let [^I32 i9 (ut-at rows n4 9)]
+      (assert-eq (cells-at rows i9) 9 "the text is 3's")
+      (assert-eq (cells-at rows (+ i9 1)) 1 "and its length"))
+    (assert-eq (sy-rep-of sy n4) n3 "recorded for `ul-fill`")
+    (assert-eq (sy-rep-of sy n3) n3 "a representative is its own")
+    (assert-eq (sy-rep-of (new-cells) n4) n4 "an empty arena shares nothing")))
+
+(deftest test-a-writer-not-an-ancestor-shares-nothing
+  (comment "Node 1 names its SIBLING 2 as a writer, which no walk up the")
+  (comment "tree produces: node 3, of 1's class, resolves itself.")
+  (let [^Cells nodes (new-cells)
+        ^Cells style (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells byel (new-cells)
+        ^Cells sy (new-cells)
+        ^Cells classes (new-cells)
+        ^Cells buckets (new-cells)
+        ^I32 n0 (new-node nodes (nk-element) 0 0)
+        ^I32 n1 (new-node nodes (nk-element) 0 0)
+        ^I32 n2 (new-node nodes (nk-element) 0 0)
+        ^I32 n3 (new-node nodes (nk-element) 0 0)]
+    (append-child nodes n0 n1)
+    (append-child nodes n0 n2)
+    (append-child nodes n0 n3)
+    (st-row style n1 5 6)
+    (st-row style n3 5 6)
+    (st-row style n2 8 9)
+    (sy-classify style nodes rows byel sy classes buckets)
+    (assert-eq (sy-class-of sy n1) (sy-class-of sy n3) "1 and 3 share a class")
+    (sy-rep sy classes rows nodes n0)
+    (st-push-rows rows n0 n0 n0 n0)
+    (sy-rep sy classes rows nodes n1)
+    (st-push-rows rows n1 n2 n1 n1)
+    (sy-rep sy classes rows nodes n2)
+    (st-push-rows rows n2 n2 n2 n2)
+    (assert-eq (sy-rep sy classes rows nodes n3) n3
+               "but 3 resolves itself")))
+
+(deftest test-an-empty-table-is-a-new-cascade
+  (let [^Cells nodes (new-cells)
+        ^Cells style (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells byel (new-cells)
+        ^Cells sy (new-cells)
+        ^Cells classes (new-cells)
+        ^Cells buckets (new-cells)]
+    (st-tree nodes style)
+    (sy-classify style nodes rows byel sy classes buckets)
+    (comment "The cascade runs again: node 2 now differs from node 1.")
+    (cells-drop style 0)
+    (st-row style 0 10 1)
+    (st-row style 1 11 2)
+    (st-row style 2 11 99)
+    (assert-eq (sy-classify style nodes rows byel sy classes buckets) 0
+               "an empty table classifies from nought again")
+    (assert-that (!= (sy-class-of sy 1) (sy-class-of sy 2))
+                 "against the new rows")
+    (comment "And extending: a node made since is classified on its own.")
+    (cells-push rows 0)
+    (let [^I32 n9 (new-node nodes (nk-text) 0 0)]
+      (append-child nodes 2 n9)
+      (assert-eq (sy-classify style nodes rows byel sy classes buckets) n9
+                 "a non-empty table goes on from the first new node")
+      (assert-that (!= (sy-class-of sy n9) -1) "which has a class"))))
+
+(deftest test-ul-fill-copies-a-shared-node
+  (comment "Two siblings of one class, the first's font-size `2em` of a")
+  (comment "16px root; the second copies its rows. With the share arena the")
+  (comment "second's size is the first's; with an empty one it is computed")
+  (comment "-- the same, which is the claim.")
+  (let [^Cells nodes (new-cells)
+        ^Cells style (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells byel (new-cells)
+        ^Cells sy (new-cells)
+        ^Cells classes (new-cells)
+        ^Cells buckets (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells lens (new-cells)
+        ^Cells sizes2 (new-cells)
+        ^Cells lens2 (new-cells)
+        ^I32 n0 (new-node nodes (nk-element) 0 0)
+        ^I32 n1 (new-node nodes (nk-element) 0 0)
+        ^I32 n2 (new-node nodes (nk-element) 0 0)
+        ^:mut ^I32 s 0]
+    (append-child nodes n0 n1)
+    (append-child nodes n0 n2)
+    (st-row style n1 5 6)
+    (st-row style n2 5 6)
+    (sy-classify style nodes rows byel sy classes buckets)
+    (sy-rep sy classes rows nodes n0)
+    (comment "The root's every slot is empty text, so its size is the")
+    (comment "root size; node 1's every slot reads `2em` (text 0..3), itself")
+    (comment "the writer.")
+    (while (< s (ut-slot-count))
+      (do (cells-push rows 0)
+          (cells-push rows 0)
+          (cells-push rows n0)
+          (set s (+ s 1))))
+    (sy-rep sy classes rows nodes n1)
+    (set s 0)
+    (while (< s (ut-slot-count))
+      (do (cells-push rows 0)
+          (cells-push rows 3)
+          (cells-push rows n1)
+          (set s (+ s 1))))
+    (assert-eq (sy-rep sy classes rows nodes n2) n1 "2 takes 1")
+    (sy-copy rows sy classes nodes n2)
+    (ul-fill (text-blob "2em") rows nodes sizes lens (new-cells) (new-cells)
+             (new-cells) (new-cells) (new-cells) (new-cells) sy 1024 51200
+             38400)
+    (ul-fill (text-blob "2em") rows nodes sizes2 lens2 (new-cells)
+             (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
+             (new-cells) 1024 51200 38400)
+    (assert-eq (ul-font-size sizes n1 1024) 2048 "2em of the root's 16px")
+    (assert-eq (ul-font-size sizes n2 1024) 2048 "and the copy the same")
+    (assert-eq (ul-font-size sizes2 n2 1024) 2048 "as computing it")
+    (assert-eq (cells-len lens) (cells-len lens2) "the lengths as long")
+    (let [^:mut ^I32 i 0
+          ^:mut ^I32 same 1]
+      (while (< i (cells-len lens))
+        (do (if (!= (cells-at lens i) (cells-at lens2 i))
+              (set same 0))
+            (set i (+ i 1))))
+      (assert-eq same 1 "and equal, cell for cell"))))

@@ -127,7 +127,8 @@
   (return (ul-fill
            (text-blob "auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em")
            rows nodes sizes lens (new-cells) (new-cells) (new-cells)
-           (new-cells) (new-cells) (new-cells) 1024 51200 38400)))
+           (new-cells) (new-cells) (new-cells) (new-cells) 1024 51200
+           38400)))
 
 (defn ^I32 edge [^Cells rows ^Cells lens ^I32 el ^I32 base ^I32 term]
   (return (ul-edge
@@ -184,7 +185,8 @@
   (return (ul-fill
            (text-blob "medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle")
            rows nodes sizes lens (new-cells) (new-cells) (new-cells)
-           (new-cells) (new-cells) (new-cells) 1024 51200 38400)))
+           (new-cells) (new-cells) (new-cells) (new-cells) 1024 51200
+           38400)))
 
 (defn ^I32 lh [^Cells rows ^Cells lens ^Cells sizes ^I32 el]
   (return (ul-used-line-height
@@ -423,7 +425,8 @@
   (return (ul-fill
            (text-blob "10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)")
            rows nodes sizes lens (new-cells) (new-cells) (new-cells)
-           (new-cells) (new-cells) (new-cells) 1024 51200 38400)))
+           (new-cells) (new-cells) (new-cells) (new-cells) 1024 51200
+           38400)))
 
 (defn ^I32 rem [^Cells rows ^Cells lens ^I32 el ^I32 k ^I32 what]
   (comment "`what`: 0 ul-size, 1 ul-length, 2 ul-pct-add.")

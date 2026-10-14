@@ -1,0 +1,478 @@
+;; STYLE SHARING for the computed-text table (track CP, `path-to-10x.md` §2
+;; and option 1): resolve a node's 116 slots ONCE PER DISTINCT STYLE, not once
+;; per node.
+;;
+;; THE MEASUREMENT. A 48-chapter book has 49,461 nodes; the table held
+;; 5.97M (node, slot) answers, every one a substitution walk through the host's
+;; `resolved` -- and there were only 57 distinct rows of answers among them.
+;; Every browser shares style the same way (Blink's MatchedPropertiesCache,
+;; Stylo's sharing cache), and for the same reason: two nodes whose own
+;; cascade rows are the same and whose parents' styles are the same cannot
+;; compute different values.
+;;
+;; THE CLASS. A node's CLASS is the pair (its parent's class, its own key), and
+;; its own key is its node KIND and the list of its style-arena rows -- every
+;; field of each but the element (`nome.computed`'s `vf-prop` .. `vf-rank`), in
+;; arena order. Two nodes share a class exactly when that holds, checked cell
+;; for cell against the class's first node (a hash only finds candidates). So
+;; a class names the whole chain of rows from the root down, and EVERYTHING
+;; the host's resolution reads is a function of it:
+;;
+;;   * `cv-specified` reads the node's own rows, then its parent's, up the
+;;     tree (`nf-parent`) -- the chain;
+;;   * a declaration's text is its (sheet, declaration), a row field;
+;;   * `var()` substitution reads custom properties where the declaration was
+;;     written, the node or an ancestor -- the chain again;
+;;   * `unset` for an invalid substitution walks to the parent, and every
+;;     depth bound in it counts from the node asked, not from the root.
+;;
+;; The kind is in the key because `nome.usedlen` answers a non-element's font
+;; size differently from an element's; the resolution itself never reads it.
+;;
+;; THE WRITER is the one cell of a row that is not a function of the class --
+;; it is a node, the element the winning declaration was written on (D1038).
+;; It is always the node itself or an ancestor (every walk above only goes
+;; up), so a class records each slot's writer as a DISTANCE up the tree from
+;; its first filled node, and a sharing node's writer is its own ancestor at
+;; that distance. A class whose distances cannot be found (a writer that is not
+;; an ancestor, which the walks above cannot produce) shares nothing: each of
+;; its nodes is resolved by the host, as before.
+;;
+;; WHAT THE HOST DOES. It holds four arenas (`sy-classify` empties them when
+;; the table is empty, which is a re-cascade) and calls `sy-fill` until it
+;; answers -1: each answer is a node to resolve, as every node was before,
+;; and every node in between was written by `sy-copy` from an earlier node of
+;; its class. The texts and their interning stay the host's (HK.6 brings
+;; substitution in).
+;;
+;; THE ARENAS:
+;;
+;;     byel     the style rows grouped by element: [n][n+1 offsets][row ids]
+;;     nodes    `sy-node-stride` cells a node: its class, its representative
+;;     classes  `sy-class-stride` cells a class: see `sy-cf-*`
+;;     buckets  [bucket count][one chain head a bucket], chained by `sy-cf-next`
+(ns nome.styleshare
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.dom :refer [node-at node-count nf-parent nf-kind]]
+            [nome.computed :refer [sv-count sv-at vf-el vf-prop vf-rank]]
+            [nome.usedtext :refer [ut-slot-count ut-stride ut-at ut-writer]]
+            [kin.lang :refer [defn declarefn return let set while if comment
+                              do + - * < > <= >= == != rem quot bit-and]]))
+
+(declarefn sy-rows-from)
+(declarefn sy-rows-to)
+
+;; ------------------------------------------------------------- the records
+
+(defn ^:pub ^I32 sy-node-stride [] (return 2))
+(defn ^:pub ^I32 sy-nf-class [] (return 0))
+(defn ^:pub ^I32 sy-nf-rep [] (return 1))
+
+;; A CLASS: its representative (the first node the host resolved for it, -1
+;; until one is), its parent class (-1 at a root), its hash, the next class in
+;; its bucket, its node kind, the node that MADE it (whose rows the equality
+;; check compares against), whether its writer distances are known (0 not yet,
+;; 1 known, 2 not shareable), then one distance a slot.
+(defn ^:pub ^I32 sy-cf-rep [] (return 0))
+(defn ^:pub ^I32 sy-cf-parent [] (return 1))
+(defn ^:pub ^I32 sy-cf-hash [] (return 2))
+(defn ^:pub ^I32 sy-cf-next [] (return 3))
+(defn ^:pub ^I32 sy-cf-kind [] (return 4))
+(defn ^:pub ^I32 sy-cf-maker [] (return 5))
+(defn ^:pub ^I32 sy-cf-shared [] (return 6))
+(defn ^:pub ^I32 sy-cf-dist [] (return 7))
+
+(defn ^:pub ^I32 sy-class-stride []
+  (return (+ (sy-cf-dist) (ut-slot-count))))
+
+(defn ^:pub ^I32 sy-classes [^Cells classes]
+  (comment "How many classes there are.")
+  (return (quot (cells-len classes) (sy-class-stride))))
+
+(defn ^:pub ^I32 sy-cls [^Cells classes ^I32 c ^I32 f]
+  (return (cells-at classes (+ (* c (sy-class-stride)) f))))
+
+(defn ^I32 sy-cls-set [^:mut ^Cells classes ^I32 c ^I32 f ^I32 v]
+  (cells-set classes (+ (* c (sy-class-stride)) f) v)
+  (return v))
+
+(defn ^:pub ^I32 sy-class-of [^Cells nodes-sy ^I32 n]
+  (comment "Node `n`'s class, or -1 for a node not classified.")
+  (if (< n 0)
+    (return -1))
+  (let [^I32 i (+ (* n (sy-node-stride)) (sy-nf-class))]
+    (if (>= i (cells-len nodes-sy))
+      (return -1))
+    (return (cells-at nodes-sy i))))
+
+(defn ^:pub ^I32 sy-rep-of [^Cells nodes-sy ^I32 n]
+  (comment "The node whose answers node `n` shares, as `sy-rep` decided: an")
+  (comment "EARLIER node, or `n` itself -- which is also the answer for a node")
+  (comment "not yet decided, past the arena, or with an empty arena, so a")
+  (comment "reader that is handed nothing shares nothing.")
+  (if (< n 0)
+    (return n))
+  (let [^I32 i (+ (* n (sy-node-stride)) (sy-nf-rep))]
+    (if (>= i (cells-len nodes-sy))
+      (return n))
+    (let [^I32 r (cells-at nodes-sy i)]
+      (if (< r 0)
+        (return n))
+      (if (> r n)
+        (return n))
+      (return r))))
+
+;; ------------------------------------------------------------ rows by element
+
+(defn ^:pub ^I32 sy-index [^Cells style ^Cells nodes ^:mut ^Cells byel]
+  (comment "Group the style arena's rows by element, once a cascade: a")
+  (comment "counting sort, so O(rows + nodes), keeping each element's rows in")
+  (comment "ARENA ORDER -- which is the order the equality check compares.")
+  (cells-drop byel 0)
+  (let [^I32 rows (sv-count style)
+        ^:mut ^I32 n (node-count nodes)
+        ^:mut ^I32 r 0]
+    (comment "AN ELEMENT PAST THE NODES is not expected, but an arena that")
+    (comment "names one must not have its rows dropped on the floor: they")
+    (comment "would make it look row-less, and row-less is a class.")
+    (while (< r rows)
+      (do (let [^I32 ea (sv-at style r (vf-el))]
+            (if (>= ea n)
+              (set n (+ ea 1))))
+          (set r (+ r 1))))
+    (cells-push byel n)
+    (let [^:mut ^I32 i 0]
+      (while (<= i n)
+        (do (cells-push byel 0)
+            (set i (+ i 1)))))
+    (set r 0)
+    (while (< r rows)
+      (do (let [^I32 eb (sv-at style r (vf-el))]
+            (if (>= eb 0)
+              (cells-set byel (+ eb 2) (+ (cells-at byel (+ eb 2)) 1))))
+          (set r (+ r 1))))
+    (let [^:mut ^I32 j 1]
+      (while (<= j n)
+        (do (cells-set byel (+ j 1) (+ (cells-at byel (+ j 1))
+                                       (cells-at byel j)))
+            (set j (+ j 1)))))
+    (let [^I32 base (+ n 2)
+          ^I32 total (cells-at byel (+ n 1))
+          ^Cells cur (new-cells)
+          ^:mut ^I32 k 0]
+      (while (< k total)
+        (do (cells-push byel -1)
+            (set k (+ k 1))))
+      (set k 0)
+      (while (< k n)
+        (do (cells-push cur (cells-at byel (+ k 1)))
+            (set k (+ k 1))))
+      (set r 0)
+      (while (< r rows)
+        (do (let [^I32 ec (sv-at style r (vf-el))]
+              (if (>= ec 0)
+                (let [^I32 pos (cells-at cur ec)]
+                  (cells-set byel (+ base pos) r)
+                  (cells-set cur ec (+ pos 1)))))
+            (set r (+ r 1))))))
+  (return 0))
+
+(defn ^I32 sy-rows-from [^Cells byel ^I32 el]
+  (comment "Where element `el`'s rows start in `byel`; an element past the")
+  (comment "index has none, so its range is empty.")
+  (let [^I32 n (cells-at byel 0)]
+    (if (>= el n)
+      (return 0))
+    (return (+ (+ n 2) (cells-at byel (+ el 1))))))
+
+(defn ^I32 sy-rows-to [^Cells byel ^I32 el]
+  (let [^I32 n (cells-at byel 0)]
+    (if (>= el n)
+      (return 0))
+    (return (+ (+ n 2) (cells-at byel (+ el 2))))))
+
+;; ------------------------------------------------------------------ the key
+
+(defn ^I32 sy-fold [^I32 h ^I32 v]
+  (comment "One more value into a running hash. BOUNDED, so nothing")
+  (comment "overflows in any target: |h| stays below the modulus, and so")
+  (comment "does h x 31 plus another below it, well inside an I32.")
+  (return (rem (+ (* h 31) (rem v 1000003)) 1000003)))
+
+(defn ^I32 sy-hash [^Cells style ^Cells byel ^I32 pc ^I32 kind ^I32 from
+                    ^I32 to]
+  (comment "The hash of a key: the parent class, the kind, and every field")
+  (comment "of every row in [from, to) of `byel` but the element's.")
+  (let [^:mut ^I32 h (sy-fold (sy-fold 17 (+ pc 2)) kind)
+        ^:mut ^I32 i from]
+    (set h (sy-fold h (- to from)))
+    (while (< i to)
+      (do (let [^I32 r (cells-at byel i)
+                ^:mut ^I32 f (vf-prop)]
+            (while (<= f (vf-rank))
+              (do (set h (sy-fold h (sv-at style r f)))
+                  (set f (+ f 1)))))
+          (set i (+ i 1))))
+    (return h)))
+
+(defn ^:pub ^I32 sy-rows-same [^Cells style ^Cells byel ^I32 a ^I32 b]
+  (comment "Do elements `a` and `b` have the same rows, field for field but")
+  (comment "the element, in the same order? 1 for yes.")
+  (let [^I32 af (sy-rows-from byel a)
+        ^I32 at (sy-rows-to byel a)
+        ^I32 bf (sy-rows-from byel b)
+        ^I32 bt (sy-rows-to byel b)]
+    (if (!= (- at af) (- bt bf))
+      (return 0))
+    (let [^:mut ^I32 i 0]
+      (while (< i (- at af))
+        (do (let [^I32 ra (cells-at byel (+ af i))
+                  ^I32 rb (cells-at byel (+ bf i))
+                  ^:mut ^I32 f (vf-prop)]
+              (while (<= f (vf-rank))
+                (do (if (!= (sv-at style ra f) (sv-at style rb f))
+                      (return 0))
+                    (set f (+ f 1)))))
+            (set i (+ i 1)))))
+    (return 1)))
+
+;; -------------------------------------------------------------- the buckets
+
+(defn ^I32 sy-link [^:mut ^Cells buckets ^:mut ^Cells classes ^I32 c]
+  (comment "Class `c` at the head of its bucket's chain.")
+  (let [^I32 b (+ (bit-and (sy-cls classes c (sy-cf-hash))
+                           (- (cells-at buckets 0) 1))
+                  1)]
+    (sy-cls-set classes c (sy-cf-next) (cells-at buckets b))
+    (cells-set buckets b c))
+  (return c))
+
+(defn ^I32 sy-rehash [^:mut ^Cells buckets ^:mut ^Cells classes ^I32 nb]
+  (comment "`nb` buckets (a power of two), every class relinked. The chain")
+  (comment "order changes and nothing reads it: a lookup checks every")
+  (comment "candidate exactly.")
+  (cells-drop buckets 0)
+  (cells-push buckets nb)
+  (let [^:mut ^I32 i 0]
+    (while (< i nb)
+      (do (cells-push buckets -1)
+          (set i (+ i 1)))))
+  (let [^I32 n (sy-classes classes)
+        ^:mut ^I32 c 0]
+    (while (< c n)
+      (do (sy-link buckets classes c)
+          (set c (+ c 1)))))
+  (return nb))
+
+;; ------------------------------------------------------------- classifying
+
+(defn ^I32 sy-classify-one [^Cells style ^Cells nodes ^Cells byel
+                            ^:mut ^Cells nodes-sy ^:mut ^Cells classes
+                            ^:mut ^Cells buckets ^I32 e]
+  (comment "Node `e`'s class, its parent already classified (or a root):")
+  (comment "found, or made.")
+  (let [^I32 p (node-at nodes e (nf-parent))
+        ^I32 pc (sy-class-of nodes-sy p)
+        ^I32 kind (node-at nodes e (nf-kind))
+        ^I32 from (sy-rows-from byel e)
+        ^I32 to (sy-rows-to byel e)
+        ^I32 h (sy-hash style byel pc kind from to)
+        ^:mut ^I32 c (cells-at buckets (+ (bit-and h (- (cells-at buckets 0)
+                                                        1))
+                                          1))]
+    (while (>= c 0)
+      (do (if (== (sy-cls classes c (sy-cf-hash)) h)
+            (if (== (sy-cls classes c (sy-cf-parent)) pc)
+              (if (== (sy-cls classes c (sy-cf-kind)) kind)
+                (if (== (sy-rows-same style byel
+                                      (sy-cls classes c (sy-cf-maker)) e)
+                        1)
+                  (do (cells-set nodes-sy (+ (* e (sy-node-stride))
+                                             (sy-nf-class))
+                                 c)
+                      (return c))))))
+          (set c (sy-cls classes c (sy-cf-next)))))
+    (let [^I32 nc (sy-classes classes)
+          ^:mut ^I32 k 0]
+      (cells-push classes -1)
+      (cells-push classes pc)
+      (cells-push classes h)
+      (cells-push classes -1)
+      (cells-push classes kind)
+      (cells-push classes e)
+      (cells-push classes 0)
+      (while (< k (ut-slot-count))
+        (do (cells-push classes -2)
+            (set k (+ k 1))))
+      (sy-link buckets classes nc)
+      (cells-set nodes-sy (+ (* e (sy-node-stride)) (sy-nf-class)) nc)
+      (comment "GROW at two classes a bucket, so a chain stays short.")
+      (if (> (+ nc 1) (* 2 (cells-at buckets 0)))
+        (sy-rehash buckets classes (* 2 (cells-at buckets 0))))
+      (return nc))))
+
+(defn ^:pub ^I32 sy-classify [^Cells style ^Cells nodes ^Cells rows
+                              ^:mut ^Cells byel ^:mut ^Cells nodes-sy
+                              ^:mut ^Cells classes ^:mut ^Cells buckets]
+  (comment "Give every node not yet classified its class. Answers the first")
+  (comment "node it classified, which is the first the table has no row for")
+  (comment "when the host keeps the two in step.")
+  (comment "")
+  (comment "AN EMPTY TABLE IS A NEW CASCADE, so an empty `rows` empties all")
+  (comment "four arenas first: a class names style rows the old cascade")
+  (comment "made, and the host drops the table, not these.")
+  (if (== (cells-len rows) 0)
+    (do (cells-drop byel 0)
+        (cells-drop nodes-sy 0)
+        (cells-drop classes 0)
+        (cells-drop buckets 0)))
+  (comment "")
+  (comment "A WALK AND NOT A LOOP IN NODE ORDER where a parent is later than")
+  (comment "its child -- the tree builder's adoption agency moves existing")
+  (comment "nodes under a new element -- so a node's unclassified ancestors")
+  (comment "are classified first, top down.")
+  (if (== (cells-len byel) 0)
+    (sy-index style nodes byel))
+  (if (== (cells-len buckets) 0)
+    (sy-rehash buckets classes 64))
+  (let [^I32 start (quot (cells-len nodes-sy) (sy-node-stride))
+        ^I32 n (node-count nodes)
+        ^:mut ^I32 e start
+        ^Cells chain (new-cells)]
+    (while (< e n)
+      (do (cells-push nodes-sy -1)
+          (cells-push nodes-sy -1)
+          (set e (+ e 1))))
+    (set e start)
+    (while (< e n)
+      (do (if (< (sy-class-of nodes-sy e) 0)
+            (let [^:mut ^I32 x e]
+              (cells-drop chain 0)
+              (while (>= x 0)
+                (do (if (>= (sy-class-of nodes-sy x) 0)
+                      (set x -1)
+                      (do (cells-push chain x)
+                          (set x (node-at nodes x (nf-parent)))))))
+              (let [^:mut ^I32 k (- (cells-len chain) 1)]
+                (while (>= k 0)
+                  (do (sy-classify-one style nodes byel nodes-sy classes
+                                       buckets (cells-at chain k))
+                      (set k (- k 1)))))))
+          (set e (+ e 1))))
+    (return start)))
+
+;; --------------------------------------------------------- sharing the rows
+
+(defn ^I32 sy-dists [^:mut ^Cells classes ^Cells rows ^Cells nodes ^I32 c]
+  (comment "Class `c`'s writer distances, from its representative's rows:")
+  (comment "how far up the tree each slot's writer is. 1 when every slot's")
+  (comment "writer is the representative or an ancestor of it, else 2 --")
+  (comment "and a class marked 2 shares nothing.")
+  (let [^I32 r (sy-cls classes c (sy-cf-rep))
+        ^:mut ^I32 s 0
+        ^:mut ^I32 ok 1]
+    (while (< s (ut-slot-count))
+      (do (let [^I32 w (ut-writer rows r s)
+                ^:mut ^I32 x r
+                ^:mut ^I32 d 0]
+            (if (< (ut-at rows r s) 0)
+              (set ok 0))
+            (comment "UP AT MOST AS MANY STEPS AS THERE ARE NODES, so a")
+            (comment "malformed parent chain cannot loop.")
+            (while (>= x 0)
+              (do (if (== x w)
+                    (set x -1)
+                    (do (set x (node-at nodes x (nf-parent)))
+                        (set d (+ d 1))
+                        (if (> d (node-count nodes))
+                          (set x -1))))))
+            (let [^:mut ^I32 y r
+                  ^:mut ^I32 k 0]
+              (while (< k d)
+                (do (if (>= y 0)
+                      (set y (node-at nodes y (nf-parent))))
+                    (set k (+ k 1))))
+              (if (!= y w)
+                (set ok 0)))
+            (sy-cls-set classes c (+ (sy-cf-dist) s) d))
+          (set s (+ s 1))))
+    (if (== ok 1)
+      (return (sy-cls-set classes c (sy-cf-shared) 1)))
+    (return (sy-cls-set classes c (sy-cf-shared) 2))))
+
+(defn ^:pub ^I32 sy-rep [^:mut ^Cells nodes-sy ^:mut ^Cells classes
+                         ^Cells rows ^Cells nodes ^I32 el]
+  (comment "Whose answers node `el` takes: `el` itself -- the host resolves")
+  (comment "it, as it resolved every node before -- when it is the first node")
+  (comment "of its class to be filled, or its class shares nothing; else that")
+  (comment "first node, whose rows are already in `rows`. Recorded, so")
+  (comment "`sy-rep-of` answers the same later (`nome.usedlen` reads it).")
+  (let [^I32 c (sy-class-of nodes-sy el)
+        ^I32 at (+ (* el (sy-node-stride)) (sy-nf-rep))]
+    (if (< c 0)
+      (return el))
+    (let [^I32 r (sy-cls classes c (sy-cf-rep))]
+      (if (< r 0)
+        (do (sy-cls-set classes c (sy-cf-rep) el)
+            (cells-set nodes-sy at el)
+            (return el)))
+      (if (>= r el)
+        (do (cells-set nodes-sy at el)
+            (return el)))
+      (if (== (sy-cls classes c (sy-cf-shared)) 0)
+        (sy-dists classes rows nodes c))
+      (if (!= (sy-cls classes c (sy-cf-shared)) 1)
+        (do (cells-set nodes-sy at el)
+            (return el)))
+      (cells-set nodes-sy at r)
+      (return r))))
+
+(defn ^:pub ^I32 sy-copy [^:mut ^Cells rows ^Cells nodes-sy ^Cells classes
+                          ^Cells nodes ^I32 el]
+  (comment "Push node `el`'s rows, `sy-rep` having answered an earlier node:")
+  (comment "that node's start and length for every slot, and as the writer")
+  (comment "`el`'s own ancestor at the class's distance.")
+  (let [^I32 r (sy-rep-of nodes-sy el)
+        ^I32 c (sy-class-of nodes-sy el)
+        ^:mut ^I32 s 0]
+    (while (< s (ut-slot-count))
+      (do (let [^I32 i (ut-at rows r s)
+                ^I32 d (sy-cls classes c (+ (sy-cf-dist) s))
+                ^:mut ^I32 w el
+                ^:mut ^I32 k 0]
+            (while (< k d)
+              (do (set w (node-at nodes w (nf-parent)))
+                  (set k (+ k 1))))
+            (let [^I32 at (cells-at rows i)
+                  ^I32 span (cells-at rows (+ i 1))]
+              (cells-push rows at)
+              (cells-push rows span)
+              (cells-push rows w)))
+          (set s (+ s 1))))
+    (return r)))
+
+(defn ^:pub ^I32 sy-fill [^Cells style ^Cells nodes ^:mut ^Cells rows
+                          ^:mut ^Cells byel ^:mut ^Cells nodes-sy
+                          ^:mut ^Cells classes ^:mut ^Cells buckets]
+  (comment "THE HOST'S WHOLE LOOP, but for the resolving: classify what is")
+  (comment "new, then walk the nodes the table has no rows for, copying every")
+  (comment "one `sy-rep` lets share, and stop at the first the host must")
+  (comment "resolve -- answering it, or -1 when the table is complete. The")
+  (comment "host pushes that node's rows and calls again, so")
+  (comment "")
+  (comment "    for el := sy-fill(...); el >= 0; el = sy-fill(...) {")
+  (comment "        resolve every slot of el, push its rows")
+  (comment "    }")
+  (comment "")
+  (comment "is every host's `used`.")
+  (sy-classify style nodes rows byel nodes-sy classes buckets)
+  (let [^I32 n (node-count nodes)
+        ^:mut ^I32 el (quot (cells-len rows) (* (ut-slot-count) (ut-stride)))]
+    (while (< el n)
+      (do (if (== (sy-rep nodes-sy classes rows nodes el) el)
+            (return el))
+          (sy-copy rows nodes-sy classes nodes el)
+          (set el (+ el 1))))
+    (return -1)))

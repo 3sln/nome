@@ -1272,6 +1272,18 @@ func main() {
 			`</style></head><body>`+
 			`<p>one two three four five six seven eight</p></body></html>`,
 			64000)), "1")
+	// AND A SHARED STYLE KEEPS ITS OWN WRITER (D1091): the two paragraphs are
+	// one style class, so the second takes the first's computed-text rows
+	// (`nome.styleshare`) -- and its inherited `line-height: 200%` is still
+	// computed where it was WRITTEN, the div's 20px, so 40px a line and the
+	// second paragraph does not fit a 70px page. A copy that named the
+	// paragraph itself as the writer would read 200% of 10px, and one page.
+	check("and a paragraph sharing a style computes an inherited percentage where it was written",
+		fmt.Sprint(txtPages(`<html><head><style>`+fontCSS+
+			`body,p{margin:0}div{font:20px A;line-height:200%}`+
+			`p{font-size:10px;width:60px}`+
+			`</style></head><body><div><p>hi</p><p>hi</p></div></body></html>`,
+			4480)), "2")
 
 	// AND WITHOUT A FONT NOTHING IS MEASURED, which is the boundary stated as a
 	// row: nome has no system font source, so a paragraph with no `@font-face` gets

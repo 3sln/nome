@@ -1620,6 +1620,9 @@ public sealed class Document {
     private readonly System.Collections.Generic.Dictionary<string, int> utSeen = new();
     private readonly nome.Port.Cells utSizes = nome.Port.NewCells();
     private readonly nome.Port.Cells utLens = nome.Port.NewCells();
+    // `nome.styleshare`'s four arenas over the table (D1091).
+    private readonly nome.Port.Cells[] utShare = {nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells()};
 
     // Every `@font-face` the document declares, fetched and unwrapped, in the
     // order it declared them.
@@ -3538,13 +3541,16 @@ public sealed class Document {
     /// every node made since it was last asked; see the Go host's `used`.
     private void Used() {
         int slots = nome.Usedtext.UtSlotCount();
-        int el = nome.Port.CellsLen(utRows) / (slots * nome.Usedtext.UtStride());
-        if (el >= nome.Dom.NodeCount(Nodes)) {
+        if (nome.Port.CellsLen(utRows) / (slots * nome.Usedtext.UtStride())
+                >= nome.Dom.NodeCount(Nodes)) {
             return;
         }
         // ONE RESOLVER FOR THE WHOLE FILL (D1075); the Go host has why.
         nome.Resolver res = Resolver_();
-        for (; el < nome.Dom.NodeCount(Nodes); el++) {
+        // STYLE SHARING (D1091): `SyFill` copies every node it can from an
+        // earlier node of its style class and answers the next to resolve.
+        for (int el; (el = nome.Styleshare.SyFill(Style, Nodes, utRows, utShare[0],
+                utShare[1], utShare[2], utShare[3])) >= 0; ) {
             for (int s = 0; s < slots; s++) {
                 // `ValueRow`'s answer, and THE WRITER (D1038): where a relative
                 // length in it resolves.
@@ -3568,7 +3574,7 @@ public sealed class Document {
         nome.Usedlen.UlFill(utText, utRows, Nodes, utSizes, utLens,
             nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
             nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            Cfg.RootFontSize,
+            utShare[1], Cfg.RootFontSize,
             Cfg.ViewportWidth, Cfg.ViewportHeight);
     }
 

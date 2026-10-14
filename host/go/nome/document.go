@@ -1,7 +1,6 @@
 package nome
 
 import (
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,6 +32,7 @@ import (
 	"nome/jpeg"
 	"nome/layers"
 	"nome/link"
+	"nome/styleshare"
 	"nome/usedlen"
 	"nome/usedtext"
 	// UNDER A NAME `TextPass`'s `lines` parameter does not shadow.
@@ -248,9 +248,7 @@ type Document struct {
 	utText          []byte
 	utRows          *port.Cells
 	utSeen          map[string]int32
-	utSlotRow       []int32  // each slot's property row, once (D1083)
-	utInitial       []string // each slot's initial text, once asked (D1083)
-	utHaveInitial   []bool
+	utShare         [4]*port.Cells // `nome.styleshare`'s arenas over it (D1091)
 	anchorPlaced    *port.Cells      // the placements `anchors` was built over (D1083)
 	anchors         *port.Cells      // `rd-anchor-places`: each node's link landing
 	anchorIDs       map[string]int32 // each `id`'s element, the first box's
@@ -4283,38 +4281,28 @@ func (d *Document) used() ([]byte, *port.Cells) {
 	if d.utRows == nil {
 		d.utRows, d.utSeen = port.NewCells(), map[string]int32{}
 		d.utSizes, d.utLens = port.NewCells(), port.NewCells()
+		d.utShare = [4]*port.Cells{port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells()}
 	}
 	slots := usedtext.UtSlotCount()
 	// ONE RESOLVER FOR THE WHOLE FILL (D1075): it closes over arenas this
 	// loop does not change, and building one a cell was a tenth of a book.
 	resolve := d.resolver()
-	// EACH SLOT'S ROW AND INITIAL TEXT ONCE A DOCUMENT, and the rows' room
-	// once a fill (D1083): both were asked again for every cell -- and the
-	// fill runs once per marker after the first, a node at a time.
-	if d.utSlotRow == nil {
-		d.utSlotRow = make([]int32, slots)
-		d.utInitial = make([]string, slots)
-		d.utHaveInitial = make([]bool, slots)
-		for s := int32(0); s < slots; s++ {
-			d.utSlotRow[s] = usedtext.UtSlotRow(s)
-		}
+	// STYLE SHARING (D1091): `sy-fill` copies every node it can from an
+	// earlier node of its style class and answers the next one to resolve.
+	sy := d.utShare
+	next := func() int32 {
+		return styleshare.SyFill(d.style, d.Nodes, d.utRows, sy[0], sy[1], sy[2], sy[3])
 	}
-	slotRow, initial, haveInitial := d.utSlotRow, d.utInitial, d.utHaveInitial
-	from := port.CellsLen(d.utRows) / (slots * usedtext.UtStride())
-	if need := int(dom.NodeCount(d.Nodes)-from) * int(slots) * int(usedtext.UtStride()); need > 0 {
-		d.utRows.V = slices.Grow(d.utRows.V, need)
-	}
-	for el := from; el < dom.NodeCount(d.Nodes); el++ {
+	for el := next(); el >= 0; el = next() {
 		for s := int32(0); s < slots; s++ {
 			// `valueRow`'s answer, and THE WRITER (D1038): where a relative
 			// length in it resolves. No slot is a custom property.
-			r := resolve(el, slotRow[s], 0)
+			row := usedtext.UtSlotRow(s)
+			r := resolve(el, row, 0)
 			v, w := r.Text, el
 			if r.Initial {
-				if !haveInitial[s] {
-					initial[s], haveInitial[s] = initialText(slotRow[s]), true
-				}
-				v = initial[s]
+				v = initialText(row)
 			} else if r.At >= 0 {
 				w = r.At
 			}
@@ -4332,8 +4320,8 @@ func (d *Document) used() ([]byte, *port.Cells) {
 	if port.CellsLen(d.utSizes) < dom.NodeCount(d.Nodes) {
 		usedlen.UlFill(d.utText, d.utRows, d.Nodes, d.utSizes, d.utLens,
 			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells(), d.cfg.RootFontSize, d.cfg.ViewportWidth,
-			d.cfg.ViewportHeight)
+			port.NewCells(), port.NewCells(), sy[1], d.cfg.RootFontSize,
+			d.cfg.ViewportWidth, d.cfg.ViewportHeight)
 	}
 	return d.utText, d.utRows
 }

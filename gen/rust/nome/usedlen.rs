@@ -11,6 +11,7 @@ use crate::nome::linebox::*;
 use crate::nome::lu::*;
 use crate::nome::radius::*;
 use crate::nome::sizing::*;
+use crate::nome::styleshare::*;
 use crate::nome::usedtext::*;
 use crate::nome::valuelist::*;
 use crate::nome::wm::*;
@@ -254,10 +255,18 @@ pub(crate) fn ul_has_pct_at(t: &[u8], from: i32, to: i32) -> i32 {
     }
     return 0;
 }
-pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {
+pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, share: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {
     // Extend `sizes` and `lens` to every node the table has rows for.
     // The four scratch arenas and `ctx` are the host's, handed in once;
     // nothing in them is read after this returns.
+    // 
+    // SHARED BY STYLE CLASS (`nome.styleshare`, track CP): a node whose
+    // rows `sy-rep` took from an earlier node of its class takes that
+    // node's font size and lengths too. Both are functions of the
+    // class -- the texts, the writers' distances up the tree, the node
+    // kind (`ul-size-get` reads it) and every ancestor's own class --
+    // so the copy is the answer the evaluation would give. An empty
+    // `share` shares nothing: every node is evaluated.
     let n: i32 = crate::port::cells_len(rows) / (ut_slot_count() * ut_stride());
     let first: i32 = crate::port::cells_len(sizes);
     let mut e: i32 = first;
@@ -267,12 +276,31 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
     }
     e = first;
     while e < n {
+        let rep: i32 = sy_rep_of(share, e);
+        if rep < e {
+            let known: i32 = crate::port::cells_at(sizes, rep);
+            if known >= 0 {
+                crate::port::cells_set(sizes, e, known);
+            }
+        }
         ul_size_get(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, root, vw, vh, e);
         e += 1;
     }
     let mut el: i32 = crate::port::cells_len(lens) / (ul_count() * ul_stride());
     while el < n {
+        let lrep: i32 = sy_rep_of(share, el);
         let mut k: i32 = 0;
+        if lrep < el {
+            let lbase: i32 = (lrep * ul_count()) * ul_stride();
+            let lcount: i32 = ul_count() * ul_stride();
+            let mut q: i32 = 0;
+            while q < lcount {
+                let lv: i32 = crate::port::cells_at(lens, lbase + q);
+                crate::port::cells_push(lens, lv);
+                q += 1;
+            }
+            k = ul_count();
+        }
         while k < ul_count() {
             let slot: i32 = ul_slot(k);
             let i: i32 = ut_at(rows, el, slot);

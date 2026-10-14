@@ -60,6 +60,7 @@ use crate::nome::exclusion;
 use crate::nome::custom;
 use crate::nome::docurl;
 use crate::nome::dom;
+use crate::nome::styleshare;
 use crate::nome::usedlen;
 use crate::nome::usedtext;
 use crate::nome::fontface;
@@ -1179,6 +1180,8 @@ pub struct Document {
     ut_seen: HashMap<String, i32>,
     ut_sizes: port::Cells,
     ut_lens: port::Cells,
+    /// `nome.styleshare`'s four arenas over the table (D1091).
+    ut_share: [port::Cells; 4],
     /// The `list-item` counter's values and the predefined symbols, made the
     /// first time a marker asks (D862).
     li_values: Option<HashMap<i32, i32>>,
@@ -1502,6 +1505,7 @@ impl Document {
             ut_seen: HashMap::new(),
             ut_sizes: port::Cells::new(),
             ut_lens: port::Cells::new(),
+            ut_share: Default::default(),
             was: port::Cells::new(),
             deferred: 0,
             res: None,
@@ -6353,8 +6357,15 @@ impl Document {
     /// every node made since it was last asked; see the Go host's `used`.
     fn used(&mut self) {
         let slots = usedtext::ut_slot_count();
-        let mut el = port::cells_len(&mut self.ut_rows) / (slots * usedtext::ut_stride());
-        while el < dom::node_count(&mut self.nodes) {
+        // STYLE SHARING (D1091): `sy_fill` copies every node it can from an
+        // earlier node of its style class and answers the next to resolve.
+        loop {
+            let [byel, share, classes, buckets] = &mut self.ut_share;
+            let el = styleshare::sy_fill(&mut self.style, &mut self.nodes, &mut self.ut_rows,
+                                         byel, share, classes, buckets);
+            if el < 0 {
+                break;
+            }
             for s in 0..slots {
                 // `value_row`'s answer, and THE WRITER (D1038): where a
                 // relative length in it resolves. No slot is a custom property.
@@ -6380,7 +6391,6 @@ impl Document {
                 port::cells_push(&mut self.ut_rows, v.len() as i32);
                 port::cells_push(&mut self.ut_rows, w);
             }
-            el += 1;
         }
         if port::cells_len(&self.ut_sizes) < dom::node_count(&mut self.nodes) {
             usedlen::ul_fill(&self.ut_text, &mut self.ut_rows, &mut self.nodes,
@@ -6388,7 +6398,7 @@ impl Document {
                              &mut port::Cells::new(), &mut port::Cells::new(),
                              &mut port::Cells::new(), &mut port::Cells::new(),
                              &mut port::Cells::new(), &mut port::Cells::new(),
-                             self.cfg.root_font_size,
+                             &mut self.ut_share[1], self.cfg.root_font_size,
                              self.cfg.viewport_width, self.cfg.viewport_height);
         }
     }

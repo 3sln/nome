@@ -109,6 +109,9 @@ public final class Document {
     private final java.util.HashMap<String, Integer> utSeen = new java.util.HashMap<>();
     private final nome.Port.Cells utSizes = nome.Port.newCells();
     private final nome.Port.Cells utLens = nome.Port.newCells();
+    /// `nome.styleshare`'s four arenas over the table (D1091).
+    private final nome.Port.Cells[] utShare = {nome.Port.newCells(),
+        nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells()};
 
     Document(nome.Port.Cells nodes, nome.Port.Cells attrs,
              nome.Port.Cells text, nome.Port.Cells slotOf, int root,
@@ -4362,13 +4365,16 @@ public final class Document {
     /// every node made since it was last asked; see the Go host's `used`.
     private void used() {
         int slots = nome.Usedtext.utSlotCount();
-        int el = nome.Port.cellsLen(utRows) / (slots * nome.Usedtext.utStride());
-        if (el >= nome.Dom.nodeCount(nodes)) {
+        if (nome.Port.cellsLen(utRows) / (slots * nome.Usedtext.utStride())
+                >= nome.Dom.nodeCount(nodes)) {
             return;
         }
         // ONE RESOLVER FOR THE WHOLE FILL (D1075); the Go host has why.
         nome.Resolver res = resolver();
-        for (; el < nome.Dom.nodeCount(nodes); el++) {
+        // STYLE SHARING (D1091): `sy-fill` copies every node it can from an
+        // earlier node of its style class and answers the next to resolve.
+        for (int el; (el = nome.Styleshare.syFill(style, nodes, utRows, utShare[0],
+                utShare[1], utShare[2], utShare[3])) >= 0; ) {
             for (int s = 0; s < slots; s++) {
                 // `valueRow`'s answer, and THE WRITER (D1038): where a relative
                 // length in it resolves.
@@ -4393,7 +4399,7 @@ public final class Document {
         nome.Usedlen.ulFill(utText, utRows, nodes, utSizes, utLens,
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            cfg.rootFontSize,
+            utShare[1], cfg.rootFontSize,
             cfg.viewportWidth, cfg.viewportHeight);
     }
 

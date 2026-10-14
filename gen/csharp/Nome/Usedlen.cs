@@ -244,10 +244,18 @@ public static class Usedlen {
         }
         return 0;
     }
-    public static int UlFill(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, int root, int vw, int vh) {
+    public static int UlFill(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Cells share, int root, int vw, int vh) {
         // Extend `sizes` and `lens` to every node the table has rows for.
         // The four scratch arenas and `ctx` are the host's, handed in once;
         // nothing in them is read after this returns.
+        // 
+        // SHARED BY STYLE CLASS (`nome.styleshare`, track CP): a node whose
+        // rows `sy-rep` took from an earlier node of its class takes that
+        // node's font size and lengths too. Both are functions of the
+        // class -- the texts, the writers' distances up the tree, the node
+        // kind (`ul-size-get` reads it) and every ancestor's own class --
+        // so the copy is the answer the evaluation would give. An empty
+        // `share` shares nothing: every node is evaluated.
         int n = nome.Port.CellsLen(rows) / (Usedtext.UtSlotCount() * Usedtext.UtStride());
         int first = nome.Port.CellsLen(sizes);
         int e = first;
@@ -257,12 +265,31 @@ public static class Usedlen {
         }
         e = first;
         while (e < n) {
+            int rep = Styleshare.SyRepOf(share, e);
+            if (rep < e) {
+                int known = nome.Port.CellsAt(sizes, rep);
+                if (known >= 0) {
+                    nome.Port.CellsSet(sizes, e, known);
+                }
+            }
             UlSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, root, vw, vh, e);
             e += 1;
         }
         int el = nome.Port.CellsLen(lens) / (UlCount() * UlStride());
         while (el < n) {
+            int lrep = Styleshare.SyRepOf(share, el);
             int k = 0;
+            if (lrep < el) {
+                int lbase = (lrep * UlCount()) * UlStride();
+                int lcount = UlCount() * UlStride();
+                int q = 0;
+                while (q < lcount) {
+                    int lv = nome.Port.CellsAt(lens, lbase + q);
+                    nome.Port.CellsPush(lens, lv);
+                    q += 1;
+                }
+                k = UlCount();
+            }
             while (k < UlCount()) {
                 int slot = UlSlot(k);
                 int i = Usedtext.UtAt(rows, el, slot);
