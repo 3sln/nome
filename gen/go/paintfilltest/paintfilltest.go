@@ -140,6 +140,79 @@ func TestColour(t *testing.T) {
 	port.AssertEq(t, paintfill.PfColour(txt, rows, toks, prog, ops, stack, ctx, out, 2, usedtext.UsBorderTopColor()), 0, "and so is no answer")
 }
 
+func sameColour(txt []byte, rows *port.Cells, memo *port.Cells, el int32, slot int32) int32 {
+	// 1 when the memo's answer and word are the parse's, twice.
+	var toks *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var a *port.Cells = port.NewCells()
+	var b *port.Cells = port.NewCells()
+	var ok int32 = 1
+	var k int32 = 0
+	for k < 2 {
+		var pa int32 = paintfill.PfColour(txt, rows, toks, prog, ops, stack, ctx, a, el, slot)
+		var pb int32 = paintfill.PfColourMemo(txt, rows, toks, prog, ops, stack, ctx, b, memo, el, slot)
+		if pa != pb {
+			ok = 0
+		}
+		if port.CellsLen(a) != port.CellsLen(b) {
+			ok = 0
+		}
+		if pa == 1 {
+			if port.CellsAt(a, 0) != port.CellsAt(b, 0) {
+				ok = 0
+			}
+		}
+		k += 1
+	}
+	return ok
+}
+
+func TestColourMemo(t *testing.T) {
+	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
+	var nodes *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var memo *port.Cells = port.NewCells()
+	var el int32 = 0
+	fixture(nodes, rows, boxes)
+	put(rows, 0, usedtext.UsColumnRuleColor(), 38, 12)
+	put(rows, 2, usedtext.UsBorderTopColor(), 0, 6)
+	for el < 5 {
+		var s int32 = 0
+		for s < usedtext.UtSlotCount() {
+			port.AssertEq(t, sameColour(txt, rows, memo, el, s), 1, "the memo is the parse")
+			s += 1
+		}
+		el += 1
+	}
+	port.AssertEq(t, sameColour(txt, rows, memo, 3, usedtext.UsColumnRuleColor()), 1, "currentcolor: node 3's red")
+	port.AssertEq(t, sameColour(txt, rows, memo, 0, usedtext.UsColumnRuleColor()), 1, "and the same text on node 0, which has none")
+}
+
+func TestColourMemoChecksTheLength(t *testing.T) {
+	var txt []byte = port.TextBlob("#00ff00")
+	var nodes *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var memo *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	fixture(nodes, rows, boxes)
+	put(rows, 3, usedtext.UsBorderTopColor(), 0, 7)
+	put(rows, 3, usedtext.UsBorderRightColor(), 0, 4)
+	port.AssertEq(t, paintfill.PfColourMemo(txt, rows, toks, prog, ops, stack, ctx, out, memo, 3, usedtext.UsBorderTopColor()), 1, "#00ff00 paints")
+	port.AssertEq(t, port.CellsAt(out, 0), -16711936, "green")
+	port.AssertEq(t, paintfill.PfColourMemo(txt, rows, toks, prog, ops, stack, ctx, out, memo, 3, usedtext.UsBorderRightColor()), 1, "#00f paints")
+	port.AssertEq(t, port.CellsAt(out, 0), -16776961, "blue, not the memo's green")
+}
+
 func at4(out *port.Cells, box int32, side int32, c int32) int32 {
 	// Cell `c` of side `side` of box `box` in the border arena.
 	return port.CellsAt(out, (box*20)+((side*4)+c))

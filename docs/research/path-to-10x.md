@@ -336,6 +336,7 @@ job from `smalldocs.sh` in the same sitting.
 | before S-A's K4/K5 (`1a7dc880`, D1089) | 0.841 | 3.421 | 14.245 | 126.6 | 0.44 / 0.32 / 0.41 | 122.1 (9.8x) | |
 | **S-A done** (D1090: scratch pool, one codegen unit) | 0.784 | **3.236** | 13.499 | 133.8 | 0.47 / 0.34 / 0.43 | 127.4 (10.3x) | **met**: 48 ch ≤3.4 s; 192 ch 4.3% above 48 per page (≤5%) |
 | style sharing (D1091; the plan's S-C, taken first) -- before / after, one sitting | 0.821 / 0.705 | 3.357 / **2.894** | 13.883 / 12.101 | 129.0 / 149.6 | 0.54 / 0.33 / 0.43 to 0.62 / 0.39 / 0.49 | 119.9 / 129.1 (10.4x) | S-C's (≤2.0 s) not yet met |
+| a colour parsed once a text (D1092) -- same sitting, D1091's binary before | 0.705 / 0.681 | 2.894 / **2.796** | 12.101 / 11.543 | 149.6 / 154.9 | 0.62 / 0.39 / 0.49 to 0.65 / 0.40 / 0.52 | 129.1 / 131.2 (10.6x) | S-C's not yet met |
 
 Chrome in the S-A sitting: 0.370 / 1.100 / 5.86 CPU-s at 12 / 48 / 192
 chapters; 12.1 small documents per CPU-second. In the D1091 sitting (load

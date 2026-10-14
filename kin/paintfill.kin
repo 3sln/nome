@@ -17,9 +17,9 @@
 ;; a builder that tokenizes a colour or a radius is handed the arenas the
 ;; tokenizer and `abs-length` write into, once per call and not per box.
 (ns nome.paintfill
-  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
-                               cells-set blob-u8]]
+                               cells-set blob-u8 blob-len]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-outer
                                   bf-count]]
             [nome.dom :refer [node-at nf-kind nf-parent nk-text nk-element]]
@@ -120,6 +120,93 @@
       (cells-push out (+ (+ (* a 16777216) (* r 65536)) (+ (* g 256) b)))
       (return 1))))
 
+;; ------------------------------------------------- one parse a colour text
+;;
+;; TYPED, ONCE A TEXT (D1092, track CP). A book paints 112k boxes, each asking
+;; five or six colour slots, and every ask tokenized and parsed the slot's
+;; text again -- which style sharing (D1091) had already made the SAME few
+;; dozen texts. The table interns its texts, so a text is its start in `t`:
+;; `memo` keeps, per start, what `pf-colour` would make of it -- a colour
+;; word, nothing to paint, or `currentcolor` -- and the length it was made
+;; for (two texts can START at one offset only when the first is empty, so
+;; the length is checked and the empty text never kept). The answer is a
+;; function of the text's bytes alone, which is why one parse serves every
+;; node, every slot and every pass that reads it.
+
+(defn ^:pub ^I32 pf-memo-stride [] (return 3))
+
+(defn ^I32 pf-colour-state [^Blob t ^Cells rows ^:mut ^Cells toks
+                            ^:mut ^Cells prog ^:mut ^Cells ops
+                            ^:mut ^Cells stack ^:mut ^Cells ctx
+                            ^:mut ^Cells out ^:mut ^Cells memo ^I32 el
+                            ^I32 slot]
+  (comment "What node `el`'s text for `slot` is as a colour: 0 no row, 1 a")
+  (comment "colour (its word `out`'s only cell), 2 nothing to paint, 3")
+  (comment "`currentcolor`. `out` is empty for anything but 1.")
+  (cells-drop out 0)
+  (let [^I32 i (ut-at rows el slot)]
+    (if (< i 0)
+      (return 0))
+    (let [^I32 at (cells-at rows i)
+          ^I32 span (cells-at rows (+ i 1))
+          ^I32 key (* at (pf-memo-stride))
+          ^I32 need (* (+ (blob-len t) 1) (pf-memo-stride))]
+      (while (< (cells-len memo) need)
+        (cells-push memo 0))
+      (if (> span 0)
+        (if (== (cells-at memo (+ key 2)) span)
+          (let [^I32 known (cells-at memo key)]
+            (if (== known 1)
+              (cells-push out (cells-at memo (+ key 1))))
+            (return known))))
+      (let [^I32 kind (ut-colour-word t rows toks prog ops stack ctx out el
+                                      slot)
+            ^:mut ^I32 st 2
+            ^:mut ^I32 word 0]
+        (if (== kind (ck-current))
+          (set st 3))
+        (if (== kind (ck-rgba))
+          (if (>= (cells-len out) 4)
+            (let [^I32 r (cells-at out 0)
+                  ^I32 g (cells-at out 1)
+                  ^I32 b (cells-at out 2)
+                  ^:mut ^I32 a (quot (* (cells-at out 3) 255) (alpha-one))]
+              (if (> a 0)
+                (do (if (> a 255)
+                      (set a 255))
+                    (if (>= a 128)
+                      (set a (- a 256)))
+                    (set word (+ (+ (* a 16777216) (* r 65536))
+                                 (+ (* g 256) b)))
+                    (set st 1))))))
+        (cells-drop out 0)
+        (if (== st 1)
+          (cells-push out word))
+        (if (> span 0)
+          (do (cells-set memo key st)
+              (cells-set memo (+ key 1) word)
+              (cells-set memo (+ key 2) span)))
+        (return st)))))
+
+(defn ^:pub ^I32 pf-colour-memo [^Blob t ^Cells rows ^:mut ^Cells toks
+                                 ^:mut ^Cells prog ^:mut ^Cells ops
+                                 ^:mut ^Cells stack ^:mut ^Cells ctx
+                                 ^:mut ^Cells out ^:mut ^Cells memo ^I32 el
+                                 ^I32 slot]
+  (comment "`pf-colour`'s answer, through `memo` (any arena, empty at the")
+  (comment "start of a pass over one `t`): `currentcolor` is the element's")
+  (comment "own `color`, and a `color` that is `currentcolor` again paints")
+  (comment "nothing, exactly as there.")
+  (let [^:mut ^I32 st (pf-colour-state t rows toks prog ops stack ctx out
+                                       memo el slot)]
+    (if (== st 3)
+      (set st (pf-colour-state t rows toks prog ops stack ctx out memo el
+                               (us-color))))
+    (if (== st 1)
+      (return 1))
+    (cells-drop out 0)
+    (return 0)))
+
 ;; ---------------------------------------------------------------- arenas
 
 (defn ^:pub ^I32 pf-backgrounds [^Cells boxes ^Cells nodes ^Blob t
@@ -140,6 +227,7 @@
   (comment "boxes it wrote.")
   (cells-drop out 0)
   (let [^I32 n (bx-count boxes)
+        ^Cells memo (new-cells)
         ^:mut ^I32 b 0]
     (while (< b n)
       (do (let [^I32 el (bx-at boxes b (bf-el))
@@ -150,8 +238,9 @@
               (if (== (pf-hidden t rows nodes el) 0)
                 (set shown 1)))
             (if (== shown 1)
-              (if (== (pf-colour t rows toks prog ops stack ctx col el
-                                 (us-background-color)) 1)
+              (if (== (pf-colour-memo t rows toks prog ops stack ctx col
+                                      memo el (us-background-color))
+                      1)
                 (do (set space (dl-srgb))
                     (set word (cells-at col 0)))))
             (cells-push out space)
@@ -194,6 +283,7 @@
   (comment "many boxes it wrote.")
   (cells-drop out 0)
   (let [^I32 n (bx-count boxes)
+        ^Cells memo (new-cells)
         ^:mut ^I32 b 0]
     (while (< b n)
       (do (let [^I32 el (bx-at boxes b (bf-el))
@@ -218,8 +308,10 @@
                       (do (set style (ut-border-style t rows el style-slot))
                           (set width (ul-line-width t rows lens el width-k
                                                     style-slot))
-                          (if (== (pf-colour t rows toks prog ops stack ctx
-                                             col el colour-slot) 1)
+                          (if (== (pf-colour-memo t rows toks prog ops
+                                                  stack ctx col memo el
+                                                  colour-slot)
+                                  1)
                             (do (set space (dl-srgb))
                                 (set word (cells-at col 0))))))
                     (cells-push out width)

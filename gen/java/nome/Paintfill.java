@@ -69,6 +69,84 @@ public final class Paintfill {
         nome.Port.cellsPush(out, ((a * 16777216) + (r * 65536)) + ((g * 256) + b));
         return 1;
     }
+    public static int pfMemoStride() {
+        return 3;
+    }
+    public static int pfColourState(byte[] t, nome.Port.Cells rows, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells out, nome.Port.Cells memo, int el, int slot) {
+        // What node `el`'s text for `slot` is as a colour: 0 no row, 1 a
+        // colour (its word `out`'s only cell), 2 nothing to paint, 3
+        // `currentcolor`. `out` is empty for anything but 1.
+        nome.Port.cellsDrop(out, 0);
+        int i = Usedtext.utAt(rows, el, slot);
+        if (i < 0) {
+            return 0;
+        }
+        int at = nome.Port.cellsAt(rows, i);
+        int span = nome.Port.cellsAt(rows, i + 1);
+        int key = at * pfMemoStride();
+        int need = (nome.Port.blobLen(t) + 1) * pfMemoStride();
+        while (nome.Port.cellsLen(memo) < need) {
+            nome.Port.cellsPush(memo, 0);
+        }
+        if (span > 0) {
+            if (nome.Port.cellsAt(memo, key + 2) == span) {
+                int known = nome.Port.cellsAt(memo, key);
+                if (known == 1) {
+                    nome.Port.cellsPush(out, nome.Port.cellsAt(memo, key + 1));
+                }
+                return known;
+            }
+        }
+        int kind = Usedtext.utColourWord(t, rows, toks, prog, ops, stack, ctx, out, el, slot);
+        int st = 2;
+        int word = 0;
+        if (kind == Cssvalues.ckCurrent()) {
+            st = 3;
+        }
+        if (kind == Cssvalues.ckRgba()) {
+            if (nome.Port.cellsLen(out) >= 4) {
+                int r = nome.Port.cellsAt(out, 0);
+                int g = nome.Port.cellsAt(out, 1);
+                int b = nome.Port.cellsAt(out, 2);
+                int a = (nome.Port.cellsAt(out, 3) * 255) / Cssvalues.alphaOne();
+                if (a > 0) {
+                    if (a > 255) {
+                        a = 255;
+                    }
+                    if (a >= 128) {
+                        a -= 256;
+                    }
+                    word = ((a * 16777216) + (r * 65536)) + ((g * 256) + b);
+                    st = 1;
+                }
+            }
+        }
+        nome.Port.cellsDrop(out, 0);
+        if (st == 1) {
+            nome.Port.cellsPush(out, word);
+        }
+        if (span > 0) {
+            nome.Port.cellsSet(memo, key, st);
+            nome.Port.cellsSet(memo, key + 1, word);
+            nome.Port.cellsSet(memo, key + 2, span);
+        }
+        return st;
+    }
+    public static int pfColourMemo(byte[] t, nome.Port.Cells rows, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells out, nome.Port.Cells memo, int el, int slot) {
+        // `pf-colour`'s answer, through `memo` (any arena, empty at the
+        // start of a pass over one `t`): `currentcolor` is the element's
+        // own `color`, and a `color` that is `currentcolor` again paints
+        // nothing, exactly as there.
+        int st = pfColourState(t, rows, toks, prog, ops, stack, ctx, out, memo, el, slot);
+        if (st == 3) {
+            st = pfColourState(t, rows, toks, prog, ops, stack, ctx, out, memo, el, Usedtext.usColor());
+        }
+        if (st == 1) {
+            return 1;
+        }
+        nome.Port.cellsDrop(out, 0);
+        return 0;
+    }
     public static int pfBackgrounds(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells col, nome.Port.Cells item, nome.Port.Cells out) {
         // `nome.dlbuild`'s colour arena, `bg-stride` cells a box: the
         // colour space and word of `background-color` (`bg-none` for a
@@ -82,6 +160,7 @@ public final class Paintfill {
         // boxes it wrote.
         nome.Port.cellsDrop(out, 0);
         int n = Boxtree.bxCount(boxes);
+        nome.Port.Cells memo = nome.Port.newCells();
         int b = 0;
         while (b < n) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
@@ -94,7 +173,7 @@ public final class Paintfill {
                 }
             }
             if (shown == 1) {
-                if (pfColour(t, rows, toks, prog, ops, stack, ctx, col, el, Usedtext.usBackgroundColor()) == 1) {
+                if (pfColourMemo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, Usedtext.usBackgroundColor()) == 1) {
                     space = Displaylist.dlSrgb();
                     word = nome.Port.cellsAt(col, 0);
                 }
@@ -139,6 +218,7 @@ public final class Paintfill {
         // many boxes it wrote.
         nome.Port.cellsDrop(out, 0);
         int n = Boxtree.bxCount(boxes);
+        nome.Port.Cells memo = nome.Port.newCells();
         int b = 0;
         while (b < n) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
@@ -165,7 +245,7 @@ public final class Paintfill {
                 if (shown == 1) {
                     style = Usedtext.utBorderStyle(t, rows, el, styleSlot);
                     width = Usedlen.ulLineWidth(t, rows, lens, el, widthK, styleSlot);
-                    if (pfColour(t, rows, toks, prog, ops, stack, ctx, col, el, colourSlot) == 1) {
+                    if (pfColourMemo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, colourSlot) == 1) {
                         space = Displaylist.dlSrgb();
                         word = nome.Port.cellsAt(col, 0);
                     }

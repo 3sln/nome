@@ -80,6 +80,84 @@ pub fn pf_colour(t: &[u8], rows: &mut crate::port::Cells, mut toks: &mut crate::
     crate::port::cells_push(out, ((a * 16777216) + (r * 65536)) + ((g * 256) + b));
     return 1;
 }
+pub fn pf_memo_stride() -> i32 {
+    return 3;
+}
+pub(crate) fn pf_colour_state(t: &[u8], rows: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    // What node `el`'s text for `slot` is as a colour: 0 no row, 1 a
+    // colour (its word `out`'s only cell), 2 nothing to paint, 3
+    // `currentcolor`. `out` is empty for anything but 1.
+    crate::port::cells_drop(out, 0);
+    let i: i32 = ut_at(rows, el, slot);
+    if i < 0 {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_at(rows, i);
+    let span: i32 = crate::port::cells_at(rows, i + 1);
+    let key: i32 = at * pf_memo_stride();
+    let need: i32 = (crate::port::blob_len(t) + 1) * pf_memo_stride();
+    while crate::port::cells_len(memo) < need {
+        crate::port::cells_push(memo, 0);
+    }
+    if span > 0 {
+        if crate::port::cells_at(memo, key + 2) == span {
+            let known: i32 = crate::port::cells_at(memo, key);
+            if known == 1 {
+                crate::port::cells_push(out, crate::port::cells_at(memo, key + 1));
+            }
+            return known;
+        }
+    }
+    let kind: i32 = ut_colour_word(t, rows, toks, prog, ops, stack, ctx, out, el, slot);
+    let mut st: i32 = 2;
+    let mut word: i32 = 0;
+    if kind == ck_current() {
+        st = 3;
+    }
+    if kind == ck_rgba() {
+        if crate::port::cells_len(out) >= 4 {
+            let r: i32 = crate::port::cells_at(out, 0);
+            let g: i32 = crate::port::cells_at(out, 1);
+            let b: i32 = crate::port::cells_at(out, 2);
+            let mut a: i32 = (crate::port::cells_at(out, 3) * 255) / alpha_one();
+            if a > 0 {
+                if a > 255 {
+                    a = 255;
+                }
+                if a >= 128 {
+                    a -= 256;
+                }
+                word = ((a * 16777216) + (r * 65536)) + ((g * 256) + b);
+                st = 1;
+            }
+        }
+    }
+    crate::port::cells_drop(out, 0);
+    if st == 1 {
+        crate::port::cells_push(out, word);
+    }
+    if span > 0 {
+        crate::port::cells_set(memo, key, st);
+        crate::port::cells_set(memo, key + 1, word);
+        crate::port::cells_set(memo, key + 2, span);
+    }
+    return st;
+}
+pub fn pf_colour_memo(t: &[u8], rows: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    // `pf-colour`'s answer, through `memo` (any arena, empty at the
+    // start of a pass over one `t`): `currentcolor` is the element's
+    // own `color`, and a `color` that is `currentcolor` again paints
+    // nothing, exactly as there.
+    let mut st: i32 = pf_colour_state(t, rows, toks, prog, ops, stack, ctx, out, memo, el, slot);
+    if st == 3 {
+        st = pf_colour_state(t, rows, toks, prog, ops, stack, ctx, out, memo, el, us_color());
+    }
+    if st == 1 {
+        return 1;
+    }
+    crate::port::cells_drop(out, 0);
+    return 0;
+}
 pub fn pf_backgrounds(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut col: &mut crate::port::Cells, mut item: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // `nome.dlbuild`'s colour arena, `bg-stride` cells a box: the
     // colour space and word of `background-color` (`bg-none` for a
@@ -93,6 +171,7 @@ pub fn pf_backgrounds(boxes: &mut crate::port::Cells, nodes: &mut crate::port::C
     // boxes it wrote.
     crate::port::cells_drop(out, 0);
     let n: i32 = bx_count(boxes);
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     while b < n {
         let el: i32 = bx_at(boxes, b, bf_el());
@@ -105,7 +184,7 @@ pub fn pf_backgrounds(boxes: &mut crate::port::Cells, nodes: &mut crate::port::C
             }
         }
         if shown == 1 {
-            if pf_colour(t, rows, toks, prog, ops, stack, ctx, col, el, us_background_color()) == 1 {
+            if pf_colour_memo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, us_background_color()) == 1 {
                 space = dl_srgb();
                 word = crate::port::cells_at(col, 0);
             }
@@ -150,6 +229,7 @@ pub fn pf_borders(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells
     // many boxes it wrote.
     crate::port::cells_drop(out, 0);
     let n: i32 = bx_count(boxes);
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     while b < n {
         let el: i32 = bx_at(boxes, b, bf_el());
@@ -176,7 +256,7 @@ pub fn pf_borders(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells
             if shown == 1 {
                 style = ut_border_style(t, rows, el, style_slot);
                 width = ul_line_width(t, rows, lens, el, width_k, style_slot);
-                if pf_colour(t, rows, toks, prog, ops, stack, ctx, col, el, colour_slot) == 1 {
+                if pf_colour_memo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, colour_slot) == 1 {
                     space = dl_srgb();
                     word = crate::port::cells_at(col, 0);
                 }

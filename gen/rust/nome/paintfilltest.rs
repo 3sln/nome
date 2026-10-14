@@ -130,6 +130,78 @@ fn test_colour() {
     crate::port::assert_eq(pf_colour(txt, rows, toks, prog, ops, stack, ctx, out, 3, us_border_right_color()), 0, "transparent is nothing to paint");
     crate::port::assert_eq(pf_colour(txt, rows, toks, prog, ops, stack, ctx, out, 2, us_border_top_color()), 0, "and so is no answer");
 }
+pub(crate) fn same_colour(txt: &[u8], rows: &mut crate::port::Cells, memo: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    // 1 when the memo's answer and word are the parse's, twice.
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut ok: i32 = 1;
+    let mut k: i32 = 0;
+    while k < 2 {
+        let pa: i32 = pf_colour(txt, rows, toks, prog, ops, stack, ctx, a, el, slot);
+        let pb: i32 = pf_colour_memo(txt, rows, toks, prog, ops, stack, ctx, b, memo, el, slot);
+        if pa != pb {
+            ok = 0;
+        }
+        if crate::port::cells_len(a) != crate::port::cells_len(b) {
+            ok = 0;
+        }
+        if pa == 1 {
+            if crate::port::cells_at(a, 0) != crate::port::cells_at(b, 0) {
+                ok = 0;
+            }
+        }
+        k += 1;
+    }
+    return ok;
+}
+#[test]
+fn test_colour_memo() {
+    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")[..];
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut el: i32 = 0;
+    fixture(nodes, rows, boxes);
+    put(rows, 0, us_column_rule_color(), 38, 12);
+    put(rows, 2, us_border_top_color(), 0, 6);
+    while el < 5 {
+        let mut s: i32 = 0;
+        while s < ut_slot_count() {
+            crate::port::assert_eq(same_colour(txt, rows, memo, el, s), 1, "the memo is the parse");
+            s += 1;
+        }
+        el += 1;
+    }
+    crate::port::assert_eq(same_colour(txt, rows, memo, 3, us_column_rule_color()), 1, "currentcolor: node 3's red");
+    crate::port::assert_eq(same_colour(txt, rows, memo, 0, us_column_rule_color()), 1, "and the same text on node 0, which has none");
+}
+#[test]
+fn test_colour_memo_checks_the_length() {
+    let txt: &[u8] = &crate::port::text_blob("#00ff00")[..];
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fixture(nodes, rows, boxes);
+    put(rows, 3, us_border_top_color(), 0, 7);
+    put(rows, 3, us_border_right_color(), 0, 4);
+    crate::port::assert_eq(pf_colour_memo(txt, rows, toks, prog, ops, stack, ctx, out, memo, 3, us_border_top_color()), 1, "#00ff00 paints");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), -16711936, "green");
+    crate::port::assert_eq(pf_colour_memo(txt, rows, toks, prog, ops, stack, ctx, out, memo, 3, us_border_right_color()), 1, "#00f paints");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), -16776961, "blue, not the memo's green");
+}
 pub(crate) fn at4(out: &mut crate::port::Cells, r#box: i32, side: i32, c: i32) -> i32 {
     // Cell `c` of side `side` of box `box` in the border arena.
     return crate::port::cells_at(out, (r#box * 20) + ((side * 4) + c));

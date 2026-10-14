@@ -87,6 +87,87 @@ func PfColour(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cells, op
 	return 1
 }
 
+func PfMemoStride() int32 {
+	return 3
+}
+
+func pfColourState(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, out *port.Cells, memo *port.Cells, el int32, slot int32) int32 {
+	// What node `el`'s text for `slot` is as a colour: 0 no row, 1 a
+	// colour (its word `out`'s only cell), 2 nothing to paint, 3
+	// `currentcolor`. `out` is empty for anything but 1.
+	port.CellsDrop(out, 0)
+	var i int32 = usedtext.UtAt(rows, el, slot)
+	if i < 0 {
+		return 0
+	}
+	var at int32 = port.CellsAt(rows, i)
+	var span int32 = port.CellsAt(rows, i+1)
+	var key int32 = at * PfMemoStride()
+	var need int32 = (port.BlobLen(t) + 1) * PfMemoStride()
+	for port.CellsLen(memo) < need {
+		port.CellsPush(memo, 0)
+	}
+	if span > 0 {
+		if port.CellsAt(memo, key+2) == span {
+			var known int32 = port.CellsAt(memo, key)
+			if known == 1 {
+				port.CellsPush(out, port.CellsAt(memo, key+1))
+			}
+			return known
+		}
+	}
+	var kind int32 = usedtext.UtColourWord(t, rows, toks, prog, ops, stack, ctx, out, el, slot)
+	var st int32 = 2
+	var word int32 = 0
+	if kind == cssvalues.CkCurrent() {
+		st = 3
+	}
+	if kind == cssvalues.CkRgba() {
+		if port.CellsLen(out) >= 4 {
+			var r int32 = port.CellsAt(out, 0)
+			var g int32 = port.CellsAt(out, 1)
+			var b int32 = port.CellsAt(out, 2)
+			var a int32 = (port.CellsAt(out, 3) * 255) / cssvalues.AlphaOne()
+			if a > 0 {
+				if a > 255 {
+					a = 255
+				}
+				if a >= 128 {
+					a -= 256
+				}
+				word = ((a * 16777216) + (r * 65536)) + ((g * 256) + b)
+				st = 1
+			}
+		}
+	}
+	port.CellsDrop(out, 0)
+	if st == 1 {
+		port.CellsPush(out, word)
+	}
+	if span > 0 {
+		port.CellsSet(memo, key, st)
+		port.CellsSet(memo, key+1, word)
+		port.CellsSet(memo, key+2, span)
+	}
+	return st
+}
+
+func PfColourMemo(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, out *port.Cells, memo *port.Cells, el int32, slot int32) int32 {
+	// `pf-colour`'s answer, through `memo` (any arena, empty at the
+	// start of a pass over one `t`): `currentcolor` is the element's
+	// own `color`, and a `color` that is `currentcolor` again paints
+	// nothing, exactly as there.
+	var st int32 = pfColourState(t, rows, toks, prog, ops, stack, ctx, out, memo, el, slot)
+	if st == 3 {
+		st = pfColourState(t, rows, toks, prog, ops, stack, ctx, out, memo, el, usedtext.UsColor())
+	}
+	if st == 1 {
+		return 1
+	}
+	port.CellsDrop(out, 0)
+	return 0
+}
+
 func PfBackgrounds(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, col *port.Cells, item *port.Cells, out *port.Cells) int32 {
 	// `nome.dlbuild`'s colour arena, `bg-stride` cells a box: the
 	// colour space and word of `background-color` (`bg-none` for a
@@ -100,6 +181,7 @@ func PfBackgrounds(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 	// boxes it wrote.
 	port.CellsDrop(out, 0)
 	var n int32 = boxtree.BxCount(boxes)
+	var memo *port.Cells = port.NewCells()
 	var b int32 = 0
 	for b < n {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
@@ -112,7 +194,7 @@ func PfBackgrounds(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 			}
 		}
 		if shown == 1 {
-			if PfColour(t, rows, toks, prog, ops, stack, ctx, col, el, usedtext.UsBackgroundColor()) == 1 {
+			if PfColourMemo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, usedtext.UsBackgroundColor()) == 1 {
 				space = displaylist.DlSrgb()
 				word = port.CellsAt(col, 0)
 			}
@@ -158,6 +240,7 @@ func PfBorders(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells,
 	// many boxes it wrote.
 	port.CellsDrop(out, 0)
 	var n int32 = boxtree.BxCount(boxes)
+	var memo *port.Cells = port.NewCells()
 	var b int32 = 0
 	for b < n {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
@@ -184,7 +267,7 @@ func PfBorders(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells,
 			if shown == 1 {
 				style = usedtext.UtBorderStyle(t, rows, el, styleSlot)
 				width = usedlen.UlLineWidth(t, rows, lens, el, widthK, styleSlot)
-				if PfColour(t, rows, toks, prog, ops, stack, ctx, col, el, colourSlot) == 1 {
+				if PfColourMemo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, colourSlot) == 1 {
 					space = displaylist.DlSrgb()
 					word = port.CellsAt(col, 0)
 				}

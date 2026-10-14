@@ -123,6 +123,78 @@ public static class Paintfilltest {
         nome.Port.AssertEq(Paintfill.PfColour(txt, rows, toks, prog, ops, stack, ctx, @out, 3, Usedtext.UsBorderRightColor()), 0, "transparent is nothing to paint");
         nome.Port.AssertEq(Paintfill.PfColour(txt, rows, toks, prog, ops, stack, ctx, @out, 2, Usedtext.UsBorderTopColor()), 0, "and so is no answer");
     }
+    internal static int SameColour(byte[] txt, nome.Port.Cells rows, nome.Port.Cells memo, int el, int slot) {
+        // 1 when the memo's answer and word are the parse's, twice.
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells prog = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells a = nome.Port.NewCells();
+        nome.Port.Cells b = nome.Port.NewCells();
+        int ok = 1;
+        int k = 0;
+        while (k < 2) {
+            int pa = Paintfill.PfColour(txt, rows, toks, prog, ops, stack, ctx, a, el, slot);
+            int pb = Paintfill.PfColourMemo(txt, rows, toks, prog, ops, stack, ctx, b, memo, el, slot);
+            if (pa != pb) {
+                ok = 0;
+            }
+            if (nome.Port.CellsLen(a) != nome.Port.CellsLen(b)) {
+                ok = 0;
+            }
+            if (pa == 1) {
+                if (nome.Port.CellsAt(a, 0) != nome.Port.CellsAt(b, 0)) {
+                    ok = 0;
+                }
+            }
+            k += 1;
+        }
+        return ok;
+    }
+    [Xunit.Fact]
+    public static void TestColourMemo() {
+        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto");
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells memo = nome.Port.NewCells();
+        int el = 0;
+        Fixture(nodes, rows, boxes);
+        Put(rows, 0, Usedtext.UsColumnRuleColor(), 38, 12);
+        Put(rows, 2, Usedtext.UsBorderTopColor(), 0, 6);
+        while (el < 5) {
+            int s = 0;
+            while (s < Usedtext.UtSlotCount()) {
+                nome.Port.AssertEq(SameColour(txt, rows, memo, el, s), 1, "the memo is the parse");
+                s += 1;
+            }
+            el += 1;
+        }
+        nome.Port.AssertEq(SameColour(txt, rows, memo, 3, Usedtext.UsColumnRuleColor()), 1, "currentcolor: node 3's red");
+        nome.Port.AssertEq(SameColour(txt, rows, memo, 0, Usedtext.UsColumnRuleColor()), 1, "and the same text on node 0, which has none");
+    }
+    [Xunit.Fact]
+    public static void TestColourMemoChecksTheLength() {
+        byte[] txt = nome.Port.TextBlob("#00ff00");
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells memo = nome.Port.NewCells();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells prog = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        Fixture(nodes, rows, boxes);
+        Put(rows, 3, Usedtext.UsBorderTopColor(), 0, 7);
+        Put(rows, 3, Usedtext.UsBorderRightColor(), 0, 4);
+        nome.Port.AssertEq(Paintfill.PfColourMemo(txt, rows, toks, prog, ops, stack, ctx, @out, memo, 3, Usedtext.UsBorderTopColor()), 1, "#00ff00 paints");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), -16711936, "green");
+        nome.Port.AssertEq(Paintfill.PfColourMemo(txt, rows, toks, prog, ops, stack, ctx, @out, memo, 3, Usedtext.UsBorderRightColor()), 1, "#00f paints");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), -16776961, "blue, not the memo's green");
+    }
     internal static int At4(nome.Port.Cells @out, int box, int side, int c) {
         // Cell `c` of side `side` of box `box` in the border arena.
         return nome.Port.CellsAt(@out, (box * 20) + ((side * 4) + c));

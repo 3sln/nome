@@ -24,7 +24,8 @@
                                    us-border-top-left-radius us-z-index]]
             [nome.dom :refer [node-stride nk-element nk-text]]
             [nome.boxtree :refer [box-stride]]
-            [nome.paintfill :refer [pf-hidden pf-colour pf-backgrounds
+            [nome.paintfill :refer [pf-hidden pf-colour pf-colour-memo
+                                    pf-backgrounds
                                     pf-borders pf-radii pf-z-index
                                     pf-paint-boxes pf-images pf-lattices]]
             [nome.paint :refer [pa-block pa-replaced pa-text]]
@@ -34,7 +35,7 @@
             [nome.clip :refer [cp-border cp-padding]]
             [nome.radius :refer [rd-length]]
             [kin.lang :refer [defn return let set while if do comment + - *
-                              < ==]]))
+                              < == !=]]))
 
 (defn ^I32 node [^:mut ^Cells nodes ^I32 kind ^I32 parent]
   (comment "One node: its kind, its parent, and -1 for every link and")
@@ -146,6 +147,86 @@
     (assert-eq (pf-colour txt rows toks prog ops stack ctx out 2
                           (us-border-top-color)) 0
                "and so is no answer")))
+
+;; D1092: THE MEMO ANSWERS WHAT THE PARSE DOES. Every colour slot of every
+;; node, asked of `pf-colour` and twice of `pf-colour-memo` (cold, then warm)
+;; through one memo, must agree -- including `currentcolor`, which is kept as
+;; a KIND and resolved per node (node 3's is its own red; node 0, given the
+;; same text, has no `color` and paints nothing), and the empty text that
+;; starts where "hidden" does.
+(defn ^I32 same-colour [^Blob txt ^Cells rows ^Cells memo ^I32 el ^I32 slot]
+  (comment "1 when the memo's answer and word are the parse's, twice.")
+  (let [^Cells toks (new-cells)
+        ^Cells prog (new-cells)
+        ^Cells ops (new-cells)
+        ^Cells stack (new-cells)
+        ^Cells ctx (new-cells)
+        ^Cells a (new-cells)
+        ^Cells b (new-cells)
+        ^:mut ^I32 ok 1
+        ^:mut ^I32 k 0]
+    (while (< k 2)
+      (do (let [^I32 pa (pf-colour txt rows toks prog ops stack ctx a el slot)
+                ^I32 pb (pf-colour-memo txt rows toks prog ops stack ctx b
+                                        memo el slot)]
+            (if (!= pa pb)
+              (set ok 0))
+            (if (!= (cells-len a) (cells-len b))
+              (set ok 0))
+            (if (== pa 1)
+              (if (!= (cells-at a 0) (cells-at b 0))
+                (set ok 0))))
+          (set k (+ k 1))))
+    (return ok)))
+
+(deftest test-colour-memo
+  (let [^Blob txt (text-blob
+                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
+        ^Cells nodes (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells boxes (new-cells)
+        ^Cells memo (new-cells)
+        ^:mut ^I32 el 0]
+    (fixture nodes rows boxes)
+    (put rows 0 (us-column-rule-color) 38 12)
+    (put rows 2 (us-border-top-color) 0 6)
+    (while (< el 5)
+      (do (let [^:mut ^I32 s 0]
+            (while (< s (ut-slot-count))
+              (do (assert-eq (same-colour txt rows memo el s) 1
+                             "the memo is the parse")
+                  (set s (+ s 1)))))
+          (set el (+ el 1))))
+    (assert-eq (same-colour txt rows memo 3 (us-column-rule-color)) 1
+               "currentcolor: node 3's red")
+    (assert-eq (same-colour txt rows memo 0 (us-column-rule-color)) 1
+               "and the same text on node 0, which has none")))
+
+;; TWO TEXTS AT ONE START. The table interns whole texts, so only an empty one
+;; can share a start with another -- but the memo is keyed by start AND
+;; checked by length, and a blob where `#00f` starts where `#00ff00` does is
+;; the case that says the check is there.
+(deftest test-colour-memo-checks-the-length
+  (let [^Blob txt (text-blob "#00ff00")
+        ^Cells nodes (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells boxes (new-cells)
+        ^Cells memo (new-cells)
+        ^Cells toks (new-cells)
+        ^Cells prog (new-cells)
+        ^Cells ops (new-cells)
+        ^Cells stack (new-cells)
+        ^Cells ctx (new-cells)
+        ^Cells out (new-cells)]
+    (fixture nodes rows boxes)
+    (put rows 3 (us-border-top-color) 0 7)
+    (put rows 3 (us-border-right-color) 0 4)
+    (assert-eq (pf-colour-memo txt rows toks prog ops stack ctx out memo 3
+                               (us-border-top-color)) 1 "#00ff00 paints")
+    (assert-eq (cells-at out 0) -16711936 "green")
+    (assert-eq (pf-colour-memo txt rows toks prog ops stack ctx out memo 3
+                               (us-border-right-color)) 1 "#00f paints")
+    (assert-eq (cells-at out 0) -16776961 "blue, not the memo's green")))
 
 (defn ^I32 at4 [^Cells out ^I32 box ^I32 side ^I32 c]
   (comment "Cell `c` of side `side` of box `box` in the border arena.")
