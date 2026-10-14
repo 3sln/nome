@@ -17,3 +17,8 @@ the reasoning and the sources a decision row has no room for.
   book and why some documents never settle (D1066): chapters were one flow
   (break propagation unwired), and a paragraph's bands can depend on its own
   page break. The rule that ends a band cycle, and the steps after it.
+- [path-to-10x.md](path-to-10x.md) — is ~10x Chrome per CPU-second
+  reachable? Not on books (NO-GO): kin's codegen costs ~1.2x, the rest is work
+  (a `Tm` per glyph, a 116-slot text table with 57 distinct answers, 4 cascade
+  passes); a lean nome is ~2x Chrome on books, and is already ~10x on short
+  documents. Also the two quadratic loops behind the 192-chapter slowdown.

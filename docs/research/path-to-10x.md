@@ -1,0 +1,322 @@
+# Is there a path to 10x Chrome per CPU-second?
+
+*Research spike, 2026-10-14, at `bd00c317`. Nothing in `kin/`, `gen/` or `host/`
+was changed. Every experiment ran on throwaway copies of the generated Rust and
+Go in the scratchpad. Measured on the repo's machine, an M1 Pro (8P+2E). Load
+was mostly 3-10 and spiked to 90 in the middle of the sitting. Spiky runs were
+re-run interleaved and are marked. The scripts that can be reused are in
+`bench/path10x/`.*
+
+**Verdict: NO-GO for 10x Chrome per CPU-second on the bench book. The
+evidence follows, and nome could credibly be the following instead:** about
+**2x Chrome per CPU-second on long, text-dense documents** (an optimistic
+ceiling of about 4x), and **already about 10x Chrome on short documents**,
+where Chrome's fixed per-job cost dominates. The path below gets nome there.
+It also gets a 5-8x gain over today with no change of language, compiler or
+determinism story. The "10x Chrome per CPU-second at book size" bar asks for
+about 0.28 ms of CPU per 2,150-glyph page, covering parsing, styling, shaping,
+breaking, layout, painting and writing the PDF. No engine this note could
+find or measure comes within 5x of that.
+
+---
+
+## 0. The baseline, re-measured (and two corrections to the checkpoint)
+
+Rust host, in-process **thread CPU** per stage (`bench/path10x/stages.sh`).
+These are interleaved runs, medians, at load 3-8:
+
+| book | pages | rounds | expand | resolve | project | emit | **total CPU-s** | pages/CPU-s |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 12 ch | 109 | 7 | 0.055 | 0.030 | 0.53 | 0.28 | **0.90** | 121 |
+| 48 ch | 433 | 8 | 0.22 | 0.115 | 2.30 | 1.05 | **3.69** | 117 |
+| 192 ch | 1729 | 8 | 0.87 | 0.48 | 11.2 | 4.66 | **17.2** | 100 |
+
+`chromebench interleave "12 48" 5` at load 8-10 gave the following. Chrome:
+356 / 417 pages per CPU-s. nome Rust: 114 / 107. nome Go: 78 / 74. The
+checkpoint's Rust figures of 41-82 came from load 8-200.
+
+**Correction 1: chromebench undercounts Chrome.** Its CPU window opens *after*
+`Page.navigate` and the load event, so Chrome's HTML parse, style and screen
+layout fall outside it. nome's time includes its parse and cascade.
+`bench/path10x/chromefull.mjs` measures both windows on the whole process tree:
+
+| book | Chrome navigate CPU | Chrome print CPU | **Chrome full job** | Chrome pages | Chrome pages/CPU-s (full) |
+|---|---:|---:|---:|---:|---:|
+| 12 ch | 0.11-0.16 | 0.26-0.39 | **0.38-0.52** | 96 | ~250 |
+| 48 ch | 0.18-0.20 | 0.95-1.02 | **1.13-1.22** | 384 | ~320 |
+| 192 ch | 1.15-1.22 | 4.30-4.87 | **5.5-6.0** | 1536 | ~270 |
+
+**Correction 2: pages flatter nome.** nome lays the same book out on 1.13x more
+pages than Chrome (433 vs 384), so the fair unit is **documents per CPU-second**.
+At 48 chapters that is Chrome 1.18 s against nome Rust 3.69 s, **3.1x**. At
+192 chapters it is 5.7 s against 17.2 s, **3.0x**. So 10x Chrome means the
+48-chapter book in **~0.12 CPU-s**: 30x less than today's Rust host and 47x
+less than Go's (5.8 s).
+
+**Short documents are a different picture** (same harness, 8 reps, medians):
+
+| document | nome Rust (CPU) | Chrome full job (CPU) | ratio |
+|---|---:|---:|---:|
+| 6 paragraphs, 2 pages | 0.009-0.011 s | 0.09-0.10 s | **~10x nome** |
+| 1 chapter, 10 pages | 0.067 s | 0.12-0.22 s | 2-3x nome |
+| 48 chapters | 3.69 s | 1.18 s | 3.1x Chrome |
+
+The short-document gap is Chrome's per-job fixed cost (a new target, renderer
+work and IPC): about 80-90 ms of CPU. The `ps` TIME column has 10 ms
+resolution, so the small rows are approximate.
+
+## 1. What kin's generated code costs (constant factors)
+
+Four experiments, each against the same tree.
+
+**(a) Deflate, generated against hand-written, same algorithm**
+(`bench/path10x/deflate.sh`). `deflate/hand.rs` is `nome.deflate`'s exact
+algorithm: greedy matching, chain depth 32, fixed Huffman or stored per
+65,535-byte block, and the zlib wrapper. It is written the way a Rust
+programmer would write it: `&[u8]`, `usize`, a `u64` bit buffer, shifts, and
+state in locals. Its output is asserted byte-identical before any timing. The
+input is the 428 content streams inflated out of the 48-chapter PDF, 43.2 MB.
+
+| implementation | CPU | MB/s | output |
+|---|---:|---:|---:|
+| kin-generated Rust (as `pdfdl` calls it) | 0.62 s | 70 | 7.90 MB |
+| hand-written, same algorithm | 0.41 s | 105 | 7.90 MB (identical) |
+| miniz_oxide level 1 | 0.12 s | 355 | 8.30 MB |
+| miniz_oxide level 6 | 0.57 s | 76 | 6.21 MB |
+
+**Codegen: 1.5x on a tight byte loop. Algorithm choice: a further 3.4x.**
+The 1.5x is mostly what kin cannot spell. It has no shifts (D1076) and no byte
+arena, so the input is one `i32` per byte, 4x the cache footprint. Its bit
+writer keeps state in a `Cells`, not in registers. It has no
+`reverse_bits`/`leading_zeros`.
+
+**(b) Bounds checks, whole program.** Rust `cells_at`/`cells_set`/`blob_u8` were
+switched to `get_unchecked` plus `#[inline(always)]`, and the output is still
+byte-identical. Over three interleaved runs at 48 chapters this gave
+3.66/3.68/3.93 to 3.33/3.50/3.49 s, **5-12%, ~8%**. Go with `-gcflags=all=-B`
+gave 5.78 to 5.34 s, **7.5%**.
+
+**(c) rustc flags.** The driver builds with `-O`. Adding `-C opt-level=3
+codegen-units=1 target-cpu=native panic=abort` gave 3.69 to 3.55 s (three
+interleaved pairs), **~4%**.
+
+**(d) The profile's runtime share** (`sample`, 48 chapters, Rust):
+
+- **Allocation and growth (~6%):** `finish_grow` and `realloc`, from arenas grown
+  a cell at a time and per-call `new-cells` scratch.
+- **SipHash in the host's `HashMap`s (~2%).**
+- **Go `GOGC=400`:** no effect (<1%).
+
+**Conclusion: kin's constant factor over idiomatic code is ~1.15-1.25x at
+program level and ~1.5x in the tightest byte loops.** Go is a further 1.5x
+behind Rust (5.8 s vs 3.7-3.8 s). Read plainly, the generated code is
+straight-line C-like loops over `Vec<i32>`, with no trait dispatch, no
+hidden copies and no boxing. **Codegen is not where the 30x is.** Recovering
+all of it buys ~1.2x.
+
+Proposals for kin, recorded and not implemented:
+
+- **K1.** Shift and bit operators (`shl`/`shr`/`bit-xor`, plus `clz`/`bit-reverse`
+  forms) in `kin.lang`.
+- **K2.** A byte arena (`Bytes`, already HK.0's open item) that kin code can read
+  and write, so byte streams are not `i32` cells.
+- **K3.** Bounds-check elimination: emit slice-bounded loops (`for x in
+  &v[a..b]`) where a `while i < n` is over `cells-len`, or a hoisted
+  `assert!(hi <= len)` before the loop. Never unchecked access, because that
+  is UB on a kin bug and breaks the "error not crash" contract.
+- **K4.** Arena capacity hints (`new-cells` with a capacity) and a per-pass scratch
+  pool so scratch is reused, not allocated per call.
+- **K5.** `-C opt-level=3 -C codegen-units=1 -C panic=abort` in the Rust
+  build. Leave `target-cpu=native` out of distributed builds.
+- **K6.** FxHash (or a kin-side open-addressed table) for host maps.
+
+Together these are about **1.15-1.2x**.
+
+## 2. Work per page against a minimum
+
+Counted with an instrumented copy (call counters, `bench-cnt`) and per-function
+thread-CPU timers (`bench-tim`, ~5% overhead). 48 chapters, Rust:
+
+| quantity | count | per page |
+|---|---:|---:|
+| elements / DOM nodes / boxes | 18,922 / 49,461 / 112,820 | 44 / 114 / 260 |
+| code points shaped | 1,090,532 | 2,519 |
+| glyphs drawn (`Tj`) | 914,488 | 2,152 |
+| paragraph breaks (11.9k first pass + replays) | 14,753 | 34 |
+| projection rounds / text passes / `rd_break`s | 8 / 8 / 7 | |
+| full cascade passes / `cc-collect-ix` calls | 4 / 227,064 | 12 per element |
+| computed-text cells (`resolved()`) | 5,970,814 | 13,790 |
+| **distinct computed-text vectors among those 49,461 nodes** | **57** (41 among elements) | |
+| content-stream bytes before deflate | 43.8 MB | **101 KB (47 B a glyph)** |
+| peak RSS | 0.55-0.62 GB (192 ch: 2.0-2.3 GB) | ~1.3 MB |
+
+Three findings stand out.
+
+- **Every glyph is its own text object:** `1 0 0 1 x y Tm\n<gid> Tj\n`. The
+  same book written as one `TJ` array per line, with an adjustment per word
+  (a Python rewrite of the actual streams), is **5.2x fewer bytes**: 43.2 to
+  8.2 MB. On those bytes kin's own deflate takes **0.11 s instead of 0.62 s**,
+  and the compressed content falls from 7.9 to 1.29 MB, so the PDF shrinks
+  about 6x. Chrome's PDF of the same book is 7.8 MB.
+- **The computed-text table resolves 116 slots for every node, text nodes
+  included,** through a `String` and a SipHash map. That is ~99 ns a cell and
+  ~0.59 s, 16% of the run, to produce 57 distinct answers. Style sharing, as
+  every browser does it (Stylo's sharing cache, Blink's
+  MatchedPropertiesCache), makes it near-free.
+- **The book uses 54 distinct words** (153,831 tokens). Shaping costs ~300 ns a
+  code point (0.33 s). HarfBuzz on the same text and font, uncached, takes
+  **41 ns** a code point (`hb-shape -n`, 37 ms an iteration). A word-shape
+  cache, as in Blink's `ShapeCache`, costs a lookup a word.
+
+**Per-stage budget, 48 chapters, Rust.** "Now" comes from the timers and
+profile shares (they sum to ~3.7 s). "Achievable" is what a lean engine of
+nome's own shape could spend, with the evidence named:
+
+| stage | now (CPU-s) | per unit now | achievable | how | evidence |
+|---|---:|---|---:|---|---|
+| parse and DOM | ~0.15 | | 0.05 | | estimate |
+| cascade (4 passes) | 0.27 | 3.6 us per element-pass | 0.03 | one pass, rule hash, style sharing | 41 distinct element vectors (measured) |
+| computed-text table | 0.59 | 99 ns per cell, 5.97M cells | 0.02 | typed computed style shared per vector | 57 distinct (measured) |
+| shaping | 0.33 | 300 ns/cp | 0.03 | word-shape cache | 54 distinct words; HarfBuzz uncached 41 ns/cp (measured) |
+| rest of text pass (fits, runs, bidi, metrics, 8 passes of replays) | 0.97 | 0.9 us/cp | 0.25 | one break pass, LTR/Latin-1 fast paths (no bidi run for an all-L paragraph), no replay rounds | estimate, 3-4x |
+| layout rounds (`rd-break` x7 + band digests) | 0.30 | | 0.05 | 1-2 rounds where bands are page-independent; linear digests | §3 |
+| paint inputs, page walk, content writing | 0.43 | 200 ns a glyph | 0.10 | `TJ` runs (5.2x fewer bytes, measured); typed style reads | measured byte count |
+| deflate | 0.56 | 13 ns/byte on 43.8 MB | 0.03 | `TJ` input plus a miniz-1-class matcher | 0.029 s measured (miniz-1 on `TJ` input) |
+| other (allocation, subsetting, xref, resolve) | ~0.2 | | 0.1 | K4 | |
+| **total** | **3.7** | **8.5 ms a page** | **~0.65** | | **5-6x** |
+
+Add kin's ~1.2x from §1 and this lands at **~0.55 s**: 790 nome pages per
+CPU-s, or 2.1x Chrome per document. An optimistic ceiling puts every stage
+at a known floor: the text pass at HarfBuzz-and-ICU class, ~100 ns a code
+point in all, which is ~0.11 s, with the rest halved. That gives **~0.3 s,
+about 4x Chrome**. Reaching 10x would take the whole job in 0.12 s: **~110 ns
+a code point for everything.**
+
+## 3. The super-linearity at 192 chapters: two quadratic loops, found
+
+At low load, Rust per page falls from 117 to 100 pages per CPU-s between 48
+and 192 chapters. The checkpoint's "halves" is mostly load: Go at 48 chapters
+went 57 to 74 pages/CPU-s between load 40 and load 9. **Every counted operation
+grows exactly 4.0x** (boxes, collects, paragraphs, shaped code points,
+deflate bytes, `bl_layout` calls, and 8 rounds at both sizes). The timers
+show where the growth is not 4x:
+
+| function | 48 ch | 192 ch | growth |
+|---|---:|---:|---:|
+| `rd-push-band-digests` | 0.097 | 1.51 | **15.6x** |
+| `rd-tokens` (inside `rd-page-frags`) | 0.065 | 1.03 | **15.8x** |
+| `rd-break` excluding `rd-tokens` | 0.14 | 0.60 | 4.3x |
+| everything else | | | 3.9-4.2x |
+
+- **`rd-push-band-digests`** (`kin/round.kin:3319`) calls `rd-bands-digest` for
+  every box. That call scans **every band row** for rows whose paragraph is
+  this box, so the cost is O(boxes x band rows) every round. The rows are
+  already in paragraph order (§D1069's comment), so a single walk that folds
+  each row into its paragraph's digest gives the same cells in O(boxes +
+  rows).
+- **`rd-tokens`** (`kin/round.kin`, called once a page by `rd-page-frags`)
+  rebuilds a **box-count-long** token array (`fr-complete` for every box)
+  before writing the boxes the page's fragments touched. That is O(pages x
+  boxes) a round. The array only needs resetting at the cells the previous
+  page set, or a generation stamp.
+
+Together they are **2.2 of the 2.6 s** by which 192 chapters exceeds 4x the
+48-chapter time. Both fixes are byte-identical by construction. What is
+left (~0.4 s, about 3%) fits the memory footprint (2.2 GB RSS), not an
+algorithm.
+
+## 4. Other engines, for a realistic per-page budget
+
+| engine | document | time | per page | source |
+|---|---|---|---|---|
+| Chrome 155 (this note) | bench book, 384 pp | 1.18 CPU-s (full job) | 3.1 ms | §0 |
+| nome Rust (this note) | bench book, 433 pp | 3.69 CPU-s | 8.5 ms | §0 |
+| Typst 0.14 | 300 pp, 2,596 paragraphs, M4 | 754 ms cold (wall) | 2.5 ms | [texlode/luatex-benchmark#1](https://github.com/texlode/luatex-benchmark/issues/1) |
+| Typst | 500 one-page letters, M4 | 157 ms | 0.3 ms | [speedata benchmark](https://news.speedata.de/2026/02/10/typesetting-benchmark/) ([repo](https://github.com/speedata/typesetting-benchmark)) |
+| pdfTeX | same letters | 712 ms | 1.4 ms | same |
+| Apache FOP / LuaLaTeX / WeasyPrint | same letters | 1.6 / 2.4 / 8.7 s | 3.2 / 4.7 / 17.3 ms | same |
+| Prince / WeasyPrint / Chromium warm | small fixtures, median per document | 33 / 236 / 556 ms | | [docweave benchmark](https://docweave.dev/benchmarks/html-to-pdf) |
+
+The bench book has ~27 paragraph breaks and ~2,150 glyphs a page. Typst's
+300-page document has ~9 paragraphs a page. Typst's 0.3 ms is for sparse
+letters (an address block and some body text) and is wall time, which Typst
+can parallelize.
+
+The fastest engines on dense text cluster at **1.4-3 ms a page**, Chrome
+included. **10x Chrome on this book is 0.28 ms a dense page,** below
+anything published. Typst reaches that only on near-empty pages, and that is
+the regime where nome already beats Chrome by ~10x (§0).
+
+## 5. Options, ranked by multiplier
+
+All CPU-s figures are for the 48-chapter book with the Rust host.
+
+| # | option | est. gain (whole run) | cost | determinism / four-target parity / wasm |
+|---|---|---|---|---|
+| 1 | **Typed computed style with style sharing** instead of the 116-slot text table (HK.6's shape), plus one cascade pass | 3.69 to ~2.85 s (**1.3x**) | large: HK.5/HK.6 work, every `ut-*` reader | in kin, so parity holds by construction; wasm fine; bytes unchanged if the values are equal |
+| 2 | **Text pass: word-shape cache, LTR/Latin-1 fast paths, one break pass, no replays** | ~1.3 to ~0.3 s (**~1.5x** on top of 1) | large; the cache key must carry everything shaping reads (face, size, features, script, language, the word's context) | deterministic if keyed exactly; parity in kin |
+| 3 | **`TJ` runs instead of a `Tm` per glyph, and a cheaper matcher** (chain depth 4-8, or miniz-1's scheme), optionally a "no compression" medium switch | emit 1.05 to ~0.25 s (**1.25x**); PDF about 6x smaller | small to medium: `pdfdl`/`dlbuild` | **output bytes change** (identity and driver expectations re-baselined); deterministic as long as the parameters are fixed; all in kin |
+| 4 | **Linearize `rd-push-band-digests` and `rd-tokens`** | 192 ch: 17.2 to ~15.0 s (**1.15x**); 48 ch: 1.04x | **small, byte-identical** | none |
+| 5 | **Rounds to 1-2** where no band depends on a page break: only round 2 re-breaks paragraphs beside floats; P6c step 2 breaks inside layout | ~1.1x | medium to large (fixpoint.md §6) | SPEC §2.2.1's rule unchanged |
+| 6 | **kin codegen K1-K6** | **1.15-1.2x** across everything, Go included | kin-side, medium | K3 must stay checked (no UB); K5 is build-only |
+| 7 | Caches kept across documents (parsed UA sheet, faces, shape cache) | ~0 on books; small-document fixed cost only (the 2-page doc is 9 ms all-in) | small | a cache must not change bytes; keyed caches only |
+| 8 | Per-page parallel emit / per-chapter layout (`Task`, SPEC §6) | **0 on CPU-s** (slightly negative); 4-8x on wall-clock | medium | serial and parallel byte compare already specified; wasm stays serial |
+
+**Combined, realistic:** 1 x 2 x 3 x 4/5 x 6 is about 3.7 s to ~0.55 s, **6-7x
+today**. That is ~790 nome pages per CPU-s, or **~2x Chrome per document**.
+The optimistic ceiling is ~0.3 s, **~4x Chrome**. Neither is 10x. The gap to
+10x (0.12 s) is not in any one stage: it requires *every* stage at or below
+the best published engines' floor at the same time, on a bigger page count.
+
+## 6. What nome could credibly be, and a staged plan with checkpoints
+
+**The claim nome can make:** a deterministic, embeddable (wasm/C/four
+languages) HTML-to-PDF engine that is **~10x Chrome per CPU-second on short
+documents today** (invoices, letters, receipts: the bulk of a PDF service's
+jobs) and **~2x (ceiling ~4x) Chrome per CPU-second on books**. On a desktop
+it can also be ~10x Chrome's **wall-clock** on books, through option 8. It
+needs no browser process. That is a wide margin where a PDF service spends its CPU. It is not
+a 10x margin on 400-page books.
+
+The plan. Every checkpoint is measured with `bench/path10x/stages.sh` and
+`chromefull.mjs`, interleaved, by documents per CPU-second.
+
+1. **S-A, byte-identical (days).** Option 4, then K5 and K4 where they are
+   host-only. *Checkpoint: Rust at 192 chapters within 5% of 48 chapters per
+   page; 48 chapters at ≤3.4 CPU-s.*
+2. **S-B, emit (1-2 weeks, bytes change once).** Option 3. *Checkpoint: emit
+   ≤10% of the run; content streams ≤20 B a glyph; 48 chapters at ≤2.9 s.*
+3. **S-C, style (HK.6).** Option 1, with an element-range cascade API that
+   writes typed arenas. *Checkpoint: computed style and cascade together
+   ≤5% of the run; 48 chapters at ≤2.0 s.*
+4. **S-D, text pass.** Option 2, then option 5. *Checkpoint: text pass ≤250 ns
+   a code point all-in; 48 chapters at ≤0.8 s (≥1.5x Chrome per document).*
+5. **S-E, kin K1-K3, K6.** *Checkpoint: Go within 1.3x of Rust; 48 chapters at
+   ≤0.6 s Rust (≈2x Chrome).*
+6. **Then decide** whether option 8 (wall-clock) is the headline. Past S-E,
+   per-CPU-second gains come from tuning individual stages toward the
+   HarfBuzz-and-ICU floor, at 1.1-1.3x a step.
+
+**A stop rule worth adopting:** if S-D lands above 1.0 s for 48 chapters,
+stop chasing CPU-seconds and make option 8 and the small-document story the
+product claim.
+
+## 7. Method notes
+
+- **Thread CPU** comes from `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` around
+  each public stage of a fresh `Engine`/`Document` in one process
+  (`stages.rs`). This excludes process start and the driver's SPEC 9.1
+  integer printing. That printing is ~0.1 s at 48 chapters, about 3%.
+- **Timers** wrap named generated functions in a scratch copy (rename to
+  `__t`, wrapper accumulates thread CPU). Counters and timers are not
+  committed, because they are copies of `gen/`.
+- **Profiles** come from macOS `sample` at 1 ms. Inclusive shares are
+  computed from its call tree. Shares agree with the timers within a few
+  percent where both exist.
+- **Chrome** is 155.0.8059.80, headless, kept warm over CDP. CPU is the
+  process tree's `ps` TIME delta, so the small-document rows carry 10 ms
+  resolution.
+- **Scripts in `bench/path10x/`:** `stages.sh` (per-stage CPU, Rust),
+  `deflate.sh` with `deflate/` (generated against hand-written against
+  miniz, identity asserted), `chromefull.mjs` (Chrome full-job CPU). None of
+  them is a gate.
