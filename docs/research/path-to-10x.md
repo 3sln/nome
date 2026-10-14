@@ -339,6 +339,19 @@ job from `smalldocs.sh` in the same sitting.
 | a colour parsed once a text (D1092) -- same sitting, D1091's binary before | 0.705 / 0.681 | 2.894 / **2.796** | 12.101 / 11.543 | 149.6 / 154.9 | 0.62 / 0.39 / 0.49 to 0.65 / 0.40 / 0.52 | 129.1 / 131.2 (10.6x) | S-C's not yet met |
 | S-C: background layers read in kin (D1095) -- one sitting, D1094's binary before | 0.653 / 0.641 | 2.692 / **2.638** | 11.370 / 11.043 | 160.8 / 164.1 | 0.55 / 0.41 / 0.50 to 0.56 / 0.41 / 0.52 | 142.2 / 142.6 (11.6x) | S-C's not yet met |
 
+**S-C's whole-run bar (48 chapters ≤2.0 s) is out of reach from style work
+alone while S-B is not done** (measured after D1095, `sample` at 1 ms, Rust,
+48 chapters, inclusive shares): the host's `cascade_as` (element, resolve and
+pseudo-element passes) is ~10% of the run, the table fill (`used`) ~2%,
+`kw-index` keyword decoding ~3% and by-name `value` reads ~2% -- about 0.4 s
+of 2.64 s together. Removing ALL of it leaves ~2.2 s. The text pass
+(`tp-paragraph`, ~33%) and emission's deflate (`dz-zlib`, ~19%) are where
+the rest is; the plan put S-B's ~0.8 s ahead of this checkpoint, and it was
+taken second. S-C's own bar -- computed style and cascade ≤5% of the run --
+still stands, and needs the cascade itself in kin (HK.6: one match an
+element reused by the pseudo-element and resolve passes) more than typed
+keyword fields (the ~3%).
+
 Rows from D1095 on label the style stage S-C, the plan's own letter
 (D1091 and D1092 were committed as "S-B: style"). D1095's "before" (2.692 s)
 is below D1092's "after" (2.796 s) with no hot-path change between them
