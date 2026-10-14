@@ -627,15 +627,13 @@ public final class Engine {
                 continue;
             }
             int state = d.value(el, "bookmark-state").trim().equals("closed") ? nome.Bookmark.boClosed() : nome.Bookmark.boOpen();
-            String title = d.bookmarkLabel(el);
             int tp = nome.Round.rdFpAt(p.placedArena(), q, nome.Round.rdFpPage());
             int top = p.flip(tp) - nome.Round.rdFpAt(p.placedArena(), q, nome.Round.rdFpBlock());
-            byte[] tbytes = title.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            for (int v : new int[] {level, state, tp, top, nome.Port.cellsLen(mbytes), tbytes.length}) {
+            int at = nome.Port.cellsLen(mbytes);
+            int n = nome.Bookmark.boLabel(mbytes, d.childText(el).getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                                          d.value(el, "bookmark-label").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            for (int v : new int[] {level, state, tp, top, at, n}) {
                 nome.Port.cellsPush(marks, v);
-            }
-            for (byte ch : tbytes) {
-                nome.Port.cellsPush(mbytes, ch & 0xff);
             }
         }
         if (nome.Pdfdl.pdBody(streams, index, sizes, fonts, alphas, imgbytes,

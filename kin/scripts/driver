@@ -418,12 +418,20 @@ compare "--stage=faces " assert
 # break -- in a real face from `test/fonts`, which is why its root is `test/`.
 # Every host layer from the cascade to the writer is in the answer, so this is
 # the stage that says the hand-written halves of P3 and P4 agree.
+#
+# AND A REAL DOCUMENT BESIDE IT (D1094): `test/woff/woff1.html`, the WOFF 1.0
+# Recommendation, has an outline whose titles hold `&nbsp;` -- three hosts
+# collapsed it with their languages' Unicode white space and Java did not,
+# for some sixty decisions, because this stage only ever rendered `doc.html`.
 keepdoc=$doc keeproot=$root
-doc="$repo/test/driver/render/doc.html" root="$repo/test"
-run --stage=render
-compare "--stage=render" assert
-# AND THE OTHER TWO HOSTS (D953), through the same file.
-others "--stage=render" --stage=render
+for doc in "$repo/test/driver/render/doc.html" "$repo/test/woff/woff1.html"; do
+  root="$repo/test"
+  label="--stage=render $(basename "$doc")"
+  run --stage=render
+  compare "$label" assert
+  # AND THE OTHER TWO HOSTS (D953), through the same file.
+  others "$label" --stage=render
+done
 doc=$keepdoc root=$keeproot
 
 # --- the corpus §9.1 actually names -----------------------------------------

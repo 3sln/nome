@@ -3,6 +3,7 @@
 
 namespace nome;
 
+
 public static class Bookmark {
     public static int BoOpen() {
         return 0;
@@ -303,5 +304,128 @@ public static class Bookmark {
         acc = (acc * 31) + (BoNone() + 1);
         acc = (acc * 31) + (BoCells() + 1);
         return acc;
+    }
+    internal static int BoWhite(int c) {
+        // css-text-3 §4.1's document white space: space, tab, and the
+        // segment breaks LF, CR and FF. NOT U+00A0 or any other Unicode
+        // space -- a no-break space is not collapsible (D1094).
+        if (c == 32) {
+            return 1;
+        }
+        if (c == 9) {
+            return 1;
+        }
+        if (c == 10) {
+            return 1;
+        }
+        if (c == 13) {
+            return 1;
+        }
+        if (c == 12) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int BoPushUtf8(nome.Port.Cells @out, int cp) {
+        if (cp < 128) {
+            return nome.Port.CellsPush(@out, cp);
+        }
+        if (cp < 2048) {
+            nome.Port.CellsPush(@out, 192 + (cp / 64));
+            return nome.Port.CellsPush(@out, 128 + (cp - ((cp / 64) * 64)));
+        }
+        if (cp < 65536) {
+            nome.Port.CellsPush(@out, 224 + (cp / 4096));
+            nome.Port.CellsPush(@out, 128 + ((cp / 64) - ((cp / 4096) * 64)));
+            return nome.Port.CellsPush(@out, 128 + (cp - ((cp / 64) * 64)));
+        }
+        nome.Port.CellsPush(@out, 240 + (cp / 262144));
+        nome.Port.CellsPush(@out, 128 + ((cp / 4096) - ((cp / 262144) * 64)));
+        nome.Port.CellsPush(@out, 128 + ((cp / 64) - ((cp / 4096) * 64)));
+        return nome.Port.CellsPush(@out, 128 + (cp - ((cp / 64) * 64)));
+    }
+    internal static int BoPushText(nome.Port.Cells @out, byte[] text) {
+        // `content(text)`: the element's text as if `white-space: normal`
+        // (css-content-3 §2.2.1) -- each run of document white space one
+        // space, none at either end. UTF-8 in, UTF-8 out.
+        int n = nome.Port.BlobLen(text);
+        int i = 0;
+        int gap = 0;
+        int any = 0;
+        while (i < n) {
+            int c = nome.Port.BlobU8(text, i);
+            if (BoWhite(c) == 1) {
+                gap = 1;
+            } else {
+                if (gap == 1) {
+                    if (any == 1) {
+                        nome.Port.CellsPush(@out, 32);
+                    }
+                }
+                gap = 0;
+                any = 1;
+                nome.Port.CellsPush(@out, c);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int BoLabel(nome.Port.Cells @out, byte[] text, byte[] value) {
+        // An outline item's title (D965), pushed onto `out` as UTF-8;
+        // answers how many bytes. `value` is the element's computed
+        // `bookmark-label`, a content list whose strings are themselves
+        // and whose `content(text)` -- the initial value, and what an
+        // empty value means -- is `text` collapsed. Any other item adds
+        // nothing: `content(before)` and the counters want generated
+        // content and counter values at emit time, not reached yet.
+        int start = nome.Port.CellsLen(@out);
+        int vn = nome.Port.BlobLen(value);
+        int blank = 1;
+        int k = 0;
+        while (k < vn) {
+            if (BoWhite(nome.Port.BlobU8(value, k)) == 0) {
+                blank = 0;
+            }
+            k += 1;
+        }
+        if (blank == 1) {
+            BoPushText(@out, text);
+            return nome.Port.CellsLen(@out) - start;
+        }
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells items = nome.Port.NewCells();
+        nome.Port.Cells cps = nome.Port.NewCells();
+        Csstokens.CssTokenize(toks, value);
+        int tn = nome.Port.CellsLen(toks);
+        Contentlist.ClRead(value, toks, 0, tn, items);
+        int count = Contentlist.ClCount(items);
+        int i = 0;
+        while (i < count) {
+            int t = Contentlist.ClToken(items, i);
+            int kind = Contentlist.ClKind(items, i);
+            if (kind == Contentlist.CiString()) {
+                int at = Sheet.RefAt(value, toks, t);
+                int span = Sheet.RefSpan(value, toks, t);
+                if (span > 0) {
+                    nome.Port.CellsDrop(cps, 0);
+                    int m = Csstokens.TextDecode(value, at, at + span, cps);
+                    int j = 0;
+                    while (j < m) {
+                        BoPushUtf8(@out, nome.Port.CellsAt(cps, j));
+                        j += 1;
+                    }
+                }
+            }
+            if (kind == Contentlist.CiContentFn()) {
+                if (Stringset.SsWhich(value, toks, t, tn) == Stringset.SsText()) {
+                    BoPushText(@out, text);
+                }
+            }
+            i += 1;
+        }
+        nome.Port.CellsDrop(toks, 0);
+        nome.Port.CellsDrop(items, 0);
+        nome.Port.CellsDrop(cps, 0);
+        return nome.Port.CellsLen(@out) - start;
     }
 }

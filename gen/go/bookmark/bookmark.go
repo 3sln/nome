@@ -4,7 +4,11 @@
 package bookmark
 
 import (
+	"nome/contentlist"
+	"nome/csstokens"
 	"nome/port"
+	"nome/sheet"
+	"nome/stringset"
 )
 
 func BoOpen() int32 {
@@ -317,4 +321,131 @@ func Probe(out *port.Cells, items *port.Cells) int32 {
 	acc = (acc * 31) + (BoNone() + 1)
 	acc = (acc * 31) + (BoCells() + 1)
 	return acc
+}
+
+func boWhite(c int32) int32 {
+	// css-text-3 §4.1's document white space: space, tab, and the
+	// segment breaks LF, CR and FF. NOT U+00A0 or any other Unicode
+	// space -- a no-break space is not collapsible (D1094).
+	if c == 32 {
+		return 1
+	}
+	if c == 9 {
+		return 1
+	}
+	if c == 10 {
+		return 1
+	}
+	if c == 13 {
+		return 1
+	}
+	if c == 12 {
+		return 1
+	}
+	return 0
+}
+
+func boPushUtf8(out *port.Cells, cp int32) int32 {
+	if cp < 128 {
+		return port.CellsPush(out, cp)
+	}
+	if cp < 2048 {
+		port.CellsPush(out, 192+(cp/64))
+		return port.CellsPush(out, 128+(cp-((cp/64)*64)))
+	}
+	if cp < 65536 {
+		port.CellsPush(out, 224+(cp/4096))
+		port.CellsPush(out, 128+((cp/64)-((cp/4096)*64)))
+		return port.CellsPush(out, 128+(cp-((cp/64)*64)))
+	}
+	port.CellsPush(out, 240+(cp/262144))
+	port.CellsPush(out, 128+((cp/4096)-((cp/262144)*64)))
+	port.CellsPush(out, 128+((cp/64)-((cp/4096)*64)))
+	return port.CellsPush(out, 128+(cp-((cp/64)*64)))
+}
+
+func boPushText(out *port.Cells, text []byte) int32 {
+	// `content(text)`: the element's text as if `white-space: normal`
+	// (css-content-3 §2.2.1) -- each run of document white space one
+	// space, none at either end. UTF-8 in, UTF-8 out.
+	var n int32 = port.BlobLen(text)
+	var i int32 = 0
+	var gap int32 = 0
+	var any int32 = 0
+	for i < n {
+		var c int32 = port.BlobU8(text, i)
+		if boWhite(c) == 1 {
+			gap = 1
+		} else {
+			if gap == 1 {
+				if any == 1 {
+					port.CellsPush(out, 32)
+				}
+			}
+			gap = 0
+			any = 1
+			port.CellsPush(out, c)
+		}
+		i += 1
+	}
+	return 0
+}
+
+func BoLabel(out *port.Cells, text []byte, value []byte) int32 {
+	// An outline item's title (D965), pushed onto `out` as UTF-8;
+	// answers how many bytes. `value` is the element's computed
+	// `bookmark-label`, a content list whose strings are themselves
+	// and whose `content(text)` -- the initial value, and what an
+	// empty value means -- is `text` collapsed. Any other item adds
+	// nothing: `content(before)` and the counters want generated
+	// content and counter values at emit time, not reached yet.
+	var start int32 = port.CellsLen(out)
+	var vn int32 = port.BlobLen(value)
+	var blank int32 = 1
+	var k int32 = 0
+	for k < vn {
+		if boWhite(port.BlobU8(value, k)) == 0 {
+			blank = 0
+		}
+		k += 1
+	}
+	if blank == 1 {
+		boPushText(out, text)
+		return port.CellsLen(out) - start
+	}
+	var toks *port.Cells = port.NewCells()
+	var items *port.Cells = port.NewCells()
+	var cps *port.Cells = port.NewCells()
+	csstokens.CssTokenize(toks, value)
+	var tn int32 = port.CellsLen(toks)
+	contentlist.ClRead(value, toks, 0, tn, items)
+	var count int32 = contentlist.ClCount(items)
+	var i int32 = 0
+	for i < count {
+		var t int32 = contentlist.ClToken(items, i)
+		var kind int32 = contentlist.ClKind(items, i)
+		if kind == contentlist.CiString() {
+			var at int32 = sheet.RefAt(value, toks, t)
+			var span int32 = sheet.RefSpan(value, toks, t)
+			if span > 0 {
+				port.CellsDrop(cps, 0)
+				var m int32 = csstokens.TextDecode(value, at, at+span, cps)
+				var j int32 = 0
+				for j < m {
+					boPushUtf8(out, port.CellsAt(cps, j))
+					j += 1
+				}
+			}
+		}
+		if kind == contentlist.CiContentFn() {
+			if stringset.SsWhich(value, toks, t, tn) == stringset.SsText() {
+				boPushText(out, text)
+			}
+		}
+		i += 1
+	}
+	port.CellsDrop(toks, 0)
+	port.CellsDrop(items, 0)
+	port.CellsDrop(cps, 0)
+	return port.CellsLen(out) - start
 }

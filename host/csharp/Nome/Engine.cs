@@ -760,15 +760,13 @@ public sealed class Engine {
                 continue;
             }
             int state = d.Value(el, "bookmark-state").Trim() == "closed" ? nome.Bookmark.BoClosed() : nome.Bookmark.BoOpen();
-            string title = d.BookmarkLabel(el);
             int tp = nome.Round.RdFpAt(p.PlacedArena(), q, nome.Round.RdFpPage());
             int top = p.Flip(tp) - nome.Round.RdFpAt(p.PlacedArena(), q, nome.Round.RdFpBlock());
-            byte[] tbytes = System.Text.Encoding.UTF8.GetBytes(title);
-            foreach (int v in new int[] {level, state, tp, top, nome.Port.CellsLen(mbytes), tbytes.Length}) {
+            int at = nome.Port.CellsLen(mbytes);
+            int n = nome.Bookmark.BoLabel(mbytes, System.Text.Encoding.UTF8.GetBytes(d.ChildText(el)),
+                                          System.Text.Encoding.UTF8.GetBytes(d.Value(el, "bookmark-label")));
+            foreach (int v in new int[] {level, state, tp, top, at, n}) {
                 nome.Port.CellsPush(marks, v);
-            }
-            foreach (byte ch in tbytes) {
-                nome.Port.CellsPush(mbytes, ch & 0xff);
             }
         }
         if (nome.Pdfdl.PdBody(streams, index, sizes, fonts, alphas, imgbytes,

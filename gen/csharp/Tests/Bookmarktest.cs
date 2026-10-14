@@ -433,4 +433,93 @@ public static class Bookmarktest {
             w += 1;
         }
     }
+    internal static int LabelOf(nome.Port.Cells @out, nome.Port.Cells text, byte[] value) {
+        nome.Port.CellsDrop(@out, 0);
+        return Bookmark.BoLabel(@out, nome.Port.CellsBlob(text), value);
+    }
+    internal static int PushText(nome.Port.Cells c) {
+        // LF, space, `1.`, a no-break space as two UTF-8 bytes, `A`,
+        // space, tab, CR, FF, `b`, two spaces: every document white space,
+        // and both ends padded.
+        nome.Port.CellsDrop(c, 0);
+        nome.Port.CellsPush(c, 10);
+        nome.Port.CellsPush(c, 32);
+        nome.Port.CellsPush(c, 49);
+        nome.Port.CellsPush(c, 46);
+        nome.Port.CellsPush(c, 194);
+        nome.Port.CellsPush(c, 160);
+        nome.Port.CellsPush(c, 65);
+        nome.Port.CellsPush(c, 32);
+        nome.Port.CellsPush(c, 9);
+        nome.Port.CellsPush(c, 13);
+        nome.Port.CellsPush(c, 12);
+        nome.Port.CellsPush(c, 98);
+        nome.Port.CellsPush(c, 32);
+        nome.Port.CellsPush(c, 32);
+        return 0;
+    }
+    internal static int IsCollapsed(nome.Port.Cells @out, int from) {
+        // `1.<NBSP>A b` at `from`: seven bytes.
+        if (nome.Port.CellsAt(@out, from) != 49) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(@out, from + 1) != 46) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(@out, from + 2) != 194) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(@out, from + 3) != 160) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(@out, from + 4) != 65) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(@out, from + 5) != 32) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(@out, from + 6) != 98) {
+            return 0;
+        }
+        return 1;
+    }
+    [Xunit.Fact]
+    public static void TestLabelCollapsesDocumentWhiteSpaceOnly() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        PushText(text);
+        nome.Port.AssertEq(LabelOf(@out, text, nome.Port.TextBlob("")), 7, "seven bytes, no ends");
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 7, "and that many pushed");
+        nome.Port.AssertEq(IsCollapsed(@out, 0), 1, "runs one space, the no-break space kept");
+        nome.Port.AssertEq(LabelOf(@out, text, nome.Port.TextBlob("  ")), 7, "a blank value is the text");
+        nome.Port.AssertEq(IsCollapsed(@out, 0), 1, "and the same text");
+    }
+    [Xunit.Fact]
+    public static void TestLabelReadsTheContentList() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        PushText(text);
+        // A backslash and 41 is a CSS escape: the string refers to `A`.
+        nome.Port.AssertEq(LabelOf(@out, text, nome.Port.TextBlob("\"x\\41\" content(text) \"!\"")), 10, "a string, the text, a string");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 120, "the first string");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 65, "with its escape decoded");
+        nome.Port.AssertEq(IsCollapsed(@out, 2), 1, "then the collapsed text");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 9), 33, "then the last string");
+        nome.Port.AssertEq(LabelOf(@out, text, nome.Port.TextBlob("content(before) \"z\"")), 1, "content(before) adds nothing");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 122, "and the string still does");
+    }
+    [Xunit.Fact]
+    public static void TestLabelAppendsAndAnswersItsOwnLength() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        PushText(text);
+        nome.Port.CellsPush(@out, 7);
+        nome.Port.CellsPush(@out, 7);
+        nome.Port.AssertEq(Bookmark.BoLabel(@out, nome.Port.CellsBlob(text), nome.Port.TextBlob("")), 7, "the count is this title's, not the arena's");
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 9, "pushed after what was there");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 7, "which is untouched");
+        nome.Port.AssertEq(IsCollapsed(@out, 2), 1, "and the title follows it");
+        nome.Port.AssertEq(Bookmark.BoLabel(@out, nome.Port.CellsBlob(text), nome.Port.TextBlob("\"q\"")), 1, "a content list's count is its own too");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 9), 113, "pushed after the first title");
+    }
 }

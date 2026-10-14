@@ -207,37 +207,6 @@ public sealed class Document {
         return TextUnder(el);
     }
 
-    /// <summary>An outline item's title (D965): the element's
-    /// `bookmark-label`, whose strings are themselves and whose
-    /// `content(text)` is its collapsed text. The Go host's comment has the
-    /// rest.</summary>
-    internal string BookmarkLabel(int el) {
-        string text = string.Join(" ", ChildText(el).Split((char[])null, System.StringSplitOptions.RemoveEmptyEntries));
-        string v = Value(el, "bookmark-label").Trim();
-        if (v == "") {
-            return text;
-        }
-        byte[] tb = System.Text.Encoding.UTF8.GetBytes(v);
-        var toks = nome.Port.NewCells();
-        nome.Csstokens.CssTokenize(toks, tb);
-        int n = nome.Port.CellsLen(toks);
-        var items = nome.Port.NewCells();
-        nome.Contentlist.ClRead(tb, toks, 0, n, items);
-        var sb = new System.Text.StringBuilder();
-        for (int i = 0; i < nome.Contentlist.ClCount(items); i++) {
-            int t = nome.Contentlist.ClToken(items, i);
-            int kind = nome.Contentlist.ClKind(items, i);
-            if (kind == nome.Contentlist.CiString()) {
-                sb.Append(RefText(tb, nome.Sheet.RefAt(tb, toks, t), nome.Sheet.RefSpan(tb, toks, t)));
-            } else if (kind == nome.Contentlist.CiContentFn()) {
-                if (nome.Stringset.SsWhich(tb, toks, t, n) == nome.Stringset.SsText()) {
-                    sb.Append(text);
-                }
-            }
-        }
-        return sb.ToString();
-    }
-
     // The text of an element's shadow root, flattened, or "" for an element with
     // no shadow root.
     /// The element's shadow root node, or -1 for an element with none.

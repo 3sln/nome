@@ -431,3 +431,92 @@ fn test_every_run_ends_strictly_later() {
         w += 1;
     }
 }
+pub(crate) fn label_of(mut out: &mut crate::port::Cells, text: &mut crate::port::Cells, value: &[u8]) -> i32 {
+    crate::port::cells_drop(out, 0);
+    return bo_label(out, &crate::port::cells_blob(text)[..], value);
+}
+pub(crate) fn push_text(mut c: &mut crate::port::Cells) -> i32 {
+    // LF, space, `1.`, a no-break space as two UTF-8 bytes, `A`,
+    // space, tab, CR, FF, `b`, two spaces: every document white space,
+    // and both ends padded.
+    crate::port::cells_drop(c, 0);
+    crate::port::cells_push(c, 10);
+    crate::port::cells_push(c, 32);
+    crate::port::cells_push(c, 49);
+    crate::port::cells_push(c, 46);
+    crate::port::cells_push(c, 194);
+    crate::port::cells_push(c, 160);
+    crate::port::cells_push(c, 65);
+    crate::port::cells_push(c, 32);
+    crate::port::cells_push(c, 9);
+    crate::port::cells_push(c, 13);
+    crate::port::cells_push(c, 12);
+    crate::port::cells_push(c, 98);
+    crate::port::cells_push(c, 32);
+    crate::port::cells_push(c, 32);
+    return 0;
+}
+pub(crate) fn is_collapsed(out: &mut crate::port::Cells, from: i32) -> i32 {
+    // `1.<NBSP>A b` at `from`: seven bytes.
+    if crate::port::cells_at(out, from) != 49 {
+        return 0;
+    }
+    if crate::port::cells_at(out, from + 1) != 46 {
+        return 0;
+    }
+    if crate::port::cells_at(out, from + 2) != 194 {
+        return 0;
+    }
+    if crate::port::cells_at(out, from + 3) != 160 {
+        return 0;
+    }
+    if crate::port::cells_at(out, from + 4) != 65 {
+        return 0;
+    }
+    if crate::port::cells_at(out, from + 5) != 32 {
+        return 0;
+    }
+    if crate::port::cells_at(out, from + 6) != 98 {
+        return 0;
+    }
+    return 1;
+}
+#[test]
+fn test_label_collapses_document_white_space_only() {
+    let mut text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_text(text);
+    crate::port::assert_eq(label_of(out, text, &crate::port::text_blob("")[..]), 7, "seven bytes, no ends");
+    crate::port::assert_eq(crate::port::cells_len(out), 7, "and that many pushed");
+    crate::port::assert_eq(is_collapsed(out, 0), 1, "runs one space, the no-break space kept");
+    crate::port::assert_eq(label_of(out, text, &crate::port::text_blob("  ")[..]), 7, "a blank value is the text");
+    crate::port::assert_eq(is_collapsed(out, 0), 1, "and the same text");
+}
+#[test]
+fn test_label_reads_the_content_list() {
+    let mut text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_text(text);
+    // A backslash and 41 is a CSS escape: the string refers to `A`.
+    crate::port::assert_eq(label_of(out, text, &crate::port::text_blob("\"x\\41\" content(text) \"!\"")[..]), 10, "a string, the text, a string");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 120, "the first string");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 65, "with its escape decoded");
+    crate::port::assert_eq(is_collapsed(out, 2), 1, "then the collapsed text");
+    crate::port::assert_eq(crate::port::cells_at(out, 9), 33, "then the last string");
+    crate::port::assert_eq(label_of(out, text, &crate::port::text_blob("content(before) \"z\"")[..]), 1, "content(before) adds nothing");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 122, "and the string still does");
+}
+#[test]
+fn test_label_appends_and_answers_its_own_length() {
+    let mut text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_text(text);
+    crate::port::cells_push(out, 7);
+    crate::port::cells_push(out, 7);
+    crate::port::assert_eq(bo_label(out, &crate::port::cells_blob(text)[..], &crate::port::text_blob("")[..]), 7, "the count is this title's, not the arena's");
+    crate::port::assert_eq(crate::port::cells_len(out), 9, "pushed after what was there");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 7, "which is untouched");
+    crate::port::assert_eq(is_collapsed(out, 2), 1, "and the title follows it");
+    crate::port::assert_eq(bo_label(out, &crate::port::cells_blob(text)[..], &crate::port::text_blob("\"q\"")[..]), 1, "a content list's count is its own too");
+    crate::port::assert_eq(crate::port::cells_at(out, 9), 113, "pushed after the first title");
+}

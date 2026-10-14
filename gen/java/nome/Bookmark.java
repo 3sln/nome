@@ -3,6 +3,7 @@
 
 package nome;
 
+
 public final class Bookmark {
     public static int boOpen() {
         return 0;
@@ -303,5 +304,128 @@ public final class Bookmark {
         acc = (acc * 31) + (boNone() + 1);
         acc = (acc * 31) + (boCells() + 1);
         return acc;
+    }
+    public static int boWhite(int c) {
+        // css-text-3 §4.1's document white space: space, tab, and the
+        // segment breaks LF, CR and FF. NOT U+00A0 or any other Unicode
+        // space -- a no-break space is not collapsible (D1094).
+        if (c == 32) {
+            return 1;
+        }
+        if (c == 9) {
+            return 1;
+        }
+        if (c == 10) {
+            return 1;
+        }
+        if (c == 13) {
+            return 1;
+        }
+        if (c == 12) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int boPushUtf8(nome.Port.Cells out, int cp) {
+        if (cp < 128) {
+            return nome.Port.cellsPush(out, cp);
+        }
+        if (cp < 2048) {
+            nome.Port.cellsPush(out, 192 + (cp / 64));
+            return nome.Port.cellsPush(out, 128 + (cp - ((cp / 64) * 64)));
+        }
+        if (cp < 65536) {
+            nome.Port.cellsPush(out, 224 + (cp / 4096));
+            nome.Port.cellsPush(out, 128 + ((cp / 64) - ((cp / 4096) * 64)));
+            return nome.Port.cellsPush(out, 128 + (cp - ((cp / 64) * 64)));
+        }
+        nome.Port.cellsPush(out, 240 + (cp / 262144));
+        nome.Port.cellsPush(out, 128 + ((cp / 4096) - ((cp / 262144) * 64)));
+        nome.Port.cellsPush(out, 128 + ((cp / 64) - ((cp / 4096) * 64)));
+        return nome.Port.cellsPush(out, 128 + (cp - ((cp / 64) * 64)));
+    }
+    public static int boPushText(nome.Port.Cells out, byte[] text) {
+        // `content(text)`: the element's text as if `white-space: normal`
+        // (css-content-3 §2.2.1) -- each run of document white space one
+        // space, none at either end. UTF-8 in, UTF-8 out.
+        int n = nome.Port.blobLen(text);
+        int i = 0;
+        int gap = 0;
+        int any = 0;
+        while (i < n) {
+            int c = nome.Port.blobU8(text, i);
+            if (boWhite(c) == 1) {
+                gap = 1;
+            } else {
+                if (gap == 1) {
+                    if (any == 1) {
+                        nome.Port.cellsPush(out, 32);
+                    }
+                }
+                gap = 0;
+                any = 1;
+                nome.Port.cellsPush(out, c);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int boLabel(nome.Port.Cells out, byte[] text, byte[] value) {
+        // An outline item's title (D965), pushed onto `out` as UTF-8;
+        // answers how many bytes. `value` is the element's computed
+        // `bookmark-label`, a content list whose strings are themselves
+        // and whose `content(text)` -- the initial value, and what an
+        // empty value means -- is `text` collapsed. Any other item adds
+        // nothing: `content(before)` and the counters want generated
+        // content and counter values at emit time, not reached yet.
+        int start = nome.Port.cellsLen(out);
+        int vn = nome.Port.blobLen(value);
+        int blank = 1;
+        int k = 0;
+        while (k < vn) {
+            if (boWhite(nome.Port.blobU8(value, k)) == 0) {
+                blank = 0;
+            }
+            k += 1;
+        }
+        if (blank == 1) {
+            boPushText(out, text);
+            return nome.Port.cellsLen(out) - start;
+        }
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Port.Cells items = nome.Port.newCells();
+        nome.Port.Cells cps = nome.Port.newCells();
+        Csstokens.cssTokenize(toks, value);
+        int tn = nome.Port.cellsLen(toks);
+        Contentlist.clRead(value, toks, 0, tn, items);
+        int count = Contentlist.clCount(items);
+        int i = 0;
+        while (i < count) {
+            int t = Contentlist.clToken(items, i);
+            int kind = Contentlist.clKind(items, i);
+            if (kind == Contentlist.ciString()) {
+                int at = Sheet.refAt(value, toks, t);
+                int span = Sheet.refSpan(value, toks, t);
+                if (span > 0) {
+                    nome.Port.cellsDrop(cps, 0);
+                    int m = Csstokens.textDecode(value, at, at + span, cps);
+                    int j = 0;
+                    while (j < m) {
+                        boPushUtf8(out, nome.Port.cellsAt(cps, j));
+                        j += 1;
+                    }
+                }
+            }
+            if (kind == Contentlist.ciContentFn()) {
+                if (Stringset.ssWhich(value, toks, t, tn) == Stringset.ssText()) {
+                    boPushText(out, text);
+                }
+            }
+            i += 1;
+        }
+        nome.Port.cellsDrop(toks, 0);
+        nome.Port.cellsDrop(items, 0);
+        nome.Port.cellsDrop(cps, 0);
+        return nome.Port.cellsLen(out) - start;
     }
 }

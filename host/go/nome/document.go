@@ -58,7 +58,6 @@ import (
 	"nome/shorthand"
 	"nome/slots"
 	"nome/srcset"
-	"nome/stringset"
 	"nome/supports"
 	"nome/textfaces"
 	"nome/textpass"
@@ -3353,39 +3352,6 @@ func (d *Document) wmTable() *port.Cells {
 	return wmd
 }
 
-// bookmarkLabel is an outline item's title (D965): the element's
-// `bookmark-label`, a content list whose strings are themselves and whose
-// `content(text)` -- the initial value -- is the element's text with its white
-// space collapsed. Any other item contributes nothing: `content(before)` and
-// the counters want the generated content and the counter values at emit
-// time, which this does not reach yet.
-func (d *Document) bookmarkLabel(el int32) string {
-	text := strings.Join(strings.Fields(d.ChildText(el)), " ")
-	v := strings.TrimSpace(d.Value(el, "bookmark-label"))
-	if v == "" {
-		return text
-	}
-	tb := []byte(v)
-	toks := port.NewCells()
-	csstokens.CssTokenize(toks, tb)
-	n := port.CellsLen(toks)
-	items := port.NewCells()
-	contentlist.ClRead(tb, toks, 0, n, items)
-	var out strings.Builder
-	for i := int32(0); i < contentlist.ClCount(items); i++ {
-		t := contentlist.ClToken(items, i)
-		switch contentlist.ClKind(items, i) {
-		case contentlist.CiString():
-			out.WriteString(refText(tb, sheet.RefAt(tb, toks, t), sheet.RefSpan(tb, toks, t)))
-		case contentlist.CiContentFn():
-			if stringset.SsWhich(tb, toks, t, n) == stringset.SsText() {
-				out.WriteString(text)
-			}
-		}
-	}
-	return out.String()
-}
-
 // placementOfID is where a `#name` link lands (D957): the first placement of
 // the element whose `id` is `name`, or of its nearest ancestor that was placed
 // -- an inline element has a box and no fragment of its own. -1 for none.
@@ -5513,14 +5479,12 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 		if strings.TrimSpace(d.Value(el, "bookmark-state")) == "closed" {
 			state = bookmark.BoClosed()
 		}
-		title := d.bookmarkLabel(el)
 		tp := round.RdFpAt(p.placed, q, round.RdFpPage())
 		top := p.flip(tp) - round.RdFpAt(p.placed, q, round.RdFpBlock())
-		for _, v := range []int32{int32(level), state, tp, top, port.CellsLen(mbytes), int32(len(title))} {
+		at := port.CellsLen(mbytes)
+		n := bookmark.BoLabel(mbytes, []byte(d.ChildText(el)), []byte(d.Value(el, "bookmark-label")))
+		for _, v := range []int32{int32(level), state, tp, top, at, n} {
 			port.CellsPush(marks, v)
-		}
-		for _, c := range []byte(title) {
-			port.CellsPush(mbytes, int32(c))
 		}
 	}
 	if pdfdl.PdBody(streams, index, sizes, fonts, alphas, imgbytes, images,

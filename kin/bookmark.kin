@@ -24,8 +24,14 @@
 ;; outline would have put font outlines and document outlines behind one
 ;; word, and the prefix `bo-` is checked free against all of them.
 (ns nome.bookmark
-  (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-push cells-drop cells-at cells-len]]
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-push cells-drop cells-at cells-len
+                               blob-u8 blob-len]]
+            [nome.csstokens :refer [css-tokenize text-decode]]
+            [nome.contentlist :refer [cl-read cl-count cl-kind cl-token
+                                      ci-string ci-content-fn]]
+            [nome.sheet :refer [ref-at ref-span]]
+            [nome.stringset :refer [ss-which ss-text]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -292,3 +298,101 @@
     (set acc (+ (* acc 31) (+ (bo-none) 1)))
     (set acc (+ (* acc 31) (+ (bo-cells) 1)))
     (return acc)))
+
+;; ------------------------------------------------- an item's title (D965)
+
+(defn ^I32 bo-white [^I32 c]
+  (comment "css-text-3 §4.1's document white space: space, tab, and the")
+  (comment "segment breaks LF, CR and FF. NOT U+00A0 or any other Unicode")
+  (comment "space -- a no-break space is not collapsible (D1094).")
+  (if (== c 32) (return 1))
+  (if (== c 9) (return 1))
+  (if (== c 10) (return 1))
+  (if (== c 13) (return 1))
+  (if (== c 12) (return 1))
+  (return 0))
+
+(defn ^I32 bo-push-utf8 [^:mut ^Cells out ^I32 cp]
+  (if (< cp 128)
+    (return (cells-push out cp)))
+  (if (< cp 2048)
+    (do (cells-push out (+ 192 (quot cp 64)))
+        (return (cells-push out (+ 128 (- cp (* (quot cp 64) 64)))))))
+  (if (< cp 65536)
+    (do (cells-push out (+ 224 (quot cp 4096)))
+        (cells-push out (+ 128 (- (quot cp 64) (* (quot cp 4096) 64))))
+        (return (cells-push out (+ 128 (- cp (* (quot cp 64) 64)))))))
+  (cells-push out (+ 240 (quot cp 262144)))
+  (cells-push out (+ 128 (- (quot cp 4096) (* (quot cp 262144) 64))))
+  (cells-push out (+ 128 (- (quot cp 64) (* (quot cp 4096) 64))))
+  (return (cells-push out (+ 128 (- cp (* (quot cp 64) 64))))))
+
+(defn ^I32 bo-push-text [^:mut ^Cells out ^Blob text]
+  (comment "`content(text)`: the element's text as if `white-space: normal`")
+  (comment "(css-content-3 §2.2.1) -- each run of document white space one")
+  (comment "space, none at either end. UTF-8 in, UTF-8 out.")
+  (let [^I32 n (blob-len text)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 gap 0
+        ^:mut ^I32 any 0]
+    (while (< i n)
+      (let [^I32 c (blob-u8 text i)]
+        (if (== (bo-white c) 1)
+          (set gap 1)
+          (do (if (== gap 1)
+                (if (== any 1)
+                  (cells-push out 32)))
+              (set gap 0)
+              (set any 1)
+              (cells-push out c)))
+        (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 bo-label [^:mut ^Cells out ^Blob text ^Blob value]
+  (comment "An outline item's title (D965), pushed onto `out` as UTF-8;")
+  (comment "answers how many bytes. `value` is the element's computed")
+  (comment "`bookmark-label`, a content list whose strings are themselves")
+  (comment "and whose `content(text)` -- the initial value, and what an")
+  (comment "empty value means -- is `text` collapsed. Any other item adds")
+  (comment "nothing: `content(before)` and the counters want generated")
+  (comment "content and counter values at emit time, not reached yet.")
+  (let [^I32 start (cells-len out)
+        ^I32 vn (blob-len value)
+        ^:mut ^I32 blank 1
+        ^:mut ^I32 k 0]
+    (while (< k vn)
+      (do (if (== (bo-white (blob-u8 value k)) 0)
+            (set blank 0))
+          (set k (+ k 1))))
+    (if (== blank 1)
+      (do (bo-push-text out text)
+          (return (- (cells-len out) start))))
+    (let [^:mut ^Cells toks (new-cells)
+          ^:mut ^Cells items (new-cells)
+          ^:mut ^Cells cps (new-cells)]
+      (css-tokenize toks value)
+      (let [^I32 tn (cells-len toks)]
+        (cl-read value toks 0 tn items)
+        (let [^I32 count (cl-count items)
+              ^:mut ^I32 i 0]
+          (while (< i count)
+            (let [^I32 t (cl-token items i)
+                  ^I32 kind (cl-kind items i)]
+              (if (== kind (ci-string))
+                (let [^I32 at (ref-at value toks t)
+                      ^I32 span (ref-span value toks t)]
+                  (if (> span 0)
+                    (do (cells-drop cps 0)
+                        (let [^I32 m (text-decode value at (+ at span) cps)
+                              ^:mut ^I32 j 0]
+                          (while (< j m)
+                            (do (bo-push-utf8 out (cells-at cps j))
+                                (set j (+ j 1)))))))))
+              (if (== kind (ci-content-fn))
+                (if (== (ss-which value toks t tn) (ss-text))
+                  (bo-push-text out text)))
+              (set i (+ i 1))))))
+      (cells-drop toks 0)
+      (cells-drop items 0)
+      (cells-drop cps 0))
+    (return (- (cells-len out) start))))

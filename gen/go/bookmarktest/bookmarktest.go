@@ -450,3 +450,95 @@ func TestEveryRunEndsStrictlyLater(t *testing.T) {
 		w += 1
 	}
 }
+
+func labelOf(out *port.Cells, text *port.Cells, value []byte) int32 {
+	port.CellsDrop(out, 0)
+	return bookmark.BoLabel(out, port.CellsBlob(text), value)
+}
+
+func pushText(c *port.Cells) int32 {
+	// LF, space, `1.`, a no-break space as two UTF-8 bytes, `A`,
+	// space, tab, CR, FF, `b`, two spaces: every document white space,
+	// and both ends padded.
+	port.CellsDrop(c, 0)
+	port.CellsPush(c, 10)
+	port.CellsPush(c, 32)
+	port.CellsPush(c, 49)
+	port.CellsPush(c, 46)
+	port.CellsPush(c, 194)
+	port.CellsPush(c, 160)
+	port.CellsPush(c, 65)
+	port.CellsPush(c, 32)
+	port.CellsPush(c, 9)
+	port.CellsPush(c, 13)
+	port.CellsPush(c, 12)
+	port.CellsPush(c, 98)
+	port.CellsPush(c, 32)
+	port.CellsPush(c, 32)
+	return 0
+}
+
+func isCollapsed(out *port.Cells, from int32) int32 {
+	// `1.<NBSP>A b` at `from`: seven bytes.
+	if port.CellsAt(out, from) != 49 {
+		return 0
+	}
+	if port.CellsAt(out, from+1) != 46 {
+		return 0
+	}
+	if port.CellsAt(out, from+2) != 194 {
+		return 0
+	}
+	if port.CellsAt(out, from+3) != 160 {
+		return 0
+	}
+	if port.CellsAt(out, from+4) != 65 {
+		return 0
+	}
+	if port.CellsAt(out, from+5) != 32 {
+		return 0
+	}
+	if port.CellsAt(out, from+6) != 98 {
+		return 0
+	}
+	return 1
+}
+
+func TestLabelCollapsesDocumentWhiteSpaceOnly(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	pushText(text)
+	port.AssertEq(t, labelOf(out, text, port.TextBlob("")), 7, "seven bytes, no ends")
+	port.AssertEq(t, port.CellsLen(out), 7, "and that many pushed")
+	port.AssertEq(t, isCollapsed(out, 0), 1, "runs one space, the no-break space kept")
+	port.AssertEq(t, labelOf(out, text, port.TextBlob("  ")), 7, "a blank value is the text")
+	port.AssertEq(t, isCollapsed(out, 0), 1, "and the same text")
+}
+
+func TestLabelReadsTheContentList(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	pushText(text)
+	// A backslash and 41 is a CSS escape: the string refers to `A`.
+	port.AssertEq(t, labelOf(out, text, port.TextBlob("\"x\\41\" content(text) \"!\"")), 10, "a string, the text, a string")
+	port.AssertEq(t, port.CellsAt(out, 0), 120, "the first string")
+	port.AssertEq(t, port.CellsAt(out, 1), 65, "with its escape decoded")
+	port.AssertEq(t, isCollapsed(out, 2), 1, "then the collapsed text")
+	port.AssertEq(t, port.CellsAt(out, 9), 33, "then the last string")
+	port.AssertEq(t, labelOf(out, text, port.TextBlob("content(before) \"z\"")), 1, "content(before) adds nothing")
+	port.AssertEq(t, port.CellsAt(out, 0), 122, "and the string still does")
+}
+
+func TestLabelAppendsAndAnswersItsOwnLength(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	pushText(text)
+	port.CellsPush(out, 7)
+	port.CellsPush(out, 7)
+	port.AssertEq(t, bookmark.BoLabel(out, port.CellsBlob(text), port.TextBlob("")), 7, "the count is this title's, not the arena's")
+	port.AssertEq(t, port.CellsLen(out), 9, "pushed after what was there")
+	port.AssertEq(t, port.CellsAt(out, 1), 7, "which is untouched")
+	port.AssertEq(t, isCollapsed(out, 2), 1, "and the title follows it")
+	port.AssertEq(t, bookmark.BoLabel(out, port.CellsBlob(text), port.TextBlob("\"q\"")), 1, "a content list's count is its own too")
+	port.AssertEq(t, port.CellsAt(out, 9), 113, "pushed after the first title")
+}

@@ -19,12 +19,13 @@
 ;; SKIP, a first item that is not top level, closed items at every depth, and
 ;; siblings either side of a deeper run.
 (ns nome.bookmarktest
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.test :refer [deftest assert-eq assert-eq-at assert-that-at
-                               new-cells]]
+                               new-cells cells-blob text-blob]]
             [nome.port :refer [cells-push cells-drop cells-at cells-len]]
             [nome.bookmark :refer [bo-open bo-closed bo-none bo-cells
-                                   bo-count bo-root-count bo-tree]]
+                                   bo-count bo-root-count bo-tree
+                                   bo-label]]
             [kin.lang :refer [defn declarefn return let set while if do comment
                               + - * < > <= >= == != quot]]))
 
@@ -392,3 +393,77 @@
                               "a run ends strictly past its own item" w i 0)
               (set i (+ i 1))))
         (set w (+ w 1))))))
+
+;; ------------------------------------------------- an item's title (D1094)
+;;
+;; `content(text)` is the text as if `white-space: normal`, and css-text-3
+;; §4.1 collapses only DOCUMENT white space -- space, tab, LF, CR, FF. A
+;; no-break space is text. Three hosts once split on their own languages'
+;; Unicode white space and dropped it; Java kept it, and `woff1.html`'s
+;; `1.&nbsp;Introduction` headings were the one place that showed.
+
+(defn ^I32 label-of [^:mut ^Cells out ^Cells text ^Blob value]
+  (cells-drop out 0)
+  (return (bo-label out (cells-blob text) value)))
+
+(defn ^I32 push-text [^:mut ^Cells c]
+  (comment "LF, space, `1.`, a no-break space as two UTF-8 bytes, `A`,")
+  (comment "space, tab, CR, FF, `b`, two spaces: every document white space,")
+  (comment "and both ends padded.")
+  (cells-drop c 0)
+  (cells-push c 10) (cells-push c 32) (cells-push c 49) (cells-push c 46)
+  (cells-push c 194) (cells-push c 160) (cells-push c 65) (cells-push c 32)
+  (cells-push c 9) (cells-push c 13) (cells-push c 12) (cells-push c 98)
+  (cells-push c 32) (cells-push c 32)
+  (return 0))
+
+(defn ^I32 is-collapsed [^Cells out ^I32 from]
+  (comment "`1.<NBSP>A b` at `from`: seven bytes.")
+  (if (!= (cells-at out from) 49) (return 0))
+  (if (!= (cells-at out (+ from 1)) 46) (return 0))
+  (if (!= (cells-at out (+ from 2)) 194) (return 0))
+  (if (!= (cells-at out (+ from 3)) 160) (return 0))
+  (if (!= (cells-at out (+ from 4)) 65) (return 0))
+  (if (!= (cells-at out (+ from 5)) 32) (return 0))
+  (if (!= (cells-at out (+ from 6)) 98) (return 0))
+  (return 1))
+
+(deftest test-label-collapses-document-white-space-only
+  (let [^:mut ^Cells text (new-cells)
+        ^:mut ^Cells out (new-cells)]
+    (push-text text)
+    (assert-eq (label-of out text (text-blob "")) 7 "seven bytes, no ends")
+    (assert-eq (cells-len out) 7 "and that many pushed")
+    (assert-eq (is-collapsed out 0) 1 "runs one space, the no-break space kept")
+    (assert-eq (label-of out text (text-blob "  ")) 7 "a blank value is the text")
+    (assert-eq (is-collapsed out 0) 1 "and the same text")))
+
+(deftest test-label-reads-the-content-list
+  (let [^:mut ^Cells text (new-cells)
+        ^:mut ^Cells out (new-cells)]
+    (push-text text)
+    (comment "A backslash and 41 is a CSS escape: the string refers to `A`.")
+    (assert-eq (label-of out text (text-blob "\"x\\41\" content(text) \"!\""))
+               10 "a string, the text, a string")
+    (assert-eq (cells-at out 0) 120 "the first string")
+    (assert-eq (cells-at out 1) 65 "with its escape decoded")
+    (assert-eq (is-collapsed out 2) 1 "then the collapsed text")
+    (assert-eq (cells-at out 9) 33 "then the last string")
+    (assert-eq (label-of out text (text-blob "content(before) \"z\""))
+               1 "content(before) adds nothing")
+    (assert-eq (cells-at out 0) 122 "and the string still does")))
+
+(deftest test-label-appends-and-answers-its-own-length
+  (let [^:mut ^Cells text (new-cells)
+        ^:mut ^Cells out (new-cells)]
+    (push-text text)
+    (cells-push out 7)
+    (cells-push out 7)
+    (assert-eq (bo-label out (cells-blob text) (text-blob "")) 7
+               "the count is this title's, not the arena's")
+    (assert-eq (cells-len out) 9 "pushed after what was there")
+    (assert-eq (cells-at out 1) 7 "which is untouched")
+    (assert-eq (is-collapsed out 2) 1 "and the title follows it")
+    (assert-eq (bo-label out (cells-blob text) (text-blob "\"q\"")) 1
+               "a content list's count is its own too")
+    (assert-eq (cells-at out 9) 113 "pushed after the first title")))
