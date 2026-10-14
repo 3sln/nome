@@ -52,6 +52,26 @@ and Chromium's `Page.printToPDF` output agree within a stated perceptual
 threshold, page for page. The corpus, the threshold and the exceptions are
 artefacts this project maintains, not aspirations — see §9.
 
+### 1.3 Goals — what nome is for
+
+nome's case is throughput on the common job: **many small and medium
+documents** — invoices, receipts, reports, labels, letters — rendered one
+after another, in a service whose CPU goes almost entirely to exactly that.
+On documents of that shape nome is already **about 10x Chrome's CPU-seconds
+per document** (`docs/research/path-to-10x.md` §0), because a browser's fixed
+per-job cost (a renderer process, IPC, a paint-ready compositor) dominates a
+short job the way it never dominates a 400-page book. No browser process, no
+script engine to sandbox or patch; **deterministic** — byte-identical output
+across all four targets (Rust, Go, Java, C#), every run; and **embeddable**
+down to wasm, C and a Babashka pod (§1), nowhere a browser can follow.
+
+On long, text-dense documents — books, the case hardest on a hand-written
+layout engine against a decade of browser engineering — the honest target is
+**2x Chrome per CPU-second today, with a staged plan toward 4x**
+(`docs/research/path-to-10x.md` §6), not the 10x this project once asked of
+every document alike. ROADMAP.md's track CP carries that plan forward one
+measured, byte-identical step at a time.
+
 ---
 
 ## 2. The layers

@@ -13246,24 +13246,59 @@ cascade is not a meaningful share of runtime.** Every slice after S0 must keep
 the output byte-identical (D198: candidates in tree order), so engine rows do
 not change and `bb identity`/`bb driver` agree.
 
-**THE GOAL (agreed with the project owner, D1062).** Three targets, in this
-order, each measured with `bb bench-doc [chapters] [runs]` before and after
-every performance step (`docs/research/scaling.md` keeps the curve):
+**THE GOAL.** D1062 set three targets, in order: linear scaling, then
+single-threaded throughput toward ~1,000 pages a second, then per-page
+parallelism. **D1088 replaces the second and third with a measured, staged
+plan** (`docs/research/path-to-10x.md`, a research spike): ~1,000 pages/s was
+a "10x Chrome on every document" bar that no engine the spike could find or
+measure clears on dense text -- the fastest published engines, Chrome
+included, cluster at 1.4-3 ms a page on books (`path-to-10x.md` §4), and
+10x there is 0.28 ms a page, below anything published. nome's case instead
+(SPEC §1.3): **already about 10x Chrome per CPU-second on the many small and
+medium documents a PDF service mostly renders** (an invoice, a letter, a
+receipt -- Chrome's fixed per-job cost dominates a short job the way it never
+dominates a book), and **about 2x Chrome per CPU-second on long, text-dense
+books today, with a staged plan toward ~4x** -- not 10x, which would need
+every stage of the pipeline at or below the best published engines' floor at
+once, on a bigger page count than any of them.
 
-1. **Linear scaling.** Time grows with the document and no faster: a book
-   twice as long takes twice as long, at every size `bench-doc` can build.
-2. **Single-threaded throughput toward ~1,000 pages a second** -- a
-   50,000-page document in under a minute on one core. Single-threaded
-   because wasm stays single-threaded (D800, `stylo-cascade.md` section 3),
-   so this is the number every host and every embedder gets.
-3. **Per-page parallel layout and emit** on a desktop: ~5-15 s for 50,000
-   pages, through the `Task` port (SPEC §6's serial/parallel byte-compare),
-   once 1 and 2 leave nothing serial that dominates.
+1. **Linear scaling** (D1062, unchanged): a book twice as long takes twice as
+   long, at every size `bench-doc` can build.
+2. **The staged plan** (D1088, `docs/research/path-to-10x.md` §6). Every
+   checkpoint is measured with `bench/path10x/stages.sh` and `chromefull.mjs`,
+   interleaved, by documents per CPU-second:
+   - [ ] **S-A, byte-identical (days).** Linearize `rd-push-band-digests` and
+     `rd-tokens`, then kin codegen K4/K5 where they are host-only.
+     *Checkpoint: Rust at 192 chapters within 5% of 48 chapters per page; 48
+     chapters at ≤3.4 CPU-s.*
+   - [ ] **S-B, emit (1-2 weeks, bytes change once).** `TJ` runs instead of a
+     `Tm` a glyph, and a cheaper matcher. *Checkpoint: emit ≤10% of the run;
+     content streams ≤20 B a glyph; 48 chapters at ≤2.9 s.*
+   - [ ] **S-C, style (HK.6).** Typed computed style with style sharing and
+     one cascade pass, behind an element-range cascade API that writes typed
+     arenas. *Checkpoint: computed style and cascade together ≤5% of the
+     run; 48 chapters at ≤2.0 s.*
+   - [ ] **S-D, text pass.** A word-shape cache, LTR/Latin-1 fast paths, one
+     break pass; then rounds cut to where no band depends on a page break.
+     *Checkpoint: text pass ≤250 ns a code point all-in; 48 chapters at
+     ≤0.8 s (≥1.5x Chrome per document).*
+   - [ ] **S-E, kin codegen K1-K3, K6.** *Checkpoint: Go within 1.3x of Rust;
+     48 chapters at ≤0.6 s Rust (≈2x Chrome).*
+   - [ ] **Then decide** whether per-page parallel layout/emit (option 8 of
+     `path-to-10x.md` §5, the `Task` port, SPEC §6's serial/parallel
+     byte-compare) becomes the headline, once S-E leaves nothing serial that
+     dominates -- a ~10x Chrome **wall-clock** margin on books needs no
+     further per-CPU-second gain past that point.
 
-**Considered and judged infeasible: 50,000 pages in under a second.** That is
-~20 us a page INCLUDING writing the PDF -- less than formatting the page's
-content stream costs on its own, before any cascade, shaping or layout --
-and no thread count closes a gap of that size for a print engine.
+**A stop rule worth adopting** (`path-to-10x.md` §6): if S-D lands above
+1.0 s for 48 chapters, stop chasing CPU-seconds and make the small-document
+story and wall-clock parallelism the product claim instead.
+
+**Considered and judged infeasible: 50,000 pages in under a second** (D1062,
+still true). That is ~20 us a page INCLUDING writing the PDF -- less than
+formatting the page's content stream costs on its own, before any cascade,
+shaping or layout -- and no thread count closes a gap of that size for a
+print engine.
 
 - [x] **S0 — Measure** (D1056). `bb bench-doc [chapters] [runs]`: a generated,
   deterministic book (`kin/scripts/benchbook.py`: UA sheet, a ~30-rule author
@@ -14636,6 +14671,7 @@ would rather kin stayed still).
 | [x] | D1085 | ONLY A LIST ITEM'S ::marker IS GENERATED -- TRACK CP's SINGLE-THREADED THROUGHPUT (HK.5's ground) | Timed after D1084 with per-function timers (the CPU profile's inlined-frame attribution had put 10% of the run on one `ut-white-space` read that timers measured at 3 ms -- so the timings in this row and after it are `defer` timers in an instrumented copy of the Go build, not pprof's line attribution): every host's `Generated` ran `generateMarker` for EVERY element, and an element whose `list-style-type` was not `none` -- every element, `disc` being the initial value -- got a marker text node, half the nodes of a book, each a row of the computed-text table. css-lists-3 §3: a ::marker exists on a list item, and the box tree asks `marker-of` (the display arena's list-item cell) before it reads the slot, so the slot of an element whose `display` does not contain `list-item` is never read. Each host's `generateMarker` now returns first for such an element (the same `display` test its counter pass makes for the `list-item` counter). SAME BYTES: the bench books (all five PDFs' SHA-256), the non-WPT corpus and the render document under Go drivers at 969c9367 and here; Go, Rust, C# and Java render the 3- and 6-chapter books and the render document to the same bytes. 48 chapters: 18,922 marker strings -> 1,200, `used()` calls 18,929 -> 1,207, `Generated` 1.31 -> 0.96 s (timers, load ~13). TOTALS (Go, best of 2, load ~10-14; D1084 back to back 1.12/2.25/2.20/4.91/9.73): 0.48/1.10/2.05/4.23/9.42 s for 3/6/12/24/48 chapters, 58/50/53/51/46 pages/s. MUTATIONS 4/4 RED (engine: Go giving no element a marker, 1020/1049; driver: Rust giving none, Java a block's marker instead of a list item's, C# only a non-list-item's -- each `go and X differ`). Gates: engine 1049/1049, unit 726 laws, limits, identity, driver, check, harnesses, cascade 688/688, computed 179/179, linebox 264/264, positioned 173/173, tables, drift, embedders, hosts, ua 25/25, boxtree 134/134, counters 412/412, contentlist 44/44, marker 36/36. |
 | [x] | D1086 | A POSITIONING LOOKUP IS ASKED ONLY AT A GLYPH ONE OF ITS SUBTABLES' PRIMARY COVERAGES NAMES -- TRACK CP's SINGLE-THREADED THROUGHPUT | Timed after D1085: shaping was the text pass's largest part and `sh-position` most of it -- every GPOS lookup of the plan asked `sh-pos-at` at every glyph, and every subtable looked the glyph up in its coverage table: 11,976,063 `sh-pos-at`s for 1.1M glyphs in the 48-chapter book. Every subtable kind `sh-pos-at` applies answers 0 at once unless the glyph at the cursor is in its PRIMARY coverage (single, pair, cursive, chained format 1: its coverage; mark-to-base/ligature/mark: the first mark coverage; context format 3 and chained format 3: the first input coverage), and a lookup that answers 0 moves the cursor by one -- so a glyph in none of a lookup's primary coverages is one it leaves alone. NEW in `kin/shape.kin`: `sh-sub-primary` (the subtable decoding `sh-pos-at` does, extension lookups resolved; -1 for a kind or format it never applies, -2 -- ALL, no filter -- for a context with no input glyphs), `sh-pos-digest` (a cell a glyph id, the union of a lookup's primary coverages, built the first time a face's lookup is asked, into the caller's arena; a coverage format it does not read makes the lookup ALL), `sh-position-x` (asks `sh-pos-at` only where `sh-pos-may`), `sh-shape-x`/`sh-shape-logical-x`; `sh-shape` and `sh-shape-logical` are those with no digests. The text pass keeps one digest arena a pass (`tp-text-pass-inc`'s `pd`, a slot a face) through `tp-paragraph`, `tp-paragraph-kept` and `tp-para-shape-x` (`tp-para-shape` is it with none). THE GATE: `bb shape` now shapes every one of its 1032 hb-shape cases a second time through one digest arena a batch and holds it to HarfBuzz's row. SAME BYTES: the bench books (all five PDFs' SHA-256), the non-WPT corpus and the render document under Go drivers at 969c9367 and here; Go, Rust, C# and Java render the 3- and 6-chapter books and the render document to the same bytes. 48 chapters: `sh-pos-at` 11,976,063 -> 320,425 calls. TOTALS (Go, interleaved best of 3-5 against D1085: 12 chapters 1.38 -> 1.32 s, 48 chapters 5.75 -> 5.54 s; against the D1080 build 8.58 -> 5.50 s; best of 2: 0.36/0.72/1.57/4.64*/6.56 s for 3/6/12/24/48 chapters, 77/76/69/47*/66 pages/s, * a load spike). MUTATIONS 4/5 RED (shape: mark attachments never applying 1116802/1117339, a range's last glyph unmarked, chained format 3 keyed on its second input, a format-1 coverage's largest glyph missed -- an index panic); the fifth, an extension subtable read as its wrapper, is green because no corpus font has a GPOS extension lookup (`test/fonts`: types 1-8 only), as `sh-pos-at`'s own type-9 branch is untested. Gates: engine 1049/1049, unit 726 laws, limits, identity, driver, check, harnesses, cascade 688/688, computed 179/179, linebox 264/264, positioned 173/173, tables, drift, embedders, shape 1117102/1117102, script, bidi, floats 519/519, exclusion, pagecol 118/118, multicol 65/65, fragmentainer 98/98, linebreak. |
 | [x] | D1087 | THE TEXT PASS'S FACE SET, ITS MEMO AND THE LOOKUP DIGESTS ARE BUILT ONCE A PROJECTION, NOT ONCE A PASS -- TRACK CP's SINGLE-THREADED THROUGHPUT | Timed after D1086: `tp-text-pass-inc` made a fresh face set (`tf-face-set`: `ff`, `fnm`, `ftx`, `cover`, `ranges`) and memo for every pass -- eight a 48-chapter book -- so `tf-line-metrics` and `tp-para-faces` matched every box's face again each pass (468,082 `tf-face-of`s), and D1086's lookup digests were rebuilt each pass. All of them are functions of the faces, the descriptors and the node count, which no pass changes, and the memo's per-node answers stay right; so `pj-project` keeps the seven arenas for the projection and hands them to every `tp-text-pass-inc`, which builds the face set only while the memo is empty. `tp-text-pass` (the hosts' call) hands fresh ones, as before. SAME BYTES: the bench books (all five PDFs' SHA-256), the non-WPT corpus and the render document under Go drivers at 969c9367 and here; Go, Rust, C# and Java render the 3- and 6-chapter books and the render document to the same bytes. TOTALS (Go, best of 3, load ~13, D1086 back to back 0.31/0.61/1.31/2.63/5.47): 0.31/0.60/1.27/2.54/5.32 s for 3/6/12/24/48 chapters, 90/91/86/85/81 pages/s; the D1080 build at the same sitting: 2.08 s (12 ch, 52 pages/s) and 8.62 s (48 ch, 50 pages/s). MUTATIONS 3/5 RED (engine: the face set never built and built only once built -- index panics; the rounds' passes handed the digest arena as the memo, 993/1049); two equivalent by construction: the first pass's face table built swapped (every later pass's face is a memo hit), and no digest slots laid out (every lookup asked at every glyph, D1086's fallback). Gates: engine 1049/1049, unit 726 laws, limits, identity, driver, check, harnesses, cascade 688/688, computed 179/179, linebox 264/264, positioned 173/173, tables, drift, embedders, floats 519/519, exclusion, pagecol 118/118, multicol 65/65, fragmentainer 98/98, shape 1117102/1117102. |
+| [x] | D1088 | NOME'S CASE IS MANY SMALL AND MEDIUM DOCUMENTS, NOT 1,000 BOOK PAGES A SECOND -- REPOSITION + STAGED PLAN | A research spike (`docs/research/path-to-10x.md`, at `bd00c317`) measured track CP's own target -- ~1,000 pages/s single-threaded, a 10x-Chrome-on-every-document bar -- against the fastest published engines on dense text (Chrome included: 1.4-3 ms a page, `path-to-10x.md` §4) and against four experiments on kin's own constant factor, a per-page cost breakdown and the two quadratic loops §3 found: NO-GO on books. **VERDICT, agreed with the project owner: REPOSITION, plus a staged plan.** nome's case is throughput on MANY SMALL AND MEDIUM DOCUMENTS -- invoices, receipts, reports, labels, letters, the bulk of a PDF service's jobs -- where nome is **already ~10x Chrome per CPU-second** (Chrome's fixed per-job cost, ~80-90 ms of CPU a job, dominates a short job the way it never dominates a book, `path-to-10x.md` §0). On long, text-dense books the honest target is **~2x Chrome per CPU-second today, ceiling ~4x**, through the staged plan S-A..S-E (`path-to-10x.md` §6: linearize the two quadratic loops and kin-side K4/K5, then emit's `TJ` runs, then typed computed style (HK.6), then the text pass's word-shape cache and fast paths, then kin codegen K1-K3/K6), not the 10x this project asked of every document alike. SPEC.md gains §1.3 ("Goals -- what nome is for"), stating the two numbers and the four-target, wasm-embeddable, deterministic story; ROADMAP's track CP goal (D1062) is restated around the staged plan in place of the single ~1,000 pages/s target, D1062's linear-scaling target and infeasibility finding both kept verbatim and marked as still standing. History kept here rather than by editing D1062 itself (the house rule against rewriting a decision after the fact). Docs only: check, harnesses. |
 
 ## The flint gate is not always available
 
