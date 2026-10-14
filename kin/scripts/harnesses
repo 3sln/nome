@@ -101,7 +101,19 @@ for name in sorted(os.listdir(os.path.join(repo, "kin", "scripts"))):
     src_go = os.path.join(repo, "kin", "scripts", name + ".go")
     if not os.path.isfile(src_go):
         continue
-    todo = list(re.findall(r'"nome/([a-z0-9]+)"', open(src_go).read()))
+    # AND FROM EVERY OTHER GO FILE THE WRAPPER COPIES IN, because `go run .`
+    # compiles them too: the shared harness files (`cp kin/scripts/X.go`) and
+    # the host files (`cp host/go/...go`). Seeding from main alone missed
+    # `wmkeyword.go`'s `nome/usedtext` (D1036), and `bb absolute` was red for
+    # some fifty decisions while this section said `ok`.
+    copied = [src_go]
+    for g in re.findall(r"cp ((?:kin/scripts|host/go)/[A-Za-z0-9_/.-]+\.go)", src):
+        gp = os.path.join(repo, g)
+        if os.path.isfile(gp) and gp not in copied:
+            copied.append(gp)
+    todo = []
+    for gp in copied:
+        todo.extend(re.findall(r'"nome/([a-z0-9]+)"', open(gp).read()))
     seen = set()
     while todo:
         x = todo.pop()

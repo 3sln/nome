@@ -24,10 +24,10 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-absolute.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in computed cascade conds supports layers custom shorthand fontctx metrics cmap values grammar sheet propname props media \
-         mediafeatures csstokens cssparse annot base64 expand \
-         selectors registry cssvalues mathfn trig trigtable mix convert cxtable pow lu colornames dom tags tree tokens \
-         entities cells slots logical logicaltable wm wmtable srcset limits; do
+# EVERY EMITTED MODULE, as `bb computed` and `bb cascade` copy, because the
+# shared `wmkeyword.go` reaches `nome.usedtext` and through it half the
+# engine: a hand-kept list went stale at D1036 and nothing noticed (D1093).
+for m in $(ls gen/go); do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done
