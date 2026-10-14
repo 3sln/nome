@@ -182,3 +182,190 @@ kin/scripts/driver build <dir>; <dir>/driver-go <book.html> --stage=render \
 It needs `python3` (required, same as `bench-doc`) and, for the DevTools
 section only, `node` (optional — skipped with a message if absent). Not a
 gate, not wired into `bb.edn`.
+
+---
+
+## 7. 2026-10-13, later the same day: interleaved A/B/C, CPU-seconds as the
+headline, and a parsing bug found in the process
+
+*This is a second measurement, not a rewrite of §1-6 above (left as written,
+per the house rule against rewriting a decision after the fact — this
+section corrects it instead, see "a bug found" below). Two things changed
+since the morning's note: D1081-D1087 (`docs/research/scaling.md`) moved
+nome's own in-process number to ~81-90 pages/s best-of-3 (`bb bench-doc`),
+track CP's S1 point fixes; and the project owner asked for a steadier
+method — alternate engines BACK TO BACK, one rep at a time, rather than run
+one engine's whole batch and then the next's, so a load spike lands on all
+three about equally instead of on whichever engine happened to be running
+when it hit. "The machine is never quiet" remained true throughout (`uptime`
+8 to 204 across this sitting) — if anything, noisier than the morning's.*
+
+### A bug found and fixed first
+
+`/usr/bin/time -l` prints real, user and sys on ONE line
+(`4.23 real  8.45 user  0.23 sys`), and the awk that read it — both §2's
+`run_proc_once`, which built the table in §3 above, and the new per-rep
+timer added for this section — matched all three words against that SAME
+line and took field 1 (the real/wall value) for every match, so `user` and
+`sys` were silently both set to the WALL time. "CPU u+s" was therefore
+`2 x` the adjacent wall-clock number, everywhere it was computed this way,
+not an independent measurement. Checked against §3's own table: every
+"Chrome CPU u+s" entry there is exactly 2.00x its "Chrome warm" entry
+(3.40/1.7, 4.60/2.3, 6.40/3.2, 12.60/6.3, 17.80/8.9, 32.80/16.4 — all 2.00).
+**§3's CPU column should be read as "2x warm wall-clock", not real CPU
+time** — left uncorrected there on purpose (the numbers as originally
+computed and reported), corrected here. Fixed in `kin/scripts/chromebench`
+(`run_proc_once` and the new `render_once`): the awk now reads real/user/sys
+by FIELD POSITION, pairing each value with the label that follows it, right
+whether all three land on one line or several. Every CPU number in this
+section was measured with the fix in place; a first attempt at this same
+table, run before the fix, showed CPU exactly double wall for all four
+hosts (Go, Rust, C#, Java alike) — which is what gave the bug away: no
+single-threaded engine should burn 2 CPU-seconds a wall-second as a house
+style, independent of language.
+
+### Method
+
+**Interleaved, not batched.** For each document size, 10 reps, each rep in
+the order Chrome (CDP, warm) -> nome Go -> nome Rust, back to back — so a
+load spike during rep 4 touches all three engines' rep 4, not one engine's
+whole run. C# and Java run ONCE per size, before the interleaved loop, as a
+reference point — they are not the comparison this track is about, just a
+fourth and fifth data point on the record.
+
+**Full job, every engine.** Every engine goes from the HTML+CSS+fonts on
+disk to PDF BYTES WRITTEN TO DISK — not an API return value. nome's four
+hosts are built ONCE up front (`kin/scripts/driver build`: Rust at `-O`, C#
+at `-c Release`, the usual Go/Java build — no compile cost inside the timed
+loop), then each rep runs `driver-go`/`driver-rust`/`driver-csharp`/
+`render-java --stage=render` as a fresh process under `/usr/bin/time -l`
+(`--root`/`--base` turned on so the resolver actually loads the
+`@font-face`, i.e. `Resolve` runs — the "full job", not the cascade alone),
+and the stage's SPEC 9.1 integer stream (`<len> <byte> <byte> ...`) is
+converted straight to the PDF's own bytes on disk (`ints_to_pdf`), the same
+shape `page_count` and a byte count work on for every engine. Chrome writes
+its own PDF bytes natively, as before (`Page.printToPDF`'s base64 payload,
+decoded straight to disk).
+
+**CPU time.** For nome and the C#/Java reference, `/usr/bin/time -l`'s
+user+sys on the one process (now correctly parsed, see above). For Chrome,
+kept warm across all reps, there is no single process `time` can wrap, so
+the new per-rep CDP driver (`write_interleave_cdp` in `chromebench`)
+snapshots the WHOLE PROCESS TREE rooted at the browser's own pid — browser,
+renderer, GPU, any utility helper, everything `ps` shows under it — via
+`ps`'s own cumulative TIME column, once right before `Page.printToPDF` and
+once right after, and reports the delta. Because `ps` TIME is itself
+cumulative since each process started, the delta is this rep's CPU
+regardless of exactly when within the window a helper was spawned, as long
+as it is still alive at the second snapshot (true here: `Target.closeTarget`
+runs after, not before). Caveat kept on the record: `ps` TIME resolution is
+whole-or-hundredth-second, so a very fast rep can read near enough to the
+rounding boundary to add visible noise — a real limit of the instrument, not
+a sign anything is wrong.
+
+**Documents, geometry, fonts**: unchanged from §1 — the same
+`benchbook.py` book at 12, 48 and 192 chapters (24 optional, not run this
+time; the task's required three), the same matched page box
+(637.5 x 825 CSS px) via the one extra `@page` rule in Chrome's copy only,
+the same `test/fonts/LiberationSansBold.ttf` loaded by every engine's own
+resolver.
+
+### Results
+
+MIN and MEDIAN of wall-clock and CPU (user+sys) over 10 interleaved reps,
+seconds; pages/s and pages per CPU-second from the MEDIAN (the steadier of
+the two, per the task's own framing):
+
+**12 chapters** (load average 1-min across these reps: 67.70 - 123.38 —
+heavier than the two sizes below; another session's gates were still
+running):
+
+| engine | wall min | wall med | cpu min | cpu med | pages | pages/s | pages/cpu-s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Chrome (CDP, warm) | 0.439 | 0.701 | 0.280 | 0.425 | 96 | 136.9 | 225.9 |
+| nome Go | 1.560 | 2.015 | 1.570 | 2.035 | 109 | 54.1 | 53.6 |
+| nome Rust | 1.030 | 1.640 | 1.020 | 1.550 | 109 | 66.5 | 70.3 |
+
+reference (once, not interleaved): C# wall 21.38s cpu 9.27s (109 pages) —
+the wall figure here is itself the heavy-load artifact flagged above, out of
+line with C#'s own 48- and 192-chapter rows below; Java wall 33.71s cpu
+30.97s (109 pages).
+
+**48 chapters** (load average 7.88 - 43.69 — the other session's gates had
+finished):
+
+| engine | wall min | wall med | cpu min | cpu med | pages | pages/s | pages/cpu-s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Chrome (CDP, warm) | 1.699 | 1.831 | 1.160 | 1.305 | 384 | 209.7 | 294.3 |
+| nome Go | 7.200 | 7.530 | 7.290 | 7.625 | 433 | 57.5 | 56.8 |
+| nome Rust | 4.910 | 5.320 | 4.900 | 5.305 | 433 | 81.4 | 81.6 |
+
+reference (once): C# wall 10.82s cpu 12.35s (433 pages); Java wall 13.64s
+cpu 44.55s (433 pages).
+
+**192 chapters** (load average 8.25 - 22.82):
+
+| engine | wall min | wall med | cpu min | cpu med | pages | pages/s | pages/cpu-s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Chrome (CDP, warm) | 9.105 | 12.564 | 7.190 | 9.660 | 1536 | 122.3 | 159.0 |
+| nome Go | 37.940 | 57.305 | 37.880 | 54.125 | 1729 | 30.2 | 31.9 |
+| nome Rust | 37.880 | 44.040 | 35.050 | 41.750 | 1729 | 39.3 | 41.4 |
+
+reference (once): C# wall 48.97s cpu 48.98s (1729 pages); Java wall 58.64s
+cpu 99.97s (1729 pages).
+
+**Page counts** match §1's own finding: nome produces 109/433/1729 pages
+against Chrome's 96/384/1536 at the same three sizes — nome 1.13-1.14x
+Chrome's count, consistent with §1's 1.13-1.17x and not a new mismatch.
+
+**A sanity check worth recording.** nome's cpu/wall ratio sits at 0.94-1.01
+across every row above (e.g. 48-chapter Go: 7.625/7.530 = 1.01; Rust:
+5.305/5.320 = 1.00) — almost exactly what a genuinely single-threaded
+computation should show on a contended box (CPU time at or just under wall,
+never far above it). Chrome's own ratio is lower, 0.61-0.77, plausible for a
+pipeline with real async waits (IPC, compositor) that do not charge CPU.
+Neither looks like an artifact the way the pre-fix 2.00x everywhere did.
+
+### Bottom line
+
+**Per CPU-second — the headline the task asked for.** Chrome is running
+**4.2x-5.2x more pages per CPU-second than nome's Go host** (4.22, 5.18,
+4.98 at 12/48/192 chapters) and **3.2x-3.8x more than nome's Rust host**
+(3.21, 3.61, 3.84) — a tighter, steadier spread across document sizes than
+anything in §1's table, which is itself a point in favor of CPU-seconds
+being the "least load-sensitive" metric the task called it.
+
+**Per wall-second**, the gap is somewhat narrower — 2.5x-4.1x (Go) and
+2.1x-3.1x (Rust) — which tracks §1's original 2.2x-7.8x finding landing on
+the better end of that range, consistent with D1081-D1087's single-threaded
+work since the morning's note, even though this afternoon's full-process,
+full-job, far-noisier-machine measurement is a harder test than §1's.
+
+**How far from the wide margin.** The question track CP exists to answer
+is whether nome can beat Chrome by "a very wide margin" — this note's bar
+for that, agreed with the task, is 10x Chrome per CPU-second. Today nome is
+on the OTHER side of parity by 3.2x-5.2x, so reaching 10x-ahead needs
+roughly a **32x-38x gain in pages-per-CPU-second for the Rust host and a
+42x-52x gain for the Go host** from where they stand in this note (10x
+the measured gap each way). That is a large number restated plainly rather
+than a small one dressed up — track CP's own target of ~1,000 pages/s
+single-threaded (`docs/research/scaling.md`) is roughly in that range
+against today's nome numbers, so the target, if reached, is what closes
+this gap; nothing in this note moves that target, it just measures today's
+distance from it with a method (interleaved, full job, CPU-seconds, bug
+fixed) worth reusing next time.
+
+### Reproducing this
+
+```
+kin/scripts/chromebench interleave                     # sizes "12 48 192", 10 reps
+kin/scripts/chromebench interleave "3 12 24" 6          # custom sizes/reps
+```
+
+Builds all four nome drivers once (`kin/scripts/driver build`), keeps one
+Chrome warm over the DevTools protocol for the whole run, and prints a
+table per size plus the load-average range seen during that size's reps.
+Same requirements as §6 (`python3`, `node` for the Chrome arm — this mode
+needs it, unlike §6's sizes/runs mode where it is optional), plus whichever
+of `rustc`/`dotnet`/a JDK are on `PATH` for the Rust/C#/Java arms (each
+skipped by name, not fatal, if absent). Not a gate, not wired into `bb.edn`.

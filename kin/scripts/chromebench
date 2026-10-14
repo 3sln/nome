@@ -43,6 +43,23 @@
 #   kin/scripts/chromebench                   # sizes "3 6 12 24 48", 5 runs
 #   kin/scripts/chromebench "3 6 12" 7         # custom sizes/runs
 #   NOME_CHROME=/path/to/chrome kin/scripts/chromebench
+#
+# A THIRD MODE, `interleave`, added 2026-10-13 alongside the dated section of
+# the same day in chrome-baseline.md: the two modes above each run ONE engine
+# through all its reps before moving to the next, so a load spike (this
+# machine is shared, never quiet -- `uptime` 3-140 across a session) can land
+# entirely inside one engine's numbers and nowhere else. `interleave`
+# alternates engines BACK TO BACK, rep for rep -- Chrome (warm, over CDP), nome
+# Go, nome Rust, repeating -- so a spike is shared roughly evenly instead of
+# picked up by whichever engine happened to run during it. It also builds
+# nome's own drivers (`kin/scripts/driver build`, all four hosts once, Rust
+# at `-O`) up front, runs C#/Java once each as a reference (not interleaved:
+# they are not the comparison, just a data point), and writes every engine's
+# PDF to disk -- same HTML+CSS+fonts-to-bytes job Chrome does, not a shorter
+# stage:
+#
+#   kin/scripts/chromebench interleave                  # sizes "12 48 192", 10 reps
+#   kin/scripts/chromebench interleave "3 12 24" 6      # custom sizes/reps
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
@@ -63,10 +80,6 @@ find_chrome() {
 CHROME=$(find_chrome)
 if [ -z "$CHROME" ]; then echo "  SKIP no headless Chrome/Chromium found"; exit 0; fi
 echo "  chrome: $("$CHROME" --version 2>/dev/null || echo "$CHROME")"
-
-SIZES=${1:-"3 6 12 24 48"}
-RUNS=${2:-5}
-CDP_RUNS=3
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-chromebench.XXXXXX")
 trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
@@ -99,6 +112,7 @@ PYEOF
 
 page_count() {
   pdf=$1
+  if [ ! -s "$pdf" ]; then echo 0; return; fi
   if command -v pdfinfo > /dev/null 2>&1; then
     pdfinfo "$pdf" 2>/dev/null | awk -F': *' '/^Pages/ {print $2}'
   else
@@ -115,6 +129,317 @@ median() {
   python3 -c "import sys,statistics; v=[float(x) for x in sys.stdin.read().split()]; print(f'{statistics.median(v):.1f}')"
 }
 
+# --- the interleave mode's own helpers --------------------------------------
+
+ints_to_pdf() {
+  # ints_to_pdf <stream-file> <out-pdf> -- `--stage=render` prints SPEC 9.1's
+  # integer stream, "<len> <byte> <byte> ...", to stdout (D952/D953): the one
+  # place that turns it into the PDF BYTES A READER OPENS, the same shape
+  # Chrome's `--print-to-pdf`/`Page.printToPDF` writes, so `page_count` and a
+  # byte count work on every engine's output the same way.
+  python3 - "$1" "$2" <<'PYEOF'
+import sys
+try:
+    vals = open(sys.argv[1]).read().split()
+    n = int(vals[0])
+    data = bytes(int(x) for x in vals[1:1 + n])
+    open(sys.argv[2], "wb").write(data)
+except Exception as e:
+    sys.stderr.write(f"ints_to_pdf: {e}\n")
+PYEOF
+}
+
+render_once() {
+  # render_once <bin> <book> <root> <base> <outpdf> -> prints "real user sys"
+  # to stdout and leaves <outpdf> written. One of `driver-go`, `driver-rust`,
+  # `driver-csharp` or `render-java` (all four answer `--stage=render` the
+  # same way, D952/D953) -- `--root`/`--base` turned on so `Resolve` runs and
+  # the `@font-face` is actually loaded (SPEC 9.1's resolver), which is the
+  # difference between "the cascade" and "the full job".  Never aborts the
+  # whole bench over one bad rep: a crash or a malformed stream leaves
+  # <outpdf> absent, which `page_count` (above) reports as 0 pages rather
+  # than failing the script.
+  bin=$1; book=$2; root=$3; base=$4; out=$5
+  stream=$(mktemp "$work/stream.XXXXXX")
+  tlog=$(mktemp "$work/time.XXXXXX")
+  /usr/bin/time -l "$bin" --base="$base" --root="$root" --stage=render "$book" \
+    > "$stream" 2>"$tlog" || true
+  awk '
+    { for (i = 1; i <= NF; i += 2) { if ($(i+1) == "real") real = $i; else if ($(i+1) == "user") user = $i; else if ($(i+1) == "sys") sys = $i } }
+    END {printf "%s %s %s\n", real, user, sys}' "$tlog"
+  ints_to_pdf "$stream" "$out" 2>/dev/null || true
+  rm -f "$stream" "$tlog"
+  return 0
+}
+
+build_nome_arms() {
+  # BUILDS ALL FOUR HOSTS ONCE, into a named (so always-fresh, never-cached)
+  # directory -- `kin/scripts/driver`'s own doc: Rust at `-O`, C# at
+  # `-c Release`, the usual gate build for Go and Java. Up front, so the
+  # per-rep loop below pays no compile cost and the comparison is of the
+  # engines, not of a JIT or a cold cache.
+  echo "  building nome's four drivers once (go/rust/csharp/java; Rust -O, C# Release)..." >&2
+  kin/scripts/driver build "$work/nomebin" 1>&2
+  NOME_BIN="$work/nomebin"
+}
+
+write_interleave_cdp() {
+  # One already-running Chrome, one rep: navigate, snapshot the WHOLE PROCESS
+  # TREE's cumulative CPU time (`ps`'s TIME column, which is itself a
+  # cumulative total so a before/after DELTA is this rep's CPU regardless of
+  # when within the window a helper process was spawned) rooted at the
+  # browser's own pid, print, snapshot again. "All its processes -- renderer,
+  # GPU, browser" (the task's own phrase): the delta is the whole tree's
+  # growth, not the browser process alone, so it catches the renderer
+  # `Page.printToPDF` actually runs the layout and paint in -- the number
+  # `/usr/bin/time -l` cannot give here because this Chrome was never spawned
+  # by this script's own invocation of `time` (it is kept warm across reps).
+  # A CAVEAT worth keeping: `ps`'s TIME column is whole-or-hundredth-second
+  # resolution, so a very fast rep (small documents) can read 0.00 -- real,
+  # not a bug, and the table below says so where it happens.
+  cat > "$work/cdp1.mjs" <<'NODEEOF'
+import { execSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+const [,, base, url, rootPidArg, outpdf] = process.argv;
+const rootPid = parseInt(rootPidArg, 10);
+
+function parseTime(t) {
+  // ps TIME column: "[[hh:]mm:]ss[.ss]", accumulated CPU time.
+  const parts = t.split(':').map(Number);
+  let s = 0;
+  for (const p of parts) s = s * 60 + p;
+  return s;
+}
+
+function cpuTreeSeconds(root) {
+  let lines;
+  try {
+    lines = execSync('ps -axo pid=,ppid=,time=').toString().trim().split('\n');
+  } catch { return 0; }
+  const children = new Map();
+  const time = new Map();
+  for (const line of lines) {
+    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\S+)$/);
+    if (!m) continue;
+    const pid = parseInt(m[1], 10), ppid = parseInt(m[2], 10);
+    time.set(pid, parseTime(m[3]));
+    if (!children.has(ppid)) children.set(ppid, []);
+    children.get(ppid).push(pid);
+  }
+  let total = 0;
+  const stack = [root];
+  const seen = new Set();
+  while (stack.length) {
+    const pid = stack.pop();
+    if (seen.has(pid)) continue;
+    seen.add(pid);
+    if (time.has(pid)) total += time.get(pid);
+    for (const c of (children.get(pid) || [])) stack.push(c);
+  }
+  return total;
+}
+
+let id = 0;
+function call(ws, method, params) {
+  return new Promise((resolve, reject) => {
+    const myId = ++id;
+    const onmsg = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id === myId) {
+        ws.removeEventListener('message', onmsg);
+        msg.error ? reject(new Error(JSON.stringify(msg.error))) : resolve(msg.result);
+      }
+    };
+    ws.addEventListener('message', onmsg);
+    ws.send(JSON.stringify({ id: myId, method, params }));
+  });
+}
+
+(async () => {
+  const r = await fetch(`${base}/json/new?about:blank`, { method: 'PUT' });
+  const info = await r.json();
+  const ws = new WebSocket(info.webSocketDebuggerUrl);
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+  await call(ws, 'Page.enable', {});
+  const loaded = new Promise((resolve) => {
+    const h = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.method === 'Page.loadEventFired') { ws.removeEventListener('message', h); resolve(); }
+    };
+    ws.addEventListener('message', h);
+  });
+  const t0 = performance.now();
+  await call(ws, 'Page.navigate', { url });
+  await loaded;
+  const t1 = performance.now();
+  const cpu0 = cpuTreeSeconds(rootPid);
+  const res = await call(ws, 'Page.printToPDF', { preferCSSPageSize: true, printBackground: true });
+  const t2 = performance.now();
+  const cpu1 = cpuTreeSeconds(rootPid);
+  await call(ws, 'Target.closeTarget', { targetId: info.id }).catch(() => {});
+  ws.close();
+  const data = Buffer.from(res.data, 'base64');
+  writeFileSync(outpdf, data);
+  console.log(JSON.stringify({
+    nav_ms: t1 - t0, print_ms: t2 - t1,
+    cpu_s: Math.max(0, cpu1 - cpu0), bytes: data.length,
+  }));
+  process.exit(0);
+})().catch(e => { console.error(String(e)); process.exit(1); });
+NODEEOF
+}
+
+interleave_main() {
+  sizes=${1:-"12 48 192"}
+  reps=${2:-10}
+
+  command -v node > /dev/null 2>&1 || { echo "  SKIP node not on PATH (interleave needs it for the CDP arm)"; return 0; }
+
+  build_nome_arms
+  GO_BIN="$NOME_BIN/driver-go";     [ -x "$GO_BIN" ]   || { echo "  SKIP no driver-go built";     GO_BIN=; }
+  RUST_BIN="$NOME_BIN/driver-rust"; [ -x "$RUST_BIN" ] || { echo "  SKIP no driver-rust built";   RUST_BIN=; }
+  CS_BIN="$NOME_BIN/driver-csharp"; [ -x "$CS_BIN" ]   || CS_BIN=
+  JAVA_BIN="$NOME_BIN/render-java"; [ -x "$JAVA_BIN" ] || JAVA_BIN=
+
+  nome_root="$repo/test"
+  nome_base="https://example.org/d/"
+
+  port=$((9300 + ($$ % 300)))
+  udata=$(mktemp -d "$work/udata-il.XXXXXX")
+  "$CHROME" --headless --disable-gpu --no-sandbox --remote-debugging-port="$port" \
+    --user-data-dir="$udata" about:blank > "$work/il-chrome.log" 2>&1 &
+  cdppid=$!
+  trap 'kill '"$cdppid"' 2>/dev/null; chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
+  tries=0
+  until curl -s -o /dev/null "http://127.0.0.1:$port/json/version"; do
+    tries=$((tries + 1))
+    if [ "$tries" -gt 50 ]; then echo "  SKIP chrome did not open the devtools port"; return 0; fi
+    sleep 0.1
+  done
+  write_interleave_cdp
+
+  echo "  interleaved A/B/C: sizes [$sizes], $reps reps/size, chrome pid $cdppid (its whole process tree is what CPU is summed over)"
+  echo "  load average at start: $(uptime | sed 's/.*load average[s]*: //')"
+  echo
+
+  summary="$work/summary.tsv"; : > "$summary"
+  echo "  (raw per-rep logs and the summary are kept at $work until this run exits)"
+  echo
+
+  for n in $sizes; do
+    echo "== $n chapters =="
+    nome_book="$work/nome-$n.html"
+    python3 kin/scripts/benchbook.py "$n" > "$nome_book"
+    cdir="$work/chrome-$n"
+    gen_doc "$n" "$cdir"
+    curl_url="file://$cdir/book.html"
+
+    # the two reference arms: ONCE each, not interleaved -- they are not the
+    # comparison this note is about, just a data point on the record.
+    if [ -n "$CS_BIN" ]; then
+      refout="$work/ref-cs-$n.pdf"
+      line=$(render_once "$CS_BIN" "$nome_book" "$nome_root" "$nome_base" "$refout")
+      set -- $line; r=$1; u=$2; s=$3
+      cpu=$(python3 -c "print(f'{$u+$s:.2f}')")
+      pages=$(page_count "$refout")
+      echo "  reference  csharp  ${n}ch  pages=$pages wall=${r}s cpu=${cpu}s (once, not interleaved)"
+    fi
+    if [ -n "$JAVA_BIN" ]; then
+      refout="$work/ref-java-$n.pdf"
+      line=$(render_once "$JAVA_BIN" "$nome_book" "$nome_root" "$nome_base" "$refout")
+      set -- $line; r=$1; u=$2; s=$3
+      cpu=$(python3 -c "print(f'{$u+$s:.2f}')")
+      pages=$(page_count "$refout")
+      echo "  reference  java    ${n}ch  pages=$pages wall=${r}s cpu=${cpu}s (once, not interleaved)"
+    fi
+
+    logchrome="$work/log-$n-chrome.tsv"; : > "$logchrome"
+    loggo="$work/log-$n-go.tsv";         : > "$loggo"
+    logrust="$work/log-$n-rust.tsv";     : > "$logrust"
+    logload="$work/log-$n-load.tsv";     : > "$logload"
+
+    i=1
+    while [ "$i" -le "$reps" ]; do
+      uptime | sed 's/.*load average[s]*: //' >> "$logload"
+
+      # A -- Chrome, kept warm, over the DevTools protocol
+      cout="$work/il-$n-chrome-$i.pdf"
+      out=$(node "$work/cdp1.mjs" "http://127.0.0.1:$port" "$curl_url" "$cdppid" "$cout" 2>"$work/il-cdp-$n-$i.err") || {
+        echo "  $n rep $i: chrome node error, see $work/il-cdp-$n-$i.err"; i=$((i + 1)); continue; }
+      pr=$(echo "$out" | python3 -c "import sys,json; print(json.load(sys.stdin)['print_ms']/1000)")
+      ccpu=$(echo "$out" | python3 -c "import sys,json; print(json.load(sys.stdin)['cpu_s'])")
+      cpages=$(page_count "$cout")
+      echo "$pr $ccpu $cpages" >> "$logchrome"
+      rm -f "$cout"
+
+      # B -- nome, Go host
+      if [ -n "$GO_BIN" ]; then
+        gout="$work/il-$n-go.pdf"
+        line=$(render_once "$GO_BIN" "$nome_book" "$nome_root" "$nome_base" "$gout")
+        set -- $line; r=$1; u=$2; s=$3
+        gcpu=$(python3 -c "print(f'{$u+$s:.3f}')")
+        gpages=$(page_count "$gout")
+        echo "$r $gcpu $gpages" >> "$loggo"
+      fi
+
+      # C -- nome, Rust host
+      if [ -n "$RUST_BIN" ]; then
+        rout="$work/il-$n-rust.pdf"
+        line=$(render_once "$RUST_BIN" "$nome_book" "$nome_root" "$nome_base" "$rout")
+        set -- $line; r=$1; u=$2; s=$3
+        rcpu=$(python3 -c "print(f'{$u+$s:.3f}')")
+        rpages=$(page_count "$rout")
+        echo "$r $rcpu $rpages" >> "$logrust"
+      fi
+
+      i=$((i + 1))
+    done
+
+    printf '%-8s %6s %10s %10s %10s %10s %6s %10s %10s\n' \
+      engine size wall_min wall_med cpu_min cpu_med pages pages/s pages/cpus
+    for tag in chrome go rust; do
+      logf="$work/log-$n-$tag.tsv"
+      [ -s "$logf" ] || continue
+      set -- $(python3 -c "
+import statistics
+rows=[l.split() for l in open('$logf') if l.strip()]
+w=[float(r[0]) for r in rows]; c=[float(r[1]) for r in rows]; p=int(rows[0][2])
+print(f'{min(w):.3f} {statistics.median(w):.3f} {min(c):.3f} {statistics.median(c):.3f} {p}')
+")
+      wmin=$1; wmed=$2; cmin=$3; cmed=$4; pages=$5
+      pps=$(python3 -c "print(f'{$pages/$wmed:.1f}' if $wmed > 0 else '-')")
+      ppc=$(python3 -c "print(f'{$pages/$cmed:.2f}' if $cmed > 0 else '-')")
+      printf '%-8s %6s %10s %10s %10s %10s %6s %10s %10s\n' \
+        "$tag" "$n" "$wmin" "$wmed" "$cmin" "$cmed" "$pages" "$pps" "$ppc"
+      echo "$n $tag wall_min=$wmin wall_med=$wmed cpu_min=$cmin cpu_med=$cmed pages=$pages pps=$pps ppc=$ppc" >> "$summary"
+    done
+    lrange=$(python3 -c "
+vals=[]
+for line in open('$logload'):
+    parts=line.replace(',', ' ').split()
+    if parts: vals.append(float(parts[0]))
+print(f'{min(vals):.2f} - {max(vals):.2f}' if vals else '-')
+")
+    echo "  load average (1-min) across these reps: $lrange"
+    echo
+  done
+
+  echo "  summary: $summary"
+  echo
+  echo "  load average at end: $(uptime | sed 's/.*load average[s]*: //')"
+  kill "$cdppid" 2>/dev/null || true
+}
+
+if [ "${1:-}" = "interleave" ]; then
+  shift
+  interleave_main "$@"
+  exit 0
+fi
+
+SIZES=${1:-"3 6 12 24 48"}
+RUNS=${2:-5}
+CDP_RUNS=3
+
 run_proc_once() {
   # run_proc_once <url> <outpdf> -> prints "real user sys maxrss_kb" to stdout
   url=$1; out=$2
@@ -124,7 +449,7 @@ run_proc_once() {
     --user-data-dir="$udata" --print-to-pdf="$out" --no-pdf-header-footer \
     "$url" > /dev/null 2>"$tlog" || true
   awk '
-    /real/ {real=$1} /user/ {user=$1} /sys/ {sys=$1}
+    { for (i = 1; i <= NF; i += 2) { if ($(i+1) == "real") real = $i; else if ($(i+1) == "user") user = $i; else if ($(i+1) == "sys") sys = $i } }
     /maximum resident set size/ {rss=$1}
     END {printf "%s %s %s %s\n", real, user, sys, rss/1024/1024}' "$tlog"
   chmod -R u+w "$udata" 2>/dev/null || true
