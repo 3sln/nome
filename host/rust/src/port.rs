@@ -77,9 +77,49 @@ pub struct Cells {
     v: Vec<i32>,
 }
 
+// A SCRATCH POOL (`path-to-10x.md` K4, track CP S-A). The engine makes a
+// fresh arena wherever kin writes `new-cells` -- some forty a paragraph in the
+// text pass alone -- and each one grows from nothing, a `realloc` a doubling.
+// A dropped arena's buffer goes back to a small per-thread pool, emptied, and
+// the next `new` takes it: the same allocations, made once. NOT LOGIC: what
+// an arena holds is unchanged (a `new` arena is EMPTY, whichever buffer it
+// got -- `celltest.kin` is the law), so the output is the same bytes; only
+// the allocator's work moves. BOUNDED both ways, so a long run cannot keep
+// a large buffer or many of them: at most 256 buffers of at most 4096 cells,
+// 4 MiB a thread. Go, Java and C# allocate through a collector and keep
+// `Vec::new`'s plain shape.
+const POOL_MAX: usize = 256;
+const POOL_CELLS: usize = 1 << 12;
+
+thread_local! {
+    static POOL: std::cell::RefCell<Vec<Vec<i32>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 impl Cells {
     pub fn new() -> Cells {
-        Cells { v: Vec::new() }
+        let v = POOL.with(|p| p.borrow_mut().pop()).unwrap_or_default();
+        Cells { v }
+    }
+}
+
+impl Drop for Cells {
+    fn drop(&mut self) {
+        let cap = self.v.capacity();
+        if cap == 0 || cap > POOL_CELLS {
+            return;
+        }
+        let mut v = std::mem::take(&mut self.v);
+        v.clear();
+        // `try_with`, because a thread being torn down may drop an arena
+        // after its pool is gone; that buffer is simply freed.
+        let _ = POOL.try_with(|p| {
+            if let Ok(mut p) = p.try_borrow_mut() {
+                if p.len() < POOL_MAX {
+                    p.push(v);
+                }
+            }
+        });
     }
 }
 

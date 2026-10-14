@@ -65,8 +65,9 @@ PYEOF
   i=$((i + 1))
 done
 
-echo "  building nome's drivers once (go/rust; Rust -O)..."
+echo "  building nome's drivers once (go/rust; Rust with the driver's release flags)..."
 kin/scripts/driver build "$work/nomebin" > /dev/null
+rflags=$(kin/scripts/driver rustflags)
 GO_BIN="$work/nomebin/driver-go"
 RUST_BIN="$work/nomebin/driver-rust"
 
@@ -75,7 +76,7 @@ mkdir -p "$work/rs"
 cp -r "$work/nomebin/build/rust/nome" "$work/nomebin/build/rust/"*.rs "$work/rs/" 2>/dev/null
 rm -f "$work/rs/main.rs"
 cp bench/path10x/smalldocs.rs "$work/rs/main.rs"
-(cd "$work/rs" && rustc --edition 2021 -O -o "$work/smalldocs-rust" main.rs 2> "$work/rustc.log") \
+(cd "$work/rs" && rustc --edition 2021 $rflags -o "$work/smalldocs-rust" main.rs 2> "$work/rustc.log") \
   || { echo "  SKIP rust one-process harness did not build:"; tail -20 "$work/rustc.log"; RUST_BIN=; }
 
 mkdir -p "$work/go"

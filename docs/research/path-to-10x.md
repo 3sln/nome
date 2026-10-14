@@ -320,3 +320,21 @@ product claim.
   `deflate.sh` with `deflate/` (generated against hand-written against
   miniz, identity asserted), `chromefull.mjs` (Chrome full-job CPU). None of
   them is a gate.
+
+## 8. Progress against the checkpoints
+
+Measured after each step with the stages harness (`bench/path10x/stages.rs`,
+Rust thread CPU, built with the driver's release flags) interleaved round by
+round with Chrome's full job (`chromefull.mjs`, whole-tree CPU over CDP), on
+the same sitting; medians. "nome/Chrome" is documents per CPU-second, nome's
+over Chrome's (above 1 is nome ahead). Small documents: 200 invoices and
+letters (`smalldoc.py`), the one-process Rust harness, against Chrome's full
+job from `smalldocs.sh` in the same sitting.
+
+| step | 12 ch CPU-s | 48 ch CPU-s | 192 ch CPU-s | 48 ch pages/CPU-s | nome/Chrome 12 / 48 / 192 | small docs/CPU-s (x Chrome) | checkpoint |
+|---|---:|---:|---:|---:|---|---:|---|
+| before S-A's K4/K5 (`1a7dc880`, D1089) | 0.841 | 3.421 | 14.245 | 126.6 | 0.44 / 0.32 / 0.41 | 122.1 (9.8x) | |
+| **S-A done** (D1090: scratch pool, one codegen unit) | 0.784 | **3.236** | 13.499 | 133.8 | 0.47 / 0.34 / 0.43 | 127.4 (10.3x) | **met**: 48 ch ≤3.4 s; 192 ch 4.3% above 48 per page (≤5%) |
+
+Chrome in the S-A sitting: 0.370 / 1.100 / 5.86 CPU-s at 12 / 48 / 192
+chapters; 12.1 small documents per CPU-second.

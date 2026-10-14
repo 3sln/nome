@@ -65,6 +65,19 @@ cd "$(dirname "$0")/../.."
 nome_cap="$(pwd)/kin/scripts/cap"
 repo=$(pwd)
 
+# THE RUST ARM'S RELEASE FLAGS (`path-to-10x.md` K5, track CP S-A): one
+# codegen unit, so the optimiser sees every kin module at once (~1.1% of the
+# 48-chapter book's CPU), and `opt-level=3` (nothing measurable over `-O`'s
+# 2, kept because it is K5's and costs nothing). NO `target-cpu=native`: a
+# driver built here must run on another machine. AND NO `panic=abort`, which
+# measured another ~1.5%: a limit breach or a refused setting is a Rust PANIC
+# (`port.rs` `limit_breach`), and abort would turn the driver's error exit
+# into a signal -- "an error, not a crash" is worth more than 1.5%.
+# `kin/scripts/driver rustflags` prints them, so a bench that builds its own
+# binary (`bench/path10x/*.sh`) measures the same code.
+NOME_RUSTC_RELEASE="-C opt-level=3 -C codegen-units=1"
+[ "${1:-}" = rustflags ] && { echo "$NOME_RUSTC_RELEASE"; exit 0; }
+
 mode=${1:-all}
 out=${2:-}
 case "$mode" in
@@ -169,7 +182,7 @@ case "$todo" in *rust*)
   ( for f in gen/rust/nome/*.rs; do echo "pub mod $(basename "$f" .rs);"; done \
   ) > "$work/rust/nome.rs"
   cp kin/scripts/driver.rs "$work/rust/main.rs"
-  (cd "$work/rust" && rustc --edition 2021 -O -o "$out/driver-rust" main.rs \
+  (cd "$work/rust" && rustc --edition 2021 $NOME_RUSTC_RELEASE -o "$out/driver-rust" main.rs \
      2> "$work/rustc.log" \
      || { echo "  FAIL rust refused the driver:"; grep -A12 '^error' "$work/rustc.log" | sed 's/^/    /' | head -60; exit 1; })
   ;;

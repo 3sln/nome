@@ -1,0 +1,54 @@
+;; A FRESH ARENA IS EMPTY, whichever buffer it was given.
+;;
+;; The Rust port keeps a small per-thread pool of the buffers dropped arenas
+;; leave behind (`path-to-10x.md` K4, track CP S-A), and the next `new-cells`
+;; takes one back -- the allocation is the thing reused, never what was in
+;; it. So the law is what every engine caller already assumes of `new-cells`:
+;; it is empty, and what it is given is what it answers, however many arenas
+;; were filled and dropped before it. Go, Java and C# have no pool and must
+;; answer the same, which is why this is a law on every target rather than a
+;; Rust test.
+(ns nome.celltest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [kin.lang :refer [defn return let set while do comment + * <]]))
+
+(defn ^I32 ct-fill [^I32 n ^I32 seed]
+  (comment "Fill a scratch arena with `n` cells and let it go. Answers the")
+  (comment "sum of what it held, so the work cannot be thought dead.")
+  (let [^Cells c (new-cells)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 sum 0]
+    (while (< i n)
+      (do (cells-push c (+ seed i))
+          (set sum (+ sum (cells-at c i)))
+          (set i (+ i 1))))
+    (return sum)))
+
+(deftest test-a-fresh-arena-is-empty
+  (assert-eq (ct-fill 7 100) 721 "seven cells from 100 sum to 721")
+  (let [^Cells a (new-cells)]
+    (assert-eq (cells-len a) 0 "after one arena was filled and dropped"))
+  (ct-fill 3 5)
+  (ct-fill 40 9)
+  (ct-fill 1 1)
+  (let [^Cells b (new-cells)
+        ^Cells c (new-cells)]
+    (assert-eq (cells-len b) 0 "after three more, the first fresh one")
+    (assert-eq (cells-len c) 0 "and the second")
+    (cells-push b 42)
+    (assert-eq (cells-len b) 1 "one push is one cell")
+    (assert-eq (cells-at b 0) 42 "and it is the value pushed")
+    (assert-eq (cells-len c) 0 "a sibling is untouched")))
+
+(deftest test-a-fresh-arena-after-a-large-one
+  (comment "Past the pool's bound (4096 cells) a buffer is freed, not kept;")
+  (comment "either way the next arena is empty.")
+  (ct-fill 5000 0)
+  (ct-fill 4096 0)
+  (let [^Cells a (new-cells)]
+    (assert-eq (cells-len a) 0 "after a 5000- and a 4096-cell arena")
+    (cells-push a 7)
+    (cells-drop a 0)
+    (assert-eq (cells-len a) 0 "dropped to nought it is empty again")))
