@@ -268,21 +268,32 @@ function call(ws, method, params) {
     };
     ws.addEventListener('message', h);
   });
+  // THE CPU WINDOW OPENS BEFORE `Page.navigate`, not after `loaded` --
+  // path-to-10x.md's "Correction 1": the OLD window opened after the load
+  // event, so Chrome's HTML parse, style and screen layout fell outside it
+  // and `cpu_s` undercounted Chrome by exactly that (`chromefull.mjs`'s own
+  // `nav_cpu` column, which this mirrors). `cpu_s` below is now the FULL
+  // JOB -- navigate, load, parse, style, layout, print -- the same window
+  // nome is timed on; `print_cpu_s` is kept alongside it, the window this
+  // function reported before the fix, for anyone comparing against an old
+  // number on the record.
+  const cpuStart = cpuTreeSeconds(rootPid);
   const t0 = performance.now();
   await call(ws, 'Page.navigate', { url });
   await loaded;
   const t1 = performance.now();
-  const cpu0 = cpuTreeSeconds(rootPid);
+  const cpuPrint0 = cpuTreeSeconds(rootPid);
   const res = await call(ws, 'Page.printToPDF', { preferCSSPageSize: true, printBackground: true });
   const t2 = performance.now();
-  const cpu1 = cpuTreeSeconds(rootPid);
+  const cpuEnd = cpuTreeSeconds(rootPid);
   await call(ws, 'Target.closeTarget', { targetId: info.id }).catch(() => {});
   ws.close();
   const data = Buffer.from(res.data, 'base64');
   writeFileSync(outpdf, data);
   console.log(JSON.stringify({
     nav_ms: t1 - t0, print_ms: t2 - t1,
-    cpu_s: Math.max(0, cpu1 - cpu0), bytes: data.length,
+    cpu_s: Math.max(0, cpuEnd - cpuStart),
+    print_cpu_s: Math.max(0, cpuEnd - cpuPrint0), bytes: data.length,
   }));
   process.exit(0);
 })().catch(e => { console.error(String(e)); process.exit(1); });

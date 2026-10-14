@@ -369,3 +369,124 @@ Same requirements as §6 (`python3`, `node` for the Chrome arm — this mode
 needs it, unlike §6's sizes/runs mode where it is optional), plus whichever
 of `rustc`/`dotnet`/a JDK are on `PATH` for the Rust/C#/Java arms (each
 skipped by name, not fatal, if absent). Not a gate, not wired into `bb.edn`.
+
+---
+
+## 8. 2026-10-14: the many-small-documents workload, and a second bug in
+`chromebench`'s own CPU window
+
+*Follows the research spike `docs/research/path-to-10x.md` and D1088's
+repositioning (SPEC §1.3): nome's case is throughput on many small and
+medium documents, not 1,000 book pages a second. This section measures that
+case directly, on the same machine, the same day, still shared with other
+work (`uptime` 3.5-7 across this sitting — quieter than §7's).*
+
+### A second bug, found the same way the first one was
+
+`chromebench`'s own `interleave` mode (§7) opened its CPU window AFTER
+`Page.navigate` and the load event — `cpu0 = cpuTreeSeconds(...)` was read
+once `loaded` resolved, so Chrome's HTML parse, style and initial layout
+fell outside the window entirely and only the PRINT step was charged to
+Chrome. `path-to-10x.md`'s own `chromefull.mjs` (written for that spike,
+never wired into a gate) measures both windows on the same job and was the
+check that caught it: its `nav_cpu` column is never zero. **Fixed at the
+source**, `kin/scripts/chromebench`'s `write_interleave_cdp`: the window now
+opens before `Page.navigate`, so `cpu_s` is the FULL JOB (navigate, load,
+parse, style, layout, print) — the same job nome is timed on. `print_cpu_s`
+is kept alongside it for anyone comparing against a number from §7, which is
+left as written there (the house rule against rewriting a decision after
+the fact) — read `§7`'s `cpu_s` as print-only CPU, now undercounting Chrome
+by its own parse/style/layout time on top of §7's already-corrected
+wall/CPU mixup.
+
+### The workload
+
+`bench/path10x/smalldoc.py <seed>`: one deterministic one- or two-page
+document, an invoice or a one-page letter picked by `seed % 2`, the shape
+SPEC §1.3 names as nome's case — a letterhead and a line-item table, or an
+address block and four to seven paragraphs — under the bench book's own
+font and page box (637.5 × 825 CSS px, `chromebench`'s `@page` rule for
+Chrome's copy only). 1,000 documents (`bench/path10x/smalldocs.sh 1000`),
+mixed invoices and letters, 1,964 pages total (1.964 pages/doc).
+
+Four measurements, the same machine, the same 1,000 documents:
+
+1. **nome, one process, back to back** (`bench/path10x/smalldocs.rs`,
+   `smalldocsgo.go`): every document through `Expand`/`Resolve`/`Project`/
+   `Emit` in one long-lived process, no process start between documents.
+   Rust's CPU is `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` (as
+   `stages.rs`); Go's is wall-clock, which `chrome-baseline.md` §7 already
+   found tracks CPU to within 1% for these single-threaded hosts.
+2. **nome, one OS process a document** (`driver-go`/`driver-rust
+   --stage=render`, `/usr/bin/time -l`, interleaved with Chrome below, one
+   document at a time — `chromebench interleave`'s own discipline so a load
+   spike lands on all three about equally).
+3. **Headless Chrome, kept warm, over CDP, full job** (navigate, load,
+   print; `bench/path10x/smalldocscdp.mjs`, the same `ps` whole-process-tree
+   CPU delta `chromebench` uses, with this section's fix already applied).
+
+### Results
+
+| engine | measurement | total CPU-s / 1,000 docs | docs/CPU-s | pages/CPU-s |
+|---|---|---:|---:|---:|
+| Chrome (CDP, warm, full job) | interleaved, 1 doc/rep | 78.84 | 12.7 | not measured* |
+| nome Rust | one process | 8.52 | 117.3 | 230.4 |
+| nome Rust | one OS process/doc (interleaved) | 4.08 | 245.1** | — |
+| nome Go | one process | 15.41*** | 64.9 | 127.5 |
+| nome Go | one OS process/doc (interleaved) | 12.43 | 80.5 | — |
+
+`*` this run did not write Chrome's PDFs to disk (only the CPU delta), so
+there is no Chrome page count to divide by — unlike §0/§3/§7, which did.
+Nome's own 1,964 pages / 1,000 docs is not substituted in: §1/§3 already
+established nome produces 1.13-1.17x Chrome's page count for the same
+content, so using nome's count for Chrome's denominator would be a wrong
+number dressed as a measured one. `docs/CPU-s` is this section's honest
+unit for Chrome.
+
+`**` **Read with the caveat §1/§7 already carry**: `/usr/bin/time -l`'s TIME
+resolution is 10 ms, and most of these documents render in 1-4 ms of CPU —
+below that floor — so a fraction of reps round down to `0.00s` and the
+per-process Rust total is very likely an UNDERCOUNT (`245.1` docs/CPU-s
+exceeds the one-process number measured with a nanosecond clock, which is
+the more trustworthy of the two for exactly this reason). The one-process
+figures, `clock_gettime`-timed or wall-clock in a dedicated single-threaded
+process, are the ones this section treats as the headline; the per-process
+row is kept because the brief asked for both shapes, not because it is the
+better instrument at this document size. `***` `/usr/bin/time -l`'s own
+total for the Go one-process run (user+sys); the harness's internal
+wall-clock read 14.23 s for the same run (70.3 docs/wall-s) — the ~1.2 s gap
+is Go's own runtime start-up, outside the harness's internal timer but
+inside `/usr/bin/time`'s.
+
+**Chrome's own per-document number, 80 ms CPU median, lands almost
+exactly on `path-to-10x.md` §0's estimate from a different method** (an
+empty page, process-per-document, startup subtracted: "about 80-90 ms of
+CPU") — two independent measurements of the same fixed per-job cost, a
+useful cross-check that the full-job fix is measuring the right thing.
+
+**The headline ratio, one process, the reliable instrument on both sides:**
+nome Rust is **9.2x Chrome per CPU-second** on this workload (117.3 vs
+12.7), nome Go is **5.1x**. Both are short of SPEC §1.3's "~10x" on the
+nose, within the range `path-to-10x.md` §0 already flagged as a 10 ms-
+resolution estimate ("about 10x") rather than a precise figure — this
+section's is the more precise one, built from 1,000 reps rather than 8,
+and it confirms the shape of the claim: Rust is within 10% of it, Go at
+roughly half, both because Chrome's fixed per-job cost (a renderer
+process, IPC, a paint-ready compositor) dominates a short job in a way it
+never dominates a book, and because neither nome host is paying a book's
+cost per document here — the opposite regime from `path-to-10x.md` §0's
+48-chapter book, where Chrome leads by 3-5x.
+
+### Reproducing this
+
+```
+bench/path10x/smalldocs.sh 1000    # the full workload, this section's table
+bench/path10x/smalldocs.sh 20      # a quick smoke run
+```
+
+Needs `python3`, `node` (the Chrome/per-process arm — skipped by name if
+absent) and whichever of `rustc`/`go` are on `PATH` (each arm skipped if its
+toolchain is absent). Builds nome's drivers once (`kin/scripts/driver
+build`) and the two one-process harnesses, generates `n` documents into a
+scratch directory, and keeps one Chrome warm over CDP for the per-document
+interleave. Not a gate, not wired into `bb.edn`.
