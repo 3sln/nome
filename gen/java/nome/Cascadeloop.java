@@ -819,12 +819,30 @@ public final class Cascadeloop {
     public static int cwKeptHead() {
         return 13;
     }
-    public static int cwMix(int h, int v) {
-        int x = ((h * 31) + ((v % 1000003) + 1000003)) % 1000003;
-        if (x < 0) {
-            x = 0 - x;
+    public static int cwFold(long h) {
+        // A 64-bit running hash folded to 32 bits.
+        return (int) (h ^ (h >>> 32));
+    }
+    public static int cwHashBlob(byte[] b) {
+        // A blob's bytes as one number -- wrapping 64-bit multiply-adds, so
+        // a byte costs a multiply and an add and no division.
+        long h = (long) 1469598103;
+        int j = 0;
+        while (j < nome.Port.blobLen(b)) {
+            h = (h * ((long) 16777619)) + ((long) nome.Port.blobU8(b, j));
+            j += 1;
         }
-        return x;
+        return cwFold(h);
+    }
+    public static int cwHashCells(nome.Port.Cells c) {
+        // An arena's cells as one number, the same way.
+        long h = (long) 1469598103;
+        int j = 0;
+        while (j < nome.Port.cellsLen(c)) {
+            h = (h * ((long) 16777619)) + ((long) nome.Port.cellsAt(c, j));
+            j += 1;
+        }
+        return cwFold(h);
     }
     public static int cwKeptStamp(nome.Port.Cells stamp, nome.Port.Cells cel, nome.Port.Cells rules, nome.Port.Cells reg, byte[] b, nome.Port.Cells applies, int origin, int ctx, int scope, int lo, int hi) {
         // What a sheet's matches are a function of, `cw-kept-head` cells:
@@ -837,29 +855,11 @@ public final class Cascadeloop {
         nome.Port.cellsPush(stamp, cwElCount(cel));
         nome.Port.cellsPush(stamp, nome.Port.cellsAt(cel, 2));
         nome.Port.cellsPush(stamp, nome.Port.cellsLen(reg));
-        int h = 7;
-        int i = 0;
-        while (i < nome.Port.cellsLen(reg)) {
-            h = cwMix(h, nome.Port.cellsAt(reg, i));
-            i += 1;
-        }
-        nome.Port.cellsPush(stamp, h);
+        nome.Port.cellsPush(stamp, cwHashCells(reg));
         nome.Port.cellsPush(stamp, Sheet.ruleCount(rules));
         nome.Port.cellsPush(stamp, nome.Port.blobLen(b));
-        int h2 = 11;
-        int j = 0;
-        while (j < nome.Port.blobLen(b)) {
-            h2 = cwMix(h2, nome.Port.blobU8(b, j));
-            j += 1;
-        }
-        nome.Port.cellsPush(stamp, h2);
-        int h3 = 13;
-        int k = 0;
-        while (k < nome.Port.cellsLen(applies)) {
-            h3 = cwMix(h3, nome.Port.cellsAt(applies, k));
-            k += 1;
-        }
-        nome.Port.cellsPush(stamp, h3);
+        nome.Port.cellsPush(stamp, cwHashBlob(b));
+        nome.Port.cellsPush(stamp, cwHashCells(applies));
         nome.Port.cellsPush(stamp, origin);
         nome.Port.cellsPush(stamp, ctx);
         nome.Port.cellsPush(stamp, scope);

@@ -833,12 +833,30 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
 pub fn cw_kept_head() -> i32 {
     return 13;
 }
-pub(crate) fn cw_mix(h: i32, v: i32) -> i32 {
-    let mut x: i32 = ((h * 31) + ((v % 1000003) + 1000003)) % 1000003;
-    if x < 0 {
-        x = 0 - x;
+pub(crate) fn cw_fold(h: i64) -> i32 {
+    // A 64-bit running hash folded to 32 bits.
+    return (h ^ ((((h) as u64) >> (32)) as i64)) as i32;
+}
+pub(crate) fn cw_hash_blob(b: &[u8]) -> i32 {
+    // A blob's bytes as one number -- wrapping 64-bit multiply-adds, so
+    // a byte costs a multiply and an add and no division.
+    let mut h: i64 = 1469598103 as i64;
+    let mut j: i32 = 0;
+    while j < crate::port::blob_len(b) {
+        h = ((h).wrapping_mul(16777619 as i64)).wrapping_add(crate::port::blob_u8(b, j) as i64);
+        j += 1;
     }
-    return x;
+    return cw_fold(h);
+}
+pub(crate) fn cw_hash_cells(c: &mut crate::port::Cells) -> i32 {
+    // An arena's cells as one number, the same way.
+    let mut h: i64 = 1469598103 as i64;
+    let mut j: i32 = 0;
+    while j < crate::port::cells_len(c) {
+        h = ((h).wrapping_mul(16777619 as i64)).wrapping_add(crate::port::cells_at(c, j) as i64);
+        j += 1;
+    }
+    return cw_fold(h);
 }
 pub fn cw_kept_stamp(mut stamp: &mut crate::port::Cells, cel: &mut crate::port::Cells, rules: &mut crate::port::Cells, reg: &mut crate::port::Cells, b: &[u8], applies: &mut crate::port::Cells, origin: i32, ctx: i32, scope: i32, lo: i32, hi: i32) -> i32 {
     // What a sheet's matches are a function of, `cw-kept-head` cells:
@@ -851,29 +869,11 @@ pub fn cw_kept_stamp(mut stamp: &mut crate::port::Cells, cel: &mut crate::port::
     crate::port::cells_push(stamp, cw_el_count(cel));
     crate::port::cells_push(stamp, crate::port::cells_at(cel, 2));
     crate::port::cells_push(stamp, crate::port::cells_len(reg));
-    let mut h: i32 = 7;
-    let mut i: i32 = 0;
-    while i < crate::port::cells_len(reg) {
-        h = cw_mix(h, crate::port::cells_at(reg, i));
-        i += 1;
-    }
-    crate::port::cells_push(stamp, h);
+    crate::port::cells_push(stamp, cw_hash_cells(reg));
     crate::port::cells_push(stamp, rule_count(rules));
     crate::port::cells_push(stamp, crate::port::blob_len(b));
-    let mut h2: i32 = 11;
-    let mut j: i32 = 0;
-    while j < crate::port::blob_len(b) {
-        h2 = cw_mix(h2, crate::port::blob_u8(b, j));
-        j += 1;
-    }
-    crate::port::cells_push(stamp, h2);
-    let mut h3: i32 = 13;
-    let mut k: i32 = 0;
-    while k < crate::port::cells_len(applies) {
-        h3 = cw_mix(h3, crate::port::cells_at(applies, k));
-        k += 1;
-    }
-    crate::port::cells_push(stamp, h3);
+    crate::port::cells_push(stamp, cw_hash_blob(b));
+    crate::port::cells_push(stamp, cw_hash_cells(applies));
     crate::port::cells_push(stamp, origin);
     crate::port::cells_push(stamp, ctx);
     crate::port::cells_push(stamp, scope);

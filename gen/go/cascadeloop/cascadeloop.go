@@ -878,12 +878,32 @@ func CwKeptHead() int32 {
 	return 13
 }
 
-func cwMix(h int32, v int32) int32 {
-	var x int32 = ((h * 31) + ((v % 1000003) + 1000003)) % 1000003
-	if x < 0 {
-		x = 0 - x
+func cwFold(h int64) int32 {
+	// A 64-bit running hash folded to 32 bits.
+	return int32(h ^ int64(uint64(h)>>uint(32)))
+}
+
+func cwHashBlob(b []byte) int32 {
+	// A blob's bytes as one number -- wrapping 64-bit multiply-adds, so
+	// a byte costs a multiply and an add and no division.
+	var h int64 = int64(1469598103)
+	var j int32 = 0
+	for j < port.BlobLen(b) {
+		h = (h * int64(16777619)) + int64(port.BlobU8(b, j))
+		j += 1
 	}
-	return x
+	return cwFold(h)
+}
+
+func cwHashCells(c *port.Cells) int32 {
+	// An arena's cells as one number, the same way.
+	var h int64 = int64(1469598103)
+	var j int32 = 0
+	for j < port.CellsLen(c) {
+		h = (h * int64(16777619)) + int64(port.CellsAt(c, j))
+		j += 1
+	}
+	return cwFold(h)
 }
 
 func CwKeptStamp(stamp *port.Cells, cel *port.Cells, rules *port.Cells, reg *port.Cells, b []byte, applies *port.Cells, origin int32, ctx int32, scope int32, lo int32, hi int32) int32 {
@@ -897,29 +917,11 @@ func CwKeptStamp(stamp *port.Cells, cel *port.Cells, rules *port.Cells, reg *por
 	port.CellsPush(stamp, CwElCount(cel))
 	port.CellsPush(stamp, port.CellsAt(cel, 2))
 	port.CellsPush(stamp, port.CellsLen(reg))
-	var h int32 = 7
-	var i int32 = 0
-	for i < port.CellsLen(reg) {
-		h = cwMix(h, port.CellsAt(reg, i))
-		i += 1
-	}
-	port.CellsPush(stamp, h)
+	port.CellsPush(stamp, cwHashCells(reg))
 	port.CellsPush(stamp, sheet.RuleCount(rules))
 	port.CellsPush(stamp, port.BlobLen(b))
-	var h2 int32 = 11
-	var j int32 = 0
-	for j < port.BlobLen(b) {
-		h2 = cwMix(h2, port.BlobU8(b, j))
-		j += 1
-	}
-	port.CellsPush(stamp, h2)
-	var h3 int32 = 13
-	var k int32 = 0
-	for k < port.CellsLen(applies) {
-		h3 = cwMix(h3, port.CellsAt(applies, k))
-		k += 1
-	}
-	port.CellsPush(stamp, h3)
+	port.CellsPush(stamp, cwHashBlob(b))
+	port.CellsPush(stamp, cwHashCells(applies))
 	port.CellsPush(stamp, origin)
 	port.CellsPush(stamp, ctx)
 	port.CellsPush(stamp, scope)

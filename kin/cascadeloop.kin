@@ -67,7 +67,8 @@
 ;; and one `Bytes`, `cdt`: every declaration's text, as the hosts' `declText`
 ;; made it (`cw-text-of`) -- what `nome.substitute` reads instead of a sheet.
 (ns nome.cascadeloop
-  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes
+                              i64 i32 mul64 add64 shr64
                               bytes-len bytes-at bytes-push bytes-drop
                               bytes-blob]]
             [nome.port :refer [blob-u8 blob-len cells-len cells-at cells-push
@@ -108,7 +109,7 @@
             [nome.logical :refer [lg-of-row lg-physical-row]]
             [kin.lang :refer [defn return let set while if do
                               comment quot rem + - * < > <= >= == != and
-                              or]]))
+                              or bit-xor]]))
 
 ;; ------------------------------------------------------------ the elements
 
@@ -893,11 +894,28 @@
 
 (defn ^:pub ^I32 cw-kept-head [] (return 13))
 
-(defn ^I32 cw-mix [^I32 h ^I32 v]
-  (let [^:mut ^I32 x (rem (+ (* h 31) (+ (rem v 1000003) 1000003)) 1000003)]
-    (if (< x 0)
-      (set x (- 0 x)))
-    (return x)))
+(defn ^I32 cw-fold [^I64 h]
+  (comment "A 64-bit running hash folded to 32 bits.")
+  (return (i32 (bit-xor h (shr64 h 32)))))
+
+(defn ^I32 cw-hash-blob [^Blob b]
+  (comment "A blob's bytes as one number -- wrapping 64-bit multiply-adds, so")
+  (comment "a byte costs a multiply and an add and no division.")
+  (let [^:mut ^I64 h (i64 1469598103)
+        ^:mut ^I32 j 0]
+    (while (< j (blob-len b))
+      (do (set h (add64 (mul64 h (i64 16777619)) (i64 (blob-u8 b j))))
+          (set j (+ j 1))))
+    (return (cw-fold h))))
+
+(defn ^I32 cw-hash-cells [^Cells c]
+  (comment "An arena's cells as one number, the same way.")
+  (let [^:mut ^I64 h (i64 1469598103)
+        ^:mut ^I32 j 0]
+    (while (< j (cells-len c))
+      (do (set h (add64 (mul64 h (i64 16777619)) (i64 (cells-at c j))))
+          (set j (+ j 1))))
+    (return (cw-fold h))))
 
 (defn ^:pub ^I32 cw-kept-stamp [^:mut ^Cells stamp ^Cells cel ^Cells rules
                                 ^Cells reg ^Blob b ^Cells applies ^I32 origin
@@ -912,26 +930,11 @@
   (cells-push stamp (cw-el-count cel))
   (cells-push stamp (cells-at cel 2))
   (cells-push stamp (cells-len reg))
-  (let [^:mut ^I32 h 7
-        ^:mut ^I32 i 0]
-    (while (< i (cells-len reg))
-      (do (set h (cw-mix h (cells-at reg i)))
-          (set i (+ i 1))))
-    (cells-push stamp h))
+  (cells-push stamp (cw-hash-cells reg))
   (cells-push stamp (rule-count rules))
   (cells-push stamp (blob-len b))
-  (let [^:mut ^I32 h2 11
-        ^:mut ^I32 j 0]
-    (while (< j (blob-len b))
-      (do (set h2 (cw-mix h2 (blob-u8 b j)))
-          (set j (+ j 1))))
-    (cells-push stamp h2))
-  (let [^:mut ^I32 h3 13
-        ^:mut ^I32 k 0]
-    (while (< k (cells-len applies))
-      (do (set h3 (cw-mix h3 (cells-at applies k)))
-          (set k (+ k 1))))
-    (cells-push stamp h3))
+  (cells-push stamp (cw-hash-blob b))
+  (cells-push stamp (cw-hash-cells applies))
   (cells-push stamp origin)
   (cells-push stamp ctx)
   (cells-push stamp scope)
