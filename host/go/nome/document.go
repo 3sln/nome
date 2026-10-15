@@ -33,7 +33,7 @@ import (
 	"nome/jpeg"
 	"nome/layers"
 	"nome/link"
-	"nome/styleshare"
+	"nome/substitute"
 	"nome/usedlen"
 	"nome/usedtext"
 	// UNDER A NAME `TextPass`'s `lines` parameter does not shadow.
@@ -173,6 +173,10 @@ type Document struct {
 	// mode and direction, the matches by element. Kin's, kept between the
 	// element cascade and the pseudo-elements' passes that read its matches.
 	cw [8]*port.Cells
+	// cdt is every declaration's text, kept as each sheet is handed in
+	// (`cw-sheet-texts`, D1106): what `nome.substitute` reads instead of a
+	// sheet.
+	cdt *port.Bytes
 	// lyText is where a layer's NAME is copied, per origin -- and it has to
 	// be per origin rather than per sheet, because `@layer a` in two sheets
 	// of one origin is ONE layer (D199). A fresh arena per sheet made them
@@ -245,9 +249,9 @@ type Document struct {
 	// `Value` once per cascade and read by `nome.usedtext`; utSeen interns
 	// identical answers. utSizes and utLens are `nome.usedlen`'s font sizes
 	// and evaluated lengths over it (D1038), extended with it.
-	utText          []byte
+	utb             *port.Bytes // the table's interned texts (`su-fill`)
 	utRows          *port.Cells
-	utSeen          map[string]int32
+	utSeen          *port.Cells // `su-intern`'s chains
 	utShare         [4]*port.Cells // `nome.styleshare`'s arenas over it (D1091)
 	anchorPlaced    *port.Cells      // the placements `anchors` was built over (D1083)
 	anchors         *port.Cells      // `rd-anchor-places`: each node's link landing
@@ -1119,11 +1123,12 @@ func (d *Document) propRow(property string) int32 {
 // answer for bytes that are not one.
 func (d *Document) resolveCSSImages(e *Engine, res *resources.Resources) int {
 	got := 0
-	resolve := d.resolver()
+	out, info := port.NewBytes(), port.NewCells()
 	for _, prop := range d.urlProperties() {
 		for _, el := range d.Elements() {
-			v := resolve(el, prop, 0)
-			if v.Initial || v.Text == "" {
+			if substitute.SuValue(d.style, d.styleIndex, d.Nodes, d.cnames,
+				d.ctext, d.cdt, d.cw[3], d.cw[4], el, prop, 0, out, info) == 0 ||
+				len(out.V) == 0 {
 				continue
 			}
 			// WHICH SHEET IT WAS WRITTEN IN is what the reference
@@ -1134,11 +1139,11 @@ func (d *Document) resolveCSSImages(e *Engine, res *resources.Resources) int {
 			// variable itself held it -- and that is the substitution's
 			// own gap, not this walk's.
 			base := d.baseURL()
-			if v.Row >= 0 {
+			if r := port.CellsAt(info, 1); r >= 0 {
 				base = d.innerBase(
-					d.sheetAt(computed.SvAt(d.style, v.Row, computed.VfSheet())))
+					d.sheetAt(computed.SvAt(d.style, r, computed.VfSheet())))
 			}
-			got += d.fetchValueImages(res, el, prop, 0, v.Text, base)
+			got += d.fetchValueImages(res, el, prop, 0, string(out.V), base)
 		}
 	}
 	// AND THE PSEUDO-ELEMENTS THAT GENERATE, which is the other half of the
@@ -1244,11 +1249,13 @@ func (d *Document) pseudoOwn(e *Engine, el int32, pseudo string,
 	if own < 0 {
 		return "", "", false
 	}
-	text, ok := d.pseudoText(e, el, pseudo, style, own, 0)
-	if !ok || text == "" {
+	out := port.NewBytes()
+	if substitute.SuPseudoText(d.style, d.styleIndex, d.Nodes, d.cnames,
+		d.ctext, d.cdt, d.cw[3], d.cw[4], style, pseudoCode(pseudo), el, own, 0,
+		out) == 0 || len(out.V) == 0 {
 		return "", "", false
 	}
-	return text, d.innerBase(
+	return string(out.V), d.innerBase(
 		d.sheetAt(computed.SvAt(style, own, computed.VfSheet()))), true
 }
 
@@ -1323,39 +1330,13 @@ func (d *Document) urlProperties() []int32 {
 // the element arena at all, so a walk that only read `d.style` would never
 // name the property and never fetch the image. D778.
 func (d *Document) urlPropertiesOf(style *port.Cells) []int32 {
-	seen := map[int32]bool{}
-	var out []int32
-	for r := int32(0); r < computed.SvCount(style); r++ {
-		if computed.SvAt(style, r, computed.VfOverall()) != 1 {
-			continue
-		}
-		prop := computed.SvAt(style, r, computed.VfProp())
-		if seen[prop] || custom.CpIsCustom(prop) == 1 {
-			continue
-		}
-		which := computed.SvAt(style, r, computed.VfSheet())
-		raw := d.sheetAt(which).declText(computed.SvAt(style, r, computed.VfDecl()))
-		if raw == "" {
-			continue
-		}
-		if !HasVar(raw) {
-			src := []byte(raw)
-			toks := port.NewCells()
-			csstokens.CssTokenize(toks, src)
-			n := port.CellsLen(toks)
-			// AND AN `image-set()` COUNTS EVEN WITH NO `url()` IN IT,
-			// because its options may be bare strings -- which is the
-			// one spelling of an image that holds no url token
-			// anywhere, and would have been filtered out here.
-			if sheet.UrlRef(src, toks, 0, n) < 0 &&
-				imageset.IsFind(src, toks, 0, n) < 0 {
-				continue
-			}
-		}
-		seen[prop] = true
-		out = append(out, prop)
+	out := port.NewCells()
+	substitute.SuUrlProps(style, d.cdt, d.cw[3], d.cw[4], out)
+	props := make([]int32, port.CellsLen(out))
+	for i := range props {
+		props[i] = port.CellsAt(out, int32(i))
 	}
-	return out
+	return props
 }
 
 // pickImageSet is which option of an `image-set()` this build takes, and how
@@ -2631,8 +2612,9 @@ func (e *Engine) cascade(d *Document) {
 		for i := range d.cw {
 			d.cw[i] = port.NewCells()
 		}
+		d.cdt = port.NewBytes()
 	}
-	d.utText, d.utRows, d.utSeen = nil, nil, nil
+	d.utb, d.utRows, d.utSeen = nil, nil, nil
 	d.utSizes, d.utLens = nil, nil
 	d.inline = nil
 	for o, ly := range d.lys {
@@ -2673,15 +2655,15 @@ func (e *Engine) cascade(d *Document) {
 	reg := e.definedRegistry(d)
 	c := d.cw
 	n := cascadeloop.CwBegin(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
-		d.Nodes, d.Attrs, d.Text, d.Root)
+		d.cdt, d.Nodes, d.Attrs, d.Text, d.Root)
 	for _, s := range d.sheets {
-		cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], s.Rules,
+		cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], d.cdt, s.Rules,
 			s.Decls, s.Sels, s.Src, s.Toks, s.Owner, d.ords[s.Origin],
 			s.Applies, d.Nodes, d.Attrs, d.Text, d.SlotOf, reg, s.Tree-1,
 			s.Origin, s.Ctx, 0, n)
 	}
 	for k, is := range d.inline {
-		cascadeloop.CwInline(c[0], c[1], c[2], c[3], c[4], c[5], is.Rules,
+		cascadeloop.CwInline(c[0], c[1], c[2], c[3], c[4], c[5], d.cdt, is.Rules,
 			is.Decls, is.Src, is.Toks, is.at, inlineEl[k])
 	}
 	cascadeloop.CwCascade(c[0], c[1], c[2], c[3], c[4], c[5], c[7], c[6],
@@ -2730,7 +2712,7 @@ func (d *Document) pseudoStyle(e *Engine, pseudo string) *port.Cells {
 		return s
 	}
 	s := port.NewCells()
-	if c := d.cw; c[0] != nil {
+	if c := d.cw; c[0] != nil && port.CellsLen(c[0]) > 0 {
 		cascadeloop.CwPseudo(c[0], c[1], c[2], c[3], c[4], c[5], c[7], c[6],
 			s, code)
 	}
@@ -2760,152 +2742,17 @@ func (d *Document) PseudoValue(e *Engine, el int32, pseudo, property string) str
 	if row == noRow {
 		return ""
 	}
-	// A PSEUDO-ELEMENT THIS BUILD DOES NOT HAVE HAS NO VALUE TO ANSWER, which
-	// is SPEC's rule for a name that is not a property, applied to a name that
-	// is not a pseudo-element: `value` answers TEXT, so the answer for "there
-	// is no value" is no text, and a sentinel would be a value.
-	//
-	// WITHOUT THIS, `pseudoCode` MAPS AN UNKNOWN NAME TO -1 AND -1 ALREADY
-	// MEANS THE ELEMENT ITSELF, so the call fell through to `initialText(row)`
-	// and `::placeholder`'s `content` answered `normal` -- a fact about a box
-	// that cannot exist. THREE HOSTS DID THIS AND RUST DID NOT, and no gate
-	// asked: agreement between three arms is not correctness, which is the
-	// lesson of this session twice over.
-	if pseudoCode(pseudo) < 0 {
+	// A PSEUDO-ELEMENT THIS BUILD DOES NOT HAVE HAS NO VALUE TO ANSWER: -1
+	// would mean the element itself (`::placeholder`'s `content` answered
+	// `normal` in three hosts until this was a rule).
+	code := pseudoCode(pseudo)
+	if code < 0 {
 		return ""
 	}
-	text, ok := d.pseudoResolve(e, el, pseudo, row, 0)
-	if ok {
-		return text
-	}
-	// THE GUARANTEED-INVALID VALUE IS EMPTY FOR A CUSTOM PROPERTY and the
-	// initial value for every other, which is `Value`'s own rule.
-	if custom.CpIsCustom(row) == 1 {
-		return ""
-	}
-	return initialText(row)
-}
-
-// pseudoResolve is that as the substitution sees it: the text and whether
-// there is one.
-//
-// FIVE ANSWERS AND EACH IS A SENTENCE. A pseudo-element's own winning
-// declaration is its value; `initial` is the initial value; `inherit` is the
-// ELEMENT's computed value; `unset` is one or the other by whether the
-// property inherits; and `revert` rolls back within the pseudo-element's own
-// arena, which `cv-specified` does -- with the answer FILTERED to rows of this
-// element, because a row belonging to an ancestor is that ancestor's
-// pseudo-element and not an origin below this one.
-//
-// AND NOTHING DECLARED IS THE SIXTH, which is the common case and the reason
-// this exists: the property inherits or it does not.
-func (d *Document) pseudoResolve(e *Engine, el int32, pseudo string,
-	row int32, depth int) (string, bool) {
-	if depth > 32 {
-		return "", false
-	}
-	style := d.pseudoStyle(e, pseudo)
-	if style == nil {
-		return "", false
-	}
-	own := computed.SvFind(style, port.NewCells(), el, row, 0, 1)
-	if own < 0 {
-		return d.inheritedInto(e, el, row, depth)
-	}
-	switch computed.SvAt(style, own, computed.VfWide()) {
-	case values.WkInitial():
-		return d.initialInto(row)
-	case values.WkInherit():
-		return d.outerValue(el, row, depth)
-	case values.WkUnset():
-		return d.inheritedInto(e, el, row, depth)
-	case values.WkRevert(), values.WkRevertLayer():
-		// ROLLED BACK IN THE PSEUDO-ELEMENT'S OWN ARENA, and `cv-specified` is
-		// that loop -- the origins, the layers and the order they fall in.
-		index := port.NewCells()
-		r := computed.CvSpecified(style, index, d.cnames, d.Nodes, el, row)
-		if r >= 0 && computed.SvAt(style, r, computed.VfEl()) == el &&
-			r != own {
-			return d.pseudoText(e, el, pseudo, style, r, depth)
-		}
-		return d.inheritedInto(e, el, row, depth)
-	}
-	return d.pseudoText(e, el, pseudo, style, own, depth)
-}
-
-// pseudoText is one row of a pseudo-element's arena as text, with every
-// `var()` replaced.
-//
-// AND THE SUBSTITUTION READS THE PSEUDO-ELEMENT'S OWN CUSTOM PROPERTIES, which
-// inherit from the element's: `--x` declared on the `::before` wins there, and
-// one declared only on the element reaches it by the same hand-over every other
-// inherited property takes. That is why the `valueOf` this hands the
-// substituter recurses HERE and not into `Value`.
-func (d *Document) pseudoText(e *Engine, el int32, pseudo string,
-	style *port.Cells, r int32, depth int) (string, bool) {
-	raw := d.sheetAt(computed.SvAt(style, r, computed.VfSheet())).
-		declText(computed.SvAt(style, r, computed.VfDecl()))
-	if !HasVar(raw) {
-		return raw, true
-	}
-	sub := substituter(d.cnames, d.ctext,
-		func(_, row int32, depth int) (string, bool) {
-			return d.pseudoResolve(e, el, pseudo, row, depth)
-		})
-	out, ok := sub(el, raw, depth)
-	if !ok {
-		// AN INVALID SUBSTITUTION IS `unset`, which CSS Variables says in so
-		// many words -- and `unset` on a pseudo-element is the hand-over, not
-		// the initial value: `p { color: red } p::before { color: var(--nope) }`
-		// renders the `::before` in RED.
-		return d.inheritedInto(e, el, row(style, r), depth)
-	}
-	// A SUBSTITUTED VALUE IS RE-CHECKED against its property's grammar, which
-	// CSS Variables asks for in so many words -- and an invalid one is `unset`,
-	// which for a pseudo-element is the hand-over.
-	if custom.CpIsCustom(row(style, r)) != 1 &&
-		checkText(row(style, r), out) == values.VrInvalid() {
-		return d.inheritedInto(e, el, row(style, r), depth)
-	}
-	return out, true
-}
-
-// row is the property a style row is about, named so that `pseudoText` reads
-// as prose.
-func row(style *port.Cells, r int32) int32 {
-	return computed.SvAt(style, r, computed.VfProp())
-}
-
-// inheritedInto is the hand-over: the ELEMENT's computed value where the
-// property inherits, and the initial value where it does not.
-func (d *Document) inheritedInto(e *Engine, el, prop int32,
-	depth int) (string, bool) {
-	if custom.CpIsCustom(prop) == 1 || propname.Inherits(prop) == 1 {
-		return d.outerValue(el, prop, depth)
-	}
-	return d.initialInto(prop)
-}
-
-// outerValue is the originating element's own computed value, which is what a
-// pseudo-element inherits.
-func (d *Document) outerValue(el, prop int32, depth int) (string, bool) {
-	v := d.resolver()(el, prop, depth)
-	if v.Initial {
-		return d.initialInto(prop)
-	}
-	return v.Text, true
-}
-
-// initialInto is a property's initial value, and the guaranteed-invalid one
-// for a custom property nothing registered.
-func (d *Document) initialInto(prop int32) (string, bool) {
-	if custom.CpIsCustom(prop) == 1 {
-		if t, ok := registeredInitial(d.cnames, d.ctext, prop); ok {
-			return t, true
-		}
-		return "", false
-	}
-	return initialText(prop), true
+	out := port.NewBytes()
+	substitute.SuPseudoValue(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext,
+		d.cdt, d.cw[3], d.cw[4], d.pseudoStyle(e, pseudo), code, el, row, out)
+	return string(out.V)
 }
 
 // contentRow is `content`'s own property row, which the generated-content pass
@@ -2914,15 +2761,6 @@ func contentRow() int32 {
 	return propname.PropertyRow([]byte("content"), 0, 7)
 }
 
-// initialText is the property table's own initial value, as text.
-func initialText(prop int32) string {
-	at, span := propname.InitialAt(prop), propname.InitialLen(prop)
-	var sb strings.Builder
-	for i := at; i < at+span; i++ {
-		sb.WriteByte(byte(propname.InitialChar(i)))
-	}
-	return sb.String()
-}
 
 // Display is `nome.display`'s arena, `dp-size` cells a node: `lo-display`
 // (HK.2), over the resolve phase's `res` table (SPEC §5.6) and the image
@@ -3864,8 +3702,11 @@ func (d *Document) PseudoWinner(e *Engine, el int32, pseudo, property string) st
 	if r < 0 {
 		return ""
 	}
-	return d.sheetAt(computed.SvAt(style, r, computed.VfSheet())).
-		declText(computed.SvAt(style, r, computed.VfDecl()))
+	out := port.NewBytes()
+	substitute.SuDeclText(d.cdt, d.cw[3], d.cw[4],
+		computed.SvAt(style, r, computed.VfSheet()),
+		computed.SvAt(style, r, computed.VfDecl()), out)
+	return string(out.V)
 }
 
 // sheetAt answers the source a candidate names, which may be a `style`
@@ -3886,25 +3727,10 @@ func (d *Document) sheetAt(which int32) *Sheet {
 }
 
 // Value is the computed value of a property on an element, as CSS text -- or
-// the property's initial value when nothing declared it.
-//
-// A STRING, because a computed value is not one thing: a length is a number,
-// a colour is four, a keyword is itself. Answering the value as text is what
-// every stage before layout actually wants, and turning it into a number is
-// `cssvalues`' job with a context the caller has.
-//
-// WITH `var()` GONE, which is what makes it a COMPUTED value rather than a
-// declared one. It had been answering the declaration's text, so
-// `width: var(--w)` came back as `var(--w)` -- the one thing a caller cannot
-// use. `ResolverFor` is the substitution and everything that hangs off it:
-// the fallback, the cycle, the re-check against the property's grammar, the
-// registered syntax, and `unset` for a declaration invalid at computed-value
-// time.
-//
-// AND NO LENGTH COERCION, for the reason `bb computed` gives: a registered
-// `<length>` computes to an ABSOLUTE length, which wants a font-size chain
-// this layer does not build. A caller with a context resolves the text it
-// gets; one without would have got `var(--w)`.
+// the property's initial value when nothing declared it, and "" for a custom
+// property nothing gave a value. WITH `var()` GONE and the result re-checked:
+// `nome.substitute`'s `su-text` (HK.6, D1106), over the cascade's arenas.
+// NO LENGTH COERCION, for D484's reason.
 func (d *Document) Value(el int32, property string) string {
 	row := d.propRow(property)
 	if row == noRow {
@@ -3915,87 +3741,40 @@ func (d *Document) Value(el int32, property string) string {
 
 // valueRow is `Value` for a property already looked up.
 func (d *Document) valueRow(el, row int32) string {
-	v := d.resolver()(el, row, 0)
-	if !v.Initial {
-		return v.Text
-	}
-	if custom.CpIsCustom(row) == 1 {
-		return ""
-	}
-	return initialText(row)
+	out := port.NewBytes()
+	substitute.SuText(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext,
+		d.cdt, d.cw[3], d.cw[4], el, row, out)
+	return string(out.V)
 }
 
-// used is the computed-text table `nome.usedtext` reads (D1034): every node's
-// `Value` for each of kin's slots, as a blob of interned texts and a start and
-// length per (node, slot). Built on first use after a cascade and EXTENDED to
-// nodes made since -- generated content appends nodes, and a node's answers
-// do not change until the cascade runs again, which is where it is dropped.
+// used is the computed-text table `nome.usedtext` reads (D1034), filled by
+// `su-fill` (D1106) on first use after a cascade and EXTENDED to nodes made
+// since -- generated content appends nodes, and a node's answers do not
+// change until the cascade runs again, which is where it is dropped.
 func (d *Document) used() ([]byte, *port.Cells) {
 	if d.utRows == nil {
-		d.utRows, d.utSeen = port.NewCells(), map[string]int32{}
+		d.utRows, d.utSeen, d.utb = port.NewCells(), port.NewCells(),
+			port.NewBytes()
 		d.utSizes, d.utLens = port.NewCells(), port.NewCells()
 		d.utShare = [4]*port.Cells{port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells()}
 	}
-	slots := usedtext.UtSlotCount()
-	// ONE RESOLVER FOR THE WHOLE FILL (D1075): it closes over arenas this
-	// loop does not change, and building one a cell was a tenth of a book.
-	resolve := d.resolver()
-	// STYLE SHARING (D1091): `sy-fill` copies every node it can from an
-	// earlier node of its style class and answers the next one to resolve.
 	sy := d.utShare
-	next := func() int32 {
-		return styleshare.SyFill(d.style, d.Nodes, d.utRows, sy[0], sy[1], sy[2], sy[3])
-	}
-	for el := next(); el >= 0; el = next() {
-		for s := int32(0); s < slots; s++ {
-			// `valueRow`'s answer, and THE WRITER (D1038): where a relative
-			// length in it resolves. No slot is a custom property.
-			row := usedtext.UtSlotRow(s)
-			r := resolve(el, row, 0)
-			v, w := r.Text, el
-			if r.Initial {
-				v = initialText(row)
-			} else if r.At >= 0 {
-				w = r.At
-			}
-			at, ok := d.utSeen[v]
-			if !ok {
-				at = int32(len(d.utText))
-				d.utText = append(d.utText, v...)
-				d.utSeen[v] = at
-			}
-			port.CellsPush(d.utRows, at)
-			port.CellsPush(d.utRows, int32(len(v)))
-			port.CellsPush(d.utRows, w)
-		}
-	}
+	substitute.SuFill(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext, d.cdt,
+		d.cw[3], d.cw[4], d.utb, d.utRows, d.utSeen, sy[0], sy[1], sy[2], sy[3])
 	if port.CellsLen(d.utSizes) < dom.NodeCount(d.Nodes) {
-		usedlen.UlFill(d.utText, d.utRows, d.Nodes, d.utSizes, d.utLens,
+		usedlen.UlFill(d.utb.V, d.utRows, d.Nodes, d.utSizes, d.utLens,
 			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells(), sy[1], d.cfg.RootFontSize,
 			d.cfg.ViewportWidth, d.cfg.ViewportHeight)
 	}
-	return d.utText, d.utRows
+	return d.utb.V, d.utRows
 }
 
 // lens is `used` with `nome.usedlen`'s two arenas over it (D1038).
 func (d *Document) lens() ([]byte, *port.Cells, *port.Cells, *port.Cells) {
 	t, r := d.used()
 	return t, r, d.utSizes, d.utLens
-}
-
-// resolver is the substitution bound to this document's arenas.
-//
-// BUILT PER CALL rather than kept, because it closes over the style arena and
-// the arena is rebuilt whenever the cascade runs. A kept one would answer
-// against a document that no longer exists, which is the kind of staleness
-// nothing would notice.
-func (d *Document) resolver() func(el, row int32, depth int) Resolved {
-	return ResolverFor(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext,
-		func(which, decl int32) string {
-			return d.sheetAt(which).declText(decl)
-		}, nil)
 }
 
 // floatShapes is `nome.exclusion`'s `shapes` arena (D1031): one record per
@@ -4519,6 +4298,17 @@ func Unmarshal(text string) (*Document, error) {
 		bundle.BnLoad(s.Decls, in, bundle.ScDecls(), n)
 		bundle.BnLoad(s.Sels, in, bundle.ScSels(), n)
 		d.sheets = append(d.sheets, s)
+	}
+	// AND EVERY DECLARATION'S TEXT, which is what `nome.substitute` reads for
+	// a computed value: a bundle is not cascaded again, so its sheets are
+	// handed in for their facts alone (D1106).
+	for i := range d.cw {
+		d.cw[i] = port.NewCells()
+	}
+	d.cdt = port.NewBytes()
+	cascadeloop.CwTextsBegin(d.cdt, d.cw[3], d.cw[4])
+	for _, s := range d.sheets {
+		cascadeloop.CwSheetTexts(d.cdt, d.cw[3], d.cw[4], s.Decls, s.Src, s.Toks)
 	}
 	// THE FACES ARE RESTORED RATHER THAN RE-DERIVED, which is SPEC §5's
 	// line read the other way: re-deriving one would mean FETCHING its

@@ -82,6 +82,53 @@ public static class Port {
         c.N = n;
     }
 
+    // ---------------------------------------------------------- the Bytes
+    //
+    // HK.0's `Bytes` (`nome.lang`): an owned, growable byte run kin writes and
+    // reads. A `Blob` is a `byte[]` of exact length here, so the view is a COPY
+    // of the live bytes, taken where it is read.
+    public sealed class Bytes {
+        internal byte[] V = new byte[16];
+        internal int N = 0;
+    }
+
+    public static Bytes NewBytes() {
+        return new Bytes();
+    }
+
+    public static int BytesLen(Bytes b) {
+        return b.N;
+    }
+
+    public static int BytesAt(Bytes b, int i) {
+        if (i < 0 || i >= b.N) {
+            throw new System.IndexOutOfRangeException();
+        }
+        return b.V[i];
+    }
+
+    public static int BytesPush(Bytes b, int v) {
+        if (b.N == b.V.Length) {
+            System.Array.Resize(ref b.V, b.V.Length * 2);
+        }
+        b.V[b.N] = (byte) v;
+        return b.N++;
+    }
+
+    public static int BytesDrop(Bytes b, int n) {
+        if (n < 0 || n > b.N) {
+            throw new System.IndexOutOfRangeException();
+        }
+        b.N = n;
+        return n;
+    }
+
+    public static byte[] BytesBlob(Bytes b) {
+        var o = new byte[b.N];
+        System.Array.Copy(b.V, o, b.N);
+        return o;
+    }
+
     // @kin:link:form:sink-i32: {:template "nome.Port.SinkI32({0}, {1})" :arity 2}
     public static void SinkI32(System.Text.StringBuilder s, int v) {
         s.Append(v).Append(' ');

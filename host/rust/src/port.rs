@@ -162,6 +162,21 @@ pub fn cells_drop(c: &mut Cells, n: i32) {
     c.v.truncate(n as usize);
 }
 
+// ---------------------------------------------------------------- the Bytes
+//
+// HK.0's `Bytes` (`nome.lang`): an owned, growable byte run kin writes and
+// reads -- a `Vec<u8>`, viewed as a `Blob` by slicing. Push keeps the low
+// eight bits, as every other target's does.
+pub fn bytes_push(b: &mut Vec<u8>, v: i32) -> i32 {
+    b.push(v as u8);
+    (b.len() - 1) as i32
+}
+
+pub fn bytes_drop(b: &mut Vec<u8>, n: i32) -> i32 {
+    b.truncate(n as usize);
+    n
+}
+
 // @kin:link:form:sink-i32: {:template "crate::port::sink_i32({0}, {1})" :arity 2}
 pub fn sink_i32(s: &mut String, v: i32) {
     s.push_str(&v.to_string());

@@ -1,20 +1,16 @@
 package nome
 
-// `var()` substitution, and the computed value of a custom property.
+// `var()` substitution and the computed value of a custom property -- THE GO
+// RESOLVER EVERY HOST RAN UNTIL D1106 moved it into kin (`nome.substitute`,
+// HK.6), kept here as the harnesses' reference.
 //
-// SUBSTITUTION IS TEXT SURGERY AND IT IS THE HOST'S, for the D190 reason: a
-// `var()` in one sheet may name a custom property declared in another, so the
-// replacement tokens come from a different `Blob` -- and a token record is an
-// offset into one. kin says which `var()`, what it names and where its
-// fallback is; this splices and re-tokenizes.
-//
-// IN THE HOST LAYER RATHER THAN IN A HARNESS, because that is whose work it
-// is: `Document.Value` answers a computed value and cannot answer one without
-// this. `bb computed` and `bb absolute` build their own stylesheet pipelines
-// rather than a `Document`, so they copy this one file and call the same
-// functions -- one implementation, three callers, and the only thing the
-// three differ in is how to read a declaration's text and whether they can
-// coerce a length. Those are the two parameters.
+// `bb computed` holds `nome.substitute` to this on every element, property
+// and pseudo-element of its corpus, the way `kin/scripts/cascadewalk.go`
+// holds `nome.cascadeloop` to the hosts' old full walk; and `bb absolute`
+// still resolves through it, because it asks the one thing the engine does
+// not do -- COERCE a registered custom property's value to an absolute
+// length in a context the harness builds (D484) -- and that is a parameter
+// here (`coerce`). It was `host/go/nome/substitute.go` from D485 to D1106.
 
 import (
 	"nome/computed"
@@ -323,4 +319,20 @@ func registeredOk(cnames, ctext *port.Cells, row int32, src string) bool {
 		return true
 	}
 	return checkNode(e, src) != values.VrInvalid()
+}
+
+// Substituter, CheckText and RegisteredInitial are this reference's own
+// pieces, exported so `bb computed` can state the old pseudo-element path
+// (`pseudoResolve` and its hand-over, which lived in the host's document.go)
+// beside `nome.substitute`'s (D1106).
+func Substituter(cnames, ctext *port.Cells,
+	valueOf func(el, row int32, depth int) (string, bool),
+) func(el int32, src string, depth int) (string, bool) {
+	return substituter(cnames, ctext, valueOf)
+}
+
+func CheckText(row int32, src string) int32 { return checkText(row, src) }
+
+func RegisteredInitial(cnames, ctext *port.Cells, row int32) (string, bool) {
+	return registeredInitial(cnames, ctext, row)
 }

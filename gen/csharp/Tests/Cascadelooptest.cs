@@ -30,7 +30,7 @@ public static class Cascadelooptest {
         return d;
     }
     internal static int LtBegin(nome.Port.Cells nodes, nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells cwm, nome.Port.Cells cor) {
-        return Cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, nodes, nome.Port.NewCells(), nome.Port.NewCells(), 0);
+        return Cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, nome.Port.NewBytes(), nodes, nome.Port.NewCells(), nome.Port.NewCells(), 0);
     }
     [Xunit.Fact]
     public static void TestElementsAreInDocumentOrder() {
@@ -209,6 +209,10 @@ public static class Cascadelooptest {
         while (d < 40) {
             nome.Port.CellsPush(cdx, d);
             nome.Port.CellsPush(cdx, -1);
+            nome.Port.CellsPush(cdx, 0);
+            nome.Port.CellsPush(cdx, 0);
+            nome.Port.CellsPush(cdx, 0);
+            nome.Port.CellsPush(cdx, 0);
             d += 1;
         }
         Cascade.CcAdd(cand, 10, 0, 1, ua, 5, Cascade.OrUa());
@@ -282,12 +286,28 @@ public static class Cascadelooptest {
         nome.Port.CellsPush(cdb, 0);
         nome.Port.CellsPush(cdx, -1);
         nome.Port.CellsPush(cdx, Wm.WmVerticalLr());
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
         nome.Port.CellsPush(cdx, -1);
         nome.Port.CellsPush(cdx, Wm.WmVerticalRl());
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
         nome.Port.CellsPush(cdx, -1);
         nome.Port.CellsPush(cdx, Wm.WmVerticalLr());
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
         nome.Port.CellsPush(cdx, -1);
         nome.Port.CellsPush(cdx, Wm.WmRtl());
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
         LtDecl(cdr, Props.PropWritingMode(), 0, au, Cascade.OrAuthor());
         LtDecl(cdr, Props.PropWritingMode(), 1, au, Cascade.OrAuthor());
         LtDecl(cdr, Props.PropWritingMode(), 2, au, Cascade.OrAuthor());
@@ -328,10 +348,22 @@ public static class Cascadelooptest {
         nome.Port.CellsPush(cdb, 0);
         nome.Port.CellsPush(cdx, 0);
         nome.Port.CellsPush(cdx, -1);
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
         nome.Port.CellsPush(cdx, 1);
         nome.Port.CellsPush(cdx, -1);
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
         nome.Port.CellsPush(cdx, 2);
         nome.Port.CellsPush(cdx, -1);
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
+        nome.Port.CellsPush(cdx, 0);
         Cascadeloop.CwPropAdd(cpp, Props.PropColor());
         LtDecl(cdr, Props.PropColor(), 0, ua, Cascade.OrUa());
         LtDecl(cdr, Props.PropColor(), 1, au, Cascade.OrAuthor());

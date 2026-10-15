@@ -167,6 +167,14 @@ for f in kin/scripts/*.go; do
   for g in $(sed -n 's|^ *cp kin/scripts/\(.*\.go\) .*|\1|p' "$w"); do
     cp "kin/scripts/$g" "$work/harness/$g"
   done
+  # A SHARED FILE COPIED INTO A PACKAGE OF ITS OWN goes there and not beside
+  # `main`: `kin/scripts/substitute.go` is `package nome` (the Go resolver the
+  # hosts ran before D1106, `bb computed`'s and `bb absolute`'s reference), and
+  # the wrappers copy it into `$work/nome/`.
+  for g in $(sed -n 's|^ *cp kin/scripts/\(.*\.go\) "\$work/\([a-z]*\)/".*|\1:\2|p' "$w"); do
+    rm -f "$work/harness/${g%%:*}"
+    cp "kin/scripts/${g%%:*}" "$work/${g##*:}/${g%%:*}"
+  done
   mv "$work/harness/$name.go" "$work/harness/main.go"
   if (cd "$work/harness" && go build -o /dev/null . 2> "$work/err"); then
     built=$((built + 1))

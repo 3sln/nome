@@ -4,8 +4,10 @@
 use crate::nome::cascade::*;
 use crate::nome::computed::*;
 use crate::nome::conds::*;
+use crate::nome::csstokens::*;
 use crate::nome::custom::*;
 use crate::nome::dom::*;
+use crate::nome::imageset::*;
 use crate::nome::logical::*;
 use crate::nome::props::*;
 use crate::nome::selectors::*;
@@ -85,7 +87,7 @@ pub(crate) fn cw_walk(mut cel: &mut crate::port::Cells, nodes: &mut crate::port:
     }
     return n;
 }
-pub fn cw_begin(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cwm: &mut crate::port::Cells, mut cor: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32) -> i32 {
+pub fn cw_begin(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cwm: &mut crate::port::Cells, mut cor: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32) -> i32 {
     // A cascade starts: every arena emptied, the elements listed in
     // document order with each node's position and each element's
     // keys, the document element found (the first element child of the
@@ -99,6 +101,7 @@ pub fn cw_begin(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cel
     crate::port::cells_drop(cpp, 0);
     crate::port::cells_drop(cwm, 0);
     crate::port::cells_drop(cor, 0);
+    crate::port::bytes_drop(cdt, 0);
     crate::port::cells_push(cel, 0);
     crate::port::cells_push(cel, root);
     crate::port::cells_push(cel, node_count(nodes));
@@ -289,36 +292,156 @@ pub fn cw_aux(prop: i32, b: &[u8], toks: &mut crate::port::Cells, from: i32, to:
     }
     return -1;
 }
-pub(crate) fn cw_decl_facts(mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, decls: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
-    // A sheet's declarations, in index order: each property takes its
-    // place in the order (the order `declaredProperties` walked, D577),
-    // and each declaration's CSS-wide keyword and fold code go in the
-    // sheet's `cdx` block. Answers the sheet's `which`.
+pub fn cw_fact_stride() -> i32 {
+    return 6;
+}
+pub fn cw_css_space(c: i32) -> i32 {
+    // CSS white space: space, tab, line feed, carriage return, form feed.
+    if (c == 32) || ((c == 9) || ((c == 10) || ((c == 13) || (c == 12)))) {
+        return 1;
+    }
+    return 0;
+}
+pub fn cw_text_of(cdt: &mut Vec<u8>, toks: &mut crate::port::Cells, b: &[u8], from: i32, to: i32) -> i32 {
+    // A declaration's TEXT appended to `cdt`, as every host's
+    // `declText` made it: each token's own bytes, a space between two
+    // that are not adjacent in the source (a shorthand's copied
+    // tokens, D924), then CSS white space trimmed off both ends --
+    // ASCII's, where Go, Rust and C# trimmed Unicode's (D1106).
+    // Answers where the trimmed text starts; its end is the arena's.
+    let start: i32 = (cdt).len() as i32;
+    let mut prev: i32 = -1;
+    let mut i: i32 = from;
+    while i < to {
+        if crate::port::cells_at(toks, i) < 25 {
+            let st: i32 = crate::port::cells_at(toks, i + 1);
+            let en: i32 = st + crate::port::cells_at(toks, i + 2);
+            let mut k: i32 = st;
+            if (prev >= 0) && (st != prev) {
+                crate::port::bytes_push(cdt, 32);
+            }
+            while k < en {
+                crate::port::bytes_push(cdt, crate::port::blob_u8(b, k));
+                k += 1;
+            }
+            prev = en;
+        }
+        i += 3;
+    }
+    let mut a: i32 = start;
+    let mut e: i32 = (cdt).len() as i32;
+    while (a < e) && (cw_css_space((cdt)[(a) as usize] as i32) == 1) {
+        a += 1;
+    }
+    while (e > a) && (cw_css_space((cdt)[(e - 1) as usize] as i32) == 1) {
+        e -= 1;
+    }
+    crate::port::bytes_drop(cdt, e);
+    return a;
+}
+pub fn cw_sheet_texts(mut cdt: &mut Vec<u8>, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, decls: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // A sheet's declarations' facts, the next `which` in order: each
+    // one's CSS-wide keyword (`decl-wide`), its fold code (`cw-aux`)
+    // and its text (`cw-text-of`), `cw-fact-stride` cells a
+    // declaration in the sheet's `cdx` block. What a winner or a
+    // substitution reads of a sheet after it was handed in -- so no
+    // reader needs the sheet again (D208, D1104, D1106). Answers
+    // the sheet's `which`.
     let which: i32 = crate::port::cells_len(cdb);
     let nd: i32 = decl_count(decls);
+    let one: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let tq: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
-    crate::port::cells_push(cdb, crate::port::cells_len(cdx) / 2);
+    crate::port::cells_push(cdb, crate::port::cells_len(cdx) / cw_fact_stride());
     while i < nd {
         let p: i32 = decl_at(decls, i, df_prop());
         let from: i32 = decl_at(decls, i, df_value());
         let to: i32 = decl_at(decls, i, df_value_end());
         if p != -1 {
-            cw_prop_add(cpp, p);
             crate::port::cells_push(cdx, decl_wide(b, toks, from, to, p));
             crate::port::cells_push(cdx, cw_aux(p, b, toks, from, to));
         } else {
             crate::port::cells_push(cdx, -1);
             crate::port::cells_push(cdx, -1);
         }
+        let ta: i32 = cw_text_of(cdt, toks, b, from, to);
+        let tl: i32 = ((cdt).len() as i32) - ta;
+        crate::port::cells_push(cdx, ta);
+        crate::port::cells_push(cdx, tl);
+        // And what the text holds, asked once here rather than at
+        // every computed value: a `var()` (`var-at`), and a
+        // `url()` or an `image-set()` (`url-ref`, `is-find`).
+        crate::port::bytes_drop(one, 0);
+        let mut k: i32 = ta;
+        while k < (ta + tl) {
+            let c: i32 = (cdt)[(k) as usize] as i32;
+            crate::port::bytes_push(one, c);
+            k += 1;
+        }
+        crate::port::cells_drop(tq, 0);
+        css_tokenize(tq, &(one)[..]);
+        let nt: i32 = crate::port::cells_len(tq);
+        let mut hv: i32 = 0;
+        let mut nu: i32 = 0;
+        if var_at(&(one)[..], tq, 0, nt) >= 0 {
+            hv = 1;
+        }
+        if url_ref(&(one)[..], tq, 0, nt) >= 0 {
+            nu = 1;
+        }
+        if is_find(&(one)[..], tq, 0, nt) >= 0 {
+            nu = 1;
+        }
+        crate::port::cells_push(cdx, hv);
+        crate::port::cells_push(cdx, nu);
         i += 1;
     }
     return which;
 }
+pub fn cw_texts_begin(mut cdt: &mut Vec<u8>, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells) -> i32 {
+    // The facts emptied, for a document that is not cascaded but read
+    // back (a bundle): `cw-sheet-texts` for each sheet then.
+    crate::port::bytes_drop(cdt, 0);
+    crate::port::cells_drop(cdx, 0);
+    crate::port::cells_drop(cdb, 0);
+    return 0;
+}
+pub(crate) fn cw_decl_facts(mut cdt: &mut Vec<u8>, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, decls: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // A sheet's declarations, in index order: each property takes its
+    // place in the order (the order `declaredProperties` walked, D577),
+    // and each declaration's facts go in the sheet's `cdx` block.
+    // Answers the sheet's `which`.
+    let nd: i32 = decl_count(decls);
+    let mut i: i32 = 0;
+    while i < nd {
+        let p: i32 = decl_at(decls, i, df_prop());
+        if p != -1 {
+            cw_prop_add(cpp, p);
+        }
+        i += 1;
+    }
+    return cw_sheet_texts(cdt, cdx, cdb, decls, b, toks);
+}
 pub fn cw_wide_of(cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, which: i32, decl: i32) -> i32 {
-    return crate::port::cells_at(cdx, (crate::port::cells_at(cdb, which) + decl) * 2);
+    return crate::port::cells_at(cdx, (crate::port::cells_at(cdb, which) + decl) * cw_fact_stride());
 }
 pub fn cw_aux_of(cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, which: i32, decl: i32) -> i32 {
-    return crate::port::cells_at(cdx, ((crate::port::cells_at(cdb, which) + decl) * 2) + 1);
+    return crate::port::cells_at(cdx, ((crate::port::cells_at(cdb, which) + decl) * cw_fact_stride()) + 1);
+}
+pub fn cw_text_at(cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, which: i32, decl: i32) -> i32 {
+    // Where declaration `decl` of sheet `which`'s text is in `cdt`.
+    return crate::port::cells_at(cdx, ((crate::port::cells_at(cdb, which) + decl) * cw_fact_stride()) + 2);
+}
+pub fn cw_text_len(cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, which: i32, decl: i32) -> i32 {
+    return crate::port::cells_at(cdx, ((crate::port::cells_at(cdb, which) + decl) * cw_fact_stride()) + 3);
+}
+pub fn cw_text_var(cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, which: i32, decl: i32) -> i32 {
+    // 1 when the declaration's text holds a `var()`.
+    return crate::port::cells_at(cdx, ((crate::port::cells_at(cdb, which) + decl) * cw_fact_stride()) + 4);
+}
+pub fn cw_text_url(cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, which: i32, decl: i32) -> i32 {
+    // 1 when the declaration's text holds a `url()` or an `image-set()`.
+    return crate::port::cells_at(cdx, ((crate::port::cells_at(cdb, which) + decl) * cw_fact_stride()) + 5);
 }
 pub fn cw_match_stride() -> i32 {
     return 5;
@@ -531,7 +654,7 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
     }
     return added;
 }
-pub fn cw_sheet(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, origin: i32, ctx: i32, lo: i32, hi: i32) -> i32 {
+pub fn cw_sheet(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, origin: i32, ctx: i32, lo: i32, hi: i32) -> i32 {
     // One stylesheet, the next in the cascade's order: its facts, then
     // every element from position `lo` to `hi` matched against it for
     // the element and every pseudo-element at once. A rule that applies
@@ -540,7 +663,7 @@ pub fn cw_sheet(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, 
     // `best-spec-ix` a member at a time), in the tree order
     // `cc-collect-ix` walked (D198) -- through the sheet's buckets
     // (`cw-sheet-match`). Answers how many matches it added.
-    let which: i32 = cw_decl_facts(cdx, cdb, cpp, decls, b, toks);
+    let which: i32 = cw_decl_facts(cdt, cdx, cdb, cpp, decls, b, toks);
     let n: i32 = rule_count(rules);
     let root: i32 = cw_doc_el(cel);
     let reach: i32 = cc_reach_scope(origin, scope);
@@ -587,13 +710,13 @@ pub fn cw_sheet(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, 
     cc_sheet_index(rules, sels, bounds, ix);
     return cw_sheet_match(cel, cmt, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, root, reach, lo, hi);
 }
-pub fn cw_inline(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, at: i32, el: i32) -> i32 {
+pub fn cw_inline(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, at: i32, el: i32) -> i32 {
     // A `style` ATTRIBUTE on `el`, the next in the cascade's order
     // after every stylesheet: `cc-inline`'s candidates -- the author
     // origin, the style tier, no layer, no specificity -- as a match
     // for the element alone (a pseudo-element has nowhere to write one).
     // `at` is the rule `build-style` answered. Answers its `which`.
-    let which: i32 = cw_decl_facts(cdx, cdb, cpp, decls, b, toks);
+    let which: i32 = cw_decl_facts(cdt, cdx, cdb, cpp, decls, b, toks);
     let start: i32 = crate::port::cells_len(cdr) / cw_decl_stride();
     let pos: i32 = cw_pos_of(cel, el);
     let mut d: i32 = rule_at(rules, at, rf_first_decl());

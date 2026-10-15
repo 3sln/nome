@@ -275,13 +275,15 @@ chain that every other `em` depends on.
 | `a registered syntax refuses a value and the initial one computes` | `--w: red` under `<length>` gives the registered 6px |
 | `and a value it describes goes through` | `--w: 2em` at a 20px font is 40px |
 
-**Substitution is text surgery and it is the host's**, for the D190 reason: a
-`var()` in one sheet may name a custom property declared in another, so the
-replacement tokens come from a different blob and a token record is an offset
-into one. `kin/scripts/substitute.go` is that surgery, **shared** by this gate
-and `bb computed` — the two ask the same question of the same arenas, and a
-second copy would be a second set of rules about cycles and fallbacks. The
-only thing they differ in is how to read a declaration's text, so that is the
+**Substitution is text surgery, and since D1106 it is kin's** (`nome.substitute`):
+the cascade keeps every declaration's text as its sheet is handed in, so a
+`var()` naming a property another sheet declared needs no second blob, and
+`Bytes` is the buffer the surgery splices into. `kin/scripts/substitute.go` is
+the Go resolver every host ran before that, kept as the REFERENCE: `bb
+computed` holds `nome.substitute` to it on every element, property and
+pseudo-element of its corpus, and this gate resolves through it because it
+asks the one thing the engine does not do -- coerce a registered custom
+property's value to an absolute length (D484) -- which is its `coerce`
 parameter.
 
 **A declaration with no `var()` keeps the sheet's own arenas**, which is both

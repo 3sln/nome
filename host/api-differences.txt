@@ -33,7 +33,6 @@ new_config   Go spells a constructor `NewConfig` at package level where Rust
 # only because Go's `bb ua` harness reads the sheet directly. Making the Rust
 # ones `pub` is a one-word change; whether an EMBEDDER should see them is the
 # question, and SPEC §8 does not say.
-has_var          private in Rust, exported in Go
 quirks_sheet     private in Rust, exported in Go
 hints_sheet      private in Rust, exported in Go
 encoding_sheet   private in Rust, exported in Go
@@ -70,8 +69,6 @@ encoding_sheet   private in Rust, exported in Go
 image_bytes      Rust has no accessor for an image's encoded bytes
 registry_count   Rust has no count of the custom-element registry
 same_image       Rust cannot be asked whether two elements share one image
-resolver_for     Go's `ResolverFor` builds the `var()` resolver closure for
-                 `bb absolute` and `bb computed`; Rust's is inline
 
 # --- in RUST and not in GO, which is the direction this list had never had ----
 #

@@ -29,6 +29,7 @@ use crate::nome::textpass;
 use crate::nome::projloop;
 use crate::nome::emitloop;
 use crate::nome::cascadeloop;
+use crate::nome::substitute;
 use crate::nome::border;
 use crate::nome::objectfit;
 use crate::nome::round;
@@ -1153,7 +1154,7 @@ pub struct Document {
     /// when the cascade runs again.
     ut_text: Vec<u8>,
     ut_rows: port::Cells,
-    ut_seen: HashMap<String, i32>,
+    ut_seen: port::Cells,
     ut_sizes: port::Cells,
     ut_lens: port::Cells,
     /// `nome.styleshare`'s four arenas over the table (D1091).
@@ -1265,6 +1266,9 @@ pub struct Document {
     /// and the pseudo-elements' passes that read its matches; the Go half
     /// names them.
     cw: [port::Cells; 8],
+    /// Every declaration's text, kept as each sheet is handed in
+    /// (`cw-sheet-texts`, D1106) -- what `nome.substitute` reads.
+    cdt: Vec<u8>,
     /// The link rectangles the text pass found (D956); the Go host has the rest.
     link_rows: port::Cells,
     /// WHICH PARAGRAPHS' BLOCK SIZE WAS `auto` before the text pass first
@@ -1337,47 +1341,6 @@ pub struct Document {
     cfg: Config,
 }
 
-/// A property's computed value: the text, or its initial value.
-struct Resolved {
-    initial: bool,
-    text: String,
-    /// The style row the answer came from, and -1 when `initial` — which is
-    /// how a caller finds WHICH SHEET the declaration was written in, and so
-    /// what a `url()` in it resolves against.
-    row: i32,
-}
-
-impl Resolved {
-    fn initial() -> Resolved {
-        Resolved { initial: true, text: String::new(), row: -1 }
-    }
-}
-
-/// Does a value mention a `var()` at all? Through `custom/var-at`, which is
-/// the same test the substitution uses — a function name is
-/// case-insensitive, so `VAR(--a)` is one.
-/// Every OVERALL WINNER in one style arena that is not a custom property, as
-/// (property, sheet, declaration) -- which is as far as a walk can get while
-/// holding the arena, because the next question is the declaration's TEXT and
-/// that is the document's. D778 needs it twice: once for the element arena and
-/// once per pseudo-element's.
-fn url_rows(arena: &mut port::Cells) -> Vec<(i32, i32, i32)> {
-    let mut rows: Vec<(i32, i32, i32)> = Vec::new();
-    let n = computed::sv_count(arena);
-    for r in 0..n {
-        if computed::sv_at(arena, r, computed::vf_overall()) != 1 {
-            continue;
-        }
-        let prop = computed::sv_at(arena, r, computed::vf_prop());
-        if custom::cp_is_custom(prop) == 1 {
-            continue;
-        }
-        rows.push((prop, computed::sv_at(arena, r, computed::vf_sheet()),
-                   computed::sv_at(arena, r, computed::vf_decl())));
-    }
-    rows
-}
-
 /// Whether a content list names `contents` at all -- the ITEM and not the whole
 /// value, because it may be written beside others and nome's answer there is
 /// D736's: the descendants win and the rest of the list is dropped.
@@ -1409,60 +1372,6 @@ fn content_row() -> i32 {
     propname::property_row(b"content", 0, 7)
 }
 
-/// A property's initial value, as the property table spells it.
-fn initial_text(prop: i32) -> String {
-    let at = propname::initial_at(prop);
-    let span = propname::initial_len(prop);
-    let mut s = String::new();
-    for i in at..at + span {
-        s.push(propname::initial_char(i) as u8 as char);
-    }
-    s
-}
-
-fn has_var(src: &str) -> bool {
-    let sb = src.as_bytes().to_vec();
-    let mut toks = port::Cells::new();
-    csstokens::css_tokenize(&mut toks, &sb);
-    // A LOCAL AND NOT AN ARGUMENT TO THE SAME CALL, which is Rust's rule:
-    // `f(&mut toks, g(&mut toks))` borrows the arena twice at once and the
-    // other three targets do not care.
-    let n = port::cells_len(&mut toks);
-    custom::var_at(&sb, &mut toks, 0, n) >= 0
-}
-
-/// A substituted value against its property's grammar. CSS Variables assumes
-/// a declaration containing a `var()` valid at parse time and syntax-checks
-/// it at computed-value time instead.
-fn check_text(row: i32, src: &str) -> i32 {
-    let sb = src.as_bytes().to_vec();
-    let mut toks = port::Cells::new();
-    csstokens::css_tokenize(&mut toks, &sb);
-    let n = port::cells_len(&mut toks);
-    values::check_value(
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &sb, &mut toks, 0, n, row,
-    )
-}
-
-/// And against a grammar NODE, which is `@property`'s question.
-fn check_node(node: i32, src: &str) -> i32 {
-    let sb = src.as_bytes().to_vec();
-    let mut toks = port::Cells::new();
-    csstokens::css_tokenize(&mut toks, &sb);
-    let n = port::cells_len(&mut toks);
-    values::check_node(
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &sb, &mut toks, 0, n, node,
-    )
-}
-
 fn cells_of(b: &[u8]) -> port::Cells {
     let mut c = port::Cells::new();
     for &x in b {
@@ -1476,7 +1385,7 @@ impl Document {
         Document {
             ut_text: Vec::new(),
             ut_rows: port::Cells::new(),
-            ut_seen: HashMap::new(),
+            ut_seen: port::Cells::new(),
             ut_sizes: port::Cells::new(),
             ut_lens: port::Cells::new(),
             ut_share: Default::default(),
@@ -1506,6 +1415,7 @@ impl Document {
             boxes: None,
             resolved: false,
             cw: Default::default(),
+            cdt: Vec::new(),
             link_rows: port::Cells::new(),
             auto_block: port::Cells::new(),
             cnames: port::Cells::new(),
@@ -3236,7 +3146,7 @@ impl Engine {
         d.pstyle.clear();
         d.ut_text.clear();
         port::cells_drop(&mut d.ut_rows, 0);
-        d.ut_seen.clear();
+        port::cells_drop(&mut d.ut_seen, 0);
         port::cells_drop(&mut d.ut_sizes, 0);
         port::cells_drop(&mut d.ut_lens, 0);
         d.inline.clear();
@@ -3297,7 +3207,7 @@ impl Engine {
         // each attribute, then the loop. The Go half has why.
         let [cel, cmt, cdr, cdx, cdb, cpp, cwm, cor] = &mut d.cw;
         let n = cascadeloop::cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor,
-                                      &mut d.nodes, &mut d.attrs,
+                                      &mut d.cdt, &mut d.nodes, &mut d.attrs,
                                       &mut d.text, d.root);
         for i in 0..d.sheets.len() {
             let Sheet {
@@ -3306,7 +3216,7 @@ impl Engine {
             } = &mut d.sheets[i];
             let oi = d.ords.iter().position(|(o, _)| o == origin).unwrap();
             cascadeloop::cw_sheet(
-                cel, cmt, cdr, cdx, cdb, cpp, rules, decls, sels, src, toks,
+                cel, cmt, cdr, cdx, cdb, cpp, &mut d.cdt, rules, decls, sels, src, toks,
                 owner, &mut d.ords[oi].1, applies, &mut d.nodes, &mut d.attrs,
                 &mut d.text, &mut d.slot_of, &mut reg, *tree, *origin, *ctx,
                 0, n,
@@ -3314,8 +3224,8 @@ impl Engine {
         }
         for k in 0..d.inline.len() {
             let Sheet { src, rules, decls, toks, at, .. } = &mut d.inline[k];
-            cascadeloop::cw_inline(cel, cmt, cdr, cdx, cdb, cpp, rules, decls,
-                                   src, toks, *at, inline_el[k]);
+            cascadeloop::cw_inline(cel, cmt, cdr, cdx, cdb, cpp, &mut d.cdt,
+                                   rules, decls, src, toks, *at, inline_el[k]);
         }
         cascadeloop::cw_cascade(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm,
                                 &mut d.nodes, &mut d.style,
@@ -4463,22 +4373,30 @@ impl Document {
         let mut got = 0;
         for prop in self.url_properties() {
             for el in self.elements() {
-                let v = self.resolved(el, prop, 0);
-                if v.initial || v.text.is_empty() {
+                let mut out: Vec<u8> = Vec::new();
+                let mut info = port::Cells::new();
+                let [_, _, _, cw_dx, cw_db, _, _, _] = &mut self.cw;
+                let ok = substitute::su_value(
+                    &mut self.style, &mut self.style_index, &mut self.nodes,
+                    &mut self.cnames, &mut self.ctext, &mut self.cdt,
+                    cw_dx, cw_db, el, prop, 0, &mut out,
+                    &mut info);
+                if ok == 0 || out.is_empty() {
                     continue;
                 }
                 // WHICH SHEET IT WAS WRITTEN IN is what the reference
                 // resolves against (css-values §4.2), and the winning row
                 // is what says.
-                let base = if v.row >= 0 {
-                    let which = computed::sv_at(&mut self.style, v.row,
+                let r = port::cells_at(&info, 1);
+                let base = if r >= 0 {
+                    let which = computed::sv_at(&mut self.style, r,
                                                 computed::vf_sheet());
                     self.inner_base(which as usize)
                 } else {
                     self.base_url()
                 };
-                got += self.fetch_value_images(res, el, prop, 0, &v.text,
-                                               &base);
+                let text = String::from_utf8_lossy(&out).into_owned();
+                got += self.fetch_value_images(res, el, prop, 0, &text, &base);
             }
         }
         // AND THE PSEUDO-ELEMENTS THAT GENERATE, which is the other half of
@@ -4574,12 +4492,17 @@ impl Document {
         }
         let which = computed::sv_at(&mut self.pstyle[i].1, own,
                                     computed::vf_sheet());
-        let text = self.pseudo_text(code, el, own, 0)?;
-        if text.is_empty() {
+        let mut out: Vec<u8> = Vec::new();
+        let [_, _, _, cw_dx, cw_db, _, _, _] = &mut self.cw;
+        let ok = substitute::su_pseudo_text(
+            &mut self.style, &mut self.style_index, &mut self.nodes,
+            &mut self.cnames, &mut self.ctext, &mut self.cdt, cw_dx,
+            cw_db, &mut self.pstyle[i].1, code, el, own, 0, &mut out);
+        if ok == 0 || out.is_empty() {
             return None;
         }
         let base = self.inner_base(which as usize);
-        Some((text, base))
+        Some((String::from_utf8_lossy(&out).into_owned(), base))
     }
 
     /// Every image ONE computed value names, fetched and filed under
@@ -4648,56 +4571,24 @@ impl Document {
     /// nothing has referenced yet; whatever reads it through `var()` is what
     /// references it, and the resolver puts the text there.
     fn url_properties(&mut self) -> Vec<i32> {
-        let mut arena = std::mem::replace(&mut self.style, port::Cells::new());
-        let rows = url_rows(&mut arena);
-        self.style = arena;
-        self.url_props_of(rows)
+        let mut out = port::Cells::new();
+        let [_, _, _, cw_dx, cw_db, _, _, _] = &mut self.cw;
+        substitute::su_url_props(&mut self.style, &mut self.cdt, cw_dx,
+                                 cw_db, &mut out);
+        (0..port::cells_len(&out)).map(|i| port::cells_at(&out, i)).collect()
     }
 
-    /// That over a PSEUDO-ELEMENT's arena, because a pseudo-element's cascade
-    /// is an arena of its own (D773) and a property no element declares may
-    /// still be declared on one: `p::before { background-image: url(x) }` puts
-    /// nothing in the element arena at all. D778.
+    /// That over a PSEUDO-ELEMENT's arena (D778).
     fn url_properties_in(&mut self, code: i32) -> Vec<i32> {
         let i = match self.pstyle.iter().position(|(c, _)| *c == code) {
             Some(i) => i,
             None => return Vec::new(),
         };
-        let mut arena = std::mem::replace(&mut self.pstyle[i].1,
-                                          port::Cells::new());
-        let rows = url_rows(&mut arena);
-        self.pstyle[i].1 = arena;
-        self.url_props_of(rows)
-    }
-
-    /// Which of those rows' properties could name a URL, which needs the
-    /// declaration's TEXT and so cannot be answered while the arena is out.
-    fn url_props_of(&mut self, rows: Vec<(i32, i32, i32)>) -> Vec<i32> {
-        let mut seen: Vec<i32> = Vec::new();
-        for (prop, which, decl) in rows {
-            if seen.contains(&prop) {
-                continue;
-            }
-            let raw = self.decl_text(which, decl);
-            if raw.is_empty() {
-                continue;
-            }
-            if !has_var(&raw) {
-                let src = raw.clone().into_bytes();
-                let mut toks = port::Cells::new();
-                csstokens::css_tokenize(&mut toks, &src);
-                let n = port::cells_len(&mut toks);
-                // AND AN `image-set()` COUNTS EVEN WITH NO `url()` IN IT,
-                // because its options may be bare strings.
-                if sheet::url_ref(&src, &mut toks, 0, n) < 0
-                    && imageset::is_find(&src, &mut toks, 0, n) < 0
-                {
-                    continue;
-                }
-            }
-            seen.push(prop);
-        }
-        seen
+        let mut out = port::Cells::new();
+        let [_, _, _, cw_dx, cw_db, _, _, _] = &mut self.cw;
+        substitute::su_url_props(&mut self.pstyle[i].1, &mut self.cdt,
+                                 cw_dx, cw_db, &mut out);
+        (0..port::cells_len(&out)).map(|i| port::cells_at(&out, i)).collect()
     }
 
     /// Puts a placeholder in front of `at` for every `@import` the sheet
@@ -4846,135 +4737,14 @@ impl Document {
         if row == i32::MIN {
             return String::new();
         }
-        match self.pseudo_resolve(code, el, row, 0) {
-            Some(t) => t,
-            None => {
-                if custom::cp_is_custom(row) == 1 {
-                    String::new()
-                } else {
-                    initial_text(row)
-                }
-            }
-        }
-    }
-
-    /// That as the substitution sees it: the text, or none.
-    ///
-    /// SIX ANSWERS AND EACH IS A SENTENCE -- the pseudo-element's own winning
-    /// declaration, `initial`, `inherit`, `unset`, `revert` rolled back inside
-    /// the pseudo-element's own arena, and nothing declared at all.
-    fn pseudo_resolve(&mut self, code: i32, el: i32, row: i32,
-                      depth: i32) -> Option<String> {
-        if depth > 32 {
-            return None;
-        }
-        let i = match self.pstyle.iter().position(|(c, _)| *c == code) {
-            Some(i) => i,
-            None => return None,
-        };
-        let mut empty = port::Cells::new();
-        let own = computed::sv_find(&mut self.pstyle[i].1, &mut empty, el, row,
-                                   0, 1);
-        if own < 0 {
-            return self.inherited_into(el, row, depth);
-        }
-        let wide = computed::sv_at(&mut self.pstyle[i].1, own,
-                                   computed::vf_wide());
-        if wide == values::wk_initial() {
-            return self.initial_into(row);
-        }
-        if wide == values::wk_inherit() {
-            return self.outer_value(el, row, depth);
-        }
-        if wide == values::wk_unset() {
-            return self.inherited_into(el, row, depth);
-        }
-        if wide == values::wk_revert() || wide == values::wk_revert_layer() {
-            // ROLLED BACK IN THE PSEUDO-ELEMENT'S OWN ARENA, with the answer
-            // FILTERED to rows of this element: a row belonging to an ancestor
-            // is that ancestor's pseudo-element and not an origin below this
-            // one.
-            let mut index = port::Cells::new();
-            let mut arena = std::mem::replace(&mut self.pstyle[i].1,
-                                              port::Cells::new());
-            let r = computed::cv_specified(&mut arena, &mut index,
-                                          &mut self.cnames, &mut self.nodes,
-                                          el, row);
-            let at = if r >= 0 {
-                computed::sv_at(&mut arena, r, computed::vf_el())
-            } else {
-                -1
-            };
-            self.pstyle[i].1 = arena;
-            if r >= 0 && at == el && r != own {
-                return self.pseudo_text(code, el, r, depth);
-            }
-            return self.inherited_into(el, row, depth);
-        }
-        self.pseudo_text(code, el, own, depth)
-    }
-
-    /// One row of a pseudo-element's arena as text, with every `var()`
-    /// replaced.
-    fn pseudo_text(&mut self, code: i32, el: i32, r: i32,
-                   depth: i32) -> Option<String> {
-        let i = match self.pstyle.iter().position(|(c, _)| *c == code) {
-            Some(i) => i,
-            None => return None,
-        };
-        let which = computed::sv_at(&mut self.pstyle[i].1, r,
-                                    computed::vf_sheet());
-        let decl = computed::sv_at(&mut self.pstyle[i].1, r,
-                                   computed::vf_decl());
-        let prop = computed::sv_at(&mut self.pstyle[i].1, r,
-                                   computed::vf_prop());
-        let raw = self.decl_text(which, decl);
-        if !has_var(&raw) {
-            return Some(raw);
-        }
-        match self.substitute_in(el, &raw, depth, code) {
-            // AN INVALID SUBSTITUTION IS `unset`, which for a pseudo-element is
-            // the hand-over and not the initial value.
-            None => self.inherited_into(el, prop, depth),
-            Some(out) => {
-                if custom::cp_is_custom(prop) != 1
-                    && check_text(prop, &out) == values::vr_invalid()
-                {
-                    return self.inherited_into(el, prop, depth);
-                }
-                Some(out)
-            }
-        }
-    }
-
-    /// The hand-over: the ELEMENT's computed value where the property inherits,
-    /// and the initial value where it does not.
-    fn inherited_into(&mut self, el: i32, prop: i32,
-                      depth: i32) -> Option<String> {
-        if custom::cp_is_custom(prop) == 1 || propname::inherits(prop) == 1 {
-            return self.outer_value(el, prop, depth);
-        }
-        self.initial_into(prop)
-    }
-
-    /// The originating element's own computed value, which is what a
-    /// pseudo-element inherits.
-    fn outer_value(&mut self, el: i32, prop: i32,
-                   depth: i32) -> Option<String> {
-        let v = self.resolved(el, prop, depth);
-        if v.initial {
-            return self.initial_into(prop);
-        }
-        Some(v.text)
-    }
-
-    /// A property's initial value, and the guaranteed-invalid one for a custom
-    /// property nothing registered.
-    fn initial_into(&mut self, prop: i32) -> Option<String> {
-        if custom::cp_is_custom(prop) == 1 {
-            return self.registered_initial(prop);
-        }
-        Some(initial_text(prop))
+        let i = self.pstyle.iter().position(|(c, _)| *c == code).unwrap();
+        let mut out: Vec<u8> = Vec::new();
+        let [_, _, _, cw_dx, cw_db, _, _, _] = &mut self.cw;
+        substitute::su_pseudo_value(
+            &mut self.style, &mut self.style_index, &mut self.nodes,
+            &mut self.cnames, &mut self.ctext, &mut self.cdt, cw_dx,
+            cw_db, &mut self.pstyle[i].1, code, el, row, &mut out);
+        String::from_utf8_lossy(&out).into_owned()
     }
 
     /// `nome.display`'s arena: `lo_display` (HK.2), over the resolve phase's
@@ -5903,7 +5673,11 @@ impl Document {
                                     computed::vf_sheet());
         let decl = computed::sv_at(&mut self.pstyle[i].1, r,
                                    computed::vf_decl());
-        self.decl_text(which, decl)
+        let mut out: Vec<u8> = Vec::new();
+        let [_, _, _, cw_dx, cw_db, _, _, _] = &mut self.cw;
+        substitute::su_decl_text(&mut self.cdt, cw_dx,
+                                 cw_db, which, decl, &mut out);
+        String::from_utf8_lossy(&out).into_owned()
     }
 
     /// `nome.blocklayout`'s `brk` arena, six cells a box (D887); see the Go
@@ -5973,57 +5747,28 @@ impl Document {
         self.value_row(el, row)
     }
 
-    /// `value` for a property already looked up.
+    /// `value` for a property already looked up: `su-text` (D1106).
     fn value_row(&mut self, el: i32, row: i32) -> String {
-        let v = self.resolved(el, row, 0);
-        if !v.initial {
-            return v.text;
-        }
-        if custom::cp_is_custom(row) == 1 {
-            return String::new();
-        }
-        initial_text(row)
+        let mut out: Vec<u8> = Vec::new();
+        let [_, _, _, cw_dx, cw_db, _, _, _] = &mut self.cw;
+        substitute::su_text(&mut self.style, &mut self.style_index,
+                            &mut self.nodes, &mut self.cnames, &mut self.ctext,
+                            &mut self.cdt, cw_dx, cw_db,
+                            el, row, &mut out);
+        String::from_utf8_lossy(&out).into_owned()
     }
 
-    /// The computed-text table `nome.usedtext` reads (D1034), extended to
-    /// every node made since it was last asked; see the Go host's `used`.
+    /// The computed-text table `nome.usedtext` reads (D1034), filled by
+    /// `su-fill` (D1106) and extended to every node made since it was last
+    /// asked; see the Go host's `used`.
     fn used(&mut self) {
-        let slots = usedtext::ut_slot_count();
-        // STYLE SHARING (D1091): `sy_fill` copies every node it can from an
-        // earlier node of its style class and answers the next to resolve.
-        loop {
-            let [byel, share, classes, buckets] = &mut self.ut_share;
-            let el = styleshare::sy_fill(&mut self.style, &mut self.nodes, &mut self.ut_rows,
-                                         byel, share, classes, buckets);
-            if el < 0 {
-                break;
-            }
-            for s in 0..slots {
-                // `value_row`'s answer, and THE WRITER (D1038): where a
-                // relative length in it resolves. No slot is a custom property.
-                let row = usedtext::ut_slot_row(s);
-                let r = self.resolved(el, row, 0);
-                let (v, mut w) = if r.initial { (initial_text(row), el) } else { (r.text, el) };
-                if !r.initial && r.row >= 0 {
-                    let at = computed::sv_at(&mut self.style, r.row, computed::vf_el());
-                    if at >= 0 {
-                        w = at;
-                    }
-                }
-                let at = match self.ut_seen.get(&v) {
-                    Some(&a) => a,
-                    None => {
-                        let a = self.ut_text.len() as i32;
-                        self.ut_text.extend_from_slice(v.as_bytes());
-                        self.ut_seen.insert(v.clone(), a);
-                        a
-                    }
-                };
-                port::cells_push(&mut self.ut_rows, at);
-                port::cells_push(&mut self.ut_rows, v.len() as i32);
-                port::cells_push(&mut self.ut_rows, w);
-            }
-        }
+        let [byel, share, classes, buckets] = &mut self.ut_share;
+        let [_, _, _, cw_dx, cw_db, _, _, _] = &mut self.cw;
+        substitute::su_fill(&mut self.style, &mut self.style_index,
+                            &mut self.nodes, &mut self.cnames, &mut self.ctext,
+                            &mut self.cdt, cw_dx, cw_db,
+                            &mut self.ut_text, &mut self.ut_rows,
+                            &mut self.ut_seen, byel, share, classes, buckets);
         if port::cells_len(&self.ut_sizes) < dom::node_count(&mut self.nodes) {
             usedlen::ul_fill(&self.ut_text, &mut self.ut_rows, &mut self.nodes,
                              &mut self.ut_sizes, &mut self.ut_lens,
@@ -6032,192 +5777,6 @@ impl Document {
                              &mut port::Cells::new(), &mut port::Cells::new(),
                              &mut self.ut_share[1], self.cfg.root_font_size,
                              self.cfg.viewport_width, self.cfg.viewport_height);
-        }
-    }
-
-    /// A property's computed value on an element, with `var()` gone and the
-    /// result re-checked.
-    ///
-    /// AN INVALID SUBSTITUTION IS `unset`, which CSS Variables says in those
-    /// terms: the property's inherited value if it inherits and its initial
-    /// value otherwise. Three things reach it — a cycle, a `var()` naming
-    /// nothing with no fallback, and a substitution the grammar refuses.
-    ///
-    /// NO LENGTH COERCION HERE, for the reason the Go half gives: a
-    /// registered `<length>` computes to an absolute length, which wants a
-    /// font-size chain this layer does not build.
-    fn resolved(&mut self, el: i32, row: i32, depth: i32) -> Resolved {
-        if depth > 32 {
-            return Resolved::initial();
-        }
-        let r = computed::cv_specified(&mut self.style, &mut self.style_index,
-                                       &mut self.cnames, &mut self.nodes,
-                                       el, row);
-        if r < 0 {
-            if custom::cp_is_custom(row) == 1 {
-                if let Some(t) = self.registered_initial(row) {
-                    return Resolved { initial: false, text: t, row: -1 };
-                }
-            }
-            return Resolved::initial();
-        }
-        let at = computed::sv_at(&mut self.style, r, computed::vf_el());
-        let which = computed::sv_at(&mut self.style, r, computed::vf_sheet());
-        let decl = computed::sv_at(&mut self.style, r, computed::vf_decl());
-        let raw = self.decl_text(which, decl);
-        if !has_var(&raw) {
-            // A REGISTERED SYNTAX IS CHECKED WHETHER OR NOT THERE WAS A
-            // `var()`: a custom property has no grammar at parse time, so
-            // this is the only place its syntax can be asked.
-            if !self.registered_ok(row, &raw) {
-                return self.unset_value(el, row, depth);
-            }
-            return Resolved { initial: false, text: raw, row: r };
-        }
-        let out = match self.substitute(at, &raw, depth) {
-            Some(t) => t,
-            None => return self.unset_value(el, row, depth),
-        };
-        if custom::cp_is_custom(row) != 1
-            && check_text(row, &out) == values::vr_invalid()
-        {
-            return self.unset_value(el, row, depth);
-        }
-        if !self.registered_ok(row, &out) {
-            return self.unset_value(el, row, depth);
-        }
-        Resolved { initial: false, text: out, row: r }
-    }
-
-    /// What a declaration invalid at computed-value time becomes.
-    fn unset_value(&mut self, el: i32, row: i32, depth: i32) -> Resolved {
-        // THE CUSTOM TEST COMES FIRST, because a custom property's key is
-        // negative and `propname/inherits` would index the property table
-        // with it.
-        if custom::cp_is_custom(row) == 1 || propname::inherits(row) == 1 {
-            let p = dom::node_at(&mut self.nodes, el, dom::nf_parent());
-            if p >= 0 {
-                return self.resolved(p, row, depth + 1);
-            }
-        }
-        if custom::cp_is_custom(row) == 1 {
-            if let Some(t) = self.registered_initial(row) {
-                return Resolved { initial: false, text: t, row: -1 };
-            }
-        }
-        Resolved::initial()
-    }
-
-    /// A registered custom property's `initial-value`, and None when nothing
-    /// registered one — which is the guaranteed-invalid value.
-    fn registered_initial(&mut self, row: i32) -> Option<String> {
-        let i = custom::cp_index(row);
-        if i < 0 || i >= custom::cn_count(&mut self.cnames) {
-            return None;
-        }
-        let at = custom::cn_at(&mut self.cnames, i, custom::nf_init_at());
-        let span = custom::cn_at(&mut self.cnames, i, custom::nf_init_span());
-        if at < 0 || span <= 0 {
-            return None;
-        }
-        let mut s = String::new();
-        for k in 0..span {
-            s.push(port::cells_at(&mut self.ctext, at + k) as u8 as char);
-        }
-        Some(s)
-    }
-
-    /// Does a registered custom property's own syntax accept this value?
-    /// True for everything unregistered, for the universal syntax, and for a
-    /// syntax nome cannot turn into one grammar node — a cannot say and not
-    /// a refusal.
-    fn registered_ok(&mut self, row: i32, src: &str) -> bool {
-        if custom::cp_is_custom(row) != 1 {
-            return true;
-        }
-        let node = custom::cn_syntax_node(&mut self.cnames, &mut self.ctext,
-                                          row);
-        if node < 0 {
-            return true;
-        }
-        check_node(node, src) != values::vr_invalid()
-    }
-
-    /// Every `var()` in a value replaced, or None when the result is invalid
-    /// at computed-value time.
-    ///
-    /// THE DEPTH TRAVELS, which is what ends a cycle: this and `resolved`
-    /// call each other, and a substitution that started its own count at
-    /// nought would go round for ever.
-    fn substitute(&mut self, el: i32, src: &str, depth: i32) -> Option<String> {
-        self.substitute_in(el, src, depth, -1)
-    }
-
-    /// The substitution, for an ELEMENT or for one of its PSEUDO-ELEMENTS.
-    ///
-    /// `code` IS -1 FOR THE ELEMENT, and otherwise the pseudo-element whose
-    /// custom properties a `var()` here reads: `--x` declared on the `::before`
-    /// wins there, and one declared only on the element reaches it by the same
-    /// hand-over every inherited property takes. D776.
-    fn substitute_in(&mut self, el: i32, src: &str, depth: i32,
-                     code: i32) -> Option<String> {
-        if depth > 16 {
-            return None;
-        }
-        let mut cur = src.to_string();
-        loop {
-            let sb = cur.clone().into_bytes();
-            let mut toks = port::Cells::new();
-            csstokens::css_tokenize(&mut toks, &sb);
-            let n = port::cells_len(&mut toks);
-            let j = custom::var_at(&sb, &mut toks, 0, n);
-            if j < 0 {
-                return Some(cur);
-            }
-            let shut = custom::var_fallback_end(&mut toks, j, n);
-            let from = port::cells_at(&mut toks, j + 1) as usize;
-            let to = (port::cells_at(&mut toks, shut + 1)
-                      + port::cells_at(&mut toks, shut + 2)) as usize;
-            let mut rep: Option<String> = None;
-            let arg = custom::var_arg(&mut toks, j, n);
-            if arg >= 0 {
-                let at = port::cells_at(&mut toks, arg + 1) as usize;
-                let ln = port::cells_at(&mut toks, arg + 2) as usize;
-                let nb = cur[at..at + ln].as_bytes().to_vec();
-                let i = custom::cn_find(&mut self.cnames, &mut self.ctext,
-                                        &nb, 0, nb.len() as i32);
-                if i >= 0 {
-                    let key = custom::cp_key(i);
-                    if code >= 0 {
-                        rep = self.pseudo_resolve(code, el, key, depth + 1);
-                    } else {
-                        let v = self.resolved(el, key, depth + 1);
-                        if !v.initial {
-                            rep = Some(v.text);
-                        }
-                    }
-                }
-            }
-            let rep = match rep {
-                Some(t) if !t.trim().is_empty() => t,
-                _ => {
-                    // THE FALLBACK. CSS Variables uses it when the custom
-                    // property is missing or its value is the
-                    // guaranteed-invalid one.
-                    let fb = custom::var_fallback(&mut toks, j, n);
-                    if fb < 0 {
-                        return None;
-                    }
-                    let a = port::cells_at(&mut toks, fb + 1) as usize;
-                    let b = port::cells_at(&mut toks, shut + 1) as usize;
-                    let inner = cur[a..b].trim().to_string();
-                    match self.substitute_in(el, &inner, depth + 1, code) {
-                        Some(t) => t,
-                        None => return None,
-                    }
-                }
-            };
-            cur = format!("{}{}{}", &cur[..from], rep, &cur[to..]);
         }
     }
 
@@ -6537,6 +6096,16 @@ pub fn unmarshal(text: &str) -> Option<Document> {
         bundle::bn_load(&mut s.decls, &mut r#in, bundle::sc_decls(), n);
         bundle::bn_load(&mut s.sels, &mut r#in, bundle::sc_sels(), n);
         d.sheets.push(s);
+    }
+    // AND EVERY DECLARATION'S TEXT, which `nome.substitute` reads for a
+    // computed value: a bundle is not cascaded again (D1106).
+    let [_, _, _, cw_dx, cw_db, _, _, _] = &mut d.cw;
+    cascadeloop::cw_texts_begin(&mut d.cdt, cw_dx, cw_db);
+    for i in 0..d.sheets.len() {
+        let Sheet { src, decls, toks, .. } = &mut d.sheets[i];
+        let [_, _, _, cw_dx, cw_db, _, _, _] = &mut d.cw;
+        cascadeloop::cw_sheet_texts(&mut d.cdt, cw_dx, cw_db,
+                                    decls, src, toks);
     }
     // THE FACES ARE RESTORED RATHER THAN RE-DERIVED, which is SPEC §5's line
     // read the other way: re-deriving one would mean FETCHING its `src`

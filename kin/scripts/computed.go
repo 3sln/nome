@@ -35,7 +35,9 @@ import (
 	"nome/sheet"
 	"nome/shorthand"
 	"nome/slots"
+	"nome/substitute"
 	"nome/tree"
+	"nome/usedtext"
 	"nome/values"
 )
 
@@ -296,6 +298,34 @@ func main() {
 			}
 		}
 
+		// AND EVERY COMPUTED VALUE, BOTH WAYS (D1106): `nome.substitute` against
+		// the Go resolver every host ran before it, over `nome.cascadeloop`'s
+		// arenas -- every element, every property the case asks, every custom
+		// property and every slot of the computed-text table, on the element
+		// and on each pseudo-element.
+		{
+			var ws []cwSheet
+			for i, s := range cs.Sheets {
+				b := sheets[i]
+				ws = append(ws, cwSheet{src: b.src, rules: b.rules,
+					decls: b.decls, sels: b.sels, toks: b.toks, owner: b.owner,
+					applies: b.applies, origin: originOf(s.Origin),
+					ctx: s.Ctx, tree: -1})
+			}
+			vrows := append([]int32{}, collect...)
+			for s := int32(0); s < usedtext.UtSlotCount(); s++ {
+				vrows = append(vrows, usedtext.UtSlotRow(s))
+			}
+			d, n := cmpValues(ws, ords, nodes, attrs, text, slotof, root,
+				cnames, ctext, vrows)
+			valueAsked += n
+			if d != "" {
+				fmt.Printf("  FAIL %s: nome.substitute is not the Go resolver: %s\n",
+					cs.Name, d)
+				valueFail++
+			}
+		}
+
 		// EVERY ELEMENT, because inheritance reads across them.
 		style := port.NewCells()
 		styleIndex := port.NewCells()
@@ -447,12 +477,18 @@ func main() {
 	fmt.Printf("  computed: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
 	fmt.Printf("  %d case documents cascaded both ways\n", loopAsked)
+	fmt.Printf("  %d computed values resolved both ways\n", valueAsked)
+	if valueFail > 0 {
+		fmt.Printf("  FAIL %d cases' nome.substitute answers are not the Go resolver's\n", valueFail)
+	} else {
+		fmt.Println("  ok   nome.substitute is the Go resolver on every case, element and pseudo-elements")
+	}
 	if loopFail > 0 {
 		fmt.Printf("  FAIL %d cases' nome.cascadeloop arenas are not the full walk's\n", loopFail)
 	} else {
 		fmt.Println("  ok   nome.cascadeloop is the full walk on every case, element and pseudo-elements")
 	}
-	if fail > 0 || loopFail > 0 {
+	if fail > 0 || loopFail > 0 || valueFail > 0 {
 		os.Exit(1)
 	}
 }
@@ -460,6 +496,155 @@ func main() {
 // loopAsked and loopFail count the cases cascaded both ways, and those whose
 // arenas differ (D1104).
 var loopAsked, loopFail int
+
+// valueAsked and valueFail count the computed values resolved both ways, and
+// the cases where kin and the Go resolver disagree (D1106).
+var valueAsked, valueFail int
+
+// cmpValues resolves every element's and pseudo-element's value for `rows`
+// through `nome.substitute` and through the Go resolver every host ran
+// before D1106 (`kin/scripts/substitute.go`, and the pseudo-element path
+// `oldPseudo` restates from the hosts' document.go), over the arenas
+// `nome.cascadeloop` leaves. Answers the first difference, or "", and how
+// many were asked.
+func cmpValues(ws []cwSheet, ords map[int32]*port.Cells, nodes, attrs, text,
+	slotof *port.Cells, root int32, cnames, ctext *port.Cells,
+	rows []int32) (string, int) {
+	inline, inlineEl := cwInlineOf(nodes, attrs, text, root)
+	l := cwLoopRun(ws, inline, inlineEl, ords, nodes, attrs, text, slotof,
+		port.NewCells(), root)
+	all := append(append([]cwSheet{}, ws...), inline...)
+	old := nomeapi.ResolverFor(l.style, l.index, nodes, cnames, ctext,
+		func(which, decl int32) string { return cwDeclText(all[which], decl) },
+		nil)
+	out, info := port.NewBytes(), port.NewCells()
+	asked := 0
+	for _, el := range cwElements(nodes, root) {
+		for _, r := range rows {
+			if r == -1 {
+				continue
+			}
+			v := old(el, r, 0)
+			got := substitute.SuValue(l.style, l.index, nodes, cnames, ctext,
+				l.cdt, l.c[3], l.c[4], el, r, 0, out, info)
+			asked++
+			if v.Initial != (got == 0) {
+				return fmt.Sprintf("element %d row %d: Go initial %v, kin %d", el,
+					r, v.Initial, got), asked
+			}
+			if !v.Initial && (v.Text != string(out.V) ||
+				v.At != port.CellsAt(info, 0) || v.Row != port.CellsAt(info, 1)) {
+				return fmt.Sprintf("element %d row %d: Go %q at %d row %d, kin %q at %d row %d",
+					el, r, v.Text, v.At, v.Row, string(out.V),
+					port.CellsAt(info, 0), port.CellsAt(info, 1)), asked
+			}
+		}
+		for _, code := range cwPseudos {
+			o := oldPseudo{ps: l.pseudo[code], all: all, nodes: nodes,
+				cnames: cnames, ctext: ctext, res: old}
+			for _, r := range rows {
+				if r == -1 {
+					continue
+				}
+				t, ok := o.resolve(el, r, 0)
+				got := substitute.SuPseudoResolve(l.style, l.index, nodes, cnames,
+					ctext, l.cdt, l.c[3], l.c[4], l.pseudo[code], code, el, r, 0,
+					out)
+				asked++
+				if ok != (got == 1) || (ok && t != string(out.V)) {
+					return fmt.Sprintf("pseudo %d element %d row %d: Go %q %v, kin %q %d",
+						code, el, r, t, ok, string(out.V), got), asked
+				}
+			}
+		}
+	}
+	return "", asked
+}
+
+// oldPseudo is the hosts' pseudo-element path before D1106, as Go's
+// document.go wrote it: `pseudoResolve`, `pseudoText`, `inheritedInto`,
+// `outerValue`, `initialInto`.
+type oldPseudo struct {
+	ps                   *port.Cells
+	all                  []cwSheet
+	nodes, cnames, ctext *port.Cells
+	res                  func(el, row int32, depth int) nomeapi.Resolved
+}
+
+func (o oldPseudo) resolve(el, row int32, depth int) (string, bool) {
+	if depth > 32 {
+		return "", false
+	}
+	own := computed.SvFind(o.ps, port.NewCells(), el, row, 0, 1)
+	if own < 0 {
+		return o.inherited(el, row, depth)
+	}
+	switch computed.SvAt(o.ps, own, computed.VfWide()) {
+	case values.WkInitial():
+		return o.initial(row)
+	case values.WkInherit():
+		return o.outer(el, row, depth)
+	case values.WkUnset():
+		return o.inherited(el, row, depth)
+	case values.WkRevert(), values.WkRevertLayer():
+		r := computed.CvSpecified(o.ps, port.NewCells(), o.cnames, o.nodes, el,
+			row)
+		if r >= 0 && computed.SvAt(o.ps, r, computed.VfEl()) == el && r != own {
+			return o.text(el, r, depth)
+		}
+		return o.inherited(el, row, depth)
+	}
+	return o.text(el, own, depth)
+}
+
+func (o oldPseudo) text(el, r int32, depth int) (string, bool) {
+	raw := cwDeclText(o.all[computed.SvAt(o.ps, r, computed.VfSheet())],
+		computed.SvAt(o.ps, r, computed.VfDecl()))
+	if !nomeapi.HasVar(raw) {
+		return raw, true
+	}
+	sub := nomeapi.Substituter(o.cnames, o.ctext,
+		func(_, row int32, depth int) (string, bool) {
+			return o.resolve(el, row, depth)
+		})
+	out, ok := sub(el, raw, depth)
+	prop := computed.SvAt(o.ps, r, computed.VfProp())
+	if !ok {
+		return o.inherited(el, prop, depth)
+	}
+	if custom.CpIsCustom(prop) != 1 &&
+		nomeapi.CheckText(prop, out) == values.VrInvalid() {
+		return o.inherited(el, prop, depth)
+	}
+	return out, true
+}
+
+func (o oldPseudo) inherited(el, prop int32, depth int) (string, bool) {
+	if custom.CpIsCustom(prop) == 1 || propname.Inherits(prop) == 1 {
+		return o.outer(el, prop, depth)
+	}
+	return o.initial(prop)
+}
+
+func (o oldPseudo) outer(el, prop int32, depth int) (string, bool) {
+	v := o.res(el, prop, depth)
+	if v.Initial {
+		return o.initial(prop)
+	}
+	return v.Text, true
+}
+
+func (o oldPseudo) initial(prop int32) (string, bool) {
+	if custom.CpIsCustom(prop) == 1 {
+		return nomeapi.RegisteredInitial(o.cnames, o.ctext, prop)
+	}
+	at, span := propname.InitialAt(prop), propname.InitialLen(prop)
+	var b []byte
+	for i := at; i < at+span; i++ {
+		b = append(b, byte(propname.InitialChar(i)))
+	}
+	return string(b), true
+}
 
 func add(style *port.Cells, sheets []built, el, row, origin, overall,
 	w int32, cand *port.Cells) {

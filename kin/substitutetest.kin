@@ -1,0 +1,220 @@
+;; D1106: the substitution's and the computed text's laws (HK.6).
+;;
+;; `bb computed` holds `nome.substitute` to the Go resolver every host ran
+;; before it, on every element and property of its corpus; these are the
+;; claims underneath, on a sheet built by the same path a host's is and a
+;; style arena written by hand:
+;;
+;;   * a declaration's text is the hosts' `declText`: each token's bytes, a
+;;     space between two not adjacent, CSS white space trimmed off the ends;
+;;   * a `var()` reads the custom property's computed value, its fallback
+;;     when the property is missing, and a cycle is invalid -- so the
+;;     fallback, or `unset`;
+;;   * a substitution the property's grammar refuses is `unset`: the parent's
+;;     value where the property inherits, else the initial value;
+;;   * a pseudo-element's `inherit` and its `var()`s hand over to its
+;;     element;
+;;   * the table interns a text once, and the url walk names a property whose
+;;     winning text holds a `url()` or a `var()`, once.
+(ns nome.substitutetest
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
+                              bytes-len bytes-at bytes-push]]
+            [nome.test :refer [deftest assert-eq assert-that text-blob]]
+            [nome.port :refer [cells-push cells-len cells-at blob-u8 blob-len]]
+            [nome.dom :refer [new-node append-child nk-element]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.sheet :refer [build decl-at decl-count df-prop]]
+            [nome.custom :refer [cp-scan cn-find cp-key]]
+            [nome.computed :refer [sv-add sv-index]]
+            [nome.values :refer [wk-inherit]]
+            [nome.props :refer [prop-color prop-width prop-background-color
+                                prop-border-top-color prop-background-image]]
+            [nome.cascadeloop :refer [cw-sheet-texts cw-text-at cw-text-len]]
+            [nome.substitute :refer [su-text su-value su-pseudo-value
+                                     su-initial-text su-intern su-url-props
+                                     su-decl-text]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == !=]]))
+
+(defn ^I32 st-same [^Bytes out ^Blob want]
+  (comment "1 when `out` holds exactly `want`'s bytes.")
+  (if (!= (bytes-len out) (blob-len want))
+    (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (bytes-len out))
+      (do (if (!= (bytes-at out i) (blob-u8 want i))
+            (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 st-sheet [^Blob b ^Cells rules ^Cells decls ^Cells cnames
+                     ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb]
+  (comment "A sheet built as a host builds one, its custom properties keyed,")
+  (comment "and its declarations' facts kept. Answers how many declarations.")
+  (let [^Cells toks (new-cells)]
+    (css-tokenize toks b)
+    (build rules decls (new-cells) (new-cells) (new-cells) (new-cells) b toks)
+    (cp-scan cnames ctext decls rules b toks)
+    (cw-sheet-texts cdt cdx cdb decls b toks)
+    (return (decl-count decls))))
+
+(defn ^I32 st-row [^Cells style ^Cells decls ^I32 el ^I32 d]
+  (comment "Declaration `d` as the element's overall author winner.")
+  (return (sv-add style el (decl-at decls d (df-prop)) 2 1 0 d -1 100)))
+
+(deftest test-a-declarations-text
+  (let [^Cells rules (new-cells)
+        ^Cells decls (new-cells)
+        ^Cells cnames (new-cells)
+        ^Cells ctext (new-cells)
+        ^Bytes cdt (new-bytes)
+        ^Bytes out (new-bytes)
+        ^Cells cdx (new-cells)
+        ^Cells cdb (new-cells)]
+    (st-sheet (text-blob "p { margin:  1px  2px ; color:RED }") rules decls
+              cnames ctext cdt cdx cdb)
+    (su-decl-text cdt cdx cdb 0 0 out)
+    (assert-eq (st-same out (text-blob "1px  2px")) 1
+               "the tokens' own bytes, the ends trimmed")
+    (su-decl-text cdt cdx cdb 0 1 out)
+    (assert-eq (st-same out (text-blob "RED")) 1 "as written")))
+
+(deftest test-substitution-and-its-failures
+  (let [^Cells rules (new-cells)
+        ^Cells decls (new-cells)
+        ^Cells cnames (new-cells)
+        ^Cells ctext (new-cells)
+        ^Bytes cdt (new-bytes)
+        ^Bytes out (new-bytes)
+        ^Bytes want (new-bytes)
+        ^Cells cdx (new-cells)
+        ^Cells cdb (new-cells)
+        ^Cells style (new-cells)
+        ^Cells index (new-cells)
+        ^Cells nodes (new-cells)
+        ^Cells info (new-cells)]
+    (st-sheet (text-blob "p { --c: red; color: var(--c); background-color: var(--nope, blue); width: var(--c) } body { color: green; --a: var(--b); --b: var(--a); border-top-color: var(--a, teal) }")
+              rules decls cnames ctext cdt cdx cdb)
+    (let [^I32 html (new-node nodes (nk-element) 0 0)
+          ^I32 body (new-node nodes (nk-element) 0 0)
+          ^I32 p (new-node nodes (nk-element) 0 0)
+          ^:mut ^I32 d 0]
+      (append-child nodes html body)
+      (append-child nodes body p)
+      (while (< d 4)
+        (do (st-row style decls p d)
+            (set d (+ d 1))))
+      (while (< d 8)
+        (do (st-row style decls body d)
+            (set d (+ d 1))))
+      (sv-index style index)
+      (su-text style index nodes cnames ctext cdt cdx cdb p (prop-color) out)
+      (assert-eq (st-same out (text-blob "red")) 1 "a var() is its value")
+      (assert-eq (su-value style index nodes cnames ctext cdt cdx cdb p
+                           (prop-color) 0 out info)
+                 1 "a computed text")
+      (assert-eq (cells-at info 0) p "written on the p")
+      (su-text style index nodes cnames ctext cdt cdx cdb p
+               (prop-background-color) out)
+      (assert-eq (st-same out (text-blob "blue")) 1
+                 "a name nothing declared takes the fallback")
+      (su-text style index nodes cnames ctext cdt cdx cdb body
+               (prop-border-top-color) out)
+      (assert-eq (st-same out (text-blob "teal")) 1
+                 "a cycle is invalid, so the fallback")
+      (su-text style index nodes cnames ctext cdt cdx cdb p (prop-width) out)
+      (su-initial-text (prop-width) want)
+      (assert-eq (bytes-len out) (bytes-len want)
+                 "`width: red` is unset: width does not inherit -- initial")
+      (assert-eq (st-same out (text-blob "auto")) 1 "auto")
+      (let [^I32 ka (cp-key (cn-find cnames ctext (text-blob "--a") 0 3))]
+        (assert-eq (su-text style index nodes cnames ctext cdt cdx cdb p ka out)
+                   0 "an inherited cycle is the guaranteed-invalid value"))
+      (su-text style index nodes cnames ctext cdt cdx cdb html (prop-color)
+               out)
+      (su-initial-text (prop-color) want)
+      (assert-eq (bytes-len out) (bytes-len want) "nothing declared: initial")
+      (assert-that (> (bytes-len want) 0) "and the initial value is text"))))
+
+(deftest test-an-invalid-substitution-inherits
+  (let [^Cells rules (new-cells)
+        ^Cells decls (new-cells)
+        ^Cells cnames (new-cells)
+        ^Cells ctext (new-cells)
+        ^Bytes cdt (new-bytes)
+        ^Bytes out (new-bytes)
+        ^Cells cdx (new-cells)
+        ^Cells cdb (new-cells)
+        ^Cells style (new-cells)
+        ^Cells index (new-cells)
+        ^Cells nodes (new-cells)
+        ^Cells pstyle (new-cells)]
+    (st-sheet (text-blob "div { color: purple; --x: green } p { color: var(--nope) } p::before { color: inherit; background-color: var(--x) } div { --e: var(--zz,); border-top-color: var(--e, olive) }")
+              rules decls cnames ctext cdt cdx cdb)
+    (let [^I32 div (new-node nodes (nk-element) 0 0)
+          ^I32 p (new-node nodes (nk-element) 0 0)]
+      (append-child nodes div p)
+      (st-row style decls div 0)
+      (st-row style decls div 1)
+      (st-row style decls p 2)
+      (sv-index style index)
+      (su-text style index nodes cnames ctext cdt cdx cdb p (prop-color) out)
+      (assert-eq (st-same out (text-blob "purple")) 1
+                 "no value and no fallback: unset, and color inherits")
+      (st-row style decls div 5)
+      (st-row style decls div 6)
+      (sv-index style index)
+      (su-text style index nodes cnames ctext cdt cdx cdb div
+               (prop-border-top-color) out)
+      (assert-eq (st-same out (text-blob "olive")) 1
+                 "a custom property whose value is nothing takes the fallback")
+      (sv-add pstyle p (prop-color) 2 1 0 3 (wk-inherit) 100)
+      (sv-add pstyle p (prop-background-color) 2 1 0 4 -1 100)
+      (su-pseudo-value style index nodes cnames ctext cdt cdx cdb pstyle 26 p
+                       (prop-color) out)
+      (assert-eq (st-same out (text-blob "purple")) 1
+                 "a ::before's inherit is its ELEMENT's value")
+      (su-pseudo-value style index nodes cnames ctext cdt cdx cdb pstyle 26 p
+                       (prop-background-color) out)
+      (assert-eq (st-same out (text-blob "green")) 1
+                 "and a var() in it reads the element's custom property"))))
+
+(deftest test-the-table-interns-and-the-urls
+  (let [^Bytes table (new-bytes)
+        ^Bytes v (new-bytes)
+        ^Cells seen (new-cells)
+        ^Cells rules (new-cells)
+        ^Cells decls (new-cells)
+        ^Cells cnames (new-cells)
+        ^Cells ctext (new-cells)
+        ^Bytes cdt (new-bytes)
+        ^Cells cdx (new-cells)
+        ^Cells cdb (new-cells)
+        ^Cells style (new-cells)
+        ^Cells plist (new-cells)]
+    (st-sheet (text-blob "p { background-image: url(a.png); color: red; width: var(--w); border-top-color: blue }")
+              rules decls cnames ctext cdt cdx cdb)
+    (su-decl-text cdt cdx cdb 0 1 v)
+    (assert-eq (su-intern table seen v) 0 "the first text at the start")
+    (su-decl-text cdt cdx cdb 0 3 v)
+    (assert-eq (su-intern table seen v) 3 "another after it")
+    (su-decl-text cdt cdx cdb 0 1 v)
+    (assert-eq (su-intern table seen v) 0 "the same text, once")
+    (assert-eq (bytes-len table) 7 "red, blue")
+    (comment "`aaa` and `eie` share a chain (the same length, the same hash")
+    (comment "slot): only their bytes tell them apart.")
+    (let [^Bytes a3 (new-bytes)
+          ^Bytes e3 (new-bytes)]
+      (bytes-push a3 97) (bytes-push a3 97) (bytes-push a3 97)
+      (bytes-push e3 101) (bytes-push e3 105) (bytes-push e3 101)
+      (assert-eq (su-intern table seen a3) 7 "aaa after red and blue")
+      (assert-eq (su-intern table seen e3) 10 "eie is not aaa")
+      (assert-eq (su-intern table seen a3) 7 "and aaa is still aaa"))
+    (st-row style decls 0 1)
+    (st-row style decls 0 0)
+    (st-row style decls 0 2)
+    (st-row style decls 1 0)
+    (assert-eq (su-url-props style cdt cdx cdb plist) 2
+               "a url() and a var(), each once; red names nothing")
+    (assert-eq (cells-at plist 0) (prop-background-image) "in the order met")
+    (assert-eq (cells-at plist 1) (prop-width) "...")))

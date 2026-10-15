@@ -231,36 +231,56 @@ func cwFullWalk(sheets, inline []cwSheet, inlineEl []int32,
 	return style, pseudo
 }
 
-// cwLoopWalk is `nome.cascadeloop` over the same input, as every host calls it.
-func cwLoopWalk(sheets, inline []cwSheet, inlineEl []int32,
+// cwLoop is the arenas `nome.cascadeloop` leaves, as a host holds them.
+type cwLoop struct {
+	c      [8]*port.Cells
+	cdt    *port.Bytes
+	style  *port.Cells
+	index  *port.Cells
+	pseudo map[int32]*port.Cells
+}
+
+// cwLoopRun is `nome.cascadeloop` over the same input, as every host calls it.
+func cwLoopRun(sheets, inline []cwSheet, inlineEl []int32,
 	ords map[int32]*port.Cells, nodes, attrs, text, slotof, reg *port.Cells,
-	root int32) (*port.Cells, map[int32]*port.Cells) {
-	var c [8]*port.Cells
+	root int32) cwLoop {
+	var l cwLoop
+	c := &l.c
 	for i := range c {
 		c[i] = port.NewCells()
 	}
+	l.cdt = port.NewBytes()
 	n := cascadeloop.CwBegin(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
-		nodes, attrs, text, root)
+		l.cdt, nodes, attrs, text, root)
 	for _, s := range sheets {
-		cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], s.rules,
+		cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], l.cdt, s.rules,
 			s.decls, s.sels, s.src, s.toks, s.owner, ords[s.origin], s.applies,
 			nodes, attrs, text, slotof, reg, s.tree, s.origin, s.ctx, 0, n)
 	}
 	for k, s := range inline {
-		cascadeloop.CwInline(c[0], c[1], c[2], c[3], c[4], c[5], s.rules,
+		cascadeloop.CwInline(c[0], c[1], c[2], c[3], c[4], c[5], l.cdt, s.rules,
 			s.decls, s.src, s.toks, s.at, inlineEl[k])
 	}
-	style := port.NewCells()
+	l.style, l.index = port.NewCells(), port.NewCells()
 	cascadeloop.CwCascade(c[0], c[1], c[2], c[3], c[4], c[5], c[7], c[6],
-		nodes, style, port.NewCells())
-	pseudo := map[int32]*port.Cells{}
+		nodes, l.style, l.index)
+	l.pseudo = map[int32]*port.Cells{}
 	for _, code := range cwPseudos {
 		ps := port.NewCells()
 		cascadeloop.CwPseudo(c[0], c[1], c[2], c[3], c[4], c[5], c[7], c[6],
 			ps, code)
-		pseudo[code] = ps
+		l.pseudo[code] = ps
 	}
-	return style, pseudo
+	return l
+}
+
+// cwLoopWalk is `cwLoopRun`'s style arena and pseudo-element arenas.
+func cwLoopWalk(sheets, inline []cwSheet, inlineEl []int32,
+	ords map[int32]*port.Cells, nodes, attrs, text, slotof, reg *port.Cells,
+	root int32) (*port.Cells, map[int32]*port.Cells) {
+	l := cwLoopRun(sheets, inline, inlineEl, ords, nodes, attrs, text, slotof,
+		reg, root)
+	return l.style, l.pseudo
 }
 
 // cwInlineOf builds every `style` attribute of the document as the hosts do,

@@ -36,7 +36,7 @@ pub(crate) fn lt_doc(nodes: &mut crate::port::Cells) -> i32 {
     return d;
 }
 pub(crate) fn lt_begin(nodes: &mut crate::port::Cells, cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr: &mut crate::port::Cells, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cpp: &mut crate::port::Cells, cwm: &mut crate::port::Cells, cor: &mut crate::port::Cells) -> i32 {
-    return cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, nodes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
+    return cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, &mut Vec::<u8>::new(), nodes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
 }
 #[test]
 fn test_elements_are_in_document_order() {
@@ -215,6 +215,10 @@ fn test_the_grouped_winners_are_the_per_property_walks() {
     while d < 40 {
         crate::port::cells_push(cdx, d);
         crate::port::cells_push(cdx, -1);
+        crate::port::cells_push(cdx, 0);
+        crate::port::cells_push(cdx, 0);
+        crate::port::cells_push(cdx, 0);
+        crate::port::cells_push(cdx, 0);
         d += 1;
     }
     cc_add(cand, 10, 0, 1, ua, 5, or_ua());
@@ -288,12 +292,28 @@ fn test_the_writing_mode_folds_down_the_tree() {
     crate::port::cells_push(cdb, 0);
     crate::port::cells_push(cdx, -1);
     crate::port::cells_push(cdx, wm_vertical_lr());
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
     crate::port::cells_push(cdx, -1);
     crate::port::cells_push(cdx, wm_vertical_rl());
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
     crate::port::cells_push(cdx, -1);
     crate::port::cells_push(cdx, wm_vertical_lr());
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
     crate::port::cells_push(cdx, -1);
     crate::port::cells_push(cdx, wm_rtl());
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
     lt_decl(cdr, prop_writing_mode(), 0, au, or_author());
     lt_decl(cdr, prop_writing_mode(), 1, au, or_author());
     lt_decl(cdr, prop_writing_mode(), 2, au, or_author());
@@ -334,10 +354,22 @@ fn test_a_pseudo_pass_reads_its_own_matches() {
     crate::port::cells_push(cdb, 0);
     crate::port::cells_push(cdx, 0);
     crate::port::cells_push(cdx, -1);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
     crate::port::cells_push(cdx, 1);
     crate::port::cells_push(cdx, -1);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
     crate::port::cells_push(cdx, 2);
     crate::port::cells_push(cdx, -1);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
+    crate::port::cells_push(cdx, 0);
     cw_prop_add(cpp, prop_color());
     lt_decl(cdr, prop_color(), 0, ua, or_ua());
     lt_decl(cdr, prop_color(), 1, au, or_author());

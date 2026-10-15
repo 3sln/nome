@@ -7,8 +7,10 @@ import (
 	"nome/cascade"
 	"nome/computed"
 	"nome/conds"
+	"nome/csstokens"
 	"nome/custom"
 	"nome/dom"
+	"nome/imageset"
 	"nome/logical"
 	"nome/port"
 	"nome/props"
@@ -98,7 +100,7 @@ func cwWalk(cel *port.Cells, nodes *port.Cells, root int32) int32 {
 	return n
 }
 
-func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cwm *port.Cells, cor *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32) int32 {
+func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cwm *port.Cells, cor *port.Cells, cdt *port.Bytes, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32) int32 {
 	// A cascade starts: every arena emptied, the elements listed in
 	// document order with each node's position and each element's
 	// keys, the document element found (the first element child of the
@@ -112,6 +114,7 @@ func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 	port.CellsDrop(cpp, 0)
 	port.CellsDrop(cwm, 0)
 	port.CellsDrop(cor, 0)
+	port.BytesDrop(cdt, 0)
 	port.CellsPush(cel, 0)
 	port.CellsPush(cel, root)
 	port.CellsPush(cel, dom.NodeCount(nodes))
@@ -309,38 +312,167 @@ func CwAux(prop int32, b []byte, toks *port.Cells, from int32, to int32) int32 {
 	return -1
 }
 
-func cwDeclFacts(cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, decls *port.Cells, b []byte, toks *port.Cells) int32 {
-	// A sheet's declarations, in index order: each property takes its
-	// place in the order (the order `declaredProperties` walked, D577),
-	// and each declaration's CSS-wide keyword and fold code go in the
-	// sheet's `cdx` block. Answers the sheet's `which`.
+func CwFactStride() int32 {
+	return 6
+}
+
+func CwCssSpace(c int32) int32 {
+	// CSS white space: space, tab, line feed, carriage return, form feed.
+	if (c == 32) || ((c == 9) || ((c == 10) || ((c == 13) || (c == 12)))) {
+		return 1
+	}
+	return 0
+}
+
+func CwTextOf(cdt *port.Bytes, toks *port.Cells, b []byte, from int32, to int32) int32 {
+	// A declaration's TEXT appended to `cdt`, as every host's
+	// `declText` made it: each token's own bytes, a space between two
+	// that are not adjacent in the source (a shorthand's copied
+	// tokens, D924), then CSS white space trimmed off both ends --
+	// ASCII's, where Go, Rust and C# trimmed Unicode's (D1106).
+	// Answers where the trimmed text starts; its end is the arena's.
+	var start int32 = port.BytesLen(cdt)
+	var prev int32 = -1
+	var i int32 = from
+	for i < to {
+		if port.CellsAt(toks, i) < 25 {
+			var st int32 = port.CellsAt(toks, i+1)
+			var en int32 = st + port.CellsAt(toks, i+2)
+			var k int32 = st
+			if (prev >= 0) && (st != prev) {
+				port.BytesPush(cdt, 32)
+			}
+			for k < en {
+				port.BytesPush(cdt, port.BlobU8(b, k))
+				k += 1
+			}
+			prev = en
+		}
+		i += 3
+	}
+	var a int32 = start
+	var e int32 = port.BytesLen(cdt)
+	for (a < e) && (CwCssSpace(port.BytesAt(cdt, a)) == 1) {
+		a += 1
+	}
+	for (e > a) && (CwCssSpace(port.BytesAt(cdt, e-1)) == 1) {
+		e -= 1
+	}
+	port.BytesDrop(cdt, e)
+	return a
+}
+
+func CwSheetTexts(cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, decls *port.Cells, b []byte, toks *port.Cells) int32 {
+	// A sheet's declarations' facts, the next `which` in order: each
+	// one's CSS-wide keyword (`decl-wide`), its fold code (`cw-aux`)
+	// and its text (`cw-text-of`), `cw-fact-stride` cells a
+	// declaration in the sheet's `cdx` block. What a winner or a
+	// substitution reads of a sheet after it was handed in -- so no
+	// reader needs the sheet again (D208, D1104, D1106). Answers
+	// the sheet's `which`.
 	var which int32 = port.CellsLen(cdb)
 	var nd int32 = sheet.DeclCount(decls)
+	var one *port.Bytes = port.NewBytes()
+	var tq *port.Cells = port.NewCells()
 	var i int32 = 0
-	port.CellsPush(cdb, port.CellsLen(cdx)/2)
+	port.CellsPush(cdb, port.CellsLen(cdx)/CwFactStride())
 	for i < nd {
 		var p int32 = sheet.DeclAt(decls, i, sheet.DfProp())
 		var from int32 = sheet.DeclAt(decls, i, sheet.DfValue())
 		var to int32 = sheet.DeclAt(decls, i, sheet.DfValueEnd())
 		if p != -1 {
-			CwPropAdd(cpp, p)
 			port.CellsPush(cdx, values.DeclWide(b, toks, from, to, p))
 			port.CellsPush(cdx, CwAux(p, b, toks, from, to))
 		} else {
 			port.CellsPush(cdx, -1)
 			port.CellsPush(cdx, -1)
 		}
+		var ta int32 = CwTextOf(cdt, toks, b, from, to)
+		var tl int32 = port.BytesLen(cdt) - ta
+		port.CellsPush(cdx, ta)
+		port.CellsPush(cdx, tl)
+		// And what the text holds, asked once here rather than at
+		// every computed value: a `var()` (`var-at`), and a
+		// `url()` or an `image-set()` (`url-ref`, `is-find`).
+		port.BytesDrop(one, 0)
+		var k int32 = ta
+		for k < (ta + tl) {
+			var c int32 = port.BytesAt(cdt, k)
+			port.BytesPush(one, c)
+			k += 1
+		}
+		port.CellsDrop(tq, 0)
+		csstokens.CssTokenize(tq, port.BytesBlob(one))
+		var nt int32 = port.CellsLen(tq)
+		var hv int32 = 0
+		var nu int32 = 0
+		if custom.VarAt(port.BytesBlob(one), tq, 0, nt) >= 0 {
+			hv = 1
+		}
+		if sheet.UrlRef(port.BytesBlob(one), tq, 0, nt) >= 0 {
+			nu = 1
+		}
+		if imageset.IsFind(port.BytesBlob(one), tq, 0, nt) >= 0 {
+			nu = 1
+		}
+		port.CellsPush(cdx, hv)
+		port.CellsPush(cdx, nu)
 		i += 1
 	}
 	return which
 }
 
+func CwTextsBegin(cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells) int32 {
+	// The facts emptied, for a document that is not cascaded but read
+	// back (a bundle): `cw-sheet-texts` for each sheet then.
+	port.BytesDrop(cdt, 0)
+	port.CellsDrop(cdx, 0)
+	port.CellsDrop(cdb, 0)
+	return 0
+}
+
+func cwDeclFacts(cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, decls *port.Cells, b []byte, toks *port.Cells) int32 {
+	// A sheet's declarations, in index order: each property takes its
+	// place in the order (the order `declaredProperties` walked, D577),
+	// and each declaration's facts go in the sheet's `cdx` block.
+	// Answers the sheet's `which`.
+	var nd int32 = sheet.DeclCount(decls)
+	var i int32 = 0
+	for i < nd {
+		var p int32 = sheet.DeclAt(decls, i, sheet.DfProp())
+		if p != -1 {
+			CwPropAdd(cpp, p)
+		}
+		i += 1
+	}
+	return CwSheetTexts(cdt, cdx, cdb, decls, b, toks)
+}
+
 func CwWideOf(cdx *port.Cells, cdb *port.Cells, which int32, decl int32) int32 {
-	return port.CellsAt(cdx, (port.CellsAt(cdb, which)+decl)*2)
+	return port.CellsAt(cdx, (port.CellsAt(cdb, which)+decl)*CwFactStride())
 }
 
 func CwAuxOf(cdx *port.Cells, cdb *port.Cells, which int32, decl int32) int32 {
-	return port.CellsAt(cdx, ((port.CellsAt(cdb, which)+decl)*2)+1)
+	return port.CellsAt(cdx, ((port.CellsAt(cdb, which)+decl)*CwFactStride())+1)
+}
+
+func CwTextAt(cdx *port.Cells, cdb *port.Cells, which int32, decl int32) int32 {
+	// Where declaration `decl` of sheet `which`'s text is in `cdt`.
+	return port.CellsAt(cdx, ((port.CellsAt(cdb, which)+decl)*CwFactStride())+2)
+}
+
+func CwTextLen(cdx *port.Cells, cdb *port.Cells, which int32, decl int32) int32 {
+	return port.CellsAt(cdx, ((port.CellsAt(cdb, which)+decl)*CwFactStride())+3)
+}
+
+func CwTextVar(cdx *port.Cells, cdb *port.Cells, which int32, decl int32) int32 {
+	// 1 when the declaration's text holds a `var()`.
+	return port.CellsAt(cdx, ((port.CellsAt(cdb, which)+decl)*CwFactStride())+4)
+}
+
+func CwTextUrl(cdx *port.Cells, cdb *port.Cells, which int32, decl int32) int32 {
+	// 1 when the declaration's text holds a `url()` or an `image-set()`.
+	return port.CellsAt(cdx, ((port.CellsAt(cdb, which)+decl)*CwFactStride())+5)
 }
 
 func CwMatchStride() int32 {
@@ -561,7 +693,7 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, rules *port.Cells, sels *por
 	return added
 }
 
-func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, scope int32, origin int32, ctx int32, lo int32, hi int32) int32 {
+func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cdt *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, scope int32, origin int32, ctx int32, lo int32, hi int32) int32 {
 	// One stylesheet, the next in the cascade's order: its facts, then
 	// every element from position `lo` to `hi` matched against it for
 	// the element and every pseudo-element at once. A rule that applies
@@ -570,7 +702,7 @@ func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 	// `best-spec-ix` a member at a time), in the tree order
 	// `cc-collect-ix` walked (D198) -- through the sheet's buckets
 	// (`cw-sheet-match`). Answers how many matches it added.
-	var which int32 = cwDeclFacts(cdx, cdb, cpp, decls, b, toks)
+	var which int32 = cwDeclFacts(cdt, cdx, cdb, cpp, decls, b, toks)
 	var n int32 = sheet.RuleCount(rules)
 	var root int32 = CwDocEl(cel)
 	var reach int32 = cascade.CcReachScope(origin, scope)
@@ -618,13 +750,13 @@ func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 	return cwSheetMatch(cel, cmt, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, root, reach, lo, hi)
 }
 
-func CwInline(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, rules *port.Cells, decls *port.Cells, b []byte, toks *port.Cells, at int32, el int32) int32 {
+func CwInline(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cdt *port.Bytes, rules *port.Cells, decls *port.Cells, b []byte, toks *port.Cells, at int32, el int32) int32 {
 	// A `style` ATTRIBUTE on `el`, the next in the cascade's order
 	// after every stylesheet: `cc-inline`'s candidates -- the author
 	// origin, the style tier, no layer, no specificity -- as a match
 	// for the element alone (a pseudo-element has nowhere to write one).
 	// `at` is the rule `build-style` answered. Answers its `which`.
-	var which int32 = cwDeclFacts(cdx, cdb, cpp, decls, b, toks)
+	var which int32 = cwDeclFacts(cdt, cdx, cdb, cpp, decls, b, toks)
 	var start int32 = port.CellsLen(cdr) / CwDeclStride()
 	var pos int32 = CwPosOf(cel, el)
 	var d int32 = sheet.RuleAt(rules, at, sheet.RfFirstDecl())

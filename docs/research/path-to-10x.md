@@ -346,6 +346,7 @@ job from `smalldocs.sh` in the same sitting.
 | S-D: the first pass cut (D1103) -- one sitting, D1102's binary before | 0.379 / 0.363 | 1.626 / **1.548** | 6.930 / 6.543 | 266.3 / 279.7 | 1.37 / 0.74 / 0.87 to 1.43 / 0.78 / 0.93 | 155.7 / 155.3 (12.5x) | S-D's text-pass bar **met for the first pass**: ~294 to ~214 ns a code point (≤250); 48 ch ≤0.8 s not |
 | S-C: the cascade's loop in kin (D1104, HK.6) -- one sitting, D1103's binary before | 0.359 / 0.317 | 1.508 / **1.340** | 6.601 / 5.825 | 287.1 / 323.1 | 1.20 / 0.80 / 0.90 to 1.36 / 0.90 / 1.02 | 160.1 / 174.1 (14.0x) | S-C's not yet met: the cascade ~13.5% of the run (bar: style ≤5%) |
 | S-C: rule buckets and integer keys (D1105, CP S1/S2) -- one sitting, D1104's binary before | 0.305 / 0.294 | 1.329 / **1.283** | 5.869 / 5.736 | 325.8 / 337.5 | 1.77 / 0.81 / 1.01 to 1.84 / 0.84 / 1.03 | 171.8 / 176.0 (14.2x) | the expand stage 0.124 to 0.088 s; S-C's ≤5% style share needs the computed-text fill (HK.6's next slices) |
+| S-C: substitution and the computed value in kin (D1106, HK.6) -- one sitting, D1105's binary before | 0.294 / 0.290 | 1.271 / **1.264** | 5.649 / 5.550 | 340.7 / 342.6 | 1.91 / 0.90 / 1.02 to 1.93 / 0.90 / 1.04 | 176.6 / 183.5 (14.8x) | host-shrinking more than speed: the fill's cost is style sharing's classing and `nome.usedlen`, not the substitution |
 
 **S-C's whole-run bar (48 chapters ≤2.0 s) is out of reach from style work
 alone while S-B is not done** (measured after D1095, `sample` at 1 ms, Rust,
@@ -538,6 +539,16 @@ resolve stage's 0.116 s of pseudo-element passes is 0.025 s since D1104). The
 whole run moved 3.5%: what is left of style is the computed-text table's fill
 and the by-name `value` reads, which are HK.6's next slices, not the cascade.
 Chrome in this sitting (load 5-9): 0.540 (noisy) / 1.080 / 5.920 CPU-s.
+
+**S-C: substitution and the computed value in kin (D1106, HK.6).** Every
+declaration's text is kept as its sheet is handed in, and `nome.substitute`
+does the `var()` surgery over HK.0's new `Bytes`; the four hosts' resolvers
+and the computed-text table's fill loop are gone. Byte-identical, and 514,902
+values agree with the Go resolver in `bb computed`. The run moved little (48
+chapters 1.271 to 1.264 s; small documents +4%): what the fill costs is style
+sharing's classing (`sy-fill`) and `nome.usedlen`'s per-node lengths, not the
+substitution. Chrome in this sitting (load 2-5): 0.560 (noisy) / 1.140 /
+5.770 CPU-s.
 
 Chrome in the S-A sitting: 0.370 / 1.100 / 5.86 CPU-s at 12 / 48 / 192
 chapters; 12.1 small documents per CPU-second. In the D1091 sitting (load

@@ -2043,8 +2043,7 @@ def snake(n):
 TYPES = ('Document', 'Engine', 'Config', 'Sheet', 'Face', 'Image', 'Context')
 
 go = set()
-for f in ('host/go/nome/document.go', 'host/go/nome/nome.go',
-          'host/go/nome/substitute.go'):
+for f in ('host/go/nome/document.go', 'host/go/nome/nome.go'):
     for m in re.finditer(r'^func (?:\(\w+ \*?(\w+)\) )?([A-Z]\w*)\(',
                          open(f).read(), re.M):
         if m.group(1) is None or m.group(1) in TYPES:

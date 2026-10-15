@@ -77,7 +77,7 @@ public static class Cascadeloop {
         }
         return n;
     }
-    public static int CwBegin(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells cwm, nome.Port.Cells cor, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root) {
+    public static int CwBegin(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells cwm, nome.Port.Cells cor, nome.Port.Bytes cdt, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root) {
         // A cascade starts: every arena emptied, the elements listed in
         // document order with each node's position and each element's
         // keys, the document element found (the first element child of the
@@ -91,6 +91,7 @@ public static class Cascadeloop {
         nome.Port.CellsDrop(cpp, 0);
         nome.Port.CellsDrop(cwm, 0);
         nome.Port.CellsDrop(cor, 0);
+        nome.Port.BytesDrop(cdt, 0);
         nome.Port.CellsPush(cel, 0);
         nome.Port.CellsPush(cel, root);
         nome.Port.CellsPush(cel, Dom.NodeCount(nodes));
@@ -281,36 +282,156 @@ public static class Cascadeloop {
         }
         return -1;
     }
-    internal static int CwDeclFacts(nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells decls, byte[] b, nome.Port.Cells toks) {
-        // A sheet's declarations, in index order: each property takes its
-        // place in the order (the order `declaredProperties` walked, D577),
-        // and each declaration's CSS-wide keyword and fold code go in the
-        // sheet's `cdx` block. Answers the sheet's `which`.
+    public static int CwFactStride() {
+        return 6;
+    }
+    public static int CwCssSpace(int c) {
+        // CSS white space: space, tab, line feed, carriage return, form feed.
+        if ((c == 32) || ((c == 9) || ((c == 10) || ((c == 13) || (c == 12))))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int CwTextOf(nome.Port.Bytes cdt, nome.Port.Cells toks, byte[] b, int from, int to) {
+        // A declaration's TEXT appended to `cdt`, as every host's
+        // `declText` made it: each token's own bytes, a space between two
+        // that are not adjacent in the source (a shorthand's copied
+        // tokens, D924), then CSS white space trimmed off both ends --
+        // ASCII's, where Go, Rust and C# trimmed Unicode's (D1106).
+        // Answers where the trimmed text starts; its end is the arena's.
+        int start = nome.Port.BytesLen(cdt);
+        int prev = -1;
+        int i = from;
+        while (i < to) {
+            if (nome.Port.CellsAt(toks, i) < 25) {
+                int st = nome.Port.CellsAt(toks, i + 1);
+                int en = st + nome.Port.CellsAt(toks, i + 2);
+                int k = st;
+                if ((prev >= 0) && (st != prev)) {
+                    nome.Port.BytesPush(cdt, 32);
+                }
+                while (k < en) {
+                    nome.Port.BytesPush(cdt, nome.Port.BlobU8(b, k));
+                    k += 1;
+                }
+                prev = en;
+            }
+            i += 3;
+        }
+        int a = start;
+        int e = nome.Port.BytesLen(cdt);
+        while ((a < e) && (CwCssSpace(nome.Port.BytesAt(cdt, a)) == 1)) {
+            a += 1;
+        }
+        while ((e > a) && (CwCssSpace(nome.Port.BytesAt(cdt, e - 1)) == 1)) {
+            e -= 1;
+        }
+        nome.Port.BytesDrop(cdt, e);
+        return a;
+    }
+    public static int CwSheetTexts(nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells decls, byte[] b, nome.Port.Cells toks) {
+        // A sheet's declarations' facts, the next `which` in order: each
+        // one's CSS-wide keyword (`decl-wide`), its fold code (`cw-aux`)
+        // and its text (`cw-text-of`), `cw-fact-stride` cells a
+        // declaration in the sheet's `cdx` block. What a winner or a
+        // substitution reads of a sheet after it was handed in -- so no
+        // reader needs the sheet again (D208, D1104, D1106). Answers
+        // the sheet's `which`.
         int which = nome.Port.CellsLen(cdb);
         int nd = Sheet.DeclCount(decls);
+        nome.Port.Bytes one = nome.Port.NewBytes();
+        nome.Port.Cells tq = nome.Port.NewCells();
         int i = 0;
-        nome.Port.CellsPush(cdb, nome.Port.CellsLen(cdx) / 2);
+        nome.Port.CellsPush(cdb, nome.Port.CellsLen(cdx) / CwFactStride());
         while (i < nd) {
             int p = Sheet.DeclAt(decls, i, Sheet.DfProp());
             int from = Sheet.DeclAt(decls, i, Sheet.DfValue());
             int to = Sheet.DeclAt(decls, i, Sheet.DfValueEnd());
             if (p != -1) {
-                CwPropAdd(cpp, p);
                 nome.Port.CellsPush(cdx, Values.DeclWide(b, toks, from, to, p));
                 nome.Port.CellsPush(cdx, CwAux(p, b, toks, from, to));
             } else {
                 nome.Port.CellsPush(cdx, -1);
                 nome.Port.CellsPush(cdx, -1);
             }
+            int ta = CwTextOf(cdt, toks, b, from, to);
+            int tl = nome.Port.BytesLen(cdt) - ta;
+            nome.Port.CellsPush(cdx, ta);
+            nome.Port.CellsPush(cdx, tl);
+            // And what the text holds, asked once here rather than at
+            // every computed value: a `var()` (`var-at`), and a
+            // `url()` or an `image-set()` (`url-ref`, `is-find`).
+            nome.Port.BytesDrop(one, 0);
+            int k = ta;
+            while (k < (ta + tl)) {
+                int c = nome.Port.BytesAt(cdt, k);
+                nome.Port.BytesPush(one, c);
+                k += 1;
+            }
+            nome.Port.CellsDrop(tq, 0);
+            Csstokens.CssTokenize(tq, nome.Port.BytesBlob(one));
+            int nt = nome.Port.CellsLen(tq);
+            int hv = 0;
+            int nu = 0;
+            if (Custom.VarAt(nome.Port.BytesBlob(one), tq, 0, nt) >= 0) {
+                hv = 1;
+            }
+            if (Sheet.UrlRef(nome.Port.BytesBlob(one), tq, 0, nt) >= 0) {
+                nu = 1;
+            }
+            if (Imageset.IsFind(nome.Port.BytesBlob(one), tq, 0, nt) >= 0) {
+                nu = 1;
+            }
+            nome.Port.CellsPush(cdx, hv);
+            nome.Port.CellsPush(cdx, nu);
             i += 1;
         }
         return which;
     }
+    public static int CwTextsBegin(nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb) {
+        // The facts emptied, for a document that is not cascaded but read
+        // back (a bundle): `cw-sheet-texts` for each sheet then.
+        nome.Port.BytesDrop(cdt, 0);
+        nome.Port.CellsDrop(cdx, 0);
+        nome.Port.CellsDrop(cdb, 0);
+        return 0;
+    }
+    internal static int CwDeclFacts(nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells decls, byte[] b, nome.Port.Cells toks) {
+        // A sheet's declarations, in index order: each property takes its
+        // place in the order (the order `declaredProperties` walked, D577),
+        // and each declaration's facts go in the sheet's `cdx` block.
+        // Answers the sheet's `which`.
+        int nd = Sheet.DeclCount(decls);
+        int i = 0;
+        while (i < nd) {
+            int p = Sheet.DeclAt(decls, i, Sheet.DfProp());
+            if (p != -1) {
+                CwPropAdd(cpp, p);
+            }
+            i += 1;
+        }
+        return CwSheetTexts(cdt, cdx, cdb, decls, b, toks);
+    }
     public static int CwWideOf(nome.Port.Cells cdx, nome.Port.Cells cdb, int which, int decl) {
-        return nome.Port.CellsAt(cdx, (nome.Port.CellsAt(cdb, which) + decl) * 2);
+        return nome.Port.CellsAt(cdx, (nome.Port.CellsAt(cdb, which) + decl) * CwFactStride());
     }
     public static int CwAuxOf(nome.Port.Cells cdx, nome.Port.Cells cdb, int which, int decl) {
-        return nome.Port.CellsAt(cdx, ((nome.Port.CellsAt(cdb, which) + decl) * 2) + 1);
+        return nome.Port.CellsAt(cdx, ((nome.Port.CellsAt(cdb, which) + decl) * CwFactStride()) + 1);
+    }
+    public static int CwTextAt(nome.Port.Cells cdx, nome.Port.Cells cdb, int which, int decl) {
+        // Where declaration `decl` of sheet `which`'s text is in `cdt`.
+        return nome.Port.CellsAt(cdx, ((nome.Port.CellsAt(cdb, which) + decl) * CwFactStride()) + 2);
+    }
+    public static int CwTextLen(nome.Port.Cells cdx, nome.Port.Cells cdb, int which, int decl) {
+        return nome.Port.CellsAt(cdx, ((nome.Port.CellsAt(cdb, which) + decl) * CwFactStride()) + 3);
+    }
+    public static int CwTextVar(nome.Port.Cells cdx, nome.Port.Cells cdb, int which, int decl) {
+        // 1 when the declaration's text holds a `var()`.
+        return nome.Port.CellsAt(cdx, ((nome.Port.CellsAt(cdb, which) + decl) * CwFactStride()) + 4);
+    }
+    public static int CwTextUrl(nome.Port.Cells cdx, nome.Port.Cells cdb, int which, int decl) {
+        // 1 when the declaration's text holds a `url()` or an `image-set()`.
+        return nome.Port.CellsAt(cdx, ((nome.Port.CellsAt(cdb, which) + decl) * CwFactStride()) + 5);
     }
     public static int CwMatchStride() {
         return 5;
@@ -523,7 +644,7 @@ public static class Cascadeloop {
         }
         return added;
     }
-    public static int CwSheet(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, byte[] b, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int origin, int ctx, int lo, int hi) {
+    public static int CwSheet(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Bytes cdt, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, byte[] b, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int origin, int ctx, int lo, int hi) {
         // One stylesheet, the next in the cascade's order: its facts, then
         // every element from position `lo` to `hi` matched against it for
         // the element and every pseudo-element at once. A rule that applies
@@ -532,7 +653,7 @@ public static class Cascadeloop {
         // `best-spec-ix` a member at a time), in the tree order
         // `cc-collect-ix` walked (D198) -- through the sheet's buckets
         // (`cw-sheet-match`). Answers how many matches it added.
-        int which = CwDeclFacts(cdx, cdb, cpp, decls, b, toks);
+        int which = CwDeclFacts(cdt, cdx, cdb, cpp, decls, b, toks);
         int n = Sheet.RuleCount(rules);
         int root = CwDocEl(cel);
         int reach = Cascade.CcReachScope(origin, scope);
@@ -579,13 +700,13 @@ public static class Cascadeloop {
         Cascade.CcSheetIndex(rules, sels, bounds, ix);
         return CwSheetMatch(cel, cmt, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, root, reach, lo, hi);
     }
-    public static int CwInline(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells rules, nome.Port.Cells decls, byte[] b, nome.Port.Cells toks, int at, int el) {
+    public static int CwInline(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Bytes cdt, nome.Port.Cells rules, nome.Port.Cells decls, byte[] b, nome.Port.Cells toks, int at, int el) {
         // A `style` ATTRIBUTE on `el`, the next in the cascade's order
         // after every stylesheet: `cc-inline`'s candidates -- the author
         // origin, the style tier, no layer, no specificity -- as a match
         // for the element alone (a pseudo-element has nowhere to write one).
         // `at` is the rule `build-style` answered. Answers its `which`.
-        int which = CwDeclFacts(cdx, cdb, cpp, decls, b, toks);
+        int which = CwDeclFacts(cdt, cdx, cdb, cpp, decls, b, toks);
         int start = nome.Port.CellsLen(cdr) / CwDeclStride();
         int pos = CwPosOf(cel, el);
         int d = Sheet.RuleAt(rules, at, Sheet.RfFirstDecl());

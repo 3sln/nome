@@ -29,7 +29,7 @@
 ;;     another key is passed, and the merge of an element's buckets is every
 ;;     ordinal in them, ascending, once.
 (ns nome.cascadelooptest
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.lang :refer [I32 Blob Cells new-bytes]]
             [nome.test :refer [deftest assert-eq assert-that new-cells
                                text-blob]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop]]
@@ -86,8 +86,8 @@
 
 (defn ^I32 lt-begin [^Cells nodes ^Cells cel ^Cells cmt ^Cells cdr ^Cells cdx
                      ^Cells cdb ^Cells cpp ^Cells cwm ^Cells cor]
-  (return (cw-begin cel cmt cdr cdx cdb cpp cwm cor nodes (new-cells)
-                   (new-cells) 0)))
+  (return (cw-begin cel cmt cdr cdx cdb cpp cwm cor (new-bytes) nodes
+                   (new-cells) (new-cells) 0)))
 
 (deftest test-elements-are-in-document-order
   (let [^Cells nodes (new-cells)
@@ -257,6 +257,10 @@
       (while (< d 40)
         (do (cells-push cdx d)
             (cells-push cdx -1)
+            (cells-push cdx 0)
+            (cells-push cdx 0)
+            (cells-push cdx 0)
+            (cells-push cdx 0)
             (set d (+ d 1)))))
     (cc-add cand 10 0 1 ua 5 (or-ua))
     (cc-add cand 20 0 2 au3 1 (or-author))
@@ -338,9 +342,13 @@
     (comment "LATER less specific vertical-lr loses; div direction rtl.")
     (cells-push cdb 0)
     (cells-push cdx -1) (cells-push cdx (wm-vertical-lr))
+    (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0)
     (cells-push cdx -1) (cells-push cdx (wm-vertical-rl))
+    (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0)
     (cells-push cdx -1) (cells-push cdx (wm-vertical-lr))
+    (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0)
     (cells-push cdx -1) (cells-push cdx (wm-rtl))
+    (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0)
     (lt-decl cdr (prop-writing-mode) 0 au (or-author))
     (lt-decl cdr (prop-writing-mode) 1 au (or-author))
     (lt-decl cdr (prop-writing-mode) 2 au (or-author))
@@ -381,8 +389,11 @@
     (lt-begin nodes cel cmt cdr cdx cdb cpp cwm cor)
     (cells-push cdb 0)
     (cells-push cdx 0) (cells-push cdx -1)
+    (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0)
     (cells-push cdx 1) (cells-push cdx -1)
+    (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0)
     (cells-push cdx 2) (cells-push cdx -1)
+    (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0)
     (cw-prop-add cpp (prop-color))
     (lt-decl cdr (prop-color) 0 ua (or-ua))
     (lt-decl cdr (prop-color) 1 au (or-author))

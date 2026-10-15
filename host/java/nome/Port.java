@@ -88,6 +88,51 @@ public final class Port {
         c.n = n;
     }
 
+    // ---------------------------------------------------------- the Bytes
+    //
+    // HK.0's `Bytes` (`nome.lang`): an owned, growable byte run kin writes and
+    // reads. A `Blob` is a `byte[]` of exact length here, so the view is a COPY
+    // of the live bytes, taken where it is read.
+    public static final class Bytes {
+        byte[] v = new byte[16];
+        int n = 0;
+    }
+
+    public static Bytes newBytes() {
+        return new Bytes();
+    }
+
+    public static int bytesLen(Bytes b) {
+        return b.n;
+    }
+
+    public static int bytesAt(Bytes b, int i) {
+        if (i < 0 || i >= b.n) {
+            throw new IndexOutOfBoundsException(i);
+        }
+        return b.v[i] & 0xFF;
+    }
+
+    public static int bytesPush(Bytes b, int v) {
+        if (b.n == b.v.length) {
+            b.v = java.util.Arrays.copyOf(b.v, b.v.length * 2);
+        }
+        b.v[b.n] = (byte) v;
+        return b.n++;
+    }
+
+    public static int bytesDrop(Bytes b, int n) {
+        if (n < 0 || n > b.n) {
+            throw new IndexOutOfBoundsException(n);
+        }
+        b.n = n;
+        return n;
+    }
+
+    public static byte[] bytesBlob(Bytes b) {
+        return java.util.Arrays.copyOf(b.v, b.n);
+    }
+
     // @kin:link:form:sink-i32: {:template "nome.Port.sinkI32({0}, {1})" :arity 2}
     public static void sinkI32(StringBuilder s, int v) {
         s.append(v).append(' ');

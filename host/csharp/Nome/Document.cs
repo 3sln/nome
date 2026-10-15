@@ -1315,21 +1315,25 @@ public sealed class Document {
     // is what makes an inherited `list-style-image` an answer and not a gap.
     private int ResolveCSSImages(nome.Engine e, nome.Resources res) {
         int got = 0;
-        nome.Resolver r = Resolver_();
+        var outv = nome.Port.NewBytes();
+        var info = nome.Port.NewCells();
         foreach (int prop in UrlProperties()) {
             foreach (int el in Elements()) {
-                nome.Resolver.Resolved v = r.Value(el, prop, 0);
-                if (v.Initial || v.Text.Length == 0) {
+                if (nome.Substitute.SuValue(Style, StyleIndex, Nodes, Cnames,
+                        Ctext, cdt, cw[3], cw[4], el, prop, 0, outv, info) == 0
+                        || nome.Port.BytesLen(outv) == 0) {
                     continue;
                 }
                 // WHICH SHEET IT WAS WRITTEN IN is what the reference resolves
                 // against (css-values §4.2), and the winning row is what says.
                 string b = BaseURL();
-                if (v.Row >= 0) {
-                    b = InnerBase(SheetAt(nome.Computed.SvAt(Style, v.Row,
+                int row = nome.Port.CellsAt(info, 1);
+                if (row >= 0) {
+                    b = InnerBase(SheetAt(nome.Computed.SvAt(Style, row,
                                               nome.Computed.VfSheet())));
                 }
-                got += FetchValueImages(res, el, prop, 0, v.Text, b);
+                got += FetchValueImages(res, el, prop, 0,
+                                        nome.Port.BytesBlob(outv), b);
             }
         }
         // AND THE PSEUDO-ELEMENTS THAT GENERATE, which is the other half of the
@@ -1371,49 +1375,51 @@ public sealed class Document {
     // A CUSTOM PROPERTY IS NOT ONE OF THEM. `--bg: url(cat.png)` is a URL nothing
     // has referenced yet; whatever reads it through `var()` is what references it.
     private System.Collections.Generic.List<int> UrlProperties() {
-        var seen = new System.Collections.Generic.List<int>();
-        int rows = nome.Computed.SvCount(Style);
-        for (int r = 0; r < rows; r++) {
-            if (nome.Computed.SvAt(Style, r, nome.Computed.VfOverall()) != 1) {
+        return UrlPropertiesOf(Style);
+    }
+
+    // Whether any stylesheet has a rule about one particular generated
+    // pseudo-element.
+    //
+    // ASKED BEFORE THE ARENA IS BUILT, because building one is a cascade: a
+    // document with no `::before` rule anywhere would otherwise pay for three
+    // cascades to fetch nothing.
+    //
+    // A `style` ATTRIBUTE CANNOT NAME ONE, which is why this reads `Sheets` and
+    // not `SheetAt`: an attribute has no selector.
+    //
+    // AND ONLY ONE OF ITS TWO ANSWERS IS A RULE. Saying NO when a rule names one
+    // loses an image. Saying YES when none does costs a cascade over an arena that
+    // ends up empty and changes no answer, so a mutation that makes this
+    // over-eager SURVIVES -- it guards against work, and the work is invisible.
+    private bool DeclaresPseudo(int code) {
+        var bounds = nome.Port.NewCells();
+        foreach (nome.StyleSheet sh in Sheets) {
+            if (sh == null || sh.Rules == null) {
                 continue;
             }
-            int prop = nome.Computed.SvAt(Style, r, nome.Computed.VfProp());
-            // AND A CUSTOM PROPERTY IS EXCLUDED, which is invisible until
-            // `resolve`'s COUNT is compared: `--bg: url(cat.png)` is a URL nothing
-            // has REFERENCED yet, and whatever reads it through `var()` is what
-            // references it. Fetching it anyway files a picture under a key
-            // `image_in` never asks about, so only the count of what the phase
-            // loaded can tell the two apart.
-            if (seen.Contains(prop) || nome.Custom.CpIsCustom(prop) == 1) {
-                continue;
-            }
-            byte[] raw = DeclText(
-                nome.Computed.SvAt(Style, r, nome.Computed.VfSheet()),
-                nome.Computed.SvAt(Style, r, nome.Computed.VfDecl()));
-            if (raw.Length == 0) {
-                continue;
-            }
-            if (!nome.Resolver.HasVar(raw)) {
-                var toks = nome.Port.NewCells();
-                nome.Csstokens.CssTokenize(toks, raw);
-                int n = nome.Port.CellsLen(toks);
-                // AND AN `image-set()` COUNTS EVEN WITH NO `url()` IN IT, because
-                // its options may be bare strings -- which is the one spelling of
-                // an image that holds no url token anywhere.
-                // AND THIS IS A COST GUARD, which is why a mutation dropping it
-                // survives: a property whose declarations hold no `url(` and no
-                // `image-set()` names no image, so asking the resolver for it on
-                // every element finds exactly the same pictures and takes longer.
-                // What the guard buys is a phase the size of the STYLESHEETS
-                // rather than the property table times the document.
-                if (nome.Sheet.UrlRef(raw, toks, 0, n) < 0
-                        && nome.Imageset.IsFind(raw, toks, 0, n) < 0) {
+            for (int r = 0; r < nome.Sheet.RuleCount(sh.Rules); r++) {
+                int b = nome.Sheet.RuleAt(sh.Rules, r, nome.Sheet.RfSel());
+                int span = nome.Sheet.RuleAt(sh.Rules, r,
+                                             nome.Sheet.RfSelLen());
+                if (b < 0 || span <= 0) {
                     continue;
                 }
+                int stop = b + span;
+                int n = nome.Selectors.SelectorCount(sh.Sels, b);
+                for (int k = 0; k < n; k++) {
+                    int at = nome.Selectors.SelectorAt(sh.Sels, b, k);
+                    if (at < 0) {
+                        continue;
+                    }
+                    if (nome.Cascade.CcMemberPseudo(sh.Sels, bounds, at, stop)
+                            == code) {
+                        return true;
+                    }
+                }
             }
-            seen.Add(prop);
         }
-        return seen;
+        return false;
     }
 
     // Every image ONE computed value names, fetched and filed under
@@ -1585,10 +1591,13 @@ public sealed class Document {
     // start, a length and a writer per (node, slot), and the intern map; and
     // `nome.usedlen`'s font sizes and lengths over it (D1038). Dropped when the
     // cascade runs again.
-    private readonly System.IO.MemoryStream utBuf = new();
+    private readonly nome.Port.Bytes utb = nome.Port.NewBytes();
     private byte[] utText = new byte[0];
     private readonly nome.Port.Cells utRows = nome.Port.NewCells();
-    private readonly System.Collections.Generic.Dictionary<string, int> utSeen = new();
+    private readonly nome.Port.Cells utSeen = nome.Port.NewCells();
+    // Every declaration's text, kept as each sheet is handed in
+    // (`cw-sheet-texts`, D1106) -- what `nome.substitute` reads.
+    private readonly nome.Port.Bytes cdt = nome.Port.NewBytes();
     private readonly nome.Port.Cells utSizes = nome.Port.NewCells();
     private readonly nome.Port.Cells utLens = nome.Port.NewCells();
     // `nome.styleshare`'s four arenas over the table (D1091).
@@ -2632,10 +2641,10 @@ public sealed class Document {
     // arenas with it (D778). The Go half has why.
     internal void Cascade(nome.Engine e) {
         pstyle.Clear();
-        utBuf.SetLength(0);
+        nome.Port.BytesDrop(utb, 0);
         utText = new byte[0];
         nome.Port.CellsDrop(utRows, 0);
-        utSeen.Clear();
+        nome.Port.CellsDrop(utSeen, 0);
         nome.Port.CellsDrop(utSizes, 0);
         nome.Port.CellsDrop(utLens, 0);
         Inline.Clear();
@@ -2700,17 +2709,17 @@ public sealed class Document {
         // each attribute, then the loop. The Go half has why.
         nome.Port.Cells[] c = cw;
         int n = nome.Cascadeloop.CwBegin(c[0], c[1], c[2], c[3], c[4], c[5],
-            c[6], c[7], Nodes, Attrs, Text, Root);
+            c[6], c[7], cdt, Nodes, Attrs, Text, Root);
         foreach (nome.StyleSheet sh in Sheets) {
             LayerArenas(sh.Origin);
-            nome.Cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5],
+            nome.Cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
                 sh.Rules, sh.Decls, sh.Sels, sh.Src, sh.Toks, sh.Owner,
                 Ords[sh.Origin], sh.Applies, Nodes, Attrs, Text, SlotOf, reg,
                 sh.Tree, sh.Origin, sh.Ctx, 0, n);
         }
         for (int k = 0; k < Inline.Count; k++) {
             nome.StyleSheet istyle = Inline[k];
-            nome.Cascadeloop.CwInline(c[0], c[1], c[2], c[3], c[4], c[5],
+            nome.Cascadeloop.CwInline(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
                 istyle.Rules, istyle.Decls, istyle.Src, istyle.Toks, istyle.At,
                 inlineEl[k]);
         }
@@ -2776,35 +2785,22 @@ public sealed class Document {
             prev = en;
         }
         byte[] all = outb.ToArray();
-        return nome.Resolver.Trim(nome.Resolver.Slice(all, 0, all.Length));
+        int a = 0;
+        int b = all.Length;
+        while (a < b && Blank(all[a])) {
+            a++;
+        }
+        while (b > a && Blank(all[b - 1])) {
+            b--;
+        }
+        var trimmed = new byte[b - a];
+        System.Array.Copy(all, a, trimmed, 0, b - a);
+        return trimmed;
     }
 
-    // The substitution bound to this document's arenas.
-    //
-    // BUILT PER CALL rather than kept, because it closes over the style arena and
-    // the arena is rebuilt whenever the cascade runs. A kept one would answer
-    // against a document that no longer exists.
-    private nome.Resolver Resolver_() {
-        return new nome.Resolver(Style, StyleIndex, Nodes, Cnames, Ctext,
-                                 DeclText, null);
-    }
-
-    // A resolver over arenas a caller already has -- what a harness with its own
-    // stylesheet pipeline hands the cascade.
-    public static nome.Resolver ResolverFor(nome.Port.Cells style,
-                                            nome.Port.Cells styleIndex,
-                                            nome.Port.Cells nodes,
-                                            nome.Port.Cells cnames,
-                                            nome.Port.Cells ctext,
-                                            nome.Resolver.TextOf text,
-                                            nome.Resolver.CoerceOf coerce) {
-        return new nome.Resolver(style, styleIndex, nodes, cnames, ctext, text,
-                                 coerce);
-    }
-
-    // Whether a declaration's text contains a `var()` at all.
-    public static bool HasVar(string src) {
-        return nome.Resolver.HasVar(System.Text.Encoding.UTF8.GetBytes(src));
+    private static bool Blank(byte c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'
+               || c == 0x0b;
     }
 
     // What `PropRow` answers for a name nothing knows. AND IT CANNOT BE -1: a
@@ -2892,9 +2888,11 @@ public sealed class Document {
         if (r < 0) {
             return "";
         }
-        return System.Text.Encoding.UTF8.GetString(DeclText(
+        var outv = nome.Port.NewBytes();
+        nome.Substitute.SuDeclText(cdt, cw[3], cw[4],
             nome.Computed.SvAt(st, r, nome.Computed.VfSheet()),
-            nome.Computed.SvAt(st, r, nome.Computed.VfDecl())));
+            nome.Computed.SvAt(st, r, nome.Computed.VfDecl()), outv);
+        return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(outv));
     }
 
     // The COMPUTED value of a property on one of an element's pseudo-elements --
@@ -2925,201 +2923,13 @@ public sealed class Document {
         if (PseudoCode(pseudo) < 0) {
             return "";
         }
-        string[] r = PseudoResolve(e, el, pseudo, row, 0);
-        if (r != null) {
-            return r[0];
-        }
-        // THE GUARANTEED-INVALID VALUE IS EMPTY FOR A CUSTOM PROPERTY and the
-        // initial value for every other, which is `Value`'s own rule.
-        if (nome.Custom.CpIsCustom(row) == 1) {
-            return "";
-        }
-        return InitialText(row);
+        var outv = nome.Port.NewBytes();
+        nome.Substitute.SuPseudoValue(Style, StyleIndex, Nodes, Cnames, Ctext,
+            cdt, cw[3], cw[4], PseudoStyle(e, pseudo), PseudoCode(pseudo), el,
+            row, outv);
+        return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(outv));
     }
 
-    // That as the substitution sees it: the text, or null for no answer.
-    //
-    // FIVE ANSWERS AND EACH IS A SENTENCE. A pseudo-element's own winning
-    // declaration is its value; `initial` is the initial value; `inherit` is the
-    // ELEMENT's computed value; `unset` is one or the other by whether the
-    // property inherits; and `revert` rolls back within the pseudo-element's own
-    // arena -- with the answer FILTERED to rows of this element, because a row
-    // belonging to an ancestor is that ancestor's pseudo-element.
-    //
-    // AND NOTHING DECLARED IS THE SIXTH, which is the common case and the reason
-    // this exists: the property inherits or it does not.
-    private string[] PseudoResolve(nome.Engine e, int el, string pseudo, int row,
-                                   int depth) {
-        if (depth > 32) {
-            return null;
-        }
-        nome.Port.Cells st = PseudoStyle(e, pseudo);
-        if (st == null) {
-            return null;
-        }
-        int own = nome.Computed.SvFind(st, nome.Port.NewCells(), el, row, 0, 1);
-        if (own < 0) {
-            return InheritedInto(el, row, depth);
-        }
-        int wide = nome.Computed.SvAt(st, own, nome.Computed.VfWide());
-        if (wide == nome.Values.WkInitial()) {
-            return InitialInto(row);
-        }
-        if (wide == nome.Values.WkInherit()) {
-            return OuterValue(el, row, depth);
-        }
-        if (wide == nome.Values.WkUnset()) {
-            return InheritedInto(el, row, depth);
-        }
-        if (wide == nome.Values.WkRevert()
-                || wide == nome.Values.WkRevertLayer()) {
-            // ROLLED BACK IN THE PSEUDO-ELEMENT'S OWN ARENA, and `cv-specified` is
-            // that loop -- the origins, the layers and the order they fall in.
-            int r = nome.Computed.CvSpecified(st, nome.Port.NewCells(), Cnames,
-                                              Nodes, el, row);
-            if (r >= 0 && nome.Computed.SvAt(st, r, nome.Computed.VfEl()) == el
-                    && r != own) {
-                return PseudoText(e, el, pseudo, st, r, depth);
-            }
-            return InheritedInto(el, row, depth);
-        }
-        return PseudoText(e, el, pseudo, st, own, depth);
-    }
-
-    // One row of a pseudo-element's arena as text, with every `var()` replaced.
-    //
-    // AND THE SUBSTITUTION READS THE PSEUDO-ELEMENT'S OWN CUSTOM PROPERTIES,
-    // which inherit from the element's: `--x` declared on the `::before` wins
-    // there, and one declared only on the element reaches it by the same hand-over
-    // every other inherited property takes.
-    private string[] PseudoText(nome.Engine e, int el, string pseudo,
-                                nome.Port.Cells st, int r, int depth) {
-        int prop = nome.Computed.SvAt(st, r, nome.Computed.VfProp());
-        byte[] raw = DeclText(nome.Computed.SvAt(st, r, nome.Computed.VfSheet()),
-                              nome.Computed.SvAt(st, r, nome.Computed.VfDecl()));
-        if (!nome.Resolver.HasVar(raw)) {
-            return new string[] { System.Text.Encoding.UTF8.GetString(raw) };
-        }
-        var sub = new nome.Resolver(st, nome.Port.NewCells(), Nodes, Cnames,
-                                    Ctext, DeclText, null);
-        byte[] outv = sub.SubstituteFor(el, raw, depth, (rw, dp) => {
-            string[] v = PseudoResolve(e, el, pseudo, rw, dp);
-            return v == null ? null
-                : System.Text.Encoding.UTF8.GetBytes(v[0]);
-        });
-        if (outv == null) {
-            // AN INVALID SUBSTITUTION IS `unset`, which CSS Variables says in so
-            // many words -- and `unset` on a pseudo-element is the HAND-OVER, not
-            // the initial value.
-            return InheritedInto(el, prop, depth);
-        }
-        // A SUBSTITUTED VALUE IS RE-CHECKED against its property's grammar, which
-        // CSS Variables asks for in so many words -- and an invalid one is
-        // `unset`, which for a pseudo-element is the hand-over.
-        if (nome.Custom.CpIsCustom(prop) != 1
-                && nome.Resolver.CheckText(prop, outv)
-                   == nome.Values.VrInvalid()) {
-            return InheritedInto(el, prop, depth);
-        }
-        return new string[] { System.Text.Encoding.UTF8.GetString(outv) };
-    }
-
-    // The hand-over: the ELEMENT's computed value where the property inherits, and
-    // the initial value where it does not.
-    private string[] InheritedInto(int el, int prop, int depth) {
-        if (nome.Custom.CpIsCustom(prop) == 1
-                || nome.Propname.Inherits(prop) == 1) {
-            return OuterValue(el, prop, depth);
-        }
-        return InitialInto(prop);
-    }
-
-    // The originating element's own computed value, which is what a
-    // pseudo-element inherits.
-    private string[] OuterValue(int el, int prop, int depth) {
-        nome.Resolver.Resolved v = Resolver_().Value(el, prop, depth);
-        if (v.Initial) {
-            return InitialInto(prop);
-        }
-        return new string[] { System.Text.Encoding.UTF8.GetString(v.Text) };
-    }
-
-    // A property's initial value, and the guaranteed-invalid one for a custom
-    // property nothing registered.
-    private string[] InitialInto(int prop) {
-        if (nome.Custom.CpIsCustom(prop) == 1) {
-            byte[] t = Resolver_().RegisteredInitial(prop);
-            if (t == null) {
-                return null;
-            }
-            return new string[] { System.Text.Encoding.UTF8.GetString(t) };
-        }
-        return new string[] { InitialText(prop) };
-    }
-
-    // The property table's own initial value, as text.
-    private static string InitialText(int prop) {
-        int at = nome.Propname.InitialAt(prop);
-        int span = nome.Propname.InitialLen(prop);
-        var b = new byte[span];
-        for (int i = 0; i < span; i++) {
-            b[i] = (byte) nome.Propname.InitialChar(at + i);
-        }
-        return System.Text.Encoding.UTF8.GetString(b);
-    }
-
-    // Whether any stylesheet has a rule about one particular generated
-    // pseudo-element.
-    //
-    // ASKED BEFORE THE ARENA IS BUILT, because building one is a cascade: a
-    // document with no `::before` rule anywhere would otherwise pay for three
-    // cascades to fetch nothing.
-    //
-    // A `style` ATTRIBUTE CANNOT NAME ONE, which is why this reads `Sheets` and
-    // not `SheetAt`: an attribute has no selector.
-    //
-    // AND ONLY ONE OF ITS TWO ANSWERS IS A RULE. Saying NO when a rule names one
-    // loses an image. Saying YES when none does costs a cascade over an arena that
-    // ends up empty and changes no answer, so a mutation that makes this
-    // over-eager SURVIVES -- it guards against work, and the work is invisible.
-    private bool DeclaresPseudo(int code) {
-        var bounds = nome.Port.NewCells();
-        foreach (nome.StyleSheet sh in Sheets) {
-            if (sh == null || sh.Rules == null) {
-                continue;
-            }
-            for (int r = 0; r < nome.Sheet.RuleCount(sh.Rules); r++) {
-                int b = nome.Sheet.RuleAt(sh.Rules, r, nome.Sheet.RfSel());
-                int span = nome.Sheet.RuleAt(sh.Rules, r,
-                                             nome.Sheet.RfSelLen());
-                if (b < 0 || span <= 0) {
-                    continue;
-                }
-                int stop = b + span;
-                int n = nome.Selectors.SelectorCount(sh.Sels, b);
-                for (int k = 0; k < n; k++) {
-                    int at = nome.Selectors.SelectorAt(sh.Sels, b, k);
-                    if (at < 0) {
-                        continue;
-                    }
-                    if (nome.Cascade.CcMemberPseudo(sh.Sels, bounds, at, stop)
-                            == code) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
-    }
-
-    // What a PSEUDO-ELEMENT declared FOR ITSELF: the winning declaration's text
-    // with every `var()` gone, and the sheet a reference in it resolves against --
-    // or null.
-    //
-    // ITS OWN AND NOT THE INHERITED ONE, which is the bound that keeps the image
-    // store from holding the same picture four times over: a pseudo-element
-    // inherits from its originating element (D776), so
-    // `ul { list-style-image: url(x) }` is already fetched under the element's key.
     private string[] PseudoOwn(nome.Engine e, int el, string pseudo, int prop) {
         nome.Port.Cells st = PseudoStyle(e, pseudo);
         if (st == null) {
@@ -3129,11 +2939,15 @@ public sealed class Document {
         if (own < 0) {
             return null;
         }
-        string[] t = PseudoText(e, el, pseudo, st, own, 0);
-        if (t == null || t[0].Length == 0) {
+        var outv = nome.Port.NewBytes();
+        if (nome.Substitute.SuPseudoText(Style, StyleIndex, Nodes, Cnames,
+                Ctext, cdt, cw[3], cw[4], st, PseudoCode(pseudo), el, own, 0,
+                outv) == 0 || nome.Port.BytesLen(outv) == 0) {
             return null;
         }
-        return new string[] { t[0], InnerBase(SheetAt(
+        return new string[] {
+            System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(outv)),
+            InnerBase(SheetAt(
             nome.Computed.SvAt(st, own, nome.Computed.VfSheet()))) };
     }
 
@@ -3143,34 +2957,13 @@ public sealed class Document {
     // at all. D778.
     private System.Collections.Generic.List<int> UrlPropertiesOf(
             nome.Port.Cells style) {
-        var seen = new System.Collections.Generic.List<int>();
-        int rows = nome.Computed.SvCount(style);
-        for (int r = 0; r < rows; r++) {
-            if (nome.Computed.SvAt(style, r, nome.Computed.VfOverall()) != 1) {
-                continue;
-            }
-            int prop = nome.Computed.SvAt(style, r, nome.Computed.VfProp());
-            if (seen.Contains(prop) || nome.Custom.CpIsCustom(prop) == 1) {
-                continue;
-            }
-            byte[] raw = DeclText(
-                nome.Computed.SvAt(style, r, nome.Computed.VfSheet()),
-                nome.Computed.SvAt(style, r, nome.Computed.VfDecl()));
-            if (raw.Length == 0) {
-                continue;
-            }
-            if (!nome.Resolver.HasVar(raw)) {
-                var toks = nome.Port.NewCells();
-                nome.Csstokens.CssTokenize(toks, raw);
-                int n = nome.Port.CellsLen(toks);
-                if (nome.Sheet.UrlRef(raw, toks, 0, n) < 0
-                        && nome.Imageset.IsFind(raw, toks, 0, n) < 0) {
-                    continue;
-                }
-            }
-            seen.Add(prop);
+        var outc = nome.Port.NewCells();
+        nome.Substitute.SuUrlProps(style, cdt, cw[3], cw[4], outc);
+        var props = new System.Collections.Generic.List<int>();
+        for (int i = 0; i < nome.Port.CellsLen(outc); i++) {
+            props.Add(nome.Port.CellsAt(outc, i));
         }
-        return seen;
+        return props;
     }
 
         // The computed value of a property on an element, as CSS text -- or the
@@ -3190,40 +2983,19 @@ public sealed class Document {
         return ValueRow(el, row);
     }
 
-    /// The computed-text table `nome.usedtext` reads (D1034), extended to
-    /// every node made since it was last asked; see the Go host's `used`.
+    /// The computed-text table `nome.usedtext` reads (D1034), filled by
+    /// `su-fill` (D1106) and extended to every node made since it was last
+    /// asked; see the Go host's `used`.
     private void Used() {
         int slots = nome.Usedtext.UtSlotCount();
         if (nome.Port.CellsLen(utRows) / (slots * nome.Usedtext.UtStride())
                 >= nome.Dom.NodeCount(Nodes)) {
             return;
         }
-        // ONE RESOLVER FOR THE WHOLE FILL (D1075); the Go host has why.
-        nome.Resolver res = Resolver_();
-        // STYLE SHARING (D1091): `SyFill` copies every node it can from an
-        // earlier node of its style class and answers the next to resolve.
-        for (int el; (el = nome.Styleshare.SyFill(Style, Nodes, utRows, utShare[0],
-                utShare[1], utShare[2], utShare[3])) >= 0; ) {
-            for (int s = 0; s < slots; s++) {
-                // `ValueRow`'s answer, and THE WRITER (D1038): where a relative
-                // length in it resolves.
-                int row = nome.Usedtext.UtSlotRow(s);
-                nome.Resolver.Resolved r = res.Value(el, row, 0);
-                string v = r.Initial ? InitialOf(row)
-                    : System.Text.Encoding.UTF8.GetString(r.Text);
-                int w = !r.Initial && r.At >= 0 ? r.At : el;
-                byte[] b = System.Text.Encoding.UTF8.GetBytes(v);
-                if (!utSeen.TryGetValue(v, out int at)) {
-                    at = (int) utBuf.Length;
-                    utBuf.Write(b, 0, b.Length);
-                    utSeen[v] = at;
-                }
-                nome.Port.CellsPush(utRows, at);
-                nome.Port.CellsPush(utRows, b.Length);
-                nome.Port.CellsPush(utRows, w);
-            }
-        }
-        utText = utBuf.ToArray();
+        nome.Substitute.SuFill(Style, StyleIndex, Nodes, Cnames, Ctext, cdt,
+            cw[3], cw[4], utb, utRows, utSeen, utShare[0], utShare[1],
+            utShare[2], utShare[3]);
+        utText = nome.Port.BytesBlob(utb);
         nome.Usedlen.UlFill(utText, utRows, Nodes, utSizes, utLens,
             nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
             nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
@@ -3231,29 +3003,12 @@ public sealed class Document {
             Cfg.ViewportWidth, Cfg.ViewportHeight);
     }
 
-    /// `Value` for a property already looked up.
+    /// `Value` for a property already looked up: `su-text` (D1106).
     private string ValueRow(int el, int row) {
-        nome.Resolver.Resolved v = Resolver_().Value(el, row, 0);
-        if (!v.Initial) {
-            return System.Text.Encoding.UTF8.GetString(v.Text);
-        }
-        if (nome.Custom.CpIsCustom(row) == 1) {
-            return "";
-        }
-        int at = nome.Propname.InitialAt(row);
-        int span = nome.Propname.InitialLen(row);
-        var b = new byte[span];
-        for (int i = 0; i < span; i++) {
-            b[i] = (byte) nome.Propname.InitialChar(at + i);
-        }
-        return System.Text.Encoding.UTF8.GetString(b);
-    }
-
-    /// `ValueRow`'s answer for a row the cascade gave nothing (D1075), without
-    /// resolving it a second time: nothing for a custom property, else the
-    /// initial value's text.
-    private static string InitialOf(int row) {
-        return nome.Custom.CpIsCustom(row) == 1 ? "" : InitialText(row);
+        var outv = nome.Port.NewBytes();
+        nome.Substitute.SuText(Style, StyleIndex, Nodes, Cnames, Ctext, cdt,
+            cw[3], cw[4], el, row, outv);
+        return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(outv));
     }
 
         // Whether the parser put the document in quirks mode. KEPT FROM THE PARSER
@@ -4384,6 +4139,13 @@ public sealed class Document {
             nome.Bundle.BnLoad(sh.Decls, inb, nome.Bundle.ScDecls(), n);
             nome.Bundle.BnLoad(sh.Sels, inb, nome.Bundle.ScSels(), n);
             d.Sheets.Add(sh);
+        }
+        // AND EVERY DECLARATION'S TEXT, which `nome.substitute` reads for a
+        // computed value: a bundle is not cascaded again (D1106).
+        nome.Cascadeloop.CwTextsBegin(d.cdt, d.cw[3], d.cw[4]);
+        foreach (nome.StyleSheet sh in d.Sheets) {
+            nome.Cascadeloop.CwSheetTexts(d.cdt, d.cw[3], d.cw[4], sh.Decls,
+                sh.Src, sh.Toks);
         }
         // THE FACES ARE RESTORED RATHER THAN RE-DERIVED, which is SPEC §5's line
         // read the other way: re-deriving one would mean FETCHING its `src` again,

@@ -80,6 +80,32 @@ func CellsDrop(c *Cells, n int32) {
 	c.V = c.V[:n]
 }
 
+// ------------------------------------------------------------- the Bytes
+//
+// HK.0's `Bytes` (`nome.lang`): an owned, growable byte run kin writes and
+// reads, and views as a `Blob` (the slice itself, no copy).
+type Bytes struct {
+	V []byte
+}
+
+func NewBytes() *Bytes { return &Bytes{} }
+
+func BytesLen(b *Bytes) int32 { return int32(len(b.V)) }
+
+func BytesAt(b *Bytes, i int32) int32 { return int32(b.V[i]) }
+
+func BytesPush(b *Bytes, v int32) int32 {
+	b.V = append(b.V, byte(v))
+	return int32(len(b.V) - 1)
+}
+
+func BytesDrop(b *Bytes, n int32) int32 {
+	b.V = b.V[:n]
+	return n
+}
+
+func BytesBlob(b *Bytes) []byte { return b.V }
+
 // @kin:link:form:sink-i32: {:template "port.SinkI32({0}, {1})" :import "nome/port" :arity 2}
 func SinkI32(s *strings.Builder, v int32) {
 	s.WriteString(strconv.Itoa(int(v)))

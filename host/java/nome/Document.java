@@ -103,10 +103,13 @@ public final class Document {
     /// a start, a length and a writer per (node, slot), and the intern map;
     /// and `nome.usedlen`'s font sizes and lengths over it (D1038). Dropped
     /// when the cascade runs again.
-    private final java.io.ByteArrayOutputStream utBuf = new java.io.ByteArrayOutputStream();
+    private final nome.Port.Bytes utb = nome.Port.newBytes();
     private byte[] utText = new byte[0];
     private final nome.Port.Cells utRows = nome.Port.newCells();
-    private final java.util.HashMap<String, Integer> utSeen = new java.util.HashMap<>();
+    private final nome.Port.Cells utSeen = nome.Port.newCells();
+    /// Every declaration's text, kept as each sheet is handed in
+    /// (`cw-sheet-texts`, D1106) -- what `nome.substitute` reads.
+    private final nome.Port.Bytes cdt = nome.Port.newBytes();
     private final nome.Port.Cells utSizes = nome.Port.newCells();
     private final nome.Port.Cells utLens = nome.Port.newCells();
     /// `nome.styleshare`'s four arenas over the table (D1091).
@@ -2079,21 +2082,25 @@ public final class Document {
     /// to drop.
     private int resolveCSSImages(nome.Engine e, nome.Resources res) {
         int got = 0;
-        nome.Resolver r = resolver();
+        nome.Port.Bytes out = nome.Port.newBytes();
+        nome.Port.Cells info = nome.Port.newCells();
         for (int prop : urlProperties()) {
             for (int el : elements()) {
-                nome.Resolver.Resolved v = r.value(el, prop, 0);
-                if (v.initial || v.text.length == 0) {
+                if (nome.Substitute.suValue(style, styleIndex, nodes, cnames,
+                        ctext, cdt, cw[3], cw[4], el, prop, 0, out, info) == 0
+                        || nome.Port.bytesLen(out) == 0) {
                     continue;
                 }
                 // WHICH SHEET IT WAS WRITTEN IN is what the reference resolves
                 // against (css-values §4.2), and the winning row is what says.
                 String base = baseURL();
-                if (v.row >= 0) {
-                    base = innerBase(sheetAt(nome.Computed.svAt(style, v.row,
+                int row = nome.Port.cellsAt(info, 1);
+                if (row >= 0) {
+                    base = innerBase(sheetAt(nome.Computed.svAt(style, row,
                                                  nome.Computed.vfSheet())));
                 }
-                got += fetchValueImages(res, el, prop, 0, v.text, base);
+                got += fetchValueImages(res, el, prop, 0,
+                                        nome.Port.bytesBlob(out), base);
             }
         }
         // THE THREE THAT CAN HOLD ONE, and the list is not arbitrary: an image
@@ -2192,11 +2199,14 @@ public final class Document {
         if (own < 0) {
             return null;
         }
-        String[] t = pseudoText(e, el, pseudo, st, own, 0);
-        if (t == null || t[0].isEmpty()) {
+        nome.Port.Bytes out = nome.Port.newBytes();
+        if (nome.Substitute.suPseudoText(style, styleIndex, nodes, cnames,
+                ctext, cdt, cw[3], cw[4], st, pseudoCode(pseudo), el, own, 0,
+                out) == 0 || nome.Port.bytesLen(out) == 0) {
             return null;
         }
-        return new String[] { t[0], innerBase(sheetAt(
+        return new String[] { new String(nome.Port.bytesBlob(out),
+            java.nio.charset.StandardCharsets.UTF_8), innerBase(sheetAt(
             nome.Computed.svAt(st, own, nome.Computed.vfSheet()))) };
     }
 
@@ -2217,39 +2227,13 @@ public final class Document {
     /// element arena at all, so a walk that only read `style` would never name
     /// the property and never fetch the image. D778.
     private java.util.List<Integer> urlPropertiesOf(nome.Port.Cells style) {
-        java.util.LinkedHashSet<Integer> seen =
-            new java.util.LinkedHashSet<>();
-        int rows = nome.Computed.svCount(style);
-        for (int r = 0; r < rows; r++) {
-            if (nome.Computed.svAt(style, r, nome.Computed.vfOverall()) != 1) {
-                continue;
-            }
-            int prop = nome.Computed.svAt(style, r, nome.Computed.vfProp());
-            if (seen.contains(prop) || nome.Custom.cpIsCustom(prop) == 1) {
-                continue;
-            }
-            byte[] raw = declText(
-                nome.Computed.svAt(style, r, nome.Computed.vfSheet()),
-                nome.Computed.svAt(style, r, nome.Computed.vfDecl()));
-            if (raw.length == 0) {
-                continue;
-            }
-            if (!hasVar(new String(raw,
-                    java.nio.charset.StandardCharsets.UTF_8))) {
-                nome.Port.Cells toks = nome.Port.newCells();
-                nome.Csstokens.cssTokenize(toks, raw);
-                int n = nome.Port.cellsLen(toks);
-                // AND AN `image-set()` COUNTS EVEN WITH NO `url()` IN IT,
-                // because its options may be bare strings -- which is the one
-                // spelling of an image that holds no url token anywhere.
-                if (nome.Sheet.urlRef(raw, toks, 0, n) < 0
-                        && nome.Imageset.isFind(raw, toks, 0, n) < 0) {
-                    continue;
-                }
-            }
-            seen.add(prop);
+        nome.Port.Cells out = nome.Port.newCells();
+        nome.Substitute.suUrlProps(style, cdt, cw[3], cw[4], out);
+        java.util.List<Integer> props = new java.util.ArrayList<>();
+        for (int i = 0; i < nome.Port.cellsLen(out); i++) {
+            props.add(nome.Port.cellsAt(out, i));
         }
-        return new java.util.ArrayList<>(seen);
+        return props;
     }
 
     /// Every image ONE computed value names, fetched and filed under
@@ -3311,10 +3295,10 @@ public final class Document {
     /// pseudo-elements' arenas with it (D778). The Go half has why.
     void cascade(nome.Engine e) {
         pstyle.clear();
-        utBuf.reset();
+        nome.Port.bytesDrop(utb, 0);
         utText = new byte[0];
         nome.Port.cellsDrop(utRows, 0);
-        utSeen.clear();
+        nome.Port.cellsDrop(utSeen, 0);
         nome.Port.cellsDrop(utSizes, 0);
         nome.Port.cellsDrop(utLens, 0);
         inline.clear();
@@ -3378,17 +3362,17 @@ public final class Document {
         // each attribute, then the loop. The Go half has why.
         nome.Port.Cells[] c = cw;
         int n = nome.Cascadeloop.cwBegin(c[0], c[1], c[2], c[3], c[4], c[5],
-            c[6], c[7], nodes, attrs, text, root);
+            c[6], c[7], cdt, nodes, attrs, text, root);
         for (nome.StyleSheet sh : sheets) {
             layerArenas(sh.origin);
-            nome.Cascadeloop.cwSheet(c[0], c[1], c[2], c[3], c[4], c[5],
+            nome.Cascadeloop.cwSheet(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
                 sh.rules, sh.decls, sh.sels, sh.src, sh.toks, sh.owner,
                 ords.get(sh.origin), sh.applies, nodes, attrs, text, slotOf,
                 reg, sh.tree, sh.origin, sh.ctx, 0, n);
         }
         for (int k = 0; k < inline.size(); k++) {
             nome.StyleSheet is = inline.get(k);
-            nome.Cascadeloop.cwInline(c[0], c[1], c[2], c[3], c[4], c[5],
+            nome.Cascadeloop.cwInline(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
                 is.rules, is.decls, is.src, is.toks, is.at, inlineEl.get(k));
         }
         nome.Cascadeloop.cwCascade(c[0], c[1], c[2], c[3], c[4], c[5], c[7],
@@ -3433,7 +3417,20 @@ public final class Document {
             prev = en;
         }
         byte[] all = out.toByteArray();
-        return nome.Resolver.trim(nome.Resolver.slice(all, 0, all.length));
+        int a = 0;
+        int b = all.length;
+        while (a < b && blank(all[a])) {
+            a++;
+        }
+        while (b > a && blank(all[b - 1])) {
+            b--;
+        }
+        return java.util.Arrays.copyOfRange(all, a, b);
+    }
+
+    private static boolean blank(byte c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'
+               || c == 0x0b;
     }
 
     /// What `:defined` is asked against: what this engine has registered,
@@ -3717,37 +3714,6 @@ public final class Document {
         return was;
     }
 
-    /// The substitution bound to this document's arenas.
-    ///
-    /// BUILT PER CALL rather than kept, because it closes over the style arena
-    /// and the arena is rebuilt whenever the cascade runs. A kept one would
-    /// answer against a document that no longer exists, which is the kind of
-    /// staleness nothing would notice.
-    private nome.Resolver resolver() {
-        return resolverFor(style, styleIndex, nodes, cnames, ctext,
-                           (which, decl) -> declText(which, decl), null);
-    }
-
-    /// A resolver over arenas a caller already has -- what a harness with its
-    /// own stylesheet pipeline hands the cascade, and the reason the
-    /// substitution takes its declaration reader as a callback.
-    public static nome.Resolver resolverFor(nome.Port.Cells style,
-                                            nome.Port.Cells styleIndex,
-                                            nome.Port.Cells nodes,
-                                            nome.Port.Cells cnames,
-                                            nome.Port.Cells ctext,
-                                            nome.Resolver.Text text,
-                                            nome.Resolver.Coerce coerce) {
-        return new nome.Resolver(style, styleIndex, nodes, cnames, ctext, text,
-                                 coerce);
-    }
-
-    /// Whether a declaration's text contains a `var()` at all.
-    public static boolean hasVar(String src) {
-        return nome.Resolver.hasVar(
-            src.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-    }
-
     /// The code `nome.selectors` gives a pseudo-element's name, and -1 for a
     /// name that is not one of the five it has.
     ///
@@ -3813,9 +3779,11 @@ public final class Document {
         if (r < 0) {
             return "";
         }
-        return new String(declText(
+        nome.Port.Bytes out = nome.Port.newBytes();
+        nome.Substitute.suDeclText(cdt, cw[3], cw[4],
             nome.Computed.svAt(st, r, nome.Computed.vfSheet()),
-            nome.Computed.svAt(st, r, nome.Computed.vfDecl())),
+            nome.Computed.svAt(st, r, nome.Computed.vfDecl()), out);
+        return new String(nome.Port.bytesBlob(out),
             java.nio.charset.StandardCharsets.UTF_8);
     }
 
@@ -3849,155 +3817,12 @@ public final class Document {
         if (pseudoCode(pseudo) < 0) {
             return "";
         }
-        String[] r = pseudoResolve(e, el, pseudo, row, 0);
-        if (r != null) {
-            return r[0];
-        }
-        // THE GUARANTEED-INVALID VALUE IS EMPTY FOR A CUSTOM PROPERTY and the
-        // initial value for every other, which is `value`'s own rule.
-        if (nome.Custom.cpIsCustom(row) == 1) {
-            return "";
-        }
-        return initialText(row);
-    }
-
-    /// That as the substitution sees it: the text, or null for no answer.
-    ///
-    /// FIVE ANSWERS AND EACH IS A SENTENCE. A pseudo-element's own winning
-    /// declaration is its value; `initial` is the initial value; `inherit` is
-    /// the ELEMENT's computed value; `unset` is one or the other by whether the
-    /// property inherits; and `revert` rolls back within the pseudo-element's
-    /// own arena, which `cv-specified` does -- with the answer FILTERED to rows
-    /// of this element, because a row belonging to an ancestor is that
-    /// ancestor's pseudo-element and not an origin below this one.
-    ///
-    /// AND NOTHING DECLARED IS THE SIXTH, which is the common case and the
-    /// reason this exists: the property inherits or it does not.
-    private String[] pseudoResolve(nome.Engine e, int el, String pseudo,
-                                   int row, int depth) {
-        if (depth > 32) {
-            return null;
-        }
-        nome.Port.Cells st = pseudoStyle(e, pseudo);
-        if (st == null) {
-            return null;
-        }
-        int own = nome.Computed.svFind(st, nome.Port.newCells(), el, row, 0, 1);
-        if (own < 0) {
-            return inheritedInto(el, row, depth);
-        }
-        int wide = nome.Computed.svAt(st, own, nome.Computed.vfWide());
-        if (wide == nome.Values.wkInitial()) {
-            return initialInto(row);
-        }
-        if (wide == nome.Values.wkInherit()) {
-            return outerValue(el, row, depth);
-        }
-        if (wide == nome.Values.wkUnset()) {
-            return inheritedInto(el, row, depth);
-        }
-        if (wide == nome.Values.wkRevert()
-                || wide == nome.Values.wkRevertLayer()) {
-            // ROLLED BACK IN THE PSEUDO-ELEMENT'S OWN ARENA, and `cv-specified`
-            // is that loop -- the origins, the layers and the order they fall
-            // in.
-            int r = nome.Computed.cvSpecified(st, nome.Port.newCells(), cnames,
-                                              nodes, el, row);
-            if (r >= 0 && nome.Computed.svAt(st, r, nome.Computed.vfEl()) == el
-                    && r != own) {
-                return pseudoText(e, el, pseudo, st, r, depth);
-            }
-            return inheritedInto(el, row, depth);
-        }
-        return pseudoText(e, el, pseudo, st, own, depth);
-    }
-
-    /// One row of a pseudo-element's arena as text, with every `var()` replaced.
-    ///
-    /// AND THE SUBSTITUTION READS THE PSEUDO-ELEMENT'S OWN CUSTOM PROPERTIES,
-    /// which inherit from the element's: `--x` declared on the `::before` wins
-    /// there, and one declared only on the element reaches it by the same
-    /// hand-over every other inherited property takes. That is why the resolver
-    /// this hands the substituter recurses HERE and not into `value`.
-    private String[] pseudoText(nome.Engine e, int el, String pseudo,
-                                nome.Port.Cells st, int r, int depth) {
-        int prop = nome.Computed.svAt(st, r, nome.Computed.vfProp());
-        byte[] raw = declText(nome.Computed.svAt(st, r, nome.Computed.vfSheet()),
-                              nome.Computed.svAt(st, r, nome.Computed.vfDecl()));
-        if (!nome.Resolver.hasVar(raw)) {
-            return new String[] { new String(raw,
-                java.nio.charset.StandardCharsets.UTF_8) };
-        }
-        nome.Resolver sub = resolverFor(st, nome.Port.newCells(), nodes, cnames,
-            ctext, (which, decl) -> declText(which, decl), null);
-        byte[] out = sub.substituteFor(el, raw, depth, (rw, dp) -> {
-            String[] v = pseudoResolve(e, el, pseudo, rw, dp);
-            return v == null ? null
-                : v[0].getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        });
-        if (out == null) {
-            // AN INVALID SUBSTITUTION IS `unset`, which CSS Variables says in so
-            // many words -- and `unset` on a pseudo-element is the HAND-OVER,
-            // not the initial value: `p { color: red }` with
-            // `p::before { color: var(--nope) }` renders the `::before` in RED.
-            return inheritedInto(el, prop, depth);
-        }
-        // A SUBSTITUTED VALUE IS RE-CHECKED against its property's grammar,
-        // which CSS Variables asks for in so many words -- and an invalid one is
-        // `unset`, which for a pseudo-element is the hand-over.
-        if (nome.Custom.cpIsCustom(prop) != 1
-                && nome.Resolver.checkText(prop, out)
-                   == nome.Values.vrInvalid()) {
-            return inheritedInto(el, prop, depth);
-        }
-        return new String[] { new String(out,
-            java.nio.charset.StandardCharsets.UTF_8) };
-    }
-
-    /// The hand-over: the ELEMENT's computed value where the property inherits,
-    /// and the initial value where it does not.
-    private String[] inheritedInto(int el, int prop, int depth) {
-        if (nome.Custom.cpIsCustom(prop) == 1
-                || nome.Propname.inherits(prop) == 1) {
-            return outerValue(el, prop, depth);
-        }
-        return initialInto(prop);
-    }
-
-    /// The originating element's own computed value, which is what a
-    /// pseudo-element inherits.
-    private String[] outerValue(int el, int prop, int depth) {
-        nome.Resolver.Resolved v = resolver().value(el, prop, depth);
-        if (v.initial) {
-            return initialInto(prop);
-        }
-        return new String[] { new String(v.text,
-            java.nio.charset.StandardCharsets.UTF_8) };
-    }
-
-    /// A property's initial value, and the guaranteed-invalid one for a custom
-    /// property nothing registered.
-    private String[] initialInto(int prop) {
-        if (nome.Custom.cpIsCustom(prop) == 1) {
-            byte[] t = resolver().registeredInitial(prop);
-            if (t == null) {
-                return null;
-            }
-            return new String[] { new String(t,
-                java.nio.charset.StandardCharsets.UTF_8) };
-        }
-        return new String[] { initialText(prop) };
-    }
-
-    /// The property table's own initial value, as text.
-    private static String initialText(int prop) {
-        int at = nome.Propname.initialAt(prop);
-        int span = nome.Propname.initialLen(prop);
-        byte[] b = new byte[span];
-        for (int i = 0; i < span; i++) {
-            b[i] = (byte) nome.Propname.initialChar(at + i);
-        }
-        return new String(b, java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Bytes out = nome.Port.newBytes();
+        nome.Substitute.suPseudoValue(style, styleIndex, nodes, cnames, ctext,
+            cdt, cw[3], cw[4], pseudoStyle(e, pseudo), pseudoCode(pseudo), el,
+            row, out);
+        return new String(nome.Port.bytesBlob(out),
+            java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /// The computed value of a property on an element, as CSS text -- or the
@@ -4019,41 +3844,19 @@ public final class Document {
         return valueRow(el, row);
     }
 
-    /// The computed-text table `nome.usedtext` reads (D1034), extended to
-    /// every node made since it was last asked; see the Go host's `used`.
+    /// The computed-text table `nome.usedtext` reads (D1034), filled by
+    /// `su-fill` (D1106) and extended to every node made since it was last
+    /// asked; see the Go host's `used`.
     private void used() {
         int slots = nome.Usedtext.utSlotCount();
         if (nome.Port.cellsLen(utRows) / (slots * nome.Usedtext.utStride())
                 >= nome.Dom.nodeCount(nodes)) {
             return;
         }
-        // ONE RESOLVER FOR THE WHOLE FILL (D1075); the Go host has why.
-        nome.Resolver res = resolver();
-        // STYLE SHARING (D1091): `sy-fill` copies every node it can from an
-        // earlier node of its style class and answers the next to resolve.
-        for (int el; (el = nome.Styleshare.syFill(style, nodes, utRows, utShare[0],
-                utShare[1], utShare[2], utShare[3])) >= 0; ) {
-            for (int s = 0; s < slots; s++) {
-                // `valueRow`'s answer, and THE WRITER (D1038): where a relative
-                // length in it resolves.
-                int row = nome.Usedtext.utSlotRow(s);
-                nome.Resolver.Resolved r = res.value(el, row, 0);
-                String v = r.initial ? initialOf(row)
-                    : new String(r.text, java.nio.charset.StandardCharsets.UTF_8);
-                int w = !r.initial && r.at >= 0 ? r.at : el;
-                byte[] b = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                Integer at = utSeen.get(v);
-                if (at == null) {
-                    at = utBuf.size();
-                    utBuf.write(b, 0, b.length);
-                    utSeen.put(v, at);
-                }
-                nome.Port.cellsPush(utRows, at);
-                nome.Port.cellsPush(utRows, b.length);
-                nome.Port.cellsPush(utRows, w);
-            }
-        }
-        utText = utBuf.toByteArray();
+        nome.Substitute.suFill(style, styleIndex, nodes, cnames, ctext, cdt,
+            cw[3], cw[4], utb, utRows, utSeen, utShare[0], utShare[1],
+            utShare[2], utShare[3]);
+        utText = nome.Port.bytesBlob(utb);
         nome.Usedlen.ulFill(utText, utRows, nodes, utSizes, utLens,
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
@@ -4061,30 +3864,13 @@ public final class Document {
             cfg.viewportWidth, cfg.viewportHeight);
     }
 
-    /// `value` for a property already looked up.
+    /// `value` for a property already looked up: `su-text` (D1106).
     private String valueRow(int el, int row) {
-        nome.Resolver.Resolved v = resolver().value(el, row, 0);
-        if (!v.initial) {
-            return new String(v.text,
-                              java.nio.charset.StandardCharsets.UTF_8);
-        }
-        if (nome.Custom.cpIsCustom(row) == 1) {
-            return "";
-        }
-        int at = nome.Propname.initialAt(row);
-        int span = nome.Propname.initialLen(row);
-        byte[] b = new byte[span];
-        for (int i = 0; i < span; i++) {
-            b[i] = (byte) nome.Propname.initialChar(at + i);
-        }
-        return new String(b, java.nio.charset.StandardCharsets.UTF_8);
-    }
-
-    /// `valueRow`'s answer for a row the cascade gave nothing (D1075), without
-    /// resolving it a second time: nothing for a custom property, else the
-    /// initial value's text.
-    private static String initialOf(int row) {
-        return nome.Custom.cpIsCustom(row) == 1 ? "" : initialText(row);
+        nome.Port.Bytes out = nome.Port.newBytes();
+        nome.Substitute.suText(style, styleIndex, nodes, cnames, ctext, cdt,
+            cw[3], cw[4], el, row, out);
+        return new String(nome.Port.bytesBlob(out),
+                          java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /// What `propRow` answers for a name nothing knows.
@@ -4410,6 +4196,13 @@ public final class Document {
             nome.Bundle.bnLoad(s.decls, in, nome.Bundle.scDecls(), n);
             nome.Bundle.bnLoad(s.sels, in, nome.Bundle.scSels(), n);
             d.sheets.add(s);
+        }
+        // AND EVERY DECLARATION'S TEXT, which `nome.substitute` reads for a
+        // computed value: a bundle is not cascaded again (D1106).
+        nome.Cascadeloop.cwTextsBegin(d.cdt, d.cw[3], d.cw[4]);
+        for (nome.StyleSheet s : d.sheets) {
+            nome.Cascadeloop.cwSheetTexts(d.cdt, d.cw[3], d.cw[4], s.decls,
+                s.src, s.toks);
         }
         // THE FACES ARE RESTORED RATHER THAN RE-DERIVED, which is SPEC §5's
         // line read the other way: re-deriving one would mean FETCHING its

@@ -54,9 +54,9 @@ Every primitive is **data handed in** by the host; kin still never calls out.
 - **The face table** (D1054), **the image tables** (D1048), **the
   writing-mode table** (D1050), **the resolve-state table** (D1052).
 - **Scratch arenas are kin's own** (D1054): `new-cells` is engine vocabulary.
-- Still to build: **`Bytes`** (an owned growable byte buffer viewable as a
-  `Blob`), and the **memory measurement of the computed-text table** at the
-  `NODES` limit.
+- **`Bytes`** (D1106): an owned growable byte buffer viewable as a `Blob`.
+- Still to build: the **memory measurement of the computed-text table** at
+  the `NODES` limit.
 
 ## Order and progress
 
@@ -67,18 +67,20 @@ unchanged.
 
 | Item | What | State |
 |---|---|---|
-| HK.0 | the enablers above | mostly done; `Bytes` and the table measurement left |
+| HK.0 | the enablers above | done but the table measurement (`Bytes`: D1106) |
 | HK.1 | used-style decoding: keywords, lengths, colours, layer lists, radii | done (D1034-D1045) |
 | HK.2 | layout and paint arena builders | done but `pageGeometry` (D1047-D1052) |
 | HK.3 | the text pass | done (D1054, D1055: `tp-text-pass`) |
 | HK.4 | `Project`, `Emit`, `DisplayList`, `Render` and the projection loop | `Project` done (D1070: `pj-project`); the page walk done (D1074: `nome.emitloop`); images, fonts, links and outline left |
 | HK.5 | generated content and markers | open |
-| HK.6 | substitution and the computed value: `Value`, `cascadeAs`, `pseudo*` | the cascade's loop done (D1104: `nome.cascadeloop`, each sheet handed in by one call); the `style` attributes' sheets, substitution, `Value`/`pseudo*` and `pageGeometry` left |
+| HK.6 | substitution and the computed value: `Value`, `cascadeAs`, `pseudo*` | the cascade's loop (D1104: `nome.cascadeloop`, each sheet handed in by one call), and substitution, `Value`/`pseudo*` and the computed-text table's fill (D1106: `nome.substitute`, the declarations' texts kept at hand-in) done; the `style` attributes' sheets and `pageGeometry` left |
 | HK.7 | the resolve phase as a kin state machine | open |
 
 **Host lines** (the four main host files: `document.go`, `nome.rs`,
 `Document.java`, `Document.cs`): **34143 at D1033, 22843 at D1055, 22355 at
-D1070, 22224 at D1074, 20919 at D1104** (and Java's and C#'s `Engine` files, which held their loops, lost
+D1070, 22224 at D1074, 20919 at D1104, 19834 at D1106** (and D1106 deleted
+`Resolver.java` and `Resolver.cs`, 767 lines, and moved Go's `substitute.go`
+to the harnesses) (and Java's and C#'s `Engine` files, which held their loops, lost
 ~240 lines each).
 
 ### What remains
@@ -92,9 +94,10 @@ D1070, 22224 at D1074, 20919 at D1104** (and Java's and C#'s `Engine` files, whi
   a sheet" answered by recording what the loop reads of a sheet when it is
   handed in), the writing-mode table is the pass's by-product, and the entry
   points are element ranges writing arenas kin owns (see
-  [stylo-cascade.md](stylo-cascade.md)). Left: the `style` attributes'
-  sheets and the substitution (both need `Bytes`), `Value`/`pseudo*`, and
-  the computed-text table filled by kin.
+  [stylo-cascade.md](stylo-cascade.md)). Substitution, `Value`/`pseudo*`
+  and the computed-text table's fill are kin's too (D1106), over `Bytes` and
+  the declarations' texts kept at hand-in. Left: the `style` attributes'
+  sheets and `pageGeometry`'s `@page` cascade.
 - **HK.7**: which URLs to fetch, srcset/`image-set` choice, `@import`
   splicing, `@font-face` source choice. The fetch stays the host's.
 - **`pageGeometry`** (left from HK.2): it runs its own `@page` cascade over

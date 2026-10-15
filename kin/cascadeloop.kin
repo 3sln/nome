@@ -52,20 +52,27 @@
 ;;          declaration row, how many, specificity
 ;;     cdr  a declaration row: property, which sheet, declaration, rank,
 ;;          origin -- a candidate but for its specificity
-;;     cdx  per sheet in order, per declaration: its CSS-wide keyword
-;;          (`decl-wide`) and, for `writing-mode` and `direction`, its code
+;;     cdx  per sheet in order, per declaration (`cw-fact-stride` cells): its
+;;          CSS-wide keyword (`decl-wide`), for `writing-mode` and `direction`
+;;          its code, where its text is in `cdt` and how long, and whether the
+;;          text holds a `var()` and a `url()`/`image-set()` (D1106)
 ;;     cdb  where each sheet's `cdx` block starts, by `which`
 ;;     cpp  [how many properties, then each property's place in the order the
 ;;           sheets first declare it, by slot: 2 * row, 2 * custom index + 1]
 ;;     cwm  each node's writing mode and direction (SPEC 5.6's `wmd`)
 ;;     cor  the matches by position: [lo, hi, a start a position, the indices]
+;;
+;; and one `Bytes`, `cdt`: every declaration's text, as the hosts' `declText`
+;; made it (`cw-text-of`) -- what `nome.substitute` reads instead of a sheet.
 (ns nome.cascadeloop
-  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-set
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
+                              bytes-len bytes-at bytes-push bytes-drop
+                              bytes-blob]]
+            [nome.port :refer [blob-u8 cells-len cells-at cells-push cells-set
                                cells-drop]]
             [nome.dom :refer [node-count node-at first-child nf-kind nf-next
                               nf-parent nf-shadow nk-element]]
-            [nome.sheet :refer [rule-count rule-at rf-kind rf-first-kid
+            [nome.sheet :refer [url-ref rule-count rule-at rf-kind rf-first-kid
                                 rf-sel rf-sel-len rf-first-decl rk-style decl-at decl-count
                                 df-next df-important df-prop df-value
                                 df-value-end next-in-tree]]
@@ -83,9 +90,11 @@
                                     sel-key-any sel-key-type sel-key-id
                                     sel-key-class]]
             [nome.values :refer [decl-wide]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.imageset :refer [is-find]]
             [nome.usedtext :refer [ut-writing-mode-of ut-direction-of]]
             [nome.props :refer [prop-writing-mode prop-direction]]
-            [nome.custom :refer [cp-index cp-key]]
+            [nome.custom :refer [cp-index cp-key var-at]]
             [nome.logical :refer [lg-of-row lg-physical-row]]
             [kin.lang :refer [defn return let set while if do
                               comment quot rem + - * < > <= >= == != and
@@ -164,8 +173,8 @@
 
 (defn ^:pub ^I32 cw-begin [^:mut ^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
                            ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
-                           ^:mut ^Cells cwm ^:mut ^Cells cor ^Cells nodes
-                           ^Cells attrs ^Cells text ^I32 root]
+                           ^:mut ^Cells cwm ^:mut ^Cells cor ^:mut ^Bytes cdt
+                           ^Cells nodes ^Cells attrs ^Cells text ^I32 root]
   (comment "A cascade starts: every arena emptied, the elements listed in")
   (comment "document order with each node's position and each element's")
   (comment "keys, the document element found (the first element child of the")
@@ -179,6 +188,7 @@
   (cells-drop cpp 0)
   (cells-drop cwm 0)
   (cells-drop cor 0)
+  (bytes-drop cdt 0)
   (cells-push cel 0)
   (cells-push cel root)
   (cells-push cel (node-count nodes))
@@ -343,34 +353,148 @@
       (return (ut-direction-of b at end)))
     (return -1)))
 
-(defn ^I32 cw-decl-facts [^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
-                          ^Cells decls ^Blob b ^Cells toks]
-  (comment "A sheet's declarations, in index order: each property takes its")
-  (comment "place in the order (the order `declaredProperties` walked, D577),")
-  (comment "and each declaration's CSS-wide keyword and fold code go in the")
-  (comment "sheet's `cdx` block. Answers the sheet's `which`.")
+(defn ^:pub ^I32 cw-fact-stride [] (return 6))
+
+(defn ^:pub ^I32 cw-css-space [^I32 c]
+  (comment "CSS white space: space, tab, line feed, carriage return, form feed.")
+  (if (or (== c 32) (or (== c 9) (or (== c 10) (or (== c 13) (== c 12)))))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 cw-text-of [^Bytes cdt ^Cells toks ^Blob b ^I32 from ^I32 to]
+  (comment "A declaration's TEXT appended to `cdt`, as every host's")
+  (comment "`declText` made it: each token's own bytes, a space between two")
+  (comment "that are not adjacent in the source (a shorthand's copied")
+  (comment "tokens, D924), then CSS white space trimmed off both ends --")
+  (comment "ASCII's, where Go, Rust and C# trimmed Unicode's (D1106).")
+  (comment "Answers where the trimmed text starts; its end is the arena's.")
+  (let [^I32 start (bytes-len cdt)
+        ^:mut ^I32 prev -1
+        ^:mut ^I32 i from]
+    (while (< i to)
+      (do (if (< (cells-at toks i) 25)
+            (let [^I32 st (cells-at toks (+ i 1))
+                  ^I32 en (+ st (cells-at toks (+ i 2)))
+                  ^:mut ^I32 k st]
+              (if (and (>= prev 0) (!= st prev))
+                (bytes-push cdt 32))
+              (while (< k en)
+                (do (bytes-push cdt (blob-u8 b k))
+                    (set k (+ k 1))))
+              (set prev en)))
+          (set i (+ i 3))))
+    (let [^:mut ^I32 a start
+          ^:mut ^I32 e (bytes-len cdt)]
+      (while (and (< a e) (== (cw-css-space (bytes-at cdt a)) 1))
+        (set a (+ a 1)))
+      (while (and (> e a) (== (cw-css-space (bytes-at cdt (- e 1))) 1))
+        (set e (- e 1)))
+      (bytes-drop cdt e)
+      (return a))))
+
+(defn ^:pub ^I32 cw-sheet-texts [^:mut ^Bytes cdt ^:mut ^Cells cdx
+                                 ^:mut ^Cells cdb ^Cells decls ^Blob b
+                                 ^Cells toks]
+  (comment "A sheet's declarations' facts, the next `which` in order: each")
+  (comment "one's CSS-wide keyword (`decl-wide`), its fold code (`cw-aux`)")
+  (comment "and its text (`cw-text-of`), `cw-fact-stride` cells a")
+  (comment "declaration in the sheet's `cdx` block. What a winner or a")
+  (comment "substitution reads of a sheet after it was handed in -- so no")
+  (comment "reader needs the sheet again (D208, D1104, D1106). Answers")
+  (comment "the sheet's `which`.")
   (let [^I32 which (cells-len cdb)
         ^I32 nd (decl-count decls)
+        ^Bytes one (new-bytes)
+        ^Cells tq (new-cells)
         ^:mut ^I32 i 0]
-    (cells-push cdb (quot (cells-len cdx) 2))
+    (cells-push cdb (quot (cells-len cdx) (cw-fact-stride)))
     (while (< i nd)
       (let [^I32 p (decl-at decls i (df-prop))
             ^I32 from (decl-at decls i (df-value))
             ^I32 to (decl-at decls i (df-value-end))]
         (if (!= p -1)
-          (do (cw-prop-add cpp p)
-              (cells-push cdx (decl-wide b toks from to p))
+          (do (cells-push cdx (decl-wide b toks from to p))
               (cells-push cdx (cw-aux p b toks from to)))
           (do (cells-push cdx -1)
               (cells-push cdx -1)))
+        (let [^I32 ta (cw-text-of cdt toks b from to)
+              ^I32 tl (- (bytes-len cdt) ta)]
+          (cells-push cdx ta)
+          (cells-push cdx tl)
+          (comment "And what the text holds, asked once here rather than at")
+          (comment "every computed value: a `var()` (`var-at`), and a")
+          (comment "`url()` or an `image-set()` (`url-ref`, `is-find`).")
+          (bytes-drop one 0)
+          (let [^:mut ^I32 k ta]
+            (while (< k (+ ta tl))
+              (let [^I32 c (bytes-at cdt k)]
+                (bytes-push one c)
+                (set k (+ k 1)))))
+          (cells-drop tq 0)
+          (css-tokenize tq (bytes-blob one))
+          (let [^I32 nt (cells-len tq)
+                ^:mut ^I32 hv 0
+                ^:mut ^I32 nu 0]
+            (if (>= (var-at (bytes-blob one) tq 0 nt) 0)
+              (set hv 1))
+            (if (>= (url-ref (bytes-blob one) tq 0 nt) 0)
+              (set nu 1))
+            (if (>= (is-find (bytes-blob one) tq 0 nt) 0)
+              (set nu 1))
+            (cells-push cdx hv)
+            (cells-push cdx nu)))
         (set i (+ i 1))))
     (return which)))
 
+(defn ^:pub ^I32 cw-texts-begin [^:mut ^Bytes cdt ^:mut ^Cells cdx
+                                 ^:mut ^Cells cdb]
+  (comment "The facts emptied, for a document that is not cascaded but read")
+  (comment "back (a bundle): `cw-sheet-texts` for each sheet then.")
+  (bytes-drop cdt 0)
+  (cells-drop cdx 0)
+  (cells-drop cdb 0)
+  (return 0))
+
+(defn ^I32 cw-decl-facts [^:mut ^Bytes cdt ^:mut ^Cells cdx ^:mut ^Cells cdb
+                          ^:mut ^Cells cpp ^Cells decls ^Blob b ^Cells toks]
+  (comment "A sheet's declarations, in index order: each property takes its")
+  (comment "place in the order (the order `declaredProperties` walked, D577),")
+  (comment "and each declaration's facts go in the sheet's `cdx` block.")
+  (comment "Answers the sheet's `which`.")
+  (let [^I32 nd (decl-count decls)
+        ^:mut ^I32 i 0]
+    (while (< i nd)
+      (let [^I32 p (decl-at decls i (df-prop))]
+        (if (!= p -1)
+          (cw-prop-add cpp p))
+        (set i (+ i 1))))
+    (return (cw-sheet-texts cdt cdx cdb decls b toks))))
+
 (defn ^:pub ^I32 cw-wide-of [^Cells cdx ^Cells cdb ^I32 which ^I32 decl]
-  (return (cells-at cdx (* (+ (cells-at cdb which) decl) 2))))
+  (return (cells-at cdx (* (+ (cells-at cdb which) decl) (cw-fact-stride)))))
 
 (defn ^:pub ^I32 cw-aux-of [^Cells cdx ^Cells cdb ^I32 which ^I32 decl]
-  (return (cells-at cdx (+ (* (+ (cells-at cdb which) decl) 2) 1))))
+  (return (cells-at cdx (+ (* (+ (cells-at cdb which) decl) (cw-fact-stride))
+                           1))))
+
+(defn ^:pub ^I32 cw-text-at [^Cells cdx ^Cells cdb ^I32 which ^I32 decl]
+  (comment "Where declaration `decl` of sheet `which`'s text is in `cdt`.")
+  (return (cells-at cdx (+ (* (+ (cells-at cdb which) decl) (cw-fact-stride))
+                           2))))
+
+(defn ^:pub ^I32 cw-text-len [^Cells cdx ^Cells cdb ^I32 which ^I32 decl]
+  (return (cells-at cdx (+ (* (+ (cells-at cdb which) decl) (cw-fact-stride))
+                           3))))
+
+(defn ^:pub ^I32 cw-text-var [^Cells cdx ^Cells cdb ^I32 which ^I32 decl]
+  (comment "1 when the declaration's text holds a `var()`.")
+  (return (cells-at cdx (+ (* (+ (cells-at cdb which) decl) (cw-fact-stride))
+                           4))))
+
+(defn ^:pub ^I32 cw-text-url [^Cells cdx ^Cells cdb ^I32 which ^I32 decl]
+  (comment "1 when the declaration's text holds a `url()` or an `image-set()`.")
+  (return (cells-at cdx (+ (* (+ (cells-at cdb which) decl) (cw-fact-stride))
+                           5))))
 
 ;; ------------------------------------------------------------ the matching
 
@@ -576,6 +700,7 @@
 
 (defn ^:pub ^I32 cw-sheet [^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
                            ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
+                           ^:mut ^Bytes cdt
                            ^Cells rules ^Cells decls ^Cells sels ^Blob b
                            ^Cells toks ^Cells owner ^Cells ord ^Cells applies
                            ^Cells nodes ^Cells attrs ^Cells text ^Cells slotof
@@ -589,7 +714,7 @@
   (comment "`best-spec-ix` a member at a time), in the tree order")
   (comment "`cc-collect-ix` walked (D198) -- through the sheet's buckets")
   (comment "(`cw-sheet-match`). Answers how many matches it added.")
-  (let [^I32 which (cw-decl-facts cdx cdb cpp decls b toks)
+  (let [^I32 which (cw-decl-facts cdt cdx cdb cpp decls b toks)
         ^I32 n (rule-count rules)
         ^I32 root (cw-doc-el cel)
         ^I32 reach (cc-reach-scope origin scope)]
@@ -635,6 +760,7 @@
 
 (defn ^:pub ^I32 cw-inline [^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
                             ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
+                            ^:mut ^Bytes cdt
                             ^Cells rules ^Cells decls ^Blob b ^Cells toks
                             ^I32 at ^I32 el]
   (comment "A `style` ATTRIBUTE on `el`, the next in the cascade's order")
@@ -642,7 +768,7 @@
   (comment "origin, the style tier, no layer, no specificity -- as a match")
   (comment "for the element alone (a pseudo-element has nowhere to write one).")
   (comment "`at` is the rule `build-style` answered. Answers its `which`.")
-  (let [^I32 which (cw-decl-facts cdx cdb cpp decls b toks)
+  (let [^I32 which (cw-decl-facts cdt cdx cdb cpp decls b toks)
         ^I32 start (quot (cells-len cdr) (cw-decl-stride))
         ^I32 pos (cw-pos-of cel el)
         ^:mut ^I32 d (rule-at rules at (rf-first-decl))
