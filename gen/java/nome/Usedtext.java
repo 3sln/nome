@@ -356,8 +356,11 @@ public final class Usedtext {
     public static int usBackgroundImage() {
         return 116;
     }
-    public static int utSlotCount() {
+    public static int usStringSet() {
         return 117;
+    }
+    public static int utSlotCount() {
+        return 118;
     }
     public static int utStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -713,6 +716,9 @@ public final class Usedtext {
         }
         if (slot == usBackgroundImage()) {
             return Props.propBackgroundImage();
+        }
+        if (slot == usStringSet()) {
+            return Props.propStringSet();
         }
         return Props.propCaptionSide();
     }

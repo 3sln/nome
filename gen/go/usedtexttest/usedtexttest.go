@@ -417,7 +417,8 @@ func TestTheRadiusSlotsNameTheirProperties(t *testing.T) {
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsTextDecorationLine()), props.PropTextDecorationLine(), "text-decoration-line")
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsTextDecorationStyle()), props.PropTextDecorationStyle(), "text-decoration-style")
 	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsBackgroundImage()), props.PropBackgroundImage(), "background-image")
-	port.AssertEq(t, usedtext.UtSlotCount(), 117, "and the table's last slot")
+	port.AssertEq(t, usedtext.UtSlotRow(usedtext.UsStringSet()), props.PropStringSet(), "string-set")
+	port.AssertEq(t, usedtext.UtSlotCount(), 118, "and the table's last slot")
 }
 
 func TestBgRepeatHalf(t *testing.T) {

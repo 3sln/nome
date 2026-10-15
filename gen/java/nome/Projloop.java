@@ -77,6 +77,10 @@ public final class Projloop {
         nome.Port.Cells tmemo = nome.Port.newCells();
         nome.Port.Cells tpd = nome.Port.newCells();
         nome.Port.Cells twc = nome.Port.newCells();
+        nome.Port.Cells xsave = nome.Port.newCells();
+        nome.Port.Cells xpgc = nome.Port.newCells();
+        int xchanged = 0;
+        int relem = -1;
         int width = 0;
         int rounds = 0;
         int status = Settle.seRunning();
@@ -93,6 +97,15 @@ public final class Projloop {
         // STAGE TWO OF THE FIVE, round 0's text against NO bands (P3.13
         // S4), and nothing left over from an earlier projection.
         nome.Port.cellsDrop(auto, 0);
+        // AND THE PAGE REFERENCES' TEXT (D1113), round 0's from no pages:
+        // every target on the first (SPEC 13, question 9).
+        if (broot >= 0) {
+            relem = Boxtree.bxAt(boxes, broot, Boxtree.bfEl());
+        }
+        if (Pageref.xpBegin(nodes, text, boxes, xsave) > 0) {
+            Margin.mgPageCounters(cpg, cdt, cdx, cdb, 1, Round.rdProgression(mode, dir), xpgc);
+            Pageref.xpApply(boxes, kids, nodes, attrs, text, xsave, nome.Port.newCells(), xpgc, 1, relem, tdirty);
+        }
         Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
         if (broot >= 0) {
             nome.Port.Cells gridcols = nome.Port.newCells();
@@ -136,6 +149,14 @@ public final class Projloop {
             // the state's digest is of these.
             Round.rdBandsNext(bands, hist, hix, pins, next);
             Round.rdPushBandDigests(next, Boxtree.bxCount(boxes), state);
+            // THE PAGE REFERENCES THE NEXT ROUND READS (D1113), from this
+            // round's pages: a round is a pure function of its bands AND of
+            // the previous round's page assignments (SPEC 2.2.1).
+            xchanged = 0;
+            if (Pageref.xpCount(xsave) > 0) {
+                Margin.mgPageCounters(cpg, cdt, cdx, cdb, nome.Port.cellsLen(pagefrags), Round.rdProgression(mode, dir), xpgc);
+                xchanged = Pageref.xpApply(boxes, kids, nodes, attrs, text, xsave, state, xpgc, nome.Port.cellsLen(pagefrags), relem, tdirty);
+            }
             if (width == 0) {
                 width = nome.Port.cellsLen(state);
             }
@@ -156,7 +177,7 @@ public final class Projloop {
                 // THE ROUND THAT WOULD REPEAT THIS ONE IS PUSHED, NOT
                 // RUN (D1069): a round is a pure function of its bands.
                 if (Settle.seStatus(history, width) == Settle.seRunning()) {
-                    if (Round.rdBandsSame(next, tbands) == 1) {
+                    if ((Round.rdBandsSame(next, tbands) == 1) && (xchanged == 0)) {
                         Settle.sePush(history, state, width);
                         rounds += 1;
                     }
@@ -181,7 +202,7 @@ public final class Projloop {
             }
             // THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED.
             if (going == 1) {
-                if (Round.rdBandsSame(next, tbands) == 0) {
+                if ((Round.rdBandsSame(next, tbands) == 0) || (xchanged > 0)) {
                     int nb = nome.Port.cellsLen(next);
                     int i = 0;
                     nome.Port.cellsDrop(tbands, 0);
@@ -250,17 +271,15 @@ public final class Projloop {
         // THE TAPE RIDES AFTER THE GEOMETRY'S THREE ROWS in `geo`, which
         // every reader of a page's geometry already holds (`ep-page-tape`).
         nome.Port.Cells mtape = nome.Port.newCells();
-        int relem = -1;
-        if (broot >= 0) {
-            relem = Boxtree.bxAt(boxes, broot, Boxtree.bfEl());
-        }
-        Margin.mgPass(cpg, cdt, cdx, cdb, geo, nome.Port.newCells(), nome.Port.newCells(), t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.cellsLen(pagefrags), mode, dir, Round.rdProgression(mode, dir), root, vw, vh);
+        Margin.mgPass(cpg, cdt, cdx, cdb, geo, nome.Port.newCells(), nome.Port.newCells(), boxes, kids, nodes, attrs, text, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.cellsLen(pagefrags), mode, dir, Round.rdProgression(mode, dir), root, vw, vh);
         nome.Port.cellsDrop(geo, 3 * Pagectx.pcxGeoStride());
         int g = 0;
         while (g < nome.Port.cellsLen(mtape)) {
             nome.Port.cellsPush(geo, nome.Port.cellsAt(mtape, g));
             g += 1;
         }
+        // AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).
+        Pageref.xpEnd(nodes, text, xsave);
         nome.Port.cellsDrop(info, 0);
         nome.Port.cellsPush(info, nome.Port.cellsLen(pagefrags));
         nome.Port.cellsPush(info, rounds);

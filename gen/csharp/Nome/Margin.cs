@@ -69,135 +69,432 @@ public static class Margin {
         // Byte `i` of word `w`, or -1 past its end: 0 `inherit`, 1
         // `initial`, 2 `unset`, 3 `revert`, 4 `left`, 5 `right`, 6
         // `center`, 7 `middle`, 8 `top`, 9 `bottom`, 10 `block`, 11
-        // `page`, 12 `pages`, 13 `none`.
-        int a = -1;
-        int b = -1;
-        int c = -1;
-        int d = -1;
-        int e = -1;
-        int f = -1;
-        int g = -1;
+        // `page`, 12 `pages`, 13 `none`, 14 `element`, 15 `first`, 16
+        // `start`, 17 `last`, 18 `first-except`, 19 `content`, 20
+        // `string`. kin has no string
+        // literal, so the words are their bytes.
+        if (i < 0) {
+            return -1;
+        }
         if (w == 0) {
-            a = 105;
-            b = 110;
-            c = 104;
-            d = 101;
-            e = 114;
-            f = 105;
-            g = 116;
+            if (i == 0) {
+                return 105;
+            }
+            if (i == 1) {
+                return 110;
+            }
+            if (i == 2) {
+                return 104;
+            }
+            if (i == 3) {
+                return 101;
+            }
+            if (i == 4) {
+                return 114;
+            }
+            if (i == 5) {
+                return 105;
+            }
+            if (i == 6) {
+                return 116;
+            }
+            return -1;
         }
         if (w == 1) {
-            a = 105;
-            b = 110;
-            c = 105;
-            d = 116;
-            e = 105;
-            f = 97;
-            g = 108;
+            if (i == 0) {
+                return 105;
+            }
+            if (i == 1) {
+                return 110;
+            }
+            if (i == 2) {
+                return 105;
+            }
+            if (i == 3) {
+                return 116;
+            }
+            if (i == 4) {
+                return 105;
+            }
+            if (i == 5) {
+                return 97;
+            }
+            if (i == 6) {
+                return 108;
+            }
+            return -1;
         }
         if (w == 2) {
-            a = 117;
-            b = 110;
-            c = 115;
-            d = 101;
-            e = 116;
+            if (i == 0) {
+                return 117;
+            }
+            if (i == 1) {
+                return 110;
+            }
+            if (i == 2) {
+                return 115;
+            }
+            if (i == 3) {
+                return 101;
+            }
+            if (i == 4) {
+                return 116;
+            }
+            return -1;
         }
         if (w == 3) {
-            a = 114;
-            b = 101;
-            c = 118;
-            d = 101;
-            e = 114;
-            f = 116;
+            if (i == 0) {
+                return 114;
+            }
+            if (i == 1) {
+                return 101;
+            }
+            if (i == 2) {
+                return 118;
+            }
+            if (i == 3) {
+                return 101;
+            }
+            if (i == 4) {
+                return 114;
+            }
+            if (i == 5) {
+                return 116;
+            }
+            return -1;
         }
         if (w == 4) {
-            a = 108;
-            b = 101;
-            c = 102;
-            d = 116;
+            if (i == 0) {
+                return 108;
+            }
+            if (i == 1) {
+                return 101;
+            }
+            if (i == 2) {
+                return 102;
+            }
+            if (i == 3) {
+                return 116;
+            }
+            return -1;
         }
         if (w == 5) {
-            a = 114;
-            b = 105;
-            c = 103;
-            d = 104;
-            e = 116;
+            if (i == 0) {
+                return 114;
+            }
+            if (i == 1) {
+                return 105;
+            }
+            if (i == 2) {
+                return 103;
+            }
+            if (i == 3) {
+                return 104;
+            }
+            if (i == 4) {
+                return 116;
+            }
+            return -1;
         }
         if (w == 6) {
-            a = 99;
-            b = 101;
-            c = 110;
-            d = 116;
-            e = 101;
-            f = 114;
+            if (i == 0) {
+                return 99;
+            }
+            if (i == 1) {
+                return 101;
+            }
+            if (i == 2) {
+                return 110;
+            }
+            if (i == 3) {
+                return 116;
+            }
+            if (i == 4) {
+                return 101;
+            }
+            if (i == 5) {
+                return 114;
+            }
+            return -1;
         }
         if (w == 7) {
-            a = 109;
-            b = 105;
-            c = 100;
-            d = 100;
-            e = 108;
-            f = 101;
+            if (i == 0) {
+                return 109;
+            }
+            if (i == 1) {
+                return 105;
+            }
+            if (i == 2) {
+                return 100;
+            }
+            if (i == 3) {
+                return 100;
+            }
+            if (i == 4) {
+                return 108;
+            }
+            if (i == 5) {
+                return 101;
+            }
+            return -1;
         }
         if (w == 8) {
-            a = 116;
-            b = 111;
-            c = 112;
+            if (i == 0) {
+                return 116;
+            }
+            if (i == 1) {
+                return 111;
+            }
+            if (i == 2) {
+                return 112;
+            }
+            return -1;
         }
         if (w == 9) {
-            a = 98;
-            b = 111;
-            c = 116;
-            d = 116;
-            e = 111;
-            f = 109;
+            if (i == 0) {
+                return 98;
+            }
+            if (i == 1) {
+                return 111;
+            }
+            if (i == 2) {
+                return 116;
+            }
+            if (i == 3) {
+                return 116;
+            }
+            if (i == 4) {
+                return 111;
+            }
+            if (i == 5) {
+                return 109;
+            }
+            return -1;
         }
         if (w == 10) {
-            a = 98;
-            b = 108;
-            c = 111;
-            d = 99;
-            e = 107;
+            if (i == 0) {
+                return 98;
+            }
+            if (i == 1) {
+                return 108;
+            }
+            if (i == 2) {
+                return 111;
+            }
+            if (i == 3) {
+                return 99;
+            }
+            if (i == 4) {
+                return 107;
+            }
+            return -1;
         }
         if (w == 11) {
-            a = 112;
-            b = 97;
-            c = 103;
-            d = 101;
+            if (i == 0) {
+                return 112;
+            }
+            if (i == 1) {
+                return 97;
+            }
+            if (i == 2) {
+                return 103;
+            }
+            if (i == 3) {
+                return 101;
+            }
+            return -1;
         }
         if (w == 12) {
-            a = 112;
-            b = 97;
-            c = 103;
-            d = 101;
-            e = 115;
+            if (i == 0) {
+                return 112;
+            }
+            if (i == 1) {
+                return 97;
+            }
+            if (i == 2) {
+                return 103;
+            }
+            if (i == 3) {
+                return 101;
+            }
+            if (i == 4) {
+                return 115;
+            }
+            return -1;
         }
         if (w == 13) {
-            a = 110;
-            b = 111;
-            c = 110;
-            d = 101;
+            if (i == 0) {
+                return 110;
+            }
+            if (i == 1) {
+                return 111;
+            }
+            if (i == 2) {
+                return 110;
+            }
+            if (i == 3) {
+                return 101;
+            }
+            return -1;
         }
-        if (i == 0) {
-            return a;
+        if (w == 14) {
+            if (i == 0) {
+                return 101;
+            }
+            if (i == 1) {
+                return 108;
+            }
+            if (i == 2) {
+                return 101;
+            }
+            if (i == 3) {
+                return 109;
+            }
+            if (i == 4) {
+                return 101;
+            }
+            if (i == 5) {
+                return 110;
+            }
+            if (i == 6) {
+                return 116;
+            }
+            return -1;
         }
-        if (i == 1) {
-            return b;
+        if (w == 15) {
+            if (i == 0) {
+                return 102;
+            }
+            if (i == 1) {
+                return 105;
+            }
+            if (i == 2) {
+                return 114;
+            }
+            if (i == 3) {
+                return 115;
+            }
+            if (i == 4) {
+                return 116;
+            }
+            return -1;
         }
-        if (i == 2) {
-            return c;
+        if (w == 16) {
+            if (i == 0) {
+                return 115;
+            }
+            if (i == 1) {
+                return 116;
+            }
+            if (i == 2) {
+                return 97;
+            }
+            if (i == 3) {
+                return 114;
+            }
+            if (i == 4) {
+                return 116;
+            }
+            return -1;
         }
-        if (i == 3) {
-            return d;
+        if (w == 17) {
+            if (i == 0) {
+                return 108;
+            }
+            if (i == 1) {
+                return 97;
+            }
+            if (i == 2) {
+                return 115;
+            }
+            if (i == 3) {
+                return 116;
+            }
+            return -1;
         }
-        if (i == 4) {
-            return e;
+        if (w == 18) {
+            if (i == 0) {
+                return 102;
+            }
+            if (i == 1) {
+                return 105;
+            }
+            if (i == 2) {
+                return 114;
+            }
+            if (i == 3) {
+                return 115;
+            }
+            if (i == 4) {
+                return 116;
+            }
+            if (i == 5) {
+                return 45;
+            }
+            if (i == 6) {
+                return 101;
+            }
+            if (i == 7) {
+                return 120;
+            }
+            if (i == 8) {
+                return 99;
+            }
+            if (i == 9) {
+                return 101;
+            }
+            if (i == 10) {
+                return 112;
+            }
+            if (i == 11) {
+                return 116;
+            }
+            return -1;
         }
-        if (i == 5) {
-            return f;
+        if (w == 19) {
+            if (i == 0) {
+                return 99;
+            }
+            if (i == 1) {
+                return 111;
+            }
+            if (i == 2) {
+                return 110;
+            }
+            if (i == 3) {
+                return 116;
+            }
+            if (i == 4) {
+                return 101;
+            }
+            if (i == 5) {
+                return 110;
+            }
+            if (i == 6) {
+                return 116;
+            }
+            return -1;
         }
-        if (i == 6) {
-            return g;
+        if (w == 20) {
+            if (i == 0) {
+                return 115;
+            }
+            if (i == 1) {
+                return 116;
+            }
+            if (i == 2) {
+                return 114;
+            }
+            if (i == 3) {
+                return 105;
+            }
+            if (i == 4) {
+                return 110;
+            }
+            if (i == 5) {
+                return 103;
+            }
+            return -1;
         }
         return -1;
     }
@@ -385,6 +682,448 @@ public static class Margin {
         }
         return pages;
     }
+    public static int MgRunStride() {
+        return 5;
+    }
+    internal static int MgAncestorOf(nome.Port.Cells nodes, int a, int n) {
+        // Whether `a` is an ancestor of `n`, or `n` itself.
+        int c = n;
+        while (c >= 0) {
+            if (c == a) {
+                return 1;
+            }
+            c = Dom.NodeAt(nodes, c, Dom.NfParent());
+        }
+        return 0;
+    }
+    internal static int MgTokenIsCi(byte[] b, nome.Port.Cells toks, int t, int w, int trim) {
+        // `mg-token-is` ASCII case-insensitively, as a CSS keyword and a
+        // function's name compare.
+        int at = nome.Port.CellsAt(toks, t + 1);
+        int end = at + nome.Port.CellsAt(toks, t + 2);
+        int j = at;
+        int i = 0;
+        if (trim == 1) {
+            end -= 1;
+        }
+        while (j < end) {
+            if (MgFold(Csstokens.NameCp(b, j, end)) != MgWordByte(w, i)) {
+                return 0;
+            }
+            j = Csstokens.NameNext(b, j, end);
+            i += 1;
+        }
+        if (MgWordByte(w, i) >= 0) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int MgNameIs(byte[] b, nome.Port.Cells toks, int t, nome.Port.Cells rnames, int at, int n) {
+        // Whether ident token `t` is the name at `at` in `rnames`, exactly:
+        // a running element's name is a custom-ident.
+        int from = nome.Port.CellsAt(toks, t + 1);
+        int end = from + nome.Port.CellsAt(toks, t + 2);
+        int j = from;
+        int i = 0;
+        while (j < end) {
+            if (i >= n) {
+                return 0;
+            }
+            if (Csstokens.NameCp(b, j, end) != nome.Port.CellsAt(rnames, at + i)) {
+                return 0;
+            }
+            j = Csstokens.NameNext(b, j, end);
+            i += 1;
+        }
+        if (i != n) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int MgAssigned(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells state, int pages, int el, nome.Port.Cells @out) {
+        // Where an assignment element `el` makes stands: `out` gets the page
+        // of the first box, in box order, of a node at or after it in
+        // document order -- the page it is on, or would have been on with no
+        // box of its own -- and whether it LEADS that page: no box before it
+        // there but its ancestors'. css-gcpm-3 1.1.1 assigns `at the point
+        // when the content box of the element is first created (or would
+        // have been created if the element's display value is none)`.
+        nome.Port.CellsDrop(@out, 0);
+        int nb = Boxtree.BxCount(boxes);
+        int page = -1;
+        int leads = 1;
+        int b = 0;
+        while ((b < nb) && (page < 0)) {
+            int e = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if (e >= el) {
+                if (b < nome.Port.CellsLen(state)) {
+                    if (nome.Port.CellsAt(state, b) >= 0) {
+                        page = nome.Port.CellsAt(state, b);
+                    }
+                }
+            }
+            b += 1;
+        }
+        if (page < 0) {
+            page = pages - 1;
+        }
+        b = 0;
+        while (b < nb) {
+            int e2 = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if (e2 >= 0) {
+                if (e2 < el) {
+                    if (b < nome.Port.CellsLen(state)) {
+                        if (nome.Port.CellsAt(state, b) == page) {
+                            if (MgAncestorOf(nodes, e2, el) == 0) {
+                                leads = 0;
+                            }
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+        nome.Port.CellsPush(@out, page);
+        nome.Port.CellsPush(@out, leads);
+        return page;
+    }
+    public static int MgRunningTable(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells state, int pages, nome.Port.Cells run, nome.Port.Cells rnames) {
+        // Every running element of the document, as `run` rows (above).
+        // Answers how many.
+        nome.Port.CellsDrop(run, 0);
+        nome.Port.CellsDrop(rnames, 0);
+        int n = Dom.NodeCount(nodes);
+        nome.Port.Bytes v = nome.Port.NewBytes();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells pl = nome.Port.NewCells();
+        int el = 0;
+        while (el < n) {
+            if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
+                if (Layoutfill.LoRunning(t, rows, el) == 1) {
+                    int i = Usedtext.UtAt(rows, el, Usedtext.UsPosition());
+                    int nat = nome.Port.CellsLen(rnames);
+                    int page = -1;
+                    int leads = 1;
+                    nome.Port.BytesDrop(v, 0);
+                    int at = nome.Port.CellsAt(rows, i);
+                    int tl = nome.Port.CellsAt(rows, i + 1);
+                    int k = at;
+                    while (k < (at + tl)) {
+                        nome.Port.BytesPush(v, nome.Port.BlobU8(t, k));
+                        k += 1;
+                    }
+                    nome.Port.CellsDrop(toks, 0);
+                    Csstokens.CssTokenize(toks, nome.Port.BytesBlob(v));
+                    byte[] vb = nome.Port.BytesBlob(v);
+                    int nt = nome.Port.CellsLen(toks);
+                    int a = MgSkip(toks, 3, nt);
+                    if (a < nt) {
+                        if (nome.Port.CellsAt(toks, a) == Csstokens.CtIdent()) {
+                            int from = nome.Port.CellsAt(toks, a + 1);
+                            int end = from + nome.Port.CellsAt(toks, a + 2);
+                            int q = from;
+                            while (q < end) {
+                                nome.Port.CellsPush(rnames, Csstokens.NameCp(vb, q, end));
+                                q = Csstokens.NameNext(vb, q, end);
+                            }
+                        }
+                    }
+                    MgAssigned(boxes, nodes, state, pages, el, pl);
+                    page = nome.Port.CellsAt(pl, 0);
+                    leads = nome.Port.CellsAt(pl, 1);
+                    nome.Port.CellsPush(run, el);
+                    nome.Port.CellsPush(run, page);
+                    nome.Port.CellsPush(run, leads);
+                    nome.Port.CellsPush(run, nat);
+                    nome.Port.CellsPush(run, nome.Port.CellsLen(rnames) - nat);
+                }
+            }
+            el += 1;
+        }
+        return nome.Port.CellsLen(run) / MgRunStride();
+    }
+    public static int MgElementOf(byte[] b, nome.Port.Cells toks, int t, int page, nome.Port.Cells run, nome.Port.Cells rnames) {
+        // `element(<name>, <keyword>?)` at function token `t`, for
+        // `page`: the running element's node, or `rn-none`.
+        int n = nome.Port.CellsLen(toks);
+        int a = MgSkip(toks, t + 3, n);
+        nome.Port.Cells table = nome.Port.NewCells();
+        int which = Running.RnDefault();
+        if (a >= n) {
+            return Running.RnNone();
+        }
+        if (nome.Port.CellsAt(toks, a) != Csstokens.CtIdent()) {
+            return Running.RnNone();
+        }
+        int c1 = MgSkip(toks, a + 3, n);
+        if (c1 < n) {
+            if (nome.Port.CellsAt(toks, c1) == Csstokens.CtComma()) {
+                int kw = MgSkip(toks, c1 + 3, n);
+                if (kw < n) {
+                    if (MgTokenIsCi(b, toks, kw, 16, 0) == 1) {
+                        which = 1;
+                    }
+                    if (MgTokenIsCi(b, toks, kw, 17, 0) == 1) {
+                        which = 2;
+                    }
+                    if (MgTokenIsCi(b, toks, kw, 18, 0) == 1) {
+                        which = 3;
+                    }
+                }
+            }
+        }
+        int nr = nome.Port.CellsLen(run) / MgRunStride();
+        int r = 0;
+        while (r < nr) {
+            int @base = r * MgRunStride();
+            if (MgNameIs(b, toks, a, rnames, nome.Port.CellsAt(run, @base + 3), nome.Port.CellsAt(run, @base + 4)) == 1) {
+                nome.Port.CellsPush(table, nome.Port.CellsAt(run, @base + 1));
+                nome.Port.CellsPush(table, nome.Port.CellsAt(run, @base + 2));
+                nome.Port.CellsPush(table, nome.Port.CellsAt(run, @base));
+            }
+            r += 1;
+        }
+        return Running.RnOf(table, page, which);
+    }
+    public static int MgStrStride() {
+        return 7;
+    }
+    public static int MgPseudoBox(nome.Port.Cells boxes, nome.Port.Cells kids, int el, int which) {
+        // The `::before` (`ss-before`) or `::after` box of `el`'s first
+        // box, or -1.
+        int nb = Boxtree.BxCount(boxes);
+        int eb = -1;
+        int b = 0;
+        while ((b < nb) && (eb < 0)) {
+            if (Boxtree.BxAt(boxes, b, Boxtree.BfEl()) == el) {
+                eb = b;
+            }
+            b += 1;
+        }
+        if (eb < 0) {
+            return -1;
+        }
+        int nk = Boxtree.BxAt(boxes, eb, Boxtree.BfCount());
+        int want = Boxtree.BxBefore();
+        int k = 0;
+        if (which == Stringset.SsAfter()) {
+            want = Boxtree.BxAfter();
+        }
+        while (k < nk) {
+            int kid = Boxtree.BxKid(boxes, kids, eb, k);
+            if (Boxtree.BxAt(boxes, kid, Boxtree.BfEl()) == want) {
+                return kid;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    public static int MgBoxText(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, int b, nome.Port.Cells raw) {
+        // Every character of every text node in box `b`'s subtree.
+        int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+        int nk = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+        int k = 0;
+        if (el >= 0) {
+            if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkText()) {
+                int from = Dom.NodeAt(nodes, el, Dom.NfStart());
+                int span = Dom.NodeAt(nodes, el, Dom.NfSpan());
+                int c = 0;
+                while (c < span) {
+                    nome.Port.CellsPush(raw, nome.Port.CellsAt(text, from + c));
+                    c += 1;
+                }
+            }
+        }
+        while (k < nk) {
+            int kid = Boxtree.BxKid(boxes, kids, b, k);
+            MgBoxText(boxes, kids, nodes, text, kid, raw);
+            k += 1;
+        }
+        return nome.Port.CellsLen(raw);
+    }
+    public static int MgStringValue(byte[] b, nome.Port.Cells toks, int from, int to, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, int el, nome.Port.Cells @out) {
+        // One assignment's content list, tokens `from` to `to`, appended to
+        // `out` as code points. Answers how many it appended.
+        int start = nome.Port.CellsLen(@out);
+        nome.Port.Cells raw = nome.Port.NewCells();
+        nome.Port.Cells piece = nome.Port.NewCells();
+        nome.Port.Cells wmap = nome.Port.NewCells();
+        int depth = 0;
+        int j = from;
+        while (j < to) {
+            int k = nome.Port.CellsAt(toks, j);
+            if (depth == 0) {
+                if (k == Csstokens.CtString()) {
+                    Sheet.RefDecode(b, toks, j, @out);
+                }
+                if (k == Csstokens.CtFunction()) {
+                    if (MgTokenIsCi(b, toks, j, 19, 1) == 1) {
+                        int which = Stringset.SsWhich(b, toks, j, to);
+                        nome.Port.CellsDrop(piece, 0);
+                        if (which == Stringset.SsText()) {
+                            Stringset.SsValue(nodes, text, el, raw, piece, wmap);
+                        }
+                        if ((which == Stringset.SsBefore()) || (which == Stringset.SsAfter())) {
+                            int pb = MgPseudoBox(boxes, kids, el, which);
+                            nome.Port.CellsDrop(raw, 0);
+                            if (pb >= 0) {
+                                MgBoxText(boxes, kids, nodes, text, pb, raw);
+                                Wspace.WsString(raw, piece, wmap);
+                            }
+                        }
+                        int q = 0;
+                        while (q < nome.Port.CellsLen(piece)) {
+                            nome.Port.CellsPush(@out, nome.Port.CellsAt(piece, q));
+                            q += 1;
+                        }
+                    }
+                }
+            }
+            if (k == Csstokens.CtFunction()) {
+                depth += 1;
+            }
+            if (k == Csstokens.CtRparen()) {
+                if (depth > 0) {
+                    depth -= 1;
+                }
+            }
+            j += 3;
+        }
+        return nome.Port.CellsLen(@out) - start;
+    }
+    public static int MgStringTable(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells state, int pages, nome.Port.Cells str, nome.Port.Cells snames, nome.Port.Cells svals) {
+        // Every named-string assignment of the document, as `str` rows
+        // (above); a `string-set` of several pairs is several rows. Answers
+        // how many.
+        nome.Port.CellsDrop(str, 0);
+        nome.Port.CellsDrop(snames, 0);
+        nome.Port.CellsDrop(svals, 0);
+        int n = Dom.NodeCount(nodes);
+        nome.Port.Bytes v = nome.Port.NewBytes();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells pl = nome.Port.NewCells();
+        int el = 0;
+        while (el < n) {
+            if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
+                int i = Usedtext.UtAt(rows, el, Usedtext.UsStringSet());
+                if (i >= 0) {
+                    if (nome.Port.CellsAt(rows, i + 1) > 0) {
+                        nome.Port.BytesDrop(v, 0);
+                        int at = nome.Port.CellsAt(rows, i);
+                        int tl = nome.Port.CellsAt(rows, i + 1);
+                        int k = at;
+                        while (k < (at + tl)) {
+                            nome.Port.BytesPush(v, nome.Port.BlobU8(t, k));
+                            k += 1;
+                        }
+                        if (MgBytesAre(v, 13) == 0) {
+                            byte[] vb = nome.Port.BytesBlob(v);
+                            int j = 0;
+                            int nt = 0;
+                            nome.Port.CellsDrop(toks, 0);
+                            Csstokens.CssTokenize(toks, vb);
+                            nt = nome.Port.CellsLen(toks);
+                            MgAssigned(boxes, nodes, state, pages, el, pl);
+                            j = MgSkip(toks, 0, nt);
+                            while (j < nt) {
+                                int nat = nome.Port.CellsLen(snames);
+                                int vat = nome.Port.CellsLen(svals);
+                                int e = j + 3;
+                                int depth = 0;
+                                if (nome.Port.CellsAt(toks, j) == Csstokens.CtIdent()) {
+                                    int nf = nome.Port.CellsAt(toks, j + 1);
+                                    int ne = nf + nome.Port.CellsAt(toks, j + 2);
+                                    int q = nf;
+                                    while (q < ne) {
+                                        nome.Port.CellsPush(snames, Csstokens.NameCp(vb, q, ne));
+                                        q = Csstokens.NameNext(vb, q, ne);
+                                    }
+                                }
+                                while ((e < nt) && ((depth > 0) || (nome.Port.CellsAt(toks, e) != Csstokens.CtComma()))) {
+                                    if (nome.Port.CellsAt(toks, e) == Csstokens.CtFunction()) {
+                                        depth += 1;
+                                    }
+                                    if (nome.Port.CellsAt(toks, e) == Csstokens.CtRparen()) {
+                                        if (depth > 0) {
+                                            depth -= 1;
+                                        }
+                                    }
+                                    e += 3;
+                                }
+                                MgStringValue(vb, toks, j + 3, e, boxes, kids, nodes, text, el, svals);
+                                nome.Port.CellsPush(str, el);
+                                nome.Port.CellsPush(str, nome.Port.CellsAt(pl, 0));
+                                nome.Port.CellsPush(str, nome.Port.CellsAt(pl, 1));
+                                nome.Port.CellsPush(str, nat);
+                                nome.Port.CellsPush(str, nome.Port.CellsLen(snames) - nat);
+                                nome.Port.CellsPush(str, vat);
+                                nome.Port.CellsPush(str, nome.Port.CellsLen(svals) - vat);
+                                j = MgSkip(toks, e + 3, nt);
+                            }
+                        }
+                    }
+                }
+            }
+            el += 1;
+        }
+        return nome.Port.CellsLen(str) / MgStrStride();
+    }
+    public static int MgStringOf(byte[] b, nome.Port.Cells toks, int t, int page, nome.Port.Cells str, nome.Port.Cells snames, nome.Port.Cells svals, nome.Port.Cells @out) {
+        // `string(<name>, <keyword>)` at function token `t`, for `page`:
+        // the value `rn-of` picks among that name's assignments appended to
+        // `out` -- nothing for none (1.1.2: `the entry value may be empty`).
+        // Answers how many code points.
+        int n = nome.Port.CellsLen(toks);
+        int a = MgSkip(toks, t + 3, n);
+        nome.Port.Cells table = nome.Port.NewCells();
+        int which = Running.RnDefault();
+        if (a >= n) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(toks, a) != Csstokens.CtIdent()) {
+            return 0;
+        }
+        int c1 = MgSkip(toks, a + 3, n);
+        if (c1 < n) {
+            if (nome.Port.CellsAt(toks, c1) == Csstokens.CtComma()) {
+                int kw = MgSkip(toks, c1 + 3, n);
+                if (kw < n) {
+                    if (MgTokenIsCi(b, toks, kw, 16, 0) == 1) {
+                        which = 1;
+                    }
+                    if (MgTokenIsCi(b, toks, kw, 17, 0) == 1) {
+                        which = 2;
+                    }
+                    if (MgTokenIsCi(b, toks, kw, 18, 0) == 1) {
+                        which = 3;
+                    }
+                }
+            }
+        }
+        int nr = nome.Port.CellsLen(str) / MgStrStride();
+        int r = 0;
+        while (r < nr) {
+            int @base = r * MgStrStride();
+            if (MgNameIs(b, toks, a, snames, nome.Port.CellsAt(str, @base + 3), nome.Port.CellsAt(str, @base + 4)) == 1) {
+                nome.Port.CellsPush(table, nome.Port.CellsAt(str, @base + 1));
+                nome.Port.CellsPush(table, nome.Port.CellsAt(str, @base + 2));
+                nome.Port.CellsPush(table, r);
+            }
+            r += 1;
+        }
+        int pick = Running.RnOf(table, page, which);
+        if (pick < 0) {
+            return 0;
+        }
+        int at = nome.Port.CellsAt(str, (pick * MgStrStride()) + 5);
+        int cnt = nome.Port.CellsAt(str, (pick * MgStrStride()) + 6);
+        int q = 0;
+        while (q < cnt) {
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(svals, at + q));
+            q += 1;
+        }
+        return cnt;
+    }
     internal static int MgCounterText(byte[] b, nome.Port.Cells toks, int t, int detail, int page, int total, nome.Port.Cells pgc, nome.Port.Cells @out) {
         // A `counter()` or `counters()` item's text onto `out`: the page
         // counter's value or the page total, in the style its last
@@ -447,13 +1186,15 @@ public static class Margin {
         }
         return nome.Port.CellsLen(piece);
     }
-    public static int MgContent(nome.Port.Bytes v, int page, int total, nome.Port.Cells pgc, nome.Port.Cells @out) {
+    public static int MgContent(nome.Port.Bytes v, int page, int total, nome.Port.Cells pgc, nome.Port.Cells run, nome.Port.Cells rnames, nome.Port.Cells str, nome.Port.Cells snames, nome.Port.Cells svals, nome.Port.Cells elems, nome.Port.Cells @out) {
         // A margin box's `content` text resolved for one page into code
         // points in `out`: the strings and the page counters, in order.
         // Answers 1 when the box is GENERATED -- a value other than `none`
         // and `normal`, which css-page-3 5.1 makes `none` on a margin box
         // -- even when it resolves to nothing, and 0 when it is not.
+        // An `element()` puts the running element it picks in `elems`.
         nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsDrop(elems, 0);
         nome.Port.Cells toks = nome.Port.NewCells();
         nome.Port.Cells items = nome.Port.NewCells();
         byte[] b = nome.Port.BytesBlob(v);
@@ -477,6 +1218,21 @@ public static class Margin {
             }
             if (kind == Contentlist.CiCounter()) {
                 MgCounterText(b, toks, t, Contentlist.ClDetail(items, i), page, total, pgc, @out);
+            }
+            if (kind == Contentlist.CiStringFn()) {
+                MgStringOf(b, toks, t, page, str, snames, svals, @out);
+            }
+            // AN UNKNOWN FUNCTION IS AN IMAGE to `cl-read`, and
+            // `element()` is one of those (D730).
+            if (kind == Contentlist.CiImage()) {
+                if (nome.Port.CellsAt(toks, t) == Csstokens.CtFunction()) {
+                    if (MgTokenIsCi(b, toks, t, 14, 1) == 1) {
+                        int r = MgElementOf(b, toks, t, page, run, rnames);
+                        if (r >= 0) {
+                            nome.Port.CellsPush(elems, r);
+                        }
+                    }
+                }
             }
             i += 1;
         }
@@ -728,6 +1484,79 @@ public static class Margin {
             s += 1;
         }
         return 0;
+    }
+    internal static int MgPairOf(nome.Port.Cells pairs, int orig, int dflt) {
+        // The clone of `orig`, or `dflt` where it has none.
+        int n = nome.Port.CellsLen(pairs) / 2;
+        int i = 0;
+        while (i < n) {
+            if (nome.Port.CellsAt(pairs, i * 2) == orig) {
+                return nome.Port.CellsAt(pairs, (i * 2) + 1);
+            }
+            i += 1;
+        }
+        return dflt;
+    }
+    internal static int MgCloneRows(byte[] t, nome.Port.Cells rows, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells icache, nome.Port.Cells pairs, int orig, int c, int top) {
+        // Node `orig`'s computed texts as clone `c`'s; a writer outside
+        // the subtree is the clone's top, whose lengths the main
+        // document's arenas replace anyway.
+        int s = 0;
+        while (s < Usedtext.UtSlotCount()) {
+            int i = Usedtext.UtAt(rows, orig, s);
+            if ((i < 0) || (s == Usedtext.UsPosition())) {
+                MgRowInitial(mrows, mt, icache, s, c);
+            } else {
+                int at = nome.Port.BytesLen(mt);
+                int from = nome.Port.CellsAt(rows, i);
+                int tl = nome.Port.CellsAt(rows, i + 1);
+                int w = Usedtext.UtWriter(rows, orig, s);
+                int k = from;
+                while (k < (from + tl)) {
+                    nome.Port.BytesPush(mt, nome.Port.BlobU8(t, k));
+                    k += 1;
+                }
+                nome.Port.CellsPush(mrows, at);
+                nome.Port.CellsPush(mrows, tl);
+                if (w == orig) {
+                    nome.Port.CellsPush(mrows, c);
+                } else {
+                    nome.Port.CellsPush(mrows, MgPairOf(pairs, w, top));
+                }
+            }
+            s += 1;
+        }
+        return 0;
+    }
+    internal static int MgClone(nome.Port.Cells dnodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells icache, nome.Port.Cells pairs, int orig, int parent, int top) {
+        // `orig`'s subtree under `parent`; `top` the clone of the running
+        // element, -1 while it is being made. Answers the clone, or -1 for
+        // a node that is neither an element nor text.
+        int kind = Dom.NodeAt(dnodes, orig, Dom.NfKind());
+        if ((kind != Dom.NkElement()) && (kind != Dom.NkText())) {
+            return -1;
+        }
+        int c = Dom.NewNode(nodes, kind, Dom.NodeAt(dnodes, orig, Dom.NfStart()), Dom.NodeAt(dnodes, orig, Dom.NfSpan()));
+        int tc = top;
+        if (tc < 0) {
+            tc = c;
+        }
+        if (kind == Dom.NkElement()) {
+            Dom.NodePut(nodes, c, Dom.NfAttrs(), Dom.NodeAt(dnodes, orig, Dom.NfAttrs()));
+            Dom.NodePut(nodes, c, Dom.NfAttrsLast(), Dom.NodeAt(dnodes, orig, Dom.NfAttrsLast()));
+            Dom.NodePut(nodes, c, Dom.NfNs(), Dom.NodeAt(dnodes, orig, Dom.NfNs()));
+            Dom.NodePut(nodes, c, Dom.NfTag(), Dom.NodeAt(dnodes, orig, Dom.NfTag()));
+        }
+        Dom.AppendChild(nodes, parent, c);
+        nome.Port.CellsPush(pairs, orig);
+        nome.Port.CellsPush(pairs, c);
+        MgCloneRows(t, rows, mrows, mt, icache, pairs, orig, c, tc);
+        int k = Dom.FirstChild(dnodes, orig);
+        while (k >= 0) {
+            MgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, k, c, tc);
+            k = Dom.NodeAt(dnodes, k, Dom.NfNext());
+        }
+        return c;
     }
     public static int MgInstStride() {
         return 13;
@@ -1033,7 +1862,7 @@ public static class Margin {
         nome.Port.CellsDrop(atomics, 0);
         return 0;
     }
-    internal static int MgBoxes(nome.Port.Cells inst, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells boxes, nome.Port.Cells kids, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, nome.Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
+    internal static int MgBoxes(nome.Port.Cells inst, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells attrs, nome.Port.Cells pairs, nome.Port.Cells dsizes, nome.Port.Cells dlens, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells boxes, nome.Port.Cells kids, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, nome.Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
         // The synthetic document built, laid out and painted: see
         // `mg-pass`. Answers how many margin boxes it drew.
         byte[] tb = nome.Port.BytesBlob(mt);
@@ -1067,7 +1896,27 @@ public static class Margin {
         int mroot = -1;
         int i = 0;
         Usedlen.UlFill(tb, mrows, nodes, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh);
-        Layoutfill.LoDisplay(nodes, nome.Port.NewCells(), text, tb, mrows, nome.Port.NewCells(), 1, 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), disp);
+        // A CLONE'S FONT SIZE AND LENGTHS ARE THE ONES IT HAD WHERE IT
+        // STOOD, which its own ancestors decided (css-gcpm-3 1.2.1).
+        int np = nome.Port.CellsLen(pairs) / 2;
+        int ls = Usedlen.UlCount() * Usedlen.UlStride();
+        int pq = 0;
+        while (pq < np) {
+            int o = nome.Port.CellsAt(pairs, pq * 2);
+            int c = nome.Port.CellsAt(pairs, (pq * 2) + 1);
+            int f = 0;
+            if (o < nome.Port.CellsLen(dsizes)) {
+                nome.Port.CellsSet(sizes, c, nome.Port.CellsAt(dsizes, o));
+            }
+            if (((o + 1) * ls) <= nome.Port.CellsLen(dlens)) {
+                while (f < ls) {
+                    nome.Port.CellsSet(lens, (c * ls) + f, nome.Port.CellsAt(dlens, (o * ls) + f));
+                    f += 1;
+                }
+            }
+            pq += 1;
+        }
+        Layoutfill.LoDisplay(nodes, attrs, text, tb, mrows, nome.Port.NewCells(), 1, 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), disp);
         mroot = Boxtree.BtBuild(boxes, kids, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nodes, nome.Port.NewCells(), text, disp, nome.Port.NewCells(), 0);
         if (mroot < 0) {
             return 0;
@@ -1107,7 +1956,7 @@ public static class Margin {
         // THE TEXT, then each paragraph's two intrinsic widths up the
         // tree, which the top and bottom edges share their widths by.
         int inline = MgGeo(geo, prog, 0, 0);
-        Textpass.TpTextPass(boxes, kids, nodes, nome.Port.NewCells(), text, tb, mrows, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.NewCells(), auto, links, mroot, inline, dir, root);
+        Textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.NewCells(), auto, links, mroot, inline, dir, root);
         Intrinsic.InFill(boxes, kids, facts, model, intr, mroot);
         int p = 0;
         while (p < pages) {
@@ -1117,7 +1966,7 @@ public static class Margin {
         }
         // AND AGAIN AT THE WIDTHS THEY WERE GIVEN.
         MgClearText(lns, heights, texts, runs, muni, atomics);
-        Textpass.TpTextPass(boxes, kids, nodes, nome.Port.NewCells(), text, tb, mrows, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.NewCells(), auto, links, mroot, inline, dir, root);
+        Textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.NewCells(), auto, links, mroot, inline, dir, root);
         // EACH BOX'S CONTENT HEIGHT at its width, which a side shares its
         // height by and every box is aligned in.
         i = 0;
@@ -1173,7 +2022,7 @@ public static class Margin {
             i += 1;
         }
         MgClearText(lns, heights, texts, runs, muni, atomics);
-        Textpass.TpTextPass(boxes, kids, nodes, nome.Port.NewCells(), text, tb, mrows, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.NewCells(), auto, links, mroot, MgGeo(geo, prog, 0, 0), dir, root);
+        Textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.NewCells(), auto, links, mroot, MgGeo(geo, prog, 0, 0), dir, root);
         // AND THE LAST LAYOUT, placed on its page: a placement is in the
         // page AREA's coordinates.
         i = 0;
@@ -1232,12 +2081,14 @@ public static class Margin {
         }
         return n;
     }
-    public static int MgPass(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, nome.Port.Cells mboxes, nome.Port.Cells mkids, byte[] t, nome.Port.Cells rows, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
+    public static int MgPass(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, nome.Port.Cells mboxes, nome.Port.Cells mkids, nome.Port.Cells dboxes, nome.Port.Cells dkids, nome.Port.Cells dnodes, nome.Port.Cells attrs, nome.Port.Cells dtext, nome.Port.Cells state, nome.Port.Cells dsizes, nome.Port.Cells dlens, byte[] t, nome.Port.Cells rows, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
         // Every page's margin boxes, laid out and painted into `mtape`; the
         // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
         // the root element (the main document's), `rows` and `t` its
         // computed-text table, `root` the root font size. `mboxes` and
-        // `mkids` are scratch. Answers how many margin boxes it drew.
+        // `mkids` are scratch. The document's boxes, DOM, text, winning
+        // state and resolved lengths are for its running elements (D1111).
+        // Answers how many margin boxes it drew.
         nome.Port.CellsDrop(mtape, 0);
         if (MgHasAny(cpg) == 0) {
             return 0;
@@ -1259,8 +2110,24 @@ public static class Margin {
         nome.Port.Cells pcand = nome.Port.NewCells();
         nome.Port.Bytes v = nome.Port.NewBytes();
         nome.Port.Cells cps = nome.Port.NewCells();
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells rnames = nome.Port.NewCells();
+        nome.Port.Cells elems = nome.Port.NewCells();
+        nome.Port.Cells pairs = nome.Port.NewCells();
+        nome.Port.Cells str = nome.Port.NewCells();
+        nome.Port.Cells snames = nome.Port.NewCells();
+        nome.Port.Cells svals = nome.Port.NewCells();
         int p = 0;
         MgPageCounters(cpg, cdt, cdx, cdb, pages, prog, pgc);
+        MgRunningTable(dboxes, dnodes, t, rows, state, pages, run, rnames);
+        MgStringTable(dboxes, dkids, dnodes, dtext, t, rows, state, pages, str, snames, svals);
+        // THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
+        // and its attributes' keep their offsets.
+        int tx = 0;
+        while (tx < nome.Port.CellsLen(dtext)) {
+            nome.Port.CellsPush(text, nome.Port.CellsAt(dtext, tx));
+            tx += 1;
+        }
         // NODE NOUGHT IS THE ROOT'S CLONE, the margin boxes' parent.
         Dom.NewElement(nodes, 0, 0, -1, 0);
         MgRootRows(mrows, mt, icache, t, rows, rel);
@@ -1271,7 +2138,7 @@ public static class Margin {
             while (which < 16) {
                 MgCands(cpg, Cascadeloop.CwMarginCode(k, which), bcand);
                 if (MgText(bcand, Props.PropContent(), cdt, cdx, cdb, v) == 1) {
-                    if (MgContent(v, p, pages, pgc, cps) == 1) {
+                    if (MgContent(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps) == 1) {
                         int el = Dom.NewElement(nodes, 0, 0, -1, 0);
                         Dom.AppendChild(nodes, 0, el);
                         int va = MgBoxRows(mrows, mt, icache, bcand, pcand, cdt, cdx, cdb, el, 0, which);
@@ -1296,6 +2163,9 @@ public static class Margin {
                             Dom.AppendChild(nodes, el, tn);
                             MgTextRows(mrows, mt, icache, tn, el);
                         }
+                        if (nome.Port.CellsLen(elems) > 0) {
+                            MgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, nome.Port.CellsAt(elems, 0), el, -1);
+                        }
                     }
                 }
                 which += 1;
@@ -1305,6 +2175,6 @@ public static class Margin {
         if (nome.Port.CellsLen(inst) == 0) {
             return 0;
         }
-        return MgBoxes(inst, nodes, text, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh);
+        return MgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh);
     }
 }

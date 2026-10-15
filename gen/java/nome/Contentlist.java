@@ -1033,6 +1033,21 @@ public final class Contentlist {
         }
         return clCount(items);
     }
+    public static int clHoldsContents(byte[] b, nome.Port.Cells toks, int n) {
+        // Whether a content list names `contents` at all -- every host's
+        // `holdsContents` (D1113), which `generate` asks before it hands a
+        // pseudo-element the element's children.
+        nome.Port.Cells items = nome.Port.newCells();
+        int i = 0;
+        clRead(b, toks, 0, n, items);
+        while (i < clCount(items)) {
+            if (clKind(items, i) == ciContents()) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int probe(nome.Port.Cells items) {
         // Through the identity gate: the eleven kinds, the four quotes, the
         // five symbols and the three whole-value answers, folded with a list

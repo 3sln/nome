@@ -820,6 +820,35 @@
         (return (rp-unsaid))))
     (return (rp-unsaid))))
 
+(defn ^I32 lo-lower [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^:pub ^I32 lo-running [^Blob t ^Cells rows ^I32 el]
+  (comment "Whether node `el`'s `position` is `running(<name>)` (css-gcpm-3")
+  (comment "1.2.1, D1111): the computed text starts with the function's name,")
+  (comment "ASCII case-insensitively. Such an element `is removed from the")
+  (comment "normal flow` and `does not display there`; `nome.margin` lays it")
+  (comment "out in a page-margin box that names it with `element()`.")
+  (let [^I32 i (ut-at rows el (us-position))]
+    (if (< i 0)
+      (return 0))
+    (let [^I32 at (cells-at rows i)
+          ^I32 n (cells-at rows (+ i 1))]
+      (if (< n 9)
+        (return 0))
+      (if (!= (lo-lower (blob-u8 t at)) 114) (return 0))
+      (if (!= (lo-lower (blob-u8 t (+ at 1))) 117) (return 0))
+      (if (!= (lo-lower (blob-u8 t (+ at 2))) 110) (return 0))
+      (if (!= (lo-lower (blob-u8 t (+ at 3))) 110) (return 0))
+      (if (!= (lo-lower (blob-u8 t (+ at 4))) 105) (return 0))
+      (if (!= (lo-lower (blob-u8 t (+ at 5))) 110) (return 0))
+      (if (!= (lo-lower (blob-u8 t (+ at 6))) 103) (return 0))
+      (if (!= (blob-u8 t (+ at 7)) 40) (return 0))
+      (return 1))))
+
 (defn ^I32 lo-display-one [^Cells nodes ^Cells attrs ^Cells text ^Blob t
                            ^Cells rows ^Cells res ^I32 resolved ^I32 el
                            ^:mut ^Cells toks ^:mut ^Cells out
@@ -853,6 +882,9 @@
     (comment "the cascade's answer because overriding it is the point.")
     (cells-set disp (+ base (dp-replaced)) (un-effective un cn rep))
     (if (== (un-forces-none cn rep) 1)
+      (cells-set disp (+ base (dp-outer)) (ot-none)))
+    (comment "A RUNNING ELEMENT GENERATES NO BOX WHERE IT IS (D1111).")
+    (if (== (lo-running t rows el) 1)
       (cells-set disp (+ base (dp-outer)) (ot-none)))
     (if (== (ut-word t rows el (us-list-style-position) (kwt-display-word)) 0)
       (cells-set disp (+ base (dp-position)) (lp-inside))

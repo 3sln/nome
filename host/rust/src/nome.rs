@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::nome::annot;
+use crate::nome::xref;
 use crate::nome::bundle;
 use crate::nome::boxtree;
 use crate::nome::breaks;
@@ -1338,21 +1339,6 @@ pub struct Document {
     face_by_url: HashMap<String, Face>,
     ords: Vec<(i32, port::Cells)>,
     cfg: Config,
-}
-
-/// Whether a content list names `contents` at all -- the ITEM and not the whole
-/// value, because it may be written beside others and nome's answer there is
-/// D736's: the descendants win and the rest of the list is dropped.
-fn holds_contents(tb: &[u8], toks: &mut port::Cells, n: i32) -> bool {
-    let mut items = port::Cells::new();
-    contentlist::cl_read(tb, toks, 0, n, &mut items);
-    let count = contentlist::cl_count(&mut items);
-    for i in 0..count {
-        if contentlist::cl_kind(&mut items, i) == contentlist::ci_contents() {
-            return true;
-        }
-    }
-    false
 }
 
 /// Whether an `<image>` written at this token NAMES A URL, which is the one
@@ -5166,7 +5152,7 @@ impl Document {
             // AND `contents` IS THE DESCENDANTS, which is `pg-keeps` and not a
             // text box with no characters in it -- the Go half's comment is
             // the argument.
-            if holds_contents(&tb, &mut toks, n) {
+            if contentlist::cl_holds_contents(&tb, &mut toks, n) == 1 {
                 return true;
             }
             // AND THE PSEUDO IS 0, BECAUSE THIS IS THE ELEMENT'S OWN
@@ -5429,6 +5415,14 @@ impl Document {
                 open_end = port::cells_len(&mut self.text);
                 continue;
             }
+            if kind == contentlist::ci_target() { // a page reference, written by the projection (D1113)
+                if open >= 0 {
+                    chain.push(dom::new_node(&mut self.nodes, dom::nk_text(), open, open_end - open));
+                    open = -1;
+                }
+                chain.push(xref::xr_placeholder(&mut self.nodes, &mut self.text, tb, tb.len() as i32, i));
+                continue;
+            }
             if kind != contentlist::ci_image() {
                 continue;
             }
@@ -5548,7 +5542,7 @@ impl Document {
         // AND `contents` IS THE ELEMENT'S DESCENDANTS, WHICH IS -1 (D780) --
         // and only if they are still free, which is the section's `once per
         // element`. The Go half's comments are the argument.
-        if free && holds_contents(&tb, &mut toks, n) {
+        if free && contentlist::cl_holds_contents(&tb, &mut toks, n) == 1 {
             port::cells_set(pgen, base + 2, -1);
             return true;
         }

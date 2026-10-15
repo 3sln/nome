@@ -490,8 +490,12 @@ func UsBackgroundImage() int32 {
 	return 116
 }
 
-func UtSlotCount() int32 {
+func UsStringSet() int32 {
 	return 117
+}
+
+func UtSlotCount() int32 {
+	return 118
 }
 
 func UtStride() int32 {
@@ -849,6 +853,9 @@ func UtSlotRow(slot int32) int32 {
 	}
 	if slot == UsBackgroundImage() {
 		return props.PropBackgroundImage()
+	}
+	if slot == UsStringSet() {
+		return props.PropStringSet()
 	}
 	return props.PropCaptionSide()
 }

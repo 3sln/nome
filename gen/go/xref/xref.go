@@ -614,6 +614,25 @@ func XrResolve(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int3
 	return el
 }
 
+func XrSentinel() int32 {
+	// U+FFFF, a noncharacter: no document's text holds it.
+	return 65535
+}
+
+func XrPlaceholder(nodes *port.Cells, text *port.Cells, tb []byte, n int32, item int32) int32 {
+	// The placeholder text node for item `item` of the content value
+	// `tb` (its first `n` bytes). Answers the node.
+	var at int32 = port.CellsLen(text)
+	var k int32 = 0
+	port.CellsPush(text, XrSentinel())
+	port.CellsPush(text, item)
+	for k < n {
+		port.CellsPush(text, port.BlobU8(tb, k))
+		k += 1
+	}
+	return dom.NewNode(nodes, dom.NkText(), at, port.CellsLen(text)-at)
+}
+
 func Probe(nodes *port.Cells, attrs *port.Cells, text *port.Cells) int32 {
 	// Through the identity gate: four URLs read out of a text arena
 	// and a two-element document built with `nome.dom`'s own

@@ -850,6 +850,57 @@ func LoRepresents(nodes *port.Cells, attrs *port.Cells, text *port.Cells, res *p
 	return tags.RpUnsaid()
 }
 
+func loLower(c int32) int32 {
+	if c >= 65 {
+		if c <= 90 {
+			return c + 32
+		}
+	}
+	return c
+}
+
+func LoRunning(t []byte, rows *port.Cells, el int32) int32 {
+	// Whether node `el`'s `position` is `running(<name>)` (css-gcpm-3
+	// 1.2.1, D1111): the computed text starts with the function's name,
+	// ASCII case-insensitively. Such an element `is removed from the
+	// normal flow` and `does not display there`; `nome.margin` lays it
+	// out in a page-margin box that names it with `element()`.
+	var i int32 = usedtext.UtAt(rows, el, usedtext.UsPosition())
+	if i < 0 {
+		return 0
+	}
+	var at int32 = port.CellsAt(rows, i)
+	var n int32 = port.CellsAt(rows, i+1)
+	if n < 9 {
+		return 0
+	}
+	if loLower(port.BlobU8(t, at)) != 114 {
+		return 0
+	}
+	if loLower(port.BlobU8(t, at+1)) != 117 {
+		return 0
+	}
+	if loLower(port.BlobU8(t, at+2)) != 110 {
+		return 0
+	}
+	if loLower(port.BlobU8(t, at+3)) != 110 {
+		return 0
+	}
+	if loLower(port.BlobU8(t, at+4)) != 105 {
+		return 0
+	}
+	if loLower(port.BlobU8(t, at+5)) != 110 {
+		return 0
+	}
+	if loLower(port.BlobU8(t, at+6)) != 103 {
+		return 0
+	}
+	if port.BlobU8(t, at+7) != 40 {
+		return 0
+	}
+	return 1
+}
+
 func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, res *port.Cells, resolved int32, el int32, toks *port.Cells, out *port.Cells, disp *port.Cells) int32 {
 	// One element's display row; see `lo-display`.
 	var i int32 = usedtext.UtAt(rows, el, usedtext.UsDisplay())
@@ -883,6 +934,10 @@ func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []by
 	// the cascade's answer because overriding it is the point.
 	port.CellsSet(disp, base+display.DpReplaced(), tags.UnEffective(un, cn, rep))
 	if tags.UnForcesNone(cn, rep) == 1 {
+		port.CellsSet(disp, base+display.DpOuter(), display.OtNone())
+	}
+	// A RUNNING ELEMENT GENERATES NO BOX WHERE IT IS (D1111).
+	if LoRunning(t, rows, el) == 1 {
 		port.CellsSet(disp, base+display.DpOuter(), display.OtNone())
 	}
 	if usedtext.UtWord(t, rows, el, usedtext.UsListStylePosition(), kwtable.KwtDisplayWord()) == 0 {

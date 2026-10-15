@@ -47,7 +47,7 @@
                                    us-align-content us-column-count
                                    us-column-fill us-grid-template-areas
                                    us-grid-column-start us-grid-column-end us-grid-row-start us-grid-row-end us-justify-self us-justify-items us-grid-auto-flow us-box-sizing us-overflow-x us-overflow-y us-clear us-list-style-position
-                                   us-content-visibility us-caption-side us-font-family us-font-weight us-font-style us-font-stretch us-text-decoration-line us-text-decoration-style us-background-image
+                                   us-content-visibility us-caption-side us-font-family us-font-weight us-font-style us-font-stretch us-text-decoration-line us-text-decoration-style us-background-image us-string-set
                                    ut-bg-repeat-half ut-box-code
                                    ut-box-code-last]]
             [nome.props :refer [prop-direction prop-unicode-bidi prop-top
@@ -77,7 +77,7 @@
                                 prop-align-content prop-column-count
                                 prop-column-fill prop-grid-template-areas
                                 prop-grid-column-start prop-grid-column-end prop-grid-row-start prop-grid-row-end prop-justify-self prop-justify-items prop-grid-auto-flow prop-box-sizing prop-overflow-x prop-overflow-y prop-clear prop-list-style-position
-                                prop-content-visibility prop-caption-side prop-font-family prop-font-weight prop-font-style prop-font-stretch prop-text-decoration-line prop-text-decoration-style prop-background-image]]
+                                prop-content-visibility prop-caption-side prop-font-family prop-font-weight prop-font-style prop-font-stretch prop-text-decoration-line prop-text-decoration-style prop-background-image prop-string-set]]
             [nome.cssvalues :refer [ck-none ck-rgba ck-current]]
             [nome.clip :refer [cp-border cp-padding cp-content]]
             [nome.background :refer [bg-repeat bg-no-repeat bg-space
@@ -529,7 +529,8 @@
              (prop-text-decoration-style) "text-decoration-style")
   (assert-eq (ut-slot-row (us-background-image)) (prop-background-image)
              "background-image")
-  (assert-eq (ut-slot-count) 117 "and the table's last slot"))
+  (assert-eq (ut-slot-row (us-string-set)) (prop-string-set) "string-set")
+  (assert-eq (ut-slot-count) 118 "and the table's last slot"))
 
 ;; THE LAYER-LIST TABLE (D1042), over `repeat-x, no-repeat space, round`:
 ;; repeat-x 0, no-repeat space 10, round 27. Layer 0 is `repeat-x` (the

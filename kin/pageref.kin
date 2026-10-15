@@ -1,0 +1,380 @@
+;; The page references: `target-counter(url, page)` and its kin, written
+;; each round (P6.4, P3.18; D1113).
+;;
+;; css-content-3 2.6. A table of contents' `target-counter(attr(href), page)`
+;; is a number the projection decides -- the page its target lands on -- and
+;; a number that can move what it numbers: `9` and `10` are not the same
+;; width, a wider entry can take a line more, and the line can push the
+;; target onto the next page. That is SPEC 2.2.1's loop, and this is the
+;; reason it carries more than the float bands: ROUND n's text is written
+;; from round n-1's page assignments.
+;;
+;; THE GENERATED-CONTENT PASS WRITES A PLACEHOLDER where such an item
+;; stands (`xr-placeholder`: a text node holding `xr-sentinel`, the item's
+;; index and the value's bytes), because it cannot know the page. Here each
+;; placeholder is found once a projection (`xp-begin`), its node pointed at
+;; fresh characters each round (`xp-apply`) and pointed back at the
+;; placeholder when the projection is done (`xp-end`) -- the document's text
+;; arena is extended for the projection and cut back after it, so a
+;; `Document` is the same before and after.
+;;
+;; WHAT AN ITEM WRITES, for the page its target's first box lands on
+;; (`mg-assigned`, the same reading of `where an element stands` the named
+;; strings use):
+;;
+;;   target-counter(url, page[, style])   the `page` counter's value there,
+;;                                        after the page context's resets and
+;;                                        increments (css-page-3 6.1)
+;;   target-counter(url, pages[, style])  the page total
+;;   target-counters(url, page, ...)      the one level the page counter has
+;;   target-text(url[, content(...)])     the target's text, `::before` or
+;;                                        `::after` (`ss-value`, D669)
+;;
+;; and nothing for a URL 2.6 refuses or a counter that is not the page's --
+;; the in-document counters are not this slice's. ROUND 0 HAS NO PAGES, and
+;; SPEC 13's question 9 is answered here: an absent page assignment is the
+;; FIRST page, which is what a document with every target on page one reads
+;; from the start, and what makes such a document settle in the rounds it
+;; always took.
+(ns nome.pageref
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
+                              bytes-push bytes-drop bytes-blob bytes-len]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop
+                               cells-set]]
+            [nome.dom :refer [node-at node-put node-count nf-kind nf-start
+                              nf-span nf-attrs nk-text attr-at af-name
+                              af-name-span af-value af-value-span af-next]]
+            [nome.boxtree :refer [bx-count bx-at bf-el]]
+            [nome.csstokens :refer [css-tokenize ct-ident ct-string ct-url
+                                    ct-function ct-rparen name-cp name-next]]
+            [nome.contentlist :refer [cl-alt-at cl-read cl-token]]
+            [nome.xref :refer [xr-sentinel xr-fn-at xr-fn-counter
+                               xr-fn-counters xr-fn-text xr-arg-at
+                               xr-style-at xr-which-at xr-resolve]]
+            [nome.counters :refer [ct-page-value ct-pages-value]]
+            [nome.counterstyle :refer [cs-predefined cs-text]]
+            [nome.stringset :refer [ss-value ss-text ss-before ss-after]]
+            [nome.wspace :refer [ws-string]]
+            [nome.textfaces :refer [tf-box-parents]]
+            [nome.textpass :refer [tc-taint]]
+            [nome.margin :refer [mg-assigned mg-pseudo-box mg-box-text]]
+            [kin.lang :refer [defn return let set while if do comment quot
+                              + - * < > <= >= == != and or]]))
+
+;; `xsave`: four cells a placeholder -- its node, the start and span of its
+;; placeholder characters, and its text box (-1 for none) -- after a head
+;; cell holding the text arena's length when the projection began.
+
+(defn ^:pub ^I32 xp-stride [] (return 4))
+
+(defn ^:pub ^I32 xp-count [^Cells xsave]
+  (if (== (cells-len xsave) 0)
+    (return 0))
+  (return (quot (- (cells-len xsave) 1) (xp-stride))))
+
+(defn ^I32 xp-at [^Cells xsave ^I32 i ^I32 f]
+  (return (cells-at xsave (+ (+ 1 (* i (xp-stride))) f))))
+
+(defn ^:pub ^I32 xp-begin [^Cells nodes ^Cells text ^Cells boxes
+                           ^:mut ^Cells xsave]
+  (comment "Every placeholder of the document, found once: a text node whose")
+  (comment "first character is the sentinel, with the box it generated.")
+  (comment "Answers how many; nought is every document without a `target-*()`")
+  (comment "and costs one look at each text node.")
+  (cells-drop xsave 0)
+  (cells-push xsave (cells-len text))
+  (let [^I32 n (node-count nodes)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (node-at nodes i (nf-kind)) (nk-text))
+            (let [^I32 at (node-at nodes i (nf-start))
+                  ^I32 span (node-at nodes i (nf-span))]
+              (if (> span 1)
+                (if (< at (cells-len text))
+                  (if (== (cells-at text at) (xr-sentinel))
+                    (do (cells-push xsave i)
+                        (cells-push xsave at)
+                        (cells-push xsave span)
+                        (cells-push xsave -1)))))))
+          (set i (+ i 1))))
+    (let [^I32 np (xp-count xsave)
+          ^I32 nb (bx-count boxes)
+          ^:mut ^I32 b 0]
+      (if (> np 0)
+        (while (< b nb)
+          (do (let [^I32 el (bx-at boxes b (bf-el))
+                    ^:mut ^I32 k 0]
+                (if (>= el 0)
+                  (while (< k np)
+                    (do (if (== (xp-at xsave k 0) el)
+                          (if (< (xp-at xsave k 3) 0)
+                            (cells-set xsave (+ (+ 1 (* k (xp-stride))) 3) b)))
+                        (set k (+ k 1))))))
+              (set b (+ b 1)))))
+      (return np))))
+
+(defn ^:pub ^I32 xp-end [^:mut ^Cells nodes ^:mut ^Cells text ^Cells xsave]
+  (comment "Every placeholder node pointed back at its placeholder, and the")
+  (comment "text arena cut back to where the projection found it.")
+  (let [^I32 np (xp-count xsave)
+        ^:mut ^I32 i 0]
+    (while (< i np)
+      (do (node-put nodes (xp-at xsave i 0) (nf-start) (xp-at xsave i 1))
+          (node-put nodes (xp-at xsave i 0) (nf-span) (xp-at xsave i 2))
+          (set i (+ i 1))))
+    (if (> (cells-len xsave) 0)
+      (cells-drop text (cells-at xsave 0)))
+    (return np)))
+
+(defn ^I32 xp-fold [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 xp-attr [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^Blob b
+                    ^Cells toks ^I32 t ^:mut ^Cells out]
+  (comment "`attr(<name> ...)` at function token `t` of element `el`: the")
+  (comment "attribute's value, as a run APPENDED TO `text` (where `xr-resolve`")
+  (comment "reads a URL), its start in `out` and its length -- or -1. The")
+  (comment "name is matched ASCII case-insensitively, as HTML's are.")
+  (cells-drop out 0)
+  (let [^I32 n (cells-len toks)
+        ^:mut ^I32 a (+ t 3)]
+    (while (and (< a n) (!= (cells-at toks a) (ct-ident))
+                (!= (cells-at toks a) (ct-rparen)))
+      (set a (+ a 3)))
+    (if (>= a n)
+      (return -1))
+    (if (!= (cells-at toks a) (ct-ident))
+      (return -1))
+    (let [^I32 from (cells-at toks (+ a 1))
+          ^I32 end (+ from (cells-at toks (+ a 2)))
+          ^:mut ^I32 r (node-at nodes el (nf-attrs))]
+      (while (>= r 0)
+        (do (let [^I32 nat (attr-at attrs r (af-name))
+                  ^I32 nsp (attr-at attrs r (af-name-span))
+                  ^:mut ^I32 j from
+                  ^:mut ^I32 k 0
+                  ^:mut ^I32 same 1]
+              (while (and (< j end) (== same 1))
+                (do (if (>= k nsp)
+                      (set same 0)
+                      (if (!= (xp-fold (name-cp b j end))
+                              (xp-fold (cells-at text (+ nat k))))
+                        (set same 0)))
+                    (set j (name-next b j end))
+                    (set k (+ k 1))))
+              (if (== same 1)
+                (if (== k nsp)
+                  (let [^I32 vat (attr-at attrs r (af-value))
+                        ^I32 vsp (attr-at attrs r (af-value-span))
+                        ^I32 at (cells-len text)
+                        ^:mut ^I32 c 0]
+                    (while (< c vsp)
+                      (do (cells-push text (cells-at text (+ vat c)))
+                          (set c (+ c 1))))
+                    (cells-push out at)
+                    (cells-push out vsp)
+                    (return at)))))
+            (set r (attr-at attrs r (af-next)))))
+      (return -1))))
+
+(defn ^I32 xp-ident-is [^Blob b ^Cells toks ^I32 t ^I32 w]
+  (comment "Whether ident token `t` is `page` (w 0) or `pages` (w 1),")
+  (comment "exactly: a counter's name is a custom-ident.")
+  (let [^I32 at (cells-at toks (+ t 1))
+        ^I32 end (+ at (cells-at toks (+ t 2)))
+        ^I32 want (+ 4 w)
+        ^:mut ^I32 j at
+        ^:mut ^I32 i 0]
+    (while (< j end)
+      (do (let [^I32 c (name-cp b j end)]
+            (if (== i 0) (if (!= c 112) (return 0)))
+            (if (== i 1) (if (!= c 97) (return 0)))
+            (if (== i 2) (if (!= c 103) (return 0)))
+            (if (== i 3) (if (!= c 101) (return 0)))
+            (if (== i 4) (if (!= c 115) (return 0)))
+            (if (>= i want) (return 0)))
+          (set j (name-next b j end))
+          (set i (+ i 1))))
+    (if (!= i want)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 xp-item [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
+                          ^:mut ^Cells text ^Cells state ^Cells pgc
+                          ^I32 pages ^I32 root ^Bytes v ^I32 item ^I32 el
+                          ^:mut ^Cells out]
+  (comment "What item `item` of content value `v`, generated for element")
+  (comment "`el`, writes on this round: its code points in `out`. `state` is")
+  (comment "the previous round's page of every box (empty for round 0).")
+  (cells-drop out 0)
+  (let [^Blob b (bytes-blob v)
+        ^Cells toks (new-cells)
+        ^Cells items (new-cells)
+        ^Cells run (new-cells)
+        ^Cells pl (new-cells)
+        ^I32 back (cells-len text)
+        ^:mut ^I32 n 0
+        ^:mut ^I32 end 0
+        ^:mut ^I32 target -1]
+    (css-tokenize toks b)
+    (set n (cells-len toks))
+    (set end n)
+    (let [^I32 alt (cl-alt-at b toks 0 n)]
+      (if (>= alt 0)
+        (set end alt)))
+    (cl-read b toks 0 end items)
+    (let [^I32 t (cl-token items item)
+          ^I32 fnk (xr-fn-at b toks t)
+          ^I32 u (xr-arg-at toks t n 0)]
+      (if (< u 0)
+        (return 0))
+      (comment "THE URL, as a run of the text arena: a string's or a")
+      (comment "`url()`'s characters, or the originating element's attribute.")
+      (let [^I32 uk (cells-at toks u)
+            ^:mut ^I32 uat -1
+            ^:mut ^I32 usp 0]
+        (if (or (== uk (ct-string)) (== uk (ct-url)))
+          (let [^I32 from (cells-at toks (+ u 1))
+                ^I32 span (cells-at toks (+ u 2))
+                ^:mut ^I32 j (+ from 1)
+                ^:mut ^I32 stop (- (+ from span) 1)]
+            (if (== uk (ct-url))
+              (set j (+ from 4)))
+            (set uat (cells-len text))
+            (while (< j stop)
+              (do (cells-push text (name-cp b j stop))
+                  (set j (name-next b j stop))))
+            (set usp (- (cells-len text) uat))))
+        (comment "`xr-arg-at` STEPS INTO A FUNCTION, so `attr(href)` answers")
+        (comment "its first argument; the function token is the one before it.")
+        (if (== uk (ct-ident))
+          (let [^:mut ^I32 f (- u 3)]
+            (while (and (> f t) (!= (cells-at toks f) (ct-function)))
+              (set f (- f 3)))
+            (if (> f t)
+              (if (>= (xp-attr nodes attrs text el b toks f run) 0)
+                (do (set uat (cells-at run 0))
+                    (set usp (cells-at run 1)))))))
+        (if (>= uat 0)
+          (set target (xr-resolve nodes attrs text root uat usp))))
+      (cells-drop text back)
+      (if (< target 0)
+        (return 0))
+      (mg-assigned boxes nodes state pages target pl)
+      (if (or (== fnk (xr-fn-counter)) (== fnk (xr-fn-counters)))
+        (let [^I32 c (xr-arg-at toks t n 1)
+              ^I32 st (xr-style-at toks t n fnk)
+              ^:mut ^I32 value 0
+              ^:mut ^I32 known 0
+              ^:mut ^I32 style -1]
+          (if (< c 0)
+            (return 0))
+          (if (!= (cells-at toks c) (ct-ident))
+            (return 0))
+          (if (== (xp-ident-is b toks c 0) 1)
+            (do (set value (ct-page-value pgc (cells-at pl 0)))
+                (set known 1)))
+          (if (== (xp-ident-is b toks c 1) 1)
+            (do (set value (ct-pages-value pgc pages))
+                (set known 1)))
+          (if (== known 0)
+            (return 0))
+          (if (>= st 0)
+            (if (== (cells-at toks st) (ct-ident))
+              (let [^Cells name (new-cells)
+                    ^I32 at (cells-at toks (+ st 1))
+                    ^I32 e (+ at (cells-at toks (+ st 2)))
+                    ^:mut ^I32 q at]
+                (while (< q e)
+                  (do (cells-push name (name-cp b q e))
+                      (set q (name-next b q e))))
+                (set style (cs-predefined name 0 (cells-len name))))))
+          (cs-text style value out (new-cells) (new-cells) (new-cells))
+          (return (cells-len out))))
+      (if (== fnk (xr-fn-text))
+        (let [^I32 which (xr-which-at b toks t n)
+              ^Cells raw (new-cells)
+              ^Cells wmap (new-cells)]
+          (if (== which (ss-text))
+            (ss-value nodes text target raw out wmap))
+          (if (or (== which (ss-before)) (== which (ss-after)))
+            (let [^I32 pb (mg-pseudo-box boxes kids target which)]
+              (if (>= pb 0)
+                (do (mg-box-text boxes kids nodes text pb raw)
+                    (ws-string raw out wmap)))))
+          (return (cells-len out))))
+      (return 0))))
+
+(defn ^:pub ^I32 xp-apply [^Cells boxes ^Cells kids ^:mut ^Cells nodes
+                           ^Cells attrs ^:mut ^Cells text ^Cells xsave
+                           ^Cells state ^Cells pgc ^I32 pages ^I32 root
+                           ^:mut ^Cells tdirty]
+  (comment "Every placeholder's text for this round, from the previous")
+  (comment "round's `state`. A node whose text CHANGED is pointed at its new")
+  (comment "characters, appended to `text`, and its paragraph tainted in")
+  (comment "`tdirty` so the incremental text pass breaks it afresh. Answers")
+  (comment "how many changed -- nought is the reason the loop may settle.")
+  (let [^I32 np (xp-count xsave)
+        ^Cells up (new-cells)
+        ^Cells cps (new-cells)
+        ^Bytes v (new-bytes)
+        ^:mut ^I32 changed 0
+        ^:mut ^I32 i 0]
+    (if (== np 0)
+      (return 0))
+    (tf-box-parents boxes kids up)
+    (while (< (cells-len tdirty) (bx-count boxes))
+      (cells-push tdirty 0))
+    (while (< i np)
+      (let [^I32 node (xp-at xsave i 0)
+            ^I32 pat (xp-at xsave i 1)
+            ^I32 psp (xp-at xsave i 2)
+            ^I32 box (xp-at xsave i 3)
+            ^:mut ^I32 el -1]
+        (comment "THE ORIGINATING ELEMENT is the pseudo-element box's parent's.")
+        (if (>= box 0)
+          (let [^I32 pb (cells-at up box)]
+            (if (>= pb 0)
+              (let [^I32 eb (cells-at up pb)]
+                (if (>= eb 0)
+                  (set el (bx-at boxes eb (bf-el))))))))
+        (bytes-drop v 0)
+        (let [^:mut ^I32 k (+ pat 2)]
+          (while (< k (+ pat psp))
+            (do (bytes-push v (cells-at text k))
+                (set k (+ k 1)))))
+        (cells-drop cps 0)
+        (if (>= el 0)
+          (xp-item boxes kids nodes attrs text state pgc pages root v
+                   (cells-at text (+ pat 1)) el cps))
+        (comment "UNCHANGED IS THE SAME CHARACTERS, the placeholder's own")
+        (comment "never being a page reference's text.")
+        (let [^I32 cat (node-at nodes node (nf-start))
+              ^I32 csp (node-at nodes node (nf-span))
+              ^:mut ^I32 same 1]
+          (if (== cat pat)
+            (set same 0))
+          (if (!= csp (cells-len cps))
+            (set same 0))
+          (if (== same 1)
+            (let [^:mut ^I32 c 0]
+              (while (< c csp)
+                (do (if (!= (cells-at text (+ cat c)) (cells-at cps c))
+                      (set same 0))
+                    (set c (+ c 1))))))
+          (if (== same 0)
+            (let [^I32 at (cells-len text)
+                  ^:mut ^I32 c2 0]
+              (while (< c2 (cells-len cps))
+                (do (cells-push text (cells-at cps c2))
+                    (set c2 (+ c2 1))))
+              (node-put nodes node (nf-start) at)
+              (node-put nodes node (nf-span) (cells-len cps))
+              (if (>= box 0)
+                (tc-taint up tdirty box))
+              (set changed (+ changed 1)))))
+        (set i (+ i 1))))
+    (return changed)))

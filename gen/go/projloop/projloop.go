@@ -10,6 +10,7 @@ import (
 	"nome/layoutfill"
 	"nome/margin"
 	"nome/pagectx"
+	"nome/pageref"
 	"nome/port"
 	"nome/round"
 	"nome/settle"
@@ -96,6 +97,10 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	var tmemo *port.Cells = port.NewCells()
 	var tpd *port.Cells = port.NewCells()
 	var twc *port.Cells = port.NewCells()
+	var xsave *port.Cells = port.NewCells()
+	var xpgc *port.Cells = port.NewCells()
+	var xchanged int32 = 0
+	var relem int32 = -1
 	var width int32 = 0
 	var rounds int32 = 0
 	var status int32 = settle.SeRunning()
@@ -112,6 +117,15 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	// STAGE TWO OF THE FIVE, round 0's text against NO bands (P3.13
 	// S4), and nothing left over from an earlier projection.
 	port.CellsDrop(auto, 0)
+	// AND THE PAGE REFERENCES' TEXT (D1113), round 0's from no pages:
+	// every target on the first (SPEC 13, question 9).
+	if broot >= 0 {
+		relem = boxtree.BxAt(boxes, broot, boxtree.BfEl())
+	}
+	if pageref.XpBegin(nodes, text, boxes, xsave) > 0 {
+		margin.MgPageCounters(cpg, cdt, cdx, cdb, 1, round.RdProgression(mode, dir), xpgc)
+		pageref.XpApply(boxes, kids, nodes, attrs, text, xsave, port.NewCells(), xpgc, 1, relem, tdirty)
+	}
 	textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
 	if broot >= 0 {
 		var gridcols *port.Cells = port.NewCells()
@@ -155,6 +169,14 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		// the state's digest is of these.
 		round.RdBandsNext(bands, hist, hix, pins, next)
 		round.RdPushBandDigests(next, boxtree.BxCount(boxes), state)
+		// THE PAGE REFERENCES THE NEXT ROUND READS (D1113), from this
+		// round's pages: a round is a pure function of its bands AND of
+		// the previous round's page assignments (SPEC 2.2.1).
+		xchanged = 0
+		if pageref.XpCount(xsave) > 0 {
+			margin.MgPageCounters(cpg, cdt, cdx, cdb, port.CellsLen(pagefrags), round.RdProgression(mode, dir), xpgc)
+			xchanged = pageref.XpApply(boxes, kids, nodes, attrs, text, xsave, state, xpgc, port.CellsLen(pagefrags), relem, tdirty)
+		}
 		if width == 0 {
 			width = port.CellsLen(state)
 		}
@@ -175,7 +197,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 			// THE ROUND THAT WOULD REPEAT THIS ONE IS PUSHED, NOT
 			// RUN (D1069): a round is a pure function of its bands.
 			if settle.SeStatus(history, width) == settle.SeRunning() {
-				if round.RdBandsSame(next, tbands) == 1 {
+				if (round.RdBandsSame(next, tbands) == 1) && (xchanged == 0) {
 					settle.SePush(history, state, width)
 					rounds += 1
 				}
@@ -200,7 +222,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		}
 		// THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED.
 		if going == 1 {
-			if round.RdBandsSame(next, tbands) == 0 {
+			if (round.RdBandsSame(next, tbands) == 0) || (xchanged > 0) {
 				var nb int32 = port.CellsLen(next)
 				var i int32 = 0
 				port.CellsDrop(tbands, 0)
@@ -269,17 +291,15 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	// THE TAPE RIDES AFTER THE GEOMETRY'S THREE ROWS in `geo`, which
 	// every reader of a page's geometry already holds (`ep-page-tape`).
 	var mtape *port.Cells = port.NewCells()
-	var relem int32 = -1
-	if broot >= 0 {
-		relem = boxtree.BxAt(boxes, broot, boxtree.BfEl())
-	}
-	margin.MgPass(cpg, cdt, cdx, cdb, geo, port.NewCells(), port.NewCells(), t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProgression(mode, dir), root, vw, vh)
+	margin.MgPass(cpg, cdt, cdx, cdb, geo, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProgression(mode, dir), root, vw, vh)
 	port.CellsDrop(geo, 3*pagectx.PcxGeoStride())
 	var g int32 = 0
 	for g < port.CellsLen(mtape) {
 		port.CellsPush(geo, port.CellsAt(mtape, g))
 		g += 1
 	}
+	// AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).
+	pageref.XpEnd(nodes, text, xsave)
 	port.CellsDrop(info, 0)
 	port.CellsPush(info, port.CellsLen(pagefrags))
 	port.CellsPush(info, rounds)

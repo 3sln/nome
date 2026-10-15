@@ -40,7 +40,8 @@
                                 rd-inline-blocks rd-statics rd-fixed
                                 rd-place-out rd-absolute rd-rel-percent
                                 rd-place-shift rd-progression]]
-            [nome.margin :refer [mg-pass]]
+            [nome.margin :refer [mg-pass mg-page-counters]]
+            [nome.pageref :refer [xp-begin xp-count xp-apply xp-end]]
             [nome.pagectx :refer [pcx-geo-stride]]
             [nome.textpass :refer [tp-text-pass-inc tc-stat-broken
                                    tc-stat-replayed tc-stat-forgot]]
@@ -71,8 +72,8 @@
 
 ;; ---------------------------------------------------------------- the loop
 
-(defn ^:pub ^I32 pj-project [^Cells boxes ^Cells kids ^Cells nodes
-                             ^Cells attrs ^Cells text ^Blob t ^Cells rows
+(defn ^:pub ^I32 pj-project [^Cells boxes ^Cells kids ^:mut ^Cells nodes
+                             ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
                              ^Cells sizes ^Cells lens ^Cells wmd ^Cells imgs
                              ^Blobs faces ^Blob fdesc ^Cells fspan
                              ^:mut ^Cells facts ^:mut ^Cells model
@@ -128,6 +129,10 @@
         ^Cells tmemo (new-cells)
         ^Cells tpd (new-cells)
         ^Cells twc (new-cells)
+        ^Cells xsave (new-cells)
+        ^Cells xpgc (new-cells)
+        ^:mut ^I32 xchanged 0
+        ^:mut ^I32 relem -1
         ^:mut ^I32 width 0
         ^:mut ^I32 rounds 0
         ^:mut ^I32 status (se-running)
@@ -144,6 +149,14 @@
     (comment "STAGE TWO OF THE FIVE, round 0's text against NO bands (P3.13")
     (comment "S4), and nothing left over from an earlier projection.")
     (cells-drop auto 0)
+    (comment "AND THE PAGE REFERENCES' TEXT (D1113), round 0's from no pages:")
+    (comment "every target on the first (SPEC 13, question 9).")
+    (if (>= broot 0)
+      (set relem (bx-at boxes broot (bf-el))))
+    (if (> (xp-begin nodes text boxes xsave) 0)
+      (do (mg-page-counters cpg cdt cdx cdb 1 (rd-progression mode dir) xpgc)
+          (xp-apply boxes kids nodes attrs text xsave (new-cells) xpgc 1 relem
+                    tdirty)))
     (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens wmd imgs
                       faces fdesc fspan facts model lines heights texts runs uni
                       atomics intr tbands auto tlinks tc tdata tdirty tsnap
@@ -214,6 +227,16 @@
           (comment "the state's digest is of these.")
           (rd-bands-next bands hist hix pins next)
           (rd-push-band-digests next (bx-count boxes) state)
+          (comment "THE PAGE REFERENCES THE NEXT ROUND READS (D1113), from this")
+          (comment "round's pages: a round is a pure function of its bands AND of")
+          (comment "the previous round's page assignments (SPEC 2.2.1).")
+          (set xchanged 0)
+          (if (> (xp-count xsave) 0)
+            (do (mg-page-counters cpg cdt cdx cdb (cells-len pagefrags)
+                                  (rd-progression mode dir) xpgc)
+                (set xchanged (xp-apply boxes kids nodes attrs text xsave state
+                                        xpgc (cells-len pagefrags) relem
+                                        tdirty))))
           (if (== width 0)
             (set width (cells-len state)))
           (set rounds (+ rounds 1))
@@ -229,7 +252,7 @@
                 (comment "THE ROUND THAT WOULD REPEAT THIS ONE IS PUSHED, NOT")
                 (comment "RUN (D1069): a round is a pure function of its bands.")
                 (if (== (se-status history width) (se-running))
-                  (if (== (rd-bands-same next tbands) 1)
+                  (if (and (== (rd-bands-same next tbands) 1) (== xchanged 0))
                     (do (se-push history state width)
                         (set rounds (+ rounds 1)))))
                 (comment "THE CAP IS A NAMED ERROR and fires only on a loop")
@@ -246,7 +269,7 @@
                         (set chase (se-cycle-length history width))))))))
           (comment "THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED.")
           (if (== going 1)
-            (if (== (rd-bands-same next tbands) 0)
+            (if (or (== (rd-bands-same next tbands) 0) (> xchanged 0))
               (let [^I32 nb (cells-len next)
                     ^:mut ^I32 i 0]
                 (cells-drop tbands 0)
@@ -320,11 +343,9 @@
     (comment "declaration texts, `geo` the page geometry rows.")
     (comment "THE TAPE RIDES AFTER THE GEOMETRY'S THREE ROWS in `geo`, which")
     (comment "every reader of a page's geometry already holds (`ep-page-tape`).")
-    (let [^Cells mtape (new-cells)
-          ^:mut ^I32 relem -1]
-      (if (>= broot 0)
-        (set relem (bx-at boxes broot (bf-el))))
-      (mg-pass cpg cdt cdx cdb geo (new-cells) (new-cells) t rows faces fdesc
+    (let [^Cells mtape (new-cells)]
+      (mg-pass cpg cdt cdx cdb geo (new-cells) (new-cells) boxes kids nodes attrs
+               text out sizes lens t rows faces fdesc
                fspan uni mtape relem (cells-len pagefrags) mode dir
                (rd-progression mode dir) root vw vh)
       (cells-drop geo (* 3 (pcx-geo-stride)))
@@ -332,6 +353,8 @@
         (while (< g (cells-len mtape))
           (do (cells-push geo (cells-at mtape g))
               (set g (+ g 1))))))
+    (comment "AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).")
+    (xp-end nodes text xsave)
     (cells-drop info 0)
     (cells-push info (cells-len pagefrags))
     (cells-push info rounds)

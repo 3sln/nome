@@ -9105,12 +9105,25 @@ is worth looking at.
           sizes arena for the next round (D719). Every piece exists and the loop
           over SHEETS is what keeps it out of kin (D208) — so this is P7's, and
           it is the projection.
+  - [x] **The round carries the page-dependent content (D1113).** A
+    `target-counter(url, page)` is written by each round's text stage from the
+    previous round's page assignments (`nome.pageref`), its paragraph tainted
+    so the incremental pass breaks it afresh, and the settling shortcut
+    (D1069) taken only when no page reference changed; round 0 reads every
+    target on the first page (SPEC 13's question 9, decided). The page
+    counters, running elements and named strings need nothing from the loop:
+    they live in the page-margin boxes, laid out once after it (D1110-D1112),
+    because nothing in a margin box can move a box of the page area.
+    `bb engine` gates a page number that wraps its line at two digits and
+    settles on its own page.
   - [ ] **What actually oscillates.** The suspects P1.2 named are footnotes
     and running headers — and D719 adds a third that is neither: a document
     whose LAST page is `:left` on one round and `:right` on the next, when the
     two are different sizes. Until the projection exists there is nothing to
     watch, and a real oscillation found in a real document is worth a case
-    here.
+    here. RUNNING HEADERS CANNOT (D1110): a margin box cannot move the page
+    area. A PAGE REFERENCE CAN in principle -- a number that wraps its line at
+    two digits moves its target a page -- and the cases gated so far settle.
 
 - [~] **P3.19 — Generated content**: `::before`, `::after`, and the `content`
   property's EFFECT. **THIS WAS NOT AN ITEM AND SHOULD HAVE BEEN**, which is
@@ -11580,7 +11593,7 @@ have it.
 > the same day: the config now carries seven settings, and the three leaves that
 > wanted it are `[x]`. See D667–D678.
 
-- [~] **P6.1 — Running elements**: `position: running()`, `content: element()`.
+- [x] **P6.1 — Running elements**: `position: running()`, `content: element()`.
   - [x] **WHICH value a page gets**, which is the half that needs neither a
     parser nor a pagination. `kin/running.kin`, `bb running` — seven shapes
     over six pages and four keywords, **196 of 196**, seven mutations with
@@ -11605,14 +11618,26 @@ have it.
     `|` if css-images-4 did not define a DIFFERENT `element()` reachable
     through `<image>` and `<content-list>`. `bb values` — **1701 → 1727 of
     1727**, nine mutations on the rules and one on the generator, all red.
-  - [ ] **Building the table**, which needs pagination: which page an
-    element landed on is the projection's answer, and it is the caller
-    every Phase 5 leaf waits for.
-  - [ ] **Placing the element**, and taking it out of the flow where it was
-    -- §1.2.1's `removes the element ... from the normal flow` is a box-tree
-    consequence and `does not display there` is the half that has to be
-    true of the page it came from.
-- [~] **P6.2 — `string-set` / `string()`.** Its `string()` keywords are
+  - [x] **Building the table** (D1111) -- `mg-running-table` in
+    `kin/margin.kin`, after the projection has its winner: each element whose
+    computed `position` is `running(<name>)`, in document order, assigned on
+    the page of the first box after it in document order (where it stood),
+    LEADING that page when no box before it there is not its ancestor's.
+    `element(<name>, <keyword>)` takes the rows of its name and asks
+    `rn-of` (D667) -- the name exact, the keyword in any case.
+  - [x] **Placing the element, and taking it out of the flow** (D1111) --
+    `lo-running` gives the element `display: none`'s outer type when `disp` is
+    built, so it generates no box where it stood (§1.2.1's `does not display
+    there`), and the margin box that names it holds a CLONE of its element and
+    text nodes with the computed texts, font sizes and lengths it had there
+    (`the element inherits from its original position`), its `position`
+    initial. `bb engine` 15 rows, a law over the four keywords,
+    `test/driver/render/invoice.html`'s company header. Not yet: images and
+    `::before`/`::after` inside a running element (the image ids and `pgen`
+    are the main tree's), and a writer outside the subtree resolving a
+    relative length the clone re-reads (its lengths are copied, not
+    re-read).
+- [x] **P6.2 — `string-set` / `string()`.** Its `string()` keywords are
   P6.1's `rn-of` -- the same four, defined once (D667).
   - [x] **The copy**, which is §1.1.1.1's `content(text)`: `the string value
     of the element, determined as if white-space: normal had been set`.
@@ -11624,9 +11649,20 @@ have it.
     mutation that does it is red and says so. AND `display: none` DOES NOT
     CHANGE THE ANSWER, which §1.1.1.1 says in a parenthesis, so this reads
     the DOM and not the box tree. D669.
-  - [ ] **`content(before)` and `content(after)`**, which are a
-    pseudo-element's `content` and arrive already built: a computed value,
-    and the value machinery's to produce.
+  - [x] **`content(before)` and `content(after)`** (D1112) -- read off the BOX
+    TREE, where the value machinery already built them: the element's first
+    box's `::before` (`bx-before`) or `::after` child, its generated text
+    nodes gathered (`mg-box-text`) and collapsed by `ws-string` as
+    `content(text)` is.
+  - [x] **The named strings drawn** (D1112) -- `string-set` is a slot of the
+    computed-text table now (`us-string-set`, 118 slots), and
+    `mg-string-table` reads every element's: each `<name> <content-list>`
+    pair an assignment where the element stands (`mg-assigned`, shared with
+    the running elements; an element with `display: none` assigns too,
+    1.1.1), its value strings and `content()`; `string(<name>,
+    <keyword>)` in a margin box picks one by `rn-of`. `bb engine` 10 rows, a
+    law. Not yet: `counter()`, `counters()` and `attr()` in a `string-set`
+    (they contribute nothing), `content(first-letter)`, `var()`.
   - [x] **`content(first-letter)`**, which is P3.10d's `fl-extent` over the
     gathered text (D670) -- the same module answering `::first-letter` and a
     named string, which is why it is in Phase 3 rather than here.
@@ -11724,7 +11760,7 @@ have it.
   - [ ] **Taking the break.** `fn-break-at` says which line a forced break
     goes before; inserting one is P3.14's early-break machinery, and the
     backtracking is already there for `break-inside: avoid`.
-- [~] **P6.4 — Cross-references**: `target-counter()`, `target-text()`. Drives
+- [x] **P6.4 — Cross-references**: `target-counter()`, `target-text()`. Drives
   P3.18.
   - [x] **WHERE a reference points**, which is the half that is neither a
     parse nor a pagination. `kin/xref.kin`, `bb xref` — 8 URLs and one
@@ -11750,10 +11786,18 @@ have it.
     `ident()`, `random-item()` and `var()` — which the vendored data itself
     names, each carrying a second, lax `<X-args>` grammar written for exactly
     this purpose. `bb values` — **1754 → 1767 of 1767**, seven mutations.
-  - [ ] **`target-counter(url, page)`**, which is what drives P3.18 and is
-    SPEC §13's question 9: the page a target landed on is not known until
-    the projection has run, and what round 0 renders decides where round 1
-    starts.
+  - [x] **`target-counter(url, page)`** (D1113), which is what drives P3.18 and
+    was SPEC §13's question 9 (decided: round 0 reads every target on the first
+    page). The generated-content pass leaves a placeholder where a `target-*()`
+    item stands (`xr-placeholder`, one line a host; `holdsContents` moved into
+    kin as `cl-holds-contents` in the same slice), and `nome.pageref` writes it
+    each round: `target-counter(url, page|pages[, style])`, `target-counters()`
+    of the page counter, and `target-text(url[, content(...)])`, the URL a
+    string, `url()` or `attr()` of the originating element, its target the
+    page of its first box after the page context's resets. `bb engine` 13 rows,
+    a law, and `test/driver/render/report.html`'s table of contents in `bb
+    driver`. Not yet: `target-counter()` of an in-document counter (writes
+    nothing), `leader()` (not drawn).
   - [x] **The counter-style argument** and `target-counters()`' separator
     (D729) — READ HERE AND MEANT ELSEWHERE, which is D728's division again: the
     arguments' shape is the function's, so `nome.xref` says which token each
@@ -14823,6 +14867,9 @@ would rather kin stayed still).
 | [x] | D1108 | A RE-CASCADE REPLAYS EVERY SHEET IT HAS ALREADY MATCHED: EACH CASCADE KEEPS ITS SHEETS' MATCHES UNDER A STAMP OF WHAT A MATCH READS -- TRACK CP's S4, THE RESOLVE PHASE'S HALF (HK.6) | The resolve phase cascades again whenever it loaded a sheet (a `<link>` or an `@import`), and that second cascade matched every element against EVERY sheet again -- the user-agent sheet, the hints, every `<style>` -- to add the one it fetched. A match depends on the sheet's own selectors and rules (a function of its BYTES), its conditions' marks, its origin, context and tree, the elements and the registry `:defined` reads; NOT on the other sheets, the layer order or the sheet's place, because the rank and the declaration rows are made at every hand-in. So `cw-sheet` (`kin/cascadeloop.kin`) keeps each sheet's matches in kin's own arenas (`ckn`, which `cw-begin` turns into the next cascade's `ckp`) under a STAMP of those inputs (`cw-kept-stamp`: the range, the element and node counts, the registry's length and hash, the rule count, the bytes' length and hash, the conditions' hash, origin, context, tree) as four cells a match -- position, pseudo-element, rule, specificity -- and a sheet whose stamp the last cascade kept is REPLAYED (`cw-kept-find`, `cw-kept-replay`: the kept rows over this hand-in's declaration rows) and kept again. Keyed by content, not by position, so a sheet an `@import` moved is still found, two `<link>`s to one URL share an entry, and no host holds a field: the hosts' arena arrays grow by two and Java's and C#'s `cascaded` flag goes (a cascade has run when the first arena is not empty) -- host lines 19561 -> 19559. THE GATE: `bb cascade` and `bb computed` now cascade every case's document TWICE, the second time over the first's kept matches, and hold both to the full walk; 39 corpus documents load a `<link>` or `@import`. SAME BYTES: 358 documents at `--stage=render`, the books at 3..192 chapters, the 200 small documents and the 48-chapter book with its author sheet moved into a linked file, D1103's Go driver against this one; Go, Rust, Java and C# against D1103's Go (212 comparisons). NEW LAW (`kin/cascadelooptest.kin`): an entry found by its stamp and not by another range, rule count, registry of the same length, bytes of the same length, conditions, origin, context or tree; a replay's rows over this hand-in's declaration rows, kept again whole; `cw-begin` turning this cascade's kept into the next one's. MUTATIONS 8/8 RED after strengthening, 7/8 before (cascade, the second pass: a replay taking the rule for the specificity, a replay of the pseudo-element as the element; engine: a replay dropping every match, 1048/1052; unit: a replay not kept again, the stamp blind to the bytes, to the conditions, to the tree; and the last cascade forgotten -- GREEN until `cw-begin`'s hand-over had a law). BENCH (Rust stages harness, D1107's binary before; load 6-48 from another process, so the whole-run medians are noise): the 48-chapter book with a LINKED author sheet, the resolve stage 0.089-0.113 to 0.029-0.033 s (the re-cascade's matching gone); the standard books 12 / 48 / 192 chapters 0.398 / 1.785 / 6.710 to 0.395 / 1.708 / 6.986 s and small documents 153.0 to 150.9 docs/CPU-s under that load (no inline-sheet document re-cascades). Gates: engine 1052/1052, unit 786 laws, limits, identity, driver, check, harnesses, values, ua 25/25, cascade 690/690, computed 179/179, absolute 122/122, linebox 264/264, positioned 173/173, tables, drift, embedders. |
 | [x] | D1109 | THE KEPT-MATCH STAMP HASHES A BYTE WITH A MULTIPLY AND AN ADD, NOT A DIVISION -- D1108's COST ON A DOCUMENT THAT NEVER RE-CASCADES (HK.6) | D1108 hashed every sheet's bytes for its stamp with a `rem` a byte, and every document pays it once at its first cascade -- the user-agent and hints sheets alone are ~18 KB: measured at ~3% of the 200 small documents (median, interleaved, at load 5-13). `cw-hash-blob` and `cw-hash-cells` now fold with wrapping 64-bit multiply-adds (`mul64`, `add64`, the FNV prime) and `cw-fold` keeps the two halves' exclusive-or as 32 bits -- the same in four targets (`nome.splitmix`'s forms). A stamp only finds an entry; two different sheets whose hashes collide would also need the same rule count, byte length, conditions' hash, origin, context and tree to be confused, as before. SAME BYTES: 358 documents, the books at 3..192 chapters, the 200 small documents, D1103's Go driver against this one; Go, Rust, Java and C# against D1103's Go (212 comparisons). MUTATIONS 3/3 RED (unit: the bytes hashed as nothing, the cells hashed as nothing, the fold keeping nothing). BENCH (Rust stages harness interleaved with Chrome's full job, medians, D1107's binary before -- so D1108 and this together; load 4-6): 12 ch 0.294 to 0.291 s; 48 ch 1.302 to 1.286 s (nome/Chrome 0.89 to 0.90); 192 ch 5.724 to 5.735 s (1.04); small documents 179.5 to 186.8 docs/CPU-s (15.1x Chrome's 12.4); the 48-chapter book with a LINKED author sheet 1.328 to 1.266 s, its resolve stage 0.078 to 0.026 s. Gates: engine 1052/1052, unit 786 laws, limits, identity, driver, check, harnesses, values, ua 25/25, cascade 690/690, computed 179/179, absolute 122/122, linebox 264/264, positioned 173/173, tables, drift, embedders. |
 | [x] | D1110 | THE PAGE-MARGIN BOXES ARE DRAWN: EACH ONE AN ELEMENT OF A SMALL SYNTHETIC DOCUMENT, LAID OUT ONCE AFTER THE LOOP AND PAINTED AFTER ITS PAGE -- P3.15c, THE PAGE COUNTERS DRAWN (P6) | `@top-center { content: "x" }` drew nothing: the sixteen boxes' cascade (D712), sizing (D314) and the page counters (D717) were gated and no caller existed. NEW `kin/margin.kin` (`nome.margin`, `mg-pass`, called at the end of `pj-project`): each margin box generated on a page (css-page-3 5.2: `content` not `none`; 5.1 makes `normal` none) is an element of a synthetic document whose node nought is the root's clone, with its own computed-text rows -- the margin context's winner, 6.2's `text-align`, then (inherited properties) the page context's winner, then the parent's, else the initial value; `display: block`, `position`/`float` initial -- `ul-fill`, `lo-display`, `bt-build`, `lo-layout-facts`, three `tp-text-pass`es and `in-fill`; its rectangle is 5.3's (`pb-resolve` along each edge from the intrinsic widths, the side boxes' heights from their laid-out content; `pb-fixed` across), `vertical-align` a TABLE CELL's (5.1) as padding the fixed height already holds (the row keeps `baseline`, since a text pass applying it to the root inline moved the line 84 units -- found by the first engine row), and its tape (`db-page-ix` over the margin tree, clockwise by node order) is appended after the page's commands by NEW `ep-page-tape` (3.1's painting order), which the hosts' `DisplayList` and `ep-pages` both call. `content` resolves strings and `counter(page)`/`counter(pages)`/`counters()` in any predefined style (NEW `cs-text`: the representation without a marker's suffix) after the page context's `counter-reset`/`counter-increment` of `page` (6.1). The cascade keeps each sheet's margin candidates in `cpg` beside the page's own under `cw-margin-code` (k + 4 x (box + 1)), collected only from a sheet with an at-rule inside an `@page`. WHY AFTER THE LOOP: the page area is the page box less `@page`'s margins, so nothing in a margin box can move a box of it; SPEC 2.2.1 and 5.6 amended. `props.kin` regenerated with `content`, `counter-reset`, `counter-increment` accessors. HOSTS: the cascade's `cpg` and kept texts and the geometry rows handed to `pj-project`, which appends the tape to `geo` past its three rows -- every reader of a page's geometry already holds it, so no field and no argument to emission -- and `ep-page-tape` for `db-page-ix` in `DisplayList`; no host logic, host lines 21 in and 22 out. SAME BYTES for documents without margin boxes: 566 documents (358 corpus, the render document, books 3..192, 200 small documents), HEAD's Go driver against this one. ROWS: `bb engine` 1052 -> 1073 (none/normal/undeclared draw nothing; top/bottom/side/corner positions from 5.3's arithmetic in a 32px face; UA and author `text-align`/`vertical-align`; painting order; `2 of 3`, roman, `counters()`, `counter-reset`/`-increment`, a one-page `counter(pages)`; the page context's `font-size` inherited); `bb unit` 786 -> 792 laws (`kin/margintest.kin`); `test/driver/render/invoice.html` (header, `Page X of Y`, a folio, `:first` suppressing one box) in `bb driver`'s render loop, four hosts byte-equal. MUTATIONS 7/7 RED (unit: right-top's UA alignment, the margin code without the +1, a page amount ignoring its default; engine: the whole gap for `middle`, 1058/1073; the tape never read, 1055/1073; the tape never appended to `geo`; the page context's counters unread). BENCH (D1109's binary before, one sitting, load 4-5): Go `bench-doc 48` 2.130/2.119 -> 2.118/2.139 s; small documents 182.0 -> 181.0 docs/CPU-s (noise). NOT DONE, named in the module: `string()`, `element()` (P6.1/P6.2), in-document counters (6.1's last clause), `var()` in a margin declaration, vertical pages, `:blank`, images. Gates: engine 1073/1073, unit 792 laws, limits, identity, driver, check, harnesses, linebox 264/264, positioned 173/173, tables, drift, embedders, pagebox, counters, counterstyle, cascade, computed, values. |
+| [x] | D1111 | RUNNING ELEMENTS: `position: running()` LEAVES THE FLOW AND `element()` DRAWS A CLONE OF IT IN THE MARGIN BOX THAT NAMES IT -- P6.1's LAST TWO LEAVES | css-gcpm-3 1.2. NEW `lo-running` (`kin/layoutfill.kin`): an element whose computed `position` text is `running(...)` gets `display: none`'s outer type when `disp` is built -- `removed from the normal flow` and `does not display there` (1.2.1); a computed value, so the box tree stays a function of the `Document` (SPEC 2.2.1). In `nome.margin`: `mg-running-table` (each running element in document order, its name, the page of the first box after it in document order -- where it stood -- and whether it LEADS that page: no box before it there but its ancestors'), `mg-element-of` (`element(<name>, <keyword>)`: that name's rows through `rn-of`, D667's four keywords, the name exact and the keyword in any case), and `mg-clone`: the element and text nodes of its subtree copied under the margin box with the computed texts it had where it stood, writers remapped into the clone, `position` initial, and after the margin document's `ul-fill` the main document's resolved font sizes and lengths (1.2.1: `the element inherits from its original position`). The margin document's text arena now starts as the document's, so a clone's characters and attributes keep their offsets; `mg-pass` takes the document's boxes, DOM, attributes, text, winning state and lengths from `pj-project` (no host change). `test/driver/render/invoice.html`'s company line is a running element now. ROWS: `bb engine` 1073 -> 1088 (drawn in a margin box; no room in the flow, 2 pages where an in-flow div makes 3; every page; first/last/entry/start/first-except over two assignments on one page; start when it does not lead; an element after a full page assigned on the next; an unnamed one draws nothing; its own `font-size`; inheritance from where it stood over the page context); `bb unit` 792 -> 793 laws (`element()` over a hand-built table: four keywords, entry values, case, a name's prefix). MUTATIONS 8/8 RED after one fixture was strengthened: the element left in the flow (5/15), `last` read as `start` (unit), every assignment leading (14/15), the clone still running (4/15), the name compared as a prefix (unit), the first box of any element (14/15) -- and the assignment's page one early SURVIVED until two rows put an assignment after a full page (14/15). SAME BYTES: the 358-document corpus, the render document, books 3 and 12 and the 200 small documents, HEAD's Go driver against this one. NOT YET: images and `::before`/`::after` inside a running element (the image ids and `pgen` are the main tree's). Gates: as D1113's (one commit). |
+| [x] | D1112 | NAMED STRINGS: `string-set` IS A SLOT OF THE COMPUTED-TEXT TABLE, AND `string()` DRAWS AN ASSIGNMENT IN A MARGIN BOX -- P6.2's LAST LEAVES, `content(before)` AND `content(after)` WITH THEM | css-gcpm-3 1.1. `string-set` was parsed (D726) and read by nothing. NOW `us-string-set` (`kin/usedtext.kin`, slot 117, 118 slots; `props.kin` regenerated with `prop-string-set`), so `su-fill` computes it for every node with the rest -- no host change -- and `nome.margin` reads it: `mg-string-table` takes every element's `[ <name> <content-list> ]#` as one assignment a pair, where the element stands (`mg-assigned`, factored out of D1111's table: the page of the first box at or after it, so a `display: none` element assigns too, 1.1.1), its value the strings and `content()` in order -- `content(text)` the element's string value `as if white-space: normal had been set` (`ss-value`, D669), `content(before)`/`content(after)` READ OFF THE BOX TREE (the element's first box's `bx-before`/`bx-after` child, its generated text gathered by NEW `mg-box-text` and collapsed by `ws-string`); `string(<name>, <keyword>)` (`mg-string-of`) picks by `rn-of` as `element()` does. ROWS: `bb engine` 1088 -> 1100 (the element's text; collapsed; a string before the copy; two names in one `string-set`; `content(before)`, `content(after)` beside a `::before`, the collapse in a `white-space: pre` box so it is the string's and not the box's; a `display: none` element assigning; last, entry, first-except, nothing before the first assignment); `bb unit` 793 -> 794 laws (`string()` over a hand-built table) and the slot law at 118. MUTATIONS 6/6 RED after two fixtures were strengthened (`content(after)` read as `before` and the uncollapsed pseudo text SURVIVED until rows put both pseudo-elements on one element and the string in a `pre` box): `string()` ignored (2/12), only the first pair (11/12), the slot removed (2/12), `last` read as `start` (unit). SAME BYTES: 566 documents -- the 358 corpus, the render document, books 3..192, 200 small documents -- HEAD's Go driver against this tree (the slot is computed and read by nothing else). NOT YET: `counter()`, `counters()` and `attr()` in a `string-set` (nothing), `content(first-letter)`. Gates: as D1113's (one commit). |
+| [x] | D1113 | PAGE REFERENCES: `target-counter(url, page)` IS WRITTEN BY EACH ROUND FROM THE LAST ONE'S PAGES -- P3.18's LOOP CARRIES PAGE-DEPENDENT CONTENT, P6.4's LAST LEAF, SPEC 13 QUESTION 9 DECIDED | The generated-content pass could not write a page number, so a table of contents had none. NOW it leaves a PLACEHOLDER where a `target-*()` item stands (NEW `xr-placeholder`, `kin/xref.kin`: a text node holding U+FFFF, the item's index and the value's bytes -- one `case` a host, and `holdsContents` moved into kin as NEW `cl-holds-contents` in the same slice: host lines 27 in, 80 out), and NEW `kin/pageref.kin` (`nome.pageref`) writes it: `xp-begin` finds the placeholders and their boxes once a projection, `xp-apply` before each text stage resolves every one from the PREVIOUS round's state -- the URL a string, `url()` or the originating element's `attr()` (`xr-resolve`), the target's page (`mg-assigned`), `target-counter(url, page|pages[, style])` and `target-counters()` of the page counter after the page context's resets (`mg-page-counters`, `cs-text`), `target-text(url[, content(...)])` -- and where the text CHANGED points the node at new characters and taints its paragraph (`tc-taint`) so the incremental pass breaks it afresh; `xp-end` gives the document back (nodes pointed back, the text arena cut). `pj-project` (its DOM and text now `^:mut`): round 0 resolves every target on the FIRST page (SPEC 13 q9, decided); each round after `rd-break` applies the next round's text; the settling shortcut (D1069) requires no page reference changed, and the text is broken again when bands OR page references moved. D1066-D1069's cycle handling is untouched (a round is a pure function of its bands and the previous state, SPEC 2.2.1 amended). `test/driver/render/report.html`: a running brand line, the section in a named string, a table of contents whose eight page numbers match the pages in all four hosts. ROWS: `bb engine` 1100 -> 1112 (a target five lines on; upper-roman; a string URL; `target-counters()`; `pages`; `@page` and `:first` resets -- the former resets EVERY page; an unknown id and another counter write nothing; `target-text()`; a number that wraps its line at two digits SETTLES with its target on page ten, `Settled()` true); `bb unit` 794 -> 795 laws (`kin/pagereftest.kin`: the placeholder found and given back). MUTATIONS 6/6 RED: a changed text never written (0/12), settling while a page reference changed (5/12), no text pass for a page reference (5/12), the paragraph not tainted (5/12), `pages` read as `page` (9/12), the arena not cut back (unit). SAME BYTES: 566 documents (corpus, render document, books 3..192, 200 small documents) HEAD's Go driver against this tree. BENCH (HEAD's binary before, interleaved, load 3-5): Go `bench-doc 48` medians 2.173 / 2.173 s; small documents 177.4 / 177.6 docs/CPU-s. NOT FIXED, not in the way: HK.4's blank first page for a root `break-before`. D1111, D1112 and D1113 are ONE COMMIT: they share `nome.margin` and were gated together. Gates: engine 1112/1112, unit 795 laws, limits, identity, driver (doc, woff1, invoice, report: four hosts), check, harnesses, linebox 264/264, positioned 173/173, tables, drift, embedders, hosts, running 196/196, stringset 67/67, xref 55/55, contentlist 44/44, counters 412/412, counterstyle, pagebox 162/162, ua 25/25, values, cascade, computed, absolute 122/122, paint 69/69, background 72/72, border 60/60, boxtree 134/134, floats 519/519, fragmentainer 98/98, pagecol 118/118, multicol 65/65, exclusion. |
 
 ## The flint gate is not always available
 

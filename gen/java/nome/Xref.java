@@ -579,6 +579,23 @@ public final class Xref {
         }
         return el;
     }
+    public static int xrSentinel() {
+        // U+FFFF, a noncharacter: no document's text holds it.
+        return 65535;
+    }
+    public static int xrPlaceholder(nome.Port.Cells nodes, nome.Port.Cells text, byte[] tb, int n, int item) {
+        // The placeholder text node for item `item` of the content value
+        // `tb` (its first `n` bytes). Answers the node.
+        int at = nome.Port.cellsLen(text);
+        int k = 0;
+        nome.Port.cellsPush(text, xrSentinel());
+        nome.Port.cellsPush(text, item);
+        while (k < n) {
+            nome.Port.cellsPush(text, nome.Port.blobU8(tb, k));
+            k += 1;
+        }
+        return Dom.newNode(nodes, Dom.nkText(), at, nome.Port.cellsLen(text) - at);
+    }
     public static int probe(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text) {
         // Through the identity gate: four URLs read out of a text arena
         // and a two-element document built with `nome.dom`'s own

@@ -802,6 +802,55 @@ public final class Layoutfill {
         }
         return Tags.rpUnsaid();
     }
+    public static int loLower(int c) {
+        if (c >= 65) {
+            if (c <= 90) {
+                return c + 32;
+            }
+        }
+        return c;
+    }
+    public static int loRunning(byte[] t, nome.Port.Cells rows, int el) {
+        // Whether node `el`'s `position` is `running(<name>)` (css-gcpm-3
+        // 1.2.1, D1111): the computed text starts with the function's name,
+        // ASCII case-insensitively. Such an element `is removed from the
+        // normal flow` and `does not display there`; `nome.margin` lays it
+        // out in a page-margin box that names it with `element()`.
+        int i = Usedtext.utAt(rows, el, Usedtext.usPosition());
+        if (i < 0) {
+            return 0;
+        }
+        int at = nome.Port.cellsAt(rows, i);
+        int n = nome.Port.cellsAt(rows, i + 1);
+        if (n < 9) {
+            return 0;
+        }
+        if (loLower(nome.Port.blobU8(t, at)) != 114) {
+            return 0;
+        }
+        if (loLower(nome.Port.blobU8(t, at + 1)) != 117) {
+            return 0;
+        }
+        if (loLower(nome.Port.blobU8(t, at + 2)) != 110) {
+            return 0;
+        }
+        if (loLower(nome.Port.blobU8(t, at + 3)) != 110) {
+            return 0;
+        }
+        if (loLower(nome.Port.blobU8(t, at + 4)) != 105) {
+            return 0;
+        }
+        if (loLower(nome.Port.blobU8(t, at + 5)) != 110) {
+            return 0;
+        }
+        if (loLower(nome.Port.blobU8(t, at + 6)) != 103) {
+            return 0;
+        }
+        if (nome.Port.blobU8(t, at + 7) != 40) {
+            return 0;
+        }
+        return 1;
+    }
     public static int loDisplayOne(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells res, int resolved, int el, nome.Port.Cells toks, nome.Port.Cells out, nome.Port.Cells disp) {
         // One element's display row; see `lo-display`.
         int i = Usedtext.utAt(rows, el, Usedtext.usDisplay());
@@ -835,6 +884,10 @@ public final class Layoutfill {
         // the cascade's answer because overriding it is the point.
         nome.Port.cellsSet(disp, base + Display.dpReplaced(), Tags.unEffective(un, cn, rep));
         if (Tags.unForcesNone(cn, rep) == 1) {
+            nome.Port.cellsSet(disp, base + Display.dpOuter(), Display.otNone());
+        }
+        // A RUNNING ELEMENT GENERATES NO BOX WHERE IT IS (D1111).
+        if (loRunning(t, rows, el) == 1) {
             nome.Port.cellsSet(disp, base + Display.dpOuter(), Display.otNone());
         }
         if (Usedtext.utWord(t, rows, el, Usedtext.usListStylePosition(), Kwtable.kwtDisplayWord()) == 0) {

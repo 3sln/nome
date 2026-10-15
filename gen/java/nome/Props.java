@@ -2159,4 +2159,7 @@ public final class Props {
     public static int propCounterIncrement() {
         return 160;
     }
+    public static int propStringSet() {
+        return 420;
+    }
 }

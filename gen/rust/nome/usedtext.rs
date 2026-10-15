@@ -368,8 +368,11 @@ pub fn us_text_decoration_style() -> i32 {
 pub fn us_background_image() -> i32 {
     return 116;
 }
-pub fn ut_slot_count() -> i32 {
+pub fn us_string_set() -> i32 {
     return 117;
+}
+pub fn ut_slot_count() -> i32 {
+    return 118;
 }
 pub fn ut_stride() -> i32 {
     // Cells per (node, slot): the answer's start, its length, and the
@@ -725,6 +728,9 @@ pub fn ut_slot_row(slot: i32) -> i32 {
     }
     if slot == us_background_image() {
         return prop_background_image();
+    }
+    if slot == us_string_set() {
+        return prop_string_set();
     }
     return prop_caption_side();
 }

@@ -16,13 +16,19 @@
 ;;     after it or the default, the last mention winning;
 ;;   * a page's context follows its side, and the first page's side follows
 ;;     the progression;
-;;   * 6.2's table, and the CSS-wide keywords.
+;;   * 6.2's table, and the CSS-wide keywords;
+;;   * (D1111) `element(<name>, <keyword>)` picks among the running
+;;     elements of THAT name, by `nome.running`'s four keywords, the name
+;;     compared exactly and the keyword in any case;
+;;   * (D1112) `string(<name>, <keyword>)` the same over the named strings'
+;;     assignments, answering the picked value's code points or nothing.
 (ns nome.margintest
   (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes bytes-push
                               bytes-len bytes-at]]
             [nome.test :refer [deftest assert-eq assert-that new-cells
                                text-blob]]
-            [nome.port :refer [cells-push cells-len cells-at blob-u8 blob-len]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop blob-u8
+                               blob-len]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.sheet :refer [build]]
             [nome.layers :refer [ly-scan ly-order]]
@@ -33,7 +39,8 @@
             [nome.wm :refer [wm-ltr wm-rtl]]
             [nome.margin :refer [mg-has-any mg-cands mg-text mg-wide
                                  mg-content mg-page-amount mg-context
-                                 mg-ua-align mg-ua-valign mg-bytes-are]]
+                                 mg-ua-align mg-ua-valign mg-bytes-are
+                                 mg-element-of mg-string-of]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == !=]]))
 
@@ -112,7 +119,7 @@
         ^Cells cps (new-cells)
         ^Cells ab (new-cells)]
     (mt-bytes (text-blob "\"a\" counter(page) \"b\" counter(pages)") v)
-    (assert-eq (mg-content v 1 3 pgc cps) 1 "generated")
+    (assert-eq (mg-content v 1 3 pgc (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) cps) 1 "generated")
     (cells-push ab 97)
     (cells-push ab 50)
     (cells-push ab 98)
@@ -123,7 +130,7 @@
         ^Cells cps2 (new-cells)
         ^Cells iv (new-cells)]
     (mt-bytes (text-blob "counter(page, upper-roman)") v2)
-    (mg-content v2 3 9 pgc2 cps2)
+    (mg-content v2 3 9 pgc2 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) cps2)
     (cells-push iv 73)
     (cells-push iv 86)
     (assert-eq (mt-code cps2) (mt-code iv) "page index 3 is IV"))
@@ -131,7 +138,7 @@
         ^Cells pgc3 (new-cells)
         ^Cells cps3 (new-cells)]
     (mt-bytes (text-blob "counters(page, \".\", lower-roman) counter(chapter)") v3)
-    (mg-content v3 1 2 pgc3 cps3)
+    (mg-content v3 1 2 pgc3 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) cps3)
     (assert-eq (cells-len cps3) 2 "ii, and another counter writes nothing")
     (assert-eq (cells-at cps3 0) 105 "...in the style past the separator"))
   (let [^Bytes v4 (new-bytes)
@@ -142,7 +149,7 @@
     (cells-push pgc4 0)
     (cells-push pgc4 0)
     (mt-bytes (text-blob "counter(page)") v4)
-    (mg-content v4 0 1 pgc4 cps4)
+    (mg-content v4 0 1 pgc4 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) cps4)
     (assert-eq (cells-at cps4 0) 53 "a page context's reset of 4: page one is 5"))
   (let [^Bytes n1 (new-bytes)
         ^Bytes n2 (new-bytes)
@@ -151,9 +158,9 @@
     (mt-bytes (text-blob "none") n1)
     (mt-bytes (text-blob "normal") n2)
     (mt-bytes (text-blob "\"\"") n3)
-    (assert-eq (mg-content n1 0 1 (new-cells) cps5) 0 "none generates nothing")
-    (assert-eq (mg-content n2 0 1 (new-cells) cps5) 0 "nor does normal")
-    (assert-eq (mg-content n3 0 1 (new-cells) cps5) 1
+    (assert-eq (mg-content n1 0 1 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) cps5) 0 "none generates nothing")
+    (assert-eq (mg-content n2 0 1 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) cps5) 0 "nor does normal")
+    (assert-eq (mg-content n3 0 1 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) cps5) 1
                "an empty string generates a box")
     (assert-eq (cells-len cps5) 0 "...holding nothing")))
 
@@ -216,3 +223,99 @@
     (assert-eq (mg-wide d) 3 "revert rolls back as unset does")
     (assert-eq (mg-wide e) 0 "a longer word is not one")
     (assert-eq (mg-bytes-are e 0) 0 "...and is not `inherit`")))
+
+(defn ^I32 mt-element [^Blob b ^I32 page ^Cells run ^Cells rnames]
+  (let [^Cells toks (new-cells)]
+    (css-tokenize toks b)
+    (return (mg-element-of b toks 0 page run rnames))))
+
+(defn ^I32 mt-run [^:mut ^Cells run ^I32 node ^I32 page ^I32 leads ^I32 at
+                   ^I32 n]
+  (cells-push run node)
+  (cells-push run page)
+  (cells-push run leads)
+  (cells-push run at)
+  (cells-push run n)
+  (return 0))
+
+(deftest test-element-picks-a-running-element-by-name-and-keyword
+  (let [^Cells run (new-cells)
+        ^Cells rnames (new-cells)]
+    (comment "`hd` at 0..1 and `x` at 2: nodes 10 and 20 assign `hd` on page")
+    (comment "nought, 10 leading it; node 30 assigns `x` on page two.")
+    (cells-push rnames 104)
+    (cells-push rnames 100)
+    (cells-push rnames 120)
+    (mt-run run 10 0 1 0 2)
+    (mt-run run 20 0 0 0 2)
+    (mt-run run 30 2 1 2 1)
+    (assert-eq (mt-element (text-blob "element(hd)") 0 run rnames) 10
+               "first, by default: the page's first assignment")
+    (assert-eq (mt-element (text-blob "element(hd, last)") 0 run rnames) 20
+               "last: its exit value")
+    (assert-eq (mt-element (text-blob "element(hd, LAST)") 0 run rnames) 20
+               "a keyword in any case")
+    (assert-eq (mt-element (text-blob "element(hd)") 1 run rnames) 20
+               "a page with none: the entry value")
+    (assert-eq (mt-element (text-blob "element(hd, start)") 0 run rnames) 10
+               "start, when the first assignment leads the page")
+    (assert-eq (mt-element (text-blob "element(hd, first-except)") 0 run
+                           rnames)
+               -1 "first-except: nothing where it is assigned")
+    (assert-eq (mt-element (text-blob "element(hd, first-except)") 1 run
+                           rnames)
+               20 "...and the entry value where it is not")
+    (assert-eq (mt-element (text-blob "element(x)") 1 run rnames) -1
+               "x has not been assigned by page one")
+    (assert-eq (mt-element (text-blob "element(x)") 2 run rnames) 30
+               "...and has on page two")
+    (assert-eq (mt-element (text-blob "element(HD)") 0 run rnames) -1
+               "a running element's name is case-sensitive")
+    (assert-eq (mt-element (text-blob "element(h)") 0 run rnames) -1
+               "and a prefix of a name is not the name")))
+
+(defn ^I32 mt-string [^Blob b ^I32 page ^Cells str ^Cells snames
+                      ^Cells svals ^:mut ^Cells out]
+  (let [^Cells toks (new-cells)]
+    (cells-drop out 0)
+    (css-tokenize toks b)
+    (mg-string-of b toks 0 page str snames svals out)
+    (return (mt-code out))))
+
+(deftest test-string-picks-a-named-string-by-name-and-keyword
+  (let [^Cells str (new-cells)
+        ^Cells snames (new-cells)
+        ^Cells svals (new-cells)
+        ^Cells out (new-cells)]
+    (comment "`s` assigned `a` then `bc` on page nought (the first leading)")
+    (comment "and `t` assigned `d` on page two.")
+    (cells-push snames 115)
+    (cells-push snames 116)
+    (cells-push svals 97)
+    (cells-push svals 98)
+    (cells-push svals 99)
+    (cells-push svals 100)
+    (mt-run str 10 0 1 0 1)
+    (cells-push str 0)
+    (cells-push str 1)
+    (mt-run str 20 0 0 0 1)
+    (cells-push str 1)
+    (cells-push str 2)
+    (mt-run str 30 2 1 1 1)
+    (cells-push str 3)
+    (cells-push str 1)
+    (assert-eq (mt-string (text-blob "string(s)") 0 str snames svals out) 97
+               "first: `a`")
+    (assert-eq (mt-string (text-blob "string(s, last)") 0 str snames svals
+                          out)
+               (+ (* 98 128) 99) "last: `bc`, both its code points")
+    (assert-eq (mt-string (text-blob "string(s)") 1 str snames svals out)
+               (+ (* 98 128) 99) "a page with none: the entry value")
+    (assert-eq (mt-string (text-blob "string(s, first-except)") 0 str snames
+                          svals out)
+               0 "first-except: nothing where it is assigned")
+    (assert-eq (mt-string (text-blob "string(t)") 1 str snames svals out) 0
+               "nothing before the first assignment")
+    (assert-eq (mt-string (text-blob "string(t, start)") 2 str snames svals
+                          out)
+               100 "start, leading its page")))

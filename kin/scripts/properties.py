@@ -1564,7 +1564,10 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               # AND THE MARGIN PASS'S (D1110): a page-margin box's `content`
               # and the page context's `counter-reset`/`counter-increment`,
               # read from the `@page` candidates the cascade keeps.
-              "content", "counter-reset", "counter-increment"]
+              "content", "counter-reset", "counter-increment",
+              # AND THE NAMED STRINGS' (D1112): `string-set` is a slot of the
+              # computed-text table, read by the margin pass.
+              "string-set"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

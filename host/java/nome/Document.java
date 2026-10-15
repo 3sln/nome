@@ -2567,7 +2567,7 @@ public final class Document {
             // text box with no characters in it: css-content-3 gives an
             // element's own `content` three answers and `contents` is the one
             // that means `what it already had`.
-            if (holdsContents(tb, toks, n)) {
+            if (nome.Contentlist.clHoldsContents(tb, toks, n) == 1) {
                 return true;
             }
             // AND THE PSEUDO IS 0, BECAUSE THIS IS THE ELEMENT'S OWN `content`
@@ -2639,7 +2639,7 @@ public final class Document {
         // element`: the order is element, `::before`, `::after`, so a
         // pseudo-element that may not have them treats the item the way it
         // treats a counter.
-        if (free && holdsContents(tb, toks, n)) {
+        if (free && nome.Contentlist.clHoldsContents(tb, toks, n) == 1) {
             nome.Port.cellsSet(pg, base + 2, -1);
             return true;
         }
@@ -2772,26 +2772,6 @@ public final class Document {
         byte[] nb = "content".getBytes(
             java.nio.charset.StandardCharsets.UTF_8);
         return nome.Propname.propertyRow(nb, 0, nb.length);
-    }
-
-    /// Whether a content list names `contents` at all.
-    ///
-    /// THE ITEM AND NOT THE WHOLE VALUE, because `contents` is one alternative
-    /// of a `<content-list>` and may be written beside others -- and
-    /// css-content-3 marks what that means as an open question. nome's answer is
-    /// D736's: the DESCENDANTS WIN and the rest of the list is dropped, because
-    /// the descendants are a subtree and the other items are characters.
-    private static boolean holdsContents(byte[] tb, nome.Port.Cells toks,
-                                         int n) {
-        nome.Port.Cells items = nome.Port.newCells();
-        nome.Contentlist.clRead(tb, toks, 0, n, items);
-        for (int i = 0; i < nome.Contentlist.clCount(items); i++) {
-            if (nome.Contentlist.clKind(items, i)
-                    == nome.Contentlist.ciContents()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /// Whether an `<image>` written at this token NAMES A URL, which is the one
@@ -3026,6 +3006,9 @@ public final class Document {
                     link(chain, node);
                 }
                 nth++;
+            } else if (kind == nome.Contentlist.ciTarget()) { // a page reference, written by the projection (D1113)
+                open = flush(chain, open, openEnd);
+                link(chain, nome.Xref.xrPlaceholder(nodes, text, tb, tb.length, i));
             }
         }
         flush(chain, open, openEnd);

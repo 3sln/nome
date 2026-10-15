@@ -578,6 +578,23 @@ pub fn xr_resolve(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
     }
     return el;
 }
+pub fn xr_sentinel() -> i32 {
+    // U+FFFF, a noncharacter: no document's text holds it.
+    return 65535;
+}
+pub fn xr_placeholder(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, tb: &[u8], n: i32, item: i32) -> i32 {
+    // The placeholder text node for item `item` of the content value
+    // `tb` (its first `n` bytes). Answers the node.
+    let at: i32 = crate::port::cells_len(text);
+    let mut k: i32 = 0;
+    crate::port::cells_push(text, xr_sentinel());
+    crate::port::cells_push(text, item);
+    while k < n {
+        crate::port::cells_push(text, crate::port::blob_u8(tb, k));
+        k += 1;
+    }
+    return new_node(nodes, nk_text(), at, crate::port::cells_len(text) - at);
+}
 pub fn probe(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: four URLs read out of a text arena
     // and a two-element document built with `nome.dom`'s own

@@ -387,7 +387,8 @@ public static class Usedtexttest {
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsTextDecorationLine()), Props.PropTextDecorationLine(), "text-decoration-line");
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsTextDecorationStyle()), Props.PropTextDecorationStyle(), "text-decoration-style");
         nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsBackgroundImage()), Props.PropBackgroundImage(), "background-image");
-        nome.Port.AssertEq(Usedtext.UtSlotCount(), 117, "and the table's last slot");
+        nome.Port.AssertEq(Usedtext.UtSlotRow(Usedtext.UsStringSet()), Props.PropStringSet(), "string-set");
+        nome.Port.AssertEq(Usedtext.UtSlotCount(), 118, "and the table's last slot");
     }
     [Xunit.Fact]
     public static void TestBgRepeatHalf() {

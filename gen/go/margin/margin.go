@@ -27,13 +27,16 @@ import (
 	"nome/propname"
 	"nome/props"
 	"nome/round"
+	"nome/running"
 	"nome/sheet"
 	"nome/sizing"
+	"nome/stringset"
 	"nome/substitute"
 	"nome/textpass"
 	"nome/usedlen"
 	"nome/usedtext"
 	"nome/wm"
+	"nome/wspace"
 )
 
 func MgHasAny(cpg *port.Cells) int32 {
@@ -104,135 +107,432 @@ func mgWordByte(w int32, i int32) int32 {
 	// Byte `i` of word `w`, or -1 past its end: 0 `inherit`, 1
 	// `initial`, 2 `unset`, 3 `revert`, 4 `left`, 5 `right`, 6
 	// `center`, 7 `middle`, 8 `top`, 9 `bottom`, 10 `block`, 11
-	// `page`, 12 `pages`, 13 `none`.
-	var a int32 = -1
-	var b int32 = -1
-	var c int32 = -1
-	var d int32 = -1
-	var e int32 = -1
-	var f int32 = -1
-	var g int32 = -1
+	// `page`, 12 `pages`, 13 `none`, 14 `element`, 15 `first`, 16
+	// `start`, 17 `last`, 18 `first-except`, 19 `content`, 20
+	// `string`. kin has no string
+	// literal, so the words are their bytes.
+	if i < 0 {
+		return -1
+	}
 	if w == 0 {
-		a = 105
-		b = 110
-		c = 104
-		d = 101
-		e = 114
-		f = 105
-		g = 116
+		if i == 0 {
+			return 105
+		}
+		if i == 1 {
+			return 110
+		}
+		if i == 2 {
+			return 104
+		}
+		if i == 3 {
+			return 101
+		}
+		if i == 4 {
+			return 114
+		}
+		if i == 5 {
+			return 105
+		}
+		if i == 6 {
+			return 116
+		}
+		return -1
 	}
 	if w == 1 {
-		a = 105
-		b = 110
-		c = 105
-		d = 116
-		e = 105
-		f = 97
-		g = 108
+		if i == 0 {
+			return 105
+		}
+		if i == 1 {
+			return 110
+		}
+		if i == 2 {
+			return 105
+		}
+		if i == 3 {
+			return 116
+		}
+		if i == 4 {
+			return 105
+		}
+		if i == 5 {
+			return 97
+		}
+		if i == 6 {
+			return 108
+		}
+		return -1
 	}
 	if w == 2 {
-		a = 117
-		b = 110
-		c = 115
-		d = 101
-		e = 116
+		if i == 0 {
+			return 117
+		}
+		if i == 1 {
+			return 110
+		}
+		if i == 2 {
+			return 115
+		}
+		if i == 3 {
+			return 101
+		}
+		if i == 4 {
+			return 116
+		}
+		return -1
 	}
 	if w == 3 {
-		a = 114
-		b = 101
-		c = 118
-		d = 101
-		e = 114
-		f = 116
+		if i == 0 {
+			return 114
+		}
+		if i == 1 {
+			return 101
+		}
+		if i == 2 {
+			return 118
+		}
+		if i == 3 {
+			return 101
+		}
+		if i == 4 {
+			return 114
+		}
+		if i == 5 {
+			return 116
+		}
+		return -1
 	}
 	if w == 4 {
-		a = 108
-		b = 101
-		c = 102
-		d = 116
+		if i == 0 {
+			return 108
+		}
+		if i == 1 {
+			return 101
+		}
+		if i == 2 {
+			return 102
+		}
+		if i == 3 {
+			return 116
+		}
+		return -1
 	}
 	if w == 5 {
-		a = 114
-		b = 105
-		c = 103
-		d = 104
-		e = 116
+		if i == 0 {
+			return 114
+		}
+		if i == 1 {
+			return 105
+		}
+		if i == 2 {
+			return 103
+		}
+		if i == 3 {
+			return 104
+		}
+		if i == 4 {
+			return 116
+		}
+		return -1
 	}
 	if w == 6 {
-		a = 99
-		b = 101
-		c = 110
-		d = 116
-		e = 101
-		f = 114
+		if i == 0 {
+			return 99
+		}
+		if i == 1 {
+			return 101
+		}
+		if i == 2 {
+			return 110
+		}
+		if i == 3 {
+			return 116
+		}
+		if i == 4 {
+			return 101
+		}
+		if i == 5 {
+			return 114
+		}
+		return -1
 	}
 	if w == 7 {
-		a = 109
-		b = 105
-		c = 100
-		d = 100
-		e = 108
-		f = 101
+		if i == 0 {
+			return 109
+		}
+		if i == 1 {
+			return 105
+		}
+		if i == 2 {
+			return 100
+		}
+		if i == 3 {
+			return 100
+		}
+		if i == 4 {
+			return 108
+		}
+		if i == 5 {
+			return 101
+		}
+		return -1
 	}
 	if w == 8 {
-		a = 116
-		b = 111
-		c = 112
+		if i == 0 {
+			return 116
+		}
+		if i == 1 {
+			return 111
+		}
+		if i == 2 {
+			return 112
+		}
+		return -1
 	}
 	if w == 9 {
-		a = 98
-		b = 111
-		c = 116
-		d = 116
-		e = 111
-		f = 109
+		if i == 0 {
+			return 98
+		}
+		if i == 1 {
+			return 111
+		}
+		if i == 2 {
+			return 116
+		}
+		if i == 3 {
+			return 116
+		}
+		if i == 4 {
+			return 111
+		}
+		if i == 5 {
+			return 109
+		}
+		return -1
 	}
 	if w == 10 {
-		a = 98
-		b = 108
-		c = 111
-		d = 99
-		e = 107
+		if i == 0 {
+			return 98
+		}
+		if i == 1 {
+			return 108
+		}
+		if i == 2 {
+			return 111
+		}
+		if i == 3 {
+			return 99
+		}
+		if i == 4 {
+			return 107
+		}
+		return -1
 	}
 	if w == 11 {
-		a = 112
-		b = 97
-		c = 103
-		d = 101
+		if i == 0 {
+			return 112
+		}
+		if i == 1 {
+			return 97
+		}
+		if i == 2 {
+			return 103
+		}
+		if i == 3 {
+			return 101
+		}
+		return -1
 	}
 	if w == 12 {
-		a = 112
-		b = 97
-		c = 103
-		d = 101
-		e = 115
+		if i == 0 {
+			return 112
+		}
+		if i == 1 {
+			return 97
+		}
+		if i == 2 {
+			return 103
+		}
+		if i == 3 {
+			return 101
+		}
+		if i == 4 {
+			return 115
+		}
+		return -1
 	}
 	if w == 13 {
-		a = 110
-		b = 111
-		c = 110
-		d = 101
+		if i == 0 {
+			return 110
+		}
+		if i == 1 {
+			return 111
+		}
+		if i == 2 {
+			return 110
+		}
+		if i == 3 {
+			return 101
+		}
+		return -1
 	}
-	if i == 0 {
-		return a
+	if w == 14 {
+		if i == 0 {
+			return 101
+		}
+		if i == 1 {
+			return 108
+		}
+		if i == 2 {
+			return 101
+		}
+		if i == 3 {
+			return 109
+		}
+		if i == 4 {
+			return 101
+		}
+		if i == 5 {
+			return 110
+		}
+		if i == 6 {
+			return 116
+		}
+		return -1
 	}
-	if i == 1 {
-		return b
+	if w == 15 {
+		if i == 0 {
+			return 102
+		}
+		if i == 1 {
+			return 105
+		}
+		if i == 2 {
+			return 114
+		}
+		if i == 3 {
+			return 115
+		}
+		if i == 4 {
+			return 116
+		}
+		return -1
 	}
-	if i == 2 {
-		return c
+	if w == 16 {
+		if i == 0 {
+			return 115
+		}
+		if i == 1 {
+			return 116
+		}
+		if i == 2 {
+			return 97
+		}
+		if i == 3 {
+			return 114
+		}
+		if i == 4 {
+			return 116
+		}
+		return -1
 	}
-	if i == 3 {
-		return d
+	if w == 17 {
+		if i == 0 {
+			return 108
+		}
+		if i == 1 {
+			return 97
+		}
+		if i == 2 {
+			return 115
+		}
+		if i == 3 {
+			return 116
+		}
+		return -1
 	}
-	if i == 4 {
-		return e
+	if w == 18 {
+		if i == 0 {
+			return 102
+		}
+		if i == 1 {
+			return 105
+		}
+		if i == 2 {
+			return 114
+		}
+		if i == 3 {
+			return 115
+		}
+		if i == 4 {
+			return 116
+		}
+		if i == 5 {
+			return 45
+		}
+		if i == 6 {
+			return 101
+		}
+		if i == 7 {
+			return 120
+		}
+		if i == 8 {
+			return 99
+		}
+		if i == 9 {
+			return 101
+		}
+		if i == 10 {
+			return 112
+		}
+		if i == 11 {
+			return 116
+		}
+		return -1
 	}
-	if i == 5 {
-		return f
+	if w == 19 {
+		if i == 0 {
+			return 99
+		}
+		if i == 1 {
+			return 111
+		}
+		if i == 2 {
+			return 110
+		}
+		if i == 3 {
+			return 116
+		}
+		if i == 4 {
+			return 101
+		}
+		if i == 5 {
+			return 110
+		}
+		if i == 6 {
+			return 116
+		}
+		return -1
 	}
-	if i == 6 {
-		return g
+	if w == 20 {
+		if i == 0 {
+			return 115
+		}
+		if i == 1 {
+			return 116
+		}
+		if i == 2 {
+			return 114
+		}
+		if i == 3 {
+			return 105
+		}
+		if i == 4 {
+			return 110
+		}
+		if i == 5 {
+			return 103
+		}
+		return -1
 	}
 	return -1
 }
@@ -430,6 +730,461 @@ func MgPageCounters(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 	return pages
 }
 
+func MgRunStride() int32 {
+	return 5
+}
+
+func mgAncestorOf(nodes *port.Cells, a int32, n int32) int32 {
+	// Whether `a` is an ancestor of `n`, or `n` itself.
+	var c int32 = n
+	for c >= 0 {
+		if c == a {
+			return 1
+		}
+		c = dom.NodeAt(nodes, c, dom.NfParent())
+	}
+	return 0
+}
+
+func mgTokenIsCi(b []byte, toks *port.Cells, t int32, w int32, trim int32) int32 {
+	// `mg-token-is` ASCII case-insensitively, as a CSS keyword and a
+	// function's name compare.
+	var at int32 = port.CellsAt(toks, t+1)
+	var end int32 = at + port.CellsAt(toks, t+2)
+	var j int32 = at
+	var i int32 = 0
+	if trim == 1 {
+		end -= 1
+	}
+	for j < end {
+		if mgFold(csstokens.NameCp(b, j, end)) != mgWordByte(w, i) {
+			return 0
+		}
+		j = csstokens.NameNext(b, j, end)
+		i += 1
+	}
+	if mgWordByte(w, i) >= 0 {
+		return 0
+	}
+	return 1
+}
+
+func mgNameIs(b []byte, toks *port.Cells, t int32, rnames *port.Cells, at int32, n int32) int32 {
+	// Whether ident token `t` is the name at `at` in `rnames`, exactly:
+	// a running element's name is a custom-ident.
+	var from int32 = port.CellsAt(toks, t+1)
+	var end int32 = from + port.CellsAt(toks, t+2)
+	var j int32 = from
+	var i int32 = 0
+	for j < end {
+		if i >= n {
+			return 0
+		}
+		if csstokens.NameCp(b, j, end) != port.CellsAt(rnames, at+i) {
+			return 0
+		}
+		j = csstokens.NameNext(b, j, end)
+		i += 1
+	}
+	if i != n {
+		return 0
+	}
+	return 1
+}
+
+func MgAssigned(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages int32, el int32, out *port.Cells) int32 {
+	// Where an assignment element `el` makes stands: `out` gets the page
+	// of the first box, in box order, of a node at or after it in
+	// document order -- the page it is on, or would have been on with no
+	// box of its own -- and whether it LEADS that page: no box before it
+	// there but its ancestors'. css-gcpm-3 1.1.1 assigns `at the point
+	// when the content box of the element is first created (or would
+	// have been created if the element's display value is none)`.
+	port.CellsDrop(out, 0)
+	var nb int32 = boxtree.BxCount(boxes)
+	var page int32 = -1
+	var leads int32 = 1
+	var b int32 = 0
+	for (b < nb) && (page < 0) {
+		var e int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if e >= el {
+			if b < port.CellsLen(state) {
+				if port.CellsAt(state, b) >= 0 {
+					page = port.CellsAt(state, b)
+				}
+			}
+		}
+		b += 1
+	}
+	if page < 0 {
+		page = pages - 1
+	}
+	b = 0
+	for b < nb {
+		var e2 int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if e2 >= 0 {
+			if e2 < el {
+				if b < port.CellsLen(state) {
+					if port.CellsAt(state, b) == page {
+						if mgAncestorOf(nodes, e2, el) == 0 {
+							leads = 0
+						}
+					}
+				}
+			}
+		}
+		b += 1
+	}
+	port.CellsPush(out, page)
+	port.CellsPush(out, leads)
+	return page
+}
+
+func MgRunningTable(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, state *port.Cells, pages int32, run *port.Cells, rnames *port.Cells) int32 {
+	// Every running element of the document, as `run` rows (above).
+	// Answers how many.
+	port.CellsDrop(run, 0)
+	port.CellsDrop(rnames, 0)
+	var n int32 = dom.NodeCount(nodes)
+	var v *port.Bytes = port.NewBytes()
+	var toks *port.Cells = port.NewCells()
+	var pl *port.Cells = port.NewCells()
+	var el int32 = 0
+	for el < n {
+		if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+			if layoutfill.LoRunning(t, rows, el) == 1 {
+				var i int32 = usedtext.UtAt(rows, el, usedtext.UsPosition())
+				var nat int32 = port.CellsLen(rnames)
+				var page int32 = -1
+				var leads int32 = 1
+				port.BytesDrop(v, 0)
+				var at int32 = port.CellsAt(rows, i)
+				var tl int32 = port.CellsAt(rows, i+1)
+				var k int32 = at
+				for k < (at + tl) {
+					port.BytesPush(v, port.BlobU8(t, k))
+					k += 1
+				}
+				port.CellsDrop(toks, 0)
+				csstokens.CssTokenize(toks, port.BytesBlob(v))
+				var vb []byte = port.BytesBlob(v)
+				var nt int32 = port.CellsLen(toks)
+				var a int32 = mgSkip(toks, 3, nt)
+				if a < nt {
+					if port.CellsAt(toks, a) == csstokens.CtIdent() {
+						var from int32 = port.CellsAt(toks, a+1)
+						var end int32 = from + port.CellsAt(toks, a+2)
+						var q int32 = from
+						for q < end {
+							port.CellsPush(rnames, csstokens.NameCp(vb, q, end))
+							q = csstokens.NameNext(vb, q, end)
+						}
+					}
+				}
+				MgAssigned(boxes, nodes, state, pages, el, pl)
+				page = port.CellsAt(pl, 0)
+				leads = port.CellsAt(pl, 1)
+				port.CellsPush(run, el)
+				port.CellsPush(run, page)
+				port.CellsPush(run, leads)
+				port.CellsPush(run, nat)
+				port.CellsPush(run, port.CellsLen(rnames)-nat)
+			}
+		}
+		el += 1
+	}
+	return port.CellsLen(run) / MgRunStride()
+}
+
+func MgElementOf(b []byte, toks *port.Cells, t int32, page int32, run *port.Cells, rnames *port.Cells) int32 {
+	// `element(<name>, <keyword>?)` at function token `t`, for
+	// `page`: the running element's node, or `rn-none`.
+	var n int32 = port.CellsLen(toks)
+	var a int32 = mgSkip(toks, t+3, n)
+	var table *port.Cells = port.NewCells()
+	var which int32 = running.RnDefault()
+	if a >= n {
+		return running.RnNone()
+	}
+	if port.CellsAt(toks, a) != csstokens.CtIdent() {
+		return running.RnNone()
+	}
+	var c1 int32 = mgSkip(toks, a+3, n)
+	if c1 < n {
+		if port.CellsAt(toks, c1) == csstokens.CtComma() {
+			var kw int32 = mgSkip(toks, c1+3, n)
+			if kw < n {
+				if mgTokenIsCi(b, toks, kw, 16, 0) == 1 {
+					which = 1
+				}
+				if mgTokenIsCi(b, toks, kw, 17, 0) == 1 {
+					which = 2
+				}
+				if mgTokenIsCi(b, toks, kw, 18, 0) == 1 {
+					which = 3
+				}
+			}
+		}
+	}
+	var nr int32 = port.CellsLen(run) / MgRunStride()
+	var r int32 = 0
+	for r < nr {
+		var base int32 = r * MgRunStride()
+		if mgNameIs(b, toks, a, rnames, port.CellsAt(run, base+3), port.CellsAt(run, base+4)) == 1 {
+			port.CellsPush(table, port.CellsAt(run, base+1))
+			port.CellsPush(table, port.CellsAt(run, base+2))
+			port.CellsPush(table, port.CellsAt(run, base))
+		}
+		r += 1
+	}
+	return running.RnOf(table, page, which)
+}
+
+func MgStrStride() int32 {
+	return 7
+}
+
+func MgPseudoBox(boxes *port.Cells, kids *port.Cells, el int32, which int32) int32 {
+	// The `::before` (`ss-before`) or `::after` box of `el`'s first
+	// box, or -1.
+	var nb int32 = boxtree.BxCount(boxes)
+	var eb int32 = -1
+	var b int32 = 0
+	for (b < nb) && (eb < 0) {
+		if boxtree.BxAt(boxes, b, boxtree.BfEl()) == el {
+			eb = b
+		}
+		b += 1
+	}
+	if eb < 0 {
+		return -1
+	}
+	var nk int32 = boxtree.BxAt(boxes, eb, boxtree.BfCount())
+	var want int32 = boxtree.BxBefore()
+	var k int32 = 0
+	if which == stringset.SsAfter() {
+		want = boxtree.BxAfter()
+	}
+	for k < nk {
+		var kid int32 = boxtree.BxKid(boxes, kids, eb, k)
+		if boxtree.BxAt(boxes, kid, boxtree.BfEl()) == want {
+			return kid
+		}
+		k += 1
+	}
+	return -1
+}
+
+func MgBoxText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, b int32, raw *port.Cells) int32 {
+	// Every character of every text node in box `b`'s subtree.
+	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+	var nk int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+	var k int32 = 0
+	if el >= 0 {
+		if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText() {
+			var from int32 = dom.NodeAt(nodes, el, dom.NfStart())
+			var span int32 = dom.NodeAt(nodes, el, dom.NfSpan())
+			var c int32 = 0
+			for c < span {
+				port.CellsPush(raw, port.CellsAt(text, from+c))
+				c += 1
+			}
+		}
+	}
+	for k < nk {
+		var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+		MgBoxText(boxes, kids, nodes, text, kid, raw)
+		k += 1
+	}
+	return port.CellsLen(raw)
+}
+
+func MgStringValue(b []byte, toks *port.Cells, from int32, to int32, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, el int32, out *port.Cells) int32 {
+	// One assignment's content list, tokens `from` to `to`, appended to
+	// `out` as code points. Answers how many it appended.
+	var start int32 = port.CellsLen(out)
+	var raw *port.Cells = port.NewCells()
+	var piece *port.Cells = port.NewCells()
+	var wmap *port.Cells = port.NewCells()
+	var depth int32 = 0
+	var j int32 = from
+	for j < to {
+		var k int32 = port.CellsAt(toks, j)
+		if depth == 0 {
+			if k == csstokens.CtString() {
+				sheet.RefDecode(b, toks, j, out)
+			}
+			if k == csstokens.CtFunction() {
+				if mgTokenIsCi(b, toks, j, 19, 1) == 1 {
+					var which int32 = stringset.SsWhich(b, toks, j, to)
+					port.CellsDrop(piece, 0)
+					if which == stringset.SsText() {
+						stringset.SsValue(nodes, text, el, raw, piece, wmap)
+					}
+					if (which == stringset.SsBefore()) || (which == stringset.SsAfter()) {
+						var pb int32 = MgPseudoBox(boxes, kids, el, which)
+						port.CellsDrop(raw, 0)
+						if pb >= 0 {
+							MgBoxText(boxes, kids, nodes, text, pb, raw)
+							wspace.WsString(raw, piece, wmap)
+						}
+					}
+					var q int32 = 0
+					for q < port.CellsLen(piece) {
+						port.CellsPush(out, port.CellsAt(piece, q))
+						q += 1
+					}
+				}
+			}
+		}
+		if k == csstokens.CtFunction() {
+			depth += 1
+		}
+		if k == csstokens.CtRparen() {
+			if depth > 0 {
+				depth -= 1
+			}
+		}
+		j += 3
+	}
+	return port.CellsLen(out) - start
+}
+
+func MgStringTable(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, state *port.Cells, pages int32, str *port.Cells, snames *port.Cells, svals *port.Cells) int32 {
+	// Every named-string assignment of the document, as `str` rows
+	// (above); a `string-set` of several pairs is several rows. Answers
+	// how many.
+	port.CellsDrop(str, 0)
+	port.CellsDrop(snames, 0)
+	port.CellsDrop(svals, 0)
+	var n int32 = dom.NodeCount(nodes)
+	var v *port.Bytes = port.NewBytes()
+	var toks *port.Cells = port.NewCells()
+	var pl *port.Cells = port.NewCells()
+	var el int32 = 0
+	for el < n {
+		if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+			var i int32 = usedtext.UtAt(rows, el, usedtext.UsStringSet())
+			if i >= 0 {
+				if port.CellsAt(rows, i+1) > 0 {
+					port.BytesDrop(v, 0)
+					var at int32 = port.CellsAt(rows, i)
+					var tl int32 = port.CellsAt(rows, i+1)
+					var k int32 = at
+					for k < (at + tl) {
+						port.BytesPush(v, port.BlobU8(t, k))
+						k += 1
+					}
+					if MgBytesAre(v, 13) == 0 {
+						var vb []byte = port.BytesBlob(v)
+						var j int32 = 0
+						var nt int32 = 0
+						port.CellsDrop(toks, 0)
+						csstokens.CssTokenize(toks, vb)
+						nt = port.CellsLen(toks)
+						MgAssigned(boxes, nodes, state, pages, el, pl)
+						j = mgSkip(toks, 0, nt)
+						for j < nt {
+							var nat int32 = port.CellsLen(snames)
+							var vat int32 = port.CellsLen(svals)
+							var e int32 = j + 3
+							var depth int32 = 0
+							if port.CellsAt(toks, j) == csstokens.CtIdent() {
+								var nf int32 = port.CellsAt(toks, j+1)
+								var ne int32 = nf + port.CellsAt(toks, j+2)
+								var q int32 = nf
+								for q < ne {
+									port.CellsPush(snames, csstokens.NameCp(vb, q, ne))
+									q = csstokens.NameNext(vb, q, ne)
+								}
+							}
+							for (e < nt) && ((depth > 0) || (port.CellsAt(toks, e) != csstokens.CtComma())) {
+								if port.CellsAt(toks, e) == csstokens.CtFunction() {
+									depth += 1
+								}
+								if port.CellsAt(toks, e) == csstokens.CtRparen() {
+									if depth > 0 {
+										depth -= 1
+									}
+								}
+								e += 3
+							}
+							MgStringValue(vb, toks, j+3, e, boxes, kids, nodes, text, el, svals)
+							port.CellsPush(str, el)
+							port.CellsPush(str, port.CellsAt(pl, 0))
+							port.CellsPush(str, port.CellsAt(pl, 1))
+							port.CellsPush(str, nat)
+							port.CellsPush(str, port.CellsLen(snames)-nat)
+							port.CellsPush(str, vat)
+							port.CellsPush(str, port.CellsLen(svals)-vat)
+							j = mgSkip(toks, e+3, nt)
+						}
+					}
+				}
+			}
+		}
+		el += 1
+	}
+	return port.CellsLen(str) / MgStrStride()
+}
+
+func MgStringOf(b []byte, toks *port.Cells, t int32, page int32, str *port.Cells, snames *port.Cells, svals *port.Cells, out *port.Cells) int32 {
+	// `string(<name>, <keyword>)` at function token `t`, for `page`:
+	// the value `rn-of` picks among that name's assignments appended to
+	// `out` -- nothing for none (1.1.2: `the entry value may be empty`).
+	// Answers how many code points.
+	var n int32 = port.CellsLen(toks)
+	var a int32 = mgSkip(toks, t+3, n)
+	var table *port.Cells = port.NewCells()
+	var which int32 = running.RnDefault()
+	if a >= n {
+		return 0
+	}
+	if port.CellsAt(toks, a) != csstokens.CtIdent() {
+		return 0
+	}
+	var c1 int32 = mgSkip(toks, a+3, n)
+	if c1 < n {
+		if port.CellsAt(toks, c1) == csstokens.CtComma() {
+			var kw int32 = mgSkip(toks, c1+3, n)
+			if kw < n {
+				if mgTokenIsCi(b, toks, kw, 16, 0) == 1 {
+					which = 1
+				}
+				if mgTokenIsCi(b, toks, kw, 17, 0) == 1 {
+					which = 2
+				}
+				if mgTokenIsCi(b, toks, kw, 18, 0) == 1 {
+					which = 3
+				}
+			}
+		}
+	}
+	var nr int32 = port.CellsLen(str) / MgStrStride()
+	var r int32 = 0
+	for r < nr {
+		var base int32 = r * MgStrStride()
+		if mgNameIs(b, toks, a, snames, port.CellsAt(str, base+3), port.CellsAt(str, base+4)) == 1 {
+			port.CellsPush(table, port.CellsAt(str, base+1))
+			port.CellsPush(table, port.CellsAt(str, base+2))
+			port.CellsPush(table, r)
+		}
+		r += 1
+	}
+	var pick int32 = running.RnOf(table, page, which)
+	if pick < 0 {
+		return 0
+	}
+	var at int32 = port.CellsAt(str, (pick*MgStrStride())+5)
+	var cnt int32 = port.CellsAt(str, (pick*MgStrStride())+6)
+	var q int32 = 0
+	for q < cnt {
+		port.CellsPush(out, port.CellsAt(svals, at+q))
+		q += 1
+	}
+	return cnt
+}
+
 func mgCounterText(b []byte, toks *port.Cells, t int32, detail int32, page int32, total int32, pgc *port.Cells, out *port.Cells) int32 {
 	// A `counter()` or `counters()` item's text onto `out`: the page
 	// counter's value or the page total, in the style its last
@@ -493,13 +1248,15 @@ func mgCounterText(b []byte, toks *port.Cells, t int32, detail int32, page int32
 	return port.CellsLen(piece)
 }
 
-func MgContent(v *port.Bytes, page int32, total int32, pgc *port.Cells, out *port.Cells) int32 {
+func MgContent(v *port.Bytes, page int32, total int32, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, elems *port.Cells, out *port.Cells) int32 {
 	// A margin box's `content` text resolved for one page into code
 	// points in `out`: the strings and the page counters, in order.
 	// Answers 1 when the box is GENERATED -- a value other than `none`
 	// and `normal`, which css-page-3 5.1 makes `none` on a margin box
 	// -- even when it resolves to nothing, and 0 when it is not.
+	// An `element()` puts the running element it picks in `elems`.
 	port.CellsDrop(out, 0)
+	port.CellsDrop(elems, 0)
 	var toks *port.Cells = port.NewCells()
 	var items *port.Cells = port.NewCells()
 	var b []byte = port.BytesBlob(v)
@@ -523,6 +1280,21 @@ func MgContent(v *port.Bytes, page int32, total int32, pgc *port.Cells, out *por
 		}
 		if kind == contentlist.CiCounter() {
 			mgCounterText(b, toks, t, contentlist.ClDetail(items, i), page, total, pgc, out)
+		}
+		if kind == contentlist.CiStringFn() {
+			MgStringOf(b, toks, t, page, str, snames, svals, out)
+		}
+		// AN UNKNOWN FUNCTION IS AN IMAGE to `cl-read`, and
+		// `element()` is one of those (D730).
+		if kind == contentlist.CiImage() {
+			if port.CellsAt(toks, t) == csstokens.CtFunction() {
+				if mgTokenIsCi(b, toks, t, 14, 1) == 1 {
+					var r int32 = MgElementOf(b, toks, t, page, run, rnames)
+					if r >= 0 {
+						port.CellsPush(elems, r)
+					}
+				}
+			}
 		}
 		i += 1
 	}
@@ -783,6 +1555,82 @@ func mgTextRows(rows *port.Cells, mt *port.Bytes, icache *port.Cells, node int32
 		s += 1
 	}
 	return 0
+}
+
+func mgPairOf(pairs *port.Cells, orig int32, dflt int32) int32 {
+	// The clone of `orig`, or `dflt` where it has none.
+	var n int32 = port.CellsLen(pairs) / 2
+	var i int32 = 0
+	for i < n {
+		if port.CellsAt(pairs, i*2) == orig {
+			return port.CellsAt(pairs, (i*2)+1)
+		}
+		i += 1
+	}
+	return dflt
+}
+
+func mgCloneRows(t []byte, rows *port.Cells, mrows *port.Cells, mt *port.Bytes, icache *port.Cells, pairs *port.Cells, orig int32, c int32, top int32) int32 {
+	// Node `orig`'s computed texts as clone `c`'s; a writer outside
+	// the subtree is the clone's top, whose lengths the main
+	// document's arenas replace anyway.
+	var s int32 = 0
+	for s < usedtext.UtSlotCount() {
+		var i int32 = usedtext.UtAt(rows, orig, s)
+		if (i < 0) || (s == usedtext.UsPosition()) {
+			mgRowInitial(mrows, mt, icache, s, c)
+		} else {
+			var at int32 = port.BytesLen(mt)
+			var from int32 = port.CellsAt(rows, i)
+			var tl int32 = port.CellsAt(rows, i+1)
+			var w int32 = usedtext.UtWriter(rows, orig, s)
+			var k int32 = from
+			for k < (from + tl) {
+				port.BytesPush(mt, port.BlobU8(t, k))
+				k += 1
+			}
+			port.CellsPush(mrows, at)
+			port.CellsPush(mrows, tl)
+			if w == orig {
+				port.CellsPush(mrows, c)
+			} else {
+				port.CellsPush(mrows, mgPairOf(pairs, w, top))
+			}
+		}
+		s += 1
+	}
+	return 0
+}
+
+func mgClone(dnodes *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, mrows *port.Cells, mt *port.Bytes, icache *port.Cells, pairs *port.Cells, orig int32, parent int32, top int32) int32 {
+	// `orig`'s subtree under `parent`; `top` the clone of the running
+	// element, -1 while it is being made. Answers the clone, or -1 for
+	// a node that is neither an element nor text.
+	var kind int32 = dom.NodeAt(dnodes, orig, dom.NfKind())
+	if (kind != dom.NkElement()) && (kind != dom.NkText()) {
+		return -1
+	}
+	var c int32 = dom.NewNode(nodes, kind, dom.NodeAt(dnodes, orig, dom.NfStart()), dom.NodeAt(dnodes, orig, dom.NfSpan()))
+	var tc int32 = top
+	if tc < 0 {
+		tc = c
+	}
+	if kind == dom.NkElement() {
+		dom.NodePut(nodes, c, dom.NfAttrs(), dom.NodeAt(dnodes, orig, dom.NfAttrs()))
+		dom.NodePut(nodes, c, dom.NfAttrsLast(), dom.NodeAt(dnodes, orig, dom.NfAttrsLast()))
+		dom.NodePut(nodes, c, dom.NfNs(), dom.NodeAt(dnodes, orig, dom.NfNs()))
+		dom.NodePut(nodes, c, dom.NfTag(), dom.NodeAt(dnodes, orig, dom.NfTag()))
+	}
+	dom.AppendChild(nodes, parent, c)
+	port.CellsPush(pairs, orig)
+	port.CellsPush(pairs, c)
+	mgCloneRows(t, rows, mrows, mt, icache, pairs, orig, c, tc)
+	var k int32 = dom.FirstChild(dnodes, orig)
+	for k >= 0 {
+		mgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, k, c, tc)
+		k = dom.NodeAt(dnodes, k, dom.NfNext())
+	}
+	return c
 }
 
 func MgInstStride() int32 {
@@ -1119,7 +1967,7 @@ func mgClearText(lines *port.Cells, heights *port.Cells, texts *port.Cells, runs
 	return 0
 }
 
-func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, mrows *port.Cells, mt *port.Bytes, boxes *port.Cells, kids *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, geo *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32) int32 {
+func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.Cells, pairs *port.Cells, dsizes *port.Cells, dlens *port.Cells, mrows *port.Cells, mt *port.Bytes, boxes *port.Cells, kids *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, geo *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32) int32 {
 	// The synthetic document built, laid out and painted: see
 	// `mg-pass`. Answers how many margin boxes it drew.
 	var tb []byte = port.BytesBlob(mt)
@@ -1153,7 +2001,27 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, mrows *port.
 	var mroot int32 = -1
 	var i int32 = 0
 	usedlen.UlFill(tb, mrows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh)
-	layoutfill.LoDisplay(nodes, port.NewCells(), text, tb, mrows, port.NewCells(), 1, 0, port.NewCells(), port.NewCells(), port.NewCells(), disp)
+	// A CLONE'S FONT SIZE AND LENGTHS ARE THE ONES IT HAD WHERE IT
+	// STOOD, which its own ancestors decided (css-gcpm-3 1.2.1).
+	var np int32 = port.CellsLen(pairs) / 2
+	var ls int32 = usedlen.UlCount() * usedlen.UlStride()
+	var pq int32 = 0
+	for pq < np {
+		var o int32 = port.CellsAt(pairs, pq*2)
+		var c int32 = port.CellsAt(pairs, (pq*2)+1)
+		var f int32 = 0
+		if o < port.CellsLen(dsizes) {
+			port.CellsSet(sizes, c, port.CellsAt(dsizes, o))
+		}
+		if ((o + 1) * ls) <= port.CellsLen(dlens) {
+			for f < ls {
+				port.CellsSet(lens, (c*ls)+f, port.CellsAt(dlens, (o*ls)+f))
+				f += 1
+			}
+		}
+		pq += 1
+	}
+	layoutfill.LoDisplay(nodes, attrs, text, tb, mrows, port.NewCells(), 1, 0, port.NewCells(), port.NewCells(), port.NewCells(), disp)
 	mroot = boxtree.BtBuild(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), nodes, port.NewCells(), text, disp, port.NewCells(), 0)
 	if mroot < 0 {
 		return 0
@@ -1193,7 +2061,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, mrows *port.
 	// THE TEXT, then each paragraph's two intrinsic widths up the
 	// tree, which the top and bottom edges share their widths by.
 	var inline int32 = mgGeo(geo, prog, 0, 0)
-	textpass.TpTextPass(boxes, kids, nodes, port.NewCells(), text, tb, mrows, sizes, lens, port.NewCells(), port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
+	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
 	intrinsic.InFill(boxes, kids, facts, model, intr, mroot)
 	var p int32 = 0
 	for p < pages {
@@ -1203,7 +2071,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, mrows *port.
 	}
 	// AND AGAIN AT THE WIDTHS THEY WERE GIVEN.
 	mgClearText(lns, heights, texts, runs, muni, atomics)
-	textpass.TpTextPass(boxes, kids, nodes, port.NewCells(), text, tb, mrows, sizes, lens, port.NewCells(), port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
+	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
 	// EACH BOX'S CONTENT HEIGHT at its width, which a side shares its
 	// height by and every box is aligned in.
 	i = 0
@@ -1259,7 +2127,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, mrows *port.
 		i += 1
 	}
 	mgClearText(lns, heights, texts, runs, muni, atomics)
-	textpass.TpTextPass(boxes, kids, nodes, port.NewCells(), text, tb, mrows, sizes, lens, port.NewCells(), port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, mgGeo(geo, prog, 0, 0), dir, root)
+	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, mgGeo(geo, prog, 0, 0), dir, root)
 	// AND THE LAST LAYOUT, placed on its page: a placement is in the
 	// page AREA's coordinates.
 	i = 0
@@ -1319,12 +2187,14 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, mrows *port.
 	return n
 }
 
-func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32) int32 {
+func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32) int32 {
 	// Every page's margin boxes, laid out and painted into `mtape`; the
 	// ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
 	// the root element (the main document's), `rows` and `t` its
 	// computed-text table, `root` the root font size. `mboxes` and
-	// `mkids` are scratch. Answers how many margin boxes it drew.
+	// `mkids` are scratch. The document's boxes, DOM, text, winning
+	// state and resolved lengths are for its running elements (D1111).
+	// Answers how many margin boxes it drew.
 	port.CellsDrop(mtape, 0)
 	if MgHasAny(cpg) == 0 {
 		return 0
@@ -1346,8 +2216,24 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	var pcand *port.Cells = port.NewCells()
 	var v *port.Bytes = port.NewBytes()
 	var cps *port.Cells = port.NewCells()
+	var run *port.Cells = port.NewCells()
+	var rnames *port.Cells = port.NewCells()
+	var elems *port.Cells = port.NewCells()
+	var pairs *port.Cells = port.NewCells()
+	var str *port.Cells = port.NewCells()
+	var snames *port.Cells = port.NewCells()
+	var svals *port.Cells = port.NewCells()
 	var p int32 = 0
 	MgPageCounters(cpg, cdt, cdx, cdb, pages, prog, pgc)
+	MgRunningTable(dboxes, dnodes, t, rows, state, pages, run, rnames)
+	MgStringTable(dboxes, dkids, dnodes, dtext, t, rows, state, pages, str, snames, svals)
+	// THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
+	// and its attributes' keep their offsets.
+	var tx int32 = 0
+	for tx < port.CellsLen(dtext) {
+		port.CellsPush(text, port.CellsAt(dtext, tx))
+		tx += 1
+	}
 	// NODE NOUGHT IS THE ROOT'S CLONE, the margin boxes' parent.
 	dom.NewElement(nodes, 0, 0, -1, 0)
 	mgRootRows(mrows, mt, icache, t, rows, rel)
@@ -1358,7 +2244,7 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 		for which < 16 {
 			MgCands(cpg, cascadeloop.CwMarginCode(k, which), bcand)
 			if MgText(bcand, props.PropContent(), cdt, cdx, cdb, v) == 1 {
-				if MgContent(v, p, pages, pgc, cps) == 1 {
+				if MgContent(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps) == 1 {
 					var el int32 = dom.NewElement(nodes, 0, 0, -1, 0)
 					dom.AppendChild(nodes, 0, el)
 					var va int32 = mgBoxRows(mrows, mt, icache, bcand, pcand, cdt, cdx, cdb, el, 0, which)
@@ -1383,6 +2269,9 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 						dom.AppendChild(nodes, el, tn)
 						mgTextRows(mrows, mt, icache, tn, el)
 					}
+					if port.CellsLen(elems) > 0 {
+						mgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, port.CellsAt(elems, 0), el, -1)
+					}
 				}
 			}
 			which += 1
@@ -1392,5 +2281,5 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	if port.CellsLen(inst) == 0 {
 		return 0
 	}
-	return mgBoxes(inst, nodes, text, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh)
+	return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh)
 }

@@ -1,0 +1,45 @@
+;; D1113: the page references' laws.
+;;
+;; `bb engine` draws `target-counter()` end to end, and a page number that
+;; wraps its line settling on its own page. These are the claims underneath:
+;;
+;;   * a placeholder is a text node holding the sentinel, the item's index
+;;     and the value's bytes, and `xp-begin` finds exactly those;
+;;   * `xp-end` gives the document back as the projection found it: each
+;;     placeholder node pointed at its placeholder and the text arena cut
+;;     back, whatever the rounds appended.
+(ns nome.pagereftest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-push cells-len cells-at]]
+            [nome.dom :refer [new-node node-at node-put nk-text nk-element
+                              nf-start nf-span]]
+            [nome.xref :refer [xr-placeholder xr-sentinel]]
+            [nome.pageref :refer [xp-begin xp-count xp-end]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == !=]]))
+
+(deftest test-a-placeholder-is-found-and-given-back
+  (let [^Cells nodes (new-cells)
+        ^Cells text (new-cells)
+        ^Cells boxes (new-cells)
+        ^Cells xsave (new-cells)]
+    (cells-push text 120)
+    (cells-push text 121)
+    (new-node nodes (nk-element) 0 1)
+    (new-node nodes (nk-text) 0 2)
+    (let [^I32 p (xr-placeholder nodes text (text-blob "\"a\" target-counter(\"#x\", page)") 30 1)]
+      (assert-eq p 2 "the placeholder is a new node")
+      (assert-eq (cells-at text 2) (xr-sentinel) "its first character the sentinel")
+      (assert-eq (cells-at text 3) 1 "then the item's index")
+      (assert-eq (node-at nodes p (nf-span)) 32 "then the value's bytes")
+      (assert-eq (xp-begin nodes text boxes xsave) 1
+                 "one placeholder, and the plain text node is not one")
+      (comment "A round points it at fresh characters past the arena's end.")
+      (cells-push text 57)
+      (node-put nodes p (nf-start) 34)
+      (node-put nodes p (nf-span) 1)
+      (assert-eq (xp-end nodes text xsave) 1 "one given back")
+      (assert-eq (node-at nodes p (nf-start)) 2 "pointed at its placeholder")
+      (assert-eq (node-at nodes p (nf-span)) 32 "...all of it")
+      (assert-eq (cells-len text) 34 "and the arena as the projection found it"))))

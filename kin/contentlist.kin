@@ -31,7 +31,7 @@
 ;; alternatives are a subset of the eleven. So the split is a question of its
 ;; own and the same reader runs over both halves.
 (ns nome.contentlist
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [blob-u8 cells-len cells-at cells-push
                                cells-drop]]
             [nome.csstokens :refer [ct-ident ct-function ct-string ct-url
@@ -586,6 +586,19 @@
                               (push-item items (ci-symbol) j (- w 7)))))))))))
           (set j (+ j 3)))))
   (return (cl-count items)))
+
+(defn ^:pub ^I32 cl-holds-contents [^Blob b ^Cells toks ^I32 n]
+  (comment "Whether a content list names `contents` at all -- every host's")
+  (comment "`holdsContents` (D1113), which `generate` asks before it hands a")
+  (comment "pseudo-element the element's children.")
+  (let [^Cells items (new-cells)
+        ^:mut ^I32 i 0]
+    (cl-read b toks 0 n items)
+    (while (< i (cl-count items))
+      (do (if (== (cl-kind items i) (ci-contents))
+            (return 1))
+          (set i (+ i 1))))
+    (return 0)))
 
 (defn ^:pub ^I32 probe [^:mut ^Cells items]
   (comment "Through the identity gate: the eleven kinds, the four quotes, the")

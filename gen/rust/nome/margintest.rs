@@ -80,7 +80,7 @@ fn test_content_is_resolved_for_one_page() {
     let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ab: &mut crate::port::Cells = &mut crate::port::Cells::new();
     mt_bytes(&crate::port::text_blob("\"a\" counter(page) \"b\" counter(pages)")[..], v);
-    crate::port::assert_eq(mg_content(v, 1, 3, pgc, cps), 1, "generated");
+    crate::port::assert_eq(mg_content(v, 1, 3, pgc, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), cps), 1, "generated");
     crate::port::cells_push(ab, 97);
     crate::port::cells_push(ab, 50);
     crate::port::cells_push(ab, 98);
@@ -91,7 +91,7 @@ fn test_content_is_resolved_for_one_page() {
     let cps2: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let iv: &mut crate::port::Cells = &mut crate::port::Cells::new();
     mt_bytes(&crate::port::text_blob("counter(page, upper-roman)")[..], v2);
-    mg_content(v2, 3, 9, pgc2, cps2);
+    mg_content(v2, 3, 9, pgc2, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), cps2);
     crate::port::cells_push(iv, 73);
     crate::port::cells_push(iv, 86);
     crate::port::assert_eq(mt_code(cps2), mt_code(iv), "page index 3 is IV");
@@ -99,7 +99,7 @@ fn test_content_is_resolved_for_one_page() {
     let pgc3: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let cps3: &mut crate::port::Cells = &mut crate::port::Cells::new();
     mt_bytes(&crate::port::text_blob("counters(page, \".\", lower-roman) counter(chapter)")[..], v3);
-    mg_content(v3, 1, 2, pgc3, cps3);
+    mg_content(v3, 1, 2, pgc3, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), cps3);
     crate::port::assert_eq(crate::port::cells_len(cps3), 2, "ii, and another counter writes nothing");
     crate::port::assert_eq(crate::port::cells_at(cps3, 0), 105, "...in the style past the separator");
     let v4: &mut Vec<u8> = &mut Vec::<u8>::new();
@@ -110,7 +110,7 @@ fn test_content_is_resolved_for_one_page() {
     crate::port::cells_push(pgc4, 0);
     crate::port::cells_push(pgc4, 0);
     mt_bytes(&crate::port::text_blob("counter(page)")[..], v4);
-    mg_content(v4, 0, 1, pgc4, cps4);
+    mg_content(v4, 0, 1, pgc4, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), cps4);
     crate::port::assert_eq(crate::port::cells_at(cps4, 0), 53, "a page context's reset of 4: page one is 5");
     let n1: &mut Vec<u8> = &mut Vec::<u8>::new();
     let n2: &mut Vec<u8> = &mut Vec::<u8>::new();
@@ -119,9 +119,9 @@ fn test_content_is_resolved_for_one_page() {
     mt_bytes(&crate::port::text_blob("none")[..], n1);
     mt_bytes(&crate::port::text_blob("normal")[..], n2);
     mt_bytes(&crate::port::text_blob("\"\"")[..], n3);
-    crate::port::assert_eq(mg_content(n1, 0, 1, &mut crate::port::Cells::new(), cps5), 0, "none generates nothing");
-    crate::port::assert_eq(mg_content(n2, 0, 1, &mut crate::port::Cells::new(), cps5), 0, "nor does normal");
-    crate::port::assert_eq(mg_content(n3, 0, 1, &mut crate::port::Cells::new(), cps5), 1, "an empty string generates a box");
+    crate::port::assert_eq(mg_content(n1, 0, 1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), cps5), 0, "none generates nothing");
+    crate::port::assert_eq(mg_content(n2, 0, 1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), cps5), 0, "nor does normal");
+    crate::port::assert_eq(mg_content(n3, 0, 1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), cps5), 1, "an empty string generates a box");
     crate::port::assert_eq(crate::port::cells_len(cps5), 0, "...holding nothing");
 }
 pub(crate) fn mt_amount(b: &[u8], dflt: i32, mut out: &mut crate::port::Cells) -> i32 {
@@ -186,4 +186,78 @@ fn test_the_css_wide_keywords() {
     crate::port::assert_eq(mg_wide(d), 3, "revert rolls back as unset does");
     crate::port::assert_eq(mg_wide(e), 0, "a longer word is not one");
     crate::port::assert_eq(mg_bytes_are(e, 0), 0, "...and is not `inherit`");
+}
+pub(crate) fn mt_element(b: &[u8], page: i32, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells) -> i32 {
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize(toks, b);
+    return mg_element_of(b, toks, 0, page, run, rnames);
+}
+pub(crate) fn mt_run(mut run: &mut crate::port::Cells, node: i32, page: i32, leads: i32, at: i32, n: i32) -> i32 {
+    crate::port::cells_push(run, node);
+    crate::port::cells_push(run, page);
+    crate::port::cells_push(run, leads);
+    crate::port::cells_push(run, at);
+    crate::port::cells_push(run, n);
+    return 0;
+}
+#[test]
+fn test_element_picks_a_running_element_by_name_and_keyword() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rnames: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // `hd` at 0..1 and `x` at 2: nodes 10 and 20 assign `hd` on page
+    // nought, 10 leading it; node 30 assigns `x` on page two.
+    crate::port::cells_push(rnames, 104);
+    crate::port::cells_push(rnames, 100);
+    crate::port::cells_push(rnames, 120);
+    mt_run(run, 10, 0, 1, 0, 2);
+    mt_run(run, 20, 0, 0, 0, 2);
+    mt_run(run, 30, 2, 1, 2, 1);
+    crate::port::assert_eq(mt_element(&crate::port::text_blob("element(hd)")[..], 0, run, rnames), 10, "first, by default: the page's first assignment");
+    crate::port::assert_eq(mt_element(&crate::port::text_blob("element(hd, last)")[..], 0, run, rnames), 20, "last: its exit value");
+    crate::port::assert_eq(mt_element(&crate::port::text_blob("element(hd, LAST)")[..], 0, run, rnames), 20, "a keyword in any case");
+    crate::port::assert_eq(mt_element(&crate::port::text_blob("element(hd)")[..], 1, run, rnames), 20, "a page with none: the entry value");
+    crate::port::assert_eq(mt_element(&crate::port::text_blob("element(hd, start)")[..], 0, run, rnames), 10, "start, when the first assignment leads the page");
+    crate::port::assert_eq(mt_element(&crate::port::text_blob("element(hd, first-except)")[..], 0, run, rnames), -1, "first-except: nothing where it is assigned");
+    crate::port::assert_eq(mt_element(&crate::port::text_blob("element(hd, first-except)")[..], 1, run, rnames), 20, "...and the entry value where it is not");
+    crate::port::assert_eq(mt_element(&crate::port::text_blob("element(x)")[..], 1, run, rnames), -1, "x has not been assigned by page one");
+    crate::port::assert_eq(mt_element(&crate::port::text_blob("element(x)")[..], 2, run, rnames), 30, "...and has on page two");
+    crate::port::assert_eq(mt_element(&crate::port::text_blob("element(HD)")[..], 0, run, rnames), -1, "a running element's name is case-sensitive");
+    crate::port::assert_eq(mt_element(&crate::port::text_blob("element(h)")[..], 0, run, rnames), -1, "and a prefix of a name is not the name");
+}
+pub(crate) fn mt_string(b: &[u8], page: i32, str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_drop(out, 0);
+    css_tokenize(toks, b);
+    mg_string_of(b, toks, 0, page, str, snames, svals, out);
+    return mt_code(out);
+}
+#[test]
+fn test_string_picks_a_named_string_by_name_and_keyword() {
+    let str: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let snames: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let svals: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // `s` assigned `a` then `bc` on page nought (the first leading)
+    // and `t` assigned `d` on page two.
+    crate::port::cells_push(snames, 115);
+    crate::port::cells_push(snames, 116);
+    crate::port::cells_push(svals, 97);
+    crate::port::cells_push(svals, 98);
+    crate::port::cells_push(svals, 99);
+    crate::port::cells_push(svals, 100);
+    mt_run(str, 10, 0, 1, 0, 1);
+    crate::port::cells_push(str, 0);
+    crate::port::cells_push(str, 1);
+    mt_run(str, 20, 0, 0, 0, 1);
+    crate::port::cells_push(str, 1);
+    crate::port::cells_push(str, 2);
+    mt_run(str, 30, 2, 1, 1, 1);
+    crate::port::cells_push(str, 3);
+    crate::port::cells_push(str, 1);
+    crate::port::assert_eq(mt_string(&crate::port::text_blob("string(s)")[..], 0, str, snames, svals, out), 97, "first: `a`");
+    crate::port::assert_eq(mt_string(&crate::port::text_blob("string(s, last)")[..], 0, str, snames, svals, out), (98 * 128) + 99, "last: `bc`, both its code points");
+    crate::port::assert_eq(mt_string(&crate::port::text_blob("string(s)")[..], 1, str, snames, svals, out), (98 * 128) + 99, "a page with none: the entry value");
+    crate::port::assert_eq(mt_string(&crate::port::text_blob("string(s, first-except)")[..], 0, str, snames, svals, out), 0, "first-except: nothing where it is assigned");
+    crate::port::assert_eq(mt_string(&crate::port::text_blob("string(t)")[..], 1, str, snames, svals, out), 0, "nothing before the first assignment");
+    crate::port::assert_eq(mt_string(&crate::port::text_blob("string(t, start)")[..], 2, str, snames, svals, out), 100, "start, leading its page");
 }

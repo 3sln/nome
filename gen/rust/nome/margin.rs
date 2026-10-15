@@ -23,13 +23,16 @@ use crate::nome::pagectx::*;
 use crate::nome::propname::*;
 use crate::nome::props::*;
 use crate::nome::round::*;
+use crate::nome::running::*;
 use crate::nome::sheet::*;
 use crate::nome::sizing::*;
+use crate::nome::stringset::*;
 use crate::nome::substitute::*;
 use crate::nome::textpass::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
 use crate::nome::wm::*;
+use crate::nome::wspace::*;
 
 pub fn mg_has_any(cpg: &mut crate::port::Cells) -> i32 {
     // Whether any sheet gave any margin box a declaration: a context
@@ -95,135 +98,432 @@ pub(crate) fn mg_word_byte(w: i32, i: i32) -> i32 {
     // Byte `i` of word `w`, or -1 past its end: 0 `inherit`, 1
     // `initial`, 2 `unset`, 3 `revert`, 4 `left`, 5 `right`, 6
     // `center`, 7 `middle`, 8 `top`, 9 `bottom`, 10 `block`, 11
-    // `page`, 12 `pages`, 13 `none`.
-    let mut a: i32 = -1;
-    let mut b: i32 = -1;
-    let mut c: i32 = -1;
-    let mut d: i32 = -1;
-    let mut e: i32 = -1;
-    let mut f: i32 = -1;
-    let mut g: i32 = -1;
+    // `page`, 12 `pages`, 13 `none`, 14 `element`, 15 `first`, 16
+    // `start`, 17 `last`, 18 `first-except`, 19 `content`, 20
+    // `string`. kin has no string
+    // literal, so the words are their bytes.
+    if i < 0 {
+        return -1;
+    }
     if w == 0 {
-        a = 105;
-        b = 110;
-        c = 104;
-        d = 101;
-        e = 114;
-        f = 105;
-        g = 116;
+        if i == 0 {
+            return 105;
+        }
+        if i == 1 {
+            return 110;
+        }
+        if i == 2 {
+            return 104;
+        }
+        if i == 3 {
+            return 101;
+        }
+        if i == 4 {
+            return 114;
+        }
+        if i == 5 {
+            return 105;
+        }
+        if i == 6 {
+            return 116;
+        }
+        return -1;
     }
     if w == 1 {
-        a = 105;
-        b = 110;
-        c = 105;
-        d = 116;
-        e = 105;
-        f = 97;
-        g = 108;
+        if i == 0 {
+            return 105;
+        }
+        if i == 1 {
+            return 110;
+        }
+        if i == 2 {
+            return 105;
+        }
+        if i == 3 {
+            return 116;
+        }
+        if i == 4 {
+            return 105;
+        }
+        if i == 5 {
+            return 97;
+        }
+        if i == 6 {
+            return 108;
+        }
+        return -1;
     }
     if w == 2 {
-        a = 117;
-        b = 110;
-        c = 115;
-        d = 101;
-        e = 116;
+        if i == 0 {
+            return 117;
+        }
+        if i == 1 {
+            return 110;
+        }
+        if i == 2 {
+            return 115;
+        }
+        if i == 3 {
+            return 101;
+        }
+        if i == 4 {
+            return 116;
+        }
+        return -1;
     }
     if w == 3 {
-        a = 114;
-        b = 101;
-        c = 118;
-        d = 101;
-        e = 114;
-        f = 116;
+        if i == 0 {
+            return 114;
+        }
+        if i == 1 {
+            return 101;
+        }
+        if i == 2 {
+            return 118;
+        }
+        if i == 3 {
+            return 101;
+        }
+        if i == 4 {
+            return 114;
+        }
+        if i == 5 {
+            return 116;
+        }
+        return -1;
     }
     if w == 4 {
-        a = 108;
-        b = 101;
-        c = 102;
-        d = 116;
+        if i == 0 {
+            return 108;
+        }
+        if i == 1 {
+            return 101;
+        }
+        if i == 2 {
+            return 102;
+        }
+        if i == 3 {
+            return 116;
+        }
+        return -1;
     }
     if w == 5 {
-        a = 114;
-        b = 105;
-        c = 103;
-        d = 104;
-        e = 116;
+        if i == 0 {
+            return 114;
+        }
+        if i == 1 {
+            return 105;
+        }
+        if i == 2 {
+            return 103;
+        }
+        if i == 3 {
+            return 104;
+        }
+        if i == 4 {
+            return 116;
+        }
+        return -1;
     }
     if w == 6 {
-        a = 99;
-        b = 101;
-        c = 110;
-        d = 116;
-        e = 101;
-        f = 114;
+        if i == 0 {
+            return 99;
+        }
+        if i == 1 {
+            return 101;
+        }
+        if i == 2 {
+            return 110;
+        }
+        if i == 3 {
+            return 116;
+        }
+        if i == 4 {
+            return 101;
+        }
+        if i == 5 {
+            return 114;
+        }
+        return -1;
     }
     if w == 7 {
-        a = 109;
-        b = 105;
-        c = 100;
-        d = 100;
-        e = 108;
-        f = 101;
+        if i == 0 {
+            return 109;
+        }
+        if i == 1 {
+            return 105;
+        }
+        if i == 2 {
+            return 100;
+        }
+        if i == 3 {
+            return 100;
+        }
+        if i == 4 {
+            return 108;
+        }
+        if i == 5 {
+            return 101;
+        }
+        return -1;
     }
     if w == 8 {
-        a = 116;
-        b = 111;
-        c = 112;
+        if i == 0 {
+            return 116;
+        }
+        if i == 1 {
+            return 111;
+        }
+        if i == 2 {
+            return 112;
+        }
+        return -1;
     }
     if w == 9 {
-        a = 98;
-        b = 111;
-        c = 116;
-        d = 116;
-        e = 111;
-        f = 109;
+        if i == 0 {
+            return 98;
+        }
+        if i == 1 {
+            return 111;
+        }
+        if i == 2 {
+            return 116;
+        }
+        if i == 3 {
+            return 116;
+        }
+        if i == 4 {
+            return 111;
+        }
+        if i == 5 {
+            return 109;
+        }
+        return -1;
     }
     if w == 10 {
-        a = 98;
-        b = 108;
-        c = 111;
-        d = 99;
-        e = 107;
+        if i == 0 {
+            return 98;
+        }
+        if i == 1 {
+            return 108;
+        }
+        if i == 2 {
+            return 111;
+        }
+        if i == 3 {
+            return 99;
+        }
+        if i == 4 {
+            return 107;
+        }
+        return -1;
     }
     if w == 11 {
-        a = 112;
-        b = 97;
-        c = 103;
-        d = 101;
+        if i == 0 {
+            return 112;
+        }
+        if i == 1 {
+            return 97;
+        }
+        if i == 2 {
+            return 103;
+        }
+        if i == 3 {
+            return 101;
+        }
+        return -1;
     }
     if w == 12 {
-        a = 112;
-        b = 97;
-        c = 103;
-        d = 101;
-        e = 115;
+        if i == 0 {
+            return 112;
+        }
+        if i == 1 {
+            return 97;
+        }
+        if i == 2 {
+            return 103;
+        }
+        if i == 3 {
+            return 101;
+        }
+        if i == 4 {
+            return 115;
+        }
+        return -1;
     }
     if w == 13 {
-        a = 110;
-        b = 111;
-        c = 110;
-        d = 101;
+        if i == 0 {
+            return 110;
+        }
+        if i == 1 {
+            return 111;
+        }
+        if i == 2 {
+            return 110;
+        }
+        if i == 3 {
+            return 101;
+        }
+        return -1;
     }
-    if i == 0 {
-        return a;
+    if w == 14 {
+        if i == 0 {
+            return 101;
+        }
+        if i == 1 {
+            return 108;
+        }
+        if i == 2 {
+            return 101;
+        }
+        if i == 3 {
+            return 109;
+        }
+        if i == 4 {
+            return 101;
+        }
+        if i == 5 {
+            return 110;
+        }
+        if i == 6 {
+            return 116;
+        }
+        return -1;
     }
-    if i == 1 {
-        return b;
+    if w == 15 {
+        if i == 0 {
+            return 102;
+        }
+        if i == 1 {
+            return 105;
+        }
+        if i == 2 {
+            return 114;
+        }
+        if i == 3 {
+            return 115;
+        }
+        if i == 4 {
+            return 116;
+        }
+        return -1;
     }
-    if i == 2 {
-        return c;
+    if w == 16 {
+        if i == 0 {
+            return 115;
+        }
+        if i == 1 {
+            return 116;
+        }
+        if i == 2 {
+            return 97;
+        }
+        if i == 3 {
+            return 114;
+        }
+        if i == 4 {
+            return 116;
+        }
+        return -1;
     }
-    if i == 3 {
-        return d;
+    if w == 17 {
+        if i == 0 {
+            return 108;
+        }
+        if i == 1 {
+            return 97;
+        }
+        if i == 2 {
+            return 115;
+        }
+        if i == 3 {
+            return 116;
+        }
+        return -1;
     }
-    if i == 4 {
-        return e;
+    if w == 18 {
+        if i == 0 {
+            return 102;
+        }
+        if i == 1 {
+            return 105;
+        }
+        if i == 2 {
+            return 114;
+        }
+        if i == 3 {
+            return 115;
+        }
+        if i == 4 {
+            return 116;
+        }
+        if i == 5 {
+            return 45;
+        }
+        if i == 6 {
+            return 101;
+        }
+        if i == 7 {
+            return 120;
+        }
+        if i == 8 {
+            return 99;
+        }
+        if i == 9 {
+            return 101;
+        }
+        if i == 10 {
+            return 112;
+        }
+        if i == 11 {
+            return 116;
+        }
+        return -1;
     }
-    if i == 5 {
-        return f;
+    if w == 19 {
+        if i == 0 {
+            return 99;
+        }
+        if i == 1 {
+            return 111;
+        }
+        if i == 2 {
+            return 110;
+        }
+        if i == 3 {
+            return 116;
+        }
+        if i == 4 {
+            return 101;
+        }
+        if i == 5 {
+            return 110;
+        }
+        if i == 6 {
+            return 116;
+        }
+        return -1;
     }
-    if i == 6 {
-        return g;
+    if w == 20 {
+        if i == 0 {
+            return 115;
+        }
+        if i == 1 {
+            return 116;
+        }
+        if i == 2 {
+            return 114;
+        }
+        if i == 3 {
+            return 105;
+        }
+        if i == 4 {
+            return 110;
+        }
+        if i == 5 {
+            return 103;
+        }
+        return -1;
     }
     return -1;
 }
@@ -411,6 +711,448 @@ pub fn mg_page_counters(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &m
     }
     return pages;
 }
+pub fn mg_run_stride() -> i32 {
+    return 5;
+}
+pub(crate) fn mg_ancestor_of(nodes: &mut crate::port::Cells, a: i32, n: i32) -> i32 {
+    // Whether `a` is an ancestor of `n`, or `n` itself.
+    let mut c: i32 = n;
+    while c >= 0 {
+        if c == a {
+            return 1;
+        }
+        c = node_at(nodes, c, nf_parent());
+    }
+    return 0;
+}
+pub(crate) fn mg_token_is_ci(b: &[u8], toks: &mut crate::port::Cells, t: i32, w: i32, trim: i32) -> i32 {
+    // `mg-token-is` ASCII case-insensitively, as a CSS keyword and a
+    // function's name compare.
+    let at: i32 = crate::port::cells_at(toks, t + 1);
+    let mut end: i32 = at + crate::port::cells_at(toks, t + 2);
+    let mut j: i32 = at;
+    let mut i: i32 = 0;
+    if trim == 1 {
+        end -= 1;
+    }
+    while j < end {
+        if mg_fold(name_cp(b, j, end)) != mg_word_byte(w, i) {
+            return 0;
+        }
+        j = name_next(b, j, end);
+        i += 1;
+    }
+    if mg_word_byte(w, i) >= 0 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn mg_name_is(b: &[u8], toks: &mut crate::port::Cells, t: i32, rnames: &mut crate::port::Cells, at: i32, n: i32) -> i32 {
+    // Whether ident token `t` is the name at `at` in `rnames`, exactly:
+    // a running element's name is a custom-ident.
+    let from: i32 = crate::port::cells_at(toks, t + 1);
+    let end: i32 = from + crate::port::cells_at(toks, t + 2);
+    let mut j: i32 = from;
+    let mut i: i32 = 0;
+    while j < end {
+        if i >= n {
+            return 0;
+        }
+        if name_cp(b, j, end) != crate::port::cells_at(rnames, at + i) {
+            return 0;
+        }
+        j = name_next(b, j, end);
+        i += 1;
+    }
+    if i != n {
+        return 0;
+    }
+    return 1;
+}
+pub fn mg_assigned(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Where an assignment element `el` makes stands: `out` gets the page
+    // of the first box, in box order, of a node at or after it in
+    // document order -- the page it is on, or would have been on with no
+    // box of its own -- and whether it LEADS that page: no box before it
+    // there but its ancestors'. css-gcpm-3 1.1.1 assigns `at the point
+    // when the content box of the element is first created (or would
+    // have been created if the element's display value is none)`.
+    crate::port::cells_drop(out, 0);
+    let nb: i32 = bx_count(boxes);
+    let mut page: i32 = -1;
+    let mut leads: i32 = 1;
+    let mut b: i32 = 0;
+    while (b < nb) && (page < 0) {
+        let e: i32 = bx_at(boxes, b, bf_el());
+        if e >= el {
+            if b < crate::port::cells_len(state) {
+                if crate::port::cells_at(state, b) >= 0 {
+                    page = crate::port::cells_at(state, b);
+                }
+            }
+        }
+        b += 1;
+    }
+    if page < 0 {
+        page = pages - 1;
+    }
+    b = 0;
+    while b < nb {
+        let e2: i32 = bx_at(boxes, b, bf_el());
+        if e2 >= 0 {
+            if e2 < el {
+                if b < crate::port::cells_len(state) {
+                    if crate::port::cells_at(state, b) == page {
+                        if mg_ancestor_of(nodes, e2, el) == 0 {
+                            leads = 0;
+                        }
+                    }
+                }
+            }
+        }
+        b += 1;
+    }
+    crate::port::cells_push(out, page);
+    crate::port::cells_push(out, leads);
+    return page;
+}
+pub fn mg_running_table(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, mut run: &mut crate::port::Cells, mut rnames: &mut crate::port::Cells) -> i32 {
+    // Every running element of the document, as `run` rows (above).
+    // Answers how many.
+    crate::port::cells_drop(run, 0);
+    crate::port::cells_drop(rnames, 0);
+    let n: i32 = node_count(nodes);
+    let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut el: i32 = 0;
+    while el < n {
+        if node_at(nodes, el, nf_kind()) == nk_element() {
+            if lo_running(t, rows, el) == 1 {
+                let i: i32 = ut_at(rows, el, us_position());
+                let nat: i32 = crate::port::cells_len(rnames);
+                let mut page: i32 = -1;
+                let mut leads: i32 = 1;
+                crate::port::bytes_drop(v, 0);
+                let at: i32 = crate::port::cells_at(rows, i);
+                let tl: i32 = crate::port::cells_at(rows, i + 1);
+                let mut k: i32 = at;
+                while k < (at + tl) {
+                    crate::port::bytes_push(v, crate::port::blob_u8(t, k));
+                    k += 1;
+                }
+                crate::port::cells_drop(toks, 0);
+                css_tokenize(toks, &(v)[..]);
+                let vb: &[u8] = &(v)[..];
+                let nt: i32 = crate::port::cells_len(toks);
+                let a: i32 = mg_skip(toks, 3, nt);
+                if a < nt {
+                    if crate::port::cells_at(toks, a) == ct_ident() {
+                        let from: i32 = crate::port::cells_at(toks, a + 1);
+                        let end: i32 = from + crate::port::cells_at(toks, a + 2);
+                        let mut q: i32 = from;
+                        while q < end {
+                            crate::port::cells_push(rnames, name_cp(vb, q, end));
+                            q = name_next(vb, q, end);
+                        }
+                    }
+                }
+                mg_assigned(boxes, nodes, state, pages, el, pl);
+                page = crate::port::cells_at(pl, 0);
+                leads = crate::port::cells_at(pl, 1);
+                crate::port::cells_push(run, el);
+                crate::port::cells_push(run, page);
+                crate::port::cells_push(run, leads);
+                crate::port::cells_push(run, nat);
+                crate::port::cells_push(run, crate::port::cells_len(rnames) - nat);
+            }
+        }
+        el += 1;
+    }
+    return crate::port::cells_len(run) / mg_run_stride();
+}
+pub fn mg_element_of(b: &[u8], toks: &mut crate::port::Cells, t: i32, page: i32, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells) -> i32 {
+    // `element(<name>, <keyword>?)` at function token `t`, for
+    // `page`: the running element's node, or `rn-none`.
+    let n: i32 = crate::port::cells_len(toks);
+    let a: i32 = mg_skip(toks, t + 3, n);
+    let table: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut which: i32 = rn_default();
+    if a >= n {
+        return rn_none();
+    }
+    if crate::port::cells_at(toks, a) != ct_ident() {
+        return rn_none();
+    }
+    let c1: i32 = mg_skip(toks, a + 3, n);
+    if c1 < n {
+        if crate::port::cells_at(toks, c1) == ct_comma() {
+            let kw: i32 = mg_skip(toks, c1 + 3, n);
+            if kw < n {
+                if mg_token_is_ci(b, toks, kw, 16, 0) == 1 {
+                    which = 1;
+                }
+                if mg_token_is_ci(b, toks, kw, 17, 0) == 1 {
+                    which = 2;
+                }
+                if mg_token_is_ci(b, toks, kw, 18, 0) == 1 {
+                    which = 3;
+                }
+            }
+        }
+    }
+    let nr: i32 = crate::port::cells_len(run) / mg_run_stride();
+    let mut r: i32 = 0;
+    while r < nr {
+        let base: i32 = r * mg_run_stride();
+        if mg_name_is(b, toks, a, rnames, crate::port::cells_at(run, base + 3), crate::port::cells_at(run, base + 4)) == 1 {
+            crate::port::cells_push(table, crate::port::cells_at(run, base + 1));
+            crate::port::cells_push(table, crate::port::cells_at(run, base + 2));
+            crate::port::cells_push(table, crate::port::cells_at(run, base));
+        }
+        r += 1;
+    }
+    return rn_of(table, page, which);
+}
+pub fn mg_str_stride() -> i32 {
+    return 7;
+}
+pub fn mg_pseudo_box(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, el: i32, which: i32) -> i32 {
+    // The `::before` (`ss-before`) or `::after` box of `el`'s first
+    // box, or -1.
+    let nb: i32 = bx_count(boxes);
+    let mut eb: i32 = -1;
+    let mut b: i32 = 0;
+    while (b < nb) && (eb < 0) {
+        if bx_at(boxes, b, bf_el()) == el {
+            eb = b;
+        }
+        b += 1;
+    }
+    if eb < 0 {
+        return -1;
+    }
+    let nk: i32 = bx_at(boxes, eb, bf_count());
+    let mut want: i32 = bx_before();
+    let mut k: i32 = 0;
+    if which == ss_after() {
+        want = bx_after();
+    }
+    while k < nk {
+        let kid: i32 = bx_kid(boxes, kids, eb, k);
+        if bx_at(boxes, kid, bf_el()) == want {
+            return kid;
+        }
+        k += 1;
+    }
+    return -1;
+}
+pub fn mg_box_text(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, b: i32, mut raw: &mut crate::port::Cells) -> i32 {
+    // Every character of every text node in box `b`'s subtree.
+    let el: i32 = bx_at(boxes, b, bf_el());
+    let nk: i32 = bx_at(boxes, b, bf_count());
+    let mut k: i32 = 0;
+    if el >= 0 {
+        if node_at(nodes, el, nf_kind()) == nk_text() {
+            let from: i32 = node_at(nodes, el, nf_start());
+            let span: i32 = node_at(nodes, el, nf_span());
+            let mut c: i32 = 0;
+            while c < span {
+                crate::port::cells_push(raw, crate::port::cells_at(text, from + c));
+                c += 1;
+            }
+        }
+    }
+    while k < nk {
+        let kid: i32 = bx_kid(boxes, kids, b, k);
+        mg_box_text(boxes, kids, nodes, text, kid, raw);
+        k += 1;
+    }
+    return crate::port::cells_len(raw);
+}
+pub fn mg_string_value(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // One assignment's content list, tokens `from` to `to`, appended to
+    // `out` as code points. Answers how many it appended.
+    let start: i32 = crate::port::cells_len(out);
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let piece: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wmap: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut depth: i32 = 0;
+    let mut j: i32 = from;
+    while j < to {
+        let k: i32 = crate::port::cells_at(toks, j);
+        if depth == 0 {
+            if k == ct_string() {
+                ref_decode(b, toks, j, out);
+            }
+            if k == ct_function() {
+                if mg_token_is_ci(b, toks, j, 19, 1) == 1 {
+                    let which: i32 = ss_which(b, toks, j, to);
+                    crate::port::cells_drop(piece, 0);
+                    if which == ss_text() {
+                        ss_value(nodes, text, el, raw, piece, wmap);
+                    }
+                    if (which == ss_before()) || (which == ss_after()) {
+                        let pb: i32 = mg_pseudo_box(boxes, kids, el, which);
+                        crate::port::cells_drop(raw, 0);
+                        if pb >= 0 {
+                            mg_box_text(boxes, kids, nodes, text, pb, raw);
+                            ws_string(raw, piece, wmap);
+                        }
+                    }
+                    let mut q: i32 = 0;
+                    while q < crate::port::cells_len(piece) {
+                        crate::port::cells_push(out, crate::port::cells_at(piece, q));
+                        q += 1;
+                    }
+                }
+            }
+        }
+        if k == ct_function() {
+            depth += 1;
+        }
+        if k == ct_rparen() {
+            if depth > 0 {
+                depth -= 1;
+            }
+        }
+        j += 3;
+    }
+    return crate::port::cells_len(out) - start;
+}
+pub fn mg_string_table(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, mut str: &mut crate::port::Cells, mut snames: &mut crate::port::Cells, mut svals: &mut crate::port::Cells) -> i32 {
+    // Every named-string assignment of the document, as `str` rows
+    // (above); a `string-set` of several pairs is several rows. Answers
+    // how many.
+    crate::port::cells_drop(str, 0);
+    crate::port::cells_drop(snames, 0);
+    crate::port::cells_drop(svals, 0);
+    let n: i32 = node_count(nodes);
+    let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut el: i32 = 0;
+    while el < n {
+        if node_at(nodes, el, nf_kind()) == nk_element() {
+            let i: i32 = ut_at(rows, el, us_string_set());
+            if i >= 0 {
+                if crate::port::cells_at(rows, i + 1) > 0 {
+                    crate::port::bytes_drop(v, 0);
+                    let at: i32 = crate::port::cells_at(rows, i);
+                    let tl: i32 = crate::port::cells_at(rows, i + 1);
+                    let mut k: i32 = at;
+                    while k < (at + tl) {
+                        crate::port::bytes_push(v, crate::port::blob_u8(t, k));
+                        k += 1;
+                    }
+                    if mg_bytes_are(v, 13) == 0 {
+                        let vb: &[u8] = &(v)[..];
+                        let mut j: i32 = 0;
+                        let mut nt: i32 = 0;
+                        crate::port::cells_drop(toks, 0);
+                        css_tokenize(toks, vb);
+                        nt = crate::port::cells_len(toks);
+                        mg_assigned(boxes, nodes, state, pages, el, pl);
+                        j = mg_skip(toks, 0, nt);
+                        while j < nt {
+                            let nat: i32 = crate::port::cells_len(snames);
+                            let vat: i32 = crate::port::cells_len(svals);
+                            let mut e: i32 = j + 3;
+                            let mut depth: i32 = 0;
+                            if crate::port::cells_at(toks, j) == ct_ident() {
+                                let nf: i32 = crate::port::cells_at(toks, j + 1);
+                                let ne: i32 = nf + crate::port::cells_at(toks, j + 2);
+                                let mut q: i32 = nf;
+                                while q < ne {
+                                    crate::port::cells_push(snames, name_cp(vb, q, ne));
+                                    q = name_next(vb, q, ne);
+                                }
+                            }
+                            while (e < nt) && ((depth > 0) || (crate::port::cells_at(toks, e) != ct_comma())) {
+                                if crate::port::cells_at(toks, e) == ct_function() {
+                                    depth += 1;
+                                }
+                                if crate::port::cells_at(toks, e) == ct_rparen() {
+                                    if depth > 0 {
+                                        depth -= 1;
+                                    }
+                                }
+                                e += 3;
+                            }
+                            mg_string_value(vb, toks, j + 3, e, boxes, kids, nodes, text, el, svals);
+                            crate::port::cells_push(str, el);
+                            crate::port::cells_push(str, crate::port::cells_at(pl, 0));
+                            crate::port::cells_push(str, crate::port::cells_at(pl, 1));
+                            crate::port::cells_push(str, nat);
+                            crate::port::cells_push(str, crate::port::cells_len(snames) - nat);
+                            crate::port::cells_push(str, vat);
+                            crate::port::cells_push(str, crate::port::cells_len(svals) - vat);
+                            j = mg_skip(toks, e + 3, nt);
+                        }
+                    }
+                }
+            }
+        }
+        el += 1;
+    }
+    return crate::port::cells_len(str) / mg_str_stride();
+}
+pub fn mg_string_of(b: &[u8], toks: &mut crate::port::Cells, t: i32, page: i32, str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `string(<name>, <keyword>)` at function token `t`, for `page`:
+    // the value `rn-of` picks among that name's assignments appended to
+    // `out` -- nothing for none (1.1.2: `the entry value may be empty`).
+    // Answers how many code points.
+    let n: i32 = crate::port::cells_len(toks);
+    let a: i32 = mg_skip(toks, t + 3, n);
+    let table: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut which: i32 = rn_default();
+    if a >= n {
+        return 0;
+    }
+    if crate::port::cells_at(toks, a) != ct_ident() {
+        return 0;
+    }
+    let c1: i32 = mg_skip(toks, a + 3, n);
+    if c1 < n {
+        if crate::port::cells_at(toks, c1) == ct_comma() {
+            let kw: i32 = mg_skip(toks, c1 + 3, n);
+            if kw < n {
+                if mg_token_is_ci(b, toks, kw, 16, 0) == 1 {
+                    which = 1;
+                }
+                if mg_token_is_ci(b, toks, kw, 17, 0) == 1 {
+                    which = 2;
+                }
+                if mg_token_is_ci(b, toks, kw, 18, 0) == 1 {
+                    which = 3;
+                }
+            }
+        }
+    }
+    let nr: i32 = crate::port::cells_len(str) / mg_str_stride();
+    let mut r: i32 = 0;
+    while r < nr {
+        let base: i32 = r * mg_str_stride();
+        if mg_name_is(b, toks, a, snames, crate::port::cells_at(str, base + 3), crate::port::cells_at(str, base + 4)) == 1 {
+            crate::port::cells_push(table, crate::port::cells_at(str, base + 1));
+            crate::port::cells_push(table, crate::port::cells_at(str, base + 2));
+            crate::port::cells_push(table, r);
+        }
+        r += 1;
+    }
+    let pick: i32 = rn_of(table, page, which);
+    if pick < 0 {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_at(str, (pick * mg_str_stride()) + 5);
+    let cnt: i32 = crate::port::cells_at(str, (pick * mg_str_stride()) + 6);
+    let mut q: i32 = 0;
+    while q < cnt {
+        crate::port::cells_push(out, crate::port::cells_at(svals, at + q));
+        q += 1;
+    }
+    return cnt;
+}
 pub(crate) fn mg_counter_text(b: &[u8], toks: &mut crate::port::Cells, t: i32, detail: i32, page: i32, total: i32, pgc: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // A `counter()` or `counters()` item's text onto `out`: the page
     // counter's value or the page total, in the style its last
@@ -473,13 +1215,15 @@ pub(crate) fn mg_counter_text(b: &[u8], toks: &mut crate::port::Cells, t: i32, d
     }
     return crate::port::cells_len(piece);
 }
-pub fn mg_content(v: &mut Vec<u8>, page: i32, total: i32, pgc: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn mg_content(v: &mut Vec<u8>, page: i32, total: i32, pgc: &mut crate::port::Cells, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells, str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, mut elems: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // A margin box's `content` text resolved for one page into code
     // points in `out`: the strings and the page counters, in order.
     // Answers 1 when the box is GENERATED -- a value other than `none`
     // and `normal`, which css-page-3 5.1 makes `none` on a margin box
     // -- even when it resolves to nothing, and 0 when it is not.
+    // An `element()` puts the running element it picks in `elems`.
     crate::port::cells_drop(out, 0);
+    crate::port::cells_drop(elems, 0);
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let b: &[u8] = &(v)[..];
@@ -503,6 +1247,21 @@ pub fn mg_content(v: &mut Vec<u8>, page: i32, total: i32, pgc: &mut crate::port:
         }
         if kind == ci_counter() {
             mg_counter_text(b, toks, t, cl_detail(items, i), page, total, pgc, out);
+        }
+        if kind == ci_string_fn() {
+            mg_string_of(b, toks, t, page, str, snames, svals, out);
+        }
+        // AN UNKNOWN FUNCTION IS AN IMAGE to `cl-read`, and
+        // `element()` is one of those (D730).
+        if kind == ci_image() {
+            if crate::port::cells_at(toks, t) == ct_function() {
+                if mg_token_is_ci(b, toks, t, 14, 1) == 1 {
+                    let r: i32 = mg_element_of(b, toks, t, page, run, rnames);
+                    if r >= 0 {
+                        crate::port::cells_push(elems, r);
+                    }
+                }
+            }
         }
         i += 1;
     }
@@ -754,6 +1513,79 @@ pub(crate) fn mg_text_rows(mut rows: &mut crate::port::Cells, mut mt: &mut Vec<u
         s += 1;
     }
     return 0;
+}
+pub(crate) fn mg_pair_of(pairs: &mut crate::port::Cells, orig: i32, dflt: i32) -> i32 {
+    // The clone of `orig`, or `dflt` where it has none.
+    let n: i32 = crate::port::cells_len(pairs) / 2;
+    let mut i: i32 = 0;
+    while i < n {
+        if crate::port::cells_at(pairs, i * 2) == orig {
+            return crate::port::cells_at(pairs, (i * 2) + 1);
+        }
+        i += 1;
+    }
+    return dflt;
+}
+pub(crate) fn mg_clone_rows(t: &[u8], rows: &mut crate::port::Cells, mut mrows: &mut crate::port::Cells, mut mt: &mut Vec<u8>, mut icache: &mut crate::port::Cells, pairs: &mut crate::port::Cells, orig: i32, c: i32, top: i32) -> i32 {
+    // Node `orig`'s computed texts as clone `c`'s; a writer outside
+    // the subtree is the clone's top, whose lengths the main
+    // document's arenas replace anyway.
+    let mut s: i32 = 0;
+    while s < ut_slot_count() {
+        let i: i32 = ut_at(rows, orig, s);
+        if (i < 0) || (s == us_position()) {
+            mg_row_initial(mrows, mt, icache, s, c);
+        } else {
+            let at: i32 = (mt).len() as i32;
+            let from: i32 = crate::port::cells_at(rows, i);
+            let tl: i32 = crate::port::cells_at(rows, i + 1);
+            let w: i32 = ut_writer(rows, orig, s);
+            let mut k: i32 = from;
+            while k < (from + tl) {
+                crate::port::bytes_push(mt, crate::port::blob_u8(t, k));
+                k += 1;
+            }
+            crate::port::cells_push(mrows, at);
+            crate::port::cells_push(mrows, tl);
+            if w == orig {
+                crate::port::cells_push(mrows, c);
+            } else {
+                crate::port::cells_push(mrows, mg_pair_of(pairs, w, top));
+            }
+        }
+        s += 1;
+    }
+    return 0;
+}
+pub(crate) fn mg_clone(dnodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut mrows: &mut crate::port::Cells, mut mt: &mut Vec<u8>, mut icache: &mut crate::port::Cells, mut pairs: &mut crate::port::Cells, orig: i32, parent: i32, top: i32) -> i32 {
+    // `orig`'s subtree under `parent`; `top` the clone of the running
+    // element, -1 while it is being made. Answers the clone, or -1 for
+    // a node that is neither an element nor text.
+    let kind: i32 = node_at(dnodes, orig, nf_kind());
+    if (kind != nk_element()) && (kind != nk_text()) {
+        return -1;
+    }
+    let c: i32 = new_node(nodes, kind, node_at(dnodes, orig, nf_start()), node_at(dnodes, orig, nf_span()));
+    let mut tc: i32 = top;
+    if tc < 0 {
+        tc = c;
+    }
+    if kind == nk_element() {
+        node_put(nodes, c, nf_attrs(), node_at(dnodes, orig, nf_attrs()));
+        node_put(nodes, c, nf_attrs_last(), node_at(dnodes, orig, nf_attrs_last()));
+        node_put(nodes, c, nf_ns(), node_at(dnodes, orig, nf_ns()));
+        node_put(nodes, c, nf_tag(), node_at(dnodes, orig, nf_tag()));
+    }
+    append_child(nodes, parent, c);
+    crate::port::cells_push(pairs, orig);
+    crate::port::cells_push(pairs, c);
+    mg_clone_rows(t, rows, mrows, mt, icache, pairs, orig, c, tc);
+    let mut k: i32 = first_child(dnodes, orig);
+    while k >= 0 {
+        mg_clone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, k, c, tc);
+        k = node_at(dnodes, k, nf_next());
+    }
+    return c;
 }
 pub fn mg_inst_stride() -> i32 {
     return 13;
@@ -1059,7 +1891,7 @@ pub(crate) fn mg_clear_text(mut lines: &mut crate::port::Cells, mut heights: &mu
     crate::port::cells_drop(atomics, 0);
     return 0;
 }
-pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, mrows: &mut crate::port::Cells, mt: &mut Vec<u8>, mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, geo: &mut crate::port::Cells, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32) -> i32 {
+pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, attrs: &mut crate::port::Cells, pairs: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, mrows: &mut crate::port::Cells, mt: &mut Vec<u8>, mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, geo: &mut crate::port::Cells, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32) -> i32 {
     // The synthetic document built, laid out and painted: see
     // `mg-pass`. Answers how many margin boxes it drew.
     let tb: &[u8] = &(mt)[..];
@@ -1093,7 +1925,27 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
     let mut mroot: i32 = -1;
     let mut i: i32 = 0;
     ul_fill(tb, mrows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh);
-    lo_display(nodes, &mut crate::port::Cells::new(), text, tb, mrows, &mut crate::port::Cells::new(), 1, 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), disp);
+    // A CLONE'S FONT SIZE AND LENGTHS ARE THE ONES IT HAD WHERE IT
+    // STOOD, which its own ancestors decided (css-gcpm-3 1.2.1).
+    let np: i32 = crate::port::cells_len(pairs) / 2;
+    let ls: i32 = ul_count() * ul_stride();
+    let mut pq: i32 = 0;
+    while pq < np {
+        let o: i32 = crate::port::cells_at(pairs, pq * 2);
+        let c: i32 = crate::port::cells_at(pairs, (pq * 2) + 1);
+        let mut f: i32 = 0;
+        if o < crate::port::cells_len(dsizes) {
+            crate::port::cells_set(sizes, c, crate::port::cells_at(dsizes, o));
+        }
+        if ((o + 1) * ls) <= crate::port::cells_len(dlens) {
+            while f < ls {
+                crate::port::cells_set(lens, (c * ls) + f, crate::port::cells_at(dlens, (o * ls) + f));
+                f += 1;
+            }
+        }
+        pq += 1;
+    }
+    lo_display(nodes, attrs, text, tb, mrows, &mut crate::port::Cells::new(), 1, 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), disp);
     mroot = bt_build(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), nodes, &mut crate::port::Cells::new(), text, disp, &mut crate::port::Cells::new(), 0);
     if mroot < 0 {
         return 0;
@@ -1133,7 +1985,7 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
     // THE TEXT, then each paragraph's two intrinsic widths up the
     // tree, which the top and bottom edges share their widths by.
     let inline: i32 = mg_geo(geo, prog, 0, 0);
-    tp_text_pass(boxes, kids, nodes, &mut crate::port::Cells::new(), text, tb, mrows, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, &mut crate::port::Cells::new(), auto, links, mroot, inline, dir, root);
+    tp_text_pass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, &mut crate::port::Cells::new(), auto, links, mroot, inline, dir, root);
     in_fill(boxes, kids, facts, model, intr, mroot);
     let mut p: i32 = 0;
     while p < pages {
@@ -1143,7 +1995,7 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
     }
     // AND AGAIN AT THE WIDTHS THEY WERE GIVEN.
     mg_clear_text(lns, heights, texts, runs, muni, atomics);
-    tp_text_pass(boxes, kids, nodes, &mut crate::port::Cells::new(), text, tb, mrows, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, &mut crate::port::Cells::new(), auto, links, mroot, inline, dir, root);
+    tp_text_pass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, &mut crate::port::Cells::new(), auto, links, mroot, inline, dir, root);
     // EACH BOX'S CONTENT HEIGHT at its width, which a side shares its
     // height by and every box is aligned in.
     i = 0;
@@ -1199,7 +2051,7 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
         i += 1;
     }
     mg_clear_text(lns, heights, texts, runs, muni, atomics);
-    tp_text_pass(boxes, kids, nodes, &mut crate::port::Cells::new(), text, tb, mrows, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, &mut crate::port::Cells::new(), auto, links, mroot, mg_geo(geo, prog, 0, 0), dir, root);
+    tp_text_pass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, &mut crate::port::Cells::new(), auto, links, mroot, mg_geo(geo, prog, 0, 0), dir, root);
     // AND THE LAST LAYOUT, placed on its page: a placement is in the
     // page AREA's coordinates.
     i = 0;
@@ -1258,12 +2110,14 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
     }
     return n;
 }
-pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32) -> i32 {
+pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, dtext: &mut crate::port::Cells, state: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32) -> i32 {
     // Every page's margin boxes, laid out and painted into `mtape`; the
     // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
     // the root element (the main document's), `rows` and `t` its
     // computed-text table, `root` the root font size. `mboxes` and
-    // `mkids` are scratch. Answers how many margin boxes it drew.
+    // `mkids` are scratch. The document's boxes, DOM, text, winning
+    // state and resolved lengths are for its running elements (D1111).
+    // Answers how many margin boxes it drew.
     crate::port::cells_drop(mtape, 0);
     if mg_has_any(cpg) == 0 {
         return 0;
@@ -1285,8 +2139,24 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
     let pcand: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let v: &mut Vec<u8> = &mut Vec::<u8>::new();
     let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rnames: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let elems: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pairs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let str: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let snames: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let svals: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut p: i32 = 0;
     mg_page_counters(cpg, cdt, cdx, cdb, pages, prog, pgc);
+    mg_running_table(dboxes, dnodes, t, rows, state, pages, run, rnames);
+    mg_string_table(dboxes, dkids, dnodes, dtext, t, rows, state, pages, str, snames, svals);
+    // THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
+    // and its attributes' keep their offsets.
+    let mut tx: i32 = 0;
+    while tx < crate::port::cells_len(dtext) {
+        crate::port::cells_push(text, crate::port::cells_at(dtext, tx));
+        tx += 1;
+    }
     // NODE NOUGHT IS THE ROOT'S CLONE, the margin boxes' parent.
     new_element(nodes, 0, 0, -1, 0);
     mg_root_rows(mrows, mt, icache, t, rows, rel);
@@ -1297,7 +2167,7 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
         while which < 16 {
             mg_cands(cpg, cw_margin_code(k, which), bcand);
             if mg_text(bcand, prop_content(), cdt, cdx, cdb, v) == 1 {
-                if mg_content(v, p, pages, pgc, cps) == 1 {
+                if mg_content(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps) == 1 {
                     let el: i32 = new_element(nodes, 0, 0, -1, 0);
                     append_child(nodes, 0, el);
                     let va: i32 = mg_box_rows(mrows, mt, icache, bcand, pcand, cdt, cdx, cdb, el, 0, which);
@@ -1322,6 +2192,9 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
                         append_child(nodes, el, tn);
                         mg_text_rows(mrows, mt, icache, tn, el);
                     }
+                    if crate::port::cells_len(elems) > 0 {
+                        mg_clone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, crate::port::cells_at(elems, 0), el, -1);
+                    }
                 }
             }
             which += 1;
@@ -1331,5 +2204,5 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
     if crate::port::cells_len(inst) == 0 {
         return 0;
     }
-    return mg_boxes(inst, nodes, text, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh);
+    return mg_boxes(inst, nodes, text, attrs, pairs, dsizes, dlens, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh);
 }

@@ -38,30 +38,38 @@
                               bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-u8]]
-            [nome.dom :refer [node-at node-put new-node new-element
-                              append-child nk-text nf-tag nf-ns]]
-            [nome.boxtree :refer [bt-build bx-count bx-at bf-el]]
+            [nome.dom :refer [node-at node-put node-count new-node new-element
+                              append-child first-child nk-text nk-element
+                              nf-kind nf-start nf-span nf-next nf-parent
+                              nf-tag nf-ns nf-attrs nf-attrs-last]]
+            [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-el bf-count
+                                  bx-before bx-after]]
             [nome.cascade :refer [cc-winner cand-at cand-count cf-sheet
                                   cf-decl]]
             [nome.cascadeloop :refer [cw-text-at cw-text-len cw-margin-code]]
             [nome.csstokens :refer [css-tokenize ct-ident ct-whitespace
-                                    ct-number ct-comment ct-rparen
-                                    ct-function name-cp name-next]]
+                                    ct-number ct-comment ct-rparen ct-comma
+                                    ct-function ct-string name-cp name-next]]
             [nome.contentlist :refer [cl-value cl-list cl-alt-at cl-read
                                       cl-count cl-kind cl-token cl-detail
-                                      ci-string ci-counter]]
+                                      ci-string ci-counter ci-image
+                                      ci-string-fn]]
+            [nome.stringset :refer [ss-which ss-value ss-text ss-before
+                                    ss-after]]
+            [nome.wspace :refer [ws-string]]
             [nome.sheet :refer [ref-decode]]
             [nome.counters :refer [ct-page-value ct-pages-value]]
+            [nome.running :refer [rn-of rn-default rn-none]]
             [nome.counterstyle :refer [cs-predefined cs-text]]
             [nome.propname :refer [inherits]]
             [nome.props :refer [prop-content prop-counter-reset
                                 prop-counter-increment]]
-            [nome.usedtext :refer [ut-slot-count ut-slot-row ut-at
+            [nome.usedtext :refer [ut-slot-count ut-slot-row ut-at ut-writer
                                    us-display us-text-align us-vertical-align
-                                   us-position us-float]]
+                                   us-position us-float us-string-set]]
             [nome.substitute :refer [su-initial-text]]
-            [nome.usedlen :refer [ul-fill]]
-            [nome.layoutfill :refer [lo-display lo-layout-facts lo-mode lo-dir]]
+            [nome.usedlen :refer [ul-fill ul-count ul-stride]]
+            [nome.layoutfill :refer [lo-display lo-layout-facts lo-running]]
             [nome.textpass :refer [tp-text-pass]]
             [nome.intrinsic :refer [in-fill]]
             [nome.blocklayout :refer [bl-layout bm-at bm-stride bm-inline-of
@@ -160,41 +168,195 @@
   (comment "Byte `i` of word `w`, or -1 past its end: 0 `inherit`, 1")
   (comment "`initial`, 2 `unset`, 3 `revert`, 4 `left`, 5 `right`, 6")
   (comment "`center`, 7 `middle`, 8 `top`, 9 `bottom`, 10 `block`, 11")
-  (comment "`page`, 12 `pages`, 13 `none`.")
-  (let [^:mut ^I32 a -1 ^:mut ^I32 b -1 ^:mut ^I32 c -1 ^:mut ^I32 d -1
-        ^:mut ^I32 e -1 ^:mut ^I32 f -1 ^:mut ^I32 g -1]
-    (if (== w 0) (do (set a 105) (set b 110) (set c 104) (set d 101)
-                     (set e 114) (set f 105) (set g 116)))
-    (if (== w 1) (do (set a 105) (set b 110) (set c 105) (set d 116)
-                     (set e 105) (set f 97) (set g 108)))
-    (if (== w 2) (do (set a 117) (set b 110) (set c 115) (set d 101)
-                     (set e 116)))
-    (if (== w 3) (do (set a 114) (set b 101) (set c 118) (set d 101)
-                     (set e 114) (set f 116)))
-    (if (== w 4) (do (set a 108) (set b 101) (set c 102) (set d 116)))
-    (if (== w 5) (do (set a 114) (set b 105) (set c 103) (set d 104)
-                     (set e 116)))
-    (if (== w 6) (do (set a 99) (set b 101) (set c 110) (set d 116)
-                     (set e 101) (set f 114)))
-    (if (== w 7) (do (set a 109) (set b 105) (set c 100) (set d 100)
-                     (set e 108) (set f 101)))
-    (if (== w 8) (do (set a 116) (set b 111) (set c 112)))
-    (if (== w 9) (do (set a 98) (set b 111) (set c 116) (set d 116)
-                     (set e 111) (set f 109)))
-    (if (== w 10) (do (set a 98) (set b 108) (set c 111) (set d 99)
-                      (set e 107)))
-    (if (== w 11) (do (set a 112) (set b 97) (set c 103) (set d 101)))
-    (if (== w 12) (do (set a 112) (set b 97) (set c 103) (set d 101)
-                      (set e 115)))
-    (if (== w 13) (do (set a 110) (set b 111) (set c 110) (set d 101)))
-    (if (== i 0) (return a))
-    (if (== i 1) (return b))
-    (if (== i 2) (return c))
-    (if (== i 3) (return d))
-    (if (== i 4) (return e))
-    (if (== i 5) (return f))
-    (if (== i 6) (return g))
-    (return -1)))
+  (comment "`page`, 12 `pages`, 13 `none`, 14 `element`, 15 `first`, 16")
+  (comment "`start`, 17 `last`, 18 `first-except`, 19 `content`, 20")
+  (comment "`string`. kin has no string")
+  (comment "literal, so the words are their bytes.")
+  (if (< i 0)
+    (return -1))
+  (if (== w 0)
+    (do
+      (if (== i 0) (return 105))
+      (if (== i 1) (return 110))
+      (if (== i 2) (return 104))
+      (if (== i 3) (return 101))
+      (if (== i 4) (return 114))
+      (if (== i 5) (return 105))
+      (if (== i 6) (return 116))
+      (return -1)))
+  (if (== w 1)
+    (do
+      (if (== i 0) (return 105))
+      (if (== i 1) (return 110))
+      (if (== i 2) (return 105))
+      (if (== i 3) (return 116))
+      (if (== i 4) (return 105))
+      (if (== i 5) (return 97))
+      (if (== i 6) (return 108))
+      (return -1)))
+  (if (== w 2)
+    (do
+      (if (== i 0) (return 117))
+      (if (== i 1) (return 110))
+      (if (== i 2) (return 115))
+      (if (== i 3) (return 101))
+      (if (== i 4) (return 116))
+      (return -1)))
+  (if (== w 3)
+    (do
+      (if (== i 0) (return 114))
+      (if (== i 1) (return 101))
+      (if (== i 2) (return 118))
+      (if (== i 3) (return 101))
+      (if (== i 4) (return 114))
+      (if (== i 5) (return 116))
+      (return -1)))
+  (if (== w 4)
+    (do
+      (if (== i 0) (return 108))
+      (if (== i 1) (return 101))
+      (if (== i 2) (return 102))
+      (if (== i 3) (return 116))
+      (return -1)))
+  (if (== w 5)
+    (do
+      (if (== i 0) (return 114))
+      (if (== i 1) (return 105))
+      (if (== i 2) (return 103))
+      (if (== i 3) (return 104))
+      (if (== i 4) (return 116))
+      (return -1)))
+  (if (== w 6)
+    (do
+      (if (== i 0) (return 99))
+      (if (== i 1) (return 101))
+      (if (== i 2) (return 110))
+      (if (== i 3) (return 116))
+      (if (== i 4) (return 101))
+      (if (== i 5) (return 114))
+      (return -1)))
+  (if (== w 7)
+    (do
+      (if (== i 0) (return 109))
+      (if (== i 1) (return 105))
+      (if (== i 2) (return 100))
+      (if (== i 3) (return 100))
+      (if (== i 4) (return 108))
+      (if (== i 5) (return 101))
+      (return -1)))
+  (if (== w 8)
+    (do
+      (if (== i 0) (return 116))
+      (if (== i 1) (return 111))
+      (if (== i 2) (return 112))
+      (return -1)))
+  (if (== w 9)
+    (do
+      (if (== i 0) (return 98))
+      (if (== i 1) (return 111))
+      (if (== i 2) (return 116))
+      (if (== i 3) (return 116))
+      (if (== i 4) (return 111))
+      (if (== i 5) (return 109))
+      (return -1)))
+  (if (== w 10)
+    (do
+      (if (== i 0) (return 98))
+      (if (== i 1) (return 108))
+      (if (== i 2) (return 111))
+      (if (== i 3) (return 99))
+      (if (== i 4) (return 107))
+      (return -1)))
+  (if (== w 11)
+    (do
+      (if (== i 0) (return 112))
+      (if (== i 1) (return 97))
+      (if (== i 2) (return 103))
+      (if (== i 3) (return 101))
+      (return -1)))
+  (if (== w 12)
+    (do
+      (if (== i 0) (return 112))
+      (if (== i 1) (return 97))
+      (if (== i 2) (return 103))
+      (if (== i 3) (return 101))
+      (if (== i 4) (return 115))
+      (return -1)))
+  (if (== w 13)
+    (do
+      (if (== i 0) (return 110))
+      (if (== i 1) (return 111))
+      (if (== i 2) (return 110))
+      (if (== i 3) (return 101))
+      (return -1)))
+  (if (== w 14)
+    (do
+      (if (== i 0) (return 101))
+      (if (== i 1) (return 108))
+      (if (== i 2) (return 101))
+      (if (== i 3) (return 109))
+      (if (== i 4) (return 101))
+      (if (== i 5) (return 110))
+      (if (== i 6) (return 116))
+      (return -1)))
+  (if (== w 15)
+    (do
+      (if (== i 0) (return 102))
+      (if (== i 1) (return 105))
+      (if (== i 2) (return 114))
+      (if (== i 3) (return 115))
+      (if (== i 4) (return 116))
+      (return -1)))
+  (if (== w 16)
+    (do
+      (if (== i 0) (return 115))
+      (if (== i 1) (return 116))
+      (if (== i 2) (return 97))
+      (if (== i 3) (return 114))
+      (if (== i 4) (return 116))
+      (return -1)))
+  (if (== w 17)
+    (do
+      (if (== i 0) (return 108))
+      (if (== i 1) (return 97))
+      (if (== i 2) (return 115))
+      (if (== i 3) (return 116))
+      (return -1)))
+  (if (== w 18)
+    (do
+      (if (== i 0) (return 102))
+      (if (== i 1) (return 105))
+      (if (== i 2) (return 114))
+      (if (== i 3) (return 115))
+      (if (== i 4) (return 116))
+      (if (== i 5) (return 45))
+      (if (== i 6) (return 101))
+      (if (== i 7) (return 120))
+      (if (== i 8) (return 99))
+      (if (== i 9) (return 101))
+      (if (== i 10) (return 112))
+      (if (== i 11) (return 116))
+      (return -1)))
+  (if (== w 19)
+    (do
+      (if (== i 0) (return 99))
+      (if (== i 1) (return 111))
+      (if (== i 2) (return 110))
+      (if (== i 3) (return 116))
+      (if (== i 4) (return 101))
+      (if (== i 5) (return 110))
+      (if (== i 6) (return 116))
+      (return -1)))
+  (if (== w 20)
+    (do
+      (if (== i 0) (return 115))
+      (if (== i 1) (return 116))
+      (if (== i 2) (return 114))
+      (if (== i 3) (return 105))
+      (if (== i 4) (return 110))
+      (if (== i 5) (return 103))
+      (return -1)))
+  (return -1))
 
 (defn ^I32 mg-push-word [^:mut ^Bytes out ^I32 w]
   (let [^:mut ^I32 i 0]
@@ -349,6 +511,409 @@
           (set p (+ p 1))))
     (return pages)))
 
+
+;; ---------------------------------------------------- the running elements
+;;
+;; css-gcpm-3 1.2 (D1111). An element whose `position` is `running(<name>)`
+;; generates no box in the page area (`lo-running`, read when `disp` is
+;; built) and is an ASSIGNMENT to the running element `<name>` on the page
+;; it would have been on -- the page of the first box, in box order, of a
+;; node at or after it in document order, which is where it stood. `run`:
+;; `mg-run-stride` cells an element, in document order -- its node, that
+;; page, whether it LEADS the page (no box before it on that page but its
+;; ancestors', `start`'s question), and where its name's code points start
+;; in `rnames` and how many. `element(<name>, <keyword>)` picks one with
+;; `nome.running`'s `rn-of`, the same four keywords as `string()`.
+
+(defn ^:pub ^I32 mg-run-stride [] (return 5))
+
+(defn ^I32 mg-ancestor-of [^Cells nodes ^I32 a ^I32 n]
+  (comment "Whether `a` is an ancestor of `n`, or `n` itself.")
+  (let [^:mut ^I32 c n]
+    (while (>= c 0)
+      (do (if (== c a)
+            (return 1))
+          (set c (node-at nodes c (nf-parent)))))
+    (return 0)))
+
+(defn ^I32 mg-token-is-ci [^Blob b ^Cells toks ^I32 t ^I32 w ^I32 trim]
+  (comment "`mg-token-is` ASCII case-insensitively, as a CSS keyword and a")
+  (comment "function's name compare.")
+  (let [^I32 at (cells-at toks (+ t 1))
+        ^:mut ^I32 end (+ at (cells-at toks (+ t 2)))
+        ^:mut ^I32 j at
+        ^:mut ^I32 i 0]
+    (if (== trim 1)
+      (set end (- end 1)))
+    (while (< j end)
+      (do (if (!= (mg-fold (name-cp b j end)) (mg-word-byte w i))
+            (return 0))
+          (set j (name-next b j end))
+          (set i (+ i 1))))
+    (if (>= (mg-word-byte w i) 0)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 mg-name-is [^Blob b ^Cells toks ^I32 t ^Cells rnames ^I32 at
+                       ^I32 n]
+  (comment "Whether ident token `t` is the name at `at` in `rnames`, exactly:")
+  (comment "a running element's name is a custom-ident.")
+  (let [^I32 from (cells-at toks (+ t 1))
+        ^I32 end (+ from (cells-at toks (+ t 2)))
+        ^:mut ^I32 j from
+        ^:mut ^I32 i 0]
+    (while (< j end)
+      (do (if (>= i n)
+            (return 0))
+          (if (!= (name-cp b j end) (cells-at rnames (+ at i)))
+            (return 0))
+          (set j (name-next b j end))
+          (set i (+ i 1))))
+    (if (!= i n)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 mg-assigned [^Cells boxes ^Cells nodes ^Cells state
+                              ^I32 pages ^I32 el ^:mut ^Cells out]
+  (comment "Where an assignment element `el` makes stands: `out` gets the page")
+  (comment "of the first box, in box order, of a node at or after it in")
+  (comment "document order -- the page it is on, or would have been on with no")
+  (comment "box of its own -- and whether it LEADS that page: no box before it")
+  (comment "there but its ancestors'. css-gcpm-3 1.1.1 assigns `at the point")
+  (comment "when the content box of the element is first created (or would")
+  (comment "have been created if the element's display value is none)`.")
+  (cells-drop out 0)
+  (let [^I32 nb (bx-count boxes)
+        ^:mut ^I32 page -1
+        ^:mut ^I32 leads 1
+        ^:mut ^I32 b 0]
+    (while (and (< b nb) (< page 0))
+      (do (let [^I32 e (bx-at boxes b (bf-el))]
+            (if (>= e el)
+              (if (< b (cells-len state))
+                (if (>= (cells-at state b) 0)
+                  (set page (cells-at state b))))))
+          (set b (+ b 1))))
+    (if (< page 0)
+      (set page (- pages 1)))
+    (set b 0)
+    (while (< b nb)
+      (do (let [^I32 e2 (bx-at boxes b (bf-el))]
+            (if (>= e2 0)
+              (if (< e2 el)
+                (if (< b (cells-len state))
+                  (if (== (cells-at state b) page)
+        (if (== (mg-ancestor-of nodes e2 el) 0)
+          (set leads 0)))))))
+          (set b (+ b 1))))
+    (cells-push out page)
+    (cells-push out leads)
+    (return page)))
+
+(defn ^:pub ^I32 mg-running-table [^Cells boxes ^Cells nodes ^Blob t
+                                   ^Cells rows ^Cells state ^I32 pages
+                                   ^:mut ^Cells run ^:mut ^Cells rnames]
+  (comment "Every running element of the document, as `run` rows (above).")
+  (comment "Answers how many.")
+  (cells-drop run 0)
+  (cells-drop rnames 0)
+  (let [^I32 n (node-count nodes)
+        ^Bytes v (new-bytes)
+        ^Cells toks (new-cells)
+        ^Cells pl (new-cells)
+        ^:mut ^I32 el 0]
+    (while (< el n)
+      (do (if (== (node-at nodes el (nf-kind)) (nk-element))
+            (if (== (lo-running t rows el) 1)
+              (let [^I32 i (ut-at rows el (us-position))
+                    ^I32 nat (cells-len rnames)
+                    ^:mut ^I32 page -1
+                    ^:mut ^I32 leads 1]
+                (bytes-drop v 0)
+                (let [^I32 at (cells-at rows i)
+                      ^I32 tl (cells-at rows (+ i 1))
+                      ^:mut ^I32 k at]
+                  (while (< k (+ at tl))
+                    (do (bytes-push v (blob-u8 t k))
+                        (set k (+ k 1)))))
+                (cells-drop toks 0)
+                (css-tokenize toks (bytes-blob v))
+                (let [^Blob vb (bytes-blob v)
+                      ^I32 nt (cells-len toks)
+                      ^I32 a (mg-skip toks 3 nt)]
+                  (if (< a nt)
+                    (if (== (cells-at toks a) (ct-ident))
+                      (let [^I32 from (cells-at toks (+ a 1))
+                            ^I32 end (+ from (cells-at toks (+ a 2)))
+                            ^:mut ^I32 q from]
+                        (while (< q end)
+                          (do (cells-push rnames (name-cp vb q end))
+                              (set q (name-next vb q end))))))))
+                (mg-assigned boxes nodes state pages el pl)
+                (set page (cells-at pl 0))
+                (set leads (cells-at pl 1))
+                (cells-push run el)
+                (cells-push run page)
+                (cells-push run leads)
+                (cells-push run nat)
+                (cells-push run (- (cells-len rnames) nat)))))
+          (set el (+ el 1))))
+    (return (quot (cells-len run) (mg-run-stride)))))
+
+(defn ^:pub ^I32 mg-element-of [^Blob b ^Cells toks ^I32 t ^I32 page
+                                ^Cells run ^Cells rnames]
+  (comment "`element(<name>, <keyword>?)` at function token `t`, for")
+  (comment "`page`: the running element's node, or `rn-none`.")
+  (let [^I32 n (cells-len toks)
+        ^I32 a (mg-skip toks (+ t 3) n)
+        ^Cells table (new-cells)
+        ^:mut ^I32 which (rn-default)]
+    (if (>= a n)
+      (return (rn-none)))
+    (if (!= (cells-at toks a) (ct-ident))
+      (return (rn-none)))
+    (let [^I32 c1 (mg-skip toks (+ a 3) n)]
+      (if (< c1 n)
+        (if (== (cells-at toks c1) (ct-comma))
+          (let [^I32 kw (mg-skip toks (+ c1 3) n)]
+            (if (< kw n)
+              (do (if (== (mg-token-is-ci b toks kw 16 0) 1)
+                    (set which 1))
+                  (if (== (mg-token-is-ci b toks kw 17 0) 1)
+                    (set which 2))
+                  (if (== (mg-token-is-ci b toks kw 18 0) 1)
+                    (set which 3))))))))
+    (let [^I32 nr (quot (cells-len run) (mg-run-stride))
+          ^:mut ^I32 r 0]
+      (while (< r nr)
+        (do (let [^I32 base (* r (mg-run-stride))]
+              (if (== (mg-name-is b toks a rnames (cells-at run (+ base 3))
+                                  (cells-at run (+ base 4)))
+                      1)
+                (do (cells-push table (cells-at run (+ base 1)))
+                    (cells-push table (cells-at run (+ base 2)))
+                    (cells-push table (cells-at run base)))))
+            (set r (+ r 1)))))
+    (return (rn-of table page which))))
+
+
+;; ------------------------------------------------------- the named strings
+;;
+;; css-gcpm-3 1.1 (D1112). `string-set: <name> <content-list>` (a slot of the
+;; computed-text table) ASSIGNS a named string where its element stands
+;; (`mg-assigned`); `string(<name>, <keyword>)` in a margin box picks one by
+;; `rn-of`, as `element()` does. `str`: `mg-str-stride` cells an assignment,
+;; in document order -- its element, page, whether it leads, where its
+;; name's code points start in `snames` and how many, and where its value's
+;; start in `svals` and how many. The value is 1.1.1's content list:
+;; strings, and `content()` -- the element's text `as if white-space: normal
+;; had been set` (`ss-value`, D669), or its `::before` or `::after`'s, read
+;; off the box tree's generated text the same way.
+
+(defn ^:pub ^I32 mg-str-stride [] (return 7))
+
+(defn ^:pub ^I32 mg-pseudo-box [^Cells boxes ^Cells kids ^I32 el ^I32 which]
+  (comment "The `::before` (`ss-before`) or `::after` box of `el`'s first")
+  (comment "box, or -1.")
+  (let [^I32 nb (bx-count boxes)
+        ^:mut ^I32 eb -1
+        ^:mut ^I32 b 0]
+    (while (and (< b nb) (< eb 0))
+      (do (if (== (bx-at boxes b (bf-el)) el)
+            (set eb b))
+          (set b (+ b 1))))
+    (if (< eb 0)
+      (return -1))
+    (let [^I32 nk (bx-at boxes eb (bf-count))
+          ^:mut ^I32 want (bx-before)
+          ^:mut ^I32 k 0]
+      (if (== which (ss-after))
+        (set want (bx-after)))
+      (while (< k nk)
+        (do (let [^I32 kid (bx-kid boxes kids eb k)]
+              (if (== (bx-at boxes kid (bf-el)) want)
+                (return kid)))
+            (set k (+ k 1))))
+      (return -1))))
+
+(defn ^:pub ^I32 mg-box-text [^Cells boxes ^Cells kids ^Cells nodes ^Cells text
+                        ^I32 b ^:mut ^Cells raw]
+  (comment "Every character of every text node in box `b`'s subtree.")
+  (let [^I32 el (bx-at boxes b (bf-el))
+        ^I32 nk (bx-at boxes b (bf-count))
+        ^:mut ^I32 k 0]
+    (if (>= el 0)
+      (if (== (node-at nodes el (nf-kind)) (nk-text))
+        (let [^I32 from (node-at nodes el (nf-start))
+              ^I32 span (node-at nodes el (nf-span))
+              ^:mut ^I32 c 0]
+          (while (< c span)
+            (do (cells-push raw (cells-at text (+ from c)))
+                (set c (+ c 1)))))))
+    (while (< k nk)
+      (do (let [^I32 kid (bx-kid boxes kids b k)]
+            (mg-box-text boxes kids nodes text kid raw))
+          (set k (+ k 1))))
+    (return (cells-len raw))))
+
+(defn ^:pub ^I32 mg-string-value [^Blob b ^Cells toks ^I32 from ^I32 to
+                                  ^Cells boxes ^Cells kids ^Cells nodes
+                                  ^Cells text ^I32 el ^:mut ^Cells out]
+  (comment "One assignment's content list, tokens `from` to `to`, appended to")
+  (comment "`out` as code points. Answers how many it appended.")
+  (let [^I32 start (cells-len out)
+        ^Cells raw (new-cells)
+        ^Cells piece (new-cells)
+        ^Cells wmap (new-cells)
+        ^:mut ^I32 depth 0
+        ^:mut ^I32 j from]
+    (while (< j to)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (== depth 0)
+              (do (if (== k (ct-string))
+                    (ref-decode b toks j out))
+                  (if (== k (ct-function))
+                    (if (== (mg-token-is-ci b toks j 19 1) 1)
+                      (let [^I32 which (ss-which b toks j to)]
+                        (cells-drop piece 0)
+                        (if (== which (ss-text))
+                          (ss-value nodes text el raw piece wmap))
+                        (if (or (== which (ss-before)) (== which (ss-after)))
+                          (let [^I32 pb (mg-pseudo-box boxes kids el which)]
+                            (cells-drop raw 0)
+                            (if (>= pb 0)
+                              (do (mg-box-text boxes kids nodes text pb raw)
+                                  (ws-string raw piece wmap)))))
+                        (let [^:mut ^I32 q 0]
+                          (while (< q (cells-len piece))
+                            (do (cells-push out (cells-at piece q))
+                                (set q (+ q 1))))))))))
+            (if (== k (ct-function))
+              (set depth (+ depth 1)))
+            (if (== k (ct-rparen))
+              (if (> depth 0)
+                (set depth (- depth 1)))))
+          (set j (+ j 3))))
+    (return (- (cells-len out) start))))
+
+(defn ^:pub ^I32 mg-string-table [^Cells boxes ^Cells kids ^Cells nodes
+                                  ^Cells text ^Blob t ^Cells rows
+                                  ^Cells state ^I32 pages ^:mut ^Cells str
+                                  ^:mut ^Cells snames ^:mut ^Cells svals]
+  (comment "Every named-string assignment of the document, as `str` rows")
+  (comment "(above); a `string-set` of several pairs is several rows. Answers")
+  (comment "how many.")
+  (cells-drop str 0)
+  (cells-drop snames 0)
+  (cells-drop svals 0)
+  (let [^I32 n (node-count nodes)
+        ^Bytes v (new-bytes)
+        ^Cells toks (new-cells)
+        ^Cells pl (new-cells)
+        ^:mut ^I32 el 0]
+    (while (< el n)
+      (do (if (== (node-at nodes el (nf-kind)) (nk-element))
+            (let [^I32 i (ut-at rows el (us-string-set))]
+              (if (>= i 0)
+                (if (> (cells-at rows (+ i 1)) 0)
+                  (do (bytes-drop v 0)
+                      (let [^I32 at (cells-at rows i)
+                            ^I32 tl (cells-at rows (+ i 1))
+                            ^:mut ^I32 k at]
+                        (while (< k (+ at tl))
+                          (do (bytes-push v (blob-u8 t k))
+                              (set k (+ k 1)))))
+                      (if (== (mg-bytes-are v 13) 0)
+                        (let [^Blob vb (bytes-blob v)
+                              ^:mut ^I32 j 0
+                              ^:mut ^I32 nt 0]
+                          (cells-drop toks 0)
+                          (css-tokenize toks vb)
+                          (set nt (cells-len toks))
+                          (mg-assigned boxes nodes state pages el pl)
+                          (set j (mg-skip toks 0 nt))
+                          (while (< j nt)
+                            (let [^I32 nat (cells-len snames)
+                                  ^I32 vat (cells-len svals)
+                                  ^:mut ^I32 e (+ j 3)
+                                  ^:mut ^I32 depth 0]
+                              (if (== (cells-at toks j) (ct-ident))
+                                (let [^I32 nf (cells-at toks (+ j 1))
+                                      ^I32 ne (+ nf (cells-at toks (+ j 2)))
+                                      ^:mut ^I32 q nf]
+                                  (while (< q ne)
+                                    (do (cells-push snames (name-cp vb q ne))
+                                        (set q (name-next vb q ne))))))
+                              (while (and (< e nt)
+                                          (or (> depth 0)
+                                              (!= (cells-at toks e) (ct-comma))))
+                                (do (if (== (cells-at toks e) (ct-function))
+                                      (set depth (+ depth 1)))
+                                    (if (== (cells-at toks e) (ct-rparen))
+                                      (if (> depth 0)
+                                        (set depth (- depth 1))))
+                                    (set e (+ e 3))))
+                              (mg-string-value vb toks (+ j 3) e boxes kids
+                                               nodes text el svals)
+                              (cells-push str el)
+                              (cells-push str (cells-at pl 0))
+                              (cells-push str (cells-at pl 1))
+                              (cells-push str nat)
+                              (cells-push str (- (cells-len snames) nat))
+                              (cells-push str vat)
+                              (cells-push str (- (cells-len svals) vat))
+                              (set j (mg-skip toks (+ e 3) nt)))))))))))
+          (set el (+ el 1))))
+    (return (quot (cells-len str) (mg-str-stride)))))
+
+(defn ^:pub ^I32 mg-string-of [^Blob b ^Cells toks ^I32 t ^I32 page
+                               ^Cells str ^Cells snames ^Cells svals
+                               ^:mut ^Cells out]
+  (comment "`string(<name>, <keyword>)` at function token `t`, for `page`:")
+  (comment "the value `rn-of` picks among that name's assignments appended to")
+  (comment "`out` -- nothing for none (1.1.2: `the entry value may be empty`).")
+  (comment "Answers how many code points.")
+  (let [^I32 n (cells-len toks)
+        ^I32 a (mg-skip toks (+ t 3) n)
+        ^Cells table (new-cells)
+        ^:mut ^I32 which (rn-default)]
+    (if (>= a n)
+      (return 0))
+    (if (!= (cells-at toks a) (ct-ident))
+      (return 0))
+    (let [^I32 c1 (mg-skip toks (+ a 3) n)]
+      (if (< c1 n)
+        (if (== (cells-at toks c1) (ct-comma))
+          (let [^I32 kw (mg-skip toks (+ c1 3) n)]
+            (if (< kw n)
+              (do (if (== (mg-token-is-ci b toks kw 16 0) 1)
+                    (set which 1))
+                  (if (== (mg-token-is-ci b toks kw 17 0) 1)
+                    (set which 2))
+                  (if (== (mg-token-is-ci b toks kw 18 0) 1)
+                    (set which 3))))))))
+    (let [^I32 nr (quot (cells-len str) (mg-str-stride))
+          ^:mut ^I32 r 0]
+      (while (< r nr)
+        (do (let [^I32 base (* r (mg-str-stride))]
+              (if (== (mg-name-is b toks a snames (cells-at str (+ base 3))
+                                  (cells-at str (+ base 4)))
+                      1)
+                (do (cells-push table (cells-at str (+ base 1)))
+                    (cells-push table (cells-at str (+ base 2)))
+                    (cells-push table r))))
+            (set r (+ r 1)))))
+    (let [^I32 pick (rn-of table page which)]
+      (if (< pick 0)
+        (return 0))
+      (let [^I32 at (cells-at str (+ (* pick (mg-str-stride)) 5))
+            ^I32 cnt (cells-at str (+ (* pick (mg-str-stride)) 6))
+            ^:mut ^I32 q 0]
+        (while (< q cnt)
+          (do (cells-push out (cells-at svals (+ at q)))
+              (set q (+ q 1))))
+        (return cnt)))))
+
 ;; ------------------------------------------------------------ the content
 
 (defn ^I32 mg-counter-text [^Blob b ^Cells toks ^I32 t ^I32 detail
@@ -404,13 +969,17 @@
       (return (cells-len piece)))))
 
 (defn ^:pub ^I32 mg-content [^Bytes v ^I32 page ^I32 total ^Cells pgc
+                             ^Cells run ^Cells rnames ^Cells str
+                             ^Cells snames ^Cells svals ^:mut ^Cells elems
                              ^:mut ^Cells out]
   (comment "A margin box's `content` text resolved for one page into code")
   (comment "points in `out`: the strings and the page counters, in order.")
   (comment "Answers 1 when the box is GENERATED -- a value other than `none`")
   (comment "and `normal`, which css-page-3 5.1 makes `none` on a margin box")
   (comment "-- even when it resolves to nothing, and 0 when it is not.")
+  (comment "An `element()` puts the running element it picks in `elems`.")
   (cells-drop out 0)
+  (cells-drop elems 0)
   (let [^Cells toks (new-cells)
         ^Cells items (new-cells)
         ^Blob b (bytes-blob v)]
@@ -431,7 +1000,17 @@
                   (ref-decode b toks t out))
                 (if (== kind (ci-counter))
                   (mg-counter-text b toks t (cl-detail items i) page total pgc
-                                   out)))
+                                   out))
+                (if (== kind (ci-string-fn))
+                  (mg-string-of b toks t page str snames svals out))
+                (comment "AN UNKNOWN FUNCTION IS AN IMAGE to `cl-read`, and")
+                (comment "`element()` is one of those (D730).")
+                (if (== kind (ci-image))
+                  (if (== (cells-at toks t) (ct-function))
+                    (if (== (mg-token-is-ci b toks t 14 1) 1)
+                      (let [^I32 r (mg-element-of b toks t page run rnames)]
+                        (if (>= r 0)
+                          (cells-push elems r)))))))
               (set i (+ i 1)))))
       (return 1))))
 
@@ -628,6 +1207,85 @@
             (mg-row-initial rows mt icache s node))
           (set s (+ s 1))))
     (return 0)))
+
+
+;; ------------------------------------------------------------- the clone
+;;
+;; A RUNNING ELEMENT IS DRAWN AS A CLONE in the margin box that picks it:
+;; its subtree's element and text nodes copied under the box, each with the
+;; computed-text rows it had WHERE IT STOOD -- css-gcpm-3 1.2.1, `the element
+;; inherits from its original position in the document` -- and, after the
+;; margin document's own `ul-fill`, the font sizes and lengths the main
+;; document resolved for it (`pairs`). Its `position` is the initial value,
+;; or the clone would be running again. A node's characters keep their
+;; offsets: the margin document's text arena starts as the document's.
+
+(defn ^I32 mg-pair-of [^Cells pairs ^I32 orig ^I32 dflt]
+  (comment "The clone of `orig`, or `dflt` where it has none.")
+  (let [^I32 n (quot (cells-len pairs) 2)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at pairs (* i 2)) orig)
+            (return (cells-at pairs (+ (* i 2) 1))))
+          (set i (+ i 1))))
+    (return dflt)))
+
+(defn ^I32 mg-clone-rows [^Blob t ^Cells rows ^:mut ^Cells mrows
+                          ^:mut ^Bytes mt ^:mut ^Cells icache
+                          ^Cells pairs ^I32 orig ^I32 c ^I32 top]
+  (comment "Node `orig`'s computed texts as clone `c`'s; a writer outside")
+  (comment "the subtree is the clone's top, whose lengths the main")
+  (comment "document's arenas replace anyway.")
+  (let [^:mut ^I32 s 0]
+    (while (< s (ut-slot-count))
+      (let [^I32 i (ut-at rows orig s)]
+        (if (or (< i 0) (== s (us-position)))
+          (mg-row-initial mrows mt icache s c)
+          (let [^I32 at (bytes-len mt)
+                ^I32 from (cells-at rows i)
+                ^I32 tl (cells-at rows (+ i 1))
+                ^I32 w (ut-writer rows orig s)
+                ^:mut ^I32 k from]
+            (while (< k (+ from tl))
+              (do (bytes-push mt (blob-u8 t k))
+                  (set k (+ k 1))))
+            (cells-push mrows at)
+            (cells-push mrows tl)
+            (if (== w orig)
+              (cells-push mrows c)
+              (cells-push mrows (mg-pair-of pairs w top)))))
+        (set s (+ s 1))))
+    (return 0)))
+
+(defn ^I32 mg-clone [^Cells dnodes ^Blob t ^Cells rows ^:mut ^Cells nodes
+                     ^:mut ^Cells mrows ^:mut ^Bytes mt ^:mut ^Cells icache
+                     ^:mut ^Cells pairs ^I32 orig ^I32 parent ^I32 top]
+  (comment "`orig`'s subtree under `parent`; `top` the clone of the running")
+  (comment "element, -1 while it is being made. Answers the clone, or -1 for")
+  (comment "a node that is neither an element nor text.")
+  (let [^I32 kind (node-at dnodes orig (nf-kind))]
+    (if (and (!= kind (nk-element)) (!= kind (nk-text)))
+      (return -1))
+    (let [^I32 c (new-node nodes kind (node-at dnodes orig (nf-start))
+                           (node-at dnodes orig (nf-span)))
+          ^:mut ^I32 tc top]
+      (if (< tc 0)
+        (set tc c))
+      (if (== kind (nk-element))
+        (do (node-put nodes c (nf-attrs) (node-at dnodes orig (nf-attrs)))
+            (node-put nodes c (nf-attrs-last)
+                      (node-at dnodes orig (nf-attrs-last)))
+            (node-put nodes c (nf-ns) (node-at dnodes orig (nf-ns)))
+            (node-put nodes c (nf-tag) (node-at dnodes orig (nf-tag)))))
+      (append-child nodes parent c)
+      (cells-push pairs orig)
+      (cells-push pairs c)
+      (mg-clone-rows t rows mrows mt icache pairs orig c tc)
+      (let [^:mut ^I32 k (first-child dnodes orig)]
+        (while (>= k 0)
+          (do (mg-clone dnodes t rows nodes mrows mt icache pairs k c tc)
+              (set k (node-at dnodes k (nf-next))))))
+      (return c))))
 
 ;; ------------------------------------------------------------- the shapes
 ;;
@@ -916,6 +1574,7 @@
   (return 0))
 
 (defn ^I32 mg-boxes [^:mut ^Cells inst ^Cells nodes ^Cells text
+                     ^Cells attrs ^Cells pairs ^Cells dsizes ^Cells dlens
                      ^Cells mrows ^Bytes mt ^:mut ^Cells boxes
                      ^:mut ^Cells kids ^Blobs faces ^Blob fdesc
                      ^Cells fspan ^:mut ^Cells uni ^:mut ^Cells mtape
@@ -955,7 +1614,24 @@
         ^:mut ^I32 i 0]
     (ul-fill tb mrows nodes sizes lens (new-cells) (new-cells) (new-cells)
              (new-cells) (new-cells) (new-cells) (new-cells) root vw vh)
-    (lo-display nodes (new-cells) text tb mrows (new-cells) 1 0 (new-cells)
+    (comment "A CLONE'S FONT SIZE AND LENGTHS ARE THE ONES IT HAD WHERE IT")
+    (comment "STOOD, which its own ancestors decided (css-gcpm-3 1.2.1).")
+    (let [^I32 np (quot (cells-len pairs) 2)
+          ^I32 ls (* (ul-count) (ul-stride))
+          ^:mut ^I32 pq 0]
+      (while (< pq np)
+        (do (let [^I32 o (cells-at pairs (* pq 2))
+                  ^I32 c (cells-at pairs (+ (* pq 2) 1))
+                  ^:mut ^I32 f 0]
+              (if (< o (cells-len dsizes))
+                (cells-set sizes c (cells-at dsizes o)))
+              (if (<= (* (+ o 1) ls) (cells-len dlens))
+                (while (< f ls)
+                  (do (cells-set lens (+ (* c ls) f)
+                                 (cells-at dlens (+ (* o ls) f)))
+                      (set f (+ f 1))))))
+            (set pq (+ pq 1)))))
+    (lo-display nodes attrs text tb mrows (new-cells) 1 0 (new-cells)
                 (new-cells) (new-cells) disp)
     (set mroot (bt-build boxes kids (new-cells) (new-cells) (new-cells) nodes
                          (new-cells) text disp (new-cells) 0))
@@ -993,7 +1669,7 @@
     (comment "THE TEXT, then each paragraph's two intrinsic widths up the")
     (comment "tree, which the top and bottom edges share their widths by.")
     (let [^I32 inline (mg-geo geo prog 0 0)]
-      (tp-text-pass boxes kids nodes (new-cells) text tb mrows sizes lens
+      (tp-text-pass boxes kids nodes attrs text tb mrows sizes lens
                     (new-cells) (new-cells) faces fdesc fspan facts model lns
                     heights texts runs muni atomics intr (new-cells) auto links
                     mroot inline dir root)
@@ -1005,7 +1681,7 @@
               (set p (+ p 1)))))
       (comment "AND AGAIN AT THE WIDTHS THEY WERE GIVEN.")
       (mg-clear-text lns heights texts runs muni atomics)
-      (tp-text-pass boxes kids nodes (new-cells) text tb mrows sizes lens
+      (tp-text-pass boxes kids nodes attrs text tb mrows sizes lens
                     (new-cells) (new-cells) faces fdesc fspan facts model lns
                     heights texts runs muni atomics intr (new-cells) auto links
                     mroot inline dir root))
@@ -1059,7 +1735,7 @@
                   (cells-set auto bf 0)))))
           (set i (+ i 1))))
     (mg-clear-text lns heights texts runs muni atomics)
-    (tp-text-pass boxes kids nodes (new-cells) text tb mrows sizes lens
+    (tp-text-pass boxes kids nodes attrs text tb mrows sizes lens
                   (new-cells) (new-cells) faces fdesc fspan facts model lns
                   heights texts runs muni atomics intr (new-cells) auto links
                   mroot (mg-geo geo prog 0 0) dir root)
@@ -1124,7 +1800,10 @@
 ;; ---------------------------------------------------------------- the pass
 
 (defn ^:pub ^I32 mg-pass [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
-                          ^Cells geo ^Cells mboxes ^Cells mkids ^Blob t
+                          ^Cells geo ^Cells mboxes ^Cells mkids
+                          ^Cells dboxes ^Cells dkids ^Cells dnodes ^Cells attrs
+                          ^Cells dtext ^Cells state ^Cells dsizes
+                          ^Cells dlens ^Blob t
                           ^Cells rows ^Blobs faces ^Blob fdesc ^Cells fspan
                           ^:mut ^Cells uni ^:mut ^Cells mtape ^I32 rel
                           ^I32 pages ^I32 mode ^I32 dir ^I32 prog
@@ -1133,7 +1812,9 @@
   (comment "ToUnicode pairs their glyphs need are appended to `uni`. `rel` is")
   (comment "the root element (the main document's), `rows` and `t` its")
   (comment "computed-text table, `root` the root font size. `mboxes` and")
-  (comment "`mkids` are scratch. Answers how many margin boxes it drew.")
+  (comment "`mkids` are scratch. The document's boxes, DOM, text, winning")
+  (comment "state and resolved lengths are for its running elements (D1111).")
+  (comment "Answers how many margin boxes it drew.")
   (cells-drop mtape 0)
   (if (== (mg-has-any cpg) 0)
     (return 0))
@@ -1152,8 +1833,24 @@
         ^Cells pcand (new-cells)
         ^Bytes v (new-bytes)
         ^Cells cps (new-cells)
+        ^Cells run (new-cells)
+        ^Cells rnames (new-cells)
+        ^Cells elems (new-cells)
+        ^Cells pairs (new-cells)
+        ^Cells str (new-cells)
+        ^Cells snames (new-cells)
+        ^Cells svals (new-cells)
         ^:mut ^I32 p 0]
     (mg-page-counters cpg cdt cdx cdb pages prog pgc)
+    (mg-running-table dboxes dnodes t rows state pages run rnames)
+    (mg-string-table dboxes dkids dnodes dtext t rows state pages str snames
+                     svals)
+    (comment "THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters")
+    (comment "and its attributes' keep their offsets.")
+    (let [^:mut ^I32 tx 0]
+      (while (< tx (cells-len dtext))
+        (do (cells-push text (cells-at dtext tx))
+            (set tx (+ tx 1)))))
     (comment "NODE NOUGHT IS THE ROOT'S CLONE, the margin boxes' parent.")
     (new-element nodes 0 0 -1 0)
     (mg-root-rows mrows mt icache t rows rel)
@@ -1164,7 +1861,8 @@
         (while (< which 16)
           (do (mg-cands cpg (cw-margin-code k which) bcand)
               (if (== (mg-text bcand (prop-content) cdt cdx cdb v) 1)
-                (if (== (mg-content v p pages pgc cps) 1)
+                (if (== (mg-content v p pages pgc run rnames str snames svals elems
+                                cps) 1)
                   (let [^I32 el (new-element nodes 0 0 -1 0)]
                     (append-child nodes 0 el)
                     (let [^I32 va (mg-box-rows mrows mt icache bcand pcand cdt
@@ -1187,10 +1885,14 @@
                         (let [^I32 tn (new-node nodes (nk-text) at
                                                 (cells-len cps))]
                           (append-child nodes el tn)
-                          (mg-text-rows mrows mt icache tn el)))))))
+                          (mg-text-rows mrows mt icache tn el))))
+                    (if (> (cells-len elems) 0)
+                      (mg-clone dnodes t rows nodes mrows mt icache pairs
+                                (cells-at elems 0) el -1)))))
               (set which (+ which 1))))
         (set p (+ p 1))))
     (if (== (cells-len inst) 0)
       (return 0))
-    (return (mg-boxes inst nodes text mrows mt mboxes mkids faces fdesc fspan
-                      uni mtape geo pages mode dir prog root vw vh))))
+    (return (mg-boxes inst nodes text attrs pairs dsizes dlens mrows mt mboxes
+                      mkids faces fdesc fspan uni mtape geo pages mode dir prog
+                      root vw vh))))

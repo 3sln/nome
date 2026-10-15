@@ -39,7 +39,7 @@
 ;; section asks for when it cannot be shown to be the current document.
 (ns nome.xref
   (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [cells-len cells-at cells-drop cells-push]]
+            [nome.port :refer [cells-len cells-at cells-drop cells-push blob-u8]]
             [nome.csstokens :refer [ct-ident ct-string ct-url ct-function
                                     ct-whitespace ct-comment ct-comma
                                     ct-rparen name-cp name-next]]
@@ -47,7 +47,7 @@
                               nf-parent nk-element attr-at af-name
                               af-name-span af-value af-value-span af-next
                               first-child new-element append-child
-                              add-attr]]
+                              add-attr new-node nk-text]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -489,6 +489,33 @@
       (if (< el 0)
         (return (- 0 (xr-no-element))))
       (return el))))
+
+;; ------------------------------------------------------- the placeholder
+;;
+;; A `target-*()` ITEM IS A TEXT NODE WHOSE CHARACTERS THE PROJECTION WRITES
+;; (D1113). What `target-counter(url, page)` says is not known until the
+;; target has a page, so the generated-content pass cannot write it; it
+;; writes a PLACEHOLDER where the item stands -- a text node holding
+;; `xr-sentinel`, the item's index in the value's list, and the value's
+;; bytes -- and `nome.pageref` reads it back and writes the text each round
+;; (SPEC 2.2.1).
+
+(defn ^:pub ^I32 xr-sentinel []
+  (comment "U+FFFF, a noncharacter: no document's text holds it.")
+  (return 65535))
+
+(defn ^:pub ^I32 xr-placeholder [^:mut ^Cells nodes ^:mut ^Cells text
+                                 ^Blob tb ^I32 n ^I32 item]
+  (comment "The placeholder text node for item `item` of the content value")
+  (comment "`tb` (its first `n` bytes). Answers the node.")
+  (let [^I32 at (cells-len text)
+        ^:mut ^I32 k 0]
+    (cells-push text (xr-sentinel))
+    (cells-push text item)
+    (while (< k n)
+      (do (cells-push text (blob-u8 tb k))
+          (set k (+ k 1))))
+    (return (new-node nodes (nk-text) at (- (cells-len text) at)))))
 
 ;; ------------------------------------------------------------- the probe
 

@@ -822,6 +822,55 @@ pub fn lo_represents(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Ce
     }
     return rp_unsaid();
 }
+pub(crate) fn lo_lower(c: i32) -> i32 {
+    if c >= 65 {
+        if c <= 90 {
+            return c + 32;
+        }
+    }
+    return c;
+}
+pub fn lo_running(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // Whether node `el`'s `position` is `running(<name>)` (css-gcpm-3
+    // 1.2.1, D1111): the computed text starts with the function's name,
+    // ASCII case-insensitively. Such an element `is removed from the
+    // normal flow` and `does not display there`; `nome.margin` lays it
+    // out in a page-margin box that names it with `element()`.
+    let i: i32 = ut_at(rows, el, us_position());
+    if i < 0 {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_at(rows, i);
+    let n: i32 = crate::port::cells_at(rows, i + 1);
+    if n < 9 {
+        return 0;
+    }
+    if lo_lower(crate::port::blob_u8(t, at)) != 114 {
+        return 0;
+    }
+    if lo_lower(crate::port::blob_u8(t, at + 1)) != 117 {
+        return 0;
+    }
+    if lo_lower(crate::port::blob_u8(t, at + 2)) != 110 {
+        return 0;
+    }
+    if lo_lower(crate::port::blob_u8(t, at + 3)) != 110 {
+        return 0;
+    }
+    if lo_lower(crate::port::blob_u8(t, at + 4)) != 105 {
+        return 0;
+    }
+    if lo_lower(crate::port::blob_u8(t, at + 5)) != 110 {
+        return 0;
+    }
+    if lo_lower(crate::port::blob_u8(t, at + 6)) != 103 {
+        return 0;
+    }
+    if crate::port::blob_u8(t, at + 7) != 40 {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn lo_display_one(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, res: &mut crate::port::Cells, resolved: i32, el: i32, mut toks: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut disp: &mut crate::port::Cells) -> i32 {
     // One element's display row; see `lo-display`.
     let i: i32 = ut_at(rows, el, us_display());
@@ -855,6 +904,10 @@ pub(crate) fn lo_display_one(nodes: &mut crate::port::Cells, attrs: &mut crate::
     // the cascade's answer because overriding it is the point.
     crate::port::cells_set(disp, base + dp_replaced(), un_effective(un, cn, rep));
     if un_forces_none(cn, rep) == 1 {
+        crate::port::cells_set(disp, base + dp_outer(), ot_none());
+    }
+    // A RUNNING ELEMENT GENERATES NO BOX WHERE IT IS (D1111).
+    if lo_running(t, rows, el) == 1 {
         crate::port::cells_set(disp, base + dp_outer(), ot_none());
     }
     if ut_word(t, rows, el, us_list_style_position(), kwt_display_word()) == 0 {

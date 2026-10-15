@@ -802,6 +802,55 @@ public static class Layoutfill {
         }
         return Tags.RpUnsaid();
     }
+    internal static int LoLower(int c) {
+        if (c >= 65) {
+            if (c <= 90) {
+                return c + 32;
+            }
+        }
+        return c;
+    }
+    public static int LoRunning(byte[] t, nome.Port.Cells rows, int el) {
+        // Whether node `el`'s `position` is `running(<name>)` (css-gcpm-3
+        // 1.2.1, D1111): the computed text starts with the function's name,
+        // ASCII case-insensitively. Such an element `is removed from the
+        // normal flow` and `does not display there`; `nome.margin` lays it
+        // out in a page-margin box that names it with `element()`.
+        int i = Usedtext.UtAt(rows, el, Usedtext.UsPosition());
+        if (i < 0) {
+            return 0;
+        }
+        int at = nome.Port.CellsAt(rows, i);
+        int n = nome.Port.CellsAt(rows, i + 1);
+        if (n < 9) {
+            return 0;
+        }
+        if (LoLower(nome.Port.BlobU8(t, at)) != 114) {
+            return 0;
+        }
+        if (LoLower(nome.Port.BlobU8(t, at + 1)) != 117) {
+            return 0;
+        }
+        if (LoLower(nome.Port.BlobU8(t, at + 2)) != 110) {
+            return 0;
+        }
+        if (LoLower(nome.Port.BlobU8(t, at + 3)) != 110) {
+            return 0;
+        }
+        if (LoLower(nome.Port.BlobU8(t, at + 4)) != 105) {
+            return 0;
+        }
+        if (LoLower(nome.Port.BlobU8(t, at + 5)) != 110) {
+            return 0;
+        }
+        if (LoLower(nome.Port.BlobU8(t, at + 6)) != 103) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(t, at + 7) != 40) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int LoDisplayOne(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells res, int resolved, int el, nome.Port.Cells toks, nome.Port.Cells @out, nome.Port.Cells disp) {
         // One element's display row; see `lo-display`.
         int i = Usedtext.UtAt(rows, el, Usedtext.UsDisplay());
@@ -835,6 +884,10 @@ public static class Layoutfill {
         // the cascade's answer because overriding it is the point.
         nome.Port.CellsSet(disp, @base + Display.DpReplaced(), Tags.UnEffective(un, cn, rep));
         if (Tags.UnForcesNone(cn, rep) == 1) {
+            nome.Port.CellsSet(disp, @base + Display.DpOuter(), Display.OtNone());
+        }
+        // A RUNNING ELEMENT GENERATES NO BOX WHERE IT IS (D1111).
+        if (LoRunning(t, rows, el) == 1) {
             nome.Port.CellsSet(disp, @base + Display.DpOuter(), Display.OtNone());
         }
         if (Usedtext.UtWord(t, rows, el, Usedtext.UsListStylePosition(), Kwtable.KwtDisplayWord()) == 0) {

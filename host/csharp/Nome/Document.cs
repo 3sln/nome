@@ -3067,7 +3067,7 @@ public sealed class Document {
         if (kind == nome.Contentlist.ClList()) {
             // AND `contents` IS THE DESCENDANTS, which is `pg-keeps` and not a text
             // box with no characters in it.
-            if (HoldsContents(tb, toks, n)) {
+            if (nome.Contentlist.ClHoldsContents(tb, toks, n) == 1) {
                 return true;
             }
             // AND THE PSEUDO IS 0, BECAUSE THIS IS THE ELEMENT'S OWN `content`
@@ -3126,7 +3126,7 @@ public sealed class Document {
         nome.Port.CellsSet(pg, b + 1, inner);
         // AND `contents` IS THE ELEMENT'S DESCENDANTS, WHICH IS -1 (D780) -- AND
         // ONLY IF THEY ARE STILL FREE, which is the section's `once per element`.
-        if (free && HoldsContents(tb, toks, n)) {
+        if (free && nome.Contentlist.ClHoldsContents(tb, toks, n) == 1) {
             nome.Port.CellsSet(pg, b + 2, -1);
             return true;
         }
@@ -3227,24 +3227,6 @@ public sealed class Document {
     private static int ContentRow() {
         byte[] nb = System.Text.Encoding.UTF8.GetBytes("content");
         return nome.Propname.PropertyRow(nb, 0, nb.Length);
-    }
-
-    // Whether a content list names `contents` at all.
-    //
-    // THE ITEM AND NOT THE WHOLE VALUE, because `contents` is one alternative of a
-    // `<content-list>` and may be written beside others -- and css-content-3 marks
-    // what that means as an open question. nome's answer is D736's: the DESCENDANTS
-    // WIN and the rest of the list is dropped.
-    private static bool HoldsContents(byte[] tb, nome.Port.Cells toks, int n) {
-        var items = nome.Port.NewCells();
-        nome.Contentlist.ClRead(tb, toks, 0, n, items);
-        for (int i = 0; i < nome.Contentlist.ClCount(items); i++) {
-            if (nome.Contentlist.ClKind(items, i)
-                    == nome.Contentlist.CiContents()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     // Whether an `<image>` written at this token NAMES A URL, which is the one
@@ -3479,6 +3461,9 @@ public sealed class Document {
                     Link(chain, node);
                 }
                 nth++;
+            } else if (kind == nome.Contentlist.CiTarget()) { // a page reference, written by the projection (D1113)
+                open = Flush(chain, open, openEnd);
+                Link(chain, nome.Xref.XrPlaceholder(Nodes, Text, tb, tb.Length, i));
             }
         }
         Flush(chain, open, openEnd);

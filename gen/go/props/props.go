@@ -1662,3 +1662,7 @@ func PropCounterReset() int32 {
 func PropCounterIncrement() int32 {
 	return 160
 }
+
+func PropStringSet() int32 {
+	return 420
+}

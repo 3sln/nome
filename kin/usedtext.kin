@@ -82,7 +82,7 @@
                                 prop-font-weight prop-font-style
                                 prop-font-stretch prop-text-decoration-line
                                 prop-text-decoration-style
-                                prop-background-image]]
+                                prop-background-image prop-string-set]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold kw-trim-left kw-trim-right
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
@@ -290,7 +290,12 @@
 ;; -- every host's `bgLayers` read it by name, a node at a time, before.
 (defn ^:pub ^I32 us-background-image [] (return 116))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 117))
+
+;; AND THE NAMED STRINGS (D1112): `string-set`'s value, which the margin pass
+;; reads for every element to know what each assigns (css-gcpm-3 1.1.1).
+(defn ^:pub ^I32 us-string-set [] (return 117))
+
+(defn ^:pub ^I32 ut-slot-count [] (return 118))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, its length, and the")
@@ -425,6 +430,7 @@
   (if (== slot (us-text-decoration-style))
     (return (prop-text-decoration-style)))
   (if (== slot (us-background-image)) (return (prop-background-image)))
+  (if (== slot (us-string-set)) (return (prop-string-set)))
   (return (prop-caption-side)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]

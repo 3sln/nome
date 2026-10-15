@@ -1031,6 +1031,21 @@ pub fn cl_read(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, mut 
     }
     return cl_count(items);
 }
+pub fn cl_holds_contents(b: &[u8], toks: &mut crate::port::Cells, n: i32) -> i32 {
+    // Whether a content list names `contents` at all -- every host's
+    // `holdsContents` (D1113), which `generate` asks before it hands a
+    // pseudo-element the element's children.
+    let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    cl_read(b, toks, 0, n, items);
+    while i < cl_count(items) {
+        if cl_kind(items, i) == ci_contents() {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub fn probe(mut items: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: the eleven kinds, the four quotes, the
     // five symbols and the three whole-value answers, folded with a list

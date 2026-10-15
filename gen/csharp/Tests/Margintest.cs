@@ -75,7 +75,7 @@ public static class Margintest {
         nome.Port.Cells cps = nome.Port.NewCells();
         nome.Port.Cells ab = nome.Port.NewCells();
         MtBytes(nome.Port.TextBlob("\"a\" counter(page) \"b\" counter(pages)"), v);
-        nome.Port.AssertEq(Margin.MgContent(v, 1, 3, pgc, cps), 1, "generated");
+        nome.Port.AssertEq(Margin.MgContent(v, 1, 3, pgc, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), cps), 1, "generated");
         nome.Port.CellsPush(ab, 97);
         nome.Port.CellsPush(ab, 50);
         nome.Port.CellsPush(ab, 98);
@@ -86,7 +86,7 @@ public static class Margintest {
         nome.Port.Cells cps2 = nome.Port.NewCells();
         nome.Port.Cells iv = nome.Port.NewCells();
         MtBytes(nome.Port.TextBlob("counter(page, upper-roman)"), v2);
-        Margin.MgContent(v2, 3, 9, pgc2, cps2);
+        Margin.MgContent(v2, 3, 9, pgc2, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), cps2);
         nome.Port.CellsPush(iv, 73);
         nome.Port.CellsPush(iv, 86);
         nome.Port.AssertEq(MtCode(cps2), MtCode(iv), "page index 3 is IV");
@@ -94,7 +94,7 @@ public static class Margintest {
         nome.Port.Cells pgc3 = nome.Port.NewCells();
         nome.Port.Cells cps3 = nome.Port.NewCells();
         MtBytes(nome.Port.TextBlob("counters(page, \".\", lower-roman) counter(chapter)"), v3);
-        Margin.MgContent(v3, 1, 2, pgc3, cps3);
+        Margin.MgContent(v3, 1, 2, pgc3, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), cps3);
         nome.Port.AssertEq(nome.Port.CellsLen(cps3), 2, "ii, and another counter writes nothing");
         nome.Port.AssertEq(nome.Port.CellsAt(cps3, 0), 105, "...in the style past the separator");
         nome.Port.Bytes v4 = nome.Port.NewBytes();
@@ -105,7 +105,7 @@ public static class Margintest {
         nome.Port.CellsPush(pgc4, 0);
         nome.Port.CellsPush(pgc4, 0);
         MtBytes(nome.Port.TextBlob("counter(page)"), v4);
-        Margin.MgContent(v4, 0, 1, pgc4, cps4);
+        Margin.MgContent(v4, 0, 1, pgc4, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), cps4);
         nome.Port.AssertEq(nome.Port.CellsAt(cps4, 0), 53, "a page context's reset of 4: page one is 5");
         nome.Port.Bytes n1 = nome.Port.NewBytes();
         nome.Port.Bytes n2 = nome.Port.NewBytes();
@@ -114,9 +114,9 @@ public static class Margintest {
         MtBytes(nome.Port.TextBlob("none"), n1);
         MtBytes(nome.Port.TextBlob("normal"), n2);
         MtBytes(nome.Port.TextBlob("\"\""), n3);
-        nome.Port.AssertEq(Margin.MgContent(n1, 0, 1, nome.Port.NewCells(), cps5), 0, "none generates nothing");
-        nome.Port.AssertEq(Margin.MgContent(n2, 0, 1, nome.Port.NewCells(), cps5), 0, "nor does normal");
-        nome.Port.AssertEq(Margin.MgContent(n3, 0, 1, nome.Port.NewCells(), cps5), 1, "an empty string generates a box");
+        nome.Port.AssertEq(Margin.MgContent(n1, 0, 1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), cps5), 0, "none generates nothing");
+        nome.Port.AssertEq(Margin.MgContent(n2, 0, 1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), cps5), 0, "nor does normal");
+        nome.Port.AssertEq(Margin.MgContent(n3, 0, 1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), cps5), 1, "an empty string generates a box");
         nome.Port.AssertEq(nome.Port.CellsLen(cps5), 0, "...holding nothing");
     }
     internal static int MtAmount(byte[] b, int dflt, nome.Port.Cells @out) {
@@ -181,5 +181,79 @@ public static class Margintest {
         nome.Port.AssertEq(Margin.MgWide(d), 3, "revert rolls back as unset does");
         nome.Port.AssertEq(Margin.MgWide(e), 0, "a longer word is not one");
         nome.Port.AssertEq(Margin.MgBytesAre(e, 0), 0, "...and is not `inherit`");
+    }
+    internal static int MtElement(byte[] b, int page, nome.Port.Cells run, nome.Port.Cells rnames) {
+        nome.Port.Cells toks = nome.Port.NewCells();
+        Csstokens.CssTokenize(toks, b);
+        return Margin.MgElementOf(b, toks, 0, page, run, rnames);
+    }
+    internal static int MtRun(nome.Port.Cells run, int node, int page, int leads, int at, int n) {
+        nome.Port.CellsPush(run, node);
+        nome.Port.CellsPush(run, page);
+        nome.Port.CellsPush(run, leads);
+        nome.Port.CellsPush(run, at);
+        nome.Port.CellsPush(run, n);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestElementPicksARunningElementByNameAndKeyword() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells rnames = nome.Port.NewCells();
+        // `hd` at 0..1 and `x` at 2: nodes 10 and 20 assign `hd` on page
+        // nought, 10 leading it; node 30 assigns `x` on page two.
+        nome.Port.CellsPush(rnames, 104);
+        nome.Port.CellsPush(rnames, 100);
+        nome.Port.CellsPush(rnames, 120);
+        MtRun(run, 10, 0, 1, 0, 2);
+        MtRun(run, 20, 0, 0, 0, 2);
+        MtRun(run, 30, 2, 1, 2, 1);
+        nome.Port.AssertEq(MtElement(nome.Port.TextBlob("element(hd)"), 0, run, rnames), 10, "first, by default: the page's first assignment");
+        nome.Port.AssertEq(MtElement(nome.Port.TextBlob("element(hd, last)"), 0, run, rnames), 20, "last: its exit value");
+        nome.Port.AssertEq(MtElement(nome.Port.TextBlob("element(hd, LAST)"), 0, run, rnames), 20, "a keyword in any case");
+        nome.Port.AssertEq(MtElement(nome.Port.TextBlob("element(hd)"), 1, run, rnames), 20, "a page with none: the entry value");
+        nome.Port.AssertEq(MtElement(nome.Port.TextBlob("element(hd, start)"), 0, run, rnames), 10, "start, when the first assignment leads the page");
+        nome.Port.AssertEq(MtElement(nome.Port.TextBlob("element(hd, first-except)"), 0, run, rnames), -1, "first-except: nothing where it is assigned");
+        nome.Port.AssertEq(MtElement(nome.Port.TextBlob("element(hd, first-except)"), 1, run, rnames), 20, "...and the entry value where it is not");
+        nome.Port.AssertEq(MtElement(nome.Port.TextBlob("element(x)"), 1, run, rnames), -1, "x has not been assigned by page one");
+        nome.Port.AssertEq(MtElement(nome.Port.TextBlob("element(x)"), 2, run, rnames), 30, "...and has on page two");
+        nome.Port.AssertEq(MtElement(nome.Port.TextBlob("element(HD)"), 0, run, rnames), -1, "a running element's name is case-sensitive");
+        nome.Port.AssertEq(MtElement(nome.Port.TextBlob("element(h)"), 0, run, rnames), -1, "and a prefix of a name is not the name");
+    }
+    internal static int MtString(byte[] b, int page, nome.Port.Cells str, nome.Port.Cells snames, nome.Port.Cells svals, nome.Port.Cells @out) {
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.CellsDrop(@out, 0);
+        Csstokens.CssTokenize(toks, b);
+        Margin.MgStringOf(b, toks, 0, page, str, snames, svals, @out);
+        return MtCode(@out);
+    }
+    [Xunit.Fact]
+    public static void TestStringPicksANamedStringByNameAndKeyword() {
+        nome.Port.Cells str = nome.Port.NewCells();
+        nome.Port.Cells snames = nome.Port.NewCells();
+        nome.Port.Cells svals = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        // `s` assigned `a` then `bc` on page nought (the first leading)
+        // and `t` assigned `d` on page two.
+        nome.Port.CellsPush(snames, 115);
+        nome.Port.CellsPush(snames, 116);
+        nome.Port.CellsPush(svals, 97);
+        nome.Port.CellsPush(svals, 98);
+        nome.Port.CellsPush(svals, 99);
+        nome.Port.CellsPush(svals, 100);
+        MtRun(str, 10, 0, 1, 0, 1);
+        nome.Port.CellsPush(str, 0);
+        nome.Port.CellsPush(str, 1);
+        MtRun(str, 20, 0, 0, 0, 1);
+        nome.Port.CellsPush(str, 1);
+        nome.Port.CellsPush(str, 2);
+        MtRun(str, 30, 2, 1, 1, 1);
+        nome.Port.CellsPush(str, 3);
+        nome.Port.CellsPush(str, 1);
+        nome.Port.AssertEq(MtString(nome.Port.TextBlob("string(s)"), 0, str, snames, svals, @out), 97, "first: `a`");
+        nome.Port.AssertEq(MtString(nome.Port.TextBlob("string(s, last)"), 0, str, snames, svals, @out), (98 * 128) + 99, "last: `bc`, both its code points");
+        nome.Port.AssertEq(MtString(nome.Port.TextBlob("string(s)"), 1, str, snames, svals, @out), (98 * 128) + 99, "a page with none: the entry value");
+        nome.Port.AssertEq(MtString(nome.Port.TextBlob("string(s, first-except)"), 0, str, snames, svals, @out), 0, "first-except: nothing where it is assigned");
+        nome.Port.AssertEq(MtString(nome.Port.TextBlob("string(t)"), 1, str, snames, svals, @out), 0, "nothing before the first assignment");
+        nome.Port.AssertEq(MtString(nome.Port.TextBlob("string(t, start)"), 2, str, snames, svals, @out), 100, "start, leading its page");
     }
 }

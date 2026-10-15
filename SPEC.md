@@ -1008,13 +1008,21 @@ still a pure function of the `Document`, the medium and the previous round's
 state, which is what makes the loop replayable from any round and what lets a
 cache key be the round number.
 
-**What an ABSENT page assignment resolves to is not specified here**, and the
-omission is deliberate: it is a question about `target-counter()` and
-`string()` rather than about the loop, and whatever it renders has a WIDTH that
-decides where round 1 starts. It is §13's question 9, carried there rather than
-guessed at. What this section fixes is that round 0 is a round like any other,
-run in the same stage order, and that the loop's CORRECTNESS does not depend on
-which value is chosen — only its starting point does.
+**And the page assignments are what a PAGE REFERENCE reads** (D1113). A
+`target-counter(url, page)` -- a table of contents' page number -- is written
+by round *n*'s TEXT stage from round *n−1*'s page assignments: the generated
+content leaves a placeholder text node where the item stands
+(`xr-placeholder`), and `nome.pageref` points it at the number's characters
+before each text stage, tainting the paragraph that holds it so the
+incremental pass breaks it afresh. Nothing new is carried -- the text is a
+function of the assignments -- but the settling shortcut below needs it said:
+a round whose bands repeat is the same round only if the page references it
+would write are the ones it read. **An ABSENT page assignment is the first
+page** (round 0's; §13's question 9, decided): round 0 is a round like any
+other, run in the same stage order, and the loop's CORRECTNESS does not depend
+on the choice -- only its starting point does. The projection gives the
+document back as it found it: the placeholders are pointed back and the text
+arena cut back when the loop is done (`xp-end`).
 
 **AND THE LOOP IS KIN'S (HK.4, D1070), which this section once denied.** It
 said the loop was the host's because "a reader who tried to put the loop in kin
@@ -1067,8 +1075,9 @@ text against `T(n)` — none for the first round — and the bands it derives
 `B(n)`. Because a round is a pure function of `T(n)`, two rounds that read equal
 bands are the same round:
 
-* **`T(n+1) = T(n)` is settled.** The round that would read `T(n+1)` is round
-  *n* again, so it is not run: round *n*'s state is pushed a second time, and
+* **`T(n+1) = T(n)` is settled** -- when no page reference changed either
+  (D1113). The round that would read `T(n+1)` is round *n* again, so it is not
+  run: round *n*'s state is pushed a second time, and
   `nome.settle` sees the two equal states it always needed — the second costs
   nothing.
 * **`T(n+1) = T(j)` for an earlier `j < n` is a cycle in the bands**, which
@@ -1109,7 +1118,17 @@ block layout, its `content` resolved for its page (`counter(page)`,
 `counter(pages)`), its rectangle css-page-3 5.3's, and its glyphs painted after
 the page's own contents (3.1). The state vector does not see them; a running
 head that grew could not change a page's area, so it cannot make a round
-differ either.
+differ either. **A running element** (css-gcpm-3 1.2, D1111) is the same
+argument from the other side: `position: running(<name>)` is a computed value,
+so the box tree leaves the element out of the page area whatever the
+pagination (`lo-running`, read as `disp` is built), and the margin box that
+names it with `element()` draws a CLONE of its subtree with the computed
+values and lengths it had where it stood -- an assignment on the page of the
+first box after it, chosen among a page's assignments by `nome.running`'s four
+keywords. **A named string** (css-gcpm-3 1.1, D1112) is assigned the same way
+-- `string-set` is a slot of the computed-text table, its value the strings and
+`content()` of the element where it stands -- and `string()` in a margin box
+picks one by the same keywords.
 
 **The tie-break is the smallest state in the cycle, lexicographically.** Its
 one required property is that the answer must not depend on where the cycle was
@@ -2249,16 +2268,15 @@ Carried into `ROADMAP.md` rather than guessed at here.
    container queries interact with fragmentation in a way that can loop.
 8. **Whether `Projection` should be the caching unit** — it is the expensive
    stage and the one whose inputs are easiest to hash.
-9. **What an unresolved page reference renders as in round 0.** §2.2.1 fixes the
-   iteration ORDER and deliberately leaves this open: `target-counter(href,
-   page)` has no pagination to read on the first round, and whatever it renders
-   has a WIDTH that decides where round 1 starts. An empty string is the
-   narrowest and makes the loop converge upward; a placeholder digit is closer
-   to the final width and may converge in fewer rounds; a placeholder of the
-   eventual maximum width would converge in one round and be wrong in every
-   intermediate one. Needs a decision against observed behaviour with P6.4's
-   implementation in hand — and §2.2.1 is written so that the loop's
-   correctness does not depend on which is chosen, only its starting point.
+9. ~~**What an unresolved page reference renders as in round 0.**~~ —
+   **decided**, D1113: **the first page**. Round 0 resolves every
+   `target-counter(url, page)` as though its target were on page one -- the
+   `page` counter's value there after the page context's resets -- so a document
+   whose targets ARE on page one settles in the rounds it always took, and
+   every other one starts from the narrowest real page number its counter can
+   write. The loop's correctness does not depend on the choice (§2.2.1); this is
+   the starting point, and `bb engine` gates a number that wraps its line when
+   it reaches two digits settling on its own page.
 10. ~~**Multicol on the page**~~ — **decided**, D326/D327/D330, landed D1003-D1005, D1011 and D1014-D1016.
    **A column is a fragmentainer filled as a page is** (D1014): the
    container's in-flow content is laid out column by column by the block walk

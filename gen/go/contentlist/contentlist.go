@@ -1096,6 +1096,22 @@ func ClRead(b []byte, toks *port.Cells, from int32, to int32, items *port.Cells)
 	return ClCount(items)
 }
 
+func ClHoldsContents(b []byte, toks *port.Cells, n int32) int32 {
+	// Whether a content list names `contents` at all -- every host's
+	// `holdsContents` (D1113), which `generate` asks before it hands a
+	// pseudo-element the element's children.
+	var items *port.Cells = port.NewCells()
+	var i int32 = 0
+	ClRead(b, toks, 0, n, items)
+	for i < ClCount(items) {
+		if ClKind(items, i) == CiContents() {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
 func Probe(items *port.Cells) int32 {
 	// Through the identity gate: the eleven kinds, the four quotes, the
 	// five symbols and the three whole-value answers, folded with a list

@@ -8747,20 +8747,22 @@ func main() {
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
 		g := nomeapi.New(cfg)
-		project := func(css string, paras int) (*nomeapi.Document, *nomeapi.Projection) {
+		projectBody := func(css, body string) (*nomeapi.Document, *nomeapi.Projection) {
 			d := g.Expand(`<html><head><style>` + fontCSS +
-				`html{font:32px A;line-height:40px}body{margin:0}p{margin:0}` +
+				`html{font:32px A;line-height:40px}body{margin:0}p,div{margin:0}` +
 				`@page{size:400px 300px;margin:50px}` + css +
-				`</style></head><body>` + strings.Repeat(`<p>c</p>`, paras) +
-				`</body></html>`)
+				`</style></head><body>` + body + `</body></html>`)
 			d.Resolve(g)
 			return d, g.Project(d, nomeapi.Medium{
 				Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
 				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
 			})
 		}
-		mpage := func(css string, paras int, page int32) string {
-			d, pr := project(css, paras)
+		project := func(css string, paras int) (*nomeapi.Document, *nomeapi.Projection) {
+			return projectBody(css, strings.Repeat(`<p>c</p>`, paras))
+		}
+		mbody := func(css, body string, page int32) string {
+			d, pr := projectBody(css, body)
 			if page >= pr.Pages() {
 				return "no page"
 			}
@@ -8788,6 +8790,9 @@ func main() {
 				return "no body"
 			}
 			return strings.Join(ops, " ")
+		}
+		mpage := func(css string, paras int, page int32) string {
+			return mbody(css, strings.Repeat(`<p>c</p>`, paras), page)
 		}
 		// 5.2: A BOX WHOSE `content` IS NONE IS NOT GENERATED, and 5.1 makes
 		// `normal` none on a margin box; a box declared with no `content`
@@ -8874,6 +8879,182 @@ func main() {
 		check("margin: counter(pages) of a one-page document is one",
 			mpage(`@page{@top-left{content:counter(pages)}}`, 1, 0),
 			"20@0,-2880")
+		// D1111: RUNNING ELEMENTS (css-gcpm-3 1.2). `position: running(hd)`
+		// takes a div out of the flow (it `does not display there`) and
+		// `element(hd)` draws it in a margin box -- here `ab`, set as the
+		// div's own lines are, at the top-left box's start.
+		hd := `.hd{position:running(hd)}`
+		cs := func(n int) string { return strings.Repeat(`<p>c</p>`, n) }
+		check("running: element() draws the running element in a margin box",
+			mbody(hd+`@page{@top-left{content:element(hd)}}`, `<div class="hd">ab</div>`+cs(1), 0),
+			"68@0,-2880 69@1139,-2880")
+		{
+			_, pr := projectBody(hd, `<div class="hd">ab</div>`+cs(10))
+			_, pf := projectBody(``, `<div>ab</div>`+cs(10))
+			check("running: and it takes no room in the flow",
+				fmt.Sprint(pr.Pages(), pf.Pages()), "2 3")
+		}
+		check("running: it is drawn on every page that asks",
+			mbody(hd+`@page{@top-left{content:element(hd)}}`, `<div class="hd">ab</div>`+cs(10), 1),
+			"68@0,-2880 69@1139,-2880")
+		// TWO ASSIGNMENTS ON THE FIRST PAGE AND NONE ON THE SECOND: `a`
+		// leads page one, `b` comes after three paragraphs, five fill it.
+		two := `<div class="hd">a</div>` + cs(3) + `<div class="hd">b</div>` + cs(7)
+		kw := func(k string, page int32) string {
+			return mbody(hd+`@page{@top-left{content:element(hd`+k+`)}}`, two, page)
+		}
+		check("running: first is the page's first assignment",
+			kw(``, 0), "68@0,-2880")
+		check("running: last is its exit value",
+			kw(`,last`, 0), "69@0,-2880")
+		check("running: a page with none takes the entry value",
+			kw(`,first`, 1), "69@0,-2880")
+		check("running: start takes the first assignment when it leads the page",
+			kw(`,start`, 0), "68@0,-2880")
+		check("running: first-except is empty where it is assigned",
+			kw(`,first-except`, 0), "")
+		check("running: and the entry value where it is not",
+			kw(`,first-except`, 1), "69@0,-2880")
+		// AN ASSIGNMENT IS ON THE PAGE OF WHAT FOLLOWS IT: `b` after a full
+		// first page is page two's, so page one's exit value is still `a`.
+		split := `<div class="hd">a</div>` + cs(5) + `<div class="hd">b</div>` + cs(5)
+		check("running: an element after a full page is assigned on the next",
+			mbody(hd+`@page{@top-left{content:element(hd,last)}}`, split, 0), "68@0,-2880")
+		check("running: ...and is that page's first",
+			mbody(hd+`@page{@top-left{content:element(hd)}}`, split, 1), "69@0,-2880")
+		check("running: start is the entry value when it does not lead",
+			mbody(hd+`@page{@top-left{content:element(hd,start)}}`,
+				cs(1)+`<div class="hd">a</div>`+cs(1), 0), "")
+		check("running: an element nobody named draws nothing",
+			mbody(hd+`@page{@top-left{content:element(other)}}`, `<div class="hd">a</div>`+cs(1), 0), "")
+		// THE CLONE KEEPS ITS OWN STYLE AND INHERITS FROM WHERE IT STOOD:
+		// a `font-size` on the element itself, and one on its section.
+		size := func(css, body string) string {
+			d, pr := projectBody(css, body)
+			tape := port.NewCells()
+			pr.DisplayList(g, d, 0, tape)
+			for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+				if displaylist.DlOp(tape, at) == displaylist.DlGlyphs() &&
+					displaylist.DlGlyphId(tape, at, 0) == 68 {
+					return fmt.Sprint(displaylist.DlGlyphSize(tape, at))
+				}
+			}
+			return "none"
+		}
+		check("running: the clone keeps its own font-size",
+			size(`.hd{position:running(hd);font-size:16px}@page{@top-left{content:element(hd)}}`,
+				`<div class="hd">a</div>`+cs(1)), "1024")
+		check("running: and inherits from where it stood, not from the page",
+			size(hd+`@page{font-size:8px;@top-left{content:element(hd)}}`,
+				`<section style="font-size:16px"><div class="hd">a</div></section>`+cs(1)), "1024")
+		// D1112: NAMED STRINGS (css-gcpm-3 1.1). `string-set` copies an
+		// element's text, `as if white-space: normal had been set`, into a
+		// named string that `string()` shows in a margin box.
+		// ONLY THE TOP MARGIN'S GLYPHS, and a body that starts with `c`: the
+		// assigning elements are drawn in the flow too.
+		inTop := func(all string) string {
+			var keep []string
+			for _, op := range strings.Fields(all) {
+				if i := strings.LastIndex(op, ","); i > 0 && strings.HasPrefix(op[i+1:], "-") {
+					keep = append(keep, op)
+				}
+			}
+			return strings.Join(keep, " ")
+		}
+		ss := func(set, ask, body string, page int32) string {
+			return inTop(mbody(`.s{string-set:`+set+`}@page{@top-left{content:`+ask+`}}`, `<p>c</p>`+body, page))
+		}
+		check("string: content() is the element's text",
+			ss(`hd content()`, `string(hd)`, `<div class="s">ab</div>`, 0),
+			"68@0,-2880 69@1139,-2880")
+		check("string: as if white-space were normal",
+			ss(`hd content(text)`, `string(hd)`, "<div class=\"s\">a  \n  b</div>", 0),
+			"68@0,-2880 3@1139,-2880 69@1708,-2880")
+		check("string: a string before the copy",
+			ss(`hd "b" content()`, `string(hd)`, `<div class="s">a</div>`, 0),
+			"69@0,-2880 68@1251,-2880")
+		check("string: one string-set sets two names",
+			ss(`x "a", y "b"`, `string(y)`, `<div class="s">c</div>`, 0),
+			"69@0,-2880")
+		check("string: content(before) is the ::before's text",
+			inTop(mbody(`.s{string-set:hd content(before)}.s::before{content:"b"}@page{@top-left{content:string(hd)}}`,
+				`<p>c</p><div class="s">a</div>`, 0)), "69@0,-2880")
+		check("string: content(after) is the ::after's, not the ::before's",
+			inTop(mbody(`.s{string-set:hd content(after)}.s::before{content:"a"}.s::after{content:"b"}@page{@top-left{content:string(hd)}}`,
+				`<p>c</p><div class="s">c</div>`, 0)), "69@0,-2880")
+		// IN A `pre` MARGIN BOX, so the collapse is the string's and not
+		// the box's own white space.
+		check("string: and collapsed as content(text) is",
+			inTop(mbody(`.s{string-set:hd content(before)}.s::before{content:"a  b"}@page{@top-left{content:string(hd);white-space:pre}}`,
+				`<p>c</p><div class="s">c</div>`, 0)), "68@0,-2880 3@1139,-2880 69@1708,-2880")
+		check("string: an element with display none still assigns",
+			ss(`hd content()`, `string(hd)`, `<div class="s" style="display:none">a</div>`, 0),
+			"68@0,-2880")
+		sTwo := `<div class="s">a</div>` + cs(2) + `<div class="s">b</div>` + cs(7)
+		check("string: last is the page's exit value",
+			ss(`hd content()`, `string(hd,last)`, sTwo, 0), "69@0,-2880")
+		check("string: a page with none takes the entry value",
+			ss(`hd content()`, `string(hd)`, sTwo, 1), "69@0,-2880")
+		check("string: first-except is empty where it is assigned",
+			ss(`hd content()`, `string(hd,first-except)`, sTwo, 0), "")
+		check("string: and empty before anything is assigned",
+			ss(`hd content()`, `string(hd)`, cs(5)+`<div class="s">a</div>`, 0), "")
+		// D1113: PAGE REFERENCES (css-content-3 2.6) -- `target-counter(url,
+		// page)` written by the projection from where its target landed.
+		// A link `c` on the first page and its target five lines a page
+		// later; the number is drawn after the `c`.
+		tc := func(ref, extra, tail string, page int32) string {
+			return mbody(`.r::after{content:`+ref+`}`+extra,
+				`<p><a class="r" href="#t">c</a></p>`+tail, page)
+		}
+		check("pageref: target-counter writes the page its target is on",
+			tc(`target-counter(attr(href), page)`, ``, cs(5)+`<p id="t">c</p>`, 0), "21@1139,0")
+		check("pageref: in the style it names",
+			tc(`target-counter(attr(href), page, upper-roman)`, ``, cs(10)+`<p id="t">c</p>`, 0),
+			"44@1139,0 44@1708,0 44@2277,0")
+		check("pageref: a string URL",
+			tc(`target-counter("#t", page)`, ``, cs(5)+`<p id="t">c</p>`, 0), "21@1139,0")
+		check("pageref: target-counters of the page counter is its one level",
+			tc(`target-counters(attr(href), page, ".")`, ``, cs(5)+`<p id="t">c</p>`, 0), "21@1139,0")
+		check("pageref: and pages is the total",
+			tc(`target-counter(attr(href), pages)`, ``, cs(10)+`<p id="t">c</p>`, 0), "22@1139,0")
+		// `@page { counter-reset: page 4 }` MATCHES EVERY PAGE, so every
+		// page resets and every page is five -- the second included.
+		check("pageref: after the page context's counter-reset",
+			tc(`target-counter(attr(href), page)`, `@page{counter-reset:page 4}`, cs(5)+`<p id="t">c</p>`, 0),
+			"24@1139,0")
+		check("pageref: and :first's reset is the first page's alone",
+			tc(`target-counter(attr(href), page)`, `@page:first{counter-reset:page 4}`, cs(5)+`<p id="t">c</p>`, 0),
+			"25@1139,0")
+		check("pageref: an id nobody has writes nothing",
+			tc(`target-counter(attr(href), page)`, ``, cs(5)+`<p id="u">c</p>`, 0), "")
+		check("pageref: another counter is not this slice's and writes nothing",
+			tc(`target-counter(attr(href), chapter)`, ``, cs(5)+`<p id="t">c</p>`, 0), "")
+		check("pageref: target-text writes the target's text",
+			tc(`target-text(attr(href))`, ``, cs(5)+`<p id="t">ab</p>`, 0),
+			"68@1139,0 69@2278,0")
+		// THE LOOP CARRIES IT (SPEC 2.2.1): forty-four lines after a link
+		// whose line holds `c` and a page number in 50px. Round 0 reads
+		// `1` and fits; the target is then on page ten, `10` does not fit
+		// and wraps, the line it adds moves the filler -- and the target
+		// stays on page ten, so the second round's `10` is the answer.
+		{
+			body := `<p style="width:50px"><a class="r" href="#t">c</a></p>` + cs(44) + `<p id="t">c</p>`
+			css := `.r::after{content:" " target-counter(attr(href), page)}`
+			check("pageref: a number that wraps its line settles on its own page",
+				mbody(css, body, 0), "20@0,2560 19@1139,2560")
+			d, pr := projectBody(css, body)
+			t := byID(d, "t")
+			page := int32(-9)
+			for b := int32(0); b < d.BoxCount(g); b++ {
+				if d.BoxAt(g, b, boxtree.BfEl()) == t {
+					page = pr.PageOf(b)
+					break
+				}
+			}
+			check("pageref: and the target is where the number says, the loop settled",
+				fmt.Sprint(page, pr.Settled()), "9 true")
+		}
 		// THE MARGIN CONTEXT INHERITS FROM THE PAGE CONTEXT (4.4 and 5.1):
 		// a `font-size` there reaches the glyphs, 16px.
 		{

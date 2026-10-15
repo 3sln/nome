@@ -426,10 +426,13 @@ compare "--stage=faces " assert
 #
 # AND AN INVOICE (D1110), the job SPEC 1.3 names first: a page header and a
 # `Page X of Y` footer in the page-margin boxes, which no other document
-# here has and which every host draws from `nome.margin`'s tape.
+# here has and which every host draws from `nome.margin`'s tape. AND A REPORT
+# (D1113): a running brand line, the section in a named string, and a table of
+# contents whose page numbers the projection's rounds write.
 keepdoc=$doc keeproot=$root
 for doc in "$repo/test/driver/render/doc.html" "$repo/test/woff/woff1.html" \
-           "$repo/test/driver/render/invoice.html"; do
+           "$repo/test/driver/render/invoice.html" \
+           "$repo/test/driver/render/report.html"; do
   root="$repo/test"
   label="--stage=render $(basename "$doc")"
   run --stage=render

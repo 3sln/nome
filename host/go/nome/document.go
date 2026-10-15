@@ -65,6 +65,7 @@ import (
 	"nome/url"
 	"nome/values"
 	"nome/woff"
+	"nome/xref"
 )
 
 // A Document is stage 1's value: the DOM, the stylesheets, and the cascade's
@@ -3220,7 +3221,7 @@ func (d *Document) generateSelf(e *Engine, pgen *port.Cells, el int32) bool {
 		// loud -- and a list holding it BESIDE something else is the open
 		// question this section marks `Issue`, so the descendants win and the
 		// leaf says so.
-		if holdsContents(tb, toks, n) {
+		if contentlist.ClHoldsContents(tb, toks, n) == 1 {
 			return true
 		}
 		// AND THE PSEUDO IS 0, BECAUSE THIS IS THE ELEMENT'S OWN
@@ -3518,6 +3519,9 @@ func (d *Document) contentNode(tb []byte, toks *port.Cells, n int32,
 				link(node)
 			}
 			nth++
+		case contentlist.CiTarget(): // a page reference, written by the projection (D1113)
+			flush()
+			link(xref.XrPlaceholder(d.Nodes, d.Text, tb, int32(len(tb)), i))
 		}
 	}
 	flush()
@@ -3649,32 +3653,13 @@ func (d *Document) generate(e *Engine, pgen *port.Cells, el, slot int32,
 	// has too. `free` is that answer, and a pseudo-element that may not have
 	// them treats the item the way it treats a counter -- as an item this build
 	// cannot resolve, which contributes nothing and stops nothing.
-	if free && holdsContents(tb, toks, n) {
+	if free && contentlist.ClHoldsContents(tb, toks, n) == 1 {
 		port.CellsSet(pgen, base+2, -1)
 		return true
 	}
 	// PLUS ONE, because 0 is a real node and an empty arena has to read as
 	// nothing -- `pg-text-node`'s own arithmetic.
 	port.CellsSet(pgen, base+2, node+1)
-	return false
-}
-
-// holdsContents is whether a content list names `contents` at all.
-//
-// THE ITEM AND NOT THE WHOLE VALUE, because `contents` is one alternative of a
-// `<content-list>` and may be written beside others -- and css-content-3 marks
-// what that means as an open question (`Issue`). nome's answer is the same one
-// D736 gave for an element: the DESCENDANTS WIN and the rest of the list is
-// dropped, because the descendants are a subtree and the other items are
-// characters, and a box holding both has no order the section states.
-func holdsContents(tb []byte, toks *port.Cells, n int32) bool {
-	items := port.NewCells()
-	contentlist.ClRead(tb, toks, 0, n, items)
-	for i := int32(0); i < contentlist.ClCount(items); i++ {
-		if contentlist.ClKind(items, i) == contentlist.CiContents() {
-			return true
-		}
-	}
 	return false
 }
 

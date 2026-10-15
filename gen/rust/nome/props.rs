@@ -1526,3 +1526,6 @@ pub fn prop_counter_reset() -> i32 {
 pub fn prop_counter_increment() -> i32 {
     return 160;
 }
+pub fn prop_string_set() -> i32 {
+    return 420;
+}

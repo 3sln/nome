@@ -88,7 +88,7 @@ func TestContentIsResolvedForOnePage(t *testing.T) {
 	var cps *port.Cells = port.NewCells()
 	var ab *port.Cells = port.NewCells()
 	mtBytes(port.TextBlob("\"a\" counter(page) \"b\" counter(pages)"), v)
-	port.AssertEq(t, margin.MgContent(v, 1, 3, pgc, cps), 1, "generated")
+	port.AssertEq(t, margin.MgContent(v, 1, 3, pgc, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), cps), 1, "generated")
 	port.CellsPush(ab, 97)
 	port.CellsPush(ab, 50)
 	port.CellsPush(ab, 98)
@@ -99,7 +99,7 @@ func TestContentIsResolvedForOnePage(t *testing.T) {
 	var cps2 *port.Cells = port.NewCells()
 	var iv *port.Cells = port.NewCells()
 	mtBytes(port.TextBlob("counter(page, upper-roman)"), v2)
-	margin.MgContent(v2, 3, 9, pgc2, cps2)
+	margin.MgContent(v2, 3, 9, pgc2, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), cps2)
 	port.CellsPush(iv, 73)
 	port.CellsPush(iv, 86)
 	port.AssertEq(t, mtCode(cps2), mtCode(iv), "page index 3 is IV")
@@ -107,7 +107,7 @@ func TestContentIsResolvedForOnePage(t *testing.T) {
 	var pgc3 *port.Cells = port.NewCells()
 	var cps3 *port.Cells = port.NewCells()
 	mtBytes(port.TextBlob("counters(page, \".\", lower-roman) counter(chapter)"), v3)
-	margin.MgContent(v3, 1, 2, pgc3, cps3)
+	margin.MgContent(v3, 1, 2, pgc3, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), cps3)
 	port.AssertEq(t, port.CellsLen(cps3), 2, "ii, and another counter writes nothing")
 	port.AssertEq(t, port.CellsAt(cps3, 0), 105, "...in the style past the separator")
 	var v4 *port.Bytes = port.NewBytes()
@@ -118,7 +118,7 @@ func TestContentIsResolvedForOnePage(t *testing.T) {
 	port.CellsPush(pgc4, 0)
 	port.CellsPush(pgc4, 0)
 	mtBytes(port.TextBlob("counter(page)"), v4)
-	margin.MgContent(v4, 0, 1, pgc4, cps4)
+	margin.MgContent(v4, 0, 1, pgc4, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), cps4)
 	port.AssertEq(t, port.CellsAt(cps4, 0), 53, "a page context's reset of 4: page one is 5")
 	var n1 *port.Bytes = port.NewBytes()
 	var n2 *port.Bytes = port.NewBytes()
@@ -127,9 +127,9 @@ func TestContentIsResolvedForOnePage(t *testing.T) {
 	mtBytes(port.TextBlob("none"), n1)
 	mtBytes(port.TextBlob("normal"), n2)
 	mtBytes(port.TextBlob("\"\""), n3)
-	port.AssertEq(t, margin.MgContent(n1, 0, 1, port.NewCells(), cps5), 0, "none generates nothing")
-	port.AssertEq(t, margin.MgContent(n2, 0, 1, port.NewCells(), cps5), 0, "nor does normal")
-	port.AssertEq(t, margin.MgContent(n3, 0, 1, port.NewCells(), cps5), 1, "an empty string generates a box")
+	port.AssertEq(t, margin.MgContent(n1, 0, 1, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), cps5), 0, "none generates nothing")
+	port.AssertEq(t, margin.MgContent(n2, 0, 1, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), cps5), 0, "nor does normal")
+	port.AssertEq(t, margin.MgContent(n3, 0, 1, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), cps5), 1, "an empty string generates a box")
 	port.AssertEq(t, port.CellsLen(cps5), 0, "...holding nothing")
 }
 
@@ -195,4 +195,81 @@ func TestTheCssWideKeywords(t *testing.T) {
 	port.AssertEq(t, margin.MgWide(d), 3, "revert rolls back as unset does")
 	port.AssertEq(t, margin.MgWide(e), 0, "a longer word is not one")
 	port.AssertEq(t, margin.MgBytesAre(e, 0), 0, "...and is not `inherit`")
+}
+
+func mtElement(b []byte, page int32, run *port.Cells, rnames *port.Cells) int32 {
+	var toks *port.Cells = port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	return margin.MgElementOf(b, toks, 0, page, run, rnames)
+}
+
+func mtRun(run *port.Cells, node int32, page int32, leads int32, at int32, n int32) int32 {
+	port.CellsPush(run, node)
+	port.CellsPush(run, page)
+	port.CellsPush(run, leads)
+	port.CellsPush(run, at)
+	port.CellsPush(run, n)
+	return 0
+}
+
+func TestElementPicksARunningElementByNameAndKeyword(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var rnames *port.Cells = port.NewCells()
+	// `hd` at 0..1 and `x` at 2: nodes 10 and 20 assign `hd` on page
+	// nought, 10 leading it; node 30 assigns `x` on page two.
+	port.CellsPush(rnames, 104)
+	port.CellsPush(rnames, 100)
+	port.CellsPush(rnames, 120)
+	mtRun(run, 10, 0, 1, 0, 2)
+	mtRun(run, 20, 0, 0, 0, 2)
+	mtRun(run, 30, 2, 1, 2, 1)
+	port.AssertEq(t, mtElement(port.TextBlob("element(hd)"), 0, run, rnames), 10, "first, by default: the page's first assignment")
+	port.AssertEq(t, mtElement(port.TextBlob("element(hd, last)"), 0, run, rnames), 20, "last: its exit value")
+	port.AssertEq(t, mtElement(port.TextBlob("element(hd, LAST)"), 0, run, rnames), 20, "a keyword in any case")
+	port.AssertEq(t, mtElement(port.TextBlob("element(hd)"), 1, run, rnames), 20, "a page with none: the entry value")
+	port.AssertEq(t, mtElement(port.TextBlob("element(hd, start)"), 0, run, rnames), 10, "start, when the first assignment leads the page")
+	port.AssertEq(t, mtElement(port.TextBlob("element(hd, first-except)"), 0, run, rnames), -1, "first-except: nothing where it is assigned")
+	port.AssertEq(t, mtElement(port.TextBlob("element(hd, first-except)"), 1, run, rnames), 20, "...and the entry value where it is not")
+	port.AssertEq(t, mtElement(port.TextBlob("element(x)"), 1, run, rnames), -1, "x has not been assigned by page one")
+	port.AssertEq(t, mtElement(port.TextBlob("element(x)"), 2, run, rnames), 30, "...and has on page two")
+	port.AssertEq(t, mtElement(port.TextBlob("element(HD)"), 0, run, rnames), -1, "a running element's name is case-sensitive")
+	port.AssertEq(t, mtElement(port.TextBlob("element(h)"), 0, run, rnames), -1, "and a prefix of a name is not the name")
+}
+
+func mtString(b []byte, page int32, str *port.Cells, snames *port.Cells, svals *port.Cells, out *port.Cells) int32 {
+	var toks *port.Cells = port.NewCells()
+	port.CellsDrop(out, 0)
+	csstokens.CssTokenize(toks, b)
+	margin.MgStringOf(b, toks, 0, page, str, snames, svals, out)
+	return mtCode(out)
+}
+
+func TestStringPicksANamedStringByNameAndKeyword(t *testing.T) {
+	var str *port.Cells = port.NewCells()
+	var snames *port.Cells = port.NewCells()
+	var svals *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	// `s` assigned `a` then `bc` on page nought (the first leading)
+	// and `t` assigned `d` on page two.
+	port.CellsPush(snames, 115)
+	port.CellsPush(snames, 116)
+	port.CellsPush(svals, 97)
+	port.CellsPush(svals, 98)
+	port.CellsPush(svals, 99)
+	port.CellsPush(svals, 100)
+	mtRun(str, 10, 0, 1, 0, 1)
+	port.CellsPush(str, 0)
+	port.CellsPush(str, 1)
+	mtRun(str, 20, 0, 0, 0, 1)
+	port.CellsPush(str, 1)
+	port.CellsPush(str, 2)
+	mtRun(str, 30, 2, 1, 1, 1)
+	port.CellsPush(str, 3)
+	port.CellsPush(str, 1)
+	port.AssertEq(t, mtString(port.TextBlob("string(s)"), 0, str, snames, svals, out), 97, "first: `a`")
+	port.AssertEq(t, mtString(port.TextBlob("string(s, last)"), 0, str, snames, svals, out), (98*128)+99, "last: `bc`, both its code points")
+	port.AssertEq(t, mtString(port.TextBlob("string(s)"), 1, str, snames, svals, out), (98*128)+99, "a page with none: the entry value")
+	port.AssertEq(t, mtString(port.TextBlob("string(s, first-except)"), 0, str, snames, svals, out), 0, "first-except: nothing where it is assigned")
+	port.AssertEq(t, mtString(port.TextBlob("string(t)"), 1, str, snames, svals, out), 0, "nothing before the first assignment")
+	port.AssertEq(t, mtString(port.TextBlob("string(t, start)"), 2, str, snames, svals, out), 100, "start, leading its page")
 }

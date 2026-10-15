@@ -77,6 +77,10 @@ public static class Projloop {
         nome.Port.Cells tmemo = nome.Port.NewCells();
         nome.Port.Cells tpd = nome.Port.NewCells();
         nome.Port.Cells twc = nome.Port.NewCells();
+        nome.Port.Cells xsave = nome.Port.NewCells();
+        nome.Port.Cells xpgc = nome.Port.NewCells();
+        int xchanged = 0;
+        int relem = -1;
         int width = 0;
         int rounds = 0;
         int status = Settle.SeRunning();
@@ -93,6 +97,15 @@ public static class Projloop {
         // STAGE TWO OF THE FIVE, round 0's text against NO bands (P3.13
         // S4), and nothing left over from an earlier projection.
         nome.Port.CellsDrop(auto, 0);
+        // AND THE PAGE REFERENCES' TEXT (D1113), round 0's from no pages:
+        // every target on the first (SPEC 13, question 9).
+        if (broot >= 0) {
+            relem = Boxtree.BxAt(boxes, broot, Boxtree.BfEl());
+        }
+        if (Pageref.XpBegin(nodes, text, boxes, xsave) > 0) {
+            Margin.MgPageCounters(cpg, cdt, cdx, cdb, 1, Round.RdProgression(mode, dir), xpgc);
+            Pageref.XpApply(boxes, kids, nodes, attrs, text, xsave, nome.Port.NewCells(), xpgc, 1, relem, tdirty);
+        }
         Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
         if (broot >= 0) {
             nome.Port.Cells gridcols = nome.Port.NewCells();
@@ -136,6 +149,14 @@ public static class Projloop {
             // the state's digest is of these.
             Round.RdBandsNext(bands, hist, hix, pins, next);
             Round.RdPushBandDigests(next, Boxtree.BxCount(boxes), state);
+            // THE PAGE REFERENCES THE NEXT ROUND READS (D1113), from this
+            // round's pages: a round is a pure function of its bands AND of
+            // the previous round's page assignments (SPEC 2.2.1).
+            xchanged = 0;
+            if (Pageref.XpCount(xsave) > 0) {
+                Margin.MgPageCounters(cpg, cdt, cdx, cdb, nome.Port.CellsLen(pagefrags), Round.RdProgression(mode, dir), xpgc);
+                xchanged = Pageref.XpApply(boxes, kids, nodes, attrs, text, xsave, state, xpgc, nome.Port.CellsLen(pagefrags), relem, tdirty);
+            }
             if (width == 0) {
                 width = nome.Port.CellsLen(state);
             }
@@ -156,7 +177,7 @@ public static class Projloop {
                 // THE ROUND THAT WOULD REPEAT THIS ONE IS PUSHED, NOT
                 // RUN (D1069): a round is a pure function of its bands.
                 if (Settle.SeStatus(history, width) == Settle.SeRunning()) {
-                    if (Round.RdBandsSame(next, tbands) == 1) {
+                    if ((Round.RdBandsSame(next, tbands) == 1) && (xchanged == 0)) {
                         Settle.SePush(history, state, width);
                         rounds += 1;
                     }
@@ -181,7 +202,7 @@ public static class Projloop {
             }
             // THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED.
             if (going == 1) {
-                if (Round.RdBandsSame(next, tbands) == 0) {
+                if ((Round.RdBandsSame(next, tbands) == 0) || (xchanged > 0)) {
                     int nb = nome.Port.CellsLen(next);
                     int i = 0;
                     nome.Port.CellsDrop(tbands, 0);
@@ -250,17 +271,15 @@ public static class Projloop {
         // THE TAPE RIDES AFTER THE GEOMETRY'S THREE ROWS in `geo`, which
         // every reader of a page's geometry already holds (`ep-page-tape`).
         nome.Port.Cells mtape = nome.Port.NewCells();
-        int relem = -1;
-        if (broot >= 0) {
-            relem = Boxtree.BxAt(boxes, broot, Boxtree.BfEl());
-        }
-        Margin.MgPass(cpg, cdt, cdx, cdb, geo, nome.Port.NewCells(), nome.Port.NewCells(), t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.CellsLen(pagefrags), mode, dir, Round.RdProgression(mode, dir), root, vw, vh);
+        Margin.MgPass(cpg, cdt, cdx, cdb, geo, nome.Port.NewCells(), nome.Port.NewCells(), boxes, kids, nodes, attrs, text, @out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.CellsLen(pagefrags), mode, dir, Round.RdProgression(mode, dir), root, vw, vh);
         nome.Port.CellsDrop(geo, 3 * Pagectx.PcxGeoStride());
         int g = 0;
         while (g < nome.Port.CellsLen(mtape)) {
             nome.Port.CellsPush(geo, nome.Port.CellsAt(mtape, g));
             g += 1;
         }
+        // AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).
+        Pageref.XpEnd(nodes, text, xsave);
         nome.Port.CellsDrop(info, 0);
         nome.Port.CellsPush(info, nome.Port.CellsLen(pagefrags));
         nome.Port.CellsPush(info, rounds);
