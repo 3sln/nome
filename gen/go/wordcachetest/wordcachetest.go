@@ -5,6 +5,7 @@ package wordcachetest
 
 import (
 	"nome/port"
+	"nome/shape"
 	"nome/wordcache"
 	"testing"
 )
@@ -26,6 +27,11 @@ func wtPushRow(rows *port.Cells, glyph int32, cluster int32, attached int32, uns
 	port.CellsPush(rows, 1)
 	port.CellsPush(rows, unsafe)
 	return 0
+}
+
+func cellsSetRow(rows *port.Cells, row int32, cell int32, v int32) int32 {
+	port.CellsSet(rows, (row*12)+cell, v)
+	return v
 }
 
 func wtText(cps *port.Cells, a int32, b int32, c int32) int32 {
@@ -152,4 +158,63 @@ func TestRowsComeBackAsTheWholeRuns(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(buf, 11), 0, "nor on the row before")
 	port.AssertEq(t, wordcache.WcEmit(src, 0, 3, buf, 0, 0), 3, "again, carrying nothing")
 	port.AssertEq(t, port.CellsAt(buf, 59), 0, "no flag")
+}
+
+func wtIntoDiffers(src *port.Cells, carry int32, sizes *port.Cells, den int32, face int32) int32 {
+	// How many cells `wc-emit-into` writes otherwise than `wc-emit`
+	// into a run and `sh-append` of the run: three rows of `src` at
+	// unit start 2 of a run at paragraph character 3, after two rows
+	// already in the paragraph and one already in the run.
+	var run *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	var got *port.Cells = port.NewCells()
+	var bad int32 = 0
+	var i int32 = 0
+	wtPushRow(run, 41, 0, -1, 0)
+	wtPushRow(want, 50, 0, -1, 0)
+	wtPushRow(want, 51, 1, 0, 0)
+	wtPushRow(got, 50, 0, -1, 0)
+	wtPushRow(got, 51, 1, 0, 0)
+	// The row already in the run is appended first, as the run's
+	// own first unit would have been.
+	wordcache.WcEmitInto(run, 0, 1, got, 3, 0, sizes, den, face)
+	wordcache.WcEmit(src, 0, 3, run, 2, carry)
+	shape.ShAppend(want, run, 3, sizes, den, face)
+	wordcache.WcEmitInto(src, 0, 3, got, 5, carry, sizes, den, face)
+	if port.CellsLen(got) != port.CellsLen(want) {
+		return 1000
+	}
+	for i < port.CellsLen(want) {
+		if port.CellsAt(got, i) != port.CellsAt(want, i) {
+			bad += 1
+		}
+		i += 1
+	}
+	return bad
+}
+
+func TestRowsCopiedIntoAParagraphAreAppendedRows(t *testing.T) {
+	var src *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var nosize *port.Cells = port.NewCells()
+	var c int32 = 0
+	wtPushRow(src, 3, 0, -1, 0)
+	wtPushRow(src, 1225, 0, 0, 0)
+	wtPushRow(src, 68, 1, -1, 0)
+	// Offsets that are not nought: the mark's x up, its y down.
+	cellsSetRow(src, 1, 4, -230)
+	cellsSetRow(src, 1, 5, 517)
+	for c < 9 {
+		if c == 6 {
+			port.CellsPush(sizes, 0)
+		} else {
+			port.CellsPush(sizes, 1500+(c*37))
+		}
+		port.CellsPush(nosize, 0)
+		c += 1
+	}
+	port.AssertEq(t, wtIntoDiffers(src, 1, sizes, 1000, 2), 0, "a face, scaled, carried")
+	port.AssertEq(t, wtIntoDiffers(src, 0, sizes, 1000, -1), 0, "no face, not carried")
+	port.AssertEq(t, wtIntoDiffers(src, 1, sizes, 0, 0), 0, "no em square")
+	port.AssertEq(t, wtIntoDiffers(src, 1, nosize, 2048, 0), 0, "no size anywhere")
 }

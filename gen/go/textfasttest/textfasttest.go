@@ -4,6 +4,7 @@
 package textfasttest
 
 import (
+	"nome/bidi"
 	"nome/linebreak"
 	"nome/lines"
 	"nome/para"
@@ -112,4 +113,29 @@ func TestLetterPairsAreTheRules(t *testing.T) {
 		at += 1
 	}
 	port.AssertEq(t, bad, 0, "every position as UAX #14 says")
+}
+
+func TestNothingBelowHebrewIsRightToLeftOrExplicit(t *testing.T) {
+	var cp int32 = 0
+	var bad int32 = 0
+	for cp < textpass.TpBelowRtl() {
+		var t int32 = bidi.BcClass(cp)
+		if t == bidi.BcR() {
+			bad += 1
+		}
+		if t == bidi.BcAl() {
+			bad += 1
+		}
+		if t == bidi.BcAn() {
+			bad += 1
+		}
+		if t >= bidi.BcLre() {
+			if t <= bidi.BcPdi() {
+				bad += 1
+			}
+		}
+		cp += 1
+	}
+	port.AssertEq(t, bad, 0, "U+0000 .. U+058F: none of them")
+	port.AssertEq(t, bidi.BcClass(textpass.TpBelowRtl()), bidi.BcR(), "and U+0590 is R")
 }

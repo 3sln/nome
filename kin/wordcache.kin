@@ -58,7 +58,8 @@
             [nome.cmap :refer [glyph-for]]
             [nome.shape :refer [sh-cut-free sh-shape-logical-x
                                 sh-buffer-len sh-cluster-at sh-attached-to
-                                sh-unsafe-at]]
+                                sh-unsafe-at sh-append sh-face-unit]]
+            [nome.lu :refer [lu-scale]]
             [kin.lang :refer [defn return let set while if comment do and
                               + - * < > <= >= == != rem bit-and]]))
 
@@ -355,6 +356,141 @@
                     (set rows (- rows 1))))
               (set e (wc-put wc h ctx followed cps u0 u1 ubuf rows trail))
               (wc-emit ubuf 0 rows buf u0 carry)
+              (set carry trail)))
+          (set u0 u1))))
+    (return 1)))
+
+;; ------------------------------------------------- the run, into the paragraph
+;;
+;; ONE COPY AND NOT TWO (D1104). `tp-para-shape-x` had each run's units
+;; copied out of the cache into a run buffer (`wc-emit`) and the run buffer
+;; copied into the paragraph's (`sh-append`), which moves its clusters,
+;; tags its glyphs with their face, moves its attachments and scales it.
+;; Both are row-for-row maps, so the second is applied as the first copies:
+;; the cluster moves by the run's start and the unit's, an attachment by
+;; the glyphs already in the PARAGRAPH (the run's and the unit's together),
+;; the carried flag is set on the unit's first cluster as before -- a
+;; cluster compared with a cluster, which a move does not change -- and the
+;; scaling reads the moved cluster's size, as `sh-append` reads it.
+
+(defn ^:pub ^I32 wc-emit-into [^Cells src ^I32 at ^I32 nrows ^:mut ^Cells buf
+                               ^I32 base ^I32 carry ^Cells sizes ^I32 den
+                               ^I32 face]
+  (comment "`wc-emit` and then `sh-append` of what it wrote, in one copy:")
+  (comment "`base` is the unit's first character in the paragraph.")
+  (let [^I32 before (sh-buffer-len buf)
+        ^I32 chars (cells-len sizes)
+        ^:mut ^I32 i 0]
+    (while (< i nrows)
+      (do (let [^I32 row (+ at (* i 12))
+                ^:mut ^I32 k 0]
+            (while (< k 12)
+              (do (cells-push buf (cells-at src (+ row k)))
+                  (set k (+ k 1))))
+            (let [^I32 out (* (+ before i) 12)
+                  ^I32 to (cells-at src (+ row 6))
+                  ^I32 c (+ (cells-at src (+ row 1)) base)]
+              (cells-set buf (+ out 1) c)
+              (if (>= face 0)
+                (cells-set buf out (+ (cells-at src row)
+                                      (* (+ face 1) (sh-face-unit)))))
+              (if (>= to 0)
+                (cells-set buf (+ out 6) (+ to before)))
+              (if (> den 0)
+                (if (and (>= c 0) (< c chars))
+                  (let [^I32 num (cells-at sizes c)]
+                    (comment "NOUGHT SCALES TO NOUGHT, so an offset of")
+                    (comment "nought -- most glyphs' -- is left as copied.")
+                    (if (> num 0)
+                      (let [^:mut ^I32 q 3]
+                        (while (< q 6)
+                          (do (let [^I32 v (cells-at buf (+ out q))]
+                                (if (!= v 0)
+                                  (cells-set buf (+ out q)
+                                             (lu-scale v num den))))
+                              (set q (+ q 1)))))))))))
+          (set i (+ i 1))))
+    (if (== carry 1)
+      (if (> nrows 0)
+        (let [^I32 first (sh-cluster-at buf before)
+              ^:mut ^I32 j before]
+          (while (and (< j (sh-buffer-len buf))
+                      (== (sh-cluster-at buf j) first))
+            (do (cells-set buf (+ (* j 12) 11) 1)
+                (set j (+ j 1)))))))
+    (return nrows)))
+
+(defn ^:pub ^I32 wc-shape-append [^Blob b ^I32 f ^Cells cps ^I32 script
+                                  ^I32 lang ^Cells want ^:mut ^Cells part
+                                  ^:mut ^Cells norm ^:mut ^Cells work
+                                  ^:mut ^Cells plan ^I32 rtl ^:mut ^Cells pd
+                                  ^:mut ^Cells wc ^I32 cut ^:mut ^Cells unit
+                                  ^:mut ^Cells ubuf ^:mut ^Cells buf
+                                  ^I32 start ^Cells sizes ^I32 den
+                                  ^I32 face]
+  (comment "`wc-shape-run` into `part` and then `sh-append` of `part` onto")
+  (comment "`buf` at character `start` -- the same rows, each copied once")
+  (comment "where the cache answers. Where `wc-shape-run` shapes the run")
+  (comment "whole, so does this, and appends it as before: the units already")
+  (comment "copied are taken back first. Answers 1 where the cache was used.")
+  (let [^I32 ctx (wc-context wc b f script lang rtl cut want)
+        ^I32 n (cells-len cps)
+        ^I32 back (cells-len buf)
+        ^:mut ^I32 u0 0
+        ^:mut ^I32 carry 0]
+    (if (< ctx 0)
+      (do (sh-shape-logical-x b cps script lang want part norm work plan rtl
+                              pd f)
+          (sh-append buf part start sizes den face)
+          (return 0)))
+    (while (< u0 n)
+      (let [^:mut ^I32 u1 u0
+            ^:mut ^I32 followed 0]
+        (while (and (< u1 n) (== (cells-at cps u1) cut))
+          (set u1 (+ u1 1)))
+        (while (and (< u1 n) (!= (cells-at cps u1) cut))
+          (set u1 (+ u1 1)))
+        (if (< u1 n)
+          (set followed 1))
+        (let [^I32 h (wc-hash ctx followed cps u0 u1)
+              ^:mut ^I32 e (wc-find wc h ctx followed cps u0 u1)]
+          (if (>= e 0)
+            (let [^I32 rat (wc-rows-at wc e)
+                  ^I32 rn (wc-nrows wc e)]
+              (wc-emit-into wc rat rn buf (+ start u0) carry sizes den face)
+              (set carry (wc-trail wc e)))
+            (let [^:mut ^I32 c u0
+                  ^:mut ^I32 rows 0
+                  ^:mut ^I32 trail 0
+                  ^:mut ^I32 whole 0]
+              (cells-drop unit 0)
+              (while (< c u1)
+                (do (cells-push unit (cells-at cps c))
+                    (set c (+ c 1))))
+              (if (== followed 1)
+                (cells-push unit cut))
+              (sh-shape-logical-x b unit script lang want ubuf norm work plan
+                                  rtl pd f)
+              (set rows (sh-buffer-len ubuf))
+              (if (== followed 1)
+                (do (comment "THE DROPPED SPACE, as `wc-shape-run` checks it.")
+                    (if (< rows 1)
+                      (set whole 1)
+                      (if (!= (sh-cluster-at ubuf (- rows 1)) (- u1 u0))
+                        (set whole 1)
+                        (if (> rows 1)
+                          (if (== (sh-cluster-at ubuf (- rows 2)) (- u1 u0))
+                            (set whole 1)))))
+                    (if (== whole 1)
+                      (do (cells-drop buf back)
+                          (sh-shape-logical-x b cps script lang want part
+                                              norm work plan rtl pd f)
+                          (sh-append buf part start sizes den face)
+                          (return 0)))
+                    (set trail (sh-unsafe-at ubuf (- rows 1)))
+                    (set rows (- rows 1))))
+              (set e (wc-put wc h ctx followed cps u0 u1 ubuf rows trail))
+              (wc-emit-into ubuf 0 rows buf (+ start u0) carry sizes den face)
               (set carry trail)))
           (set u0 u1))))
     (return 1)))

@@ -5,6 +5,7 @@ package wordcache
 
 import (
 	"nome/cmap"
+	"nome/lu"
 	"nome/port"
 	"nome/shape"
 )
@@ -361,6 +362,140 @@ func WcShapeRun(b []byte, f int32, cps *port.Cells, script int32, lang int32, wa
 			}
 			e = WcPut(wc, h, ctx, followed, cps, u0, u1, ubuf, rows, trail)
 			WcEmit(ubuf, 0, rows, buf, u0, carry)
+			carry = trail
+		}
+		u0 = u1
+	}
+	return 1
+}
+
+func WcEmitInto(src *port.Cells, at int32, nrows int32, buf *port.Cells, base int32, carry int32, sizes *port.Cells, den int32, face int32) int32 {
+	// `wc-emit` and then `sh-append` of what it wrote, in one copy:
+	// `base` is the unit's first character in the paragraph.
+	var before int32 = shape.ShBufferLen(buf)
+	var chars int32 = port.CellsLen(sizes)
+	var i int32 = 0
+	for i < nrows {
+		var row int32 = at + (i * 12)
+		var k int32 = 0
+		for k < 12 {
+			port.CellsPush(buf, port.CellsAt(src, row+k))
+			k += 1
+		}
+		var out int32 = (before + i) * 12
+		var to int32 = port.CellsAt(src, row+6)
+		var c int32 = port.CellsAt(src, row+1) + base
+		port.CellsSet(buf, out+1, c)
+		if face >= 0 {
+			port.CellsSet(buf, out, port.CellsAt(src, row)+((face+1)*shape.ShFaceUnit()))
+		}
+		if to >= 0 {
+			port.CellsSet(buf, out+6, to+before)
+		}
+		if den > 0 {
+			if (c >= 0) && (c < chars) {
+				var num int32 = port.CellsAt(sizes, c)
+				// NOUGHT SCALES TO NOUGHT, so an offset of
+				// nought -- most glyphs' -- is left as copied.
+				if num > 0 {
+					var q int32 = 3
+					for q < 6 {
+						var v int32 = port.CellsAt(buf, out+q)
+						if v != 0 {
+							port.CellsSet(buf, out+q, lu.LuScale(v, num, den))
+						}
+						q += 1
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	if carry == 1 {
+		if nrows > 0 {
+			var first int32 = shape.ShClusterAt(buf, before)
+			var j int32 = before
+			for (j < shape.ShBufferLen(buf)) && (shape.ShClusterAt(buf, j) == first) {
+				port.CellsSet(buf, (j*12)+11, 1)
+				j += 1
+			}
+		}
+	}
+	return nrows
+}
+
+func WcShapeAppend(b []byte, f int32, cps *port.Cells, script int32, lang int32, want *port.Cells, part *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, pd *port.Cells, wc *port.Cells, cut int32, unit *port.Cells, ubuf *port.Cells, buf *port.Cells, start int32, sizes *port.Cells, den int32, face int32) int32 {
+	// `wc-shape-run` into `part` and then `sh-append` of `part` onto
+	// `buf` at character `start` -- the same rows, each copied once
+	// where the cache answers. Where `wc-shape-run` shapes the run
+	// whole, so does this, and appends it as before: the units already
+	// copied are taken back first. Answers 1 where the cache was used.
+	var ctx int32 = WcContext(wc, b, f, script, lang, rtl, cut, want)
+	var n int32 = port.CellsLen(cps)
+	var back int32 = port.CellsLen(buf)
+	var u0 int32 = 0
+	var carry int32 = 0
+	if ctx < 0 {
+		shape.ShShapeLogicalX(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f)
+		shape.ShAppend(buf, part, start, sizes, den, face)
+		return 0
+	}
+	for u0 < n {
+		var u1 int32 = u0
+		var followed int32 = 0
+		for (u1 < n) && (port.CellsAt(cps, u1) == cut) {
+			u1 += 1
+		}
+		for (u1 < n) && (port.CellsAt(cps, u1) != cut) {
+			u1 += 1
+		}
+		if u1 < n {
+			followed = 1
+		}
+		var h int32 = WcHash(ctx, followed, cps, u0, u1)
+		var e int32 = WcFind(wc, h, ctx, followed, cps, u0, u1)
+		if e >= 0 {
+			var rat int32 = WcRowsAt(wc, e)
+			var rn int32 = WcNrows(wc, e)
+			WcEmitInto(wc, rat, rn, buf, start+u0, carry, sizes, den, face)
+			carry = WcTrail(wc, e)
+		} else {
+			var c int32 = u0
+			var rows int32 = 0
+			var trail int32 = 0
+			var whole int32 = 0
+			port.CellsDrop(unit, 0)
+			for c < u1 {
+				port.CellsPush(unit, port.CellsAt(cps, c))
+				c += 1
+			}
+			if followed == 1 {
+				port.CellsPush(unit, cut)
+			}
+			shape.ShShapeLogicalX(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f)
+			rows = shape.ShBufferLen(ubuf)
+			if followed == 1 {
+				// THE DROPPED SPACE, as `wc-shape-run` checks it.
+				if rows < 1 {
+					whole = 1
+				} else if shape.ShClusterAt(ubuf, rows-1) != (u1 - u0) {
+					whole = 1
+				} else if rows > 1 {
+					if shape.ShClusterAt(ubuf, rows-2) == (u1 - u0) {
+						whole = 1
+					}
+				}
+				if whole == 1 {
+					port.CellsDrop(buf, back)
+					shape.ShShapeLogicalX(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f)
+					shape.ShAppend(buf, part, start, sizes, den, face)
+					return 0
+				}
+				trail = shape.ShUnsafeAt(ubuf, rows-1)
+				rows -= 1
+			}
+			e = WcPut(wc, h, ctx, followed, cps, u0, u1, ubuf, rows, trail)
+			WcEmitInto(ubuf, 0, rows, buf, start+u0, carry, sizes, den, face)
 			carry = trail
 		}
 		u0 = u1

@@ -30,6 +30,8 @@
 ;;     [2+2N .. 2+2N+F)    each face's em square
 ;;     [2+2N+F]            how many (element, character) answers are held
 ;;     then H rows of three: element (-1 empty), character, face
+;;     then F rows of 128: whether each face covers each ASCII character,
+;;          -1 not yet asked (D1104)
 ;;
 ;; THE LAST IS A CACHE AND NOT A TABLE: every host kept `faceDrawing`'s
 ;; answer per (element, character) in a map, and an open-addressed run of
@@ -120,6 +122,8 @@
 (defn ^I32 tf-memo-held [^Cells memo]
   (return (+ (tf-memo-upem memo) (cells-at memo 1))))
 (defn ^I32 tf-memo-hash [^Cells memo] (return (+ (tf-memo-held memo) 1)))
+(defn ^I32 tf-memo-ascii [^Cells memo]
+  (return (+ (tf-memo-hash memo) (* 3 (tf-hash-rows)))))
 
 (defn ^:pub ^I32 tf-face-count [^Cells memo]
   (comment "How many faces the set was built over.")
@@ -155,6 +159,10 @@
           (cells-push memo 0)
           (cells-push memo 0)
           (set h (+ h 1)))))
+  (let [^:mut ^I32 a 0]
+    (while (< a (* nf 128))
+      (do (cells-push memo -1)
+          (set a (+ a 1)))))
   (return (cells-len memo)))
 
 (defn ^:pub ^I32 tf-face-set [^Blobs faces ^Blob fdesc ^Cells fspan
@@ -297,6 +305,25 @@
   (if (<= (glyph-for (blobs-at faces j) cp) 0)
     (return 0))
   (return (fm-covers cover ranges j cp)))
+
+(defn ^:pub ^I32 tf-covers-memo [^Blobs faces ^Cells cover ^Cells ranges
+                                 ^:mut ^Cells memo ^I32 j ^I32 cp]
+  (comment "`tf-covers`, an ASCII character's answer kept in the memo once")
+  (comment "asked (D1104): it is a function of the face's bytes and its")
+  (comment "`unicode-range`, which are the face set's, built with the memo.")
+  (comment "The text pass asked it once a character.")
+  (if (>= cp 0)
+    (if (< cp 128)
+      (if (>= j 0)
+        (if (< j (cells-at memo 1))
+          (let [^I32 at (+ (tf-memo-ascii memo) (+ (* j 128) cp))
+                ^I32 was (cells-at memo at)]
+            (if (>= was 0)
+              (return was))
+            (let [^I32 got (tf-covers faces cover ranges j cp)]
+              (cells-set memo at got)
+              (return got)))))))
+  (return (tf-covers faces cover ranges j cp)))
 
 (defn ^I32 tf-hash-at [^Cells memo ^I32 el ^I32 cp]
   (comment "Where (`el`, `cp`)'s probe starts.")

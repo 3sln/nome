@@ -396,6 +396,12 @@ func TpParaText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	return 1
 }
 
+func TpBelowRtl() int32 {
+	// U+0590, the first code point a right-to-left, Arabic-number or
+	// explicit bidi class can be found at or above.
+	return 1424
+}
+
 func tpAllLeft(boxes *port.Cells, nodes *port.Cells, bparents *port.Cells, ubidi *port.Cells, cps *port.Cells, owner *port.Cells, b int32) int32 {
 	// 1 when UAX #9 can only answer level nought for every character
 	// of a paragraph at level nought with no override (D1098): no
@@ -411,19 +417,25 @@ func tpAllLeft(boxes *port.Cells, nodes *port.Cells, bparents *port.Cells, ubidi
 	var i int32 = 0
 	var last int32 = -1
 	for i < port.CellsLen(cps) {
-		var t int32 = bidi.BcClass(port.CellsAt(cps, i))
-		if t == bidi.BcR() {
-			return 0
-		}
-		if t == bidi.BcAl() {
-			return 0
-		}
-		if t == bidi.BcAn() {
-			return 0
-		}
-		if t >= bidi.BcLre() {
-			if t <= bidi.BcPdi() {
+		var cp int32 = port.CellsAt(cps, i)
+		// BELOW HEBREW (U+0590) NO CHARACTER IS ANY OF THEM
+		// (D1104, a law in `textfasttest.kin`), so the class is
+		// not looked up there.
+		if (cp < 0) || (cp >= TpBelowRtl()) {
+			var t int32 = bidi.BcClass(cp)
+			if t == bidi.BcR() {
 				return 0
+			}
+			if t == bidi.BcAl() {
+				return 0
+			}
+			if t == bidi.BcAn() {
+				return 0
+			}
+			if t >= bidi.BcLre() {
+				if t <= bidi.BcPdi() {
+					return 0
+				}
 			}
 		}
 		if i < port.CellsLen(owner) {
@@ -570,7 +582,7 @@ func TpParaFaces(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cell
 		var cp int32 = port.CellsAt(cps, i)
 		var cf int32 = f
 		if cp > 32 {
-			if textfaces.TfCovers(faces, cover, ranges, f, cp) == 0 {
+			if textfaces.TfCoversMemo(faces, cover, ranges, memo, f, cp) == 0 {
 				var g int32 = textfaces.TfFaceDrawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, fel, cp)
 				if g >= 0 {
 					cf = g
@@ -640,11 +652,11 @@ func TpParaShapeX(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *por
 				c += 1
 			}
 		}
-		wordcache.WcShapeRun((faces)[f], f, sub, tag, TpLangDflt(), want, part, norm, work, plan, rtlRun, pd, wc, wordcache.WcCutSpace(), unit, ubuf)
 		if psize > 0 {
 			den = textfaces.TfUpem(memo, f)
 		}
-		shape.ShAppend(buf, part, start, csizes, den, f)
+		// EACH UNIT COPIED ONCE (D1104), straight into `buf`.
+		wordcache.WcShapeAppend((faces)[f], f, sub, tag, TpLangDflt(), want, part, norm, work, plan, rtlRun, pd, wc, wordcache.WcCutSpace(), unit, ubuf, buf, start, csizes, den, f)
 		start = end
 	}
 	return port.CellsLen(buf)
@@ -717,6 +729,172 @@ func TpParaAnchors(facts *port.Cells, model *port.Cells, cps *port.Cells, buf *p
 	return 0
 }
 
+func TpLineOwners(out *port.Cells, owner *port.Cells, count int32, lown *port.Cells, lownat *port.Cells) int32 {
+	// Each line's owners (D1103): the boxes that own a character of
+	// line `i`'s `ln-line-start` .. `ln-line-end`, a box again each
+	// time the owner changes, from `lownat`'s cell `i` up to cell
+	// `i + 1` of `lown`. A box not in its line's list owns no
+	// character there -- so no glyph, no piece and no hyphen of that
+	// line is its own. Answers `lown`'s length.
+	port.CellsDrop(lown, 0)
+	port.CellsDrop(lownat, 0)
+	var i int32 = 0
+	var n int32 = port.CellsLen(owner)
+	for i < count {
+		port.CellsPush(lownat, port.CellsLen(lown))
+		var at int32 = lines.LnLineStart(out, i)
+		var end int32 = lines.LnLineEnd(out, i)
+		var was int32 = -1
+		var any int32 = 0
+		for at < end {
+			if at >= 0 {
+				if at < n {
+					var who int32 = port.CellsAt(owner, at)
+					if (any == 0) || (who != was) {
+						port.CellsPush(lown, who)
+						was = who
+						any = 1
+					}
+				}
+			}
+			at += 1
+		}
+		i += 1
+	}
+	port.CellsPush(lownat, port.CellsLen(lown))
+	return port.CellsLen(lown)
+}
+
+func TpOnLine(lown *port.Cells, lownat *port.Cells, i int32, who int32) int32 {
+	// 1 when box `who` owns a character of line `i`: `tp-line-owners`.
+	var k int32 = port.CellsAt(lownat, i)
+	var end int32 = port.CellsAt(lownat, i+1)
+	for k < end {
+		if port.CellsAt(lown, k) == who {
+			return 1
+		}
+		k += 1
+	}
+	return 0
+}
+
+func TpLineSlices(buf *port.Cells, text *port.Cells, out *port.Cells, count int32, cline *port.Cells, sfirst *port.Cells, slast *port.Cells) int32 {
+	// EVERY LINE'S `sh-slice-first` AND `sh-slice-last` IN ONE WALK OF
+	// THE BUFFER (D1103), for the slice `pa-visual-glyphs` asks:
+	// `ln-line-start` up to `ln-visible-end`. Each of those scanned the
+	// whole buffer once a line. A character's line is `cline`'s cell;
+	// a glyph whose cluster has a line is that line's, the first such
+	// glyph its first and one past the last its last -- what each scan
+	// answers, since a cluster is in at most one slice. Lines whose
+	// slices overlap (none a breaker writes) answer 0 and are left to
+	// the scans; 1 otherwise, with -1 for an empty slice.
+	var nt int32 = port.CellsLen(text)
+	var ng int32 = shape.ShBufferLen(buf)
+	var c int32 = 0
+	var i int32 = 0
+	var g int32 = 0
+	port.CellsDrop(cline, 0)
+	port.CellsDrop(sfirst, 0)
+	port.CellsDrop(slast, 0)
+	for c < nt {
+		port.CellsPush(cline, -1)
+		c += 1
+	}
+	for i < count {
+		port.CellsPush(sfirst, -1)
+		port.CellsPush(slast, -1)
+		var from int32 = lines.LnLineStart(out, i)
+		var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, i))
+		var k int32 = from
+		if from < 0 {
+			return 0
+		}
+		if to > nt {
+			return 0
+		}
+		for k < to {
+			if port.CellsAt(cline, k) >= 0 {
+				return 0
+			}
+			port.CellsSet(cline, k, i)
+			k += 1
+		}
+		i += 1
+	}
+	for g < ng {
+		var cl int32 = shape.ShClusterAt(buf, g)
+		if cl >= 0 {
+			if cl < nt {
+				var li int32 = port.CellsAt(cline, cl)
+				if li >= 0 {
+					if port.CellsAt(sfirst, li) < 0 {
+						port.CellsSet(sfirst, li, g)
+					}
+					port.CellsSet(slast, li, g+1)
+				}
+			}
+		}
+		g += 1
+	}
+	return 1
+}
+
+func TpLineTable(out *port.Cells, owner *port.Cells, lmetrics *port.Cells, b int32, count int32, lbs *port.Cells, lheight *port.Cells, lbase *port.Cells, lbat *port.Cells, lbw *port.Cells, lbv *port.Cells) int32 {
+	// EACH LINE'S BOXES ONCE (D1103), and what the glyph runs read of
+	// them: its height (`pa-line-box-height`), its baseline, and each
+	// run's box and that box's baseline (`pa-box-baseline-of`), from
+	// `lbat`'s cell `i` up to cell `i + 1` of `lbw`/`lbv`, in the order
+	// `pa-box-baseline-of` walks them -- whose first match is its
+	// answer, and the line's baseline where none matches. Those two
+	// built the line's boxes again for every line AND text box.
+	port.CellsDrop(lheight, 0)
+	port.CellsDrop(lbase, 0)
+	port.CellsDrop(lbat, 0)
+	port.CellsDrop(lbw, 0)
+	port.CellsDrop(lbv, 0)
+	var i int32 = 0
+	for i < count {
+		para.PaLineBoxes(out, owner, lmetrics, b, i, lbs)
+		port.CellsPush(lheight, linebox.LbHeight(lbs))
+		port.CellsPush(lbase, linebox.LbBaselineFromTop(lbs))
+		port.CellsPush(lbat, port.CellsLen(lbw))
+		var end int32 = lines.LnLineEnd(out, i)
+		var at int32 = lines.LnLineStart(out, i)
+		var was int32 = -1
+		var row int32 = 0
+		if i >= lines.LnLineCount(out) {
+			end = at
+		}
+		for at < end {
+			var whose int32 = para.PaOwnerOf(owner, at)
+			if whose != was {
+				row += para.PaChainLen(lmetrics, whose, 0)
+				was = whose
+				port.CellsPush(lbw, whose)
+				port.CellsPush(lbv, linebox.LbRowBaselineFromTop(lbs, row))
+			}
+			at += 1
+		}
+		i += 1
+	}
+	port.CellsPush(lbat, port.CellsLen(lbw))
+	return count
+}
+
+func TpLineBaseline(lbase *port.Cells, lbat *port.Cells, lbw *port.Cells, lbv *port.Cells, i int32, who int32) int32 {
+	// `pa-box-baseline-of` for box `who` on line `i`, from
+	// `tp-line-table`.
+	var k int32 = port.CellsAt(lbat, i)
+	var end int32 = port.CellsAt(lbat, i+1)
+	for k < end {
+		if port.CellsAt(lbw, k) == who {
+			return port.CellsAt(lbv, k)
+		}
+		k += 1
+	}
+	return port.CellsAt(lbase, i)
+}
+
 func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, lmetrics *port.Cells, lbs *port.Cells, model *port.Cells, b int32, el int32, root int32, colour int32, count int32, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, indent int32, hflags *port.Cells, hglyph int32, hyw int32, pface int32, bface *port.Cells, seen *port.Cells, texts *port.Cells, runs *port.Cells, links *port.Cells, wrote *port.Cells) int32 {
 	// THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
 	// line, only the glyphs whose characters that box owns, in VISUAL
@@ -750,7 +928,18 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	var ctx *port.Cells = port.NewCells()
 	var col *port.Cells = port.NewCells()
 	var ltop *port.Cells = port.NewCells()
+	var lown *port.Cells = port.NewCells()
+	var lownat *port.Cells = port.NewCells()
+	var cline *port.Cells = port.NewCells()
+	var sfirst *port.Cells = port.NewCells()
+	var slast *port.Cells = port.NewCells()
+	var lheight *port.Cells = port.NewCells()
+	var lbase *port.Cells = port.NewCells()
+	var lbat *port.Cells = port.NewCells()
+	var lbw *port.Cells = port.NewCells()
+	var lbv *port.Cells = port.NewCells()
 	var li int32 = 0
+	TpLineTable(out, owner, lmetrics, b, count, lbs, lheight, lbase, lbat, lbw, lbv)
 	// EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
 	// heights above it -- not once a line AND TEXT BOX, which summed
 	// every line above again for each.
@@ -758,20 +947,38 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	var tl int32 = 0
 	for tl < count {
 		port.CellsPush(ltop, tacc)
-		tacc = lu.LuAdd(tacc, para.PaLineBoxHeight(out, owner, lmetrics, b, tl, lbs))
+		tacc = lu.LuAdd(tacc, port.CellsAt(lheight, tl))
 		tl += 1
 	}
 	// EACH LINE'S GLYPHS IN VISUAL ORDER, once a line and read by
-	// every text box on it.
-	for li < count {
-		para.PaVisualGlyphs(buf, cps, out, li, levels, glevels, vis)
-		port.CellsPush(vstart, port.CellsLen(visall))
-		var q int32 = 0
-		for q < port.CellsLen(vis) {
-			port.CellsPush(visall, port.CellsAt(vis, q))
-			q += 1
+	// every text box on it. Where every level is nought that order
+	// is the slice's own, and every line's slice is found in one walk
+	// of the buffer (D1103).
+	TpLineOwners(out, owner, count, lown, lownat)
+	if (port.CellsLen(levels) == 0) && (TpLineSlices(buf, cps, out, count, cline, sfirst, slast) == 1) {
+		for li < count {
+			port.CellsPush(vstart, port.CellsLen(visall))
+			var q int32 = port.CellsAt(sfirst, li)
+			var qend int32 = port.CellsAt(slast, li)
+			if q >= 0 {
+				for q < qend {
+					port.CellsPush(visall, q)
+					q += 1
+				}
+			}
+			li += 1
 		}
-		li += 1
+	} else {
+		for li < count {
+			para.PaVisualGlyphs(buf, cps, out, li, levels, glevels, vis)
+			port.CellsPush(vstart, port.CellsLen(visall))
+			var q int32 = 0
+			for q < port.CellsLen(vis) {
+				port.CellsPush(visall, port.CellsAt(vis, q))
+				q += 1
+			}
+			li += 1
+		}
 	}
 	port.CellsPush(vstart, port.CellsLen(visall))
 	var k int32 = 0
@@ -809,75 +1016,80 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 				}
 				port.CellsDrop(strokes, 0)
 				for i < count {
-					var bandS int32 = port.CellsAt(bstart, i)
-					var bandA int32 = port.CellsAt(bavail, i)
-					var lx int32 = (x0 + bandS) + para.PaLineOffset(cps, out, i, align, rtl, bandA, indent)
-					var top int32 = port.CellsAt(ltop, i)
-					var bl int32 = para.PaBoxBaselineOf(out, owner, lmetrics, b, i, tb, lbs)
-					var ly int32 = ((y0 + top) + bl) + port.CellsAt(cum, i)
-					var stretch int32 = para.PaLineStretch(cps, out, i, align, bandA, indent)
-					var vfrom int32 = port.CellsAt(vstart, i)
-					var vto int32 = port.CellsAt(vstart, i+1)
-					var nn int32 = 0
-					port.CellsDrop(vis, 0)
-					var v int32 = vfrom
-					for v < vto {
-						port.CellsPush(vis, port.CellsAt(visall, v))
-						v += 1
-					}
-					nn = para.PaRunOfV(cps, buf, out, owner, tb, i, lx, ly, stretch, vis, run)
-					if link >= 0 {
-						var np int32 = para.PaRunPiecesV(cps, buf, out, owner, tb, i, lx, stretch, vis, lext)
-						var asc int32 = para.PaMetricAt(lmetrics, tb, 0)
-						var desc int32 = para.PaMetricAt(lmetrics, tb, 1)
-						var pi int32 = 0
-						for pi < np {
-							var lo int32 = port.CellsAt(lext, pi*2)
-							var hi int32 = port.CellsAt(lext, (pi*2)+1)
-							port.CellsPush(links, link)
-							port.CellsPush(links, b)
-							port.CellsPush(links, lo)
-							port.CellsPush(links, ly-asc)
-							port.CellsPush(links, hi-lo)
-							port.CellsPush(links, asc+desc)
-							pi += 1
+					// A BOX NOT ON THIS LINE (D1103) writes no glyph there.
+					if TpOnLine(lown, lownat, i, tb) == 0 {
+						port.CellsPush(runs, 0)
+					} else {
+						var bandS int32 = port.CellsAt(bstart, i)
+						var bandA int32 = port.CellsAt(bavail, i)
+						var lx int32 = (x0 + bandS) + para.PaLineOffset(cps, out, i, align, rtl, bandA, indent)
+						var top int32 = port.CellsAt(ltop, i)
+						var bl int32 = TpLineBaseline(lbase, lbat, lbw, lbv, i, tb)
+						var ly int32 = ((y0 + top) + bl) + port.CellsAt(cum, i)
+						var stretch int32 = para.PaLineStretch(cps, out, i, align, bandA, indent)
+						var vfrom int32 = port.CellsAt(vstart, i)
+						var vto int32 = port.CellsAt(vstart, i+1)
+						var nn int32 = 0
+						port.CellsDrop(vis, 0)
+						var v int32 = vfrom
+						for v < vto {
+							port.CellsPush(vis, port.CellsAt(visall, v))
+							v += 1
 						}
-					}
-					if nd > 0 {
-						var dp int32 = para.PaRunPiecesV(cps, buf, out, owner, tb, i, lx, stretch, vis, ext)
-						var di int32 = 0
-						for di < dp {
-							var dlo int32 = port.CellsAt(ext, di*2)
-							var dhi int32 = port.CellsAt(ext, (di*2)+1)
-							var dk int32 = 0
-							for dk < nd {
-								TpPushStrokes(strokes, decs, dk, (faces)[tface], dupem, tsize, dlo, dhi, ly)
-								dk += 1
+						nn = para.PaRunOfV(cps, buf, out, owner, tb, i, lx, ly, stretch, vis, run)
+						if link >= 0 {
+							var np int32 = para.PaRunPiecesV(cps, buf, out, owner, tb, i, lx, stretch, vis, lext)
+							var asc int32 = para.PaMetricAt(lmetrics, tb, 0)
+							var desc int32 = para.PaMetricAt(lmetrics, tb, 1)
+							var pi int32 = 0
+							for pi < np {
+								var lo int32 = port.CellsAt(lext, pi*2)
+								var hi int32 = port.CellsAt(lext, (pi*2)+1)
+								port.CellsPush(links, link)
+								port.CellsPush(links, b)
+								port.CellsPush(links, lo)
+								port.CellsPush(links, ly-asc)
+								port.CellsPush(links, hi-lo)
+								port.CellsPush(links, asc+desc)
+								pi += 1
 							}
-							di += 1
 						}
-					}
-					if i < port.CellsLen(hflags) {
-						if port.CellsAt(hflags, i) == 1 {
-							if hglyph >= 0 {
-								var lend int32 = lines.LnLineEnd(out, i)
-								if lend > 0 {
-									if port.CellsAt(owner, lend-1) == tb {
-										var lw int32 = lines.LnLineWidth(out, i)
-										port.CellsPush(run, hglyph+((pface+1)*shape.ShFaceUnit()))
-										port.CellsPush(run, (lx+lw)-hyw)
-										port.CellsPush(run, ly)
-										nn += 1
+						if nd > 0 {
+							var dp int32 = para.PaRunPiecesV(cps, buf, out, owner, tb, i, lx, stretch, vis, ext)
+							var di int32 = 0
+							for di < dp {
+								var dlo int32 = port.CellsAt(ext, di*2)
+								var dhi int32 = port.CellsAt(ext, (di*2)+1)
+								var dk int32 = 0
+								for dk < nd {
+									TpPushStrokes(strokes, decs, dk, (faces)[tface], dupem, tsize, dlo, dhi, ly)
+									dk += 1
+								}
+								di += 1
+							}
+						}
+						if i < port.CellsLen(hflags) {
+							if port.CellsAt(hflags, i) == 1 {
+								if hglyph >= 0 {
+									var lend int32 = lines.LnLineEnd(out, i)
+									if lend > 0 {
+										if port.CellsAt(owner, lend-1) == tb {
+											var lw int32 = lines.LnLineWidth(out, i)
+											port.CellsPush(run, hglyph+((pface+1)*shape.ShFaceUnit()))
+											port.CellsPush(run, (lx+lw)-hyw)
+											port.CellsPush(run, ly)
+											nn += 1
+										}
 									}
 								}
 							}
 						}
-					}
-					port.CellsPush(runs, nn)
-					var c int32 = 0
-					for c < port.CellsLen(run) {
-						port.CellsPush(runs, port.CellsAt(run, c))
-						c += 1
+						port.CellsPush(runs, nn)
+						var c int32 = 0
+						for c < port.CellsLen(run) {
+							port.CellsPush(runs, port.CellsAt(run, c))
+							c += 1
+						}
 					}
 					i += 1
 				}

@@ -343,4 +343,136 @@ public static class Wordcache {
         }
         return 1;
     }
+    public static int WcEmitInto(nome.Port.Cells src, int at, int nrows, nome.Port.Cells buf, int @base, int carry, nome.Port.Cells sizes, int den, int face) {
+        // `wc-emit` and then `sh-append` of what it wrote, in one copy:
+        // `base` is the unit's first character in the paragraph.
+        int before = Shape.ShBufferLen(buf);
+        int chars = nome.Port.CellsLen(sizes);
+        int i = 0;
+        while (i < nrows) {
+            int row = at + (i * 12);
+            int k = 0;
+            while (k < 12) {
+                nome.Port.CellsPush(buf, nome.Port.CellsAt(src, row + k));
+                k += 1;
+            }
+            int @out = (before + i) * 12;
+            int to = nome.Port.CellsAt(src, row + 6);
+            int c = nome.Port.CellsAt(src, row + 1) + @base;
+            nome.Port.CellsSet(buf, @out + 1, c);
+            if (face >= 0) {
+                nome.Port.CellsSet(buf, @out, nome.Port.CellsAt(src, row) + ((face + 1) * Shape.ShFaceUnit()));
+            }
+            if (to >= 0) {
+                nome.Port.CellsSet(buf, @out + 6, to + before);
+            }
+            if (den > 0) {
+                if ((c >= 0) && (c < chars)) {
+                    int num = nome.Port.CellsAt(sizes, c);
+                    // NOUGHT SCALES TO NOUGHT, so an offset of
+                    // nought -- most glyphs' -- is left as copied.
+                    if (num > 0) {
+                        int q = 3;
+                        while (q < 6) {
+                            int v = nome.Port.CellsAt(buf, @out + q);
+                            if (v != 0) {
+                                nome.Port.CellsSet(buf, @out + q, Lu.LuScale(v, num, den));
+                            }
+                            q += 1;
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        if (carry == 1) {
+            if (nrows > 0) {
+                int first = Shape.ShClusterAt(buf, before);
+                int j = before;
+                while ((j < Shape.ShBufferLen(buf)) && (Shape.ShClusterAt(buf, j) == first)) {
+                    nome.Port.CellsSet(buf, (j * 12) + 11, 1);
+                    j += 1;
+                }
+            }
+        }
+        return nrows;
+    }
+    public static int WcShapeAppend(byte[] b, int f, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells part, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int rtl, nome.Port.Cells pd, nome.Port.Cells wc, int cut, nome.Port.Cells unit, nome.Port.Cells ubuf, nome.Port.Cells buf, int start, nome.Port.Cells sizes, int den, int face) {
+        // `wc-shape-run` into `part` and then `sh-append` of `part` onto
+        // `buf` at character `start` -- the same rows, each copied once
+        // where the cache answers. Where `wc-shape-run` shapes the run
+        // whole, so does this, and appends it as before: the units already
+        // copied are taken back first. Answers 1 where the cache was used.
+        int ctx = WcContext(wc, b, f, script, lang, rtl, cut, want);
+        int n = nome.Port.CellsLen(cps);
+        int back = nome.Port.CellsLen(buf);
+        int u0 = 0;
+        int carry = 0;
+        if (ctx < 0) {
+            Shape.ShShapeLogicalX(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f);
+            Shape.ShAppend(buf, part, start, sizes, den, face);
+            return 0;
+        }
+        while (u0 < n) {
+            int u1 = u0;
+            int followed = 0;
+            while ((u1 < n) && (nome.Port.CellsAt(cps, u1) == cut)) {
+                u1 += 1;
+            }
+            while ((u1 < n) && (nome.Port.CellsAt(cps, u1) != cut)) {
+                u1 += 1;
+            }
+            if (u1 < n) {
+                followed = 1;
+            }
+            int h = WcHash(ctx, followed, cps, u0, u1);
+            int e = WcFind(wc, h, ctx, followed, cps, u0, u1);
+            if (e >= 0) {
+                int rat = WcRowsAt(wc, e);
+                int rn = WcNrows(wc, e);
+                WcEmitInto(wc, rat, rn, buf, start + u0, carry, sizes, den, face);
+                carry = WcTrail(wc, e);
+            } else {
+                int c = u0;
+                int rows = 0;
+                int trail = 0;
+                int whole = 0;
+                nome.Port.CellsDrop(unit, 0);
+                while (c < u1) {
+                    nome.Port.CellsPush(unit, nome.Port.CellsAt(cps, c));
+                    c += 1;
+                }
+                if (followed == 1) {
+                    nome.Port.CellsPush(unit, cut);
+                }
+                Shape.ShShapeLogicalX(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f);
+                rows = Shape.ShBufferLen(ubuf);
+                if (followed == 1) {
+                    // THE DROPPED SPACE, as `wc-shape-run` checks it.
+                    if (rows < 1) {
+                        whole = 1;
+                    } else if (Shape.ShClusterAt(ubuf, rows - 1) != (u1 - u0)) {
+                        whole = 1;
+                    } else if (rows > 1) {
+                        if (Shape.ShClusterAt(ubuf, rows - 2) == (u1 - u0)) {
+                            whole = 1;
+                        }
+                    }
+                    if (whole == 1) {
+                        nome.Port.CellsDrop(buf, back);
+                        Shape.ShShapeLogicalX(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f);
+                        Shape.ShAppend(buf, part, start, sizes, den, face);
+                        return 0;
+                    }
+                    trail = Shape.ShUnsafeAt(ubuf, rows - 1);
+                    rows -= 1;
+                }
+                e = WcPut(wc, h, ctx, followed, cps, u0, u1, ubuf, rows, trail);
+                WcEmitInto(ubuf, 0, rows, buf, start + u0, carry, sizes, den, face);
+                carry = trail;
+            }
+            u0 = u1;
+        }
+        return 1;
+    }
 }

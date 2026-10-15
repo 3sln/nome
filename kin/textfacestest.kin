@@ -4,7 +4,7 @@
 ;; law has no sfnt to hand the face table (the render corpus has those).
 (ns nome.textfacestest
   (:require [nome.lang :refer [I32 Cells Blob]]
-            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob no-blobs]]
             [nome.port :refer [cells-at cells-push cells-set cells-len]]
             [nome.usedtext :refer [ut-slot-count ut-stride us-font-family
                                    us-font-weight us-font-style]]
@@ -15,9 +15,10 @@
             [nome.fontmatch :refer [fm-one]]
             [nome.textfaces :refer [tf-box-parents tf-ancestor-el
                                     tf-font-tokens tf-weight-of tf-face-of
-                                    tf-memo-init]]
+                                    tf-memo-init tf-covers tf-covers-memo
+                                    tf-upem]]
             [kin.lang :refer [defn return let set while if do comment + - *
-                              < ==]]))
+                              < == !=]]))
 
 (defn ^I32 node [^:mut ^Cells nodes ^I32 kind ^I32 parent]
   (let [^:mut ^I32 f 0]
@@ -162,3 +163,46 @@
                "the list falls through to A")
     (assert-eq (tf-face-of txt rows nodes ff fnm ftx memo 0) 1
                "and asking again answers the same")))
+
+;; D1104: the memo's ASCII coverage rows come after everything else in it, so
+;; asking through them moves no other answer, and with no face to ask every
+;; answer is `tf-covers`' own -- for faces before, in and past the set, and
+;; characters below, in and past ASCII -- cold and warm.
+(deftest test-the-coverage-rows-are-past-the-rest-of-the-memo
+  (let [^Cells memo (new-cells)
+        ^Cells cover (new-cells)
+        ^Cells ranges (new-cells)
+        ^Cells before (new-cells)
+        ^:mut ^I32 bad 0
+        ^:mut ^I32 i 0
+        ^I32 cut (tf-memo-init memo 4 2)]
+    (assert-eq cut (+ (+ (+ 3 (* 2 4)) 2) (+ (* 3 1024) (* 2 128)))
+               "nodes, weights, em squares, the count, the hash rows, then 128 a face")
+    (cells-set memo 10 1000)
+    (cells-set memo 11 2048)
+    (while (< i (- (cells-len memo) 256))
+      (do (cells-push before (cells-at memo i))
+          (set i (+ i 1))))
+    (let [^:mut ^I32 round 0]
+      (while (< round 2)
+        (do (let [^:mut ^I32 j -1]
+              (while (< j 3)
+                (do (let [^:mut ^I32 cp -1]
+                      (while (< cp 130)
+                        (do (if (!= (tf-covers-memo (no-blobs) cover ranges memo
+                                                    j cp)
+                                    (tf-covers (no-blobs) cover ranges j cp))
+                              (set bad (+ bad 1)))
+                            (set cp (+ cp 1)))))
+                    (set j (+ j 1)))))
+            (set round (+ round 1)))))
+    (assert-eq bad 0 "every answer is the cmap's")
+    (set i 0)
+    (while (< i (cells-len before))
+      (do (if (!= (cells-at memo i) (cells-at before i))
+            (set bad (+ bad 1)))
+          (set i (+ i 1))))
+    (assert-eq bad 0 "and nothing before the coverage rows moved")
+    (assert-eq (tf-upem memo 1) 2048 "face 1's em square is still its own")
+    (assert-eq (cells-at memo (- (cells-len memo) 128)) 0
+               "face 1's NUL is held, an answer of nought")))

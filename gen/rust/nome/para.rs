@@ -2117,7 +2117,7 @@ pub fn pa_metric_parent(parents: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return crate::port::cells_at(parents, n + r#box);
 }
-pub(crate) fn pa_chain_len(metrics: &mut crate::port::Cells, r#box: i32, depth: i32) -> i32 {
+pub fn pa_chain_len(metrics: &mut crate::port::Cells, r#box: i32, depth: i32) -> i32 {
     // How many rows `pa-push-chain` pushes for `box`: its own and its
     // ancestors', capped where it caps.
     let up: i32 = pa_metric_at(metrics, r#box, 5) - 1;

@@ -64,6 +64,9 @@ public final class Textfaces {
     public static int tfMemoHash(nome.Port.Cells memo) {
         return tfMemoHeld(memo) + 1;
     }
+    public static int tfMemoAscii(nome.Port.Cells memo) {
+        return tfMemoHash(memo) + (3 * tfHashRows());
+    }
     public static int tfFaceCount(nome.Port.Cells memo) {
         // How many faces the set was built over.
         return nome.Port.cellsAt(memo, 1);
@@ -102,6 +105,11 @@ public final class Textfaces {
             nome.Port.cellsPush(memo, 0);
             nome.Port.cellsPush(memo, 0);
             h += 1;
+        }
+        int a = 0;
+        while (a < (nf * 128)) {
+            nome.Port.cellsPush(memo, -1);
+            a += 1;
         }
         return nome.Port.cellsLen(memo);
     }
@@ -260,6 +268,29 @@ public final class Textfaces {
             return 0;
         }
         return Fontmatch.fmCovers(cover, ranges, j, cp);
+    }
+    public static int tfCoversMemo(byte[][] faces, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, int j, int cp) {
+        // `tf-covers`, an ASCII character's answer kept in the memo once
+        // asked (D1104): it is a function of the face's bytes and its
+        // `unicode-range`, which are the face set's, built with the memo.
+        // The text pass asked it once a character.
+        if (cp >= 0) {
+            if (cp < 128) {
+                if (j >= 0) {
+                    if (j < nome.Port.cellsAt(memo, 1)) {
+                        int at = tfMemoAscii(memo) + ((j * 128) + cp);
+                        int was = nome.Port.cellsAt(memo, at);
+                        if (was >= 0) {
+                            return was;
+                        }
+                        int got = tfCovers(faces, cover, ranges, j, cp);
+                        nome.Port.cellsSet(memo, at, got);
+                        return got;
+                    }
+                }
+            }
+        }
+        return tfCovers(faces, cover, ranges, j, cp);
     }
     public static int tfHashAt(nome.Port.Cells memo, int el, int cp) {
         // Where (`el`, `cp`)'s probe starts.

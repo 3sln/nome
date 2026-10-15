@@ -77,6 +77,9 @@ pub(crate) fn tf_memo_held(memo: &mut crate::port::Cells) -> i32 {
 pub(crate) fn tf_memo_hash(memo: &mut crate::port::Cells) -> i32 {
     return tf_memo_held(memo) + 1;
 }
+pub(crate) fn tf_memo_ascii(memo: &mut crate::port::Cells) -> i32 {
+    return tf_memo_hash(memo) + (3 * tf_hash_rows());
+}
 pub fn tf_face_count(memo: &mut crate::port::Cells) -> i32 {
     // How many faces the set was built over.
     return crate::port::cells_at(memo, 1);
@@ -115,6 +118,11 @@ pub fn tf_memo_init(mut memo: &mut crate::port::Cells, nodes: i32, nf: i32) -> i
         crate::port::cells_push(memo, 0);
         crate::port::cells_push(memo, 0);
         h += 1;
+    }
+    let mut a: i32 = 0;
+    while a < (nf * 128) {
+        crate::port::cells_push(memo, -1);
+        a += 1;
     }
     return crate::port::cells_len(memo);
 }
@@ -273,6 +281,29 @@ pub fn tf_covers(faces: &[&[u8]], cover: &mut crate::port::Cells, ranges: &mut c
         return 0;
     }
     return fm_covers(cover, ranges, j, cp);
+}
+pub fn tf_covers_memo(faces: &[&[u8]], cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, j: i32, cp: i32) -> i32 {
+    // `tf-covers`, an ASCII character's answer kept in the memo once
+    // asked (D1104): it is a function of the face's bytes and its
+    // `unicode-range`, which are the face set's, built with the memo.
+    // The text pass asked it once a character.
+    if cp >= 0 {
+        if cp < 128 {
+            if j >= 0 {
+                if j < crate::port::cells_at(memo, 1) {
+                    let at: i32 = tf_memo_ascii(memo) + ((j * 128) + cp);
+                    let was: i32 = crate::port::cells_at(memo, at);
+                    if was >= 0 {
+                        return was;
+                    }
+                    let got: i32 = tf_covers(faces, cover, ranges, j, cp);
+                    crate::port::cells_set(memo, at, got);
+                    return got;
+                }
+            }
+        }
+    }
+    return tf_covers(faces, cover, ranges, j, cp);
 }
 pub(crate) fn tf_hash_at(memo: &mut crate::port::Cells, el: i32, cp: i32) -> i32 {
     // Where (`el`, `cp`)'s probe starts.

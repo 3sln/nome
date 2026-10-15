@@ -2102,7 +2102,7 @@ public static class Para {
         }
         return nome.Port.CellsAt(parents, n + box);
     }
-    internal static int PaChainLen(nome.Port.Cells metrics, int box, int depth) {
+    public static int PaChainLen(nome.Port.Cells metrics, int box, int depth) {
         // How many rows `pa-push-chain` pushes for `box`: its own and its
         // ancestors', capped where it caps.
         int up = PaMetricAt(metrics, box, 5) - 1;

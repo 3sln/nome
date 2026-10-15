@@ -379,6 +379,11 @@ pub fn tp_para_text(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     cm_transform(tts, raw, rawown, cps, owner);
     return 1;
 }
+pub fn tp_below_rtl() -> i32 {
+    // U+0590, the first code point a right-to-left, Arabic-number or
+    // explicit bidi class can be found at or above.
+    return 1424;
+}
 pub(crate) fn tp_all_left(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, bparents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, b: i32) -> i32 {
     // 1 when UAX #9 can only answer level nought for every character
     // of a paragraph at level nought with no override (D1098): no
@@ -394,19 +399,25 @@ pub(crate) fn tp_all_left(boxes: &mut crate::port::Cells, nodes: &mut crate::por
     let mut i: i32 = 0;
     let mut last: i32 = -1;
     while i < crate::port::cells_len(cps) {
-        let t: i32 = bc_class(crate::port::cells_at(cps, i));
-        if t == bc_r() {
-            return 0;
-        }
-        if t == bc_al() {
-            return 0;
-        }
-        if t == bc_an() {
-            return 0;
-        }
-        if t >= bc_lre() {
-            if t <= bc_pdi() {
+        let cp: i32 = crate::port::cells_at(cps, i);
+        // BELOW HEBREW (U+0590) NO CHARACTER IS ANY OF THEM
+        // (D1104, a law in `textfasttest.kin`), so the class is
+        // not looked up there.
+        if (cp < 0) || (cp >= tp_below_rtl()) {
+            let t: i32 = bc_class(cp);
+            if t == bc_r() {
                 return 0;
+            }
+            if t == bc_al() {
+                return 0;
+            }
+            if t == bc_an() {
+                return 0;
+            }
+            if t >= bc_lre() {
+                if t <= bc_pdi() {
+                    return 0;
+                }
             }
         }
         if i < crate::port::cells_len(owner) {
@@ -550,7 +561,7 @@ pub fn tp_para_faces(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
         let cp: i32 = crate::port::cells_at(cps, i);
         let mut cf: i32 = f;
         if cp > 32 {
-            if tf_covers(faces, cover, ranges, f, cp) == 0 {
+            if tf_covers_memo(faces, cover, ranges, memo, f, cp) == 0 {
                 let g: i32 = tf_face_drawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, fel, cp);
                 if g >= 0 {
                     cf = g;
@@ -619,11 +630,11 @@ pub fn tp_para_shape_x(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut
                 c += 1;
             }
         }
-        wc_shape_run((faces)[(f) as usize], f, sub, tag, tp_lang_dflt(), want, part, norm, work, plan, rtl_run, pd, wc, wc_cut_space(), unit, ubuf);
         if psize > 0 {
             den = tf_upem(memo, f);
         }
-        sh_append(buf, part, start, csizes, den, f);
+        // EACH UNIT COPIED ONCE (D1104), straight into `buf`.
+        wc_shape_append((faces)[(f) as usize], f, sub, tag, tp_lang_dflt(), want, part, norm, work, plan, rtl_run, pd, wc, wc_cut_space(), unit, ubuf, buf, start, csizes, den, f);
         start = end;
     }
     return crate::port::cells_len(buf);
@@ -692,6 +703,167 @@ pub fn tp_para_anchors(facts: &mut crate::port::Cells, mut model: &mut crate::po
     }
     return 0;
 }
+pub fn tp_line_owners(out: &mut crate::port::Cells, owner: &mut crate::port::Cells, count: i32, mut lown: &mut crate::port::Cells, mut lownat: &mut crate::port::Cells) -> i32 {
+    // Each line's owners (D1103): the boxes that own a character of
+    // line `i`'s `ln-line-start` .. `ln-line-end`, a box again each
+    // time the owner changes, from `lownat`'s cell `i` up to cell
+    // `i + 1` of `lown`. A box not in its line's list owns no
+    // character there -- so no glyph, no piece and no hyphen of that
+    // line is its own. Answers `lown`'s length.
+    crate::port::cells_drop(lown, 0);
+    crate::port::cells_drop(lownat, 0);
+    let mut i: i32 = 0;
+    let n: i32 = crate::port::cells_len(owner);
+    while i < count {
+        crate::port::cells_push(lownat, crate::port::cells_len(lown));
+        let mut at: i32 = ln_line_start(out, i);
+        let end: i32 = ln_line_end(out, i);
+        let mut was: i32 = -1;
+        let mut any: i32 = 0;
+        while at < end {
+            if at >= 0 {
+                if at < n {
+                    let who: i32 = crate::port::cells_at(owner, at);
+                    if (any == 0) || (who != was) {
+                        crate::port::cells_push(lown, who);
+                        was = who;
+                        any = 1;
+                    }
+                }
+            }
+            at += 1;
+        }
+        i += 1;
+    }
+    crate::port::cells_push(lownat, crate::port::cells_len(lown));
+    return crate::port::cells_len(lown);
+}
+pub fn tp_on_line(lown: &mut crate::port::Cells, lownat: &mut crate::port::Cells, i: i32, who: i32) -> i32 {
+    // 1 when box `who` owns a character of line `i`: `tp-line-owners`.
+    let mut k: i32 = crate::port::cells_at(lownat, i);
+    let end: i32 = crate::port::cells_at(lownat, i + 1);
+    while k < end {
+        if crate::port::cells_at(lown, k) == who {
+            return 1;
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub fn tp_line_slices(buf: &mut crate::port::Cells, text: &mut crate::port::Cells, out: &mut crate::port::Cells, count: i32, mut cline: &mut crate::port::Cells, mut sfirst: &mut crate::port::Cells, mut slast: &mut crate::port::Cells) -> i32 {
+    // EVERY LINE'S `sh-slice-first` AND `sh-slice-last` IN ONE WALK OF
+    // THE BUFFER (D1103), for the slice `pa-visual-glyphs` asks:
+    // `ln-line-start` up to `ln-visible-end`. Each of those scanned the
+    // whole buffer once a line. A character's line is `cline`'s cell;
+    // a glyph whose cluster has a line is that line's, the first such
+    // glyph its first and one past the last its last -- what each scan
+    // answers, since a cluster is in at most one slice. Lines whose
+    // slices overlap (none a breaker writes) answer 0 and are left to
+    // the scans; 1 otherwise, with -1 for an empty slice.
+    let nt: i32 = crate::port::cells_len(text);
+    let ng: i32 = sh_buffer_len(buf);
+    let mut c: i32 = 0;
+    let mut i: i32 = 0;
+    let mut g: i32 = 0;
+    crate::port::cells_drop(cline, 0);
+    crate::port::cells_drop(sfirst, 0);
+    crate::port::cells_drop(slast, 0);
+    while c < nt {
+        crate::port::cells_push(cline, -1);
+        c += 1;
+    }
+    while i < count {
+        crate::port::cells_push(sfirst, -1);
+        crate::port::cells_push(slast, -1);
+        let from: i32 = ln_line_start(out, i);
+        let to: i32 = ln_visible_end(text, from, ln_line_end(out, i));
+        let mut k: i32 = from;
+        if from < 0 {
+            return 0;
+        }
+        if to > nt {
+            return 0;
+        }
+        while k < to {
+            if crate::port::cells_at(cline, k) >= 0 {
+                return 0;
+            }
+            crate::port::cells_set(cline, k, i);
+            k += 1;
+        }
+        i += 1;
+    }
+    while g < ng {
+        let cl: i32 = sh_cluster_at(buf, g);
+        if cl >= 0 {
+            if cl < nt {
+                let li: i32 = crate::port::cells_at(cline, cl);
+                if li >= 0 {
+                    if crate::port::cells_at(sfirst, li) < 0 {
+                        crate::port::cells_set(sfirst, li, g);
+                    }
+                    crate::port::cells_set(slast, li, g + 1);
+                }
+            }
+        }
+        g += 1;
+    }
+    return 1;
+}
+pub fn tp_line_table(out: &mut crate::port::Cells, owner: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, b: i32, count: i32, mut lbs: &mut crate::port::Cells, mut lheight: &mut crate::port::Cells, mut lbase: &mut crate::port::Cells, mut lbat: &mut crate::port::Cells, mut lbw: &mut crate::port::Cells, mut lbv: &mut crate::port::Cells) -> i32 {
+    // EACH LINE'S BOXES ONCE (D1103), and what the glyph runs read of
+    // them: its height (`pa-line-box-height`), its baseline, and each
+    // run's box and that box's baseline (`pa-box-baseline-of`), from
+    // `lbat`'s cell `i` up to cell `i + 1` of `lbw`/`lbv`, in the order
+    // `pa-box-baseline-of` walks them -- whose first match is its
+    // answer, and the line's baseline where none matches. Those two
+    // built the line's boxes again for every line AND text box.
+    crate::port::cells_drop(lheight, 0);
+    crate::port::cells_drop(lbase, 0);
+    crate::port::cells_drop(lbat, 0);
+    crate::port::cells_drop(lbw, 0);
+    crate::port::cells_drop(lbv, 0);
+    let mut i: i32 = 0;
+    while i < count {
+        pa_line_boxes(out, owner, lmetrics, b, i, lbs);
+        crate::port::cells_push(lheight, lb_height(lbs));
+        crate::port::cells_push(lbase, lb_baseline_from_top(lbs));
+        crate::port::cells_push(lbat, crate::port::cells_len(lbw));
+        let mut end: i32 = ln_line_end(out, i);
+        let mut at: i32 = ln_line_start(out, i);
+        let mut was: i32 = -1;
+        let mut row: i32 = 0;
+        if i >= ln_line_count(out) {
+            end = at;
+        }
+        while at < end {
+            let whose: i32 = pa_owner_of(owner, at);
+            if whose != was {
+                row += pa_chain_len(lmetrics, whose, 0);
+                was = whose;
+                crate::port::cells_push(lbw, whose);
+                crate::port::cells_push(lbv, lb_row_baseline_from_top(lbs, row));
+            }
+            at += 1;
+        }
+        i += 1;
+    }
+    crate::port::cells_push(lbat, crate::port::cells_len(lbw));
+    return count;
+}
+pub fn tp_line_baseline(lbase: &mut crate::port::Cells, lbat: &mut crate::port::Cells, lbw: &mut crate::port::Cells, lbv: &mut crate::port::Cells, i: i32, who: i32) -> i32 {
+    // `pa-box-baseline-of` for box `who` on line `i`, from
+    // `tp-line-table`.
+    let mut k: i32 = crate::port::cells_at(lbat, i);
+    let end: i32 = crate::port::cells_at(lbat, i + 1);
+    while k < end {
+        if crate::port::cells_at(lbw, k) == who {
+            return crate::port::cells_at(lbv, k);
+        }
+        k += 1;
+    }
+    return crate::port::cells_at(lbase, i);
+}
 pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, levels: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32, el: i32, root: i32, colour: i32, count: i32, bstart: &mut crate::port::Cells, bavail: &mut crate::port::Cells, cum: &mut crate::port::Cells, indent: i32, hflags: &mut crate::port::Cells, hglyph: i32, hyw: i32, pface: i32, bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells) -> i32 {
     // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
     // line, only the glyphs whose characters that box owns, in VISUAL
@@ -725,7 +897,18 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let col: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ltop: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lown: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lownat: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cline: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sfirst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slast: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lheight: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lbase: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lbat: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lbw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lbv: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut li: i32 = 0;
+    tp_line_table(out, owner, lmetrics, b, count, lbs, lheight, lbase, lbat, lbw, lbv);
     // EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
     // heights above it -- not once a line AND TEXT BOX, which summed
     // every line above again for each.
@@ -733,20 +916,38 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     let mut tl: i32 = 0;
     while tl < count {
         crate::port::cells_push(ltop, tacc);
-        tacc = lu_add(tacc, pa_line_box_height(out, owner, lmetrics, b, tl, lbs));
+        tacc = lu_add(tacc, crate::port::cells_at(lheight, tl));
         tl += 1;
     }
     // EACH LINE'S GLYPHS IN VISUAL ORDER, once a line and read by
-    // every text box on it.
-    while li < count {
-        pa_visual_glyphs(buf, cps, out, li, levels, glevels, vis);
-        crate::port::cells_push(vstart, crate::port::cells_len(visall));
-        let mut q: i32 = 0;
-        while q < crate::port::cells_len(vis) {
-            crate::port::cells_push(visall, crate::port::cells_at(vis, q));
-            q += 1;
+    // every text box on it. Where every level is nought that order
+    // is the slice's own, and every line's slice is found in one walk
+    // of the buffer (D1103).
+    tp_line_owners(out, owner, count, lown, lownat);
+    if (crate::port::cells_len(levels) == 0) && (tp_line_slices(buf, cps, out, count, cline, sfirst, slast) == 1) {
+        while li < count {
+            crate::port::cells_push(vstart, crate::port::cells_len(visall));
+            let mut q: i32 = crate::port::cells_at(sfirst, li);
+            let qend: i32 = crate::port::cells_at(slast, li);
+            if q >= 0 {
+                while q < qend {
+                    crate::port::cells_push(visall, q);
+                    q += 1;
+                }
+            }
+            li += 1;
         }
-        li += 1;
+    } else {
+        while li < count {
+            pa_visual_glyphs(buf, cps, out, li, levels, glevels, vis);
+            crate::port::cells_push(vstart, crate::port::cells_len(visall));
+            let mut q: i32 = 0;
+            while q < crate::port::cells_len(vis) {
+                crate::port::cells_push(visall, crate::port::cells_at(vis, q));
+                q += 1;
+            }
+            li += 1;
+        }
     }
     crate::port::cells_push(vstart, crate::port::cells_len(visall));
     let mut k: i32 = 0;
@@ -784,75 +985,80 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                 }
                 crate::port::cells_drop(strokes, 0);
                 while i < count {
-                    let band_s: i32 = crate::port::cells_at(bstart, i);
-                    let band_a: i32 = crate::port::cells_at(bavail, i);
-                    let lx: i32 = (x0 + band_s) + pa_line_offset(cps, out, i, align, rtl, band_a, indent);
-                    let top: i32 = crate::port::cells_at(ltop, i);
-                    let bl: i32 = pa_box_baseline_of(out, owner, lmetrics, b, i, tb, lbs);
-                    let ly: i32 = ((y0 + top) + bl) + crate::port::cells_at(cum, i);
-                    let stretch: i32 = pa_line_stretch(cps, out, i, align, band_a, indent);
-                    let vfrom: i32 = crate::port::cells_at(vstart, i);
-                    let vto: i32 = crate::port::cells_at(vstart, i + 1);
-                    let mut nn: i32 = 0;
-                    crate::port::cells_drop(vis, 0);
-                    let mut v: i32 = vfrom;
-                    while v < vto {
-                        crate::port::cells_push(vis, crate::port::cells_at(visall, v));
-                        v += 1;
-                    }
-                    nn = pa_run_of_v(cps, buf, out, owner, tb, i, lx, ly, stretch, vis, run);
-                    if link >= 0 {
-                        let np: i32 = pa_run_pieces_v(cps, buf, out, owner, tb, i, lx, stretch, vis, lext);
-                        let asc: i32 = pa_metric_at(lmetrics, tb, 0);
-                        let desc: i32 = pa_metric_at(lmetrics, tb, 1);
-                        let mut pi: i32 = 0;
-                        while pi < np {
-                            let lo: i32 = crate::port::cells_at(lext, pi * 2);
-                            let hi: i32 = crate::port::cells_at(lext, (pi * 2) + 1);
-                            crate::port::cells_push(links, link);
-                            crate::port::cells_push(links, b);
-                            crate::port::cells_push(links, lo);
-                            crate::port::cells_push(links, ly - asc);
-                            crate::port::cells_push(links, hi - lo);
-                            crate::port::cells_push(links, asc + desc);
-                            pi += 1;
+                    // A BOX NOT ON THIS LINE (D1103) writes no glyph there.
+                    if tp_on_line(lown, lownat, i, tb) == 0 {
+                        crate::port::cells_push(runs, 0);
+                    } else {
+                        let band_s: i32 = crate::port::cells_at(bstart, i);
+                        let band_a: i32 = crate::port::cells_at(bavail, i);
+                        let lx: i32 = (x0 + band_s) + pa_line_offset(cps, out, i, align, rtl, band_a, indent);
+                        let top: i32 = crate::port::cells_at(ltop, i);
+                        let bl: i32 = tp_line_baseline(lbase, lbat, lbw, lbv, i, tb);
+                        let ly: i32 = ((y0 + top) + bl) + crate::port::cells_at(cum, i);
+                        let stretch: i32 = pa_line_stretch(cps, out, i, align, band_a, indent);
+                        let vfrom: i32 = crate::port::cells_at(vstart, i);
+                        let vto: i32 = crate::port::cells_at(vstart, i + 1);
+                        let mut nn: i32 = 0;
+                        crate::port::cells_drop(vis, 0);
+                        let mut v: i32 = vfrom;
+                        while v < vto {
+                            crate::port::cells_push(vis, crate::port::cells_at(visall, v));
+                            v += 1;
                         }
-                    }
-                    if nd > 0 {
-                        let dp: i32 = pa_run_pieces_v(cps, buf, out, owner, tb, i, lx, stretch, vis, ext);
-                        let mut di: i32 = 0;
-                        while di < dp {
-                            let dlo: i32 = crate::port::cells_at(ext, di * 2);
-                            let dhi: i32 = crate::port::cells_at(ext, (di * 2) + 1);
-                            let mut dk: i32 = 0;
-                            while dk < nd {
-                                tp_push_strokes(strokes, decs, dk, (faces)[(tface) as usize], dupem, tsize, dlo, dhi, ly);
-                                dk += 1;
+                        nn = pa_run_of_v(cps, buf, out, owner, tb, i, lx, ly, stretch, vis, run);
+                        if link >= 0 {
+                            let np: i32 = pa_run_pieces_v(cps, buf, out, owner, tb, i, lx, stretch, vis, lext);
+                            let asc: i32 = pa_metric_at(lmetrics, tb, 0);
+                            let desc: i32 = pa_metric_at(lmetrics, tb, 1);
+                            let mut pi: i32 = 0;
+                            while pi < np {
+                                let lo: i32 = crate::port::cells_at(lext, pi * 2);
+                                let hi: i32 = crate::port::cells_at(lext, (pi * 2) + 1);
+                                crate::port::cells_push(links, link);
+                                crate::port::cells_push(links, b);
+                                crate::port::cells_push(links, lo);
+                                crate::port::cells_push(links, ly - asc);
+                                crate::port::cells_push(links, hi - lo);
+                                crate::port::cells_push(links, asc + desc);
+                                pi += 1;
                             }
-                            di += 1;
                         }
-                    }
-                    if i < crate::port::cells_len(hflags) {
-                        if crate::port::cells_at(hflags, i) == 1 {
-                            if hglyph >= 0 {
-                                let lend: i32 = ln_line_end(out, i);
-                                if lend > 0 {
-                                    if crate::port::cells_at(owner, lend - 1) == tb {
-                                        let lw: i32 = ln_line_width(out, i);
-                                        crate::port::cells_push(run, hglyph + ((pface + 1) * sh_face_unit()));
-                                        crate::port::cells_push(run, (lx + lw) - hyw);
-                                        crate::port::cells_push(run, ly);
-                                        nn += 1;
+                        if nd > 0 {
+                            let dp: i32 = pa_run_pieces_v(cps, buf, out, owner, tb, i, lx, stretch, vis, ext);
+                            let mut di: i32 = 0;
+                            while di < dp {
+                                let dlo: i32 = crate::port::cells_at(ext, di * 2);
+                                let dhi: i32 = crate::port::cells_at(ext, (di * 2) + 1);
+                                let mut dk: i32 = 0;
+                                while dk < nd {
+                                    tp_push_strokes(strokes, decs, dk, (faces)[(tface) as usize], dupem, tsize, dlo, dhi, ly);
+                                    dk += 1;
+                                }
+                                di += 1;
+                            }
+                        }
+                        if i < crate::port::cells_len(hflags) {
+                            if crate::port::cells_at(hflags, i) == 1 {
+                                if hglyph >= 0 {
+                                    let lend: i32 = ln_line_end(out, i);
+                                    if lend > 0 {
+                                        if crate::port::cells_at(owner, lend - 1) == tb {
+                                            let lw: i32 = ln_line_width(out, i);
+                                            crate::port::cells_push(run, hglyph + ((pface + 1) * sh_face_unit()));
+                                            crate::port::cells_push(run, (lx + lw) - hyw);
+                                            crate::port::cells_push(run, ly);
+                                            nn += 1;
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                    crate::port::cells_push(runs, nn);
-                    let mut c: i32 = 0;
-                    while c < crate::port::cells_len(run) {
-                        crate::port::cells_push(runs, crate::port::cells_at(run, c));
-                        c += 1;
+                        crate::port::cells_push(runs, nn);
+                        let mut c: i32 = 0;
+                        while c < crate::port::cells_len(run) {
+                            crate::port::cells_push(runs, crate::port::cells_at(run, c));
+                            c += 1;
+                        }
                     }
                     i += 1;
                 }

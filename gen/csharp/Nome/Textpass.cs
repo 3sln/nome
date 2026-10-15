@@ -354,6 +354,11 @@ public static class Textpass {
         Casemap.CmTransform(tts, raw, rawown, cps, owner);
         return 1;
     }
+    public static int TpBelowRtl() {
+        // U+0590, the first code point a right-to-left, Arabic-number or
+        // explicit bidi class can be found at or above.
+        return 1424;
+    }
     internal static int TpAllLeft(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells cps, nome.Port.Cells owner, int b) {
         // 1 when UAX #9 can only answer level nought for every character
         // of a paragraph at level nought with no override (D1098): no
@@ -369,19 +374,25 @@ public static class Textpass {
         int i = 0;
         int last = -1;
         while (i < nome.Port.CellsLen(cps)) {
-            int t = Bidi.BcClass(nome.Port.CellsAt(cps, i));
-            if (t == Bidi.BcR()) {
-                return 0;
-            }
-            if (t == Bidi.BcAl()) {
-                return 0;
-            }
-            if (t == Bidi.BcAn()) {
-                return 0;
-            }
-            if (t >= Bidi.BcLre()) {
-                if (t <= Bidi.BcPdi()) {
+            int cp = nome.Port.CellsAt(cps, i);
+            // BELOW HEBREW (U+0590) NO CHARACTER IS ANY OF THEM
+            // (D1104, a law in `textfasttest.kin`), so the class is
+            // not looked up there.
+            if ((cp < 0) || (cp >= TpBelowRtl())) {
+                int t = Bidi.BcClass(cp);
+                if (t == Bidi.BcR()) {
                     return 0;
+                }
+                if (t == Bidi.BcAl()) {
+                    return 0;
+                }
+                if (t == Bidi.BcAn()) {
+                    return 0;
+                }
+                if (t >= Bidi.BcLre()) {
+                    if (t <= Bidi.BcPdi()) {
+                        return 0;
+                    }
                 }
             }
             if (i < nome.Port.CellsLen(owner)) {
@@ -525,7 +536,7 @@ public static class Textpass {
             int cp = nome.Port.CellsAt(cps, i);
             int cf = f;
             if (cp > 32) {
-                if (Textfaces.TfCovers(faces, cover, ranges, f, cp) == 0) {
+                if (Textfaces.TfCoversMemo(faces, cover, ranges, memo, f, cp) == 0) {
                     int g = Textfaces.TfFaceDrawing(t, rows, nodes, faces, ff, fnm, ftx, cover, ranges, memo, fel, cp);
                     if (g >= 0) {
                         cf = g;
@@ -594,11 +605,11 @@ public static class Textpass {
                     c += 1;
                 }
             }
-            Wordcache.WcShapeRun((faces)[f], f, sub, tag, TpLangDflt(), want, part, norm, work, plan, rtlRun, pd, wc, Wordcache.WcCutSpace(), unit, ubuf);
             if (psize > 0) {
                 den = Textfaces.TfUpem(memo, f);
             }
-            Shape.ShAppend(buf, part, start, csizes, den, f);
+            // EACH UNIT COPIED ONCE (D1104), straight into `buf`.
+            Wordcache.WcShapeAppend((faces)[f], f, sub, tag, TpLangDflt(), want, part, norm, work, plan, rtlRun, pd, wc, Wordcache.WcCutSpace(), unit, ubuf, buf, start, csizes, den, f);
             start = end;
         }
         return nome.Port.CellsLen(buf);
@@ -667,6 +678,167 @@ public static class Textpass {
         }
         return 0;
     }
+    public static int TpLineOwners(nome.Port.Cells @out, nome.Port.Cells owner, int count, nome.Port.Cells lown, nome.Port.Cells lownat) {
+        // Each line's owners (D1103): the boxes that own a character of
+        // line `i`'s `ln-line-start` .. `ln-line-end`, a box again each
+        // time the owner changes, from `lownat`'s cell `i` up to cell
+        // `i + 1` of `lown`. A box not in its line's list owns no
+        // character there -- so no glyph, no piece and no hyphen of that
+        // line is its own. Answers `lown`'s length.
+        nome.Port.CellsDrop(lown, 0);
+        nome.Port.CellsDrop(lownat, 0);
+        int i = 0;
+        int n = nome.Port.CellsLen(owner);
+        while (i < count) {
+            nome.Port.CellsPush(lownat, nome.Port.CellsLen(lown));
+            int at = Lines.LnLineStart(@out, i);
+            int end = Lines.LnLineEnd(@out, i);
+            int was = -1;
+            int any = 0;
+            while (at < end) {
+                if (at >= 0) {
+                    if (at < n) {
+                        int who = nome.Port.CellsAt(owner, at);
+                        if ((any == 0) || (who != was)) {
+                            nome.Port.CellsPush(lown, who);
+                            was = who;
+                            any = 1;
+                        }
+                    }
+                }
+                at += 1;
+            }
+            i += 1;
+        }
+        nome.Port.CellsPush(lownat, nome.Port.CellsLen(lown));
+        return nome.Port.CellsLen(lown);
+    }
+    public static int TpOnLine(nome.Port.Cells lown, nome.Port.Cells lownat, int i, int who) {
+        // 1 when box `who` owns a character of line `i`: `tp-line-owners`.
+        int k = nome.Port.CellsAt(lownat, i);
+        int end = nome.Port.CellsAt(lownat, i + 1);
+        while (k < end) {
+            if (nome.Port.CellsAt(lown, k) == who) {
+                return 1;
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int TpLineSlices(nome.Port.Cells buf, nome.Port.Cells text, nome.Port.Cells @out, int count, nome.Port.Cells cline, nome.Port.Cells sfirst, nome.Port.Cells slast) {
+        // EVERY LINE'S `sh-slice-first` AND `sh-slice-last` IN ONE WALK OF
+        // THE BUFFER (D1103), for the slice `pa-visual-glyphs` asks:
+        // `ln-line-start` up to `ln-visible-end`. Each of those scanned the
+        // whole buffer once a line. A character's line is `cline`'s cell;
+        // a glyph whose cluster has a line is that line's, the first such
+        // glyph its first and one past the last its last -- what each scan
+        // answers, since a cluster is in at most one slice. Lines whose
+        // slices overlap (none a breaker writes) answer 0 and are left to
+        // the scans; 1 otherwise, with -1 for an empty slice.
+        int nt = nome.Port.CellsLen(text);
+        int ng = Shape.ShBufferLen(buf);
+        int c = 0;
+        int i = 0;
+        int g = 0;
+        nome.Port.CellsDrop(cline, 0);
+        nome.Port.CellsDrop(sfirst, 0);
+        nome.Port.CellsDrop(slast, 0);
+        while (c < nt) {
+            nome.Port.CellsPush(cline, -1);
+            c += 1;
+        }
+        while (i < count) {
+            nome.Port.CellsPush(sfirst, -1);
+            nome.Port.CellsPush(slast, -1);
+            int from = Lines.LnLineStart(@out, i);
+            int to = Lines.LnVisibleEnd(text, from, Lines.LnLineEnd(@out, i));
+            int k = from;
+            if (from < 0) {
+                return 0;
+            }
+            if (to > nt) {
+                return 0;
+            }
+            while (k < to) {
+                if (nome.Port.CellsAt(cline, k) >= 0) {
+                    return 0;
+                }
+                nome.Port.CellsSet(cline, k, i);
+                k += 1;
+            }
+            i += 1;
+        }
+        while (g < ng) {
+            int cl = Shape.ShClusterAt(buf, g);
+            if (cl >= 0) {
+                if (cl < nt) {
+                    int li = nome.Port.CellsAt(cline, cl);
+                    if (li >= 0) {
+                        if (nome.Port.CellsAt(sfirst, li) < 0) {
+                            nome.Port.CellsSet(sfirst, li, g);
+                        }
+                        nome.Port.CellsSet(slast, li, g + 1);
+                    }
+                }
+            }
+            g += 1;
+        }
+        return 1;
+    }
+    public static int TpLineTable(nome.Port.Cells @out, nome.Port.Cells owner, nome.Port.Cells lmetrics, int b, int count, nome.Port.Cells lbs, nome.Port.Cells lheight, nome.Port.Cells lbase, nome.Port.Cells lbat, nome.Port.Cells lbw, nome.Port.Cells lbv) {
+        // EACH LINE'S BOXES ONCE (D1103), and what the glyph runs read of
+        // them: its height (`pa-line-box-height`), its baseline, and each
+        // run's box and that box's baseline (`pa-box-baseline-of`), from
+        // `lbat`'s cell `i` up to cell `i + 1` of `lbw`/`lbv`, in the order
+        // `pa-box-baseline-of` walks them -- whose first match is its
+        // answer, and the line's baseline where none matches. Those two
+        // built the line's boxes again for every line AND text box.
+        nome.Port.CellsDrop(lheight, 0);
+        nome.Port.CellsDrop(lbase, 0);
+        nome.Port.CellsDrop(lbat, 0);
+        nome.Port.CellsDrop(lbw, 0);
+        nome.Port.CellsDrop(lbv, 0);
+        int i = 0;
+        while (i < count) {
+            Para.PaLineBoxes(@out, owner, lmetrics, b, i, lbs);
+            nome.Port.CellsPush(lheight, Linebox.LbHeight(lbs));
+            nome.Port.CellsPush(lbase, Linebox.LbBaselineFromTop(lbs));
+            nome.Port.CellsPush(lbat, nome.Port.CellsLen(lbw));
+            int end = Lines.LnLineEnd(@out, i);
+            int at = Lines.LnLineStart(@out, i);
+            int was = -1;
+            int row = 0;
+            if (i >= Lines.LnLineCount(@out)) {
+                end = at;
+            }
+            while (at < end) {
+                int whose = Para.PaOwnerOf(owner, at);
+                if (whose != was) {
+                    row += Para.PaChainLen(lmetrics, whose, 0);
+                    was = whose;
+                    nome.Port.CellsPush(lbw, whose);
+                    nome.Port.CellsPush(lbv, Linebox.LbRowBaselineFromTop(lbs, row));
+                }
+                at += 1;
+            }
+            i += 1;
+        }
+        nome.Port.CellsPush(lbat, nome.Port.CellsLen(lbw));
+        return count;
+    }
+    public static int TpLineBaseline(nome.Port.Cells lbase, nome.Port.Cells lbat, nome.Port.Cells lbw, nome.Port.Cells lbv, int i, int who) {
+        // `pa-box-baseline-of` for box `who` on line `i`, from
+        // `tp-line-table`.
+        int k = nome.Port.CellsAt(lbat, i);
+        int end = nome.Port.CellsAt(lbat, i + 1);
+        while (k < end) {
+            if (nome.Port.CellsAt(lbw, k) == who) {
+                return nome.Port.CellsAt(lbv, k);
+            }
+            k += 1;
+        }
+        return nome.Port.CellsAt(lbase, i);
+    }
     public static int TpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links, nome.Port.Cells wrote) {
         // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
         // line, only the glyphs whose characters that box owns, in VISUAL
@@ -700,7 +872,18 @@ public static class Textpass {
         nome.Port.Cells ctx = nome.Port.NewCells();
         nome.Port.Cells col = nome.Port.NewCells();
         nome.Port.Cells ltop = nome.Port.NewCells();
+        nome.Port.Cells lown = nome.Port.NewCells();
+        nome.Port.Cells lownat = nome.Port.NewCells();
+        nome.Port.Cells cline = nome.Port.NewCells();
+        nome.Port.Cells sfirst = nome.Port.NewCells();
+        nome.Port.Cells slast = nome.Port.NewCells();
+        nome.Port.Cells lheight = nome.Port.NewCells();
+        nome.Port.Cells lbase = nome.Port.NewCells();
+        nome.Port.Cells lbat = nome.Port.NewCells();
+        nome.Port.Cells lbw = nome.Port.NewCells();
+        nome.Port.Cells lbv = nome.Port.NewCells();
         int li = 0;
+        TpLineTable(@out, owner, lmetrics, b, count, lbs, lheight, lbase, lbat, lbw, lbv);
         // EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
         // heights above it -- not once a line AND TEXT BOX, which summed
         // every line above again for each.
@@ -708,20 +891,38 @@ public static class Textpass {
         int tl = 0;
         while (tl < count) {
             nome.Port.CellsPush(ltop, tacc);
-            tacc = Lu.LuAdd(tacc, Para.PaLineBoxHeight(@out, owner, lmetrics, b, tl, lbs));
+            tacc = Lu.LuAdd(tacc, nome.Port.CellsAt(lheight, tl));
             tl += 1;
         }
         // EACH LINE'S GLYPHS IN VISUAL ORDER, once a line and read by
-        // every text box on it.
-        while (li < count) {
-            Para.PaVisualGlyphs(buf, cps, @out, li, levels, glevels, vis);
-            nome.Port.CellsPush(vstart, nome.Port.CellsLen(visall));
-            int q = 0;
-            while (q < nome.Port.CellsLen(vis)) {
-                nome.Port.CellsPush(visall, nome.Port.CellsAt(vis, q));
-                q += 1;
+        // every text box on it. Where every level is nought that order
+        // is the slice's own, and every line's slice is found in one walk
+        // of the buffer (D1103).
+        TpLineOwners(@out, owner, count, lown, lownat);
+        if ((nome.Port.CellsLen(levels) == 0) && (TpLineSlices(buf, cps, @out, count, cline, sfirst, slast) == 1)) {
+            while (li < count) {
+                nome.Port.CellsPush(vstart, nome.Port.CellsLen(visall));
+                int q = nome.Port.CellsAt(sfirst, li);
+                int qend = nome.Port.CellsAt(slast, li);
+                if (q >= 0) {
+                    while (q < qend) {
+                        nome.Port.CellsPush(visall, q);
+                        q += 1;
+                    }
+                }
+                li += 1;
             }
-            li += 1;
+        } else {
+            while (li < count) {
+                Para.PaVisualGlyphs(buf, cps, @out, li, levels, glevels, vis);
+                nome.Port.CellsPush(vstart, nome.Port.CellsLen(visall));
+                int q = 0;
+                while (q < nome.Port.CellsLen(vis)) {
+                    nome.Port.CellsPush(visall, nome.Port.CellsAt(vis, q));
+                    q += 1;
+                }
+                li += 1;
+            }
         }
         nome.Port.CellsPush(vstart, nome.Port.CellsLen(visall));
         int k = 0;
@@ -759,75 +960,80 @@ public static class Textpass {
                     }
                     nome.Port.CellsDrop(strokes, 0);
                     while (i < count) {
-                        int bandS = nome.Port.CellsAt(bstart, i);
-                        int bandA = nome.Port.CellsAt(bavail, i);
-                        int lx = (x0 + bandS) + Para.PaLineOffset(cps, @out, i, align, rtl, bandA, indent);
-                        int top = nome.Port.CellsAt(ltop, i);
-                        int bl = Para.PaBoxBaselineOf(@out, owner, lmetrics, b, i, tb, lbs);
-                        int ly = ((y0 + top) + bl) + nome.Port.CellsAt(cum, i);
-                        int stretch = Para.PaLineStretch(cps, @out, i, align, bandA, indent);
-                        int vfrom = nome.Port.CellsAt(vstart, i);
-                        int vto = nome.Port.CellsAt(vstart, i + 1);
-                        int nn = 0;
-                        nome.Port.CellsDrop(vis, 0);
-                        int v = vfrom;
-                        while (v < vto) {
-                            nome.Port.CellsPush(vis, nome.Port.CellsAt(visall, v));
-                            v += 1;
-                        }
-                        nn = Para.PaRunOfV(cps, buf, @out, owner, tb, i, lx, ly, stretch, vis, run);
-                        if (link >= 0) {
-                            int np = Para.PaRunPiecesV(cps, buf, @out, owner, tb, i, lx, stretch, vis, lext);
-                            int asc = Para.PaMetricAt(lmetrics, tb, 0);
-                            int desc = Para.PaMetricAt(lmetrics, tb, 1);
-                            int pi = 0;
-                            while (pi < np) {
-                                int lo = nome.Port.CellsAt(lext, pi * 2);
-                                int hi = nome.Port.CellsAt(lext, (pi * 2) + 1);
-                                nome.Port.CellsPush(links, link);
-                                nome.Port.CellsPush(links, b);
-                                nome.Port.CellsPush(links, lo);
-                                nome.Port.CellsPush(links, ly - asc);
-                                nome.Port.CellsPush(links, hi - lo);
-                                nome.Port.CellsPush(links, asc + desc);
-                                pi += 1;
+                        // A BOX NOT ON THIS LINE (D1103) writes no glyph there.
+                        if (TpOnLine(lown, lownat, i, tb) == 0) {
+                            nome.Port.CellsPush(runs, 0);
+                        } else {
+                            int bandS = nome.Port.CellsAt(bstart, i);
+                            int bandA = nome.Port.CellsAt(bavail, i);
+                            int lx = (x0 + bandS) + Para.PaLineOffset(cps, @out, i, align, rtl, bandA, indent);
+                            int top = nome.Port.CellsAt(ltop, i);
+                            int bl = TpLineBaseline(lbase, lbat, lbw, lbv, i, tb);
+                            int ly = ((y0 + top) + bl) + nome.Port.CellsAt(cum, i);
+                            int stretch = Para.PaLineStretch(cps, @out, i, align, bandA, indent);
+                            int vfrom = nome.Port.CellsAt(vstart, i);
+                            int vto = nome.Port.CellsAt(vstart, i + 1);
+                            int nn = 0;
+                            nome.Port.CellsDrop(vis, 0);
+                            int v = vfrom;
+                            while (v < vto) {
+                                nome.Port.CellsPush(vis, nome.Port.CellsAt(visall, v));
+                                v += 1;
                             }
-                        }
-                        if (nd > 0) {
-                            int dp = Para.PaRunPiecesV(cps, buf, @out, owner, tb, i, lx, stretch, vis, ext);
-                            int di = 0;
-                            while (di < dp) {
-                                int dlo = nome.Port.CellsAt(ext, di * 2);
-                                int dhi = nome.Port.CellsAt(ext, (di * 2) + 1);
-                                int dk = 0;
-                                while (dk < nd) {
-                                    TpPushStrokes(strokes, decs, dk, (faces)[tface], dupem, tsize, dlo, dhi, ly);
-                                    dk += 1;
+                            nn = Para.PaRunOfV(cps, buf, @out, owner, tb, i, lx, ly, stretch, vis, run);
+                            if (link >= 0) {
+                                int np = Para.PaRunPiecesV(cps, buf, @out, owner, tb, i, lx, stretch, vis, lext);
+                                int asc = Para.PaMetricAt(lmetrics, tb, 0);
+                                int desc = Para.PaMetricAt(lmetrics, tb, 1);
+                                int pi = 0;
+                                while (pi < np) {
+                                    int lo = nome.Port.CellsAt(lext, pi * 2);
+                                    int hi = nome.Port.CellsAt(lext, (pi * 2) + 1);
+                                    nome.Port.CellsPush(links, link);
+                                    nome.Port.CellsPush(links, b);
+                                    nome.Port.CellsPush(links, lo);
+                                    nome.Port.CellsPush(links, ly - asc);
+                                    nome.Port.CellsPush(links, hi - lo);
+                                    nome.Port.CellsPush(links, asc + desc);
+                                    pi += 1;
                                 }
-                                di += 1;
                             }
-                        }
-                        if (i < nome.Port.CellsLen(hflags)) {
-                            if (nome.Port.CellsAt(hflags, i) == 1) {
-                                if (hglyph >= 0) {
-                                    int lend = Lines.LnLineEnd(@out, i);
-                                    if (lend > 0) {
-                                        if (nome.Port.CellsAt(owner, lend - 1) == tb) {
-                                            int lw = Lines.LnLineWidth(@out, i);
-                                            nome.Port.CellsPush(run, hglyph + ((pface + 1) * Shape.ShFaceUnit()));
-                                            nome.Port.CellsPush(run, (lx + lw) - hyw);
-                                            nome.Port.CellsPush(run, ly);
-                                            nn += 1;
+                            if (nd > 0) {
+                                int dp = Para.PaRunPiecesV(cps, buf, @out, owner, tb, i, lx, stretch, vis, ext);
+                                int di = 0;
+                                while (di < dp) {
+                                    int dlo = nome.Port.CellsAt(ext, di * 2);
+                                    int dhi = nome.Port.CellsAt(ext, (di * 2) + 1);
+                                    int dk = 0;
+                                    while (dk < nd) {
+                                        TpPushStrokes(strokes, decs, dk, (faces)[tface], dupem, tsize, dlo, dhi, ly);
+                                        dk += 1;
+                                    }
+                                    di += 1;
+                                }
+                            }
+                            if (i < nome.Port.CellsLen(hflags)) {
+                                if (nome.Port.CellsAt(hflags, i) == 1) {
+                                    if (hglyph >= 0) {
+                                        int lend = Lines.LnLineEnd(@out, i);
+                                        if (lend > 0) {
+                                            if (nome.Port.CellsAt(owner, lend - 1) == tb) {
+                                                int lw = Lines.LnLineWidth(@out, i);
+                                                nome.Port.CellsPush(run, hglyph + ((pface + 1) * Shape.ShFaceUnit()));
+                                                nome.Port.CellsPush(run, (lx + lw) - hyw);
+                                                nome.Port.CellsPush(run, ly);
+                                                nn += 1;
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
-                        nome.Port.CellsPush(runs, nn);
-                        int c = 0;
-                        while (c < nome.Port.CellsLen(run)) {
-                            nome.Port.CellsPush(runs, nome.Port.CellsAt(run, c));
-                            c += 1;
+                            nome.Port.CellsPush(runs, nn);
+                            int c = 0;
+                            while (c < nome.Port.CellsLen(run)) {
+                                nome.Port.CellsPush(runs, nome.Port.CellsAt(run, c));
+                                c += 1;
+                            }
                         }
                         i += 1;
                     }

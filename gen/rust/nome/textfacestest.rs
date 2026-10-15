@@ -146,3 +146,46 @@ fn test_face_of_by_family_and_weight() {
     crate::port::assert_eq(tf_face_of(txt, rows, nodes, ff, fnm, ftx, memo, 3), 1, "the list falls through to A");
     crate::port::assert_eq(tf_face_of(txt, rows, nodes, ff, fnm, ftx, memo, 0), 1, "and asking again answers the same");
 }
+#[test]
+fn test_the_coverage_rows_are_past_the_rest_of_the_memo() {
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cover: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ranges: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let before: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut bad: i32 = 0;
+    let mut i: i32 = 0;
+    let cut: i32 = tf_memo_init(memo, 4, 2);
+    crate::port::assert_eq(cut, ((3 + (2 * 4)) + 2) + ((3 * 1024) + (2 * 128)), "nodes, weights, em squares, the count, the hash rows, then 128 a face");
+    crate::port::cells_set(memo, 10, 1000);
+    crate::port::cells_set(memo, 11, 2048);
+    while i < (crate::port::cells_len(memo) - 256) {
+        crate::port::cells_push(before, crate::port::cells_at(memo, i));
+        i += 1;
+    }
+    let mut round: i32 = 0;
+    while round < 2 {
+        let mut j: i32 = -1;
+        while j < 3 {
+            let mut cp: i32 = -1;
+            while cp < 130 {
+                if tf_covers_memo(&[] as &[&[u8]], cover, ranges, memo, j, cp) != tf_covers(&[] as &[&[u8]], cover, ranges, j, cp) {
+                    bad += 1;
+                }
+                cp += 1;
+            }
+            j += 1;
+        }
+        round += 1;
+    }
+    crate::port::assert_eq(bad, 0, "every answer is the cmap's");
+    i = 0;
+    while i < crate::port::cells_len(before) {
+        if crate::port::cells_at(memo, i) != crate::port::cells_at(before, i) {
+            bad += 1;
+        }
+        i += 1;
+    }
+    crate::port::assert_eq(bad, 0, "and nothing before the coverage rows moved");
+    crate::port::assert_eq(tf_upem(memo, 1), 2048, "face 1's em square is still its own");
+    crate::port::assert_eq(crate::port::cells_at(memo, crate::port::cells_len(memo) - 128), 0, "face 1's NUL is held, an answer of nought");
+}

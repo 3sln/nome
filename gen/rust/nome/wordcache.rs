@@ -2,6 +2,7 @@
 // source: nome.wordcache
 
 use crate::nome::cmap::*;
+use crate::nome::lu::*;
 use crate::nome::shape::*;
 
 pub fn wc_cut_space() -> i32 {
@@ -336,6 +337,138 @@ pub fn wc_shape_run(b: &[u8], f: i32, cps: &mut crate::port::Cells, script: i32,
             }
             e = wc_put(wc, h, ctx, followed, cps, u0, u1, ubuf, rows, trail);
             wc_emit(ubuf, 0, rows, buf, u0, carry);
+            carry = trail;
+        }
+        u0 = u1;
+    }
+    return 1;
+}
+pub fn wc_emit_into(src: &mut crate::port::Cells, at: i32, nrows: i32, mut buf: &mut crate::port::Cells, base: i32, carry: i32, sizes: &mut crate::port::Cells, den: i32, face: i32) -> i32 {
+    // `wc-emit` and then `sh-append` of what it wrote, in one copy:
+    // `base` is the unit's first character in the paragraph.
+    let before: i32 = sh_buffer_len(buf);
+    let chars: i32 = crate::port::cells_len(sizes);
+    let mut i: i32 = 0;
+    while i < nrows {
+        let row: i32 = at + (i * 12);
+        let mut k: i32 = 0;
+        while k < 12 {
+            crate::port::cells_push(buf, crate::port::cells_at(src, row + k));
+            k += 1;
+        }
+        let out: i32 = (before + i) * 12;
+        let to: i32 = crate::port::cells_at(src, row + 6);
+        let c: i32 = crate::port::cells_at(src, row + 1) + base;
+        crate::port::cells_set(buf, out + 1, c);
+        if face >= 0 {
+            crate::port::cells_set(buf, out, crate::port::cells_at(src, row) + ((face + 1) * sh_face_unit()));
+        }
+        if to >= 0 {
+            crate::port::cells_set(buf, out + 6, to + before);
+        }
+        if den > 0 {
+            if (c >= 0) && (c < chars) {
+                let num: i32 = crate::port::cells_at(sizes, c);
+                // NOUGHT SCALES TO NOUGHT, so an offset of
+                // nought -- most glyphs' -- is left as copied.
+                if num > 0 {
+                    let mut q: i32 = 3;
+                    while q < 6 {
+                        let v: i32 = crate::port::cells_at(buf, out + q);
+                        if v != 0 {
+                            crate::port::cells_set(buf, out + q, lu_scale(v, num, den));
+                        }
+                        q += 1;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    if carry == 1 {
+        if nrows > 0 {
+            let first: i32 = sh_cluster_at(buf, before);
+            let mut j: i32 = before;
+            while (j < sh_buffer_len(buf)) && (sh_cluster_at(buf, j) == first) {
+                crate::port::cells_set(buf, (j * 12) + 11, 1);
+                j += 1;
+            }
+        }
+    }
+    return nrows;
+}
+pub fn wc_shape_append(b: &[u8], f: i32, cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut part: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, cut: i32, mut unit: &mut crate::port::Cells, mut ubuf: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, start: i32, sizes: &mut crate::port::Cells, den: i32, face: i32) -> i32 {
+    // `wc-shape-run` into `part` and then `sh-append` of `part` onto
+    // `buf` at character `start` -- the same rows, each copied once
+    // where the cache answers. Where `wc-shape-run` shapes the run
+    // whole, so does this, and appends it as before: the units already
+    // copied are taken back first. Answers 1 where the cache was used.
+    let ctx: i32 = wc_context(wc, b, f, script, lang, rtl, cut, want);
+    let n: i32 = crate::port::cells_len(cps);
+    let back: i32 = crate::port::cells_len(buf);
+    let mut u0: i32 = 0;
+    let mut carry: i32 = 0;
+    if ctx < 0 {
+        sh_shape_logical_x(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f);
+        sh_append(buf, part, start, sizes, den, face);
+        return 0;
+    }
+    while u0 < n {
+        let mut u1: i32 = u0;
+        let mut followed: i32 = 0;
+        while (u1 < n) && (crate::port::cells_at(cps, u1) == cut) {
+            u1 += 1;
+        }
+        while (u1 < n) && (crate::port::cells_at(cps, u1) != cut) {
+            u1 += 1;
+        }
+        if u1 < n {
+            followed = 1;
+        }
+        let h: i32 = wc_hash(ctx, followed, cps, u0, u1);
+        let mut e: i32 = wc_find(wc, h, ctx, followed, cps, u0, u1);
+        if e >= 0 {
+            let rat: i32 = wc_rows_at(wc, e);
+            let rn: i32 = wc_nrows(wc, e);
+            wc_emit_into(wc, rat, rn, buf, start + u0, carry, sizes, den, face);
+            carry = wc_trail(wc, e);
+        } else {
+            let mut c: i32 = u0;
+            let mut rows: i32 = 0;
+            let mut trail: i32 = 0;
+            let mut whole: i32 = 0;
+            crate::port::cells_drop(unit, 0);
+            while c < u1 {
+                crate::port::cells_push(unit, crate::port::cells_at(cps, c));
+                c += 1;
+            }
+            if followed == 1 {
+                crate::port::cells_push(unit, cut);
+            }
+            sh_shape_logical_x(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f);
+            rows = sh_buffer_len(ubuf);
+            if followed == 1 {
+                // THE DROPPED SPACE, as `wc-shape-run` checks it.
+                if rows < 1 {
+                    whole = 1;
+                } else if sh_cluster_at(ubuf, rows - 1) != (u1 - u0) {
+                    whole = 1;
+                } else if rows > 1 {
+                    if sh_cluster_at(ubuf, rows - 2) == (u1 - u0) {
+                        whole = 1;
+                    }
+                }
+                if whole == 1 {
+                    crate::port::cells_drop(buf, back);
+                    sh_shape_logical_x(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f);
+                    sh_append(buf, part, start, sizes, den, face);
+                    return 0;
+                }
+                trail = sh_unsafe_at(ubuf, rows - 1);
+                rows -= 1;
+            }
+            e = wc_put(wc, h, ctx, followed, cps, u0, u1, ubuf, rows, trail);
+            wc_emit_into(ubuf, 0, rows, buf, start + u0, carry, sizes, den, face);
             carry = trail;
         }
         u0 = u1;

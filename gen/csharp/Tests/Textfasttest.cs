@@ -103,4 +103,29 @@ public static class Textfasttest {
         }
         nome.Port.AssertEq(bad, 0, "every position as UAX #14 says");
     }
+    [Xunit.Fact]
+    public static void TestNothingBelowHebrewIsRightToLeftOrExplicit() {
+        int cp = 0;
+        int bad = 0;
+        while (cp < Textpass.TpBelowRtl()) {
+            int t = Bidi.BcClass(cp);
+            if (t == Bidi.BcR()) {
+                bad += 1;
+            }
+            if (t == Bidi.BcAl()) {
+                bad += 1;
+            }
+            if (t == Bidi.BcAn()) {
+                bad += 1;
+            }
+            if (t >= Bidi.BcLre()) {
+                if (t <= Bidi.BcPdi()) {
+                    bad += 1;
+                }
+            }
+            cp += 1;
+        }
+        nome.Port.AssertEq(bad, 0, "U+0000 .. U+058F: none of them");
+        nome.Port.AssertEq(Bidi.BcClass(Textpass.TpBelowRtl()), Bidi.BcR(), "and U+0590 is R");
+    }
 }

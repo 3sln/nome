@@ -343,6 +343,7 @@ job from `smalldocs.sh` in the same sitting.
 | S-B: `TJ` segments (D1099) -- one sitting, D1098's binary before | 0.494 / 0.380 | 2.081 / **1.628** | 8.866 / 7.067 | 208.1 / 266.0 | 0.71 / 0.55 / 0.66 to 0.92 / 0.70 / 0.83 | 144.3 / 151.6 (12.2x) | S-B's: ≤20 B a glyph **met** (16.9), ≤2.9 s **met**; emit ≤10% not yet (23%) |
 | S-B: the cheaper matcher (D1100) -- one sitting, D1099's binary before | 0.378 / 0.372 | 1.614 / **1.577** | 7.077 / 6.788 | 268.3 / 274.6 | 0.98 / 0.72 / 0.85 to 0.99 / 0.74 / 0.88 | 146.3 / 155.3 (12.5x) | S-B's emit ≤10% **out of reach from the writer** (23%; see below) |
 | depth back to 32 (D1101, the owner's call: the smaller PDF) -- one sitting, D1100's binary before | 0.358 / 0.366 | 1.515 / **1.552** | 6.517 / 6.665 | 285.8 / 279.0 | 1.23 / 0.75 / 0.87 to 1.20 / 0.73 / 0.85 | 166.4 / 158.1 (12.7x) | the hashing, pricing and table speedups kept; 48 ch +2.4%, PDF 3.32 to 2.96 MB |
+| S-D: the first pass cut (D1103) -- one sitting, D1102's binary before | 0.379 / 0.363 | 1.626 / **1.548** | 6.930 / 6.543 | 266.3 / 279.7 | 1.37 / 0.74 / 0.87 to 1.43 / 0.78 / 0.93 | 155.7 / 155.3 (12.5x) | S-D's text-pass bar **met for the first pass**: ~294 to ~214 ns a code point (≤250); 48 ch ≤0.8 s not |
 
 **S-C's whole-run bar (48 chapters ≤2.0 s) is out of reach from style work
 alone while S-B is not done** (measured after D1095, `sample` at 1 ms, Rust,
@@ -482,6 +483,33 @@ knock-on rounds but not the cycle's three, so its realistic yield is 7 runs
 to ~4: ~0.13 s, ~8%. **The S-D checkpoint needs the first text pass itself
 cut (~0.35 s at 48 chapters, the rest of option 2), not the rounds;** option
 5 was the plan's ~1.1x and measures as at most ~1.2x.
+
+**S-D's first pass, cut (D1103).** Measured first, with cntvct timers
+around named functions of an instrumented copy of the generated Rust
+(outermost call only; the first pass kept apart from the replays -- D1084
+found `pprof`'s per-line attribution misleading), 48 chapters: of ~337 ms,
+the glyph-run rows were 96 ms -- every text box walked EVERY line, building
+the line's boxes again for its baseline (`pa-box-baseline-of`, 101,698
+calls) and each line's slice found by two scans of the whole buffer -- then
+shaping's double copy of a word's rows (38 ms: out of the cache into the
+run, out of the run into the paragraph), per-character coverage through the
+cmap (25 ms), the gather (23), the per-pass line metrics (21), UAX #14's
+index (20) and the bidi class looked up for every character (16). Five
+changes take the first five: each line's owners, slices, height and
+baselines once a line, a box skipping the lines it owns nothing on; ASCII
+coverage kept per face in the face memo; a unit's rows copied once,
+straight into the paragraph; nought not scaled; no class lookup below
+U+0590. Byte-identical by proof and by check (358 documents, the corpus,
+the render document, books 3..192, four hosts). **The first text pass went
+320.7 to 232.7 ms at 48 chapters -- ~294 to ~214 ns a code point over the
+book's 1.09M, 341 to 248 over the 939k code points the pass itself gathers
+-- so S-D's ≤250 ns bar is met for the first pass** (12 chapters 80.7 to
+58.9 ms, 192 chapters 1,296 to 937 ms, the same ~27%). The whole run moved
+less (1.626 to 1.548 s): the first pass is ~15% of it now, and what is left
+of the pass is spread thin -- the gather and white space (~25 ms), the line
+metrics (~21), UAX #14's index (~20), the glyph walks (~17), the line
+tables (~14). Chrome in this sitting (load 5-7): 0.520 / 1.210 / 6.050
+CPU-s; its small-document arm not re-measured (12.4 used).
 
 Chrome in the S-A sitting: 0.370 / 1.100 / 5.86 CPU-s at 12 / 48 / 192
 chapters; 12.1 small documents per CPU-second. In the D1091 sitting (load

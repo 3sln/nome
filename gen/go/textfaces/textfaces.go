@@ -90,6 +90,10 @@ func tfMemoHash(memo *port.Cells) int32 {
 	return tfMemoHeld(memo) + 1
 }
 
+func tfMemoAscii(memo *port.Cells) int32 {
+	return tfMemoHash(memo) + (3 * TfHashRows())
+}
+
 func TfFaceCount(memo *port.Cells) int32 {
 	// How many faces the set was built over.
 	return port.CellsAt(memo, 1)
@@ -130,6 +134,11 @@ func TfMemoInit(memo *port.Cells, nodes int32, nf int32) int32 {
 		port.CellsPush(memo, 0)
 		port.CellsPush(memo, 0)
 		h += 1
+	}
+	var a int32 = 0
+	for a < (nf * 128) {
+		port.CellsPush(memo, -1)
+		a += 1
 	}
 	return port.CellsLen(memo)
 }
@@ -293,6 +302,30 @@ func TfCovers(faces [][]byte, cover *port.Cells, ranges *port.Cells, j int32, cp
 		return 0
 	}
 	return fontmatch.FmCovers(cover, ranges, j, cp)
+}
+
+func TfCoversMemo(faces [][]byte, cover *port.Cells, ranges *port.Cells, memo *port.Cells, j int32, cp int32) int32 {
+	// `tf-covers`, an ASCII character's answer kept in the memo once
+	// asked (D1104): it is a function of the face's bytes and its
+	// `unicode-range`, which are the face set's, built with the memo.
+	// The text pass asked it once a character.
+	if cp >= 0 {
+		if cp < 128 {
+			if j >= 0 {
+				if j < port.CellsAt(memo, 1) {
+					var at int32 = tfMemoAscii(memo) + ((j * 128) + cp)
+					var was int32 = port.CellsAt(memo, at)
+					if was >= 0 {
+						return was
+					}
+					var got int32 = TfCovers(faces, cover, ranges, j, cp)
+					port.CellsSet(memo, at, got)
+					return got
+				}
+			}
+		}
+	}
+	return TfCovers(faces, cover, ranges, j, cp)
 }
 
 func tfHashAt(memo *port.Cells, el int32, cp int32) int32 {

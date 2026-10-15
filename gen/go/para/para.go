@@ -2210,13 +2210,13 @@ func PaMetricParent(parents *port.Cells, box int32) int32 {
 	return port.CellsAt(parents, n+box)
 }
 
-func paChainLen(metrics *port.Cells, box int32, depth int32) int32 {
+func PaChainLen(metrics *port.Cells, box int32, depth int32) int32 {
 	// How many rows `pa-push-chain` pushes for `box`: its own and its
 	// ancestors', capped where it caps.
 	var up int32 = PaMetricAt(metrics, box, 5) - 1
 	if up >= 0 {
 		if depth < 32 {
-			return 1 + paChainLen(metrics, up, depth+1)
+			return 1 + PaChainLen(metrics, up, depth+1)
 		}
 	}
 	return 1
@@ -2308,7 +2308,7 @@ func PaBoxBaselineOf(out *port.Cells, owner *port.Cells, metrics *port.Cells, bo
 	for at < end {
 		var whose int32 = PaOwnerOf(owner, at)
 		if whose != was {
-			row += paChainLen(metrics, whose, 0)
+			row += PaChainLen(metrics, whose, 0)
 			was = whose
 			if whose == who {
 				return linebox.LbRowBaselineFromTop(lbs, row)

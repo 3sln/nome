@@ -142,4 +142,47 @@ public static class Textfacestest {
         nome.Port.AssertEq(Textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 3), 1, "the list falls through to A");
         nome.Port.AssertEq(Textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 0), 1, "and asking again answers the same");
     }
+    [Xunit.Fact]
+    public static void TestTheCoverageRowsArePastTheRestOfTheMemo() {
+        nome.Port.Cells memo = nome.Port.NewCells();
+        nome.Port.Cells cover = nome.Port.NewCells();
+        nome.Port.Cells ranges = nome.Port.NewCells();
+        nome.Port.Cells before = nome.Port.NewCells();
+        int bad = 0;
+        int i = 0;
+        int cut = Textfaces.TfMemoInit(memo, 4, 2);
+        nome.Port.AssertEq(cut, ((3 + (2 * 4)) + 2) + ((3 * 1024) + (2 * 128)), "nodes, weights, em squares, the count, the hash rows, then 128 a face");
+        nome.Port.CellsSet(memo, 10, 1000);
+        nome.Port.CellsSet(memo, 11, 2048);
+        while (i < (nome.Port.CellsLen(memo) - 256)) {
+            nome.Port.CellsPush(before, nome.Port.CellsAt(memo, i));
+            i += 1;
+        }
+        int round = 0;
+        while (round < 2) {
+            int j = -1;
+            while (j < 3) {
+                int cp = -1;
+                while (cp < 130) {
+                    if (Textfaces.TfCoversMemo(new byte[0][], cover, ranges, memo, j, cp) != Textfaces.TfCovers(new byte[0][], cover, ranges, j, cp)) {
+                        bad += 1;
+                    }
+                    cp += 1;
+                }
+                j += 1;
+            }
+            round += 1;
+        }
+        nome.Port.AssertEq(bad, 0, "every answer is the cmap's");
+        i = 0;
+        while (i < nome.Port.CellsLen(before)) {
+            if (nome.Port.CellsAt(memo, i) != nome.Port.CellsAt(before, i)) {
+                bad += 1;
+            }
+            i += 1;
+        }
+        nome.Port.AssertEq(bad, 0, "and nothing before the coverage rows moved");
+        nome.Port.AssertEq(Textfaces.TfUpem(memo, 1), 2048, "face 1's em square is still its own");
+        nome.Port.AssertEq(nome.Port.CellsAt(memo, nome.Port.CellsLen(memo) - 128), 0, "face 1's NUL is held, an answer of nought");
+    }
 }

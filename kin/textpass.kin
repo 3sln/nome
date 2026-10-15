@@ -49,7 +49,8 @@
             [nome.paintfill :refer [pf-colour pf-hidden]]
             [nome.layoutfill :refer [lo-mode lo-dir]]
             [nome.textfaces :refer [tf-box-parents tf-ancestor-el tf-face-set
-                                    tf-face-of tf-covers tf-face-drawing
+                                    tf-face-of tf-covers tf-covers-memo
+                                    tf-face-drawing
                                     tf-upem tf-line-metrics]]
             [nome.para :refer [pa-context pa-gather-floats pa-owner-el
                                pa-white-space pa-settle pa-bidi-levels-inline
@@ -67,7 +68,8 @@
                                pa-anchor-line pa-anchor-before
                                pa-place-atomics-v pa-counted-height
                                pa-line-top-of pa-box-baseline-of
-                               pa-line-box-height
+                               pa-line-box-height pa-line-boxes
+                               pa-owner-of pa-chain-len
                                pa-unicode-faced pa-visual-glyphs
                                pa-line-offset pa-line-stretch pa-run-of-v
                                pa-run-pieces-v pa-metric-at pa-ub-normal
@@ -77,13 +79,16 @@
             [nome.bidi :refer [bd-mirror-brackets bc-class bc-r bc-al bc-an
                                bc-lre bc-pdi]]
             [nome.script :refer [sc-tag-dflt sc-ot-tag sc-latin sc-common]]
-            [nome.wordcache :refer [wc-shape-run wc-cut-space]]
+            [nome.wordcache :refer [wc-shape-run wc-shape-append
+                                    wc-cut-space]]
             [nome.shape :refer [sh-pos-digest-start
                                 sh-default-features sh-shape-logical
-                                sh-append sh-face-unit]]
+                                sh-append sh-face-unit sh-buffer-len
+                                sh-cluster-at]]
             [nome.lines :refer [ln-index ln-hy-manual ln-hy-auto ln-hyphens
                                 ln-spot-top ln-spot-inline ln-line-end
-                                ln-line-width]]
+                                ln-line-width ln-line-start ln-visible-end
+                                ln-line-count]]
             [nome.intrinsic :refer [in-stride in-min in-max in-para-min
                                     in-para-max in-inner in-outer
                                     in-para-min-x in-para-max-x]]
@@ -100,7 +105,9 @@
                                       bm-set-baselines bl-content-inline
                                       bl-lines-stride]]
             [nome.linebox :refer [lb-stride lb-atomic-ascent
-                                  lb-atomic-descent]]
+                                  lb-atomic-descent lb-height
+                                  lb-baseline-from-top
+                                  lb-row-baseline-from-top]]
             [nome.metrics :refer [underline-thickness underline-position
                                   strikeout-position strikeout-size
                                   hhea-ascender x-height]]
@@ -441,6 +448,11 @@
       (cm-transform tts raw rawown cps owner))
     (return 1)))
 
+(defn ^:pub ^I32 tp-below-rtl []
+  (comment "U+0590, the first code point a right-to-left, Arabic-number or")
+  (comment "explicit bidi class can be found at or above.")
+  (return 1424))
+
 (defn ^I32 tp-all-left [^Cells boxes ^Cells nodes ^Cells bparents
                         ^Cells ubidi ^Cells cps ^Cells owner ^I32 b]
   (comment "1 when UAX #9 can only answer level nought for every character")
@@ -457,13 +469,18 @@
         ^:mut ^I32 i 0
         ^:mut ^I32 last -1]
     (while (< i (cells-len cps))
-      (do (let [^I32 t (bc-class (cells-at cps i))]
-            (if (== t (bc-r)) (return 0))
-            (if (== t (bc-al)) (return 0))
-            (if (== t (bc-an)) (return 0))
-            (if (>= t (bc-lre))
-              (if (<= t (bc-pdi))
-                (return 0))))
+      (do (let [^I32 cp (cells-at cps i)]
+            (comment "BELOW HEBREW (U+0590) NO CHARACTER IS ANY OF THEM")
+            (comment "(D1104, a law in `textfasttest.kin`), so the class is")
+            (comment "not looked up there.")
+            (if (or (< cp 0) (>= cp (tp-below-rtl)))
+              (let [^I32 t (bc-class cp)]
+                (if (== t (bc-r)) (return 0))
+                (if (== t (bc-al)) (return 0))
+                (if (== t (bc-an)) (return 0))
+                (if (>= t (bc-lre))
+                  (if (<= t (bc-pdi))
+                    (return 0))))))
           (if (< i (cells-len owner))
             (let [^I32 box (cells-at owner i)]
               (if (!= box last)
@@ -595,7 +612,7 @@
           (let [^I32 cp (cells-at cps i)
                 ^:mut ^I32 cf f]
             (if (> cp 32)
-              (if (== (tf-covers faces cover ranges f cp) 0)
+              (if (== (tf-covers-memo faces cover ranges memo f cp) 0)
                 (let [^I32 g (tf-face-drawing t rows nodes faces ff fnm ftx
                                               cover ranges memo fel cp)]
                   (if (>= g 0)
@@ -656,12 +673,12 @@
                 (while (< c end)
                   (do (cells-push sub (cells-at cps c))
                       (set c (+ c 1))))))
-            (wc-shape-run (blobs-at faces f) f sub tag (tp-lang-dflt) want part
-                          norm work plan rtl-run pd wc (wc-cut-space) unit
-                          ubuf)
             (if (> psize 0)
               (set den (tf-upem memo f)))
-            (sh-append buf part start csizes den f)
+            (comment "EACH UNIT COPIED ONCE (D1104), straight into `buf`.")
+            (wc-shape-append (blobs-at faces f) f sub tag (tp-lang-dflt) want
+                             part norm work plan rtl-run pd wc (wc-cut-space)
+                             unit ubuf buf start csizes den f)
             (set start end))))
     (return (cells-len buf))))
 
@@ -732,6 +749,151 @@
           (set i (+ i 1))))
     (return 0)))
 
+(defn ^:pub ^I32 tp-line-owners [^Cells out ^Cells owner ^I32 count
+                                 ^:mut ^Cells lown ^:mut ^Cells lownat]
+  (comment "Each line's owners (D1103): the boxes that own a character of")
+  (comment "line `i`'s `ln-line-start` .. `ln-line-end`, a box again each")
+  (comment "time the owner changes, from `lownat`'s cell `i` up to cell")
+  (comment "`i + 1` of `lown`. A box not in its line's list owns no")
+  (comment "character there -- so no glyph, no piece and no hyphen of that")
+  (comment "line is its own. Answers `lown`'s length.")
+  (cells-drop lown 0)
+  (cells-drop lownat 0)
+  (let [^:mut ^I32 i 0
+        ^I32 n (cells-len owner)]
+    (while (< i count)
+      (do (cells-push lownat (cells-len lown))
+          (let [^:mut ^I32 at (ln-line-start out i)
+                ^I32 end (ln-line-end out i)
+                ^:mut ^I32 was -1
+                ^:mut ^I32 any 0]
+            (while (< at end)
+              (do (if (>= at 0)
+                    (if (< at n)
+                      (let [^I32 who (cells-at owner at)]
+                        (if (or (== any 0) (!= who was))
+                          (do (cells-push lown who)
+                              (set was who)
+                              (set any 1))))))
+                  (set at (+ at 1)))))
+          (set i (+ i 1))))
+    (cells-push lownat (cells-len lown))
+    (return (cells-len lown))))
+
+(defn ^:pub ^I32 tp-on-line [^Cells lown ^Cells lownat ^I32 i ^I32 who]
+  (comment "1 when box `who` owns a character of line `i`: `tp-line-owners`.")
+  (let [^:mut ^I32 k (cells-at lownat i)
+        ^I32 end (cells-at lownat (+ i 1))]
+    (while (< k end)
+      (do (if (== (cells-at lown k) who)
+            (return 1))
+          (set k (+ k 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 tp-line-slices [^Cells buf ^Cells text ^Cells out
+                                 ^I32 count ^:mut ^Cells cline
+                                 ^:mut ^Cells sfirst ^:mut ^Cells slast]
+  (comment "EVERY LINE'S `sh-slice-first` AND `sh-slice-last` IN ONE WALK OF")
+  (comment "THE BUFFER (D1103), for the slice `pa-visual-glyphs` asks:")
+  (comment "`ln-line-start` up to `ln-visible-end`. Each of those scanned the")
+  (comment "whole buffer once a line. A character's line is `cline`'s cell;")
+  (comment "a glyph whose cluster has a line is that line's, the first such")
+  (comment "glyph its first and one past the last its last -- what each scan")
+  (comment "answers, since a cluster is in at most one slice. Lines whose")
+  (comment "slices overlap (none a breaker writes) answer 0 and are left to")
+  (comment "the scans; 1 otherwise, with -1 for an empty slice.")
+  (let [^I32 nt (cells-len text)
+        ^I32 ng (sh-buffer-len buf)
+        ^:mut ^I32 c 0
+        ^:mut ^I32 i 0
+        ^:mut ^I32 g 0]
+    (cells-drop cline 0)
+    (cells-drop sfirst 0)
+    (cells-drop slast 0)
+    (while (< c nt)
+      (do (cells-push cline -1)
+          (set c (+ c 1))))
+    (while (< i count)
+      (do (cells-push sfirst -1)
+          (cells-push slast -1)
+          (let [^I32 from (ln-line-start out i)
+                ^I32 to (ln-visible-end text from (ln-line-end out i))
+                ^:mut ^I32 k from]
+            (if (< from 0)
+              (return 0))
+            (if (> to nt)
+              (return 0))
+            (while (< k to)
+              (do (if (>= (cells-at cline k) 0)
+                    (return 0))
+                  (cells-set cline k i)
+                  (set k (+ k 1)))))
+          (set i (+ i 1))))
+    (while (< g ng)
+      (do (let [^I32 cl (sh-cluster-at buf g)]
+            (if (>= cl 0)
+              (if (< cl nt)
+                (let [^I32 li (cells-at cline cl)]
+                  (if (>= li 0)
+                    (do (if (< (cells-at sfirst li) 0)
+                          (cells-set sfirst li g))
+                        (cells-set slast li (+ g 1))))))))
+          (set g (+ g 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 tp-line-table [^Cells out ^Cells owner ^Cells lmetrics
+                                ^I32 b ^I32 count ^:mut ^Cells lbs
+                                ^:mut ^Cells lheight ^:mut ^Cells lbase
+                                ^:mut ^Cells lbat ^:mut ^Cells lbw
+                                ^:mut ^Cells lbv]
+  (comment "EACH LINE'S BOXES ONCE (D1103), and what the glyph runs read of")
+  (comment "them: its height (`pa-line-box-height`), its baseline, and each")
+  (comment "run's box and that box's baseline (`pa-box-baseline-of`), from")
+  (comment "`lbat`'s cell `i` up to cell `i + 1` of `lbw`/`lbv`, in the order")
+  (comment "`pa-box-baseline-of` walks them -- whose first match is its")
+  (comment "answer, and the line's baseline where none matches. Those two")
+  (comment "built the line's boxes again for every line AND text box.")
+  (cells-drop lheight 0)
+  (cells-drop lbase 0)
+  (cells-drop lbat 0)
+  (cells-drop lbw 0)
+  (cells-drop lbv 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i count)
+      (do (pa-line-boxes out owner lmetrics b i lbs)
+          (cells-push lheight (lb-height lbs))
+          (cells-push lbase (lb-baseline-from-top lbs))
+          (cells-push lbat (cells-len lbw))
+          (let [^:mut ^I32 end (ln-line-end out i)
+                ^:mut ^I32 at (ln-line-start out i)
+                ^:mut ^I32 was -1
+                ^:mut ^I32 row 0]
+            (if (>= i (ln-line-count out))
+              (set end at))
+            (while (< at end)
+              (do (let [^I32 whose (pa-owner-of owner at)]
+                    (if (!= whose was)
+                      (do (set row (+ row (pa-chain-len lmetrics whose 0)))
+                          (set was whose)
+                          (cells-push lbw whose)
+                          (cells-push lbv (lb-row-baseline-from-top lbs row)))))
+                  (set at (+ at 1)))))
+          (set i (+ i 1))))
+    (cells-push lbat (cells-len lbw))
+    (return count)))
+
+(defn ^:pub ^I32 tp-line-baseline [^Cells lbase ^Cells lbat ^Cells lbw
+                                   ^Cells lbv ^I32 i ^I32 who]
+  (comment "`pa-box-baseline-of` for box `who` on line `i`, from")
+  (comment "`tp-line-table`.")
+  (let [^:mut ^I32 k (cells-at lbat i)
+        ^I32 end (cells-at lbat (+ i 1))]
+    (while (< k end)
+      (do (if (== (cells-at lbw k) who)
+            (return (cells-at lbv k)))
+          (set k (+ k 1))))
+    (return (cells-at lbase i))))
+
 (defn ^:pub ^I32 tp-para-runs [^Cells boxes ^Cells nodes ^Cells attrs
                                ^Cells text ^Blob t ^Cells rows ^Cells sizes
                                ^Cells lens ^Blobs faces ^Cells memo
@@ -776,7 +938,18 @@
         ^Cells ctx (new-cells)
         ^Cells col (new-cells)
         ^Cells ltop (new-cells)
+        ^Cells lown (new-cells)
+        ^Cells lownat (new-cells)
+        ^Cells cline (new-cells)
+        ^Cells sfirst (new-cells)
+        ^Cells slast (new-cells)
+        ^Cells lheight (new-cells)
+        ^Cells lbase (new-cells)
+        ^Cells lbat (new-cells)
+        ^Cells lbw (new-cells)
+        ^Cells lbv (new-cells)
         ^:mut ^I32 li 0]
+    (tp-line-table out owner lmetrics b count lbs lheight lbase lbat lbw lbv)
     (comment "EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the")
     (comment "heights above it -- not once a line AND TEXT BOX, which summed")
     (comment "every line above again for each.")
@@ -784,19 +957,32 @@
           ^:mut ^I32 tl 0]
       (while (< tl count)
         (do (cells-push ltop tacc)
-            (set tacc (lu-add tacc (pa-line-box-height out owner lmetrics b tl
-                                                       lbs)))
+            (set tacc (lu-add tacc (cells-at lheight tl)))
             (set tl (+ tl 1)))))
     (comment "EACH LINE'S GLYPHS IN VISUAL ORDER, once a line and read by")
-    (comment "every text box on it.")
-    (while (< li count)
-      (do (pa-visual-glyphs buf cps out li levels glevels vis)
-          (cells-push vstart (cells-len visall))
-          (let [^:mut ^I32 q 0]
-            (while (< q (cells-len vis))
-              (do (cells-push visall (cells-at vis q))
-                  (set q (+ q 1)))))
-          (set li (+ li 1))))
+    (comment "every text box on it. Where every level is nought that order")
+    (comment "is the slice's own, and every line's slice is found in one walk")
+    (comment "of the buffer (D1103).")
+    (tp-line-owners out owner count lown lownat)
+    (if (and (== (cells-len levels) 0)
+             (== (tp-line-slices buf cps out count cline sfirst slast) 1))
+      (while (< li count)
+        (do (cells-push vstart (cells-len visall))
+            (let [^:mut ^I32 q (cells-at sfirst li)
+                  ^I32 qend (cells-at slast li)]
+              (if (>= q 0)
+                (while (< q qend)
+                  (do (cells-push visall q)
+                      (set q (+ q 1))))))
+            (set li (+ li 1))))
+      (while (< li count)
+        (do (pa-visual-glyphs buf cps out li levels glevels vis)
+            (cells-push vstart (cells-len visall))
+            (let [^:mut ^I32 q 0]
+              (while (< q (cells-len vis))
+                (do (cells-push visall (cells-at vis q))
+                    (set q (+ q 1)))))
+            (set li (+ li 1)))))
     (cells-push vstart (cells-len visall))
     (let [^:mut ^I32 k 0]
       (while (< k (cells-len owner))
@@ -830,87 +1016,88 @@
                             (set tsize pv))))
                       (cells-drop strokes 0)
                       (while (< i count)
-                        (do (let [^I32 band-s (cells-at bstart i)
-                                  ^I32 band-a (cells-at bavail i)
-                                  ^I32 lx (+ (+ x0 band-s)
-                                             (pa-line-offset cps out i align
-                                                             rtl band-a
-                                                             indent))
-                                  ^I32 top (cells-at ltop i)
-                                  ^I32 bl (pa-box-baseline-of out owner
-                                                              lmetrics b i tb
-                                                              lbs)
-                                  ^I32 ly (+ (+ (+ y0 top) bl)
-                                             (cells-at cum i))
-                                  ^I32 stretch (pa-line-stretch cps out i
-                                                                align band-a
-                                                                indent)
-                                  ^I32 vfrom (cells-at vstart i)
-                                  ^I32 vto (cells-at vstart (+ i 1))
-                                  ^:mut ^I32 nn 0]
-                              (cells-drop vis 0)
-                              (let [^:mut ^I32 v vfrom]
-                                (while (< v vto)
-                                  (do (cells-push vis (cells-at visall v))
-                                      (set v (+ v 1)))))
-                              (set nn (pa-run-of-v cps buf out owner tb i lx ly
-                                                   stretch vis run))
-                              (if (>= link 0)
-                                (let [^I32 np (pa-run-pieces-v cps buf out
-                                                               owner tb i lx
-                                                               stretch vis
-                                                               lext)
-                                      ^I32 asc (pa-metric-at lmetrics tb 0)
-                                      ^I32 desc (pa-metric-at lmetrics tb 1)
-                                      ^:mut ^I32 pi 0]
-                                  (while (< pi np)
-                                    (do (let [^I32 lo (cells-at lext (* pi 2))
-                                              ^I32 hi (cells-at lext
-                                                                (+ (* pi 2) 1))]
-                                          (cells-push links link)
-                                          (cells-push links b)
-                                          (cells-push links lo)
-                                          (cells-push links (- ly asc))
-                                          (cells-push links (- hi lo))
-                                          (cells-push links (+ asc desc)))
-                                        (set pi (+ pi 1))))))
-                              (if (> nd 0)
-                                (let [^I32 dp (pa-run-pieces-v cps buf out
-                                                               owner tb i lx
-                                                               stretch vis ext)
-                                      ^:mut ^I32 di 0]
-                                  (while (< di dp)
-                                    (do (let [^I32 dlo (cells-at ext (* di 2))
-                                              ^I32 dhi (cells-at ext
-                                                                 (+ (* di 2)
-                                                                    1))
-                                              ^:mut ^I32 dk 0]
-                                          (while (< dk nd)
-                                            (do (tp-push-strokes
-                                                 strokes decs dk
-                                                 (blobs-at faces tface) dupem
-                                                 tsize dlo dhi ly)
-                                                (set dk (+ dk 1)))))
-                                        (set di (+ di 1))))))
-                              (if (< i (cells-len hflags))
-                                (if (== (cells-at hflags i) 1)
-                                  (if (>= hglyph 0)
-                                    (let [^I32 lend (ln-line-end out i)]
-                                      (if (> lend 0)
-                                        (if (== (cells-at owner (- lend 1)) tb)
-                                          (let [^I32 lw (ln-line-width out i)]
-                                            (cells-push run
-                                                        (+ hglyph
-                                                           (* (+ pface 1)
-                                                              (sh-face-unit))))
-                                            (cells-push run (- (+ lx lw) hyw))
-                                            (cells-push run ly)
-                                            (set nn (+ nn 1)))))))))
-                              (cells-push runs nn)
-                              (let [^:mut ^I32 c 0]
-                                (while (< c (cells-len run))
-                                  (do (cells-push runs (cells-at run c))
-                                      (set c (+ c 1))))))
+                        (do (comment "A BOX NOT ON THIS LINE (D1103) writes no glyph there.")
+                            (if (== (tp-on-line lown lownat i tb) 0)
+                              (cells-push runs 0)
+                              (let [^I32 band-s (cells-at bstart i)
+                                    ^I32 band-a (cells-at bavail i)
+                                    ^I32 lx (+ (+ x0 band-s)
+                                               (pa-line-offset cps out i align
+                                                               rtl band-a
+                                                               indent))
+                                    ^I32 top (cells-at ltop i)
+                                    ^I32 bl (tp-line-baseline lbase lbat lbw lbv i tb)
+                                    ^I32 ly (+ (+ (+ y0 top) bl)
+                                               (cells-at cum i))
+                                    ^I32 stretch (pa-line-stretch cps out i
+                                                                  align band-a
+                                                                  indent)
+                                    ^I32 vfrom (cells-at vstart i)
+                                    ^I32 vto (cells-at vstart (+ i 1))
+                                    ^:mut ^I32 nn 0]
+                                (cells-drop vis 0)
+                                (let [^:mut ^I32 v vfrom]
+                                  (while (< v vto)
+                                    (do (cells-push vis (cells-at visall v))
+                                        (set v (+ v 1)))))
+                                (set nn (pa-run-of-v cps buf out owner tb i lx ly
+                                                     stretch vis run))
+                                (if (>= link 0)
+                                  (let [^I32 np (pa-run-pieces-v cps buf out
+                                                                 owner tb i lx
+                                                                 stretch vis
+                                                                 lext)
+                                        ^I32 asc (pa-metric-at lmetrics tb 0)
+                                        ^I32 desc (pa-metric-at lmetrics tb 1)
+                                        ^:mut ^I32 pi 0]
+                                    (while (< pi np)
+                                      (do (let [^I32 lo (cells-at lext (* pi 2))
+                                                ^I32 hi (cells-at lext
+                                                                  (+ (* pi 2) 1))]
+                                            (cells-push links link)
+                                            (cells-push links b)
+                                            (cells-push links lo)
+                                            (cells-push links (- ly asc))
+                                            (cells-push links (- hi lo))
+                                            (cells-push links (+ asc desc)))
+                                          (set pi (+ pi 1))))))
+                                (if (> nd 0)
+                                  (let [^I32 dp (pa-run-pieces-v cps buf out
+                                                                 owner tb i lx
+                                                                 stretch vis ext)
+                                        ^:mut ^I32 di 0]
+                                    (while (< di dp)
+                                      (do (let [^I32 dlo (cells-at ext (* di 2))
+                                                ^I32 dhi (cells-at ext
+                                                                   (+ (* di 2)
+                                                                      1))
+                                                ^:mut ^I32 dk 0]
+                                            (while (< dk nd)
+                                              (do (tp-push-strokes
+                                                   strokes decs dk
+                                                   (blobs-at faces tface) dupem
+                                                   tsize dlo dhi ly)
+                                                  (set dk (+ dk 1)))))
+                                          (set di (+ di 1))))))
+                                (if (< i (cells-len hflags))
+                                  (if (== (cells-at hflags i) 1)
+                                    (if (>= hglyph 0)
+                                      (let [^I32 lend (ln-line-end out i)]
+                                        (if (> lend 0)
+                                          (if (== (cells-at owner (- lend 1)) tb)
+                                            (let [^I32 lw (ln-line-width out i)]
+                                              (cells-push run
+                                                          (+ hglyph
+                                                             (* (+ pface 1)
+                                                                (sh-face-unit))))
+                                              (cells-push run (- (+ lx lw) hyw))
+                                              (cells-push run ly)
+                                              (set nn (+ nn 1)))))))))
+                                (cells-push runs nn)
+                                (let [^:mut ^I32 c 0]
+                                  (while (< c (cells-len run))
+                                    (do (cells-push runs (cells-at run c))
+                                        (set c (+ c 1)))))))
                             (set i (+ i 1))))
                       (let [^I32 row (* tb (tx-stride))
                             ^I32 ks (cells-len strokes)]

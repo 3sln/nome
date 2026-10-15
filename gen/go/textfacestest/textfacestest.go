@@ -155,3 +155,46 @@ func TestFaceOfByFamilyAndWeight(t *testing.T) {
 	port.AssertEq(t, textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 3), 1, "the list falls through to A")
 	port.AssertEq(t, textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 0), 1, "and asking again answers the same")
 }
+
+func TestTheCoverageRowsArePastTheRestOfTheMemo(t *testing.T) {
+	var memo *port.Cells = port.NewCells()
+	var cover *port.Cells = port.NewCells()
+	var ranges *port.Cells = port.NewCells()
+	var before *port.Cells = port.NewCells()
+	var bad int32 = 0
+	var i int32 = 0
+	var cut int32 = textfaces.TfMemoInit(memo, 4, 2)
+	port.AssertEq(t, cut, ((3+(2*4))+2)+((3*1024)+(2*128)), "nodes, weights, em squares, the count, the hash rows, then 128 a face")
+	port.CellsSet(memo, 10, 1000)
+	port.CellsSet(memo, 11, 2048)
+	for i < (port.CellsLen(memo) - 256) {
+		port.CellsPush(before, port.CellsAt(memo, i))
+		i += 1
+	}
+	var round int32 = 0
+	for round < 2 {
+		var j int32 = -1
+		for j < 3 {
+			var cp int32 = -1
+			for cp < 130 {
+				if textfaces.TfCoversMemo([][]byte{}, cover, ranges, memo, j, cp) != textfaces.TfCovers([][]byte{}, cover, ranges, j, cp) {
+					bad += 1
+				}
+				cp += 1
+			}
+			j += 1
+		}
+		round += 1
+	}
+	port.AssertEq(t, bad, 0, "every answer is the cmap's")
+	i = 0
+	for i < port.CellsLen(before) {
+		if port.CellsAt(memo, i) != port.CellsAt(before, i) {
+			bad += 1
+		}
+		i += 1
+	}
+	port.AssertEq(t, bad, 0, "and nothing before the coverage rows moved")
+	port.AssertEq(t, textfaces.TfUpem(memo, 1), 2048, "face 1's em square is still its own")
+	port.AssertEq(t, port.CellsAt(memo, port.CellsLen(memo)-128), 0, "face 1's NUL is held, an answer of nought")
+}

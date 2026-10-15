@@ -12,7 +12,10 @@
 ;;     brackets, digits, punctuation and none or some letters;
 ;;   * the line index's letter pairs (`ln-index`, untailored) answer
 ;;     `lb-break-between-t` at every position of text that puts spaces,
-;;     brackets, quotes, hyphens and a zero-width space before letters.
+;;     brackets, quotes, hyphens and a zero-width space before letters;
+;;   * no code point below `tp-below-rtl` (U+0590) is R, AL, AN or an
+;;     explicit embedding, override or isolate (D1104), and U+0590 is R --
+;;     what `tp-all-left` skips the class lookup for.
 (ns nome.textfasttest
   (:require [nome.lang :refer [I32 Cells Blob]]
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
@@ -20,9 +23,10 @@
                                blob-len]]
             [nome.script :refer [sc-scripts sc-wide sc-latin sc-common]]
             [nome.para :refer [pa-script-runs]]
-            [nome.textpass :refer [tp-script-runs]]
+            [nome.textpass :refer [tp-script-runs tp-below-rtl]]
             [nome.lines :refer [ln-index]]
             [nome.linebreak :refer [lb-break-between-t]]
+            [nome.bidi :refer [bc-class bc-r bc-al bc-an bc-lre bc-pdi]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < <= >= == !=]]))
 
@@ -110,3 +114,18 @@
             (set bad (+ bad 1)))
           (set at (+ at 1))))
     (assert-eq bad 0 "every position as UAX #14 says")))
+
+(deftest test-nothing-below-hebrew-is-right-to-left-or-explicit
+  (let [^:mut ^I32 cp 0
+        ^:mut ^I32 bad 0]
+    (while (< cp (tp-below-rtl))
+      (do (let [^I32 t (bc-class cp)]
+            (if (== t (bc-r)) (set bad (+ bad 1)))
+            (if (== t (bc-al)) (set bad (+ bad 1)))
+            (if (== t (bc-an)) (set bad (+ bad 1)))
+            (if (>= t (bc-lre))
+              (if (<= t (bc-pdi))
+                (set bad (+ bad 1)))))
+          (set cp (+ cp 1))))
+    (assert-eq bad 0 "U+0000 .. U+058F: none of them")
+    (assert-eq (bc-class (tp-below-rtl)) (bc-r) "and U+0590 is R")))

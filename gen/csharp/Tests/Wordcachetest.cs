@@ -23,6 +23,10 @@ public static class Wordcachetest {
         nome.Port.CellsPush(rows, @unsafe);
         return 0;
     }
+    internal static int CellsSetRow(nome.Port.Cells rows, int row, int cell, int v) {
+        nome.Port.CellsSet(rows, (row * 12) + cell, v);
+        return v;
+    }
     internal static int WtText(nome.Port.Cells cps, int a, int b, int c) {
         nome.Port.CellsDrop(cps, 0);
         nome.Port.CellsPush(cps, a);
@@ -147,5 +151,63 @@ public static class Wordcachetest {
         nome.Port.AssertEq(nome.Port.CellsAt(buf, 11), 0, "nor on the row before");
         nome.Port.AssertEq(Wordcache.WcEmit(src, 0, 3, buf, 0, 0), 3, "again, carrying nothing");
         nome.Port.AssertEq(nome.Port.CellsAt(buf, 59), 0, "no flag");
+    }
+    internal static int WtIntoDiffers(nome.Port.Cells src, int carry, nome.Port.Cells sizes, int den, int face) {
+        // How many cells `wc-emit-into` writes otherwise than `wc-emit`
+        // into a run and `sh-append` of the run: three rows of `src` at
+        // unit start 2 of a run at paragraph character 3, after two rows
+        // already in the paragraph and one already in the run.
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells want = nome.Port.NewCells();
+        nome.Port.Cells got = nome.Port.NewCells();
+        int bad = 0;
+        int i = 0;
+        WtPushRow(run, 41, 0, -1, 0);
+        WtPushRow(want, 50, 0, -1, 0);
+        WtPushRow(want, 51, 1, 0, 0);
+        WtPushRow(got, 50, 0, -1, 0);
+        WtPushRow(got, 51, 1, 0, 0);
+        // The row already in the run is appended first, as the run's
+        // own first unit would have been.
+        Wordcache.WcEmitInto(run, 0, 1, got, 3, 0, sizes, den, face);
+        Wordcache.WcEmit(src, 0, 3, run, 2, carry);
+        Shape.ShAppend(want, run, 3, sizes, den, face);
+        Wordcache.WcEmitInto(src, 0, 3, got, 5, carry, sizes, den, face);
+        if (nome.Port.CellsLen(got) != nome.Port.CellsLen(want)) {
+            return 1000;
+        }
+        while (i < nome.Port.CellsLen(want)) {
+            if (nome.Port.CellsAt(got, i) != nome.Port.CellsAt(want, i)) {
+                bad += 1;
+            }
+            i += 1;
+        }
+        return bad;
+    }
+    [Xunit.Fact]
+    public static void TestRowsCopiedIntoAParagraphAreAppendedRows() {
+        nome.Port.Cells src = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells nosize = nome.Port.NewCells();
+        int c = 0;
+        WtPushRow(src, 3, 0, -1, 0);
+        WtPushRow(src, 1225, 0, 0, 0);
+        WtPushRow(src, 68, 1, -1, 0);
+        // Offsets that are not nought: the mark's x up, its y down.
+        CellsSetRow(src, 1, 4, -230);
+        CellsSetRow(src, 1, 5, 517);
+        while (c < 9) {
+            if (c == 6) {
+                nome.Port.CellsPush(sizes, 0);
+            } else {
+                nome.Port.CellsPush(sizes, 1500 + (c * 37));
+            }
+            nome.Port.CellsPush(nosize, 0);
+            c += 1;
+        }
+        nome.Port.AssertEq(WtIntoDiffers(src, 1, sizes, 1000, 2), 0, "a face, scaled, carried");
+        nome.Port.AssertEq(WtIntoDiffers(src, 0, sizes, 1000, -1), 0, "no face, not carried");
+        nome.Port.AssertEq(WtIntoDiffers(src, 1, sizes, 0, 0), 0, "no em square");
+        nome.Port.AssertEq(WtIntoDiffers(src, 1, nosize, 2048, 0), 0, "no size anywhere");
     }
 }

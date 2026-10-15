@@ -2181,7 +2181,7 @@
       (return 0))
     (return (cells-at parents (+ n box)))))
 
-(defn ^I32 pa-chain-len [^Cells metrics ^I32 box ^I32 depth]
+(defn ^:pub ^I32 pa-chain-len [^Cells metrics ^I32 box ^I32 depth]
   (comment "How many rows `pa-push-chain` pushes for `box`: its own and its")
   (comment "ancestors', capped where it caps.")
   (let [^I32 up (- (pa-metric-at metrics box 5) 1)]

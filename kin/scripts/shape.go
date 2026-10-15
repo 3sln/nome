@@ -25,6 +25,7 @@ import (
 	"nome/cmap"
 	"nome/port"
 	"nome/shape"
+	"nome/textfaces"
 	"nome/wordcache"
 )
 
@@ -875,7 +876,10 @@ func main() {
 	// verdict, a lost pair or a lost flag would show.
 	{
 		caches := map[string]*port.Cells{}
+		acaches := map[string]*port.Cells{}
 		wbuf, ubuf, unit := port.NewCells(), port.NewCells(), port.NewCells()
+		part, pbuf, ebuf := port.NewCells(), port.NewCells(), port.NewCells()
+		appended := 0
 		wpd := port.NewCells()
 		shape.ShPosDigestStart(wpd, 1)
 		compared, hits := 0, 0
@@ -892,6 +896,10 @@ func main() {
 					caches[key] = port.NewCells()
 				}
 				wc := caches[key]
+				if acaches[key] == nil {
+					acaches[key] = port.NewCells()
+				}
+				awc := acaches[key]
 				text := port.NewCells()
 				for _, c := range append(append(append(append(append(
 					[]int32{cut}, row.cps...), cut), row.cps...), cut, cut),
@@ -920,10 +928,115 @@ func main() {
 					compared++
 					pass++
 				}
+				// D1104: `wc-shape-append` -- the units copied once, straight
+				// into a paragraph's buffer -- against `sh-append` of the run
+				// shaped whole, onto a buffer already holding three glyphs
+				// (attachments move by them), at character 5 (clusters move),
+				// each character its own size (one of them none) over an em of
+				// 1000, in face 1; cold and through its own cache.
+				sizes := port.NewCells()
+				for i := int32(0); i < 5+port.CellsLen(text); i++ {
+					v := int32(1536 + 256*(i%3))
+					if i%7 == 6 {
+						v = 0
+					}
+					port.CellsPush(sizes, v)
+				}
+				for round := 0; round < 2; round++ {
+					port.CellsDrop(pbuf, 0)
+					port.CellsDrop(ebuf, 0)
+					for g := int32(0); g < 3; g++ {
+						for k := int32(0); k < 12; k++ {
+							v := int32(0)
+							if k == 0 {
+								v = 7 + g
+							}
+							if k == 1 {
+								v = g
+							}
+							if k == 6 {
+								v = -1
+							}
+							port.CellsPush(pbuf, v)
+							port.CellsPush(ebuf, v)
+						}
+					}
+					wordcache.WcShapeAppend(blob, 0, text, otScript(row.script),
+						tag(row.lang), want, part, norm, work, plan, rtl, wpd,
+						awc, cut, unit, ubuf, pbuf, 5, sizes, 1000, 1)
+					shape.ShAppend(ebuf, buf, 5, sizes, 1000, 1)
+					if got, exp := rowsOf(pbuf), rowsOf(ebuf); got != exp {
+						note(fmt.Sprintf("%s (line %d), cut at U+%04X, %s: "+
+							"appended a word at a time %s, whole %s", row.name,
+							row.line, cut, []string{"cold", "cached"}[round],
+							got, exp))
+						continue
+					}
+					appended++
+					pass++
+				}
 			}
 		}
 		fmt.Printf("  %d runs shaped a word at a time against whole, %d of "+
 			"them wholly from the cache\n", compared, hits)
+		fmt.Printf("  %d appended a word at a time into a paragraph against "+
+			"whole (D1104)\n", appended)
+	}
+
+	// D1104: `tf-covers-memo`, the text pass's per-character coverage
+	// question with an ASCII character's answer kept in the face set's memo,
+	// against `tf-covers` -- for every ASCII character in three faces whose
+	// coverage differs (a Latin face, an Arabic subset, a Latin subset held
+	// to U+0-5F by its `unicode-range`), asked cold and again warm, and in
+	// an order that interleaves the faces so a slot shared between two
+	// would answer for the wrong one.
+	{
+		names := []string{"LiberationSansBold.ttf", "NotoSansArabicSubset.ttf",
+			"SubsetLatin.ttf"}
+		descs := []string{"A;400;normal;normal;", "B;400;normal;normal;",
+			"C;400;normal;normal;U+0-5F"}
+		var faces [][]byte
+		fdesc := ""
+		fspan := port.NewCells()
+		for i, n := range names {
+			faces = append(faces, load(n))
+			port.CellsPush(fspan, int32(len(fdesc)))
+			port.CellsPush(fspan, int32(len(descs[i])))
+			fdesc += descs[i]
+		}
+		ff, fnm, ftx := port.NewCells(), port.NewCells(), port.NewCells()
+		cover, ranges, memo := port.NewCells(), port.NewCells(), port.NewCells()
+		textfaces.TfFaceSet(faces, []byte(fdesc), fspan, 4, ff, fnm, ftx,
+			cover, ranges, memo)
+		asked, differ, yes := 0, 0, map[int32]int{}
+		for round := 0; round < 2; round++ {
+			for cp := int32(0); cp < 130; cp++ {
+				for j := int32(-1); j <= 3; j++ {
+					got := textfaces.TfCoversMemo(faces, cover, ranges, memo, j, cp)
+					exp := textfaces.TfCovers(faces, cover, ranges, j, cp)
+					asked++
+					if got != exp {
+						differ++
+						if differ < 5 {
+							note(fmt.Sprintf("face %d U+%04X round %d: memo %d, "+
+								"covers %d", j, cp, round, got, exp))
+						}
+					}
+					if exp == 1 {
+						yes[j]++
+					}
+				}
+			}
+		}
+		if differ == 0 && yes[0] > yes[2] && yes[2] > yes[1] {
+			pass++
+		} else {
+			fail++
+			fmt.Printf("  FAIL coverage memo: %d of %d differ; covered %v\n",
+				differ, asked, yes)
+		}
+		fmt.Printf("  %d ASCII coverage questions through the memo against "+
+			"the cmap (D1104), covered by face %v\n", asked, yes)
 	}
 
 	fmt.Printf("  %d cases against hb-shape\n", len(rows))

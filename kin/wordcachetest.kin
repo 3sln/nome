@@ -18,17 +18,24 @@
 ;;   * a unit past `wc-max-unit` is not kept;
 ;;   * rows come back as the whole run's: clusters moved by the unit's
 ;;     start, attachments by the glyphs before it, and a carried unsafe flag
-;;     on its first cluster and nowhere else.
+;;     on its first cluster and nowhere else;
+;;   * and copied straight into a paragraph's buffer (`wc-emit-into`, D1104)
+;;     they are what `wc-emit` and then `sh-append` make: every cell, with
+;;     offsets of nought and not, sizes of nought and not, no em square, and
+;;     no face.
 (ns nome.wordcachetest
   (:require [nome.lang :refer [I32 Cells Blob]]
             [nome.test :refer [deftest assert-eq assert-that new-cells
                                text-blob]]
-            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop
+                               cells-set]]
             [nome.wordcache :refer [wc-context-of wc-context wc-hash wc-find
                                     wc-put wc-rows-at wc-nrows wc-trail
-                                    wc-emit wc-units wc-max-unit]]
-            [kin.lang :refer [defn return let set while do comment
-                              + < !=]]))
+                                    wc-emit wc-units wc-max-unit
+                                    wc-emit-into]]
+            [nome.shape :refer [sh-append]]
+            [kin.lang :refer [defn return let set while do comment if
+                              + - * < == !=]]))
 
 (defn ^I32 wt-push-row [^Cells rows ^I32 glyph ^I32 cluster ^I32 attached
                         ^I32 unsafe]
@@ -48,6 +55,10 @@
   (cells-push rows 1)
   (cells-push rows unsafe)
   (return 0))
+
+(defn ^I32 cells-set-row [^Cells rows ^I32 row ^I32 cell ^I32 v]
+  (cells-set rows (+ (* row 12) cell) v)
+  (return v))
 
 (defn ^I32 wt-text [^Cells cps ^I32 a ^I32 b ^I32 c]
   (cells-drop cps 0)
@@ -186,3 +197,55 @@
     (assert-eq (cells-at buf 11) 0 "nor on the row before")
     (assert-eq (wc-emit src 0 3 buf 0 0) 3 "again, carrying nothing")
     (assert-eq (cells-at buf 59) 0 "no flag")))
+
+(defn ^I32 wt-into-differs [^Cells src ^I32 carry ^Cells sizes ^I32 den
+                            ^I32 face]
+  (comment "How many cells `wc-emit-into` writes otherwise than `wc-emit`")
+  (comment "into a run and `sh-append` of the run: three rows of `src` at")
+  (comment "unit start 2 of a run at paragraph character 3, after two rows")
+  (comment "already in the paragraph and one already in the run.")
+  (let [^Cells run (new-cells)
+        ^Cells want (new-cells)
+        ^Cells got (new-cells)
+        ^:mut ^I32 bad 0
+        ^:mut ^I32 i 0]
+    (wt-push-row run 41 0 -1 0)
+    (wt-push-row want 50 0 -1 0)
+    (wt-push-row want 51 1 0 0)
+    (wt-push-row got 50 0 -1 0)
+    (wt-push-row got 51 1 0 0)
+    (comment "The row already in the run is appended first, as the run's")
+    (comment "own first unit would have been.")
+    (wc-emit-into run 0 1 got 3 0 sizes den face)
+    (wc-emit src 0 3 run 2 carry)
+    (sh-append want run 3 sizes den face)
+    (wc-emit-into src 0 3 got 5 carry sizes den face)
+    (if (!= (cells-len got) (cells-len want))
+      (return 1000))
+    (while (< i (cells-len want))
+      (do (if (!= (cells-at got i) (cells-at want i))
+            (set bad (+ bad 1)))
+          (set i (+ i 1))))
+    (return bad)))
+
+(deftest test-rows-copied-into-a-paragraph-are-appended-rows
+  (let [^Cells src (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells nosize (new-cells)
+        ^:mut ^I32 c 0]
+    (wt-push-row src 3 0 -1 0)
+    (wt-push-row src 1225 0 0 0)
+    (wt-push-row src 68 1 -1 0)
+    (comment "Offsets that are not nought: the mark's x up, its y down.")
+    (cells-set-row src 1 4 -230)
+    (cells-set-row src 1 5 517)
+    (while (< c 9)
+      (do (if (== c 6)
+            (cells-push sizes 0)
+            (cells-push sizes (+ 1500 (* c 37))))
+          (cells-push nosize 0)
+          (set c (+ c 1))))
+    (assert-eq (wt-into-differs src 1 sizes 1000 2) 0 "a face, scaled, carried")
+    (assert-eq (wt-into-differs src 0 sizes 1000 -1) 0 "no face, not carried")
+    (assert-eq (wt-into-differs src 1 sizes 0 0) 0 "no em square")
+    (assert-eq (wt-into-differs src 1 nosize 2048 0) 0 "no size anywhere")))
