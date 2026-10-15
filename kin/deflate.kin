@@ -95,12 +95,12 @@
   (comment "here rather than run-time, because two callers with different")
   (comment "parameters would produce different bytes for one input.")
   (comment "")
-  (comment "EIGHT AND NOT THIRTY-TWO since D1100, `path-to-10x.md`'s S-B: the")
-  (comment "four to eight a fast level searches. On the 48-chapter book's")
-  (comment "content streams it costs 14% in size (2.51 to 2.86 MB) and saves")
-  (comment "a sixth of the deflate's time; four saved nothing more and cost")
-  (comment "25%.")
-  (return 8))
+  (comment "THIRTY-TWO. D1100 tried eight, `path-to-10x.md`'s S-B: on the")
+  (comment "48-chapter book's content streams it saved a sixth of the")
+  (comment "deflate's time (~2% of the run) and cost 14% in size (2.51 to")
+  (comment "2.86 MB); D1101 put it back at the owner's call -- the smaller")
+  (comment "PDF is worth more than the 2%.")
+  (return 32))
 
 (defn ^:pub ^I32 dz-block []
   (comment "`Non-compressible blocks are limited to 65,535 bytes`, so")

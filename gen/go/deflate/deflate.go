@@ -72,12 +72,12 @@ func DzDepth() int32 {
 	// here rather than run-time, because two callers with different
 	// parameters would produce different bytes for one input.
 	//
-	// EIGHT AND NOT THIRTY-TWO since D1100, `path-to-10x.md`'s S-B: the
-	// four to eight a fast level searches. On the 48-chapter book's
-	// content streams it costs 14% in size (2.51 to 2.86 MB) and saves
-	// a sixth of the deflate's time; four saved nothing more and cost
-	// 25%.
-	return 8
+	// THIRTY-TWO. D1100 tried eight, `path-to-10x.md`'s S-B: on the
+	// 48-chapter book's content streams it saved a sixth of the
+	// deflate's time (~2% of the run) and cost 14% in size (2.51 to
+	// 2.86 MB); D1101 put it back at the owner's call -- the smaller
+	// PDF is worth more than the 2%.
+	return 32
 }
 
 func DzBlock() int32 {

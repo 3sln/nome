@@ -183,8 +183,9 @@ func samples() []sample {
 		// and small adjustments, where many three-byte prefixes (`<00`,
 		// `>-0`, `.32`) head long hash chains -- the sample where HOW FAR
 		// DOWN a chain the matcher looks moves the size, so the recorded size
-		// pins `dz-depth` and not only the format.
-		{"a content stream's text", 35024, func() []byte {
+		// pins `dz-depth` and not only the format (35024 at eight, D1100;
+		// 32021 at thirty-two, D1101).
+		{"a content stream's text", 32021, func() []byte {
 			r := rand.New(rand.NewSource(1100))
 			var b []byte
 			for line := 0; line < 400; line++ {

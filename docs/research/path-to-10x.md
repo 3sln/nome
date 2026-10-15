@@ -342,6 +342,7 @@ job from `smalldocs.sh` in the same sitting.
 | S-D: fast paths, one fit, no per-line-and-box repeats (D1098) -- one sitting, D1097's binary before | 0.561 / 0.492 | 2.397 / **2.104** | 10.012 / 8.863 | 180.6 / 205.8 | 0.64 / 0.48 / 0.60 to 0.73 / 0.55 / 0.68 | 146.9 / 151.1 (12.2x) | S-D's not yet met: text pass ~490 ns a code point (bar 250) |
 | S-B: `TJ` segments (D1099) -- one sitting, D1098's binary before | 0.494 / 0.380 | 2.081 / **1.628** | 8.866 / 7.067 | 208.1 / 266.0 | 0.71 / 0.55 / 0.66 to 0.92 / 0.70 / 0.83 | 144.3 / 151.6 (12.2x) | S-B's: ≤20 B a glyph **met** (16.9), ≤2.9 s **met**; emit ≤10% not yet (23%) |
 | S-B: the cheaper matcher (D1100) -- one sitting, D1099's binary before | 0.378 / 0.372 | 1.614 / **1.577** | 7.077 / 6.788 | 268.3 / 274.6 | 0.98 / 0.72 / 0.85 to 0.99 / 0.74 / 0.88 | 146.3 / 155.3 (12.5x) | S-B's emit ≤10% **out of reach from the writer** (23%; see below) |
+| depth back to 32 (D1101, the owner's call: the smaller PDF) -- one sitting, D1100's binary before | 0.358 / 0.366 | 1.515 / **1.552** | 6.517 / 6.665 | 285.8 / 279.0 | 1.23 / 0.75 / 0.87 to 1.20 / 0.73 / 0.85 | 166.4 / 158.1 (12.7x) | the hashing, pricing and table speedups kept; 48 ch +2.4%, PDF 3.32 to 2.96 MB |
 
 **S-C's whole-run bar (48 chapters ≤2.0 s) is out of reach from style work
 alone while S-B is not done** (measured after D1095, `sample` at 1 ms, Rust,
@@ -435,6 +436,16 @@ met (16.9 B a glyph; 1.577 s against 2.9). Chrome in this sitting (load
 4-6): 0.370 / 1.160 / 6.00 CPU-s; its small-document arm was not
 re-measured (load 80-90 from another process at the time), so the 12.5x
 uses D1098's 12.4.
+
+**The depth back to 32 (D1101).** The owner's call on D1100: 14% larger
+PDFs were not worth ~2% of the run. `dz-depth` is 32 again; the rolled hash,
+the price kept as tokens are found and the reversed-code tables stay, and
+since they are byte-identical at depth 32 every PDF is D1099's byte for byte
+again (checked on 58 documents with a D1099 Go driver; decompressed streams
+equal to D1100's; four hosts byte-equal). 48 chapters 1.515 to 1.552 s in
+one sitting (load 5-6); the PDF 3.32 to 2.96 MB. Chrome in this sitting:
+0.440 / 1.130 / 5.67 CPU-s; its small-document arm not re-measured (12.4
+used).
 
 Chrome in the S-A sitting: 0.370 / 1.100 / 5.86 CPU-s at 12 / 48 / 192
 chapters; 12.1 small documents per CPU-second. In the D1091 sitting (load
