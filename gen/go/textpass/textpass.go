@@ -396,6 +396,97 @@ func TpParaText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	return 1
 }
 
+func tpAllLeft(boxes *port.Cells, nodes *port.Cells, bparents *port.Cells, ubidi *port.Cells, cps *port.Cells, owner *port.Cells, b int32) int32 {
+	// 1 when UAX #9 can only answer level nought for every character
+	// of a paragraph at level nought with no override (D1098): no
+	// character is R, AL, AN or an explicit embedding, override or
+	// isolate (14 .. 22), and no inline between a character and the
+	// paragraph has a `unicode-bidi` that adds one (`pa-bidi-chain`).
+	// Then X1-X8 leave every level at nought, W1-W7 turn every EN
+	// into L (sos is L and nothing is R or AL), N1-N2 resolve every
+	// neutral between Ls to L, I1 keeps L at nought and L1 resets to
+	// nought -- what `pa-bidi-levels-inline` would compute, and then
+	// drop as flat.
+	var chain *port.Cells = port.NewCells()
+	var i int32 = 0
+	var last int32 = -1
+	for i < port.CellsLen(cps) {
+		var t int32 = bidi.BcClass(port.CellsAt(cps, i))
+		if t == bidi.BcR() {
+			return 0
+		}
+		if t == bidi.BcAl() {
+			return 0
+		}
+		if t == bidi.BcAn() {
+			return 0
+		}
+		if t >= bidi.BcLre() {
+			if t <= bidi.BcPdi() {
+				return 0
+			}
+		}
+		if i < port.CellsLen(owner) {
+			var box int32 = port.CellsAt(owner, i)
+			if box != last {
+				last = box
+				if para.PaBidiChain(boxes, nodes, bparents, ubidi, b, box, chain) > 0 {
+					return 0
+				}
+			}
+		}
+		i += 1
+	}
+	return 1
+}
+
+func TpScriptRuns(cps *port.Cells, scripts *port.Cells) int32 {
+	// `pa-script-runs`, and for a paragraph all of whose characters
+	// are ASCII its answer without the itemizer (D1098). There every
+	// letter's scripts are {Latin} and every other character's
+	// {Common} -- no Inherited, no extensions, nothing wide, laws in
+	// `textfasttest.kin` -- so `sc-merge` never finds two disjoint
+	// sets, a closing bracket's opener is still Common, and the one run
+	// resolves to Latin if a letter came, else to Common (`st`'s
+	// nought, which only a two-script Common character changes).
+	var n int32 = port.CellsLen(cps)
+	var i int32 = 0
+	var letter int32 = 0
+	for i < n {
+		var cp int32 = port.CellsAt(cps, i)
+		if cp < 0 {
+			i = n + 1
+		} else if cp >= 128 {
+			i = n + 1
+		} else {
+			if cp >= 65 {
+				if cp <= 90 {
+					letter = 1
+				}
+			}
+			if cp >= 97 {
+				if cp <= 122 {
+					letter = 1
+				}
+			}
+			i += 1
+		}
+	}
+	if n > 0 {
+		if i == n {
+			port.CellsDrop(scripts, 0)
+			port.CellsPush(scripts, n)
+			if letter == 1 {
+				port.CellsPush(scripts, script.ScLatin())
+			} else {
+				port.CellsPush(scripts, script.ScCommon())
+			}
+			return 1
+		}
+	}
+	return para.PaScriptRuns(cps, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), scripts)
+}
+
 func TpParaLevels(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, bparents *port.Cells, ubidi *port.Cells, cps *port.Cells, owner *port.Cells, b int32, el int32, levels *port.Cells) int32 {
 	// Each character's embedding level (bidi S3, S4): UAX #9 over the
 	// gathered text, the paragraph's level its `direction`, its own
@@ -417,6 +508,16 @@ func TpParaLevels(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cel
 	}
 	if ub == para.PaUbIsolateOverride() {
 		forced = 1
+	}
+	// AN ALL-LEFT-TO-RIGHT PARAGRAPH (D1098) skips UAX #9 itself.
+	if plevel == 0 {
+		if plain == 0 {
+			if forced == 0 {
+				if tpAllLeft(boxes, nodes, bparents, ubidi, cps, owner, b) == 1 {
+					return 0
+				}
+			}
+		}
 	}
 	para.PaBidiLevelsInline(cps, owner, boxes, nodes, bparents, ubidi, b, plevel, plain, forced, levels, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	var flat int32 = 1
@@ -648,7 +749,18 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	var stack *port.Cells = port.NewCells()
 	var ctx *port.Cells = port.NewCells()
 	var col *port.Cells = port.NewCells()
+	var ltop *port.Cells = port.NewCells()
 	var li int32 = 0
+	// EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
+	// heights above it -- not once a line AND TEXT BOX, which summed
+	// every line above again for each.
+	var tacc int32 = 0
+	var tl int32 = 0
+	for tl < count {
+		port.CellsPush(ltop, tacc)
+		tacc = lu.LuAdd(tacc, para.PaLineBoxHeight(out, owner, lmetrics, b, tl, lbs))
+		tl += 1
+	}
 	// EACH LINE'S GLYPHS IN VISUAL ORDER, once a line and read by
 	// every text box on it.
 	for li < count {
@@ -700,7 +812,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 					var bandS int32 = port.CellsAt(bstart, i)
 					var bandA int32 = port.CellsAt(bavail, i)
 					var lx int32 = (x0 + bandS) + para.PaLineOffset(cps, out, i, align, rtl, bandA, indent)
-					var top int32 = para.PaLineTopOf(out, owner, lmetrics, b, lbs, i)
+					var top int32 = port.CellsAt(ltop, i)
 					var bl int32 = para.PaBoxBaselineOf(out, owner, lmetrics, b, i, tb, lbs)
 					var ly int32 = ((y0 + top) + bl) + port.CellsAt(cum, i)
 					var stretch int32 = para.PaLineStretch(cps, out, i, align, bandA, indent)
@@ -841,7 +953,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var pface int32 = textfaces.TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, el)
 	TpParaLevels(boxes, nodes, t, rows, bparents, ubidi, cps, owner, b, el, levels)
 	// EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer.
-	para.PaScriptRuns(cps, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), scripts)
+	TpScriptRuns(cps, scripts)
 	var psize int32 = TpParaFaces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, cps, owner, el, pface, root, bface, chface, csizes)
 	var upem int32 = textfaces.TfUpem(memo, pface)
 	var nboxes int32 = port.CellsLen(owidths)
@@ -916,7 +1028,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	// three fits below ask, once, now the advances are final.
 	lines.LnIndex(cps, buf, lx, 0)
 	TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b)
-	var count int32 = para.PaLinesIndentX(cps, buf, lx, avail, out, indent)
+	var count int32 = 0
 	var flts *port.Cells = port.NewCells()
 	var spots *port.Cells = port.NewCells()
 	var frtl int32 = usedtext.UtRtl(t, rows, el)
@@ -932,6 +1044,14 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if round.RdParaFlts(bands, b, frtl, avail, flts) > 0 {
 		banded = 1
 		count = para.PaLinesBandX(cps, buf, lx, avail, out, indent, flts, spots, 0, lh)
+	}
+	// ONE FIT A PARAGRAPH (D1098): the plain one only where
+	// neither the bands nor `hyphens` break it instead --
+	// each of those writes `out` afresh.
+	if banded == 0 {
+		if hmode == lines.LnHyManual() {
+			count = para.PaLinesIndentX(cps, buf, lx, avail, out, indent)
+		}
 	}
 	// `hyphens` (D894): `auto` adds P3.12's patterns where
 	// the language is one there are patterns for, `none`

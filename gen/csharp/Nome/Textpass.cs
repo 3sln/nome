@@ -354,6 +354,95 @@ public static class Textpass {
         Casemap.CmTransform(tts, raw, rawown, cps, owner);
         return 1;
     }
+    internal static int TpAllLeft(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells cps, nome.Port.Cells owner, int b) {
+        // 1 when UAX #9 can only answer level nought for every character
+        // of a paragraph at level nought with no override (D1098): no
+        // character is R, AL, AN or an explicit embedding, override or
+        // isolate (14 .. 22), and no inline between a character and the
+        // paragraph has a `unicode-bidi` that adds one (`pa-bidi-chain`).
+        // Then X1-X8 leave every level at nought, W1-W7 turn every EN
+        // into L (sos is L and nothing is R or AL), N1-N2 resolve every
+        // neutral between Ls to L, I1 keeps L at nought and L1 resets to
+        // nought -- what `pa-bidi-levels-inline` would compute, and then
+        // drop as flat.
+        nome.Port.Cells chain = nome.Port.NewCells();
+        int i = 0;
+        int last = -1;
+        while (i < nome.Port.CellsLen(cps)) {
+            int t = Bidi.BcClass(nome.Port.CellsAt(cps, i));
+            if (t == Bidi.BcR()) {
+                return 0;
+            }
+            if (t == Bidi.BcAl()) {
+                return 0;
+            }
+            if (t == Bidi.BcAn()) {
+                return 0;
+            }
+            if (t >= Bidi.BcLre()) {
+                if (t <= Bidi.BcPdi()) {
+                    return 0;
+                }
+            }
+            if (i < nome.Port.CellsLen(owner)) {
+                int box = nome.Port.CellsAt(owner, i);
+                if (box != last) {
+                    last = box;
+                    if (Para.PaBidiChain(boxes, nodes, bparents, ubidi, b, box, chain) > 0) {
+                        return 0;
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int TpScriptRuns(nome.Port.Cells cps, nome.Port.Cells scripts) {
+        // `pa-script-runs`, and for a paragraph all of whose characters
+        // are ASCII its answer without the itemizer (D1098). There every
+        // letter's scripts are {Latin} and every other character's
+        // {Common} -- no Inherited, no extensions, nothing wide, laws in
+        // `textfasttest.kin` -- so `sc-merge` never finds two disjoint
+        // sets, a closing bracket's opener is still Common, and the one run
+        // resolves to Latin if a letter came, else to Common (`st`'s
+        // nought, which only a two-script Common character changes).
+        int n = nome.Port.CellsLen(cps);
+        int i = 0;
+        int letter = 0;
+        while (i < n) {
+            int cp = nome.Port.CellsAt(cps, i);
+            if (cp < 0) {
+                i = n + 1;
+            } else if (cp >= 128) {
+                i = n + 1;
+            } else {
+                if (cp >= 65) {
+                    if (cp <= 90) {
+                        letter = 1;
+                    }
+                }
+                if (cp >= 97) {
+                    if (cp <= 122) {
+                        letter = 1;
+                    }
+                }
+                i += 1;
+            }
+        }
+        if (n > 0) {
+            if (i == n) {
+                nome.Port.CellsDrop(scripts, 0);
+                nome.Port.CellsPush(scripts, n);
+                if (letter == 1) {
+                    nome.Port.CellsPush(scripts, Script.ScLatin());
+                } else {
+                    nome.Port.CellsPush(scripts, Script.ScCommon());
+                }
+                return 1;
+            }
+        }
+        return Para.PaScriptRuns(cps, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), scripts);
+    }
     public static int TpParaLevels(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells cps, nome.Port.Cells owner, int b, int el, nome.Port.Cells levels) {
         // Each character's embedding level (bidi S3, S4): UAX #9 over the
         // gathered text, the paragraph's level its `direction`, its own
@@ -375,6 +464,16 @@ public static class Textpass {
         }
         if (ub == Para.PaUbIsolateOverride()) {
             forced = 1;
+        }
+        // AN ALL-LEFT-TO-RIGHT PARAGRAPH (D1098) skips UAX #9 itself.
+        if (plevel == 0) {
+            if (plain == 0) {
+                if (forced == 0) {
+                    if (TpAllLeft(boxes, nodes, bparents, ubidi, cps, owner, b) == 1) {
+                        return 0;
+                    }
+                }
+            }
         }
         Para.PaBidiLevelsInline(cps, owner, boxes, nodes, bparents, ubidi, b, plevel, plain, forced, levels, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         int flat = 1;
@@ -600,7 +699,18 @@ public static class Textpass {
         nome.Port.Cells stack = nome.Port.NewCells();
         nome.Port.Cells ctx = nome.Port.NewCells();
         nome.Port.Cells col = nome.Port.NewCells();
+        nome.Port.Cells ltop = nome.Port.NewCells();
         int li = 0;
+        // EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
+        // heights above it -- not once a line AND TEXT BOX, which summed
+        // every line above again for each.
+        int tacc = 0;
+        int tl = 0;
+        while (tl < count) {
+            nome.Port.CellsPush(ltop, tacc);
+            tacc = Lu.LuAdd(tacc, Para.PaLineBoxHeight(@out, owner, lmetrics, b, tl, lbs));
+            tl += 1;
+        }
         // EACH LINE'S GLYPHS IN VISUAL ORDER, once a line and read by
         // every text box on it.
         while (li < count) {
@@ -652,7 +762,7 @@ public static class Textpass {
                         int bandS = nome.Port.CellsAt(bstart, i);
                         int bandA = nome.Port.CellsAt(bavail, i);
                         int lx = (x0 + bandS) + Para.PaLineOffset(cps, @out, i, align, rtl, bandA, indent);
-                        int top = Para.PaLineTopOf(@out, owner, lmetrics, b, lbs, i);
+                        int top = nome.Port.CellsAt(ltop, i);
                         int bl = Para.PaBoxBaselineOf(@out, owner, lmetrics, b, i, tb, lbs);
                         int ly = ((y0 + top) + bl) + nome.Port.CellsAt(cum, i);
                         int stretch = Para.PaLineStretch(cps, @out, i, align, bandA, indent);
@@ -792,7 +902,7 @@ public static class Textpass {
         int pface = Textfaces.TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, el);
         TpParaLevels(boxes, nodes, t, rows, bparents, ubidi, cps, owner, b, el, levels);
         // EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer.
-        Para.PaScriptRuns(cps, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), scripts);
+        TpScriptRuns(cps, scripts);
         int psize = TpParaFaces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, cps, owner, el, pface, root, bface, chface, csizes);
         int upem = Textfaces.TfUpem(memo, pface);
         int nboxes = nome.Port.CellsLen(owidths);
@@ -867,7 +977,7 @@ public static class Textpass {
         // three fits below ask, once, now the advances are final.
         Lines.LnIndex(cps, buf, lx, 0);
         TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
-        int count = Para.PaLinesIndentX(cps, buf, lx, avail, @out, indent);
+        int count = 0;
         nome.Port.Cells flts = nome.Port.NewCells();
         nome.Port.Cells spots = nome.Port.NewCells();
         int frtl = Usedtext.UtRtl(t, rows, el);
@@ -883,6 +993,14 @@ public static class Textpass {
         if (Round.RdParaFlts(bands, b, frtl, avail, flts) > 0) {
             banded = 1;
             count = Para.PaLinesBandX(cps, buf, lx, avail, @out, indent, flts, spots, 0, lh);
+        }
+        // ONE FIT A PARAGRAPH (D1098): the plain one only where
+        // neither the bands nor `hyphens` break it instead --
+        // each of those writes `out` afresh.
+        if (banded == 0) {
+            if (hmode == Lines.LnHyManual()) {
+                count = Para.PaLinesIndentX(cps, buf, lx, avail, @out, indent);
+            }
         }
         // `hyphens` (D894): `auto` adds P3.12's patterns where
         // the language is one there are patterns for, `none`

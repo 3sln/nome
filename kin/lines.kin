@@ -20,6 +20,7 @@
   (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.linebreak :refer [lb-break-between lb-break-between-t
+                                    lb-no-break
                                     lb-tailor lb-tailor-strict lb-tailor-words
                                     lb-tailor-cjk lb-wb-keep-all
                                     lb-wb-normal]]
@@ -97,6 +98,31 @@
 ;; not built otherwise and every `-x` function asks the old way when `lx` is
 ;; empty, holds another length of text or another tailoring.
 
+(defn ^I32 ln-ascii-letter [^I32 cp]
+  (if (>= cp 65)
+    (if (<= cp 90)
+      (return 1)))
+  (if (>= cp 97)
+    (if (<= cp 122)
+      (return 1)))
+  (return 0))
+
+(defn ^I32 ln-letter-pair [^I32 tailor ^Cells text ^I32 at]
+  (comment "1 when UAX #14 can only answer NO BREAK between `at` and `at + 1`")
+  (comment "(D1098): two ASCII letters, both AL (LB1), untailored (`tailor`")
+  (comment "nought: no break-all class rewrite, no §5.2 addition, which needs")
+  (comment "`loose` or CJ text). No rule from LB4 to LB27 matches AL then AL --")
+  (comment "LB8, LB14 and LB15a look back from `at`, which is AL and so not SP,")
+  (comment "ZW, OP or QU -- and LB28 says AL x AL. Every letter of every word")
+  (comment "asked the whole rule chain for that.")
+  (if (!= tailor 0)
+    (return 0))
+  (if (>= (+ at 1) (cells-len text))
+    (return 0))
+  (if (== (ln-ascii-letter (cells-at text at)) 0)
+    (return 0))
+  (return (ln-ascii-letter (cells-at text (+ at 1)))))
+
 (defn ^:pub ^I32 ln-index [^Cells text ^Cells buf ^:mut ^Cells lx
                            ^I32 tailor]
   (comment "Builds `lx` for `text` shaped into `buf` under `tailor`; answers")
@@ -128,7 +154,9 @@
             (set x (+ x 1)))))
     (let [^:mut ^I32 at 0]
       (while (< at n)
-        (do (cells-push lx (lb-break-between-t tailor text at))
+        (do (if (== (ln-letter-pair tailor text at) 1)
+              (cells-push lx (lb-no-break))
+              (cells-push lx (lb-break-between-t tailor text at)))
             (set at (+ at 1))))))
   (return 1))
 

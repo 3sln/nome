@@ -379,6 +379,95 @@ pub fn tp_para_text(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     cm_transform(tts, raw, rawown, cps, owner);
     return 1;
 }
+pub(crate) fn tp_all_left(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, bparents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, b: i32) -> i32 {
+    // 1 when UAX #9 can only answer level nought for every character
+    // of a paragraph at level nought with no override (D1098): no
+    // character is R, AL, AN or an explicit embedding, override or
+    // isolate (14 .. 22), and no inline between a character and the
+    // paragraph has a `unicode-bidi` that adds one (`pa-bidi-chain`).
+    // Then X1-X8 leave every level at nought, W1-W7 turn every EN
+    // into L (sos is L and nothing is R or AL), N1-N2 resolve every
+    // neutral between Ls to L, I1 keeps L at nought and L1 resets to
+    // nought -- what `pa-bidi-levels-inline` would compute, and then
+    // drop as flat.
+    let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut last: i32 = -1;
+    while i < crate::port::cells_len(cps) {
+        let t: i32 = bc_class(crate::port::cells_at(cps, i));
+        if t == bc_r() {
+            return 0;
+        }
+        if t == bc_al() {
+            return 0;
+        }
+        if t == bc_an() {
+            return 0;
+        }
+        if t >= bc_lre() {
+            if t <= bc_pdi() {
+                return 0;
+            }
+        }
+        if i < crate::port::cells_len(owner) {
+            let r#box: i32 = crate::port::cells_at(owner, i);
+            if r#box != last {
+                last = r#box;
+                if pa_bidi_chain(boxes, nodes, bparents, ubidi, b, r#box, chain) > 0 {
+                    return 0;
+                }
+            }
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub fn tp_script_runs(cps: &mut crate::port::Cells, mut scripts: &mut crate::port::Cells) -> i32 {
+    // `pa-script-runs`, and for a paragraph all of whose characters
+    // are ASCII its answer without the itemizer (D1098). There every
+    // letter's scripts are {Latin} and every other character's
+    // {Common} -- no Inherited, no extensions, nothing wide, laws in
+    // `textfasttest.kin` -- so `sc-merge` never finds two disjoint
+    // sets, a closing bracket's opener is still Common, and the one run
+    // resolves to Latin if a letter came, else to Common (`st`'s
+    // nought, which only a two-script Common character changes).
+    let n: i32 = crate::port::cells_len(cps);
+    let mut i: i32 = 0;
+    let mut letter: i32 = 0;
+    while i < n {
+        let cp: i32 = crate::port::cells_at(cps, i);
+        if cp < 0 {
+            i = n + 1;
+        } else if cp >= 128 {
+            i = n + 1;
+        } else {
+            if cp >= 65 {
+                if cp <= 90 {
+                    letter = 1;
+                }
+            }
+            if cp >= 97 {
+                if cp <= 122 {
+                    letter = 1;
+                }
+            }
+            i += 1;
+        }
+    }
+    if n > 0 {
+        if i == n {
+            crate::port::cells_drop(scripts, 0);
+            crate::port::cells_push(scripts, n);
+            if letter == 1 {
+                crate::port::cells_push(scripts, sc_latin());
+            } else {
+                crate::port::cells_push(scripts, sc_common());
+            }
+            return 1;
+        }
+    }
+    return pa_script_runs(cps, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), scripts);
+}
 pub fn tp_para_levels(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, bparents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, b: i32, el: i32, mut levels: &mut crate::port::Cells) -> i32 {
     // Each character's embedding level (bidi S3, S4): UAX #9 over the
     // gathered text, the paragraph's level its `direction`, its own
@@ -400,6 +489,16 @@ pub fn tp_para_levels(boxes: &mut crate::port::Cells, nodes: &mut crate::port::C
     }
     if ub == pa_ub_isolate_override() {
         forced = 1;
+    }
+    // AN ALL-LEFT-TO-RIGHT PARAGRAPH (D1098) skips UAX #9 itself.
+    if plevel == 0 {
+        if plain == 0 {
+            if forced == 0 {
+                if tp_all_left(boxes, nodes, bparents, ubidi, cps, owner, b) == 1 {
+                    return 0;
+                }
+            }
+        }
     }
     pa_bidi_levels_inline(cps, owner, boxes, nodes, bparents, ubidi, b, plevel, plain, forced, levels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     let mut flat: i32 = 1;
@@ -625,7 +724,18 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let col: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ltop: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut li: i32 = 0;
+    // EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
+    // heights above it -- not once a line AND TEXT BOX, which summed
+    // every line above again for each.
+    let mut tacc: i32 = 0;
+    let mut tl: i32 = 0;
+    while tl < count {
+        crate::port::cells_push(ltop, tacc);
+        tacc = lu_add(tacc, pa_line_box_height(out, owner, lmetrics, b, tl, lbs));
+        tl += 1;
+    }
     // EACH LINE'S GLYPHS IN VISUAL ORDER, once a line and read by
     // every text box on it.
     while li < count {
@@ -677,7 +787,7 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                     let band_s: i32 = crate::port::cells_at(bstart, i);
                     let band_a: i32 = crate::port::cells_at(bavail, i);
                     let lx: i32 = (x0 + band_s) + pa_line_offset(cps, out, i, align, rtl, band_a, indent);
-                    let top: i32 = pa_line_top_of(out, owner, lmetrics, b, lbs, i);
+                    let top: i32 = crate::port::cells_at(ltop, i);
                     let bl: i32 = pa_box_baseline_of(out, owner, lmetrics, b, i, tb, lbs);
                     let ly: i32 = ((y0 + top) + bl) + crate::port::cells_at(cum, i);
                     let stretch: i32 = pa_line_stretch(cps, out, i, align, band_a, indent);
@@ -817,7 +927,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let pface: i32 = tf_face_of(t, rows, nodes, ff, fnm, ftx, memo, el);
     tp_para_levels(boxes, nodes, t, rows, bparents, ubidi, cps, owner, b, el, levels);
     // EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer.
-    pa_script_runs(cps, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), scripts);
+    tp_script_runs(cps, scripts);
     let psize: i32 = tp_para_faces(boxes, nodes, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, cps, owner, el, pface, root, bface, chface, csizes);
     let upem: i32 = tf_upem(memo, pface);
     let nboxes: i32 = crate::port::cells_len(owidths);
@@ -892,7 +1002,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     // three fits below ask, once, now the advances are final.
     ln_index(cps, buf, lx, 0);
     tp_para_intrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
-    let mut count: i32 = pa_lines_indent_x(cps, buf, lx, avail, out, indent);
+    let mut count: i32 = 0;
     let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let spots: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let frtl: i32 = ut_rtl(t, rows, el);
@@ -908,6 +1018,14 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     if rd_para_flts(bands, b, frtl, avail, flts) > 0 {
         banded = 1;
         count = pa_lines_band_x(cps, buf, lx, avail, out, indent, flts, spots, 0, lh);
+    }
+    // ONE FIT A PARAGRAPH (D1098): the plain one only where
+    // neither the bands nor `hyphens` break it instead --
+    // each of those writes `out` afresh.
+    if banded == 0 {
+        if hmode == ln_hy_manual() {
+            count = pa_lines_indent_x(cps, buf, lx, avail, out, indent);
+        }
     }
     // `hyphens` (D894): `auto` adds P3.12's patterns where
     // the language is one there are patterns for, `none`

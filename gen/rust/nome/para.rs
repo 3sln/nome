@@ -1153,7 +1153,7 @@ pub(crate) fn pa_bidi_kind(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     }
     return crate::port::cells_at(ubidi, r#box * 2);
 }
-pub(crate) fn pa_bidi_chain(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, parents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, para_box: i32, r#box: i32, mut chain: &mut crate::port::Cells) -> i32 {
+pub fn pa_bidi_chain(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, parents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, para_box: i32, r#box: i32, mut chain: &mut crate::port::Cells) -> i32 {
     // The inlines from box `box` up to the paragraph's box `para-box`
     // whose `unicode-bidi` is not normal, OUTERMOST FIRST, onto
     // `chain`. `parents` is `pa-metric-parents`' answer, whose first
@@ -1482,6 +1482,28 @@ pub(crate) fn pa_step(vis: &mut crate::port::Cells, ordered: i32, first: i32, k:
     }
     return first + k;
 }
+pub(crate) fn pa_walk_first(buf: &mut crate::port::Cells, from: i32, to: i32, vis: &mut crate::port::Cells, ordered: i32) -> i32 {
+    // Where a walk over the slice `from`..`to` starts. A VISUAL walk
+    // reads only `vis` -- `pa-visual-glyphs`' answer for the same line,
+    // one glyph a cell of the slice -- so its count is `vis`'s and the
+    // slice need not be found again (D1098): every glyph of the
+    // paragraph's buffer was scanned once a line AND BOX for it.
+    if ordered == 1 {
+        if crate::port::cells_len(vis) > 0 {
+            return 0;
+        } else {
+            return -1;
+        }
+    }
+    return sh_slice_first(buf, from, to);
+}
+pub(crate) fn pa_walk_last(buf: &mut crate::port::Cells, from: i32, to: i32, vis: &mut crate::port::Cells, ordered: i32) -> i32 {
+    // Where it ends, one past: `pa-walk-first`'s other half.
+    if ordered == 1 {
+        return crate::port::cells_len(vis);
+    }
+    return sh_slice_last(buf, from, to);
+}
 pub(crate) fn pa_run_walk(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, lfrom: i32, lto: i32, lwidth: i32, x0: i32, y0: i32, stretch: i32, vis: &mut crate::port::Cells, ordered: i32, mut run: &mut crate::port::Cells) -> i32 {
     // AND ONLY THE GLYPHS BOX `who` OWNS, where `who` is not negative
     // (D893): each character's box is `owner`'s cell, so a paragraph's
@@ -1520,8 +1542,8 @@ pub(crate) fn pa_run_walk(text: &mut crate::port::Cells, buf: &mut crate::port::
     // THE TRAILING SPACES ARE NOT DRAWN, which is the same
     // `ln-visible-end` the WIDTH uses -- a line that measured without
     // its trailing spaces and drew them would draw past its own end.
-    let first: i32 = sh_slice_first(buf, from, to);
-    let last: i32 = sh_slice_last(buf, from, to);
+    let first: i32 = pa_walk_first(buf, from, to, vis, ordered);
+    let last: i32 = pa_walk_last(buf, from, to, vis, ordered);
     if first < 0 {
         return 0;
     }
@@ -1603,8 +1625,8 @@ pub(crate) fn pa_extent_walk(text: &mut crate::port::Cells, buf: &mut crate::por
     crate::port::cells_drop(ext, 0);
     let from: i32 = lfrom;
     let to: i32 = lto;
-    let first: i32 = sh_slice_first(buf, from, to);
-    let last: i32 = sh_slice_last(buf, from, to);
+    let first: i32 = pa_walk_first(buf, from, to, vis, ordered);
+    let last: i32 = pa_walk_last(buf, from, to, vis, ordered);
     if first < 0 {
         return 0;
     }
@@ -1692,8 +1714,8 @@ pub(crate) fn pa_pieces_walk(text: &mut crate::port::Cells, buf: &mut crate::por
     crate::port::cells_drop(pieces, 0);
     let from: i32 = lfrom;
     let to: i32 = lto;
-    let first: i32 = sh_slice_first(buf, from, to);
-    let last: i32 = sh_slice_last(buf, from, to);
+    let first: i32 = pa_walk_first(buf, from, to, vis, ordered);
+    let last: i32 = pa_walk_last(buf, from, to, vis, ordered);
     if first < 0 {
         return 0;
     }

@@ -41,7 +41,8 @@
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count]]
-            [nome.dom :refer [node-at nf-kind nf-parent nk-text nk-element]]
+            [nome.dom :refer [node-at node-count nf-kind nf-parent nk-text
+                              nk-element]]
             [nome.usedtext :refer [ut-at us-font-family us-font-weight
                                    us-font-style us-font-stretch]]
             [nome.usedlen :refer [ul-font-size ul-used-line-height ul-align
@@ -383,7 +384,13 @@
         ^Cells parents (new-cells)
         ^Cells up (new-cells)
         ^I32 nf (blobs-len faces)
+        ^Cells em (new-cells)
         ^:mut ^I32 b 0]
+    (let [^I32 nn (* (node-count nodes) 7)
+          ^:mut ^I32 q 0]
+      (while (< q nn)
+        (do (cells-push em 0)
+            (set q (+ q 1)))))
     (pa-metric-parents boxes kids nodes parents)
     (tf-box-parents boxes kids up)
     (while (< b n)
@@ -401,40 +408,60 @@
             (if (>= el 0)
               (if (== (node-at nodes el (nf-kind)) (nk-text))
                 (set el (node-at nodes el (nf-parent)))))
+            (comment "ONE ELEMENT, ONE ANSWER (D1098): everything above the")
+            (comment "picture's box is a function of `el` alone, and a text box")
+            (comment "answers for its parent -- so each element is measured once")
+            (comment "a pass, not once a box.")
             (if (>= el 0)
-              (if (> nf 0)
-                (do (set f (tf-face-of t rows nodes ff fnm ftx memo el))
-                    (set upem (tf-upem memo f)))))
-            (if (>= el 0)
-              (if (>= f 0)
-                (if (> upem 0)
-                  (let [^I32 size (ul-font-size sizes el root)]
-                    (if (> size 0)
-                      (let [^I32 x (x-height (blobs-at faces f))]
-                        (set asc (lu-scale (hhea-ascender (blobs-at faces f))
-                                           size upem))
-                        (set desc (lu-scale (- 0 (hhea-descender
-                                                  (blobs-at faces f)))
-                                            size upem))
-                        (set xh (quot size 2))
-                        (if (> x 0)
-                          (set xh (lu-scale x size upem)))))
-                    (set lh (ul-used-line-height t rows lens sizes el root))
-                    (if (<= lh 0)
-                      (set lh (+ asc desc)))
-                    (set align (ul-align t rows lens el))
-                    (set shift (ul-align-shift t rows lens el size lh))
-                    (if (== align (lb-sub))
-                      (set shift (lb-script-shift-font
-                                  align size
-                                  (subscript-y-offset (blobs-at faces f))
-                                  upem))
-                      (if (== align (lb-super))
-                        (set shift (lb-script-shift-font
-                                    align size
-                                    (superscript-y-offset
-                                     (blobs-at faces f))
-                                    upem))))))))
+              (if (== (cells-at em (* el 7)) 1)
+                (do (set asc (cells-at em (+ (* el 7) 1)))
+                    (set desc (cells-at em (+ (* el 7) 2)))
+                    (set lh (cells-at em (+ (* el 7) 3)))
+                    (set align (cells-at em (+ (* el 7) 4)))
+                    (set shift (cells-at em (+ (* el 7) 5)))
+                    (set xh (cells-at em (+ (* el 7) 6))))
+                (do
+                  (if (>= el 0)
+                    (if (> nf 0)
+                      (do (set f (tf-face-of t rows nodes ff fnm ftx memo el))
+                          (set upem (tf-upem memo f)))))
+                  (if (>= el 0)
+                    (if (>= f 0)
+                      (if (> upem 0)
+                        (let [^I32 size (ul-font-size sizes el root)]
+                          (if (> size 0)
+                            (let [^I32 x (x-height (blobs-at faces f))]
+                              (set asc (lu-scale (hhea-ascender (blobs-at faces f))
+                                                 size upem))
+                              (set desc (lu-scale (- 0 (hhea-descender
+                                                        (blobs-at faces f)))
+                                                  size upem))
+                              (set xh (quot size 2))
+                              (if (> x 0)
+                                (set xh (lu-scale x size upem)))))
+                          (set lh (ul-used-line-height t rows lens sizes el root))
+                          (if (<= lh 0)
+                            (set lh (+ asc desc)))
+                          (set align (ul-align t rows lens el))
+                          (set shift (ul-align-shift t rows lens el size lh))
+                          (if (== align (lb-sub))
+                            (set shift (lb-script-shift-font
+                                        align size
+                                        (subscript-y-offset (blobs-at faces f))
+                                        upem))
+                            (if (== align (lb-super))
+                              (set shift (lb-script-shift-font
+                                          align size
+                                          (superscript-y-offset
+                                           (blobs-at faces f))
+                                          upem))))))))
+                    (cells-set em (* el 7) 1)
+                    (cells-set em (+ (* el 7) 1) asc)
+                    (cells-set em (+ (* el 7) 2) desc)
+                    (cells-set em (+ (* el 7) 3) lh)
+                    (cells-set em (+ (* el 7) 4) align)
+                    (cells-set em (+ (* el 7) 5) shift)
+                    (cells-set em (+ (* el 7) 6) xh))))
             (if (>= el 0)
               (if (== (pa-atomic-box boxes b) 1)
                 (if (== (bm-at model b (bm-float)) 0)

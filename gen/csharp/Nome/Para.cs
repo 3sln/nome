@@ -1138,7 +1138,7 @@ public static class Para {
         }
         return nome.Port.CellsAt(ubidi, box * 2);
     }
-    internal static int PaBidiChain(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells parents, nome.Port.Cells ubidi, int paraBox, int box, nome.Port.Cells chain) {
+    public static int PaBidiChain(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells parents, nome.Port.Cells ubidi, int paraBox, int box, nome.Port.Cells chain) {
         // The inlines from box `box` up to the paragraph's box `para-box`
         // whose `unicode-bidi` is not normal, OUTERMOST FIRST, onto
         // `chain`. `parents` is `pa-metric-parents`' answer, whose first
@@ -1467,6 +1467,28 @@ public static class Para {
         }
         return first + k;
     }
+    internal static int PaWalkFirst(nome.Port.Cells buf, int from, int to, nome.Port.Cells vis, int ordered) {
+        // Where a walk over the slice `from`..`to` starts. A VISUAL walk
+        // reads only `vis` -- `pa-visual-glyphs`' answer for the same line,
+        // one glyph a cell of the slice -- so its count is `vis`'s and the
+        // slice need not be found again (D1098): every glyph of the
+        // paragraph's buffer was scanned once a line AND BOX for it.
+        if (ordered == 1) {
+            if (nome.Port.CellsLen(vis) > 0) {
+                return 0;
+            } else {
+                return -1;
+            }
+        }
+        return Shape.ShSliceFirst(buf, from, to);
+    }
+    internal static int PaWalkLast(nome.Port.Cells buf, int from, int to, nome.Port.Cells vis, int ordered) {
+        // Where it ends, one past: `pa-walk-first`'s other half.
+        if (ordered == 1) {
+            return nome.Port.CellsLen(vis);
+        }
+        return Shape.ShSliceLast(buf, from, to);
+    }
     internal static int PaRunWalk(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells owner, int who, int lfrom, int lto, int lwidth, int x0, int y0, int stretch, nome.Port.Cells vis, int ordered, nome.Port.Cells run) {
         // AND ONLY THE GLYPHS BOX `who` OWNS, where `who` is not negative
         // (D893): each character's box is `owner`'s cell, so a paragraph's
@@ -1505,8 +1527,8 @@ public static class Para {
         // THE TRAILING SPACES ARE NOT DRAWN, which is the same
         // `ln-visible-end` the WIDTH uses -- a line that measured without
         // its trailing spaces and drew them would draw past its own end.
-        int first = Shape.ShSliceFirst(buf, from, to);
-        int last = Shape.ShSliceLast(buf, from, to);
+        int first = PaWalkFirst(buf, from, to, vis, ordered);
+        int last = PaWalkLast(buf, from, to, vis, ordered);
         if (first < 0) {
             return 0;
         }
@@ -1588,8 +1610,8 @@ public static class Para {
         nome.Port.CellsDrop(ext, 0);
         int from = lfrom;
         int to = lto;
-        int first = Shape.ShSliceFirst(buf, from, to);
-        int last = Shape.ShSliceLast(buf, from, to);
+        int first = PaWalkFirst(buf, from, to, vis, ordered);
+        int last = PaWalkLast(buf, from, to, vis, ordered);
         if (first < 0) {
             return 0;
         }
@@ -1677,8 +1699,8 @@ public static class Para {
         nome.Port.CellsDrop(pieces, 0);
         int from = lfrom;
         int to = lto;
-        int first = Shape.ShSliceFirst(buf, from, to);
-        int last = Shape.ShSliceLast(buf, from, to);
+        int first = PaWalkFirst(buf, from, to, vis, ordered);
+        int last = PaWalkLast(buf, from, to, vis, ordered);
         if (first < 0) {
             return 0;
         }

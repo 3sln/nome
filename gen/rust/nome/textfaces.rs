@@ -360,7 +360,14 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let up: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nf: i32 = (faces).len() as i32;
+    let em: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
+    let nn: i32 = node_count(nodes) * 7;
+    let mut q: i32 = 0;
+    while q < nn {
+        crate::port::cells_push(em, 0);
+        q += 1;
+    }
     pa_metric_parents(boxes, kids, nodes, parents);
     tf_box_parents(boxes, kids, up);
     while b < n {
@@ -381,37 +388,59 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                 el = node_at(nodes, el, nf_parent());
             }
         }
+        // ONE ELEMENT, ONE ANSWER (D1098): everything above the
+        // picture's box is a function of `el` alone, and a text box
+        // answers for its parent -- so each element is measured once
+        // a pass, not once a box.
         if el >= 0 {
-            if nf > 0 {
-                f = tf_face_of(t, rows, nodes, ff, fnm, ftx, memo, el);
-                upem = tf_upem(memo, f);
-            }
-        }
-        if el >= 0 {
-            if f >= 0 {
-                if upem > 0 {
-                    let size: i32 = ul_font_size(sizes, el, root);
-                    if size > 0 {
-                        let x: i32 = x_height((faces)[(f) as usize]);
-                        asc = lu_scale(hhea_ascender((faces)[(f) as usize]), size, upem);
-                        desc = lu_scale(0 - hhea_descender((faces)[(f) as usize]), size, upem);
-                        xh = size / 2;
-                        if x > 0 {
-                            xh = lu_scale(x, size, upem);
-                        }
-                    }
-                    lh = ul_used_line_height(t, rows, lens, sizes, el, root);
-                    if lh <= 0 {
-                        lh = asc + desc;
-                    }
-                    align = ul_align(t, rows, lens, el);
-                    shift = ul_align_shift(t, rows, lens, el, size, lh);
-                    if align == lb_sub() {
-                        shift = lb_script_shift_font(align, size, subscript_y_offset((faces)[(f) as usize]), upem);
-                    } else if align == lb_super() {
-                        shift = lb_script_shift_font(align, size, superscript_y_offset((faces)[(f) as usize]), upem);
+            if crate::port::cells_at(em, el * 7) == 1 {
+                asc = crate::port::cells_at(em, (el * 7) + 1);
+                desc = crate::port::cells_at(em, (el * 7) + 2);
+                lh = crate::port::cells_at(em, (el * 7) + 3);
+                align = crate::port::cells_at(em, (el * 7) + 4);
+                shift = crate::port::cells_at(em, (el * 7) + 5);
+                xh = crate::port::cells_at(em, (el * 7) + 6);
+            } else {
+                if el >= 0 {
+                    if nf > 0 {
+                        f = tf_face_of(t, rows, nodes, ff, fnm, ftx, memo, el);
+                        upem = tf_upem(memo, f);
                     }
                 }
+                if el >= 0 {
+                    if f >= 0 {
+                        if upem > 0 {
+                            let size: i32 = ul_font_size(sizes, el, root);
+                            if size > 0 {
+                                let x: i32 = x_height((faces)[(f) as usize]);
+                                asc = lu_scale(hhea_ascender((faces)[(f) as usize]), size, upem);
+                                desc = lu_scale(0 - hhea_descender((faces)[(f) as usize]), size, upem);
+                                xh = size / 2;
+                                if x > 0 {
+                                    xh = lu_scale(x, size, upem);
+                                }
+                            }
+                            lh = ul_used_line_height(t, rows, lens, sizes, el, root);
+                            if lh <= 0 {
+                                lh = asc + desc;
+                            }
+                            align = ul_align(t, rows, lens, el);
+                            shift = ul_align_shift(t, rows, lens, el, size, lh);
+                            if align == lb_sub() {
+                                shift = lb_script_shift_font(align, size, subscript_y_offset((faces)[(f) as usize]), upem);
+                            } else if align == lb_super() {
+                                shift = lb_script_shift_font(align, size, superscript_y_offset((faces)[(f) as usize]), upem);
+                            }
+                        }
+                    }
+                }
+                crate::port::cells_set(em, el * 7, 1);
+                crate::port::cells_set(em, (el * 7) + 1, asc);
+                crate::port::cells_set(em, (el * 7) + 2, desc);
+                crate::port::cells_set(em, (el * 7) + 3, lh);
+                crate::port::cells_set(em, (el * 7) + 4, align);
+                crate::port::cells_set(em, (el * 7) + 5, shift);
+                crate::port::cells_set(em, (el * 7) + 6, xh);
             }
         }
         if el >= 0 {

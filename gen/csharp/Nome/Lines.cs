@@ -51,6 +51,38 @@ public static class Lines {
         // of the clusters it covers, less what hangs off the end of it.
         return Shape.ShSliceWidth(buf, start, LnVisibleEnd(text, start, end));
     }
+    internal static int LnAsciiLetter(int cp) {
+        if (cp >= 65) {
+            if (cp <= 90) {
+                return 1;
+            }
+        }
+        if (cp >= 97) {
+            if (cp <= 122) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    internal static int LnLetterPair(int tailor, nome.Port.Cells text, int at) {
+        // 1 when UAX #14 can only answer NO BREAK between `at` and `at + 1`
+        // (D1098): two ASCII letters, both AL (LB1), untailored (`tailor`
+        // nought: no break-all class rewrite, no §5.2 addition, which needs
+        // `loose` or CJ text). No rule from LB4 to LB27 matches AL then AL --
+        // LB8, LB14 and LB15a look back from `at`, which is AL and so not SP,
+        // ZW, OP or QU -- and LB28 says AL x AL. Every letter of every word
+        // asked the whole rule chain for that.
+        if (tailor != 0) {
+            return 0;
+        }
+        if ((at + 1) >= nome.Port.CellsLen(text)) {
+            return 0;
+        }
+        if (LnAsciiLetter(nome.Port.CellsAt(text, at)) == 0) {
+            return 0;
+        }
+        return LnAsciiLetter(nome.Port.CellsAt(text, at + 1));
+    }
     public static int LnIndex(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int tailor) {
         // Builds `lx` for `text` shaped into `buf` under `tailor`; answers
         // 1, or 0 with `lx` empty when the buffer's clusters decrease or
@@ -86,7 +118,11 @@ public static class Lines {
         }
         int at = 0;
         while (at < n) {
-            nome.Port.CellsPush(lx, Linebreak.LbBreakBetweenT(tailor, text, at));
+            if (LnLetterPair(tailor, text, at) == 1) {
+                nome.Port.CellsPush(lx, Linebreak.LbNoBreak());
+            } else {
+                nome.Port.CellsPush(lx, Linebreak.LbBreakBetweenT(tailor, text, at));
+            }
             at += 1;
         }
         return 1;

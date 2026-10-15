@@ -1467,6 +1467,28 @@ public final class Para {
         }
         return first + k;
     }
+    public static int paWalkFirst(nome.Port.Cells buf, int from, int to, nome.Port.Cells vis, int ordered) {
+        // Where a walk over the slice `from`..`to` starts. A VISUAL walk
+        // reads only `vis` -- `pa-visual-glyphs`' answer for the same line,
+        // one glyph a cell of the slice -- so its count is `vis`'s and the
+        // slice need not be found again (D1098): every glyph of the
+        // paragraph's buffer was scanned once a line AND BOX for it.
+        if (ordered == 1) {
+            if (nome.Port.cellsLen(vis) > 0) {
+                return 0;
+            } else {
+                return -1;
+            }
+        }
+        return Shape.shSliceFirst(buf, from, to);
+    }
+    public static int paWalkLast(nome.Port.Cells buf, int from, int to, nome.Port.Cells vis, int ordered) {
+        // Where it ends, one past: `pa-walk-first`'s other half.
+        if (ordered == 1) {
+            return nome.Port.cellsLen(vis);
+        }
+        return Shape.shSliceLast(buf, from, to);
+    }
     public static int paRunWalk(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells owner, int who, int lfrom, int lto, int lwidth, int x0, int y0, int stretch, nome.Port.Cells vis, int ordered, nome.Port.Cells run) {
         // AND ONLY THE GLYPHS BOX `who` OWNS, where `who` is not negative
         // (D893): each character's box is `owner`'s cell, so a paragraph's
@@ -1505,8 +1527,8 @@ public final class Para {
         // THE TRAILING SPACES ARE NOT DRAWN, which is the same
         // `ln-visible-end` the WIDTH uses -- a line that measured without
         // its trailing spaces and drew them would draw past its own end.
-        int first = Shape.shSliceFirst(buf, from, to);
-        int last = Shape.shSliceLast(buf, from, to);
+        int first = paWalkFirst(buf, from, to, vis, ordered);
+        int last = paWalkLast(buf, from, to, vis, ordered);
         if (first < 0) {
             return 0;
         }
@@ -1588,8 +1610,8 @@ public final class Para {
         nome.Port.cellsDrop(ext, 0);
         int from = lfrom;
         int to = lto;
-        int first = Shape.shSliceFirst(buf, from, to);
-        int last = Shape.shSliceLast(buf, from, to);
+        int first = paWalkFirst(buf, from, to, vis, ordered);
+        int last = paWalkLast(buf, from, to, vis, ordered);
         if (first < 0) {
             return 0;
         }
@@ -1677,8 +1699,8 @@ public final class Para {
         nome.Port.cellsDrop(pieces, 0);
         int from = lfrom;
         int to = lto;
-        int first = Shape.shSliceFirst(buf, from, to);
-        int last = Shape.shSliceLast(buf, from, to);
+        int first = paWalkFirst(buf, from, to, vis, ordered);
+        int last = paWalkLast(buf, from, to, vis, ordered);
         if (first < 0) {
             return 0;
         }

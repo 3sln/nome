@@ -347,7 +347,14 @@ public final class Textfaces {
         nome.Port.Cells parents = nome.Port.newCells();
         nome.Port.Cells up = nome.Port.newCells();
         int nf = (faces).length;
+        nome.Port.Cells em = nome.Port.newCells();
         int b = 0;
+        int nn = Dom.nodeCount(nodes) * 7;
+        int q = 0;
+        while (q < nn) {
+            nome.Port.cellsPush(em, 0);
+            q += 1;
+        }
         Para.paMetricParents(boxes, kids, nodes, parents);
         tfBoxParents(boxes, kids, up);
         while (b < n) {
@@ -368,37 +375,59 @@ public final class Textfaces {
                     el = Dom.nodeAt(nodes, el, Dom.nfParent());
                 }
             }
+            // ONE ELEMENT, ONE ANSWER (D1098): everything above the
+            // picture's box is a function of `el` alone, and a text box
+            // answers for its parent -- so each element is measured once
+            // a pass, not once a box.
             if (el >= 0) {
-                if (nf > 0) {
-                    f = tfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, el);
-                    upem = tfUpem(memo, f);
-                }
-            }
-            if (el >= 0) {
-                if (f >= 0) {
-                    if (upem > 0) {
-                        int size = Usedlen.ulFontSize(sizes, el, root);
-                        if (size > 0) {
-                            int x = Metrics.xHeight((faces)[f]);
-                            asc = Lu.luScale(Metrics.hheaAscender((faces)[f]), size, upem);
-                            desc = Lu.luScale(0 - Metrics.hheaDescender((faces)[f]), size, upem);
-                            xh = size / 2;
-                            if (x > 0) {
-                                xh = Lu.luScale(x, size, upem);
-                            }
-                        }
-                        lh = Usedlen.ulUsedLineHeight(t, rows, lens, sizes, el, root);
-                        if (lh <= 0) {
-                            lh = asc + desc;
-                        }
-                        align = Usedlen.ulAlign(t, rows, lens, el);
-                        shift = Usedlen.ulAlignShift(t, rows, lens, el, size, lh);
-                        if (align == Linebox.lbSub()) {
-                            shift = Linebox.lbScriptShiftFont(align, size, Metrics.subscriptYOffset((faces)[f]), upem);
-                        } else if (align == Linebox.lbSuper()) {
-                            shift = Linebox.lbScriptShiftFont(align, size, Metrics.superscriptYOffset((faces)[f]), upem);
+                if (nome.Port.cellsAt(em, el * 7) == 1) {
+                    asc = nome.Port.cellsAt(em, (el * 7) + 1);
+                    desc = nome.Port.cellsAt(em, (el * 7) + 2);
+                    lh = nome.Port.cellsAt(em, (el * 7) + 3);
+                    align = nome.Port.cellsAt(em, (el * 7) + 4);
+                    shift = nome.Port.cellsAt(em, (el * 7) + 5);
+                    xh = nome.Port.cellsAt(em, (el * 7) + 6);
+                } else {
+                    if (el >= 0) {
+                        if (nf > 0) {
+                            f = tfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, el);
+                            upem = tfUpem(memo, f);
                         }
                     }
+                    if (el >= 0) {
+                        if (f >= 0) {
+                            if (upem > 0) {
+                                int size = Usedlen.ulFontSize(sizes, el, root);
+                                if (size > 0) {
+                                    int x = Metrics.xHeight((faces)[f]);
+                                    asc = Lu.luScale(Metrics.hheaAscender((faces)[f]), size, upem);
+                                    desc = Lu.luScale(0 - Metrics.hheaDescender((faces)[f]), size, upem);
+                                    xh = size / 2;
+                                    if (x > 0) {
+                                        xh = Lu.luScale(x, size, upem);
+                                    }
+                                }
+                                lh = Usedlen.ulUsedLineHeight(t, rows, lens, sizes, el, root);
+                                if (lh <= 0) {
+                                    lh = asc + desc;
+                                }
+                                align = Usedlen.ulAlign(t, rows, lens, el);
+                                shift = Usedlen.ulAlignShift(t, rows, lens, el, size, lh);
+                                if (align == Linebox.lbSub()) {
+                                    shift = Linebox.lbScriptShiftFont(align, size, Metrics.subscriptYOffset((faces)[f]), upem);
+                                } else if (align == Linebox.lbSuper()) {
+                                    shift = Linebox.lbScriptShiftFont(align, size, Metrics.superscriptYOffset((faces)[f]), upem);
+                                }
+                            }
+                        }
+                    }
+                    nome.Port.cellsSet(em, el * 7, 1);
+                    nome.Port.cellsSet(em, (el * 7) + 1, asc);
+                    nome.Port.cellsSet(em, (el * 7) + 2, desc);
+                    nome.Port.cellsSet(em, (el * 7) + 3, lh);
+                    nome.Port.cellsSet(em, (el * 7) + 4, align);
+                    nome.Port.cellsSet(em, (el * 7) + 5, shift);
+                    nome.Port.cellsSet(em, (el * 7) + 6, xh);
                 }
             }
             if (el >= 0) {

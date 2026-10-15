@@ -1213,7 +1213,7 @@ func paBidiKind(boxes *port.Cells, nodes *port.Cells, ubidi *port.Cells, box int
 	return port.CellsAt(ubidi, box*2)
 }
 
-func paBidiChain(boxes *port.Cells, nodes *port.Cells, parents *port.Cells, ubidi *port.Cells, paraBox int32, box int32, chain *port.Cells) int32 {
+func PaBidiChain(boxes *port.Cells, nodes *port.Cells, parents *port.Cells, ubidi *port.Cells, paraBox int32, box int32, chain *port.Cells) int32 {
 	// The inlines from box `box` up to the paragraph's box `para-box`
 	// whose `unicode-bidi` is not normal, OUTERMOST FIRST, onto
 	// `chain`. `parents` is `pa-metric-parents`' answer, whose first
@@ -1342,7 +1342,7 @@ func PaBidiLevelsInline(text *port.Cells, owner *port.Cells, boxes *port.Cells, 
 		if bidi.BcClass(cp) == bidi.BcB() {
 			port.CellsDrop(chain, 0)
 		} else if i < port.CellsLen(owner) {
-			paBidiChain(boxes, nodes, parents, ubidi, paraBox, port.CellsAt(owner, i), chain)
+			PaBidiChain(boxes, nodes, parents, ubidi, paraBox, port.CellsAt(owner, i), chain)
 		} else {
 			port.CellsDrop(chain, 0)
 		}
@@ -1551,6 +1551,30 @@ func paStep(vis *port.Cells, ordered int32, first int32, k int32) int32 {
 	return first + k
 }
 
+func paWalkFirst(buf *port.Cells, from int32, to int32, vis *port.Cells, ordered int32) int32 {
+	// Where a walk over the slice `from`..`to` starts. A VISUAL walk
+	// reads only `vis` -- `pa-visual-glyphs`' answer for the same line,
+	// one glyph a cell of the slice -- so its count is `vis`'s and the
+	// slice need not be found again (D1098): every glyph of the
+	// paragraph's buffer was scanned once a line AND BOX for it.
+	if ordered == 1 {
+		if port.CellsLen(vis) > 0 {
+			return 0
+		} else {
+			return -1
+		}
+	}
+	return shape.ShSliceFirst(buf, from, to)
+}
+
+func paWalkLast(buf *port.Cells, from int32, to int32, vis *port.Cells, ordered int32) int32 {
+	// Where it ends, one past: `pa-walk-first`'s other half.
+	if ordered == 1 {
+		return port.CellsLen(vis)
+	}
+	return shape.ShSliceLast(buf, from, to)
+}
+
 func paRunWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int32, lfrom int32, lto int32, lwidth int32, x0 int32, y0 int32, stretch int32, vis *port.Cells, ordered int32, run *port.Cells) int32 {
 	// AND ONLY THE GLYPHS BOX `who` OWNS, where `who` is not negative
 	// (D893): each character's box is `owner`'s cell, so a paragraph's
@@ -1589,8 +1613,8 @@ func paRunWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int32, 
 	// THE TRAILING SPACES ARE NOT DRAWN, which is the same
 	// `ln-visible-end` the WIDTH uses -- a line that measured without
 	// its trailing spaces and drew them would draw past its own end.
-	var first int32 = shape.ShSliceFirst(buf, from, to)
-	var last int32 = shape.ShSliceLast(buf, from, to)
+	var first int32 = paWalkFirst(buf, from, to, vis, ordered)
+	var last int32 = paWalkLast(buf, from, to, vis, ordered)
 	if first < 0 {
 		return 0
 	}
@@ -1675,8 +1699,8 @@ func paExtentWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int3
 	port.CellsDrop(ext, 0)
 	var from int32 = lfrom
 	var to int32 = lto
-	var first int32 = shape.ShSliceFirst(buf, from, to)
-	var last int32 = shape.ShSliceLast(buf, from, to)
+	var first int32 = paWalkFirst(buf, from, to, vis, ordered)
+	var last int32 = paWalkLast(buf, from, to, vis, ordered)
 	if first < 0 {
 		return 0
 	}
@@ -1767,8 +1791,8 @@ func paPiecesWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int3
 	port.CellsDrop(pieces, 0)
 	var from int32 = lfrom
 	var to int32 = lto
-	var first int32 = shape.ShSliceFirst(buf, from, to)
-	var last int32 = shape.ShSliceLast(buf, from, to)
+	var first int32 = paWalkFirst(buf, from, to, vis, ordered)
+	var last int32 = paWalkLast(buf, from, to, vis, ordered)
 	if first < 0 {
 		return 0
 	}

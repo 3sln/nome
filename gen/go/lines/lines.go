@@ -61,6 +61,40 @@ func LnWidth(text *port.Cells, buf *port.Cells, start int32, end int32) int32 {
 	return shape.ShSliceWidth(buf, start, LnVisibleEnd(text, start, end))
 }
 
+func lnAsciiLetter(cp int32) int32 {
+	if cp >= 65 {
+		if cp <= 90 {
+			return 1
+		}
+	}
+	if cp >= 97 {
+		if cp <= 122 {
+			return 1
+		}
+	}
+	return 0
+}
+
+func lnLetterPair(tailor int32, text *port.Cells, at int32) int32 {
+	// 1 when UAX #14 can only answer NO BREAK between `at` and `at + 1`
+	// (D1098): two ASCII letters, both AL (LB1), untailored (`tailor`
+	// nought: no break-all class rewrite, no §5.2 addition, which needs
+	// `loose` or CJ text). No rule from LB4 to LB27 matches AL then AL --
+	// LB8, LB14 and LB15a look back from `at`, which is AL and so not SP,
+	// ZW, OP or QU -- and LB28 says AL x AL. Every letter of every word
+	// asked the whole rule chain for that.
+	if tailor != 0 {
+		return 0
+	}
+	if (at + 1) >= port.CellsLen(text) {
+		return 0
+	}
+	if lnAsciiLetter(port.CellsAt(text, at)) == 0 {
+		return 0
+	}
+	return lnAsciiLetter(port.CellsAt(text, at+1))
+}
+
 func LnIndex(text *port.Cells, buf *port.Cells, lx *port.Cells, tailor int32) int32 {
 	// Builds `lx` for `text` shaped into `buf` under `tailor`; answers
 	// 1, or 0 with `lx` empty when the buffer's clusters decrease or
@@ -96,7 +130,11 @@ func LnIndex(text *port.Cells, buf *port.Cells, lx *port.Cells, tailor int32) in
 	}
 	var at int32 = 0
 	for at < n {
-		port.CellsPush(lx, linebreak.LbBreakBetweenT(tailor, text, at))
+		if lnLetterPair(tailor, text, at) == 1 {
+			port.CellsPush(lx, linebreak.LbNoBreak())
+		} else {
+			port.CellsPush(lx, linebreak.LbBreakBetweenT(tailor, text, at))
+		}
 		at += 1
 	}
 	return 1

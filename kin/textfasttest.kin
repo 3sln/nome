@@ -1,0 +1,112 @@
+;; D1098: the text pass's fast paths, as laws.
+;;
+;; Each fast path answers what the full algorithm would, for the inputs it
+;; takes, without running it. Byte-identity over every document is the
+;; hosts' check; these are the premises the proofs in the code stand on, and
+;; the fast answers laid beside the slow ones on texts built to reach every
+;; rule a proof names:
+;;
+;;   * every ASCII character's scripts are one: {Latin} for a letter,
+;;     {Common} otherwise, and none is wide -- what `tp-script-runs` assumes;
+;;   * `tp-script-runs` answers `pa-script-runs`' runs on ASCII text with
+;;     brackets, digits, punctuation and none or some letters;
+;;   * the line index's letter pairs (`ln-index`, untailored) answer
+;;     `lb-break-between-t` at every position of text that puts spaces,
+;;     brackets, quotes, hyphens and a zero-width space before letters.
+(ns nome.textfasttest
+  (:require [nome.lang :refer [I32 Cells Blob]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-push cells-len cells-at blob-u8
+                               blob-len]]
+            [nome.script :refer [sc-scripts sc-wide sc-latin sc-common]]
+            [nome.para :refer [pa-script-runs]]
+            [nome.textpass :refer [tp-script-runs]]
+            [nome.lines :refer [ln-index]]
+            [nome.linebreak :refer [lb-break-between-t]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < <= >= == !=]]))
+
+(defn ^I32 ft-cps [^Blob b ^:mut ^Cells out]
+  (comment "An ASCII literal's bytes as code points.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len b))
+      (do (cells-push out (blob-u8 b i))
+          (set i (+ i 1)))))
+  (return (cells-len out)))
+
+(defn ^I32 ft-letter [^I32 cp]
+  (if (>= cp 65)
+    (if (<= cp 90)
+      (return 1)))
+  (if (>= cp 97)
+    (if (<= cp 122)
+      (return 1)))
+  (return 0))
+
+(defn ^I32 ft-runs-agree [^Blob b]
+  (comment "1 when the fast and the full itemizer give the same runs.")
+  (let [^Cells cps (new-cells)
+        ^Cells fast (new-cells)
+        ^Cells slow (new-cells)
+        ^:mut ^I32 i 0]
+    (ft-cps b cps)
+    (tp-script-runs cps fast)
+    (pa-script-runs cps (new-cells) (new-cells) (new-cells) (new-cells)
+                    (new-cells) (new-cells) (new-cells) (new-cells)
+                    (new-cells) slow)
+    (if (!= (cells-len fast) (cells-len slow))
+      (return 0))
+    (while (< i (cells-len fast))
+      (do (if (!= (cells-at fast i) (cells-at slow i))
+            (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(deftest test-every-ascii-character-has-one-script
+  (let [^Cells out (new-cells)
+        ^:mut ^I32 cp 0
+        ^:mut ^I32 bad 0]
+    (while (< cp 128)
+      (do (sc-scripts cp out)
+          (if (!= (cells-len out) 1)
+            (set bad (+ bad 1))
+            (if (== (ft-letter cp) 1)
+              (if (!= (cells-at out 0) (sc-latin))
+                (set bad (+ bad 1)))
+              (if (!= (cells-at out 0) (sc-common))
+                (set bad (+ bad 1)))))
+          (if (!= (sc-wide cp) 0)
+            (set bad (+ bad 1)))
+          (set cp (+ cp 1))))
+    (assert-eq bad 0 "Latin letters, Common the rest, nothing wide")))
+
+(deftest test-ascii-script-runs-are-the-itemizer-s
+  (assert-eq (ft-runs-agree (text-blob "Hello, World!")) 1 "a sentence")
+  (assert-eq (ft-runs-agree (text-blob "(a [b] {c}) d")) 1 "brackets")
+  (assert-eq (ft-runs-agree (text-blob ") x (")) 1 "unmatched brackets")
+  (assert-eq (ft-runs-agree (text-blob "12, 3.4 (5)")) 1 "no letter at all")
+  (assert-eq (ft-runs-agree (text-blob "  ")) 1 "only spaces")
+  (assert-eq (ft-runs-agree (text-blob "")) 1 "nothing"))
+
+(deftest test-letter-pairs-are-the-rules
+  (let [^Cells cps (new-cells)
+        ^Cells lx (new-cells)
+        ^Cells buf (new-cells)
+        ^:mut ^I32 at 0
+        ^:mut ^I32 bad 0]
+    (ft-cps (text-blob "ab (cd) \"ef\" g-hi -jk 'lm' Op.Qr!st, uV?wX/yz [Aa] Zz")
+            cps)
+    (cells-push cps 8203)
+    (cells-push cps 97)
+    (cells-push cps 98)
+    (cells-push cps 32)
+    (cells-push cps 769)
+    (cells-push cps 99)
+    (cells-push cps 100)
+    (ln-index cps buf lx 0)
+    (while (< at (cells-len cps))
+      (do (if (!= (cells-at lx (+ (+ 3 (cells-len cps)) at))
+                  (lb-break-between-t 0 cps at))
+            (set bad (+ bad 1)))
+          (set at (+ at 1))))
+    (assert-eq bad 0 "every position as UAX #14 says")))

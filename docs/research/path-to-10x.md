@@ -339,6 +339,7 @@ job from `smalldocs.sh` in the same sitting.
 | a colour parsed once a text (D1092) -- same sitting, D1091's binary before | 0.705 / 0.681 | 2.894 / **2.796** | 12.101 / 11.543 | 149.6 / 154.9 | 0.62 / 0.39 / 0.49 to 0.65 / 0.40 / 0.52 | 129.1 / 131.2 (10.6x) | S-C's not yet met |
 | S-C: background layers read in kin (D1095) -- one sitting, D1094's binary before | 0.653 / 0.641 | 2.692 / **2.638** | 11.370 / 11.043 | 160.8 / 164.1 | 0.55 / 0.41 / 0.50 to 0.56 / 0.41 / 0.52 | 142.2 / 142.6 (11.6x) | S-C's not yet met |
 | S-D: the word cache (D1097) -- one sitting, D1096's binary before | 0.660 / 0.589 | 2.680 / **2.363** | 11.254 / 10.007 | 161.6 / 183.2 | 0.58 / 0.42 / 0.53 to 0.65 / 0.48 / 0.60 | 144.8 / 141.1 (11.4x) | S-D's not yet met: text pass ~760 ns a code point (bar 250) |
+| S-D: fast paths, one fit, no per-line-and-box repeats (D1098) -- one sitting, D1097's binary before | 0.561 / 0.492 | 2.397 / **2.104** | 10.012 / 8.863 | 180.6 / 205.8 | 0.64 / 0.48 / 0.60 to 0.73 / 0.55 / 0.68 | 146.9 / 151.1 (12.2x) | S-D's not yet met: text pass ~490 ns a code point (bar 250) |
 
 **S-C's whole-run bar (48 chapters ≤2.0 s) is out of reach from style work
 alone while S-B is not done** (measured after D1095, `sample` at 1 ms, Rust,
@@ -374,6 +375,23 @@ and box), UAX #14 (`ln-index`, ~13%), UAX #9 for all-left-to-right text
 (`tf-line-metrics`, ~10%) and the script itemizer (`sc-runs`, ~8%).
 Chrome in this sitting (load 4-7): 0.380 / 1.130 / 5.97 CPU-s and 12.7 small
 documents per CPU-second.
+
+**The fast paths (D1098)** take each of those where its answer is proven
+for the input: UAX #9 is not run for a paragraph with nothing right-to-left
+in it and no `unicode-bidi` that adds a control, the itemizer not for an
+all-ASCII paragraph, UAX #14's rule chain not between two ASCII letters; the
+plain fit not where the bands or `hyphens` break the paragraph anyway; and
+three loops that redid per line AND box what is per line (the slice scan,
+the line tops) or per element (the line metrics) now do it once. The text
+pass is ~0.54 s of 2.03 s at 48 chapters, ~490 ns a code point, 26% of the
+run -- now level with deflate (`dz-zlib`, also ~26%). What is left of it is
+spread thin: the glyph-run rows and the line boxes they ask for (~20% of the
+pass), the per-pass line metrics (~9%), the paragraph's own walks (gather,
+faces, spacing, ~15%), and the pass's per-box setup (~15% outside any
+paragraph). The checkpoint's ≤250 ns needs the 8 passes cut (option 5, the
+rounds): a replayed paragraph still costs its row copies and the pass its
+per-box loops, eight times. Chrome in this sitting (load 5-7): 0.360 / 1.160
+/ 5.98 CPU-s; 10.9 small documents per CPU-second.
 
 Chrome in the S-A sitting: 0.370 / 1.100 / 5.86 CPU-s at 12 / 48 / 192
 chapters; 12.1 small documents per CPU-second. In the D1091 sitting (load

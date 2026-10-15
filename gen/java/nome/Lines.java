@@ -51,6 +51,38 @@ public final class Lines {
         // of the clusters it covers, less what hangs off the end of it.
         return Shape.shSliceWidth(buf, start, lnVisibleEnd(text, start, end));
     }
+    public static int lnAsciiLetter(int cp) {
+        if (cp >= 65) {
+            if (cp <= 90) {
+                return 1;
+            }
+        }
+        if (cp >= 97) {
+            if (cp <= 122) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int lnLetterPair(int tailor, nome.Port.Cells text, int at) {
+        // 1 when UAX #14 can only answer NO BREAK between `at` and `at + 1`
+        // (D1098): two ASCII letters, both AL (LB1), untailored (`tailor`
+        // nought: no break-all class rewrite, no §5.2 addition, which needs
+        // `loose` or CJ text). No rule from LB4 to LB27 matches AL then AL --
+        // LB8, LB14 and LB15a look back from `at`, which is AL and so not SP,
+        // ZW, OP or QU -- and LB28 says AL x AL. Every letter of every word
+        // asked the whole rule chain for that.
+        if (tailor != 0) {
+            return 0;
+        }
+        if ((at + 1) >= nome.Port.cellsLen(text)) {
+            return 0;
+        }
+        if (lnAsciiLetter(nome.Port.cellsAt(text, at)) == 0) {
+            return 0;
+        }
+        return lnAsciiLetter(nome.Port.cellsAt(text, at + 1));
+    }
     public static int lnIndex(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int tailor) {
         // Builds `lx` for `text` shaped into `buf` under `tailor`; answers
         // 1, or 0 with `lx` empty when the buffer's clusters decrease or
@@ -86,7 +118,11 @@ public final class Lines {
         }
         int at = 0;
         while (at < n) {
-            nome.Port.cellsPush(lx, Linebreak.lbBreakBetweenT(tailor, text, at));
+            if (lnLetterPair(tailor, text, at) == 1) {
+                nome.Port.cellsPush(lx, Linebreak.lbNoBreak());
+            } else {
+                nome.Port.cellsPush(lx, Linebreak.lbBreakBetweenT(tailor, text, at));
+            }
             at += 1;
         }
         return 1;

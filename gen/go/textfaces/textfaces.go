@@ -383,7 +383,14 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []b
 	var parents *port.Cells = port.NewCells()
 	var up *port.Cells = port.NewCells()
 	var nf int32 = int32(len(faces))
+	var em *port.Cells = port.NewCells()
 	var b int32 = 0
+	var nn int32 = dom.NodeCount(nodes) * 7
+	var q int32 = 0
+	for q < nn {
+		port.CellsPush(em, 0)
+		q += 1
+	}
 	para.PaMetricParents(boxes, kids, nodes, parents)
 	TfBoxParents(boxes, kids, up)
 	for b < n {
@@ -404,37 +411,59 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []b
 				el = dom.NodeAt(nodes, el, dom.NfParent())
 			}
 		}
+		// ONE ELEMENT, ONE ANSWER (D1098): everything above the
+		// picture's box is a function of `el` alone, and a text box
+		// answers for its parent -- so each element is measured once
+		// a pass, not once a box.
 		if el >= 0 {
-			if nf > 0 {
-				f = TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, el)
-				upem = TfUpem(memo, f)
-			}
-		}
-		if el >= 0 {
-			if f >= 0 {
-				if upem > 0 {
-					var size int32 = usedlen.UlFontSize(sizes, el, root)
-					if size > 0 {
-						var x int32 = metrics.XHeight((faces)[f])
-						asc = lu.LuScale(metrics.HheaAscender((faces)[f]), size, upem)
-						desc = lu.LuScale(0-metrics.HheaDescender((faces)[f]), size, upem)
-						xh = size / 2
-						if x > 0 {
-							xh = lu.LuScale(x, size, upem)
-						}
-					}
-					lh = usedlen.UlUsedLineHeight(t, rows, lens, sizes, el, root)
-					if lh <= 0 {
-						lh = asc + desc
-					}
-					align = usedlen.UlAlign(t, rows, lens, el)
-					shift = usedlen.UlAlignShift(t, rows, lens, el, size, lh)
-					if align == linebox.LbSub() {
-						shift = linebox.LbScriptShiftFont(align, size, metrics.SubscriptYOffset((faces)[f]), upem)
-					} else if align == linebox.LbSuper() {
-						shift = linebox.LbScriptShiftFont(align, size, metrics.SuperscriptYOffset((faces)[f]), upem)
+			if port.CellsAt(em, el*7) == 1 {
+				asc = port.CellsAt(em, (el*7)+1)
+				desc = port.CellsAt(em, (el*7)+2)
+				lh = port.CellsAt(em, (el*7)+3)
+				align = port.CellsAt(em, (el*7)+4)
+				shift = port.CellsAt(em, (el*7)+5)
+				xh = port.CellsAt(em, (el*7)+6)
+			} else {
+				if el >= 0 {
+					if nf > 0 {
+						f = TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, el)
+						upem = TfUpem(memo, f)
 					}
 				}
+				if el >= 0 {
+					if f >= 0 {
+						if upem > 0 {
+							var size int32 = usedlen.UlFontSize(sizes, el, root)
+							if size > 0 {
+								var x int32 = metrics.XHeight((faces)[f])
+								asc = lu.LuScale(metrics.HheaAscender((faces)[f]), size, upem)
+								desc = lu.LuScale(0-metrics.HheaDescender((faces)[f]), size, upem)
+								xh = size / 2
+								if x > 0 {
+									xh = lu.LuScale(x, size, upem)
+								}
+							}
+							lh = usedlen.UlUsedLineHeight(t, rows, lens, sizes, el, root)
+							if lh <= 0 {
+								lh = asc + desc
+							}
+							align = usedlen.UlAlign(t, rows, lens, el)
+							shift = usedlen.UlAlignShift(t, rows, lens, el, size, lh)
+							if align == linebox.LbSub() {
+								shift = linebox.LbScriptShiftFont(align, size, metrics.SubscriptYOffset((faces)[f]), upem)
+							} else if align == linebox.LbSuper() {
+								shift = linebox.LbScriptShiftFont(align, size, metrics.SuperscriptYOffset((faces)[f]), upem)
+							}
+						}
+					}
+				}
+				port.CellsSet(em, el*7, 1)
+				port.CellsSet(em, (el*7)+1, asc)
+				port.CellsSet(em, (el*7)+2, desc)
+				port.CellsSet(em, (el*7)+3, lh)
+				port.CellsSet(em, (el*7)+4, align)
+				port.CellsSet(em, (el*7)+5, shift)
+				port.CellsSet(em, (el*7)+6, xh)
 			}
 		}
 		if el >= 0 {

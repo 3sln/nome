@@ -1241,7 +1241,7 @@
       (return 0))
     (return (cells-at ubidi (* box 2)))))
 
-(defn ^I32 pa-bidi-chain [^Cells boxes ^Cells nodes ^Cells parents
+(defn ^:pub ^I32 pa-bidi-chain [^Cells boxes ^Cells nodes ^Cells parents
                           ^Cells ubidi ^I32 para-box ^I32 box
                           ^:mut ^Cells chain]
   (comment "The inlines from box `box` up to the paragraph's box `para-box`")
@@ -1538,6 +1538,26 @@
     (return (cells-at vis k)))
   (return (+ first k)))
 
+(defn ^I32 pa-walk-first [^Cells buf ^I32 from ^I32 to ^Cells vis
+                          ^I32 ordered]
+  (comment "Where a walk over the slice `from`..`to` starts. A VISUAL walk")
+  (comment "reads only `vis` -- `pa-visual-glyphs`' answer for the same line,")
+  (comment "one glyph a cell of the slice -- so its count is `vis`'s and the")
+  (comment "slice need not be found again (D1098): every glyph of the")
+  (comment "paragraph's buffer was scanned once a line AND BOX for it.")
+  (if (== ordered 1)
+    (if (> (cells-len vis) 0)
+      (return 0)
+      (return -1)))
+  (return (sh-slice-first buf from to)))
+
+(defn ^I32 pa-walk-last [^Cells buf ^I32 from ^I32 to ^Cells vis
+                         ^I32 ordered]
+  (comment "Where it ends, one past: `pa-walk-first`'s other half.")
+  (if (== ordered 1)
+    (return (cells-len vis)))
+  (return (sh-slice-last buf from to)))
+
 (defn ^I32 pa-run-walk [^Cells text ^Cells buf ^Cells owner ^I32 who
                         ^I32 lfrom ^I32 lto ^I32 lwidth ^I32 x0 ^I32 y0
                         ^I32 stretch ^Cells vis ^I32 ordered ^:mut ^Cells run]
@@ -1578,8 +1598,8 @@
     (comment "THE TRAILING SPACES ARE NOT DRAWN, which is the same")
     (comment "`ln-visible-end` the WIDTH uses -- a line that measured without")
     (comment "its trailing spaces and drew them would draw past its own end.")
-    (let [^I32 first (sh-slice-first buf from to)
-          ^I32 last (sh-slice-last buf from to)]
+    (let [^I32 first (pa-walk-first buf from to vis ordered)
+          ^I32 last (pa-walk-last buf from to vis ordered)]
       (if (< first 0)
         (return 0))
       (let [^:mut ^I32 pen x0
@@ -1665,8 +1685,8 @@
   (cells-drop ext 0)
   (let [^I32 from lfrom
         ^I32 to lto]
-    (let [^I32 first (sh-slice-first buf from to)
-          ^I32 last (sh-slice-last buf from to)]
+    (let [^I32 first (pa-walk-first buf from to vis ordered)
+          ^I32 last (pa-walk-last buf from to vis ordered)]
       (if (< first 0)
         (return 0))
       (let [^:mut ^I32 pen x0
@@ -1754,8 +1774,8 @@
   (cells-drop pieces 0)
   (let [^I32 from lfrom
         ^I32 to lto]
-    (let [^I32 first (sh-slice-first buf from to)
-          ^I32 last (sh-slice-last buf from to)]
+    (let [^I32 first (pa-walk-first buf from to vis ordered)
+          ^I32 last (pa-walk-last buf from to vis ordered)]
       (if (< first 0)
         (return 0))
       (let [^:mut ^I32 pen x0

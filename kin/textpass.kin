@@ -53,6 +53,7 @@
                                     tf-upem tf-line-metrics]]
             [nome.para :refer [pa-context pa-gather-floats pa-owner-el
                                pa-white-space pa-settle pa-bidi-levels-inline
+                               pa-bidi-chain
                                pa-metric-parents pa-script-runs
                                pa-level-run-end pa-script-run-end
                                pa-outer-inline pa-object-widths
@@ -66,14 +67,16 @@
                                pa-anchor-line pa-anchor-before
                                pa-place-atomics-v pa-counted-height
                                pa-line-top-of pa-box-baseline-of
+                               pa-line-box-height
                                pa-unicode-faced pa-visual-glyphs
                                pa-line-offset pa-line-stretch pa-run-of-v
                                pa-run-pieces-v pa-metric-at pa-ub-normal
                                pa-ub-plaintext pa-ub-bidi-override
                                pa-ub-isolate-override]]
             [nome.casemap :refer [cm-transform tt-none]]
-            [nome.bidi :refer [bd-mirror-brackets]]
-            [nome.script :refer [sc-tag-dflt sc-ot-tag]]
+            [nome.bidi :refer [bd-mirror-brackets bc-class bc-r bc-al bc-an
+                               bc-lre bc-pdi]]
+            [nome.script :refer [sc-tag-dflt sc-ot-tag sc-latin sc-common]]
             [nome.wordcache :refer [wc-shape-run wc-cut-space]]
             [nome.shape :refer [sh-pos-digest-start
                                 sh-default-features sh-shape-logical
@@ -101,7 +104,7 @@
             [nome.metrics :refer [underline-thickness underline-position
                                   strikeout-position strikeout-size
                                   hhea-ascender x-height]]
-            [nome.lu :refer [lu-scale]]
+            [nome.lu :refer [lu-scale lu-add]]
             [nome.sizing :refer [sz-auto]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr]]
             [nome.dlbuild :refer [tx-stride bg-none dk-stride dk-beneath
@@ -438,6 +441,77 @@
       (cm-transform tts raw rawown cps owner))
     (return 1)))
 
+(defn ^I32 tp-all-left [^Cells boxes ^Cells nodes ^Cells bparents
+                        ^Cells ubidi ^Cells cps ^Cells owner ^I32 b]
+  (comment "1 when UAX #9 can only answer level nought for every character")
+  (comment "of a paragraph at level nought with no override (D1098): no")
+  (comment "character is R, AL, AN or an explicit embedding, override or")
+  (comment "isolate (14 .. 22), and no inline between a character and the")
+  (comment "paragraph has a `unicode-bidi` that adds one (`pa-bidi-chain`).")
+  (comment "Then X1-X8 leave every level at nought, W1-W7 turn every EN")
+  (comment "into L (sos is L and nothing is R or AL), N1-N2 resolve every")
+  (comment "neutral between Ls to L, I1 keeps L at nought and L1 resets to")
+  (comment "nought -- what `pa-bidi-levels-inline` would compute, and then")
+  (comment "drop as flat.")
+  (let [^Cells chain (new-cells)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 last -1]
+    (while (< i (cells-len cps))
+      (do (let [^I32 t (bc-class (cells-at cps i))]
+            (if (== t (bc-r)) (return 0))
+            (if (== t (bc-al)) (return 0))
+            (if (== t (bc-an)) (return 0))
+            (if (>= t (bc-lre))
+              (if (<= t (bc-pdi))
+                (return 0))))
+          (if (< i (cells-len owner))
+            (let [^I32 box (cells-at owner i)]
+              (if (!= box last)
+                (do (set last box)
+                    (if (> (pa-bidi-chain boxes nodes bparents ubidi b box
+                                          chain)
+                           0)
+                      (return 0))))))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 tp-script-runs [^Cells cps ^:mut ^Cells scripts]
+  (comment "`pa-script-runs`, and for a paragraph all of whose characters")
+  (comment "are ASCII its answer without the itemizer (D1098). There every")
+  (comment "letter's scripts are {Latin} and every other character's")
+  (comment "{Common} -- no Inherited, no extensions, nothing wide, laws in")
+  (comment "`textfasttest.kin` -- so `sc-merge` never finds two disjoint")
+  (comment "sets, a closing bracket's opener is still Common, and the one run")
+  (comment "resolves to Latin if a letter came, else to Common (`st`'s")
+  (comment "nought, which only a two-script Common character changes).")
+  (let [^I32 n (cells-len cps)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 letter 0]
+    (while (< i n)
+      (do (let [^I32 cp (cells-at cps i)]
+            (if (< cp 0)
+              (set i (+ n 1))
+              (if (>= cp 128)
+                (set i (+ n 1))
+                (do (if (>= cp 65)
+                      (if (<= cp 90)
+                        (set letter 1)))
+                    (if (>= cp 97)
+                      (if (<= cp 122)
+                        (set letter 1)))
+                    (set i (+ i 1))))))))
+    (if (> n 0)
+      (if (== i n)
+        (do (cells-drop scripts 0)
+            (cells-push scripts n)
+            (if (== letter 1)
+              (cells-push scripts (sc-latin))
+              (cells-push scripts (sc-common)))
+            (return 1))))
+    (return (pa-script-runs cps (new-cells) (new-cells) (new-cells)
+                            (new-cells) (new-cells) (new-cells) (new-cells)
+                            (new-cells) (new-cells) scripts))))
+
 (defn ^:pub ^I32 tp-para-levels [^Cells boxes ^Cells nodes ^Blob t
                                  ^Cells rows ^Cells bparents ^Cells ubidi
                                  ^Cells cps ^Cells owner ^I32 b ^I32 el
@@ -460,6 +534,12 @@
       (set forced 1))
     (if (== ub (pa-ub-isolate-override))
       (set forced 1))
+    (comment "AN ALL-LEFT-TO-RIGHT PARAGRAPH (D1098) skips UAX #9 itself.")
+    (if (== plevel 0)
+      (if (== plain 0)
+        (if (== forced 0)
+          (if (== (tp-all-left boxes nodes bparents ubidi cps owner b) 1)
+            (return 0)))))
     (pa-bidi-levels-inline cps owner boxes nodes bparents ubidi b plevel
                            plain forced levels (new-cells) (new-cells)
                            (new-cells) (new-cells) (new-cells) (new-cells)
@@ -695,7 +775,18 @@
         ^Cells stack (new-cells)
         ^Cells ctx (new-cells)
         ^Cells col (new-cells)
+        ^Cells ltop (new-cells)
         ^:mut ^I32 li 0]
+    (comment "EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the")
+    (comment "heights above it -- not once a line AND TEXT BOX, which summed")
+    (comment "every line above again for each.")
+    (let [^:mut ^I32 tacc 0
+          ^:mut ^I32 tl 0]
+      (while (< tl count)
+        (do (cells-push ltop tacc)
+            (set tacc (lu-add tacc (pa-line-box-height out owner lmetrics b tl
+                                                       lbs)))
+            (set tl (+ tl 1)))))
     (comment "EACH LINE'S GLYPHS IN VISUAL ORDER, once a line and read by")
     (comment "every text box on it.")
     (while (< li count)
@@ -745,8 +836,7 @@
                                              (pa-line-offset cps out i align
                                                              rtl band-a
                                                              indent))
-                                  ^I32 top (pa-line-top-of out owner lmetrics
-                                                           b lbs i)
+                                  ^I32 top (cells-at ltop i)
                                   ^I32 bl (pa-box-baseline-of out owner
                                                               lmetrics b i tb
                                                               lbs)
@@ -902,9 +992,7 @@
         (tp-para-levels boxes nodes t rows bparents ubidi cps owner b el
                         levels)
         (comment "EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer.")
-        (pa-script-runs cps (new-cells) (new-cells) (new-cells) (new-cells)
-                        (new-cells) (new-cells) (new-cells) (new-cells)
-                        (new-cells) scripts)
+        (tp-script-runs cps scripts)
         (let [^I32 psize (tp-para-faces boxes nodes t rows sizes faces ff fnm
                                         ftx cover ranges memo cps owner el
                                         pface root bface chface csizes)
@@ -973,8 +1061,7 @@
             (comment "three fits below ask, once, now the advances are final.")
             (ln-index cps buf lx 0)
             (tp-para-intrinsic boxes kids facts model intr cps buf lx owner b)
-            (let [^:mut ^I32 count (pa-lines-indent-x cps buf lx avail out
-                                                      indent)
+            (let [^:mut ^I32 count 0
                   ^Cells flts (new-cells)
                   ^Cells spots (new-cells)
                   ^I32 frtl (ut-rtl t rows el)
@@ -991,6 +1078,13 @@
                 (do (set banded 1)
                     (set count (pa-lines-band-x cps buf lx avail out indent
                                                 flts spots 0 lh))))
+              (comment "ONE FIT A PARAGRAPH (D1098): the plain one only where")
+              (comment "neither the bands nor `hyphens` break it instead --")
+              (comment "each of those writes `out` afresh.")
+              (if (== banded 0)
+                (if (== hmode (ln-hy-manual))
+                  (set count (pa-lines-indent-x cps buf lx avail out
+                                                indent))))
               (comment "`hyphens` (D894): `auto` adds P3.12's patterns where")
               (comment "the language is one there are patterns for, `none`")
               (comment "takes the author's soft hyphens away. Not banded.")

@@ -347,7 +347,14 @@ public static class Textfaces {
         nome.Port.Cells parents = nome.Port.NewCells();
         nome.Port.Cells up = nome.Port.NewCells();
         int nf = (faces).Length;
+        nome.Port.Cells em = nome.Port.NewCells();
         int b = 0;
+        int nn = Dom.NodeCount(nodes) * 7;
+        int q = 0;
+        while (q < nn) {
+            nome.Port.CellsPush(em, 0);
+            q += 1;
+        }
         Para.PaMetricParents(boxes, kids, nodes, parents);
         TfBoxParents(boxes, kids, up);
         while (b < n) {
@@ -368,37 +375,59 @@ public static class Textfaces {
                     el = Dom.NodeAt(nodes, el, Dom.NfParent());
                 }
             }
+            // ONE ELEMENT, ONE ANSWER (D1098): everything above the
+            // picture's box is a function of `el` alone, and a text box
+            // answers for its parent -- so each element is measured once
+            // a pass, not once a box.
             if (el >= 0) {
-                if (nf > 0) {
-                    f = TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, el);
-                    upem = TfUpem(memo, f);
-                }
-            }
-            if (el >= 0) {
-                if (f >= 0) {
-                    if (upem > 0) {
-                        int size = Usedlen.UlFontSize(sizes, el, root);
-                        if (size > 0) {
-                            int x = Metrics.XHeight((faces)[f]);
-                            asc = Lu.LuScale(Metrics.HheaAscender((faces)[f]), size, upem);
-                            desc = Lu.LuScale(0 - Metrics.HheaDescender((faces)[f]), size, upem);
-                            xh = size / 2;
-                            if (x > 0) {
-                                xh = Lu.LuScale(x, size, upem);
-                            }
-                        }
-                        lh = Usedlen.UlUsedLineHeight(t, rows, lens, sizes, el, root);
-                        if (lh <= 0) {
-                            lh = asc + desc;
-                        }
-                        align = Usedlen.UlAlign(t, rows, lens, el);
-                        shift = Usedlen.UlAlignShift(t, rows, lens, el, size, lh);
-                        if (align == Linebox.LbSub()) {
-                            shift = Linebox.LbScriptShiftFont(align, size, Metrics.SubscriptYOffset((faces)[f]), upem);
-                        } else if (align == Linebox.LbSuper()) {
-                            shift = Linebox.LbScriptShiftFont(align, size, Metrics.SuperscriptYOffset((faces)[f]), upem);
+                if (nome.Port.CellsAt(em, el * 7) == 1) {
+                    asc = nome.Port.CellsAt(em, (el * 7) + 1);
+                    desc = nome.Port.CellsAt(em, (el * 7) + 2);
+                    lh = nome.Port.CellsAt(em, (el * 7) + 3);
+                    align = nome.Port.CellsAt(em, (el * 7) + 4);
+                    shift = nome.Port.CellsAt(em, (el * 7) + 5);
+                    xh = nome.Port.CellsAt(em, (el * 7) + 6);
+                } else {
+                    if (el >= 0) {
+                        if (nf > 0) {
+                            f = TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, el);
+                            upem = TfUpem(memo, f);
                         }
                     }
+                    if (el >= 0) {
+                        if (f >= 0) {
+                            if (upem > 0) {
+                                int size = Usedlen.UlFontSize(sizes, el, root);
+                                if (size > 0) {
+                                    int x = Metrics.XHeight((faces)[f]);
+                                    asc = Lu.LuScale(Metrics.HheaAscender((faces)[f]), size, upem);
+                                    desc = Lu.LuScale(0 - Metrics.HheaDescender((faces)[f]), size, upem);
+                                    xh = size / 2;
+                                    if (x > 0) {
+                                        xh = Lu.LuScale(x, size, upem);
+                                    }
+                                }
+                                lh = Usedlen.UlUsedLineHeight(t, rows, lens, sizes, el, root);
+                                if (lh <= 0) {
+                                    lh = asc + desc;
+                                }
+                                align = Usedlen.UlAlign(t, rows, lens, el);
+                                shift = Usedlen.UlAlignShift(t, rows, lens, el, size, lh);
+                                if (align == Linebox.LbSub()) {
+                                    shift = Linebox.LbScriptShiftFont(align, size, Metrics.SubscriptYOffset((faces)[f]), upem);
+                                } else if (align == Linebox.LbSuper()) {
+                                    shift = Linebox.LbScriptShiftFont(align, size, Metrics.SuperscriptYOffset((faces)[f]), upem);
+                                }
+                            }
+                        }
+                    }
+                    nome.Port.CellsSet(em, el * 7, 1);
+                    nome.Port.CellsSet(em, (el * 7) + 1, asc);
+                    nome.Port.CellsSet(em, (el * 7) + 2, desc);
+                    nome.Port.CellsSet(em, (el * 7) + 3, lh);
+                    nome.Port.CellsSet(em, (el * 7) + 4, align);
+                    nome.Port.CellsSet(em, (el * 7) + 5, shift);
+                    nome.Port.CellsSet(em, (el * 7) + 6, xh);
                 }
             }
             if (el >= 0) {

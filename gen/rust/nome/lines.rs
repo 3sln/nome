@@ -53,6 +53,38 @@ pub fn ln_width(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, sta
     // of the clusters it covers, less what hangs off the end of it.
     return sh_slice_width(buf, start, ln_visible_end(text, start, end));
 }
+pub(crate) fn ln_ascii_letter(cp: i32) -> i32 {
+    if cp >= 65 {
+        if cp <= 90 {
+            return 1;
+        }
+    }
+    if cp >= 97 {
+        if cp <= 122 {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub(crate) fn ln_letter_pair(tailor: i32, text: &mut crate::port::Cells, at: i32) -> i32 {
+    // 1 when UAX #14 can only answer NO BREAK between `at` and `at + 1`
+    // (D1098): two ASCII letters, both AL (LB1), untailored (`tailor`
+    // nought: no break-all class rewrite, no §5.2 addition, which needs
+    // `loose` or CJ text). No rule from LB4 to LB27 matches AL then AL --
+    // LB8, LB14 and LB15a look back from `at`, which is AL and so not SP,
+    // ZW, OP or QU -- and LB28 says AL x AL. Every letter of every word
+    // asked the whole rule chain for that.
+    if tailor != 0 {
+        return 0;
+    }
+    if (at + 1) >= crate::port::cells_len(text) {
+        return 0;
+    }
+    if ln_ascii_letter(crate::port::cells_at(text, at)) == 0 {
+        return 0;
+    }
+    return ln_ascii_letter(crate::port::cells_at(text, at + 1));
+}
 pub fn ln_index(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, tailor: i32) -> i32 {
     // Builds `lx` for `text` shaped into `buf` under `tailor`; answers
     // 1, or 0 with `lx` empty when the buffer's clusters decrease or
@@ -88,7 +120,11 @@ pub fn ln_index(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut
     }
     let mut at: i32 = 0;
     while at < n {
-        crate::port::cells_push(lx, lb_break_between_t(tailor, text, at));
+        if ln_letter_pair(tailor, text, at) == 1 {
+            crate::port::cells_push(lx, lb_no_break());
+        } else {
+            crate::port::cells_push(lx, lb_break_between_t(tailor, text, at));
+        }
         at += 1;
     }
     return 1;
