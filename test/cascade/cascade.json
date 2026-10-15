@@ -4667,6 +4667,24 @@
    "vh": 38400
   },
   {
+   "name": "a child folds a logical name through the writing mode it inherits",
+   "html": "<html><body><div id=outer><p id=p class=c>t</p><p id=q dir=x>u</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "div { writing-mode: vertical-rl; direction: rtl } p { margin-block-start: 5px; margin-inline-start: 7px } #q { writing-mode: horizontal-tb }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "outer",
+   "want": {
+    "writing-mode": "vertical-rl",
+    "direction": "rtl"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
    "name": "::first-letter cascades like the others",
    "html": "<html><body><div id=outer><p id=p class=c>t</p></div></body></html>",
    "sheets": [

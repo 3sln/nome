@@ -13,7 +13,7 @@ public final class Medium {
     public final int firstRoom;
     public final int nextRoom;
     /**
-     * The PAGE's writing mode, not an element's -- `wmOf` holds each element's and
+     * The PAGE's writing mode, not an element's -- the cascade's `wmd` holds each element's and
      * that is what sizes a box. A `Projection` carries PAGES and this decides
      * fragment GEOMETRY, so nothing can yet observe it.
      */

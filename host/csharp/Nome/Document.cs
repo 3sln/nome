@@ -74,14 +74,16 @@ public sealed class Document {
     private readonly System.Collections.Generic.Dictionary<int, nome.Port.Cells>
         pstyle =
         new System.Collections.Generic.Dictionary<int, nome.Port.Cells>();
-    // The writing mode and the direction the ELEMENT pass resolved, which a
-    // pseudo pass reads rather than resolving its own.
-    private System.Collections.Generic.Dictionary<int, int> wmOfEl =
-        new System.Collections.Generic.Dictionary<int, int>();
+    // `nome.cascadeloop`'s arenas (HK.6), kept between the element cascade and
+    // the pseudo-elements' passes that read its matches; the Go half names
+    // them. `cascaded` says the element cascade has filled them.
+    private readonly nome.Port.Cells[] cw = {nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells()};
+    private bool cascaded;
     // The link rectangles the text pass found (D956); the Go host has the rest.
     internal nome.Port.Cells LinkRows = nome.Port.NewCells();
-    private System.Collections.Generic.Dictionary<int, int> dirOfEl =
-        new System.Collections.Generic.Dictionary<int, int>();
     // WHICH PARAGRAPHS' BLOCK SIZE WAS `auto` before the text pass first
     // wrote one; the float bands a pass breaks against are `PjProject`'s.
     internal nome.Port.Cells AutoBlock = nome.Port.NewCells();
@@ -1741,12 +1743,8 @@ public sealed class Document {
     /// writing mode and direction as the cascade folded with them
     /// (D561).</summary>
     private nome.Port.Cells WmTable() {
-        nome.Port.Cells wmd = nome.Port.NewCells();
-        for (int el = 0; el < nome.Dom.NodeCount(Nodes); el++) {
-            nome.Port.CellsPush(wmd, wmOfEl.ContainsKey(el) ? wmOfEl[el] : 0);
-            nome.Port.CellsPush(wmd, dirOfEl.ContainsKey(el) ? dirOfEl[el] : 0);
-        }
-        return wmd;
+        nome.Cascadeloop.CwWmGrow(cw[6], Nodes);
+        return cw[6];
     }
 
     // Where a `#name` link lands (D957); the Go host's `placementOfID`:
@@ -2629,89 +2627,25 @@ public sealed class Document {
         return sb.ToString();
     }
 
-        // THE CASCADE: the style arena filled for every element and every property
-    // any sheet declares.
-    //
-    // EVERY ELEMENT, because inheritance reads across them, and every custom
-    // property, because a `var()` in any declaration may read one.
+    // THE CASCADE: `nome.cascadeloop` (HK.6) over each sheet, then each `style`
+    // attribute -- and what the last cascade made dropped, the pseudo-elements'
+    // arenas with it (D778). The Go half has why.
     internal void Cascade(nome.Engine e) {
-        // AND IT DROPS THE PSEUDO-ELEMENTS' ARENAS, which is what keeps a
-        // cascaded answer from outliving the cascade that made it: `PseudoStyle`
-        // KEEPS what it built (D773) and the resolve phase cascades AGAIN when a
-        // `<link>` brought sheets, so a `::before` asked about before that would
-        // be answered from the arena the first cascade made. The element arena is
-        // rebuilt in place by `CascadeAs`; these are the ones that must be
-        // forgotten.
         pstyle.Clear();
-        CascadeAs(e, -1, null);
-    }
-
-    // That, for an ELEMENT or for one of its PSEUDO-ELEMENTS.
-    //
-    // `want` IS -1 FOR THE ELEMENT and a pseudo-element code otherwise, which is
-    // `cc-collect-as`'s own parameter and the only thing that changes about the
-    // collect. css-cascade says the cascade runs per element AND per
-    // pseudo-element (D773).
-    //
-    // THREE THINGS DIFFER FROM THE ELEMENT PASS. A `style` ATTRIBUTE IS THE
-    // ELEMENT'S, so a pseudo pass collects no inline declarations. THE WRITING
-    // MODE IS THE ELEMENT'S TOO -- a pseudo-element inherits it, and the logical
-    // fold needs a mode before any winner is asked for. And the rows go to the
-    // arena the caller names, because a candidate arena holding both would have
-    // no way to say which was which.
-    internal void CascadeAs(nome.Engine e, int want, nome.Port.Cells into) {
-        nome.Port.Cells target = want >= 0 ? into : Style;
-        if (want >= 0) {
-            nome.Port.CellsDrop(target, 0);
-        }
-        // THE ARENA IS EMPTIED FIRST, because the cascade can RUN TWICE: the
-        // resolve phase brings sheets the expansion did not have and ends by
-        // cascading again. Appending to what was there left every earlier winner
-        // in place, and `sv-find` answers the FIRST row it matches -- so a linked
-        // sheet could add a property nothing had declared (and be seen) while
-        // losing every property the old run had already decided (and be
-        // invisible). That is the worst shape a staleness bug has: it half works.
-        //
-        // AND A PSEUDO PASS CLEARS NEITHER, because it is not a re-cascade: it
-        // reads the element pass's inline store by index and writes into an arena
-        // of its own.
-        if (want < 0) {
-            nome.Port.CellsDrop(Style, 0);
-            nome.Port.CellsDrop(StyleIndex, 0);
-            // AND THE COMPUTED TEXTS (D1034), with the font sizes and lengths
-            // the old arena answered (D902, D1038).
-            utBuf.SetLength(0);
-            utText = new byte[0];
-            nome.Port.CellsDrop(utRows, 0);
-            utSeen.Clear();
-            nome.Port.CellsDrop(utSizes, 0);
-            nome.Port.CellsDrop(utLens, 0);
-            // AND THE INLINE STORE WITH THEM, for the same reason: the indices in
-            // the style arena point into it.
-            Inline.Clear();
-        }
+        utBuf.SetLength(0);
+        utText = new byte[0];
+        nome.Port.CellsDrop(utRows, 0);
+        utSeen.Clear();
+        nome.Port.CellsDrop(utSizes, 0);
+        nome.Port.CellsDrop(utLens, 0);
+        Inline.Clear();
         foreach (var kv in Lys) {
             nome.Layers.LyOrder(kv.Value, Ords[kv.Key]);
         }
-        int docEl = Root;
-        for (int c = nome.Dom.FirstChild(Nodes, Root); c >= 0;
-             c = nome.Dom.NodeAt(Nodes, c, nome.Dom.NfNext())) {
-            if (nome.Dom.NodeAt(Nodes, c, nome.Dom.NfKind())
-                    == nome.Dom.NkElement()) {
-                docEl = c;
-                break;
-            }
-        }
-        // THE `style` ATTRIBUTES ARE BUILT BEFORE THE PROPERTY LIST IS ASKED FOR,
-        // and that ordering is the whole of D577: the walk only asks about
-        // properties something DECLARES, and an attribute declares.
-        var inlineOf = new System.Collections.Generic.Dictionary<int, int>();
-        foreach (int el in want >= 0
-                     ? new System.Collections.Generic.List<int>()
-                     : Elements()) {
-            // A PSEUDO PASS COLLECTS NO INLINE DECLARATIONS, so it builds none:
-            // building the sheets again would append a second copy to the store
-            // the element pass filled.
+        // THE `style` ATTRIBUTES, each a sheet of its own -- the Go half's
+        // `cascade` is the argument for every step (D577, D608, D564, D175).
+        var inlineEl = new System.Collections.Generic.List<int>();
+        foreach (int el in Elements()) {
             string v = Attr(el, "style");
             if (v.Trim().Length == 0) {
                 continue;
@@ -2756,237 +2690,33 @@ public sealed class Document {
                 nome.Port.NewCells(), nome.Port.NewCells(),
                 nome.Port.NewCells(), nome.Port.NewCells(),
                 nome.Port.NewCells());
-            inlineOf[el] = Inline.Count;
             Inline.Add(istyle);
+            inlineEl.Add(el);
         }
-        System.Collections.Generic.List<int> props = DeclaredProperties();
-        // `:defined` READS THIS, and it used to read an EMPTY arena -- so every
-        // custom element answered undefined however it was registered, and
-        // `x-card:not(:defined)` matched a card the engine had just expanded.
+        // `:defined` READS THIS, and an EMPTY arena would make every custom
+        // element answer undefined however it was registered.
         nome.Port.Cells reg = DefinedRegistry(e);
-        // THE WRITING MODE EACH ELEMENT RESOLVES ITS LOGICAL NAMES THROUGH. Both
-        // properties INHERIT, so this is a walk in document order with the
-        // parent's answer standing when the element declares nothing.
-        byte[] wmName = System.Text.Encoding.UTF8.GetBytes("writing-mode");
-        byte[] dirName = System.Text.Encoding.UTF8.GetBytes("direction");
-        int wmRow = nome.Propname.PropertyRow(wmName, 0, wmName.Length);
-        int dirRow = nome.Propname.PropertyRow(dirName, 0, dirName.Length);
-        var wmOf = new System.Collections.Generic.Dictionary<int, int>();
-        var dirOf = new System.Collections.Generic.Dictionary<int, int>();
-        if (want >= 0) {
-            // THE ELEMENT PASS'S ANSWERS, because a pseudo-element inherits the
-            // two and the fold needs them before any winner is asked for.
-            wmOf = wmOfEl;
-            dirOf = dirOfEl;
+        // `nome.cascadeloop` (HK.6): each sheet in the cascade's order, then
+        // each attribute, then the loop. The Go half has why.
+        nome.Port.Cells[] c = cw;
+        int n = nome.Cascadeloop.CwBegin(c[0], c[1], c[2], c[3], c[4], c[5],
+            c[6], c[7], Nodes, Root);
+        foreach (nome.StyleSheet sh in Sheets) {
+            LayerArenas(sh.Origin);
+            nome.Cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5],
+                sh.Rules, sh.Decls, sh.Sels, sh.Src, sh.Toks, sh.Owner,
+                Ords[sh.Origin], sh.Applies, Nodes, Attrs, Text, SlotOf, reg,
+                sh.Tree, sh.Origin, sh.Ctx, 0, n);
         }
-        // EACH SHEET'S INDEX, once a pass (D1078); the Go half has why.
-        var sheetIx = new nome.Port.Cells[Sheets.Count];
-        for (int i = 0; i < Sheets.Count; i++) {
-            sheetIx[i] = nome.Port.NewCells();
-            nome.Cascade.CcSheetIndex(Sheets[i].Rules, Sheets[i].Sels,
-                nome.Port.NewCells(), sheetIx[i]);
+        for (int k = 0; k < Inline.Count; k++) {
+            nome.StyleSheet istyle = Inline[k];
+            nome.Cascadeloop.CwInline(c[0], c[1], c[2], c[3], c[4], c[5],
+                istyle.Rules, istyle.Decls, istyle.Src, istyle.Toks, istyle.At,
+                inlineEl[k]);
         }
-        foreach (int el in Elements()) {
-            var cand = nome.Port.NewCells();
-            for (int i = 0; i < Sheets.Count; i++) {
-                nome.StyleSheet sh = Sheets[i];
-                LayerArenas(sh.Origin);
-                nome.Cascade.CcCollectIx(cand, sh.Rules, sh.Decls, sh.Sels,
-                    sheetIx[i], Nodes, Attrs, Text, sh.Src, sh.Toks,
-                    nome.Port.NewCells(),
-                    sh.Owner, Ords[sh.Origin], sh.Applies, el, docEl,
-                    SlotOf, reg, sh.Tree, i, sh.Origin, sh.Ctx,
-                    want);
-            }
-            // THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and
-            // says something: an inline declaration wins its tier on the style
-            // BIT rather than on the row index, so putting it where the index
-            // most favours it is the arrangement that would hide a missing bit.
-            // D569.
-            if (inlineOf.ContainsKey(el)) {
-                int k = inlineOf[el];
-                nome.StyleSheet istyle = Inline[k];
-                nome.Cascade.CcInline(cand, istyle.Rules, istyle.Decls,
-                                      istyle.At, Sheets.Count + k, 0);
-            }
-            if (want >= 0) {
-                // THE MODE AND THE DIRECTION ARE THE ELEMENT'S, and the fold
-                // below is the only thing that reads them here.
-                nome.Cascade.CcFoldLogical(cand,
-                    wmOf.ContainsKey(el) ? wmOf[el] : 0,
-                    dirOf.ContainsKey(el) ? dirOf[el] : 0);
-                foreach (int row in props) {
-                    int win = nome.Cascade.CcWinner(cand, row);
-                    if (win >= 0) {
-                        AddTo(target, el, row, nome.Cascade.CandAt(cand, win,
-                            nome.Cascade.CfOrigin()), 1, win, cand);
-                    }
-                }
-                continue;
-            }
-            // A LOGICAL NAME IS FOLDED ONTO ITS PHYSICAL ONE BEFORE ANY WINNER IS
-            // ASKED FOR, which is what lets `cc-beats` compare the two by
-            // declaration order -- CSS Logical 4.1's rule, got for nothing. It
-            // cannot run inside the cascade that produces `writing-mode`, so it
-            // runs between the collect and the winners. D561.
-            int parent = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent());
-            int mode = wmOf.ContainsKey(parent) ? wmOf[parent] : 0;
-            int dir = dirOf.ContainsKey(parent) ? dirOf[parent] : 0;
-            int w = nome.Cascade.CcWinner(cand, wmRow);
-            if (w >= 0) {
-                mode = WmCode(CandText(cand, w));
-            }
-            w = nome.Cascade.CcWinner(cand, dirRow);
-            if (w >= 0) {
-                dir = DirCode(CandText(cand, w));
-            }
-            wmOf[el] = mode;
-            dirOf[el] = dir;
-            wmOfEl = wmOf;
-            dirOfEl = dirOf;
-            nome.Cascade.CcFoldLogical(cand, mode, dir);
-            foreach (int row in props) {
-                int win = nome.Cascade.CcWinner(cand, row);
-                if (win >= 0) {
-                    Add(el, row, nome.Cascade.CandAt(cand, win,
-                        nome.Cascade.CfOrigin()), 1, win, cand);
-                }
-                for (int o = 0; o <= nome.Cascade.OrAuthor(); o++) {
-                    int wo = nome.Cascade.CcWinnerIn(cand, row, o);
-                    if (wo >= 0) {
-                        Add(el, row, o, 0, wo, cand);
-                    }
-                }
-                // AND EACH LAYER'S OWN WINNER, which is `revert-layer`'s the way
-                // the origin's own winner is `revert`'s. A layer is a RANK, so one
-                // row per layer is one row per distinct rank.
-                for (int i = 0; i < nome.Cascade.CandCount(cand); i++) {
-                    if (nome.Cascade.CandAt(cand, i, nome.Cascade.CfProp())
-                            != row) {
-                        continue;
-                    }
-                    int rank = nome.Cascade.CandAt(cand, i,
-                                                   nome.Cascade.CfRank());
-                    if (nome.Cascade.CcWinnerAt(cand, row, rank) != i) {
-                        continue;
-                    }
-                    Add(el, row, nome.Cascade.CandAt(cand, i,
-                        nome.Cascade.CfOrigin()), 2, i, cand);
-                }
-            }
-        }
-        // A PSEUDO ARENA GETS NO INDEX, because nothing walks it: the index is a
-        // chain for `cv-specified`'s inheritance walk, and what reads this arena
-        // is `sv-find` with an empty index -- the scan, which is the same answer
-        // by `sv-agree`'s own law. AND THE GUARD IS A COST GUARD: the line names
-        // the ELEMENT arena, so running it after a pseudo pass would re-index the
-        // same rows.
-        if (want < 0) {
-            nome.Computed.SvIndex(Style, StyleIndex);
-        }
-    }
-
-    // A candidate's declaration text, which is what the two logical keywords are
-    // read from.
-    private string CandText(nome.Port.Cells cand, int w) {
-        int which = nome.Cascade.CandAt(cand, w, nome.Cascade.CfSheet());
-        int decl = nome.Cascade.CandAt(cand, w, nome.Cascade.CfDecl());
-        return System.Text.Encoding.UTF8.GetString(DeclText(which, decl));
-    }
-
-    /// <summary><c>WmCode</c> and <c>DirCode</c> read the two keywords the
-    /// logical fold needs -- off a C# string, because the mid-cascade fold
-    /// has one before any node has a row in the computed-text table.
-    /// <c>nome.Usedtext</c>'s <c>UtWritingModeOf</c>/<c>UtDirectionOf</c> own
-    /// the keyword, as every other decoder in this file does (D1034); this
-    /// is the byte-conversion shim §5.6 still leaves the host.</summary>
-    private static int WmCode(string v) {
-        byte[] b = System.Text.Encoding.UTF8.GetBytes(v);
-        return nome.Usedtext.UtWritingModeOf(b, 0, b.Length);
-    }
-
-    private static int DirCode(string v) {
-        byte[] b = System.Text.Encoding.UTF8.GetBytes(v);
-        return nome.Usedtext.UtDirectionOf(b, 0, b.Length);
-    }
-
-    // Every property key any sheet mentions, AND the `style` attributes -- which
-    // is why they are built before this is asked (D577). Collecting only what is
-    // declared keeps the style arena the size of the stylesheets rather than the
-    // size of the property table times the document.
-    private System.Collections.Generic.List<int> DeclaredProperties() {
-        var seen = new System.Collections.Generic.HashSet<int>();
-        var outp = new System.Collections.Generic.List<int>();
-        var all = new System.Collections.Generic.List<nome.StyleSheet>();
-        all.AddRange(Sheets);
-        all.AddRange(Inline);
-        foreach (nome.StyleSheet s in all) {
-            int n = nome.Sheet.DeclCount(s.Decls);
-            for (int i = 0; i < n; i++) {
-                int p = nome.Sheet.DeclAt(s.Decls, i, nome.Sheet.DfProp());
-                if (p == -1 || seen.Contains(p)) {
-                    continue;
-                }
-                seen.Add(p);
-                outp.Add(p);
-            }
-        }
-        // AND EVERY PHYSICAL PROPERTY A DECLARED LOGICAL ONE CAN BECOME.
-        //
-        // `cc-fold-logical` rewrites a logical candidate onto its PHYSICAL row
-        // before any winner is asked for, so `#c { margin-block-start: 5px }`
-        // produces a candidate for `margin-top` -- and this list is what the walk
-        // asks for. A sheet that declared only the logical name therefore declared
-        // `margin-top` nowhere and the walk never asked. D598.
-        //
-        // ALL TEN COMBINATIONS AND NOT THE ELEMENT'S OWN, because this list is
-        // built once for the whole document and the mode and direction are per
-        // ELEMENT.
-        //
-        // AND A MUTATION THAT DROPS THIS LOOP SURVIVES THE CORPUS, which is an
-        // equivalence with evidence rather than a gap: three logical spellings
-        // were tried -- `margin-block-start`, `padding-block-start` and
-        // `inset-inline-start` -- and in every one the PHYSICAL row is already in
-        // the decl arena, because the expansion that runs while the sheet is
-        // built writes it there. What this loop is for is D598's narrower case, a
-        // logical name that reaches the cascade UNEXPANDED, and
-        // `test/engine/cascade.txt` cannot write one with the properties nome
-        // knows. It stays because the Go half has it and because the case it
-        // guards is real even where the corpus cannot state it.
-        foreach (int p in new System.Collections.Generic.List<int>(outp)) {
-            int lg = nome.Logical.LgOfRow(p);
-            if (lg < 0) {
-                continue;
-            }
-            for (int mode = 0; mode < 5; mode++) {
-                for (int dir = 0; dir < 2; dir++) {
-                    int q = nome.Logical.LgPhysicalRow(lg, mode, dir);
-                    if (q < 0 || seen.Contains(q)) {
-                        continue;
-                    }
-                    seen.Add(q);
-                    outp.Add(q);
-                }
-            }
-        }
-        return outp;
-    }
-
-    private void Add(int el, int row, int origin, int overall, int w,
-                     nome.Port.Cells cand) {
-        AddTo(Style, el, row, origin, overall, w, cand);
-    }
-
-    // That, into the arena a caller names -- the document's own for the element
-    // cascade and a pseudo-element's for one of those.
-    private void AddTo(nome.Port.Cells into, int el, int row, int origin,
-                       int overall, int w, nome.Port.Cells cand) {
-        int which = nome.Cascade.CandAt(cand, w, nome.Cascade.CfSheet());
-        int decl = nome.Cascade.CandAt(cand, w, nome.Cascade.CfDecl());
-        nome.Computed.SvAdd(into, el, row, origin, overall, which, decl,
-                            WideOf(which, decl),
-                            nome.Cascade.CandAt(cand, w,
-                                                nome.Cascade.CfRank()));
+        nome.Cascadeloop.CwCascade(c[0], c[1], c[2], c[3], c[4], c[5], c[7],
+            c[6], Nodes, Style, StyleIndex);
+        cascaded = true;
     }
 
     // The sheet a candidate names, WHICH MAY BE A `style` ATTRIBUTE rather than a
@@ -2998,14 +2728,6 @@ public sealed class Document {
             return Sheets[which];
         }
         return Inline[which - Sheets.Count];
-    }
-
-    private int WideOf(int which, int decl) {
-        nome.StyleSheet s = SheetAt(which);
-        return nome.Values.DeclWide(s.Src, s.Toks,
-            nome.Sheet.DeclAt(s.Decls, decl, nome.Sheet.DfValue()),
-            nome.Sheet.DeclAt(s.Decls, decl, nome.Sheet.DfValueEnd()),
-            nome.Sheet.DeclAt(s.Decls, decl, nome.Sheet.DfProp()));
     }
 
     // One declaration's text, in BYTES -- which is what the substitution needs,
@@ -3141,7 +2863,10 @@ public sealed class Document {
             return pstyle[code];
         }
         var made = nome.Port.NewCells();
-        CascadeAs(e, code, made);
+        if (cascaded) {
+            nome.Cascadeloop.CwPseudo(cw[0], cw[1], cw[2], cw[3], cw[4], cw[5],
+                cw[7], cw[6], made, code);
+        }
         pstyle[code] = made;
         return made;
     }

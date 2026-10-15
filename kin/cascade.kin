@@ -42,9 +42,10 @@
                                     selector-next subject-pseudo
                                     pseudo-selects-element sel-subject-info
                                     sel-type-allows sel-subject-alts
-                                    sel-name-hash sel-same-name]]
+                                    sel-name-hash sel-same-name ps-before
+                                    ps-first-letter ps-marker]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot rem]]))
+                              + - * < > <= >= == != quot rem and]]))
 
 ;; ------------------------------------------------------------- the origins
 ;;
@@ -351,7 +352,7 @@
       (return -1))
     (return p)))
 
-(defn ^I32 cc-reach-scope [^I32 origin ^I32 scope]
+(defn ^:pub ^I32 cc-reach-scope [^I32 origin ^I32 scope]
   (comment "The tree a sheet's rules may reach (D859). An AUTHOR sheet reaches")
   (comment "the tree it was written in, `scope`. A user-agent or user sheet")
   (comment "reaches EVERY tree -- CSS Scoping applies them to each shadow tree")
@@ -468,7 +469,7 @@
   (comment "D1084), with `cc-ix-slots` name slots.")
   (return (cc-sheet-index-k rules sels bounds ix (cc-ix-slots))))
 
-(defn ^I32 cc-name-slot [^:mut ^Cells ix ^Cells nodes ^Cells text ^I32 el]
+(defn ^:pub ^I32 cc-name-slot [^:mut ^Cells ix ^Cells nodes ^Cells text ^I32 el]
   (comment "Where `el`'s name's verdicts start in the table: its slot, taken")
   (comment "and cleared (every verdict 0) when it held another name or none.")
   (let [^I32 m (cells-at ix 0)
@@ -546,6 +547,115 @@
                   (set best sp)))))
           (set k (+ k 1))))
     (return best)))
+
+(defn ^:pub ^I32 cc-rule-slot [^Cells ord ^Cells owner ^I32 r]
+  (comment "The layer slot rule `r`'s rank carries: its layer (`owner`) in")
+  (comment "its origin's order (`ord`) -- `cc-collect-as`'s own reading.")
+  (return (ly-slot ord (cells-at owner r))))
+
+(defn ^:pub ^I32 cc-inline-rank [^I32 important]
+  (comment "A `style` attribute declaration's rank, `cc-inline`'s: the")
+  (comment "author origin, the document's context, the style tier, no layer.")
+  (return (cc-rank (or-author) important 0 1 (ly-unlayered))))
+
+;; HK.6, track CP's S4: ONE WALK FOR THE ELEMENT AND EVERY PSEUDO-ELEMENT.
+;; `best-spec-ix` asks only the members about the pass's `want`; a member is
+;; about one pseudo-element and one only, so asking each member once, as about
+;; its own, and keeping the best per pseudo-element answers every pass's
+;; question in one walk -- the same members asked the same way, since a pass
+;; asked a member exactly when its pseudo-element was the pass's.
+
+(defn ^:pub ^I32 cc-want-slots [] (return 6))
+
+(defn ^:pub ^I32 cc-want-slot [^I32 want]
+  (comment "The slot a pass's `want` keeps its specificity in: 0 the")
+  (comment "element, then `::before`, `::after`, `::first-line`,")
+  (comment "`::first-letter`, `::marker` -- the generated pseudo-elements")
+  (comment "(`cc-member-pseudo`); -1 for any other code.")
+  (if (== want -1) (return 0))
+  (if (== want (ps-marker)) (return 5))
+  (if (and (>= want (ps-before)) (<= want (ps-first-letter)))
+    (return (+ (- want (ps-before)) 1)))
+  (return -1))
+
+(defn ^:pub ^I32 cc-slot-want [^I32 slot]
+  (comment "And back.")
+  (if (== slot 0) (return -1))
+  (if (== slot 5) (return (ps-marker)))
+  (return (+ (ps-before) (- slot 1))))
+
+(defn ^:pub ^I32 cc-rule-specs [^Cells rules ^Cells sels ^:mut ^Cells ix
+                                ^Cells nodes ^Cells attrs ^Cells text ^Blob b
+                                ^Cells toks ^:mut ^Cells bounds ^I32 r ^I32 el
+                                ^I32 root ^Cells slotof ^Cells reg ^I32 scope
+                                ^I32 verdicts ^:mut ^Cells best]
+  (comment "`best-spec-ix` for every pass at once: `best` gets")
+  (comment "`cc-want-slots` cells, each the highest specificity among the")
+  (comment "rule's members about that slot's pseudo-element that match `el`,")
+  (comment "or -1. Each member is passed over, or asked, exactly as the")
+  (comment "pass about its own pseudo-element asked it: the same type and")
+  (comment "alternatives verdict, kept per name (D1084), the same")
+  (comment "`sel-member-spec`. Answers how many slots matched.")
+  (cells-drop best 0)
+  (let [^:mut ^I32 z 0]
+    (while (< z (cc-want-slots))
+      (do (cells-push best -1)
+          (set z (+ z 1)))))
+  (let [^I32 nr (rule-count rules)
+        ^I32 first (cells-at ix (+ (cc-ix-head) (* r 2)))
+        ^I32 many (cells-at ix (+ (+ (cc-ix-head) (* r 2)) 1))
+        ^I32 stop (+ (rule-at rules r (rf-sel)) (rule-at rules r (rf-sel-len)))
+        ^I32 abase (cells-at ix 1)
+        ^:mut ^I32 k 0
+        ^:mut ^I32 hits 0]
+    (while (< k many)
+      (do (let [^I32 sel (+ first k)
+                ^I32 row (+ (+ (cc-ix-head) (* nr 2)) (* sel (cc-ix-stride)))
+                ^I32 at (cells-at ix row)
+                ^I32 want (cells-at ix (+ row 1))
+                ^I32 slot (cc-want-slot want)
+                ^:mut ^I32 asked 1]
+            (if (< slot 0)
+              (set asked 0))
+            (if (== asked 1)
+              (let [^:mut ^I32 v (cells-at ix (+ verdicts sel))]
+                (if (== v 0)
+                  (let [^I32 typeat (cells-at ix (+ row 3))
+                        ^I32 astart (+ abase (cells-at ix (+ row 4)))
+                        ^I32 acount (cells-at ix (+ row 5))]
+                    (set v 1)
+                    (if (>= typeat 0)
+                      (if (== (sel-type-allows nodes attrs text b toks sels
+                                               bounds typeat el root slotof reg
+                                               scope want)
+                              0)
+                        (set v 2))
+                      (if (> acount 0)
+                        (let [^:mut ^I32 j 0]
+                          (set v 2)
+                          (while (< j acount)
+                            (do (if (== (sel-type-allows
+                                         nodes attrs text b toks sels bounds
+                                         (cells-at ix (+ astart j)) el root
+                                         slotof reg scope want)
+                                        1)
+                                  (do (set v 1)
+                                      (set j acount)))
+                                (set j (+ j 1)))))))
+                    (cells-set ix (+ verdicts sel) v)))
+                (if (== v 2)
+                  (set asked 0))))
+            (if (== asked 1)
+              (let [^I32 sp (sel-member-spec nodes attrs text b toks sels
+                                             bounds at stop el root slotof
+                                             reg scope want)
+                    ^I32 had (cells-at best slot)]
+                (if (> sp had)
+                  (do (if (< had 0)
+                        (set hits (+ hits 1)))
+                      (cells-set best slot sp))))))
+          (set k (+ k 1))))
+    (return hits)))
 
 (defn ^:pub ^I32 cc-collect-ix
   [^:mut ^Cells cand ^Cells rules ^Cells decls ^Cells sels ^:mut ^Cells ix

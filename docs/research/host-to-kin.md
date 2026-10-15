@@ -73,12 +73,12 @@ unchanged.
 | HK.3 | the text pass | done (D1054, D1055: `tp-text-pass`) |
 | HK.4 | `Project`, `Emit`, `DisplayList`, `Render` and the projection loop | `Project` done (D1070: `pj-project`); the page walk done (D1074: `nome.emitloop`); images, fonts, links and outline left |
 | HK.5 | generated content and markers | open |
-| HK.6 | substitution and the computed value: `Value`, `cascadeAs`, `pseudo*` | open |
+| HK.6 | substitution and the computed value: `Value`, `cascadeAs`, `pseudo*` | the cascade's loop done (D1104: `nome.cascadeloop`, each sheet handed in by one call); the `style` attributes' sheets, substitution, `Value`/`pseudo*` and `pageGeometry` left |
 | HK.7 | the resolve phase as a kin state machine | open |
 
 **Host lines** (the four main host files: `document.go`, `nome.rs`,
 `Document.java`, `Document.cs`): **34143 at D1033, 22843 at D1055, 22355 at
-D1070, 22224 at D1074** (and Java's and C#'s `Engine` files, which held their loops, lost
+D1070, 22224 at D1074, 20919 at D1104** (and Java's and C#'s `Engine` files, which held their loops, lost
 ~240 lines each).
 
 ### What remains
@@ -87,10 +87,14 @@ D1070, 22224 at D1074** (and Java's and C#'s `Engine` files, which held their lo
   loop. Needs `Blobs` for image bytes and a Cells-keyed dedupe for `seenRow`.
 - **HK.5**: `Generated`, `generate*`, `markerString`, `listItemValue`,
   `contentNode`, `imageNode`, `ChildTextOf`. Needs `Bytes`.
-- **HK.6**: substitution and the cascade itself. Then the computed-text and
-  writing-mode tables are filled by kin, not by four hosts. Shape its entry
-  point as an element range writing arenas it owns (see
-  [stylo-cascade.md](stylo-cascade.md)).
+- **HK.6**: substitution and the cascade itself. The cascade's loop is kin's
+  (D1104): the host hands each sheet in with one call (D208's "a winner names
+  a sheet" answered by recording what the loop reads of a sheet when it is
+  handed in), the writing-mode table is the pass's by-product, and the entry
+  points are element ranges writing arenas kin owns (see
+  [stylo-cascade.md](stylo-cascade.md)). Left: the `style` attributes'
+  sheets and the substitution (both need `Bytes`), `Value`/`pseudo*`, and
+  the computed-text table filled by kin.
 - **HK.7**: which URLs to fetch, srcset/`image-set` choice, `@import`
   splicing, `@font-face` source choice. The fetch stays the host's.
 - **`pageGeometry`** (left from HK.2): it runs its own `@page` cascade over

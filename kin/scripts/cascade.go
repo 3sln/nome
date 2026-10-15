@@ -659,6 +659,27 @@ func main() {
 			}
 		}
 
+		// AND THE WHOLE CASCADE, BOTH WAYS (D1104): the hosts' full walk as it
+		// was before HK.6 and `nome.cascadeloop`, every element and every
+		// pseudo-element of the case's document, arena for arena.
+		{
+			var ws []cwSheet
+			for i, s := range ins {
+				b := sheets[i]
+				ws = append(ws, cwSheet{src: b.src, rules: b.rules,
+					decls: b.decls, sels: b.sels, toks: b.toks, owner: b.owner,
+					applies: b.applies, origin: originOf(s.origin),
+					ctx: s.ctx, tree: s.tree})
+			}
+			loopAsked++
+			if d := cwCompare(ws, ords, nodes, attrs, text, slotof,
+				port.NewCells(), root); d != "" {
+				fmt.Printf("  FAIL %s: nome.cascadeloop is not the full walk: %s\n",
+					cs.Name, d)
+				loopFail++
+			}
+		}
+
 		// THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and
 		// says something: an inline declaration wins its tier on the style
 		// bit rather than on the row index, so putting it where the index
@@ -771,10 +792,20 @@ func main() {
 	} else {
 		fmt.Println("  ok   the indexed collect is the full walk's on every element case")
 	}
-	if fail > 0 || ixFail > 0 {
+	fmt.Printf("  %d case documents cascaded both ways\n", loopAsked)
+	if loopFail > 0 {
+		fmt.Printf("  FAIL %d cases' nome.cascadeloop arenas are not the full walk's\n", loopFail)
+	} else {
+		fmt.Println("  ok   nome.cascadeloop is the full walk on every case, element and pseudo-elements")
+	}
+	if fail > 0 || ixFail > 0 || loopFail > 0 {
 		os.Exit(1)
 	}
 }
+
+// loopAsked and loopFail count the cases cascaded both ways, and those whose
+// arenas differ (D1104).
+var loopAsked, loopFail int
 
 // ixFail counts the element cases whose collect over the sheet index
 // (`cc-collect-ix`, D1078) differs from the full walk's.

@@ -991,12 +991,8 @@ public final class Document {
     /** {@code nome.layoutfill}'s {@code wmd} arena (SPEC 5.6): each node's
      * writing mode and direction as the cascade folded with them (D561). */
     private nome.Port.Cells wmTable() {
-        nome.Port.Cells wmd = nome.Port.newCells();
-        for (int el = 0; el < nome.Dom.nodeCount(nodes); el++) {
-            nome.Port.cellsPush(wmd, wmOfEl.containsKey(el) ? wmOfEl.get(el) : 0);
-            nome.Port.cellsPush(wmd, dirOfEl.containsKey(el) ? dirOfEl.get(el) : 0);
-        }
-        return wmd;
+        nome.Cascadeloop.cwWmGrow(cw[6], nodes);
+        return cw[6];
     }
 
     // Where a `#name` link lands (D957); the Go host's `placementOfID`:
@@ -3310,93 +3306,25 @@ public final class Document {
             nome.Sheet.declAt(sh.decls, decl, nome.Sheet.dfValueEnd()), 0);
     }
 
-    /// THE CASCADE: the style arena filled for every element and every property
-    /// any sheet declares.
-    ///
-    /// EVERY ELEMENT, because inheritance reads across them, and every custom
-    /// property, because a `var()` in any declaration may read one.
-    /// Fills the style arena for every element and every property any sheet
-    /// declares -- AND DROPS THE PSEUDO-ELEMENTS' ARENAS, which is what keeps a
-    /// cascaded answer from outliving the cascade that made it. `pseudoStyle`
-    /// KEEPS what it built (D773) and the resolve phase runs the cascade AGAIN
-    /// when a `<link>` brought sheets, so a `::before` asked about before that
-    /// would be answered from the arena the first cascade made -- the staleness
-    /// nothing would notice. The element arena is rebuilt in place by
-    /// `cascadeAs`; these are the ones that have to be forgotten.
+    /// THE CASCADE: `nome.cascadeloop` (HK.6) over each sheet, then each
+    /// `style` attribute -- and what the last cascade made dropped, the
+    /// pseudo-elements' arenas with it (D778). The Go half has why.
     void cascade(nome.Engine e) {
         pstyle.clear();
-        cascadeAs(e, -1, null);
-    }
-
-    /// That, for an ELEMENT or for one of its PSEUDO-ELEMENTS.
-    ///
-    /// `want` IS -1 FOR THE ELEMENT and a pseudo-element code otherwise, which
-    /// is `cc-collect-as`'s own parameter and the only thing that changes about
-    /// the collect. css-cascade says the cascade runs per element AND per
-    /// pseudo-element (D773).
-    ///
-    /// THREE THINGS DIFFER AND EACH SAYS WHY. A `style` ATTRIBUTE IS THE
-    /// ELEMENT'S, so a pseudo pass collects no inline declarations:
-    /// `style="color: red"` on a `<p>` says nothing about that `<p>`'s
-    /// `::before`. THE WRITING MODE IS THE ELEMENT'S TOO -- a pseudo-element
-    /// inherits it, and the logical fold needs a mode before any winner is asked
-    /// for, so a pseudo pass reads what the element pass recorded rather than
-    /// resolving one of its own. And the rows go to the arena the caller names,
-    /// because a pseudo-element's cascade is its own: a candidate arena holding
-    /// both would have no way to say which was which.
-    void cascadeAs(nome.Engine e, int want, nome.Port.Cells into) {
-        nome.Port.Cells target = want >= 0 ? into : style;
-        if (want >= 0) {
-            nome.Port.cellsDrop(target, 0);
-        }
-        // THE ARENA IS EMPTIED FIRST, because the cascade can RUN TWICE: the
-        // resolve phase brings sheets the expansion did not have and ends by
-        // cascading again. Appending to what was there left every earlier
-        // winner in place, and `sv-find` answers the FIRST row it matches -- so
-        // a linked sheet could add a property nothing had declared (and be
-        // seen) while losing every property the old run had already decided
-        // (and be invisible). That is the worst shape a staleness bug has: it
-        // half works.
-        //
-        // AND A PSEUDO PASS CLEARS NEITHER, because it is not a re-cascade: it
-        // reads the element pass's inline store by index (a candidate's `which`
-        // may name one) and writes into an arena of its own.
-        if (want < 0) {
-            nome.Port.cellsDrop(style, 0);
-            nome.Port.cellsDrop(styleIndex, 0);
-            // AND THE COMPUTED TEXTS (D1034), with the font sizes and
-            // lengths the old arena answered (D902, D1038).
-            utBuf.reset();
-            utText = new byte[0];
-            nome.Port.cellsDrop(utRows, 0);
-            utSeen.clear();
-            nome.Port.cellsDrop(utSizes, 0);
-            nome.Port.cellsDrop(utLens, 0);
-            // AND THE INLINE STORE WITH THEM, for the same reason: the indices
-            // in the style arena point into it.
-            inline.clear();
-        }
+        utBuf.reset();
+        utText = new byte[0];
+        nome.Port.cellsDrop(utRows, 0);
+        utSeen.clear();
+        nome.Port.cellsDrop(utSizes, 0);
+        nome.Port.cellsDrop(utLens, 0);
+        inline.clear();
         for (java.util.Map.Entry<Integer, nome.Port.Cells> en : lys.entrySet()) {
             nome.Layers.lyOrder(en.getValue(), ords.get(en.getKey()));
         }
-        int docEl = root;
-        for (int c = nome.Dom.firstChild(nodes, root); c >= 0;
-             c = nome.Dom.nodeAt(nodes, c, nome.Dom.nfNext())) {
-            if (nome.Dom.nodeAt(nodes, c, nome.Dom.nfKind())
-                    == nome.Dom.nkElement()) {
-                docEl = c;
-                break;
-            }
-        }
-        // THE `style` ATTRIBUTES ARE BUILT BEFORE THE PROPERTY LIST IS ASKED
-        // FOR, and that ordering is the whole of D577: the walk only asks about
-        // properties something DECLARES, and an attribute declares.
-        java.util.Map<Integer, Integer> inlineOf = new java.util.HashMap<>();
-        for (int el : want >= 0
-                     ? java.util.List.<Integer>of() : elements()) {
-            // A PSEUDO PASS COLLECTS NO INLINE DECLARATIONS, so it builds none:
-            // building the sheets again would append a second copy to the store
-            // the element pass filled.
+        // THE `style` ATTRIBUTES, each a sheet of its own -- the Go half's
+        // `cascade` is the argument for every step (D577, D608, D564, D175).
+        java.util.List<Integer> inlineEl = new java.util.ArrayList<>();
+        for (int el : elements()) {
             String v = attr(el, "style");
             if (v.trim().isEmpty()) {
                 continue;
@@ -3440,229 +3368,32 @@ public final class Document {
                 nome.Port.newCells(), nome.Port.newCells(),
                 nome.Port.newCells(), nome.Port.newCells(),
                 nome.Port.newCells(), nome.Port.newCells());
-            inlineOf.put(el, inline.size());
             inline.add(is);
+            inlineEl.add(el);
         }
-        java.util.List<Integer> props = declaredProperties();
         // `:defined` READS THIS, and an EMPTY arena would make every custom
         // element answer undefined however it was registered.
         nome.Port.Cells reg = definedRegistry(e);
-        // THE WRITING MODE EACH ELEMENT RESOLVES ITS LOGICAL NAMES THROUGH.
-        // Both properties INHERIT, so this is a walk in document order with the
-        // parent's answer standing when the element declares nothing.
-        byte[] wmName = "writing-mode".getBytes(
-            java.nio.charset.StandardCharsets.UTF_8);
-        byte[] dirName = "direction".getBytes(
-            java.nio.charset.StandardCharsets.UTF_8);
-        int wmRow = nome.Propname.propertyRow(wmName, 0, wmName.length);
-        int dirRow = nome.Propname.propertyRow(dirName, 0, dirName.length);
-        java.util.Map<Integer, Integer> wmOf = new java.util.HashMap<>();
-        java.util.Map<Integer, Integer> dirOf = new java.util.HashMap<>();
-        if (want >= 0) {
-            // THE ELEMENT PASS'S ANSWERS, because a pseudo-element inherits the
-            // two and the fold needs them before any winner is asked for.
-            wmOf = wmOfEl;
-            dirOf = dirOfEl;
+        // `nome.cascadeloop` (HK.6): each sheet in the cascade's order, then
+        // each attribute, then the loop. The Go half has why.
+        nome.Port.Cells[] c = cw;
+        int n = nome.Cascadeloop.cwBegin(c[0], c[1], c[2], c[3], c[4], c[5],
+            c[6], c[7], nodes, root);
+        for (nome.StyleSheet sh : sheets) {
+            layerArenas(sh.origin);
+            nome.Cascadeloop.cwSheet(c[0], c[1], c[2], c[3], c[4], c[5],
+                sh.rules, sh.decls, sh.sels, sh.src, sh.toks, sh.owner,
+                ords.get(sh.origin), sh.applies, nodes, attrs, text, slotOf,
+                reg, sh.tree, sh.origin, sh.ctx, 0, n);
         }
-        // EACH SHEET'S INDEX, once a pass (D1078); the Go half has why.
-        nome.Port.Cells[] sheetIx = new nome.Port.Cells[sheets.size()];
-        for (int i = 0; i < sheets.size(); i++) {
-            sheetIx[i] = nome.Port.newCells();
-            nome.Cascade.ccSheetIndex(sheets.get(i).rules, sheets.get(i).sels,
-                nome.Port.newCells(), sheetIx[i]);
+        for (int k = 0; k < inline.size(); k++) {
+            nome.StyleSheet is = inline.get(k);
+            nome.Cascadeloop.cwInline(c[0], c[1], c[2], c[3], c[4], c[5],
+                is.rules, is.decls, is.src, is.toks, is.at, inlineEl.get(k));
         }
-        for (int el : elements()) {
-            nome.Port.Cells cand = nome.Port.newCells();
-            for (int i = 0; i < sheets.size(); i++) {
-                nome.StyleSheet sh = sheets.get(i);
-                layerArenas(sh.origin);
-                nome.Cascade.ccCollectIx(cand, sh.rules, sh.decls, sh.sels,
-                    sheetIx[i], nodes, attrs, text, sh.src, sh.toks,
-                    nome.Port.newCells(),
-                    sh.owner, ords.get(sh.origin), sh.applies, el, docEl,
-                    slotOf, reg, sh.tree, i, sh.origin, sh.ctx, want);
-            }
-            // THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and
-            // says something: an inline declaration wins its tier on the style
-            // BIT rather than on the row index, so putting it where the index
-            // most favours it is the arrangement that would hide a missing bit.
-            Integer k = inlineOf.get(el);
-            if (k != null) {
-                nome.StyleSheet is = inline.get(k);
-                nome.Cascade.ccInline(cand, is.rules, is.decls, is.at,
-                                      sheets.size() + k, 0);
-            }
-            if (want >= 0) {
-                // THE MODE AND THE DIRECTION ARE THE ELEMENT'S, and the fold
-                // below is the only thing that reads them here.
-                nome.Cascade.ccFoldLogical(cand,
-                    wmOf.containsKey(el) ? wmOf.get(el) : 0,
-                    dirOf.containsKey(el) ? dirOf.get(el) : 0);
-                for (int row : props) {
-                    int win = nome.Cascade.ccWinner(cand, row);
-                    if (win >= 0) {
-                        addTo(target, el, row, nome.Cascade.candAt(cand, win,
-                            nome.Cascade.cfOrigin()), 1, win, cand);
-                    }
-                }
-                continue;
-            }
-            // A LOGICAL NAME IS FOLDED ONTO ITS PHYSICAL ONE BEFORE ANY WINNER
-            // IS ASKED FOR, which is what lets `cc-beats` compare the two by
-            // declaration order -- CSS Logical 4.1's rule, got for nothing. It
-            // cannot run inside the cascade that produces `writing-mode`, so it
-            // runs between the collect and the winners. D561.
-            int parent = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent());
-            int mode = wmOf.containsKey(parent) ? wmOf.get(parent) : 0;
-            int dir = dirOf.containsKey(parent) ? dirOf.get(parent) : 0;
-            int w = nome.Cascade.ccWinner(cand, wmRow);
-            if (w >= 0) {
-                mode = wmCode(candText(cand, w));
-            }
-            w = nome.Cascade.ccWinner(cand, dirRow);
-            if (w >= 0) {
-                dir = dirCode(candText(cand, w));
-            }
-            wmOf.put(el, mode);
-            dirOf.put(el, dir);
-            wmOfEl = wmOf;
-            dirOfEl = dirOf;
-            nome.Cascade.ccFoldLogical(cand, mode, dir);
-            for (int row : props) {
-                int win = nome.Cascade.ccWinner(cand, row);
-                if (win >= 0) {
-                    add(el, row, nome.Cascade.candAt(cand, win,
-                        nome.Cascade.cfOrigin()), 1, win, cand);
-                }
-                for (int o = 0; o <= nome.Cascade.orAuthor(); o++) {
-                    int wo = nome.Cascade.ccWinnerIn(cand, row, o);
-                    if (wo >= 0) {
-                        add(el, row, o, 0, wo, cand);
-                    }
-                }
-                // AND EACH LAYER'S OWN WINNER, which is `revert-layer`'s the
-                // way the origin's own winner is `revert`'s. A layer is a RANK,
-                // so one row per layer is one row per distinct rank.
-                for (int i = 0; i < nome.Cascade.candCount(cand); i++) {
-                    if (nome.Cascade.candAt(cand, i, nome.Cascade.cfProp())
-                            != row) {
-                        continue;
-                    }
-                    int rank = nome.Cascade.candAt(cand, i,
-                                                   nome.Cascade.cfRank());
-                    if (nome.Cascade.ccWinnerAt(cand, row, rank) != i) {
-                        continue;
-                    }
-                    add(el, row, nome.Cascade.candAt(cand, i,
-                        nome.Cascade.cfOrigin()), 2, i, cand);
-                }
-            }
-        }
-        // A PSEUDO ARENA GETS NO INDEX, because nothing walks it: the index is
-        // a chain for `cv-specified`'s inheritance walk, and what reads this
-        // arena is `sv-find` with an empty index -- the scan, which is the same
-        // answer by `sv-agree`'s own law.
-        //
-        // AND THE GUARD IS A COST GUARD AND NOT A CORRECTNESS ONE, which a
-        // mutation said and is worth writing down: the line names the ELEMENT
-        // arena and not `target`, so running it after a pseudo pass would
-        // re-index the same rows and answer the same. What the guard saves is
-        // the walk.
-        if (want < 0) {
-            nome.Computed.svIndex(style, styleIndex);
-        }
-    }
-
-    /// A candidate's declaration text, which is what the two logical keywords
-    /// are read from.
-    private String candText(nome.Port.Cells cand, int w) {
-        int which = nome.Cascade.candAt(cand, w, nome.Cascade.cfSheet());
-        int decl = nome.Cascade.candAt(cand, w, nome.Cascade.cfDecl());
-        return new String(declText(which, decl),
-                          java.nio.charset.StandardCharsets.UTF_8);
-    }
-
-    /// `nome.Usedtext`'s `utWritingModeOf`/`utDirectionOf` own the keyword, as
-    /// every other decoder in this file does (D1034); this is the byte shim
-    /// §5.6 still leaves the host, same as `kwIndex`'s every other caller.
-    private static int wmCode(String v) {
-        byte[] b = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        return nome.Usedtext.utWritingModeOf(b, 0, b.length);
-    }
-
-    private static int dirCode(String v) {
-        byte[] b = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        return nome.Usedtext.utDirectionOf(b, 0, b.length);
-    }
-
-    /// Every property key any sheet mentions, AND the `style` attributes --
-    /// which is why they are built before this is asked (D577).
-    ///
-    /// Collecting only what is declared keeps the style arena the size of the
-    /// stylesheets rather than the size of the property table times the
-    /// document.
-    private java.util.List<Integer> declaredProperties() {
-        java.util.Set<Integer> seen = new java.util.HashSet<>();
-        java.util.List<Integer> out = new java.util.ArrayList<>();
-        java.util.List<nome.StyleSheet> all = new java.util.ArrayList<>();
-        all.addAll(sheets);
-        all.addAll(inline);
-        for (nome.StyleSheet s : all) {
-            int n = nome.Sheet.declCount(s.decls);
-            for (int i = 0; i < n; i++) {
-                int p = nome.Sheet.declAt(s.decls, i, nome.Sheet.dfProp());
-                if (p == -1 || seen.contains(p)) {
-                    continue;
-                }
-                seen.add(p);
-                out.add(p);
-            }
-        }
-        // AND EVERY PHYSICAL PROPERTY A DECLARED LOGICAL ONE CAN BECOME.
-        //
-        // `cc-fold-logical` rewrites a logical candidate onto its PHYSICAL row
-        // before any winner is asked for, so `#c { margin-block-start: 5px }`
-        // produces a candidate for `margin-top` -- and this list is what the
-        // walk asks for. A sheet that declared only the logical name therefore
-        // declared `margin-top` nowhere and the walk never asked. D598.
-        //
-        // ALL TEN COMBINATIONS AND NOT THE ELEMENT'S OWN, because this list is
-        // built once for the whole document and the mode and direction are per
-        // ELEMENT.
-        for (int p : new java.util.ArrayList<>(out)) {
-            int lg = nome.Logical.lgOfRow(p);
-            if (lg < 0) {
-                continue;
-            }
-            for (int mode = 0; mode < 5; mode++) {
-                for (int dir = 0; dir < 2; dir++) {
-                    int q = nome.Logical.lgPhysicalRow(lg, mode, dir);
-                    if (q < 0 || seen.contains(q)) {
-                        continue;
-                    }
-                    seen.add(q);
-                    out.add(q);
-                }
-            }
-        }
-        return out;
-    }
-
-    private void add(int el, int row, int origin, int overall, int w,
-                     nome.Port.Cells cand) {
-        addTo(style, el, row, origin, overall, w, cand);
-    }
-
-    /// That, into the arena a caller names -- the document's own for the element
-    /// cascade and a pseudo-element's for one of those.
-    private void addTo(nome.Port.Cells into, int el, int row, int origin,
-                       int overall, int w, nome.Port.Cells cand) {
-        int which = nome.Cascade.candAt(cand, w, nome.Cascade.cfSheet());
-        int decl = nome.Cascade.candAt(cand, w, nome.Cascade.cfDecl());
-        nome.Computed.svAdd(into, el, row, origin, overall, which, decl,
-                            wideOf(which, decl),
-                            nome.Cascade.candAt(cand, w,
-                                                nome.Cascade.cfRank()));
+        nome.Cascadeloop.cwCascade(c[0], c[1], c[2], c[3], c[4], c[5], c[7],
+            c[6], nodes, style, styleIndex);
+        cascaded = true;
     }
 
     /// The sheet a candidate names, WHICH MAY BE A `style` ATTRIBUTE rather
@@ -3674,14 +3405,6 @@ public final class Document {
             return sheets.get(which);
         }
         return inline.get(which - sheets.size());
-    }
-
-    private int wideOf(int which, int decl) {
-        nome.StyleSheet s = sheetAt(which);
-        return nome.Values.declWide(s.src, s.toks,
-            nome.Sheet.declAt(s.decls, decl, nome.Sheet.dfValue()),
-            nome.Sheet.declAt(s.decls, decl, nome.Sheet.dfValueEnd()),
-            nome.Sheet.declAt(s.decls, decl, nome.Sheet.dfProp()));
     }
 
     /// One declaration's text, in BYTES -- which is what the substitution
@@ -3767,14 +3490,16 @@ public final class Document {
     private final java.util.Map<Integer, nome.Port.Cells> pstyle =
         new java.util.HashMap<>();
 
-    /// The writing mode and the direction the ELEMENT pass resolved, which a
-    /// pseudo pass reads rather than resolving its own: a pseudo-element
-    /// inherits both, and the logical fold needs them before any winner.
-    private java.util.Map<Integer, Integer> wmOfEl = new java.util.HashMap<>();
+    /// `nome.cascadeloop`'s arenas (HK.6), kept between the element cascade
+    /// and the pseudo-elements' passes that read its matches; the Go half
+    /// names them. `cascaded` says the element cascade has filled them.
+    private final nome.Port.Cells[] cw = {nome.Port.newCells(),
+        nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+        nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+        nome.Port.newCells()};
+    private boolean cascaded;
     // The link rectangles the text pass found (D956); the Go host has the rest.
     nome.Port.Cells linkRows = nome.Port.newCells();
-    private java.util.Map<Integer, Integer> dirOfEl =
-        new java.util.HashMap<>();
     // WHICH PARAGRAPHS' BLOCK SIZE WAS `auto` before the text pass first
     // wrote one; the float bands a pass breaks against are `pjProject`'s.
     nome.Port.Cells autoBlock;
@@ -4059,7 +3784,10 @@ public final class Document {
             return kept;
         }
         nome.Port.Cells made = nome.Port.newCells();
-        cascadeAs(e, code, made);
+        if (cascaded) {
+            nome.Cascadeloop.cwPseudo(cw[0], cw[1], cw[2], cw[3], cw[4], cw[5],
+                cw[7], cw[6], made, code);
+        }
         pstyle.put(code, made);
         return made;
     }

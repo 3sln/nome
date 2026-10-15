@@ -230,6 +230,26 @@ func main() {
 		for o, ly := range lys {
 			layers.LyOrder(ly, ords[o])
 		}
+		// AND THE WHOLE CASCADE, BOTH WAYS (D1104): the hosts' full walk as
+		// it was before HK.6 and `nome.cascadeloop`, every element and every
+		// pseudo-element of the case's document, arena for arena.
+		{
+			var ws []cwSheet
+			for i, s := range cs.Sheets {
+				b := sheets[i]
+				ws = append(ws, cwSheet{src: b.src, rules: b.rules,
+					decls: b.decls, sels: b.sels, toks: b.toks, owner: b.owner,
+					applies: b.applies, origin: originOf(s.Origin),
+					ctx: s.Ctx, tree: -1})
+			}
+			loopAsked++
+			if d := cwCompare(ws, ords, nodes, attrs, text, slotof,
+				port.NewCells(), root); d != "" {
+				fmt.Printf("  FAIL %s: nome.cascadeloop is not the full walk: %s\n",
+					cs.Name, d)
+				loopFail++
+			}
+		}
 
 		var names []string
 		for k := range cs.Want {
@@ -426,10 +446,20 @@ func main() {
 	total := pass + fail
 	fmt.Printf("  computed: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
-	if fail > 0 {
+	fmt.Printf("  %d case documents cascaded both ways\n", loopAsked)
+	if loopFail > 0 {
+		fmt.Printf("  FAIL %d cases' nome.cascadeloop arenas are not the full walk's\n", loopFail)
+	} else {
+		fmt.Println("  ok   nome.cascadeloop is the full walk on every case, element and pseudo-elements")
+	}
+	if fail > 0 || loopFail > 0 {
 		os.Exit(1)
 	}
 }
+
+// loopAsked and loopFail count the cases cascaded both ways, and those whose
+// arenas differ (D1104).
+var loopAsked, loopFail int
 
 func add(style *port.Cells, sheets []built, el, row, origin, overall,
 	w int32, cand *port.Cells) {

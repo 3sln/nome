@@ -301,7 +301,7 @@ public static class Cascade {
         }
         return p;
     }
-    internal static int CcReachScope(int origin, int scope) {
+    public static int CcReachScope(int origin, int scope) {
         // The tree a sheet's rules may reach (D859). An AUTHOR sheet reaches
         // the tree it was written in, `scope`. A user-agent or user sheet
         // reaches EVERY tree -- CSS Scoping applies them to each shadow tree
@@ -411,7 +411,7 @@ public static class Cascade {
         // D1084), with `cc-ix-slots` name slots.
         return CcSheetIndexK(rules, sels, bounds, ix, CcIxSlots());
     }
-    internal static int CcNameSlot(nome.Port.Cells ix, nome.Port.Cells nodes, nome.Port.Cells text, int el) {
+    public static int CcNameSlot(nome.Port.Cells ix, nome.Port.Cells nodes, nome.Port.Cells text, int el) {
         // Where `el`'s name's verdicts start in the table: its slot, taken
         // and cleared (every verdict 0) when it held another name or none.
         int m = nome.Port.CellsAt(ix, 0);
@@ -490,6 +490,118 @@ public static class Cascade {
             k += 1;
         }
         return best;
+    }
+    public static int CcRuleSlot(nome.Port.Cells ord, nome.Port.Cells owner, int r) {
+        // The layer slot rule `r`'s rank carries: its layer (`owner`) in
+        // its origin's order (`ord`) -- `cc-collect-as`'s own reading.
+        return Layers.LySlot(ord, nome.Port.CellsAt(owner, r));
+    }
+    public static int CcInlineRank(int important) {
+        // A `style` attribute declaration's rank, `cc-inline`'s: the
+        // author origin, the document's context, the style tier, no layer.
+        return CcRank(OrAuthor(), important, 0, 1, Layers.LyUnlayered());
+    }
+    public static int CcWantSlots() {
+        return 6;
+    }
+    public static int CcWantSlot(int want) {
+        // The slot a pass's `want` keeps its specificity in: 0 the
+        // element, then `::before`, `::after`, `::first-line`,
+        // `::first-letter`, `::marker` -- the generated pseudo-elements
+        // (`cc-member-pseudo`); -1 for any other code.
+        if (want == -1) {
+            return 0;
+        }
+        if (want == Selectors.PsMarker()) {
+            return 5;
+        }
+        if ((want >= Selectors.PsBefore()) && (want <= Selectors.PsFirstLetter())) {
+            return (want - Selectors.PsBefore()) + 1;
+        }
+        return -1;
+    }
+    public static int CcSlotWant(int slot) {
+        // And back.
+        if (slot == 0) {
+            return -1;
+        }
+        if (slot == 5) {
+            return Selectors.PsMarker();
+        }
+        return Selectors.PsBefore() + (slot - 1);
+    }
+    public static int CcRuleSpecs(nome.Port.Cells rules, nome.Port.Cells sels, nome.Port.Cells ix, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, int r, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int verdicts, nome.Port.Cells best) {
+        // `best-spec-ix` for every pass at once: `best` gets
+        // `cc-want-slots` cells, each the highest specificity among the
+        // rule's members about that slot's pseudo-element that match `el`,
+        // or -1. Each member is passed over, or asked, exactly as the
+        // pass about its own pseudo-element asked it: the same type and
+        // alternatives verdict, kept per name (D1084), the same
+        // `sel-member-spec`. Answers how many slots matched.
+        nome.Port.CellsDrop(best, 0);
+        int z = 0;
+        while (z < CcWantSlots()) {
+            nome.Port.CellsPush(best, -1);
+            z += 1;
+        }
+        int nr = Sheet.RuleCount(rules);
+        int first = nome.Port.CellsAt(ix, CcIxHead() + (r * 2));
+        int many = nome.Port.CellsAt(ix, (CcIxHead() + (r * 2)) + 1);
+        int stop = Sheet.RuleAt(rules, r, Sheet.RfSel()) + Sheet.RuleAt(rules, r, Sheet.RfSelLen());
+        int abase = nome.Port.CellsAt(ix, 1);
+        int k = 0;
+        int hits = 0;
+        while (k < many) {
+            int sel = first + k;
+            int row = (CcIxHead() + (nr * 2)) + (sel * CcIxStride());
+            int at = nome.Port.CellsAt(ix, row);
+            int want = nome.Port.CellsAt(ix, row + 1);
+            int slot = CcWantSlot(want);
+            int asked = 1;
+            if (slot < 0) {
+                asked = 0;
+            }
+            if (asked == 1) {
+                int v = nome.Port.CellsAt(ix, verdicts + sel);
+                if (v == 0) {
+                    int typeat = nome.Port.CellsAt(ix, row + 3);
+                    int astart = abase + nome.Port.CellsAt(ix, row + 4);
+                    int acount = nome.Port.CellsAt(ix, row + 5);
+                    v = 1;
+                    if (typeat >= 0) {
+                        if (Selectors.SelTypeAllows(nodes, attrs, text, b, toks, sels, bounds, typeat, el, root, slotof, reg, scope, want) == 0) {
+                            v = 2;
+                        }
+                    } else if (acount > 0) {
+                        int j = 0;
+                        v = 2;
+                        while (j < acount) {
+                            if (Selectors.SelTypeAllows(nodes, attrs, text, b, toks, sels, bounds, nome.Port.CellsAt(ix, astart + j), el, root, slotof, reg, scope, want) == 1) {
+                                v = 1;
+                                j = acount;
+                            }
+                            j += 1;
+                        }
+                    }
+                    nome.Port.CellsSet(ix, verdicts + sel, v);
+                }
+                if (v == 2) {
+                    asked = 0;
+                }
+            }
+            if (asked == 1) {
+                int sp = Selectors.SelMemberSpec(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want);
+                int had = nome.Port.CellsAt(best, slot);
+                if (sp > had) {
+                    if (had < 0) {
+                        hits += 1;
+                    }
+                    nome.Port.CellsSet(best, slot, sp);
+                }
+            }
+            k += 1;
+        }
+        return hits;
     }
     public static int CcCollectIx(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells ix, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int which, int origin, int ctx, int want) {
         // `cc-collect-as` over the sheet's index, `cc-sheet-index`: the

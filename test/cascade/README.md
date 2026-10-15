@@ -26,6 +26,17 @@ should end up as.
 sheet the winner names. A winner reported as a row index would be a test of the
 harness's bookkeeping; a value is a test of the cascade.
 
+**And every case's whole document is cascaded twice** (D1104): once as the
+hosts did it before HK.6 -- every element against every sheet with
+`cc-collect-as`, the writing mode folded from each winning declaration's text,
+every declared property's overall, per-origin and per-layer winner, and each
+pseudo-element its own walk -- and once by `nome.cascadeloop`, the loop the
+hosts call now. The element arena and all five pseudo-element arenas must agree
+cell for cell (`kin/scripts/cascadewalk.go`, which `bb computed` runs over its
+own corpus too). `a child folds a logical name through the writing mode it
+inherits` exists for that comparison: its `want` is about the parent, and the
+child's fold through an INHERITED mode is what the two walks must agree on.
+
 ## The steps, and which case is each one
 
 The first four steps of §6.1 — origin and importance, context, specificity and

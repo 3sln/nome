@@ -28,6 +28,7 @@ use crate::nome::layoutfill;
 use crate::nome::textpass;
 use crate::nome::projloop;
 use crate::nome::emitloop;
+use crate::nome::cascadeloop;
 use crate::nome::border;
 use crate::nome::objectfit;
 use crate::nome::round;
@@ -851,7 +852,7 @@ pub struct Medium {
     pub inline: i32,
     pub first_room: i32,
     pub next_room: i32,
-    /// The PAGE's writing mode, not an element's -- `wm_of` holds each element's
+    /// The PAGE's writing mode, not an element's -- the cascade's `wmd` holds each element's
     /// and that is what sizes a box. A `Projection` carries PAGES, and this decides
     /// fragment GEOMETRY, so nothing can yet observe it.
     pub mode: i32,
@@ -1227,7 +1228,7 @@ pub struct Document {
     /// is finished. An empty one means "scan".
     style_index: port::Cells,
     /// The cascade's answer for a PSEUDO-ELEMENT, by its code -- one arena
-    /// each, filled on demand by `cascade_as`. A pseudo-element's cascade is
+    /// each, filled on demand by `pseudo_cascade`. A pseudo-element's cascade is
     /// its own (css-cascade runs one per element and per pseudo-element), and a
     /// style arena holding both would have no way to say which row was which.
     /// D773.
@@ -1260,12 +1261,10 @@ pub struct Document {
     /// `generated`. None until something asks, which is what keeps a document
     /// nobody asked for a box tree from growing text nodes.
     pgen: Option<port::Cells>,
-    /// What the element pass resolved for each element, kept because a PSEUDO
-    /// pass needs them: a pseudo-element inherits the writing mode and the
-    /// direction, and the logical fold wants them before any winner is asked
-    /// for.
-    wm_of: HashMap<i32, i32>,
-    dir_of: HashMap<i32, i32>,
+    /// `nome.cascadeloop`'s arenas (HK.6), kept between the element cascade
+    /// and the pseudo-elements' passes that read its matches; the Go half
+    /// names them.
+    cw: [port::Cells; 8],
     /// The link rectangles the text pass found (D956); the Go host has the rest.
     link_rows: port::Cells,
     /// WHICH PARAGRAPHS' BLOCK SIZE WAS `auto` before the text pass first
@@ -1506,8 +1505,7 @@ impl Document {
             disp: None,
             boxes: None,
             resolved: false,
-            wm_of: HashMap::new(),
-            dir_of: HashMap::new(),
+            cw: Default::default(),
             link_rows: port::Cells::new(),
             auto_block: port::Cells::new(),
             cnames: port::Cells::new(),
@@ -3236,63 +3234,21 @@ impl Engine {
     /// cascade built. D778, and the Go half has the same two lines.
     fn cascade(&self, d: &mut Document) {
         d.pstyle.clear();
-        self.cascade_as(d, -1);
-    }
-
-    /// The cascade, for an ELEMENT or for one of its PSEUDO-ELEMENTS.
-    ///
-    /// `want` IS -1 FOR THE ELEMENT and a pseudo-element code otherwise, which
-    /// is `cc-collect-as`'s own parameter — and the Go half's comment is the
-    /// argument for all three of the things that differ: a `style` ATTRIBUTE is
-    /// the element's, so a pseudo pass collects none; the writing mode is the
-    /// element's too, so a pseudo pass reads what the element pass recorded;
-    /// and the rows go to an arena of the pseudo-element's own. D773.
-    fn cascade_as(&self, d: &mut Document, want: i32) {
-        // THE ARENA IS EMPTIED FIRST. The Go half's comment is the argument:
-        // the cascade can run twice once the resolve phase brings sheets the
-        // expansion did not have, and appending to what was there leaves
-        // every earlier winner in place -- which `sv-find`, answering the
-        // FIRST row it matches, then prefers. Latent here until this host
-        // has a resolve phase, and one line either way.
-        if want < 0 {
-            port::cells_drop(&mut d.style, 0);
-            port::cells_drop(&mut d.style_index, 0);
-            // AND THE COMPUTED TEXTS (D1034), with the font sizes and
-            // lengths the old arena answered (D902, D1038).
-            d.ut_text.clear();
-            port::cells_drop(&mut d.ut_rows, 0);
-            d.ut_seen.clear();
-            port::cells_drop(&mut d.ut_sizes, 0);
-            port::cells_drop(&mut d.ut_lens, 0);
-            d.inline.clear();
-        }
+        d.ut_text.clear();
+        port::cells_drop(&mut d.ut_rows, 0);
+        d.ut_seen.clear();
+        port::cells_drop(&mut d.ut_sizes, 0);
+        port::cells_drop(&mut d.ut_lens, 0);
+        d.inline.clear();
         for i in 0..d.lys.len() {
             let mut ord = port::Cells::new();
             layers::ly_order(&mut d.lys[i].1, &mut ord);
             d.ords[i].1 = ord;
         }
-        let mut doc_el = d.root;
-        let mut c = dom::first_child(&mut d.nodes, d.root);
-        while c >= 0 {
-            if dom::node_at(&mut d.nodes, c, dom::nf_kind()) == dom::nk_element() {
-                doc_el = c;
-                break;
-            }
-            c = dom::node_at(&mut d.nodes, c, dom::nf_next());
-        }
-        // THE `style` ATTRIBUTES ARE BUILT BEFORE THE PROPERTY LIST IS
-        // ASKED FOR, and that ordering is the whole of D577: the walk only
-        // asks about properties something DECLARES, and an attribute
-        // declares. Building them here rather than inside the walk also
-        // costs nothing — an attribute does not depend on the cascade.
-        let mut inline_of: HashMap<i32, i32> = HashMap::new();
+        // THE `style` ATTRIBUTES, each a sheet of its own -- the Go half's
+        // `cascade` is the argument for every step (D577, D608, D564, D175).
+        let mut inline_el: Vec<i32> = Vec::new();
         for el in d.elements() {
-            if want >= 0 {
-                // A PSEUDO PASS COLLECTS NO INLINE DECLARATIONS and so builds
-                // none: `style="color: red"` on a `<p>` says nothing about
-                // that `<p>`'s `::before`.
-                break;
-            }
             let sv = d.attr(el, "style");
             if sv.trim().is_empty() {
                 continue;
@@ -3302,10 +3258,6 @@ impl Engine {
             is.loaded = true;
             is.inline = true;
             csstokens::css_tokenize(&mut is.toks, &ab);
-            // THE LEXICON, exactly as `build_sheet` gives it to a sheet's
-            // bytes (D608): an attribute is a sheet for this purpose too,
-            // and a shorthand expanded below reads text the attribute may
-            // not contain — `style="flex: 1"` wants `0%`.
             if shorthand::syn_base(&ab) < 0 {
                 for c in shorthand::SYN_TEXT.iter() {
                     ab.push(*c as u8);
@@ -3317,10 +3269,6 @@ impl Engine {
                 &mut port::Cells::new(), &mut port::Cells::new(),
                 &mut port::Cells::new(), &ab, &mut is.toks,
             );
-            // THE SAME VALIDITY PASS EVERY SHEET GETS. An attribute is not a
-            // place where an invalid declaration becomes valid, and skipping
-            // it would let `style="width: 1s"` reach the cascade where
-            // `p { width: 1s }` cannot (D564).
             values::check_sheet(
                 &mut port::Cells::new(), &mut port::Cells::new(),
                 &mut port::Cells::new(), &mut port::Cells::new(),
@@ -3329,15 +3277,6 @@ impl Engine {
                 &mut port::Cells::new(),
                 &mut is.rules, &mut is.decls, &ab, &mut is.toks,
             );
-            // AND THE SHORTHANDS, WHICH WERE NEVER EXPANDED HERE AT ALL. An
-            // attribute is not a place where `margin: 1px 2px` means
-            // something different from what it means in a rule, and until
-            // this line it reached the cascade as one declaration of a
-            // property no consumer asks about — so `style="margin: 1px"`
-            // set no margin. AFTER the prune, for the reason
-            // `build_sheet`'s own order is in that order: a declaration
-            // whose value its property cannot take is dropped before it can
-            // be spread over four longhands (D175).
             shorthand::sh_expand(
                 &mut is.rules, &mut is.decls, &mut port::Cells::new(),
                 &mut is.toks, &ab,
@@ -3346,260 +3285,41 @@ impl Engine {
                 &mut port::Cells::new(), &mut port::Cells::new(),
                 &mut port::Cells::new(), &mut port::Cells::new(),
             );
-            inline_of.insert(el, d.inline.len() as i32);
             d.inline.push(is);
+            inline_el.push(el);
         }
-        let props = declared_properties(d);
-        // WHAT `:defined` IS ASKED AGAINST: what this engine has registered, UNIONED
-        // with what the document RECORDS it was expanded under (SPEC §2.0.1).
-        //
-        // BOTH HALVES MATTER AND IN OPPOSITE DIRECTIONS. Without the engine's, a tag
-        // it registered and expanded still reads undefined. Without the document's, a
-        // tag some earlier pass defined stops being defined when a second engine that
-        // has no expander for it reads the document -- and absence is meaningful in a
-        // selector, so that is a visible change in rendering rather than a detail.
-        //
-        // THIS WAS AN EMPTY ARENA UNTIL P7.4's FULL-CORPUS ARM (D805), which means
-        // `:defined` matched NOTHING in this host: every custom element read as
-        // undefined however it was registered, and `x-card:not(:defined)` matched a
-        // card the engine had just expanded -- the exact opposite of what SPEC §2.0.1
-        // calls the point of the idiom. The Go half has had it since D260 and says so
-        // in the same words. No gate reached it because `bb identity`'s fixtures
-        // register no expanders, and the cascade corpus arm that does had never been
-        // run against this host.
+        // WHAT `:defined` IS ASKED AGAINST: this engine's registry UNIONED
+        // with what the document records it was expanded under (SPEC §2.0.1,
+        // D805).
         let mut reg = self.registry_for(d);
         registry::reg_union(&mut reg, &mut d.text, &mut d.was.clone());
-        // THE WRITING MODE EACH ELEMENT RESOLVES ITS LOGICAL NAMES THROUGH.
-        // Both properties inherit, so this is a walk in document order with
-        // the parent's answer standing when the element declares nothing.
-        // The Go half's comment is the argument. D562.
-        let wm_row = propname::property_row(b"writing-mode", 0, 12);
-        let dir_row = propname::property_row(b"direction", 0, 9);
-        let mut wm_of: HashMap<i32, i32> = HashMap::new();
-        let mut dir_of: HashMap<i32, i32> = HashMap::new();
-        if want >= 0 {
-            // THE ELEMENT PASS'S ANSWERS, because a pseudo-element inherits
-            // the two and the fold needs them before any winner is asked for.
-            wm_of = d.wm_of.clone();
-            dir_of = d.dir_of.clone();
-        }
-        let els = d.elements();
-        // THE ROWS ARE GATHERED FIRST AND PUSHED AFTER, because collecting
-        // borrows the sheets and pushing borrows the style arena, and Rust
-        // will not have both at once. The Go half does the same thing and
-        // does not have to say so — which is the one place the two layers
-        // differ in shape rather than in spelling.
-        let mut rows: Vec<(i32, i32, i32, i32, i32, i32, i32)> = Vec::new();
-        // EACH SHEET'S INDEX, once a pass (D1078); the Go half has why.
-        let mut sheet_ix: Vec<port::Cells> = Vec::new();
+        // `nome.cascadeloop` (HK.6): each sheet in the cascade's order, then
+        // each attribute, then the loop. The Go half has why.
+        let [cel, cmt, cdr, cdx, cdb, cpp, cwm, cor] = &mut d.cw;
+        let n = cascadeloop::cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor,
+                                      &mut d.nodes, d.root);
         for i in 0..d.sheets.len() {
-            let mut ix = port::Cells::new();
-            let Sheet { rules, sels, .. } = &mut d.sheets[i];
-            cascade::cc_sheet_index(rules, sels, &mut port::Cells::new(), &mut ix);
-            sheet_ix.push(ix);
+            let Sheet {
+                src, rules, decls, sels, toks, owner, applies, origin, ctx,
+                tree, ..
+            } = &mut d.sheets[i];
+            let oi = d.ords.iter().position(|(o, _)| o == origin).unwrap();
+            cascadeloop::cw_sheet(
+                cel, cmt, cdr, cdx, cdb, cpp, rules, decls, sels, src, toks,
+                owner, &mut d.ords[oi].1, applies, &mut d.nodes, &mut d.attrs,
+                &mut d.text, &mut d.slot_of, &mut reg, *tree, *origin, *ctx,
+                0, n,
+            );
         }
-        for el in els {
-            let mut cand = port::Cells::new();
-            for i in 0..d.sheets.len() {
-                // DESTRUCTURED INTO DISJOINT FIELD BORROWS, because
-                // `cc_collect` wants six of a sheet's arenas at once and kin
-                // emits every one of them as `&mut`. Indexing six times
-                // would be six overlapping borrows of `d.sheets`; taking the
-                // struct apart once is what tells the compiler they do not
-                // overlap. The Go half indexes and never has to say so.
-                let Sheet {
-                    src, rules, decls, sels, toks, owner, applies, origin, ctx,
-                    tree, ..
-                } = &mut d.sheets[i];
-                let oi = d.ords.iter().position(|(o, _)| o == origin).unwrap();
-                cascade::cc_collect_ix(
-                    &mut cand, rules, decls, sels, &mut sheet_ix[i], &mut d.nodes,
-                    &mut d.attrs, &mut d.text, src, toks,
-                    &mut port::Cells::new(), owner, &mut d.ords[oi].1,
-                    applies, el, doc_el, &mut d.slot_of, &mut reg, *tree,
-                    i as i32, *origin, *ctx, want,
-                );
-            }
-            // THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing
-            // and says something: an inline declaration wins its tier on the
-            // style BIT rather than on the row index, so putting it where the
-            // index most favours it is the arrangement that would hide a
-            // missing bit. D569, and the Go half's comment is the argument.
-            if let Some(&k) = inline_of.get(&el) {
-                let which = d.sheets.len() as i32 + k;
-                let Sheet { rules, decls, at, .. } = &mut d.inline[k as usize];
-                cascade::cc_inline(&mut cand, rules, decls, *at, which, 0);
-            }
-            if want >= 0 {
-                // THE MODE AND THE DIRECTION ARE THE ELEMENT'S, and the fold
-                // below is the only thing that reads them here. ONLY THE
-                // OVERALL WINNER IS KEPT, because `revert` and `revert-layer`
-                // on a pseudo-element wait on the computed-value stage that
-                // reads one -- P3.19's box leaf.
-                let mode = *wm_of.get(&el).unwrap_or(&0);
-                let dir = *dir_of.get(&el).unwrap_or(&0);
-                cascade::cc_fold_logical(&mut cand, mode, dir);
-                for &row in props.iter() {
-                    let w = cascade::cc_winner(&mut cand, row);
-                    if w >= 0 {
-                        rows.push((
-                            el, row,
-                            cascade::cand_at(&mut cand, w, cascade::cf_origin()),
-                            1,
-                            cascade::cand_at(&mut cand, w, cascade::cf_sheet()),
-                            cascade::cand_at(&mut cand, w, cascade::cf_decl()),
-                            cascade::cand_at(&mut cand, w, cascade::cf_rank()),
-                        ));
-                    }
-                }
-                continue;
-            }
-            // A LOGICAL NAME IS FOLDED ONTO ITS PHYSICAL ONE BEFORE ANY
-            // WINNER IS ASKED FOR, which is what lets `cc-beats` compare the
-            // two by declaration order -- CSS Logical 4.1's rule, got for
-            // nothing. It cannot run inside the cascade that produces
-            // `writing-mode`, so it runs between the collect and the
-            // winners. D561, and the Go half is the same eight lines.
-            let parent = dom::node_at(&mut d.nodes, el, dom::nf_parent());
-            let mut mode = *wm_of.get(&parent).unwrap_or(&0);
-            let mut dir = *dir_of.get(&parent).unwrap_or(&0);
-            let w = cascade::cc_winner(&mut cand, wm_row);
-            if w >= 0 {
-                let which = cascade::cand_at(&mut cand, w, cascade::cf_sheet());
-                let decl = cascade::cand_at(&mut cand, w, cascade::cf_decl());
-                mode = wm_code(&d.decl_text(which, decl));
-            }
-            let w = cascade::cc_winner(&mut cand, dir_row);
-            if w >= 0 {
-                let which = cascade::cand_at(&mut cand, w, cascade::cf_sheet());
-                let decl = cascade::cand_at(&mut cand, w, cascade::cf_decl());
-                dir = dir_code(&d.decl_text(which, decl));
-            }
-            wm_of.insert(el, mode);
-            dir_of.insert(el, dir);
-            cascade::cc_fold_logical(&mut cand, mode, dir);
-            for &row in props.iter() {
-                let w = cascade::cc_winner(&mut cand, row);
-                if w >= 0 {
-                    rows.push((
-                        el, row,
-                        cascade::cand_at(&mut cand, w, cascade::cf_origin()), 1,
-                        cascade::cand_at(&mut cand, w, cascade::cf_sheet()),
-                        cascade::cand_at(&mut cand, w, cascade::cf_decl()),
-                        cascade::cand_at(&mut cand, w, cascade::cf_rank()),
-                    ));
-                }
-                for o in 0..=cascade::or_author() {
-                    let w = cascade::cc_winner_in(&mut cand, row, o);
-                    if w >= 0 {
-                        rows.push((
-                            el, row, o, 0,
-                            cascade::cand_at(&mut cand, w, cascade::cf_sheet()),
-                            cascade::cand_at(&mut cand, w, cascade::cf_decl()),
-                            cascade::cand_at(&mut cand, w, cascade::cf_rank()),
-                        ));
-                    }
-                }
-                // AND EACH LAYER'S OWN WINNER, which is `revert-layer`'s the
-                // way the origin's own winner is `revert`'s. A layer is a
-                // RANK, so one row per layer is one row per distinct rank.
-                let n = cascade::cand_count(&mut cand);
-                for i in 0..n {
-                    if cascade::cand_at(&mut cand, i, cascade::cf_prop())
-                        != row
-                    {
-                        continue;
-                    }
-                    let k = cascade::cand_at(&mut cand, i, cascade::cf_rank());
-                    if cascade::cc_winner_at(&mut cand, row, k) != i {
-                        continue;
-                    }
-                    rows.push((
-                        el, row,
-                        cascade::cand_at(&mut cand, i, cascade::cf_origin()), 2,
-                        cascade::cand_at(&mut cand, i, cascade::cf_sheet()),
-                        cascade::cand_at(&mut cand, i, cascade::cf_decl()),
-                        k,
-                    ));
-                }
-            }
-            let _ = &mut reg;
+        for k in 0..d.inline.len() {
+            let Sheet { src, rules, decls, toks, at, .. } = &mut d.inline[k];
+            cascadeloop::cw_inline(cel, cmt, cdr, cdx, cdb, cpp, rules, decls,
+                                   src, toks, *at, inline_el[k]);
         }
-        if want >= 0 {
-            // A PSEUDO ARENA GETS NO INDEX, because nothing walks it: the
-            // index is a chain for `cv-specified`'s inheritance walk, and what
-            // reads this arena is `sv-find` with an empty index -- the scan,
-            // which is the same answer by `sv-agree`'s own law.
-            let mut arena = port::Cells::new();
-            for (el, row, origin, overall, which, decl, rank) in rows {
-                let wide = wide_of(d, which, decl);
-                computed::sv_add(&mut arena, el, row, origin, overall, which,
-                                 decl, wide, rank);
-            }
-            d.pstyle.retain(|(c, _)| *c != want);
-            d.pstyle.push((want, arena));
-            return;
-        }
-        d.wm_of = wm_of;
-        d.dir_of = dir_of;
-        for (el, row, origin, overall, which, decl, rank) in rows {
-            let wide = wide_of(d, which, decl);
-            computed::sv_add(&mut d.style, el, row, origin, overall, which,
-                             decl, wide, rank);
-        }
-        computed::sv_index(&mut d.style, &mut d.style_index);
+        cascadeloop::cw_cascade(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm,
+                                &mut d.nodes, &mut d.style,
+                                &mut d.style_index);
     }
-}
-
-/// Every property key any sheet mentions. Collecting only what is declared
-/// keeps the style arena the size of the stylesheets rather than the size of
-/// the property table times the document.
-/// AND THE `style` ATTRIBUTES, which is why they are built before this is
-/// asked. A property declared ONLY in an attribute used to be declared
-/// nowhere: `<p style="color: teal">` with no stylesheet mentioning `color`
-/// produced no style row at all, because this list is what the walk asks for
-/// and it read `sheets` alone. D569 wired the attribute into the cascade and
-/// the cascade was never asked about it. D577.
-fn declared_properties(d: &mut Document) -> Vec<i32> {
-    let mut seen: Vec<i32> = Vec::new();
-    for s in d.sheets.iter_mut().chain(d.inline.iter_mut()) {
-        let n = sheet::decl_count(&mut s.decls);
-        for i in 0..n {
-            let p = sheet::decl_at(&mut s.decls, i, sheet::df_prop());
-            if p == -1 || seen.contains(&p) {
-                continue;
-            }
-            seen.push(p);
-        }
-    }
-    // AND EVERY PHYSICAL PROPERTY A DECLARED LOGICAL ONE CAN BECOME — the Go
-    // half's comment is the argument. D598.
-    for i in 0..seen.len() {
-        let lg = logical::lg_of_row(seen[i]);
-        if lg < 0 {
-            continue;
-        }
-        for mode in 0..5 {
-            for dir in 0..2 {
-                let q = logical::lg_physical_row(lg, mode, dir);
-                if q < 0 || seen.contains(&q) {
-                    continue;
-                }
-                seen.push(q);
-            }
-        }
-    }
-    seen
-}
-
-/// `wm_code` and `dir_code` read the two keywords the logical fold needs --
-/// off a Rust `&str`, because the mid-cascade fold has one before any node
-/// has a row in the computed-text table. `nome.usedtext`'s `ut_writing_mode_of`/
-/// `ut_direction_of` own the keyword, as every other decoder in this file
-/// does (D1034); this is the byte-conversion shim §5.6 still leaves the
-/// host, same as `kw_index`'s every other caller.
-fn wm_code(v: &str) -> i32 {
-    usedtext::ut_writing_mode_of(v.as_bytes(), 0, v.len() as i32)
 }
 
 /// The code `nome.selectors` gives a pseudo-element's name, and -1 for a name
@@ -3616,10 +3336,6 @@ fn pseudo_code(name: &str) -> i32 {
         "marker" => selectors::ps_marker(),
         _ => -1,
     }
-}
-
-fn dir_code(v: &str) -> i32 {
-    usedtext::ut_direction_of(v.as_bytes(), 0, v.len() as i32)
 }
 
 /// The slice of the computed-text table one (node, slot) answer is, or an
@@ -3640,14 +3356,6 @@ fn count_at(t: &[u8], rows: &mut port::Cells, el: i32, slot: i32) -> i32 {
     let s = std::str::from_utf8(v).unwrap_or("").trim();
     let n: i32 = s.parse().unwrap_or(2);
     if n < 1 { 2 } else { n }
-}
-
-fn wide_of(d: &mut Document, which: i32, decl: i32) -> i32 {
-    let s = d.sheet_at(which);
-    let from = sheet::decl_at(&mut s.decls, decl, sheet::df_value());
-    let to = sheet::decl_at(&mut s.decls, decl, sheet::df_value_end());
-    let prop = sheet::decl_at(&mut s.decls, decl, sheet::df_prop());
-    values::decl_wide(&mut s.src, &mut s.toks, from, to, prop)
 }
 
 impl Document {
@@ -4785,7 +4493,7 @@ impl Document {
                 continue;
             }
             if !self.pstyle.iter().any(|(c, _)| *c == code) {
-                e.cascade_as(self, code);
+                self.pseudo_cascade(code);
             }
             for prop in self.url_properties_in(code) {
                 for el in self.elements() {
@@ -5131,7 +4839,7 @@ impl Document {
             return String::new();
         }
         if !self.pstyle.iter().any(|(c, _)| *c == code) {
-            e.cascade_as(self, code);
+            self.pseudo_cascade(code);
         }
         let row = self.prop_row(property);
         if row == i32::MIN {
@@ -5448,15 +5156,24 @@ impl Document {
 
 
 
+    /// A pseudo-element's style arena, from the element cascade's matches
+    /// (`cw-pseudo`), kept by its code -- the Go half's `pseudoStyle`.
+    fn pseudo_cascade(&mut self, code: i32) {
+        let mut arena = port::Cells::new();
+        if port::cells_len(&self.cw[0]) > 0 {
+            let [cel, cmt, cdr, cdx, cdb, cpp, cwm, cor] = &mut self.cw;
+            cascadeloop::cw_pseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm,
+                                   &mut arena, code);
+        }
+        self.pstyle.retain(|(c, _)| *c != code);
+        self.pstyle.push((code, arena));
+    }
+
     /// `nome.layoutfill`'s `wmd` arena (SPEC §5.6): each node's writing mode
     /// and direction as the cascade folded with them (D561).
     fn wm_table(&mut self) -> port::Cells {
-        let mut wmd = port::Cells::new();
-        for el in 0..dom::node_count(&mut self.nodes) {
-            port::cells_push(&mut wmd, *self.wm_of.get(&el).unwrap_or(&0));
-            port::cells_push(&mut wmd, *self.dir_of.get(&el).unwrap_or(&0));
-        }
-        wmd
+        cascadeloop::cw_wm_grow(&mut self.cw[6], &mut self.nodes);
+        self.cw[6].clone()
     }
 
     /// Where every `#name` link lands (D957), at once (D1083): each node's
@@ -6165,7 +5882,7 @@ impl Document {
             return String::new();
         }
         if !self.pstyle.iter().any(|(c, _)| *c == code) {
-            e.cascade_as(self, code);
+            self.pseudo_cascade(code);
         }
         let row = self.prop_row(property);
         if row == i32::MIN {

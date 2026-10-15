@@ -1,0 +1,759 @@
+;; The cascade's loop, written once (track HK.6).
+;;
+;; WHY THIS IS KIN'S NOW. Every host's `cascadeAs` held the same loop four
+;; times: for every element, for every sheet, `cc-collect-ix`; the `style`
+;; attribute last; the writing mode and direction folded from the parent's;
+;; then, for EVERY property any sheet declared, `cc-winner`, `cc-winner-in`
+;; three times and `cc-winner-at` per candidate -- and the whole of it again,
+;; on demand, for `::before`, `::after`, `::marker` and the rest. D190, D208
+;; and D215 kept that loop in the host because a winner names a SHEET, which
+;; kin could not index into (SPEC 5.6). It does not need to: everything the
+;; loop reads OUT OF a sheet after the match -- each declaration's property,
+;; rank, CSS-wide keyword and, for `writing-mode`/`direction`, its keyword --
+;; is a fact of the sheet alone, so the sheet's call records it when the sheet
+;; is handed in, and the loop after that reads arenas kin owns.
+;;
+;; THE HOST HANDS IN DATA (SPEC 5.6), one sheet at a time and in the cascade's
+;; order: `cw-begin` once, `cw-sheet` for each stylesheet, `cw-inline` for each
+;; `style` attribute, then `cw-cascade`. Each sheet's arenas are its own, so a
+;; host loop over the list is the narrowest primitive there is -- a list of
+;; `Cells` would be two `&mut` out of one container (D1054) -- and the loop
+;; decides nothing: the sheet's index in the cascade is the order of the calls
+;; (`which` is how many came before), which is what it always was.
+;;
+;; ONE MATCH AN ELEMENT FOR EVERY PSEUDO-ELEMENT (track CP's S4). A selector's
+;; subject says which pseudo-element it is about (D732), so `cw-sheet` asks
+;; every member ONCE, as about its own pseudo-element, and keeps the highest
+;; specificity per pseudo-element: one walk of the sheet where the element
+;; pass and each pseudo pass walked it again. `cw-pseudo` reads the same
+;; matches. Filtering by pseudo-element keeps their order, so a pass's
+;; candidates are the ones its own walk collected, in the same order.
+;;
+;; WINNERS GROUPED BY PROPERTY (track CP's S3). An element's candidates are
+;; sorted, stably, by where their property first appears in the sheets -- the
+;; order the hosts walked `declaredProperties` in -- and each group's overall,
+;; per-origin and per-layer winners are found inside it with `cc-beats` in
+;; index order: what `cc-winner`, `cc-winner-in` and `cc-winner-at` answered
+;; over the whole arena, since the rows they skipped were another property's.
+;; The rows come out in that order, so the style arena is the same arena.
+;;
+;; A RANGE OF ELEMENTS IN, ARENAS IT OWNS OUT (`stylo-cascade.md` section 3).
+;; `cw-sheet` matches positions `lo` to `hi` of the document-order element
+;; list, `cw-modes` folds the writing mode down a range in order (the one
+;; top-down step), and `cw-styles` writes a range's rows into the arena it is
+;; given -- so per-range arenas concatenated in range order are the serial
+;; arena. Nothing runs in parallel; nothing has to be undone for it to.
+;;
+;; THE ARENAS, kin's, held by the host between calls (eight `Cells`):
+;;
+;;     cel  [n, the document element, the n elements in document order, then
+;;           each node's position in that list or -1]
+;;     cmt  a match: position, pseudo-element (-1 the element), first
+;;          declaration row, how many, specificity
+;;     cdr  a declaration row: property, which sheet, declaration, rank,
+;;          origin -- a candidate but for its specificity
+;;     cdx  per sheet in order, per declaration: its CSS-wide keyword
+;;          (`decl-wide`) and, for `writing-mode` and `direction`, its code
+;;     cdb  where each sheet's `cdx` block starts, by `which`
+;;     cpp  [how many properties, then each property's place in the order the
+;;           sheets first declare it, by slot: 2 * row, 2 * custom index + 1]
+;;     cwm  each node's writing mode and direction (SPEC 5.6's `wmd`)
+;;     cor  the matches by position: [lo, hi, a start a position, the indices]
+(ns nome.cascadeloop
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.dom :refer [node-count node-at first-child nf-kind nf-next
+                              nf-parent nf-shadow nk-element]]
+            [nome.sheet :refer [rule-count rule-at rf-kind rf-first-kid
+                                rf-first-decl rk-style decl-at decl-count
+                                df-next df-important df-prop df-value
+                                df-value-end next-in-tree]]
+            [nome.conds :refer [cd-applies]]
+            [nome.cascade :refer [cc-rank cc-rule-slot cc-inline-rank
+                                  cc-sheet-index cc-name-slot
+                                  cc-reach-scope cc-rule-specs cc-want-slots
+                                  cc-slot-want cand-count cand-at cf-prop
+                                  cf-sheet cf-decl cf-rank cf-origin cc-add
+                                  cc-beats cc-winner cc-fold-logical
+                                  or-author]]
+            [nome.computed :refer [sv-add sv-index]]
+            [nome.values :refer [decl-wide]]
+            [nome.usedtext :refer [ut-writing-mode-of ut-direction-of]]
+            [nome.props :refer [prop-writing-mode prop-direction]]
+            [nome.custom :refer [cp-index cp-key]]
+            [nome.logical :refer [lg-of-row lg-physical-row]]
+            [kin.lang :refer [defn return let set while if do
+                              comment quot rem + - * < > <= >= == != and
+                              or]]))
+
+;; ------------------------------------------------------------ the elements
+
+(defn ^:pub ^I32 cw-el-count [^Cells cel]
+  (return (cells-at cel 0)))
+
+(defn ^:pub ^I32 cw-doc-el [^Cells cel]
+  (return (cells-at cel 1)))
+
+(defn ^:pub ^I32 cw-el-at [^Cells cel ^I32 p]
+  (comment "The element at position `p` of the document-order list.")
+  (return (cells-at cel (+ 2 p))))
+
+(defn ^:pub ^I32 cw-pos-of [^Cells cel ^I32 node]
+  (comment "Where `node` is in the list, or -1: not an element, or a node")
+  (comment "made after the cascade began.")
+  (let [^I32 at (+ (+ 2 (cells-at cel 0)) node)]
+    (if (< node 0)
+      (return -1))
+    (if (>= at (cells-len cel))
+      (return -1))
+    (return (cells-at cel at))))
+
+(defn ^I32 cw-walk [^:mut ^Cells cel ^Cells nodes ^I32 root]
+  (comment "Every element, shadow trees included, in DOCUMENT ORDER: a node,")
+  (comment "then its shadow root's children, then its own -- the order every")
+  (comment "host's `Elements` walked, and the order a cascade walks. An")
+  (comment "explicit stack, a node's children pushed in reverse so the first")
+  (comment "is popped first. Answers how many.")
+  (let [^Cells stack (new-cells)
+        ^Cells kids (new-cells)
+        ^:mut ^I32 n 0]
+    (cells-push stack root)
+    (while (> (cells-len stack) 0)
+      (let [^I32 top (- (cells-len stack) 1)
+            ^I32 node (cells-at stack top)
+            ^I32 sh (node-at nodes node (nf-shadow))]
+        (cells-drop stack top)
+        (if (== (node-at nodes node (nf-kind)) (nk-element))
+          (do (cells-push cel node)
+              (set n (+ n 1))))
+        (cells-drop kids 0)
+        (if (>= sh 0)
+          (let [^:mut ^I32 c (first-child nodes sh)]
+            (while (>= c 0)
+              (do (cells-push kids c)
+                  (set c (node-at nodes c (nf-next)))))))
+        (let [^:mut ^I32 c2 (first-child nodes node)]
+          (while (>= c2 0)
+            (do (cells-push kids c2)
+                (set c2 (node-at nodes c2 (nf-next))))))
+        (let [^:mut ^I32 k (- (cells-len kids) 1)]
+          (while (>= k 0)
+            (do (cells-push stack (cells-at kids k))
+                (set k (- k 1)))))))
+    (return n)))
+
+(defn ^:pub ^I32 cw-begin [^:mut ^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
+                           ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
+                           ^:mut ^Cells cwm ^:mut ^Cells cor ^Cells nodes
+                           ^I32 root]
+  (comment "A cascade starts: every arena emptied, the elements listed in")
+  (comment "document order with each node's position, the document element")
+  (comment "found (the first element child of the root, else the root), and")
+  (comment "every node's writing mode and direction 0 until `cw-modes` says.")
+  (comment "Answers how many elements.")
+  (cells-drop cel 0)
+  (cells-drop cmt 0)
+  (cells-drop cdr 0)
+  (cells-drop cdx 0)
+  (cells-drop cdb 0)
+  (cells-drop cpp 0)
+  (cells-drop cwm 0)
+  (cells-drop cor 0)
+  (cells-push cel 0)
+  (cells-push cel root)
+  (let [^:mut ^I32 c (first-child nodes root)
+        ^:mut ^I32 more 1]
+    (while (and (>= c 0) (== more 1))
+      (if (== (node-at nodes c (nf-kind)) (nk-element))
+        (do (cells-set cel 1 c)
+            (set more 0))
+        (set c (node-at nodes c (nf-next))))))
+  (let [^I32 n (cw-walk cel nodes root)
+        ^I32 count (node-count nodes)
+        ^:mut ^I32 i 0]
+    (cells-set cel 0 n)
+    (while (< i count)
+      (do (cells-push cel -1)
+          (cells-push cwm 0)
+          (cells-push cwm 0)
+          (set i (+ i 1))))
+    (let [^:mut ^I32 p 0]
+      (while (< p n)
+        (let [^I32 el (cells-at cel (+ 2 p))]
+          (cells-set cel (+ (+ 2 n) el) p)
+          (set p (+ p 1)))))
+    (cells-push cpp 0)
+    (return n)))
+
+;; ------------------------------------------------------- the property order
+
+(defn ^I32 cw-prop-slot [^I32 key]
+  (comment "A property key's slot in `cpp`: rows at even slots, custom")
+  (comment "properties (negative keys, `cp-key`) at odd ones.")
+  (if (>= key 0)
+    (return (* key 2)))
+  (return (+ (* (cp-index key) 2) 1)))
+
+(defn ^:pub ^I32 cw-prop-pos [^Cells cpp ^I32 key]
+  (comment "Where `key` first appears in the sheets' declarations, or -1.")
+  (if (== key -1)
+    (return -1))
+  (let [^I32 at (+ 1 (cw-prop-slot key))]
+    (if (>= at (cells-len cpp))
+      (return -1))
+    (return (cells-at cpp at))))
+
+(defn ^:pub ^I32 cw-prop-add [^:mut ^Cells cpp ^I32 key]
+  (comment "`key` takes the next place unless it has one. Answers its place.")
+  (let [^I32 at (+ 1 (cw-prop-slot key))]
+    (while (<= (cells-len cpp) at)
+      (cells-push cpp -1))
+    (let [^I32 had (cells-at cpp at)]
+      (if (>= had 0)
+        (return had))
+      (let [^I32 n (cells-at cpp 0)]
+        (cells-set cpp at n)
+        (cells-set cpp 0 (+ n 1))
+        (return n)))))
+
+(defn ^:pub ^I32 cw-props-final [^:mut ^Cells cpp]
+  (comment "And every PHYSICAL property a declared logical one can become,")
+  (comment "after every declared one, in the order the logical ones were")
+  (comment "declared and then mode by mode and direction by direction -- the")
+  (comment "list every host built (D598): `cc-fold-logical` turns a logical")
+  (comment "candidate into a physical one, so a sheet that declares only")
+  (comment "`margin-block-start` must still have `margin-top` asked for.")
+  (comment "Answers how many properties.")
+  (let [^I32 n (cells-at cpp 0)
+        ^Cells keys (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push keys -1)
+          (set i (+ i 1))))
+    (let [^:mut ^I32 s 0]
+      (while (< (+ s 1) (cells-len cpp))
+        (let [^I32 pos (cells-at cpp (+ s 1))]
+          (if (>= pos 0)
+            (if (== (rem s 2) 0)
+              (cells-set keys pos (quot s 2))
+              (cells-set keys pos (cp-key (quot (- s 1) 2)))))
+          (set s (+ s 1)))))
+    (let [^:mut ^I32 q 0]
+      (while (< q n)
+        (let [^I32 lg (lg-of-row (cells-at keys q))]
+          (if (>= lg 0)
+            (let [^:mut ^I32 mode 0]
+              (while (< mode 5)
+                (let [^:mut ^I32 dir 0]
+                  (while (< dir 2)
+                    (let [^I32 phys (lg-physical-row lg mode dir)]
+                      (if (>= phys 0)
+                        (cw-prop-add cpp phys))
+                      (set dir (+ dir 1))))
+                  (set mode (+ mode 1))))))
+          (set q (+ q 1)))))
+    (return (cells-at cpp 0))))
+
+;; ------------------------------------------------- a declaration's own facts
+
+(defn ^:pub ^I32 cw-keyword-token [^Cells toks ^I32 from ^I32 to]
+  (comment "The one token a value is, or -1 when it is none or more than one.")
+  (comment "")
+  (comment "THE HOSTS' `declText` JOINED every token of the value (a space")
+  (comment "between two that were not adjacent) and `kw-index` trimmed the")
+  (comment "ends, so a value is a keyword exactly when one token is left once")
+  (comment "white space is set aside: two tokens leave a space or a comment")
+  (comment "between them, or are adjacent -- and the tokenizer munches")
+  (comment "maximally, so no two adjacent tokens spell one word. A flag")
+  (comment "record (kind 25 up) is the token before it, not a token.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 found -1
+        ^:mut ^I32 count 0]
+    (while (< i to)
+      (let [^I32 k (cells-at toks i)]
+        (if (< k 25)
+          (if (!= k 12)
+            (do (set found i)
+                (set count (+ count 1)))))
+        (set i (+ i 3))))
+    (if (== count 1)
+      (return found))
+    (return -1)))
+
+(defn ^:pub ^I32 cw-aux [^I32 prop ^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "What the logical fold reads off a declaration of `writing-mode`")
+  (comment "or `direction` (D561): its keyword's code, `ut-writing-mode-of`'s")
+  (comment "and `ut-direction-of`'s, a miss reading as an empty span does.")
+  (comment "-1 for every other property.")
+  (let [^I32 t (cw-keyword-token toks from to)
+        ^:mut ^I32 at 0
+        ^:mut ^I32 end 0]
+    (if (>= t 0)
+      (do (set at (cells-at toks (+ t 1)))
+          (set end (+ at (cells-at toks (+ t 2))))))
+    (if (== prop (prop-writing-mode))
+      (return (ut-writing-mode-of b at end)))
+    (if (== prop (prop-direction))
+      (return (ut-direction-of b at end)))
+    (return -1)))
+
+(defn ^I32 cw-decl-facts [^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
+                          ^Cells decls ^Blob b ^Cells toks]
+  (comment "A sheet's declarations, in index order: each property takes its")
+  (comment "place in the order (the order `declaredProperties` walked, D577),")
+  (comment "and each declaration's CSS-wide keyword and fold code go in the")
+  (comment "sheet's `cdx` block. Answers the sheet's `which`.")
+  (let [^I32 which (cells-len cdb)
+        ^I32 nd (decl-count decls)
+        ^:mut ^I32 i 0]
+    (cells-push cdb (quot (cells-len cdx) 2))
+    (while (< i nd)
+      (let [^I32 p (decl-at decls i (df-prop))
+            ^I32 from (decl-at decls i (df-value))
+            ^I32 to (decl-at decls i (df-value-end))]
+        (if (!= p -1)
+          (do (cw-prop-add cpp p)
+              (cells-push cdx (decl-wide b toks from to p))
+              (cells-push cdx (cw-aux p b toks from to)))
+          (do (cells-push cdx -1)
+              (cells-push cdx -1)))
+        (set i (+ i 1))))
+    (return which)))
+
+(defn ^:pub ^I32 cw-wide-of [^Cells cdx ^Cells cdb ^I32 which ^I32 decl]
+  (return (cells-at cdx (* (+ (cells-at cdb which) decl) 2))))
+
+(defn ^:pub ^I32 cw-aux-of [^Cells cdx ^Cells cdb ^I32 which ^I32 decl]
+  (return (cells-at cdx (+ (* (+ (cells-at cdb which) decl) 2) 1))))
+
+;; ------------------------------------------------------------ the matching
+
+(defn ^:pub ^I32 cw-match-stride [] (return 5))
+(defn ^:pub ^I32 cw-decl-stride [] (return 5))
+
+(defn ^:pub ^I32 cw-sheet [^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
+                           ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
+                           ^Cells rules ^Cells decls ^Cells sels ^Blob b
+                           ^Cells toks ^Cells owner ^Cells ord ^Cells applies
+                           ^Cells nodes ^Cells attrs ^Cells text ^Cells slotof
+                           ^Cells reg ^I32 scope ^I32 origin ^I32 ctx ^I32 lo
+                           ^I32 hi]
+  (comment "One stylesheet, the next in the cascade's order: its facts, then")
+  (comment "every element from position `lo` to `hi` matched against it for")
+  (comment "the element and every pseudo-element at once. A rule that applies")
+  (comment "and matches adds one row a pseudo-element it matched as about,")
+  (comment "with the highest specificity among those members (`cc-rule-specs`,")
+  (comment "`best-spec-ix` for every pseudo-element), in the tree order")
+  (comment "`cc-collect-ix` walked (D198). Answers how many matches it added.")
+  (let [^I32 which (cw-decl-facts cdx cdb cpp decls b toks)
+        ^I32 n (rule-count rules)
+        ^I32 root (cw-doc-el cel)
+        ^I32 reach (cc-reach-scope origin scope)
+        ^:mut ^I32 added 0]
+    (if (<= n 0)
+      (return 0))
+    (comment "Each rule that can contribute: its declarations' rows, where")
+    (comment "they start and how many -- every candidate `cc-collect-ix`")
+    (comment "would add for it, but for the specificity.")
+    (let [^Cells rd (new-cells)
+          ^Cells ix (new-cells)
+          ^Cells bounds (new-cells)
+          ^Cells best (new-cells)
+          ^:mut ^I32 r 0]
+      (while (< r n)
+        (do (cells-push rd -1)
+            (cells-push rd 0)
+            (set r (+ r 1))))
+      (set r (rule-at rules 0 (rf-first-kid)))
+      (while (>= r 0)
+        (do (if (== (cd-applies applies r) 1)
+              (if (== (rule-at rules r (rf-kind)) (rk-style))
+                (let [^I32 start (quot (cells-len cdr) (cw-decl-stride))
+                      ^I32 slot (cc-rule-slot ord owner r)
+                      ^:mut ^I32 d (rule-at rules r (rf-first-decl))
+                      ^:mut ^I32 many 0]
+                  (while (>= d 0)
+                    (do (cells-push cdr (decl-at decls d (df-prop)))
+                        (cells-push cdr which)
+                        (cells-push cdr d)
+                        (cells-push cdr (cc-rank origin
+                                                 (decl-at decls d
+                                                          (df-important))
+                                                 ctx 0 slot))
+                        (cells-push cdr origin)
+                        (set many (+ many 1))
+                        (set d (decl-at decls d (df-next)))))
+                  (if (> many 0)
+                    (do (cells-set rd (* r 2) start)
+                        (cells-set rd (+ (* r 2) 1) many))))))
+            (set r (next-in-tree rules r))))
+      (cc-sheet-index rules sels bounds ix)
+      (let [^:mut ^I32 p lo]
+        (while (< p hi)
+          (let [^I32 el (cw-el-at cel p)
+                ^I32 verdicts (cc-name-slot ix nodes text el)
+                ^:mut ^I32 q (rule-at rules 0 (rf-first-kid))]
+            (while (>= q 0)
+              (do (if (>= (cells-at rd (* q 2)) 0)
+                    (if (> (cc-rule-specs rules sels ix nodes attrs text b
+                                          toks bounds q el root slotof reg
+                                          reach verdicts best)
+                           0)
+                      (let [^:mut ^I32 w 0]
+                        (while (< w (cc-want-slots))
+                          (let [^I32 sp (cells-at best w)]
+                            (if (>= sp 0)
+                              (do (cells-push cmt p)
+                                  (cells-push cmt (cc-slot-want w))
+                                  (cells-push cmt (cells-at rd (* q 2)))
+                                  (cells-push cmt
+                                              (cells-at rd (+ (* q 2) 1)))
+                                  (cells-push cmt sp)
+                                  (set added (+ added 1))))
+                            (set w (+ w 1)))))))
+                  (set q (next-in-tree rules q)))))
+          (set p (+ p 1)))))
+    (return added)))
+
+(defn ^:pub ^I32 cw-inline [^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
+                            ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
+                            ^Cells rules ^Cells decls ^Blob b ^Cells toks
+                            ^I32 at ^I32 el]
+  (comment "A `style` ATTRIBUTE on `el`, the next in the cascade's order")
+  (comment "after every stylesheet: `cc-inline`'s candidates -- the author")
+  (comment "origin, the style tier, no layer, no specificity -- as a match")
+  (comment "for the element alone (a pseudo-element has nowhere to write one).")
+  (comment "`at` is the rule `build-style` answered. Answers its `which`.")
+  (let [^I32 which (cw-decl-facts cdx cdb cpp decls b toks)
+        ^I32 start (quot (cells-len cdr) (cw-decl-stride))
+        ^I32 pos (cw-pos-of cel el)
+        ^:mut ^I32 d (rule-at rules at (rf-first-decl))
+        ^:mut ^I32 many 0]
+    (while (>= d 0)
+      (do (cells-push cdr (decl-at decls d (df-prop)))
+          (cells-push cdr which)
+          (cells-push cdr d)
+          (cells-push cdr (cc-inline-rank (decl-at decls d (df-important))))
+          (cells-push cdr (or-author))
+          (set many (+ many 1))
+          (set d (decl-at decls d (df-next)))))
+    (if (and (> many 0) (>= pos 0))
+      (do (cells-push cmt pos)
+          (cells-push cmt -1)
+          (cells-push cmt start)
+          (cells-push cmt many)
+          (cells-push cmt 0)))
+    (return which)))
+
+;; ------------------------------------------------------------- the order
+
+(defn ^:pub ^I32 cw-order [^Cells cmt ^:mut ^Cells cor ^I32 lo ^I32 hi]
+  (comment "The matches of positions `lo` to `hi`, grouped by position and")
+  (comment "in the order they were added within each -- a counting sort,")
+  (comment "stable, so an element's matches are sheet by sheet and in each")
+  (comment "sheet in tree order, the `style` attribute last. `cor` is lo, hi,")
+  (comment "where each position's matches start (and, last, how many), then")
+  (comment "the match indices. Answers how many.")
+  (let [^I32 span (- hi lo)
+        ^I32 nm (quot (cells-len cmt) (cw-match-stride))
+        ^Cells cur (new-cells)
+        ^:mut ^I32 i 0]
+    (cells-drop cor 0)
+    (cells-push cor lo)
+    (cells-push cor hi)
+    (while (<= i span)
+      (do (cells-push cor 0)
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i nm)
+      (let [^I32 p (cells-at cmt (* i (cw-match-stride)))]
+        (if (and (>= p lo) (< p hi))
+          (let [^I32 c (cells-at cor (+ 3 (- p lo)))]
+            (cells-set cor (+ 3 (- p lo)) (+ c 1))))
+        (set i (+ i 1))))
+    (let [^:mut ^I32 k 1]
+      (while (<= k span)
+        (let [^I32 before (cells-at cor (+ 2 (- k 1)))
+              ^I32 here (cells-at cor (+ 2 k))]
+          (cells-set cor (+ 2 k) (+ before here))
+          (set k (+ k 1)))))
+    (let [^I32 sum (cells-at cor (+ 2 span))
+          ^I32 base (cells-len cor)
+          ^:mut ^I32 j 0]
+      (while (< j sum)
+        (do (cells-push cor -1)
+            (set j (+ j 1))))
+      (set j 0)
+      (while (< j span)
+        (do (cells-push cur (cells-at cor (+ 2 j)))
+            (set j (+ j 1))))
+      (set i 0)
+      (while (< i nm)
+        (let [^I32 p2 (cells-at cmt (* i (cw-match-stride)))]
+          (if (and (>= p2 lo) (< p2 hi))
+            (let [^I32 at (cells-at cur (- p2 lo))]
+              (cells-set cor (+ base at) i)
+              (cells-set cur (- p2 lo) (+ at 1))))
+          (set i (+ i 1))))
+      (return sum))))
+
+(defn ^:pub ^I32 cw-gather [^Cells cmt ^Cells cdr ^Cells cor ^:mut ^Cells cand
+                      ^I32 p ^I32 want ^I32 only]
+  (comment "Position `p`'s candidates about `want`, in order: every row of")
+  (comment "each match, with the match's specificity -- `cc-collect-ix`'s")
+  (comment "rows for that element and pass. `only` -1 takes every property,")
+  (comment "else only that one (the fold's own two questions). Answers how")
+  (comment "many.")
+  (cells-drop cand 0)
+  (let [^I32 lo (cells-at cor 0)
+        ^I32 span (- (cells-at cor 1) lo)
+        ^I32 at (- p lo)
+        ^I32 base (+ 3 span)
+        ^I32 from (cells-at cor (+ 2 at))
+        ^I32 to (cells-at cor (+ 3 at))
+        ^:mut ^I32 k from]
+    (while (< k to)
+      (let [^I32 m (* (cells-at cor (+ base k)) (cw-match-stride))]
+        (if (== (cells-at cmt (+ m 1)) want)
+          (let [^I32 start (cells-at cmt (+ m 2))
+                ^I32 many (cells-at cmt (+ m 3))
+                ^I32 spec (cells-at cmt (+ m 4))
+                ^:mut ^I32 d 0]
+            (while (< d many)
+              (let [^I32 row (* (+ start d) (cw-decl-stride))
+                    ^I32 prop (cells-at cdr row)]
+                (if (or (< only 0) (== prop only))
+                  (cc-add cand prop (cells-at cdr (+ row 1))
+                          (cells-at cdr (+ row 2)) (cells-at cdr (+ row 3))
+                          spec (cells-at cdr (+ row 4))))
+                (set d (+ d 1))))))
+        (set k (+ k 1))))
+    (return (cand-count cand))))
+
+;; -------------------------------------------------- the writing mode, folded
+
+(defn ^:pub ^I32 cw-modes [^Cells cel ^Cells cmt ^Cells cdr ^Cells cdx
+                           ^Cells cdb ^Cells cor ^:mut ^Cells cwm ^Cells nodes
+                           ^I32 lo ^I32 hi]
+  (comment "Each element's writing mode and direction, positions `lo` to")
+  (comment "`hi` IN ORDER: its own winning declaration's keyword, else its")
+  (comment "parent's (both inherit; a parent that is not an element, or a")
+  (comment "shadow root, reads 0). THE ONE TOP-DOWN STEP of the cascade, and")
+  (comment "it runs between the match and the winners because the fold needs")
+  (comment "it before any winner is asked for (D561). The winner is")
+  (comment "`cc-winner`'s over the element's candidates for that property")
+  (comment "alone -- the same rows in the same order, so the same row.")
+  (let [^Cells cand (new-cells)
+        ^:mut ^I32 p lo]
+    (while (< p hi)
+      (let [^I32 el (cw-el-at cel p)
+            ^I32 parent (node-at nodes el (nf-parent))
+            ^:mut ^I32 mode 0
+            ^:mut ^I32 dir 0]
+        (if (>= parent 0)
+          (do (set mode (cells-at cwm (* parent 2)))
+              (set dir (cells-at cwm (+ (* parent 2) 1)))))
+        (cw-gather cmt cdr cor cand p -1 (prop-writing-mode))
+        (let [^I32 w (cc-winner cand (prop-writing-mode))]
+          (if (>= w 0)
+            (set mode (cw-aux-of cdx cdb (cand-at cand w (cf-sheet))
+                                 (cand-at cand w (cf-decl))))))
+        (cw-gather cmt cdr cor cand p -1 (prop-direction))
+        (let [^I32 w2 (cc-winner cand (prop-direction))]
+          (if (>= w2 0)
+            (set dir (cw-aux-of cdx cdb (cand-at cand w2 (cf-sheet))
+                                (cand-at cand w2 (cf-decl))))))
+        (cells-set cwm (* el 2) mode)
+        (cells-set cwm (+ (* el 2) 1) dir)
+        (set p (+ p 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 cw-wm-grow [^:mut ^Cells cwm ^Cells nodes]
+  (comment "The writing-mode table out to every node, 0 for one made after")
+  (comment "the cascade -- generated content's, which no selector reaches.")
+  (let [^I32 want (* (node-count nodes) 2)]
+    (while (< (cells-len cwm) want)
+      (cells-push cwm 0))
+    (return (cells-len cwm))))
+
+;; ------------------------------------------------------------- the winners
+
+(defn ^:pub ^I32 cw-sort [^:mut ^Cells keys ^:mut ^Cells idx ^:mut ^Cells tk
+                    ^:mut ^Cells ti ^I32 n]
+  (comment "`idx` sorted by `keys`, ascending and STABLE (equal keys keep")
+  (comment "their order): a bottom-up merge, through `tk`/`ti`.")
+  (let [^:mut ^I32 width 1]
+    (while (< width n)
+      (do (cells-drop tk 0)
+          (cells-drop ti 0)
+          (let [^:mut ^I32 lo 0]
+            (while (< lo n)
+              (let [^:mut ^I32 mid (+ lo width)
+                    ^:mut ^I32 hi (+ lo (* width 2))]
+                (if (> mid n) (set mid n))
+                (if (> hi n) (set hi n))
+                (let [^:mut ^I32 a lo
+                      ^:mut ^I32 c mid]
+                  (while (or (< a mid) (< c hi))
+                    (if (and (< a mid)
+                             (or (>= c hi)
+                                 (<= (cells-at keys a) (cells-at keys c))))
+                      (do (cells-push tk (cells-at keys a))
+                          (cells-push ti (cells-at idx a))
+                          (set a (+ a 1)))
+                      (do (cells-push tk (cells-at keys c))
+                          (cells-push ti (cells-at idx c))
+                          (set c (+ c 1))))))
+                (set lo hi))))
+          (let [^:mut ^I32 i 0]
+            (while (< i n)
+              (let [^I32 kv (cells-at tk i)
+                    ^I32 iv (cells-at ti i)]
+                (cells-set keys i kv)
+                (cells-set idx i iv)
+                (set i (+ i 1)))))
+          (set width (* width 2))))
+    (return n)))
+
+(defn ^I32 cw-row [^:mut ^Cells style ^Cells cand ^Cells cdx ^Cells cdb
+                   ^I32 el ^I32 prop ^I32 origin ^I32 overall ^I32 w]
+  (comment "One style row for candidate `w`, as every host's `addTo` added it.")
+  (let [^I32 which (cand-at cand w (cf-sheet))
+        ^I32 decl (cand-at cand w (cf-decl))]
+    (return (sv-add style el prop origin overall which decl
+                    (cw-wide-of cdx cdb which decl)
+                    (cand-at cand w (cf-rank))))))
+
+(defn ^:pub ^I32 cw-winners [^:mut ^Cells style ^Cells cand ^Cells cdx ^Cells cdb
+                       ^Cells cpp ^:mut ^Cells keys ^:mut ^Cells idx
+                       ^:mut ^Cells tk ^:mut ^Cells ti ^I32 el ^I32 full]
+  (comment "The style rows of one element's folded candidates, property by")
+  (comment "property in the order the sheets declared them: the overall")
+  (comment "winner; with `full`, then the winner of each origin (`revert`'s)")
+  (comment "and of each rank in candidate order (`revert-layer`'s). Each is")
+  (comment "the forward `cc-beats` walk of `cc-winner`, `cc-winner-in` and")
+  (comment "`cc-winner-at` over the property's own candidates, which are the")
+  (comment "only ones those walks did not skip. Answers how many rows.")
+  (let [^I32 n (cand-count cand)
+        ^:mut ^I32 m 0
+        ^:mut ^I32 rows 0
+        ^:mut ^I32 i 0]
+    (cells-drop keys 0)
+    (cells-drop idx 0)
+    (while (< i n)
+      (let [^I32 pos (cw-prop-pos cpp (cand-at cand i (cf-prop)))]
+        (if (>= pos 0)
+          (do (cells-push keys pos)
+              (cells-push idx i)
+              (set m (+ m 1))))
+        (set i (+ i 1))))
+    (cw-sort keys idx tk ti m)
+    (let [^:mut ^I32 g 0]
+      (while (< g m)
+        (let [^I32 key (cells-at keys g)
+              ^:mut ^I32 e g]
+          (while (and (< e m) (== (cells-at keys e) key))
+            (set e (+ e 1)))
+          (let [^I32 prop (cand-at cand (cells-at idx g) (cf-prop))
+                ^:mut ^I32 best (cells-at idx g)
+                ^:mut ^I32 j (+ g 1)]
+            (while (< j e)
+              (let [^I32 c (cells-at idx j)]
+                (if (== (cc-beats cand c best) 1)
+                  (set best c))
+                (set j (+ j 1))))
+            (let [^I32 borigin (cand-at cand best (cf-origin))]
+              (cw-row style cand cdx cdb el prop borigin 1 best))
+            (set rows (+ rows 1))
+            (if (== full 1)
+              (do (let [^:mut ^I32 o 0]
+                    (while (<= o (or-author))
+                      (let [^:mut ^I32 ob -1
+                            ^:mut ^I32 oj g]
+                        (while (< oj e)
+                          (let [^I32 c2 (cells-at idx oj)]
+                            (if (== (cand-at cand c2 (cf-origin)) o)
+                              (if (or (== ob -1) (== (cc-beats cand c2 ob) 1))
+                                (set ob c2)))
+                            (set oj (+ oj 1))))
+                        (if (>= ob 0)
+                          (do (cw-row style cand cdx cdb el prop o 0 ob)
+                              (set rows (+ rows 1))))
+                        (set o (+ o 1)))))
+                  (let [^:mut ^I32 li g]
+                    (while (< li e)
+                      (let [^I32 c3 (cells-at idx li)
+                            ^I32 rank (cand-at cand c3 (cf-rank))
+                            ^:mut ^I32 lb -1
+                            ^:mut ^I32 lj g]
+                        (while (< lj e)
+                          (let [^I32 c4 (cells-at idx lj)]
+                            (if (== (cand-at cand c4 (cf-rank)) rank)
+                              (if (or (== lb -1) (== (cc-beats cand c4 lb) 1))
+                                (set lb c4)))
+                            (set lj (+ lj 1))))
+                        (if (== lb c3)
+                          (let [^I32 lorigin (cand-at cand c3 (cf-origin))]
+                            (cw-row style cand cdx cdb el prop lorigin 2 c3)
+                            (set rows (+ rows 1))))
+                        (set li (+ li 1))))))))
+          (set g e))))
+    (return rows)))
+
+(defn ^:pub ^I32 cw-styles [^Cells cel ^Cells cmt ^Cells cdr ^Cells cdx
+                            ^Cells cdb ^Cells cpp ^Cells cor ^Cells cwm
+                            ^:mut ^Cells style ^I32 lo ^I32 hi ^I32 want]
+  (comment "The style rows of positions `lo` to `hi`, appended to `style` in")
+  (comment "element order: for the element (`want` -1) every row a host's")
+  (comment "element pass added, for a pseudo-element the overall winners its")
+  (comment "pass added -- each folded through the ELEMENT's writing mode,")
+  (comment "which a pseudo-element inherits (D773). Answers how many rows.")
+  (let [^Cells cand (new-cells)
+        ^Cells keys (new-cells)
+        ^Cells idx (new-cells)
+        ^Cells tk (new-cells)
+        ^Cells ti (new-cells)
+        ^:mut ^I32 full 0
+        ^:mut ^I32 rows 0
+        ^:mut ^I32 p lo]
+    (if (< want 0)
+      (set full 1))
+    (while (< p hi)
+      (let [^I32 el (cw-el-at cel p)]
+        (if (> (cw-gather cmt cdr cor cand p want -1) 0)
+          (do (cc-fold-logical cand (cells-at cwm (* el 2))
+                               (cells-at cwm (+ (* el 2) 1)))
+              (set rows (+ rows (cw-winners style cand cdx cdb cpp keys idx tk
+                                            ti el full)))))
+        (set p (+ p 1))))
+    (return rows)))
+
+(defn ^:pub ^I32 cw-cascade [^Cells cel ^Cells cmt ^Cells cdr ^Cells cdx
+                             ^Cells cdb ^:mut ^Cells cpp ^:mut ^Cells cor
+                             ^:mut ^Cells cwm ^Cells nodes ^:mut ^Cells style
+                             ^:mut ^Cells index]
+  (comment "The element cascade, once every sheet and attribute is in: the")
+  (comment "property order finished, the matches ordered, the writing modes")
+  (comment "folded, the style arena written for every element and indexed")
+  (comment "(`sv-index`). Answers how many rows.")
+  (let [^I32 n (cw-el-count cel)]
+    (cw-props-final cpp)
+    (cw-order cmt cor 0 n)
+    (cw-modes cel cmt cdr cdx cdb cor cwm nodes 0 n)
+    (cells-drop style 0)
+    (cells-drop index 0)
+    (let [^I32 rows (cw-styles cel cmt cdr cdx cdb cpp cor cwm style 0 n -1)]
+      (sv-index style index)
+      (return rows))))
+
+(defn ^:pub ^I32 cw-pseudo [^Cells cel ^Cells cmt ^Cells cdr ^Cells cdx
+                            ^Cells cdb ^Cells cpp ^Cells cor ^Cells cwm
+                            ^:mut ^Cells style ^I32 want]
+  (comment "A pseudo-element's style arena, from the element cascade's own")
+  (comment "matches: no second walk of any sheet. No index, because nothing")
+  (comment "walks it -- `sv-find` with an empty index scans, the same answer")
+  (comment "by `sv-agree`'s law. Answers how many rows.")
+  (cells-drop style 0)
+  (let [^I32 n (cw-el-count cel)]
+    (return (cw-styles cel cmt cdr cdx cdb cpp cor cwm style 0 n want))))

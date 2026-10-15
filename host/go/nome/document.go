@@ -12,6 +12,7 @@ import (
 	"nome/breaks"
 	"nome/bundle"
 	"nome/cascade"
+	"nome/cascadeloop"
 	"nome/computed"
 	"nome/conds"
 	"nome/contentlist"
@@ -37,7 +38,6 @@ import (
 	"nome/usedtext"
 	// UNDER A NAME `TextPass`'s `lines` parameter does not shadow.
 	"nome/layoutfill"
-	"nome/logical"
 	"nome/marker"
 	"nome/media"
 	"nome/metrics"
@@ -114,7 +114,7 @@ type Document struct {
 	ctext      *port.Cells
 	lys        map[int32]*port.Cells
 	// pstyle is the cascade's answer for a PSEUDO-ELEMENT, by its code --
-	// one arena each, filled on demand by `cascadeAs`. A pseudo-element's
+	// one arena each, filled on demand by `cw-pseudo`. A pseudo-element's
 	// cascade is its own (css-cascade runs one per element and per
 	// pseudo-element), and a style arena holding both would have no way to
 	// say which row was which. D773.
@@ -168,11 +168,11 @@ type Document struct {
 	boxKids  *port.Cells
 	boxRoot  int32
 	boxBuilt bool
-	// wmOf and dirOf are what the element pass resolved for each element,
-	// kept because a PSEUDO pass needs them: a pseudo-element inherits the
-	// writing mode and the direction, and the logical fold wants them before
-	// any winner is asked for.
-	wmOf, dirOf map[int32]int32
+	// cw is `nome.cascadeloop`'s arenas (HK.6): the elements, the matches,
+	// the declaration rows and facts, the property order, each node's writing
+	// mode and direction, the matches by element. Kin's, kept between the
+	// element cascade and the pseudo-elements' passes that read its matches.
+	cw [8]*port.Cells
 	// lyText is where a layer's NAME is copied, per origin -- and it has to
 	// be per origin rather than per sheet, because `@layer a` in two sheets
 	// of one origin is ONE layer (D199). A fresh arena per sheet made them
@@ -2611,97 +2611,35 @@ func (d *Document) lengthContext() *port.Cells {
 	return c
 }
 
-// cascade fills the style arena for every element and every property any
-// sheet declares.
+// cascade fills the style arena for every element: `nome.cascadeloop` (HK.6)
+// over each sheet in the cascade's order, then each `style` attribute.
 //
-// EVERY ELEMENT, because inheritance reads across them, and every custom
-// property, because a `var()` in any declaration may read one.
-// AND IT DROPS THE PSEUDO-ELEMENTS' ARENAS, which is what keeps a cascaded
-// answer from outliving the cascade that made it. `pseudoStyle` keeps what it
-// built (D773) and the resolve phase runs the cascade AGAIN when a `<link>`
-// brought sheets -- so a `::before` asked about before that would be answered
-// from the arena the first cascade made, which is the staleness nothing would
-// notice. The element arena is rebuilt in place by `cascadeAs`; these are the
-// ones that have to be forgotten.
+// IT DROPS WHAT THE LAST CASCADE MADE -- the pseudo-elements' arenas, the
+// computed texts, the inline store -- because the resolve phase runs it again
+// when a `<link>` brought sheets, and an answer outliving the cascade that
+// made it is the staleness nothing would notice (D778).
+//
+// THE `style` ATTRIBUTES ARE BUILT HERE, before the property order is final
+// (D577): an attribute declares, so it is a sheet for this purpose, and its
+// bytes are the attribute's own plus the shorthand lexicon (D608). The same
+// validity pass and the same expansion every sheet gets (D564, D175).
 func (e *Engine) cascade(d *Document) {
 	for code := range d.pstyle {
 		delete(d.pstyle, code)
 	}
-	e.cascadeAs(d, -1, nil)
-}
-
-// cascadeAs is that, for an ELEMENT or for one of its PSEUDO-ELEMENTS.
-//
-// `want` IS -1 FOR THE ELEMENT and a pseudo-element code otherwise, which is
-// `cc-collect-as`'s own parameter and the only thing that changes about the
-// collect. css-cascade says the cascade runs per element AND per
-// pseudo-element, and `cc-collect-as` has taken which one since D732 with no
-// caller but a gate harness -- so this is that caller (D773).
-//
-// THREE THINGS DIFFER AND EACH SAYS WHY. A `style` ATTRIBUTE IS THE ELEMENT'S,
-// so a pseudo pass collects no inline declarations: `style="color: red"` on a
-// `<p>` says nothing about that `<p>`'s `::before`. THE WRITING MODE IS THE
-// ELEMENT'S TOO -- a pseudo-element inherits it, and the logical fold needs a
-// mode before any winner is asked for, so a pseudo pass reads what the element
-// pass recorded rather than resolving one of its own. And the rows go to the
-// arena the caller names, because a pseudo-element's cascade is its own: a
-// candidate arena holding both would have no way to say which was which, and
-// neither would a style arena.
-func (e *Engine) cascadeAs(d *Document, want int32, into *port.Cells) {
-	style := d.style
-	if want >= 0 {
-		style = into
-		port.CellsDrop(style, 0)
+	if d.cw[0] == nil {
+		for i := range d.cw {
+			d.cw[i] = port.NewCells()
+		}
 	}
-	// THE ARENA IS EMPTIED FIRST, because the cascade can RUN TWICE: the
-	// resolve phase brings sheets the expansion did not have and ends by
-	// cascading again. Appending to what was there left every earlier
-	// winner in place, and `sv-find` answers the FIRST row it matches -- so
-	// a linked sheet could add a property nothing had declared (and be
-	// seen) while losing every property the old run had already decided
-	// (and be invisible). That is the worst shape a staleness bug has: it
-	// half works.
-	if want < 0 {
-		port.CellsDrop(d.style, 0)
-		port.CellsDrop(d.styleIndex, 0)
-		// AND THE COMPUTED TEXTS (D1034), with the font sizes and lengths
-		// the old arena answered (D902, D1038).
-		d.utText, d.utRows, d.utSeen = nil, nil, nil
-		d.utSizes, d.utLens = nil, nil
-		// AND THE INLINE STORE WITH THEM, for the same reason: the indices
-		// in the style arena point into it, so a store that survived a
-		// re-cascade would be read through indices the new pass never
-		// issued.
-		//
-		// AND A PSEUDO PASS CLEARS NEITHER, because it is not a re-cascade:
-		// it reads the element pass's inline store by index (a candidate's
-		// `which` may name one) and writes into an arena of its own.
-		d.inline = nil
-	}
+	d.utText, d.utRows, d.utSeen = nil, nil, nil
+	d.utSizes, d.utLens = nil, nil
+	d.inline = nil
 	for o, ly := range d.lys {
 		layers.LyOrder(ly, d.ords[o])
 	}
-	docEl := d.Root
-	for c := dom.FirstChild(d.Nodes, d.Root); c >= 0; c = dom.NodeAt(d.Nodes, c, dom.NfNext()) {
-		if dom.NodeAt(d.Nodes, c, dom.NfKind()) == dom.NkElement() {
-			docEl = c
-			break
-		}
-	}
-	// THE `style` ATTRIBUTES ARE BUILT BEFORE THE PROPERTY LIST IS ASKED
-	// FOR, and that ordering is the whole of D577: the walk only asks about
-	// properties something DECLARES, and an attribute declares. Building
-	// them here rather than inside the walk also costs nothing -- an
-	// attribute does not depend on the cascade.
-	inlineOf := map[int32]int32{}
+	var inlineEl []int32
 	for _, el := range d.Elements() {
-		if want >= 0 {
-			// A PSEUDO PASS COLLECTS NO INLINE DECLARATIONS, so it builds
-			// none: `style="color: red"` on a `<p>` says nothing about that
-			// `<p>`'s `::before`, and building the sheets again would append
-			// a second copy to the store the element pass filled.
-			break
-		}
 		v := d.attr(el, "style")
 		if strings.TrimSpace(v) == "" {
 			continue
@@ -2713,10 +2651,6 @@ func (e *Engine) cascadeAs(d *Document, want int32, into *port.Cells) {
 			Applies: port.NewCells(), Origin: cascade.OrAuthor(),
 			Inline: true}
 		csstokens.CssTokenize(is.Toks, ab)
-		// THE LEXICON, exactly as `buildSheet` gives it to a sheet's bytes
-		// (D608): an attribute is a sheet for this purpose too, and a
-		// shorthand expanded below reads text the attribute may not
-		// contain -- `style="flex: 1"` wants `0%`.
 		if shorthand.SynBase(ab) < 0 {
 			for _, c := range shorthand.SynText {
 				ab = append(ab, byte(c))
@@ -2725,216 +2659,33 @@ func (e *Engine) cascadeAs(d *Document, want int32, into *port.Cells) {
 		}
 		is.at = sheet.BuildStyle(is.Rules, is.Decls, is.Sels,
 			port.NewCells(), port.NewCells(), port.NewCells(), ab, is.Toks)
-		// THE SAME VALIDITY PASS EVERY SHEET GETS. An attribute is not a
-		// place where an invalid declaration becomes valid, and skipping it
-		// would let `style="width: 1s"` reach the cascade where
-		// `p { width: 1s }` cannot (D564).
 		values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells(), port.NewCells(),
 			is.Rules, is.Decls, ab, is.Toks)
-		// AND THE SHORTHANDS, WHICH WERE NEVER EXPANDED HERE AT ALL. An
-		// attribute is not a place where `margin: 1px 2px` means something
-		// different from what it means in a rule, and until this line it
-		// reached the cascade as one declaration of a property no consumer
-		// asks about -- so `style="margin: 1px"` set no margin. AFTER the
-		// prune, for the reason `buildSheet`'s own order is in that order:
-		// a declaration whose value its property cannot take is dropped
-		// before it can be spread over four longhands (D175).
 		shorthand.ShExpand(is.Rules, is.Decls, port.NewCells(), is.Toks,
 			ab, port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells())
-		inlineOf[el] = int32(len(d.inline))
 		d.inline = append(d.inline, is)
+		inlineEl = append(inlineEl, el)
 	}
-	props := d.declaredProperties()
-	// `:defined` READS THIS, and it used to read an EMPTY arena -- so
-	// every custom element answered undefined however it was registered,
-	// and `x-card:not(:defined)` matched a card the engine had just
-	// expanded. That is the exact opposite of what SPEC §2.0.1 calls the
-	// whole point of the idiom.
 	reg := e.definedRegistry(d)
-	// THE WRITING MODE EACH ELEMENT RESOLVES ITS LOGICAL NAMES THROUGH.
-	// Both properties INHERIT, so this is a walk in document order with the
-	// parent's answer standing when the element declares nothing.
-	wmRow := propname.PropertyRow([]byte("writing-mode"), 0, 12)
-	dirRow := propname.PropertyRow([]byte("direction"), 0, 9)
-	wmOf := map[int32]int32{}
-	dirOf := map[int32]int32{}
-	if want >= 0 {
-		// THE ELEMENT PASS'S ANSWERS, because a pseudo-element inherits the
-		// two and the fold needs them before any winner is asked for.
-		wmOf, dirOf = d.wmOf, d.dirOf
+	c := d.cw
+	n := cascadeloop.CwBegin(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
+		d.Nodes, d.Root)
+	for _, s := range d.sheets {
+		cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], s.Rules,
+			s.Decls, s.Sels, s.Src, s.Toks, s.Owner, d.ords[s.Origin],
+			s.Applies, d.Nodes, d.Attrs, d.Text, d.SlotOf, reg, s.Tree-1,
+			s.Origin, s.Ctx, 0, n)
 	}
-	// EACH SHEET'S INDEX, once a pass (D1078): what each selector is about and
-	// where its subject's type selector is, which no element changes.
-	sheetIx := make([]*port.Cells, len(d.sheets))
-	for i, s := range d.sheets {
-		sheetIx[i] = port.NewCells()
-		cascade.CcSheetIndex(s.Rules, s.Sels, port.NewCells(), sheetIx[i])
+	for k, is := range d.inline {
+		cascadeloop.CwInline(c[0], c[1], c[2], c[3], c[4], c[5], is.Rules,
+			is.Decls, is.Src, is.Toks, is.at, inlineEl[k])
 	}
-	for _, el := range d.Elements() {
-		cand := port.NewCells()
-		for i, s := range d.sheets {
-			cascade.CcCollectIx(cand, s.Rules, s.Decls, s.Sels, sheetIx[i],
-				d.Nodes, d.Attrs, d.Text, s.Src, s.Toks, port.NewCells(), s.Owner,
-				d.ords[s.Origin], s.Applies, el, docEl, d.SlotOf, reg,
-				s.Tree-1, int32(i), s.Origin, s.Ctx, want)
-		}
-		// THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and
-		// says something: an inline declaration wins its tier on the style
-		// BIT rather than on the row index, so putting it where the index
-		// most favours it is the arrangement that would hide a missing bit.
-		// `cascade/cc-inline` has been written and proved by eleven rows of
-		// `test/cascade` since it was added, and no host had ever called it
-		// -- `collectSheets` switches on `tagOf`, so it collected the
-		// `<style>` ELEMENT and never the attribute. D569.
-		if k, ok := inlineOf[el]; ok {
-			is := d.inline[k]
-			cascade.CcInline(cand, is.Rules, is.Decls, is.at,
-				int32(len(d.sheets))+k, 0)
-		}
-		if want >= 0 {
-			// THE MODE AND THE DIRECTION ARE THE ELEMENT'S, and the fold
-			// below is the only thing that reads them here.
-			cascade.CcFoldLogical(cand, wmOf[el], dirOf[el])
-			for _, row := range props {
-				if w := cascade.CcWinner(cand, row); w >= 0 {
-					d.addTo(style, el, row,
-						cascade.CandAt(cand, w, cascade.CfOrigin()), 1, w,
-						cand)
-				}
-			}
-			continue
-		}
-		// A LOGICAL NAME IS FOLDED ONTO ITS PHYSICAL ONE BEFORE ANY WINNER
-		// IS ASKED FOR, which is what lets `cc-beats` compare the two by
-		// declaration order -- CSS Logical 4.1's rule, got for nothing. It
-		// cannot run inside the cascade that produces `writing-mode`, so it
-		// runs between the collect and the winners. D561.
-		parent := dom.NodeAt(d.Nodes, el, dom.NfParent())
-		mode, dir := wmOf[parent], dirOf[parent]
-		if w := cascade.CcWinner(cand, wmRow); w >= 0 {
-			mode = wmCode(d.sheetAt(cascade.CandAt(cand, w,
-				cascade.CfSheet())).declText(cascade.CandAt(cand, w,
-				cascade.CfDecl())))
-		}
-		if w := cascade.CcWinner(cand, dirRow); w >= 0 {
-			dir = dirCode(d.sheetAt(cascade.CandAt(cand, w,
-				cascade.CfSheet())).declText(cascade.CandAt(cand, w,
-				cascade.CfDecl())))
-		}
-		wmOf[el], dirOf[el] = mode, dir
-		d.wmOf, d.dirOf = wmOf, dirOf
-		cascade.CcFoldLogical(cand, mode, dir)
-		for _, row := range props {
-			if w := cascade.CcWinner(cand, row); w >= 0 {
-				d.add(el, row, cascade.CandAt(cand, w, cascade.CfOrigin()),
-					1, w, cand)
-			}
-			for o := int32(0); o <= cascade.OrAuthor(); o++ {
-				if w := cascade.CcWinnerIn(cand, row, o); w >= 0 {
-					d.add(el, row, o, 0, w, cand)
-				}
-			}
-			// AND EACH LAYER'S OWN WINNER, which is `revert-layer`'s the
-			// way the origin's own winner is `revert`'s. A layer is a
-			// RANK, so one row per layer is one row per distinct rank.
-			for i := int32(0); i < cascade.CandCount(cand); i++ {
-				if cascade.CandAt(cand, i, cascade.CfProp()) != row {
-					continue
-				}
-				k := cascade.CandAt(cand, i, cascade.CfRank())
-				if cascade.CcWinnerAt(cand, row, k) != i {
-					continue
-				}
-				d.add(el, row, cascade.CandAt(cand, i, cascade.CfOrigin()),
-					2, i, cand)
-			}
-		}
-	}
-	if want >= 0 {
-		// A PSEUDO ARENA GETS NO INDEX, because nothing walks it: the index
-		// is a chain for `cv-specified`'s inheritance walk, and what reads
-		// this arena is `sv-find` with an empty index -- the scan, which is
-		// the same answer by `sv-agree`'s own law.
-		return
-	}
-	computed.SvIndex(d.style, d.styleIndex)
-}
-
-// declaredProperties is every property key any sheet mentions. Collecting
-// only what is declared keeps the style arena the size of the stylesheets
-// rather than the size of the property table times the document.
-// AND THE `style` ATTRIBUTES, which is why they are built before this is
-// asked. A property declared ONLY in an attribute used to be declared
-// nowhere: `<p style="color: teal">` with no stylesheet mentioning `color`
-// produced no style row at all, because this list is what the walk asks for
-// and it read `d.sheets` alone. D569 wired the attribute into the cascade and
-// the cascade was never asked about it. D577.
-func (d *Document) declaredProperties() []int32 {
-	seen := map[int32]bool{}
-	var out []int32
-	for _, s := range append(append([]*Sheet{}, d.sheets...), d.inline...) {
-		n := sheet.DeclCount(s.Decls)
-		for i := int32(0); i < n; i++ {
-			p := sheet.DeclAt(s.Decls, i, sheet.DfProp())
-			if p == -1 || seen[p] {
-				continue
-			}
-			seen[p] = true
-			out = append(out, p)
-		}
-	}
-	// AND EVERY PHYSICAL PROPERTY A DECLARED LOGICAL ONE CAN BECOME.
-	//
-	// `cc-fold-logical` rewrites a logical candidate onto its PHYSICAL row
-	// before any winner is asked for, so `#c { margin-block-start: 5px }`
-	// produces a candidate for `margin-top` -- and this list is what the
-	// walk asks for. A sheet that declares only the logical name therefore
-	// declared `margin-top` nowhere, the walk never asked, and
-	// `Value(el, "margin-top")` answered the initial value.
-	//
-	// D577 ONE STEP ALONG, and hidden for the same reason: every case
-	// anyone had written also declared the physical name somewhere, because
-	// `margin: 1px 2px` expands to all four. `bb driverdocs computed` found
-	// it on the one case that does not. D598.
-	//
-	// ALL TEN COMBINATIONS AND NOT THE ELEMENT'S OWN, because this list is
-	// built once for the whole document and the mode and direction are per
-	// ELEMENT. Ten lookups per logical property, into a set.
-	for _, p := range append([]int32{}, out...) {
-		lg := logical.LgOfRow(p)
-		if lg < 0 {
-			continue
-		}
-		for mode := int32(0); mode < 5; mode++ {
-			for dir := int32(0); dir < 2; dir++ {
-				q := logical.LgPhysicalRow(lg, mode, dir)
-				if q < 0 || seen[q] {
-					continue
-				}
-				seen[q] = true
-				out = append(out, q)
-			}
-		}
-	}
-	return out
-}
-
-func (d *Document) add(el, row, origin, overall, w int32, cand *port.Cells) {
-	d.addTo(d.style, el, row, origin, overall, w, cand)
-}
-
-// addTo is that, into the arena a caller names -- which is the document's own
-// for the element cascade and a pseudo-element's for one of those.
-func (d *Document) addTo(style *port.Cells, el, row, origin, overall,
-	w int32, cand *port.Cells) {
-	which := cascade.CandAt(cand, w, cascade.CfSheet())
-	decl := cascade.CandAt(cand, w, cascade.CfDecl())
-	computed.SvAdd(style, el, row, origin, overall, which, decl,
-		d.wideOf(which, decl), cascade.CandAt(cand, w, cascade.CfRank()))
+	cascadeloop.CwCascade(c[0], c[1], c[2], c[3], c[4], c[5], c[7], c[6],
+		d.Nodes, d.style, d.styleIndex)
 }
 
 // pseudoCode is the code `nome.selectors` gives a pseudo-element's name, and
@@ -2979,7 +2730,10 @@ func (d *Document) pseudoStyle(e *Engine, pseudo string) *port.Cells {
 		return s
 	}
 	s := port.NewCells()
-	e.cascadeAs(d, code, s)
+	if c := d.cw; c[0] != nil {
+		cascadeloop.CwPseudo(c[0], c[1], c[2], c[3], c[4], c[5], c[7], c[6],
+			s, code)
+	}
 	d.pstyle[code] = s
 	return s
 }
@@ -3273,14 +3027,14 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 }
 
 // wmTable is `nome.layoutfill`'s `wmd` arena (SPEC §5.6): each node's
-// writing mode and direction as the cascade folded with them (D561).
+// writing mode and direction as the cascade folded with them (D561) --
+// `nome.cascadeloop`'s own arena, out to every node.
 func (d *Document) wmTable() *port.Cells {
-	wmd := port.NewCells()
-	for el := int32(0); el < dom.NodeCount(d.Nodes); el++ {
-		port.CellsPush(wmd, d.wmOf[el])
-		port.CellsPush(wmd, d.dirOf[el])
+	if d.cw[6] == nil {
+		d.cw[6] = port.NewCells()
 	}
-	return wmd
+	cascadeloop.CwWmGrow(d.cw[6], d.Nodes)
+	return d.cw[6]
 }
 
 // placementOfID is where a `#name` link lands (D957): the first placement of
@@ -4131,14 +3885,6 @@ func (d *Document) sheetAt(which int32) *Sheet {
 	return d.inline[int(which)-len(d.sheets)]
 }
 
-func (d *Document) wideOf(which, decl int32) int32 {
-	s := d.sheetAt(which)
-	return values.DeclWide(s.Src, s.Toks,
-		sheet.DeclAt(s.Decls, decl, sheet.DfValue()),
-		sheet.DeclAt(s.Decls, decl, sheet.DfValueEnd()),
-		sheet.DeclAt(s.Decls, decl, sheet.DfProp()))
-}
-
 // Value is the computed value of a property on an element, as CSS text -- or
 // the property's initial value when nothing declared it.
 //
@@ -4452,20 +4198,6 @@ func (d *Document) breakValues(out *port.Cells) {
 		port.CellsPush(out, count(el, usedtext.UsWidows()))
 		port.CellsPush(out, usedtext.UtBoxDecorationBreak(t, r, el))
 	}
-}
-
-// wmCode and dirCode read the two keywords the logical fold needs -- off a
-// Go string, because the mid-cascade fold above has one before any node has
-// a row in the computed-text table. `nome.usedtext`'s `UtWritingModeOf`/
-// `UtDirectionOf` own the keyword, as every other decoder in this file
-// does (D1034); this is the byte-conversion shim §5.6 still leaves the
-// host, same as `kw-index`'s every other caller.
-func wmCode(v string) int32 {
-	return usedtext.UtWritingModeOf([]byte(v), 0, int32(len(v)))
-}
-
-func dirCode(v string) int32 {
-	return usedtext.UtDirectionOf([]byte(v), 0, int32(len(v)))
 }
 
 func (s *Sheet) declText(decl int32) string {

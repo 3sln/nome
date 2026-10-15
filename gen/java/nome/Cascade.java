@@ -491,6 +491,118 @@ public final class Cascade {
         }
         return best;
     }
+    public static int ccRuleSlot(nome.Port.Cells ord, nome.Port.Cells owner, int r) {
+        // The layer slot rule `r`'s rank carries: its layer (`owner`) in
+        // its origin's order (`ord`) -- `cc-collect-as`'s own reading.
+        return Layers.lySlot(ord, nome.Port.cellsAt(owner, r));
+    }
+    public static int ccInlineRank(int important) {
+        // A `style` attribute declaration's rank, `cc-inline`'s: the
+        // author origin, the document's context, the style tier, no layer.
+        return ccRank(orAuthor(), important, 0, 1, Layers.lyUnlayered());
+    }
+    public static int ccWantSlots() {
+        return 6;
+    }
+    public static int ccWantSlot(int want) {
+        // The slot a pass's `want` keeps its specificity in: 0 the
+        // element, then `::before`, `::after`, `::first-line`,
+        // `::first-letter`, `::marker` -- the generated pseudo-elements
+        // (`cc-member-pseudo`); -1 for any other code.
+        if (want == -1) {
+            return 0;
+        }
+        if (want == Selectors.psMarker()) {
+            return 5;
+        }
+        if ((want >= Selectors.psBefore()) && (want <= Selectors.psFirstLetter())) {
+            return (want - Selectors.psBefore()) + 1;
+        }
+        return -1;
+    }
+    public static int ccSlotWant(int slot) {
+        // And back.
+        if (slot == 0) {
+            return -1;
+        }
+        if (slot == 5) {
+            return Selectors.psMarker();
+        }
+        return Selectors.psBefore() + (slot - 1);
+    }
+    public static int ccRuleSpecs(nome.Port.Cells rules, nome.Port.Cells sels, nome.Port.Cells ix, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, int r, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int verdicts, nome.Port.Cells best) {
+        // `best-spec-ix` for every pass at once: `best` gets
+        // `cc-want-slots` cells, each the highest specificity among the
+        // rule's members about that slot's pseudo-element that match `el`,
+        // or -1. Each member is passed over, or asked, exactly as the
+        // pass about its own pseudo-element asked it: the same type and
+        // alternatives verdict, kept per name (D1084), the same
+        // `sel-member-spec`. Answers how many slots matched.
+        nome.Port.cellsDrop(best, 0);
+        int z = 0;
+        while (z < ccWantSlots()) {
+            nome.Port.cellsPush(best, -1);
+            z += 1;
+        }
+        int nr = Sheet.ruleCount(rules);
+        int first = nome.Port.cellsAt(ix, ccIxHead() + (r * 2));
+        int many = nome.Port.cellsAt(ix, (ccIxHead() + (r * 2)) + 1);
+        int stop = Sheet.ruleAt(rules, r, Sheet.rfSel()) + Sheet.ruleAt(rules, r, Sheet.rfSelLen());
+        int abase = nome.Port.cellsAt(ix, 1);
+        int k = 0;
+        int hits = 0;
+        while (k < many) {
+            int sel = first + k;
+            int row = (ccIxHead() + (nr * 2)) + (sel * ccIxStride());
+            int at = nome.Port.cellsAt(ix, row);
+            int want = nome.Port.cellsAt(ix, row + 1);
+            int slot = ccWantSlot(want);
+            int asked = 1;
+            if (slot < 0) {
+                asked = 0;
+            }
+            if (asked == 1) {
+                int v = nome.Port.cellsAt(ix, verdicts + sel);
+                if (v == 0) {
+                    int typeat = nome.Port.cellsAt(ix, row + 3);
+                    int astart = abase + nome.Port.cellsAt(ix, row + 4);
+                    int acount = nome.Port.cellsAt(ix, row + 5);
+                    v = 1;
+                    if (typeat >= 0) {
+                        if (Selectors.selTypeAllows(nodes, attrs, text, b, toks, sels, bounds, typeat, el, root, slotof, reg, scope, want) == 0) {
+                            v = 2;
+                        }
+                    } else if (acount > 0) {
+                        int j = 0;
+                        v = 2;
+                        while (j < acount) {
+                            if (Selectors.selTypeAllows(nodes, attrs, text, b, toks, sels, bounds, nome.Port.cellsAt(ix, astart + j), el, root, slotof, reg, scope, want) == 1) {
+                                v = 1;
+                                j = acount;
+                            }
+                            j += 1;
+                        }
+                    }
+                    nome.Port.cellsSet(ix, verdicts + sel, v);
+                }
+                if (v == 2) {
+                    asked = 0;
+                }
+            }
+            if (asked == 1) {
+                int sp = Selectors.selMemberSpec(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want);
+                int had = nome.Port.cellsAt(best, slot);
+                if (sp > had) {
+                    if (had < 0) {
+                        hits += 1;
+                    }
+                    nome.Port.cellsSet(best, slot, sp);
+                }
+            }
+            k += 1;
+        }
+        return hits;
+    }
     public static int ccCollectIx(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells ix, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int which, int origin, int ctx, int want) {
         // `cc-collect-as` over the sheet's index, `cc-sheet-index`: the
         // same rules in the same tree order and the same candidates. The

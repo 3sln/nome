@@ -344,6 +344,7 @@ job from `smalldocs.sh` in the same sitting.
 | S-B: the cheaper matcher (D1100) -- one sitting, D1099's binary before | 0.378 / 0.372 | 1.614 / **1.577** | 7.077 / 6.788 | 268.3 / 274.6 | 0.98 / 0.72 / 0.85 to 0.99 / 0.74 / 0.88 | 146.3 / 155.3 (12.5x) | S-B's emit ≤10% **out of reach from the writer** (23%; see below) |
 | depth back to 32 (D1101, the owner's call: the smaller PDF) -- one sitting, D1100's binary before | 0.358 / 0.366 | 1.515 / **1.552** | 6.517 / 6.665 | 285.8 / 279.0 | 1.23 / 0.75 / 0.87 to 1.20 / 0.73 / 0.85 | 166.4 / 158.1 (12.7x) | the hashing, pricing and table speedups kept; 48 ch +2.4%, PDF 3.32 to 2.96 MB |
 | S-D: the first pass cut (D1103) -- one sitting, D1102's binary before | 0.379 / 0.363 | 1.626 / **1.548** | 6.930 / 6.543 | 266.3 / 279.7 | 1.37 / 0.74 / 0.87 to 1.43 / 0.78 / 0.93 | 155.7 / 155.3 (12.5x) | S-D's text-pass bar **met for the first pass**: ~294 to ~214 ns a code point (≤250); 48 ch ≤0.8 s not |
+| S-C: the cascade's loop in kin (D1104, HK.6) -- one sitting, D1103's binary before | 0.359 / 0.317 | 1.508 / **1.340** | 6.601 / 5.825 | 287.1 / 323.1 | 1.20 / 0.80 / 0.90 to 1.36 / 0.90 / 1.02 | 160.1 / 174.1 (14.0x) | S-C's not yet met: the cascade ~13.5% of the run (bar: style ≤5%) |
 
 **S-C's whole-run bar (48 chapters ≤2.0 s) is out of reach from style work
 alone while S-B is not done** (measured after D1095, `sample` at 1 ms, Rust,
@@ -510,6 +511,21 @@ of the pass is spread thin -- the gather and white space (~25 ms), the line
 metrics (~21), UAX #14's index (~20), the glyph walks (~17), the line
 tables (~14). Chrome in this sitting (load 5-7): 0.520 / 1.210 / 6.050
 CPU-s; its small-document arm not re-measured (12.4 used).
+
+**S-C: the cascade's loop in kin (D1104, HK.6).** The four hosts' `cascadeAs`
+is `nome.cascadeloop` now: the host hands each sheet in with one call, every
+element is matched ONCE for the element and every pseudo-element (track CP's
+S4 -- the `::before`, `::after` and `::marker` passes each walked every sheet
+again), and the winners are found per property group (S3) rather than by a
+walk of every candidate for every declared property. Byte-identical (358
+documents, both stages, the books, the small documents, four hosts). 12
+chapters 0.359 to 0.317 s, 48 chapters 1.508 to 1.340 s, 192 chapters 6.601
+to 5.825 s -- **192 chapters is level with Chrome per document for the first
+time (1.02)**. The cascade is still ~13.5% of the 48-chapter run (`sample`,
+`Engine::cascade` inclusive): ~39% of it `match_from`, most of the rest the
+walk of every rule of every sheet for every element -- which S1's buckets
+remove. Chrome in this sitting (load 5-9): 0.430 / 1.210 / 5.920 CPU-s; its
+small-document arm not re-measured (12.4 used).
 
 Chrome in the S-A sitting: 0.370 / 1.100 / 5.86 CPU-s at 12 / 48 / 192
 chapters; 12.1 small documents per CPU-second. In the D1091 sitting (load
