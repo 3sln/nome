@@ -3378,7 +3378,7 @@ public final class Document {
         // each attribute, then the loop. The Go half has why.
         nome.Port.Cells[] c = cw;
         int n = nome.Cascadeloop.cwBegin(c[0], c[1], c[2], c[3], c[4], c[5],
-            c[6], c[7], nodes, root);
+            c[6], c[7], nodes, attrs, text, root);
         for (nome.StyleSheet sh : sheets) {
             layerArenas(sh.origin);
             nome.Cascadeloop.cwSheet(c[0], c[1], c[2], c[3], c[4], c[5],

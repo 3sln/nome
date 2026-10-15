@@ -5,6 +5,9 @@ namespace nome;
 
 
 public static class Cascadeloop {
+    internal static int CwHead() {
+        return 5;
+    }
     public static int CwElCount(nome.Port.Cells cel) {
         return nome.Port.CellsAt(cel, 0);
     }
@@ -13,19 +16,26 @@ public static class Cascadeloop {
     }
     public static int CwElAt(nome.Port.Cells cel, int p) {
         // The element at position `p` of the document-order list.
-        return nome.Port.CellsAt(cel, 2 + p);
+        return nome.Port.CellsAt(cel, CwHead() + p);
     }
     public static int CwPosOf(nome.Port.Cells cel, int node) {
         // Where `node` is in the list, or -1: not an element, or a node
         // made after the cascade began.
-        int at = (2 + nome.Port.CellsAt(cel, 0)) + node;
         if (node < 0) {
             return -1;
         }
-        if (at >= nome.Port.CellsLen(cel)) {
+        if (node >= nome.Port.CellsAt(cel, 2)) {
             return -1;
         }
-        return nome.Port.CellsAt(cel, at);
+        return nome.Port.CellsAt(cel, (CwHead() + nome.Port.CellsAt(cel, 0)) + node);
+    }
+    public static int CwElKey(nome.Port.Cells cel, int p, int f) {
+        // Position `p`'s keys: `f` 0 its name's, 1 its `id`'s, 2 where its
+        // class keys start (in `cw-class-key`'s numbering), 3 how many.
+        return nome.Port.CellsAt(cel, nome.Port.CellsAt(cel, 3) + ((p * 4) + f));
+    }
+    public static int CwClassKey(nome.Port.Cells cel, int k) {
+        return nome.Port.CellsAt(cel, nome.Port.CellsAt(cel, 4) + k);
     }
     internal static int CwWalk(nome.Port.Cells cel, nome.Port.Cells nodes, int root) {
         // Every element, shadow trees included, in DOCUMENT ORDER: a node,
@@ -67,12 +77,12 @@ public static class Cascadeloop {
         }
         return n;
     }
-    public static int CwBegin(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells cwm, nome.Port.Cells cor, nome.Port.Cells nodes, int root) {
+    public static int CwBegin(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells cwm, nome.Port.Cells cor, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root) {
         // A cascade starts: every arena emptied, the elements listed in
-        // document order with each node's position, the document element
-        // found (the first element child of the root, else the root), and
-        // every node's writing mode and direction 0 until `cw-modes` says.
-        // Answers how many elements.
+        // document order with each node's position and each element's
+        // keys, the document element found (the first element child of the
+        // root, else the root), and every node's writing mode and direction
+        // 0 until `cw-modes` says. Answers how many elements.
         nome.Port.CellsDrop(cel, 0);
         nome.Port.CellsDrop(cmt, 0);
         nome.Port.CellsDrop(cdr, 0);
@@ -83,6 +93,9 @@ public static class Cascadeloop {
         nome.Port.CellsDrop(cor, 0);
         nome.Port.CellsPush(cel, 0);
         nome.Port.CellsPush(cel, root);
+        nome.Port.CellsPush(cel, Dom.NodeCount(nodes));
+        nome.Port.CellsPush(cel, 0);
+        nome.Port.CellsPush(cel, 0);
         int c = Dom.FirstChild(nodes, root);
         int more = 1;
         while ((c >= 0) && (more == 1)) {
@@ -105,9 +118,35 @@ public static class Cascadeloop {
         }
         int p = 0;
         while (p < n) {
-            int el = nome.Port.CellsAt(cel, 2 + p);
-            nome.Port.CellsSet(cel, (2 + n) + el, p);
+            int el = nome.Port.CellsAt(cel, CwHead() + p);
+            nome.Port.CellsSet(cel, (CwHead() + n) + el, p);
             p += 1;
+        }
+        // The keys: four cells a position, the class keys after them.
+        nome.Port.Cells keys = nome.Port.NewCells();
+        nome.Port.Cells classes = nome.Port.NewCells();
+        int q = 0;
+        while (q < n) {
+            int el2 = nome.Port.CellsAt(cel, CwHead() + q);
+            nome.Port.CellsDrop(keys, 0);
+            int nc = Selectors.SelElKeys(nodes, attrs, text, el2, keys);
+            int w = 0;
+            nome.Port.CellsPush(cel, nome.Port.CellsAt(keys, 0));
+            nome.Port.CellsPush(cel, nome.Port.CellsAt(keys, 1));
+            nome.Port.CellsPush(cel, nome.Port.CellsLen(classes));
+            nome.Port.CellsPush(cel, nc);
+            while (w < nc) {
+                nome.Port.CellsPush(classes, nome.Port.CellsAt(keys, 2 + w));
+                w += 1;
+            }
+            q += 1;
+        }
+        nome.Port.CellsSet(cel, 3, nome.Port.CellsLen(cel) - (n * 4));
+        nome.Port.CellsSet(cel, 4, nome.Port.CellsLen(cel));
+        int z = 0;
+        while (z < nome.Port.CellsLen(classes)) {
+            nome.Port.CellsPush(cel, nome.Port.CellsAt(classes, z));
+            z += 1;
         }
         nome.Port.CellsPush(cpp, 0);
         return n;
@@ -279,19 +318,224 @@ public static class Cascadeloop {
     public static int CwDeclStride() {
         return 5;
     }
+    internal static int CwBucketSlot(nome.Port.Cells bt, int size, int kind, int key) {
+        // Where (kind, key)'s slot is in the table, or the empty slot it
+        // would take. Four cells a slot: kind (-2 empty), key, head, tail.
+        int i = (((key + 1) * 4) + (kind + 1)) % size;
+        while ((nome.Port.CellsAt(bt, i * 4) != -2) && ((nome.Port.CellsAt(bt, i * 4) != kind) || (nome.Port.CellsAt(bt, (i * 4) + 1) != key))) {
+            i = (i + 1) % size;
+        }
+        return i;
+    }
+    public static int CwBucketAdd(nome.Port.Cells bt, nome.Port.Cells bl, int size, int kind, int key, int ord) {
+        // Ordinal `ord` onto (kind, key)'s bucket, after every ordinal
+        // already there -- which are smaller, so the bucket stays in tree
+        // order. The same ordinal twice in a row (two alternatives of one
+        // name) is kept once. Answers the slot.
+        int i = CwBucketSlot(bt, size, kind, key);
+        int tail = nome.Port.CellsAt(bt, (i * 4) + 3);
+        int node = nome.Port.CellsLen(bl) / 2;
+        if (tail >= 0) {
+            if (nome.Port.CellsAt(bl, tail * 2) == ord) {
+                return i;
+            }
+        }
+        nome.Port.CellsSet(bt, i * 4, kind);
+        nome.Port.CellsSet(bt, (i * 4) + 1, key);
+        nome.Port.CellsPush(bl, ord);
+        nome.Port.CellsPush(bl, -1);
+        if (tail >= 0) {
+            nome.Port.CellsSet(bl, (tail * 2) + 1, node);
+        } else {
+            nome.Port.CellsSet(bt, (i * 4) + 2, node);
+        }
+        nome.Port.CellsSet(bt, (i * 4) + 3, node);
+        return i;
+    }
+    public static int CwBucketHead(nome.Port.Cells bt, int size, int kind, int key) {
+        // The first node of (kind, key)'s bucket, or -1.
+        int i = CwBucketSlot(bt, size, kind, key);
+        if (nome.Port.CellsAt(bt, i * 4) == -2) {
+            return -1;
+        }
+        return nome.Port.CellsAt(bt, (i * 4) + 2);
+    }
+    public static int CwMerge(nome.Port.Cells bl, nome.Port.Cells cur, nome.Port.Cells hits) {
+        // The buckets whose first nodes are in `cur`, merged into `hits` in
+        // ascending ordinal order, each ordinal once. Answers how many.
+        nome.Port.CellsDrop(hits, 0);
+        int nc = nome.Port.CellsLen(cur);
+        int more = 1;
+        while (more == 1) {
+            int least = -1;
+            int c = 0;
+            while (c < nc) {
+                int node = nome.Port.CellsAt(cur, c);
+                if (node >= 0) {
+                    int o = nome.Port.CellsAt(bl, node * 2);
+                    if ((least < 0) || (o < least)) {
+                        least = o;
+                    }
+                }
+                c += 1;
+            }
+            if (least < 0) {
+                more = 0;
+            } else {
+                nome.Port.CellsPush(hits, least);
+                int c2 = 0;
+                while (c2 < nc) {
+                    int node2 = nome.Port.CellsAt(cur, c2);
+                    while ((node2 >= 0) && (nome.Port.CellsAt(bl, node2 * 2) == least)) {
+                        node2 = nome.Port.CellsAt(bl, (node2 * 2) + 1);
+                    }
+                    nome.Port.CellsSet(cur, c2, node2);
+                    c2 += 1;
+                }
+            }
+        }
+        return nome.Port.CellsLen(hits);
+    }
+    internal static int CwSheetMatch(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells rules, nome.Port.Cells sels, byte[] b, nome.Port.Cells toks, nome.Port.Cells ix, nome.Port.Cells rd, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells slotof, nome.Port.Cells reg, int root, int reach, int lo, int hi) {
+        // Positions `lo` to `hi` matched against one sheet through its
+        // buckets: every rule that can contribute (`rd`) whose members an
+        // element's keys reach, in tree order, one match row a
+        // pseudo-element with the best specificity of its members about it.
+        // Answers how many rows.
+        int nr = Sheet.RuleCount(rules);
+        int rows0 = Cascade.CcIxHead() + (nr * 2);
+        int abase = nome.Port.CellsAt(ix, 1);
+        nome.Port.Cells osel = nome.Port.NewCells();
+        nome.Port.Cells orule = nome.Port.NewCells();
+        nome.Port.Cells skey = nome.Port.NewCells();
+        nome.Port.Cells bt = nome.Port.NewCells();
+        nome.Port.Cells bl = nome.Port.NewCells();
+        nome.Port.Cells cur = nome.Port.NewCells();
+        nome.Port.Cells hits = nome.Port.NewCells();
+        nome.Port.Cells best = nome.Port.NewCells();
+        nome.Port.Cells bounds = nome.Port.NewCells();
+        int size = 16;
+        int added = 0;
+        int q = Sheet.RuleAt(rules, 0, Sheet.RfFirstKid());
+        // The ordinals: every member of every rule that can contribute,
+        // rules in tree order, members in list order.
+        while (q >= 0) {
+            if (nome.Port.CellsAt(rd, q * 2) >= 0) {
+                int first = nome.Port.CellsAt(ix, Cascade.CcIxHead() + (q * 2));
+                int many = nome.Port.CellsAt(ix, (Cascade.CcIxHead() + (q * 2)) + 1);
+                int k = 0;
+                while (k < many) {
+                    nome.Port.CellsPush(osel, first + k);
+                    nome.Port.CellsPush(orule, q);
+                    k += 1;
+                }
+            }
+            q = Sheet.NextInTree(rules, q);
+        }
+        while (size < ((2 * (nome.Port.CellsLen(osel) + (nome.Port.CellsAt(ix, 2) - abase))) + 16)) {
+            size *= 2;
+        }
+        int z = 0;
+        while (z < size) {
+            nome.Port.CellsPush(bt, -2);
+            nome.Port.CellsPush(bt, 0);
+            nome.Port.CellsPush(bt, -1);
+            nome.Port.CellsPush(bt, -1);
+            z += 1;
+        }
+        int o = 0;
+        while (o < nome.Port.CellsLen(osel)) {
+            int row = rows0 + (nome.Port.CellsAt(osel, o) * Cascade.CcIxStride());
+            int r = nome.Port.CellsAt(orule, o);
+            int stop = Sheet.RuleAt(rules, r, Sheet.RfSel()) + Sheet.RuleAt(rules, r, Sheet.RfSelLen());
+            int acount = nome.Port.CellsAt(ix, row + 5);
+            nome.Port.CellsDrop(skey, 0);
+            Selectors.SelSubjectKey(sels, b, toks, nome.Port.CellsAt(ix, row + 2), stop, skey);
+            if ((nome.Port.CellsAt(skey, 0) == Selectors.SelKeyAny()) && (acount > 0)) {
+                int astart = abase + nome.Port.CellsAt(ix, row + 4);
+                int j = 0;
+                while (j < acount) {
+                    int t = nome.Port.CellsAt(ix, astart + j);
+                    CwBucketAdd(bt, bl, size, Selectors.SelKeyType(), Selectors.SelTokenKey(b, toks, nome.Port.CellsAt(sels, t + 1), 1), o);
+                    j += 1;
+                }
+            } else {
+                CwBucketAdd(bt, bl, size, nome.Port.CellsAt(skey, 0), nome.Port.CellsAt(skey, 1), o);
+            }
+            o += 1;
+        }
+        int p = lo;
+        while (p < hi) {
+            int el = CwElAt(cel, p);
+            int verdicts = Cascade.CcNameSlot(ix, nodes, text, el);
+            int idk = CwElKey(cel, p, 1);
+            int cs = CwElKey(cel, p, 2);
+            int cn = CwElKey(cel, p, 3);
+            nome.Port.CellsDrop(cur, 0);
+            nome.Port.CellsPush(cur, CwBucketHead(bt, size, Selectors.SelKeyAny(), -1));
+            nome.Port.CellsPush(cur, CwBucketHead(bt, size, Selectors.SelKeyType(), CwElKey(cel, p, 0)));
+            if (idk >= 0) {
+                nome.Port.CellsPush(cur, CwBucketHead(bt, size, Selectors.SelKeyId(), idk));
+            }
+            int w = 0;
+            while (w < cn) {
+                nome.Port.CellsPush(cur, CwBucketHead(bt, size, Selectors.SelKeyClass(), CwClassKey(cel, cs + w)));
+                w += 1;
+            }
+            int nh = CwMerge(bl, cur, hits);
+            int i = 0;
+            while (i < nh) {
+                int rule = nome.Port.CellsAt(orule, nome.Port.CellsAt(hits, i));
+                int j2 = i;
+                nome.Port.CellsDrop(best, 0);
+                int z2 = 0;
+                while (z2 < Cascade.CcWantSlots()) {
+                    nome.Port.CellsPush(best, -1);
+                    z2 += 1;
+                }
+                while ((j2 < nh) && (nome.Port.CellsAt(orule, nome.Port.CellsAt(hits, j2)) == rule)) {
+                    int sel = nome.Port.CellsAt(osel, nome.Port.CellsAt(hits, j2));
+                    int sp = Cascade.CcSelSpec(rules, sels, ix, nodes, attrs, text, b, toks, bounds, rule, sel, el, root, slotof, reg, reach, verdicts);
+                    if (sp >= 0) {
+                        int slot = Cascade.CcWantSlot(nome.Port.CellsAt(ix, (rows0 + (sel * Cascade.CcIxStride())) + 1));
+                        if (sp > nome.Port.CellsAt(best, slot)) {
+                            nome.Port.CellsSet(best, slot, sp);
+                        }
+                    }
+                    j2 += 1;
+                }
+                int ws = 0;
+                while (ws < Cascade.CcWantSlots()) {
+                    int bsp = nome.Port.CellsAt(best, ws);
+                    if (bsp >= 0) {
+                        nome.Port.CellsPush(cmt, p);
+                        nome.Port.CellsPush(cmt, Cascade.CcSlotWant(ws));
+                        nome.Port.CellsPush(cmt, nome.Port.CellsAt(rd, rule * 2));
+                        nome.Port.CellsPush(cmt, nome.Port.CellsAt(rd, (rule * 2) + 1));
+                        nome.Port.CellsPush(cmt, bsp);
+                        added += 1;
+                    }
+                    ws += 1;
+                }
+                i = j2;
+            }
+            p += 1;
+        }
+        return added;
+    }
     public static int CwSheet(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, byte[] b, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int origin, int ctx, int lo, int hi) {
         // One stylesheet, the next in the cascade's order: its facts, then
         // every element from position `lo` to `hi` matched against it for
         // the element and every pseudo-element at once. A rule that applies
         // and matches adds one row a pseudo-element it matched as about,
-        // with the highest specificity among those members (`cc-rule-specs`,
-        // `best-spec-ix` for every pseudo-element), in the tree order
-        // `cc-collect-ix` walked (D198). Answers how many matches it added.
+        // with the highest specificity among those members (`cc-sel-spec`,
+        // `best-spec-ix` a member at a time), in the tree order
+        // `cc-collect-ix` walked (D198) -- through the sheet's buckets
+        // (`cw-sheet-match`). Answers how many matches it added.
         int which = CwDeclFacts(cdx, cdb, cpp, decls, b, toks);
         int n = Sheet.RuleCount(rules);
         int root = CwDocEl(cel);
         int reach = Cascade.CcReachScope(origin, scope);
-        int added = 0;
         if (n <= 0) {
             return 0;
         }
@@ -301,7 +545,6 @@ public static class Cascadeloop {
         nome.Port.Cells rd = nome.Port.NewCells();
         nome.Port.Cells ix = nome.Port.NewCells();
         nome.Port.Cells bounds = nome.Port.NewCells();
-        nome.Port.Cells best = nome.Port.NewCells();
         int r = 0;
         while (r < n) {
             nome.Port.CellsPush(rd, -1);
@@ -334,34 +577,7 @@ public static class Cascadeloop {
             r = Sheet.NextInTree(rules, r);
         }
         Cascade.CcSheetIndex(rules, sels, bounds, ix);
-        int p = lo;
-        while (p < hi) {
-            int el = CwElAt(cel, p);
-            int verdicts = Cascade.CcNameSlot(ix, nodes, text, el);
-            int q = Sheet.RuleAt(rules, 0, Sheet.RfFirstKid());
-            while (q >= 0) {
-                if (nome.Port.CellsAt(rd, q * 2) >= 0) {
-                    if (Cascade.CcRuleSpecs(rules, sels, ix, nodes, attrs, text, b, toks, bounds, q, el, root, slotof, reg, reach, verdicts, best) > 0) {
-                        int w = 0;
-                        while (w < Cascade.CcWantSlots()) {
-                            int sp = nome.Port.CellsAt(best, w);
-                            if (sp >= 0) {
-                                nome.Port.CellsPush(cmt, p);
-                                nome.Port.CellsPush(cmt, Cascade.CcSlotWant(w));
-                                nome.Port.CellsPush(cmt, nome.Port.CellsAt(rd, q * 2));
-                                nome.Port.CellsPush(cmt, nome.Port.CellsAt(rd, (q * 2) + 1));
-                                nome.Port.CellsPush(cmt, sp);
-                                added += 1;
-                            }
-                            w += 1;
-                        }
-                    }
-                }
-                q = Sheet.NextInTree(rules, q);
-            }
-            p += 1;
-        }
-        return added;
+        return CwSheetMatch(cel, cmt, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, root, reach, lo, hi);
     }
     public static int CwInline(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells rules, nome.Port.Cells decls, byte[] b, nome.Port.Cells toks, int at, int el) {
         // A `style` ATTRIBUTE on `el`, the next in the cascade's order

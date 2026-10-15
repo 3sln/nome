@@ -3297,7 +3297,8 @@ impl Engine {
         // each attribute, then the loop. The Go half has why.
         let [cel, cmt, cdr, cdx, cdb, cpp, cwm, cor] = &mut d.cw;
         let n = cascadeloop::cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor,
-                                      &mut d.nodes, d.root);
+                                      &mut d.nodes, &mut d.attrs,
+                                      &mut d.text, d.root);
         for i in 0..d.sheets.len() {
             let Sheet {
                 src, rules, decls, sels, toks, owner, applies, origin, ctx,

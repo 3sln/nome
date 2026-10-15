@@ -2673,7 +2673,7 @@ func (e *Engine) cascade(d *Document) {
 	reg := e.definedRegistry(d)
 	c := d.cw
 	n := cascadeloop.CwBegin(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
-		d.Nodes, d.Root)
+		d.Nodes, d.Attrs, d.Text, d.Root)
 	for _, s := range d.sheets {
 		cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], s.Rules,
 			s.Decls, s.Sels, s.Src, s.Toks, s.Owner, d.ords[s.Origin],

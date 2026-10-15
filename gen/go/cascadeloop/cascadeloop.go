@@ -12,10 +12,15 @@ import (
 	"nome/logical"
 	"nome/port"
 	"nome/props"
+	"nome/selectors"
 	"nome/sheet"
 	"nome/usedtext"
 	"nome/values"
 )
+
+func cwHead() int32 {
+	return 5
+}
 
 func CwElCount(cel *port.Cells) int32 {
 	return port.CellsAt(cel, 0)
@@ -27,20 +32,29 @@ func CwDocEl(cel *port.Cells) int32 {
 
 func CwElAt(cel *port.Cells, p int32) int32 {
 	// The element at position `p` of the document-order list.
-	return port.CellsAt(cel, 2+p)
+	return port.CellsAt(cel, cwHead()+p)
 }
 
 func CwPosOf(cel *port.Cells, node int32) int32 {
 	// Where `node` is in the list, or -1: not an element, or a node
 	// made after the cascade began.
-	var at int32 = (2 + port.CellsAt(cel, 0)) + node
 	if node < 0 {
 		return -1
 	}
-	if at >= port.CellsLen(cel) {
+	if node >= port.CellsAt(cel, 2) {
 		return -1
 	}
-	return port.CellsAt(cel, at)
+	return port.CellsAt(cel, (cwHead()+port.CellsAt(cel, 0))+node)
+}
+
+func CwElKey(cel *port.Cells, p int32, f int32) int32 {
+	// Position `p`'s keys: `f` 0 its name's, 1 its `id`'s, 2 where its
+	// class keys start (in `cw-class-key`'s numbering), 3 how many.
+	return port.CellsAt(cel, port.CellsAt(cel, 3)+((p*4)+f))
+}
+
+func CwClassKey(cel *port.Cells, k int32) int32 {
+	return port.CellsAt(cel, port.CellsAt(cel, 4)+k)
 }
 
 func cwWalk(cel *port.Cells, nodes *port.Cells, root int32) int32 {
@@ -84,12 +98,12 @@ func cwWalk(cel *port.Cells, nodes *port.Cells, root int32) int32 {
 	return n
 }
 
-func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cwm *port.Cells, cor *port.Cells, nodes *port.Cells, root int32) int32 {
+func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cwm *port.Cells, cor *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32) int32 {
 	// A cascade starts: every arena emptied, the elements listed in
-	// document order with each node's position, the document element
-	// found (the first element child of the root, else the root), and
-	// every node's writing mode and direction 0 until `cw-modes` says.
-	// Answers how many elements.
+	// document order with each node's position and each element's
+	// keys, the document element found (the first element child of the
+	// root, else the root), and every node's writing mode and direction
+	// 0 until `cw-modes` says. Answers how many elements.
 	port.CellsDrop(cel, 0)
 	port.CellsDrop(cmt, 0)
 	port.CellsDrop(cdr, 0)
@@ -100,6 +114,9 @@ func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 	port.CellsDrop(cor, 0)
 	port.CellsPush(cel, 0)
 	port.CellsPush(cel, root)
+	port.CellsPush(cel, dom.NodeCount(nodes))
+	port.CellsPush(cel, 0)
+	port.CellsPush(cel, 0)
 	var c int32 = dom.FirstChild(nodes, root)
 	var more int32 = 1
 	for (c >= 0) && (more == 1) {
@@ -122,9 +139,35 @@ func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 	}
 	var p int32 = 0
 	for p < n {
-		var el int32 = port.CellsAt(cel, 2+p)
-		port.CellsSet(cel, (2+n)+el, p)
+		var el int32 = port.CellsAt(cel, cwHead()+p)
+		port.CellsSet(cel, (cwHead()+n)+el, p)
 		p += 1
+	}
+	// The keys: four cells a position, the class keys after them.
+	var keys *port.Cells = port.NewCells()
+	var classes *port.Cells = port.NewCells()
+	var q int32 = 0
+	for q < n {
+		var el2 int32 = port.CellsAt(cel, cwHead()+q)
+		port.CellsDrop(keys, 0)
+		var nc int32 = selectors.SelElKeys(nodes, attrs, text, el2, keys)
+		var w int32 = 0
+		port.CellsPush(cel, port.CellsAt(keys, 0))
+		port.CellsPush(cel, port.CellsAt(keys, 1))
+		port.CellsPush(cel, port.CellsLen(classes))
+		port.CellsPush(cel, nc)
+		for w < nc {
+			port.CellsPush(classes, port.CellsAt(keys, 2+w))
+			w += 1
+		}
+		q += 1
+	}
+	port.CellsSet(cel, 3, port.CellsLen(cel)-(n*4))
+	port.CellsSet(cel, 4, port.CellsLen(cel))
+	var z int32 = 0
+	for z < port.CellsLen(classes) {
+		port.CellsPush(cel, port.CellsAt(classes, z))
+		z += 1
 	}
 	port.CellsPush(cpp, 0)
 	return n
@@ -308,19 +351,229 @@ func CwDeclStride() int32 {
 	return 5
 }
 
+func cwBucketSlot(bt *port.Cells, size int32, kind int32, key int32) int32 {
+	// Where (kind, key)'s slot is in the table, or the empty slot it
+	// would take. Four cells a slot: kind (-2 empty), key, head, tail.
+	var i int32 = (((key + 1) * 4) + (kind + 1)) % size
+	for (port.CellsAt(bt, i*4) != -2) && ((port.CellsAt(bt, i*4) != kind) || (port.CellsAt(bt, (i*4)+1) != key)) {
+		i = (i + 1) % size
+	}
+	return i
+}
+
+func CwBucketAdd(bt *port.Cells, bl *port.Cells, size int32, kind int32, key int32, ord int32) int32 {
+	// Ordinal `ord` onto (kind, key)'s bucket, after every ordinal
+	// already there -- which are smaller, so the bucket stays in tree
+	// order. The same ordinal twice in a row (two alternatives of one
+	// name) is kept once. Answers the slot.
+	var i int32 = cwBucketSlot(bt, size, kind, key)
+	var tail int32 = port.CellsAt(bt, (i*4)+3)
+	var node int32 = port.CellsLen(bl) / 2
+	if tail >= 0 {
+		if port.CellsAt(bl, tail*2) == ord {
+			return i
+		}
+	}
+	port.CellsSet(bt, i*4, kind)
+	port.CellsSet(bt, (i*4)+1, key)
+	port.CellsPush(bl, ord)
+	port.CellsPush(bl, -1)
+	if tail >= 0 {
+		port.CellsSet(bl, (tail*2)+1, node)
+	} else {
+		port.CellsSet(bt, (i*4)+2, node)
+	}
+	port.CellsSet(bt, (i*4)+3, node)
+	return i
+}
+
+func CwBucketHead(bt *port.Cells, size int32, kind int32, key int32) int32 {
+	// The first node of (kind, key)'s bucket, or -1.
+	var i int32 = cwBucketSlot(bt, size, kind, key)
+	if port.CellsAt(bt, i*4) == -2 {
+		return -1
+	}
+	return port.CellsAt(bt, (i*4)+2)
+}
+
+func CwMerge(bl *port.Cells, cur *port.Cells, hits *port.Cells) int32 {
+	// The buckets whose first nodes are in `cur`, merged into `hits` in
+	// ascending ordinal order, each ordinal once. Answers how many.
+	port.CellsDrop(hits, 0)
+	var nc int32 = port.CellsLen(cur)
+	var more int32 = 1
+	for more == 1 {
+		var least int32 = -1
+		var c int32 = 0
+		for c < nc {
+			var node int32 = port.CellsAt(cur, c)
+			if node >= 0 {
+				var o int32 = port.CellsAt(bl, node*2)
+				if (least < 0) || (o < least) {
+					least = o
+				}
+			}
+			c += 1
+		}
+		if least < 0 {
+			more = 0
+		} else {
+			port.CellsPush(hits, least)
+			var c2 int32 = 0
+			for c2 < nc {
+				var node2 int32 = port.CellsAt(cur, c2)
+				for (node2 >= 0) && (port.CellsAt(bl, node2*2) == least) {
+					node2 = port.CellsAt(bl, (node2*2)+1)
+				}
+				port.CellsSet(cur, c2, node2)
+				c2 += 1
+			}
+		}
+	}
+	return port.CellsLen(hits)
+}
+
+func cwSheetMatch(cel *port.Cells, cmt *port.Cells, rules *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, ix *port.Cells, rd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, root int32, reach int32, lo int32, hi int32) int32 {
+	// Positions `lo` to `hi` matched against one sheet through its
+	// buckets: every rule that can contribute (`rd`) whose members an
+	// element's keys reach, in tree order, one match row a
+	// pseudo-element with the best specificity of its members about it.
+	// Answers how many rows.
+	var nr int32 = sheet.RuleCount(rules)
+	var rows0 int32 = cascade.CcIxHead() + (nr * 2)
+	var abase int32 = port.CellsAt(ix, 1)
+	var osel *port.Cells = port.NewCells()
+	var orule *port.Cells = port.NewCells()
+	var skey *port.Cells = port.NewCells()
+	var bt *port.Cells = port.NewCells()
+	var bl *port.Cells = port.NewCells()
+	var cur *port.Cells = port.NewCells()
+	var hits *port.Cells = port.NewCells()
+	var best *port.Cells = port.NewCells()
+	var bounds *port.Cells = port.NewCells()
+	var size int32 = 16
+	var added int32 = 0
+	var q int32 = sheet.RuleAt(rules, 0, sheet.RfFirstKid())
+	// The ordinals: every member of every rule that can contribute,
+	// rules in tree order, members in list order.
+	for q >= 0 {
+		if port.CellsAt(rd, q*2) >= 0 {
+			var first int32 = port.CellsAt(ix, cascade.CcIxHead()+(q*2))
+			var many int32 = port.CellsAt(ix, (cascade.CcIxHead()+(q*2))+1)
+			var k int32 = 0
+			for k < many {
+				port.CellsPush(osel, first+k)
+				port.CellsPush(orule, q)
+				k += 1
+			}
+		}
+		q = sheet.NextInTree(rules, q)
+	}
+	for size < ((2 * (port.CellsLen(osel) + (port.CellsAt(ix, 2) - abase))) + 16) {
+		size *= 2
+	}
+	var z int32 = 0
+	for z < size {
+		port.CellsPush(bt, -2)
+		port.CellsPush(bt, 0)
+		port.CellsPush(bt, -1)
+		port.CellsPush(bt, -1)
+		z += 1
+	}
+	var o int32 = 0
+	for o < port.CellsLen(osel) {
+		var row int32 = rows0 + (port.CellsAt(osel, o) * cascade.CcIxStride())
+		var r int32 = port.CellsAt(orule, o)
+		var stop int32 = sheet.RuleAt(rules, r, sheet.RfSel()) + sheet.RuleAt(rules, r, sheet.RfSelLen())
+		var acount int32 = port.CellsAt(ix, row+5)
+		port.CellsDrop(skey, 0)
+		selectors.SelSubjectKey(sels, b, toks, port.CellsAt(ix, row+2), stop, skey)
+		if (port.CellsAt(skey, 0) == selectors.SelKeyAny()) && (acount > 0) {
+			var astart int32 = abase + port.CellsAt(ix, row+4)
+			var j int32 = 0
+			for j < acount {
+				var t int32 = port.CellsAt(ix, astart+j)
+				CwBucketAdd(bt, bl, size, selectors.SelKeyType(), selectors.SelTokenKey(b, toks, port.CellsAt(sels, t+1), 1), o)
+				j += 1
+			}
+		} else {
+			CwBucketAdd(bt, bl, size, port.CellsAt(skey, 0), port.CellsAt(skey, 1), o)
+		}
+		o += 1
+	}
+	var p int32 = lo
+	for p < hi {
+		var el int32 = CwElAt(cel, p)
+		var verdicts int32 = cascade.CcNameSlot(ix, nodes, text, el)
+		var idk int32 = CwElKey(cel, p, 1)
+		var cs int32 = CwElKey(cel, p, 2)
+		var cn int32 = CwElKey(cel, p, 3)
+		port.CellsDrop(cur, 0)
+		port.CellsPush(cur, CwBucketHead(bt, size, selectors.SelKeyAny(), -1))
+		port.CellsPush(cur, CwBucketHead(bt, size, selectors.SelKeyType(), CwElKey(cel, p, 0)))
+		if idk >= 0 {
+			port.CellsPush(cur, CwBucketHead(bt, size, selectors.SelKeyId(), idk))
+		}
+		var w int32 = 0
+		for w < cn {
+			port.CellsPush(cur, CwBucketHead(bt, size, selectors.SelKeyClass(), CwClassKey(cel, cs+w)))
+			w += 1
+		}
+		var nh int32 = CwMerge(bl, cur, hits)
+		var i int32 = 0
+		for i < nh {
+			var rule int32 = port.CellsAt(orule, port.CellsAt(hits, i))
+			var j2 int32 = i
+			port.CellsDrop(best, 0)
+			var z2 int32 = 0
+			for z2 < cascade.CcWantSlots() {
+				port.CellsPush(best, -1)
+				z2 += 1
+			}
+			for (j2 < nh) && (port.CellsAt(orule, port.CellsAt(hits, j2)) == rule) {
+				var sel int32 = port.CellsAt(osel, port.CellsAt(hits, j2))
+				var sp int32 = cascade.CcSelSpec(rules, sels, ix, nodes, attrs, text, b, toks, bounds, rule, sel, el, root, slotof, reg, reach, verdicts)
+				if sp >= 0 {
+					var slot int32 = cascade.CcWantSlot(port.CellsAt(ix, (rows0+(sel*cascade.CcIxStride()))+1))
+					if sp > port.CellsAt(best, slot) {
+						port.CellsSet(best, slot, sp)
+					}
+				}
+				j2 += 1
+			}
+			var ws int32 = 0
+			for ws < cascade.CcWantSlots() {
+				var bsp int32 = port.CellsAt(best, ws)
+				if bsp >= 0 {
+					port.CellsPush(cmt, p)
+					port.CellsPush(cmt, cascade.CcSlotWant(ws))
+					port.CellsPush(cmt, port.CellsAt(rd, rule*2))
+					port.CellsPush(cmt, port.CellsAt(rd, (rule*2)+1))
+					port.CellsPush(cmt, bsp)
+					added += 1
+				}
+				ws += 1
+			}
+			i = j2
+		}
+		p += 1
+	}
+	return added
+}
+
 func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, scope int32, origin int32, ctx int32, lo int32, hi int32) int32 {
 	// One stylesheet, the next in the cascade's order: its facts, then
 	// every element from position `lo` to `hi` matched against it for
 	// the element and every pseudo-element at once. A rule that applies
 	// and matches adds one row a pseudo-element it matched as about,
-	// with the highest specificity among those members (`cc-rule-specs`,
-	// `best-spec-ix` for every pseudo-element), in the tree order
-	// `cc-collect-ix` walked (D198). Answers how many matches it added.
+	// with the highest specificity among those members (`cc-sel-spec`,
+	// `best-spec-ix` a member at a time), in the tree order
+	// `cc-collect-ix` walked (D198) -- through the sheet's buckets
+	// (`cw-sheet-match`). Answers how many matches it added.
 	var which int32 = cwDeclFacts(cdx, cdb, cpp, decls, b, toks)
 	var n int32 = sheet.RuleCount(rules)
 	var root int32 = CwDocEl(cel)
 	var reach int32 = cascade.CcReachScope(origin, scope)
-	var added int32 = 0
 	if n <= 0 {
 		return 0
 	}
@@ -330,7 +583,6 @@ func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 	var rd *port.Cells = port.NewCells()
 	var ix *port.Cells = port.NewCells()
 	var bounds *port.Cells = port.NewCells()
-	var best *port.Cells = port.NewCells()
 	var r int32 = 0
 	for r < n {
 		port.CellsPush(rd, -1)
@@ -363,34 +615,7 @@ func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 		r = sheet.NextInTree(rules, r)
 	}
 	cascade.CcSheetIndex(rules, sels, bounds, ix)
-	var p int32 = lo
-	for p < hi {
-		var el int32 = CwElAt(cel, p)
-		var verdicts int32 = cascade.CcNameSlot(ix, nodes, text, el)
-		var q int32 = sheet.RuleAt(rules, 0, sheet.RfFirstKid())
-		for q >= 0 {
-			if port.CellsAt(rd, q*2) >= 0 {
-				if cascade.CcRuleSpecs(rules, sels, ix, nodes, attrs, text, b, toks, bounds, q, el, root, slotof, reg, reach, verdicts, best) > 0 {
-					var w int32 = 0
-					for w < cascade.CcWantSlots() {
-						var sp int32 = port.CellsAt(best, w)
-						if sp >= 0 {
-							port.CellsPush(cmt, p)
-							port.CellsPush(cmt, cascade.CcSlotWant(w))
-							port.CellsPush(cmt, port.CellsAt(rd, q*2))
-							port.CellsPush(cmt, port.CellsAt(rd, (q*2)+1))
-							port.CellsPush(cmt, sp)
-							added += 1
-						}
-						w += 1
-					}
-				}
-			}
-			q = sheet.NextInTree(rules, q)
-		}
-		p += 1
-	}
-	return added
+	return cwSheetMatch(cel, cmt, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, root, reach, lo, hi)
 }
 
 func CwInline(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, rules *port.Cells, decls *port.Cells, b []byte, toks *port.Cells, at int32, el int32) int32 {

@@ -532,78 +532,48 @@ pub fn cc_slot_want(slot: i32) -> i32 {
     }
     return ps_before() + (slot - 1);
 }
-pub fn cc_rule_specs(rules: &mut crate::port::Cells, sels: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, r: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, verdicts: i32, mut best: &mut crate::port::Cells) -> i32 {
-    // `best-spec-ix` for every pass at once: `best` gets
-    // `cc-want-slots` cells, each the highest specificity among the
-    // rule's members about that slot's pseudo-element that match `el`,
-    // or -1. Each member is passed over, or asked, exactly as the
-    // pass about its own pseudo-element asked it: the same type and
-    // alternatives verdict, kept per name (D1084), the same
-    // `sel-member-spec`. Answers how many slots matched.
-    crate::port::cells_drop(best, 0);
-    let mut z: i32 = 0;
-    while z < cc_want_slots() {
-        crate::port::cells_push(best, -1);
-        z += 1;
-    }
+pub fn cc_sel_spec(rules: &mut crate::port::Cells, sels: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, r: i32, sel: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, verdicts: i32) -> i32 {
+    // One member of rule `r` -- selector row `sel` of the index -- asked
+    // exactly as the pass about its own pseudo-element asked it
+    // (`best-spec-ix`): passed over when its type or alternatives do not
+    // allow `el`'s name (the verdict kept per name, D1084), else
+    // `sel-member-spec`. Its specificity when it matches, else -1.
     let nr: i32 = rule_count(rules);
-    let first: i32 = crate::port::cells_at(ix, cc_ix_head() + (r * 2));
-    let many: i32 = crate::port::cells_at(ix, (cc_ix_head() + (r * 2)) + 1);
     let stop: i32 = rule_at(rules, r, rf_sel()) + rule_at(rules, r, rf_sel_len());
     let abase: i32 = crate::port::cells_at(ix, 1);
-    let mut k: i32 = 0;
-    let mut hits: i32 = 0;
-    while k < many {
-        let sel: i32 = first + k;
-        let row: i32 = (cc_ix_head() + (nr * 2)) + (sel * cc_ix_stride());
-        let at: i32 = crate::port::cells_at(ix, row);
-        let want: i32 = crate::port::cells_at(ix, row + 1);
-        let slot: i32 = cc_want_slot(want);
-        let mut asked: i32 = 1;
-        if slot < 0 {
-            asked = 0;
-        }
-        if asked == 1 {
-            let mut v: i32 = crate::port::cells_at(ix, verdicts + sel);
-            if v == 0 {
-                let typeat: i32 = crate::port::cells_at(ix, row + 3);
-                let astart: i32 = abase + crate::port::cells_at(ix, row + 4);
-                let acount: i32 = crate::port::cells_at(ix, row + 5);
-                v = 1;
-                if typeat >= 0 {
-                    if sel_type_allows(nodes, attrs, text, b, toks, sels, bounds, typeat, el, root, slotof, reg, scope, want) == 0 {
-                        v = 2;
-                    }
-                } else if acount > 0 {
-                    let mut j: i32 = 0;
-                    v = 2;
-                    while j < acount {
-                        if sel_type_allows(nodes, attrs, text, b, toks, sels, bounds, crate::port::cells_at(ix, astart + j), el, root, slotof, reg, scope, want) == 1 {
-                            v = 1;
-                            j = acount;
-                        }
-                        j += 1;
-                    }
-                }
-                crate::port::cells_set(ix, verdicts + sel, v);
-            }
-            if v == 2 {
-                asked = 0;
-            }
-        }
-        if asked == 1 {
-            let sp: i32 = sel_member_spec(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want);
-            let had: i32 = crate::port::cells_at(best, slot);
-            if sp > had {
-                if had < 0 {
-                    hits += 1;
-                }
-                crate::port::cells_set(best, slot, sp);
-            }
-        }
-        k += 1;
+    let row: i32 = (cc_ix_head() + (nr * 2)) + (sel * cc_ix_stride());
+    let at: i32 = crate::port::cells_at(ix, row);
+    let want: i32 = crate::port::cells_at(ix, row + 1);
+    let mut v: i32 = crate::port::cells_at(ix, verdicts + sel);
+    if cc_want_slot(want) < 0 {
+        return -1;
     }
-    return hits;
+    if v == 0 {
+        let typeat: i32 = crate::port::cells_at(ix, row + 3);
+        let astart: i32 = abase + crate::port::cells_at(ix, row + 4);
+        let acount: i32 = crate::port::cells_at(ix, row + 5);
+        v = 1;
+        if typeat >= 0 {
+            if sel_type_allows(nodes, attrs, text, b, toks, sels, bounds, typeat, el, root, slotof, reg, scope, want) == 0 {
+                v = 2;
+            }
+        } else if acount > 0 {
+            let mut j: i32 = 0;
+            v = 2;
+            while j < acount {
+                if sel_type_allows(nodes, attrs, text, b, toks, sels, bounds, crate::port::cells_at(ix, astart + j), el, root, slotof, reg, scope, want) == 1 {
+                    v = 1;
+                    j = acount;
+                }
+                j += 1;
+            }
+        }
+        crate::port::cells_set(ix, verdicts + sel, v);
+    }
+    if v == 2 {
+        return -1;
+    }
+    return sel_member_spec(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want);
 }
 pub fn cc_collect_ix(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, which: i32, origin: i32, ctx: i32, want: i32) -> i32 {
     // `cc-collect-as` over the sheet's index, `cc-sheet-index`: the

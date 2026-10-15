@@ -20,7 +20,14 @@
 ;;   * the writing mode folds down the tree, an element's own winner beating
 ;;     its parent's;
 ;;   * a pseudo-element's pass reads only its own matches and writes only
-;;     overall winners.
+;;     overall winners;
+;;   * (D1105) a selector's key is its subject's `#id`, else `.class`, else
+;;     type, else any element, and is the key of the text the match
+;;     compares -- the token DECODED, folded only where the match folds --
+;;     so it equals the element's own key exactly when the match could hold;
+;;   * a bucket keeps its ordinals in order and each once, a slot taken by
+;;     another key is passed, and the merge of an element's buckets is every
+;;     ordinal in them, ascending, once.
 (ns nome.cascadelooptest
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.test :refer [deftest assert-eq assert-that new-cells
@@ -28,8 +35,12 @@
             [nome.port :refer [cells-push cells-len cells-at cells-drop]]
             [nome.dom :refer [new-node append-child node-put nf-shadow
                               nk-element nk-text nk-document nk-shadow
-                              nk-comment]]
+                              nk-comment add-attr]]
             [nome.csstokens :refer [css-tokenize]]
+            [nome.selectors :refer [parse-selector sel-subject-info
+                                    sel-subject-key sel-token-key sel-run-key
+                                    sel-el-keys sel-key-any sel-key-type
+                                    sel-key-id sel-key-class]]
             [nome.propname :refer [property-row]]
             [nome.props :refer [prop-color prop-margin-top prop-margin-right
                                 prop-margin-bottom prop-margin-left
@@ -44,7 +55,8 @@
                                       cw-pos-of cw-prop-add cw-prop-pos
                                       cw-props-final cw-order cw-sort
                                       cw-winners cw-keyword-token cw-aux
-                                      cw-modes cw-styles]]
+                                      cw-modes cw-styles cw-bucket-add
+                                      cw-bucket-head cw-merge]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == !=]]))
 
@@ -74,7 +86,8 @@
 
 (defn ^I32 lt-begin [^Cells nodes ^Cells cel ^Cells cmt ^Cells cdr ^Cells cdx
                      ^Cells cdb ^Cells cpp ^Cells cwm ^Cells cor]
-  (return (cw-begin cel cmt cdr cdx cdb cpp cwm cor nodes 0)))
+  (return (cw-begin cel cmt cdr cdx cdb cpp cwm cor nodes (new-cells)
+                   (new-cells) 0)))
 
 (deftest test-elements-are-in-document-order
   (let [^Cells nodes (new-cells)
@@ -386,3 +399,114 @@
     (cells-drop ps 0)
     (assert-eq (cw-styles cel cmt cdr cdx cdb cpp cor cwm ps 0 6 28) 0
                "::first-line matched nothing")))
+
+(defn ^I32 lt-subject-key [^Blob b ^Cells out]
+  (comment "The bucket key of the one selector in `b`: pushes kind and key.")
+  (let [^Cells tq (new-cells)
+        ^Cells prog (new-cells)
+        ^Cells bounds (new-cells)
+        ^Cells info (new-cells)]
+    (css-tokenize tq b)
+    (parse-selector prog b tq)
+    (sel-subject-info prog bounds 0 (cells-len prog) info)
+    (return (sel-subject-key prog b tq (cells-at info 1) (cells-len prog)
+                             out))))
+
+(defn ^I32 lt-token-key [^Blob b ^I32 fold]
+  (let [^Cells tq (new-cells)]
+    (css-tokenize tq b)
+    (return (sel-token-key b tq 0 fold))))
+
+(deftest test-a-selector-key-is-its-subjects-first-requirement
+  (let [^Cells k (new-cells)]
+    (assert-eq (lt-subject-key (text-blob "p#Abc.x") k) (sel-key-id) "an id first")
+    (assert-eq (cells-at k 1) (lt-token-key (text-blob "Abc") 0)
+               "its text, unfolded")
+    (cells-drop k 0)
+    (assert-eq (lt-subject-key (text-blob ".a p.Foo") k) (sel-key-class)
+               "then a class -- the SUBJECT's, not the ancestor's")
+    (assert-eq (cells-at k 1) (lt-token-key (text-blob "Foo") 0) "case kept")
+    (assert-that (!= (cells-at k 1) (lt-token-key (text-blob "foo") 0))
+                 "a class's case is the match's")
+    (cells-drop k 0)
+    (assert-eq (lt-subject-key (text-blob ".a > P") k) (sel-key-type)
+               "then the type")
+    (assert-eq (cells-at k 1) (lt-token-key (text-blob "p") 1) "folded")
+    (cells-drop k 0)
+    (assert-eq (lt-subject-key (text-blob "[dir]") k) (sel-key-any)
+               "an attribute alone is any element")
+    (cells-drop k 0)
+    (assert-eq (lt-subject-key (text-blob "slot::slotted(p.q)") k) (sel-key-any)
+               "::slotted() describes another element")
+    (cells-drop k 0)
+    (assert-eq (lt-subject-key (text-blob "x-card::part(t)") k) (sel-key-any)
+               "and so does ::part()")))
+
+(deftest test-an-elements-keys-are-what-the-match-compares
+  (let [^Cells nodes (new-cells)
+        ^Cells attrs (new-cells)
+        ^Cells text (new-cells)
+        ^Cells k (new-cells)]
+    (comment "DIV id=Abc class=' Foo  bar': 0 DIV, 3 id, 5 Abc, 8 class,")
+    (comment "13 the class value.")
+    (cells-push text 68) (cells-push text 73) (cells-push text 86)
+    (cells-push text 105) (cells-push text 100)
+    (cells-push text 65) (cells-push text 98) (cells-push text 99)
+    (cells-push text 99) (cells-push text 108) (cells-push text 97)
+    (cells-push text 115) (cells-push text 115)
+    (cells-push text 32) (cells-push text 70) (cells-push text 111)
+    (cells-push text 111) (cells-push text 32) (cells-push text 32)
+    (cells-push text 98) (cells-push text 97) (cells-push text 114)
+    (let [^I32 el (new-node nodes (nk-element) 0 3)]
+      (add-attr nodes attrs el 3 2 5 3)
+      (add-attr nodes attrs el 8 5 13 9)
+      (assert-eq (sel-el-keys nodes attrs text el k) 2 "two class words")
+      (assert-eq (cells-at k 0) (lt-token-key (text-blob "div") 1)
+                 "the name, folded as a type selector folds it")
+      (assert-eq (cells-at k 1) (lt-token-key (text-blob "\\41 bc") 0)
+                 "the id, an escaped selector's DECODED text")
+      (assert-eq (cells-at k 2) (lt-token-key (text-blob "Foo") 0)
+                 "the first word, case kept")
+      (assert-eq (cells-at k 3) (sel-run-key text 19 3 0) "the second word")
+      (assert-that (!= (cells-at k 1) (lt-token-key (text-blob "abc") 0))
+                   "an id's case is the match's"))
+    (cells-drop k 0)
+    (let [^I32 bare (new-node nodes (nk-element) 0 3)]
+      (assert-eq (sel-el-keys nodes attrs text bare k) 0 "no class")
+      (assert-eq (cells-at k 1) -1 "and no id"))))
+
+(deftest test-the-buckets-keep-tree-order
+  (let [^Cells bt (new-cells)
+        ^Cells bl (new-cells)
+        ^Cells cur (new-cells)
+        ^Cells hits (new-cells)
+        ^:mut ^I32 z 0]
+    (while (< z 16)
+      (do (cells-push bt -2) (cells-push bt 0) (cells-push bt -1)
+          (cells-push bt -1)
+          (set z (+ z 1))))
+    (comment "(class 5) and (class 9) take the same slot of sixteen.")
+    (cw-bucket-add bt bl 16 (sel-key-class) 5 1)
+    (cw-bucket-add bt bl 16 (sel-key-class) 9 2)
+    (cw-bucket-add bt bl 16 (sel-key-class) 5 4)
+    (cw-bucket-add bt bl 16 (sel-key-class) 5 4)
+    (cw-bucket-add bt bl 16 (sel-key-class) 5 9)
+    (cw-bucket-add bt bl 16 (sel-key-type) 7 3)
+    (cw-bucket-add bt bl 16 (sel-key-type) 7 4)
+    (cw-bucket-add bt bl 16 (sel-key-any) -1 0)
+    (assert-eq (cells-len bl) 14 "seven nodes: the repeated 4 kept once")
+    (assert-eq (cw-bucket-head bt 16 (sel-key-id) 5) -1
+               "the same key of another kind is another bucket")
+    (cells-push cur (cw-bucket-head bt 16 (sel-key-class) 5))
+    (cells-push cur (cw-bucket-head bt 16 (sel-key-type) 7))
+    (cells-push cur (cw-bucket-head bt 16 (sel-key-any) -1))
+    (cells-push cur (cw-bucket-head bt 16 (sel-key-class) 5))
+    (assert-eq (cw-merge bl cur hits) 5 "0, 1, 3, 4, 9: each once")
+    (assert-eq (cells-at hits 0) 0 "ascending")
+    (assert-eq (cells-at hits 2) 3 "...")
+    (assert-eq (cells-at hits 3) 4 "4 once, in three of the four lists")
+    (assert-eq (cells-at hits 4) 9 "the last")
+    (cells-drop cur 0)
+    (cells-push cur (cw-bucket-head bt 16 (sel-key-class) 9))
+    (assert-eq (cw-merge bl cur hits) 1 "the colliding key's own bucket")
+    (assert-eq (cells-at hits 0) 2 "...holds its own ordinal")))

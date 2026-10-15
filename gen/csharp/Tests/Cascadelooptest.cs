@@ -30,7 +30,7 @@ public static class Cascadelooptest {
         return d;
     }
     internal static int LtBegin(nome.Port.Cells nodes, nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells cwm, nome.Port.Cells cor) {
-        return Cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, nodes, 0);
+        return Cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, nodes, nome.Port.NewCells(), nome.Port.NewCells(), 0);
     }
     [Xunit.Fact]
     public static void TestElementsAreInDocumentOrder() {
@@ -345,5 +345,123 @@ public static class Cascadelooptest {
         nome.Port.AssertEq(nome.Port.CellsAt(ps, 5), 1, "declaration 1, ::before's, not the element's");
         nome.Port.CellsDrop(ps, 0);
         nome.Port.AssertEq(Cascadeloop.CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, ps, 0, 6, 28), 0, "::first-line matched nothing");
+    }
+    internal static int LtSubjectKey(byte[] b, nome.Port.Cells @out) {
+        // The bucket key of the one selector in `b`: pushes kind and key.
+        nome.Port.Cells tq = nome.Port.NewCells();
+        nome.Port.Cells prog = nome.Port.NewCells();
+        nome.Port.Cells bounds = nome.Port.NewCells();
+        nome.Port.Cells info = nome.Port.NewCells();
+        Csstokens.CssTokenize(tq, b);
+        Selectors.ParseSelector(prog, b, tq);
+        Selectors.SelSubjectInfo(prog, bounds, 0, nome.Port.CellsLen(prog), info);
+        return Selectors.SelSubjectKey(prog, b, tq, nome.Port.CellsAt(info, 1), nome.Port.CellsLen(prog), @out);
+    }
+    internal static int LtTokenKey(byte[] b, int fold) {
+        nome.Port.Cells tq = nome.Port.NewCells();
+        Csstokens.CssTokenize(tq, b);
+        return Selectors.SelTokenKey(b, tq, 0, fold);
+    }
+    [Xunit.Fact]
+    public static void TestASelectorKeyIsItsSubjectsFirstRequirement() {
+        nome.Port.Cells k = nome.Port.NewCells();
+        nome.Port.AssertEq(LtSubjectKey(nome.Port.TextBlob("p#Abc.x"), k), Selectors.SelKeyId(), "an id first");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 1), LtTokenKey(nome.Port.TextBlob("Abc"), 0), "its text, unfolded");
+        nome.Port.CellsDrop(k, 0);
+        nome.Port.AssertEq(LtSubjectKey(nome.Port.TextBlob(".a p.Foo"), k), Selectors.SelKeyClass(), "then a class -- the SUBJECT's, not the ancestor's");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 1), LtTokenKey(nome.Port.TextBlob("Foo"), 0), "case kept");
+        nome.Port.AssertThat(nome.Port.CellsAt(k, 1) != LtTokenKey(nome.Port.TextBlob("foo"), 0), "a class's case is the match's");
+        nome.Port.CellsDrop(k, 0);
+        nome.Port.AssertEq(LtSubjectKey(nome.Port.TextBlob(".a > P"), k), Selectors.SelKeyType(), "then the type");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 1), LtTokenKey(nome.Port.TextBlob("p"), 1), "folded");
+        nome.Port.CellsDrop(k, 0);
+        nome.Port.AssertEq(LtSubjectKey(nome.Port.TextBlob("[dir]"), k), Selectors.SelKeyAny(), "an attribute alone is any element");
+        nome.Port.CellsDrop(k, 0);
+        nome.Port.AssertEq(LtSubjectKey(nome.Port.TextBlob("slot::slotted(p.q)"), k), Selectors.SelKeyAny(), "::slotted() describes another element");
+        nome.Port.CellsDrop(k, 0);
+        nome.Port.AssertEq(LtSubjectKey(nome.Port.TextBlob("x-card::part(t)"), k), Selectors.SelKeyAny(), "and so does ::part()");
+    }
+    [Xunit.Fact]
+    public static void TestAnElementsKeysAreWhatTheMatchCompares() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells attrs = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells k = nome.Port.NewCells();
+        // DIV id=Abc class=' Foo  bar': 0 DIV, 3 id, 5 Abc, 8 class,
+        // 13 the class value.
+        nome.Port.CellsPush(text, 68);
+        nome.Port.CellsPush(text, 73);
+        nome.Port.CellsPush(text, 86);
+        nome.Port.CellsPush(text, 105);
+        nome.Port.CellsPush(text, 100);
+        nome.Port.CellsPush(text, 65);
+        nome.Port.CellsPush(text, 98);
+        nome.Port.CellsPush(text, 99);
+        nome.Port.CellsPush(text, 99);
+        nome.Port.CellsPush(text, 108);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 115);
+        nome.Port.CellsPush(text, 115);
+        nome.Port.CellsPush(text, 32);
+        nome.Port.CellsPush(text, 70);
+        nome.Port.CellsPush(text, 111);
+        nome.Port.CellsPush(text, 111);
+        nome.Port.CellsPush(text, 32);
+        nome.Port.CellsPush(text, 32);
+        nome.Port.CellsPush(text, 98);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 114);
+        int el = Dom.NewNode(nodes, Dom.NkElement(), 0, 3);
+        Dom.AddAttr(nodes, attrs, el, 3, 2, 5, 3);
+        Dom.AddAttr(nodes, attrs, el, 8, 5, 13, 9);
+        nome.Port.AssertEq(Selectors.SelElKeys(nodes, attrs, text, el, k), 2, "two class words");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 0), LtTokenKey(nome.Port.TextBlob("div"), 1), "the name, folded as a type selector folds it");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 1), LtTokenKey(nome.Port.TextBlob("\\41 bc"), 0), "the id, an escaped selector's DECODED text");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 2), LtTokenKey(nome.Port.TextBlob("Foo"), 0), "the first word, case kept");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 3), Selectors.SelRunKey(text, 19, 3, 0), "the second word");
+        nome.Port.AssertThat(nome.Port.CellsAt(k, 1) != LtTokenKey(nome.Port.TextBlob("abc"), 0), "an id's case is the match's");
+        nome.Port.CellsDrop(k, 0);
+        int bare = Dom.NewNode(nodes, Dom.NkElement(), 0, 3);
+        nome.Port.AssertEq(Selectors.SelElKeys(nodes, attrs, text, bare, k), 0, "no class");
+        nome.Port.AssertEq(nome.Port.CellsAt(k, 1), -1, "and no id");
+    }
+    [Xunit.Fact]
+    public static void TestTheBucketsKeepTreeOrder() {
+        nome.Port.Cells bt = nome.Port.NewCells();
+        nome.Port.Cells bl = nome.Port.NewCells();
+        nome.Port.Cells cur = nome.Port.NewCells();
+        nome.Port.Cells hits = nome.Port.NewCells();
+        int z = 0;
+        while (z < 16) {
+            nome.Port.CellsPush(bt, -2);
+            nome.Port.CellsPush(bt, 0);
+            nome.Port.CellsPush(bt, -1);
+            nome.Port.CellsPush(bt, -1);
+            z += 1;
+        }
+        // (class 5) and (class 9) take the same slot of sixteen.
+        Cascadeloop.CwBucketAdd(bt, bl, 16, Selectors.SelKeyClass(), 5, 1);
+        Cascadeloop.CwBucketAdd(bt, bl, 16, Selectors.SelKeyClass(), 9, 2);
+        Cascadeloop.CwBucketAdd(bt, bl, 16, Selectors.SelKeyClass(), 5, 4);
+        Cascadeloop.CwBucketAdd(bt, bl, 16, Selectors.SelKeyClass(), 5, 4);
+        Cascadeloop.CwBucketAdd(bt, bl, 16, Selectors.SelKeyClass(), 5, 9);
+        Cascadeloop.CwBucketAdd(bt, bl, 16, Selectors.SelKeyType(), 7, 3);
+        Cascadeloop.CwBucketAdd(bt, bl, 16, Selectors.SelKeyType(), 7, 4);
+        Cascadeloop.CwBucketAdd(bt, bl, 16, Selectors.SelKeyAny(), -1, 0);
+        nome.Port.AssertEq(nome.Port.CellsLen(bl), 14, "seven nodes: the repeated 4 kept once");
+        nome.Port.AssertEq(Cascadeloop.CwBucketHead(bt, 16, Selectors.SelKeyId(), 5), -1, "the same key of another kind is another bucket");
+        nome.Port.CellsPush(cur, Cascadeloop.CwBucketHead(bt, 16, Selectors.SelKeyClass(), 5));
+        nome.Port.CellsPush(cur, Cascadeloop.CwBucketHead(bt, 16, Selectors.SelKeyType(), 7));
+        nome.Port.CellsPush(cur, Cascadeloop.CwBucketHead(bt, 16, Selectors.SelKeyAny(), -1));
+        nome.Port.CellsPush(cur, Cascadeloop.CwBucketHead(bt, 16, Selectors.SelKeyClass(), 5));
+        nome.Port.AssertEq(Cascadeloop.CwMerge(bl, cur, hits), 5, "0, 1, 3, 4, 9: each once");
+        nome.Port.AssertEq(nome.Port.CellsAt(hits, 0), 0, "ascending");
+        nome.Port.AssertEq(nome.Port.CellsAt(hits, 2), 3, "...");
+        nome.Port.AssertEq(nome.Port.CellsAt(hits, 3), 4, "4 once, in three of the four lists");
+        nome.Port.AssertEq(nome.Port.CellsAt(hits, 4), 9, "the last");
+        nome.Port.CellsDrop(cur, 0);
+        nome.Port.CellsPush(cur, Cascadeloop.CwBucketHead(bt, 16, Selectors.SelKeyClass(), 9));
+        nome.Port.AssertEq(Cascadeloop.CwMerge(bl, cur, hits), 1, "the colliding key's own bucket");
+        nome.Port.AssertEq(nome.Port.CellsAt(hits, 0), 2, "...holds its own ordinal");
     }
 }

@@ -3532,6 +3532,125 @@ pub fn sel_name_hash(nodes: &mut crate::port::Cells, text: &mut crate::port::Cel
     }
     return h;
 }
+pub fn sel_key_step(h: i32, cp: i32) -> i32 {
+    // One code point into a key.
+    return ((h * 31) + cp) % 1000003;
+}
+pub fn sel_token_key(b: &[u8], toks: &mut crate::port::Cells, t: i32, fold: i32) -> i32 {
+    // The key of a token's text, decoded as `text-matches` decodes it.
+    let to: i32 = tok_text_end(toks, t);
+    let mut j: i32 = tok_text_at(toks, t);
+    let mut h: i32 = 17;
+    while j < to {
+        h = sel_key_step(h, fold_if(name_cp(b, j, to), fold));
+        j = name_next(b, j, to);
+    }
+    return h;
+}
+pub fn sel_run_key(text: &mut crate::port::Cells, at: i32, span: i32, fold: i32) -> i32 {
+    // The key of a run of the text arena -- the element's side.
+    let mut h: i32 = 17;
+    let mut k: i32 = 0;
+    while k < span {
+        h = sel_key_step(h, fold_if(crate::port::cells_at(text, at + k), fold));
+        k += 1;
+    }
+    return h;
+}
+pub fn sel_el_keys(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // An element's keys, pushed: its name's (folded, as a type selector
+    // compares it), its `id`'s or -1, and each word of its `class` --
+    // the attributes `op-id` and `op-class` find, the words `has-word`
+    // walks. Answers how many class words.
+    crate::port::cells_push(out, sel_run_key(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), 1));
+    let a: i32 = find_attr_named(nodes, attrs, text, el, 105, 100, -1, -1, -1, -1, -1, -1);
+    if a < 0 {
+        crate::port::cells_push(out, -1);
+    } else {
+        crate::port::cells_push(out, sel_run_key(text, attr_at(attrs, a, af_value()), attr_at(attrs, a, af_value_span()), 0));
+    }
+    let c: i32 = find_attr_named(nodes, attrs, text, el, 99, 108, 97, 115, 115, -1, -1, -1);
+    let mut n: i32 = 0;
+    if c < 0 {
+        return 0;
+    }
+    let at: i32 = attr_at(attrs, c, af_value());
+    let span: i32 = attr_at(attrs, c, af_value_span());
+    let mut j: i32 = word_start(text, at, span, 0);
+    while j < span {
+        let e: i32 = word_at(text, at, span, j);
+        crate::port::cells_push(out, sel_run_key(text, at + j, e - j, 0));
+        n += 1;
+        j = word_start(text, at, span, e);
+    }
+    return n;
+}
+pub fn sel_key_any() -> i32 {
+    return -1;
+}
+pub fn sel_key_type() -> i32 {
+    return 0;
+}
+pub fn sel_key_id() -> i32 {
+    return 1;
+}
+pub fn sel_key_class() -> i32 {
+    return 2;
+}
+pub fn sel_subject_key(prog: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, last: i32, stop: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The subject compound at `last`'s bucket: pushes a kind and a key
+    // -- its first `#id`, else its first `.class`, else its type, else
+    // `sel-key-any` and -1. A compound carrying `::slotted()` or
+    // `::part()` describes another element, so it is any element's.
+    // Answers the kind.
+    let mut id: i32 = -1;
+    let mut cls: i32 = -1;
+    let mut ty: i32 = -1;
+    let mut i: i32 = last;
+    let mut more: i32 = 1;
+    if (slotted_at(prog, last, stop) >= 0) || (part_at(prog, last, stop) >= 0) {
+        more = 0;
+    }
+    while more == 1 {
+        if i >= stop {
+            more = 0;
+        } else {
+            let op: i32 = crate::port::cells_at(prog, i);
+            if (op == op_end()) || ((op == op_or()) || (is_combinator(op) == 1)) {
+                more = 0;
+            } else {
+                if (op == op_id()) && (id < 0) {
+                    id = i;
+                }
+                if (op == op_class()) && (cls < 0) {
+                    cls = i;
+                }
+                if (op == op_type()) && (ty < 0) {
+                    ty = i;
+                }
+                i += op_width(prog, i);
+            }
+        }
+    }
+    if id >= 0 {
+        crate::port::cells_push(out, sel_key_id());
+        crate::port::cells_push(out, sel_token_key(b, toks, crate::port::cells_at(prog, id + 1), 0));
+        return sel_key_id();
+    }
+    if cls >= 0 {
+        crate::port::cells_push(out, sel_key_class());
+        crate::port::cells_push(out, sel_token_key(b, toks, crate::port::cells_at(prog, cls + 1), 0));
+        return sel_key_class();
+    }
+    if ty >= 0 {
+        crate::port::cells_push(out, sel_key_type());
+        crate::port::cells_push(out, sel_token_key(b, toks, crate::port::cells_at(prog, ty + 1), 1));
+        return sel_key_type();
+    }
+    crate::port::cells_push(out, sel_key_any());
+    crate::port::cells_push(out, -1);
+    return sel_key_any();
+}
 pub fn sel_same_name(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, a: i32, b: i32) -> i32 {
     // 1 when two elements' names are the same as `text-matches` folds
     // them -- so every type selector answers both alike.

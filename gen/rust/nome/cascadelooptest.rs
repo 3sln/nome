@@ -8,6 +8,7 @@ use crate::nome::csstokens::*;
 use crate::nome::dom::*;
 use crate::nome::propname::*;
 use crate::nome::props::*;
+use crate::nome::selectors::*;
 use crate::nome::wm::*;
 
 pub(crate) fn lt_doc(nodes: &mut crate::port::Cells) -> i32 {
@@ -35,7 +36,7 @@ pub(crate) fn lt_doc(nodes: &mut crate::port::Cells) -> i32 {
     return d;
 }
 pub(crate) fn lt_begin(nodes: &mut crate::port::Cells, cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr: &mut crate::port::Cells, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cpp: &mut crate::port::Cells, cwm: &mut crate::port::Cells, cor: &mut crate::port::Cells) -> i32 {
-    return cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, nodes, 0);
+    return cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, nodes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
 }
 #[test]
 fn test_elements_are_in_document_order() {
@@ -350,4 +351,122 @@ fn test_a_pseudo_pass_reads_its_own_matches() {
     crate::port::assert_eq(crate::port::cells_at(ps, 5), 1, "declaration 1, ::before's, not the element's");
     crate::port::cells_drop(ps, 0);
     crate::port::assert_eq(cw_styles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, ps, 0, 6, 28), 0, "::first-line matched nothing");
+}
+pub(crate) fn lt_subject_key(b: &[u8], out: &mut crate::port::Cells) -> i32 {
+    // The bucket key of the one selector in `b`: pushes kind and key.
+    let tq: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize(tq, b);
+    parse_selector(prog, b, tq);
+    sel_subject_info(prog, bounds, 0, crate::port::cells_len(prog), info);
+    return sel_subject_key(prog, b, tq, crate::port::cells_at(info, 1), crate::port::cells_len(prog), out);
+}
+pub(crate) fn lt_token_key(b: &[u8], fold: i32) -> i32 {
+    let tq: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize(tq, b);
+    return sel_token_key(b, tq, 0, fold);
+}
+#[test]
+fn test_a_selector_key_is_its_subjects_first_requirement() {
+    let k: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(lt_subject_key(&crate::port::text_blob("p#Abc.x")[..], k), sel_key_id(), "an id first");
+    crate::port::assert_eq(crate::port::cells_at(k, 1), lt_token_key(&crate::port::text_blob("Abc")[..], 0), "its text, unfolded");
+    crate::port::cells_drop(k, 0);
+    crate::port::assert_eq(lt_subject_key(&crate::port::text_blob(".a p.Foo")[..], k), sel_key_class(), "then a class -- the SUBJECT's, not the ancestor's");
+    crate::port::assert_eq(crate::port::cells_at(k, 1), lt_token_key(&crate::port::text_blob("Foo")[..], 0), "case kept");
+    crate::port::assert_that(crate::port::cells_at(k, 1) != lt_token_key(&crate::port::text_blob("foo")[..], 0), "a class's case is the match's");
+    crate::port::cells_drop(k, 0);
+    crate::port::assert_eq(lt_subject_key(&crate::port::text_blob(".a > P")[..], k), sel_key_type(), "then the type");
+    crate::port::assert_eq(crate::port::cells_at(k, 1), lt_token_key(&crate::port::text_blob("p")[..], 1), "folded");
+    crate::port::cells_drop(k, 0);
+    crate::port::assert_eq(lt_subject_key(&crate::port::text_blob("[dir]")[..], k), sel_key_any(), "an attribute alone is any element");
+    crate::port::cells_drop(k, 0);
+    crate::port::assert_eq(lt_subject_key(&crate::port::text_blob("slot::slotted(p.q)")[..], k), sel_key_any(), "::slotted() describes another element");
+    crate::port::cells_drop(k, 0);
+    crate::port::assert_eq(lt_subject_key(&crate::port::text_blob("x-card::part(t)")[..], k), sel_key_any(), "and so does ::part()");
+}
+#[test]
+fn test_an_elements_keys_are_what_the_match_compares() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let attrs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let k: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // DIV id=Abc class=' Foo  bar': 0 DIV, 3 id, 5 Abc, 8 class,
+    // 13 the class value.
+    crate::port::cells_push(text, 68);
+    crate::port::cells_push(text, 73);
+    crate::port::cells_push(text, 86);
+    crate::port::cells_push(text, 105);
+    crate::port::cells_push(text, 100);
+    crate::port::cells_push(text, 65);
+    crate::port::cells_push(text, 98);
+    crate::port::cells_push(text, 99);
+    crate::port::cells_push(text, 99);
+    crate::port::cells_push(text, 108);
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 115);
+    crate::port::cells_push(text, 115);
+    crate::port::cells_push(text, 32);
+    crate::port::cells_push(text, 70);
+    crate::port::cells_push(text, 111);
+    crate::port::cells_push(text, 111);
+    crate::port::cells_push(text, 32);
+    crate::port::cells_push(text, 32);
+    crate::port::cells_push(text, 98);
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 114);
+    let el: i32 = new_node(nodes, nk_element(), 0, 3);
+    add_attr(nodes, attrs, el, 3, 2, 5, 3);
+    add_attr(nodes, attrs, el, 8, 5, 13, 9);
+    crate::port::assert_eq(sel_el_keys(nodes, attrs, text, el, k), 2, "two class words");
+    crate::port::assert_eq(crate::port::cells_at(k, 0), lt_token_key(&crate::port::text_blob("div")[..], 1), "the name, folded as a type selector folds it");
+    crate::port::assert_eq(crate::port::cells_at(k, 1), lt_token_key(&crate::port::text_blob("\\41 bc")[..], 0), "the id, an escaped selector's DECODED text");
+    crate::port::assert_eq(crate::port::cells_at(k, 2), lt_token_key(&crate::port::text_blob("Foo")[..], 0), "the first word, case kept");
+    crate::port::assert_eq(crate::port::cells_at(k, 3), sel_run_key(text, 19, 3, 0), "the second word");
+    crate::port::assert_that(crate::port::cells_at(k, 1) != lt_token_key(&crate::port::text_blob("abc")[..], 0), "an id's case is the match's");
+    crate::port::cells_drop(k, 0);
+    let bare: i32 = new_node(nodes, nk_element(), 0, 3);
+    crate::port::assert_eq(sel_el_keys(nodes, attrs, text, bare, k), 0, "no class");
+    crate::port::assert_eq(crate::port::cells_at(k, 1), -1, "and no id");
+}
+#[test]
+fn test_the_buckets_keep_tree_order() {
+    let bt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cur: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut z: i32 = 0;
+    while z < 16 {
+        crate::port::cells_push(bt, -2);
+        crate::port::cells_push(bt, 0);
+        crate::port::cells_push(bt, -1);
+        crate::port::cells_push(bt, -1);
+        z += 1;
+    }
+    // (class 5) and (class 9) take the same slot of sixteen.
+    cw_bucket_add(bt, bl, 16, sel_key_class(), 5, 1);
+    cw_bucket_add(bt, bl, 16, sel_key_class(), 9, 2);
+    cw_bucket_add(bt, bl, 16, sel_key_class(), 5, 4);
+    cw_bucket_add(bt, bl, 16, sel_key_class(), 5, 4);
+    cw_bucket_add(bt, bl, 16, sel_key_class(), 5, 9);
+    cw_bucket_add(bt, bl, 16, sel_key_type(), 7, 3);
+    cw_bucket_add(bt, bl, 16, sel_key_type(), 7, 4);
+    cw_bucket_add(bt, bl, 16, sel_key_any(), -1, 0);
+    crate::port::assert_eq(crate::port::cells_len(bl), 14, "seven nodes: the repeated 4 kept once");
+    crate::port::assert_eq(cw_bucket_head(bt, 16, sel_key_id(), 5), -1, "the same key of another kind is another bucket");
+    crate::port::cells_push(cur, cw_bucket_head(bt, 16, sel_key_class(), 5));
+    crate::port::cells_push(cur, cw_bucket_head(bt, 16, sel_key_type(), 7));
+    crate::port::cells_push(cur, cw_bucket_head(bt, 16, sel_key_any(), -1));
+    crate::port::cells_push(cur, cw_bucket_head(bt, 16, sel_key_class(), 5));
+    crate::port::assert_eq(cw_merge(bl, cur, hits), 5, "0, 1, 3, 4, 9: each once");
+    crate::port::assert_eq(crate::port::cells_at(hits, 0), 0, "ascending");
+    crate::port::assert_eq(crate::port::cells_at(hits, 2), 3, "...");
+    crate::port::assert_eq(crate::port::cells_at(hits, 3), 4, "4 once, in three of the four lists");
+    crate::port::assert_eq(crate::port::cells_at(hits, 4), 9, "the last");
+    crate::port::cells_drop(cur, 0);
+    crate::port::cells_push(cur, cw_bucket_head(bt, 16, sel_key_class(), 9));
+    crate::port::assert_eq(cw_merge(bl, cur, hits), 1, "the colliding key's own bucket");
+    crate::port::assert_eq(crate::port::cells_at(hits, 0), 2, "...holds its own ordinal");
 }

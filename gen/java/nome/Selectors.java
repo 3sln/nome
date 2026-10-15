@@ -3530,6 +3530,125 @@ public final class Selectors {
         }
         return h;
     }
+    public static int selKeyStep(int h, int cp) {
+        // One code point into a key.
+        return ((h * 31) + cp) % 1000003;
+    }
+    public static int selTokenKey(byte[] b, nome.Port.Cells toks, int t, int fold) {
+        // The key of a token's text, decoded as `text-matches` decodes it.
+        int to = tokTextEnd(toks, t);
+        int j = tokTextAt(toks, t);
+        int h = 17;
+        while (j < to) {
+            h = selKeyStep(h, foldIf(Csstokens.nameCp(b, j, to), fold));
+            j = Csstokens.nameNext(b, j, to);
+        }
+        return h;
+    }
+    public static int selRunKey(nome.Port.Cells text, int at, int span, int fold) {
+        // The key of a run of the text arena -- the element's side.
+        int h = 17;
+        int k = 0;
+        while (k < span) {
+            h = selKeyStep(h, foldIf(nome.Port.cellsAt(text, at + k), fold));
+            k += 1;
+        }
+        return h;
+    }
+    public static int selElKeys(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, nome.Port.Cells out) {
+        // An element's keys, pushed: its name's (folded, as a type selector
+        // compares it), its `id`'s or -1, and each word of its `class` --
+        // the attributes `op-id` and `op-class` find, the words `has-word`
+        // walks. Answers how many class words.
+        nome.Port.cellsPush(out, selRunKey(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), 1));
+        int a = findAttrNamed(nodes, attrs, text, el, 105, 100, -1, -1, -1, -1, -1, -1);
+        if (a < 0) {
+            nome.Port.cellsPush(out, -1);
+        } else {
+            nome.Port.cellsPush(out, selRunKey(text, Dom.attrAt(attrs, a, Dom.afValue()), Dom.attrAt(attrs, a, Dom.afValueSpan()), 0));
+        }
+        int c = findAttrNamed(nodes, attrs, text, el, 99, 108, 97, 115, 115, -1, -1, -1);
+        int n = 0;
+        if (c < 0) {
+            return 0;
+        }
+        int at = Dom.attrAt(attrs, c, Dom.afValue());
+        int span = Dom.attrAt(attrs, c, Dom.afValueSpan());
+        int j = wordStart(text, at, span, 0);
+        while (j < span) {
+            int e = wordAt(text, at, span, j);
+            nome.Port.cellsPush(out, selRunKey(text, at + j, e - j, 0));
+            n += 1;
+            j = wordStart(text, at, span, e);
+        }
+        return n;
+    }
+    public static int selKeyAny() {
+        return -1;
+    }
+    public static int selKeyType() {
+        return 0;
+    }
+    public static int selKeyId() {
+        return 1;
+    }
+    public static int selKeyClass() {
+        return 2;
+    }
+    public static int selSubjectKey(nome.Port.Cells prog, byte[] b, nome.Port.Cells toks, int last, int stop, nome.Port.Cells out) {
+        // The subject compound at `last`'s bucket: pushes a kind and a key
+        // -- its first `#id`, else its first `.class`, else its type, else
+        // `sel-key-any` and -1. A compound carrying `::slotted()` or
+        // `::part()` describes another element, so it is any element's.
+        // Answers the kind.
+        int id = -1;
+        int cls = -1;
+        int ty = -1;
+        int i = last;
+        int more = 1;
+        if ((slottedAt(prog, last, stop) >= 0) || (partAt(prog, last, stop) >= 0)) {
+            more = 0;
+        }
+        while (more == 1) {
+            if (i >= stop) {
+                more = 0;
+            } else {
+                int op = nome.Port.cellsAt(prog, i);
+                if ((op == opEnd()) || ((op == opOr()) || (isCombinator(op) == 1))) {
+                    more = 0;
+                } else {
+                    if ((op == opId()) && (id < 0)) {
+                        id = i;
+                    }
+                    if ((op == opClass()) && (cls < 0)) {
+                        cls = i;
+                    }
+                    if ((op == opType()) && (ty < 0)) {
+                        ty = i;
+                    }
+                    i += opWidth(prog, i);
+                }
+            }
+        }
+        if (id >= 0) {
+            nome.Port.cellsPush(out, selKeyId());
+            nome.Port.cellsPush(out, selTokenKey(b, toks, nome.Port.cellsAt(prog, id + 1), 0));
+            return selKeyId();
+        }
+        if (cls >= 0) {
+            nome.Port.cellsPush(out, selKeyClass());
+            nome.Port.cellsPush(out, selTokenKey(b, toks, nome.Port.cellsAt(prog, cls + 1), 0));
+            return selKeyClass();
+        }
+        if (ty >= 0) {
+            nome.Port.cellsPush(out, selKeyType());
+            nome.Port.cellsPush(out, selTokenKey(b, toks, nome.Port.cellsAt(prog, ty + 1), 1));
+            return selKeyType();
+        }
+        nome.Port.cellsPush(out, selKeyAny());
+        nome.Port.cellsPush(out, -1);
+        return selKeyAny();
+    }
     public static int selSameName(nome.Port.Cells nodes, nome.Port.Cells text, int a, int b) {
         // 1 when two elements' names are the same as `text-matches` folds
         // them -- so every type selector answers both alike.

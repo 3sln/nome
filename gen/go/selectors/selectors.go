@@ -3742,6 +3742,134 @@ func SelNameHash(nodes *port.Cells, text *port.Cells, el int32) int32 {
 	return h
 }
 
+func SelKeyStep(h int32, cp int32) int32 {
+	// One code point into a key.
+	return ((h * 31) + cp) % 1000003
+}
+
+func SelTokenKey(b []byte, toks *port.Cells, t int32, fold int32) int32 {
+	// The key of a token's text, decoded as `text-matches` decodes it.
+	var to int32 = tokTextEnd(toks, t)
+	var j int32 = tokTextAt(toks, t)
+	var h int32 = 17
+	for j < to {
+		h = SelKeyStep(h, foldIf(csstokens.NameCp(b, j, to), fold))
+		j = csstokens.NameNext(b, j, to)
+	}
+	return h
+}
+
+func SelRunKey(text *port.Cells, at int32, span int32, fold int32) int32 {
+	// The key of a run of the text arena -- the element's side.
+	var h int32 = 17
+	var k int32 = 0
+	for k < span {
+		h = SelKeyStep(h, foldIf(port.CellsAt(text, at+k), fold))
+		k += 1
+	}
+	return h
+}
+
+func SelElKeys(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, out *port.Cells) int32 {
+	// An element's keys, pushed: its name's (folded, as a type selector
+	// compares it), its `id`'s or -1, and each word of its `class` --
+	// the attributes `op-id` and `op-class` find, the words `has-word`
+	// walks. Answers how many class words.
+	port.CellsPush(out, SelRunKey(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), 1))
+	var a int32 = findAttrNamed(nodes, attrs, text, el, 105, 100, -1, -1, -1, -1, -1, -1)
+	if a < 0 {
+		port.CellsPush(out, -1)
+	} else {
+		port.CellsPush(out, SelRunKey(text, dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()), 0))
+	}
+	var c int32 = findAttrNamed(nodes, attrs, text, el, 99, 108, 97, 115, 115, -1, -1, -1)
+	var n int32 = 0
+	if c < 0 {
+		return 0
+	}
+	var at int32 = dom.AttrAt(attrs, c, dom.AfValue())
+	var span int32 = dom.AttrAt(attrs, c, dom.AfValueSpan())
+	var j int32 = wordStart(text, at, span, 0)
+	for j < span {
+		var e int32 = wordAt(text, at, span, j)
+		port.CellsPush(out, SelRunKey(text, at+j, e-j, 0))
+		n += 1
+		j = wordStart(text, at, span, e)
+	}
+	return n
+}
+
+func SelKeyAny() int32 {
+	return -1
+}
+
+func SelKeyType() int32 {
+	return 0
+}
+
+func SelKeyId() int32 {
+	return 1
+}
+
+func SelKeyClass() int32 {
+	return 2
+}
+
+func SelSubjectKey(prog *port.Cells, b []byte, toks *port.Cells, last int32, stop int32, out *port.Cells) int32 {
+	// The subject compound at `last`'s bucket: pushes a kind and a key
+	// -- its first `#id`, else its first `.class`, else its type, else
+	// `sel-key-any` and -1. A compound carrying `::slotted()` or
+	// `::part()` describes another element, so it is any element's.
+	// Answers the kind.
+	var id int32 = -1
+	var cls int32 = -1
+	var ty int32 = -1
+	var i int32 = last
+	var more int32 = 1
+	if (SlottedAt(prog, last, stop) >= 0) || (PartAt(prog, last, stop) >= 0) {
+		more = 0
+	}
+	for more == 1 {
+		if i >= stop {
+			more = 0
+		} else {
+			var op int32 = port.CellsAt(prog, i)
+			if (op == OpEnd()) || ((op == OpOr()) || (isCombinator(op) == 1)) {
+				more = 0
+			} else {
+				if (op == OpId()) && (id < 0) {
+					id = i
+				}
+				if (op == OpClass()) && (cls < 0) {
+					cls = i
+				}
+				if (op == OpType()) && (ty < 0) {
+					ty = i
+				}
+				i += opWidth(prog, i)
+			}
+		}
+	}
+	if id >= 0 {
+		port.CellsPush(out, SelKeyId())
+		port.CellsPush(out, SelTokenKey(b, toks, port.CellsAt(prog, id+1), 0))
+		return SelKeyId()
+	}
+	if cls >= 0 {
+		port.CellsPush(out, SelKeyClass())
+		port.CellsPush(out, SelTokenKey(b, toks, port.CellsAt(prog, cls+1), 0))
+		return SelKeyClass()
+	}
+	if ty >= 0 {
+		port.CellsPush(out, SelKeyType())
+		port.CellsPush(out, SelTokenKey(b, toks, port.CellsAt(prog, ty+1), 1))
+		return SelKeyType()
+	}
+	port.CellsPush(out, SelKeyAny())
+	port.CellsPush(out, -1)
+	return SelKeyAny()
+}
+
 func SelSameName(nodes *port.Cells, text *port.Cells, a int32, b int32) int32 {
 	// 1 when two elements' names are the same as `text-matches` folds
 	// them -- so every type selector answers both alike.

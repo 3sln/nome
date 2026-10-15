@@ -575,78 +575,48 @@ func CcSlotWant(slot int32) int32 {
 	return selectors.PsBefore() + (slot - 1)
 }
 
-func CcRuleSpecs(rules *port.Cells, sels *port.Cells, ix *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, r int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, verdicts int32, best *port.Cells) int32 {
-	// `best-spec-ix` for every pass at once: `best` gets
-	// `cc-want-slots` cells, each the highest specificity among the
-	// rule's members about that slot's pseudo-element that match `el`,
-	// or -1. Each member is passed over, or asked, exactly as the
-	// pass about its own pseudo-element asked it: the same type and
-	// alternatives verdict, kept per name (D1084), the same
-	// `sel-member-spec`. Answers how many slots matched.
-	port.CellsDrop(best, 0)
-	var z int32 = 0
-	for z < CcWantSlots() {
-		port.CellsPush(best, -1)
-		z += 1
-	}
+func CcSelSpec(rules *port.Cells, sels *port.Cells, ix *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, r int32, sel int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, verdicts int32) int32 {
+	// One member of rule `r` -- selector row `sel` of the index -- asked
+	// exactly as the pass about its own pseudo-element asked it
+	// (`best-spec-ix`): passed over when its type or alternatives do not
+	// allow `el`'s name (the verdict kept per name, D1084), else
+	// `sel-member-spec`. Its specificity when it matches, else -1.
 	var nr int32 = sheet.RuleCount(rules)
-	var first int32 = port.CellsAt(ix, CcIxHead()+(r*2))
-	var many int32 = port.CellsAt(ix, (CcIxHead()+(r*2))+1)
 	var stop int32 = sheet.RuleAt(rules, r, sheet.RfSel()) + sheet.RuleAt(rules, r, sheet.RfSelLen())
 	var abase int32 = port.CellsAt(ix, 1)
-	var k int32 = 0
-	var hits int32 = 0
-	for k < many {
-		var sel int32 = first + k
-		var row int32 = (CcIxHead() + (nr * 2)) + (sel * CcIxStride())
-		var at int32 = port.CellsAt(ix, row)
-		var want int32 = port.CellsAt(ix, row+1)
-		var slot int32 = CcWantSlot(want)
-		var asked int32 = 1
-		if slot < 0 {
-			asked = 0
-		}
-		if asked == 1 {
-			var v int32 = port.CellsAt(ix, verdicts+sel)
-			if v == 0 {
-				var typeat int32 = port.CellsAt(ix, row+3)
-				var astart int32 = abase + port.CellsAt(ix, row+4)
-				var acount int32 = port.CellsAt(ix, row+5)
-				v = 1
-				if typeat >= 0 {
-					if selectors.SelTypeAllows(nodes, attrs, text, b, toks, sels, bounds, typeat, el, root, slotof, reg, scope, want) == 0 {
-						v = 2
-					}
-				} else if acount > 0 {
-					var j int32 = 0
-					v = 2
-					for j < acount {
-						if selectors.SelTypeAllows(nodes, attrs, text, b, toks, sels, bounds, port.CellsAt(ix, astart+j), el, root, slotof, reg, scope, want) == 1 {
-							v = 1
-							j = acount
-						}
-						j += 1
-					}
-				}
-				port.CellsSet(ix, verdicts+sel, v)
-			}
-			if v == 2 {
-				asked = 0
-			}
-		}
-		if asked == 1 {
-			var sp int32 = selectors.SelMemberSpec(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want)
-			var had int32 = port.CellsAt(best, slot)
-			if sp > had {
-				if had < 0 {
-					hits += 1
-				}
-				port.CellsSet(best, slot, sp)
-			}
-		}
-		k += 1
+	var row int32 = (CcIxHead() + (nr * 2)) + (sel * CcIxStride())
+	var at int32 = port.CellsAt(ix, row)
+	var want int32 = port.CellsAt(ix, row+1)
+	var v int32 = port.CellsAt(ix, verdicts+sel)
+	if CcWantSlot(want) < 0 {
+		return -1
 	}
-	return hits
+	if v == 0 {
+		var typeat int32 = port.CellsAt(ix, row+3)
+		var astart int32 = abase + port.CellsAt(ix, row+4)
+		var acount int32 = port.CellsAt(ix, row+5)
+		v = 1
+		if typeat >= 0 {
+			if selectors.SelTypeAllows(nodes, attrs, text, b, toks, sels, bounds, typeat, el, root, slotof, reg, scope, want) == 0 {
+				v = 2
+			}
+		} else if acount > 0 {
+			var j int32 = 0
+			v = 2
+			for j < acount {
+				if selectors.SelTypeAllows(nodes, attrs, text, b, toks, sels, bounds, port.CellsAt(ix, astart+j), el, root, slotof, reg, scope, want) == 1 {
+					v = 1
+					j = acount
+				}
+				j += 1
+			}
+		}
+		port.CellsSet(ix, verdicts+sel, v)
+	}
+	if v == 2 {
+		return -1
+	}
+	return selectors.SelMemberSpec(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want)
 }
 
 func CcCollectIx(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, ix *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, which int32, origin int32, ctx int32, want int32) int32 {

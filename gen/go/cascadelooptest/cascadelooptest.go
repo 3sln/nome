@@ -12,6 +12,7 @@ import (
 	"nome/port"
 	"nome/propname"
 	"nome/props"
+	"nome/selectors"
 	"nome/wm"
 	"testing"
 )
@@ -42,7 +43,7 @@ func ltDoc(nodes *port.Cells) int32 {
 }
 
 func ltBegin(nodes *port.Cells, cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cwm *port.Cells, cor *port.Cells) int32 {
-	return cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, nodes, 0)
+	return cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, nodes, port.NewCells(), port.NewCells(), 0)
 }
 
 func TestElementsAreInDocumentOrder(t *testing.T) {
@@ -360,4 +361,124 @@ func TestAPseudoPassReadsItsOwnMatches(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(ps, 5), 1, "declaration 1, ::before's, not the element's")
 	port.CellsDrop(ps, 0)
 	port.AssertEq(t, cascadeloop.CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, ps, 0, 6, 28), 0, "::first-line matched nothing")
+}
+
+func ltSubjectKey(b []byte, out *port.Cells) int32 {
+	// The bucket key of the one selector in `b`: pushes kind and key.
+	var tq *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	var bounds *port.Cells = port.NewCells()
+	var info *port.Cells = port.NewCells()
+	csstokens.CssTokenize(tq, b)
+	selectors.ParseSelector(prog, b, tq)
+	selectors.SelSubjectInfo(prog, bounds, 0, port.CellsLen(prog), info)
+	return selectors.SelSubjectKey(prog, b, tq, port.CellsAt(info, 1), port.CellsLen(prog), out)
+}
+
+func ltTokenKey(b []byte, fold int32) int32 {
+	var tq *port.Cells = port.NewCells()
+	csstokens.CssTokenize(tq, b)
+	return selectors.SelTokenKey(b, tq, 0, fold)
+}
+
+func TestASelectorKeyIsItsSubjectsFirstRequirement(t *testing.T) {
+	var k *port.Cells = port.NewCells()
+	port.AssertEq(t, ltSubjectKey(port.TextBlob("p#Abc.x"), k), selectors.SelKeyId(), "an id first")
+	port.AssertEq(t, port.CellsAt(k, 1), ltTokenKey(port.TextBlob("Abc"), 0), "its text, unfolded")
+	port.CellsDrop(k, 0)
+	port.AssertEq(t, ltSubjectKey(port.TextBlob(".a p.Foo"), k), selectors.SelKeyClass(), "then a class -- the SUBJECT's, not the ancestor's")
+	port.AssertEq(t, port.CellsAt(k, 1), ltTokenKey(port.TextBlob("Foo"), 0), "case kept")
+	port.AssertThat(t, port.CellsAt(k, 1) != ltTokenKey(port.TextBlob("foo"), 0), "a class's case is the match's")
+	port.CellsDrop(k, 0)
+	port.AssertEq(t, ltSubjectKey(port.TextBlob(".a > P"), k), selectors.SelKeyType(), "then the type")
+	port.AssertEq(t, port.CellsAt(k, 1), ltTokenKey(port.TextBlob("p"), 1), "folded")
+	port.CellsDrop(k, 0)
+	port.AssertEq(t, ltSubjectKey(port.TextBlob("[dir]"), k), selectors.SelKeyAny(), "an attribute alone is any element")
+	port.CellsDrop(k, 0)
+	port.AssertEq(t, ltSubjectKey(port.TextBlob("slot::slotted(p.q)"), k), selectors.SelKeyAny(), "::slotted() describes another element")
+	port.CellsDrop(k, 0)
+	port.AssertEq(t, ltSubjectKey(port.TextBlob("x-card::part(t)"), k), selectors.SelKeyAny(), "and so does ::part()")
+}
+
+func TestAnElementsKeysAreWhatTheMatchCompares(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var attrs *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var k *port.Cells = port.NewCells()
+	// DIV id=Abc class=' Foo  bar': 0 DIV, 3 id, 5 Abc, 8 class,
+	// 13 the class value.
+	port.CellsPush(text, 68)
+	port.CellsPush(text, 73)
+	port.CellsPush(text, 86)
+	port.CellsPush(text, 105)
+	port.CellsPush(text, 100)
+	port.CellsPush(text, 65)
+	port.CellsPush(text, 98)
+	port.CellsPush(text, 99)
+	port.CellsPush(text, 99)
+	port.CellsPush(text, 108)
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 115)
+	port.CellsPush(text, 115)
+	port.CellsPush(text, 32)
+	port.CellsPush(text, 70)
+	port.CellsPush(text, 111)
+	port.CellsPush(text, 111)
+	port.CellsPush(text, 32)
+	port.CellsPush(text, 32)
+	port.CellsPush(text, 98)
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 114)
+	var el int32 = dom.NewNode(nodes, dom.NkElement(), 0, 3)
+	dom.AddAttr(nodes, attrs, el, 3, 2, 5, 3)
+	dom.AddAttr(nodes, attrs, el, 8, 5, 13, 9)
+	port.AssertEq(t, selectors.SelElKeys(nodes, attrs, text, el, k), 2, "two class words")
+	port.AssertEq(t, port.CellsAt(k, 0), ltTokenKey(port.TextBlob("div"), 1), "the name, folded as a type selector folds it")
+	port.AssertEq(t, port.CellsAt(k, 1), ltTokenKey(port.TextBlob("\\41 bc"), 0), "the id, an escaped selector's DECODED text")
+	port.AssertEq(t, port.CellsAt(k, 2), ltTokenKey(port.TextBlob("Foo"), 0), "the first word, case kept")
+	port.AssertEq(t, port.CellsAt(k, 3), selectors.SelRunKey(text, 19, 3, 0), "the second word")
+	port.AssertThat(t, port.CellsAt(k, 1) != ltTokenKey(port.TextBlob("abc"), 0), "an id's case is the match's")
+	port.CellsDrop(k, 0)
+	var bare int32 = dom.NewNode(nodes, dom.NkElement(), 0, 3)
+	port.AssertEq(t, selectors.SelElKeys(nodes, attrs, text, bare, k), 0, "no class")
+	port.AssertEq(t, port.CellsAt(k, 1), -1, "and no id")
+}
+
+func TestTheBucketsKeepTreeOrder(t *testing.T) {
+	var bt *port.Cells = port.NewCells()
+	var bl *port.Cells = port.NewCells()
+	var cur *port.Cells = port.NewCells()
+	var hits *port.Cells = port.NewCells()
+	var z int32 = 0
+	for z < 16 {
+		port.CellsPush(bt, -2)
+		port.CellsPush(bt, 0)
+		port.CellsPush(bt, -1)
+		port.CellsPush(bt, -1)
+		z += 1
+	}
+	// (class 5) and (class 9) take the same slot of sixteen.
+	cascadeloop.CwBucketAdd(bt, bl, 16, selectors.SelKeyClass(), 5, 1)
+	cascadeloop.CwBucketAdd(bt, bl, 16, selectors.SelKeyClass(), 9, 2)
+	cascadeloop.CwBucketAdd(bt, bl, 16, selectors.SelKeyClass(), 5, 4)
+	cascadeloop.CwBucketAdd(bt, bl, 16, selectors.SelKeyClass(), 5, 4)
+	cascadeloop.CwBucketAdd(bt, bl, 16, selectors.SelKeyClass(), 5, 9)
+	cascadeloop.CwBucketAdd(bt, bl, 16, selectors.SelKeyType(), 7, 3)
+	cascadeloop.CwBucketAdd(bt, bl, 16, selectors.SelKeyType(), 7, 4)
+	cascadeloop.CwBucketAdd(bt, bl, 16, selectors.SelKeyAny(), -1, 0)
+	port.AssertEq(t, port.CellsLen(bl), 14, "seven nodes: the repeated 4 kept once")
+	port.AssertEq(t, cascadeloop.CwBucketHead(bt, 16, selectors.SelKeyId(), 5), -1, "the same key of another kind is another bucket")
+	port.CellsPush(cur, cascadeloop.CwBucketHead(bt, 16, selectors.SelKeyClass(), 5))
+	port.CellsPush(cur, cascadeloop.CwBucketHead(bt, 16, selectors.SelKeyType(), 7))
+	port.CellsPush(cur, cascadeloop.CwBucketHead(bt, 16, selectors.SelKeyAny(), -1))
+	port.CellsPush(cur, cascadeloop.CwBucketHead(bt, 16, selectors.SelKeyClass(), 5))
+	port.AssertEq(t, cascadeloop.CwMerge(bl, cur, hits), 5, "0, 1, 3, 4, 9: each once")
+	port.AssertEq(t, port.CellsAt(hits, 0), 0, "ascending")
+	port.AssertEq(t, port.CellsAt(hits, 2), 3, "...")
+	port.AssertEq(t, port.CellsAt(hits, 3), 4, "4 once, in three of the four lists")
+	port.AssertEq(t, port.CellsAt(hits, 4), 9, "the last")
+	port.CellsDrop(cur, 0)
+	port.CellsPush(cur, cascadeloop.CwBucketHead(bt, 16, selectors.SelKeyClass(), 9))
+	port.AssertEq(t, cascadeloop.CwMerge(bl, cur, hits), 1, "the colliding key's own bucket")
+	port.AssertEq(t, port.CellsAt(hits, 0), 2, "...holds its own ordinal")
 }

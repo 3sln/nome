@@ -345,6 +345,7 @@ job from `smalldocs.sh` in the same sitting.
 | depth back to 32 (D1101, the owner's call: the smaller PDF) -- one sitting, D1100's binary before | 0.358 / 0.366 | 1.515 / **1.552** | 6.517 / 6.665 | 285.8 / 279.0 | 1.23 / 0.75 / 0.87 to 1.20 / 0.73 / 0.85 | 166.4 / 158.1 (12.7x) | the hashing, pricing and table speedups kept; 48 ch +2.4%, PDF 3.32 to 2.96 MB |
 | S-D: the first pass cut (D1103) -- one sitting, D1102's binary before | 0.379 / 0.363 | 1.626 / **1.548** | 6.930 / 6.543 | 266.3 / 279.7 | 1.37 / 0.74 / 0.87 to 1.43 / 0.78 / 0.93 | 155.7 / 155.3 (12.5x) | S-D's text-pass bar **met for the first pass**: ~294 to ~214 ns a code point (≤250); 48 ch ≤0.8 s not |
 | S-C: the cascade's loop in kin (D1104, HK.6) -- one sitting, D1103's binary before | 0.359 / 0.317 | 1.508 / **1.340** | 6.601 / 5.825 | 287.1 / 323.1 | 1.20 / 0.80 / 0.90 to 1.36 / 0.90 / 1.02 | 160.1 / 174.1 (14.0x) | S-C's not yet met: the cascade ~13.5% of the run (bar: style ≤5%) |
+| S-C: rule buckets and integer keys (D1105, CP S1/S2) -- one sitting, D1104's binary before | 0.305 / 0.294 | 1.329 / **1.283** | 5.869 / 5.736 | 325.8 / 337.5 | 1.77 / 0.81 / 1.01 to 1.84 / 0.84 / 1.03 | 171.8 / 176.0 (14.2x) | the expand stage 0.124 to 0.088 s; S-C's ≤5% style share needs the computed-text fill (HK.6's next slices) |
 
 **S-C's whole-run bar (48 chapters ≤2.0 s) is out of reach from style work
 alone while S-B is not done** (measured after D1095, `sample` at 1 ms, Rust,
@@ -526,6 +527,17 @@ time (1.02)**. The cascade is still ~13.5% of the 48-chapter run (`sample`,
 walk of every rule of every sheet for every element -- which S1's buckets
 remove. Chrome in this sitting (load 5-9): 0.430 / 1.210 / 5.920 CPU-s; its
 small-document arm not re-measured (12.4 used).
+
+**S-C: rule buckets and integer keys (D1105, track CP's S1 and S2).** Each
+sheet's selector members are bucketed by their subject's `#id`, `.class` or
+type (the D1084 alternatives for a typed `:where()`), keyed by an integer of
+the text the match compares, and an element merges only the buckets its own
+keys reach, in the full walk's order. The expand stage (parse and the element
+cascade) went 0.124 to 0.088 s at 48 chapters (D1103's was 0.197 s, and its
+resolve stage's 0.116 s of pseudo-element passes is 0.025 s since D1104). The
+whole run moved 3.5%: what is left of style is the computed-text table's fill
+and the by-name `value` reads, which are HK.6's next slices, not the cascade.
+Chrome in this sitting (load 5-9): 0.540 (noisy) / 1.080 / 5.920 CPU-s.
 
 Chrome in the S-A sitting: 0.370 / 1.100 / 5.86 CPU-s at 12 / 48 / 192
 chapters; 12.1 small documents per CPU-second. In the D1091 sitting (load

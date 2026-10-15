@@ -2700,7 +2700,7 @@ public sealed class Document {
         // each attribute, then the loop. The Go half has why.
         nome.Port.Cells[] c = cw;
         int n = nome.Cascadeloop.CwBegin(c[0], c[1], c[2], c[3], c[4], c[5],
-            c[6], c[7], Nodes, Root);
+            c[6], c[7], Nodes, Attrs, Text, Root);
         foreach (nome.StyleSheet sh in Sheets) {
             LayerArenas(sh.Origin);
             nome.Cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5],

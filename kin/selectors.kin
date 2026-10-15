@@ -33,7 +33,7 @@
                                     ct-lbracket ct-rbracket ct-rparen
                                     ct-comment cs-space cs-digit]]
             [kin.lang :refer [defn declarefn return let set while if comment
-                              do or + - * < > <= >= == != quot rem]]))
+                              do or and + - * < > <= >= == != quot rem]]))
 
 ;; THE PARSER IS MUTUALLY RECURSIVE and says so. A compound may hold `:not(…)`,
 ;; whose argument is a selector list, whose compounds may hold `:not(…)` again.
@@ -3078,6 +3078,114 @@
     (if (< h 0)
       (set h (- 0 h)))
     (return h)))
+
+;; ------------------------------------------- integer keys for the buckets (D1105)
+;;
+;; Track CP's S1 and S2. A simple selector in a SUBJECT compound must hold of
+;; the element (every simple selector of a compound does, `match-compound`),
+;; so a member whose subject has `#a` can match only an element whose `id` is
+;; `a`, one with `.b` only an element whose `class` holds the word `b`, one
+;; with a type only an element of that name. The cascade buckets members by
+;; that one requirement, keyed by an INTEGER of the name, and asks a member
+;; only of an element carrying the key. A key is the text as `text-matches`
+;; compares it -- the token decoded (`name-cp`), folded where the comparison
+;; folds -- so a member that matches always shares its element's key, and a
+;; key that collides costs a byte compare and changes nothing.
+
+(defn ^:pub ^I32 sel-key-step [^I32 h ^I32 cp]
+  (comment "One code point into a key.")
+  (return (rem (+ (* h 31) cp) 1000003)))
+
+(defn ^:pub ^I32 sel-token-key [^Blob b ^Cells toks ^I32 t ^I32 fold]
+  (comment "The key of a token's text, decoded as `text-matches` decodes it.")
+  (let [^I32 to (tok-text-end toks t)
+        ^:mut ^I32 j (tok-text-at toks t)
+        ^:mut ^I32 h 17]
+    (while (< j to)
+      (do (set h (sel-key-step h (fold-if (name-cp b j to) fold)))
+          (set j (name-next b j to))))
+    (return h)))
+
+(defn ^:pub ^I32 sel-run-key [^Cells text ^I32 at ^I32 span ^I32 fold]
+  (comment "The key of a run of the text arena -- the element's side.")
+  (let [^:mut ^I32 h 17
+        ^:mut ^I32 k 0]
+    (while (< k span)
+      (do (set h (sel-key-step h (fold-if (cells-at text (+ at k)) fold)))
+          (set k (+ k 1))))
+    (return h)))
+
+(defn ^:pub ^I32 sel-el-keys [^Cells nodes ^Cells attrs ^Cells text ^I32 el
+                              ^:mut ^Cells out]
+  (comment "An element's keys, pushed: its name's (folded, as a type selector")
+  (comment "compares it), its `id`'s or -1, and each word of its `class` --")
+  (comment "the attributes `op-id` and `op-class` find, the words `has-word`")
+  (comment "walks. Answers how many class words.")
+  (cells-push out (sel-run-key text (node-at nodes el (nf-start))
+                               (node-at nodes el (nf-span)) 1))
+  (let [^I32 a (find-attr-named nodes attrs text el 105 100 -1 -1 -1 -1 -1 -1)]
+    (if (< a 0)
+      (cells-push out -1)
+      (cells-push out (sel-run-key text (attr-at attrs a (af-value))
+                                   (attr-at attrs a (af-value-span)) 0))))
+  (let [^I32 c (find-attr-named nodes attrs text el 99 108 97 115 115 -1 -1 -1)
+        ^:mut ^I32 n 0]
+    (if (< c 0)
+      (return 0))
+    (let [^I32 at (attr-at attrs c (af-value))
+          ^I32 span (attr-at attrs c (af-value-span))
+          ^:mut ^I32 j (word-start text at span 0)]
+      (while (< j span)
+        (let [^I32 e (word-at text at span j)]
+          (cells-push out (sel-run-key text (+ at j) (- e j) 0))
+          (set n (+ n 1))
+          (set j (word-start text at span e)))))
+    (return n)))
+
+(defn ^:pub ^I32 sel-key-any [] (return -1))
+(defn ^:pub ^I32 sel-key-type [] (return 0))
+(defn ^:pub ^I32 sel-key-id [] (return 1))
+(defn ^:pub ^I32 sel-key-class [] (return 2))
+
+(defn ^:pub ^I32 sel-subject-key [^Cells prog ^Blob b ^Cells toks ^I32 last
+                                  ^I32 stop ^:mut ^Cells out]
+  (comment "The subject compound at `last`'s bucket: pushes a kind and a key")
+  (comment "-- its first `#id`, else its first `.class`, else its type, else")
+  (comment "`sel-key-any` and -1. A compound carrying `::slotted()` or")
+  (comment "`::part()` describes another element, so it is any element's.")
+  (comment "Answers the kind.")
+  (let [^:mut ^I32 id -1
+        ^:mut ^I32 cls -1
+        ^:mut ^I32 ty -1
+        ^:mut ^I32 i last
+        ^:mut ^I32 more 1]
+    (if (or (>= (slotted-at prog last stop) 0) (>= (part-at prog last stop) 0))
+      (set more 0))
+    (while (== more 1)
+      (if (>= i stop)
+        (set more 0)
+        (let [^I32 op (cells-at prog i)]
+          (if (or (== op (op-end)) (or (== op (op-or)) (== (is-combinator op) 1)))
+            (set more 0)
+            (do (if (and (== op (op-id)) (< id 0)) (set id i))
+                (if (and (== op (op-class)) (< cls 0)) (set cls i))
+                (if (and (== op (op-type)) (< ty 0)) (set ty i))
+                (set i (+ i (op-width prog i))))))))
+    (if (>= id 0)
+      (do (cells-push out (sel-key-id))
+          (cells-push out (sel-token-key b toks (cells-at prog (+ id 1)) 0))
+          (return (sel-key-id))))
+    (if (>= cls 0)
+      (do (cells-push out (sel-key-class))
+          (cells-push out (sel-token-key b toks (cells-at prog (+ cls 1)) 0))
+          (return (sel-key-class))))
+    (if (>= ty 0)
+      (do (cells-push out (sel-key-type))
+          (cells-push out (sel-token-key b toks (cells-at prog (+ ty 1)) 1))
+          (return (sel-key-type))))
+    (cells-push out (sel-key-any))
+    (cells-push out -1)
+    (return (sel-key-any))))
 
 (defn ^:pub ^I32 sel-same-name [^Cells nodes ^Cells text ^I32 a ^I32 b]
   (comment "1 when two elements' names are the same as `text-matches` folds")

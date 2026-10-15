@@ -240,7 +240,7 @@ func cwLoopWalk(sheets, inline []cwSheet, inlineEl []int32,
 		c[i] = port.NewCells()
 	}
 	n := cascadeloop.CwBegin(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
-		nodes, root)
+		nodes, attrs, text, root)
 	for _, s := range sheets {
 		cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], s.rules,
 			s.decls, s.sels, s.src, s.toks, s.owner, ords[s.origin], s.applies,

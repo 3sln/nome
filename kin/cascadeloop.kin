@@ -66,18 +66,22 @@
             [nome.dom :refer [node-count node-at first-child nf-kind nf-next
                               nf-parent nf-shadow nk-element]]
             [nome.sheet :refer [rule-count rule-at rf-kind rf-first-kid
-                                rf-first-decl rk-style decl-at decl-count
+                                rf-sel rf-sel-len rf-first-decl rk-style decl-at decl-count
                                 df-next df-important df-prop df-value
                                 df-value-end next-in-tree]]
             [nome.conds :refer [cd-applies]]
             [nome.cascade :refer [cc-rank cc-rule-slot cc-inline-rank
                                   cc-sheet-index cc-name-slot
-                                  cc-reach-scope cc-rule-specs cc-want-slots
-                                  cc-slot-want cand-count cand-at cf-prop
+                                  cc-reach-scope cc-sel-spec cc-want-slots
+                                  cc-want-slot cc-slot-want cc-ix-head
+                                  cc-ix-stride cand-count cand-at cf-prop
                                   cf-sheet cf-decl cf-rank cf-origin cc-add
                                   cc-beats cc-winner cc-fold-logical
                                   or-author]]
             [nome.computed :refer [sv-add sv-index]]
+            [nome.selectors :refer [sel-el-keys sel-subject-key sel-token-key
+                                    sel-key-any sel-key-type sel-key-id
+                                    sel-key-class]]
             [nome.values :refer [decl-wide]]
             [nome.usedtext :refer [ut-writing-mode-of ut-direction-of]]
             [nome.props :refer [prop-writing-mode prop-direction]]
@@ -89,6 +93,14 @@
 
 ;; ------------------------------------------------------------ the elements
 
+;; `cel`: [n, the document element, the node count, where the keys start,
+;; where the class keys start], the n elements in document order, each node's
+;; position (-1 for none), then per position its name key, its `id` key (or
+;; -1), where its class keys start and how many, then the class keys
+;; (`sel-el-keys`, track CP's S2).
+
+(defn ^I32 cw-head [] (return 5))
+
 (defn ^:pub ^I32 cw-el-count [^Cells cel]
   (return (cells-at cel 0)))
 
@@ -97,17 +109,24 @@
 
 (defn ^:pub ^I32 cw-el-at [^Cells cel ^I32 p]
   (comment "The element at position `p` of the document-order list.")
-  (return (cells-at cel (+ 2 p))))
+  (return (cells-at cel (+ (cw-head) p))))
 
 (defn ^:pub ^I32 cw-pos-of [^Cells cel ^I32 node]
   (comment "Where `node` is in the list, or -1: not an element, or a node")
   (comment "made after the cascade began.")
-  (let [^I32 at (+ (+ 2 (cells-at cel 0)) node)]
-    (if (< node 0)
-      (return -1))
-    (if (>= at (cells-len cel))
-      (return -1))
-    (return (cells-at cel at))))
+  (if (< node 0)
+    (return -1))
+  (if (>= node (cells-at cel 2))
+    (return -1))
+  (return (cells-at cel (+ (+ (cw-head) (cells-at cel 0)) node))))
+
+(defn ^:pub ^I32 cw-el-key [^Cells cel ^I32 p ^I32 f]
+  (comment "Position `p`'s keys: `f` 0 its name's, 1 its `id`'s, 2 where its")
+  (comment "class keys start (in `cw-class-key`'s numbering), 3 how many.")
+  (return (cells-at cel (+ (cells-at cel 3) (+ (* p 4) f)))))
+
+(defn ^:pub ^I32 cw-class-key [^Cells cel ^I32 k]
+  (return (cells-at cel (+ (cells-at cel 4) k))))
 
 (defn ^I32 cw-walk [^:mut ^Cells cel ^Cells nodes ^I32 root]
   (comment "Every element, shadow trees included, in DOCUMENT ORDER: a node,")
@@ -146,12 +165,12 @@
 (defn ^:pub ^I32 cw-begin [^:mut ^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
                            ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
                            ^:mut ^Cells cwm ^:mut ^Cells cor ^Cells nodes
-                           ^I32 root]
+                           ^Cells attrs ^Cells text ^I32 root]
   (comment "A cascade starts: every arena emptied, the elements listed in")
-  (comment "document order with each node's position, the document element")
-  (comment "found (the first element child of the root, else the root), and")
-  (comment "every node's writing mode and direction 0 until `cw-modes` says.")
-  (comment "Answers how many elements.")
+  (comment "document order with each node's position and each element's")
+  (comment "keys, the document element found (the first element child of the")
+  (comment "root, else the root), and every node's writing mode and direction")
+  (comment "0 until `cw-modes` says. Answers how many elements.")
   (cells-drop cel 0)
   (cells-drop cmt 0)
   (cells-drop cdr 0)
@@ -162,6 +181,9 @@
   (cells-drop cor 0)
   (cells-push cel 0)
   (cells-push cel root)
+  (cells-push cel (node-count nodes))
+  (cells-push cel 0)
+  (cells-push cel 0)
   (let [^:mut ^I32 c (first-child nodes root)
         ^:mut ^I32 more 1]
     (while (and (>= c 0) (== more 1))
@@ -180,9 +202,32 @@
           (set i (+ i 1))))
     (let [^:mut ^I32 p 0]
       (while (< p n)
-        (let [^I32 el (cells-at cel (+ 2 p))]
-          (cells-set cel (+ (+ 2 n) el) p)
+        (let [^I32 el (cells-at cel (+ (cw-head) p))]
+          (cells-set cel (+ (+ (cw-head) n) el) p)
           (set p (+ p 1)))))
+    (comment "The keys: four cells a position, the class keys after them.")
+    (let [^Cells keys (new-cells)
+          ^Cells classes (new-cells)
+          ^:mut ^I32 q 0]
+      (while (< q n)
+        (let [^I32 el2 (cells-at cel (+ (cw-head) q))]
+          (cells-drop keys 0)
+          (let [^I32 nc (sel-el-keys nodes attrs text el2 keys)
+                ^:mut ^I32 w 0]
+            (cells-push cel (cells-at keys 0))
+            (cells-push cel (cells-at keys 1))
+            (cells-push cel (cells-len classes))
+            (cells-push cel nc)
+            (while (< w nc)
+              (do (cells-push classes (cells-at keys (+ 2 w)))
+                  (set w (+ w 1)))))
+          (set q (+ q 1))))
+      (cells-set cel 3 (- (cells-len cel) (* n 4)))
+      (cells-set cel 4 (cells-len cel))
+      (let [^:mut ^I32 z 0]
+        (while (< z (cells-len classes))
+          (do (cells-push cel (cells-at classes z))
+              (set z (+ z 1))))))
     (cells-push cpp 0)
     (return n)))
 
@@ -332,6 +377,203 @@
 (defn ^:pub ^I32 cw-match-stride [] (return 5))
 (defn ^:pub ^I32 cw-decl-stride [] (return 5))
 
+;; THE BUCKETS (track CP's S1). A member can match only an element that
+;; carries its subject's key (`sel-subject-key`: its `#id`, else a `.class`,
+;; else its type, else any element; a subject whose type is one of an
+;; `:is()`/`:where()`'s typed members goes in each member's type bucket,
+;; D1084's alternatives). So a sheet's members are bucketed by key once a
+;; sheet, each bucket in TREE ORDER (D198: an ordinal is a member's place in
+;; the walk `cc-collect-ix` made), and an element walks only the buckets of
+;; its own keys, merged by ordinal: the members the full walk would have
+;; found matching, in the order it found them, and none it would not -- a
+;; member outside the element's buckets has a simple selector the element
+;; fails. A key that collides only adds a member the match then refuses.
+
+(defn ^I32 cw-bucket-slot [^Cells bt ^I32 size ^I32 kind ^I32 key]
+  (comment "Where (kind, key)'s slot is in the table, or the empty slot it")
+  (comment "would take. Four cells a slot: kind (-2 empty), key, head, tail.")
+  (let [^:mut ^I32 i (rem (+ (* (+ key 1) 4) (+ kind 1)) size)]
+    (while (and (!= (cells-at bt (* i 4)) -2)
+                (or (!= (cells-at bt (* i 4)) kind)
+                    (!= (cells-at bt (+ (* i 4) 1)) key)))
+      (set i (rem (+ i 1) size)))
+    (return i)))
+
+(defn ^:pub ^I32 cw-bucket-add [^:mut ^Cells bt ^:mut ^Cells bl ^I32 size
+                                ^I32 kind ^I32 key ^I32 ord]
+  (comment "Ordinal `ord` onto (kind, key)'s bucket, after every ordinal")
+  (comment "already there -- which are smaller, so the bucket stays in tree")
+  (comment "order. The same ordinal twice in a row (two alternatives of one")
+  (comment "name) is kept once. Answers the slot.")
+  (let [^I32 i (cw-bucket-slot bt size kind key)
+        ^I32 tail (cells-at bt (+ (* i 4) 3))
+        ^I32 node (quot (cells-len bl) 2)]
+    (if (>= tail 0)
+      (if (== (cells-at bl (* tail 2)) ord)
+        (return i)))
+    (cells-set bt (* i 4) kind)
+    (cells-set bt (+ (* i 4) 1) key)
+    (cells-push bl ord)
+    (cells-push bl -1)
+    (if (>= tail 0)
+      (cells-set bl (+ (* tail 2) 1) node)
+      (cells-set bt (+ (* i 4) 2) node))
+    (cells-set bt (+ (* i 4) 3) node)
+    (return i)))
+
+(defn ^:pub ^I32 cw-bucket-head [^Cells bt ^I32 size ^I32 kind ^I32 key]
+  (comment "The first node of (kind, key)'s bucket, or -1.")
+  (let [^I32 i (cw-bucket-slot bt size kind key)]
+    (if (== (cells-at bt (* i 4)) -2)
+      (return -1))
+    (return (cells-at bt (+ (* i 4) 2)))))
+
+(defn ^:pub ^I32 cw-merge [^Cells bl ^:mut ^Cells cur ^:mut ^Cells hits]
+  (comment "The buckets whose first nodes are in `cur`, merged into `hits` in")
+  (comment "ascending ordinal order, each ordinal once. Answers how many.")
+  (cells-drop hits 0)
+  (let [^I32 nc (cells-len cur)
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (let [^:mut ^I32 least -1
+            ^:mut ^I32 c 0]
+        (while (< c nc)
+          (let [^I32 node (cells-at cur c)]
+            (if (>= node 0)
+              (let [^I32 o (cells-at bl (* node 2))]
+                (if (or (< least 0) (< o least))
+                  (set least o))))
+            (set c (+ c 1))))
+        (if (< least 0)
+          (set more 0)
+          (do (cells-push hits least)
+              (let [^:mut ^I32 c2 0]
+                (while (< c2 nc)
+                  (let [^:mut ^I32 node2 (cells-at cur c2)]
+                    (while (and (>= node2 0) (== (cells-at bl (* node2 2)) least))
+                      (set node2 (cells-at bl (+ (* node2 2) 1))))
+                    (cells-set cur c2 node2)
+                    (set c2 (+ c2 1)))))))))
+    (return (cells-len hits))))
+
+(defn ^I32 cw-sheet-match [^Cells cel ^:mut ^Cells cmt ^Cells rules ^Cells sels
+                           ^Blob b ^Cells toks ^:mut ^Cells ix ^Cells rd
+                           ^Cells nodes ^Cells attrs ^Cells text ^Cells slotof
+                           ^Cells reg ^I32 root ^I32 reach ^I32 lo ^I32 hi]
+  (comment "Positions `lo` to `hi` matched against one sheet through its")
+  (comment "buckets: every rule that can contribute (`rd`) whose members an")
+  (comment "element's keys reach, in tree order, one match row a")
+  (comment "pseudo-element with the best specificity of its members about it.")
+  (comment "Answers how many rows.")
+  (let [^I32 nr (rule-count rules)
+        ^I32 rows0 (+ (cc-ix-head) (* nr 2))
+        ^I32 abase (cells-at ix 1)
+        ^Cells osel (new-cells)
+        ^Cells orule (new-cells)
+        ^Cells skey (new-cells)
+        ^Cells bt (new-cells)
+        ^Cells bl (new-cells)
+        ^Cells cur (new-cells)
+        ^Cells hits (new-cells)
+        ^Cells best (new-cells)
+        ^Cells bounds (new-cells)
+        ^:mut ^I32 size 16
+        ^:mut ^I32 added 0
+        ^:mut ^I32 q (rule-at rules 0 (rf-first-kid))]
+    (comment "The ordinals: every member of every rule that can contribute,")
+    (comment "rules in tree order, members in list order.")
+    (while (>= q 0)
+      (do (if (>= (cells-at rd (* q 2)) 0)
+            (let [^I32 first (cells-at ix (+ (cc-ix-head) (* q 2)))
+                  ^I32 many (cells-at ix (+ (+ (cc-ix-head) (* q 2)) 1))
+                  ^:mut ^I32 k 0]
+              (while (< k many)
+                (do (cells-push osel (+ first k))
+                    (cells-push orule q)
+                    (set k (+ k 1))))))
+          (set q (next-in-tree rules q))))
+    (while (< size (+ (* 2 (+ (cells-len osel) (- (cells-at ix 2) abase))) 16))
+      (set size (* size 2)))
+    (let [^:mut ^I32 z 0]
+      (while (< z size)
+        (do (cells-push bt -2)
+            (cells-push bt 0)
+            (cells-push bt -1)
+            (cells-push bt -1)
+            (set z (+ z 1)))))
+    (let [^:mut ^I32 o 0]
+      (while (< o (cells-len osel))
+        (let [^I32 row (+ rows0 (* (cells-at osel o) (cc-ix-stride)))
+              ^I32 r (cells-at orule o)
+              ^I32 stop (+ (rule-at rules r (rf-sel)) (rule-at rules r (rf-sel-len)))
+              ^I32 acount (cells-at ix (+ row 5))]
+          (cells-drop skey 0)
+          (sel-subject-key sels b toks (cells-at ix (+ row 2)) stop skey)
+          (if (and (== (cells-at skey 0) (sel-key-any)) (> acount 0))
+            (let [^I32 astart (+ abase (cells-at ix (+ row 4)))
+                  ^:mut ^I32 j 0]
+              (while (< j acount)
+                (let [^I32 t (cells-at ix (+ astart j))]
+                  (cw-bucket-add bt bl size (sel-key-type)
+                                 (sel-token-key b toks (cells-at sels (+ t 1)) 1)
+                                 o)
+                  (set j (+ j 1)))))
+            (cw-bucket-add bt bl size (cells-at skey 0) (cells-at skey 1) o))
+          (set o (+ o 1)))))
+    (let [^:mut ^I32 p lo]
+      (while (< p hi)
+        (let [^I32 el (cw-el-at cel p)
+              ^I32 verdicts (cc-name-slot ix nodes text el)
+              ^I32 idk (cw-el-key cel p 1)
+              ^I32 cs (cw-el-key cel p 2)
+              ^I32 cn (cw-el-key cel p 3)]
+          (cells-drop cur 0)
+          (cells-push cur (cw-bucket-head bt size (sel-key-any) -1))
+          (cells-push cur (cw-bucket-head bt size (sel-key-type)
+                                          (cw-el-key cel p 0)))
+          (if (>= idk 0)
+            (cells-push cur (cw-bucket-head bt size (sel-key-id) idk)))
+          (let [^:mut ^I32 w 0]
+            (while (< w cn)
+              (do (cells-push cur (cw-bucket-head bt size (sel-key-class)
+                                                  (cw-class-key cel (+ cs w))))
+                  (set w (+ w 1)))))
+          (let [^I32 nh (cw-merge bl cur hits)
+                ^:mut ^I32 i 0]
+            (while (< i nh)
+              (let [^I32 rule (cells-at orule (cells-at hits i))
+                    ^:mut ^I32 j2 i]
+                (cells-drop best 0)
+                (let [^:mut ^I32 z2 0]
+                  (while (< z2 (cc-want-slots))
+                    (do (cells-push best -1)
+                        (set z2 (+ z2 1)))))
+                (while (and (< j2 nh) (== (cells-at orule (cells-at hits j2)) rule))
+                  (let [^I32 sel (cells-at osel (cells-at hits j2))
+                        ^I32 sp (cc-sel-spec rules sels ix nodes attrs text b toks
+                                             bounds rule sel el root slotof reg
+                                             reach verdicts)]
+                    (if (>= sp 0)
+                      (let [^I32 slot (cc-want-slot
+                                       (cells-at ix (+ (+ rows0 (* sel (cc-ix-stride))) 1)))]
+                        (if (> sp (cells-at best slot))
+                          (cells-set best slot sp))))
+                    (set j2 (+ j2 1))))
+                (let [^:mut ^I32 ws 0]
+                  (while (< ws (cc-want-slots))
+                    (let [^I32 bsp (cells-at best ws)]
+                      (if (>= bsp 0)
+                        (do (cells-push cmt p)
+                            (cells-push cmt (cc-slot-want ws))
+                            (cells-push cmt (cells-at rd (* rule 2)))
+                            (cells-push cmt (cells-at rd (+ (* rule 2) 1)))
+                            (cells-push cmt bsp)
+                            (set added (+ added 1))))
+                      (set ws (+ ws 1)))))
+                (set i j2)))))
+        (set p (+ p 1))))
+    (return added)))
+
 (defn ^:pub ^I32 cw-sheet [^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
                            ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
                            ^Cells rules ^Cells decls ^Cells sels ^Blob b
@@ -343,14 +585,14 @@
   (comment "every element from position `lo` to `hi` matched against it for")
   (comment "the element and every pseudo-element at once. A rule that applies")
   (comment "and matches adds one row a pseudo-element it matched as about,")
-  (comment "with the highest specificity among those members (`cc-rule-specs`,")
-  (comment "`best-spec-ix` for every pseudo-element), in the tree order")
-  (comment "`cc-collect-ix` walked (D198). Answers how many matches it added.")
+  (comment "with the highest specificity among those members (`cc-sel-spec`,")
+  (comment "`best-spec-ix` a member at a time), in the tree order")
+  (comment "`cc-collect-ix` walked (D198) -- through the sheet's buckets")
+  (comment "(`cw-sheet-match`). Answers how many matches it added.")
   (let [^I32 which (cw-decl-facts cdx cdb cpp decls b toks)
         ^I32 n (rule-count rules)
         ^I32 root (cw-doc-el cel)
-        ^I32 reach (cc-reach-scope origin scope)
-        ^:mut ^I32 added 0]
+        ^I32 reach (cc-reach-scope origin scope)]
     (if (<= n 0)
       (return 0))
     (comment "Each rule that can contribute: its declarations' rows, where")
@@ -359,7 +601,6 @@
     (let [^Cells rd (new-cells)
           ^Cells ix (new-cells)
           ^Cells bounds (new-cells)
-          ^Cells best (new-cells)
           ^:mut ^I32 r 0]
       (while (< r n)
         (do (cells-push rd -1)
@@ -389,32 +630,8 @@
                         (cells-set rd (+ (* r 2) 1) many))))))
             (set r (next-in-tree rules r))))
       (cc-sheet-index rules sels bounds ix)
-      (let [^:mut ^I32 p lo]
-        (while (< p hi)
-          (let [^I32 el (cw-el-at cel p)
-                ^I32 verdicts (cc-name-slot ix nodes text el)
-                ^:mut ^I32 q (rule-at rules 0 (rf-first-kid))]
-            (while (>= q 0)
-              (do (if (>= (cells-at rd (* q 2)) 0)
-                    (if (> (cc-rule-specs rules sels ix nodes attrs text b
-                                          toks bounds q el root slotof reg
-                                          reach verdicts best)
-                           0)
-                      (let [^:mut ^I32 w 0]
-                        (while (< w (cc-want-slots))
-                          (let [^I32 sp (cells-at best w)]
-                            (if (>= sp 0)
-                              (do (cells-push cmt p)
-                                  (cells-push cmt (cc-slot-want w))
-                                  (cells-push cmt (cells-at rd (* q 2)))
-                                  (cells-push cmt
-                                              (cells-at rd (+ (* q 2) 1)))
-                                  (cells-push cmt sp)
-                                  (set added (+ added 1))))
-                            (set w (+ w 1)))))))
-                  (set q (next-in-tree rules q)))))
-          (set p (+ p 1)))))
-    (return added)))
+      (return (cw-sheet-match cel cmt rules sels b toks ix rd nodes attrs text
+                              slotof reg root reach lo hi)))))
 
 (defn ^:pub ^I32 cw-inline [^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
                             ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
