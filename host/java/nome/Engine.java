@@ -444,7 +444,7 @@ public final class Engine {
         nome.Port.Cells out = nome.Port.newCells();
         nome.Port.Cells info = nome.Port.newCells();
         d.projectLoop(facts, model, brk, shapes, frags, placed, windows, texts, runs,
-            uni, out, info, m);
+            uni, out, info, geo, m);
         return new nome.Projection(out,
             nome.Port.cellsAt(info, nome.Projloop.pjInfoBoxes()),
             nome.Port.cellsAt(info, nome.Projloop.pjInfoPages()),

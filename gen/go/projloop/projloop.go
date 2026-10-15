@@ -8,6 +8,8 @@ import (
 	"nome/boxtree"
 	"nome/intrinsic"
 	"nome/layoutfill"
+	"nome/margin"
+	"nome/pagectx"
 	"nome/port"
 	"nome/round"
 	"nome/settle"
@@ -53,7 +55,7 @@ func pjClearText(lines *port.Cells, heights *port.Cells, texts *port.Cells, runs
 	return 0
 }
 
-func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32) int32 {
+func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32) int32 {
 	// SPEC 2.2's loop over a document already cascaded and boxed:
 	// the text, the shrink passes, then rounds until `nome.settle`
 	// says the state settled or cycled, then every placement the
@@ -258,6 +260,26 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	// against the containing block's laid-out size.
 	round.RdRelPercent(rel, relpct, boxes, kids, frags, model, placed, port.NewCells())
 	round.RdPlaceShift(boxes, kids, rel, port.NewCells(), placed)
+	// AND THE PAGE-MARGIN BOXES (D1110), once the pages are known:
+	// nothing they hold can move a box of the page area, so they are
+	// laid out after the loop, on arenas of their own, into a tape a
+	// page that emission draws after the page's contents. `cpg` is the
+	// cascade's `@page` candidates, `cdt`/`cdx`/`cdb` its kept
+	// declaration texts, `geo` the page geometry rows.
+	// THE TAPE RIDES AFTER THE GEOMETRY'S THREE ROWS in `geo`, which
+	// every reader of a page's geometry already holds (`ep-page-tape`).
+	var mtape *port.Cells = port.NewCells()
+	var relem int32 = -1
+	if broot >= 0 {
+		relem = boxtree.BxAt(boxes, broot, boxtree.BfEl())
+	}
+	margin.MgPass(cpg, cdt, cdx, cdb, geo, port.NewCells(), port.NewCells(), t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProgression(mode, dir), root, vw, vh)
+	port.CellsDrop(geo, 3*pagectx.PcxGeoStride())
+	var g int32 = 0
+	for g < port.CellsLen(mtape) {
+		port.CellsPush(geo, port.CellsAt(mtape, g))
+		g += 1
+	}
 	port.CellsDrop(info, 0)
 	port.CellsPush(info, port.CellsLen(pagefrags))
 	port.CellsPush(info, rounds)

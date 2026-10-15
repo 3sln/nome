@@ -1240,3 +1240,37 @@ pub fn cs_marker(row: i32, value: i32, mode: i32, rtl: i32, mut out: &mut crate:
     }
     return crate::port::cells_len(out);
 }
+pub fn cs_text(row: i32, value: i32, mut out: &mut crate::port::Cells, mut symbols: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut stack: &mut crate::port::Cells) -> i32 {
+    // What `counter(name, style)` writes for `value` in predefined style
+    // `row`, into `out`: the REPRESENTATION alone, with no suffix --
+    // css-lists-3 8.1: the counter() function `represents the value
+    // ... as a string ... using the counter style`, and a suffix is a
+    // MARKER's (css-counter-styles-3 3.1.7: `the suffix is used when the
+    // counter style is used in a marker`). The same fallback as
+    // `cs-marker` (field 12, then `decimal`). Answers how many code
+    // points. D1110.
+    crate::port::cells_drop(out, 0);
+    cs_fill_symbols(symbols);
+    let mut style: i32 = row;
+    let mut done: i32 = 0;
+    let mut tries: i32 = 0;
+    if style < 0 {
+        style = 0;
+    }
+    while (done == 0) && (tries < 4) {
+        if cs_represent(style, value, out, symbols, rows, stack) == 1 {
+            done = 1;
+        } else {
+            if cs_row_field(style, 12) >= 0 {
+                style = cs_row_field(style, 12);
+            } else {
+                style = 0;
+            }
+        }
+        tries += 1;
+    }
+    if done == 0 {
+        cs_represent(0, value, out, symbols, rows, stack);
+    }
+    return crate::port::cells_len(out);
+}

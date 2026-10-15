@@ -61,6 +61,33 @@ public final class Emitloop {
         Dlbuild.dbIndex(steps, placed, texts, index);
         return nome.Port.cellsLen(steps);
     }
+    public static int epPageTape(nome.Port.Cells steps, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells index, nome.Port.Cells geo) {
+        // One page's display list: the page area's (`db-page-ix`), then
+        // its page-margin boxes' (`nome.margin`, D1110) -- css-page-3 3.1
+        // paints them after the document's contents. Their tape follows the
+        // three geometry rows in `geo`: the page count, then where each
+        // page's commands start and the last ends, from the tape's start.
+        // Answers how many commands it wrote, as `db-page-ix` does.
+        int base = 3 * Pagectx.pcxGeoStride();
+        int wrote = Dlbuild.dbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index);
+        if (nome.Port.cellsLen(geo) > base) {
+            if (page < nome.Port.cellsAt(geo, base)) {
+                int at = base + nome.Port.cellsAt(geo, (base + page) + 1);
+                int end = base + nome.Port.cellsAt(geo, (base + page) + 2);
+                int from = nome.Port.cellsLen(tape);
+                while (at < end) {
+                    nome.Port.cellsPush(tape, nome.Port.cellsAt(geo, at));
+                    at += 1;
+                }
+                int c = from;
+                while (c < nome.Port.cellsLen(tape)) {
+                    wrote += 1;
+                    c = Displaylist.dlNext(tape, c);
+                }
+            }
+        }
+        return wrote;
+    }
     public static int epNoteAlpha(nome.Port.Cells alphas, nome.Port.Cells aseen, int a) {
         // An alpha below 255 the page states must declare, once each, in
         // the order the pages first used it.
@@ -141,7 +168,8 @@ public final class Emitloop {
         // AND OFF THE SAME TAPES, the alphas every fill, group and glyph run
         // used (`/ExtGState`), and the glyph ids each face drew -- grouped by
         // face into `keeps`, each in the order first drawn, `kspan` a start
-        // and a count a face. Answers the page count.
+        // and a count a face. Answers the page count. Each page's margin
+        // boxes come off `geo`'s tail after its own commands (D1110).
         // 
         // `faces` IS THE FACE TABLE (SPEC 5.6), read here for one thing: each
         // drawn glyph's `/W` width (`pf-width`, what `pf-widths` writes), so
@@ -172,7 +200,7 @@ public final class Emitloop {
             nome.Port.Cells tape = nome.Port.newCells();
             nome.Port.Cells shift = nome.Port.newCells();
             int at = 0;
-            Dlbuild.dbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index);
+            epPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo);
             while (at < nome.Port.cellsLen(tape)) {
                 int op = Displaylist.dlOp(tape, at);
                 if (op == Displaylist.dlFill()) {

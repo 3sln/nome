@@ -350,6 +350,7 @@ job from `smalldocs.sh` in the same sitting.
 | `@page`'s geometry in kin (D1107, HK.6) -- one sitting, D1106's binary before | 0.304 / 0.299 | 1.284 / **1.297** | 5.597 / 5.610 | 337.2 / 333.8 | 1.68 / 0.90 / 1.06 to 1.71 / 0.89 / 1.06 | 173.2 / 175.1 (14.1x) | neutral (noise): a host-shrinking slice |
 | kept matches replayed by the resolve phase's re-cascade (D1108, CP S4) -- one sitting at load 6-48, D1107's binary before | 0.398 / 0.395 | 1.785 / **1.708** | 6.710 / 6.986 | 242.6 / 253.5 | under load: not comparable | 153.0 / 150.9 | inline-sheet books do not re-cascade; a linked author sheet's resolve stage 0.09-0.11 to 0.03 s |
 | the kept-match stamp's cheaper hash (D1109; D1108 with it) -- one sitting at load 4-6, D1107's binary before | 0.294 / 0.291 | 1.302 / **1.286** | 5.724 / 5.735 | 332.6 / 336.7 | 1.74 / 0.89 / 1.04 to 1.75 / 0.90 / 1.04 | 179.5 / 186.8 (15.1x) | a linked author sheet's 48-chapter book 1.328 to 1.266 s (resolve 0.078 to 0.026 s) |
+| the page-margin boxes drawn (D1110) -- no work for a document without one; one sitting at load 4-5, D1109's binary before | -- | Go `bench-doc 48` totals 2.130, 2.119 / 2.118, 2.139 s (noise) | -- | -- | not re-measured | 182.0 / 181.0 (median of 7, noise) | correctness slice; a document with margin boxes pays one small layout after the loop |
 
 **S-C's whole-run bar (48 chapters ≤2.0 s) is out of reach from style work
 alone while S-B is not done** (measured after D1095, `sample` at 1 ms, Rust,

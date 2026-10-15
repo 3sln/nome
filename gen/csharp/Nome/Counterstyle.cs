@@ -1241,4 +1241,38 @@ public static class Counterstyle {
         }
         return nome.Port.CellsLen(@out);
     }
+    public static int CsText(int row, int value, nome.Port.Cells @out, nome.Port.Cells symbols, nome.Port.Cells rows, nome.Port.Cells stack) {
+        // What `counter(name, style)` writes for `value` in predefined style
+        // `row`, into `out`: the REPRESENTATION alone, with no suffix --
+        // css-lists-3 8.1: the counter() function `represents the value
+        // ... as a string ... using the counter style`, and a suffix is a
+        // MARKER's (css-counter-styles-3 3.1.7: `the suffix is used when the
+        // counter style is used in a marker`). The same fallback as
+        // `cs-marker` (field 12, then `decimal`). Answers how many code
+        // points. D1110.
+        nome.Port.CellsDrop(@out, 0);
+        CsFillSymbols(symbols);
+        int style = row;
+        int done = 0;
+        int tries = 0;
+        if (style < 0) {
+            style = 0;
+        }
+        while ((done == 0) && (tries < 4)) {
+            if (CsRepresent(style, value, @out, symbols, rows, stack) == 1) {
+                done = 1;
+            } else {
+                if (CsRowField(style, 12) >= 0) {
+                    style = CsRowField(style, 12);
+                } else {
+                    style = 0;
+                }
+            }
+            tries += 1;
+        }
+        if (done == 0) {
+            CsRepresent(0, value, @out, symbols, rows, stack);
+        }
+        return nome.Port.CellsLen(@out);
+    }
 }

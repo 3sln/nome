@@ -1303,3 +1303,38 @@ func CsMarker(row int32, value int32, mode int32, rtl int32, out *port.Cells, sy
 	}
 	return port.CellsLen(out)
 }
+
+func CsText(row int32, value int32, out *port.Cells, symbols *port.Cells, rows *port.Cells, stack *port.Cells) int32 {
+	// What `counter(name, style)` writes for `value` in predefined style
+	// `row`, into `out`: the REPRESENTATION alone, with no suffix --
+	// css-lists-3 8.1: the counter() function `represents the value
+	// ... as a string ... using the counter style`, and a suffix is a
+	// MARKER's (css-counter-styles-3 3.1.7: `the suffix is used when the
+	// counter style is used in a marker`). The same fallback as
+	// `cs-marker` (field 12, then `decimal`). Answers how many code
+	// points. D1110.
+	port.CellsDrop(out, 0)
+	csFillSymbols(symbols)
+	var style int32 = row
+	var done int32 = 0
+	var tries int32 = 0
+	if style < 0 {
+		style = 0
+	}
+	for (done == 0) && (tries < 4) {
+		if csRepresent(style, value, out, symbols, rows, stack) == 1 {
+			done = 1
+		} else {
+			if csRowField(style, 12) >= 0 {
+				style = csRowField(style, 12)
+			} else {
+				style = 0
+			}
+		}
+		tries += 1
+	}
+	if done == 0 {
+		csRepresent(0, value, out, symbols, rows, stack)
+	}
+	return port.CellsLen(out)
+}

@@ -166,9 +166,9 @@ public final class Projection {
         // count ahead of it. Cells only push.
         nome.Port.Cells path = nome.Port.newCells();
         nome.Port.Cells quad = nome.Port.newCells();
-        return nome.Dlbuild.dbPageIx(in.steps, placed, windows, frags, in.colours,
+        return nome.Emitloop.epPageTape(in.steps, placed, windows, frags, in.colours,
             in.borders, in.radii, texts, runs, in.images, in.lattice, page, mode,
-            path, quad, tape, in.index);
+            path, quad, tape, in.index, geo);
     }
 
     /** The page a box's first fragment landed on, or -1 (SPEC 2.2.1). */

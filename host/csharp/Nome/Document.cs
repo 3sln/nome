@@ -1661,14 +1661,14 @@ public sealed class Document {
         nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells frags,
         nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts,
         nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells outp,
-        nome.Port.Cells info, nome.Medium m) {
+        nome.Port.Cells info, nome.Port.Cells geo, nome.Medium m) {
         var fspan = nome.Port.NewCells();
         byte[] fdesc = FaceTable(fspan);
         Used();
         nome.Projloop.PjProject(boxes, boxKids, Nodes, Attrs, Text, utText, utRows,
             utSizes, utLens, WmTable(), ImageTable(), FaceBlobs(), fdesc, fspan, facts,
             model, brk, shapes, gridNames, gridText, AutoBlock, LinkRows, frags, placed,
-            windows, texts, runs, uni, outp, info, boxRoot, m.Inline, m.FirstRoom,
+            windows, texts, runs, uni, outp, info, cw[8], cdt, cw[3], cw[4], geo, boxRoot, m.Inline, m.FirstRoom,
             m.NextRoom, m.Mode, m.Dir, Cfg.RootFontSize, Cfg.ViewportWidth,
             Cfg.ViewportHeight);
     }

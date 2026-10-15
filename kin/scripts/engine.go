@@ -8730,6 +8730,168 @@ func main() {
 		}
 	}
 
+	// D1110: THE PAGE-MARGIN BOXES ARE DRAWN. css-page-3 5 had its cascade
+	// (D712), its sizing (D314) and its counters (D717) gated and nothing drew
+	// a margin box. A 400 x 300px page with 50px margins in a 32px face (one
+	// font unit is one layout unit) and 40px lines: the area is 19200 x 12800
+	// and a margin 3200. `mpage` lists the glyphs a page draws that are NOT
+	// the body's `c` (glyph 70), as `id@x,y` in the area's coordinates with y
+	// from the body's first baseline -- so a line whose top is the margin
+	// box's content top at -2880 reads -2880. Glyphs: a 68, b 69, digits
+	// 1-5 are 20-24, I 44, space 3, o 82, f 73; advances a 1139, b 1251,
+	// digits 1139, I 569, space 569, o 1251, f 682 (hb-shape).
+	{
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/m/"
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+		})
+		g := nomeapi.New(cfg)
+		project := func(css string, paras int) (*nomeapi.Document, *nomeapi.Projection) {
+			d := g.Expand(`<html><head><style>` + fontCSS +
+				`html{font:32px A;line-height:40px}body{margin:0}p{margin:0}` +
+				`@page{size:400px 300px;margin:50px}` + css +
+				`</style></head><body>` + strings.Repeat(`<p>c</p>`, paras) +
+				`</body></html>`)
+			d.Resolve(g)
+			return d, g.Project(d, nomeapi.Medium{
+				Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+			})
+		}
+		mpage := func(css string, paras int, page int32) string {
+			d, pr := project(css, paras)
+			if page >= pr.Pages() {
+				return "no page"
+			}
+			tape := port.NewCells()
+			pr.DisplayList(g, d, page, tape)
+			base, seen := int32(0), false
+			var ops []string
+			for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+				if displaylist.DlOp(tape, at) != displaylist.DlGlyphs() {
+					continue
+				}
+				for k := int32(0); k < displaylist.DlGlyphCount(tape, at); k++ {
+					id := displaylist.DlGlyphId(tape, at, k)
+					y := displaylist.DlGlyphY(tape, at, k)
+					if id == 70 {
+						if !seen {
+							base, seen = y, true
+						}
+						continue
+					}
+					ops = append(ops, fmt.Sprint(id, "@", displaylist.DlGlyphX(tape, at, k), ",", y-base))
+				}
+			}
+			if !seen {
+				return "no body"
+			}
+			return strings.Join(ops, " ")
+		}
+		// 5.2: A BOX WHOSE `content` IS NONE IS NOT GENERATED, and 5.1 makes
+		// `normal` none on a margin box; a box declared with no `content`
+		// at all has its initial value, `normal`.
+		check("margin: a box declared without content draws nothing",
+			mpage(`@page{@top-center{color:#f00}}`, 1, 0), "")
+		check("margin: a box whose content is none draws nothing",
+			mpage(`@page{@top-center{content:none}}`, 1, 0), "")
+		check("margin: and so does one whose content is normal",
+			mpage(`@page{@top-center{content:normal}}`, 1, 0), "")
+		// THE TOP CENTRE, B alone on its edge: centred along the area's
+		// width (5.3.2.4) -- (19200 - 2390) / 2 = 8405 -- and down its fixed
+		// height, the whole top margin (5.3.3), by 6.2's `vertical-align:
+		// middle`: (3200 - 2560) / 2 = 320 below the box's top at -3200.
+		check("margin: @top-center is centred in the top margin",
+			mpage(`@page{@top-center{content:"ab"}}`, 1, 0),
+			"68@8405,-2880 69@9544,-2880")
+		// A ALONE TAKES THE EDGE and is set left (6.2), C alone right.
+		check("margin: @top-left is set at the area's left edge",
+			mpage(`@page{@top-left{content:"ab"}}`, 1, 0),
+			"68@0,-2880 69@1139,-2880")
+		check("margin: @top-right is set against its right edge",
+			mpage(`@page{@top-right{content:"ab"}}`, 1, 0),
+			"68@16810,-2880 69@17949,-2880")
+		// THE BOTTOM MARGIN starts at the area's foot, 12800, and the line
+		// is centred in it the same 320 down.
+		check("margin: @bottom-center sits in the bottom margin",
+			mpage(`@page{@bottom-center{content:"ab"}}`, 1, 0),
+			"68@8405,13120 69@9544,13120")
+		// A SIDE BOX'S FIXED DIMENSION IS ITS WIDTH, the left margin's 3200,
+		// and 6.2 centres its text in it: (3200 - 2390) / 2 = 405, so
+		// -3200 + 405. Down the side it is B, centred in the area's height:
+		// (12800 - 2560) / 2 = 5120.
+		check("margin: @left-middle is centred in the left margin",
+			mpage(`@page{@left-middle{content:"ab"}}`, 1, 0),
+			"68@-2795,5120 69@-1656,5120")
+		// AND @right-top IS TOP-ALIGNED (6.2), its text centred in the
+		// right margin, which starts at the area's right edge, 19200.
+		check("margin: @right-top is top-aligned in the right margin",
+			mpage(`@page{@right-top{content:"ab"}}`, 1, 0),
+			"68@19605,0 69@20744,0")
+		// A CORNER IS FIXED BOTH WAYS, the two margins that meet there
+		// (5.3.1), and @top-left-corner is set RIGHT (6.2): 3200 - 2390 =
+		// 810 from the page's edge, -3200 + 810 in the area.
+		check("margin: @top-left-corner is set right in its corner",
+			mpage(`@page{@top-left-corner{content:"ab"}}`, 1, 0),
+			"68@-2390,-2880 69@-1251,-2880")
+		// THE AUTHOR'S OWN `vertical-align` AND `text-align` WIN OVER 6.2's.
+		check("margin: an author's vertical-align bottom puts the line at the margin's foot",
+			mpage(`@page{@top-center{content:"ab";vertical-align:bottom}}`, 1, 0),
+			"68@8405,-2560 69@9544,-2560")
+		check("margin: an author's text-align right sets @top-left right",
+			mpage(`@page{@top-left{content:"ab";text-align:right}}`, 1, 0),
+			"68@16810,-2880 69@17949,-2880")
+		// AND PAINTED CLOCKWISE FROM THE TOP-LEFT CORNER (3.1), after the
+		// page's own content -- whatever order the rules were written in.
+		check("margin: the margin boxes paint in their order, after the page's content",
+			mpage(`@page{@top-right{content:"a"}@top-left-corner{content:"b"}}`, 1, 0),
+			"69@-1251,-2880 68@18061,-2880")
+		// THE PAGE COUNTERS (6.1). Eleven one-line paragraphs, five a page,
+		// make three pages; page two's `2 of 3` is 5349 wide and centred.
+		pageOf := `@page{@bottom-center{content:counter(page) " of " counter(pages)}}`
+		check("margin: counter(page) and counter(pages) on the second of three pages",
+			mpage(pageOf, 11, 1),
+			"21@6925,13120 3@8064,13120 82@8633,13120 73@9884,13120 3@10566,13120 22@11135,13120")
+		check("margin: and on the last",
+			mpage(pageOf, 11, 2),
+			"22@6925,13120 3@8064,13120 82@8633,13120 73@9884,13120 3@10566,13120 22@11135,13120")
+		check("margin: a counter's style is its own argument",
+			mpage(`@page{@bottom-right{content:counter(page,upper-roman)}}`, 11, 1),
+			"44@18062,13120 44@18631,13120")
+		check("margin: counters() of the page counter is its one level",
+			mpage(`@page{@top-left{content:counters(page,".")}}`, 11, 1),
+			"21@0,-2880")
+		// `counter-reset: page 4` RESETS AND THE PAGE'S OWN INCREMENT
+		// FOLLOWS, so the first page is five; an increment of two makes the
+		// second page four.
+		check("margin: counter-reset in the page context starts the count",
+			mpage(`@page{counter-reset:page 4;@top-left{content:counter(page)}}`, 1, 0),
+			"24@0,-2880")
+		check("margin: counter-increment in the page context steps it",
+			mpage(`@page{counter-increment:page 2;@top-left{content:counter(page)}}`, 11, 1),
+			"23@0,-2880")
+		check("margin: counter(pages) of a one-page document is one",
+			mpage(`@page{@top-left{content:counter(pages)}}`, 1, 0),
+			"20@0,-2880")
+		// THE MARGIN CONTEXT INHERITS FROM THE PAGE CONTEXT (4.4 and 5.1):
+		// a `font-size` there reaches the glyphs, 16px.
+		{
+			d, pr := project(`@page{font-size:16px;@top-left{content:"a"}}`, 1)
+			tape := port.NewCells()
+			pr.DisplayList(g, d, 0, tape)
+			size := int32(-1)
+			for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+				if displaylist.DlOp(tape, at) == displaylist.DlGlyphs() &&
+					displaylist.DlGlyphId(tape, at, 0) == 68 {
+					size = displaylist.DlGlyphSize(tape, at)
+				}
+			}
+			check("margin: a margin box inherits the page context's font-size",
+				fmt.Sprint(size), "1024")
+		}
+	}
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

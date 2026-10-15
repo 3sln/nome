@@ -1650,3 +1650,15 @@ func PropTextDecorationStyle() int32 {
 func PropBackgroundImage() int32 {
 	return 27
 }
+
+func PropContent() int32 {
+	return 141
+}
+
+func PropCounterReset() int32 {
+	return 161
+}
+
+func PropCounterIncrement() int32 {
+	return 160
+}

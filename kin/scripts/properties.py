@@ -1560,7 +1560,11 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               "text-decoration-line", "text-decoration-style",
               # AND THE BACKGROUND PICTURES (D1095): `nome.paintfill`'s
               # `pf-layer-tables` reads `background-image`'s comma list.
-              "background-image"]
+              "background-image",
+              # AND THE MARGIN PASS'S (D1110): a page-margin box's `content`
+              # and the page context's `counter-reset`/`counter-increment`,
+              # read from the `@page` candidates the cascade keeps.
+              "content", "counter-reset", "counter-increment"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

@@ -466,11 +466,54 @@ pub fn cw_decl_stride() -> i32 {
 pub fn cw_page_contexts() -> i32 {
     return 4;
 }
+pub fn cw_margin_code(k: i32, r#box: i32) -> i32 {
+    // The context cell a margin box's candidate carries in `cpg`.
+    return k + (cw_page_contexts() * (r#box + 1));
+}
+pub(crate) fn cw_has_margin_rules(rules: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // Whether any `@page` rule of this sheet has an at-rule child.
+    let n: i32 = rule_count(rules);
+    if n <= 0 {
+        return 0;
+    }
+    let mut r: i32 = rule_at(rules, 0, rf_first_kid());
+    while r >= 0 {
+        if rule_at(rules, r, rf_kind()) == rk_at() {
+            if at_is_page(b, toks, rule_at(rules, r, rf_name())) == 1 {
+                let mut k: i32 = rule_at(rules, r, rf_first_kid());
+                while k >= 0 {
+                    if rule_at(rules, k, rf_kind()) == rk_at() {
+                        return 1;
+                    }
+                    k = rule_at(rules, k, rf_next());
+                }
+            }
+        }
+        r = next_in_tree(rules, r);
+    }
+    return 0;
+}
+pub(crate) fn cw_page_push(mut cpg: &mut crate::port::Cells, cand: &mut crate::port::Cells, code: i32) -> i32 {
+    // A candidate arena's rows onto `cpg`, each led by `code`.
+    let mut i: i32 = 0;
+    while i < cand_count(cand) {
+        let mut f: i32 = 0;
+        crate::port::cells_push(cpg, code);
+        while f < cand_stride() {
+            let v: i32 = crate::port::cells_at(cand, (i * cand_stride()) + f);
+            crate::port::cells_push(cpg, v);
+            f += 1;
+        }
+        i += 1;
+    }
+    return cand_count(cand);
+}
 pub fn cw_page_sheet(mut cpg: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, which: i32, origin: i32) -> i32 {
     // One sheet's `@page` candidates for each context, as the hosts'
     // loop collected them: `pcx-collect`, then `pcx-only-size` over
     // this sheet's rows. Answers how many.
     let cand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let margins: i32 = cw_has_margin_rules(rules, b, toks);
     let mut k: i32 = 0;
     let mut added: i32 = 0;
     while k < cw_page_contexts() {
@@ -494,17 +537,15 @@ pub fn cw_page_sheet(mut cpg: &mut crate::port::Cells, rules: &mut crate::port::
         crate::port::cells_drop(cand, 0);
         pcx_collect(cand, rules, decls, &mut crate::port::Cells::new(), owner, ord, applies, b, toks, &(&mut Vec::<u8>::new())[..], 0, 0, first, 0, left, right, which, origin);
         pcx_only_size(cand, decls, b, toks, 0);
-        let mut i: i32 = 0;
-        while i < cand_count(cand) {
-            let mut f: i32 = 0;
-            crate::port::cells_push(cpg, k);
-            while f < cand_stride() {
-                let v: i32 = crate::port::cells_at(cand, (i * cand_stride()) + f);
-                crate::port::cells_push(cpg, v);
-                f += 1;
+        added += cw_page_push(cpg, cand, k);
+        if margins == 1 {
+            let mut r#box: i32 = 0;
+            while r#box < pcx_boxes() {
+                crate::port::cells_drop(cand, 0);
+                pcx_collect_in(cand, rules, decls, &mut crate::port::Cells::new(), owner, ord, applies, b, toks, &(&mut Vec::<u8>::new())[..], 0, 0, first, 0, left, right, which, origin, r#box);
+                added += cw_page_push(cpg, cand, cw_margin_code(k, r#box));
+                r#box += 1;
             }
-            added += 1;
-            i += 1;
         }
         k += 1;
     }

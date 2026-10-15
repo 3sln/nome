@@ -581,7 +581,7 @@ public sealed class Engine {
         nome.Port.Cells outp = nome.Port.NewCells();
         nome.Port.Cells info = nome.Port.NewCells();
         d.ProjectLoop(facts, model, brk, shapes, frags, placed, windows, texts, runs,
-            uni, outp, info, m);
+            uni, outp, info, geo, m);
         return new nome.Projection(outp,
             nome.Port.CellsAt(info, nome.Projloop.PjInfoBoxes()),
             nome.Port.CellsAt(info, nome.Projloop.PjInfoPages()),

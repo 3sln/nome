@@ -1154,3 +1154,6 @@
 (defn ^:pub ^I32 prop-text-decoration-line [] (return 443))
 (defn ^:pub ^I32 prop-text-decoration-style [] (return 445))
 (defn ^:pub ^I32 prop-background-image [] (return 27))
+(defn ^:pub ^I32 prop-content [] (return 141))
+(defn ^:pub ^I32 prop-counter-reset [] (return 161))
+(defn ^:pub ^I32 prop-counter-increment [] (return 160))

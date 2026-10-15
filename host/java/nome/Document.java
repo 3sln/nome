@@ -967,7 +967,7 @@ public final class Document {
             nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells frags,
             nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts,
             nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells out,
-            nome.Port.Cells info, nome.Medium m) {
+            nome.Port.Cells info, nome.Port.Cells geo, nome.Medium m) {
         if (autoBlock == null) {
             autoBlock = nome.Port.newCells();
         }
@@ -977,7 +977,7 @@ public final class Document {
         nome.Projloop.pjProject(boxes, boxKids, nodes, attrs, text, utText, utRows,
             utSizes, utLens, wmTable(), imageTable(), faceBlobs(), fdesc, fspan, facts,
             model, brk, shapes, gridNames, gridText, autoBlock, linkRows, frags, placed,
-            windows, texts, runs, uni, out, info, boxRoot, m.inline, m.firstRoom,
+            windows, texts, runs, uni, out, info, cw[8], cdt, cw[3], cw[4], geo, boxRoot, m.inline, m.firstRoom,
             m.nextRoom, m.mode, m.dir, cfg.rootFontSize, cfg.viewportWidth,
             cfg.viewportHeight);
     }

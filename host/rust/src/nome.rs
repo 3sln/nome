@@ -1101,11 +1101,10 @@ impl Projection {
         // count ahead of it. Cells only push.
         let mut path = port::Cells::new();
         let mut quad = port::Cells::new();
-        dlbuild::db_page_ix(&mut paint.steps, &mut self.placed, &mut self.windows,
-                            &mut self.frags, &mut paint.colours, &mut paint.borders,
-                            &mut paint.radii, &mut self.texts, &mut self.runs,
-                            &mut paint.images, &mut paint.lattice, page, self.mode,
-                            &mut path, &mut quad, tape, &mut paint.index)
+        emitloop::ep_page_tape(&mut paint.steps, &mut self.placed, &mut self.windows,
+            &mut self.frags, &mut paint.colours, &mut paint.borders, &mut paint.radii,
+            &mut self.texts, &mut self.runs, &mut paint.images, &mut paint.lattice, page,
+            self.mode, &mut path, &mut quad, tape, &mut paint.index, &mut self.geo)
     }
 
     /// The page a box's first fragment landed on, or -1 for a box that produced
@@ -2158,13 +2157,14 @@ impl Engine {
         let mut out = port::Cells::new();
         let mut info = port::Cells::new();
         let fb: Vec<&[u8]> = d.faces.iter().map(|f| &f.sfnt[..]).collect();
+        let [_, _, _, cw_dx, cw_db, _, _, _, cpg, _, _] = &mut d.cw;
         projloop::pj_project(&mut boxes, &mut kids, &mut d.nodes, &mut d.attrs,
             &mut d.text, &d.ut_text, &mut d.ut_rows, &mut d.ut_sizes, &mut d.ut_lens,
             &mut wmd, &mut imgs, &fb, &fdesc, &mut fspan, &mut facts, &mut model,
             &mut brk, &mut shapes, &mut d.grid_names, &mut d.grid_text,
             &mut d.auto_block, &mut d.link_rows, &mut frags, &mut placed,
-            &mut windows, &mut texts, &mut runs, &mut uni, &mut out, &mut info,
-            root_box, m.inline, m.first_room, m.next_room, m.mode, m.dir,
+            &mut windows, &mut texts, &mut runs, &mut uni, &mut out, &mut info, cpg,
+            &mut d.cdt, cw_dx, cw_db, &mut geo, root_box, m.inline, m.first_room, m.next_room, m.mode, m.dir,
             d.cfg.root_font_size, d.cfg.viewport_width, d.cfg.viewport_height);
         drop(fb);
         d.boxes = Some((boxes, kids, root_box));

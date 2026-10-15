@@ -1190,3 +1190,32 @@
             (do (cells-push out (cells-at symbols (+ at k)))
                 (set k (+ k 1)))))))
     (return (cells-len out))))
+
+(defn ^:pub ^I32 cs-text [^I32 row ^I32 value ^:mut ^Cells out
+                          ^:mut ^Cells symbols ^:mut ^Cells rows
+                          ^:mut ^Cells stack]
+  (comment "What `counter(name, style)` writes for `value` in predefined style")
+  (comment "`row`, into `out`: the REPRESENTATION alone, with no suffix --")
+  (comment "css-lists-3 8.1: the counter() function `represents the value")
+  (comment "... as a string ... using the counter style`, and a suffix is a")
+  (comment "MARKER's (css-counter-styles-3 3.1.7: `the suffix is used when the")
+  (comment "counter style is used in a marker`). The same fallback as")
+  (comment "`cs-marker` (field 12, then `decimal`). Answers how many code")
+  (comment "points. D1110.")
+  (cells-drop out 0)
+  (cs-fill-symbols symbols)
+  (let [^:mut ^I32 style row
+        ^:mut ^I32 done 0
+        ^:mut ^I32 tries 0]
+    (if (< style 0)
+      (set style 0))
+    (while (and (== done 0) (< tries 4))
+      (do (if (== (cs-represent style value out symbols rows stack) 1)
+            (set done 1)
+            (do (if (>= (cs-row-field style 12) 0)
+                  (set style (cs-row-field style 12))
+                  (set style 0))))
+          (set tries (+ tries 1))))
+    (if (== done 0)
+      (cs-represent 0 value out symbols rows stack))
+    (return (cells-len out))))

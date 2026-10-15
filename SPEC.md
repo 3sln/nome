@@ -1099,6 +1099,18 @@ round's state is the winner's, at most the cycle's length less one more
 rounds, so `rd-absolute` and `Projection.state` read the round whose fragments
 are drawn. A cycle repeats, so the winner comes round.
 
+**The page-margin boxes are not part of a round** (D1110). Nothing a margin box
+holds can move a box of the page AREA -- the area is the page box less its
+margins, which `@page` decides and no content does -- so the sixteen boxes of
+every page are laid out ONCE, after the loop has its winner, on arenas of their
+own (`nome.margin`'s `mg-pass`): each generated box an element of a small
+synthetic document with its own computed-text rows, box tree, text pass and
+block layout, its `content` resolved for its page (`counter(page)`,
+`counter(pages)`), its rectangle css-page-3 5.3's, and its glyphs painted after
+the page's own contents (3.1). The state vector does not see them; a running
+head that grew could not change a page's area, so it cannot make a round
+differ either.
+
 **The tie-break is the smallest state in the cycle, lexicographically.** Its
 one required property is that the answer must not depend on where the cycle was
 noticed, which is why it is a property of the SET of states in the cycle rather
@@ -1628,7 +1640,13 @@ line-name arenas, and the medium's five numbers after `@page`'s geometry
 sheet is handed in, the winners read from the kept declaration texts). It answers into the arenas a `Projection`
 keeps -- fragments, placements, line windows, text rows, glyph runs, ToUnicode
 pairs, the winner's state -- and four numbers in `info`; the link rows and the
-`auto` flags the text pass writes are the document's, handed in to fill.
+`auto` flags the text pass writes are the document's, handed in to fill. **And
+the page-margin boxes' inputs (D1110)** are three arenas the cascade already
+keeps -- `cpg`, the `@page` candidates collected as each sheet is handed in,
+now for the sixteen margin contexts beside the page's own (`cw-margin-code`),
+and the kept declaration texts -- and the page geometry rows; `pj-project`
+answers them as one more arena, the margin boxes' display-list tape, which
+emission's page walk appends to each page's commands (`ep-page-tape`).
 **And emission's page walk (D1074)** takes the same tables plus the background
 layer tables, the projection's arenas, the page geometry and the PDF image
 rows -- the one input that needs the codecs and the picture bytes -- and

@@ -22,7 +22,6 @@ import (
 	"nome/cssvalues"
 	"nome/custom"
 	"nome/display"
-	"nome/dlbuild"
 	"nome/docurl"
 	"nome/dom"
 	"nome/exclusion"
@@ -4661,9 +4660,9 @@ func (p *Projection) displayListWith(in *paintInputs, page int32,
 	// ahead of it. Cells only push, so the header cannot be put in front of
 	// points that are already there.
 	path, quad := port.NewCells(), port.NewCells()
-	return dlbuild.DbPageIx(in.steps, p.placed, p.windows, p.frags, in.colours,
+	return emitloop.EpPageTape(in.steps, p.placed, p.windows, p.frags, in.colours,
 		in.borders, in.radii, p.texts, p.runs, in.images, in.lattice, page,
-		p.mode, path, quad, tape, in.index)
+		p.mode, path, quad, tape, in.index, p.geo)
 }
 
 // PageOf is the page a box's first fragment landed on, or -1 for a box that
@@ -4951,8 +4950,8 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	projloop.PjProject(d.boxes, d.boxKids, d.Nodes, d.Attrs, d.Text, t, r, sz, l,
 		d.wmTable(), d.imageTable(), faces, fdesc, fspan, facts, model, brk,
 		d.floatShapes(model), names, gtext, d.autoBlock, d.linkRows, frags,
-		placed, windows, texts, runs, uni, out, info, rootBox, m.Inline,
-		m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize,
+		placed, windows, texts, runs, uni, out, info, d.cw[8], d.cdt, d.cw[3],
+		d.cw[4], geo, rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize,
 		d.cfg.ViewportWidth, d.cfg.ViewportHeight)
 	return &Projection{
 		state:     out,

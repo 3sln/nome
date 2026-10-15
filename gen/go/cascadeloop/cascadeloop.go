@@ -501,11 +501,57 @@ func CwPageContexts() int32 {
 	return 4
 }
 
+func CwMarginCode(k int32, box int32) int32 {
+	// The context cell a margin box's candidate carries in `cpg`.
+	return k + (CwPageContexts() * (box + 1))
+}
+
+func cwHasMarginRules(rules *port.Cells, b []byte, toks *port.Cells) int32 {
+	// Whether any `@page` rule of this sheet has an at-rule child.
+	var n int32 = sheet.RuleCount(rules)
+	if n <= 0 {
+		return 0
+	}
+	var r int32 = sheet.RuleAt(rules, 0, sheet.RfFirstKid())
+	for r >= 0 {
+		if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkAt() {
+			if sheet.AtIsPage(b, toks, sheet.RuleAt(rules, r, sheet.RfName())) == 1 {
+				var k int32 = sheet.RuleAt(rules, r, sheet.RfFirstKid())
+				for k >= 0 {
+					if sheet.RuleAt(rules, k, sheet.RfKind()) == sheet.RkAt() {
+						return 1
+					}
+					k = sheet.RuleAt(rules, k, sheet.RfNext())
+				}
+			}
+		}
+		r = sheet.NextInTree(rules, r)
+	}
+	return 0
+}
+
+func cwPagePush(cpg *port.Cells, cand *port.Cells, code int32) int32 {
+	// A candidate arena's rows onto `cpg`, each led by `code`.
+	var i int32 = 0
+	for i < cascade.CandCount(cand) {
+		var f int32 = 0
+		port.CellsPush(cpg, code)
+		for f < cascade.CandStride() {
+			var v int32 = port.CellsAt(cand, (i*cascade.CandStride())+f)
+			port.CellsPush(cpg, v)
+			f += 1
+		}
+		i += 1
+	}
+	return cascade.CandCount(cand)
+}
+
 func CwPageSheet(cpg *port.Cells, rules *port.Cells, decls *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, b []byte, toks *port.Cells, which int32, origin int32) int32 {
 	// One sheet's `@page` candidates for each context, as the hosts'
 	// loop collected them: `pcx-collect`, then `pcx-only-size` over
 	// this sheet's rows. Answers how many.
 	var cand *port.Cells = port.NewCells()
+	var margins int32 = cwHasMarginRules(rules, b, toks)
 	var k int32 = 0
 	var added int32 = 0
 	for k < CwPageContexts() {
@@ -529,17 +575,15 @@ func CwPageSheet(cpg *port.Cells, rules *port.Cells, decls *port.Cells, owner *p
 		port.CellsDrop(cand, 0)
 		pagectx.PcxCollect(cand, rules, decls, port.NewCells(), owner, ord, applies, b, toks, port.BytesBlob(port.NewBytes()), 0, 0, first, 0, left, right, which, origin)
 		pagectx.PcxOnlySize(cand, decls, b, toks, 0)
-		var i int32 = 0
-		for i < cascade.CandCount(cand) {
-			var f int32 = 0
-			port.CellsPush(cpg, k)
-			for f < cascade.CandStride() {
-				var v int32 = port.CellsAt(cand, (i*cascade.CandStride())+f)
-				port.CellsPush(cpg, v)
-				f += 1
+		added += cwPagePush(cpg, cand, k)
+		if margins == 1 {
+			var box int32 = 0
+			for box < pagectx.PcxBoxes() {
+				port.CellsDrop(cand, 0)
+				pagectx.PcxCollectIn(cand, rules, decls, port.NewCells(), owner, ord, applies, b, toks, port.BytesBlob(port.NewBytes()), 0, 0, first, 0, left, right, which, origin, box)
+				added += cwPagePush(cpg, cand, CwMarginCode(k, box))
+				box += 1
 			}
-			added += 1
-			i += 1
 		}
 		k += 1
 	}

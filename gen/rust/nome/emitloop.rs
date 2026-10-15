@@ -66,6 +66,33 @@ pub fn ep_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     db_index(steps, placed, texts, index);
     return crate::port::cells_len(steps);
 }
+pub fn ep_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, index: &mut crate::port::Cells, geo: &mut crate::port::Cells) -> i32 {
+    // One page's display list: the page area's (`db-page-ix`), then
+    // its page-margin boxes' (`nome.margin`, D1110) -- css-page-3 3.1
+    // paints them after the document's contents. Their tape follows the
+    // three geometry rows in `geo`: the page count, then where each
+    // page's commands start and the last ends, from the tape's start.
+    // Answers how many commands it wrote, as `db-page-ix` does.
+    let base: i32 = 3 * pcx_geo_stride();
+    let mut wrote: i32 = db_page_ix(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index);
+    if crate::port::cells_len(geo) > base {
+        if page < crate::port::cells_at(geo, base) {
+            let mut at: i32 = base + crate::port::cells_at(geo, (base + page) + 1);
+            let end: i32 = base + crate::port::cells_at(geo, (base + page) + 2);
+            let from: i32 = crate::port::cells_len(tape);
+            while at < end {
+                crate::port::cells_push(tape, crate::port::cells_at(geo, at));
+                at += 1;
+            }
+            let mut c: i32 = from;
+            while c < crate::port::cells_len(tape) {
+                wrote += 1;
+                c = dl_next(tape, c);
+            }
+        }
+    }
+    return wrote;
+}
 pub fn ep_note_alpha(mut alphas: &mut crate::port::Cells, mut aseen: &mut crate::port::Cells, a: i32) -> i32 {
     // An alpha below 255 the page states must declare, once each, in
     // the order the pages first used it.
@@ -146,7 +173,8 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
     // AND OFF THE SAME TAPES, the alphas every fill, group and glyph run
     // used (`/ExtGState`), and the glyph ids each face drew -- grouped by
     // face into `keeps`, each in the order first drawn, `kspan` a start
-    // and a count a face. Answers the page count.
+    // and a count a face. Answers the page count. Each page's margin
+    // boxes come off `geo`'s tail after its own commands (D1110).
     // 
     // `faces` IS THE FACE TABLE (SPEC 5.6), read here for one thing: each
     // drawn glyph's `/W` width (`pf-width`, what `pf-widths` writes), so
@@ -177,7 +205,7 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
         let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let shift: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut at: i32 = 0;
-        db_page_ix(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index);
+        ep_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo);
         while at < crate::port::cells_len(tape) {
             let op: i32 = dl_op(tape, at);
             if op == dl_fill() {

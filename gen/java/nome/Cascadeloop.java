@@ -452,11 +452,54 @@ public final class Cascadeloop {
     public static int cwPageContexts() {
         return 4;
     }
+    public static int cwMarginCode(int k, int box) {
+        // The context cell a margin box's candidate carries in `cpg`.
+        return k + (cwPageContexts() * (box + 1));
+    }
+    public static int cwHasMarginRules(nome.Port.Cells rules, byte[] b, nome.Port.Cells toks) {
+        // Whether any `@page` rule of this sheet has an at-rule child.
+        int n = Sheet.ruleCount(rules);
+        if (n <= 0) {
+            return 0;
+        }
+        int r = Sheet.ruleAt(rules, 0, Sheet.rfFirstKid());
+        while (r >= 0) {
+            if (Sheet.ruleAt(rules, r, Sheet.rfKind()) == Sheet.rkAt()) {
+                if (Sheet.atIsPage(b, toks, Sheet.ruleAt(rules, r, Sheet.rfName())) == 1) {
+                    int k = Sheet.ruleAt(rules, r, Sheet.rfFirstKid());
+                    while (k >= 0) {
+                        if (Sheet.ruleAt(rules, k, Sheet.rfKind()) == Sheet.rkAt()) {
+                            return 1;
+                        }
+                        k = Sheet.ruleAt(rules, k, Sheet.rfNext());
+                    }
+                }
+            }
+            r = Sheet.nextInTree(rules, r);
+        }
+        return 0;
+    }
+    public static int cwPagePush(nome.Port.Cells cpg, nome.Port.Cells cand, int code) {
+        // A candidate arena's rows onto `cpg`, each led by `code`.
+        int i = 0;
+        while (i < Cascade.candCount(cand)) {
+            int f = 0;
+            nome.Port.cellsPush(cpg, code);
+            while (f < Cascade.candStride()) {
+                int v = nome.Port.cellsAt(cand, (i * Cascade.candStride()) + f);
+                nome.Port.cellsPush(cpg, v);
+                f += 1;
+            }
+            i += 1;
+        }
+        return Cascade.candCount(cand);
+    }
     public static int cwPageSheet(nome.Port.Cells cpg, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, byte[] b, nome.Port.Cells toks, int which, int origin) {
         // One sheet's `@page` candidates for each context, as the hosts'
         // loop collected them: `pcx-collect`, then `pcx-only-size` over
         // this sheet's rows. Answers how many.
         nome.Port.Cells cand = nome.Port.newCells();
+        int margins = cwHasMarginRules(rules, b, toks);
         int k = 0;
         int added = 0;
         while (k < cwPageContexts()) {
@@ -480,17 +523,15 @@ public final class Cascadeloop {
             nome.Port.cellsDrop(cand, 0);
             Pagectx.pcxCollect(cand, rules, decls, nome.Port.newCells(), owner, ord, applies, b, toks, nome.Port.bytesBlob(nome.Port.newBytes()), 0, 0, first, 0, left, right, which, origin);
             Pagectx.pcxOnlySize(cand, decls, b, toks, 0);
-            int i = 0;
-            while (i < Cascade.candCount(cand)) {
-                int f = 0;
-                nome.Port.cellsPush(cpg, k);
-                while (f < Cascade.candStride()) {
-                    int v = nome.Port.cellsAt(cand, (i * Cascade.candStride()) + f);
-                    nome.Port.cellsPush(cpg, v);
-                    f += 1;
+            added += cwPagePush(cpg, cand, k);
+            if (margins == 1) {
+                int box = 0;
+                while (box < Pagectx.pcxBoxes()) {
+                    nome.Port.cellsDrop(cand, 0);
+                    Pagectx.pcxCollectIn(cand, rules, decls, nome.Port.newCells(), owner, ord, applies, b, toks, nome.Port.bytesBlob(nome.Port.newBytes()), 0, 0, first, 0, left, right, which, origin, box);
+                    added += cwPagePush(cpg, cand, cwMarginCode(k, box));
+                    box += 1;
                 }
-                added += 1;
-                i += 1;
             }
             k += 1;
         }

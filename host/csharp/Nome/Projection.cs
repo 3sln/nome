@@ -165,9 +165,9 @@ public sealed class Projection {
         // count ahead of it. Cells only push.
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
-        return nome.Dlbuild.DbPageIx(pin.Steps, placed, windows, frags, pin.Colours,
+        return nome.Emitloop.EpPageTape(pin.Steps, placed, windows, frags, pin.Colours,
             pin.Borders, pin.Radii, texts, runs, pin.Images, pin.Lattice, page, mode,
-            path, quad, tape, pin.Index);
+            path, quad, tape, pin.Index, geo);
     }
 
     /// <summary>The page a box's first fragment landed on, or -1.</summary>

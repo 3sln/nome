@@ -78,7 +78,8 @@
             [nome.sheet :refer [url-ref rule-count rule-at rf-kind rf-first-kid
                                 rf-sel rf-sel-len rf-first-decl rk-style decl-at decl-count
                                 df-next df-important df-prop df-value
-                                df-value-end next-in-tree]]
+                                df-value-end next-in-tree rf-name rf-next
+                                rk-at at-is-page]]
             [nome.conds :refer [cd-applies]]
             [nome.cascade :refer [cc-rank cc-rule-slot cc-inline-rank
                                   cc-sheet-index cc-name-slot
@@ -99,9 +100,10 @@
             [nome.props :refer [prop-writing-mode prop-direction prop-margin-top
                                 prop-margin-right prop-margin-bottom
                                 prop-margin-left]]
-            [nome.pagectx :refer [pcx-collect pcx-only-size pcx-size
-                                  pcx-size-invalid pcx-used pcx-page-box
-                                  pcx-page-area pcx-geo-stride]]
+            [nome.pagectx :refer [pcx-collect pcx-collect-in pcx-only-size
+                                  pcx-size pcx-size-invalid pcx-used
+                                  pcx-page-box pcx-page-area pcx-geo-stride
+                                  pcx-boxes]]
             [nome.round :refer [rd-progression rd-page-right]]
             [nome.wm :refer [wm-vertical]]
             [nome.cssvalues :refer [ctx-fill cx-basis cx-basis-ok]]
@@ -533,8 +535,49 @@
 ;; values are read from the declarations' kept TEXTS, tokenized again
 ;; (`cw-page-geometry`). `cpg`: seven cells a candidate, its context then
 ;; `pcx-collect`'s six.
+;;
+;; AND THE SIXTEEN MARGIN BOXES' (D1110), in the same arena: a margin box's
+;; candidate carries `k + 4 x (box + 1)` where a page's own carries `k`, so a
+;; reader of one context never meets the other's rows -- `cw-page-geometry`
+;; asks for `k` below four and the margin pass for its box's code. Collected
+;; only from a sheet that HAS an at-rule inside an `@page` rule, which is
+;; nearly no sheet: a document with no margin box pays one walk a sheet.
 
 (defn ^:pub ^I32 cw-page-contexts [] (return 4))
+
+(defn ^:pub ^I32 cw-margin-code [^I32 k ^I32 box]
+  (comment "The context cell a margin box's candidate carries in `cpg`.")
+  (return (+ k (* (cw-page-contexts) (+ box 1)))))
+
+(defn ^I32 cw-has-margin-rules [^Cells rules ^Blob b ^Cells toks]
+  (comment "Whether any `@page` rule of this sheet has an at-rule child.")
+  (let [^I32 n (rule-count rules)]
+    (if (<= n 0)
+      (return 0))
+    (let [^:mut ^I32 r (rule-at rules 0 (rf-first-kid))]
+      (while (>= r 0)
+        (do (if (== (rule-at rules r (rf-kind)) (rk-at))
+              (if (== (at-is-page b toks (rule-at rules r (rf-name))) 1)
+                (let [^:mut ^I32 k (rule-at rules r (rf-first-kid))]
+                  (while (>= k 0)
+                    (do (if (== (rule-at rules k (rf-kind)) (rk-at))
+                          (return 1))
+                        (set k (rule-at rules k (rf-next))))))))
+            (set r (next-in-tree rules r))))
+      (return 0))))
+
+(defn ^I32 cw-page-push [^:mut ^Cells cpg ^Cells cand ^I32 code]
+  (comment "A candidate arena's rows onto `cpg`, each led by `code`.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cand-count cand))
+      (let [^:mut ^I32 f 0]
+        (cells-push cpg code)
+        (while (< f (cand-stride))
+          (let [^I32 v (cells-at cand (+ (* i (cand-stride)) f))]
+            (cells-push cpg v)
+            (set f (+ f 1))))
+        (set i (+ i 1))))
+    (return (cand-count cand))))
 
 (defn ^:pub ^I32 cw-page-sheet [^:mut ^Cells cpg ^Cells rules ^Cells decls
                           ^Cells owner ^Cells ord ^Cells applies ^Blob b
@@ -543,6 +586,7 @@
   (comment "loop collected them: `pcx-collect`, then `pcx-only-size` over")
   (comment "this sheet's rows. Answers how many.")
   (let [^Cells cand (new-cells)
+        ^I32 margins (cw-has-margin-rules rules b toks)
         ^:mut ^I32 k 0
         ^:mut ^I32 added 0]
     (while (< k (cw-page-contexts))
@@ -558,16 +602,17 @@
                      (bytes-blob (new-bytes)) 0 0 first 0 left right which
                      origin)
         (pcx-only-size cand decls b toks 0)
-        (let [^:mut ^I32 i 0]
-          (while (< i (cand-count cand))
-            (let [^:mut ^I32 f 0]
-              (cells-push cpg k)
-              (while (< f (cand-stride))
-                (let [^I32 v (cells-at cand (+ (* i (cand-stride)) f))]
-                  (cells-push cpg v)
-                  (set f (+ f 1))))
-              (set added (+ added 1))
-              (set i (+ i 1)))))
+        (set added (+ added (cw-page-push cpg cand k)))
+        (if (== margins 1)
+          (let [^:mut ^I32 box 0]
+            (while (< box (pcx-boxes))
+              (do (cells-drop cand 0)
+                  (pcx-collect-in cand rules decls (new-cells) owner ord
+                                  applies b toks (bytes-blob (new-bytes)) 0 0
+                                  first 0 left right which origin box)
+                  (set added (+ added (cw-page-push cpg cand
+                                                    (cw-margin-code k box))))
+                  (set box (+ box 1))))))
         (set k (+ k 1))))
     (return added)))
 

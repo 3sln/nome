@@ -1520,4 +1520,13 @@ public static class Props {
     public static int PropBackgroundImage() {
         return 27;
     }
+    public static int PropContent() {
+        return 141;
+    }
+    public static int PropCounterReset() {
+        return 161;
+    }
+    public static int PropCounterIncrement() {
+        return 160;
+    }
 }

@@ -19,10 +19,12 @@
 ;; pairs, the winner's state, and four numbers in `info`. The link rows the
 ;; text pass writes and the paragraphs whose heights it wrote are the
 ;; DOCUMENT's (emission places the links), so they are handed in to fill.
+;; And the page-margin boxes' tape (D1110), from the cascade's `@page`
+;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
-  (:require [nome.lang :refer [I32 Blob Blobs Cells new-cells]]
+  (:require [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop]]
-            [nome.boxtree :refer [bx-count]]
+            [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.intrinsic :refer [in-fill]]
             [nome.blocklayout :refer [bm-resolve-blocks]]
             [nome.layoutfill :refer [lo-positioned-rows lo-grid-columns]]
@@ -37,7 +39,9 @@
                                 rd-column-rules rd-place-atomics
                                 rd-inline-blocks rd-statics rd-fixed
                                 rd-place-out rd-absolute rd-rel-percent
-                                rd-place-shift]]
+                                rd-place-shift rd-progression]]
+            [nome.margin :refer [mg-pass]]
+            [nome.pagectx :refer [pcx-geo-stride]]
             [nome.textpass :refer [tp-text-pass-inc tc-stat-broken
                                    tc-stat-replayed tc-stat-forgot]]
             [kin.lang :refer [defn return let set while if do comment
@@ -79,6 +83,8 @@
                              ^:mut ^Cells windows ^:mut ^Cells texts
                              ^:mut ^Cells runs ^:mut ^Cells uni
                              ^:mut ^Cells out ^:mut ^Cells info
+                             ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                             ^:mut ^Cells geo
                              ^I32 broot ^I32 inline ^I32 first-room
                              ^I32 next-room ^I32 mode ^I32 dir ^I32 root
                              ^I32 vw ^I32 vh]
@@ -306,6 +312,26 @@
       (comment "against the containing block's laid-out size.")
       (rd-rel-percent rel relpct boxes kids frags model placed (new-cells))
       (rd-place-shift boxes kids rel (new-cells) placed))
+    (comment "AND THE PAGE-MARGIN BOXES (D1110), once the pages are known:")
+    (comment "nothing they hold can move a box of the page area, so they are")
+    (comment "laid out after the loop, on arenas of their own, into a tape a")
+    (comment "page that emission draws after the page's contents. `cpg` is the")
+    (comment "cascade's `@page` candidates, `cdt`/`cdx`/`cdb` its kept")
+    (comment "declaration texts, `geo` the page geometry rows.")
+    (comment "THE TAPE RIDES AFTER THE GEOMETRY'S THREE ROWS in `geo`, which")
+    (comment "every reader of a page's geometry already holds (`ep-page-tape`).")
+    (let [^Cells mtape (new-cells)
+          ^:mut ^I32 relem -1]
+      (if (>= broot 0)
+        (set relem (bx-at boxes broot (bf-el))))
+      (mg-pass cpg cdt cdx cdb geo (new-cells) (new-cells) t rows faces fdesc
+               fspan uni mtape relem (cells-len pagefrags) mode dir
+               (rd-progression mode dir) root vw vh)
+      (cells-drop geo (* 3 (pcx-geo-stride)))
+      (let [^:mut ^I32 g 0]
+        (while (< g (cells-len mtape))
+          (do (cells-push geo (cells-at mtape g))
+              (set g (+ g 1))))))
     (cells-drop info 0)
     (cells-push info (cells-len pagefrags))
     (cells-push info rounds)

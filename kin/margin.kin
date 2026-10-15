@@ -1,0 +1,1196 @@
+;; The page-margin boxes, laid out and painted (P3.15b's last leaf, D1110).
+;;
+;; css-page-3 5, vendored at `test/pagebox/css-page-3.html`. Every piece was
+;; here and gated on its own -- the sixteen boxes' cascade (`nome.pagectx`,
+;; D712), their sizing (`nome.pagebox`, D314), the page counters
+;; (`nome.counters`, D717) -- and nothing drew a margin box: `@top-center {
+;; content: "x" }` rendered nothing at all. This is the caller.
+;;
+;; A MARGIN BOX IS A BOX, so it is laid out and painted by the machinery every
+;; other box is: each one generated on a page is an ELEMENT of a small
+;; synthetic document -- a clone of the root, whose children are the margin
+;; boxes of every page, each holding one text node with its resolved
+;; `content` -- with its own computed-text rows, box tree, facts and model, text
+;; pass and block layout, and its fragments placed on its page. What is
+;; margin-specific is only what css-page-3 says is: which boxes are generated
+;; (5.2, `content` not `none`), their style (the margin context inherits from
+;; the page context, which inherits from the root, 4.4 and 5.1; the UA's
+;; `text-align` and `vertical-align`, 6.2), their rectangles (5.3, the
+;; variable dimension shared by three boxes and the fixed one solved from an
+;; equality), `vertical-align` as a table cell's (5.1), and that they paint
+;; after the page's contents, top-left-corner first and clockwise (3.1).
+;;
+;; THE MAIN PROJECTION IS NOT TOUCHED. Nothing a margin box holds can move a
+;; box of the page area -- the page area's size is the page's margins, not
+;; the margin boxes' contents -- so this runs once, after the loop settled, on
+;; arenas of its own, and answers a display-list TAPE a page (`mtape`), which
+;; emission appends to each page's own (`ep-page-tape`). A document with no
+;; margin box costs one scan of its `@page` candidates.
+;;
+;; WHAT IS NOT HERE, said rather than found: `var()` in a margin box's
+;; declaration (its text is read as written); `string()`, `element()` and
+;; every counter but `page` and `pages` (P6.1, P6.2 and the in-document
+;; counters of 6.1's last clause), which contribute nothing; a vertical page
+;; (its margin boxes are not drawn); `:blank` pages; images.
+(ns nome.margin
+  (:require [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes
+                              bytes-len bytes-at bytes-push bytes-drop
+                              bytes-blob]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop
+                               cells-set blob-u8]]
+            [nome.dom :refer [node-at node-put new-node new-element
+                              append-child nk-text nf-tag nf-ns]]
+            [nome.boxtree :refer [bt-build bx-count bx-at bf-el]]
+            [nome.cascade :refer [cc-winner cand-at cand-count cf-sheet
+                                  cf-decl]]
+            [nome.cascadeloop :refer [cw-text-at cw-text-len cw-margin-code]]
+            [nome.csstokens :refer [css-tokenize ct-ident ct-whitespace
+                                    ct-number ct-comment ct-rparen
+                                    ct-function name-cp name-next]]
+            [nome.contentlist :refer [cl-value cl-list cl-alt-at cl-read
+                                      cl-count cl-kind cl-token cl-detail
+                                      ci-string ci-counter]]
+            [nome.sheet :refer [ref-decode]]
+            [nome.counters :refer [ct-page-value ct-pages-value]]
+            [nome.counterstyle :refer [cs-predefined cs-text]]
+            [nome.propname :refer [inherits]]
+            [nome.props :refer [prop-content prop-counter-reset
+                                prop-counter-increment]]
+            [nome.usedtext :refer [ut-slot-count ut-slot-row ut-at
+                                   us-display us-text-align us-vertical-align
+                                   us-position us-float]]
+            [nome.substitute :refer [su-initial-text]]
+            [nome.usedlen :refer [ul-fill]]
+            [nome.layoutfill :refer [lo-display lo-layout-facts lo-mode lo-dir]]
+            [nome.textpass :refer [tp-text-pass]]
+            [nome.intrinsic :refer [in-fill]]
+            [nome.blocklayout :refer [bl-layout bm-at bm-stride bm-inline-of
+                                      bm-margin-block-start bm-margin-block-end
+                                      bm-margin-inline-start
+                                      bm-margin-inline-end
+                                      bm-edges-block-start bm-edges-block-end
+                                      bm-edges-inline-start
+                                      bm-edges-inline-end bm-block-size
+                                      bm-inline-size bm-min-inline-size
+                                      bm-max-inline-size bm-min-block
+                                      bm-max-block bl-in-at bl-in-min
+                                      bl-in-max]]
+            [nome.adjoin :refer [af-set af-bfc af-height-auto af-top-edge
+                                 af-bottom-edge]]
+            [nome.fragment :refer [fr-at ff-block-size]]
+            [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
+            [nome.pagebox :refer [pb-resolve pb-position pb-fixed pb-auto]]
+            [nome.pagectx :refer [pcx-geo-box-width pcx-geo-box-height
+                                  pcx-geo-area-left pcx-geo-area-top
+                                  pcx-geo-area-width pcx-geo-area-height]]
+            [nome.round :refer [rd-page-left rd-place-out]]
+            [nome.emitloop :refer [ep-paint-inputs ep-page-geo]]
+            [nome.dlbuild :refer [db-page-ix]]
+            [nome.lu :refer [lu-none lu-max]]
+            [nome.breaks :refer [bk-type-page]]
+            [nome.wm :refer [wm-vertical]]
+            [kin.lang :refer [defn return let set while if do comment quot rem
+                              + - * < > <= >= == != and or]]))
+
+;; ------------------------------------------------------------ the tape
+;;
+;; `mtape`: cell 0 is the page count P, cells 1 to P + 1 where each page's
+;; commands start and where the last one ends, then the commands. An empty
+;; arena is a document with no margin box, and every page reads nothing.
+;; The offsets are from the tape's own start: `pj-project` appends it to the
+;; page geometry rows, and `nome.emitloop` reads it there (`ep-page-tape`),
+;; which is why the format is written here and read there: emission cannot
+;; ask this module, which asks emission for the paint inputs.
+
+;; ------------------------------------------------- the candidates and texts
+
+(defn ^:pub ^I32 mg-has-any [^Cells cpg]
+  (comment "Whether any sheet gave any margin box a declaration: a context")
+  (comment "cell of four or more (`cw-margin-code`).")
+  (let [^I32 n (quot (cells-len cpg) 7)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (>= (cells-at cpg (* i 7)) 4)
+            (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 mg-cands [^Cells cpg ^I32 code ^:mut ^Cells cand]
+  (comment "Every `cpg` candidate whose context cell is `code`, as a")
+  (comment "candidate arena `cc-winner` reads. Answers how many.")
+  (cells-drop cand 0)
+  (let [^I32 n (quot (cells-len cpg) 7)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at cpg (* i 7)) code)
+            (let [^:mut ^I32 f 1]
+              (while (< f 7)
+                (let [^I32 v (cells-at cpg (+ (* i 7) f))]
+                  (cells-push cand v)
+                  (set f (+ f 1))))))
+          (set i (+ i 1))))
+    (return (cand-count cand))))
+
+(defn ^:pub ^I32 mg-text [^Cells cand ^I32 prop ^Bytes cdt ^Cells cdx
+                          ^Cells cdb ^:mut ^Bytes out]
+  (comment "The winning declaration of `prop` among `cand`, its kept text in")
+  (comment "`out`: 1, or 0 when nothing declared it.")
+  (bytes-drop out 0)
+  (let [^I32 w (cc-winner cand prop)]
+    (if (< w 0)
+      (return 0))
+    (let [^I32 which (cand-at cand w (cf-sheet))
+          ^I32 decl (cand-at cand w (cf-decl))
+          ^I32 at (cw-text-at cdx cdb which decl)
+          ^I32 tlen (cw-text-len cdx cdb which decl)
+          ^:mut ^I32 k at]
+      (while (< k (+ at tlen))
+        (let [^I32 c (bytes-at cdt k)]
+          (bytes-push out c)
+          (set k (+ k 1))))
+      (return 1))))
+
+(defn ^I32 mg-fold [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 mg-word-byte [^I32 w ^I32 i]
+  (comment "Byte `i` of word `w`, or -1 past its end: 0 `inherit`, 1")
+  (comment "`initial`, 2 `unset`, 3 `revert`, 4 `left`, 5 `right`, 6")
+  (comment "`center`, 7 `middle`, 8 `top`, 9 `bottom`, 10 `block`, 11")
+  (comment "`page`, 12 `pages`, 13 `none`.")
+  (let [^:mut ^I32 a -1 ^:mut ^I32 b -1 ^:mut ^I32 c -1 ^:mut ^I32 d -1
+        ^:mut ^I32 e -1 ^:mut ^I32 f -1 ^:mut ^I32 g -1]
+    (if (== w 0) (do (set a 105) (set b 110) (set c 104) (set d 101)
+                     (set e 114) (set f 105) (set g 116)))
+    (if (== w 1) (do (set a 105) (set b 110) (set c 105) (set d 116)
+                     (set e 105) (set f 97) (set g 108)))
+    (if (== w 2) (do (set a 117) (set b 110) (set c 115) (set d 101)
+                     (set e 116)))
+    (if (== w 3) (do (set a 114) (set b 101) (set c 118) (set d 101)
+                     (set e 114) (set f 116)))
+    (if (== w 4) (do (set a 108) (set b 101) (set c 102) (set d 116)))
+    (if (== w 5) (do (set a 114) (set b 105) (set c 103) (set d 104)
+                     (set e 116)))
+    (if (== w 6) (do (set a 99) (set b 101) (set c 110) (set d 116)
+                     (set e 101) (set f 114)))
+    (if (== w 7) (do (set a 109) (set b 105) (set c 100) (set d 100)
+                     (set e 108) (set f 101)))
+    (if (== w 8) (do (set a 116) (set b 111) (set c 112)))
+    (if (== w 9) (do (set a 98) (set b 111) (set c 116) (set d 116)
+                     (set e 111) (set f 109)))
+    (if (== w 10) (do (set a 98) (set b 108) (set c 111) (set d 99)
+                      (set e 107)))
+    (if (== w 11) (do (set a 112) (set b 97) (set c 103) (set d 101)))
+    (if (== w 12) (do (set a 112) (set b 97) (set c 103) (set d 101)
+                      (set e 115)))
+    (if (== w 13) (do (set a 110) (set b 111) (set c 110) (set d 101)))
+    (if (== i 0) (return a))
+    (if (== i 1) (return b))
+    (if (== i 2) (return c))
+    (if (== i 3) (return d))
+    (if (== i 4) (return e))
+    (if (== i 5) (return f))
+    (if (== i 6) (return g))
+    (return -1)))
+
+(defn ^I32 mg-push-word [^:mut ^Bytes out ^I32 w]
+  (let [^:mut ^I32 i 0]
+    (while (>= (mg-word-byte w i) 0)
+      (do (bytes-push out (mg-word-byte w i))
+          (set i (+ i 1))))
+    (return i)))
+
+(defn ^:pub ^I32 mg-bytes-are [^Bytes b ^I32 w]
+  (comment "Is `b` word `w`, ASCII case-insensitively, white space around it")
+  (comment "ignored?")
+  (let [^I32 n (bytes-len b)
+        ^:mut ^I32 s 0
+        ^:mut ^I32 e n
+        ^:mut ^I32 i 0]
+    (while (and (< s n) (<= (bytes-at b s) 32))
+      (set s (+ s 1)))
+    (while (and (> e s) (<= (bytes-at b (- e 1)) 32))
+      (set e (- e 1)))
+    (while (< (+ s i) e)
+      (do (if (!= (mg-fold (bytes-at b (+ s i))) (mg-word-byte w i))
+            (return 0))
+          (set i (+ i 1))))
+    (if (>= (mg-word-byte w i) 0)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 mg-wide [^Bytes b]
+  (comment "A CSS-wide keyword: 1 `inherit`, 2 `initial`, 3 `unset` or")
+  (comment "`revert` (which roll back to what a margin box would have had")
+  (comment "with no author rule, the inherited or the initial value), 0 none.")
+  (if (== (mg-bytes-are b 0) 1) (return 1))
+  (if (== (mg-bytes-are b 1) 1) (return 2))
+  (if (== (mg-bytes-are b 2) 1) (return 3))
+  (if (== (mg-bytes-are b 3) 1) (return 3))
+  (return 0))
+
+;; ------------------------------------------------------------ the pages
+
+(defn ^:pub ^I32 mg-context [^I32 page ^I32 prog]
+  (comment "The `cpg` context a page reads, `cw-page-sheet`'s numbering: 0")
+  (comment "the first page on the right, 1 on the left, 2 a left page, 3 a")
+  (comment "right page -- the same parity `ep-page-geo` reads its row by.")
+  (if (== page 0)
+    (if (== (rd-page-left 0 prog) 1)
+      (return 1)
+      (return 0)))
+  (if (== (rd-page-left page prog) 1)
+    (return 2))
+  (return 3))
+
+(defn ^I32 mg-skip [^Cells toks ^I32 j ^I32 n]
+  (comment "The next token at or after `j` that is not white space.")
+  (let [^:mut ^I32 k j]
+    (while (and (< k n)
+                (or (== (cells-at toks k) (ct-whitespace))
+                    (== (cells-at toks k) (ct-comment))))
+      (set k (+ k 3)))
+    (return k)))
+
+(defn ^I32 mg-token-is [^Blob b ^Cells toks ^I32 t ^I32 w ^I32 trim]
+  (comment "Is the token at `t` word `w`, exactly (a counter's name is a")
+  (comment "custom-ident and case-sensitive)? `trim` drops a function")
+  (comment "token's `(`.")
+  (let [^I32 at (cells-at toks (+ t 1))
+        ^:mut ^I32 end (+ at (cells-at toks (+ t 2)))
+        ^:mut ^I32 j at
+        ^:mut ^I32 i 0]
+    (if (== trim 1)
+      (set end (- end 1)))
+    (while (< j end)
+      (do (if (!= (name-cp b j end) (mg-word-byte w i))
+            (return 0))
+          (set j (name-next b j end))
+          (set i (+ i 1))))
+    (if (>= (mg-word-byte w i) 0)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 mg-int-at [^Blob b ^Cells toks ^I32 t]
+  (comment "An integer token's value; a sign is part of the token.")
+  (let [^I32 at (cells-at toks (+ t 1))
+        ^I32 end (+ at (cells-at toks (+ t 2)))
+        ^:mut ^I32 j at
+        ^:mut ^I32 neg 0
+        ^:mut ^I32 v 0]
+    (if (< j end)
+      (do (if (== (blob-u8 b j) 45)
+            (do (set neg 1) (set j (+ j 1)))
+            (if (== (blob-u8 b j) 43)
+              (set j (+ j 1))))))
+    (while (and (< j end) (>= (blob-u8 b j) 48) (<= (blob-u8 b j) 57))
+      (do (set v (+ (* v 10) (- (blob-u8 b j) 48)))
+          (set j (+ j 1))))
+    (if (== neg 1)
+      (return (- 0 v)))
+    (return v)))
+
+(defn ^:pub ^I32 mg-page-amount [^Blob b ^Cells toks ^I32 dflt
+                                 ^:mut ^Cells out]
+  (comment "A `counter-reset` or `counter-increment` value's word about the")
+  (comment "`page` counter: `out` gets whether it names `page` and the")
+  (comment "integer after it, `dflt` when none follows. The last mention")
+  (comment "wins, as css-lists-3 4.1 says of a name given twice.")
+  (cells-drop out 0)
+  (cells-push out 0)
+  (cells-push out 0)
+  (let [^I32 n (cells-len toks)
+        ^:mut ^I32 j (mg-skip toks 0 n)]
+    (while (< j n)
+      (do (if (== (cells-at toks j) (ct-ident))
+            (if (== (mg-token-is b toks j 11 0) 1)
+              (let [^I32 nx (mg-skip toks (+ j 3) n)]
+                (cells-set out 0 1)
+                (cells-set out 1 dflt)
+                (if (< nx n)
+                  (if (== (cells-at toks nx) (ct-number))
+                    (cells-set out 1 (mg-int-at b toks nx)))))))
+          (set j (mg-skip toks (+ j 3) n))))
+    (return (cells-at out 0))))
+
+(defn ^:pub ^I32 mg-page-counters [^Cells cpg ^Bytes cdt ^Cells cdx
+                                   ^Cells cdb ^I32 pages ^I32 prog
+                                   ^:mut ^Cells out]
+  (comment "`nome.counters`' page arena (`ct-pg-stride` cells a page): each")
+  (comment "page context's `counter-reset` and `counter-increment` of the")
+  (comment "`page` counter, css-page-3 6.1. Answers the pages.")
+  (cells-drop out 0)
+  (let [^Cells cand (new-cells)
+        ^Bytes v (new-bytes)
+        ^Cells toks (new-cells)
+        ^Cells got (new-cells)
+        ^:mut ^I32 p 0]
+    (while (< p pages)
+      (do (mg-cands cpg (mg-context p prog) cand)
+          (if (== (mg-text cand (prop-counter-reset) cdt cdx cdb v) 1)
+            (do (cells-drop toks 0)
+                (css-tokenize toks (bytes-blob v))
+                (mg-page-amount (bytes-blob v) toks 0 got)
+                (cells-push out (cells-at got 0))
+                (cells-push out (cells-at got 1)))
+            (do (cells-push out 0)
+                (cells-push out 0)))
+          (if (== (mg-text cand (prop-counter-increment) cdt cdx cdb v) 1)
+            (do (cells-drop toks 0)
+                (css-tokenize toks (bytes-blob v))
+                (mg-page-amount (bytes-blob v) toks 1 got)
+                (cells-push out (cells-at got 0))
+                (cells-push out (cells-at got 1)))
+            (do (cells-push out 0)
+                (cells-push out 0)))
+          (set p (+ p 1))))
+    (return pages)))
+
+;; ------------------------------------------------------------ the content
+
+(defn ^I32 mg-counter-text [^Blob b ^Cells toks ^I32 t ^I32 detail
+                            ^I32 page ^I32 total ^Cells pgc
+                            ^:mut ^Cells out]
+  (comment "A `counter()` or `counters()` item's text onto `out`: the page")
+  (comment "counter's value or the page total, in the style its last")
+  (comment "argument names (`decimal` when none). Any other counter is not")
+  (comment "this slice's and writes nothing. Answers how many code points.")
+  (let [^I32 n (cells-len toks)
+        ^I32 a (mg-skip toks (+ t 3) n)
+        ^:mut ^I32 value 0
+        ^:mut ^I32 known 0
+        ^:mut ^I32 style -1]
+    (if (>= a n)
+      (return 0))
+    (if (!= (cells-at toks a) (ct-ident))
+      (return 0))
+    (if (== (mg-token-is b toks a 11 0) 1)
+      (do (set value (ct-page-value pgc page))
+          (set known 1)))
+    (if (== (mg-token-is b toks a 12 0) 1)
+      (do (set value (ct-pages-value pgc total))
+          (set known 1)))
+    (if (== known 0)
+      (return 0))
+    (comment "THE STYLE IS THE LAST IDENT BEFORE THE CALL CLOSES: `counter(c,")
+    (comment "s)` and `counters(c, \".\", s)` put it last, past the separator.")
+    (let [^:mut ^I32 j (+ a 3)
+          ^:mut ^I32 depth 0]
+      (while (and (< j n) (>= depth 0))
+        (do (if (== (cells-at toks j) (ct-rparen))
+              (set depth (- depth 1)))
+            (if (== (cells-at toks j) (ct-function))
+              (set depth (+ depth 1)))
+            (if (== depth 0)
+              (if (== (cells-at toks j) (ct-ident))
+                (let [^Cells name (new-cells)
+                      ^I32 at (cells-at toks (+ j 1))
+                      ^I32 end (+ at (cells-at toks (+ j 2)))
+                      ^:mut ^I32 q at]
+                  (while (< q end)
+                    (do (cells-push name (name-cp b q end))
+                        (set q (name-next b q end))))
+                  (set style (cs-predefined name 0 (cells-len name))))))
+            (set j (+ j 3)))))
+    (let [^Cells piece (new-cells)
+          ^:mut ^I32 i 0]
+      (cs-text style value piece (new-cells) (new-cells) (new-cells))
+      (while (< i (cells-len piece))
+        (do (cells-push out (cells-at piece i))
+            (set i (+ i 1))))
+      (return (cells-len piece)))))
+
+(defn ^:pub ^I32 mg-content [^Bytes v ^I32 page ^I32 total ^Cells pgc
+                             ^:mut ^Cells out]
+  (comment "A margin box's `content` text resolved for one page into code")
+  (comment "points in `out`: the strings and the page counters, in order.")
+  (comment "Answers 1 when the box is GENERATED -- a value other than `none`")
+  (comment "and `normal`, which css-page-3 5.1 makes `none` on a margin box")
+  (comment "-- even when it resolves to nothing, and 0 when it is not.")
+  (cells-drop out 0)
+  (let [^Cells toks (new-cells)
+        ^Cells items (new-cells)
+        ^Blob b (bytes-blob v)]
+    (css-tokenize toks b)
+    (let [^I32 n (cells-len toks)
+          ^:mut ^I32 end n]
+      (if (!= (cl-value b toks 0 n) (cl-list))
+        (return 0))
+      (let [^I32 alt (cl-alt-at b toks 0 n)]
+        (if (>= alt 0)
+          (set end alt)))
+      (cl-read b toks 0 end items)
+      (let [^:mut ^I32 i 0]
+        (while (< i (cl-count items))
+          (do (let [^I32 kind (cl-kind items i)
+                    ^I32 t (cl-token items i)]
+                (if (== kind (ci-string))
+                  (ref-decode b toks t out))
+                (if (== kind (ci-counter))
+                  (mg-counter-text b toks t (cl-detail items i) page total pgc
+                                   out)))
+              (set i (+ i 1)))))
+      (return 1))))
+
+;; ------------------------------------------------------ the computed rows
+;;
+;; THE ROWS ARE THE COMPUTED-TEXT TABLE'S (D1034), three cells a slot: where
+;; the text starts in `mt`, how long it is, and the node it was written on.
+
+(defn ^I32 mg-row-bytes [^:mut ^Cells rows ^:mut ^Bytes mt ^Bytes v
+                         ^I32 writer]
+  (let [^I32 at (bytes-len mt)
+        ^:mut ^I32 i 0]
+    (while (< i (bytes-len v))
+      (let [^I32 c (bytes-at v i)]
+        (bytes-push mt c)
+        (set i (+ i 1))))
+    (cells-push rows at)
+    (cells-push rows (bytes-len v))
+    (cells-push rows writer)
+    (return 0)))
+
+(defn ^I32 mg-row-copy [^:mut ^Cells rows ^I32 node ^I32 slot ^I32 writer]
+  (comment "Node `node`'s cells for `slot` again, as the next row's -- an")
+  (comment "inherited value is the parent's text. `writer` -1 keeps theirs.")
+  (let [^I32 i (ut-at rows node slot)
+        ^I32 at (cells-at rows i)
+        ^I32 tlen (cells-at rows (+ i 1))
+        ^:mut ^I32 w (cells-at rows (+ i 2))]
+    (if (>= writer 0)
+      (set w writer))
+    (cells-push rows at)
+    (cells-push rows tlen)
+    (cells-push rows w)
+    (return 0)))
+
+(defn ^I32 mg-row-initial [^:mut ^Cells rows ^:mut ^Bytes mt
+                           ^:mut ^Cells icache ^I32 slot ^I32 writer]
+  (comment "The slot's initial value, its bytes put in `mt` once a pass.")
+  (while (< (cells-len icache) (* (ut-slot-count) 2))
+    (cells-push icache -1))
+  (if (< (cells-at icache (* slot 2)) 0)
+    (let [^Bytes iv (new-bytes)
+          ^I32 at (bytes-len mt)]
+      (su-initial-text (ut-slot-row slot) iv)
+      (let [^:mut ^I32 i 0]
+        (while (< i (bytes-len iv))
+          (let [^I32 c (bytes-at iv i)]
+            (bytes-push mt c)
+            (set i (+ i 1)))))
+      (cells-set icache (* slot 2) at)
+      (cells-set icache (+ (* slot 2) 1) (bytes-len iv))))
+  (cells-push rows (cells-at icache (* slot 2)))
+  (cells-push rows (cells-at icache (+ (* slot 2) 1)))
+  (cells-push rows writer)
+  (return 0))
+
+(defn ^I32 mg-word-row [^:mut ^Cells rows ^:mut ^Bytes mt ^I32 w
+                        ^I32 writer]
+  (let [^Bytes v (new-bytes)]
+    (mg-push-word v w)
+    (return (mg-row-bytes rows mt v writer))))
+
+(defn ^:pub ^I32 mg-ua-align [^I32 box]
+  (comment "css-page-3 6.2's table: a margin box's `text-align` as word 4")
+  (comment "`left`, 5 `right` or 6 `center`.")
+  (if (== box 0) (return 5))
+  (if (== box 1) (return 4))
+  (if (== box 3) (return 5))
+  (if (== box 4) (return 4))
+  (if (== box 8) (return 4))
+  (if (== box 9) (return 5))
+  (if (== box 11) (return 4))
+  (if (== box 12) (return 5))
+  (return 6))
+
+(defn ^:pub ^I32 mg-ua-valign [^I32 box]
+  (comment "And its `vertical-align`: 7 `middle`, 8 `top` or 9 `bottom` --")
+  (comment "the side boxes' ends are top and bottom, every other box middle.")
+  (if (== box 5) (return 8))
+  (if (== box 15) (return 8))
+  (if (== box 7) (return 9))
+  (if (== box 13) (return 9))
+  (return 7))
+
+(defn ^I32 mg-root-rows [^:mut ^Cells rows ^:mut ^Bytes mt
+                         ^:mut ^Cells icache ^Blob t ^Cells mrows ^I32 rel]
+  (comment "Node nought, the ROOT's clone: every inherited slot the main")
+  (comment "root's computed text (css-page-3 5.1: the page context inherits")
+  (comment "from the root element), every other its initial value and")
+  (comment "`display: block` -- the root's own box, background and edges are")
+  (comment "the page area's, not the margins'.")
+  (let [^:mut ^I32 s 0]
+    (while (< s (ut-slot-count))
+      (do (if (== s (us-display))
+            (mg-word-row rows mt 10 0)
+            (if (== (inherits (ut-slot-row s)) 1)
+              (let [^I32 i (ut-at mrows rel s)
+                    ^Bytes v (new-bytes)]
+                (if (>= i 0)
+                  (let [^I32 at (cells-at mrows i)
+                        ^I32 rlen (cells-at mrows (+ i 1))
+                        ^:mut ^I32 k at]
+                    (while (< k (+ at rlen))
+                      (do (bytes-push v (blob-u8 t k))
+                          (set k (+ k 1))))))
+                (if (>= i 0)
+                  (mg-row-bytes rows mt v 0)
+                  (mg-row-initial rows mt icache s 0)))
+              (mg-row-initial rows mt icache s 0)))
+          (set s (+ s 1))))
+    (return 0)))
+
+(defn ^I32 mg-box-rows [^:mut ^Cells rows ^:mut ^Bytes mt
+                        ^:mut ^Cells icache ^Cells bcand ^Cells pcand
+                        ^Bytes cdt ^Cells cdx ^Cells cdb ^I32 node
+                        ^I32 parent ^I32 box]
+  (comment "A margin box's element: each slot the margin context's winner,")
+  (comment "else the UA's `text-align`/`vertical-align` (6.2), else -- for")
+  (comment "an inherited property -- the page context's winner, else the")
+  (comment "parent's; else the initial value. Always `display: block`, and")
+  (comment "`position` and `float` initial: they do not apply to a margin")
+  (comment "box. Answers its own `vertical-align`: 0 top, 1 middle, 2")
+  (comment "bottom -- a table cell's three, `top` for any other value.")
+  (let [^Bytes v (new-bytes)
+        ^:mut ^I32 valign 0
+        ^:mut ^I32 s 0]
+    (while (< s (ut-slot-count))
+      (let [^I32 row (ut-slot-row s)
+            ^I32 inh (inherits row)
+            ^:mut ^I32 done 0]
+        (if (== s (us-display))
+          (do (mg-word-row rows mt 10 node)
+              (set done 1)))
+        (if (== done 0)
+          (if (or (== s (us-position)) (== s (us-float)))
+            (do (mg-row-initial rows mt icache s node)
+                (set done 1))))
+        (comment "`vertical-align` IS THE CELL'S, NOT ITS TEXT'S (5.1): the")
+        (comment "winner or 6.2's word is read for the box's own alignment and")
+        (comment "answered, and the row keeps the initial `baseline` -- the line")
+        (comment "inside is a root inline box, which the property never moves.")
+        (if (== s (us-vertical-align))
+          (do (if (== (mg-text bcand row cdt cdx cdb v) 1)
+                (do (if (== (mg-bytes-are v 7) 1)
+                      (set valign 1))
+                    (if (== (mg-bytes-are v 9) 1)
+                      (set valign 2)))
+                (do (if (== (mg-ua-valign box) 7)
+                      (set valign 1))
+                    (if (== (mg-ua-valign box) 9)
+                      (set valign 2))))
+              (mg-row-initial rows mt icache s node)
+              (set done 1)))
+        (if (== done 0)
+          (if (== (mg-text bcand row cdt cdx cdb v) 1)
+            (let [^I32 wide (mg-wide v)]
+              (if (== wide 0)
+                (mg-row-bytes rows mt v node))
+              (if (== wide 2)
+                (mg-row-initial rows mt icache s node))
+              (if (or (== wide 1) (== wide 3))
+                (if (== inh 1)
+                  (mg-row-copy rows parent s -1)
+                  (if (== wide 1)
+                    (mg-row-copy rows parent s -1)
+                    (mg-row-initial rows mt icache s node))))
+              (set done 1))))
+        (if (== done 0)
+          (if (== s (us-text-align))
+            (do (mg-word-row rows mt (mg-ua-align box) node)
+                (set done 1))))
+        (if (== done 0)
+          (if (== inh 1)
+            (do (if (== (mg-text pcand row cdt cdx cdb v) 1)
+                  (if (== (mg-wide v) 0)
+                    (mg-row-bytes rows mt v node)
+                    (if (== (mg-wide v) 2)
+                      (mg-row-initial rows mt icache s node)
+                      (mg-row-copy rows parent s -1)))
+                  (mg-row-copy rows parent s -1))
+                (set done 1))))
+        (if (== done 0)
+          (mg-row-initial rows mt icache s node))
+        (set s (+ s 1))))
+    (return valign)))
+
+(defn ^I32 mg-text-rows [^:mut ^Cells rows ^:mut ^Bytes mt
+                         ^:mut ^Cells icache ^I32 node ^I32 parent]
+  (comment "A text node: what it inherits from its element, else initial.")
+  (let [^:mut ^I32 s 0]
+    (while (< s (ut-slot-count))
+      (do (if (== (inherits (ut-slot-row s)) 1)
+            (mg-row-copy rows parent s -1)
+            (mg-row-initial rows mt icache s node))
+          (set s (+ s 1))))
+    (return 0)))
+
+;; ------------------------------------------------------------- the shapes
+;;
+;; ONE ROW A GENERATED BOX, `mg-inst-stride` cells: its page, which of the
+;; sixteen, its element node, its box, the border box's x, y, width and
+;; height in the PAGE BOX's coordinates, the content height its first
+;; layout measured, its content width, and its SPECIFIED width and height as
+;; the model held them before any pass wrote one (`sz-auto` for `auto`),
+;; and its `vertical-align` (`mg-box-rows`).
+
+(defn ^:pub ^I32 mg-inst-stride [] (return 13))
+(defn ^I32 mi-page [] (return 0))
+(defn ^I32 mi-which [] (return 1))
+(defn ^I32 mi-node [] (return 2))
+(defn ^I32 mi-box [] (return 3))
+(defn ^I32 mi-x [] (return 4))
+(defn ^I32 mi-y [] (return 5))
+(defn ^I32 mi-w [] (return 6))
+(defn ^I32 mi-h [] (return 7))
+(defn ^I32 mi-content [] (return 8))
+(defn ^I32 mi-cw [] (return 9))
+(defn ^I32 mi-spec-w [] (return 10))
+(defn ^I32 mi-spec-h [] (return 11))
+(defn ^I32 mi-valign [] (return 12))
+
+(defn ^I32 mi-at [^Cells inst ^I32 i ^I32 f]
+  (return (cells-at inst (+ (* i (mg-inst-stride)) f))))
+
+(defn ^I32 mi-set [^:mut ^Cells inst ^I32 i ^I32 f ^I32 v]
+  (cells-set inst (+ (* i (mg-inst-stride)) f) v)
+  (return 0))
+
+(defn ^I32 mg-find [^Cells inst ^I32 page ^I32 which]
+  (comment "The row of box `which` on `page`, or -1 where it is not")
+  (comment "generated. The rows are in page order, sixteen at most a page.")
+  (let [^I32 n (quot (cells-len inst) (mg-inst-stride))
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (mi-at inst i (mi-page)) page)
+            (if (== (mi-at inst i (mi-which)) which)
+              (return i)))
+          (set i (+ i 1))))
+    (return -1)))
+
+(defn ^I32 mg-model [^Cells model ^I32 b ^I32 field]
+  (return (bm-at model b field)))
+
+(defn ^I32 mg-model-set [^:mut ^Cells model ^I32 b ^I32 field ^I32 v]
+  (cells-set model (+ (* b (bm-stride)) field) v)
+  (return 0))
+
+(defn ^I32 mg-zero-auto [^I32 v]
+  (comment "An `auto` margin of a margin box's variable dimension is nought,")
+  (comment "css-page-3 5.3.2.1.")
+  (if (== (sz-is-auto v) 1)
+    (return 0))
+  (return v))
+
+(defn ^I32 mg-pb-auto [^I32 v]
+  (comment "`nome.sizing`'s `auto` and `none` as `nome.pagebox`'s -1.")
+  (if (== (sz-is-auto v) 1)
+    (return (pb-auto)))
+  (return v))
+
+(defn ^I32 mg-edge-of [^I32 which]
+  (comment "The edge box `which` shares a dimension along: 0 top, 1 right,")
+  (comment "2 bottom, 3 left; -1 a corner.")
+  (if (and (>= which 1) (<= which 3)) (return 0))
+  (if (and (>= which 5) (<= which 7)) (return 1))
+  (if (and (>= which 9) (<= which 11)) (return 2))
+  (if (and (>= which 13) (<= which 15)) (return 3))
+  (return -1))
+
+(defn ^I32 mg-edge-box [^I32 edge ^I32 k]
+  (comment "Box A, B or C (`k` 0, 1, 2) of an edge, in the order 5.3.2")
+  (comment "names them: from the start of the edge to its end -- left to")
+  (comment "right along the top and bottom, top to bottom down the sides.")
+  (if (== edge 0) (return (+ 1 k)))
+  (if (== edge 1) (return (+ 5 k)))
+  (if (== edge 2) (return (- 11 k)))
+  (return (- 15 k)))
+
+(defn ^I32 mg-pb-row [^:mut ^Cells rows ^Cells inst ^Cells model ^Cells intr
+                      ^I32 i ^I32 vertical]
+  (comment "`nome.pagebox`'s seven cells for one box, or a row that is not")
+  (comment "generated for `i` -1. Along a side the WIDTH reads as the")
+  (comment "height (5.3.2.5), and the content's two intrinsic heights are")
+  (comment "both the height its first layout measured at its fixed width.")
+  (if (< i 0)
+    (do (cells-push rows 0) (cells-push rows (pb-auto)) (cells-push rows 0)
+        (cells-push rows 0) (cells-push rows 0) (cells-push rows (pb-auto))
+        (cells-push rows 0)
+        (return 0)))
+  (let [^I32 b (mi-at inst i (mi-box))]
+    (cells-push rows 1)
+    (if (== vertical 0)
+      (do (cells-push rows (mg-pb-auto (mi-at inst i (mi-spec-w))))
+          (cells-push rows (bl-in-at intr b (bl-in-min)))
+          (cells-push rows (bl-in-at intr b (bl-in-max)))
+          (cells-push rows (mg-model model b (bm-min-inline-size)))
+          (cells-push rows (mg-pb-auto (mg-model model b
+                                                 (bm-max-inline-size))))
+          (cells-push rows (+ (+ (mg-zero-auto (mg-model model b
+                                                         (bm-margin-inline-start)))
+                                 (mg-zero-auto (mg-model model b
+                                                         (bm-margin-inline-end))))
+                              (+ (mg-model model b (bm-edges-inline-start))
+                                 (mg-model model b (bm-edges-inline-end))))))
+      (do (cells-push rows (mg-pb-auto (mi-at inst i (mi-spec-h))))
+          (cells-push rows (mi-at inst i (mi-content)))
+          (cells-push rows (mi-at inst i (mi-content)))
+          (cells-push rows (mg-model model b (bm-min-block)))
+          (cells-push rows (mg-pb-auto (mg-model model b (bm-max-block))))
+          (cells-push rows (+ (+ (mg-zero-auto (mg-model model b
+                                                         (bm-margin-block-start)))
+                                 (mg-zero-auto (mg-model model b
+                                                         (bm-margin-block-end))))
+                              (+ (mg-model model b (bm-edges-block-start))
+                                 (mg-model model b (bm-edges-block-end)))))))
+    (return 1)))
+
+(defn ^I32 mg-fixed [^Cells inst ^Cells model ^I32 i ^I32 avail
+                     ^I32 vertical ^I32 endgives ^:mut ^Cells out]
+  (comment "5.3.3's equality for box `i`'s fixed dimension across `avail`:")
+  (comment "its height (`vertical` 0) or its width (1). `out` gets the start")
+  (comment "margin, the content size and the end margin.")
+  (let [^I32 b (mi-at inst i (mi-box))]
+    (if (== vertical 0)
+      (pb-fixed avail (mg-model model b (bm-edges-block-start)) 0 0
+                (mg-model model b (bm-edges-block-end))
+                (mg-pb-auto (mi-at inst i (mi-spec-h)))
+                (mg-pb-auto (mg-model model b (bm-margin-block-start)))
+                (mg-pb-auto (mg-model model b (bm-margin-block-end)))
+                endgives out)
+      (pb-fixed avail (mg-model model b (bm-edges-inline-start)) 0 0
+                (mg-model model b (bm-edges-inline-end))
+                (mg-pb-auto (mi-at inst i (mi-spec-w)))
+                (mg-pb-auto (mg-model model b (bm-margin-inline-start)))
+                (mg-pb-auto (mg-model model b (bm-margin-inline-end)))
+                endgives out))
+    (return 0)))
+
+(defn ^I32 mg-geo [^Cells geo ^I32 prog ^I32 page ^I32 what]
+  (comment "The page box's size and its four margins: 0 width, 1 height,")
+  (comment "2 top, 3 right, 4 bottom, 5 left.")
+  (let [^I32 w (ep-page-geo geo prog page (pcx-geo-box-width))
+        ^I32 h (ep-page-geo geo prog page (pcx-geo-box-height))
+        ^I32 l (ep-page-geo geo prog page (pcx-geo-area-left))
+        ^I32 tp (ep-page-geo geo prog page (pcx-geo-area-top))
+        ^I32 aw (ep-page-geo geo prog page (pcx-geo-area-width))
+        ^I32 ah (ep-page-geo geo prog page (pcx-geo-area-height))]
+    (if (== what 0) (return w))
+    (if (== what 1) (return h))
+    (if (== what 2) (return tp))
+    (if (== what 3) (return (- (- w l) aw)))
+    (if (== what 4) (return (- (- h tp) ah)))
+    (return l)))
+
+(defn ^I32 mg-layout [^:mut ^Cells frags ^:mut ^Cells links
+                      ^:mut ^Cells results ^:mut ^Cells struts
+                      ^:mut ^Cells kidbuf ^Cells boxes ^Cells kids
+                      ^Cells facts ^:mut ^Cells cands ^Cells model
+                      ^:mut ^Cells flts ^Cells brk ^Cells lines
+                      ^:mut ^Cells tokens ^Cells intr ^Cells heights ^I32 b
+                      ^I32 mode ^I32 dir]
+  (comment "Box `b` laid out alone in exactly its own width -- its margins")
+  (comment "and edges around the content size the model now holds, as")
+  (comment "`rd-fx-one` lays a fixed box -- with no room: a margin box never")
+  (comment "breaks. Answers its fragment.")
+  (let [^I32 inner (+ (+ (bm-inline-of model b)
+                         (+ (mg-model model b (bm-edges-inline-start))
+                            (mg-model model b (bm-edges-inline-end))))
+                      (+ (mg-zero-auto (mg-model model b
+                                                 (bm-margin-inline-start)))
+                         (mg-zero-auto (mg-model model b
+                                                 (bm-margin-inline-end)))))]
+    (cells-drop tokens 0)
+    (cells-drop flts 0)
+    (return (bl-layout frags links results struts kidbuf boxes kids facts cands
+                       model flts brk lines tokens intr heights b inner (lu-none)
+                       -1 (bk-type-page) mode dir))))
+
+(defn ^I32 mg-place-fixed [^:mut ^Cells inst ^:mut ^Cells model ^Cells geo
+                           ^I32 prog ^I32 i ^:mut ^Cells out]
+  (comment "Box `i`'s FIXED dimensions (5.3.3): a top or bottom box's height,")
+  (comment "a side box's width, both of a corner's -- each from its own")
+  (comment "margin's equality, the bottom and right ones giving way at the end")
+  (comment "margin. The position along that axis and the content size go in")
+  (comment "the row.")
+  (let [^I32 p (mi-at inst i (mi-page))
+        ^I32 which (mi-at inst i (mi-which))
+        ^I32 edge (mg-edge-of which)
+        ^I32 w (mg-geo geo prog p 0)
+        ^I32 h (mg-geo geo prog p 1)
+        ^I32 mt (mg-geo geo prog p 2)
+        ^I32 mr (mg-geo geo prog p 3)
+        ^I32 mb (mg-geo geo prog p 4)
+        ^I32 ml (mg-geo geo prog p 5)
+        ^I32 b (mi-at inst i (mi-box))]
+    (comment "THE HEIGHT: top boxes and the two top corners against the top")
+    (comment "margin, bottom ones against the bottom margin.")
+    (if (or (== edge 0) (or (== which 0) (== which 4)))
+      (do (mg-fixed inst model i mt 0 0 out)
+          (mi-set inst i (mi-y) (cells-at out 0))
+          (mi-set inst i (mi-h) (cells-at out 1))))
+    (if (or (== edge 2) (or (== which 8) (== which 12)))
+      (do (mg-fixed inst model i mb 0 1 out)
+          (mi-set inst i (mi-y) (+ (- h mb) (cells-at out 0)))
+          (mi-set inst i (mi-h) (cells-at out 1))))
+    (comment "THE WIDTH: the left side and its corners against the left")
+    (comment "margin, the right ones against the right margin.")
+    (if (or (== edge 3) (or (== which 0) (== which 12)))
+      (do (mg-fixed inst model i ml 1 0 out)
+          (mi-set inst i (mi-x) (cells-at out 0))
+          (mi-set inst i (mi-cw) (cells-at out 1))
+          (mg-model-set model b (bm-inline-size) (cells-at out 1))))
+    (if (or (== edge 1) (or (== which 4) (== which 8)))
+      (do (mg-fixed inst model i mr 1 1 out)
+          (mi-set inst i (mi-x) (+ (- w mr) (cells-at out 0)))
+          (mi-set inst i (mi-cw) (cells-at out 1))
+          (mg-model-set model b (bm-inline-size) (cells-at out 1))))
+    (return 0)))
+
+(defn ^I32 mg-place-edge [^:mut ^Cells inst ^:mut ^Cells model ^Cells intr
+                          ^Cells geo ^I32 prog ^I32 p ^I32 edge]
+  (comment "One edge of one page, 5.3.2: its three boxes' VARIABLE")
+  (comment "dimension shared across the edge between the corners, A flush")
+  (comment "with the start, C with the end and B centred. Along the top and")
+  (comment "bottom the widths go into the model, which the text is broken")
+  (comment "to; down a side the heights go in the row.")
+  (let [^I32 ia (mg-find inst p (mg-edge-box edge 0))
+        ^I32 ib (mg-find inst p (mg-edge-box edge 1))
+        ^I32 ic (mg-find inst p (mg-edge-box edge 2))
+        ^I32 vertical (rem edge 2)
+        ^Cells prow (new-cells)
+        ^Cells used (new-cells)
+        ^:mut ^I32 avail 0
+        ^:mut ^I32 origin 0
+        ^:mut ^I32 k 0]
+    (if (and (< ia 0) (and (< ib 0) (< ic 0)))
+      (return 0))
+    (if (== vertical 0)
+      (do (set origin (mg-geo geo prog p 5))
+          (set avail (- (- (mg-geo geo prog p 0) origin)
+                        (mg-geo geo prog p 3))))
+      (do (set origin (mg-geo geo prog p 2))
+          (set avail (- (- (mg-geo geo prog p 1) origin)
+                        (mg-geo geo prog p 4)))))
+    (mg-pb-row prow inst model intr ia vertical)
+    (mg-pb-row prow inst model intr ib vertical)
+    (mg-pb-row prow inst model intr ic vertical)
+    (cells-push used 0)
+    (cells-push used 0)
+    (cells-push used 0)
+    (pb-resolve prow avail used (new-cells) (new-cells) (new-cells))
+    (while (< k 3)
+      (let [^I32 i (mg-find inst p (mg-edge-box edge k))]
+        (if (>= i 0)
+          (let [^I32 b (mi-at inst i (mi-box))
+                ^I32 at (pb-position prow used avail k)
+                ^I32 size (cells-at used k)]
+            (if (== vertical 0)
+              (do (mi-set inst i (mi-x)
+                          (+ (+ origin at)
+                             (mg-zero-auto (mg-model model b
+                                                     (bm-margin-inline-start)))))
+                  (mi-set inst i (mi-cw) size)
+                  (mg-model-set model b (bm-inline-size) size))
+              (do (mi-set inst i (mi-y)
+                          (+ (+ origin at)
+                             (mg-zero-auto (mg-model model b
+                                                     (bm-margin-block-start)))))
+                  (mi-set inst i (mi-h) size)))))
+        (set k (+ k 1))))
+    (return 1)))
+
+(defn ^I32 mg-clear-text [^:mut ^Cells lines ^:mut ^Cells heights
+                          ^:mut ^Cells texts ^:mut ^Cells runs
+                          ^:mut ^Cells uni ^:mut ^Cells atomics]
+  (cells-drop lines 0)
+  (cells-drop heights 0)
+  (cells-drop texts 0)
+  (cells-drop runs 0)
+  (cells-drop uni 0)
+  (cells-drop atomics 0)
+  (return 0))
+
+(defn ^I32 mg-boxes [^:mut ^Cells inst ^Cells nodes ^Cells text
+                     ^Cells mrows ^Bytes mt ^:mut ^Cells boxes
+                     ^:mut ^Cells kids ^Blobs faces ^Blob fdesc
+                     ^Cells fspan ^:mut ^Cells uni ^:mut ^Cells mtape
+                     ^Cells geo ^I32 pages ^I32 mode ^I32 dir ^I32 prog
+                     ^I32 root ^I32 vw ^I32 vh]
+  (comment "The synthetic document built, laid out and painted: see")
+  (comment "`mg-pass`. Answers how many margin boxes it drew.")
+  (let [^Blob tb (bytes-blob mt)
+        ^Cells sizes (new-cells)
+        ^Cells lens (new-cells)
+        ^Cells disp (new-cells)
+        ^Cells facts (new-cells)
+        ^Cells model (new-cells)
+        ^Cells empty (new-cells)
+        ^Cells lns (new-cells)
+        ^Cells heights (new-cells)
+        ^Cells texts (new-cells)
+        ^Cells runs (new-cells)
+        ^Cells muni (new-cells)
+        ^Cells atomics (new-cells)
+        ^Cells intr (new-cells)
+        ^Cells auto (new-cells)
+        ^Cells links (new-cells)
+        ^Cells frags (new-cells)
+        ^Cells flinks (new-cells)
+        ^Cells results (new-cells)
+        ^Cells struts (new-cells)
+        ^Cells kidbuf (new-cells)
+        ^Cells cands (new-cells)
+        ^Cells flts (new-cells)
+        ^Cells tokens (new-cells)
+        ^Cells out (new-cells)
+        ^Cells placed (new-cells)
+        ^Cells fixed (new-cells)
+        ^I32 n (quot (cells-len inst) (mg-inst-stride))
+        ^:mut ^I32 mroot -1
+        ^:mut ^I32 i 0]
+    (ul-fill tb mrows nodes sizes lens (new-cells) (new-cells) (new-cells)
+             (new-cells) (new-cells) (new-cells) (new-cells) root vw vh)
+    (lo-display nodes (new-cells) text tb mrows (new-cells) 1 0 (new-cells)
+                (new-cells) (new-cells) disp)
+    (set mroot (bt-build boxes kids (new-cells) (new-cells) (new-cells) nodes
+                         (new-cells) text disp (new-cells) 0))
+    (if (< mroot 0)
+      (return 0))
+    (lo-layout-facts boxes nodes tb mrows sizes lens (new-cells) (new-cells)
+                     (new-cells) (new-cells) (new-cells) mroot root facts
+                     model)
+    (comment "EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.")
+    (let [^I32 nb (bx-count boxes)
+          ^:mut ^I32 bi 0]
+      (while (< bi nb)
+        (do (let [^I32 el (bx-at boxes bi (bf-el))
+                  ^:mut ^I32 j 0]
+              (while (< j n)
+                (do (if (== (mi-at inst j (mi-node)) el)
+                      (if (< (mi-at inst j (mi-box)) 0)
+                        (do (mi-set inst j (mi-box) bi)
+                            (mi-set inst j (mi-spec-w) (bm-inline-of model bi))
+                            (mi-set inst j (mi-spec-h)
+                                    (mg-model model bi (bm-block-size)))
+                            (comment "A MARGIN BOX ESTABLISHES A BLOCK")
+                            (comment "FORMATTING CONTEXT: nothing collapses")
+                            (comment "through its edges.")
+                            (af-set facts bi (af-bfc) 1))))
+                    (set j (+ j 1)))))
+            (set bi (+ bi 1)))))
+    (comment "THE FIXED DIMENSIONS FIRST: a side box's width is its margin's,")
+    (comment "known before any text is broken.")
+    (set i 0)
+    (while (< i n)
+      (do (if (>= (mi-at inst i (mi-box)) 0)
+            (mg-place-fixed inst model geo prog i fixed))
+          (set i (+ i 1))))
+    (comment "THE TEXT, then each paragraph's two intrinsic widths up the")
+    (comment "tree, which the top and bottom edges share their widths by.")
+    (let [^I32 inline (mg-geo geo prog 0 0)]
+      (tp-text-pass boxes kids nodes (new-cells) text tb mrows sizes lens
+                    (new-cells) (new-cells) faces fdesc fspan facts model lns
+                    heights texts runs muni atomics intr (new-cells) auto links
+                    mroot inline dir root)
+      (in-fill boxes kids facts model intr mroot)
+      (let [^:mut ^I32 p 0]
+        (while (< p pages)
+          (do (mg-place-edge inst model intr geo prog p 0)
+              (mg-place-edge inst model intr geo prog p 2)
+              (set p (+ p 1)))))
+      (comment "AND AGAIN AT THE WIDTHS THEY WERE GIVEN.")
+      (mg-clear-text lns heights texts runs muni atomics)
+      (tp-text-pass boxes kids nodes (new-cells) text tb mrows sizes lens
+                    (new-cells) (new-cells) faces fdesc fspan facts model lns
+                    heights texts runs muni atomics intr (new-cells) auto links
+                    mroot inline dir root))
+    (comment "EACH BOX'S CONTENT HEIGHT at its width, which a side shares its")
+    (comment "height by and every box is aligned in.")
+    (set i 0)
+    (while (< i n)
+      (do (let [^I32 bc (mi-at inst i (mi-box))]
+            (if (>= bc 0)
+              (let [^I32 f (mg-layout frags flinks results struts kidbuf boxes
+                                      kids facts cands model flts empty lns
+                                      tokens intr heights bc mode dir)]
+                (mi-set inst i (mi-content)
+                        (- (- (fr-at frags f (ff-block-size))
+                              (mg-model model bc (bm-edges-block-start)))
+                           (mg-model model bc (bm-edges-block-end)))))))
+          (set i (+ i 1))))
+    (let [^:mut ^I32 p2 0]
+      (while (< p2 pages)
+        (do (mg-place-edge inst model intr geo prog p2 1)
+            (mg-place-edge inst model intr geo prog p2 3)
+            (set p2 (+ p2 1)))))
+    (comment "THE CONTENT ALIGNED AS A TABLE CELL'S (5.1): the space left in")
+    (comment "the box goes above it, half of it for `middle` -- carried as")
+    (comment "padding the box's height already holds, so its background and")
+    (comment "border still cover the whole box. The text is broken a last time,")
+    (comment "because its runs are placed in the box's content area; the")
+    (comment "heights are the box's own now, not the pass's to write.")
+    (set i 0)
+    (while (< i n)
+      (do (let [^I32 bf (mi-at inst i (mi-box))]
+            (if (>= bf 0)
+              (let [^I32 ch (mi-at inst i (mi-h))
+                    ^I32 c (mi-at inst i (mi-content))
+                    ^I32 va (mi-at inst i (mi-valign))
+                    ^:mut ^I32 off 0]
+                (if (== va 1)
+                  (set off (quot (- ch c) 2)))
+                (if (== va 2)
+                  (set off (- ch c)))
+                (if (< off 0)
+                  (set off 0))
+                (mg-model-set model bf (bm-inline-size) (mi-at inst i (mi-cw)))
+                (mg-model-set model bf (bm-block-size) (- ch off))
+                (let [^I32 edge0 (mg-model model bf (bm-edges-block-start))]
+                  (mg-model-set model bf (bm-edges-block-start) (+ edge0 off))
+                  (if (> (+ edge0 off) 0)
+                    (af-set facts bf (af-top-edge) 1)))
+                (af-set facts bf (af-height-auto) 0)
+                (if (< bf (cells-len auto))
+                  (cells-set auto bf 0)))))
+          (set i (+ i 1))))
+    (mg-clear-text lns heights texts runs muni atomics)
+    (tp-text-pass boxes kids nodes (new-cells) text tb mrows sizes lens
+                  (new-cells) (new-cells) faces fdesc fspan facts model lns
+                  heights texts runs muni atomics intr (new-cells) auto links
+                  mroot (mg-geo geo prog 0 0) dir root)
+    (comment "AND THE LAST LAYOUT, placed on its page: a placement is in the")
+    (comment "page AREA's coordinates.")
+    (set i 0)
+    (while (< i n)
+      (do (let [^I32 bl (mi-at inst i (mi-box))]
+            (if (>= bl 0)
+              (let [^I32 pi (mi-at inst i (mi-page))
+                    ^I32 f2 (mg-layout frags flinks results struts kidbuf
+                                       boxes kids facts cands model flts empty
+                                       lns tokens intr heights bl mode dir)]
+                (cells-push out pi)
+                (cells-push out bl)
+                (cells-push out f2)
+                (cells-push out (- (mi-at inst i (mi-x)) (mg-geo geo prog pi 5)))
+                (cells-push out (- (mi-at inst i (mi-y))
+                                   (mg-geo geo prog pi 2))))))
+          (set i (+ i 1))))
+    (rd-place-out frags flinks out placed)
+    (comment "AND PAINTED, a tape a page, in the margin tree's paint order --")
+    (comment "node order, which is the page's boxes clockwise from the top")
+    (comment "left corner (3.1).")
+    (let [^Cells steps (new-cells)
+          ^Cells colours (new-cells)
+          ^Cells borders (new-cells)
+          ^Cells radii (new-cells)
+          ^Cells images (new-cells)
+          ^Cells lattice (new-cells)
+          ^Cells index (new-cells)
+          ^Cells ops (new-cells)
+          ^Cells path (new-cells)
+          ^Cells quad (new-cells)
+          ^:mut ^I32 pg 0]
+      (ep-paint-inputs boxes kids nodes tb mrows sizes lens (new-cells)
+                       (new-cells) (new-cells) placed texts steps colours borders radii images lattice
+                       index root vw vh)
+      (cells-push mtape pages)
+      (while (<= pg pages)
+        (do (cells-push mtape 0)
+            (set pg (+ pg 1))))
+      (set pg 0)
+      (while (< pg pages)
+        (do (cells-set mtape (+ pg 1) (cells-len mtape))
+            (cells-drop ops 0)
+            (db-page-ix steps placed (new-cells) frags colours borders radii texts
+                        runs images lattice pg mode path quad ops index)
+            (let [^:mut ^I32 q 0]
+              (while (< q (cells-len ops))
+                (do (cells-push mtape (cells-at ops q))
+                    (set q (+ q 1)))))
+            (set pg (+ pg 1))))
+      (cells-set mtape (+ pages 1) (cells-len mtape)))
+    (comment "THE TEXT'S TOUNICODE PAIRS, beside the page area's.")
+    (let [^:mut ^I32 u 0]
+      (while (< u (cells-len muni))
+        (do (cells-push uni (cells-at muni u))
+            (set u (+ u 1)))))
+    (return n)))
+
+;; ---------------------------------------------------------------- the pass
+
+(defn ^:pub ^I32 mg-pass [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                          ^Cells geo ^Cells mboxes ^Cells mkids ^Blob t
+                          ^Cells rows ^Blobs faces ^Blob fdesc ^Cells fspan
+                          ^:mut ^Cells uni ^:mut ^Cells mtape ^I32 rel
+                          ^I32 pages ^I32 mode ^I32 dir ^I32 prog
+                          ^I32 root ^I32 vw ^I32 vh]
+  (comment "Every page's margin boxes, laid out and painted into `mtape`; the")
+  (comment "ToUnicode pairs their glyphs need are appended to `uni`. `rel` is")
+  (comment "the root element (the main document's), `rows` and `t` its")
+  (comment "computed-text table, `root` the root font size. `mboxes` and")
+  (comment "`mkids` are scratch. Answers how many margin boxes it drew.")
+  (cells-drop mtape 0)
+  (if (== (mg-has-any cpg) 0)
+    (return 0))
+  (if (== (wm-vertical mode) 1)
+    (return 0))
+  (if (< rel 0)
+    (return 0))
+  (let [^Cells inst (new-cells)
+        ^Cells pgc (new-cells)
+        ^Cells nodes (new-cells)
+        ^Cells text (new-cells)
+        ^Cells mrows (new-cells)
+        ^Bytes mt (new-bytes)
+        ^Cells icache (new-cells)
+        ^Cells bcand (new-cells)
+        ^Cells pcand (new-cells)
+        ^Bytes v (new-bytes)
+        ^Cells cps (new-cells)
+        ^:mut ^I32 p 0]
+    (mg-page-counters cpg cdt cdx cdb pages prog pgc)
+    (comment "NODE NOUGHT IS THE ROOT'S CLONE, the margin boxes' parent.")
+    (new-element nodes 0 0 -1 0)
+    (mg-root-rows mrows mt icache t rows rel)
+    (while (< p pages)
+      (let [^I32 k (mg-context p prog)
+            ^:mut ^I32 which 0]
+        (mg-cands cpg k pcand)
+        (while (< which 16)
+          (do (mg-cands cpg (cw-margin-code k which) bcand)
+              (if (== (mg-text bcand (prop-content) cdt cdx cdb v) 1)
+                (if (== (mg-content v p pages pgc cps) 1)
+                  (let [^I32 el (new-element nodes 0 0 -1 0)]
+                    (append-child nodes 0 el)
+                    (let [^I32 va (mg-box-rows mrows mt icache bcand pcand cdt
+                                               cdx cdb el 0 which)]
+                      (cells-push inst p)
+                      (cells-push inst which)
+                      (cells-push inst el)
+                      (cells-push inst -1)
+                      (let [^:mut ^I32 z 0]
+                        (while (< z 8)
+                          (do (cells-push inst 0)
+                              (set z (+ z 1)))))
+                      (cells-push inst va))
+                    (if (> (cells-len cps) 0)
+                      (let [^I32 at (cells-len text)
+                            ^:mut ^I32 c 0]
+                        (while (< c (cells-len cps))
+                          (do (cells-push text (cells-at cps c))
+                              (set c (+ c 1))))
+                        (let [^I32 tn (new-node nodes (nk-text) at
+                                                (cells-len cps))]
+                          (append-child nodes el tn)
+                          (mg-text-rows mrows mt icache tn el)))))))
+              (set which (+ which 1))))
+        (set p (+ p 1))))
+    (if (== (cells-len inst) 0)
+      (return 0))
+    (return (mg-boxes inst nodes text mrows mt mboxes mkids faces fdesc fspan
+                      uni mtape geo pages mode dir prog root vw vh))))

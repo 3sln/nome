@@ -75,6 +75,34 @@ func EpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []b
 	return port.CellsLen(steps)
 }
 
+func EpPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, index *port.Cells, geo *port.Cells) int32 {
+	// One page's display list: the page area's (`db-page-ix`), then
+	// its page-margin boxes' (`nome.margin`, D1110) -- css-page-3 3.1
+	// paints them after the document's contents. Their tape follows the
+	// three geometry rows in `geo`: the page count, then where each
+	// page's commands start and the last ends, from the tape's start.
+	// Answers how many commands it wrote, as `db-page-ix` does.
+	var base int32 = 3 * pagectx.PcxGeoStride()
+	var wrote int32 = dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index)
+	if port.CellsLen(geo) > base {
+		if page < port.CellsAt(geo, base) {
+			var at int32 = base + port.CellsAt(geo, (base+page)+1)
+			var end int32 = base + port.CellsAt(geo, (base+page)+2)
+			var from int32 = port.CellsLen(tape)
+			for at < end {
+				port.CellsPush(tape, port.CellsAt(geo, at))
+				at += 1
+			}
+			var c int32 = from
+			for c < port.CellsLen(tape) {
+				wrote += 1
+				c = displaylist.DlNext(tape, c)
+			}
+		}
+	}
+	return wrote
+}
+
 func EpNoteAlpha(alphas *port.Cells, aseen *port.Cells, a int32) int32 {
 	// An alpha below 255 the page states must declare, once each, in
 	// the order the pages first used it.
@@ -159,7 +187,8 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 	// AND OFF THE SAME TAPES, the alphas every fill, group and glyph run
 	// used (`/ExtGState`), and the glyph ids each face drew -- grouped by
 	// face into `keeps`, each in the order first drawn, `kspan` a start
-	// and a count a face. Answers the page count.
+	// and a count a face. Answers the page count. Each page's margin
+	// boxes come off `geo`'s tail after its own commands (D1110).
 	//
 	// `faces` IS THE FACE TABLE (SPEC 5.6), read here for one thing: each
 	// drawn glyph's `/W` width (`pf-width`, what `pf-widths` writes), so
@@ -190,7 +219,7 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 		var tape *port.Cells = port.NewCells()
 		var shift *port.Cells = port.NewCells()
 		var at int32 = 0
-		dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index)
+		EpPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo)
 		for at < port.CellsLen(tape) {
 			var op int32 = displaylist.DlOp(tape, at)
 			if op == displaylist.DlFill() {

@@ -1,0 +1,218 @@
+;; D1110: the page-margin boxes' laws.
+;;
+;; `bb engine` draws them end to end -- where each of the sixteen lands, what
+;; its counters say, its alignment and its painting order. These are the
+;; claims underneath, on inputs built to separate them:
+;;
+;;   * a margin box's candidates are kept beside the page's own in `cpg`,
+;;     under `cw-margin-code` -- per context and per box, and only from a
+;;     sheet that has a margin rule;
+;;   * `content` is resolved for one page: strings in order, `counter(page)`
+;;     and `counter(pages)` in the style their last argument names, any other
+;;     counter nothing; `none` and `normal` generate no box, an empty string
+;;     does;
+;;   * the page context's `counter-reset` and `counter-increment` of `page`
+;;     are read as css-lists-3 reads a name: case-sensitive, the integer
+;;     after it or the default, the last mention winning;
+;;   * a page's context follows its side, and the first page's side follows
+;;     the progression;
+;;   * 6.2's table, and the CSS-wide keywords.
+(ns nome.margintest
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes bytes-push
+                              bytes-len bytes-at]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells
+                               text-blob]]
+            [nome.port :refer [cells-push cells-len cells-at blob-u8 blob-len]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.sheet :refer [build]]
+            [nome.layers :refer [ly-scan ly-order]]
+            [nome.cascade :refer [or-author]]
+            [nome.cascadeloop :refer [cw-page-sheet cw-sheet-texts
+                                      cw-texts-begin cw-margin-code]]
+            [nome.props :refer [prop-content]]
+            [nome.wm :refer [wm-ltr wm-rtl]]
+            [nome.margin :refer [mg-has-any mg-cands mg-text mg-wide
+                                 mg-content mg-page-amount mg-context
+                                 mg-ua-align mg-ua-valign mg-bytes-are]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == !=]]))
+
+(defn ^I32 mt-bytes [^Blob b ^:mut ^Bytes out]
+  (comment "A literal's bytes into a `Bytes`.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len b))
+      (do (bytes-push out (blob-u8 b i))
+          (set i (+ i 1)))))
+  (return (bytes-len out)))
+
+(defn ^I32 mt-code [^Cells cps]
+  (comment "A short run of code points as one number, base 128, so a law")
+  (comment "compares a whole string at once.")
+  (let [^:mut ^I32 acc 0
+        ^:mut ^I32 i 0]
+    (while (< i (cells-len cps))
+      (do (set acc (+ (* acc 128) (cells-at cps i)))
+          (set i (+ i 1))))
+    (return acc)))
+
+(defn ^I32 mt-sheet [^Blob b ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb]
+  (comment "A sheet's `@page` candidates and texts, kept as at hand-in.")
+  (let [^Cells toks (new-cells)
+        ^Cells rules (new-cells)
+        ^Cells decls (new-cells)
+        ^Cells owner (new-cells)
+        ^Cells ly (new-cells)
+        ^Cells ord (new-cells)]
+    (css-tokenize toks b)
+    (build rules decls (new-cells) (new-cells) (new-cells) (new-cells) b toks)
+    (ly-scan ly (new-cells) owner rules b toks -1)
+    (ly-order ly ord)
+    (cw-texts-begin cdt cdx cdb)
+    (cw-sheet-texts cdt cdx cdb decls b toks)
+    (return (cw-page-sheet cpg rules decls owner ord (new-cells) b toks 0
+                           (or-author)))))
+
+(deftest test-margin-candidates-are-kept-per-context-and-box
+  (let [^Cells cpg (new-cells)
+        ^Bytes cdt (new-bytes)
+        ^Cells cdx (new-cells)
+        ^Cells cdb (new-cells)
+        ^Cells cand (new-cells)
+        ^Bytes v (new-bytes)]
+    (mt-sheet (text-blob "@page { margin: 1px; @top-center { content: \"x\"; content: \"y\" } } @page :left { @bottom-left { content: \"z\" } }")
+              cpg cdt cdx cdb)
+    (assert-eq (mg-has-any cpg) 1 "a margin box was declared")
+    (assert-eq (cw-margin-code 0 2) 12 "context 0, box 2: 0 + 4 x 3")
+    (assert-eq (mg-cands cpg (cw-margin-code 0 2) cand) 2
+               "the first page's @top-center: both declarations")
+    (assert-eq (mg-text cand (prop-content) cdt cdx cdb v) 1 "a winner")
+    (assert-eq (bytes-len v) 3 "...the later one, quotes and all")
+    (assert-eq (bytes-at v 1) 121 "...`y`")
+    (assert-eq (mg-cands cpg (cw-margin-code 2 2) cand) 2
+               "a left page's @top-center: the plain rule reaches it")
+    (assert-eq (mg-cands cpg (cw-margin-code 2 11) cand) 1
+               "a left page's @bottom-left")
+    (assert-eq (mg-cands cpg (cw-margin-code 3 11) cand) 0
+               "a right page has none: :left does not match it")
+    (assert-eq (mg-cands cpg (cw-margin-code 0 11) cand) 0
+               "nor does the first page, a right page")
+    (assert-eq (mg-cands cpg 0 cand) 1
+               "and the page context keeps its own, the margin"))
+  (let [^Cells cpg2 (new-cells)
+        ^Bytes cdt2 (new-bytes)
+        ^Cells cdx2 (new-cells)
+        ^Cells cdb2 (new-cells)]
+    (mt-sheet (text-blob "@page { margin: 1px } p { color: red }")
+              cpg2 cdt2 cdx2 cdb2)
+    (assert-eq (mg-has-any cpg2) 0 "no margin rule, no margin candidate")))
+
+(deftest test-content-is-resolved-for-one-page
+  (let [^Bytes v (new-bytes)
+        ^Cells pgc (new-cells)
+        ^Cells cps (new-cells)
+        ^Cells ab (new-cells)]
+    (mt-bytes (text-blob "\"a\" counter(page) \"b\" counter(pages)") v)
+    (assert-eq (mg-content v 1 3 pgc cps) 1 "generated")
+    (cells-push ab 97)
+    (cells-push ab 50)
+    (cells-push ab 98)
+    (cells-push ab 51)
+    (assert-eq (mt-code cps) (mt-code ab) "a 2 b 3: the second of three"))
+  (let [^Bytes v2 (new-bytes)
+        ^Cells pgc2 (new-cells)
+        ^Cells cps2 (new-cells)
+        ^Cells iv (new-cells)]
+    (mt-bytes (text-blob "counter(page, upper-roman)") v2)
+    (mg-content v2 3 9 pgc2 cps2)
+    (cells-push iv 73)
+    (cells-push iv 86)
+    (assert-eq (mt-code cps2) (mt-code iv) "page index 3 is IV"))
+  (let [^Bytes v3 (new-bytes)
+        ^Cells pgc3 (new-cells)
+        ^Cells cps3 (new-cells)]
+    (mt-bytes (text-blob "counters(page, \".\", lower-roman) counter(chapter)") v3)
+    (mg-content v3 1 2 pgc3 cps3)
+    (assert-eq (cells-len cps3) 2 "ii, and another counter writes nothing")
+    (assert-eq (cells-at cps3 0) 105 "...in the style past the separator"))
+  (let [^Bytes v4 (new-bytes)
+        ^Cells pgc4 (new-cells)
+        ^Cells cps4 (new-cells)]
+    (cells-push pgc4 1)
+    (cells-push pgc4 4)
+    (cells-push pgc4 0)
+    (cells-push pgc4 0)
+    (mt-bytes (text-blob "counter(page)") v4)
+    (mg-content v4 0 1 pgc4 cps4)
+    (assert-eq (cells-at cps4 0) 53 "a page context's reset of 4: page one is 5"))
+  (let [^Bytes n1 (new-bytes)
+        ^Bytes n2 (new-bytes)
+        ^Bytes n3 (new-bytes)
+        ^Cells cps5 (new-cells)]
+    (mt-bytes (text-blob "none") n1)
+    (mt-bytes (text-blob "normal") n2)
+    (mt-bytes (text-blob "\"\"") n3)
+    (assert-eq (mg-content n1 0 1 (new-cells) cps5) 0 "none generates nothing")
+    (assert-eq (mg-content n2 0 1 (new-cells) cps5) 0 "nor does normal")
+    (assert-eq (mg-content n3 0 1 (new-cells) cps5) 1
+               "an empty string generates a box")
+    (assert-eq (cells-len cps5) 0 "...holding nothing")))
+
+(defn ^I32 mt-amount [^Blob b ^I32 dflt ^:mut ^Cells out]
+  (let [^Cells toks (new-cells)]
+    (css-tokenize toks b)
+    (return (mg-page-amount b toks dflt out))))
+
+(deftest test-the-page-counter-is-read-as-a-name
+  (let [^Cells out (new-cells)]
+    (assert-eq (mt-amount (text-blob "page 3") 0 out) 1 "names page")
+    (assert-eq (cells-at out 1) 3 "...three")
+    (mt-amount (text-blob "chapter 2 page") 1 out)
+    (assert-eq (cells-at out 1) 1 "no integer after it: the default")
+    (mt-amount (text-blob "page -2") 0 out)
+    (assert-eq (cells-at out 1) -2 "a negative one")
+    (mt-amount (text-blob "page 2 page 5") 0 out)
+    (assert-eq (cells-at out 1) 5 "the last mention wins")
+    (assert-eq (mt-amount (text-blob "pages 2") 0 out) 0
+               "`pages` is another name")
+    (assert-eq (mt-amount (text-blob "Page 2") 0 out) 0
+               "a counter's name is case-sensitive")
+    (assert-eq (mt-amount (text-blob "none") 0 out) 0 "none names nothing")))
+
+(deftest test-a-page-reads-the-context-of-its-side
+  (assert-eq (mg-context 0 (wm-ltr)) 0 "left to right: the first page is right")
+  (assert-eq (mg-context 0 (wm-rtl)) 1 "right to left: it is left")
+  (assert-eq (mg-context 1 (wm-ltr)) 2 "then a left page")
+  (assert-eq (mg-context 2 (wm-ltr)) 3 "then a right one")
+  (assert-eq (mg-context 1 (wm-rtl)) 3 "and the other way round"))
+
+(deftest test-the-ua-alignments-are-the-table
+  (let [^:mut ^I32 a 0
+        ^:mut ^I32 va 0
+        ^:mut ^I32 i 0]
+    (while (< i 16)
+      (do (set a (+ (* a 3) (- (mg-ua-align i) 4)))
+          (set va (+ (* va 3) (- (mg-ua-valign i) 7)))
+          (set i (+ i 1))))
+    (comment "6.2, clockwise from the top-left corner: text-align R L C R L")
+    (comment "C C C L R C L R C C C (L 0, R 1, C 2) and vertical-align")
+    (comment "M M M M M T M B M M M M M B M T (M 0, T 1, B 2).")
+    (assert-eq a 18240848 "text-align, sixteen trits")
+    (assert-eq va 72190 "vertical-align, sixteen trits")))
+
+(deftest test-the-css-wide-keywords
+  (let [^Bytes a (new-bytes)
+        ^Bytes b (new-bytes)
+        ^Bytes c (new-bytes)
+        ^Bytes d (new-bytes)
+        ^Bytes e (new-bytes)]
+    (mt-bytes (text-blob "inherit") a)
+    (mt-bytes (text-blob " INITIAL ") b)
+    (mt-bytes (text-blob "unset") c)
+    (mt-bytes (text-blob "revert") d)
+    (mt-bytes (text-blob "inherits") e)
+    (assert-eq (mg-wide a) 1 "inherit")
+    (assert-eq (mg-wide b) 2 "initial, any case, white space around it")
+    (assert-eq (mg-wide c) 3 "unset")
+    (assert-eq (mg-wide d) 3 "revert rolls back as unset does")
+    (assert-eq (mg-wide e) 0 "a longer word is not one")
+    (assert-eq (mg-bytes-are e 0) 0 "...and is not `inherit`")))

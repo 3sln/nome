@@ -5,6 +5,8 @@ use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::intrinsic::*;
 use crate::nome::layoutfill::*;
+use crate::nome::margin::*;
+use crate::nome::pagectx::*;
 use crate::nome::round::*;
 use crate::nome::settle::*;
 use crate::nome::textpass::*;
@@ -40,7 +42,7 @@ pub(crate) fn pj_clear_text(mut lines: &mut crate::port::Cells, mut heights: &mu
     crate::port::cells_drop(atomics, 0);
     return 0;
 }
-pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32) -> i32 {
+pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32) -> i32 {
     // SPEC 2.2's loop over a document already cascaded and boxed:
     // the text, the shrink passes, then rounds until `nome.settle`
     // says the state settled or cycled, then every placement the
@@ -245,6 +247,26 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     // against the containing block's laid-out size.
     rd_rel_percent(rel, relpct, boxes, kids, frags, model, placed, &mut crate::port::Cells::new());
     rd_place_shift(boxes, kids, rel, &mut crate::port::Cells::new(), placed);
+    // AND THE PAGE-MARGIN BOXES (D1110), once the pages are known:
+    // nothing they hold can move a box of the page area, so they are
+    // laid out after the loop, on arenas of their own, into a tape a
+    // page that emission draws after the page's contents. `cpg` is the
+    // cascade's `@page` candidates, `cdt`/`cdx`/`cdb` its kept
+    // declaration texts, `geo` the page geometry rows.
+    // THE TAPE RIDES AFTER THE GEOMETRY'S THREE ROWS in `geo`, which
+    // every reader of a page's geometry already holds (`ep-page-tape`).
+    let mtape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut relem: i32 = -1;
+    if broot >= 0 {
+        relem = bx_at(boxes, broot, bf_el());
+    }
+    mg_pass(cpg, cdt, cdx, cdb, geo, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), t, rows, faces, fdesc, fspan, uni, mtape, relem, crate::port::cells_len(pagefrags), mode, dir, rd_progression(mode, dir), root, vw, vh);
+    crate::port::cells_drop(geo, 3 * pcx_geo_stride());
+    let mut g: i32 = 0;
+    while g < crate::port::cells_len(mtape) {
+        crate::port::cells_push(geo, crate::port::cells_at(mtape, g));
+        g += 1;
+    }
     crate::port::cells_drop(info, 0);
     crate::port::cells_push(info, crate::port::cells_len(pagefrags));
     crate::port::cells_push(info, rounds);

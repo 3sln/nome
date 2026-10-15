@@ -2150,4 +2150,13 @@ public final class Props {
     public static int propBackgroundImage() {
         return 27;
     }
+    public static int propContent() {
+        return 141;
+    }
+    public static int propCounterReset() {
+        return 161;
+    }
+    public static int propCounterIncrement() {
+        return 160;
+    }
 }

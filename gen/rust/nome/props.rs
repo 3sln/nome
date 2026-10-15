@@ -1517,3 +1517,12 @@ pub fn prop_text_decoration_style() -> i32 {
 pub fn prop_background_image() -> i32 {
     return 27;
 }
+pub fn prop_content() -> i32 {
+    return 141;
+}
+pub fn prop_counter_reset() -> i32 {
+    return 161;
+}
+pub fn prop_counter_increment() -> i32 {
+    return 160;
+}
