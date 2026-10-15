@@ -27,9 +27,13 @@
 ;;     so it equals the element's own key exactly when the match could hold;
 ;;   * a bucket keeps its ordinals in order and each once, a slot taken by
 ;;     another key is passed, and the merge of an element's buckets is every
-;;     ordinal in them, ascending, once.
+;;     ordinal in them, ascending, once;
+;;   * (D1107) the `@page` geometry: a context's winners read from the kept
+;;     texts -- `size`, the margins, a `:first` rule outranking a plain one,
+;;     a percentage margin of its own axis -- and the medium's box with no
+;;     `@page` or in a vertical writing mode.
 (ns nome.cascadelooptest
-  (:require [nome.lang :refer [I32 Blob Cells new-bytes]]
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes]]
             [nome.test :refer [deftest assert-eq assert-that new-cells
                                text-blob]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop]]
@@ -56,7 +60,12 @@
                                       cw-props-final cw-order cw-sort
                                       cw-winners cw-keyword-token cw-aux
                                       cw-modes cw-styles cw-bucket-add
-                                      cw-bucket-head cw-merge]]
+                                      cw-bucket-head cw-merge cw-page-sheet
+                                      cw-page-geometry cw-sheet-texts
+                                      cw-texts-begin]]
+            [nome.sheet :refer [build]]
+            [nome.layers :refer [ly-scan ly-order]]
+
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == !=]]))
 
@@ -86,8 +95,8 @@
 
 (defn ^I32 lt-begin [^Cells nodes ^Cells cel ^Cells cmt ^Cells cdr ^Cells cdx
                      ^Cells cdb ^Cells cpp ^Cells cwm ^Cells cor]
-  (return (cw-begin cel cmt cdr cdx cdb cpp cwm cor (new-bytes) nodes
-                   (new-cells) (new-cells) 0)))
+  (return (cw-begin cel cmt cdr cdx cdb cpp cwm cor (new-bytes) (new-cells)
+                   nodes (new-cells) (new-cells) 0)))
 
 (deftest test-elements-are-in-document-order
   (let [^Cells nodes (new-cells)
@@ -423,10 +432,10 @@
     (return (sel-subject-key prog b tq (cells-at info 1) (cells-len prog)
                              out))))
 
-(defn ^I32 lt-token-key [^Blob b ^I32 fold]
+(defn ^I32 lt-token-key [^Blob b ^I32 fd]
   (let [^Cells tq (new-cells)]
     (css-tokenize tq b)
-    (return (sel-token-key b tq 0 fold))))
+    (return (sel-token-key b tq 0 fd))))
 
 (deftest test-a-selector-key-is-its-subjects-first-requirement
   (let [^Cells k (new-cells)]
@@ -521,3 +530,65 @@
     (cells-push cur (cw-bucket-head bt 16 (sel-key-class) 9))
     (assert-eq (cw-merge bl cur hits) 1 "the colliding key's own bucket")
     (assert-eq (cells-at hits 0) 2 "...holds its own ordinal")))
+
+(defn ^I32 lt-page [^Blob b ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb]
+  (comment "A sheet's `@page` candidates and declaration texts, as the")
+  (comment "cascade keeps them when the sheet is handed in.")
+  (let [^Cells toks (new-cells)
+        ^Cells rules (new-cells)
+        ^Cells decls (new-cells)
+        ^Cells owner (new-cells)
+        ^Cells ly (new-cells)
+        ^Cells ord (new-cells)]
+    (css-tokenize toks b)
+    (build rules decls (new-cells) (new-cells) (new-cells) (new-cells) b toks)
+    (ly-scan ly (new-cells) owner rules b toks -1)
+    (ly-order ly ord)
+    (cw-texts-begin cdt cdx cdb)
+    (cw-sheet-texts cdt cdx cdb decls b toks)
+    (return (cw-page-sheet cpg rules decls owner ord (new-cells) b toks 0
+                           (or-author)))))
+
+(deftest test-the-page-geometry-reads-the-kept-texts
+  (let [^Cells cpg (new-cells)
+        ^Bytes cdt (new-bytes)
+        ^Cells cdx (new-cells)
+        ^Cells cdb (new-cells)
+        ^Cells geo (new-cells)]
+    (assert-that (> (lt-page (text-blob "@page { size: 400px 300px; margin-top: 10px; margin-right: 20px; margin-bottom: 10px; margin-left: 20px } @page :first { margin-top: 50% } @page :left { margin-left: 30px }")
+                             cpg cdt cdx cdb)
+                    0)
+                 "candidates for the contexts")
+    (assert-eq (cw-page-geometry cpg cdt cdx cdb 1024 51200 38400 0 0 50000
+                                 60000 60000 geo)
+               3 "three rows")
+    (assert-eq (cells-at geo 0) 25600 "the first page's box is the size's")
+    (assert-eq (cells-at geo 1) 19200 "...")
+    (assert-eq (cells-at geo 2) 1280
+               "its left margin: a left-to-right first page is a RIGHT page")
+    (assert-eq (cells-at geo 3) 9600
+               ":first's margin-top wins, half the box's HEIGHT")
+    (assert-eq (cells-at geo 4) 23040 "the area's width")
+    (assert-eq (cells-at geo 5) 8960 "and height: 19200 - 9600 - 640")
+    (assert-eq (cells-at geo 9) 640 "a left page's margin-top is the plain one")
+    (assert-eq (cells-at geo 8) 1920 "and its :left margin-left")
+    (assert-eq (cells-at geo 14) 1280
+               "a right page's margin-left is the plain one, as the first page's")
+    (assert-eq (cells-at geo 15) 640 "and a right page's"))
+  (let [^Cells cpg2 (new-cells)
+        ^Bytes cdt2 (new-bytes)
+        ^Cells cdx2 (new-cells)
+        ^Cells cdb2 (new-cells)
+        ^Cells geo2 (new-cells)]
+    (lt-page (text-blob "p { color: red }") cpg2 cdt2 cdx2 cdb2)
+    (cw-page-geometry cpg2 cdt2 cdx2 cdb2 1024 51200 38400 0 0 50000 60000
+                      40000 geo2)
+    (assert-eq (cells-at geo2 0) 50000 "no @page: the medium's box")
+    (assert-eq (cells-at geo2 1) 60000 "the first page's room")
+    (assert-eq (cells-at geo2 7) 40000 "a later page's")
+    (cells-drop geo2 0)
+    (lt-page (text-blob "@page { size: 400px 300px }") cpg2 cdt2 cdx2 cdb2)
+    (cw-page-geometry cpg2 cdt2 cdx2 cdb2 1024 51200 38400 1 0 50000 60000
+                      40000 geo2)
+    (assert-eq (cells-at geo2 0) 50000 "vertical: the medium's, unchanged")
+    (assert-eq (cells-at geo2 3) 0 "...")))

@@ -347,6 +347,7 @@ job from `smalldocs.sh` in the same sitting.
 | S-C: the cascade's loop in kin (D1104, HK.6) -- one sitting, D1103's binary before | 0.359 / 0.317 | 1.508 / **1.340** | 6.601 / 5.825 | 287.1 / 323.1 | 1.20 / 0.80 / 0.90 to 1.36 / 0.90 / 1.02 | 160.1 / 174.1 (14.0x) | S-C's not yet met: the cascade ~13.5% of the run (bar: style ≤5%) |
 | S-C: rule buckets and integer keys (D1105, CP S1/S2) -- one sitting, D1104's binary before | 0.305 / 0.294 | 1.329 / **1.283** | 5.869 / 5.736 | 325.8 / 337.5 | 1.77 / 0.81 / 1.01 to 1.84 / 0.84 / 1.03 | 171.8 / 176.0 (14.2x) | the expand stage 0.124 to 0.088 s; S-C's ≤5% style share needs the computed-text fill (HK.6's next slices) |
 | S-C: substitution and the computed value in kin (D1106, HK.6) -- one sitting, D1105's binary before | 0.294 / 0.290 | 1.271 / **1.264** | 5.649 / 5.550 | 340.7 / 342.6 | 1.91 / 0.90 / 1.02 to 1.93 / 0.90 / 1.04 | 176.6 / 183.5 (14.8x) | host-shrinking more than speed: the fill's cost is style sharing's classing and `nome.usedlen`, not the substitution |
+| `@page`'s geometry in kin (D1107, HK.6) -- one sitting, D1106's binary before | 0.304 / 0.299 | 1.284 / **1.297** | 5.597 / 5.610 | 337.2 / 333.8 | 1.68 / 0.90 / 1.06 to 1.71 / 0.89 / 1.06 | 173.2 / 175.1 (14.1x) | neutral (noise): a host-shrinking slice |
 
 **S-C's whole-run bar (48 chapters ≤2.0 s) is out of reach from style work
 alone while S-B is not done** (measured after D1095, `sample` at 1 ms, Rust,

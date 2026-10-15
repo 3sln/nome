@@ -6,9 +6,11 @@ use crate::nome::cascadeloop::*;
 use crate::nome::computed::*;
 use crate::nome::csstokens::*;
 use crate::nome::dom::*;
+use crate::nome::layers::*;
 use crate::nome::propname::*;
 use crate::nome::props::*;
 use crate::nome::selectors::*;
+use crate::nome::sheet::*;
 use crate::nome::wm::*;
 
 pub(crate) fn lt_doc(nodes: &mut crate::port::Cells) -> i32 {
@@ -36,7 +38,7 @@ pub(crate) fn lt_doc(nodes: &mut crate::port::Cells) -> i32 {
     return d;
 }
 pub(crate) fn lt_begin(nodes: &mut crate::port::Cells, cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr: &mut crate::port::Cells, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cpp: &mut crate::port::Cells, cwm: &mut crate::port::Cells, cor: &mut crate::port::Cells) -> i32 {
-    return cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, &mut Vec::<u8>::new(), nodes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
+    return cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, &mut Vec::<u8>::new(), &mut crate::port::Cells::new(), nodes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
 }
 #[test]
 fn test_elements_are_in_document_order() {
@@ -395,10 +397,10 @@ pub(crate) fn lt_subject_key(b: &[u8], out: &mut crate::port::Cells) -> i32 {
     sel_subject_info(prog, bounds, 0, crate::port::cells_len(prog), info);
     return sel_subject_key(prog, b, tq, crate::port::cells_at(info, 1), crate::port::cells_len(prog), out);
 }
-pub(crate) fn lt_token_key(b: &[u8], fold: i32) -> i32 {
+pub(crate) fn lt_token_key(b: &[u8], fd: i32) -> i32 {
     let tq: &mut crate::port::Cells = &mut crate::port::Cells::new();
     css_tokenize(tq, b);
-    return sel_token_key(b, tq, 0, fold);
+    return sel_token_key(b, tq, 0, fd);
 }
 #[test]
 fn test_a_selector_key_is_its_subjects_first_requirement() {
@@ -501,4 +503,56 @@ fn test_the_buckets_keep_tree_order() {
     crate::port::cells_push(cur, cw_bucket_head(bt, 16, sel_key_class(), 9));
     crate::port::assert_eq(cw_merge(bl, cur, hits), 1, "the colliding key's own bucket");
     crate::port::assert_eq(crate::port::cells_at(hits, 0), 2, "...holds its own ordinal");
+}
+pub(crate) fn lt_page(b: &[u8], cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells) -> i32 {
+    // A sheet's `@page` candidates and declaration texts, as the
+    // cascade keeps them when the sheet is handed in.
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rules: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let decls: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ly: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ord: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize(toks, b);
+    build(rules, decls, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, toks);
+    ly_scan(ly, &mut crate::port::Cells::new(), owner, rules, b, toks, -1);
+    ly_order(ly, ord);
+    cw_texts_begin(cdt, cdx, cdb);
+    cw_sheet_texts(cdt, cdx, cdb, decls, b, toks);
+    return cw_page_sheet(cpg, rules, decls, owner, ord, &mut crate::port::Cells::new(), b, toks, 0, or_author());
+}
+#[test]
+fn test_the_page_geometry_reads_the_kept_texts() {
+    let cpg: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdt: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let cdx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let geo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_that(lt_page(&crate::port::text_blob("@page { size: 400px 300px; margin-top: 10px; margin-right: 20px; margin-bottom: 10px; margin-left: 20px } @page :first { margin-top: 50% } @page :left { margin-left: 30px }")[..], cpg, cdt, cdx, cdb) > 0, "candidates for the contexts");
+    crate::port::assert_eq(cw_page_geometry(cpg, cdt, cdx, cdb, 1024, 51200, 38400, 0, 0, 50000, 60000, 60000, geo), 3, "three rows");
+    crate::port::assert_eq(crate::port::cells_at(geo, 0), 25600, "the first page's box is the size's");
+    crate::port::assert_eq(crate::port::cells_at(geo, 1), 19200, "...");
+    crate::port::assert_eq(crate::port::cells_at(geo, 2), 1280, "its left margin: a left-to-right first page is a RIGHT page");
+    crate::port::assert_eq(crate::port::cells_at(geo, 3), 9600, ":first's margin-top wins, half the box's HEIGHT");
+    crate::port::assert_eq(crate::port::cells_at(geo, 4), 23040, "the area's width");
+    crate::port::assert_eq(crate::port::cells_at(geo, 5), 8960, "and height: 19200 - 9600 - 640");
+    crate::port::assert_eq(crate::port::cells_at(geo, 9), 640, "a left page's margin-top is the plain one");
+    crate::port::assert_eq(crate::port::cells_at(geo, 8), 1920, "and its :left margin-left");
+    crate::port::assert_eq(crate::port::cells_at(geo, 14), 1280, "a right page's margin-left is the plain one, as the first page's");
+    crate::port::assert_eq(crate::port::cells_at(geo, 15), 640, "and a right page's");
+    let cpg2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdt2: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let cdx2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdb2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let geo2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    lt_page(&crate::port::text_blob("p { color: red }")[..], cpg2, cdt2, cdx2, cdb2);
+    cw_page_geometry(cpg2, cdt2, cdx2, cdb2, 1024, 51200, 38400, 0, 0, 50000, 60000, 40000, geo2);
+    crate::port::assert_eq(crate::port::cells_at(geo2, 0), 50000, "no @page: the medium's box");
+    crate::port::assert_eq(crate::port::cells_at(geo2, 1), 60000, "the first page's room");
+    crate::port::assert_eq(crate::port::cells_at(geo2, 7), 40000, "a later page's");
+    crate::port::cells_drop(geo2, 0);
+    lt_page(&crate::port::text_blob("@page { size: 400px 300px }")[..], cpg2, cdt2, cdx2, cdb2);
+    cw_page_geometry(cpg2, cdt2, cdx2, cdb2, 1024, 51200, 38400, 1, 0, 50000, 60000, 40000, geo2);
+    crate::port::assert_eq(crate::port::cells_at(geo2, 0), 50000, "vertical: the medium's, unchanged");
+    crate::port::assert_eq(crate::port::cells_at(geo2, 3), 0, "...");
 }

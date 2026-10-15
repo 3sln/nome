@@ -5,15 +5,19 @@ use crate::nome::cascade::*;
 use crate::nome::computed::*;
 use crate::nome::conds::*;
 use crate::nome::csstokens::*;
+use crate::nome::cssvalues::*;
 use crate::nome::custom::*;
 use crate::nome::dom::*;
 use crate::nome::imageset::*;
 use crate::nome::logical::*;
+use crate::nome::pagectx::*;
 use crate::nome::props::*;
+use crate::nome::round::*;
 use crate::nome::selectors::*;
 use crate::nome::sheet::*;
 use crate::nome::usedtext::*;
 use crate::nome::values::*;
+use crate::nome::wm::*;
 
 pub(crate) fn cw_head() -> i32 {
     return 5;
@@ -87,7 +91,7 @@ pub(crate) fn cw_walk(mut cel: &mut crate::port::Cells, nodes: &mut crate::port:
     }
     return n;
 }
-pub fn cw_begin(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cwm: &mut crate::port::Cells, mut cor: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32) -> i32 {
+pub fn cw_begin(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cwm: &mut crate::port::Cells, mut cor: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, mut cpg: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32) -> i32 {
     // A cascade starts: every arena emptied, the elements listed in
     // document order with each node's position and each element's
     // keys, the document element found (the first element child of the
@@ -101,6 +105,7 @@ pub fn cw_begin(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cel
     crate::port::cells_drop(cpp, 0);
     crate::port::cells_drop(cwm, 0);
     crate::port::cells_drop(cor, 0);
+    crate::port::cells_drop(cpg, 0);
     crate::port::bytes_drop(cdt, 0);
     crate::port::cells_push(cel, 0);
     crate::port::cells_push(cel, root);
@@ -449,6 +454,164 @@ pub fn cw_match_stride() -> i32 {
 pub fn cw_decl_stride() -> i32 {
     return 5;
 }
+pub fn cw_page_contexts() -> i32 {
+    return 4;
+}
+pub fn cw_page_sheet(mut cpg: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, which: i32, origin: i32) -> i32 {
+    // One sheet's `@page` candidates for each context, as the hosts'
+    // loop collected them: `pcx-collect`, then `pcx-only-size` over
+    // this sheet's rows. Answers how many.
+    let cand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    let mut added: i32 = 0;
+    while k < cw_page_contexts() {
+        let mut first: i32 = 0;
+        let mut left: i32 = 0;
+        let mut right: i32 = 0;
+        if k == 0 {
+            first = 1;
+            right = 1;
+        }
+        if k == 1 {
+            first = 1;
+            left = 1;
+        }
+        if k == 2 {
+            left = 1;
+        }
+        if k == 3 {
+            right = 1;
+        }
+        crate::port::cells_drop(cand, 0);
+        pcx_collect(cand, rules, decls, &mut crate::port::Cells::new(), owner, ord, applies, b, toks, &(&mut Vec::<u8>::new())[..], 0, 0, first, 0, left, right, which, origin);
+        pcx_only_size(cand, decls, b, toks, 0);
+        let mut i: i32 = 0;
+        while i < cand_count(cand) {
+            let mut f: i32 = 0;
+            crate::port::cells_push(cpg, k);
+            while f < cand_stride() {
+                let v: i32 = crate::port::cells_at(cand, (i * cand_stride()) + f);
+                crate::port::cells_push(cpg, v);
+                f += 1;
+            }
+            added += 1;
+            i += 1;
+        }
+        k += 1;
+    }
+    return added;
+}
+pub(crate) fn cw_page_value(cand: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, prop: i32, mut out: &mut Vec<u8>, mut toks: &mut crate::port::Cells) -> i32 {
+    // The winning `@page` declaration of `prop` in `cand`, its text in
+    // `out` and tokenized in `toks`: 1, or 0 when nothing won.
+    let w: i32 = cc_winner(cand, prop);
+    if w < 0 {
+        return 0;
+    }
+    let which: i32 = cand_at(cand, w, cf_sheet());
+    let decl: i32 = cand_at(cand, w, cf_decl());
+    let at: i32 = cw_text_at(cdx, cdb, which, decl);
+    let tlen: i32 = cw_text_len(cdx, cdb, which, decl);
+    let mut k: i32 = at;
+    crate::port::bytes_drop(out, 0);
+    while k < (at + tlen) {
+        let c: i32 = (cdt)[(k) as usize] as i32;
+        crate::port::bytes_push(out, c);
+        k += 1;
+    }
+    crate::port::cells_drop(toks, 0);
+    css_tokenize(toks, &(out)[..]);
+    return 1;
+}
+pub(crate) fn cw_page_margin(cand: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, prop: i32, basis: i32, font: i32, vw: i32, vh: i32) -> i32 {
+    // A page margin as `pcx-used` makes it, its percentage of its own
+    // axis (css-page-3 3), `em` the root's; 0 when nothing won.
+    let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if cw_page_value(cand, cdt, cdx, cdb, prop, v, toks) == 0 {
+        return 0;
+    }
+    ctx_fill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0);
+    crate::port::cells_set(ctx, cx_basis(), basis);
+    crate::port::cells_set(ctx, cx_basis_ok(), 1);
+    let n: i32 = crate::port::cells_len(toks);
+    return pcx_used(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, &(v)[..], toks, 0, n, 0);
+}
+pub fn cw_page_geometry(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, font: i32, vw: i32, vh: i32, mode: i32, dir: i32, inline: i32, first_room: i32, next_room: i32, mut geo: &mut crate::port::Cells) -> i32 {
+    // The page geometry rows the projection takes (`pcx-geo-stride`
+    // cells each): the first page, a left page, a right page -- each
+    // the medium's box unless `@page`'s `size` won, inset by the
+    // winning margins; a vertical writing mode the medium's box
+    // unchanged. Every host's `pageGeometry`. Answers 3.
+    let prog: i32 = rd_progression(mode, dir);
+    let cand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    while k < 3 {
+        let mut dh: i32 = next_room;
+        let mut c: i32 = 2;
+        if k == 0 {
+            dh = first_room;
+            if rd_page_right(0, prog) == 1 {
+                c = 0;
+            } else {
+                c = 1;
+            }
+        }
+        if k == 2 {
+            c = 3;
+        }
+        if wm_vertical(mode) == 1 {
+            crate::port::cells_push(geo, inline);
+            crate::port::cells_push(geo, dh);
+            crate::port::cells_push(geo, 0);
+            crate::port::cells_push(geo, 0);
+            crate::port::cells_push(geo, inline);
+            crate::port::cells_push(geo, dh);
+        } else {
+            let size: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let row: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+            let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut kind: i32 = pcx_size_invalid();
+            let mut i: i32 = 0;
+            crate::port::cells_drop(cand, 0);
+            while (i * 7) < crate::port::cells_len(cpg) {
+                if crate::port::cells_at(cpg, i * 7) == c {
+                    let mut f: i32 = 1;
+                    while f < 7 {
+                        let cv: i32 = crate::port::cells_at(cpg, (i * 7) + f);
+                        crate::port::cells_push(cand, cv);
+                        f += 1;
+                    }
+                }
+                i += 1;
+            }
+            if cw_page_value(cand, cdt, cdx, cdb, -1, v, toks) == 1 {
+                let nt: i32 = crate::port::cells_len(toks);
+                ctx_fill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0);
+                kind = pcx_size(size, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, &(v)[..], toks, 0, nt);
+            }
+            pcx_page_box(row, kind, size, inline, dh);
+            let w: i32 = crate::port::cells_at(row, 0);
+            let h: i32 = crate::port::cells_at(row, 1);
+            let mt: i32 = cw_page_margin(cand, cdt, cdx, cdb, prop_margin_top(), h, font, vw, vh);
+            let mr: i32 = cw_page_margin(cand, cdt, cdx, cdb, prop_margin_right(), w, font, vw, vh);
+            let mb: i32 = cw_page_margin(cand, cdt, cdx, cdb, prop_margin_bottom(), h, font, vw, vh);
+            let ml: i32 = cw_page_margin(cand, cdt, cdx, cdb, prop_margin_left(), w, font, vw, vh);
+            let mut g: i32 = 0;
+            pcx_page_area(row, mt, mr, mb, ml);
+            while g < pcx_geo_stride() {
+                let gv: i32 = crate::port::cells_at(row, g);
+                crate::port::cells_push(geo, gv);
+                g += 1;
+            }
+        }
+        k += 1;
+    }
+    return 3;
+}
 pub(crate) fn cw_bucket_slot(bt: &mut crate::port::Cells, size: i32, kind: i32, key: i32) -> i32 {
     // Where (kind, key)'s slot is in the table, or the empty slot it
     // would take. Four cells a slot: kind (-2 empty), key, head, tail.
@@ -654,7 +817,7 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
     }
     return added;
 }
-pub fn cw_sheet(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, origin: i32, ctx: i32, lo: i32, hi: i32) -> i32 {
+pub fn cw_sheet(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, mut cpg: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, origin: i32, ctx: i32, lo: i32, hi: i32) -> i32 {
     // One stylesheet, the next in the cascade's order: its facts, then
     // every element from position `lo` to `hi` matched against it for
     // the element and every pseudo-element at once. A rule that applies
@@ -667,6 +830,7 @@ pub fn cw_sheet(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, 
     let n: i32 = rule_count(rules);
     let root: i32 = cw_doc_el(cel);
     let reach: i32 = cc_reach_scope(origin, scope);
+    cw_page_sheet(cpg, rules, decls, owner, ord, applies, b, toks, which, origin);
     if n <= 0 {
         return 0;
     }

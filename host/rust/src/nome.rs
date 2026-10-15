@@ -1265,7 +1265,7 @@ pub struct Document {
     /// `nome.cascadeloop`'s arenas (HK.6), kept between the element cascade
     /// and the pseudo-elements' passes that read its matches; the Go half
     /// names them.
-    cw: [port::Cells; 8],
+    cw: [port::Cells; 9],
     /// Every declaration's text, kept as each sheet is handed in
     /// (`cw-sheet-texts`, D1106) -- what `nome.substitute` reads.
     cdt: Vec<u8>,
@@ -1775,89 +1775,12 @@ impl Document {
     /// `@page` gets the page it always had; a vertical medium keeps it (parked).
     /// The Go half's comment is the argument.
     fn page_geometry(&mut self, m: &Medium, geo: &mut port::Cells) {
-        let prog = round::rd_progression(m.mode, m.dir);
-        for k in 0..3 {
-            let (mut dh, mut first, mut left, mut right) = (m.next_room, 0, 0, 0);
-            match k {
-                0 => {
-                    dh = m.first_room;
-                    first = 1;
-                    right = round::rd_page_right(0, prog);
-                    left = 1 - right;
-                }
-                1 => left = 1,
-                _ => right = 1,
-            }
-            if wm::wm_vertical(m.mode) == 1 {
-                for v in [m.inline, dh, 0, 0, m.inline, dh] {
-                    port::cells_push(geo, v);
-                }
-                continue;
-            }
-            let mut cand = port::Cells::new();
-            for i in 0..self.sheets.len() {
-                let Sheet { src, rules, decls, toks, owner, applies, origin, .. } =
-                    &mut self.sheets[i];
-                let oi = self.ords.iter().position(|(o, _)| o == origin).unwrap();
-                let from = cascade::cand_count(&mut cand);
-                pagectx::pcx_collect(&mut cand, rules, decls, &mut port::Cells::new(),
-                    owner, &mut self.ords[oi].1, applies, src, toks, &[], 0, 0,
-                    first, 0, left, right, i as i32, *origin);
-                pagectx::pcx_only_size(&mut cand, decls, src, toks, from);
-            }
-            // THE WINNER'S SHEET AND TOKEN RANGE.
-            let value = |cand: &mut port::Cells, sheets: &mut Vec<Sheet>, prop: i32|
-                -> Option<(usize, i32, i32)> {
-                let w = cascade::cc_winner(cand, prop);
-                if w < 0 {
-                    return None;
-                }
-                let which = cascade::cand_at(cand, w, cascade::cf_sheet()) as usize;
-                let decl = cascade::cand_at(cand, w, cascade::cf_decl());
-                let s = &mut sheets[which];
-                let from = sheet::decl_at(&mut s.decls, decl, sheet::df_value());
-                let to = sheet::decl_at(&mut s.decls, decl, sheet::df_value_end());
-                Some((which, from, to))
-            };
-            let mut size = port::Cells::new();
-            let mut kind = pagectx::pcx_size_invalid();
-            if let Some((which, from, to)) = value(&mut cand, &mut self.sheets, -1) {
-                let mut ctx = self.length_context();
-                let s = &mut self.sheets[which];
-                kind = pagectx::pcx_size(&mut size, &mut port::Cells::new(),
-                    &mut port::Cells::new(), &mut port::Cells::new(), &mut ctx,
-                    &s.src, &mut s.toks, from, to);
-            }
-            let mut row = port::Cells::new();
-            pagectx::pcx_page_box(&mut row, kind, &mut size, m.inline, dh);
-            let w = port::cells_at(&mut row, 0);
-            let h = port::cells_at(&mut row, 1);
-            // A MARGIN'S PERCENTAGE IS OF ITS OWN AXIS (§3).
-            let mut margin = |name: &str, basis: i32| -> i32 {
-                let prop = propname::property_row(name.as_bytes(), 0, name.len() as i32);
-                match value(&mut cand, &mut self.sheets, prop) {
-                    None => 0,
-                    Some((which, from, to)) => {
-                        let mut ctx = self.length_context();
-                        port::cells_set(&mut ctx, cssvalues::cx_basis(), basis);
-                        port::cells_set(&mut ctx, cssvalues::cx_basis_ok(), 1);
-                        let s = &mut self.sheets[which];
-                        pagectx::pcx_used(&mut port::Cells::new(), &mut port::Cells::new(),
-                            &mut port::Cells::new(), &mut ctx, &s.src, &mut s.toks,
-                            from, to, 0)
-                    }
-                }
-            };
-            let mt = margin("margin-top", h);
-            let mr = margin("margin-right", w);
-            let mb = margin("margin-bottom", h);
-            let ml = margin("margin-left", w);
-            pagectx::pcx_page_area(&mut row, mt, mr, mb, ml);
-            for i in 0..pagectx::pcx_geo_stride() {
-                let v = port::cells_at(&mut row, i);
-                port::cells_push(geo, v);
-            }
-        }
+        let [_, _, _, cw_dx, cw_db, _, _, _, cpg] = &mut self.cw;
+        cascadeloop::cw_page_geometry(cpg, &mut self.cdt, cw_dx, cw_db,
+                                      self.cfg.root_font_size,
+                                      self.cfg.viewport_width,
+                                      self.cfg.viewport_height, m.mode, m.dir,
+                                      m.inline, m.first_room, m.next_room, geo);
     }
 }
 
@@ -3205,10 +3128,10 @@ impl Engine {
         registry::reg_union(&mut reg, &mut d.text, &mut d.was.clone());
         // `nome.cascadeloop` (HK.6): each sheet in the cascade's order, then
         // each attribute, then the loop. The Go half has why.
-        let [cel, cmt, cdr, cdx, cdb, cpp, cwm, cor] = &mut d.cw;
+        let [cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, cpg] = &mut d.cw;
         let n = cascadeloop::cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor,
-                                      &mut d.cdt, &mut d.nodes, &mut d.attrs,
-                                      &mut d.text, d.root);
+                                      &mut d.cdt, cpg, &mut d.nodes,
+                                      &mut d.attrs, &mut d.text, d.root);
         for i in 0..d.sheets.len() {
             let Sheet {
                 src, rules, decls, sels, toks, owner, applies, origin, ctx,
@@ -3216,7 +3139,8 @@ impl Engine {
             } = &mut d.sheets[i];
             let oi = d.ords.iter().position(|(o, _)| o == origin).unwrap();
             cascadeloop::cw_sheet(
-                cel, cmt, cdr, cdx, cdb, cpp, &mut d.cdt, rules, decls, sels, src, toks,
+                cel, cmt, cdr, cdx, cdb, cpp, &mut d.cdt, cpg, rules, decls, sels,
+                src, toks,
                 owner, &mut d.ords[oi].1, applies, &mut d.nodes, &mut d.attrs,
                 &mut d.text, &mut d.slot_of, &mut reg, *tree, *origin, *ctx,
                 0, n,
@@ -4375,7 +4299,7 @@ impl Document {
             for el in self.elements() {
                 let mut out: Vec<u8> = Vec::new();
                 let mut info = port::Cells::new();
-                let [_, _, _, cw_dx, cw_db, _, _, _] = &mut self.cw;
+                let [_, _, _, cw_dx, cw_db, _, _, _, _] = &mut self.cw;
                 let ok = substitute::su_value(
                     &mut self.style, &mut self.style_index, &mut self.nodes,
                     &mut self.cnames, &mut self.ctext, &mut self.cdt,
@@ -4493,7 +4417,7 @@ impl Document {
         let which = computed::sv_at(&mut self.pstyle[i].1, own,
                                     computed::vf_sheet());
         let mut out: Vec<u8> = Vec::new();
-        let [_, _, _, cw_dx, cw_db, _, _, _] = &mut self.cw;
+        let [_, _, _, cw_dx, cw_db, _, _, _, _] = &mut self.cw;
         let ok = substitute::su_pseudo_text(
             &mut self.style, &mut self.style_index, &mut self.nodes,
             &mut self.cnames, &mut self.ctext, &mut self.cdt, cw_dx,
@@ -4572,7 +4496,7 @@ impl Document {
     /// references it, and the resolver puts the text there.
     fn url_properties(&mut self) -> Vec<i32> {
         let mut out = port::Cells::new();
-        let [_, _, _, cw_dx, cw_db, _, _, _] = &mut self.cw;
+        let [_, _, _, cw_dx, cw_db, _, _, _, _] = &mut self.cw;
         substitute::su_url_props(&mut self.style, &mut self.cdt, cw_dx,
                                  cw_db, &mut out);
         (0..port::cells_len(&out)).map(|i| port::cells_at(&out, i)).collect()
@@ -4585,7 +4509,7 @@ impl Document {
             None => return Vec::new(),
         };
         let mut out = port::Cells::new();
-        let [_, _, _, cw_dx, cw_db, _, _, _] = &mut self.cw;
+        let [_, _, _, cw_dx, cw_db, _, _, _, _] = &mut self.cw;
         substitute::su_url_props(&mut self.pstyle[i].1, &mut self.cdt,
                                  cw_dx, cw_db, &mut out);
         (0..port::cells_len(&out)).map(|i| port::cells_at(&out, i)).collect()
@@ -4739,7 +4663,7 @@ impl Document {
         }
         let i = self.pstyle.iter().position(|(c, _)| *c == code).unwrap();
         let mut out: Vec<u8> = Vec::new();
-        let [_, _, _, cw_dx, cw_db, _, _, _] = &mut self.cw;
+        let [_, _, _, cw_dx, cw_db, _, _, _, _] = &mut self.cw;
         substitute::su_pseudo_value(
             &mut self.style, &mut self.style_index, &mut self.nodes,
             &mut self.cnames, &mut self.ctext, &mut self.cdt, cw_dx,
@@ -4932,7 +4856,7 @@ impl Document {
     fn pseudo_cascade(&mut self, code: i32) {
         let mut arena = port::Cells::new();
         if port::cells_len(&self.cw[0]) > 0 {
-            let [cel, cmt, cdr, cdx, cdb, cpp, cwm, cor] = &mut self.cw;
+            let [cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, _] = &mut self.cw;
             cascadeloop::cw_pseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm,
                                    &mut arena, code);
         }
@@ -5674,7 +5598,7 @@ impl Document {
         let decl = computed::sv_at(&mut self.pstyle[i].1, r,
                                    computed::vf_decl());
         let mut out: Vec<u8> = Vec::new();
-        let [_, _, _, cw_dx, cw_db, _, _, _] = &mut self.cw;
+        let [_, _, _, cw_dx, cw_db, _, _, _, _] = &mut self.cw;
         substitute::su_decl_text(&mut self.cdt, cw_dx,
                                  cw_db, which, decl, &mut out);
         String::from_utf8_lossy(&out).into_owned()
@@ -5750,7 +5674,7 @@ impl Document {
     /// `value` for a property already looked up: `su-text` (D1106).
     fn value_row(&mut self, el: i32, row: i32) -> String {
         let mut out: Vec<u8> = Vec::new();
-        let [_, _, _, cw_dx, cw_db, _, _, _] = &mut self.cw;
+        let [_, _, _, cw_dx, cw_db, _, _, _, _] = &mut self.cw;
         substitute::su_text(&mut self.style, &mut self.style_index,
                             &mut self.nodes, &mut self.cnames, &mut self.ctext,
                             &mut self.cdt, cw_dx, cw_db,
@@ -5763,7 +5687,7 @@ impl Document {
     /// asked; see the Go host's `used`.
     fn used(&mut self) {
         let [byel, share, classes, buckets] = &mut self.ut_share;
-        let [_, _, _, cw_dx, cw_db, _, _, _] = &mut self.cw;
+        let [_, _, _, cw_dx, cw_db, _, _, _, _] = &mut self.cw;
         substitute::su_fill(&mut self.style, &mut self.style_index,
                             &mut self.nodes, &mut self.cnames, &mut self.ctext,
                             &mut self.cdt, cw_dx, cw_db,
@@ -6099,11 +6023,11 @@ pub fn unmarshal(text: &str) -> Option<Document> {
     }
     // AND EVERY DECLARATION'S TEXT, which `nome.substitute` reads for a
     // computed value: a bundle is not cascaded again (D1106).
-    let [_, _, _, cw_dx, cw_db, _, _, _] = &mut d.cw;
+    let [_, _, _, cw_dx, cw_db, _, _, _, _] = &mut d.cw;
     cascadeloop::cw_texts_begin(&mut d.cdt, cw_dx, cw_db);
     for i in 0..d.sheets.len() {
         let Sheet { src, decls, toks, .. } = &mut d.sheets[i];
-        let [_, _, _, cw_dx, cw_db, _, _, _] = &mut d.cw;
+        let [_, _, _, cw_dx, cw_db, _, _, _, _] = &mut d.cw;
         cascadeloop::cw_sheet_texts(&mut d.cdt, cw_dx, cw_db,
                                     decls, src, toks);
     }

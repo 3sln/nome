@@ -80,7 +80,7 @@ public sealed class Document {
     private readonly nome.Port.Cells[] cw = {nome.Port.NewCells(),
         nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
         nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells()};
+        nome.Port.NewCells(), nome.Port.NewCells()};
     private bool cascaded;
     // The link rectangles the text pass found (D956); the Go host has the rest.
     internal nome.Port.Cells LinkRows = nome.Port.NewCells();
@@ -572,75 +572,9 @@ public sealed class Document {
     // the page it always had; a vertical medium keeps it (parked). The Go
     // half's comment is the argument.
     internal void PageGeometry(nome.Medium m, nome.Port.Cells geo) {
-        int prog = nome.Round.RdProgression(m.Mode, m.Dir);
-        for (int k = 0; k < 3; k++) {
-            int dh = m.NextRoom, first = 0, left = 0, right = 0;
-            if (k == 0) {
-                dh = m.FirstRoom;
-                first = 1;
-                right = nome.Round.RdPageRight(0, prog);
-                left = 1 - right;
-            } else if (k == 1) {
-                left = 1;
-            } else {
-                right = 1;
-            }
-            if (nome.Wm.WmVertical(m.Mode) == 1) {
-                foreach (int v in new[] {m.Inline, dh, 0, 0, m.Inline, dh}) {
-                    nome.Port.CellsPush(geo, v);
-                }
-                continue;
-            }
-            var cand = nome.Port.NewCells();
-            for (int i = 0; i < Sheets.Count; i++) {
-                nome.StyleSheet sh = Sheets[i];
-                LayerArenas(sh.Origin);
-                int from = nome.Cascade.CandCount(cand);
-                nome.Pagectx.PcxCollect(cand, sh.Rules, sh.Decls, nome.Port.NewCells(),
-                    sh.Owner, Ords[sh.Origin], sh.Applies, sh.Src, sh.Toks,
-                    new byte[0], 0, 0, first, 0, left, right, i, sh.Origin);
-                nome.Pagectx.PcxOnlySize(cand, sh.Decls, sh.Src, sh.Toks, from);
-            }
-            var size = nome.Port.NewCells();
-            int kind = nome.Pagectx.PcxSizeInvalid();
-            int win = nome.Cascade.CcWinner(cand, -1);
-            if (win >= 0) {
-                nome.StyleSheet ws = Sheets[nome.Cascade.CandAt(cand, win, nome.Cascade.CfSheet())];
-                int decl = nome.Cascade.CandAt(cand, win, nome.Cascade.CfDecl());
-                kind = nome.Pagectx.PcxSize(size, nome.Port.NewCells(), nome.Port.NewCells(),
-                    nome.Port.NewCells(), LengthContext(), ws.Src, ws.Toks,
-                    nome.Sheet.DeclAt(ws.Decls, decl, nome.Sheet.DfValue()),
-                    nome.Sheet.DeclAt(ws.Decls, decl, nome.Sheet.DfValueEnd()));
-            }
-            var row = nome.Port.NewCells();
-            nome.Pagectx.PcxPageBox(row, kind, size, m.Inline, dh);
-            int bw = nome.Port.CellsAt(row, 0), bh = nome.Port.CellsAt(row, 1);
-            // A MARGIN'S PERCENTAGE IS OF ITS OWN AXIS (§3).
-            nome.Pagectx.PcxPageArea(row, PageMargin(cand, "margin-top", bh),
-                PageMargin(cand, "margin-right", bw), PageMargin(cand, "margin-bottom", bh),
-                PageMargin(cand, "margin-left", bw));
-            for (int j = 0; j < nome.Pagectx.PcxGeoStride(); j++) {
-                nome.Port.CellsPush(geo, nome.Port.CellsAt(row, j));
-            }
-        }
-    }
-
-    // One page margin's used value, against `basis` for its percentage.
-    private int PageMargin(nome.Port.Cells cand, string name, int basis) {
-        byte[] nb = System.Text.Encoding.UTF8.GetBytes(name);
-        int w = nome.Cascade.CcWinner(cand, nome.Propname.PropertyRow(nb, 0, nb.Length));
-        if (w < 0) {
-            return 0;
-        }
-        nome.StyleSheet sh = Sheets[nome.Cascade.CandAt(cand, w, nome.Cascade.CfSheet())];
-        int decl = nome.Cascade.CandAt(cand, w, nome.Cascade.CfDecl());
-        var ctx = LengthContext();
-        nome.Port.CellsSet(ctx, nome.Cssvalues.CxBasis(), basis);
-        nome.Port.CellsSet(ctx, nome.Cssvalues.CxBasisOk(), 1);
-        return nome.Pagectx.PcxUsed(nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), ctx, sh.Src, sh.Toks,
-            nome.Sheet.DeclAt(sh.Decls, decl, nome.Sheet.DfValue()),
-            nome.Sheet.DeclAt(sh.Decls, decl, nome.Sheet.DfValueEnd()), 0);
+        nome.Cascadeloop.CwPageGeometry(cw[8], cdt, cw[3], cw[4],
+            Cfg.RootFontSize, Cfg.ViewportWidth, Cfg.ViewportHeight, m.Mode,
+            m.Dir, m.Inline, m.FirstRoom, m.NextRoom, geo);
     }
 
     // --- THE RESOLVE PHASE (P7.2 slice 3) -----------------------------------
@@ -2709,11 +2643,11 @@ public sealed class Document {
         // each attribute, then the loop. The Go half has why.
         nome.Port.Cells[] c = cw;
         int n = nome.Cascadeloop.CwBegin(c[0], c[1], c[2], c[3], c[4], c[5],
-            c[6], c[7], cdt, Nodes, Attrs, Text, Root);
+            c[6], c[7], cdt, c[8], Nodes, Attrs, Text, Root);
         foreach (nome.StyleSheet sh in Sheets) {
             LayerArenas(sh.Origin);
             nome.Cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
-                sh.Rules, sh.Decls, sh.Sels, sh.Src, sh.Toks, sh.Owner,
+                c[8], sh.Rules, sh.Decls, sh.Sels, sh.Src, sh.Toks, sh.Owner,
                 Ords[sh.Origin], sh.Applies, Nodes, Attrs, Text, SlotOf, reg,
                 sh.Tree, sh.Origin, sh.Ctx, 0, n);
         }

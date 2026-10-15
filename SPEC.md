@@ -1623,8 +1623,9 @@ writing-mode, image and face tables, the layout facts and box model
 (`lo-layout-facts`), `brk` (each box's break values, decoded from the computed
 text -- the host's until its integer parse is kin's), `shapes` (each float's
 `shape-outside` record, read from the computed VALUE's tokens, HK.6's), the grid
-line-name arenas, and the medium's five numbers after `pageGeometry` (whose
-`@page` cascade is HK.6's as well). It answers into the arenas a `Projection`
+line-name arenas, and the medium's five numbers after `@page`'s geometry
+(`cw-page-geometry`, kin's since D1107: the page candidates collected as each
+sheet is handed in, the winners read from the kept declaration texts). It answers into the arenas a `Projection`
 keeps -- fragments, placements, line windows, text rows, glyph runs, ToUnicode
 pairs, the winner's state -- and four numbers in `info`; the link rows and the
 `auto` flags the text pass writes are the document's, handed in to fill.

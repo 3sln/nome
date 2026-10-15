@@ -233,7 +233,7 @@ func cwFullWalk(sheets, inline []cwSheet, inlineEl []int32,
 
 // cwLoop is the arenas `nome.cascadeloop` leaves, as a host holds them.
 type cwLoop struct {
-	c      [8]*port.Cells
+	c      [9]*port.Cells
 	cdt    *port.Bytes
 	style  *port.Cells
 	index  *port.Cells
@@ -251,9 +251,10 @@ func cwLoopRun(sheets, inline []cwSheet, inlineEl []int32,
 	}
 	l.cdt = port.NewBytes()
 	n := cascadeloop.CwBegin(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
-		l.cdt, nodes, attrs, text, root)
+		l.cdt, c[8], nodes, attrs, text, root)
 	for _, s := range sheets {
-		cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], l.cdt, s.rules,
+		cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], l.cdt, c[8],
+			s.rules,
 			s.decls, s.sels, s.src, s.toks, s.owner, ords[s.origin], s.applies,
 			nodes, attrs, text, slotof, reg, s.tree, s.origin, s.ctx, 0, n)
 	}

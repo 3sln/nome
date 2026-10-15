@@ -9,10 +9,12 @@ import (
 	"nome/computed"
 	"nome/csstokens"
 	"nome/dom"
+	"nome/layers"
 	"nome/port"
 	"nome/propname"
 	"nome/props"
 	"nome/selectors"
+	"nome/sheet"
 	"nome/wm"
 	"testing"
 )
@@ -43,7 +45,7 @@ func ltDoc(nodes *port.Cells) int32 {
 }
 
 func ltBegin(nodes *port.Cells, cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cwm *port.Cells, cor *port.Cells) int32 {
-	return cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, port.NewBytes(), nodes, port.NewCells(), port.NewCells(), 0)
+	return cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, port.NewBytes(), port.NewCells(), nodes, port.NewCells(), port.NewCells(), 0)
 }
 
 func TestElementsAreInDocumentOrder(t *testing.T) {
@@ -407,10 +409,10 @@ func ltSubjectKey(b []byte, out *port.Cells) int32 {
 	return selectors.SelSubjectKey(prog, b, tq, port.CellsAt(info, 1), port.CellsLen(prog), out)
 }
 
-func ltTokenKey(b []byte, fold int32) int32 {
+func ltTokenKey(b []byte, fd int32) int32 {
 	var tq *port.Cells = port.NewCells()
 	csstokens.CssTokenize(tq, b)
-	return selectors.SelTokenKey(b, tq, 0, fold)
+	return selectors.SelTokenKey(b, tq, 0, fd)
 }
 
 func TestASelectorKeyIsItsSubjectsFirstRequirement(t *testing.T) {
@@ -513,4 +515,57 @@ func TestTheBucketsKeepTreeOrder(t *testing.T) {
 	port.CellsPush(cur, cascadeloop.CwBucketHead(bt, 16, selectors.SelKeyClass(), 9))
 	port.AssertEq(t, cascadeloop.CwMerge(bl, cur, hits), 1, "the colliding key's own bucket")
 	port.AssertEq(t, port.CellsAt(hits, 0), 2, "...holds its own ordinal")
+}
+
+func ltPage(b []byte, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells) int32 {
+	// A sheet's `@page` candidates and declaration texts, as the
+	// cascade keeps them when the sheet is handed in.
+	var toks *port.Cells = port.NewCells()
+	var rules *port.Cells = port.NewCells()
+	var decls *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var ly *port.Cells = port.NewCells()
+	var ord *port.Cells = port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	sheet.Build(rules, decls, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), b, toks)
+	layers.LyScan(ly, port.NewCells(), owner, rules, b, toks, -1)
+	layers.LyOrder(ly, ord)
+	cascadeloop.CwTextsBegin(cdt, cdx, cdb)
+	cascadeloop.CwSheetTexts(cdt, cdx, cdb, decls, b, toks)
+	return cascadeloop.CwPageSheet(cpg, rules, decls, owner, ord, port.NewCells(), b, toks, 0, cascade.OrAuthor())
+}
+
+func TestThePageGeometryReadsTheKeptTexts(t *testing.T) {
+	var cpg *port.Cells = port.NewCells()
+	var cdt *port.Bytes = port.NewBytes()
+	var cdx *port.Cells = port.NewCells()
+	var cdb *port.Cells = port.NewCells()
+	var geo *port.Cells = port.NewCells()
+	port.AssertThat(t, ltPage(port.TextBlob("@page { size: 400px 300px; margin-top: 10px; margin-right: 20px; margin-bottom: 10px; margin-left: 20px } @page :first { margin-top: 50% } @page :left { margin-left: 30px }"), cpg, cdt, cdx, cdb) > 0, "candidates for the contexts")
+	port.AssertEq(t, cascadeloop.CwPageGeometry(cpg, cdt, cdx, cdb, 1024, 51200, 38400, 0, 0, 50000, 60000, 60000, geo), 3, "three rows")
+	port.AssertEq(t, port.CellsAt(geo, 0), 25600, "the first page's box is the size's")
+	port.AssertEq(t, port.CellsAt(geo, 1), 19200, "...")
+	port.AssertEq(t, port.CellsAt(geo, 2), 1280, "its left margin: a left-to-right first page is a RIGHT page")
+	port.AssertEq(t, port.CellsAt(geo, 3), 9600, ":first's margin-top wins, half the box's HEIGHT")
+	port.AssertEq(t, port.CellsAt(geo, 4), 23040, "the area's width")
+	port.AssertEq(t, port.CellsAt(geo, 5), 8960, "and height: 19200 - 9600 - 640")
+	port.AssertEq(t, port.CellsAt(geo, 9), 640, "a left page's margin-top is the plain one")
+	port.AssertEq(t, port.CellsAt(geo, 8), 1920, "and its :left margin-left")
+	port.AssertEq(t, port.CellsAt(geo, 14), 1280, "a right page's margin-left is the plain one, as the first page's")
+	port.AssertEq(t, port.CellsAt(geo, 15), 640, "and a right page's")
+	var cpg2 *port.Cells = port.NewCells()
+	var cdt2 *port.Bytes = port.NewBytes()
+	var cdx2 *port.Cells = port.NewCells()
+	var cdb2 *port.Cells = port.NewCells()
+	var geo2 *port.Cells = port.NewCells()
+	ltPage(port.TextBlob("p { color: red }"), cpg2, cdt2, cdx2, cdb2)
+	cascadeloop.CwPageGeometry(cpg2, cdt2, cdx2, cdb2, 1024, 51200, 38400, 0, 0, 50000, 60000, 40000, geo2)
+	port.AssertEq(t, port.CellsAt(geo2, 0), 50000, "no @page: the medium's box")
+	port.AssertEq(t, port.CellsAt(geo2, 1), 60000, "the first page's room")
+	port.AssertEq(t, port.CellsAt(geo2, 7), 40000, "a later page's")
+	port.CellsDrop(geo2, 0)
+	ltPage(port.TextBlob("@page { size: 400px 300px }"), cpg2, cdt2, cdx2, cdb2)
+	cascadeloop.CwPageGeometry(cpg2, cdt2, cdx2, cdb2, 1024, 51200, 38400, 1, 0, 50000, 60000, 40000, geo2)
+	port.AssertEq(t, port.CellsAt(geo2, 0), 50000, "vertical: the medium's, unchanged")
+	port.AssertEq(t, port.CellsAt(geo2, 3), 0, "...")
 }

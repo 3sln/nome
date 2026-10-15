@@ -44,7 +44,7 @@
 ;; given -- so per-range arenas concatenated in range order are the serial
 ;; arena. Nothing runs in parallel; nothing has to be undone for it to.
 ;;
-;; THE ARENAS, kin's, held by the host between calls (eight `Cells`):
+;; THE ARENAS, kin's, held by the host between calls (nine `Cells`):
 ;;
 ;;     cel  [n, the document element, the n elements in document order, then
 ;;           each node's position in that list or -1]
@@ -61,6 +61,7 @@
 ;;           sheets first declare it, by slot: 2 * row, 2 * custom index + 1]
 ;;     cwm  each node's writing mode and direction (SPEC 5.6's `wmd`)
 ;;     cor  the matches by position: [lo, hi, a start a position, the indices]
+;;     cpg  each sheet's `@page` candidates for four page contexts (D1107)
 ;;
 ;; and one `Bytes`, `cdt`: every declaration's text, as the hosts' `declText`
 ;; made it (`cw-text-of`) -- what `nome.substitute` reads instead of a sheet.
@@ -81,7 +82,7 @@
                                   cc-sheet-index cc-name-slot
                                   cc-reach-scope cc-sel-spec cc-want-slots
                                   cc-want-slot cc-slot-want cc-ix-head
-                                  cc-ix-stride cand-count cand-at cf-prop
+                                  cc-ix-stride cand-stride cand-count cand-at cf-prop
                                   cf-sheet cf-decl cf-rank cf-origin cc-add
                                   cc-beats cc-winner cc-fold-logical
                                   or-author]]
@@ -93,7 +94,15 @@
             [nome.csstokens :refer [css-tokenize]]
             [nome.imageset :refer [is-find]]
             [nome.usedtext :refer [ut-writing-mode-of ut-direction-of]]
-            [nome.props :refer [prop-writing-mode prop-direction]]
+            [nome.props :refer [prop-writing-mode prop-direction prop-margin-top
+                                prop-margin-right prop-margin-bottom
+                                prop-margin-left]]
+            [nome.pagectx :refer [pcx-collect pcx-only-size pcx-size
+                                  pcx-size-invalid pcx-used pcx-page-box
+                                  pcx-page-area pcx-geo-stride]]
+            [nome.round :refer [rd-progression rd-page-right]]
+            [nome.wm :refer [wm-vertical]]
+            [nome.cssvalues :refer [ctx-fill cx-basis cx-basis-ok]]
             [nome.custom :refer [cp-index cp-key var-at]]
             [nome.logical :refer [lg-of-row lg-physical-row]]
             [kin.lang :refer [defn return let set while if do
@@ -174,7 +183,8 @@
 (defn ^:pub ^I32 cw-begin [^:mut ^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
                            ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
                            ^:mut ^Cells cwm ^:mut ^Cells cor ^:mut ^Bytes cdt
-                           ^Cells nodes ^Cells attrs ^Cells text ^I32 root]
+                           ^:mut ^Cells cpg ^Cells nodes ^Cells attrs
+                           ^Cells text ^I32 root]
   (comment "A cascade starts: every arena emptied, the elements listed in")
   (comment "document order with each node's position and each element's")
   (comment "keys, the document element found (the first element child of the")
@@ -188,6 +198,7 @@
   (cells-drop cpp 0)
   (cells-drop cwm 0)
   (cells-drop cor 0)
+  (cells-drop cpg 0)
   (bytes-drop cdt 0)
   (cells-push cel 0)
   (cells-push cel root)
@@ -501,6 +512,162 @@
 (defn ^:pub ^I32 cw-match-stride [] (return 5))
 (defn ^:pub ^I32 cw-decl-stride [] (return 5))
 
+;; THE `@page` CASCADE (HK.2's last arena builder, D1107). css-page-3 4.4
+;; cascades the `@page` rules that match a PAGE -- a name, `:first`, `:left`,
+;; `:right`, `:blank` -- and the hosts ran it at projection time over every
+;; sheet again (`pageGeometry`), reading the winner's tokens out of its own
+;; sheet. A page is not an element and nothing about one depends on the
+;; document, so each sheet's `@page` candidates are collected when it is handed
+;; in, for the four contexts a projection can ask about -- the first page on
+;; the right or on the left, a left page, a right page -- and the winners'
+;; values are read from the declarations' kept TEXTS, tokenized again
+;; (`cw-page-geometry`). `cpg`: seven cells a candidate, its context then
+;; `pcx-collect`'s six.
+
+(defn ^:pub ^I32 cw-page-contexts [] (return 4))
+
+(defn ^:pub ^I32 cw-page-sheet [^:mut ^Cells cpg ^Cells rules ^Cells decls
+                          ^Cells owner ^Cells ord ^Cells applies ^Blob b
+                          ^Cells toks ^I32 which ^I32 origin]
+  (comment "One sheet's `@page` candidates for each context, as the hosts'")
+  (comment "loop collected them: `pcx-collect`, then `pcx-only-size` over")
+  (comment "this sheet's rows. Answers how many.")
+  (let [^Cells cand (new-cells)
+        ^:mut ^I32 k 0
+        ^:mut ^I32 added 0]
+    (while (< k (cw-page-contexts))
+      (let [^:mut ^I32 first 0
+            ^:mut ^I32 left 0
+            ^:mut ^I32 right 0]
+        (if (== k 0) (do (set first 1) (set right 1)))
+        (if (== k 1) (do (set first 1) (set left 1)))
+        (if (== k 2) (set left 1))
+        (if (== k 3) (set right 1))
+        (cells-drop cand 0)
+        (pcx-collect cand rules decls (new-cells) owner ord applies b toks
+                     (bytes-blob (new-bytes)) 0 0 first 0 left right which
+                     origin)
+        (pcx-only-size cand decls b toks 0)
+        (let [^:mut ^I32 i 0]
+          (while (< i (cand-count cand))
+            (let [^:mut ^I32 f 0]
+              (cells-push cpg k)
+              (while (< f (cand-stride))
+                (let [^I32 v (cells-at cand (+ (* i (cand-stride)) f))]
+                  (cells-push cpg v)
+                  (set f (+ f 1))))
+              (set added (+ added 1))
+              (set i (+ i 1)))))
+        (set k (+ k 1))))
+    (return added)))
+
+(defn ^I32 cw-page-value [^Cells cand ^Bytes cdt ^Cells cdx ^Cells cdb
+                          ^I32 prop ^:mut ^Bytes out ^:mut ^Cells toks]
+  (comment "The winning `@page` declaration of `prop` in `cand`, its text in")
+  (comment "`out` and tokenized in `toks`: 1, or 0 when nothing won.")
+  (let [^I32 w (cc-winner cand prop)]
+    (if (< w 0)
+      (return 0))
+    (let [^I32 which (cand-at cand w (cf-sheet))
+          ^I32 decl (cand-at cand w (cf-decl))
+          ^I32 at (cw-text-at cdx cdb which decl)
+          ^I32 tlen (cw-text-len cdx cdb which decl)
+          ^:mut ^I32 k at]
+      (bytes-drop out 0)
+      (while (< k (+ at tlen))
+        (let [^I32 c (bytes-at cdt k)]
+          (bytes-push out c)
+          (set k (+ k 1))))
+      (cells-drop toks 0)
+      (css-tokenize toks (bytes-blob out))
+      (return 1))))
+
+(defn ^I32 cw-page-margin [^Cells cand ^Bytes cdt ^Cells cdx ^Cells cdb
+                           ^I32 prop ^I32 basis ^I32 font ^I32 vw ^I32 vh]
+  (comment "A page margin as `pcx-used` makes it, its percentage of its own")
+  (comment "axis (css-page-3 3), `em` the root's; 0 when nothing won.")
+  (let [^Bytes v (new-bytes)
+        ^Cells toks (new-cells)
+        ^Cells ctx (new-cells)]
+    (if (== (cw-page-value cand cdt cdx cdb prop v toks) 0)
+      (return 0))
+    (ctx-fill ctx font font 0 0 0 0 vw vh 0)
+    (cells-set ctx (cx-basis) basis)
+    (cells-set ctx (cx-basis-ok) 1)
+    (let [^I32 n (cells-len toks)]
+      (return (pcx-used (new-cells) (new-cells) (new-cells) ctx (bytes-blob v)
+                        toks 0 n 0)))))
+
+(defn ^:pub ^I32 cw-page-geometry [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                                   ^I32 font ^I32 vw ^I32 vh ^I32 mode
+                                   ^I32 dir ^I32 inline ^I32 first-room
+                                   ^I32 next-room ^:mut ^Cells geo]
+  (comment "The page geometry rows the projection takes (`pcx-geo-stride`")
+  (comment "cells each): the first page, a left page, a right page -- each")
+  (comment "the medium's box unless `@page`'s `size` won, inset by the")
+  (comment "winning margins; a vertical writing mode the medium's box")
+  (comment "unchanged. Every host's `pageGeometry`. Answers 3.")
+  (let [^I32 prog (rd-progression mode dir)
+        ^Cells cand (new-cells)
+        ^:mut ^I32 k 0]
+    (while (< k 3)
+      (let [^:mut ^I32 dh next-room
+            ^:mut ^I32 c 2]
+        (if (== k 0)
+          (do (set dh first-room)
+              (if (== (rd-page-right 0 prog) 1)
+                (set c 0)
+                (set c 1))))
+        (if (== k 2)
+          (set c 3))
+        (if (== (wm-vertical mode) 1)
+          (do (cells-push geo inline)
+              (cells-push geo dh)
+              (cells-push geo 0)
+              (cells-push geo 0)
+              (cells-push geo inline)
+              (cells-push geo dh))
+          (let [^Cells size (new-cells)
+                ^Cells row (new-cells)
+                ^Bytes v (new-bytes)
+                ^Cells toks (new-cells)
+                ^Cells ctx (new-cells)
+                ^:mut ^I32 kind (pcx-size-invalid)
+                ^:mut ^I32 i 0]
+            (cells-drop cand 0)
+            (while (< (* i 7) (cells-len cpg))
+              (do (if (== (cells-at cpg (* i 7)) c)
+                    (let [^:mut ^I32 f 1]
+                      (while (< f 7)
+                        (let [^I32 cv (cells-at cpg (+ (* i 7) f))]
+                          (cells-push cand cv)
+                          (set f (+ f 1))))))
+                  (set i (+ i 1))))
+            (if (== (cw-page-value cand cdt cdx cdb -1 v toks) 1)
+              (let [^I32 nt (cells-len toks)]
+                (ctx-fill ctx font font 0 0 0 0 vw vh 0)
+                (set kind (pcx-size size (new-cells) (new-cells) (new-cells)
+                                    ctx (bytes-blob v) toks 0 nt))))
+            (pcx-page-box row kind size inline dh)
+            (let [^I32 w (cells-at row 0)
+                  ^I32 h (cells-at row 1)
+                  ^I32 mt (cw-page-margin cand cdt cdx cdb (prop-margin-top) h
+                                          font vw vh)
+                  ^I32 mr (cw-page-margin cand cdt cdx cdb (prop-margin-right) w
+                                          font vw vh)
+                  ^I32 mb (cw-page-margin cand cdt cdx cdb (prop-margin-bottom) h
+                                          font vw vh)
+                  ^I32 ml (cw-page-margin cand cdt cdx cdb (prop-margin-left) w
+                                          font vw vh)
+                  ^:mut ^I32 g 0]
+              (pcx-page-area row mt mr mb ml)
+              (while (< g (pcx-geo-stride))
+                (let [^I32 gv (cells-at row g)]
+                  (cells-push geo gv)
+                  (set g (+ g 1))))))))
+      (set k (+ k 1)))
+    (return 3)))
+
 ;; THE BUCKETS (track CP's S1). A member can match only an element that
 ;; carries its subject's key (`sel-subject-key`: its `#id`, else a `.class`,
 ;; else its type, else any element; a subject whose type is one of an
@@ -700,7 +867,7 @@
 
 (defn ^:pub ^I32 cw-sheet [^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
                            ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
-                           ^:mut ^Bytes cdt
+                           ^:mut ^Bytes cdt ^:mut ^Cells cpg
                            ^Cells rules ^Cells decls ^Cells sels ^Blob b
                            ^Cells toks ^Cells owner ^Cells ord ^Cells applies
                            ^Cells nodes ^Cells attrs ^Cells text ^Cells slotof
@@ -718,6 +885,7 @@
         ^I32 n (rule-count rules)
         ^I32 root (cw-doc-el cel)
         ^I32 reach (cc-reach-scope origin scope)]
+    (cw-page-sheet cpg rules decls owner ord applies b toks which origin)
     (if (<= n 0)
       (return 0))
     (comment "Each rule that can contribute: its declarations' rows, where")

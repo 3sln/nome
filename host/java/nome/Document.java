@@ -3219,75 +3219,9 @@ public final class Document {
     /// the page it always had; a vertical medium keeps it (parked). The Go
     /// half's comment is the argument.
     void pageGeometry(nome.Medium m, nome.Port.Cells geo) {
-        int prog = nome.Round.rdProgression(m.mode, m.dir);
-        for (int k = 0; k < 3; k++) {
-            int dh = m.nextRoom, first = 0, left = 0, right = 0;
-            if (k == 0) {
-                dh = m.firstRoom;
-                first = 1;
-                right = nome.Round.rdPageRight(0, prog);
-                left = 1 - right;
-            } else if (k == 1) {
-                left = 1;
-            } else {
-                right = 1;
-            }
-            if (nome.Wm.wmVertical(m.mode) == 1) {
-                for (int v : new int[] {m.inline, dh, 0, 0, m.inline, dh}) {
-                    nome.Port.cellsPush(geo, v);
-                }
-                continue;
-            }
-            nome.Port.Cells cand = nome.Port.newCells();
-            for (int i = 0; i < sheets.size(); i++) {
-                nome.StyleSheet sh = sheets.get(i);
-                layerArenas(sh.origin);
-                int from = nome.Cascade.candCount(cand);
-                nome.Pagectx.pcxCollect(cand, sh.rules, sh.decls, nome.Port.newCells(),
-                    sh.owner, ords.get(sh.origin), sh.applies, sh.src, sh.toks,
-                    new byte[0], 0, 0, first, 0, left, right, i, sh.origin);
-                nome.Pagectx.pcxOnlySize(cand, sh.decls, sh.src, sh.toks, from);
-            }
-            nome.Port.Cells size = nome.Port.newCells();
-            int kind = nome.Pagectx.pcxSizeInvalid();
-            int w = nome.Cascade.ccWinner(cand, -1);
-            if (w >= 0) {
-                nome.StyleSheet sh = sheets.get(nome.Cascade.candAt(cand, w, nome.Cascade.cfSheet()));
-                int decl = nome.Cascade.candAt(cand, w, nome.Cascade.cfDecl());
-                kind = nome.Pagectx.pcxSize(size, nome.Port.newCells(), nome.Port.newCells(),
-                    nome.Port.newCells(), lengthContext(), sh.src, sh.toks,
-                    nome.Sheet.declAt(sh.decls, decl, nome.Sheet.dfValue()),
-                    nome.Sheet.declAt(sh.decls, decl, nome.Sheet.dfValueEnd()));
-            }
-            nome.Port.Cells row = nome.Port.newCells();
-            nome.Pagectx.pcxPageBox(row, kind, size, m.inline, dh);
-            int bw = nome.Port.cellsAt(row, 0), bh = nome.Port.cellsAt(row, 1);
-            // A MARGIN'S PERCENTAGE IS OF ITS OWN AXIS (§3).
-            nome.Pagectx.pcxPageArea(row, pageMargin(cand, "margin-top", bh),
-                pageMargin(cand, "margin-right", bw), pageMargin(cand, "margin-bottom", bh),
-                pageMargin(cand, "margin-left", bw));
-            for (int i = 0; i < nome.Pagectx.pcxGeoStride(); i++) {
-                nome.Port.cellsPush(geo, nome.Port.cellsAt(row, i));
-            }
-        }
-    }
-
-    /// One page margin's used value, against `basis` for its percentage.
-    private int pageMargin(nome.Port.Cells cand, String name, int basis) {
-        byte[] nb = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        int w = nome.Cascade.ccWinner(cand, nome.Propname.propertyRow(nb, 0, nb.length));
-        if (w < 0) {
-            return 0;
-        }
-        nome.StyleSheet sh = sheets.get(nome.Cascade.candAt(cand, w, nome.Cascade.cfSheet()));
-        int decl = nome.Cascade.candAt(cand, w, nome.Cascade.cfDecl());
-        nome.Port.Cells ctx = lengthContext();
-        nome.Port.cellsSet(ctx, nome.Cssvalues.cxBasis(), basis);
-        nome.Port.cellsSet(ctx, nome.Cssvalues.cxBasisOk(), 1);
-        return nome.Pagectx.pcxUsed(nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), ctx, sh.src, sh.toks,
-            nome.Sheet.declAt(sh.decls, decl, nome.Sheet.dfValue()),
-            nome.Sheet.declAt(sh.decls, decl, nome.Sheet.dfValueEnd()), 0);
+        nome.Cascadeloop.cwPageGeometry(cw[8], cdt, cw[3], cw[4],
+            cfg.rootFontSize, cfg.viewportWidth, cfg.viewportHeight, m.mode,
+            m.dir, m.inline, m.firstRoom, m.nextRoom, geo);
     }
 
     /// THE CASCADE: `nome.cascadeloop` (HK.6) over each sheet, then each
@@ -3362,11 +3296,11 @@ public final class Document {
         // each attribute, then the loop. The Go half has why.
         nome.Port.Cells[] c = cw;
         int n = nome.Cascadeloop.cwBegin(c[0], c[1], c[2], c[3], c[4], c[5],
-            c[6], c[7], cdt, nodes, attrs, text, root);
+            c[6], c[7], cdt, c[8], nodes, attrs, text, root);
         for (nome.StyleSheet sh : sheets) {
             layerArenas(sh.origin);
             nome.Cascadeloop.cwSheet(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
-                sh.rules, sh.decls, sh.sels, sh.src, sh.toks, sh.owner,
+                c[8], sh.rules, sh.decls, sh.sels, sh.src, sh.toks, sh.owner,
                 ords.get(sh.origin), sh.applies, nodes, attrs, text, slotOf,
                 reg, sh.tree, sh.origin, sh.ctx, 0, n);
         }
@@ -3493,7 +3427,7 @@ public final class Document {
     private final nome.Port.Cells[] cw = {nome.Port.newCells(),
         nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
         nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-        nome.Port.newCells()};
+        nome.Port.newCells(), nome.Port.newCells()};
     private boolean cascaded;
     // The link rectangles the text pass found (D956); the Go host has the rest.
     nome.Port.Cells linkRows = nome.Port.newCells();

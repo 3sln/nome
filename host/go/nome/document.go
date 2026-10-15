@@ -65,7 +65,6 @@ import (
 	"nome/tree"
 	"nome/url"
 	"nome/values"
-	"nome/wm"
 	"nome/woff"
 )
 
@@ -172,7 +171,7 @@ type Document struct {
 	// the declaration rows and facts, the property order, each node's writing
 	// mode and direction, the matches by element. Kin's, kept between the
 	// element cascade and the pseudo-elements' passes that read its matches.
-	cw [8]*port.Cells
+	cw [9]*port.Cells
 	// cdt is every declaration's text, kept as each sheet is handed in
 	// (`cw-sheet-texts`, D1106): what `nome.substitute` reads instead of a
 	// sheet.
@@ -2655,9 +2654,10 @@ func (e *Engine) cascade(d *Document) {
 	reg := e.definedRegistry(d)
 	c := d.cw
 	n := cascadeloop.CwBegin(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
-		d.cdt, d.Nodes, d.Attrs, d.Text, d.Root)
+		d.cdt, c[8], d.Nodes, d.Attrs, d.Text, d.Root)
 	for _, s := range d.sheets {
-		cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], d.cdt, s.Rules,
+		cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], d.cdt, c[8],
+			s.Rules,
 			s.Decls, s.Sels, s.Src, s.Toks, s.Owner, d.ords[s.Origin],
 			s.Applies, d.Nodes, d.Attrs, d.Text, d.SlotOf, reg, s.Tree-1,
 			s.Origin, s.Ctx, 0, n)
@@ -3845,74 +3845,9 @@ func (d *Document) faceTable() ([][]byte, []byte, *port.Cells) {
 // A VERTICAL MEDIUM KEEPS THAT DEFAULT. Its inline size is the page's HEIGHT,
 // and mapping a physical `size` onto it is a step of its own (parked).
 func (d *Document) pageGeometry(m Medium, geo *port.Cells) {
-	prog := round.RdProgression(m.Mode, m.Dir)
-	for k := int32(0); k < 3; k++ {
-		dh := m.NextRoom
-		first, left, right := int32(0), int32(0), int32(0)
-		switch k {
-		case 0:
-			dh, first = m.FirstRoom, 1
-			right = round.RdPageRight(0, prog)
-			left = 1 - right
-		case 1:
-			left = 1
-		default:
-			right = 1
-		}
-		row := port.NewCells()
-		if wm.WmVertical(m.Mode) == 1 {
-			for _, v := range []int32{m.Inline, dh, 0, 0, m.Inline, dh} {
-				port.CellsPush(geo, v)
-			}
-			continue
-		}
-		cand := port.NewCells()
-		for i, s := range d.sheets {
-			from := cascade.CandCount(cand)
-			pagectx.PcxCollect(cand, s.Rules, s.Decls, port.NewCells(), s.Owner,
-				d.ords[s.Origin], s.Applies, s.Src, s.Toks, nil, 0, 0, first, 0,
-				left, right, int32(i), s.Origin)
-			pagectx.PcxOnlySize(cand, s.Decls, s.Src, s.Toks, from)
-		}
-		// THE WINNER'S TOKEN RANGE, in its own sheet's arenas.
-		value := func(prop int32) (*Sheet, int32, int32, bool) {
-			w := cascade.CcWinner(cand, prop)
-			if w < 0 {
-				return nil, 0, 0, false
-			}
-			s := d.sheets[cascade.CandAt(cand, w, cascade.CfSheet())]
-			decl := cascade.CandAt(cand, w, cascade.CfDecl())
-			return s, sheet.DeclAt(s.Decls, decl, sheet.DfValue()),
-				sheet.DeclAt(s.Decls, decl, sheet.DfValueEnd()), true
-		}
-		size, kind := port.NewCells(), pagectx.PcxSizeInvalid()
-		if s, from, to, ok := value(-1); ok {
-			kind = pagectx.PcxSize(size, port.NewCells(), port.NewCells(),
-				port.NewCells(), d.lengthContext(), s.Src, s.Toks, from, to)
-		}
-		pagectx.PcxPageBox(row, kind, size, m.Inline, dh)
-		// A MARGIN'S PERCENTAGE IS OF ITS OWN AXIS (§3), so the context
-		// carries the box's width for left and right and its height for top
-		// and bottom.
-		margin := func(name string, basis int32) int32 {
-			s, from, to, ok := value(propname.PropertyRow([]byte(name), 0,
-				int32(len(name))))
-			if !ok {
-				return 0
-			}
-			ctx := d.lengthContext()
-			port.CellsSet(ctx, cssvalues.CxBasis(), basis)
-			port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
-			return pagectx.PcxUsed(port.NewCells(), port.NewCells(),
-				port.NewCells(), ctx, s.Src, s.Toks, from, to, 0)
-		}
-		w, h := port.CellsAt(row, 0), port.CellsAt(row, 1)
-		pagectx.PcxPageArea(row, margin("margin-top", h), margin("margin-right", w),
-			margin("margin-bottom", h), margin("margin-left", w))
-		for i := int32(0); i < pagectx.PcxGeoStride(); i++ {
-			port.CellsPush(geo, port.CellsAt(row, i))
-		}
-	}
+	cascadeloop.CwPageGeometry(d.cw[8], d.cdt, d.cw[3], d.cw[4],
+		d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight, m.Mode,
+		m.Dir, m.Inline, m.FirstRoom, m.NextRoom, geo)
 }
 
 // breakValues fills `nome.blocklayout`'s `brk` arena, six cells a box in box order

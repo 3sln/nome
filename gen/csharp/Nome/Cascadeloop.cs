@@ -77,7 +77,7 @@ public static class Cascadeloop {
         }
         return n;
     }
-    public static int CwBegin(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells cwm, nome.Port.Cells cor, nome.Port.Bytes cdt, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root) {
+    public static int CwBegin(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells cwm, nome.Port.Cells cor, nome.Port.Bytes cdt, nome.Port.Cells cpg, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root) {
         // A cascade starts: every arena emptied, the elements listed in
         // document order with each node's position and each element's
         // keys, the document element found (the first element child of the
@@ -91,6 +91,7 @@ public static class Cascadeloop {
         nome.Port.CellsDrop(cpp, 0);
         nome.Port.CellsDrop(cwm, 0);
         nome.Port.CellsDrop(cor, 0);
+        nome.Port.CellsDrop(cpg, 0);
         nome.Port.BytesDrop(cdt, 0);
         nome.Port.CellsPush(cel, 0);
         nome.Port.CellsPush(cel, root);
@@ -439,6 +440,164 @@ public static class Cascadeloop {
     public static int CwDeclStride() {
         return 5;
     }
+    public static int CwPageContexts() {
+        return 4;
+    }
+    public static int CwPageSheet(nome.Port.Cells cpg, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, byte[] b, nome.Port.Cells toks, int which, int origin) {
+        // One sheet's `@page` candidates for each context, as the hosts'
+        // loop collected them: `pcx-collect`, then `pcx-only-size` over
+        // this sheet's rows. Answers how many.
+        nome.Port.Cells cand = nome.Port.NewCells();
+        int k = 0;
+        int added = 0;
+        while (k < CwPageContexts()) {
+            int first = 0;
+            int left = 0;
+            int right = 0;
+            if (k == 0) {
+                first = 1;
+                right = 1;
+            }
+            if (k == 1) {
+                first = 1;
+                left = 1;
+            }
+            if (k == 2) {
+                left = 1;
+            }
+            if (k == 3) {
+                right = 1;
+            }
+            nome.Port.CellsDrop(cand, 0);
+            Pagectx.PcxCollect(cand, rules, decls, nome.Port.NewCells(), owner, ord, applies, b, toks, nome.Port.BytesBlob(nome.Port.NewBytes()), 0, 0, first, 0, left, right, which, origin);
+            Pagectx.PcxOnlySize(cand, decls, b, toks, 0);
+            int i = 0;
+            while (i < Cascade.CandCount(cand)) {
+                int f = 0;
+                nome.Port.CellsPush(cpg, k);
+                while (f < Cascade.CandStride()) {
+                    int v = nome.Port.CellsAt(cand, (i * Cascade.CandStride()) + f);
+                    nome.Port.CellsPush(cpg, v);
+                    f += 1;
+                }
+                added += 1;
+                i += 1;
+            }
+            k += 1;
+        }
+        return added;
+    }
+    internal static int CwPageValue(nome.Port.Cells cand, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int prop, nome.Port.Bytes @out, nome.Port.Cells toks) {
+        // The winning `@page` declaration of `prop` in `cand`, its text in
+        // `out` and tokenized in `toks`: 1, or 0 when nothing won.
+        int w = Cascade.CcWinner(cand, prop);
+        if (w < 0) {
+            return 0;
+        }
+        int which = Cascade.CandAt(cand, w, Cascade.CfSheet());
+        int decl = Cascade.CandAt(cand, w, Cascade.CfDecl());
+        int at = CwTextAt(cdx, cdb, which, decl);
+        int tlen = CwTextLen(cdx, cdb, which, decl);
+        int k = at;
+        nome.Port.BytesDrop(@out, 0);
+        while (k < (at + tlen)) {
+            int c = nome.Port.BytesAt(cdt, k);
+            nome.Port.BytesPush(@out, c);
+            k += 1;
+        }
+        nome.Port.CellsDrop(toks, 0);
+        Csstokens.CssTokenize(toks, nome.Port.BytesBlob(@out));
+        return 1;
+    }
+    internal static int CwPageMargin(nome.Port.Cells cand, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int prop, int basis, int font, int vw, int vh) {
+        // A page margin as `pcx-used` makes it, its percentage of its own
+        // axis (css-page-3 3), `em` the root's; 0 when nothing won.
+        nome.Port.Bytes v = nome.Port.NewBytes();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        if (CwPageValue(cand, cdt, cdx, cdb, prop, v, toks) == 0) {
+            return 0;
+        }
+        Cssvalues.CtxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0);
+        nome.Port.CellsSet(ctx, Cssvalues.CxBasis(), basis);
+        nome.Port.CellsSet(ctx, Cssvalues.CxBasisOk(), 1);
+        int n = nome.Port.CellsLen(toks);
+        return Pagectx.PcxUsed(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), ctx, nome.Port.BytesBlob(v), toks, 0, n, 0);
+    }
+    public static int CwPageGeometry(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int font, int vw, int vh, int mode, int dir, int inline, int firstRoom, int nextRoom, nome.Port.Cells geo) {
+        // The page geometry rows the projection takes (`pcx-geo-stride`
+        // cells each): the first page, a left page, a right page -- each
+        // the medium's box unless `@page`'s `size` won, inset by the
+        // winning margins; a vertical writing mode the medium's box
+        // unchanged. Every host's `pageGeometry`. Answers 3.
+        int prog = Round.RdProgression(mode, dir);
+        nome.Port.Cells cand = nome.Port.NewCells();
+        int k = 0;
+        while (k < 3) {
+            int dh = nextRoom;
+            int c = 2;
+            if (k == 0) {
+                dh = firstRoom;
+                if (Round.RdPageRight(0, prog) == 1) {
+                    c = 0;
+                } else {
+                    c = 1;
+                }
+            }
+            if (k == 2) {
+                c = 3;
+            }
+            if (Wm.WmVertical(mode) == 1) {
+                nome.Port.CellsPush(geo, inline);
+                nome.Port.CellsPush(geo, dh);
+                nome.Port.CellsPush(geo, 0);
+                nome.Port.CellsPush(geo, 0);
+                nome.Port.CellsPush(geo, inline);
+                nome.Port.CellsPush(geo, dh);
+            } else {
+                nome.Port.Cells size = nome.Port.NewCells();
+                nome.Port.Cells row = nome.Port.NewCells();
+                nome.Port.Bytes v = nome.Port.NewBytes();
+                nome.Port.Cells toks = nome.Port.NewCells();
+                nome.Port.Cells ctx = nome.Port.NewCells();
+                int kind = Pagectx.PcxSizeInvalid();
+                int i = 0;
+                nome.Port.CellsDrop(cand, 0);
+                while ((i * 7) < nome.Port.CellsLen(cpg)) {
+                    if (nome.Port.CellsAt(cpg, i * 7) == c) {
+                        int f = 1;
+                        while (f < 7) {
+                            int cv = nome.Port.CellsAt(cpg, (i * 7) + f);
+                            nome.Port.CellsPush(cand, cv);
+                            f += 1;
+                        }
+                    }
+                    i += 1;
+                }
+                if (CwPageValue(cand, cdt, cdx, cdb, -1, v, toks) == 1) {
+                    int nt = nome.Port.CellsLen(toks);
+                    Cssvalues.CtxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0);
+                    kind = Pagectx.PcxSize(size, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), ctx, nome.Port.BytesBlob(v), toks, 0, nt);
+                }
+                Pagectx.PcxPageBox(row, kind, size, inline, dh);
+                int w = nome.Port.CellsAt(row, 0);
+                int h = nome.Port.CellsAt(row, 1);
+                int mt = CwPageMargin(cand, cdt, cdx, cdb, Props.PropMarginTop(), h, font, vw, vh);
+                int mr = CwPageMargin(cand, cdt, cdx, cdb, Props.PropMarginRight(), w, font, vw, vh);
+                int mb = CwPageMargin(cand, cdt, cdx, cdb, Props.PropMarginBottom(), h, font, vw, vh);
+                int ml = CwPageMargin(cand, cdt, cdx, cdb, Props.PropMarginLeft(), w, font, vw, vh);
+                int g = 0;
+                Pagectx.PcxPageArea(row, mt, mr, mb, ml);
+                while (g < Pagectx.PcxGeoStride()) {
+                    int gv = nome.Port.CellsAt(row, g);
+                    nome.Port.CellsPush(geo, gv);
+                    g += 1;
+                }
+            }
+            k += 1;
+        }
+        return 3;
+    }
     internal static int CwBucketSlot(nome.Port.Cells bt, int size, int kind, int key) {
         // Where (kind, key)'s slot is in the table, or the empty slot it
         // would take. Four cells a slot: kind (-2 empty), key, head, tail.
@@ -644,7 +803,7 @@ public static class Cascadeloop {
         }
         return added;
     }
-    public static int CwSheet(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Bytes cdt, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, byte[] b, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int origin, int ctx, int lo, int hi) {
+    public static int CwSheet(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Bytes cdt, nome.Port.Cells cpg, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, byte[] b, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int origin, int ctx, int lo, int hi) {
         // One stylesheet, the next in the cascade's order: its facts, then
         // every element from position `lo` to `hi` matched against it for
         // the element and every pseudo-element at once. A rule that applies
@@ -657,6 +816,7 @@ public static class Cascadeloop {
         int n = Sheet.RuleCount(rules);
         int root = CwDocEl(cel);
         int reach = Cascade.CcReachScope(origin, scope);
+        CwPageSheet(cpg, rules, decls, owner, ord, applies, b, toks, which, origin);
         if (n <= 0) {
             return 0;
         }

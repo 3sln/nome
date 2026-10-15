@@ -8,16 +8,20 @@ import (
 	"nome/computed"
 	"nome/conds"
 	"nome/csstokens"
+	"nome/cssvalues"
 	"nome/custom"
 	"nome/dom"
 	"nome/imageset"
 	"nome/logical"
+	"nome/pagectx"
 	"nome/port"
 	"nome/props"
+	"nome/round"
 	"nome/selectors"
 	"nome/sheet"
 	"nome/usedtext"
 	"nome/values"
+	"nome/wm"
 )
 
 func cwHead() int32 {
@@ -100,7 +104,7 @@ func cwWalk(cel *port.Cells, nodes *port.Cells, root int32) int32 {
 	return n
 }
 
-func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cwm *port.Cells, cor *port.Cells, cdt *port.Bytes, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32) int32 {
+func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cwm *port.Cells, cor *port.Cells, cdt *port.Bytes, cpg *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32) int32 {
 	// A cascade starts: every arena emptied, the elements listed in
 	// document order with each node's position and each element's
 	// keys, the document element found (the first element child of the
@@ -114,6 +118,7 @@ func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 	port.CellsDrop(cpp, 0)
 	port.CellsDrop(cwm, 0)
 	port.CellsDrop(cor, 0)
+	port.CellsDrop(cpg, 0)
 	port.BytesDrop(cdt, 0)
 	port.CellsPush(cel, 0)
 	port.CellsPush(cel, root)
@@ -483,6 +488,169 @@ func CwDeclStride() int32 {
 	return 5
 }
 
+func CwPageContexts() int32 {
+	return 4
+}
+
+func CwPageSheet(cpg *port.Cells, rules *port.Cells, decls *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, b []byte, toks *port.Cells, which int32, origin int32) int32 {
+	// One sheet's `@page` candidates for each context, as the hosts'
+	// loop collected them: `pcx-collect`, then `pcx-only-size` over
+	// this sheet's rows. Answers how many.
+	var cand *port.Cells = port.NewCells()
+	var k int32 = 0
+	var added int32 = 0
+	for k < CwPageContexts() {
+		var first int32 = 0
+		var left int32 = 0
+		var right int32 = 0
+		if k == 0 {
+			first = 1
+			right = 1
+		}
+		if k == 1 {
+			first = 1
+			left = 1
+		}
+		if k == 2 {
+			left = 1
+		}
+		if k == 3 {
+			right = 1
+		}
+		port.CellsDrop(cand, 0)
+		pagectx.PcxCollect(cand, rules, decls, port.NewCells(), owner, ord, applies, b, toks, port.BytesBlob(port.NewBytes()), 0, 0, first, 0, left, right, which, origin)
+		pagectx.PcxOnlySize(cand, decls, b, toks, 0)
+		var i int32 = 0
+		for i < cascade.CandCount(cand) {
+			var f int32 = 0
+			port.CellsPush(cpg, k)
+			for f < cascade.CandStride() {
+				var v int32 = port.CellsAt(cand, (i*cascade.CandStride())+f)
+				port.CellsPush(cpg, v)
+				f += 1
+			}
+			added += 1
+			i += 1
+		}
+		k += 1
+	}
+	return added
+}
+
+func cwPageValue(cand *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, prop int32, out *port.Bytes, toks *port.Cells) int32 {
+	// The winning `@page` declaration of `prop` in `cand`, its text in
+	// `out` and tokenized in `toks`: 1, or 0 when nothing won.
+	var w int32 = cascade.CcWinner(cand, prop)
+	if w < 0 {
+		return 0
+	}
+	var which int32 = cascade.CandAt(cand, w, cascade.CfSheet())
+	var decl int32 = cascade.CandAt(cand, w, cascade.CfDecl())
+	var at int32 = CwTextAt(cdx, cdb, which, decl)
+	var tlen int32 = CwTextLen(cdx, cdb, which, decl)
+	var k int32 = at
+	port.BytesDrop(out, 0)
+	for k < (at + tlen) {
+		var c int32 = port.BytesAt(cdt, k)
+		port.BytesPush(out, c)
+		k += 1
+	}
+	port.CellsDrop(toks, 0)
+	csstokens.CssTokenize(toks, port.BytesBlob(out))
+	return 1
+}
+
+func cwPageMargin(cand *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, prop int32, basis int32, font int32, vw int32, vh int32) int32 {
+	// A page margin as `pcx-used` makes it, its percentage of its own
+	// axis (css-page-3 3), `em` the root's; 0 when nothing won.
+	var v *port.Bytes = port.NewBytes()
+	var toks *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	if cwPageValue(cand, cdt, cdx, cdb, prop, v, toks) == 0 {
+		return 0
+	}
+	cssvalues.CtxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0)
+	port.CellsSet(ctx, cssvalues.CxBasis(), basis)
+	port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
+	var n int32 = port.CellsLen(toks)
+	return pagectx.PcxUsed(port.NewCells(), port.NewCells(), port.NewCells(), ctx, port.BytesBlob(v), toks, 0, n, 0)
+}
+
+func CwPageGeometry(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, font int32, vw int32, vh int32, mode int32, dir int32, inline int32, firstRoom int32, nextRoom int32, geo *port.Cells) int32 {
+	// The page geometry rows the projection takes (`pcx-geo-stride`
+	// cells each): the first page, a left page, a right page -- each
+	// the medium's box unless `@page`'s `size` won, inset by the
+	// winning margins; a vertical writing mode the medium's box
+	// unchanged. Every host's `pageGeometry`. Answers 3.
+	var prog int32 = round.RdProgression(mode, dir)
+	var cand *port.Cells = port.NewCells()
+	var k int32 = 0
+	for k < 3 {
+		var dh int32 = nextRoom
+		var c int32 = 2
+		if k == 0 {
+			dh = firstRoom
+			if round.RdPageRight(0, prog) == 1 {
+				c = 0
+			} else {
+				c = 1
+			}
+		}
+		if k == 2 {
+			c = 3
+		}
+		if wm.WmVertical(mode) == 1 {
+			port.CellsPush(geo, inline)
+			port.CellsPush(geo, dh)
+			port.CellsPush(geo, 0)
+			port.CellsPush(geo, 0)
+			port.CellsPush(geo, inline)
+			port.CellsPush(geo, dh)
+		} else {
+			var size *port.Cells = port.NewCells()
+			var row *port.Cells = port.NewCells()
+			var v *port.Bytes = port.NewBytes()
+			var toks *port.Cells = port.NewCells()
+			var ctx *port.Cells = port.NewCells()
+			var kind int32 = pagectx.PcxSizeInvalid()
+			var i int32 = 0
+			port.CellsDrop(cand, 0)
+			for (i * 7) < port.CellsLen(cpg) {
+				if port.CellsAt(cpg, i*7) == c {
+					var f int32 = 1
+					for f < 7 {
+						var cv int32 = port.CellsAt(cpg, (i*7)+f)
+						port.CellsPush(cand, cv)
+						f += 1
+					}
+				}
+				i += 1
+			}
+			if cwPageValue(cand, cdt, cdx, cdb, -1, v, toks) == 1 {
+				var nt int32 = port.CellsLen(toks)
+				cssvalues.CtxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0)
+				kind = pagectx.PcxSize(size, port.NewCells(), port.NewCells(), port.NewCells(), ctx, port.BytesBlob(v), toks, 0, nt)
+			}
+			pagectx.PcxPageBox(row, kind, size, inline, dh)
+			var w int32 = port.CellsAt(row, 0)
+			var h int32 = port.CellsAt(row, 1)
+			var mt int32 = cwPageMargin(cand, cdt, cdx, cdb, props.PropMarginTop(), h, font, vw, vh)
+			var mr int32 = cwPageMargin(cand, cdt, cdx, cdb, props.PropMarginRight(), w, font, vw, vh)
+			var mb int32 = cwPageMargin(cand, cdt, cdx, cdb, props.PropMarginBottom(), h, font, vw, vh)
+			var ml int32 = cwPageMargin(cand, cdt, cdx, cdb, props.PropMarginLeft(), w, font, vw, vh)
+			var g int32 = 0
+			pagectx.PcxPageArea(row, mt, mr, mb, ml)
+			for g < pagectx.PcxGeoStride() {
+				var gv int32 = port.CellsAt(row, g)
+				port.CellsPush(geo, gv)
+				g += 1
+			}
+		}
+		k += 1
+	}
+	return 3
+}
+
 func cwBucketSlot(bt *port.Cells, size int32, kind int32, key int32) int32 {
 	// Where (kind, key)'s slot is in the table, or the empty slot it
 	// would take. Four cells a slot: kind (-2 empty), key, head, tail.
@@ -693,7 +861,7 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, rules *port.Cells, sels *por
 	return added
 }
 
-func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cdt *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, scope int32, origin int32, ctx int32, lo int32, hi int32) int32 {
+func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cdt *port.Bytes, cpg *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, scope int32, origin int32, ctx int32, lo int32, hi int32) int32 {
 	// One stylesheet, the next in the cascade's order: its facts, then
 	// every element from position `lo` to `hi` matched against it for
 	// the element and every pseudo-element at once. A rule that applies
@@ -706,6 +874,7 @@ func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 	var n int32 = sheet.RuleCount(rules)
 	var root int32 = CwDocEl(cel)
 	var reach int32 = cascade.CcReachScope(origin, scope)
+	CwPageSheet(cpg, rules, decls, owner, ord, applies, b, toks, which, origin)
 	if n <= 0 {
 		return 0
 	}

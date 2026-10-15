@@ -69,16 +69,16 @@ unchanged.
 |---|---|---|
 | HK.0 | the enablers above | done but the table measurement (`Bytes`: D1106) |
 | HK.1 | used-style decoding: keywords, lengths, colours, layer lists, radii | done (D1034-D1045) |
-| HK.2 | layout and paint arena builders | done but `pageGeometry` (D1047-D1052) |
+| HK.2 | layout and paint arena builders | done (D1047-D1052; `pageGeometry` D1107, through HK.6's loop) |
 | HK.3 | the text pass | done (D1054, D1055: `tp-text-pass`) |
 | HK.4 | `Project`, `Emit`, `DisplayList`, `Render` and the projection loop | `Project` done (D1070: `pj-project`); the page walk done (D1074: `nome.emitloop`); images, fonts, links and outline left |
 | HK.5 | generated content and markers | open |
-| HK.6 | substitution and the computed value: `Value`, `cascadeAs`, `pseudo*` | the cascade's loop (D1104: `nome.cascadeloop`, each sheet handed in by one call), and substitution, `Value`/`pseudo*` and the computed-text table's fill (D1106: `nome.substitute`, the declarations' texts kept at hand-in) done; the `style` attributes' sheets and `pageGeometry` left |
+| HK.6 | substitution and the computed value: `Value`, `cascadeAs`, `pseudo*` | the cascade's loop (D1104: `nome.cascadeloop`, each sheet handed in by one call), and substitution, `Value`/`pseudo*` and the computed-text table's fill (D1106: `nome.substitute`, the declarations' texts kept at hand-in) done; `pageGeometry`'s `@page` cascade too (D1107); the `style` attributes' sheets left |
 | HK.7 | the resolve phase as a kin state machine | open |
 
 **Host lines** (the four main host files: `document.go`, `nome.rs`,
 `Document.java`, `Document.cs`): **34143 at D1033, 22843 at D1055, 22355 at
-D1070, 22224 at D1074, 20919 at D1104, 19834 at D1106** (and D1106 deleted
+D1070, 22224 at D1074, 20919 at D1104, 19834 at D1106, 19561 at D1107** (and D1106 deleted
 `Resolver.java` and `Resolver.cs`, 767 lines, and moved Go's `substitute.go`
 to the harnesses) (and Java's and C#'s `Engine` files, which held their loops, lost
 ~240 lines each).
@@ -96,13 +96,13 @@ to the harnesses) (and Java's and C#'s `Engine` files, which held their loops, l
   points are element ranges writing arenas kin owns (see
   [stylo-cascade.md](stylo-cascade.md)). Substitution, `Value`/`pseudo*`
   and the computed-text table's fill are kin's too (D1106), over `Bytes` and
-  the declarations' texts kept at hand-in. Left: the `style` attributes'
-  sheets and `pageGeometry`'s `@page` cascade.
+  the declarations' texts kept at hand-in, and so is `@page`'s geometry
+  (D1107). Left: the `style` attributes' sheets.
 - **HK.7**: which URLs to fetch, srcset/`image-set` choice, `@import`
   splicing, `@font-face` source choice. The fetch stays the host's.
-- **`pageGeometry`** (left from HK.2): it runs its own `@page` cascade over
-  the sheets, D208's sheet-list gap, so it waits on `Blobs` for sheets or on
-  HK.6.
+- **`pageGeometry`** (left from HK.2): done (D1107) -- each sheet's `@page`
+  candidates collected as HK.6's loop takes it, the winners read from the
+  kept declaration texts.
 - **Stays in the host** (~2.2k Go lines): the expansion loop and
   `Context`/`Provider`, the resource registry and I/O, `Config`/`Engine`/the
   public API, image codecs, brotli, `Task`, the wasm/c/pod bindings.

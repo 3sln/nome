@@ -30,7 +30,7 @@ public static class Cascadelooptest {
         return d;
     }
     internal static int LtBegin(nome.Port.Cells nodes, nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells cwm, nome.Port.Cells cor) {
-        return Cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, nome.Port.NewBytes(), nodes, nome.Port.NewCells(), nome.Port.NewCells(), 0);
+        return Cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, nome.Port.NewBytes(), nome.Port.NewCells(), nodes, nome.Port.NewCells(), nome.Port.NewCells(), 0);
     }
     [Xunit.Fact]
     public static void TestElementsAreInDocumentOrder() {
@@ -389,10 +389,10 @@ public static class Cascadelooptest {
         Selectors.SelSubjectInfo(prog, bounds, 0, nome.Port.CellsLen(prog), info);
         return Selectors.SelSubjectKey(prog, b, tq, nome.Port.CellsAt(info, 1), nome.Port.CellsLen(prog), @out);
     }
-    internal static int LtTokenKey(byte[] b, int fold) {
+    internal static int LtTokenKey(byte[] b, int fd) {
         nome.Port.Cells tq = nome.Port.NewCells();
         Csstokens.CssTokenize(tq, b);
-        return Selectors.SelTokenKey(b, tq, 0, fold);
+        return Selectors.SelTokenKey(b, tq, 0, fd);
     }
     [Xunit.Fact]
     public static void TestASelectorKeyIsItsSubjectsFirstRequirement() {
@@ -495,5 +495,57 @@ public static class Cascadelooptest {
         nome.Port.CellsPush(cur, Cascadeloop.CwBucketHead(bt, 16, Selectors.SelKeyClass(), 9));
         nome.Port.AssertEq(Cascadeloop.CwMerge(bl, cur, hits), 1, "the colliding key's own bucket");
         nome.Port.AssertEq(nome.Port.CellsAt(hits, 0), 2, "...holds its own ordinal");
+    }
+    internal static int LtPage(byte[] b, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb) {
+        // A sheet's `@page` candidates and declaration texts, as the
+        // cascade keeps them when the sheet is handed in.
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells rules = nome.Port.NewCells();
+        nome.Port.Cells decls = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells ly = nome.Port.NewCells();
+        nome.Port.Cells ord = nome.Port.NewCells();
+        Csstokens.CssTokenize(toks, b);
+        Sheet.Build(rules, decls, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), b, toks);
+        Layers.LyScan(ly, nome.Port.NewCells(), owner, rules, b, toks, -1);
+        Layers.LyOrder(ly, ord);
+        Cascadeloop.CwTextsBegin(cdt, cdx, cdb);
+        Cascadeloop.CwSheetTexts(cdt, cdx, cdb, decls, b, toks);
+        return Cascadeloop.CwPageSheet(cpg, rules, decls, owner, ord, nome.Port.NewCells(), b, toks, 0, Cascade.OrAuthor());
+    }
+    [Xunit.Fact]
+    public static void TestThePageGeometryReadsTheKeptTexts() {
+        nome.Port.Cells cpg = nome.Port.NewCells();
+        nome.Port.Bytes cdt = nome.Port.NewBytes();
+        nome.Port.Cells cdx = nome.Port.NewCells();
+        nome.Port.Cells cdb = nome.Port.NewCells();
+        nome.Port.Cells geo = nome.Port.NewCells();
+        nome.Port.AssertThat(LtPage(nome.Port.TextBlob("@page { size: 400px 300px; margin-top: 10px; margin-right: 20px; margin-bottom: 10px; margin-left: 20px } @page :first { margin-top: 50% } @page :left { margin-left: 30px }"), cpg, cdt, cdx, cdb) > 0, "candidates for the contexts");
+        nome.Port.AssertEq(Cascadeloop.CwPageGeometry(cpg, cdt, cdx, cdb, 1024, 51200, 38400, 0, 0, 50000, 60000, 60000, geo), 3, "three rows");
+        nome.Port.AssertEq(nome.Port.CellsAt(geo, 0), 25600, "the first page's box is the size's");
+        nome.Port.AssertEq(nome.Port.CellsAt(geo, 1), 19200, "...");
+        nome.Port.AssertEq(nome.Port.CellsAt(geo, 2), 1280, "its left margin: a left-to-right first page is a RIGHT page");
+        nome.Port.AssertEq(nome.Port.CellsAt(geo, 3), 9600, ":first's margin-top wins, half the box's HEIGHT");
+        nome.Port.AssertEq(nome.Port.CellsAt(geo, 4), 23040, "the area's width");
+        nome.Port.AssertEq(nome.Port.CellsAt(geo, 5), 8960, "and height: 19200 - 9600 - 640");
+        nome.Port.AssertEq(nome.Port.CellsAt(geo, 9), 640, "a left page's margin-top is the plain one");
+        nome.Port.AssertEq(nome.Port.CellsAt(geo, 8), 1920, "and its :left margin-left");
+        nome.Port.AssertEq(nome.Port.CellsAt(geo, 14), 1280, "a right page's margin-left is the plain one, as the first page's");
+        nome.Port.AssertEq(nome.Port.CellsAt(geo, 15), 640, "and a right page's");
+        nome.Port.Cells cpg2 = nome.Port.NewCells();
+        nome.Port.Bytes cdt2 = nome.Port.NewBytes();
+        nome.Port.Cells cdx2 = nome.Port.NewCells();
+        nome.Port.Cells cdb2 = nome.Port.NewCells();
+        nome.Port.Cells geo2 = nome.Port.NewCells();
+        LtPage(nome.Port.TextBlob("p { color: red }"), cpg2, cdt2, cdx2, cdb2);
+        Cascadeloop.CwPageGeometry(cpg2, cdt2, cdx2, cdb2, 1024, 51200, 38400, 0, 0, 50000, 60000, 40000, geo2);
+        nome.Port.AssertEq(nome.Port.CellsAt(geo2, 0), 50000, "no @page: the medium's box");
+        nome.Port.AssertEq(nome.Port.CellsAt(geo2, 1), 60000, "the first page's room");
+        nome.Port.AssertEq(nome.Port.CellsAt(geo2, 7), 40000, "a later page's");
+        nome.Port.CellsDrop(geo2, 0);
+        LtPage(nome.Port.TextBlob("@page { size: 400px 300px }"), cpg2, cdt2, cdx2, cdb2);
+        Cascadeloop.CwPageGeometry(cpg2, cdt2, cdx2, cdb2, 1024, 51200, 38400, 1, 0, 50000, 60000, 40000, geo2);
+        nome.Port.AssertEq(nome.Port.CellsAt(geo2, 0), 50000, "vertical: the medium's, unchanged");
+        nome.Port.AssertEq(nome.Port.CellsAt(geo2, 3), 0, "...");
     }
 }
