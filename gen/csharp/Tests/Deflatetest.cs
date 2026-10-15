@@ -36,4 +36,62 @@ public static class Deflatetest {
         nome.Port.AssertEq(Deflate.DzAdlerCheck(nome.Port.NewCells(), nome.Port.NewCells(), 20000, 0), 0, "many chunks of 255");
         nome.Port.AssertEq(Deflate.DzAdlerCheck(nome.Port.NewCells(), nome.Port.NewCells(), 20000, 1), 0, "many chunks, mixed");
     }
+    internal static int Fill(nome.Port.Cells src, int kind, int n) {
+        // An input of `n` bytes: a run, a cycle of seven, every byte value,
+        // prose-like words, and a quadratic scramble.
+        nome.Port.CellsDrop(src, 0);
+        int i = 0;
+        while (i < n) {
+            if (kind == 0) {
+                nome.Port.CellsPush(src, 97);
+            }
+            if (kind == 1) {
+                nome.Port.CellsPush(src, (i * 7) % 251);
+            }
+            if (kind == 2) {
+                nome.Port.CellsPush(src, i % 256);
+            }
+            if (kind == 3) {
+                nome.Port.CellsPush(src, 97 + ((i / 5) % 4));
+            }
+            if (kind == 4) {
+                nome.Port.CellsPush(src, ((i * i) + (i * 13)) % 199);
+            }
+            i += 1;
+        }
+        return n;
+    }
+    [Xunit.Fact]
+    public static void TestTheReversedTablesAreTheReversal() {
+        nome.Port.AssertEq(Deflate.DzReversedCheck(), 0, "288 literal/length codes, 32 distances");
+    }
+    [Xunit.Fact]
+    public static void TestARolledHashIsTheHash() {
+        nome.Port.Cells src = nome.Port.NewCells();
+        int kind = 0;
+        while (kind < 5) {
+            Fill(src, kind, 3000);
+            nome.Port.AssertEq(Deflate.DzRollCheck(src), 0, "every position of every shape");
+            kind += 1;
+        }
+        Fill(src, 4, 2);
+        nome.Port.AssertEq(Deflate.DzRollCheck(src), 0, "two bytes have no position");
+    }
+    [Xunit.Fact]
+    public static void TestTheKeptPriceIsTheWalks() {
+        nome.Port.Cells src = nome.Port.NewCells();
+        nome.Port.Cells zh = nome.Port.NewCells();
+        nome.Port.Cells zp = nome.Port.NewCells();
+        nome.Port.Cells zb = nome.Port.NewCells();
+        nome.Port.Cells zt = nome.Port.NewCells();
+        int kind = 0;
+        while (kind < 5) {
+            Fill(src, kind, 5000);
+            nome.Port.AssertEq(Deflate.DzPriceCheck(src, zh, zp, zb, zt), 0, "a shape of five thousand");
+            kind += 1;
+        }
+        Fill(src, 0, 0);
+        // Nothing is a header and an end-of-block code: 3 + 7 bits.
+        nome.Port.AssertEq(Deflate.DzPrice(src, zh, zp, zb, zt), 10, "an empty block");
+    }
 }

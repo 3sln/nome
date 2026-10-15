@@ -58,7 +58,13 @@ pub fn dz_depth() -> i32 {
     // a certain length, determined by a run-time parameter` -- fixed
     // here rather than run-time, because two callers with different
     // parameters would produce different bytes for one input.
-    return 32;
+    // 
+    // EIGHT AND NOT THIRTY-TWO since D1100, `path-to-10x.md`'s S-B: the
+    // four to eight a fast level searches. On the 48-chapter book's
+    // content streams it costs 14% in size (2.51 to 2.86 MB) and saves
+    // a sixth of the deflate's time; four saved nothing more and cost
+    // 25%.
+    return 8;
 }
 pub fn dz_block() -> i32 {
     // `Non-compressible blocks are limited to 65,535 bytes`, so
@@ -184,6 +190,70 @@ pub fn dz_lit_code(sym: i32) -> i32 {
         return sym - 256;
     }
     return 192 + (sym - 280);
+}
+/// Each literal/length symbol's fixed code, its `dz-lit-len` bits reversed.
+pub(crate) static DZ_RLIT: [i32; 288] = [
+    12, 140, 76, 204, 44, 172, 108, 236, 28, 156, 92, 220, 60, 188, 124, 252,
+    2, 130, 66, 194, 34, 162, 98, 226, 18, 146, 82, 210, 50, 178, 114, 242,
+    10, 138, 74, 202, 42, 170, 106, 234, 26, 154, 90, 218, 58, 186, 122, 250,
+    6, 134, 70, 198, 38, 166, 102, 230, 22, 150, 86, 214, 54, 182, 118, 246,
+    14, 142, 78, 206, 46, 174, 110, 238, 30, 158, 94, 222, 62, 190, 126, 254,
+    1, 129, 65, 193, 33, 161, 97, 225, 17, 145, 81, 209, 49, 177, 113, 241,
+    9, 137, 73, 201, 41, 169, 105, 233, 25, 153, 89, 217, 57, 185, 121, 249,
+    5, 133, 69, 197, 37, 165, 101, 229, 21, 149, 85, 213, 53, 181, 117, 245,
+    13, 141, 77, 205, 45, 173, 109, 237, 29, 157, 93, 221, 61, 189, 125, 253,
+    19, 275, 147, 403, 83, 339, 211, 467, 51, 307, 179, 435, 115, 371, 243, 499,
+    11, 267, 139, 395, 75, 331, 203, 459, 43, 299, 171, 427, 107, 363, 235, 491,
+    27, 283, 155, 411, 91, 347, 219, 475, 59, 315, 187, 443, 123, 379, 251, 507,
+    7, 263, 135, 391, 71, 327, 199, 455, 39, 295, 167, 423, 103, 359, 231, 487,
+    23, 279, 151, 407, 87, 343, 215, 471, 55, 311, 183, 439, 119, 375, 247, 503,
+    15, 271, 143, 399, 79, 335, 207, 463, 47, 303, 175, 431, 111, 367, 239, 495,
+    31, 287, 159, 415, 95, 351, 223, 479, 63, 319, 191, 447, 127, 383, 255, 511,
+    0, 64, 32, 96, 16, 80, 48, 112, 8, 72, 40, 104, 24, 88, 56, 120,
+    4, 68, 36, 100, 20, 84, 52, 116, 3, 131, 67, 195, 35, 163, 99, 227
+];
+/// Each distance code's five bits, reversed.
+pub(crate) static DZ_RDIST: [i32; 32] = [
+    0, 16, 8, 24, 4, 20, 12, 28, 2, 18, 10, 26, 6, 22, 14, 30,
+    1, 17, 9, 25, 5, 21, 13, 29, 3, 19, 11, 27, 7, 23, 15, 31
+];
+pub(crate) fn dz_reverse(code: i32, n: i32) -> i32 {
+    // `code`'s `n` low bits in the other order -- `dz-code`'s loop.
+    let mut r: i32 = 0;
+    let mut c: i32 = code;
+    let mut i: i32 = 0;
+    while i < n {
+        r = (r * 2) + (c & 1);
+        c = c / 2;
+        i += 1;
+    }
+    return r;
+}
+pub fn dz_reversed_check() -> i32 {
+    // How many of the 288 literal/length and 32 distance codes the
+    // tables answer differently from reversing the code -- nought.
+    let mut bad: i32 = 0;
+    let mut s: i32 = 0;
+    if 288 != 288 {
+        bad += 1;
+    }
+    if 32 != 32 {
+        bad += 1;
+    }
+    while s < 288 {
+        if DZ_RLIT[(s) as usize] != dz_reverse(dz_lit_code(s), dz_lit_len(s)) {
+            bad += 1;
+        }
+        s += 1;
+    }
+    s = 0;
+    while s < 32 {
+        if DZ_RDIST[(s) as usize] != dz_reverse(s, 5) {
+            bad += 1;
+        }
+        s += 1;
+    }
+    return bad;
 }
 pub(crate) fn dz_base(code: i32) -> i32 {
     // §3.2.5's length bases, the same table `nome.inflate` reads.
@@ -332,7 +402,7 @@ pub(crate) fn dz_same(src: &mut crate::port::Cells, a: i32, b: i32, stop: i32) -
     }
     return n;
 }
-pub(crate) fn dz_find(src: &mut crate::port::Cells, head: &mut crate::port::Cells, prev: &mut crate::port::Cells, at: i32, stop: i32, mut best: &mut crate::port::Cells) -> i32 {
+pub(crate) fn dz_find(src: &mut crate::port::Cells, head: &mut crate::port::Cells, prev: &mut crate::port::Cells, at: i32, stop: i32, h: i32, mut best: &mut crate::port::Cells) -> i32 {
     // The longest match for the bytes at `at`, or none. §4: `the
     // compressor compares all strings on the XYZ hash chain with the
     // actual input data sequence starting at the current point, and
@@ -348,7 +418,8 @@ pub(crate) fn dz_find(src: &mut crate::port::Cells, head: &mut crate::port::Cell
     if (at + 2) > (stop - 1) {
         return 0;
     }
-    let h: i32 = dz_hash(crate::port::cells_at(src, at), crate::port::cells_at(src, at + 1), crate::port::cells_at(src, at + 2));
+    // `h` IS THE HASH OF THE THREE BYTES AT `at`, which the caller keeps
+    // rolling (D1100) rather than this computing it again.
     let mut tries: i32 = 0;
     let mut cand: i32 = crate::port::cells_at(head, h);
     while tries < dz_depth() {
@@ -389,41 +460,94 @@ pub(crate) fn dz_find(src: &mut crate::port::Cells, head: &mut crate::port::Cell
     }
     return 0;
 }
-pub(crate) fn dz_insert(mut head: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, src: &mut crate::port::Cells, at: i32, stop: i32) -> i32 {
-    if (at + 2) > (stop - 1) {
-        return 0;
-    }
-    let h: i32 = dz_hash(crate::port::cells_at(src, at), crate::port::cells_at(src, at + 1), crate::port::cells_at(src, at + 2));
+pub(crate) fn dz_insert(mut head: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, at: i32, h: i32) -> i32 {
+    // Position `at`, whose three bytes hash to `h`, onto its chain.
     crate::port::cells_set(prev, at % dz_window(), crate::port::cells_at(head, h));
     crate::port::cells_set(head, h, at);
     return 0;
 }
+pub(crate) fn dz_roll(src: &mut crate::port::Cells, h: i32, at: i32, stop: i32) -> i32 {
+    // The hash of the three bytes at `at + 1`, from `h`, the hash of
+    // those at `at` (D1100): `dz-hash` is ((a x 32 + b) x 32 + c) mod
+    // 2^15, so a x 32^3 is a multiple of 2^15 and drops out of h x 32,
+    // and h x 32 + d mod 2^15 is the hash of b, c, d. Nought when there
+    // are no three bytes at `at + 1` before `stop` -- a hash nothing
+    // reads, because nothing is found or inserted there.
+    if (at + 3) >= stop {
+        return 0;
+    }
+    return ((h * 32) + crate::port::cells_at(src, at + 3)) & 32767;
+}
+pub fn dz_roll_check(src: &mut crate::port::Cells) -> i32 {
+    // How many positions of `src` `dz-roll` hashes differently from
+    // `dz-hash` of their three bytes -- nought (D1100).
+    let n: i32 = crate::port::cells_len(src);
+    let mut bad: i32 = 0;
+    let mut h: i32 = 0;
+    let mut at: i32 = 0;
+    if n < 3 {
+        return 0;
+    }
+    h = dz_hash(crate::port::cells_at(src, 0), crate::port::cells_at(src, 1), crate::port::cells_at(src, 2));
+    while (at + 2) < n {
+        if h != dz_hash(crate::port::cells_at(src, at), crate::port::cells_at(src, at + 1), crate::port::cells_at(src, at + 2)) {
+            bad += 1;
+        }
+        h = dz_roll(src, h, at, n);
+        at += 1;
+    }
+    return bad;
+}
 pub(crate) fn dz_tokens(src: &mut crate::port::Cells, from: i32, stop: i32, mut head: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, mut best: &mut crate::port::Cells, mut toks: &mut crate::port::Cells) -> i32 {
+    // The block's tokens, and ANSWERS WHAT A FIXED BLOCK OF THEM COSTS
+    // in bits -- `dz-cost`'s sum, kept as the tokens are found (D1100)
+    // rather than by a second walk over them.
+    // 
+    // ONE HASH A POSITION, ROLLED (D1100): the find and the insert at a
+    // position both used to hash its three bytes; now `h` is kept for the
+    // position at hand and moved on by `dz-roll`. Found first and
+    // inserted after, as before, so the chains and the bytes are the
+    // ones the two hashes made.
     crate::port::cells_drop(toks, 0);
     let mut at: i32 = from;
+    let mut h: i32 = 0;
+    let mut bits: i32 = 3 + dz_lit_len(256);
+    if (at + 2) < stop {
+        h = dz_hash(crate::port::cells_at(src, at), crate::port::cells_at(src, at + 1), crate::port::cells_at(src, at + 2));
+    }
     while at < stop {
-        dz_find(src, head, prev, at, stop, best);
+        dz_find(src, head, prev, at, stop, h, best);
         let run: i32 = crate::port::cells_at(best, 0);
         let back: i32 = crate::port::cells_at(best, 1);
         if run >= dz_min_match() {
             crate::port::cells_push(toks, 1);
             crate::port::cells_push(toks, run);
             crate::port::cells_push(toks, back);
+            let lc: i32 = dz_length_code(run);
+            let dc: i32 = dz_dist_code(back);
+            bits += (dz_lit_len(lc) + dz_extra(lc)) + (5 + dz_dextra(dc));
             let mut k: i32 = 0;
             while k < run {
-                dz_insert(head, prev, src, at + k, stop);
+                if (at + 2) < stop {
+                    dz_insert(head, prev, at, h);
+                }
+                h = dz_roll(src, h, at, stop);
+                at += 1;
                 k += 1;
             }
-            at += run;
         } else {
             crate::port::cells_push(toks, 0);
             crate::port::cells_push(toks, crate::port::cells_at(src, at));
             crate::port::cells_push(toks, 0);
-            dz_insert(head, prev, src, at, stop);
+            bits += dz_lit_len(crate::port::cells_at(src, at));
+            if (at + 2) < stop {
+                dz_insert(head, prev, at, h);
+            }
+            h = dz_roll(src, h, at, stop);
             at += 1;
         }
     }
-    return 0;
+    return bits;
 }
 pub(crate) fn dz_cost(toks: &mut crate::port::Cells) -> i32 {
     // What a fixed-Huffman block would cost, in bits, including the
@@ -476,35 +600,67 @@ pub(crate) fn dz_stored(mut out: &mut crate::port::Cells, mut st: &mut crate::po
     }
     return 0;
 }
+pub(crate) fn dz_put(mut out: &mut crate::port::Cells, acc: i32, k: i32, v: i32, n: i32) -> i32 {
+    // `dz-bits` with the waiting bits in the caller's hands (D1100):
+    // `v`'s `n` low bits above the `k` in `acc`, every whole byte out,
+    // and the bits left ANSWERED -- the caller's count is (k + n) mod 8.
+    let mut a: i32 = acc + ((v & (dz_pow2(n) - 1)) * dz_pow2(k));
+    let mut c: i32 = k + n;
+    while c >= 8 {
+        crate::port::cells_push(out, a & 255);
+        a = a / 256;
+        c -= 8;
+    }
+    return a;
+}
 pub(crate) fn dz_fixed(mut out: &mut crate::port::Cells, mut st: &mut crate::port::Cells, toks: &mut crate::port::Cells, last: i32) -> i32 {
     // §3.2.6: BTYPE 01, and then the tokens, and then the
     // end-of-block code 256 -- without which a decoder reads on into
     // whatever follows.
+    // 
+    // THE BITS WAITING ARE TWO LOCALS AND THE CODES COME REVERSED
+    // (D1100): `st` is read once before the tokens and written once
+    // after, and a code is `dz-rlit`/`dz-rdist`'s answer, not a
+    // reversal a code -- the same bytes `dz-code` and `dz-bits` wrote.
     dz_bits(out, st, last, 1);
     dz_bits(out, st, 1, 2);
     let n: i32 = crate::port::cells_len(toks) / 3;
+    let mut acc: i32 = crate::port::cells_at(st, 0);
+    let mut k: i32 = crate::port::cells_at(st, 1);
     let mut i: i32 = 0;
     while i < n {
         if crate::port::cells_at(toks, i * 3) == 0 {
             let b: i32 = crate::port::cells_at(toks, (i * 3) + 1);
-            dz_code(out, st, dz_lit_code(b), dz_lit_len(b));
+            let bl: i32 = dz_lit_len(b);
+            acc = dz_put(out, acc, k, DZ_RLIT[(b) as usize], bl);
+            k = (k + bl) % 8;
         } else {
             let run: i32 = crate::port::cells_at(toks, (i * 3) + 1);
             let back: i32 = crate::port::cells_at(toks, (i * 3) + 2);
             let lc: i32 = dz_length_code(run);
             let dc: i32 = dz_dist_code(back);
-            dz_code(out, st, dz_lit_code(lc), dz_lit_len(lc));
-            dz_bits(out, st, run - dz_base(lc), dz_extra(lc));
+            let ll: i32 = dz_lit_len(lc);
+            let le: i32 = dz_extra(lc);
+            let de: i32 = dz_dextra(dc);
+            acc = dz_put(out, acc, k, DZ_RLIT[(lc) as usize], ll);
+            k = (k + ll) % 8;
+            acc = dz_put(out, acc, k, run - dz_base(lc), le);
+            k = (k + le) % 8;
             // `Distance codes 0-31 are represented by
             // (fixed-length) 5-bit codes` -- so the code IS the
             // number, five bits wide, most significant first
             // like any other Huffman code.
-            dz_code(out, st, dc, 5);
-            dz_bits(out, st, back - dz_dbase(dc), dz_dextra(dc));
+            acc = dz_put(out, acc, k, DZ_RDIST[(dc) as usize], 5);
+            k = (k + 5) % 8;
+            acc = dz_put(out, acc, k, back - dz_dbase(dc), de);
+            k = (k + de) % 8;
         }
         i += 1;
     }
-    dz_code(out, st, dz_lit_code(256), dz_lit_len(256));
+    acc = dz_put(out, acc, k, DZ_RLIT[(256) as usize], dz_lit_len(256));
+    k = (k + dz_lit_len(256)) % 8;
+    crate::port::cells_set(st, 0, acc);
+    crate::port::cells_set(st, 1, k);
     return 0;
 }
 pub(crate) fn dz_reset(mut head: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, mut best: &mut crate::port::Cells) -> i32 {
@@ -555,11 +711,10 @@ pub fn dz_deflate(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells
             stop = n;
         }
         let last: i32 = dz_last(stop, n);
-        dz_tokens(src, from, stop, head, prev, best, toks);
         // A stored block costs its bytes, plus LEN and NLEN,
         // plus a header, plus whatever padding the flush
         // puts in -- seven bits at worst.
-        let fixed: i32 = dz_cost(toks);
+        let fixed: i32 = dz_tokens(src, from, stop, head, prev, best, toks);
         let plain: i32 = ((stop - from) * 8) + 47;
         if fixed <= plain {
             dz_fixed(out, st, toks, last);
@@ -763,9 +918,17 @@ pub fn dz_zlib(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells, m
     return 0;
 }
 pub fn dz_price(src: &mut crate::port::Cells, mut head: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, mut best: &mut crate::port::Cells, mut toks: &mut crate::port::Cells) -> i32 {
+    // The price `dz-tokens` keeps (D1100) -- what `dz-deflate` decides
+    // on, and what the gate holds against the block `dz-force-fixed`
+    // writes.
     dz_reset(head, prev, best);
-    dz_tokens(src, 0, crate::port::cells_len(src), head, prev, best, toks);
-    return dz_cost(toks);
+    return dz_tokens(src, 0, crate::port::cells_len(src), head, prev, best, toks);
+}
+pub fn dz_price_check(src: &mut crate::port::Cells, mut head: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, mut best: &mut crate::port::Cells, mut toks: &mut crate::port::Cells) -> i32 {
+    // The kept price less `dz-cost`'s walk over the same tokens --
+    // nought, which a law asserts on every shape `dz-fill` builds.
+    let kept: i32 = dz_price(src, head, prev, best, toks);
+    return kept - dz_cost(toks);
 }
 pub fn dz_force_fixed(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut head: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, mut best: &mut crate::port::Cells, mut toks: &mut crate::port::Cells) -> i32 {
     // One fixed-Huffman block over the whole input, whatever it

@@ -34,3 +34,61 @@ fn test_one_adler_walk_is_the_two_sums() {
     crate::port::assert_eq(dz_adler_check(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 20000, 0), 0, "many chunks of 255");
     crate::port::assert_eq(dz_adler_check(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 20000, 1), 0, "many chunks, mixed");
 }
+pub(crate) fn fill(mut src: &mut crate::port::Cells, kind: i32, n: i32) -> i32 {
+    // An input of `n` bytes: a run, a cycle of seven, every byte value,
+    // prose-like words, and a quadratic scramble.
+    crate::port::cells_drop(src, 0);
+    let mut i: i32 = 0;
+    while i < n {
+        if kind == 0 {
+            crate::port::cells_push(src, 97);
+        }
+        if kind == 1 {
+            crate::port::cells_push(src, (i * 7) % 251);
+        }
+        if kind == 2 {
+            crate::port::cells_push(src, i % 256);
+        }
+        if kind == 3 {
+            crate::port::cells_push(src, 97 + ((i / 5) % 4));
+        }
+        if kind == 4 {
+            crate::port::cells_push(src, ((i * i) + (i * 13)) % 199);
+        }
+        i += 1;
+    }
+    return n;
+}
+#[test]
+fn test_the_reversed_tables_are_the_reversal() {
+    crate::port::assert_eq(dz_reversed_check(), 0, "288 literal/length codes, 32 distances");
+}
+#[test]
+fn test_a_rolled_hash_is_the_hash() {
+    let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut kind: i32 = 0;
+    while kind < 5 {
+        fill(src, kind, 3000);
+        crate::port::assert_eq(dz_roll_check(src), 0, "every position of every shape");
+        kind += 1;
+    }
+    fill(src, 4, 2);
+    crate::port::assert_eq(dz_roll_check(src), 0, "two bytes have no position");
+}
+#[test]
+fn test_the_kept_price_is_the_walks() {
+    let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut kind: i32 = 0;
+    while kind < 5 {
+        fill(src, kind, 5000);
+        crate::port::assert_eq(dz_price_check(src, zh, zp, zb, zt), 0, "a shape of five thousand");
+        kind += 1;
+    }
+    fill(src, 0, 0);
+    // Nothing is a header and an end-of-block code: 3 + 7 bits.
+    crate::port::assert_eq(dz_price(src, zh, zp, zb, zt), 10, "an empty block");
+}

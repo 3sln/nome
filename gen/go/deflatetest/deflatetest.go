@@ -39,3 +39,62 @@ func TestOneAdlerWalkIsTheTwoSums(t *testing.T) {
 	port.AssertEq(t, deflate.DzAdlerCheck(port.NewCells(), port.NewCells(), 20000, 0), 0, "many chunks of 255")
 	port.AssertEq(t, deflate.DzAdlerCheck(port.NewCells(), port.NewCells(), 20000, 1), 0, "many chunks, mixed")
 }
+
+func fill(src *port.Cells, kind int32, n int32) int32 {
+	// An input of `n` bytes: a run, a cycle of seven, every byte value,
+	// prose-like words, and a quadratic scramble.
+	port.CellsDrop(src, 0)
+	var i int32 = 0
+	for i < n {
+		if kind == 0 {
+			port.CellsPush(src, 97)
+		}
+		if kind == 1 {
+			port.CellsPush(src, (i*7)%251)
+		}
+		if kind == 2 {
+			port.CellsPush(src, i%256)
+		}
+		if kind == 3 {
+			port.CellsPush(src, 97+((i/5)%4))
+		}
+		if kind == 4 {
+			port.CellsPush(src, ((i*i)+(i*13))%199)
+		}
+		i += 1
+	}
+	return n
+}
+
+func TestTheReversedTablesAreTheReversal(t *testing.T) {
+	port.AssertEq(t, deflate.DzReversedCheck(), 0, "288 literal/length codes, 32 distances")
+}
+
+func TestARolledHashIsTheHash(t *testing.T) {
+	var src *port.Cells = port.NewCells()
+	var kind int32 = 0
+	for kind < 5 {
+		fill(src, kind, 3000)
+		port.AssertEq(t, deflate.DzRollCheck(src), 0, "every position of every shape")
+		kind += 1
+	}
+	fill(src, 4, 2)
+	port.AssertEq(t, deflate.DzRollCheck(src), 0, "two bytes have no position")
+}
+
+func TestTheKeptPriceIsTheWalks(t *testing.T) {
+	var src *port.Cells = port.NewCells()
+	var zh *port.Cells = port.NewCells()
+	var zp *port.Cells = port.NewCells()
+	var zb *port.Cells = port.NewCells()
+	var zt *port.Cells = port.NewCells()
+	var kind int32 = 0
+	for kind < 5 {
+		fill(src, kind, 5000)
+		port.AssertEq(t, deflate.DzPriceCheck(src, zh, zp, zb, zt), 0, "a shape of five thousand")
+		kind += 1
+	}
+	fill(src, 0, 0)
+	// Nothing is a header and an end-of-block code: 3 + 7 bits.
+	port.AssertEq(t, deflate.DzPrice(src, zh, zp, zb, zt), 10, "an empty block")
+}

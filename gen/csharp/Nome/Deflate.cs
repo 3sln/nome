@@ -61,7 +61,13 @@ public static class Deflate {
         // a certain length, determined by a run-time parameter` -- fixed
         // here rather than run-time, because two callers with different
         // parameters would produce different bytes for one input.
-        return 32;
+        // 
+        // EIGHT AND NOT THIRTY-TWO since D1100, `path-to-10x.md`'s S-B: the
+        // four to eight a fast level searches. On the 48-chapter book's
+        // content streams it costs 14% in size (2.51 to 2.86 MB) and saves
+        // a sixth of the deflate's time; four saved nothing more and cost
+        // 25%.
+        return 8;
     }
     public static int DzBlock() {
         // `Non-compressible blocks are limited to 65,535 bytes`, so
@@ -187,6 +193,70 @@ public static class Deflate {
             return sym - 256;
         }
         return 192 + (sym - 280);
+    }
+    /// Each literal/length symbol's fixed code, its `dz-lit-len` bits reversed.
+    internal static readonly int[] DzRlit = new int[] {
+        12, 140, 76, 204, 44, 172, 108, 236, 28, 156, 92, 220, 60, 188, 124, 252,
+        2, 130, 66, 194, 34, 162, 98, 226, 18, 146, 82, 210, 50, 178, 114, 242,
+        10, 138, 74, 202, 42, 170, 106, 234, 26, 154, 90, 218, 58, 186, 122, 250,
+        6, 134, 70, 198, 38, 166, 102, 230, 22, 150, 86, 214, 54, 182, 118, 246,
+        14, 142, 78, 206, 46, 174, 110, 238, 30, 158, 94, 222, 62, 190, 126, 254,
+        1, 129, 65, 193, 33, 161, 97, 225, 17, 145, 81, 209, 49, 177, 113, 241,
+        9, 137, 73, 201, 41, 169, 105, 233, 25, 153, 89, 217, 57, 185, 121, 249,
+        5, 133, 69, 197, 37, 165, 101, 229, 21, 149, 85, 213, 53, 181, 117, 245,
+        13, 141, 77, 205, 45, 173, 109, 237, 29, 157, 93, 221, 61, 189, 125, 253,
+        19, 275, 147, 403, 83, 339, 211, 467, 51, 307, 179, 435, 115, 371, 243, 499,
+        11, 267, 139, 395, 75, 331, 203, 459, 43, 299, 171, 427, 107, 363, 235, 491,
+        27, 283, 155, 411, 91, 347, 219, 475, 59, 315, 187, 443, 123, 379, 251, 507,
+        7, 263, 135, 391, 71, 327, 199, 455, 39, 295, 167, 423, 103, 359, 231, 487,
+        23, 279, 151, 407, 87, 343, 215, 471, 55, 311, 183, 439, 119, 375, 247, 503,
+        15, 271, 143, 399, 79, 335, 207, 463, 47, 303, 175, 431, 111, 367, 239, 495,
+        31, 287, 159, 415, 95, 351, 223, 479, 63, 319, 191, 447, 127, 383, 255, 511,
+        0, 64, 32, 96, 16, 80, 48, 112, 8, 72, 40, 104, 24, 88, 56, 120,
+        4, 68, 36, 100, 20, 84, 52, 116, 3, 131, 67, 195, 35, 163, 99, 227
+    };
+    /// Each distance code's five bits, reversed.
+    internal static readonly int[] DzRdist = new int[] {
+        0, 16, 8, 24, 4, 20, 12, 28, 2, 18, 10, 26, 6, 22, 14, 30,
+        1, 17, 9, 25, 5, 21, 13, 29, 3, 19, 11, 27, 7, 23, 15, 31
+    };
+    internal static int DzReverse(int code, int n) {
+        // `code`'s `n` low bits in the other order -- `dz-code`'s loop.
+        int r = 0;
+        int c = code;
+        int i = 0;
+        while (i < n) {
+            r = (r * 2) + (c & 1);
+            c = c / 2;
+            i += 1;
+        }
+        return r;
+    }
+    public static int DzReversedCheck() {
+        // How many of the 288 literal/length and 32 distance codes the
+        // tables answer differently from reversing the code -- nought.
+        int bad = 0;
+        int s = 0;
+        if (288 != 288) {
+            bad += 1;
+        }
+        if (32 != 32) {
+            bad += 1;
+        }
+        while (s < 288) {
+            if (DzRlit[s] != DzReverse(DzLitCode(s), DzLitLen(s))) {
+                bad += 1;
+            }
+            s += 1;
+        }
+        s = 0;
+        while (s < 32) {
+            if (DzRdist[s] != DzReverse(s, 5)) {
+                bad += 1;
+            }
+            s += 1;
+        }
+        return bad;
     }
     internal static int DzBase(int code) {
         // §3.2.5's length bases, the same table `nome.inflate` reads.
@@ -335,7 +405,7 @@ public static class Deflate {
         }
         return n;
     }
-    internal static int DzFind(nome.Port.Cells src, nome.Port.Cells head, nome.Port.Cells prev, int at, int stop, nome.Port.Cells best) {
+    internal static int DzFind(nome.Port.Cells src, nome.Port.Cells head, nome.Port.Cells prev, int at, int stop, int h, nome.Port.Cells best) {
         // The longest match for the bytes at `at`, or none. §4: `the
         // compressor compares all strings on the XYZ hash chain with the
         // actual input data sequence starting at the current point, and
@@ -351,7 +421,8 @@ public static class Deflate {
         if ((at + 2) > (stop - 1)) {
             return 0;
         }
-        int h = DzHash(nome.Port.CellsAt(src, at), nome.Port.CellsAt(src, at + 1), nome.Port.CellsAt(src, at + 2));
+        // `h` IS THE HASH OF THE THREE BYTES AT `at`, which the caller keeps
+        // rolling (D1100) rather than this computing it again.
         int tries = 0;
         int cand = nome.Port.CellsAt(head, h);
         while (tries < DzDepth()) {
@@ -392,41 +463,94 @@ public static class Deflate {
         }
         return 0;
     }
-    internal static int DzInsert(nome.Port.Cells head, nome.Port.Cells prev, nome.Port.Cells src, int at, int stop) {
-        if ((at + 2) > (stop - 1)) {
-            return 0;
-        }
-        int h = DzHash(nome.Port.CellsAt(src, at), nome.Port.CellsAt(src, at + 1), nome.Port.CellsAt(src, at + 2));
+    internal static int DzInsert(nome.Port.Cells head, nome.Port.Cells prev, int at, int h) {
+        // Position `at`, whose three bytes hash to `h`, onto its chain.
         nome.Port.CellsSet(prev, at % DzWindow(), nome.Port.CellsAt(head, h));
         nome.Port.CellsSet(head, h, at);
         return 0;
     }
+    internal static int DzRoll(nome.Port.Cells src, int h, int at, int stop) {
+        // The hash of the three bytes at `at + 1`, from `h`, the hash of
+        // those at `at` (D1100): `dz-hash` is ((a x 32 + b) x 32 + c) mod
+        // 2^15, so a x 32^3 is a multiple of 2^15 and drops out of h x 32,
+        // and h x 32 + d mod 2^15 is the hash of b, c, d. Nought when there
+        // are no three bytes at `at + 1` before `stop` -- a hash nothing
+        // reads, because nothing is found or inserted there.
+        if ((at + 3) >= stop) {
+            return 0;
+        }
+        return ((h * 32) + nome.Port.CellsAt(src, at + 3)) & 32767;
+    }
+    public static int DzRollCheck(nome.Port.Cells src) {
+        // How many positions of `src` `dz-roll` hashes differently from
+        // `dz-hash` of their three bytes -- nought (D1100).
+        int n = nome.Port.CellsLen(src);
+        int bad = 0;
+        int h = 0;
+        int at = 0;
+        if (n < 3) {
+            return 0;
+        }
+        h = DzHash(nome.Port.CellsAt(src, 0), nome.Port.CellsAt(src, 1), nome.Port.CellsAt(src, 2));
+        while ((at + 2) < n) {
+            if (h != DzHash(nome.Port.CellsAt(src, at), nome.Port.CellsAt(src, at + 1), nome.Port.CellsAt(src, at + 2))) {
+                bad += 1;
+            }
+            h = DzRoll(src, h, at, n);
+            at += 1;
+        }
+        return bad;
+    }
     internal static int DzTokens(nome.Port.Cells src, int from, int stop, nome.Port.Cells head, nome.Port.Cells prev, nome.Port.Cells best, nome.Port.Cells toks) {
+        // The block's tokens, and ANSWERS WHAT A FIXED BLOCK OF THEM COSTS
+        // in bits -- `dz-cost`'s sum, kept as the tokens are found (D1100)
+        // rather than by a second walk over them.
+        // 
+        // ONE HASH A POSITION, ROLLED (D1100): the find and the insert at a
+        // position both used to hash its three bytes; now `h` is kept for the
+        // position at hand and moved on by `dz-roll`. Found first and
+        // inserted after, as before, so the chains and the bytes are the
+        // ones the two hashes made.
         nome.Port.CellsDrop(toks, 0);
         int at = from;
+        int h = 0;
+        int bits = 3 + DzLitLen(256);
+        if ((at + 2) < stop) {
+            h = DzHash(nome.Port.CellsAt(src, at), nome.Port.CellsAt(src, at + 1), nome.Port.CellsAt(src, at + 2));
+        }
         while (at < stop) {
-            DzFind(src, head, prev, at, stop, best);
+            DzFind(src, head, prev, at, stop, h, best);
             int run = nome.Port.CellsAt(best, 0);
             int back = nome.Port.CellsAt(best, 1);
             if (run >= DzMinMatch()) {
                 nome.Port.CellsPush(toks, 1);
                 nome.Port.CellsPush(toks, run);
                 nome.Port.CellsPush(toks, back);
+                int lc = DzLengthCode(run);
+                int dc = DzDistCode(back);
+                bits += (DzLitLen(lc) + DzExtra(lc)) + (5 + DzDextra(dc));
                 int k = 0;
                 while (k < run) {
-                    DzInsert(head, prev, src, at + k, stop);
+                    if ((at + 2) < stop) {
+                        DzInsert(head, prev, at, h);
+                    }
+                    h = DzRoll(src, h, at, stop);
+                    at += 1;
                     k += 1;
                 }
-                at += run;
             } else {
                 nome.Port.CellsPush(toks, 0);
                 nome.Port.CellsPush(toks, nome.Port.CellsAt(src, at));
                 nome.Port.CellsPush(toks, 0);
-                DzInsert(head, prev, src, at, stop);
+                bits += DzLitLen(nome.Port.CellsAt(src, at));
+                if ((at + 2) < stop) {
+                    DzInsert(head, prev, at, h);
+                }
+                h = DzRoll(src, h, at, stop);
                 at += 1;
             }
         }
-        return 0;
+        return bits;
     }
     internal static int DzCost(nome.Port.Cells toks) {
         // What a fixed-Huffman block would cost, in bits, including the
@@ -479,35 +603,67 @@ public static class Deflate {
         }
         return 0;
     }
+    internal static int DzPut(nome.Port.Cells @out, int acc, int k, int v, int n) {
+        // `dz-bits` with the waiting bits in the caller's hands (D1100):
+        // `v`'s `n` low bits above the `k` in `acc`, every whole byte out,
+        // and the bits left ANSWERED -- the caller's count is (k + n) mod 8.
+        int a = acc + ((v & (DzPow2(n) - 1)) * DzPow2(k));
+        int c = k + n;
+        while (c >= 8) {
+            nome.Port.CellsPush(@out, a & 255);
+            a = a / 256;
+            c -= 8;
+        }
+        return a;
+    }
     internal static int DzFixed(nome.Port.Cells @out, nome.Port.Cells st, nome.Port.Cells toks, int last) {
         // §3.2.6: BTYPE 01, and then the tokens, and then the
         // end-of-block code 256 -- without which a decoder reads on into
         // whatever follows.
+        // 
+        // THE BITS WAITING ARE TWO LOCALS AND THE CODES COME REVERSED
+        // (D1100): `st` is read once before the tokens and written once
+        // after, and a code is `dz-rlit`/`dz-rdist`'s answer, not a
+        // reversal a code -- the same bytes `dz-code` and `dz-bits` wrote.
         DzBits(@out, st, last, 1);
         DzBits(@out, st, 1, 2);
         int n = nome.Port.CellsLen(toks) / 3;
+        int acc = nome.Port.CellsAt(st, 0);
+        int k = nome.Port.CellsAt(st, 1);
         int i = 0;
         while (i < n) {
             if (nome.Port.CellsAt(toks, i * 3) == 0) {
                 int b = nome.Port.CellsAt(toks, (i * 3) + 1);
-                DzCode(@out, st, DzLitCode(b), DzLitLen(b));
+                int bl = DzLitLen(b);
+                acc = DzPut(@out, acc, k, DzRlit[b], bl);
+                k = (k + bl) % 8;
             } else {
                 int run = nome.Port.CellsAt(toks, (i * 3) + 1);
                 int back = nome.Port.CellsAt(toks, (i * 3) + 2);
                 int lc = DzLengthCode(run);
                 int dc = DzDistCode(back);
-                DzCode(@out, st, DzLitCode(lc), DzLitLen(lc));
-                DzBits(@out, st, run - DzBase(lc), DzExtra(lc));
+                int ll = DzLitLen(lc);
+                int le = DzExtra(lc);
+                int de = DzDextra(dc);
+                acc = DzPut(@out, acc, k, DzRlit[lc], ll);
+                k = (k + ll) % 8;
+                acc = DzPut(@out, acc, k, run - DzBase(lc), le);
+                k = (k + le) % 8;
                 // `Distance codes 0-31 are represented by
                 // (fixed-length) 5-bit codes` -- so the code IS the
                 // number, five bits wide, most significant first
                 // like any other Huffman code.
-                DzCode(@out, st, dc, 5);
-                DzBits(@out, st, back - DzDbase(dc), DzDextra(dc));
+                acc = DzPut(@out, acc, k, DzRdist[dc], 5);
+                k = (k + 5) % 8;
+                acc = DzPut(@out, acc, k, back - DzDbase(dc), de);
+                k = (k + de) % 8;
             }
             i += 1;
         }
-        DzCode(@out, st, DzLitCode(256), DzLitLen(256));
+        acc = DzPut(@out, acc, k, DzRlit[256], DzLitLen(256));
+        k = (k + DzLitLen(256)) % 8;
+        nome.Port.CellsSet(st, 0, acc);
+        nome.Port.CellsSet(st, 1, k);
         return 0;
     }
     internal static int DzReset(nome.Port.Cells head, nome.Port.Cells prev, nome.Port.Cells best) {
@@ -558,11 +714,10 @@ public static class Deflate {
                 stop = n;
             }
             int last = DzLast(stop, n);
-            DzTokens(src, from, stop, head, prev, best, toks);
             // A stored block costs its bytes, plus LEN and NLEN,
             // plus a header, plus whatever padding the flush
             // puts in -- seven bits at worst.
-            int @fixed = DzCost(toks);
+            int @fixed = DzTokens(src, from, stop, head, prev, best, toks);
             int plain = ((stop - from) * 8) + 47;
             if (@fixed <= plain) {
                 DzFixed(@out, st, toks, last);
@@ -766,9 +921,17 @@ public static class Deflate {
         return 0;
     }
     public static int DzPrice(nome.Port.Cells src, nome.Port.Cells head, nome.Port.Cells prev, nome.Port.Cells best, nome.Port.Cells toks) {
+        // The price `dz-tokens` keeps (D1100) -- what `dz-deflate` decides
+        // on, and what the gate holds against the block `dz-force-fixed`
+        // writes.
         DzReset(head, prev, best);
-        DzTokens(src, 0, nome.Port.CellsLen(src), head, prev, best, toks);
-        return DzCost(toks);
+        return DzTokens(src, 0, nome.Port.CellsLen(src), head, prev, best, toks);
+    }
+    public static int DzPriceCheck(nome.Port.Cells src, nome.Port.Cells head, nome.Port.Cells prev, nome.Port.Cells best, nome.Port.Cells toks) {
+        // The kept price less `dz-cost`'s walk over the same tokens --
+        // nought, which a law asserts on every shape `dz-fill` builds.
+        int kept = DzPrice(src, head, prev, best, toks);
+        return kept - DzCost(toks);
     }
     public static int DzForceFixed(nome.Port.Cells src, nome.Port.Cells @out, nome.Port.Cells st, nome.Port.Cells head, nome.Port.Cells prev, nome.Port.Cells best, nome.Port.Cells toks) {
         // One fixed-Huffman block over the whole input, whatever it

@@ -341,6 +341,7 @@ job from `smalldocs.sh` in the same sitting.
 | S-D: the word cache (D1097) -- one sitting, D1096's binary before | 0.660 / 0.589 | 2.680 / **2.363** | 11.254 / 10.007 | 161.6 / 183.2 | 0.58 / 0.42 / 0.53 to 0.65 / 0.48 / 0.60 | 144.8 / 141.1 (11.4x) | S-D's not yet met: text pass ~760 ns a code point (bar 250) |
 | S-D: fast paths, one fit, no per-line-and-box repeats (D1098) -- one sitting, D1097's binary before | 0.561 / 0.492 | 2.397 / **2.104** | 10.012 / 8.863 | 180.6 / 205.8 | 0.64 / 0.48 / 0.60 to 0.73 / 0.55 / 0.68 | 146.9 / 151.1 (12.2x) | S-D's not yet met: text pass ~490 ns a code point (bar 250) |
 | S-B: `TJ` segments (D1099) -- one sitting, D1098's binary before | 0.494 / 0.380 | 2.081 / **1.628** | 8.866 / 7.067 | 208.1 / 266.0 | 0.71 / 0.55 / 0.66 to 0.92 / 0.70 / 0.83 | 144.3 / 151.6 (12.2x) | S-B's: ≤20 B a glyph **met** (16.9), ≤2.9 s **met**; emit ≤10% not yet (23%) |
+| S-B: the cheaper matcher (D1100) -- one sitting, D1099's binary before | 0.378 / 0.372 | 1.614 / **1.577** | 7.077 / 6.788 | 268.3 / 274.6 | 0.98 / 0.72 / 0.85 to 0.99 / 0.74 / 0.88 | 146.3 / 155.3 (12.5x) | S-B's emit ≤10% **out of reach from the writer** (23%; see below) |
 
 **S-C's whole-run bar (48 chapters ≤2.0 s) is out of reach from style work
 alone while S-B is not done** (measured after D1095, `sample` at 1 ms, Rust,
@@ -416,6 +417,24 @@ Deflate went 0.62 to ~0.23 s on the smaller input, the PDF 8.46 to 2.96 MB.
 Emit (0.382 s of 1.628 s, `sample`, inclusive): deflate ~42%, the paint
 inputs ~27%, `pd-ops` ~10%. Chrome in this sitting (load 5-7): 0.350 /
 1.140 / 5.83 CPU-s.
+
+**S-B's second step, the cheaper matcher (D1100).** Measured before
+choosing: on the content streams D1099 writes, kin's deflate spent its time
+hashing every position twice, pricing the tokens in a walk of their own and
+writing codes a bit-reversal at a time -- not walking chains. Depth alone
+(32 to 8) bought ~15% of the deflate for +14% compressed size, and depth 4
+or 1 nothing more. So the position's hash is rolled and kept, the price is
+summed as the tokens are found, and codes come from two reversed tables
+(all byte-identical at depth 32, checked so), and then the depth went to
+8, the plan's range. 48 chapters: 1.614 to 1.577 s; the PDF 2.96 to 3.32 MB.
+**S-B's emit ≤10% bar is not reachable from the PDF writer**: emit is 0.355
+s of 1.577 (23%), and of it deflate is now under half -- the paint inputs
+(`ep-paint-inputs`, ~0.1 s) and `pd-ops`' page walk are as much again, and
+they are display-list work, not the writer's. The other two S-B bars are
+met (16.9 B a glyph; 1.577 s against 2.9). Chrome in this sitting (load
+4-6): 0.370 / 1.160 / 6.00 CPU-s; its small-document arm was not
+re-measured (load 80-90 from another process at the time), so the 12.5x
+uses D1098's 12.4.
 
 Chrome in the S-A sitting: 0.370 / 1.100 / 5.86 CPU-s at 12 / 48 / 192
 chapters; 12.1 small documents per CPU-second. In the D1091 sitting (load

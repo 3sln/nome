@@ -94,7 +94,13 @@
   (comment "a certain length, determined by a run-time parameter` -- fixed")
   (comment "here rather than run-time, because two callers with different")
   (comment "parameters would produce different bytes for one input.")
-  (return 32))
+  (comment "")
+  (comment "EIGHT AND NOT THIRTY-TWO since D1100, `path-to-10x.md`'s S-B: the")
+  (comment "four to eight a fast level searches. On the 48-chapter book's")
+  (comment "content streams it costs 14% in size (2.51 to 2.86 MB) and saves")
+  (comment "a sixth of the deflate's time; four saved nothing more and cost")
+  (comment "25%.")
+  (return 8))
 
 (defn ^:pub ^I32 dz-block []
   (comment "`Non-compressible blocks are limited to 65,535 bytes`, so")
@@ -225,6 +231,73 @@
   (if (< sym 256) (return (+ 400 (- sym 144))))
   (if (< sym 280) (return (- sym 256)))
   (return (+ 192 (- sym 280))))
+;; AND THE SAME CODES REVERSED (D1100), because a Huffman code goes out most
+;; significant bit first and every other value least significant first:
+;; `dz-code` reverses a code a bit at a time, nine turns for every literal
+;; written, and these are its answers for the 288 literal/length codes and
+;; the thirty distance codes (five bits each, the code being the number) --
+;; transcribed, and checked against `dz-code`'s own reversal by a law.
+
+(defdata dz-rlit
+  "Each literal/length symbol's fixed code, its `dz-lit-len` bits reversed."
+  :emitter kin.lang/flat-array
+  :data [12 140 76 204 44 172 108 236 28 156 92 220 60 188 124 252 2 130 66
+         194 34 162 98 226 18 146 82 210 50 178 114 242 10 138 74 202 42 170
+         106 234 26 154 90 218 58 186 122 250 6 134 70 198 38 166 102 230 22
+         150 86 214 54 182 118 246 14 142 78 206 46 174 110 238 30 158 94 222
+         62 190 126 254 1 129 65 193 33 161 97 225 17 145 81 209 49 177 113
+         241 9 137 73 201 41 169 105 233 25 153 89 217 57 185 121 249 5 133 69
+         197 37 165 101 229 21 149 85 213 53 181 117 245 13 141 77 205 45 173
+         109 237 29 157 93 221 61 189 125 253 19 275 147 403 83 339 211 467 51
+         307 179 435 115 371 243 499 11 267 139 395 75 331 203 459 43 299 171
+         427 107 363 235 491 27 283 155 411 91 347 219 475 59 315 187 443 123
+         379 251 507 7 263 135 391 71 327 199 455 39 295 167 423 103 359 231
+         487 23 279 151 407 87 343 215 471 55 311 183 439 119 375 247 503 15
+         271 143 399 79 335 207 463 47 303 175 431 111 367 239 495 31 287 159
+         415 95 351 223 479 63 319 191 447 127 383 255 511 0 64 32 96 16 80 48
+         112 8 72 40 104 24 88 56 120 4 68 36 100 20 84 52 116 3 131 67 195 35
+         163 99 227]
+  :accessors {^I32 dz-rlit-count [^I32 ignored]
+              ^I32 dz-rlit-at [^I32 ignored ^I32 i]})
+
+(defdata dz-rdist
+  "Each distance code's five bits, reversed."
+  :emitter kin.lang/flat-array
+  :data [0 16 8 24 4 20 12 28 2 18 10 26 6 22 14 30 1 17 9 25 5 21 13 29 3 19
+         11 27 7 23 15 31]
+  :accessors {^I32 dz-rdist-count [^I32 ignored]
+              ^I32 dz-rdist-at [^I32 ignored ^I32 i]})
+
+(defn ^I32 dz-reverse [^I32 code ^I32 n]
+  (comment "`code`'s `n` low bits in the other order -- `dz-code`'s loop.")
+  (let [^:mut ^I32 r 0
+        ^:mut ^I32 c code
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set r (+ (* r 2) (bit-and c 1)))
+          (set c (quot c 2))
+          (set i (+ i 1))))
+    (return r)))
+
+(defn ^:pub ^I32 dz-reversed-check []
+  (comment "How many of the 288 literal/length and 32 distance codes the")
+  (comment "tables answer differently from reversing the code -- nought.")
+  (let [^:mut ^I32 bad 0
+        ^:mut ^I32 s 0]
+    (if (!= (dz-rlit-count 0) 288)
+      (set bad (+ bad 1)))
+    (if (!= (dz-rdist-count 0) 32)
+      (set bad (+ bad 1)))
+    (while (< s 288)
+      (do (if (!= (dz-rlit-at 0 s) (dz-reverse (dz-lit-code s) (dz-lit-len s)))
+            (set bad (+ bad 1)))
+          (set s (+ s 1))))
+    (set s 0)
+    (while (< s 32)
+      (do (if (!= (dz-rdist-at 0 s) (dz-reverse s 5))
+            (set bad (+ bad 1)))
+          (set s (+ s 1))))
+    (return bad)))
 
 (defn ^I32 dz-base [^I32 code]
   (comment "§3.2.5's length bases, the same table `nome.inflate` reads.")
@@ -352,7 +425,7 @@
     (return n)))
 
 (defn ^I32 dz-find [^Cells src ^Cells head ^Cells prev ^I32 at ^I32 stop
-                    ^:mut ^Cells best]
+                    ^I32 h ^:mut ^Cells best]
   (comment "The longest match for the bytes at `at`, or none. §4: `the")
   (comment "compressor compares all strings on the XYZ hash chain with the")
   (comment "actual input data sequence starting at the current point, and")
@@ -367,9 +440,9 @@
   (cells-set best 1 0)
   (if (> (+ at 2) (- stop 1))
     (return 0))
-  (let [^I32 h (dz-hash (cells-at src at) (cells-at src (+ at 1))
-                        (cells-at src (+ at 2)))
-        ^:mut ^I32 tries 0
+  (comment "`h` IS THE HASH OF THE THREE BYTES AT `at`, which the caller keeps")
+  (comment "rolling (D1100) rather than this computing it again.")
+  (let [^:mut ^I32 tries 0
         ^:mut ^I32 cand (cells-at head h)]
     (while (< tries (dz-depth))
       (do (if (< cand 0)
@@ -400,15 +473,22 @@
           (set tries (+ tries 1)))))
   (return 0))
 
-(defn ^I32 dz-insert [^:mut ^Cells head ^:mut ^Cells prev ^Cells src
-                      ^I32 at ^I32 stop]
-  (if (> (+ at 2) (- stop 1))
-    (return 0))
-  (let [^I32 h (dz-hash (cells-at src at) (cells-at src (+ at 1))
-                        (cells-at src (+ at 2)))]
-    (cells-set prev (rem at (dz-window)) (cells-at head h))
-    (cells-set head h at))
+(defn ^I32 dz-insert [^:mut ^Cells head ^:mut ^Cells prev ^I32 at ^I32 h]
+  (comment "Position `at`, whose three bytes hash to `h`, onto its chain.")
+  (cells-set prev (rem at (dz-window)) (cells-at head h))
+  (cells-set head h at)
   (return 0))
+
+(defn ^I32 dz-roll [^Cells src ^I32 h ^I32 at ^I32 stop]
+  (comment "The hash of the three bytes at `at + 1`, from `h`, the hash of")
+  (comment "those at `at` (D1100): `dz-hash` is ((a x 32 + b) x 32 + c) mod")
+  (comment "2^15, so a x 32^3 is a multiple of 2^15 and drops out of h x 32,")
+  (comment "and h x 32 + d mod 2^15 is the hash of b, c, d. Nought when there")
+  (comment "are no three bytes at `at + 1` before `stop` -- a hash nothing")
+  (comment "reads, because nothing is found or inserted there.")
+  (if (>= (+ at 3) stop)
+    (return 0))
+  (return (bit-and (+ (* h 32) (cells-at src (+ at 3))) 32767)))
 
 ;; ------------------------------------------------------- pricing a block
 ;;
@@ -418,30 +498,71 @@
 ;; because finding them twice would be the same work and a second chance to
 ;; disagree with the first.
 
+(defn ^:pub ^I32 dz-roll-check [^Cells src]
+  (comment "How many positions of `src` `dz-roll` hashes differently from")
+  (comment "`dz-hash` of their three bytes -- nought (D1100).")
+  (let [^I32 n (cells-len src)
+        ^:mut ^I32 bad 0
+        ^:mut ^I32 h 0
+        ^:mut ^I32 at 0]
+    (if (< n 3)
+      (return 0))
+    (set h (dz-hash (cells-at src 0) (cells-at src 1) (cells-at src 2)))
+    (while (< (+ at 2) n)
+      (do (if (!= h (dz-hash (cells-at src at) (cells-at src (+ at 1))
+                             (cells-at src (+ at 2))))
+            (set bad (+ bad 1)))
+          (set h (dz-roll src h at n))
+          (set at (+ at 1))))
+    (return bad)))
+
 (defn ^I32 dz-tokens [^Cells src ^I32 from ^I32 stop ^:mut ^Cells head
                       ^:mut ^Cells prev ^:mut ^Cells best
                       ^:mut ^Cells toks]
+  (comment "The block's tokens, and ANSWERS WHAT A FIXED BLOCK OF THEM COSTS")
+  (comment "in bits -- `dz-cost`'s sum, kept as the tokens are found (D1100)")
+  (comment "rather than by a second walk over them.")
+  (comment "")
+  (comment "ONE HASH A POSITION, ROLLED (D1100): the find and the insert at a")
+  (comment "position both used to hash its three bytes; now `h` is kept for the")
+  (comment "position at hand and moved on by `dz-roll`. Found first and")
+  (comment "inserted after, as before, so the chains and the bytes are the")
+  (comment "ones the two hashes made.")
   (cells-drop toks 0)
-  (let [^:mut ^I32 at from]
+  (let [^:mut ^I32 at from
+        ^:mut ^I32 h 0
+        ^:mut ^I32 bits (+ 3 (dz-lit-len 256))]
+    (if (< (+ at 2) stop)
+      (set h (dz-hash (cells-at src at) (cells-at src (+ at 1))
+                      (cells-at src (+ at 2)))))
     (while (< at stop)
-      (do (dz-find src head prev at stop best)
+      (do (dz-find src head prev at stop h best)
           (let [^I32 run (cells-at best 0)
                 ^I32 back (cells-at best 1)]
             (if (>= run (dz-min-match))
               (do (cells-push toks 1)
                   (cells-push toks run)
                   (cells-push toks back)
+                  (let [^I32 lc (dz-length-code run)
+                        ^I32 dc (dz-dist-code back)]
+                    (set bits (+ bits (+ (+ (dz-lit-len lc) (dz-extra lc))
+                                         (+ 5 (dz-dextra dc))))))
                   (let [^:mut ^I32 k 0]
                     (while (< k run)
-                      (do (dz-insert head prev src (+ at k) stop)
-                          (set k (+ k 1)))))
-                  (set at (+ at run)))
+                      (do (if (< (+ at 2) stop)
+                            (dz-insert head prev at h))
+                          (set h (dz-roll src h at stop))
+                          (set at (+ at 1))
+                          (set k (+ k 1))))))
               (do (cells-push toks 0)
                   (cells-push toks (cells-at src at))
                   (cells-push toks 0)
-                  (dz-insert head prev src at stop)
-                  (set at (+ at 1))))))))
-  (return 0))
+                  (set bits (+ bits (dz-lit-len (cells-at src at))))
+                  (if (< (+ at 2) stop)
+                    (dz-insert head prev at h))
+                  (set h (dz-roll src h at stop))
+                  (set at (+ at 1)))))))
+    (return bits)))
 
 (defn ^I32 dz-cost [^Cells toks]
   (comment "What a fixed-Huffman block would cost, in bits, including the")
@@ -492,33 +613,64 @@
             (set i (+ i 1))))))
   (return 0))
 
+(defn ^I32 dz-put [^:mut ^Cells out ^I32 acc ^I32 k ^I32 v ^I32 n]
+  (comment "`dz-bits` with the waiting bits in the caller's hands (D1100):")
+  (comment "`v`'s `n` low bits above the `k` in `acc`, every whole byte out,")
+  (comment "and the bits left ANSWERED -- the caller's count is (k + n) mod 8.")
+  (let [^:mut ^I32 a (+ acc (* (bit-and v (- (dz-pow2 n) 1)) (dz-pow2 k)))
+        ^:mut ^I32 c (+ k n)]
+    (while (>= c 8)
+      (do (cells-push out (bit-and a 255))
+          (set a (quot a 256))
+          (set c (- c 8))))
+    (return a)))
+
 (defn ^I32 dz-fixed [^:mut ^Cells out ^:mut ^Cells st ^Cells toks
                      ^I32 last]
   (comment "§3.2.6: BTYPE 01, and then the tokens, and then the")
   (comment "end-of-block code 256 -- without which a decoder reads on into")
   (comment "whatever follows.")
+  (comment "")
+  (comment "THE BITS WAITING ARE TWO LOCALS AND THE CODES COME REVERSED")
+  (comment "(D1100): `st` is read once before the tokens and written once")
+  (comment "after, and a code is `dz-rlit`/`dz-rdist`'s answer, not a")
+  (comment "reversal a code -- the same bytes `dz-code` and `dz-bits` wrote.")
   (dz-bits out st last 1)
   (dz-bits out st 1 2)
   (let [^I32 n (quot (cells-len toks) 3)
+        ^:mut ^I32 acc (cells-at st 0)
+        ^:mut ^I32 k (cells-at st 1)
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (if (== (cells-at toks (* i 3)) 0)
-            (let [^I32 b (cells-at toks (+ (* i 3) 1))]
-              (dz-code out st (dz-lit-code b) (dz-lit-len b)))
+            (let [^I32 b (cells-at toks (+ (* i 3) 1))
+                  ^I32 bl (dz-lit-len b)]
+              (set acc (dz-put out acc k (dz-rlit-at 0 b) bl))
+              (set k (rem (+ k bl) 8)))
             (let [^I32 run (cells-at toks (+ (* i 3) 1))
                   ^I32 back (cells-at toks (+ (* i 3) 2))]
               (let [^I32 lc (dz-length-code run)
-                    ^I32 dc (dz-dist-code back)]
-                (dz-code out st (dz-lit-code lc) (dz-lit-len lc))
-                (dz-bits out st (- run (dz-base lc)) (dz-extra lc))
+                    ^I32 dc (dz-dist-code back)
+                    ^I32 ll (dz-lit-len lc)
+                    ^I32 le (dz-extra lc)
+                    ^I32 de (dz-dextra dc)]
+                (set acc (dz-put out acc k (dz-rlit-at 0 lc) ll))
+                (set k (rem (+ k ll) 8))
+                (set acc (dz-put out acc k (- run (dz-base lc)) le))
+                (set k (rem (+ k le) 8))
                 (comment "`Distance codes 0-31 are represented by")
                 (comment "(fixed-length) 5-bit codes` -- so the code IS the")
                 (comment "number, five bits wide, most significant first")
                 (comment "like any other Huffman code.")
-                (dz-code out st dc 5)
-                (dz-bits out st (- back (dz-dbase dc)) (dz-dextra dc)))))
-          (set i (+ i 1)))))
-  (dz-code out st (dz-lit-code 256) (dz-lit-len 256))
+                (set acc (dz-put out acc k (dz-rdist-at 0 dc) 5))
+                (set k (rem (+ k 5) 8))
+                (set acc (dz-put out acc k (- back (dz-dbase dc)) de))
+                (set k (rem (+ k de) 8)))))
+          (set i (+ i 1))))
+    (set acc (dz-put out acc k (dz-rlit-at 0 256) (dz-lit-len 256)))
+    (set k (rem (+ k (dz-lit-len 256)) 8))
+    (cells-set st 0 acc)
+    (cells-set st 1 k))
   (return 0))
 
 (defn ^I32 dz-reset [^:mut ^Cells head ^:mut ^Cells prev ^:mut ^Cells best]
@@ -567,11 +719,10 @@
             (if (> stop n)
               (set stop n))
             (let [^I32 last (dz-last stop n)]
-              (dz-tokens src from stop head prev best toks)
               (comment "A stored block costs its bytes, plus LEN and NLEN,")
               (comment "plus a header, plus whatever padding the flush")
               (comment "puts in -- seven bits at worst.")
-              (let [^I32 fixed (dz-cost toks)
+              (let [^I32 fixed (dz-tokens src from stop head prev best toks)
                     ^I32 plain (+ (* (- stop from) 8) 47)]
                 (if (<= fixed plain)
                   (dz-fixed out st toks last)
@@ -767,9 +918,19 @@
 
 (defn ^:pub ^I32 dz-price [^Cells src ^:mut ^Cells head ^:mut ^Cells prev
                            ^:mut ^Cells best ^:mut ^Cells toks]
+  (comment "The price `dz-tokens` keeps (D1100) -- what `dz-deflate` decides")
+  (comment "on, and what the gate holds against the block `dz-force-fixed`")
+  (comment "writes.")
   (dz-reset head prev best)
-  (dz-tokens src 0 (cells-len src) head prev best toks)
-  (return (dz-cost toks)))
+  (return (dz-tokens src 0 (cells-len src) head prev best toks)))
+
+(defn ^:pub ^I32 dz-price-check [^Cells src ^:mut ^Cells head
+                                 ^:mut ^Cells prev ^:mut ^Cells best
+                                 ^:mut ^Cells toks]
+  (comment "The kept price less `dz-cost`'s walk over the same tokens --")
+  (comment "nought, which a law asserts on every shape `dz-fill` builds.")
+  (let [^I32 kept (dz-price src head prev best toks)]
+    (return (- kept (dz-cost toks)))))
 
 (defn ^:pub ^I32 dz-force-fixed [^Cells src ^:mut ^Cells out ^:mut ^Cells st
                                  ^:mut ^Cells head ^:mut ^Cells prev

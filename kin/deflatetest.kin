@@ -2,12 +2,16 @@
 ;; nought to thirty, and the negative ones the loop answered 1 for, are what
 ;; the doubling loop answers.
 (ns nome.deflatetest
-  (:require [nome.lang :refer [I32]]
+  (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-push cells-drop]]
             [nome.deflate :refer [dz-pow2 dz-pow2-check dz-codes-check
                                   dz-bits-check dz-adler-check
-                                  dz-length-code dz-dist-code]]
-            [kin.lang :refer [defn return]]))
+                                  dz-length-code dz-dist-code
+                                  dz-reversed-check dz-roll-check
+                                  dz-price-check dz-price]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < == rem quot]]))
 
 (deftest test-the-power-table-is-the-loop
   (assert-eq (dz-pow2-check -4 31) 0 "nought to thirty, and below nought")
@@ -40,3 +44,46 @@
   (assert-eq (dz-adler-check (new-cells) (new-cells) 3801 0) 0 "past a chunk")
   (assert-eq (dz-adler-check (new-cells) (new-cells) 20000 0) 0 "many chunks of 255")
   (assert-eq (dz-adler-check (new-cells) (new-cells) 20000 1) 0 "many chunks, mixed"))
+
+;; D1100: the fixed codes come reversed from two tables, a position's hash is
+;; ROLLED from the one before, and a block's price is kept while its tokens are
+;; found -- each the answer of what it replaced, which stays as the reference.
+
+(defn ^I32 fill [^:mut ^Cells src ^I32 kind ^I32 n]
+  (comment "An input of `n` bytes: a run, a cycle of seven, every byte value,")
+  (comment "prose-like words, and a quadratic scramble.")
+  (cells-drop src 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== kind 0) (cells-push src 97))
+          (if (== kind 1) (cells-push src (rem (* i 7) 251)))
+          (if (== kind 2) (cells-push src (rem i 256)))
+          (if (== kind 3) (cells-push src (+ 97 (rem (quot i 5) 4))))
+          (if (== kind 4) (cells-push src (rem (+ (* i i) (* i 13)) 199)))
+          (set i (+ i 1)))))
+  (return n))
+
+(deftest test-the-reversed-tables-are-the-reversal
+  (assert-eq (dz-reversed-check) 0 "288 literal/length codes, 32 distances"))
+
+(deftest test-a-rolled-hash-is-the-hash
+  (let [^Cells src (new-cells)
+        ^:mut ^I32 kind 0]
+    (while (< kind 5)
+      (do (fill src kind 3000)
+          (assert-eq (dz-roll-check src) 0 "every position of every shape")
+          (set kind (+ kind 1))))
+    (fill src 4 2)
+    (assert-eq (dz-roll-check src) 0 "two bytes have no position")))
+
+(deftest test-the-kept-price-is-the-walks
+  (let [^Cells src (new-cells) ^Cells zh (new-cells) ^Cells zp (new-cells)
+        ^Cells zb (new-cells) ^Cells zt (new-cells)
+        ^:mut ^I32 kind 0]
+    (while (< kind 5)
+      (do (fill src kind 5000)
+          (assert-eq (dz-price-check src zh zp zb zt) 0 "a shape of five thousand")
+          (set kind (+ kind 1))))
+    (fill src 0 0)
+    (comment "Nothing is a header and an end-of-block code: 3 + 7 bits.")
+    (assert-eq (dz-price src zh zp zb zt) 10 "an empty block")))

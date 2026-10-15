@@ -170,6 +170,37 @@ func samples() []sample {
 		{"exactly one block", 417, bytes.Repeat([]byte("q"), 65535)},
 		{"one byte more than a block", 420, bytes.Repeat([]byte("q"), 65536)},
 		{"two blocks and a bit", 892, bytes.Repeat([]byte("zy"), 70000)},
+		// AND A MATCH WHOSE ONLY SOURCE IS A BLOCK'S LAST THREE BYTES
+		// (D1100): the chains outlive a block, and the last position with
+		// three bytes before a block's end is on one -- so the next block
+		// opens with a match three back and not three literals.
+		{"a match to a block's last three bytes", 65558, func() []byte {
+			b := append([]byte(nil), noise[:65535]...)
+			b = append(b, noise[65532:65535]...)
+			return append(b, bytes.Repeat([]byte("a"), 2000)...)
+		}()},
+		// AND A CONTENT STREAM'S TEXT (D1100): `TJ` arrays of hex glyph ids
+		// and small adjustments, where many three-byte prefixes (`<00`,
+		// `>-0`, `.32`) head long hash chains -- the sample where HOW FAR
+		// DOWN a chain the matcher looks moves the size, so the recorded size
+		// pins `dz-depth` and not only the format.
+		{"a content stream's text", 35024, func() []byte {
+			r := rand.New(rand.NewSource(1100))
+			var b []byte
+			for line := 0; line < 400; line++ {
+				b = append(b, fmt.Sprintf("1 0 0 1 %d.%d %d.5 Tm[", r.Intn(500), r.Intn(100), r.Intn(800))...)
+				for g := 0; g < 12+r.Intn(30); g++ {
+					if g > 0 {
+						b = append(b, fmt.Sprintf(">%s0.%d<", []string{"", "-"}[r.Intn(2)], 300+r.Intn(60))...)
+					} else {
+						b = append(b, '<')
+					}
+					b = append(b, fmt.Sprintf("00%02X", 36+r.Intn(60))...)
+				}
+				b = append(b, ">]TJ\n"...)
+			}
+			return b
+		}()},
 	}
 }
 
