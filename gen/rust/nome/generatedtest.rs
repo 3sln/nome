@@ -27,7 +27,7 @@ fn test_strings_are_one_run_and_an_unknown_image_breaks_nothing() {
     new_node(nodes, nk_element(), 0, 0);
     css_tokenize(toks, b);
     let n: i32 = crate::port::cells_len(toks);
-    let first: i32 = gn_content_node(nodes, text, cimg, pimg, b, 18, toks, n, 0, prop_content(), 0);
+    let first: i32 = gn_content_node(nodes, text, &mut crate::port::Cells::new(), cimg, pimg, b, 18, toks, n, 0, prop_content(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     crate::port::assert_eq(first, 1, "one new node");
     crate::port::assert_eq(node_at(nodes, first, nf_kind()), nk_text(), "a text node");
     crate::port::assert_eq(node_at(nodes, first, nf_span()), 2, "holding both strings");
@@ -47,7 +47,7 @@ fn test_an_image_splits_the_run() {
     picture(cimg, 0, prop_content(), 0, 0, 10);
     css_tokenize(toks, b);
     let n: i32 = crate::port::cells_len(toks);
-    let first: i32 = gn_content_node(nodes, text, cimg, pimg, b, 18, toks, n, 0, prop_content(), 0);
+    let first: i32 = gn_content_node(nodes, text, &mut crate::port::Cells::new(), cimg, pimg, b, 18, toks, n, 0, prop_content(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     let second: i32 = node_at(nodes, first, nf_next());
     let third: i32 = node_at(nodes, second, nf_next());
     crate::port::assert_eq(node_at(nodes, first, nf_span()), 1, "the run before is `a`");
@@ -69,7 +69,7 @@ fn test_the_alt_text_is_not_the_content() {
     new_node(nodes, nk_element(), 0, 0);
     css_tokenize(toks, b);
     let n: i32 = crate::port::cells_len(toks);
-    let first: i32 = gn_content_node(nodes, text, cimg, pimg, b, 11, toks, n, 0, prop_content(), 0);
+    let first: i32 = gn_content_node(nodes, text, &mut crate::port::Cells::new(), cimg, pimg, b, 11, toks, n, 0, prop_content(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     crate::port::assert_eq(node_at(nodes, first, nf_span()), 1, "only `a`");
     crate::port::assert_eq(crate::port::cells_len(text), 1, "and nothing else written");
 }
@@ -83,4 +83,62 @@ fn test_a_pseudo_picture_falls_back_only_where_the_property_inherits() {
     crate::port::assert_eq(gn_has_image(cimg, 4, prop_content(), 0, ps_after()), 0, "an ::after does not find the element's content image");
     crate::port::assert_eq(gn_has_image(cimg, 4, prop_content(), 0, 0), 1, "which is the element's own");
     crate::port::assert_eq(gn_has_image(cimg, 5, prop_content(), 0, ps_after()), 0, "and bytes no codec read are no picture");
+}
+pub(crate) fn counter_props(b: &[u8], mut name_toks: &mut crate::port::Cells, nb: &[u8], which: i32) -> i32 {
+    // Counter `c` (interned from `nb`) read out of property `b`: the
+    // has-cell times 1000 plus the amount.
+    let cnm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cno: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize(nt, nb);
+    gn_name_intern(nb, nt, 0, cnm, cno);
+    css_tokenize(name_toks, b);
+    gn_prop_for(b, name_toks, cnm, cno, 0, which, out);
+    return (crate::port::cells_at(out, 0) * 1000) + crate::port::cells_at(out, 1);
+}
+#[test]
+fn test_a_counter_property_is_read_for_one_name() {
+    crate::port::assert_eq(counter_props(&crate::port::text_blob("c 2 d 5 c 7")[..], &mut crate::port::Cells::new(), &crate::port::text_blob("c")[..], 0), 1007, "a reset named twice is its last mention");
+    crate::port::assert_eq(counter_props(&crate::port::text_blob("c 2 d 5 c")[..], &mut crate::port::Cells::new(), &crate::port::text_blob("c")[..], 1), 1003, "an increment named twice is the sum, a bare name 1");
+    crate::port::assert_eq(counter_props(&crate::port::text_blob("d 5")[..], &mut crate::port::Cells::new(), &crate::port::text_blob("c")[..], 1), 0, "another name says nothing");
+    crate::port::assert_eq(counter_props(&crate::port::text_blob("reversed(c) 4")[..], &mut crate::port::Cells::new(), &crate::port::text_blob("c")[..], 0), 2004, "a reversed reset with a start");
+    crate::port::assert_eq(counter_props(&crate::port::text_blob("reversed(c)")[..], &mut crate::port::Cells::new(), &crate::port::text_blob("c")[..], 0), 3000, "and without one");
+    crate::port::assert_eq(counter_props(&crate::port::text_blob("C 3")[..], &mut crate::port::Cells::new(), &crate::port::text_blob("c")[..], 2), 0, "a counter's name is compared exactly");
+}
+pub(crate) fn pairs_of(b: &[u8]) -> i32 {
+    let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let pairs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let qtext: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < crate::port::blob_len(b) {
+        crate::port::bytes_push(v, crate::port::blob_u8(b, i));
+        i += 1;
+    }
+    let n: i32 = gn_quote_pairs(v, pairs, qtext);
+    if n == 0 {
+        return 0;
+    }
+    return (n * 100000) + crate::port::cells_at(qtext, 0);
+}
+#[test]
+fn test_quotes_is_read_into_pairs() {
+    crate::port::assert_eq(pairs_of(&crate::port::text_blob("auto")[..]), 208220, "auto is English's two pairs, the first opening with U+201C");
+    crate::port::assert_eq(pairs_of(&crate::port::text_blob("none")[..]), 0, "none is no pairs");
+    crate::port::assert_eq(pairs_of(&crate::port::text_blob("\"<\" \">\"")[..]), 100060, "a list is its pairs");
+}
+#[test]
+fn test_a_counter_or_a_quote_defers_a_slot() {
+    let t1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let t2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let t3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let a: &[u8] = &crate::port::text_blob("\"a\" counter(c)")[..];
+    let q: &[u8] = &crate::port::text_blob("open-quote")[..];
+    let s: &[u8] = &crate::port::text_blob("\"a\" attr(x)")[..];
+    css_tokenize(t1, a);
+    css_tokenize(t2, q);
+    css_tokenize(t3, s);
+    crate::port::assert_eq(gn_defers(a, t1, crate::port::cells_len(t1)), 1, "a counter waits");
+    crate::port::assert_eq(gn_defers(q, t2, crate::port::cells_len(t2)), 1, "so does a quote");
+    crate::port::assert_eq(gn_defers(s, t3, crate::port::cells_len(t3)), 0, "an attr() does not");
 }

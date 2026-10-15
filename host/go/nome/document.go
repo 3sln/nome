@@ -3130,7 +3130,7 @@ func (d *Document) Generated(e *Engine) *port.Cells {
 	generated.GnGenerate(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext,
 		d.cdt, d.cw[3], d.cw[4], cel, d.pseudoStyle(e, "before"),
 		d.pseudoStyle(e, "after"), d.pseudoStyle(e, "marker"), t, r,
-		d.cssImageTable(), d.Text, pgen, pimg)
+		d.Attrs, d.cssImageTable(), d.Text, pgen, pimg)
 	d.pgen, d.pimg = pgen, pimg
 	return pgen
 }

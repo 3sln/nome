@@ -12,15 +12,17 @@
 ;;   * a picture is found under the pseudo-element's own key, and under the
 ;;     ELEMENT's only where the property inherits (D778).
 (ns nome.generatedtest
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes bytes-push]]
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
-            [nome.port :refer [cells-push cells-len cells-at]]
+            [nome.port :refer [cells-push cells-len cells-at blob-len blob-u8]]
             [nome.dom :refer [new-node node-at nk-element nk-text nf-kind
                               nf-start nf-span nf-next]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.props :refer [prop-content prop-list-style-image]]
             [nome.selectors :refer [ps-marker ps-after]]
-            [nome.generated :refer [gn-content-node gn-has-image]]
+            [nome.generated :refer [gn-content-node gn-has-image
+                                    gn-name-intern gn-prop-for
+                                    gn-quote-pairs gn-defers]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == !=]]))
 
@@ -44,8 +46,10 @@
     (new-node nodes (nk-element) 0 0)
     (css-tokenize toks b)
     (let [^I32 n (cells-len toks)
-          ^I32 first (gn-content-node nodes text cimg pimg b 18 toks n 0
-                                      (prop-content) 0)]
+          ^I32 first (gn-content-node nodes text (new-cells) cimg pimg b 18
+                                      toks n 0 (prop-content) 0 (new-cells)
+                                      (new-cells) (new-cells) (new-cells)
+                                      (new-cells) (new-cells) (new-cells))]
       (assert-eq first 1 "one new node")
       (assert-eq (node-at nodes first (nf-kind)) (nk-text) "a text node")
       (assert-eq (node-at nodes first (nf-span)) 2 "holding both strings")
@@ -64,8 +68,10 @@
     (picture cimg 0 (prop-content) 0 0 10)
     (css-tokenize toks b)
     (let [^I32 n (cells-len toks)
-          ^I32 first (gn-content-node nodes text cimg pimg b 18 toks n 0
-                                      (prop-content) 0)
+          ^I32 first (gn-content-node nodes text (new-cells) cimg pimg b 18
+                                      toks n 0 (prop-content) 0 (new-cells)
+                                      (new-cells) (new-cells) (new-cells)
+                                      (new-cells) (new-cells) (new-cells))
           ^I32 second (node-at nodes first (nf-next))
           ^I32 third (node-at nodes second (nf-next))]
       (assert-eq (node-at nodes first (nf-span)) 1 "the run before is `a`")
@@ -86,8 +92,10 @@
     (new-node nodes (nk-element) 0 0)
     (css-tokenize toks b)
     (let [^I32 n (cells-len toks)
-          ^I32 first (gn-content-node nodes text cimg pimg b 11 toks n 0
-                                      (prop-content) 0)]
+          ^I32 first (gn-content-node nodes text (new-cells) cimg pimg b 11
+                                      toks n 0 (prop-content) 0 (new-cells)
+                                      (new-cells) (new-cells) (new-cells)
+                                      (new-cells) (new-cells) (new-cells))]
       (assert-eq (node-at nodes first (nf-span)) 1 "only `a`")
       (assert-eq (cells-len text) 1 "and nothing else written"))))
 
@@ -104,3 +112,68 @@
                "which is the element's own")
     (assert-eq (gn-has-image cimg 5 (prop-content) 0 (ps-after)) 0
                "and bytes no codec read are no picture")))
+
+(defn ^I32 counter-props [^Blob b ^:mut ^Cells name-toks ^Blob nb ^I32 which]
+  (comment "Counter `c` (interned from `nb`) read out of property `b`: the")
+  (comment "has-cell times 1000 plus the amount.")
+  (let [^Cells cnm (new-cells)
+        ^Cells cno (new-cells)
+        ^Cells nt (new-cells)
+        ^Cells out (new-cells)]
+    (css-tokenize nt nb)
+    (gn-name-intern nb nt 0 cnm cno)
+    (css-tokenize name-toks b)
+    (gn-prop-for b name-toks cnm cno 0 which out)
+    (return (+ (* (cells-at out 0) 1000) (cells-at out 1)))))
+
+(deftest test-a-counter-property-is-read-for-one-name
+  (assert-eq (counter-props (text-blob "c 2 d 5 c 7") (new-cells)
+                            (text-blob "c") 0)
+             1007 "a reset named twice is its last mention")
+  (assert-eq (counter-props (text-blob "c 2 d 5 c") (new-cells)
+                            (text-blob "c") 1)
+             1003 "an increment named twice is the sum, a bare name 1")
+  (assert-eq (counter-props (text-blob "d 5") (new-cells) (text-blob "c") 1)
+             0 "another name says nothing")
+  (assert-eq (counter-props (text-blob "reversed(c) 4") (new-cells)
+                            (text-blob "c") 0)
+             2004 "a reversed reset with a start")
+  (assert-eq (counter-props (text-blob "reversed(c)") (new-cells)
+                            (text-blob "c") 0)
+             3000 "and without one")
+  (assert-eq (counter-props (text-blob "C 3") (new-cells) (text-blob "c") 2)
+             0 "a counter's name is compared exactly"))
+
+(defn ^I32 pairs-of [^Blob b]
+  (let [^Bytes v (new-bytes)
+        ^Cells pairs (new-cells)
+        ^Cells qtext (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i (blob-len b))
+      (do (bytes-push v (blob-u8 b i))
+          (set i (+ i 1))))
+    (let [^I32 n (gn-quote-pairs v pairs qtext)]
+      (if (== n 0)
+        (return 0))
+      (return (+ (* n 100000) (cells-at qtext 0))))))
+
+(deftest test-quotes-is-read-into-pairs
+  (assert-eq (pairs-of (text-blob "auto")) 208220
+             "auto is English's two pairs, the first opening with U+201C")
+  (assert-eq (pairs-of (text-blob "none")) 0 "none is no pairs")
+  (assert-eq (pairs-of (text-blob "\"<\" \">\"")) 100060
+             "a list is its pairs"))
+
+(deftest test-a-counter-or-a-quote-defers-a-slot
+  (let [^Cells t1 (new-cells)
+        ^Cells t2 (new-cells)
+        ^Cells t3 (new-cells)
+        ^Blob a (text-blob "\"a\" counter(c)")
+        ^Blob q (text-blob "open-quote")
+        ^Blob s (text-blob "\"a\" attr(x)")]
+    (css-tokenize t1 a)
+    (css-tokenize t2 q)
+    (css-tokenize t3 s)
+    (assert-eq (gn-defers a t1 (cells-len t1)) 1 "a counter waits")
+    (assert-eq (gn-defers q t2 (cells-len t2)) 1 "so does a quote")
+    (assert-eq (gn-defers s t3 (cells-len t3)) 0 "an attr() does not")))

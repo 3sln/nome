@@ -25,7 +25,7 @@ public static class Generatedtest {
         Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
         Csstokens.CssTokenize(toks, b);
         int n = nome.Port.CellsLen(toks);
-        int first = Generated.GnContentNode(nodes, text, cimg, pimg, b, 18, toks, n, 0, Props.PropContent(), 0);
+        int first = Generated.GnContentNode(nodes, text, nome.Port.NewCells(), cimg, pimg, b, 18, toks, n, 0, Props.PropContent(), 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         nome.Port.AssertEq(first, 1, "one new node");
         nome.Port.AssertEq(Dom.NodeAt(nodes, first, Dom.NfKind()), Dom.NkText(), "a text node");
         nome.Port.AssertEq(Dom.NodeAt(nodes, first, Dom.NfSpan()), 2, "holding both strings");
@@ -45,7 +45,7 @@ public static class Generatedtest {
         Picture(cimg, 0, Props.PropContent(), 0, 0, 10);
         Csstokens.CssTokenize(toks, b);
         int n = nome.Port.CellsLen(toks);
-        int first = Generated.GnContentNode(nodes, text, cimg, pimg, b, 18, toks, n, 0, Props.PropContent(), 0);
+        int first = Generated.GnContentNode(nodes, text, nome.Port.NewCells(), cimg, pimg, b, 18, toks, n, 0, Props.PropContent(), 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         int second = Dom.NodeAt(nodes, first, Dom.NfNext());
         int third = Dom.NodeAt(nodes, second, Dom.NfNext());
         nome.Port.AssertEq(Dom.NodeAt(nodes, first, Dom.NfSpan()), 1, "the run before is `a`");
@@ -67,7 +67,7 @@ public static class Generatedtest {
         Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
         Csstokens.CssTokenize(toks, b);
         int n = nome.Port.CellsLen(toks);
-        int first = Generated.GnContentNode(nodes, text, cimg, pimg, b, 11, toks, n, 0, Props.PropContent(), 0);
+        int first = Generated.GnContentNode(nodes, text, nome.Port.NewCells(), cimg, pimg, b, 11, toks, n, 0, Props.PropContent(), 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         nome.Port.AssertEq(Dom.NodeAt(nodes, first, Dom.NfSpan()), 1, "only `a`");
         nome.Port.AssertEq(nome.Port.CellsLen(text), 1, "and nothing else written");
     }
@@ -81,5 +81,63 @@ public static class Generatedtest {
         nome.Port.AssertEq(Generated.GnHasImage(cimg, 4, Props.PropContent(), 0, Selectors.PsAfter()), 0, "an ::after does not find the element's content image");
         nome.Port.AssertEq(Generated.GnHasImage(cimg, 4, Props.PropContent(), 0, 0), 1, "which is the element's own");
         nome.Port.AssertEq(Generated.GnHasImage(cimg, 5, Props.PropContent(), 0, Selectors.PsAfter()), 0, "and bytes no codec read are no picture");
+    }
+    internal static int CounterProps(byte[] b, nome.Port.Cells nameToks, byte[] nb, int which) {
+        // Counter `c` (interned from `nb`) read out of property `b`: the
+        // has-cell times 1000 plus the amount.
+        nome.Port.Cells cnm = nome.Port.NewCells();
+        nome.Port.Cells cno = nome.Port.NewCells();
+        nome.Port.Cells nt = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        Csstokens.CssTokenize(nt, nb);
+        Generated.GnNameIntern(nb, nt, 0, cnm, cno);
+        Csstokens.CssTokenize(nameToks, b);
+        Generated.GnPropFor(b, nameToks, cnm, cno, 0, which, @out);
+        return (nome.Port.CellsAt(@out, 0) * 1000) + nome.Port.CellsAt(@out, 1);
+    }
+    [Xunit.Fact]
+    public static void TestACounterPropertyIsReadForOneName() {
+        nome.Port.AssertEq(CounterProps(nome.Port.TextBlob("c 2 d 5 c 7"), nome.Port.NewCells(), nome.Port.TextBlob("c"), 0), 1007, "a reset named twice is its last mention");
+        nome.Port.AssertEq(CounterProps(nome.Port.TextBlob("c 2 d 5 c"), nome.Port.NewCells(), nome.Port.TextBlob("c"), 1), 1003, "an increment named twice is the sum, a bare name 1");
+        nome.Port.AssertEq(CounterProps(nome.Port.TextBlob("d 5"), nome.Port.NewCells(), nome.Port.TextBlob("c"), 1), 0, "another name says nothing");
+        nome.Port.AssertEq(CounterProps(nome.Port.TextBlob("reversed(c) 4"), nome.Port.NewCells(), nome.Port.TextBlob("c"), 0), 2004, "a reversed reset with a start");
+        nome.Port.AssertEq(CounterProps(nome.Port.TextBlob("reversed(c)"), nome.Port.NewCells(), nome.Port.TextBlob("c"), 0), 3000, "and without one");
+        nome.Port.AssertEq(CounterProps(nome.Port.TextBlob("C 3"), nome.Port.NewCells(), nome.Port.TextBlob("c"), 2), 0, "a counter's name is compared exactly");
+    }
+    internal static int PairsOf(byte[] b) {
+        nome.Port.Bytes v = nome.Port.NewBytes();
+        nome.Port.Cells pairs = nome.Port.NewCells();
+        nome.Port.Cells qtext = nome.Port.NewCells();
+        int i = 0;
+        while (i < nome.Port.BlobLen(b)) {
+            nome.Port.BytesPush(v, nome.Port.BlobU8(b, i));
+            i += 1;
+        }
+        int n = Generated.GnQuotePairs(v, pairs, qtext);
+        if (n == 0) {
+            return 0;
+        }
+        return (n * 100000) + nome.Port.CellsAt(qtext, 0);
+    }
+    [Xunit.Fact]
+    public static void TestQuotesIsReadIntoPairs() {
+        nome.Port.AssertEq(PairsOf(nome.Port.TextBlob("auto")), 208220, "auto is English's two pairs, the first opening with U+201C");
+        nome.Port.AssertEq(PairsOf(nome.Port.TextBlob("none")), 0, "none is no pairs");
+        nome.Port.AssertEq(PairsOf(nome.Port.TextBlob("\"<\" \">\"")), 100060, "a list is its pairs");
+    }
+    [Xunit.Fact]
+    public static void TestACounterOrAQuoteDefersASlot() {
+        nome.Port.Cells t1 = nome.Port.NewCells();
+        nome.Port.Cells t2 = nome.Port.NewCells();
+        nome.Port.Cells t3 = nome.Port.NewCells();
+        byte[] a = nome.Port.TextBlob("\"a\" counter(c)");
+        byte[] q = nome.Port.TextBlob("open-quote");
+        byte[] s = nome.Port.TextBlob("\"a\" attr(x)");
+        Csstokens.CssTokenize(t1, a);
+        Csstokens.CssTokenize(t2, q);
+        Csstokens.CssTokenize(t3, s);
+        nome.Port.AssertEq(Generated.GnDefers(a, t1, nome.Port.CellsLen(t1)), 1, "a counter waits");
+        nome.Port.AssertEq(Generated.GnDefers(q, t2, nome.Port.CellsLen(t2)), 1, "so does a quote");
+        nome.Port.AssertEq(Generated.GnDefers(s, t3, nome.Port.CellsLen(t3)), 0, "an attr() does not");
     }
 }

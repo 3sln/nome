@@ -3002,7 +3002,7 @@ public sealed class Document {
         nome.Generated.GnGenerate(Style, StyleIndex, Nodes, Cnames, Ctext, cdt,
             cw[3], cw[4], cw[0], PseudoStyle(e, "before"),
             PseudoStyle(e, "after"), PseudoStyle(e, "marker"), utText, utRows,
-            CssImageTable(), Text, outp, pimg);
+            Attrs, CssImageTable(), Text, outp, pimg);
         pgen = outp;
         return outp;
     }

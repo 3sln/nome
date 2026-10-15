@@ -33,7 +33,7 @@ func TestStringsAreOneRunAndAnUnknownImageBreaksNothing(t *testing.T) {
 	dom.NewNode(nodes, dom.NkElement(), 0, 0)
 	csstokens.CssTokenize(toks, b)
 	var n int32 = port.CellsLen(toks)
-	var first int32 = generated.GnContentNode(nodes, text, cimg, pimg, b, 18, toks, n, 0, props.PropContent(), 0)
+	var first int32 = generated.GnContentNode(nodes, text, port.NewCells(), cimg, pimg, b, 18, toks, n, 0, props.PropContent(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	port.AssertEq(t, first, 1, "one new node")
 	port.AssertEq(t, dom.NodeAt(nodes, first, dom.NfKind()), dom.NkText(), "a text node")
 	port.AssertEq(t, dom.NodeAt(nodes, first, dom.NfSpan()), 2, "holding both strings")
@@ -53,7 +53,7 @@ func TestAnImageSplitsTheRun(t *testing.T) {
 	picture(cimg, 0, props.PropContent(), 0, 0, 10)
 	csstokens.CssTokenize(toks, b)
 	var n int32 = port.CellsLen(toks)
-	var first int32 = generated.GnContentNode(nodes, text, cimg, pimg, b, 18, toks, n, 0, props.PropContent(), 0)
+	var first int32 = generated.GnContentNode(nodes, text, port.NewCells(), cimg, pimg, b, 18, toks, n, 0, props.PropContent(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	var second int32 = dom.NodeAt(nodes, first, dom.NfNext())
 	var third int32 = dom.NodeAt(nodes, second, dom.NfNext())
 	port.AssertEq(t, dom.NodeAt(nodes, first, dom.NfSpan()), 1, "the run before is `a`")
@@ -75,7 +75,7 @@ func TestTheAltTextIsNotTheContent(t *testing.T) {
 	dom.NewNode(nodes, dom.NkElement(), 0, 0)
 	csstokens.CssTokenize(toks, b)
 	var n int32 = port.CellsLen(toks)
-	var first int32 = generated.GnContentNode(nodes, text, cimg, pimg, b, 11, toks, n, 0, props.PropContent(), 0)
+	var first int32 = generated.GnContentNode(nodes, text, port.NewCells(), cimg, pimg, b, 11, toks, n, 0, props.PropContent(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	port.AssertEq(t, dom.NodeAt(nodes, first, dom.NfSpan()), 1, "only `a`")
 	port.AssertEq(t, port.CellsLen(text), 1, "and nothing else written")
 }
@@ -89,4 +89,64 @@ func TestAPseudoPictureFallsBackOnlyWhereThePropertyInherits(t *testing.T) {
 	port.AssertEq(t, generated.GnHasImage(cimg, 4, props.PropContent(), 0, selectors.PsAfter()), 0, "an ::after does not find the element's content image")
 	port.AssertEq(t, generated.GnHasImage(cimg, 4, props.PropContent(), 0, 0), 1, "which is the element's own")
 	port.AssertEq(t, generated.GnHasImage(cimg, 5, props.PropContent(), 0, selectors.PsAfter()), 0, "and bytes no codec read are no picture")
+}
+
+func counterProps(b []byte, nameToks *port.Cells, nb []byte, which int32) int32 {
+	// Counter `c` (interned from `nb`) read out of property `b`: the
+	// has-cell times 1000 plus the amount.
+	var cnm *port.Cells = port.NewCells()
+	var cno *port.Cells = port.NewCells()
+	var nt *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	csstokens.CssTokenize(nt, nb)
+	generated.GnNameIntern(nb, nt, 0, cnm, cno)
+	csstokens.CssTokenize(nameToks, b)
+	generated.GnPropFor(b, nameToks, cnm, cno, 0, which, out)
+	return (port.CellsAt(out, 0) * 1000) + port.CellsAt(out, 1)
+}
+
+func TestACounterPropertyIsReadForOneName(t *testing.T) {
+	port.AssertEq(t, counterProps(port.TextBlob("c 2 d 5 c 7"), port.NewCells(), port.TextBlob("c"), 0), 1007, "a reset named twice is its last mention")
+	port.AssertEq(t, counterProps(port.TextBlob("c 2 d 5 c"), port.NewCells(), port.TextBlob("c"), 1), 1003, "an increment named twice is the sum, a bare name 1")
+	port.AssertEq(t, counterProps(port.TextBlob("d 5"), port.NewCells(), port.TextBlob("c"), 1), 0, "another name says nothing")
+	port.AssertEq(t, counterProps(port.TextBlob("reversed(c) 4"), port.NewCells(), port.TextBlob("c"), 0), 2004, "a reversed reset with a start")
+	port.AssertEq(t, counterProps(port.TextBlob("reversed(c)"), port.NewCells(), port.TextBlob("c"), 0), 3000, "and without one")
+	port.AssertEq(t, counterProps(port.TextBlob("C 3"), port.NewCells(), port.TextBlob("c"), 2), 0, "a counter's name is compared exactly")
+}
+
+func pairsOf(b []byte) int32 {
+	var v *port.Bytes = port.NewBytes()
+	var pairs *port.Cells = port.NewCells()
+	var qtext *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < port.BlobLen(b) {
+		port.BytesPush(v, port.BlobU8(b, i))
+		i += 1
+	}
+	var n int32 = generated.GnQuotePairs(v, pairs, qtext)
+	if n == 0 {
+		return 0
+	}
+	return (n * 100000) + port.CellsAt(qtext, 0)
+}
+
+func TestQuotesIsReadIntoPairs(t *testing.T) {
+	port.AssertEq(t, pairsOf(port.TextBlob("auto")), 208220, "auto is English's two pairs, the first opening with U+201C")
+	port.AssertEq(t, pairsOf(port.TextBlob("none")), 0, "none is no pairs")
+	port.AssertEq(t, pairsOf(port.TextBlob("\"<\" \">\"")), 100060, "a list is its pairs")
+}
+
+func TestACounterOrAQuoteDefersASlot(t *testing.T) {
+	var t1 *port.Cells = port.NewCells()
+	var t2 *port.Cells = port.NewCells()
+	var t3 *port.Cells = port.NewCells()
+	var a []byte = port.TextBlob("\"a\" counter(c)")
+	var q []byte = port.TextBlob("open-quote")
+	var s []byte = port.TextBlob("\"a\" attr(x)")
+	csstokens.CssTokenize(t1, a)
+	csstokens.CssTokenize(t2, q)
+	csstokens.CssTokenize(t3, s)
+	port.AssertEq(t, generated.GnDefers(a, t1, port.CellsLen(t1)), 1, "a counter waits")
+	port.AssertEq(t, generated.GnDefers(q, t2, port.CellsLen(t2)), 1, "so does a quote")
+	port.AssertEq(t, generated.GnDefers(s, t3, port.CellsLen(t3)), 0, "an attr() does not")
 }

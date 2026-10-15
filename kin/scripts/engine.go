@@ -6448,12 +6448,106 @@ func main() {
 	check("a generated box takes its own display",
 		gen(`p::before { content: "x"; display: block }`, "p", "before"),
 		fmt.Sprintf("%d/%d \"x\"", display.OtBlock(), display.ItFlow()))
-	// AN ITEM THIS BUILD CANNOT RESOLVE CONTRIBUTES NOTHING AND STOPS
-	// NOTHING, which is what a browser does with a counter it cannot number:
-	// the strings beside it are still the box's text.
-	check("an unresolved item leaves the strings beside it",
+	// A COUNTER NOBODY INSTANTIATED IS 0 (HK.5, D1115): css-lists-3 4.4.2,
+	// `if there is not currently a counter of the given name on the element,
+	// the element instantiates a new counter of the given name with a
+	// starting value of 0` -- and a counter is a string, so it joins the run
+	// between the two. This row said `ab` while counters were not resolved.
+	check("a counter nobody made is 0, in the strings' run",
 		gen(`p::before { content: "a" counter(c) "b" }`, "p", "before"),
-		inlineFlow+` "ab"`)
+		inlineFlow+` "a0b"`)
+
+	// --- AND COUNTERS, QUOTES AND attr() (D1115), css-content-3 2 and
+	// css-lists-3 4 and 8: each slot's text read through its chain of nodes.
+	// `which` is `before`, `after`, `self` or `marker`.
+	gtext := func(css, body string, asks ...string) string {
+		cfgG := nomeapi.NewConfig().Sheet(css, cascade.OrAuthor())
+		g := nomeapi.New(cfgG)
+		doc := g.Expand(`<html><body>` + body + `</body></html>`)
+		pgen := doc.Generated(g)
+		var out []string
+		for _, ask := range asks {
+			parts := strings.SplitN(ask, ":", 2)
+			el := byID(doc, parts[0])
+			slot := map[string]int32{"before": boxtree.PgBefore(),
+				"after": boxtree.PgAfter(), "self": boxtree.PgSelf(),
+				"marker": boxtree.PgMarker()}[parts[1]]
+			base := el*boxtree.PgStride() + slot*boxtree.PgSize()
+			txt := ""
+			for nd := port.CellsAt(pgen, base+2) - 1; nd >= 0; nd =
+				dom.NodeAt(doc.Nodes, nd, dom.NfNext()) {
+				at := dom.NodeAt(doc.Nodes, nd, dom.NfStart())
+				span := dom.NodeAt(doc.Nodes, nd, dom.NfSpan())
+				for i := at; i < at+span; i++ {
+					txt += string(rune(port.CellsAt(doc.Text, i)))
+				}
+			}
+			out = append(out, fmt.Sprintf("%q", txt))
+		}
+		return strings.Join(out, " ")
+	}
+	// A `::before` IS ITS ELEMENT'S FIRST CHILD AND ITS OWN COUNTER
+	// PROPERTIES ACT THERE, which is how a heading numbers itself.
+	secs := `body{counter-reset:s}h2::before{counter-increment:s;content:counter(s) ". "}`
+	check("counter: a ::before's own counter-increment numbers it",
+		gtext(secs, `<h2 id=a>x</h2><h2 id=b>y</h2>`, "a:before", "b:before"),
+		`"1. " "2. "`)
+	check("counter: in the style it names",
+		gtext(`body{counter-reset:s 3}h2::before{counter-increment:s;content:counter(s, upper-roman)}`,
+			`<h2 id=a>x</h2>`, "a:before"), `"IV"`)
+	check("counter: and `none` as the style writes nothing",
+		gtext(`p::before{content:"[" counter(s, none) "]"}`, `<p id=a>x</p>`,
+			"a:before"), `"[]"`)
+	// AN `::after` IS THE LAST CHILD: it reads the counter after every
+	// descendant has counted, where the `::before` reads it before.
+	nsec := `section{counter-reset:n}p{counter-increment:n}` +
+		`section::before{content:counter(n)}section::after{content:counter(n)}`
+	check("counter: an ::after reads it after the descendants, a ::before before",
+		gtext(nsec, `<section id=s><p>a</p><p>b</p><p>c</p></section>`,
+			"s:before", "s:after"), `"0" "3"`)
+	// `counters()` JOINS EVERY COUNTER OF THE NAME IN SCOPE, OUTERMOST FIRST,
+	// and a nested `counter-reset` makes a new one inside the old.
+	nestc := `ol{counter-reset:item}li{counter-increment:item}` +
+		`li::marker{content:counters(item, ".") " "}`
+	check("counters: every level, outermost first",
+		gtext(nestc, `<ol><li id=a>x<ol><li id=b>y</li><li id=c>z</li></ol></li><li id=d>w</li></ol>`,
+			"a:marker", "c:marker", "d:marker"), `"1 " "1.2 " "2 "`)
+	check("counter: list-item in a ::before is the item's number",
+		gtext(`li::before{content:counter(list-item) ":"}`,
+			`<ol><li>x</li><li id=b>y</li></ol>`, "b:before"), `"2:"`)
+	// THE QUOTE DEPTH RUNS OVER THE DOCUMENT IN TREE ORDER (2.4.2): the inner
+	// `q` opens at depth 1 and takes the second pair, and each closer the pair
+	// its opener took.
+	qs := `q::before{content:open-quote}q::after{content:close-quote}`
+	check("quotes: the pair at each depth, a closer matching its opener",
+		gtext(qs, `<p><q id=a>a <q id=b>b</q></q></p>`,
+			"a:before", "b:before", "b:after", "a:after"),
+		"\"\u201c\" \"\u2018\" \"\u2019\" \"\u201d\"")
+	check("quotes: the pairs `quotes` names",
+		gtext(qs+`q{quotes:"<" ">" "{" "}"}`, `<p><q id=a>a <q id=b>b</q></q></p>`,
+			"a:before", "b:before", "b:after", "a:after"), `"<" "{" "}" ">"`)
+	// `none` DRAWS NOTHING AND STILL MOVES THE DEPTH, so the inner quote that
+	// names marks again takes the second pair.
+	check("quotes: none draws nothing and still moves the depth",
+		gtext(qs+`#a{quotes:none}#b{quotes:auto}`, `<p><q id=a>a <q id=b>b</q></q></p>`,
+			"a:before", "b:before"), "\"\" \"\u2018\"")
+	check("quotes: no-open-quote moves the depth silently",
+		gtext(`p::before{content:no-open-quote}`+qs, `<p id=p>a</p><q id=a>b</q>`,
+			"p:before", "a:before"), "\"\" \"\u2018\"")
+	check("quotes: a closer at depth 0 draws nothing, and the rest is still there",
+		gtext(`p::before{content:close-quote "x"}`, `<p id=p>a</p>`, "p:before"),
+		`"x"`)
+	// AN `attr()` IS THE ORIGINATING ELEMENT'S ATTRIBUTE, and a string in the
+	// run beside the others; a missing one is the empty string.
+	check("attr: the element's attribute, in the run",
+		gtext(`p::after{content:"[" attr(data-x) "]"}`, `<p id=p data-x=v>a</p>`,
+			"p:after"), `"[v]"`)
+	check("attr: and a missing one is the empty string",
+		gtext(`p::after{content:"[" attr(data-x) "]"}`, `<p id=p>a</p>`,
+			"p:after"), `"[]"`)
+	check("attr: on the element's own content",
+		gtext(`p{content:attr(title)}`, `<p id=p title=T>a</p>`, "p:self"),
+		`"T"`)
 
 	// --- AND AN IMAGE IN GENERATED CONTENT, which is the other arena the box
 	// tree takes: `Display` (D777). What a BOX TREE can show about an image

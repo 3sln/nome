@@ -2508,7 +2508,7 @@ public final class Document {
         nome.Generated.gnGenerate(style, styleIndex, nodes, cnames, ctext, cdt,
             cw[3], cw[4], cw[0], pseudoStyle(e, "before"),
             pseudoStyle(e, "after"), pseudoStyle(e, "marker"), utText, utRows,
-            cssImageTable(), text, out, pimg);
+            attrs, cssImageTable(), text, out, pimg);
         pgen = out;
         return out;
     }

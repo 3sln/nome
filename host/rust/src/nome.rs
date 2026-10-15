@@ -5090,7 +5090,7 @@ impl Document {
             generated::gn_generate(&mut self.style, &mut self.style_index,
                 &mut self.nodes, &mut self.cnames, &mut self.ctext, &mut self.cdt,
                 cdx, cdb, cel, pb, pa, pm, &self.ut_text, &mut self.ut_rows,
-                &mut cimg, &mut self.text, &mut pgen, &mut pimg);
+                &mut self.attrs, &mut cimg, &mut self.text, &mut pgen, &mut pimg);
         }
         for (k, code) in codes.iter().enumerate() {
             let i = self.pstyle.iter().position(|(c, _)| c == code).unwrap();
