@@ -15,19 +15,17 @@ import (
 	"nome/cascadeloop"
 	"nome/computed"
 	"nome/conds"
-	"nome/contentlist"
 	"nome/counters"
-	"nome/counterstyle"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/custom"
-	"nome/display"
 	"nome/docurl"
 	"nome/dom"
 	"nome/exclusion"
 	"nome/emitloop"
 	"nome/expand"
 	"nome/fontface"
+	"nome/generated"
 	"nome/imageset"
 	"nome/jpeg"
 	"nome/layers"
@@ -37,7 +35,6 @@ import (
 	"nome/usedtext"
 	// UNDER A NAME `TextPass`'s `lines` parameter does not shadow.
 	"nome/layoutfill"
-	"nome/marker"
 	"nome/media"
 	"nome/metrics"
 	"nome/pagectx"
@@ -65,7 +62,6 @@ import (
 	"nome/url"
 	"nome/values"
 	"nome/woff"
-	"nome/xref"
 )
 
 // A Document is stage 1's value: the DOM, the stylesheets, and the cascade's
@@ -81,11 +77,6 @@ type Document struct {
 	// it again rather than mistake its own answer for the author's. The
 	// float bands a pass breaks against are `pj-project`'s own (HK.4).
 	autoBlock *port.Cells
-
-	// THE `list-item` COUNTER'S VALUES AND THE PREDEFINED SYMBOLS, made the
-	// first time a marker asks (D862).
-	liValues  map[int32]int32
-	csSymbols *port.Cells
 
 	// THE GRID LINE NAMES (D991), `tg-intern`'s two arenas: one pair for the
 	// document, because a name's id only has to agree between a container's
@@ -148,9 +139,8 @@ type Document struct {
 	// its fallback permanent on a fetch still in flight.
 	objects map[int32]bool
 	// pimg is every node `Generated` made that is an IMAGE rather than text,
-	// which is what `Display` gives a replaced row to. A set and not a list,
-	// because the question asked of it is `is this node one`.
-	pimg map[int32]bool
+	// which is what `Display` gives a replaced row to (`gn-generate`'s).
+	pimg *port.Cells
 	// pgen is the generated content the box tree takes, resolved on demand --
 	// see `Generated`. Nil until something asks, which is what keeps a
 	// document nobody asked for a box tree from growing text nodes.
@@ -2755,11 +2745,6 @@ func (d *Document) PseudoValue(e *Engine, el int32, pseudo, property string) str
 	return string(out.V)
 }
 
-// contentRow is `content`'s own property row, which the generated-content pass
-// asks for by name once rather than spelling the row anywhere.
-func contentRow() int32 {
-	return propname.PropertyRow([]byte("content"), 0, 7)
-}
 
 
 // Display is `nome.display`'s arena, `dp-size` cells a node: `lo-display`
@@ -2771,7 +2756,7 @@ func (d *Document) Display(e *Engine) *port.Cells {
 	}
 	d.Generated(e)
 	t, r := d.used()
-	res, pimgs := port.NewCells(), port.NewCells()
+	res := port.NewCells()
 	for el := int32(0); el < dom.NodeCount(d.Nodes); el++ {
 		v := int32(0)
 		if _, ok := d.images[el]; ok {
@@ -2785,40 +2770,23 @@ func (d *Document) Display(e *Engine) *port.Cells {
 		}
 		port.CellsPush(res, v)
 	}
-	for node := range d.pimg {
-		port.CellsPush(pimgs, node)
-	}
 	resolved := int32(0)
 	if d.resolved {
 		resolved = 1
 	}
 	disp := port.NewCells()
 	layoutfill.LoDisplay(d.Nodes, d.Attrs, d.Text, t, r, res, resolved, d.Root,
-		pimgs, port.NewCells(), port.NewCells(), disp)
+		d.pimg, port.NewCells(), port.NewCells(), disp)
 	d.disp = disp
 	return disp
 }
 
 // Generated is the `pgen` arena the box tree takes: what the cascade decided
-// is in each element's `::before` and `::after`, and the text nodes that
-// content is in.
-//
-// WHO FILLS `pgen` OUTSIDE A GATE, which is what this is: `bb boxtree`'s
-// corpus states the resolved content in fields of its own, because that
-// harness has no cascade -- and every other caller had nothing. `bt-build`
-// takes the arena and a module cannot make one (D208: the walk over elements
-// is the host's), so the host is where the content value becomes a box. D774.
-//
-// THREE PIECES AND EACH ALREADY EXISTED. `pseudo_winner` (D773) is the
-// pseudo-element's own cascade, `cl-read` (D730) says which of §1's eleven
-// alternatives each item of the value is, and `new-node` (D735) makes the text
-// node a generated box's characters live in. What was missing was the loop.
-//
-// ON DEMAND AND KEPT, like the pseudo arenas it reads: a document that is
-// never asked for a box tree resolves no content, and the nodes it would have
-// made are not in its text arena -- which is what keeps `marshal` the same
-// bytes for a document nobody asked. A caller that wants both asks for this
-// first.
+// is in each element's `::before`, `::after` and `::marker` and its own
+// `content`, and the nodes that content is in -- `gn-generate` (HK.5), over
+// the pseudo-element arenas, the computed-text table and the image table.
+// ON DEMAND AND KEPT: a document never asked for a box tree resolves no
+// content, and its text arena grows no nodes.
 // BoxTree builds the box tree and answers its ROOT box, or -1 for a document
 // that makes none. The arenas are `d.boxes` and `d.boxKids`; an embedder reads
 // them through the accessors below and the projection driver will take them
@@ -3153,514 +3121,18 @@ func (d *Document) Generated(e *Engine) *port.Cells {
 	if d.pgen != nil {
 		return d.pgen
 	}
-	pgen := port.NewCells()
-	els := d.Elements()
-	max := int32(0)
-	for _, el := range els {
-		if el > max {
-			max = el
-		}
+	cel := d.cw[0]
+	if cel == nil {
+		cel = port.NewCells()
 	}
-	// ONE ROW PER NODE UP TO THE LAST ELEMENT, and `ot-none` in every cell --
-	// which is what a node past the end reads, so a row nobody filled is a
-	// node with no generated content rather than a node with an empty box.
-	for i := int32(0); i <= max; i++ {
-		for f := int32(0); f < boxtree.PgStride(); f++ {
-			port.CellsPush(pgen, display.OtNone())
-		}
-	}
-	for _, el := range els {
-		// THE ELEMENT'S OWN CONTENT FIRST, although its slot is the third
-		// (D780): `contents` may be used once per element and the order the
-		// section gives is element, `::before`, `::after`, so whether a
-		// pseudo-element MAY claim the descendants is an answer both of them
-		// need before either is asked. The slots are written in whatever order
-		// the answers arrive; only the ASKING is ordered.
-		free := !d.generateSelf(e, pgen, el)
-		if d.generate(e, pgen, el, boxtree.PgBefore(), "before", free) {
-			free = false
-		}
-		d.generate(e, pgen, el, boxtree.PgAfter(), "after", free)
-		// AND THE MARKER, whose content is the FIRST of §3.2's four ordered
-		// conditions. The other three want a marker image and a counter
-		// style, which the driver answers from `list-style-type` -- so what
-		// this fills is the condition a cascade alone can settle.
-		d.generateMarker(e, pgen, el)
-	}
-	d.pgen = pgen
-	return pgen
-}
-
-// generateSelf is an element's own `content`, which is one of three answers:
-// its descendants, nothing at all, or the characters it names.
-// AND IT ANSWERS WHETHER THE ELEMENT KEPT ITS DESCENDANTS, which is what a
-// pseudo-element has to know before it may claim them: `contents` may be used
-// once per element, and the element is first in the order css-content-3 §2
-// gives (D780).
-func (d *Document) generateSelf(e *Engine, pgen *port.Cells, el int32) bool {
-	// AND NOTHING DECLARED IS `normal` AND NOT THE EMPTY STRING, which is why
-	// there is no guard for one: `Value` answers the INITIAL value when nothing
-	// declared the property, and `content`'s initial value is `normal` -- so a
-	// branch for "" was a branch no document could reach, and a mutation
-	// turning its answer around left every gate green (D780).
-	text := strings.TrimSpace(d.Value(el, "content"))
-	tb := []byte(text)
-	toks := port.NewCells()
-	csstokens.CssTokenize(toks, tb)
-	n := port.CellsLen(toks)
-	base := el*boxtree.PgStride() + boxtree.PgSelf()*boxtree.PgSize()
-	switch contentlist.ClValue(tb, toks, 0, n) {
-	case contentlist.ClNone():
-		port.CellsSet(pgen, base, boxtree.PgEmpty())
-		return false
-	case contentlist.ClList():
-		// AND `contents` IS THE DESCENDANTS, which is `pg-keeps` and not a
-		// text box with no characters in it: css-content-3 gives an element's
-		// own `content` three answers and `contents` is the one that means
-		// `what it already had`. A list holding it is the default said out
-		// loud -- and a list holding it BESIDE something else is the open
-		// question this section marks `Issue`, so the descendants win and the
-		// leaf says so.
-		if contentlist.ClHoldsContents(tb, toks, n) == 1 {
-			return true
-		}
-		// AND THE PSEUDO IS 0, BECAUSE THIS IS THE ELEMENT'S OWN
-		// `content` (D736) and not a pseudo-element's -- the third slot
-		// is the element itself, so the image it names is filed under
-		// the element's key like every other value of its own.
-		node := d.contentNode(tb, toks, n, el, contentRow(), 0)
-		port.CellsSet(pgen, base, boxtree.PgText())
-		port.CellsSet(pgen, base+2, node+1)
-		return false
-	}
-	// `normal` ON AN ELEMENT IS `contents`, which is the default and is zero:
-	// nothing to write, and a caller that wrote it anyway would be saying the
-	// same thing twice.
-	return true
-}
-
-// generateMarker is the `::marker`'s own `content`, which is §3.2's first
-// condition -- and the only one of the four a cascade can settle on its own.
-//
-// THE FILL IS `mk-fill`'s ANSWER AND NOT A GUESS: whether the element is a
-// list item is the question before all four (§3.1), and the other two inputs --
-// a marker image and the counter style -- are the caller's other answers. What
-// this adds is `own-content`, which nothing could ask before D773.
-func (d *Document) generateMarker(e *Engine, pgen *port.Cells, el int32) {
-	// ONLY A LIST ITEM HAS A ::marker (css-lists-3 §3; D1085): the box tree
-	// asks `marker-of` before it reads the slot, and that is a list item's
-	// `display`. Every element made its marker's text node before -- half
-	// the nodes of a book, each a row of the computed-text table.
-	if !strings.Contains(strings.TrimSpace(d.Value(el, "display")), "list-item") {
-		return
-	}
-	base := el*boxtree.PgStride() + boxtree.PgMarker()*boxtree.PgSize()
-	text := strings.TrimSpace(d.PseudoWinner(e, el, "marker", "content"))
-	tb := []byte(text)
-	toks := port.NewCells()
-	csstokens.CssTokenize(toks, tb)
-	n := port.CellsLen(toks)
-	kind := contentlist.ClNormal()
-	if text != "" {
-		kind = contentlist.ClValue(tb, toks, 0, n)
-	}
-	if kind == contentlist.ClList() {
-		node := d.contentNode(tb, toks, n, el, contentRow(),
-			selectors.PsMarker())
-		// PLUS ONE, and `mk-content` is zero -- so an empty arena reads as
-		// `mk-unsaid` and a caller that says this says something.
-		port.CellsSet(pgen, base, marker.MkContent()+1)
-		port.CellsSet(pgen, base+2, node+1)
-		return
-	}
-	// AND §3.2'S SECOND CONDITION IS THE MARKER IMAGE (D778), which is reached
-	// only when the first is false -- `the first of these conditions that is
-	// true`, and a `content` list on the ::marker is the first.
-	//
-	// `none` IS NOT `normal` AND STOPS HERE. `content: none` on a ::marker is
-	// still condition ONE -- its content is `not normal` -- and what it means
-	// is a marker box with no contents, which is a different answer from every
-	// one of the other three. Nothing is written, so the fill stays `mk-unsaid`
-	// and the box is the one a list item has always had; the leaf that settles
-	// it is P3.19's, and falling through to the image here would settle it
-	// wrongly and silently.
-	if kind != contentlist.ClNormal() {
-		return
-	}
-	// THE ::marker'S OWN `list-style-image`, WHICH IS THE ELEMENT'S. §3.3 asks
-	// about `the element`, and the ::marker INHERITS the property (D776) -- so
-	// the two are the same value unless the ::marker declared one of its own,
-	// and then that is the picture the marker box is drawing. `imageOfRow`
-	// falls back to the element's key, which is where the resolve phase filed
-	// an inherited value.
-	node := d.imageNode(el, propname.RowListStyleImage(), selectors.PsMarker(),
-		0)
-	if node < 0 {
-		// AND §3.2'S THIRD CONDITION IS THE MARKER STRING (D862), reached
-		// when there is no image: `list-style-type` names a counter style or
-		// is a `<string>`.
-		d.markerString(pgen, el, base)
-		return
-	}
-	port.CellsSet(pgen, base, marker.MkImage()+1)
-	port.CellsSet(pgen, base+2, node+1)
-	// AND THE SPACE IS A SECOND NODE (D749), which is §3.2's own `followed by
-	// a text run consisting of a single space (U+0020 SPACE)` -- the part most
-	// implementations forget until a test notices the image and the text
-	// touching. `mk-space-cp` is the code point, so the character is kin's and
-	// not a literal typed here.
-	//
-	// AND IT IS CHAINED TO THE IMAGE (D779), which is the same list every other
-	// slot holds: `content: "a" url(x) "b"` made the arena's cell name the first
-	// of a chain, and the marker's two parts had a cell of their own until it
-	// did.
-	at := port.CellsLen(d.Text)
-	port.CellsPush(d.Text, marker.MkSpaceCp())
-	space := dom.NewNode(d.Nodes, dom.NkText(), at, port.CellsLen(d.Text)-at)
-	dom.NodePut(d.Nodes, node, dom.NfNext(), space)
-}
-
-// markerString is css-lists-3 §3.2's third condition (D862): `list-style-type`
-// as the marker's text. A `<string>` is itself, with neither affix; a counter
-// style is `cs-marker`'s representation of this item's `list-item` counter
-// value, with the style's suffix; a style nome does not have is `decimal`,
-// which §3.4 says in as many words. `none` writes nothing, which leaves the
-// fill unsaid.
-func (d *Document) markerString(pgen *port.Cells, el, base int32) {
-	text := strings.TrimSpace(d.Value(el, "list-style-type"))
-	if text == "" || text == "none" {
-		return
-	}
-	tb := []byte(text)
-	toks := port.NewCells()
-	csstokens.CssTokenize(toks, tb)
-	n := port.CellsLen(toks)
-	if n > 0 && port.CellsAt(toks, 0) == csstokens.CtString() {
-		node := d.contentNode(tb, toks, n, el, contentRow(), selectors.PsMarker())
-		if node < 0 {
-			return
-		}
-		port.CellsSet(pgen, base, marker.MkString()+1)
-		port.CellsSet(pgen, base+2, node+1)
-		return
-	}
-	name := port.NewCells()
-	for _, r := range text {
-		port.CellsPush(name, int32(r))
-	}
-	row := counterstyle.CsPredefined(name, 0, port.CellsLen(name))
-	if row < 0 {
-		row = 0
-	}
-	if d.csSymbols == nil {
-		d.csSymbols = port.NewCells()
-	}
-	out := port.NewCells()
 	t, r := d.used()
-	rtl := usedtext.UtRtl(t, r, el)
-	// AND ITS WRITING MODE, which a disclosure triangle points by (D873).
-	mode := usedtext.UtWritingMode(t, r, el)
-	counterstyle.CsMarker(row, d.listItemValue(el), mode, rtl, out, d.csSymbols,
-		port.NewCells(), port.NewCells())
-	at := port.CellsLen(d.Text)
-	for i := int32(0); i < port.CellsLen(out); i++ {
-		port.CellsPush(d.Text, port.CellsAt(out, i))
-	}
-	node := dom.NewNode(d.Nodes, dom.NkText(), at, port.CellsLen(d.Text)-at)
-	port.CellsSet(pgen, base, marker.MkString()+1)
-	port.CellsSet(pgen, base+2, node+1)
-}
-
-// listItemValue is an element's `list-item` counter value, css-lists-3 §4:
-// every element's row in TREE ORDER -- its parent, its preceding sibling, whether
-// it generates a box, what its three counter properties say about `list-item`,
-// and whether it is a list item -- resolved once by `ct-resolve` (D862).
-func (d *Document) listItemValue(el int32) int32 {
-	if d.liValues == nil {
-		d.liValues = map[int32]int32{}
-		els := d.Elements()
-		row := map[int32]int32{}
-		for i, e := range els {
-			row[e] = int32(i)
-		}
-		tree := port.NewCells()
-		read := func(e int32, prop string, dflt int32) (int32, int32) {
-			v := strings.TrimSpace(d.Value(e, prop))
-			if v == "" || v == "none" {
-				return 0, dflt
-			}
-			vb := []byte(v)
-			toks := port.NewCells()
-			csstokens.CssTokenize(toks, vb)
-			// `counter-reset` ANSWERS ITS KIND, which also says whether the
-			// counter is reversed and whether it has a start (D871).
-			has := counters.CtNamesListItem(vb, toks)
-			if prop == "counter-reset" {
-				has = counters.CtResetKind(vb, toks)
-			}
-			return has, counters.CtListItemAmount(vb, toks, dflt)
-		}
-		for _, e := range els {
-			parent := int32(-1)
-			for p := dom.NodeAt(d.Nodes, e, dom.NfParent()); p >= 0; p = dom.NodeAt(d.Nodes, p, dom.NfParent()) {
-				if r, ok := row[p]; ok {
-					parent = r
-					break
-				}
-			}
-			prev := int32(-1)
-			for s := dom.NodeAt(d.Nodes, e, dom.NfPrev()); s >= 0; s = dom.NodeAt(d.Nodes, s, dom.NfPrev()) {
-				if r, ok := row[s]; ok {
-					prev = r
-					break
-				}
-			}
-			disp := strings.TrimSpace(d.Value(e, "display"))
-			boxed := int32(1)
-			if disp == "none" {
-				boxed = 0
-			}
-			li := int32(0)
-			if strings.Contains(disp, "list-item") {
-				li = 1
-			}
-			hr, rv := read(e, "counter-reset", 0)
-			hi, iv := read(e, "counter-increment", 1)
-			hs, sv := read(e, "counter-set", 0)
-			counters.CtPushRow(tree, parent, prev, boxed, hr, rv, hi, iv, hs, sv, li)
-		}
-		sets, index := port.NewCells(), port.NewCells()
-		counters.CtResolve(tree, counters.CtImplicit(), sets, index)
-		for e, r := range row {
-			d.liValues[e] = counters.CtValue(index, sets, r)
-		}
-	}
-	return d.liValues[el]
-}
-
-// contentNode is a content list resolved into NODES, and answers the FIRST of
-// them -- the rest follow it by `nf-next`, which is the chain `pgen`'s cell
-// names (D779).
-//
-// ONE NODE PER RUN OF STRINGS AND ONE PER IMAGE. css-content-3 puts
-// `content: "a" "b"` in one text run, so consecutive strings are concatenated
-// into one text node -- and an item that is not a string BREAKS the run, which
-// is what makes `content: "a" url(x) "b"` three nodes and three boxes. An image
-// item is an ELEMENT node (D737: a replaced box is not text, and replacedness is
-// a fact about a node that `disp` carries).
-//
-// AND AN ITEM THIS BUILD CANNOT RESOLVE CONTRIBUTES NOTHING AND BREAKS NOTHING,
-// which is the rule every other unresolvable item already had: a counter is
-// `nome.counters`', a quote is `nome.quotes`', an `attr()` is the DOM's -- and
-// an image the resolve phase did not reach is not an image item at all (§3.3's
-// rule read generally). It does not close the run either, so
-// `content: "a" url(gone.png) "b"` is ONE text node holding `ab` -- which is
-// what is left when the thing between them contributes nothing, and is the same
-// answer as `content: "a" "b"`.
-//
-// AND THE IMAGE INDEX IS THE RESOLVE PHASE'S, not the item's. The store is
-// keyed by WHICH IMAGE the value names, and the walk that filled it counted
-// url-bearing images -- `url()` and `image-set()` -- so a gradient item is an
-// image item with no key, and counting items here would put the second picture
-// of `content: url(a.png) url(b.png)` under the wrong one.
-func (d *Document) contentNode(tb []byte, toks *port.Cells, n int32,
-	el, prop, pseudo int32) int32 {
-	end := n
-	if at := contentlist.ClAltAt(tb, toks, 0, n); at >= 0 {
-		end = at
-	}
-	items := port.NewCells()
-	contentlist.ClRead(tb, toks, 0, end, items)
-	first, prev := int32(-1), int32(-1)
-	link := func(node int32) {
-		if first < 0 {
-			first = node
-		} else {
-			dom.NodePut(d.Nodes, prev, dom.NfNext(), node)
-		}
-		prev = node
-	}
-	// THE TEXT NODE UNDER CONSTRUCTION, as a start in the text arena and -1
-	// for none: the characters go on the end of the arena, so a run is open
-	// until something that is not a string closes it.
-	//
-	// AND ITS END IS REMEMBERED AND NOT MEASURED AT THE CLOSE, because an image
-	// node puts ITS OWN characters on the same arena -- the tag name `img` --
-	// so a span taken as `len - start` at the close read the run as `aimg`.
-	// The arena is shared by design (D735); what is not shared is where each
-	// node's characters end.
-	open, openEnd := int32(-1), int32(0)
-	flush := func() {
-		if open < 0 {
-			return
-		}
-		link(dom.NewNode(d.Nodes, dom.NkText(), open, openEnd-open))
-		open = -1
-	}
-	nth := int32(0)
-	for i := int32(0); i < contentlist.ClCount(items); i++ {
-		t := contentlist.ClToken(items, i)
-		switch contentlist.ClKind(items, i) {
-		case contentlist.CiString():
-			if open < 0 {
-				open = port.CellsLen(d.Text)
-			}
-			for _, r := range refText(tb, sheet.RefAt(tb, toks, t),
-				sheet.RefSpan(tb, toks, t)) {
-				port.CellsPush(d.Text, int32(r))
-			}
-			openEnd = port.CellsLen(d.Text)
-		case contentlist.CiImage():
-			if !urlBearing(tb, toks, t, end) {
-				continue
-			}
-			if node := d.imageNode(el, prop, pseudo, nth); node >= 0 {
-				flush()
-				link(node)
-			}
-			nth++
-		case contentlist.CiTarget(): // a page reference, written by the projection (D1113)
-			flush()
-			link(xref.XrPlaceholder(d.Nodes, d.Text, tb, int32(len(tb)), i))
-		}
-	}
-	flush()
-	return first
-}
-
-// urlBearing is whether an `<image>` written at this token NAMES A URL, which
-// is the one question that decides whether the resolve phase gave it an index.
-// A gradient does not, and neither does anything else with no `url()` and no
-// `image-set()` in it -- so it is an image item the store has nothing for, and
-// it must not consume a key some other item owns.
-func urlBearing(tb []byte, toks *port.Cells, t, end int32) bool {
-	if imageset.IsAt(tb, toks, t) == 1 {
-		return true
-	}
-	return sheet.UrlHere(tb, toks, t, end) >= 0
-}
-
-// imageNode is an `<img>` ELEMENT node for an image a `content` value named,
-// or -1 where the resolve phase did not reach one.
-//
-// AN ELEMENT NODE AND NOT A TEXT ONE, which is D737's answer: a replaced box
-// takes its own `display` from `disp`, and `Display` gives this node the row
-// that says `inline flow-root` and replaced -- so the box tree has one branch
-// and learns nothing about images.
-//
-// AND IT IS NAMED `img`, because the notation shows a box's NODE and a reader
-// of `before[img[]]` should see what it is. Nothing appends it to the tree, so
-// no selector can match it and no walk reaches it.
-func (d *Document) imageNode(el, prop, pseudo, nth int32) int32 {
-	if _, _, ok := d.imageOfRow(el, prop, nth, pseudo); !ok {
-		return -1
-	}
-	at := port.CellsLen(d.Text)
-	for _, r := range "img" {
-		port.CellsPush(d.Text, int32(r))
-	}
-	node := dom.NewElement(d.Nodes, at, port.CellsLen(d.Text)-at, 0, 0)
-	if d.pimg == nil {
-		d.pimg = map[int32]bool{}
-	}
-	d.pimg[node] = true
-	return node
-}
-
-// imageOfRow is `ImageIn` by property ROW rather than by name, which is what
-// the generated-content pass has in hand -- and for one of the element's
-// PSEUDO-ELEMENTS where `pseudo` is one of `selectors`' codes.
-//
-// THE PSEUDO-ELEMENT'S OWN ANSWER, THEN THE ELEMENT'S, which is D776's
-// hand-over said in the image store: a pseudo-element inherits from its
-// originating element, so `ul { list-style-image: url(x) }` is fetched once --
-// under the element's key -- and every `::marker` that inherits it finds it
-// there. The resolve phase files a pseudo key only for a declaration the
-// pseudo-element MADE (`pseudoOwn`), which is why this is two lookups and not
-// one, and why it is not four copies of one picture. D778.
-//
-// AND THE SECOND LOOKUP IS `propname.Inherits`' AND NOT EVERY PROPERTY'S,
-// which is the same test `inheritedInto` makes and has to be: `content` DOES
-// NOT INHERIT, so `div { content: url(pic.png) } div::after { content:
-// url(gone.png) }` must leave the ::after with no image at all -- a fallback
-// that took the element's would hand the ::after a picture the element's own
-// content named and no cascade ever gave it.
-func (d *Document) imageOfRow(el, prop, nth, pseudo int32) (int32, int32, bool) {
-	im := d.cssImages[imgKey{el, prop, nth, pseudo}]
-	if (im == nil || im.Kind == "") && pseudo != 0 &&
-		propname.Inherits(prop) == 1 {
-		im = d.cssImages[imgKey{el, prop, nth, 0}]
-	}
-	if im == nil || im.Kind == "" {
-		return 0, 0, false
-	}
-	return im.Width, im.Height, true
-}
-
-// generate is one pseudo-element of one element: its content value read, its
-// characters put in a node, and its row written.
-//
-// NOTHING DECLARED IS NO BOX, and so is `normal` -- css-content-3 §2 says
-// `normal` computes to `none` on the `::before` and `::after` pseudo-elements,
-// which is the whole reason an element with no rule for one has no box for it.
-// A declaration of `none` is the same answer said out loud.
-func (d *Document) generate(e *Engine, pgen *port.Cells, el, slot int32,
-	name string, free bool) bool {
-	text := d.PseudoWinner(e, el, name, "content")
-	if strings.TrimSpace(text) == "" {
-		return false
-	}
-	tb := []byte(text)
-	toks := port.NewCells()
-	csstokens.CssTokenize(toks, tb)
-	n := port.CellsLen(toks)
-	if contentlist.ClValue(tb, toks, 0, n) != contentlist.ClList() {
-		return false
-	}
-	// THE ITEMS THIS BUILD CAN RESOLVE ARE STRINGS, and the rest are other
-	// modules' answers: a counter is `nome.counters`', a quote is
-	// `nome.quotes`', an `attr()` is the DOM's, a `leader()` is
-	// `nome.leader`'s, and an image is a resource the resolve phase fetches.
-	// Each has a module and none has a caller here yet, so an item this does
-	// not resolve CONTRIBUTES NOTHING rather than stopping the box: a value
-	// that is half strings still generates the strings, which is what a
-	// browser does with a counter it cannot number.
-	node := d.contentNode(tb, toks, n, el, contentRow(), pseudoCode(name))
-	// AND THE DISPLAY IS THE PSEUDO-ELEMENT'S OWN, with `inline` where nothing
-	// said -- which is `display`'s initial value and what every case in
-	// `test/boxtree` states for a generated box.
-	outer, inner := display.OtInline(), display.ItFlow()
-	if dv := strings.TrimSpace(d.PseudoWinner(e, el, name, "display")); dv != "" {
-		vb := []byte(dv)
-		dtoks := port.NewCells()
-		csstokens.CssTokenize(dtoks, vb)
-		out := port.NewCells()
-		if display.DpParse(out, vb, dtoks, 0, port.CellsLen(dtoks)) == 1 {
-			outer, inner = port.CellsAt(out, 0), port.CellsAt(out, 1)
-		}
-	}
-	base := el*boxtree.PgStride() + slot*boxtree.PgSize()
-	port.CellsSet(pgen, base, outer)
-	port.CellsSet(pgen, base+1, inner)
-	// AND `contents` IS THE ELEMENT'S DESCENDANTS, WHICH IS -1 (D780). The box
-	// this pseudo-element generates holds the children the element would have
-	// had, which is what css-content-3 §2's own example does:
-	// `foo { content: none } foo::after { content: contents }`.
-	//
-	// AND ONLY IF THEY ARE STILL FREE, which is the section's `once per
-	// element`: the order is element, `::before`, `::after`, so the element's
-	// own `content` has already been asked and a `::before` that claimed them
-	// has too. `free` is that answer, and a pseudo-element that may not have
-	// them treats the item the way it treats a counter -- as an item this build
-	// cannot resolve, which contributes nothing and stops nothing.
-	if free && contentlist.ClHoldsContents(tb, toks, n) == 1 {
-		port.CellsSet(pgen, base+2, -1)
-		return true
-	}
-	// PLUS ONE, because 0 is a real node and an empty arena has to read as
-	// nothing -- `pg-text-node`'s own arithmetic.
-	port.CellsSet(pgen, base+2, node+1)
-	return false
+	pgen, pimg := port.NewCells(), port.NewCells()
+	generated.GnGenerate(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext,
+		d.cdt, d.cw[3], d.cw[4], cel, d.pseudoStyle(e, "before"),
+		d.pseudoStyle(e, "after"), d.pseudoStyle(e, "marker"), t, r,
+		d.cssImageTable(), d.Text, pgen, pimg)
+	d.pgen, d.pimg = pgen, pimg
+	return pgen
 }
 
 // PseudoWinner is the winning DECLARATION for a property on one of an

@@ -17,6 +17,7 @@ use std::rc::Rc;
 
 use crate::nome::annot;
 use crate::nome::xref;
+use crate::nome::generated;
 use crate::nome::bundle;
 use crate::nome::boxtree;
 use crate::nome::breaks;
@@ -1161,8 +1162,6 @@ pub struct Document {
     ut_share: [port::Cells; 4],
     /// The `list-item` counter's values and the predefined symbols, made the
     /// first time a marker asks (D862).
-    li_values: Option<HashMap<i32, i32>>,
-    cs_symbols: port::Cells,
     /// The grid line names (D991), `tg_intern`'s two arenas for the document.
     grid_names: port::Cells,
     grid_text: port::Cells,
@@ -1236,7 +1235,7 @@ pub struct Document {
     pstyle: Vec<(i32, port::Cells)>,
     /// Every node `generated` made that is an IMAGE rather than text, which is
     /// what `display` gives a replaced row to.
-    pimg: Vec<i32>,
+    pimg: port::Cells,
     /// The display arena the box tree takes, built on demand -- see `display`.
     disp: Option<port::Cells>,
     /// The box tree, made on demand and kept, like `disp` and `pgen`.
@@ -1341,22 +1340,6 @@ pub struct Document {
     cfg: Config,
 }
 
-/// Whether an `<image>` written at this token NAMES A URL, which is the one
-/// question that decides whether the resolve phase gave it an index: a gradient
-/// does not, so it is an image item the store has nothing for and it must not
-/// consume a key some other item owns.
-fn url_bearing(tb: &[u8], toks: &mut port::Cells, t: i32, end: i32) -> bool {
-    if imageset::is_at(tb, toks, t) == 1 {
-        return true;
-    }
-    sheet::url_here(tb, toks, t, end) >= 0
-}
-
-/// `content`'s own property row, asked for by name once rather than spelled.
-fn content_row() -> i32 {
-    propname::property_row(b"content", 0, 7)
-}
-
 fn cells_of(b: &[u8]) -> port::Cells {
     let mut c = port::Cells::new();
     for &x in b {
@@ -1391,9 +1374,7 @@ impl Document {
             style_index: port::Cells::new(),
             pstyle: Vec::new(),
             pgen: None,
-            pimg: Vec::new(),
-            li_values: None,
-            cs_symbols: port::Cells::new(),
+            pimg: port::Cells::new(),
             grid_names: port::Cells::new(),
             grid_text: port::Cells::new(),
             disp: None,
@@ -4673,14 +4654,10 @@ impl Document {
             }
             port::cells_push(&mut res, v);
         }
-        let mut pimgs = port::Cells::new();
-        for node in self.pimg.clone() {
-            port::cells_push(&mut pimgs, node);
-        }
         let mut disp = port::Cells::new();
         layoutfill::lo_display(&mut self.nodes, &mut self.attrs, &mut self.text,
             &self.ut_text, &mut self.ut_rows, &mut res, if self.resolved { 1 } else { 0 },
-            self.root, &mut pimgs, &mut port::Cells::new(), &mut port::Cells::new(),
+            self.root, &mut self.pimg, &mut port::Cells::new(), &mut port::Cells::new(),
             &mut disp);
         self.disp = Some(disp.clone());
         disp
@@ -5087,150 +5064,42 @@ impl Document {
         v
     }
 
-    pub fn generated(&mut self, e: &Engine) -> port::Cells {
+    pub fn generated(&mut self, _e: &Engine) -> port::Cells {
         if let Some(p) = &self.pgen {
             return p.clone();
         }
+        // `gn-generate` (HK.5) over the three pseudo-element arenas, each
+        // cascaded on demand and kept, and taken out for the call.
+        let codes = [selectors::ps_before(), selectors::ps_after(),
+                     selectors::ps_marker()];
+        let mut ps: Vec<port::Cells> = Vec::new();
+        for code in codes {
+            if !self.pstyle.iter().any(|(c, _)| *c == code) {
+                self.pseudo_cascade(code);
+            }
+            let i = self.pstyle.iter().position(|(c, _)| *c == code).unwrap();
+            ps.push(std::mem::replace(&mut self.pstyle[i].1, port::Cells::new()));
+        }
+        self.used();
+        let mut cimg = self.css_image_table();
         let mut pgen = port::Cells::new();
-        let els = self.elements();
-        let mut max = 0;
-        for el in els.iter() {
-            if *el > max {
-                max = *el;
-            }
+        let mut pimg = port::Cells::new();
+        {
+            let [cel, _, _, cdx, cdb, _, _, _, _, _, _] = &mut self.cw;
+            let [pb, pa, pm] = &mut ps[..] else { unreachable!() };
+            generated::gn_generate(&mut self.style, &mut self.style_index,
+                &mut self.nodes, &mut self.cnames, &mut self.ctext, &mut self.cdt,
+                cdx, cdb, cel, pb, pa, pm, &self.ut_text, &mut self.ut_rows,
+                &mut cimg, &mut self.text, &mut pgen, &mut pimg);
         }
-        // ONE ROW PER NODE UP TO THE LAST ELEMENT, and `ot-none` in every cell
-        // -- which is what a node past the end reads, so a row nobody filled is
-        // a node with no generated content.
-        for _ in 0..=max {
-            for _ in 0..boxtree::pg_stride() {
-                port::cells_push(&mut pgen, display::ot_none());
-            }
+        for (k, code) in codes.iter().enumerate() {
+            let i = self.pstyle.iter().position(|(c, _)| c == code).unwrap();
+            self.pstyle[i].1 = std::mem::replace(&mut ps[k], port::Cells::new());
         }
-        for el in els {
-            // THE ELEMENT'S OWN CONTENT FIRST, although its slot is the third
-            // (D780): `contents` may be used once per element and the order is
-            // element, `::before`, `::after`, so whether a pseudo-element MAY
-            // claim the descendants is an answer both of them need first. An
-            // element's own content REPLACES its children (D736).
-            let mut free = !self.generate_self(e, &mut pgen, el);
-            if self.generate(e, &mut pgen, el, boxtree::pg_before(), "before",
-                             free) {
-                free = false;
-            }
-            self.generate(e, &mut pgen, el, boxtree::pg_after(), "after", free);
-            // AND THE MARKER, whose content is the first of §3.2's four
-            // ordered conditions.
-            self.generate_marker(e, &mut pgen, el);
-        }
+        self.pimg = pimg;
         self.pgen = Some(pgen.clone());
         pgen
     }
-
-    /// An element's own `content`: its descendants, nothing at all, or the
-    /// characters it names.
-    /// AND IT ANSWERS WHETHER THE ELEMENT KEPT ITS DESCENDANTS, which is what
-    /// a pseudo-element has to know before it may claim them (D780).
-    fn generate_self(&mut self, _e: &Engine, pgen: &mut port::Cells,
-                     el: i32) -> bool {
-        // AND NOTHING DECLARED IS `normal` AND NOT THE EMPTY STRING, which is
-        // why there is no guard for one: `value` answers the INITIAL value when
-        // nothing declared the property (D780).
-        let text = self.value(el, "content").trim().to_string();
-        let tb = text.into_bytes();
-        let mut toks = port::Cells::new();
-        csstokens::css_tokenize(&mut toks, &tb);
-        let n = port::cells_len(&mut toks);
-        let base = el * boxtree::pg_stride()
-            + boxtree::pg_self() * boxtree::pg_size();
-        let kind = contentlist::cl_value(&tb, &mut toks, 0, n);
-        if kind == contentlist::cl_none() {
-            port::cells_set(pgen, base, boxtree::pg_empty());
-            return false;
-        }
-        if kind == contentlist::cl_list() {
-            // AND `contents` IS THE DESCENDANTS, which is `pg-keeps` and not a
-            // text box with no characters in it -- the Go half's comment is
-            // the argument.
-            if contentlist::cl_holds_contents(&tb, &mut toks, n) == 1 {
-                return true;
-            }
-            // AND THE PSEUDO IS 0, BECAUSE THIS IS THE ELEMENT'S OWN
-            // `content` (D736) and not a pseudo-element's.
-            let node = self.content_node(&tb, &mut toks, n, el,
-                                         content_row(), 0);
-            port::cells_set(pgen, base, boxtree::pg_text());
-            port::cells_set(pgen, base + 2, node + 1);
-            return false;
-        }
-        // `normal` ON AN ELEMENT IS `contents`, which is the default and is
-        // zero: nothing to write.
-        true
-    }
-
-    /// The `::marker`'s content, which is §3.2's FIRST TWO conditions: its own
-    /// `content` value, and failing that the marker image. The Go half's
-    /// comments are the argument for the order, for why `none` stops here, and
-    /// for the space that follows the image (D749, D778).
-    fn generate_marker(&mut self, e: &Engine, pgen: &mut port::Cells, el: i32) {
-        // ONLY A LIST ITEM HAS A ::marker (D1085); the Go half has why.
-        if !self.value(el, "display").trim().contains("list-item") {
-            return;
-        }
-        let base = el * boxtree::pg_stride()
-            + boxtree::pg_marker() * boxtree::pg_size();
-        let text = self.pseudo_winner(e, el, "marker", "content")
-            .trim().to_string();
-        let tb = text.clone().into_bytes();
-        let mut toks = port::Cells::new();
-        csstokens::css_tokenize(&mut toks, &tb);
-        let n = port::cells_len(&mut toks);
-        let kind = if text.is_empty() {
-            contentlist::cl_normal()
-        } else {
-            contentlist::cl_value(&tb, &mut toks, 0, n)
-        };
-        if kind == contentlist::cl_list() {
-            let node = self.content_node(&tb, &mut toks, n, el, content_row(),
-                                         selectors::ps_marker());
-            port::cells_set(pgen, base, marker::mk_content() + 1);
-            port::cells_set(pgen, base + 2, node + 1);
-            return;
-        }
-        // `none` IS NOT `normal` AND STOPS HERE: it is still condition ONE, and
-        // what it means -- a marker box with no contents -- is a different
-        // answer from every one of the other three.
-        if kind != contentlist::cl_normal() {
-            return;
-        }
-        // THE ::marker'S OWN `list-style-image`, WHICH IS THE ELEMENT'S: §3.3
-        // asks about `the element` and the ::marker INHERITS the property, so
-        // the two are the same value unless the ::marker declared one of its
-        // own -- and `image_of_row` falls back to the element's key, which is
-        // where the resolve phase filed an inherited value.
-        let node = self.image_node(el, propname::row_list_style_image(),
-                                   selectors::ps_marker(), 0);
-        if node < 0 {
-            // AND §3.2'S THIRD CONDITION IS THE MARKER STRING (D862).
-            self.marker_string(pgen, el, base);
-            return;
-        }
-        port::cells_set(pgen, base, marker::mk_image() + 1);
-        port::cells_set(pgen, base + 2, node + 1);
-        // AND THE SPACE IS A SECOND NODE (D749), which is §3.2's own `followed
-        // by a text run consisting of a single space (U+0020 SPACE)`.
-        // `mk-space-cp` is the code point, so the character is kin's -- and it
-        // is CHAINED to the image (D779), which is the same list every other
-        // slot holds.
-        let start = port::cells_len(&mut self.text);
-        port::cells_push(&mut self.text, marker::mk_space_cp());
-        let span = port::cells_len(&mut self.text) - start;
-        let space = dom::new_node(&mut self.nodes, dom::nk_text(), start, span);
-        dom::node_put(&mut self.nodes, node, dom::nf_next(), space);
-    }
-
-
-
 
     /// SPEC §5.6's face table (D1054): every face's descriptor text
     /// concatenated, and a start and a length a face into it; the sfnts
@@ -5254,303 +5123,6 @@ impl Document {
 
 
 
-
-    /// css-lists-3 §3.2's third condition (D862): `list-style-type` as the
-    /// marker's text -- a `<string>` as itself, a counter style through
-    /// `cs_marker` at this item's `list-item` value, an unknown one as
-    /// `decimal`. The Go half's comment has the rest.
-    fn marker_string(&mut self, pgen: &mut port::Cells, el: i32, base: i32) {
-        let text = self.value(el, "list-style-type").trim().to_string();
-        if text.is_empty() || text == "none" {
-            return;
-        }
-        let tb = text.clone().into_bytes();
-        let mut toks = port::Cells::new();
-        csstokens::css_tokenize(&mut toks, &tb);
-        let n = port::cells_len(&mut toks);
-        if n > 0 && port::cells_at(&mut toks, 0) == csstokens::ct_string() {
-            let node = self.content_node(&tb, &mut toks, n, el, content_row(),
-                                         selectors::ps_marker());
-            if node < 0 {
-                return;
-            }
-            port::cells_set(pgen, base, marker::mk_string() + 1);
-            port::cells_set(pgen, base + 2, node + 1);
-            return;
-        }
-        let mut name = port::Cells::new();
-        for ch in text.chars() {
-            port::cells_push(&mut name, ch as i32);
-        }
-        let span = port::cells_len(&mut name);
-        let mut row = counterstyle::cs_predefined(&mut name, 0, span);
-        if row < 0 {
-            row = 0;
-        }
-        self.used();
-        let rtl = usedtext::ut_rtl(&self.ut_text, &mut self.ut_rows, el);
-        let value = self.list_item_value(el);
-        let mut out = port::Cells::new();
-        // AND ITS WRITING MODE, which a disclosure triangle points by (D873).
-        let mode = usedtext::ut_writing_mode(&self.ut_text, &mut self.ut_rows, el);
-        counterstyle::cs_marker(row, value, mode, rtl, &mut out, &mut self.cs_symbols,
-                                &mut port::Cells::new(), &mut port::Cells::new());
-        let at = port::cells_len(&mut self.text);
-        let len = port::cells_len(&mut out);
-        for i in 0..len {
-            let v = port::cells_at(&mut out, i);
-            port::cells_push(&mut self.text, v);
-        }
-        let span = port::cells_len(&mut self.text) - at;
-        let node = dom::new_node(&mut self.nodes, dom::nk_text(), at, span);
-        port::cells_set(pgen, base, marker::mk_string() + 1);
-        port::cells_set(pgen, base + 2, node + 1);
-    }
-
-    /// An element's `list-item` counter value, css-lists-3 §4, resolved once
-    /// over every element in tree order by `ct_resolve` (D862).
-    fn list_item_value(&mut self, el: i32) -> i32 {
-        if self.li_values.is_none() {
-            let els = self.elements();
-            let mut row: HashMap<i32, i32> = HashMap::new();
-            for (i, e) in els.iter().enumerate() {
-                row.insert(*e, i as i32);
-            }
-            let mut tree = port::Cells::new();
-            for &e in els.iter() {
-                let mut parent = -1;
-                let mut p = dom::node_at(&mut self.nodes, e, dom::nf_parent());
-                while p >= 0 {
-                    if let Some(r) = row.get(&p) {
-                        parent = *r;
-                        break;
-                    }
-                    p = dom::node_at(&mut self.nodes, p, dom::nf_parent());
-                }
-                let mut prev = -1;
-                let mut s = dom::node_at(&mut self.nodes, e, dom::nf_prev());
-                while s >= 0 {
-                    if let Some(r) = row.get(&s) {
-                        prev = *r;
-                        break;
-                    }
-                    s = dom::node_at(&mut self.nodes, s, dom::nf_prev());
-                }
-                let disp = self.value(e, "display").trim().to_string();
-                let boxed = if disp == "none" { 0 } else { 1 };
-                let li = if disp.contains("list-item") { 1 } else { 0 };
-                let (hr, rv) = self.counter_read(e, "counter-reset", 0);
-                let (hi, iv) = self.counter_read(e, "counter-increment", 1);
-                let (hs, sv) = self.counter_read(e, "counter-set", 0);
-                counters::ct_push_row(&mut tree, parent, prev, boxed, hr, rv, hi,
-                                      iv, hs, sv, li);
-            }
-            let mut sets = port::Cells::new();
-            let mut index = port::Cells::new();
-            counters::ct_resolve(&mut tree, counters::ct_implicit(), &mut sets,
-                                 &mut index);
-            let mut values = HashMap::new();
-            for (e, r) in row.iter() {
-                values.insert(*e, counters::ct_value(&mut index, &mut sets, *r));
-            }
-            self.li_values = Some(values);
-        }
-        *self.li_values.as_ref().unwrap().get(&el).unwrap_or(&0)
-    }
-
-    /// What one counter property says about `list-item`: whether it names it
-    /// -- for `counter-reset`, `ct_reset_kind`'s answer, which also says
-    /// whether it is reversed (D871) -- and the amount, `dflt` for a bare name.
-    fn counter_read(&mut self, e: i32, prop: &str, dflt: i32) -> (i32, i32) {
-        let v = self.value(e, prop).trim().to_string();
-        if v.is_empty() || v == "none" {
-            return (0, dflt);
-        }
-        let vb = v.into_bytes();
-        let mut toks = port::Cells::new();
-        csstokens::css_tokenize(&mut toks, &vb);
-        let has = if prop == "counter-reset" {
-            counters::ct_reset_kind(&vb, &mut toks)
-        } else {
-            counters::ct_names_list_item(&vb, &mut toks)
-        };
-        (has, counters::ct_list_item_amount(&vb, &mut toks, dflt))
-    }
-
-    fn content_node(&mut self, tb: &[u8], toks: &mut port::Cells, n: i32,
-                    el: i32, prop: i32, pseudo: i32) -> i32 {
-        let mut end = n;
-        let at = contentlist::cl_alt_at(tb, toks, 0, n);
-        if at >= 0 {
-            end = at;
-        }
-        let mut items = port::Cells::new();
-        contentlist::cl_read(tb, toks, 0, end, &mut items);
-        let count = contentlist::cl_count(&mut items);
-        let mut chain: Vec<i32> = Vec::new();
-        // THE RUN'S END IS REMEMBERED AND NOT MEASURED AT THE CLOSE, because an
-        // image node puts its own characters -- the tag name -- on the same
-        // arena, so a span taken as `len - start` at the close reads `aimg`.
-        let mut open = -1;
-        let mut open_end = 0;
-        let mut nth = 0;
-        for i in 0..count {
-            let t = contentlist::cl_token(&mut items, i);
-            let kind = contentlist::cl_kind(&mut items, i);
-            if kind == contentlist::ci_string() {
-                if open < 0 {
-                    open = port::cells_len(&mut self.text);
-                }
-                let from = sheet::ref_at(tb, toks, t);
-                let span = sheet::ref_span(tb, toks, t);
-                if span > 0 {
-                    let mut out = port::Cells::new();
-                    let m = csstokens::text_decode(tb, from, from + span,
-                                                   &mut out);
-                    for k in 0..m {
-                        let c = port::cells_at(&mut out, k);
-                        port::cells_push(&mut self.text, c);
-                    }
-                }
-                open_end = port::cells_len(&mut self.text);
-                continue;
-            }
-            if kind == contentlist::ci_target() { // a page reference, written by the projection (D1113)
-                if open >= 0 {
-                    chain.push(dom::new_node(&mut self.nodes, dom::nk_text(), open, open_end - open));
-                    open = -1;
-                }
-                chain.push(xref::xr_placeholder(&mut self.nodes, &mut self.text, tb, tb.len() as i32, i));
-                continue;
-            }
-            if kind != contentlist::ci_image() {
-                continue;
-            }
-            if !url_bearing(tb, toks, t, end) {
-                continue;
-            }
-            let node = self.image_node(el, prop, pseudo, nth);
-            nth += 1;
-            if node < 0 {
-                continue;
-            }
-            if open >= 0 {
-                let tn = dom::new_node(&mut self.nodes, dom::nk_text(), open,
-                                       open_end - open);
-                chain.push(tn);
-                open = -1;
-            }
-            chain.push(node);
-        }
-        if open >= 0 {
-            let tn = dom::new_node(&mut self.nodes, dom::nk_text(), open,
-                                   open_end - open);
-            chain.push(tn);
-        }
-        if chain.is_empty() {
-            return -1;
-        }
-        for w in 0..chain.len() - 1 {
-            dom::node_put(&mut self.nodes, chain[w], dom::nf_next(),
-                          chain[w + 1]);
-        }
-        chain[0]
-    }
-
-    /// An `<img>` ELEMENT node for an image a `content` value named, or -1 where
-    /// the resolve phase did not reach one.
-    fn image_node(&mut self, el: i32, prop: i32, pseudo: i32,
-                  nth: i32) -> i32 {
-        if !self.image_of_row(el, prop, nth, pseudo) {
-            return -1;
-        }
-        let start = port::cells_len(&mut self.text);
-        for c in "img".chars() {
-            port::cells_push(&mut self.text, c as i32);
-        }
-        let span = port::cells_len(&mut self.text) - start;
-        let node = dom::new_element(&mut self.nodes, start, span, 0, 0);
-        self.pimg.push(node);
-        node
-    }
-
-    /// Whether the resolve phase reached an image for the FIRST value of a
-    /// property on an element or on one of its pseudo-elements.
-    ///
-    /// THE PSEUDO-ELEMENT'S OWN ANSWER, THEN THE ELEMENT'S, which is D776's
-    /// hand-over said in the image store: a pseudo-element inherits from its
-    /// originating element, so `ul { list-style-image: url(x) }` is fetched
-    /// once -- under the element's key -- and every `::marker` that inherits it
-    /// finds it there. The resolve phase files a pseudo key only for a
-    /// declaration the pseudo-element MADE (`pseudo_own`), which is why this is
-    /// two lookups and not one. D778.
-    /// AND THE SECOND LOOKUP IS `propname::inherits`' AND NOT EVERY
-    /// PROPERTY'S, which is the same test `inherited_into` makes and has to be:
-    /// `content` DOES NOT INHERIT, so an element's own `content: url()` must
-    /// not become its `::after`'s picture.
-    fn image_of_row(&mut self, el: i32, prop: i32, nth: i32,
-                    pseudo: i32) -> bool {
-        let mut ix = self.css_images.get(&(el, prop, nth, pseudo)).cloned();
-        if ix.is_none() && pseudo != 0 && propname::inherits(prop) == 1 {
-            ix = self.css_images.get(&(el, prop, nth, 0)).cloned();
-        }
-        match ix {
-            Some(i) => !self.imgs[i].kind.is_empty(),
-            None => false,
-        }
-    }
-
-    /// One pseudo-element of one element: its content value read, its
-    /// characters put in a node, and its row written.
-    /// AND `free` IS WHETHER THE ELEMENT'S DESCENDANTS ARE STILL UNCLAIMED,
-    /// which `contents` needs: it may be used once per element, in the order
-    /// element, `::before`, `::after` (D780). Answers whether this
-    /// pseudo-element took them.
-    fn generate(&mut self, e: &Engine, pgen: &mut port::Cells, el: i32,
-                slot: i32, name: &str, free: bool) -> bool {
-        let text = self.pseudo_winner(e, el, name, "content");
-        if text.trim().is_empty() {
-            return false;
-        }
-        let tb = text.clone().into_bytes();
-        let mut toks = port::Cells::new();
-        csstokens::css_tokenize(&mut toks, &tb);
-        let n = port::cells_len(&mut toks);
-        if contentlist::cl_value(&tb, &mut toks, 0, n) != contentlist::cl_list()
-        {
-            return false;
-        }
-        let node = self.content_node(&tb, &mut toks, n, el, content_row(),
-                                     pseudo_code(name));
-        let mut outer = display::ot_inline();
-        let mut inner = display::it_flow();
-        let dv = self.pseudo_winner(e, el, name, "display");
-        if !dv.trim().is_empty() {
-            let vb = dv.trim().as_bytes().to_vec();
-            let mut dtoks = port::Cells::new();
-            csstokens::css_tokenize(&mut dtoks, &vb);
-            let dn = port::cells_len(&mut dtoks);
-            let mut out = port::Cells::new();
-            if display::dp_parse(&mut out, &vb, &mut dtoks, 0, dn) == 1 {
-                outer = port::cells_at(&mut out, 0);
-                inner = port::cells_at(&mut out, 1);
-            }
-        }
-        let base = el * boxtree::pg_stride() + slot * boxtree::pg_size();
-        port::cells_set(pgen, base, outer);
-        port::cells_set(pgen, base + 1, inner);
-        // AND `contents` IS THE ELEMENT'S DESCENDANTS, WHICH IS -1 (D780) --
-        // and only if they are still free, which is the section's `once per
-        // element`. The Go half's comments are the argument.
-        if free && contentlist::cl_holds_contents(&tb, &mut toks, n) == 1 {
-            port::cells_set(pgen, base + 2, -1);
-            return true;
-        }
-        // PLUS ONE, because 0 is a real node and an empty arena has to read as
-        // nothing -- `pg-text-node`'s own arithmetic.
-        port::cells_set(pgen, base + 2, node + 1);
-        false
-    }
 
     /// The winning DECLARATION for a property on one of an element's
     /// pseudo-elements, as it was written -- and "" where nothing won, which is

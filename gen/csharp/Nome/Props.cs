@@ -1532,4 +1532,10 @@ public static class Props {
     public static int PropStringSet() {
         return 420;
     }
+    public static int PropCounterSet() {
+        return 162;
+    }
+    public static int PropQuotes() {
+        return 368;
+    }
 }

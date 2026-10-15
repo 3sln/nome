@@ -1158,3 +1158,5 @@
 (defn ^:pub ^I32 prop-counter-reset [] (return 161))
 (defn ^:pub ^I32 prop-counter-increment [] (return 160))
 (defn ^:pub ^I32 prop-string-set [] (return 420))
+(defn ^:pub ^I32 prop-counter-set [] (return 162))
+(defn ^:pub ^I32 prop-quotes [] (return 368))

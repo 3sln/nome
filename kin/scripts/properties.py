@@ -1567,7 +1567,10 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               "content", "counter-reset", "counter-increment",
               # AND THE NAMED STRINGS' (D1112): `string-set` is a slot of the
               # computed-text table, read by the margin pass.
-              "string-set"]
+              "string-set",
+              # AND THE GENERATED CONTENT'S (HK.5): `nome.generated` reads
+              # the counter properties and `quotes` for every element.
+              "counter-set", "quotes"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

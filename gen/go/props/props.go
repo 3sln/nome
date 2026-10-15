@@ -1666,3 +1666,11 @@ func PropCounterIncrement() int32 {
 func PropStringSet() int32 {
 	return 420
 }
+
+func PropCounterSet() int32 {
+	return 162
+}
+
+func PropQuotes() int32 {
+	return 368
+}

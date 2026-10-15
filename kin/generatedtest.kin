@@ -1,0 +1,106 @@
+;; HK.5: the generated-content pass's laws.
+;;
+;; `bb engine` and `bb driverboxtree` hold the walk end to end -- every
+;; element's `::before`, `::after`, `::marker` and own `content` through a real
+;; cascade. These are the claims underneath, over hand-built arenas:
+;;
+;;   * consecutive strings are ONE text node, and an item that resolves to
+;;     nothing breaks nothing (css-content-3 2, D779);
+;;   * an image item is an `<img>` ELEMENT node between two text runs, made
+;;     before the run it closes, and listed in `pimg` (D737, D779);
+;;   * the alt text after the solidus is not the content;
+;;   * a picture is found under the pseudo-element's own key, and under the
+;;     ELEMENT's only where the property inherits (D778).
+(ns nome.generatedtest
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-push cells-len cells-at]]
+            [nome.dom :refer [new-node node-at nk-element nk-text nf-kind
+                              nf-start nf-span nf-next]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.props :refer [prop-content prop-list-style-image]]
+            [nome.selectors :refer [ps-marker ps-after]]
+            [nome.generated :refer [gn-content-node gn-has-image]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == !=]]))
+
+(defn ^I32 picture [^Cells cimg ^I32 el ^I32 prop ^I32 nth ^I32 pseudo
+                    ^I32 w]
+  (cells-push cimg el)
+  (cells-push cimg prop)
+  (cells-push cimg nth)
+  (cells-push cimg pseudo)
+  (cells-push cimg w)
+  (cells-push cimg w)
+  (return 0))
+
+(deftest test-strings-are-one-run-and-an-unknown-image-breaks-nothing
+  (let [^Cells nodes (new-cells)
+        ^Cells text (new-cells)
+        ^Cells cimg (new-cells)
+        ^Cells pimg (new-cells)
+        ^Cells toks (new-cells)
+        ^Blob b (text-blob "\"a\" url(x.png) \"b\"")]
+    (new-node nodes (nk-element) 0 0)
+    (css-tokenize toks b)
+    (let [^I32 n (cells-len toks)
+          ^I32 first (gn-content-node nodes text cimg pimg b 18 toks n 0
+                                      (prop-content) 0)]
+      (assert-eq first 1 "one new node")
+      (assert-eq (node-at nodes first (nf-kind)) (nk-text) "a text node")
+      (assert-eq (node-at nodes first (nf-span)) 2 "holding both strings")
+      (assert-eq (cells-at text 1) 98 "a then b")
+      (assert-eq (node-at nodes first (nf-next)) -1 "and nothing after it")
+      (assert-eq (cells-len pimg) 0 "no image was made"))))
+
+(deftest test-an-image-splits-the-run
+  (let [^Cells nodes (new-cells)
+        ^Cells text (new-cells)
+        ^Cells cimg (new-cells)
+        ^Cells pimg (new-cells)
+        ^Cells toks (new-cells)
+        ^Blob b (text-blob "\"a\" url(x.png) \"b\"")]
+    (new-node nodes (nk-element) 0 0)
+    (picture cimg 0 (prop-content) 0 0 10)
+    (css-tokenize toks b)
+    (let [^I32 n (cells-len toks)
+          ^I32 first (gn-content-node nodes text cimg pimg b 18 toks n 0
+                                      (prop-content) 0)
+          ^I32 second (node-at nodes first (nf-next))
+          ^I32 third (node-at nodes second (nf-next))]
+      (assert-eq (node-at nodes first (nf-span)) 1 "the run before is `a`")
+      (assert-eq first 2 "made AFTER the image it is closed by")
+      (assert-eq second 1 "the image node first in the arena")
+      (assert-eq (node-at nodes second (nf-kind)) (nk-element) "an element")
+      (assert-eq (cells-at pimg 0) 1 "and listed as an image")
+      (assert-eq (node-at nodes third (nf-kind)) (nk-text) "then `b`")
+      (assert-eq (node-at nodes third (nf-span)) 1 "one character"))))
+
+(deftest test-the-alt-text-is-not-the-content
+  (let [^Cells nodes (new-cells)
+        ^Cells text (new-cells)
+        ^Cells cimg (new-cells)
+        ^Cells pimg (new-cells)
+        ^Cells toks (new-cells)
+        ^Blob b (text-blob "\"a\" / \"alt\"")]
+    (new-node nodes (nk-element) 0 0)
+    (css-tokenize toks b)
+    (let [^I32 n (cells-len toks)
+          ^I32 first (gn-content-node nodes text cimg pimg b 11 toks n 0
+                                      (prop-content) 0)]
+      (assert-eq (node-at nodes first (nf-span)) 1 "only `a`")
+      (assert-eq (cells-len text) 1 "and nothing else written"))))
+
+(deftest test-a-pseudo-picture-falls-back-only-where-the-property-inherits
+  (let [^Cells cimg (new-cells)]
+    (picture cimg 4 (prop-list-style-image) 0 0 10)
+    (picture cimg 4 (prop-content) 0 0 10)
+    (picture cimg 5 (prop-content) 0 (ps-after) -1)
+    (assert-eq (gn-has-image cimg 4 (prop-list-style-image) 0 (ps-marker)) 1
+               "a marker finds the element's list-style-image")
+    (assert-eq (gn-has-image cimg 4 (prop-content) 0 (ps-after)) 0
+               "an ::after does not find the element's content image")
+    (assert-eq (gn-has-image cimg 4 (prop-content) 0 0) 1
+               "which is the element's own")
+    (assert-eq (gn-has-image cimg 5 (prop-content) 0 (ps-after)) 0
+               "and bytes no codec read are no picture")))

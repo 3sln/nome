@@ -4492,6 +4492,12 @@ func main() {
 		numbers("", `start="-."`, "<li>b</li><li>c</li>"), "12")
 	check("and start=0 numbers from nought",
 		numbers("", "start=0", "<li>b</li>"), "0")
+	// AND AN ELEMENT THAT GENERATES NO BOX COUNTS NOTHING (HK.5), css-lists-3
+	// 4.5: its counter properties `must have no effect` -- so a hidden item's
+	// `counter-increment: list-item 5` leaves the third item at 2, not 7.
+	check("and a display:none element's counter-increment does nothing",
+		numbers("<style>.h{display:none;counter-increment:list-item 5}</style>", "",
+			`<li>b</li><li class="h">c</li><li>d</li>`), "12")
 	// AND A REVERSED LIST COUNTS DOWN (D871): `reversed(list-item)`, whose
 	// start with no `start` attribute is the number of items, and whose
 	// implicit increment is -1. The digit set loses the ORDER, so each row

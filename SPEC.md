@@ -1676,6 +1676,11 @@ group forms, the alphas and each face's glyphs (`nome.emitloop`).
 would hold a closure the core calls, which §6 forbids; it stays the fallback
 only if the table's measured memory fails at the `NODES` limit.
 
+**And the generated content (HK.5, D1114)** is `gn-generate`'s: the element
+list, the three pseudo-element arenas (`::before`, `::after`, `::marker`), the
+computed-text table and the `cimg` image table in; `pgen`, the new nodes and
+text, and the image nodes (`pimg`, which `lo-display` makes replaced) out.
+
 **The order of the migration is the ROADMAP's track HK**: decoding first,
 because every later item goes through it; then the arena builders, the text
 pass, projection, generated content, substitution and the resolve phase.

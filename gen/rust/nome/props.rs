@@ -1529,3 +1529,9 @@ pub fn prop_counter_increment() -> i32 {
 pub fn prop_string_set() -> i32 {
     return 420;
 }
+pub fn prop_counter_set() -> i32 {
+    return 162;
+}
+pub fn prop_quotes() -> i32 {
+    return 368;
+}
