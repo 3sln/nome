@@ -1701,7 +1701,7 @@ public sealed class Document {
     }
 
     /// <summary>And every face's sfnt, in the order they were declared.</summary>
-    private byte[][] FaceBlobs() {
+    internal byte[][] FaceBlobs() {
         var fb = new byte[faces.Count][];
         for (int i = 0; i < fb.Length; i++) {
             fb[i] = faces[i].Sfnt;

@@ -190,6 +190,43 @@ pub(crate) fn pd_ring(mut out: &mut crate::port::Cells, tape: &mut crate::port::
     }
     return rings;
 }
+pub fn pd_width_span() -> i32 {
+    return 65536;
+}
+pub(crate) fn pd_round64(n: i64, d: i64) -> i64 {
+    // `n / d` for a positive `d`, half away from zero -- `nome.lu`'s
+    // one rounding rule, in the width the pen's offset needs.
+    if n < (0 as i64) {
+        return (0 as i64) - ((((0 as i64) - n) + (d / (2 as i64))) / d);
+    }
+    return (n + (d / (2 as i64))) / d;
+}
+pub fn pd_tj_places() -> i32 {
+    // How many decimal places an adjustment is written to: §9.4.3's
+    // number is in thousandths of a text space unit, so three places
+    // is a millionth of the font size. The ONE KNOB of the rounding,
+    // fixed rather than passed for SPEC §7's reason.
+    return 3;
+}
+pub fn pd_quarter() -> i32 {
+    // A QUARTER PIXEL, sixteen layout units: a glyph whose x on the page
+    // is a multiple of it starts a segment, so its own `Tm` places it and
+    // not a sum of widths (D1099). A rasteriser bins a glyph's device x --
+    // poppler's Splash into quarters of a device pixel -- and at 72, 96,
+    // 101, 144, 150, 300 or 600 dpi every bin edge a layout-unit x can
+    // land on EXACTLY is a multiple of sixteen units (n units is an edge
+    // at d dpi when n x d / 1536 is whole). A glyph ON an edge goes
+    // whichever side the reader's arithmetic puts it -- `w / 1000` is no
+    // binary fraction, nor is a reader's parse of most decimals -- so it
+    // is given the very bytes it had before, and lands where it did. Off
+    // an edge, a pen's error (the rounding above, and the reader's) is far
+    // less than a unit's distance to the nearest one.
+    return 16;
+}
+pub fn pd_tj_scale() -> i32 {
+    // Ten to `pd-tj-places`: one adjustment unit, in thousandths.
+    return 1000;
+}
 pub(crate) fn pd_hex_digit(mut out: &mut crate::port::Cells, v: i32) -> i32 {
     if v < 10 {
         crate::port::cells_push(out, 48 + v);
@@ -198,20 +235,57 @@ pub(crate) fn pd_hex_digit(mut out: &mut crate::port::Cells, v: i32) -> i32 {
     crate::port::cells_push(out, 55 + v);
     return 0;
 }
-pub(crate) fn pd_glyph_string(mut out: &mut crate::port::Cells, g: i32) -> i32 {
-    // One glyph as `<ABCD>`: §7.3.4.3's hexadecimal string, two bytes
-    // big-endian, which is a CID under `Identity-H`.
-    // 
-    // A HEXADECIMAL STRING AND NOT A LITERAL ONE, because a glyph id's
-    // bytes are arbitrary and §7.3.4.2's literal form would have to
-    // escape a parenthesis, a backslash and every unbalanced bracket. A
-    // hex string has no escapes to get wrong.
-    crate::port::cells_push(out, 60);
+pub(crate) fn pd_glyph_hex(mut out: &mut crate::port::Cells, g: i32) -> i32 {
+    // One glyph as four hexadecimal digits: two bytes big-endian, which
+    // is a CID under `Identity-H`. A HEXADECIMAL STRING AND NOT A
+    // LITERAL ONE, because a glyph id's bytes are arbitrary and §7.3.4.2's
+    // literal form would have to escape a parenthesis, a backslash and
+    // every unbalanced bracket. A hex string has no escapes to get wrong.
     pd_hex_digit(out, (g / 4096) % 16);
     pd_hex_digit(out, (g / 256) % 16);
     pd_hex_digit(out, (g / 16) % 16);
     pd_hex_digit(out, g % 16);
-    crate::port::cells_push(out, 62);
+    return 0;
+}
+pub fn pd_glyph_width(widths: &mut crate::port::Cells, font: i32, g: i32) -> i32 {
+    // The `/W` width of glyph `g` of face `font`, or -1 when `widths`
+    // does not know it.
+    if font < 0 {
+        return -1;
+    }
+    if g < 0 {
+        return -1;
+    }
+    if g >= pd_width_span() {
+        return -1;
+    }
+    let k: i32 = (font * pd_width_span()) + g;
+    if k >= crate::port::cells_len(widths) {
+        return -1;
+    }
+    return crate::port::cells_at(widths, k) - 1;
+}
+pub fn pd_scaled(mut out: &mut crate::port::Cells, v: i32) -> i32 {
+    // `v / pd-tj-scale` as a number: the sign, the whole part, and the
+    // fraction's digits through its last non-zero one -- §7.3.3's real,
+    // and an integer when there is no fraction.
+    let mut a: i32 = v;
+    if v < 0 {
+        crate::port::cells_push(out, 45);
+        a = 0 - v;
+    }
+    pw_int(out, a / pd_tj_scale());
+    let mut f: i32 = a % pd_tj_scale();
+    let mut place: i32 = pd_tj_scale() / 10;
+    if f != 0 {
+        crate::port::cells_push(out, 46);
+    }
+    while f != 0 {
+        let d: i32 = f / place;
+        crate::port::cells_push(out, 48 + d);
+        f -= d * place;
+        place = place / 10;
+    }
     return 0;
 }
 pub(crate) fn pd_font_name(mut out: &mut crate::port::Cells, n: i32) -> i32 {
@@ -224,9 +298,39 @@ pub(crate) fn pd_font_name(mut out: &mut crate::port::Cells, n: i32) -> i32 {
     pw_int(out, n);
     return 0;
 }
-pub(crate) fn pd_text(tape: &mut crate::port::Cells, at: i32, height: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_segment_close(mut out: &mut crate::port::Cells) -> i32 {
+    // `>]TJ` and a line end.
+    crate::port::cells_push(out, 62);
+    crate::port::cells_push(out, 93);
+    pd_op2(out, 84, 74);
+    return 0;
+}
+pub(crate) fn pd_segment_open(mut out: &mut crate::port::Cells, x: i32, y: i32) -> i32 {
+    // `1 0 0 1 x y Tm[<`: the matrix a glyph had when it was a text
+    // object of its own -- a pure translation, the size being on the
+    // `Tf` -- and the array's first string opened.
+    pw_int(out, 1);
+    pd_sp(out);
+    pw_int(out, 0);
+    pd_sp(out);
+    pw_int(out, 0);
+    pd_sp(out);
+    pw_int(out, 1);
+    pd_sp(out);
+    pw_lu(out, x);
+    pd_sp(out);
+    pw_lu(out, y);
+    pd_sp(out);
+    crate::port::cells_push(out, 84);
+    crate::port::cells_push(out, 109);
+    crate::port::cells_push(out, 91);
+    crate::port::cells_push(out, 60);
+    return 0;
+}
+pub(crate) fn pd_text(tape: &mut crate::port::Cells, at: i32, height: i32, left: i32, widths: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // One glyph run as a text object. Answers 1, or nought for a run
-    // with no glyphs on it.
+    // with no glyphs on it. `left` is how far `pd-shift` moves the page
+    // right, so a glyph's x on the PAGE is `left + x`.
     let n: i32 = dl_glyph_count(tape, at);
     if n <= 0 {
         return 0;
@@ -241,38 +345,78 @@ pub(crate) fn pd_text(tape: &mut crate::port::Cells, at: i32, height: i32, mut o
     // outside `BT ... ET`, because §9.4 lists `q` and `Q` among the
     // operators NOT permitted inside a text object.
     let opened: i32 = pd_translucent_open(out, dl_glyph_colour(tape, at));
+    let font: i32 = dl_glyph_font(tape, at);
+    let size: i32 = dl_glyph_size(tape, at);
     pd_rgb(out, dl_glyph_colour(tape, at));
     crate::port::cells_push(out, 66);
     crate::port::cells_push(out, 84);
     pd_nl(out);
-    pd_font_name(out, dl_glyph_font(tape, at));
+    pd_font_name(out, font);
     pd_sp(out);
-    pw_lu(out, dl_glyph_size(tape, at));
+    pw_lu(out, size);
     pd_sp(out);
     pd_op2(out, 84, 102);
+    // `x0`: the x this segment's `Tm` put the pen at; `q`: the pen's
+    // offset from it in adjustment units; `pw`: the previous glyph's
+    // width, -1 when the next glyph cannot join.
+    let unit: i64 = (1000 as i64) * (pd_tj_scale() as i64);
+    let big: i64 = 1000000000 as i64;
+    let mut x0: i32 = 0;
+    let mut q: i64 = 0 as i64;
+    let mut pw: i32 = -1;
+    let mut py: i32 = 0;
     let mut i: i32 = 0;
     while i < n {
-        // `1 0 0 1 x y Tm` -- the size is on the `Tf` and the
-        // matrix is a pure translation, which keeps every number
-        // in the stream a coordinate a reader can check by eye.
-        pw_int(out, 1);
-        pd_sp(out);
-        pw_int(out, 0);
-        pd_sp(out);
-        pw_int(out, 0);
-        pd_sp(out);
-        pw_int(out, 1);
-        pd_sp(out);
-        pw_lu(out, dl_glyph_x(tape, at, i));
-        pd_sp(out);
-        pw_lu(out, height - dl_glyph_y(tape, at, i));
-        pd_sp(out);
-        pd_op2(out, 84, 109);
-        pd_glyph_string(out, dl_glyph_id(tape, at, i));
-        pd_sp(out);
-        pd_op2(out, 84, 106);
+        let g: i32 = dl_glyph_id(tape, at, i);
+        let x: i32 = dl_glyph_x(tape, at, i);
+        let y: i32 = height - dl_glyph_y(tape, at, i);
+        let mut join: i32 = 0;
+        let mut adj: i64 = 0 as i64;
+        let mut to: i64 = 0 as i64;
+        // A GLYPH JOINS when the one before it is on this
+        // baseline, its width is known, this one is not on a
+        // quarter pixel, the size is positive, and the numbers
+        // stay far inside an i32.
+        if pw >= 0 {
+            if y == py {
+                if ((left + x) % pd_quarter()) != 0 {
+                    if size > 0 {
+                        to = pd_round64(((x - x0) as i64) * unit, size as i64);
+                        adj = (q + ((pw as i64) * (pd_tj_scale() as i64))) - to;
+                        if adj < big {
+                            if adj > ((0 as i64) - big) {
+                                if to < big {
+                                    if to > ((0 as i64) - big) {
+                                        join = 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if join == 1 {
+            if adj != (0 as i64) {
+                crate::port::cells_push(out, 62);
+                pd_scaled(out, adj as i32);
+                crate::port::cells_push(out, 60);
+            }
+            q = to;
+        } else {
+            if i > 0 {
+                pd_segment_close(out);
+            }
+            pd_segment_open(out, x, y);
+            x0 = x;
+            q = 0 as i64;
+        }
+        pd_glyph_hex(out, g);
+        pw = pd_glyph_width(widths, font, g);
+        py = y;
         i += 1;
     }
+    pd_segment_close(out);
     crate::port::cells_push(out, 69);
     crate::port::cells_push(out, 84);
     pd_nl(out);
@@ -722,11 +866,12 @@ pub(crate) fn pd_page_forms(forms: &mut crate::port::Cells, page: i32) -> i32 {
     }
     return c;
 }
-pub fn pd_ops(tape: &mut crate::port::Cells, height: i32, images: &mut crate::port::Cells, tbase: i32, page: i32, mut patterns: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut forms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells) -> i32 {
+pub fn pd_ops(tape: &mut crate::port::Cells, height: i32, images: &mut crate::port::Cells, tbase: i32, page: i32, mut patterns: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut forms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, left: i32, widths: &mut crate::port::Cells) -> i32 {
     // One page's display list as a content stream's operators. Answers
     // how many commands it turned into operators -- which is not how
     // many the tape holds, because the ones needing a resource are
-    // skipped.
+    // skipped. `widths` is each face's `/W` widths, as `pd-text` reads
+    // them, and `left` the move `pd-shift` writes for the page (D1099).
     // 
     // THE HEIGHT IS THE PAGE'S AND IN LAYOUT UNITS, because the flip is
     // `height - y` and both are the engine's unit; `pw-lu` converts to
@@ -761,7 +906,7 @@ pub fn pd_ops(tape: &mut crate::port::Cells, height: i32, images: &mut crate::po
             wrote += 1;
         }
         if dl_op(tape, at) == dl_glyphs() {
-            wrote += pd_text(tape, at, height, out);
+            wrote += pd_text(tape, at, height, left, widths, out);
         }
         if dl_op(tape, at) == dl_image() {
             wrote += pd_image(tape, at, height, images, out);
@@ -906,15 +1051,28 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut images: &mut crate::port::Ce
     crate::port::cells_push(tape, 64);
     // AND THREE COMMANDS THAT NEED A RESOURCE DICTIONARY, plus one
     // nothing defines -- all four walked past by the length field.
+    // THE GLYPH RUN IS FOUR GLYPHS (D1099): 40 and 41 with known
+    // widths, so the second joins the first's string with an
+    // adjustment and the third joins with none; the fourth drops to
+    // another baseline, which is a `Td`.
     crate::port::cells_push(tape, dl_glyphs());
-    crate::port::cells_push(tape, 7);
+    crate::port::cells_push(tape, 16);
     crate::port::cells_push(tape, 0);
-    crate::port::cells_push(tape, 1024);
+    crate::port::cells_push(tape, 939);
     crate::port::cells_push(tape, 0);
     crate::port::cells_push(tape, 99);
     crate::port::cells_push(tape, 40);
     crate::port::cells_push(tape, 0);
     crate::port::cells_push(tape, 800);
+    crate::port::cells_push(tape, 41);
+    crate::port::cells_push(tape, 523);
+    crate::port::cells_push(tape, 800);
+    crate::port::cells_push(tape, 42);
+    crate::port::cells_push(tape, 1046);
+    crate::port::cells_push(tape, 800);
+    crate::port::cells_push(tape, 40);
+    crate::port::cells_push(tape, 64);
+    crate::port::cells_push(tape, 1900);
     crate::port::cells_push(tape, dl_image());
     crate::port::cells_push(tape, 5);
     crate::port::cells_push(tape, 3);
@@ -961,7 +1119,15 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut images: &mut crate::port::Ce
     crate::port::cells_push(tape, 2);
     crate::port::cells_push(tape, 1);
     crate::port::cells_push(tape, 2);
-    acc = (acc * 31) + (pd_ops(tape, 50000, images, 0, 0, patterns, out, forms, gbytes) + 1);
+    let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut w: i32 = 0;
+    while w < 42 {
+        crate::port::cells_push(widths, 0);
+        w += 1;
+    }
+    crate::port::cells_set(widths, 40, 557);
+    crate::port::cells_set(widths, 41, 1001);
+    acc = (acc * 31) + (pd_ops(tape, 50000, images, 0, 0, patterns, out, forms, gbytes, 0, widths) + 1);
     let m: i32 = crate::port::cells_len(out);
     let mut i: i32 = 0;
     while i < m {
@@ -971,7 +1137,7 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut images: &mut crate::port::Ce
     // AND A SECOND PAGE HEIGHT, because the flip is the one thing here
     // that the height reaches and a probe at one height could not tell
     // a subtraction from a copy.
-    acc = (acc * 31) + (pd_ops(tape, 12345, images, 0, 0, patterns, out, forms, gbytes) + 1);
+    acc = (acc * 31) + (pd_ops(tape, 12345, images, 0, 0, patterns, out, forms, gbytes, 0, widths) + 1);
     let m2: i32 = crate::port::cells_len(out);
     let mut j: i32 = 0;
     while j < m2 {

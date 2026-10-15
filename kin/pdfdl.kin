@@ -27,7 +27,7 @@
 ;; and not with the operators. A law asserts that each of the three writes
 ;; NOTHING, so landing them fails a law rather than needing this paragraph read.
 (ns nome.pdfdl
-  (:require [nome.lang :refer [I32 Cells Blob]]
+  (:require [nome.lang :refer [I32 I64 Cells Blob i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set blob-u8]]
             [nome.displaylist :refer [dl-op dl-len dl-next dl-fill dl-glyphs
@@ -289,31 +289,75 @@
 ;; ---------------------------------------------------------------- the text
 ;;
 ;; §9.4's text objects: `BT` begins one, `ET` ends it, `Tf` picks a font and a size,
-;; `Tm` sets the text matrix and `Tj` shows a string.
+;; `Tm` sets the text matrix and `TJ` shows strings with adjustments between them
+;; (§9.4.2, §9.4.3).
 ;;
-;; ONE `Tm` AND ONE `Tj` A GLYPH, which looks wasteful and is what the contract
-;; asks for. `dl-put-glyphs`' own comment says why it carries three cells a glyph:
-;; `a run is not a line, and a writer that assumed a shared baseline could not carry
-;; the results of vertical writing or of baseline shift`. So the display list
-;; deliberately does NOT promise a shared baseline, and a writer that emitted one
-;; string with the widths doing the advancing would be assuming one.
+;; THE POSITIONS ARE STILL NOME'S AND NOT THE FONT DICTIONARY'S. `dl-put-glyphs`
+;; carries three cells a glyph because `a run is not a line, and a writer that
+;; assumed a shared baseline could not carry the results of vertical writing or of
+;; baseline shift` -- so nothing here assumes one. Until D1099 every glyph was its
+;; own `1 0 0 1 x y Tm <gid> Tj`, about 47 bytes a glyph (`path-to-10x.md` §2).
+;; NOW a run is cut into SEGMENTS, each one `1 0 0 1 x y Tm` -- the same matrix, the
+;; same bytes, as its first glyph had -- and one `TJ` array. A glyph JOINS the
+;; segment before it when it sits on the same baseline as the glyph before it, that
+;; glyph's `/W` width is known (`widths`, below), and it is not on a quarter pixel
+;; (`pd-quarter`).
 ;;
-;; AND IT MAKES THE POSITIONS NOME'S RATHER THAN THE FONT DICTIONARY'S, which is a
-;; correctness argument and not only a fidelity one: a `Tj` of several glyphs
-;; advances the pen by the `/W` array's widths, so a font whose widths disagreed
-;; with the shaper's advances would draw text nome did not lay out. Absolutely
-;; positioned glyphs cannot disagree with anything.
-;;
-;; COALESCING A RUN WHOSE GLYPHS DO SHARE A BASELINE is a display-list-to-display
-;; list pass -- SPEC §2.3's own shape -- and belongs there rather than here: it is
-;; an optimisation with a precondition, and a writer is the wrong place to decide
-;; whether the precondition holds.
+;; WITHIN A SEGMENT THE PEN IS THE FONT'S, CORRECTED. §9.4.4: after a glyph the pen
+;; moves `tx = (w0 - Tj/1000) x Tfs`, where w0 is the `/W` width over 1000 and Tj
+;; the number written before the next string. That number is chosen so that the
+;; pen lands on nome's x for the next glyph: in units of 1/1000 of `/W`'s
+;; thousandths (`pd-tj-scale`), the pen's offset from the segment's `Tm` is an
+;; integer Q, and the next glyph's EXACT offset is (x - x0) x 1000 x 1000 / size
+;; -- the adjustment is whatever moves Q to that offset ROUNDED, so an error never
+;; accumulates past one rounding: at most half a millionth of the font size, 5.5e-6
+;; of a point at 11pt. A number that is nought is not written, so a run whose
+;; widths agree with its advances is one string.
 ;;
 ;; THE STRING IS THE GLYPH IDS AS TWO BYTES EACH, which is what `Identity-H` means
 ;; and what `nome.pdffont` chose the encoding for: §9.7.4.2's `the Identity-H and
 ;; Identity-V CMaps may be used to refer to glyphs directly by their CIDs when
-;; showing a text string`. Nothing between the shaper and the page has to agree
-;; about a character set.
+;; showing a text string`. Every face is embedded `Identity-H` (`pd-embed`), so a
+;; string's pen moves along x and a baseline is a y.
+;;
+;; THE WIDTHS ARE THE ONES `/W` WRITES, by construction: `ep-pages` fills
+;; `widths` from `pf-width` -- the function `pf-widths` writes `/W` with -- at
+;; (face x 65536 + glyph id), as the width plus one; nought is `not known`.
+
+(defn ^:pub ^I32 pd-width-span [] (return 65536))
+
+(defn ^I64 pd-round64 [^I64 n ^I64 d]
+  (comment "`n / d` for a positive `d`, half away from zero -- `nome.lu`'s")
+  (comment "one rounding rule, in the width the pen's offset needs.")
+  (if (< n (i64 0))
+    (return (- (i64 0) (quot (+ (- (i64 0) n) (quot d (i64 2))) d))))
+  (return (quot (+ n (quot d (i64 2))) d)))
+
+(defn ^:pub ^I32 pd-tj-places []
+  (comment "How many decimal places an adjustment is written to: §9.4.3's")
+  (comment "number is in thousandths of a text space unit, so three places")
+  (comment "is a millionth of the font size. The ONE KNOB of the rounding,")
+  (comment "fixed rather than passed for SPEC §7's reason.")
+  (return 3))
+
+(defn ^:pub ^I32 pd-quarter []
+  (comment "A QUARTER PIXEL, sixteen layout units: a glyph whose x on the page")
+  (comment "is a multiple of it starts a segment, so its own `Tm` places it and")
+  (comment "not a sum of widths (D1099). A rasteriser bins a glyph's device x --")
+  (comment "poppler's Splash into quarters of a device pixel -- and at 72, 96,")
+  (comment "101, 144, 150, 300 or 600 dpi every bin edge a layout-unit x can")
+  (comment "land on EXACTLY is a multiple of sixteen units (n units is an edge")
+  (comment "at d dpi when n x d / 1536 is whole). A glyph ON an edge goes")
+  (comment "whichever side the reader's arithmetic puts it -- `w / 1000` is no")
+  (comment "binary fraction, nor is a reader's parse of most decimals -- so it")
+  (comment "is given the very bytes it had before, and lands where it did. Off")
+  (comment "an edge, a pen's error (the rounding above, and the reader's) is far")
+  (comment "less than a unit's distance to the nearest one.")
+  (return 16))
+
+(defn ^:pub ^I32 pd-tj-scale []
+  (comment "Ten to `pd-tj-places`: one adjustment unit, in thousandths.")
+  (return 1000))
 
 (defn ^I32 pd-hex-digit [^:mut ^Cells out ^I32 v]
   (if (< v 10)
@@ -322,20 +366,50 @@
   (cells-push out (+ 55 v))
   (return 0))
 
-(defn ^I32 pd-glyph-string [^:mut ^Cells out ^I32 g]
-  (comment "One glyph as `<ABCD>`: §7.3.4.3's hexadecimal string, two bytes")
-  (comment "big-endian, which is a CID under `Identity-H`.")
-  (comment "")
-  (comment "A HEXADECIMAL STRING AND NOT A LITERAL ONE, because a glyph id's")
-  (comment "bytes are arbitrary and §7.3.4.2's literal form would have to")
-  (comment "escape a parenthesis, a backslash and every unbalanced bracket. A")
-  (comment "hex string has no escapes to get wrong.")
-  (cells-push out 60)
+(defn ^I32 pd-glyph-hex [^:mut ^Cells out ^I32 g]
+  (comment "One glyph as four hexadecimal digits: two bytes big-endian, which")
+  (comment "is a CID under `Identity-H`. A HEXADECIMAL STRING AND NOT A")
+  (comment "LITERAL ONE, because a glyph id's bytes are arbitrary and §7.3.4.2's")
+  (comment "literal form would have to escape a parenthesis, a backslash and")
+  (comment "every unbalanced bracket. A hex string has no escapes to get wrong.")
   (pd-hex-digit out (rem (quot g 4096) 16))
   (pd-hex-digit out (rem (quot g 256) 16))
   (pd-hex-digit out (rem (quot g 16) 16))
   (pd-hex-digit out (rem g 16))
-  (cells-push out 62)
+  (return 0))
+
+(defn ^:pub ^I32 pd-glyph-width [^Cells widths ^I32 font ^I32 g]
+  (comment "The `/W` width of glyph `g` of face `font`, or -1 when `widths`")
+  (comment "does not know it.")
+  (if (< font 0)
+    (return -1))
+  (if (< g 0)
+    (return -1))
+  (if (>= g (pd-width-span))
+    (return -1))
+  (let [^I32 k (+ (* font (pd-width-span)) g)]
+    (if (>= k (cells-len widths))
+      (return -1))
+    (return (- (cells-at widths k) 1))))
+
+(defn ^:pub ^I32 pd-scaled [^:mut ^Cells out ^I32 v]
+  (comment "`v / pd-tj-scale` as a number: the sign, the whole part, and the")
+  (comment "fraction's digits through its last non-zero one -- §7.3.3's real,")
+  (comment "and an integer when there is no fraction.")
+  (let [^:mut ^I32 a v]
+    (if (< v 0)
+      (do (cells-push out 45)
+          (set a (- 0 v))))
+    (pw-int out (quot a (pd-tj-scale)))
+    (let [^:mut ^I32 f (rem a (pd-tj-scale))
+          ^:mut ^I32 place (quot (pd-tj-scale) 10)]
+      (if (!= f 0)
+        (cells-push out 46))
+      (while (!= f 0)
+        (do (let [^I32 d (quot f place)]
+              (cells-push out (+ 48 d))
+              (set f (- f (* d place)))
+              (set place (quot place 10)))))))
   (return 0))
 
 (defn ^I32 pd-font-name [^:mut ^Cells out ^I32 n]
@@ -348,9 +422,37 @@
   (pw-int out n)
   (return 0))
 
-(defn ^I32 pd-text [^Cells tape ^I32 at ^I32 height ^:mut ^Cells out]
+(defn ^I32 pd-segment-close [^:mut ^Cells out]
+  (comment "`>]TJ` and a line end.")
+  (cells-push out 62) (cells-push out 93)
+  (pd-op2 out 84 74)
+  (return 0))
+
+(defn ^I32 pd-segment-open [^:mut ^Cells out ^I32 x ^I32 y]
+  (comment "`1 0 0 1 x y Tm[<`: the matrix a glyph had when it was a text")
+  (comment "object of its own -- a pure translation, the size being on the")
+  (comment "`Tf` -- and the array's first string opened.")
+  (pw-int out 1)
+  (pd-sp out)
+  (pw-int out 0)
+  (pd-sp out)
+  (pw-int out 0)
+  (pd-sp out)
+  (pw-int out 1)
+  (pd-sp out)
+  (pw-lu out x)
+  (pd-sp out)
+  (pw-lu out y)
+  (pd-sp out)
+  (cells-push out 84) (cells-push out 109)
+  (cells-push out 91) (cells-push out 60)
+  (return 0))
+
+(defn ^I32 pd-text [^Cells tape ^I32 at ^I32 height ^I32 left
+                    ^Cells widths ^:mut ^Cells out]
   (comment "One glyph run as a text object. Answers 1, or nought for a run")
-  (comment "with no glyphs on it.")
+  (comment "with no glyphs on it. `left` is how far `pd-shift` moves the page")
+  (comment "right, so a glyph's x on the PAGE is `left + x`.")
   (let [^I32 n (dl-glyph-count tape at)]
     (if (<= n 0)
       (return 0))
@@ -363,37 +465,67 @@
     (comment "/A128 gs` before and `Q` after the whole text object -- which is")
     (comment "outside `BT ... ET`, because §9.4 lists `q` and `Q` among the")
     (comment "operators NOT permitted inside a text object.")
-    (let [^I32 opened (pd-translucent-open out (dl-glyph-colour tape at))]
+    (let [^I32 opened (pd-translucent-open out (dl-glyph-colour tape at))
+          ^I32 font (dl-glyph-font tape at)
+          ^I32 size (dl-glyph-size tape at)]
     (pd-rgb out (dl-glyph-colour tape at))
     (cells-push out 66) (cells-push out 84)
     (pd-nl out)
-    (pd-font-name out (dl-glyph-font tape at))
+    (pd-font-name out font)
     (pd-sp out)
-    (pw-lu out (dl-glyph-size tape at))
+    (pw-lu out size)
     (pd-sp out)
     (pd-op2 out 84 102)
-    (let [^:mut ^I32 i 0]
+    (comment "`x0`: the x this segment's `Tm` put the pen at; `q`: the pen's")
+    (comment "offset from it in adjustment units; `pw`: the previous glyph's")
+    (comment "width, -1 when the next glyph cannot join.")
+    (let [^I64 unit (* (i64 1000) (i64 (pd-tj-scale)))
+          ^I64 big (i64 1000000000)
+          ^:mut ^I32 x0 0
+          ^:mut ^I64 q (i64 0)
+          ^:mut ^I32 pw -1
+          ^:mut ^I32 py 0
+          ^:mut ^I32 i 0]
       (while (< i n)
-        (do (comment "`1 0 0 1 x y Tm` -- the size is on the `Tf` and the")
-            (comment "matrix is a pure translation, which keeps every number")
-            (comment "in the stream a coordinate a reader can check by eye.")
-            (pw-int out 1)
-            (pd-sp out)
-            (pw-int out 0)
-            (pd-sp out)
-            (pw-int out 0)
-            (pd-sp out)
-            (pw-int out 1)
-            (pd-sp out)
-            (pw-lu out (dl-glyph-x tape at i))
-            (pd-sp out)
-            (pw-lu out (- height (dl-glyph-y tape at i)))
-            (pd-sp out)
-            (pd-op2 out 84 109)
-            (pd-glyph-string out (dl-glyph-id tape at i))
-            (pd-sp out)
-            (pd-op2 out 84 106)
-            (set i (+ i 1)))))
+        (do (let [^I32 g (dl-glyph-id tape at i)
+                  ^I32 x (dl-glyph-x tape at i)
+                  ^I32 y (- height (dl-glyph-y tape at i))
+                  ^:mut ^I32 join 0
+                  ^:mut ^I64 adj (i64 0)
+                  ^:mut ^I64 to (i64 0)]
+              (comment "A GLYPH JOINS when the one before it is on this")
+              (comment "baseline, its width is known, this one is not on a")
+              (comment "quarter pixel, the size is positive, and the numbers")
+              (comment "stay far inside an i32.")
+              (if (>= pw 0)
+                (if (== y py)
+                  (if (!= (rem (+ left x) (pd-quarter)) 0)
+                    (if (> size 0)
+                      (do (set to (pd-round64 (* (i64 (- x x0)) unit)
+                                              (i64 size)))
+                          (set adj (- (+ q (* (i64 pw) (i64 (pd-tj-scale))))
+                                      to))
+                          (if (< adj big)
+                            (if (> adj (- (i64 0) big))
+                              (if (< to big)
+                                (if (> to (- (i64 0) big))
+                                  (set join 1))))))))))
+              (if (== join 1)
+                (do (if (!= adj (i64 0))
+                      (do (cells-push out 62)
+                          (pd-scaled out (i32 adj))
+                          (cells-push out 60)))
+                    (set q to))
+                (do (if (> i 0)
+                      (pd-segment-close out))
+                    (pd-segment-open out x y)
+                    (set x0 x)
+                    (set q (i64 0))))
+              (pd-glyph-hex out g)
+              (set pw (pd-glyph-width widths font g))
+              (set py y))
+            (set i (+ i 1))))
+      (pd-segment-close out))
     (cells-push out 69) (cells-push out 84)
     (pd-nl out)
     (pd-translucent-close out opened))
@@ -836,11 +968,12 @@
 (defn ^:pub ^I32 pd-ops [^Cells tape ^I32 height ^Cells images
                          ^I32 tbase ^I32 page ^:mut ^Cells patterns
                          ^:mut ^Cells out ^:mut ^Cells forms
-                         ^:mut ^Cells gbytes]
+                         ^:mut ^Cells gbytes ^I32 left ^Cells widths]
   (comment "One page's display list as a content stream's operators. Answers")
   (comment "how many commands it turned into operators -- which is not how")
   (comment "many the tape holds, because the ones needing a resource are")
-  (comment "skipped.")
+  (comment "skipped. `widths` is each face's `/W` widths, as `pd-text` reads")
+  (comment "them, and `left` the move `pd-shift` writes for the page (D1099).")
   (comment "")
   (comment "THE HEIGHT IS THE PAGE'S AND IN LAYOUT UNITS, because the flip is")
   (comment "`height - y` and both are the engine's unit; `pw-lu` converts to")
@@ -873,7 +1006,7 @@
                   (pd-translucent-close out opened))
                 (set wrote (+ wrote 1))))
           (if (== (dl-op tape at) (dl-glyphs))
-            (set wrote (+ wrote (pd-text tape at height out))))
+            (set wrote (+ wrote (pd-text tape at height left widths out))))
           (if (== (dl-op tape at) (dl-image))
             (set wrote (+ wrote (pd-image tape at height images out))))
           (if (== (dl-op tape at) (dl-tile))
@@ -997,11 +1130,18 @@
     (cells-push tape 160) (cells-push tape 64)
     (comment "AND THREE COMMANDS THAT NEED A RESOURCE DICTIONARY, plus one")
     (comment "nothing defines -- all four walked past by the length field.")
+    (comment "THE GLYPH RUN IS FOUR GLYPHS (D1099): 40 and 41 with known")
+    (comment "widths, so the second joins the first's string with an")
+    (comment "adjustment and the third joins with none; the fourth drops to")
+    (comment "another baseline, which is a `Td`.")
     (cells-push tape (dl-glyphs))
-    (cells-push tape 7)
-    (cells-push tape 0) (cells-push tape 1024) (cells-push tape 0)
-    (cells-push tape 99) (cells-push tape 40) (cells-push tape 0)
-    (cells-push tape 800)
+    (cells-push tape 16)
+    (cells-push tape 0) (cells-push tape 939) (cells-push tape 0)
+    (cells-push tape 99)
+    (cells-push tape 40) (cells-push tape 0) (cells-push tape 800)
+    (cells-push tape 41) (cells-push tape 523) (cells-push tape 800)
+    (cells-push tape 42) (cells-push tape 1046) (cells-push tape 800)
+    (cells-push tape 40) (cells-push tape 64) (cells-push tape 1900)
     (cells-push tape (dl-image))
     (cells-push tape 5)
     (cells-push tape 3) (cells-push tape 10) (cells-push tape 20)
@@ -1032,7 +1172,13 @@
     (cells-push tape 99)
     (cells-push tape 2)
     (cells-push tape 1) (cells-push tape 2)
-    (set acc (+ (* acc 31) (+ (pd-ops tape 50000 images 0 0 patterns out forms gbytes) 1)))
+    (let [^Cells widths (new-cells)
+          ^:mut ^I32 w 0]
+      (while (< w 42)
+        (do (cells-push widths 0) (set w (+ w 1))))
+      (cells-set widths 40 557)
+      (cells-set widths 41 1001)
+    (set acc (+ (* acc 31) (+ (pd-ops tape 50000 images 0 0 patterns out forms gbytes 0 widths) 1)))
     (let [^I32 m (cells-len out)
           ^:mut ^I32 i 0]
       (while (< i m)
@@ -1041,7 +1187,7 @@
     (comment "AND A SECOND PAGE HEIGHT, because the flip is the one thing here")
     (comment "that the height reaches and a probe at one height could not tell")
     (comment "a subtraction from a copy.")
-    (set acc (+ (* acc 31) (+ (pd-ops tape 12345 images 0 0 patterns out forms gbytes) 1)))
+    (set acc (+ (* acc 31) (+ (pd-ops tape 12345 images 0 0 patterns out forms gbytes 0 widths) 1))))
     (let [^I32 m2 (cells-len out)
           ^:mut ^I32 j 0]
       (while (< j m2)

@@ -51,6 +51,30 @@ func sameBytes(got *port.Cells, want *port.Cells) int32 {
 	return -1
 }
 
+func pushText(want *port.Cells, b []byte) int32 {
+	// An expectation from a text: its bytes pushed onto `want`.
+	var n int32 = port.BlobLen(b)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(want, port.BlobU8(b, i))
+		i += 1
+	}
+	return 0
+}
+
+func widthsOf(w *port.Cells, g1 int32, w1 int32, g2 int32, w2 int32) int32 {
+	// A `widths` table as `ep-pages` fills it -- face nought's glyph g
+	// at cell g, its width plus one, nought where it is not known.
+	var i int32 = 0
+	for i <= g2 {
+		port.CellsPush(w, 0)
+		i += 1
+	}
+	port.CellsSet(w, g1, w1+1)
+	port.CellsSet(w, g2, w2+1)
+	return 0
+}
+
 func findBytes(hay *port.Cells, needle *port.Cells, from int32) int32 {
 	// Where `needle` next occurs in `hay`, or -1. A law over a FILE has
 	// to look for a dictionary key somewhere in it, and the position is
@@ -103,7 +127,7 @@ func TestAFillBecomesAColourASubpathAndAPaint(t *testing.T) {
 	// is 1.5, so every number here is exact and short.
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
-	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells()), 1, "one fill is one command")
+	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells()), 1, "one fill is one command")
 	// `0 0 0 rg` then the four corners then `h` then `f`. The Y IS
 	// FLIPPED: the tape's top edge at 0 is the page's 1.5, and its
 	// bottom edge at 64 is 0.75.
@@ -171,11 +195,11 @@ func TestTheYIsFlippedAndTheXIsNot(t *testing.T) {
 	var out2 *port.Cells = port.NewCells()
 	pushRect(path, 64, 128, 64, 64)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
-	pdfdl.PdOps(tape, 1280, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells())
+	pdfdl.PdOps(tape, 1280, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	// AND THE SAME BOX ON A TALLER PAGE, which moves every y and no x.
 	pushRect(path, 64, 128, 64, 64)
 	displaylist.DlPutFill(tape2, raster.RaNonzero(), 0, opaque(0), path)
-	pdfdl.PdOps(tape2, 2560, port.NewCells(), 0, 0, port.NewCells(), out2, port.NewCells(), port.NewCells())
+	pdfdl.PdOps(tape2, 2560, port.NewCells(), 0, 0, port.NewCells(), out2, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	port.AssertEq(t, port.CellsLen(out), port.CellsLen(out2), "the two streams are the same length, since only numbers moved")
 	// THE FIRST POINT'S X IS THE SAME BYTE IN BOTH and its Y is not,
 	// which is the claim without spelling either number out: the `rg`
@@ -192,10 +216,10 @@ func TestTheEvenOddRuleIsADifferentOperator(t *testing.T) {
 	var out2 *port.Cells = port.NewCells()
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
-	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells())
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutFill(tape2, raster.RaEvenodd(), 0, opaque(0), path)
-	pdfdl.PdOps(tape2, 128, port.NewCells(), 0, 0, port.NewCells(), out2, port.NewCells(), port.NewCells())
+	pdfdl.PdOps(tape2, 128, port.NewCells(), 0, 0, port.NewCells(), out2, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	port.AssertEq(t, port.CellsLen(out)+1, port.CellsLen(out2), "`f*` is one byte longer than `f`")
 	port.AssertEq(t, port.CellsAt(out2, port.CellsLen(out2)-2), 42, "and the extra byte is a star")
 }
@@ -208,7 +232,7 @@ func TestAColourIsThreeChannelsOverTwoHundredAndFiftySix(t *testing.T) {
 	pushRect(path, 0, 0, 64, 64)
 	// Red at half, green at nought, blue whole: 0x80_00_FF.
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(8388863), path)
-	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells())
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	// `0.5 0 0.99609375 rg`
 	pushAscii(want, 48)
 	pushAscii(want, 46)
@@ -259,7 +283,7 @@ func TestARingOfAnyLengthIsOneSubpath(t *testing.T) {
 	port.CellsPush(path, 0)
 	port.CellsPush(path, 320)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
-	port.AssertEq(t, pdfdl.PdOps(tape, 1280, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells()), 1, "one fill")
+	port.AssertEq(t, pdfdl.PdOps(tape, 1280, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells()), 1, "one fill")
 	// ONE `m`, FOUR `l`s AND ONE `h`, counted rather than spelled: the
 	// point count is what varies and the operators are what follow it.
 	var i int32 = 0
@@ -310,7 +334,7 @@ func TestTwoRingsAreTwoSubpaths(t *testing.T) {
 	port.CellsPush(path, 160)
 	port.CellsPush(path, 480)
 	displaylist.DlPutFill(tape, raster.RaEvenodd(), 0, opaque(0), path)
-	pdfdl.PdOps(tape, 1280, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells())
+	pdfdl.PdOps(tape, 1280, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	var i int32 = 0
 	var n int32 = port.CellsLen(out)
 	var moves int32 = 0
@@ -347,82 +371,111 @@ func TestAGlyphRunBecomesATextObject(t *testing.T) {
 	// for: a law whose text is `0 0 0` cannot tell the run's colour
 	// from a nought written in its place. Half green: `0x0080FF00`.
 	displaylist.DlPutGlyphs(tape, 0, 1024, 0, opaque(8453888), run)
-	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells()), 1, "one run is one text object")
-	// `0.5 0.99609375 0 rg` then `BT` then `/F0 12 Tf` -- 1024 layout
-	// units is sixteen pixels and twelve PDF units.
-	port.CellsDrop(want, 0)
-	port.CellsPush(want, 48)
-	port.CellsPush(want, 46)
-	port.CellsPush(want, 53)
-	port.CellsPush(want, 32)
-	port.CellsPush(want, 48)
-	port.CellsPush(want, 46)
-	port.CellsPush(want, 57)
-	port.CellsPush(want, 57)
-	port.CellsPush(want, 54)
-	port.CellsPush(want, 48)
-	port.CellsPush(want, 57)
-	port.CellsPush(want, 51)
-	port.CellsPush(want, 55)
-	port.CellsPush(want, 53)
-	port.CellsPush(want, 32)
-	port.CellsPush(want, 48)
-	port.CellsPush(want, 32)
-	port.CellsPush(want, 114)
-	port.CellsPush(want, 103)
-	port.CellsPush(want, 10)
-	port.CellsPush(want, 66)
-	port.CellsPush(want, 84)
-	port.CellsPush(want, 10)
-	port.CellsPush(want, 47)
-	port.CellsPush(want, 70)
-	port.CellsPush(want, 48)
-	port.CellsPush(want, 32)
-	port.CellsPush(want, 49)
-	port.CellsPush(want, 50)
-	port.CellsPush(want, 32)
-	port.CellsPush(want, 84)
-	port.CellsPush(want, 102)
-	port.CellsPush(want, 10)
-	port.AssertThat(t, findBytes(out, want, 0) >= 0, "the colour, then `BT`, then the font and its size")
-	// AND THE FIRST GLYPH: `1 0 0 1 0.75 0.75 Tm <0028> Tj`. 40 is 0x28.
-	port.CellsDrop(want, 0)
-	port.CellsPush(want, 49)
-	port.CellsPush(want, 32)
-	port.CellsPush(want, 48)
-	port.CellsPush(want, 32)
-	port.CellsPush(want, 48)
-	port.CellsPush(want, 32)
-	port.CellsPush(want, 49)
-	port.CellsPush(want, 32)
-	port.CellsPush(want, 48)
-	port.CellsPush(want, 46)
-	port.CellsPush(want, 55)
-	port.CellsPush(want, 53)
-	port.CellsPush(want, 32)
-	port.CellsPush(want, 48)
-	port.CellsPush(want, 46)
-	port.CellsPush(want, 55)
-	port.CellsPush(want, 53)
-	port.CellsPush(want, 32)
-	port.CellsPush(want, 84)
-	port.CellsPush(want, 109)
-	port.CellsPush(want, 10)
-	port.CellsPush(want, 60)
-	port.CellsPush(want, 48)
-	port.CellsPush(want, 48)
-	port.CellsPush(want, 50)
-	port.CellsPush(want, 56)
-	port.CellsPush(want, 62)
-	port.CellsPush(want, 32)
-	port.CellsPush(want, 84)
-	port.CellsPush(want, 106)
-	port.CellsPush(want, 10)
-	port.AssertThat(t, findBytes(out, want, 0) >= 0, "a matrix, the glyph as two hex bytes, and `Tj`")
-	// AND `ET` CLOSES IT, which §9.4 requires: `text objects shall not
-	// be nested`, so an unclosed one would swallow the next page's.
-	port.AssertEq(t, port.CellsAt(out, port.CellsLen(out)-3), 69, "an `E`")
-	port.AssertEq(t, port.CellsAt(out, port.CellsLen(out)-2), 84, "and a `T`")
+	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells()), 1, "one run is one text object")
+	// 1024 layout units is sixteen pixels and twelve PDF units; 40 is
+	// 0x28 and 65 is 0x41. AND `ET` CLOSES IT, which §9.4 requires:
+	// `text objects shall not be nested`.
+	pushText(want, port.TextBlob("0.5 0.99609375 0 rg\nBT\n/F0 12 Tf\n1 0 0 1 0.75 0.75 Tm[<0028>]TJ\n1 0 0 1 1.5 0.75 Tm[<0041>]TJ\nET\n"))
+	port.AssertEq(t, sameBytes(out, want), -1, "the colour, `BT`, the font, a matrix and an array a glyph, `ET`")
+}
+
+func TestAGlyphOnTheSameBaselineJoinsTheString(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	var widths *port.Cells = port.NewCells()
+	widthsOf(widths, 40, 557, 41, 600)
+	port.CellsPush(run, 40)
+	port.CellsPush(run, 1)
+	port.CellsPush(run, 64)
+	port.CellsPush(run, 41)
+	port.CellsPush(run, 558)
+	port.CellsPush(run, 64)
+	port.CellsPush(run, 40)
+	port.CellsPush(run, 1157)
+	port.CellsPush(run, 64)
+	port.CellsPush(run, 41)
+	port.CellsPush(run, 1717)
+	port.CellsPush(run, 64)
+	displaylist.DlPutGlyphs(tape, 0, 1000, 0, opaque(0), run)
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, widths)
+	// x = 1 unit is 3/256 of a point; 1000 units is 11.71875.
+	pushText(want, port.TextBlob("0 0 0 rg\nBT\n/F0 11.71875 Tf\n1 0 0 1 0.01171875 0.75 Tm[<00280029>1<0028>-3<0029>]TJ\nET\n"))
+	port.AssertEq(t, sameBytes(out, want), -1, "one segment, two numbers")
+}
+
+func TestAnAdjustmentIsRoundedAgainstTheExactOffset(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	var widths *port.Cells = port.NewCells()
+	widthsOf(widths, 40, 556, 41, 557)
+	port.CellsPush(run, 40)
+	port.CellsPush(run, 1)
+	port.CellsPush(run, 64)
+	port.CellsPush(run, 41)
+	port.CellsPush(run, 524)
+	port.CellsPush(run, 64)
+	port.CellsPush(run, 42)
+	port.CellsPush(run, 1047)
+	port.CellsPush(run, 64)
+	displaylist.DlPutGlyphs(tape, 0, 939, 0, opaque(0), run)
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, widths)
+	pushText(want, port.TextBlob("Tm[<0028>-0.976<0029>0.025<002A>]TJ\n"))
+	port.AssertThat(t, findBytes(out, want, 0) >= 0, "-0.976, then 0.025")
+}
+
+func TestASegmentStartsWhereAGlyphCannotFollow(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	var widths *port.Cells = port.NewCells()
+	widthsOf(widths, 40, 557, 41, 600)
+	// 40 at 1; 41 at 560 is a quarter pixel; 40 at 1159 is on a
+	// baseline one unit lower; 99 has no width, so 41 after it starts
+	// again too.
+	port.CellsPush(run, 40)
+	port.CellsPush(run, 1)
+	port.CellsPush(run, 64)
+	port.CellsPush(run, 41)
+	port.CellsPush(run, 560)
+	port.CellsPush(run, 64)
+	port.CellsPush(run, 40)
+	port.CellsPush(run, 1159)
+	port.CellsPush(run, 65)
+	port.CellsPush(run, 99)
+	port.CellsPush(run, 1716)
+	port.CellsPush(run, 65)
+	port.CellsPush(run, 41)
+	port.CellsPush(run, 2273)
+	port.CellsPush(run, 65)
+	displaylist.DlPutGlyphs(tape, 0, 1000, 0, opaque(0), run)
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, widths)
+	pushText(want, port.TextBlob("Tm[<0028>]TJ\n1 0 0 1 6.5625 0.75 Tm[<0029>]TJ\n1 0 0 1 13.58203125 0.73828125 Tm[<00280063>]TJ\n1 0 0 1 26.63671875 0.73828125 Tm[<0029>]TJ\n"))
+	port.AssertThat(t, findBytes(out, want, 0) >= 0, "a quarter pixel, a baseline, an unknown width")
+	// AND `left` MOVES THE QUARTERS: fifteen units to the left of the
+	// area, 41 at 558 is 573 on the page and joins; with the left at
+	// two, 558 is 560 on the page and does not.
+	var run2 *port.Cells = port.NewCells()
+	var tape2 *port.Cells = port.NewCells()
+	var out2 *port.Cells = port.NewCells()
+	var want2 *port.Cells = port.NewCells()
+	port.CellsPush(run2, 40)
+	port.CellsPush(run2, 1)
+	port.CellsPush(run2, 64)
+	port.CellsPush(run2, 41)
+	port.CellsPush(run2, 558)
+	port.CellsPush(run2, 64)
+	displaylist.DlPutGlyphs(tape2, 0, 1000, 0, opaque(0), run2)
+	pdfdl.PdOps(tape2, 128, port.NewCells(), 0, 0, port.NewCells(), out2, port.NewCells(), port.NewCells(), 15, widths)
+	pushText(want2, port.TextBlob("Tm[<00280029>]TJ\n"))
+	port.AssertThat(t, findBytes(out2, want2, 0) >= 0, "573 on the page joins")
+	port.CellsDrop(out2, 0)
+	pdfdl.PdOps(tape2, 128, port.NewCells(), 0, 0, port.NewCells(), out2, port.NewCells(), port.NewCells(), 2, widths)
+	port.AssertEq(t, findBytes(out2, want2, 0), -1, "and 560 does not")
 }
 
 func TestABaselineIsFlippedLikeAnyPoint(t *testing.T) {
@@ -435,9 +488,9 @@ func TestABaselineIsFlippedLikeAnyPoint(t *testing.T) {
 	port.CellsPush(run, 0)
 	port.CellsPush(run, 64)
 	displaylist.DlPutGlyphs(tape, 0, 1024, 0, opaque(0), run)
-	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells())
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	displaylist.DlPutGlyphs(tape2, 0, 1024, 0, opaque(0), run)
-	pdfdl.PdOps(tape2, 256, port.NewCells(), 0, 0, port.NewCells(), out2, port.NewCells(), port.NewCells())
+	pdfdl.PdOps(tape2, 256, port.NewCells(), 0, 0, port.NewCells(), out2, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	port.AssertThat(t, sameBytes(out, out2) != -1, "the same run on a taller page is a different stream")
 }
 
@@ -446,7 +499,7 @@ func TestARunWithNoGlyphsIsNoTextObject(t *testing.T) {
 	var tape *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
 	displaylist.DlPutGlyphs(tape, 0, 1024, 0, opaque(0), run)
-	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells()), 0, "no glyphs is no command")
+	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells()), 0, "no glyphs is no command")
 	port.AssertEq(t, port.CellsLen(out), 0, "and no byte")
 }
 
@@ -472,7 +525,7 @@ func TestAnImageIsAMatrixAndADo(t *testing.T) {
 	// 64 by 128 units at (0, 64) on a page 256 tall: the bottom edge is
 	// at 64 + 128 = 192, which flips to 64 -- 0.75 PDF units.
 	displaylist.DlPutImage(tape, 0, 0, 64, 64, 128)
-	port.AssertEq(t, pdfdl.PdOps(tape, 256, images, 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells()), 1, "one image is one command")
+	port.AssertEq(t, pdfdl.PdOps(tape, 256, images, 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells()), 1, "one image is one command")
 	// `q` then `0.75 0 0 1.5 0 0.75 cm` then `/Im0 Do` then `Q`
 	port.CellsPush(want, 113)
 	port.CellsPush(want, 10)
@@ -530,11 +583,11 @@ func TestAnImageWithNoXobjectWritesNothing(t *testing.T) {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	displaylist.DlPutImage(tape, 0, 0, 0, 64, 64)
-	port.AssertEq(t, pdfdl.PdOps(tape, 256, images, 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells()), 0, "an image with no bytes writes no operator")
+	port.AssertEq(t, pdfdl.PdOps(tape, 256, images, 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells()), 0, "an image with no bytes writes no operator")
 	port.AssertEq(t, pdfdl.PdDrawable(images, 0), 0, "because it is not drawable")
 	port.CellsDrop(tape, 0)
 	displaylist.DlPutImage(tape, 7, 0, 0, 64, 64)
-	port.AssertEq(t, pdfdl.PdOps(tape, 256, images, 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells()), 0, "nor does an image past the end of the index")
+	port.AssertEq(t, pdfdl.PdOps(tape, 256, images, 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells()), 0, "nor does an image past the end of the index")
 	port.AssertEq(t, port.CellsLen(out), 0, "and neither wrote a byte")
 }
 
@@ -557,7 +610,7 @@ func TestATileIsOneFillAndOnePatternRow(t *testing.T) {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	displaylist.DlPutTile(tape, 0, 0, 0, 3000, 4000, 500, 600, 500, 700, 100, 200)
-	port.AssertEq(t, pdfdl.PdOps(tape, 1280, images, 0, 3, patterns, out, port.NewCells(), port.NewCells()), 1, "one command")
+	port.AssertEq(t, pdfdl.PdOps(tape, 1280, images, 0, 3, patterns, out, port.NewCells(), port.NewCells(), 0, port.NewCells()), 1, "one command")
 	port.AssertEq(t, port.CellsLen(patterns), pdfdl.PdPatternStride(), "and one pattern row")
 	port.AssertEq(t, port.CellsAt(patterns, 0), 3, "on the page it was drawn on")
 	port.AssertEq(t, port.CellsAt(patterns, 1), 0, "naming its picture")
@@ -593,9 +646,9 @@ func TestATilePictureIsRebasedAndAnUndrawableOneSkipped(t *testing.T) {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	displaylist.DlPutTile(tape, 0, 0, 0, 3000, 4000, 500, 600, 500, 600, 0, 0)
-	port.AssertEq(t, pdfdl.PdOps(tape, 1280, images, 0, 0, patterns, out, port.NewCells(), port.NewCells()), 0, "picture 0 is not drawable")
+	port.AssertEq(t, pdfdl.PdOps(tape, 1280, images, 0, 0, patterns, out, port.NewCells(), port.NewCells(), 0, port.NewCells()), 0, "picture 0 is not drawable")
 	port.AssertEq(t, port.CellsLen(out), 0, "so nothing is written")
-	port.AssertEq(t, pdfdl.PdOps(tape, 1280, images, 1, 0, patterns, out, port.NewCells(), port.NewCells()), 1, "but as background 0 after one replaced picture, it is")
+	port.AssertEq(t, pdfdl.PdOps(tape, 1280, images, 1, 0, patterns, out, port.NewCells(), port.NewCells(), 0, port.NewCells()), 1, "but as background 0 after one replaced picture, it is")
 	port.AssertEq(t, port.CellsAt(patterns, 1), 1, "and the row names picture 1")
 }
 
@@ -618,7 +671,7 @@ func TestALoneAxisStepsPastItsArea(t *testing.T) {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	displaylist.DlPutTile(tape, 0, 1000, 2000, 3000, 4000, 500, 600, 0, 0, 900, 2300)
-	pdfdl.PdOps(tape, 9000, images, 0, 0, patterns, out, port.NewCells(), port.NewCells())
+	pdfdl.PdOps(tape, 9000, images, 0, 0, patterns, out, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	port.AssertEq(t, port.CellsAt(patterns, 4), 3601, "3000 + 500 + |900 - 1000| + 1 across")
 	port.AssertEq(t, port.CellsAt(patterns, 5), 4901, "4000 + 600 + |2300 - 2000| + 1 down")
 }
@@ -635,7 +688,7 @@ func TestACommandFromTheFutureIsWalkedPast(t *testing.T) {
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
 	port.AssertEq(t, displaylist.DlCount(tape), 2, "the tape holds two commands")
-	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells()), 1, "and one of them becomes operators")
+	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells()), 1, "and one of them becomes operators")
 	port.AssertThat(t, port.CellsLen(out) > 0, "which wrote bytes")
 }
 
@@ -909,7 +962,7 @@ func TestAnOpaqueColourIsANegativeWord(t *testing.T) {
 	pushRect(path, 0, 0, 64, 64)
 	// Opaque red: `0xFFFF0000`, which is -65536.
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0-65536, path)
-	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells())
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	// `0.99609375 0 0 rg`
 	port.CellsPush(want, 48)
 	port.CellsPush(want, 46)
@@ -943,7 +996,7 @@ func TestAnOpaqueColourIsANegativeWord(t *testing.T) {
 	port.CellsDrop(tape, 0)
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0-1, path)
-	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells())
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	port.CellsDrop(want, 0)
 	var c int32 = 0
 	for c < 3 {
@@ -1072,7 +1125,7 @@ func TestATranslucentFillIsBracketed(t *testing.T) {
 	var want *port.Cells = port.NewCells()
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0-2130771968, path)
-	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells()), 1, "one fill")
+	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells()), 1, "one fill")
 	// `q` then `/A128 gs`
 	port.CellsPush(want, 113)
 	port.CellsPush(want, 10)
@@ -1102,7 +1155,7 @@ func TestAnOpaqueFillGetsNoBracket(t *testing.T) {
 	var out *port.Cells = port.NewCells()
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0-65536, path)
-	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells())
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	port.AssertThat(t, port.CellsAt(out, 0) != 113, "it does not open with `q`")
 	port.AssertThat(t, port.CellsAt(out, port.CellsLen(out)-2) != 81, "and does not close with `Q`")
 }
@@ -1116,7 +1169,7 @@ func TestATranslucentRunIsBracketedOutsideTheTextObject(t *testing.T) {
 	port.CellsPush(run, 0)
 	port.CellsPush(run, 64)
 	displaylist.DlPutGlyphs(tape, 0, 1024, 0, 0-2130771968, run)
-	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells())
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	port.CellsPush(bt, 66)
 	port.CellsPush(bt, 84)
 	port.CellsPush(bt, 10)
@@ -1491,7 +1544,7 @@ func TestAClipIsQAPathAndWN(t *testing.T) {
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutClip(tape, raster.RaNonzero(), path)
 	displaylist.DlPutUnclip(tape)
-	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells()), 2, "a push and a pop")
+	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells()), 2, "a push and a pop")
 	port.AssertEq(t, port.CellsAt(out, 0), 113, "the push opens with `q`")
 	// `W` then `n`, each on a line -- and NOT `f`, which would paint.
 	port.CellsPush(want, 104)
@@ -1512,7 +1565,7 @@ func TestAnEvenOddClipIsWStar(t *testing.T) {
 	var want *port.Cells = port.NewCells()
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutClip(tape, raster.RaEvenodd(), path)
-	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells())
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	port.CellsPush(want, 87)
 	port.CellsPush(want, 42)
 	port.CellsPush(want, 10)
@@ -1526,8 +1579,8 @@ func TestAClipIsFlippedLikeAFill(t *testing.T) {
 	var out2 *port.Cells = port.NewCells()
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutClip(tape, raster.RaNonzero(), path)
-	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells())
-	pdfdl.PdOps(tape, 256, port.NewCells(), 0, 0, port.NewCells(), out2, port.NewCells(), port.NewCells())
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells())
+	pdfdl.PdOps(tape, 256, port.NewCells(), 0, 0, port.NewCells(), out2, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	port.AssertThat(t, sameBytes(out, out2) != -1, "the same clip on a taller page is a different stream")
 }
 
@@ -1557,7 +1610,7 @@ func TestAGroupIsCutIntoAForm(t *testing.T) {
 	displaylist.DlPutGroup(tape, 128)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
 	displaylist.DlPutUngroup(tape)
-	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 2, port.NewCells(), out, forms, gbytes), 3, "a group, a fill and an ungroup")
+	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 2, port.NewCells(), out, forms, gbytes, 0, port.NewCells()), 3, "a group, a fill and an ungroup")
 	port.CellsPush(want, 113)
 	port.CellsPush(want, 10)
 	port.CellsPush(want, 47)
@@ -1606,7 +1659,7 @@ func TestGroupsNest(t *testing.T) {
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
 	displaylist.DlPutUngroup(tape)
 	displaylist.DlPutUngroup(tape)
-	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, forms, gbytes)
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, forms, gbytes, 0, port.NewCells())
 	port.CellsPush(want, 113)
 	port.CellsPush(want, 10)
 	port.CellsPush(want, 47)
@@ -1665,7 +1718,7 @@ func TestAnUnclosedGroupIsClosedAtThePageEnd(t *testing.T) {
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutGroup(tape, 200)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
-	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, forms, gbytes)
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, forms, gbytes, 0, port.NewCells())
 	port.AssertThat(t, pdfdl.PdFormLen(forms, 0) > 0, "the form is finished")
 	port.CellsPush(want, 113)
 	port.CellsPush(want, 10)
@@ -1693,7 +1746,7 @@ func TestAnUnclosedGroupIsClosedAtThePageEnd(t *testing.T) {
 	var t2 *port.Cells = port.NewCells()
 	var o2 *port.Cells = port.NewCells()
 	displaylist.DlPutUngroup(t2)
-	port.AssertEq(t, pdfdl.PdOps(t2, 128, port.NewCells(), 0, 0, port.NewCells(), o2, forms, gbytes), 0, "nothing to close")
+	port.AssertEq(t, pdfdl.PdOps(t2, 128, port.NewCells(), 0, 0, port.NewCells(), o2, forms, gbytes, 0, port.NewCells()), 0, "nothing to close")
 	port.AssertEq(t, port.CellsLen(o2), 0, "and nothing written")
 }
 

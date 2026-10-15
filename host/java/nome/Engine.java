@@ -496,7 +496,7 @@ public final class Engine {
         nome.Port.Cells alphas = nome.Port.newCells();
         nome.Port.Cells keeps = nome.Port.newCells();
         nome.Port.Cells kspan = nome.Port.newCells();
-        p.emitPages(paint, images, bgBase, d.faceCount(), streams, index, sizes,
+        p.emitPages(paint, images, bgBase, d.faceBlobs(), streams, index, sizes,
             patterns, gforms, gbytes, alphas, keeps, kspan);
         nome.Port.Cells uni = p.uniPairs();
         // A DOCUMENT OF NO PAGES IS NO FILE, asked FIRST because the fonts are

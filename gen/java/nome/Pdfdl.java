@@ -180,6 +180,43 @@ public final class Pdfdl {
         }
         return rings;
     }
+    public static int pdWidthSpan() {
+        return 65536;
+    }
+    public static long pdRound64(long n, long d) {
+        // `n / d` for a positive `d`, half away from zero -- `nome.lu`'s
+        // one rounding rule, in the width the pen's offset needs.
+        if (n < ((long) 0)) {
+            return ((long) 0) - (((((long) 0) - n) + (d / ((long) 2))) / d);
+        }
+        return (n + (d / ((long) 2))) / d;
+    }
+    public static int pdTjPlaces() {
+        // How many decimal places an adjustment is written to: §9.4.3's
+        // number is in thousandths of a text space unit, so three places
+        // is a millionth of the font size. The ONE KNOB of the rounding,
+        // fixed rather than passed for SPEC §7's reason.
+        return 3;
+    }
+    public static int pdQuarter() {
+        // A QUARTER PIXEL, sixteen layout units: a glyph whose x on the page
+        // is a multiple of it starts a segment, so its own `Tm` places it and
+        // not a sum of widths (D1099). A rasteriser bins a glyph's device x --
+        // poppler's Splash into quarters of a device pixel -- and at 72, 96,
+        // 101, 144, 150, 300 or 600 dpi every bin edge a layout-unit x can
+        // land on EXACTLY is a multiple of sixteen units (n units is an edge
+        // at d dpi when n x d / 1536 is whole). A glyph ON an edge goes
+        // whichever side the reader's arithmetic puts it -- `w / 1000` is no
+        // binary fraction, nor is a reader's parse of most decimals -- so it
+        // is given the very bytes it had before, and lands where it did. Off
+        // an edge, a pen's error (the rounding above, and the reader's) is far
+        // less than a unit's distance to the nearest one.
+        return 16;
+    }
+    public static int pdTjScale() {
+        // Ten to `pd-tj-places`: one adjustment unit, in thousandths.
+        return 1000;
+    }
     public static int pdHexDigit(nome.Port.Cells out, int v) {
         if (v < 10) {
             nome.Port.cellsPush(out, 48 + v);
@@ -188,20 +225,57 @@ public final class Pdfdl {
         nome.Port.cellsPush(out, 55 + v);
         return 0;
     }
-    public static int pdGlyphString(nome.Port.Cells out, int g) {
-        // One glyph as `<ABCD>`: §7.3.4.3's hexadecimal string, two bytes
-        // big-endian, which is a CID under `Identity-H`.
-        // 
-        // A HEXADECIMAL STRING AND NOT A LITERAL ONE, because a glyph id's
-        // bytes are arbitrary and §7.3.4.2's literal form would have to
-        // escape a parenthesis, a backslash and every unbalanced bracket. A
-        // hex string has no escapes to get wrong.
-        nome.Port.cellsPush(out, 60);
+    public static int pdGlyphHex(nome.Port.Cells out, int g) {
+        // One glyph as four hexadecimal digits: two bytes big-endian, which
+        // is a CID under `Identity-H`. A HEXADECIMAL STRING AND NOT A
+        // LITERAL ONE, because a glyph id's bytes are arbitrary and §7.3.4.2's
+        // literal form would have to escape a parenthesis, a backslash and
+        // every unbalanced bracket. A hex string has no escapes to get wrong.
         pdHexDigit(out, (g / 4096) % 16);
         pdHexDigit(out, (g / 256) % 16);
         pdHexDigit(out, (g / 16) % 16);
         pdHexDigit(out, g % 16);
-        nome.Port.cellsPush(out, 62);
+        return 0;
+    }
+    public static int pdGlyphWidth(nome.Port.Cells widths, int font, int g) {
+        // The `/W` width of glyph `g` of face `font`, or -1 when `widths`
+        // does not know it.
+        if (font < 0) {
+            return -1;
+        }
+        if (g < 0) {
+            return -1;
+        }
+        if (g >= pdWidthSpan()) {
+            return -1;
+        }
+        int k = (font * pdWidthSpan()) + g;
+        if (k >= nome.Port.cellsLen(widths)) {
+            return -1;
+        }
+        return nome.Port.cellsAt(widths, k) - 1;
+    }
+    public static int pdScaled(nome.Port.Cells out, int v) {
+        // `v / pd-tj-scale` as a number: the sign, the whole part, and the
+        // fraction's digits through its last non-zero one -- §7.3.3's real,
+        // and an integer when there is no fraction.
+        int a = v;
+        if (v < 0) {
+            nome.Port.cellsPush(out, 45);
+            a = 0 - v;
+        }
+        Pdfwrite.pwInt(out, a / pdTjScale());
+        int f = a % pdTjScale();
+        int place = pdTjScale() / 10;
+        if (f != 0) {
+            nome.Port.cellsPush(out, 46);
+        }
+        while (f != 0) {
+            int d = f / place;
+            nome.Port.cellsPush(out, 48 + d);
+            f -= d * place;
+            place = place / 10;
+        }
         return 0;
     }
     public static int pdFontName(nome.Port.Cells out, int n) {
@@ -214,9 +288,39 @@ public final class Pdfdl {
         Pdfwrite.pwInt(out, n);
         return 0;
     }
-    public static int pdText(nome.Port.Cells tape, int at, int height, nome.Port.Cells out) {
+    public static int pdSegmentClose(nome.Port.Cells out) {
+        // `>]TJ` and a line end.
+        nome.Port.cellsPush(out, 62);
+        nome.Port.cellsPush(out, 93);
+        pdOp2(out, 84, 74);
+        return 0;
+    }
+    public static int pdSegmentOpen(nome.Port.Cells out, int x, int y) {
+        // `1 0 0 1 x y Tm[<`: the matrix a glyph had when it was a text
+        // object of its own -- a pure translation, the size being on the
+        // `Tf` -- and the array's first string opened.
+        Pdfwrite.pwInt(out, 1);
+        pdSp(out);
+        Pdfwrite.pwInt(out, 0);
+        pdSp(out);
+        Pdfwrite.pwInt(out, 0);
+        pdSp(out);
+        Pdfwrite.pwInt(out, 1);
+        pdSp(out);
+        Pdfwrite.pwLu(out, x);
+        pdSp(out);
+        Pdfwrite.pwLu(out, y);
+        pdSp(out);
+        nome.Port.cellsPush(out, 84);
+        nome.Port.cellsPush(out, 109);
+        nome.Port.cellsPush(out, 91);
+        nome.Port.cellsPush(out, 60);
+        return 0;
+    }
+    public static int pdText(nome.Port.Cells tape, int at, int height, int left, nome.Port.Cells widths, nome.Port.Cells out) {
         // One glyph run as a text object. Answers 1, or nought for a run
-        // with no glyphs on it.
+        // with no glyphs on it. `left` is how far `pd-shift` moves the page
+        // right, so a glyph's x on the PAGE is `left + x`.
         int n = Displaylist.dlGlyphCount(tape, at);
         if (n <= 0) {
             return 0;
@@ -231,38 +335,78 @@ public final class Pdfdl {
         // outside `BT ... ET`, because §9.4 lists `q` and `Q` among the
         // operators NOT permitted inside a text object.
         int opened = pdTranslucentOpen(out, Displaylist.dlGlyphColour(tape, at));
+        int font = Displaylist.dlGlyphFont(tape, at);
+        int size = Displaylist.dlGlyphSize(tape, at);
         pdRgb(out, Displaylist.dlGlyphColour(tape, at));
         nome.Port.cellsPush(out, 66);
         nome.Port.cellsPush(out, 84);
         pdNl(out);
-        pdFontName(out, Displaylist.dlGlyphFont(tape, at));
+        pdFontName(out, font);
         pdSp(out);
-        Pdfwrite.pwLu(out, Displaylist.dlGlyphSize(tape, at));
+        Pdfwrite.pwLu(out, size);
         pdSp(out);
         pdOp2(out, 84, 102);
+        // `x0`: the x this segment's `Tm` put the pen at; `q`: the pen's
+        // offset from it in adjustment units; `pw`: the previous glyph's
+        // width, -1 when the next glyph cannot join.
+        long unit = ((long) 1000) * ((long) pdTjScale());
+        long big = (long) 1000000000;
+        int x0 = 0;
+        long q = (long) 0;
+        int pw = -1;
+        int py = 0;
         int i = 0;
         while (i < n) {
-            // `1 0 0 1 x y Tm` -- the size is on the `Tf` and the
-            // matrix is a pure translation, which keeps every number
-            // in the stream a coordinate a reader can check by eye.
-            Pdfwrite.pwInt(out, 1);
-            pdSp(out);
-            Pdfwrite.pwInt(out, 0);
-            pdSp(out);
-            Pdfwrite.pwInt(out, 0);
-            pdSp(out);
-            Pdfwrite.pwInt(out, 1);
-            pdSp(out);
-            Pdfwrite.pwLu(out, Displaylist.dlGlyphX(tape, at, i));
-            pdSp(out);
-            Pdfwrite.pwLu(out, height - Displaylist.dlGlyphY(tape, at, i));
-            pdSp(out);
-            pdOp2(out, 84, 109);
-            pdGlyphString(out, Displaylist.dlGlyphId(tape, at, i));
-            pdSp(out);
-            pdOp2(out, 84, 106);
+            int g = Displaylist.dlGlyphId(tape, at, i);
+            int x = Displaylist.dlGlyphX(tape, at, i);
+            int y = height - Displaylist.dlGlyphY(tape, at, i);
+            int join = 0;
+            long adj = (long) 0;
+            long to = (long) 0;
+            // A GLYPH JOINS when the one before it is on this
+            // baseline, its width is known, this one is not on a
+            // quarter pixel, the size is positive, and the numbers
+            // stay far inside an i32.
+            if (pw >= 0) {
+                if (y == py) {
+                    if (((left + x) % pdQuarter()) != 0) {
+                        if (size > 0) {
+                            to = pdRound64(((long) (x - x0)) * unit, (long) size);
+                            adj = (q + (((long) pw) * ((long) pdTjScale()))) - to;
+                            if (adj < big) {
+                                if (adj > (((long) 0) - big)) {
+                                    if (to < big) {
+                                        if (to > (((long) 0) - big)) {
+                                            join = 1;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (join == 1) {
+                if (adj != ((long) 0)) {
+                    nome.Port.cellsPush(out, 62);
+                    pdScaled(out, (int) adj);
+                    nome.Port.cellsPush(out, 60);
+                }
+                q = to;
+            } else {
+                if (i > 0) {
+                    pdSegmentClose(out);
+                }
+                pdSegmentOpen(out, x, y);
+                x0 = x;
+                q = (long) 0;
+            }
+            pdGlyphHex(out, g);
+            pw = pdGlyphWidth(widths, font, g);
+            py = y;
             i += 1;
         }
+        pdSegmentClose(out);
         nome.Port.cellsPush(out, 69);
         nome.Port.cellsPush(out, 84);
         pdNl(out);
@@ -712,11 +856,12 @@ public final class Pdfdl {
         }
         return c;
     }
-    public static int pdOps(nome.Port.Cells tape, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells out, nome.Port.Cells forms, nome.Port.Cells gbytes) {
+    public static int pdOps(nome.Port.Cells tape, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells out, nome.Port.Cells forms, nome.Port.Cells gbytes, int left, nome.Port.Cells widths) {
         // One page's display list as a content stream's operators. Answers
         // how many commands it turned into operators -- which is not how
         // many the tape holds, because the ones needing a resource are
-        // skipped.
+        // skipped. `widths` is each face's `/W` widths, as `pd-text` reads
+        // them, and `left` the move `pd-shift` writes for the page (D1099).
         // 
         // THE HEIGHT IS THE PAGE'S AND IN LAYOUT UNITS, because the flip is
         // `height - y` and both are the engine's unit; `pw-lu` converts to
@@ -751,7 +896,7 @@ public final class Pdfdl {
                 wrote += 1;
             }
             if (Displaylist.dlOp(tape, at) == Displaylist.dlGlyphs()) {
-                wrote += pdText(tape, at, height, out);
+                wrote += pdText(tape, at, height, left, widths, out);
             }
             if (Displaylist.dlOp(tape, at) == Displaylist.dlImage()) {
                 wrote += pdImage(tape, at, height, images, out);
@@ -896,15 +1041,28 @@ public final class Pdfdl {
         nome.Port.cellsPush(tape, 64);
         // AND THREE COMMANDS THAT NEED A RESOURCE DICTIONARY, plus one
         // nothing defines -- all four walked past by the length field.
+        // THE GLYPH RUN IS FOUR GLYPHS (D1099): 40 and 41 with known
+        // widths, so the second joins the first's string with an
+        // adjustment and the third joins with none; the fourth drops to
+        // another baseline, which is a `Td`.
         nome.Port.cellsPush(tape, Displaylist.dlGlyphs());
-        nome.Port.cellsPush(tape, 7);
+        nome.Port.cellsPush(tape, 16);
         nome.Port.cellsPush(tape, 0);
-        nome.Port.cellsPush(tape, 1024);
+        nome.Port.cellsPush(tape, 939);
         nome.Port.cellsPush(tape, 0);
         nome.Port.cellsPush(tape, 99);
         nome.Port.cellsPush(tape, 40);
         nome.Port.cellsPush(tape, 0);
         nome.Port.cellsPush(tape, 800);
+        nome.Port.cellsPush(tape, 41);
+        nome.Port.cellsPush(tape, 523);
+        nome.Port.cellsPush(tape, 800);
+        nome.Port.cellsPush(tape, 42);
+        nome.Port.cellsPush(tape, 1046);
+        nome.Port.cellsPush(tape, 800);
+        nome.Port.cellsPush(tape, 40);
+        nome.Port.cellsPush(tape, 64);
+        nome.Port.cellsPush(tape, 1900);
         nome.Port.cellsPush(tape, Displaylist.dlImage());
         nome.Port.cellsPush(tape, 5);
         nome.Port.cellsPush(tape, 3);
@@ -951,7 +1109,15 @@ public final class Pdfdl {
         nome.Port.cellsPush(tape, 2);
         nome.Port.cellsPush(tape, 1);
         nome.Port.cellsPush(tape, 2);
-        acc = (acc * 31) + (pdOps(tape, 50000, images, 0, 0, patterns, out, forms, gbytes) + 1);
+        nome.Port.Cells widths = nome.Port.newCells();
+        int w = 0;
+        while (w < 42) {
+            nome.Port.cellsPush(widths, 0);
+            w += 1;
+        }
+        nome.Port.cellsSet(widths, 40, 557);
+        nome.Port.cellsSet(widths, 41, 1001);
+        acc = (acc * 31) + (pdOps(tape, 50000, images, 0, 0, patterns, out, forms, gbytes, 0, widths) + 1);
         int m = nome.Port.cellsLen(out);
         int i = 0;
         while (i < m) {
@@ -961,7 +1127,7 @@ public final class Pdfdl {
         // AND A SECOND PAGE HEIGHT, because the flip is the one thing here
         // that the height reaches and a probe at one height could not tell
         // a subtraction from a copy.
-        acc = (acc * 31) + (pdOps(tape, 12345, images, 0, 0, patterns, out, forms, gbytes) + 1);
+        acc = (acc * 31) + (pdOps(tape, 12345, images, 0, 0, patterns, out, forms, gbytes, 0, widths) + 1);
         int m2 = nome.Port.cellsLen(out);
         int j = 0;
         while (j < m2) {

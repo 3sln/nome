@@ -149,13 +149,13 @@ public final class Projection {
 
     /** Every page's content stream, and off the same tapes the alphas and
      * each face's glyphs: {@code epPages} (HK.4, D1074). */
-    int emitPages(PaintInputs in, nome.Port.Cells imgrows, int bgBase, int nfaces,
+    int emitPages(PaintInputs in, nome.Port.Cells imgrows, int bgBase, byte[][] faces,
             nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes,
             nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes,
             nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan) {
         return nome.Emitloop.epPages(in.steps, in.colours, in.borders, in.radii,
             in.images, in.lattice, in.index, placed, windows, frags, texts, runs,
-            mode, geo, prog, pages, imgrows, bgBase, nfaces, streams, index, sizes,
+            mode, geo, prog, pages, imgrows, bgBase, faces, streams, index, sizes,
             patterns, gforms, gbytes, alphas, keeps, kspan);
     }
 

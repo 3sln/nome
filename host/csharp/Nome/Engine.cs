@@ -632,7 +632,7 @@ public sealed class Engine {
         nome.Port.Cells alphas = nome.Port.NewCells();
         nome.Port.Cells keeps = nome.Port.NewCells();
         nome.Port.Cells kspan = nome.Port.NewCells();
-        p.EmitPages(paint, images, bgBase, d.FaceCount(), streams, index, sizes,
+        p.EmitPages(paint, images, bgBase, d.FaceBlobs(), streams, index, sizes,
             patterns, gforms, gbytes, alphas, keeps, kspan);
         nome.Port.Cells uni = p.UniPairs();
         // A DOCUMENT OF NO PAGES IS NO FILE, asked FIRST because the fonts are

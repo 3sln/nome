@@ -21,7 +21,8 @@
 ;; them, so the glyphs and alphas are read off each tape as it is made --
 ;; the same tapes, read in the same order, so the same lists.
 (ns nome.emitloop
-  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+  (:require [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len
+                              blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set]]
             [nome.paint :refer [pa-count pa-order pa-group-marks]]
@@ -32,7 +33,8 @@
                                       dl-group dl-group-alpha dl-glyphs
                                       dl-glyph-colour dl-glyph-font
                                       dl-glyph-count dl-glyph-id]]
-            [nome.pdfdl :refer [pd-ops pd-shift pd-alpha]]
+            [nome.pdfdl :refer [pd-ops pd-shift pd-alpha pd-width-span]]
+            [nome.pdffont :refer [pf-width]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-box-width
                                   pcx-geo-box-height pcx-geo-area-left
                                   pcx-geo-area-top]]
@@ -178,7 +180,7 @@
                            ^Cells index ^Cells placed ^Cells windows
                            ^Cells frags ^Cells texts ^Cells runs ^I32 mode
                            ^Cells geo ^I32 prog ^I32 pages ^Cells imgrows
-                           ^I32 bgbase ^I32 nfaces
+                           ^I32 bgbase ^Blobs faces
                            ^:mut ^Cells streams ^:mut ^Cells pindex
                            ^:mut ^Cells psizes ^:mut ^Cells patterns
                            ^:mut ^Cells gforms ^:mut ^Cells gbytes
@@ -192,13 +194,21 @@
   (comment "used (`/ExtGState`), and the glyph ids each face drew -- grouped by")
   (comment "face into `keeps`, each in the order first drawn, `kspan` a start")
   (comment "and a count a face. Answers the page count.")
-  (let [^Cells ops (new-cells)
+  (comment "")
+  (comment "`faces` IS THE FACE TABLE (SPEC 5.6), read here for one thing: each")
+  (comment "drawn glyph's `/W` width (`pf-width`, what `pf-widths` writes), so")
+  (comment "`pd-ops` can let a string's own widths move the pen between glyphs")
+  (comment "(D1099). A glyph's width is kept in `kseen`, plus one -- the cell")
+  (comment "that already said whether the glyph was seen -- so the tape is read")
+  (comment "BEFORE `pd-ops` and not after it, in the same order.")
+  (let [^I32 nfaces (blobs-len faces)
+        ^Cells ops (new-cells)
         ^Cells path (new-cells)
         ^Cells quad (new-cells)
         ^Cells aseen (new-cells)
         ^Cells kseen (new-cells)
         ^Cells pairs (new-cells)
-        ^I32 gspan 65536
+        ^I32 gspan (pd-width-span)
         ^:mut ^I32 pg 0
         ^:mut ^I32 i 0]
     (while (< i 256)
@@ -214,15 +224,6 @@
             ^:mut ^I32 at 0]
         (db-page-ix steps placed windows frags colours borders radii texts
                     runs images lattice pg mode path quad tape index)
-        (pd-ops tape (ep-flip geo prog pg) imgrows bgbase pg patterns ops
-                gforms gbytes)
-        (pd-shift shift (ep-page-geo geo prog pg (pcx-geo-area-left)))
-        (cells-push pindex (cells-len streams))
-        (cells-push pindex (+ (cells-len shift) (cells-len ops)))
-        (ep-copy shift streams)
-        (ep-copy ops streams)
-        (cells-push psizes (ep-page-geo geo prog pg (pcx-geo-box-width)))
-        (cells-push psizes (ep-page-geo geo prog pg (pcx-geo-box-height)))
         (while (< at (cells-len tape))
           (do (let [^I32 op (dl-op tape at)]
                 (if (== op (dl-fill))
@@ -251,12 +252,23 @@
                                     (if (== (cells-at kseen
                                                       (+ (* gf gspan) id))
                                             0)
-                                      (do (cells-set kseen (+ (* gf gspan) id)
-                                                     1)
-                                          (cells-push pairs gf)
-                                          (cells-push pairs id))))))
+                                      (let [^Blob face (blobs-at faces gf)]
+                                        (cells-set kseen (+ (* gf gspan) id)
+                                                   (+ (pf-width face id) 1))
+                                        (cells-push pairs gf)
+                                        (cells-push pairs id))))))
                               (set g (+ g 1)))))))))
               (set at (dl-next tape at))))
+        (pd-ops tape (ep-flip geo prog pg) imgrows bgbase pg patterns ops
+                gforms gbytes (ep-page-geo geo prog pg (pcx-geo-area-left))
+                kseen)
+        (pd-shift shift (ep-page-geo geo prog pg (pcx-geo-area-left)))
+        (cells-push pindex (cells-len streams))
+        (cells-push pindex (+ (cells-len shift) (cells-len ops)))
+        (ep-copy shift streams)
+        (ep-copy ops streams)
+        (cells-push psizes (ep-page-geo geo prog pg (pcx-geo-box-width)))
+        (cells-push psizes (ep-page-geo geo prog pg (pcx-geo-box-height)))
         (set pg (+ pg 1))))
     (ep-group-keeps pairs nfaces keeps kspan)
     (return pages)))

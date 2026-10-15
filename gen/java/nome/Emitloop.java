@@ -133,7 +133,7 @@ public final class Emitloop {
         }
         return nome.Port.cellsLen(keeps);
     }
-    public static int epPages(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, int bgbase, int nfaces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan) {
+    public static int epPages(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan) {
         // Every page's display list as a content stream: the area moved
         // right by the left margin ahead of the page's operators (D959),
         // flipped against the box less the top margin, one entry of
@@ -142,13 +142,21 @@ public final class Emitloop {
         // used (`/ExtGState`), and the glyph ids each face drew -- grouped by
         // face into `keeps`, each in the order first drawn, `kspan` a start
         // and a count a face. Answers the page count.
+        // 
+        // `faces` IS THE FACE TABLE (SPEC 5.6), read here for one thing: each
+        // drawn glyph's `/W` width (`pf-width`, what `pf-widths` writes), so
+        // `pd-ops` can let a string's own widths move the pen between glyphs
+        // (D1099). A glyph's width is kept in `kseen`, plus one -- the cell
+        // that already said whether the glyph was seen -- so the tape is read
+        // BEFORE `pd-ops` and not after it, in the same order.
+        int nfaces = (faces).length;
         nome.Port.Cells ops = nome.Port.newCells();
         nome.Port.Cells path = nome.Port.newCells();
         nome.Port.Cells quad = nome.Port.newCells();
         nome.Port.Cells aseen = nome.Port.newCells();
         nome.Port.Cells kseen = nome.Port.newCells();
         nome.Port.Cells pairs = nome.Port.newCells();
-        int gspan = 65536;
+        int gspan = Pdfdl.pdWidthSpan();
         int pg = 0;
         int i = 0;
         while (i < 256) {
@@ -165,14 +173,6 @@ public final class Emitloop {
             nome.Port.Cells shift = nome.Port.newCells();
             int at = 0;
             Dlbuild.dbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index);
-            Pdfdl.pdOps(tape, epFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes);
-            Pdfdl.pdShift(shift, epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft()));
-            nome.Port.cellsPush(pindex, nome.Port.cellsLen(streams));
-            nome.Port.cellsPush(pindex, nome.Port.cellsLen(shift) + nome.Port.cellsLen(ops));
-            epCopy(shift, streams);
-            epCopy(ops, streams);
-            nome.Port.cellsPush(psizes, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()));
-            nome.Port.cellsPush(psizes, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxHeight()));
             while (at < nome.Port.cellsLen(tape)) {
                 int op = Displaylist.dlOp(tape, at);
                 if (op == Displaylist.dlFill()) {
@@ -201,7 +201,8 @@ public final class Emitloop {
                                 if (id >= 0) {
                                     if (id < gspan) {
                                         if (nome.Port.cellsAt(kseen, (gf * gspan) + id) == 0) {
-                                            nome.Port.cellsSet(kseen, (gf * gspan) + id, 1);
+                                            byte[] face = (faces)[gf];
+                                            nome.Port.cellsSet(kseen, (gf * gspan) + id, Pdffont.pfWidth(face, id) + 1);
                                             nome.Port.cellsPush(pairs, gf);
                                             nome.Port.cellsPush(pairs, id);
                                         }
@@ -214,6 +215,14 @@ public final class Emitloop {
                 }
                 at = Displaylist.dlNext(tape, at);
             }
+            Pdfdl.pdOps(tape, epFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft()), kseen);
+            Pdfdl.pdShift(shift, epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft()));
+            nome.Port.cellsPush(pindex, nome.Port.cellsLen(streams));
+            nome.Port.cellsPush(pindex, nome.Port.cellsLen(shift) + nome.Port.cellsLen(ops));
+            epCopy(shift, streams);
+            epCopy(ops, streams);
+            nome.Port.cellsPush(psizes, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()));
+            nome.Port.cellsPush(psizes, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxHeight()));
             pg += 1;
         }
         epGroupKeeps(pairs, nfaces, keeps, kspan);

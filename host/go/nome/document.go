@@ -5288,10 +5288,11 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	streams, index, sizes := port.NewCells(), port.NewCells(), port.NewCells()
 	patterns, gforms, gbytes := port.NewCells(), port.NewCells(), port.NewCells()
 	alphas, keeps, kspan := port.NewCells(), port.NewCells(), port.NewCells()
+	faces, _, _ := d.faceTable()
 	emitloop.EpPages(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
 		p.texts, p.runs, p.mode, p.geo, p.prog, p.Pages(), images, bgBase,
-		int32(d.FaceCount()), streams, index, sizes, patterns, gforms, gbytes,
+		faces, streams, index, sizes, patterns, gforms, gbytes,
 		alphas, keeps, kspan)
 	uni := p.uni
 	// A DOCUMENT OF NO PAGES IS NO FILE, which `pd-pages` decides and this
@@ -5315,7 +5316,7 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	// `pd-resources` does not name; face nought keeps the name `Nome`, so a
 	// document in one face is the file it always was.
 	fonts := port.NewCells()
-	for f := 0; f < d.FaceCount(); f++ {
+	for f, face := range faces {
 		n := emitloop.EpKeepCount(kspan, int32(f))
 		if n == 0 {
 			port.CellsPush(fonts, -1)
@@ -5325,7 +5326,6 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 		for i, at := int32(0), emitloop.EpKeepFace(kspan, int32(f)); i < n; i++ {
 			port.CellsPush(keep, port.CellsAt(keeps, at+i))
 		}
-		face := d.FaceBytes(f)
 		sub := port.NewCells()
 		for _, b := range face {
 			port.CellsPush(sub, int32(b))

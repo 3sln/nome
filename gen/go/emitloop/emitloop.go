@@ -10,6 +10,7 @@ import (
 	"nome/paint"
 	"nome/paintfill"
 	"nome/pdfdl"
+	"nome/pdffont"
 	"nome/port"
 	"nome/round"
 )
@@ -150,7 +151,7 @@ func EpGroupKeeps(pairs *port.Cells, nfaces int32, keeps *port.Cells, kspan *por
 	return port.CellsLen(keeps)
 }
 
-func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, bgbase int32, nfaces int32, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells) int32 {
+func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells) int32 {
 	// Every page's display list as a content stream: the area moved
 	// right by the left margin ahead of the page's operators (D959),
 	// flipped against the box less the top margin, one entry of
@@ -159,13 +160,21 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 	// used (`/ExtGState`), and the glyph ids each face drew -- grouped by
 	// face into `keeps`, each in the order first drawn, `kspan` a start
 	// and a count a face. Answers the page count.
+	//
+	// `faces` IS THE FACE TABLE (SPEC 5.6), read here for one thing: each
+	// drawn glyph's `/W` width (`pf-width`, what `pf-widths` writes), so
+	// `pd-ops` can let a string's own widths move the pen between glyphs
+	// (D1099). A glyph's width is kept in `kseen`, plus one -- the cell
+	// that already said whether the glyph was seen -- so the tape is read
+	// BEFORE `pd-ops` and not after it, in the same order.
+	var nfaces int32 = int32(len(faces))
 	var ops *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var aseen *port.Cells = port.NewCells()
 	var kseen *port.Cells = port.NewCells()
 	var pairs *port.Cells = port.NewCells()
-	var gspan int32 = 65536
+	var gspan int32 = pdfdl.PdWidthSpan()
 	var pg int32 = 0
 	var i int32 = 0
 	for i < 256 {
@@ -182,14 +191,6 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 		var shift *port.Cells = port.NewCells()
 		var at int32 = 0
 		dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index)
-		pdfdl.PdOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes)
-		pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()))
-		port.CellsPush(pindex, port.CellsLen(streams))
-		port.CellsPush(pindex, port.CellsLen(shift)+port.CellsLen(ops))
-		epCopy(shift, streams)
-		epCopy(ops, streams)
-		port.CellsPush(psizes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()))
-		port.CellsPush(psizes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxHeight()))
 		for at < port.CellsLen(tape) {
 			var op int32 = displaylist.DlOp(tape, at)
 			if op == displaylist.DlFill() {
@@ -218,7 +219,8 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 							if id >= 0 {
 								if id < gspan {
 									if port.CellsAt(kseen, (gf*gspan)+id) == 0 {
-										port.CellsSet(kseen, (gf*gspan)+id, 1)
+										var face []byte = (faces)[gf]
+										port.CellsSet(kseen, (gf*gspan)+id, pdffont.PfWidth(face, id)+1)
 										port.CellsPush(pairs, gf)
 										port.CellsPush(pairs, id)
 									}
@@ -231,6 +233,14 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 			}
 			at = displaylist.DlNext(tape, at)
 		}
+		pdfdl.PdOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), kseen)
+		pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()))
+		port.CellsPush(pindex, port.CellsLen(streams))
+		port.CellsPush(pindex, port.CellsLen(shift)+port.CellsLen(ops))
+		epCopy(shift, streams)
+		epCopy(ops, streams)
+		port.CellsPush(psizes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()))
+		port.CellsPush(psizes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxHeight()))
 		pg += 1
 	}
 	EpGroupKeeps(pairs, nfaces, keeps, kspan)

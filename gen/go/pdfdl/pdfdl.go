@@ -210,6 +210,48 @@ func pdRing(out *port.Cells, tape *port.Cells, from int32, height int32) int32 {
 	return rings
 }
 
+func PdWidthSpan() int32 {
+	return 65536
+}
+
+func pdRound64(n int64, d int64) int64 {
+	// `n / d` for a positive `d`, half away from zero -- `nome.lu`'s
+	// one rounding rule, in the width the pen's offset needs.
+	if n < int64(0) {
+		return int64(0) - (((int64(0) - n) + (d / int64(2))) / d)
+	}
+	return (n + (d / int64(2))) / d
+}
+
+func PdTjPlaces() int32 {
+	// How many decimal places an adjustment is written to: §9.4.3's
+	// number is in thousandths of a text space unit, so three places
+	// is a millionth of the font size. The ONE KNOB of the rounding,
+	// fixed rather than passed for SPEC §7's reason.
+	return 3
+}
+
+func PdQuarter() int32 {
+	// A QUARTER PIXEL, sixteen layout units: a glyph whose x on the page
+	// is a multiple of it starts a segment, so its own `Tm` places it and
+	// not a sum of widths (D1099). A rasteriser bins a glyph's device x --
+	// poppler's Splash into quarters of a device pixel -- and at 72, 96,
+	// 101, 144, 150, 300 or 600 dpi every bin edge a layout-unit x can
+	// land on EXACTLY is a multiple of sixteen units (n units is an edge
+	// at d dpi when n x d / 1536 is whole). A glyph ON an edge goes
+	// whichever side the reader's arithmetic puts it -- `w / 1000` is no
+	// binary fraction, nor is a reader's parse of most decimals -- so it
+	// is given the very bytes it had before, and lands where it did. Off
+	// an edge, a pen's error (the rounding above, and the reader's) is far
+	// less than a unit's distance to the nearest one.
+	return 16
+}
+
+func PdTjScale() int32 {
+	// Ten to `pd-tj-places`: one adjustment unit, in thousandths.
+	return 1000
+}
+
 func pdHexDigit(out *port.Cells, v int32) int32 {
 	if v < 10 {
 		port.CellsPush(out, 48+v)
@@ -219,20 +261,59 @@ func pdHexDigit(out *port.Cells, v int32) int32 {
 	return 0
 }
 
-func pdGlyphString(out *port.Cells, g int32) int32 {
-	// One glyph as `<ABCD>`: §7.3.4.3's hexadecimal string, two bytes
-	// big-endian, which is a CID under `Identity-H`.
-	//
-	// A HEXADECIMAL STRING AND NOT A LITERAL ONE, because a glyph id's
-	// bytes are arbitrary and §7.3.4.2's literal form would have to
-	// escape a parenthesis, a backslash and every unbalanced bracket. A
-	// hex string has no escapes to get wrong.
-	port.CellsPush(out, 60)
+func pdGlyphHex(out *port.Cells, g int32) int32 {
+	// One glyph as four hexadecimal digits: two bytes big-endian, which
+	// is a CID under `Identity-H`. A HEXADECIMAL STRING AND NOT A
+	// LITERAL ONE, because a glyph id's bytes are arbitrary and §7.3.4.2's
+	// literal form would have to escape a parenthesis, a backslash and
+	// every unbalanced bracket. A hex string has no escapes to get wrong.
 	pdHexDigit(out, (g/4096)%16)
 	pdHexDigit(out, (g/256)%16)
 	pdHexDigit(out, (g/16)%16)
 	pdHexDigit(out, g%16)
-	port.CellsPush(out, 62)
+	return 0
+}
+
+func PdGlyphWidth(widths *port.Cells, font int32, g int32) int32 {
+	// The `/W` width of glyph `g` of face `font`, or -1 when `widths`
+	// does not know it.
+	if font < 0 {
+		return -1
+	}
+	if g < 0 {
+		return -1
+	}
+	if g >= PdWidthSpan() {
+		return -1
+	}
+	var k int32 = (font * PdWidthSpan()) + g
+	if k >= port.CellsLen(widths) {
+		return -1
+	}
+	return port.CellsAt(widths, k) - 1
+}
+
+func PdScaled(out *port.Cells, v int32) int32 {
+	// `v / pd-tj-scale` as a number: the sign, the whole part, and the
+	// fraction's digits through its last non-zero one -- §7.3.3's real,
+	// and an integer when there is no fraction.
+	var a int32 = v
+	if v < 0 {
+		port.CellsPush(out, 45)
+		a = 0 - v
+	}
+	pdfwrite.PwInt(out, a/PdTjScale())
+	var f int32 = a % PdTjScale()
+	var place int32 = PdTjScale() / 10
+	if f != 0 {
+		port.CellsPush(out, 46)
+	}
+	for f != 0 {
+		var d int32 = f / place
+		port.CellsPush(out, 48+d)
+		f -= d * place
+		place = place / 10
+	}
 	return 0
 }
 
@@ -247,9 +328,41 @@ func pdFontName(out *port.Cells, n int32) int32 {
 	return 0
 }
 
-func pdText(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
+func pdSegmentClose(out *port.Cells) int32 {
+	// `>]TJ` and a line end.
+	port.CellsPush(out, 62)
+	port.CellsPush(out, 93)
+	pdOp2(out, 84, 74)
+	return 0
+}
+
+func pdSegmentOpen(out *port.Cells, x int32, y int32) int32 {
+	// `1 0 0 1 x y Tm[<`: the matrix a glyph had when it was a text
+	// object of its own -- a pure translation, the size being on the
+	// `Tf` -- and the array's first string opened.
+	pdfwrite.PwInt(out, 1)
+	pdSp(out)
+	pdfwrite.PwInt(out, 0)
+	pdSp(out)
+	pdfwrite.PwInt(out, 0)
+	pdSp(out)
+	pdfwrite.PwInt(out, 1)
+	pdSp(out)
+	pdfwrite.PwLu(out, x)
+	pdSp(out)
+	pdfwrite.PwLu(out, y)
+	pdSp(out)
+	port.CellsPush(out, 84)
+	port.CellsPush(out, 109)
+	port.CellsPush(out, 91)
+	port.CellsPush(out, 60)
+	return 0
+}
+
+func pdText(tape *port.Cells, at int32, height int32, left int32, widths *port.Cells, out *port.Cells) int32 {
 	// One glyph run as a text object. Answers 1, or nought for a run
-	// with no glyphs on it.
+	// with no glyphs on it. `left` is how far `pd-shift` moves the page
+	// right, so a glyph's x on the PAGE is `left + x`.
 	var n int32 = displaylist.DlGlyphCount(tape, at)
 	if n <= 0 {
 		return 0
@@ -264,38 +377,78 @@ func pdText(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
 	// outside `BT ... ET`, because §9.4 lists `q` and `Q` among the
 	// operators NOT permitted inside a text object.
 	var opened int32 = pdTranslucentOpen(out, displaylist.DlGlyphColour(tape, at))
+	var font int32 = displaylist.DlGlyphFont(tape, at)
+	var size int32 = displaylist.DlGlyphSize(tape, at)
 	pdRgb(out, displaylist.DlGlyphColour(tape, at))
 	port.CellsPush(out, 66)
 	port.CellsPush(out, 84)
 	pdNl(out)
-	pdFontName(out, displaylist.DlGlyphFont(tape, at))
+	pdFontName(out, font)
 	pdSp(out)
-	pdfwrite.PwLu(out, displaylist.DlGlyphSize(tape, at))
+	pdfwrite.PwLu(out, size)
 	pdSp(out)
 	pdOp2(out, 84, 102)
+	// `x0`: the x this segment's `Tm` put the pen at; `q`: the pen's
+	// offset from it in adjustment units; `pw`: the previous glyph's
+	// width, -1 when the next glyph cannot join.
+	var unit int64 = int64(1000) * int64(PdTjScale())
+	var big int64 = int64(1000000000)
+	var x0 int32 = 0
+	var q int64 = int64(0)
+	var pw int32 = -1
+	var py int32 = 0
 	var i int32 = 0
 	for i < n {
-		// `1 0 0 1 x y Tm` -- the size is on the `Tf` and the
-		// matrix is a pure translation, which keeps every number
-		// in the stream a coordinate a reader can check by eye.
-		pdfwrite.PwInt(out, 1)
-		pdSp(out)
-		pdfwrite.PwInt(out, 0)
-		pdSp(out)
-		pdfwrite.PwInt(out, 0)
-		pdSp(out)
-		pdfwrite.PwInt(out, 1)
-		pdSp(out)
-		pdfwrite.PwLu(out, displaylist.DlGlyphX(tape, at, i))
-		pdSp(out)
-		pdfwrite.PwLu(out, height-displaylist.DlGlyphY(tape, at, i))
-		pdSp(out)
-		pdOp2(out, 84, 109)
-		pdGlyphString(out, displaylist.DlGlyphId(tape, at, i))
-		pdSp(out)
-		pdOp2(out, 84, 106)
+		var g int32 = displaylist.DlGlyphId(tape, at, i)
+		var x int32 = displaylist.DlGlyphX(tape, at, i)
+		var y int32 = height - displaylist.DlGlyphY(tape, at, i)
+		var join int32 = 0
+		var adj int64 = int64(0)
+		var to int64 = int64(0)
+		// A GLYPH JOINS when the one before it is on this
+		// baseline, its width is known, this one is not on a
+		// quarter pixel, the size is positive, and the numbers
+		// stay far inside an i32.
+		if pw >= 0 {
+			if y == py {
+				if ((left + x) % PdQuarter()) != 0 {
+					if size > 0 {
+						to = pdRound64(int64(x-x0)*unit, int64(size))
+						adj = (q + (int64(pw) * int64(PdTjScale()))) - to
+						if adj < big {
+							if adj > (int64(0) - big) {
+								if to < big {
+									if to > (int64(0) - big) {
+										join = 1
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		if join == 1 {
+			if adj != int64(0) {
+				port.CellsPush(out, 62)
+				PdScaled(out, int32(adj))
+				port.CellsPush(out, 60)
+			}
+			q = to
+		} else {
+			if i > 0 {
+				pdSegmentClose(out)
+			}
+			pdSegmentOpen(out, x, y)
+			x0 = x
+			q = int64(0)
+		}
+		pdGlyphHex(out, g)
+		pw = PdGlyphWidth(widths, font, g)
+		py = y
 		i += 1
 	}
+	pdSegmentClose(out)
 	port.CellsPush(out, 69)
 	port.CellsPush(out, 84)
 	pdNl(out)
@@ -773,11 +926,12 @@ func pdPageForms(forms *port.Cells, page int32) int32 {
 	return c
 }
 
-func PdOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells, forms *port.Cells, gbytes *port.Cells) int32 {
+func PdOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells, forms *port.Cells, gbytes *port.Cells, left int32, widths *port.Cells) int32 {
 	// One page's display list as a content stream's operators. Answers
 	// how many commands it turned into operators -- which is not how
 	// many the tape holds, because the ones needing a resource are
-	// skipped.
+	// skipped. `widths` is each face's `/W` widths, as `pd-text` reads
+	// them, and `left` the move `pd-shift` writes for the page (D1099).
 	//
 	// THE HEIGHT IS THE PAGE'S AND IN LAYOUT UNITS, because the flip is
 	// `height - y` and both are the engine's unit; `pw-lu` converts to
@@ -812,7 +966,7 @@ func PdOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page
 			wrote += 1
 		}
 		if displaylist.DlOp(tape, at) == displaylist.DlGlyphs() {
-			wrote += pdText(tape, at, height, out)
+			wrote += pdText(tape, at, height, left, widths, out)
 		}
 		if displaylist.DlOp(tape, at) == displaylist.DlImage() {
 			wrote += pdImage(tape, at, height, images, out)
@@ -959,15 +1113,28 @@ func Probe(tape *port.Cells, images *port.Cells, out *port.Cells, patterns *port
 	port.CellsPush(tape, 64)
 	// AND THREE COMMANDS THAT NEED A RESOURCE DICTIONARY, plus one
 	// nothing defines -- all four walked past by the length field.
+	// THE GLYPH RUN IS FOUR GLYPHS (D1099): 40 and 41 with known
+	// widths, so the second joins the first's string with an
+	// adjustment and the third joins with none; the fourth drops to
+	// another baseline, which is a `Td`.
 	port.CellsPush(tape, displaylist.DlGlyphs())
-	port.CellsPush(tape, 7)
+	port.CellsPush(tape, 16)
 	port.CellsPush(tape, 0)
-	port.CellsPush(tape, 1024)
+	port.CellsPush(tape, 939)
 	port.CellsPush(tape, 0)
 	port.CellsPush(tape, 99)
 	port.CellsPush(tape, 40)
 	port.CellsPush(tape, 0)
 	port.CellsPush(tape, 800)
+	port.CellsPush(tape, 41)
+	port.CellsPush(tape, 523)
+	port.CellsPush(tape, 800)
+	port.CellsPush(tape, 42)
+	port.CellsPush(tape, 1046)
+	port.CellsPush(tape, 800)
+	port.CellsPush(tape, 40)
+	port.CellsPush(tape, 64)
+	port.CellsPush(tape, 1900)
 	port.CellsPush(tape, displaylist.DlImage())
 	port.CellsPush(tape, 5)
 	port.CellsPush(tape, 3)
@@ -1014,7 +1181,15 @@ func Probe(tape *port.Cells, images *port.Cells, out *port.Cells, patterns *port
 	port.CellsPush(tape, 2)
 	port.CellsPush(tape, 1)
 	port.CellsPush(tape, 2)
-	acc = (acc * 31) + (PdOps(tape, 50000, images, 0, 0, patterns, out, forms, gbytes) + 1)
+	var widths *port.Cells = port.NewCells()
+	var w int32 = 0
+	for w < 42 {
+		port.CellsPush(widths, 0)
+		w += 1
+	}
+	port.CellsSet(widths, 40, 557)
+	port.CellsSet(widths, 41, 1001)
+	acc = (acc * 31) + (PdOps(tape, 50000, images, 0, 0, patterns, out, forms, gbytes, 0, widths) + 1)
 	var m int32 = port.CellsLen(out)
 	var i int32 = 0
 	for i < m {
@@ -1024,7 +1199,7 @@ func Probe(tape *port.Cells, images *port.Cells, out *port.Cells, patterns *port
 	// AND A SECOND PAGE HEIGHT, because the flip is the one thing here
 	// that the height reaches and a probe at one height could not tell
 	// a subtraction from a copy.
-	acc = (acc * 31) + (PdOps(tape, 12345, images, 0, 0, patterns, out, forms, gbytes) + 1)
+	acc = (acc * 31) + (PdOps(tape, 12345, images, 0, 0, patterns, out, forms, gbytes, 0, widths) + 1)
 	var m2 int32 = port.CellsLen(out)
 	var j int32 = 0
 	for j < m2 {

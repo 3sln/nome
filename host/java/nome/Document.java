@@ -949,7 +949,7 @@ public final class Document {
     }
 
     /** And every face's sfnt, in the order they were declared. */
-    private byte[][] faceBlobs() {
+    byte[][] faceBlobs() {
         byte[][] fb = new byte[faces.size()][];
         for (int i = 0; i < fb.length; i++) {
             fb[i] = faces.get(i).sfnt;

@@ -2100,11 +2100,12 @@ impl Engine {
         let mut alphas = port::Cells::new();
         let mut keeps = port::Cells::new();
         let mut kspan = port::Cells::new();
+        let fb: Vec<&[u8]> = d.faces.iter().map(|f| &f.sfnt[..]).collect();
         emitloop::ep_pages(&mut paint.steps, &mut paint.colours, &mut paint.borders,
             &mut paint.radii, &mut paint.images, &mut paint.lattice, &mut paint.index,
             &mut p.placed, &mut p.windows, &mut p.frags, &mut p.texts, &mut p.runs,
             p.mode, &mut p.geo, p.prog, pages, &mut images, bg_base,
-            d.face_count() as i32, &mut streams, &mut index, &mut sizes,
+            &fb, &mut streams, &mut index, &mut sizes,
             &mut patterns, &mut gforms, &mut gbytes, &mut alphas, &mut keeps,
             &mut kspan);
         let mut uni = p.uni_pairs();
@@ -2129,7 +2130,7 @@ impl Engine {
         // EACH FACE A PAGE DREW EMBEDDED ONCE (D898), at its face's index in
         // `fonts`; a face nothing drew is -1. The Go host has the rest.
         let mut fonts = port::Cells::new();
-        for f in 0..d.face_count() {
+        for (f, face) in fb.iter().enumerate() {
             let n = emitloop::ep_keep_count(&mut kspan, f as i32);
             if n == 0 {
                 port::cells_push(&mut fonts, -1);
@@ -2142,9 +2143,8 @@ impl Engine {
                 port::cells_push(&mut kept, v);
             }
             let keep = &mut kept;
-            let face = d.face_bytes(f);
             let mut sub = port::Cells::new();
-            for b in &face {
+            for b in face.iter() {
                 port::cells_push(&mut sub, *b as i32);
             }
             let name = if f > 0 { format!("Nome{}", f) } else { "Nome".to_string() };
@@ -2154,7 +2154,7 @@ impl Engine {
             }
             let mut funi = port::Cells::new();
             para::pa_uni_face(&mut uni, f as i32, &mut funi);
-            let obj = pdfdl::pd_font(&face, &mut sub, keep, &mut fname, &mut funi,
+            let obj = pdfdl::pd_font(face, &mut sub, keep, &mut fname, &mut funi,
                                      1, &mut out, &mut xref, &mut base, &mut tmp,
                                      &mut flags, &mut fbytes, &mut lo, &mut dir,
                                      &mut zout, &mut ztmp, &mut zst, &mut zhead,

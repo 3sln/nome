@@ -7,10 +7,11 @@
 ;; arena to them character by character -- which is what makes a wrong operator a
 ;; named failure rather than a hash that moved.
 (ns nome.pdfdltest
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Cells Blob]]
             [nome.test :refer [deftest assert-eq assert-that new-cells
                               text-blob]]
-            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set
+                               blob-len blob-u8]]
             [nome.pdfdl :refer [pd-ops pd-byte-shift pd-file pd-pages pd-alpha
                                 pd-image-stride pd-drawable pd-kind-jpeg
                                 pd-same-picture
@@ -67,6 +68,26 @@
             (set i (+ i 1)))))
     (return -1)))
 
+(defn ^I32 push-text [^:mut ^Cells want ^Blob b]
+  (comment "An expectation from a text: its bytes pushed onto `want`.")
+  (let [^I32 n (blob-len b)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push want (blob-u8 b i))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 widths-of [^:mut ^Cells w ^I32 g1 ^I32 w1 ^I32 g2 ^I32 w2]
+  (comment "A `widths` table as `ep-pages` fills it -- face nought's glyph g")
+  (comment "at cell g, its width plus one, nought where it is not known.")
+  (let [^:mut ^I32 i 0]
+    (while (<= i g2)
+      (do (cells-push w 0)
+          (set i (+ i 1))))
+    (cells-set w g1 (+ w1 1))
+    (cells-set w g2 (+ w2 1))
+    (return 0)))
+
 (defn ^I32 find-bytes [^Cells hay ^Cells needle ^I32 from]
   (comment "Where `needle` next occurs in `hay`, or -1. A law over a FILE has")
   (comment "to look for a dictionary key somewhere in it, and the position is")
@@ -110,7 +131,7 @@
     (comment "is 1.5, so every number here is exact and short.")
     (push-rect path 0 0 64 64)
     (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
-    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells)) 1 "one fill is one command")
+    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells)) 1 "one fill is one command")
     (comment "`0 0 0 rg` then the four corners then `h` then `f`. The Y IS")
     (comment "FLIPPED: the tape's top edge at 0 is the page's 1.5, and its")
     (comment "bottom edge at 64 is 0.75.")
@@ -152,11 +173,11 @@
         ^Cells tape2 (new-cells) ^Cells out2 (new-cells)]
     (push-rect path 64 128 64 64)
     (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
-    (pd-ops tape 1280 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells))
+    (pd-ops tape 1280 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells))
     (comment "AND THE SAME BOX ON A TALLER PAGE, which moves every y and no x.")
     (push-rect path 64 128 64 64)
     (dl-put-fill tape2 (ra-nonzero) 0 (opaque 0) path)
-    (pd-ops tape2 2560 (new-cells) 0 0 (new-cells) out2 (new-cells) (new-cells))
+    (pd-ops tape2 2560 (new-cells) 0 0 (new-cells) out2 (new-cells) (new-cells) 0 (new-cells))
     (assert-eq (cells-len out) (cells-len out2)
                "the two streams are the same length, since only numbers moved")
     (comment "THE FIRST POINT'S X IS THE SAME BYTE IN BOTH and its Y is not,")
@@ -177,10 +198,10 @@
         ^Cells tape2 (new-cells) ^Cells out2 (new-cells)]
     (push-rect path 0 0 64 64)
     (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
-    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells))
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells))
     (push-rect path 0 0 64 64)
     (dl-put-fill tape2 (ra-evenodd) 0 (opaque 0) path)
-    (pd-ops tape2 128 (new-cells) 0 0 (new-cells) out2 (new-cells) (new-cells))
+    (pd-ops tape2 128 (new-cells) 0 0 (new-cells) out2 (new-cells) (new-cells) 0 (new-cells))
     (assert-eq (+ (cells-len out) 1) (cells-len out2)
                "`f*` is one byte longer than `f`")
     (assert-eq (cells-at out2 (- (cells-len out2) 2)) 42
@@ -196,7 +217,7 @@
     (push-rect path 0 0 64 64)
     (comment "Red at half, green at nought, blue whole: 0x80_00_FF.")
     (dl-put-fill tape (ra-nonzero) 0 (opaque 8388863) path)
-    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells))
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells))
     (comment "`0.5 0 0.99609375 rg`")
     (push-ascii want 48) (push-ascii want 46) (push-ascii want 53)
     (push-ascii want 32)
@@ -234,7 +255,7 @@
     (cells-push path 320) (cells-push path 448)
     (cells-push path 0) (cells-push path 320)
     (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
-    (assert-eq (pd-ops tape 1280 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells)) 1 "one fill")
+    (assert-eq (pd-ops tape 1280 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells)) 1 "one fill")
     (comment "ONE `m`, FOUR `l`s AND ONE `h`, counted rather than spelled: the")
     (comment "point count is what varies and the operators are what follow it.")
     (let [^:mut ^I32 i 0
@@ -272,7 +293,7 @@
     (cells-push path 480) (cells-push path 480)
     (cells-push path 160) (cells-push path 480)
     (dl-put-fill tape (ra-evenodd) 0 (opaque 0) path)
-    (pd-ops tape 1280 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells))
+    (pd-ops tape 1280 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells))
     (let [^:mut ^I32 i 0
           ^I32 n (cells-len out)
           ^:mut ^I32 moves 0
@@ -287,16 +308,14 @@
       (assert-eq moves 2 "two moves, one a ring")
       (assert-eq closes 2 "and two closes"))))
 
-;; A GLYPH RUN BECOMES A TEXT OBJECT, one `Tm` and one `Tj` a glyph. §9.4's `BT`
-;; and `ET` bracket it, `Tf` picks the font and the size, and the string is the
-;; glyph id as two hexadecimal bytes -- which is what `Identity-H` means.
+;; A GLYPH RUN BECOMES A TEXT OBJECT. §9.4's `BT` and `ET` bracket it, `Tf` picks
+;; the font and the size, and each SEGMENT is `1 0 0 1 x y Tm` and a `TJ` array
+;; whose strings are glyph ids as two hexadecimal bytes -- which is what
+;; `Identity-H` means.
 ;;
-;; ONE `Tm` A GLYPH IS WHAT THE CONTRACT ASKS FOR: `dl-put-glyphs` carries three
-;; cells a glyph because `a run is not a line, and a writer that assumed a shared
-;; baseline could not carry the results of vertical writing or of baseline shift`.
-;; A writer that showed one string and let the widths advance the pen would be
-;; assuming one -- and would draw text the FONT DICTIONARY laid out rather than text
-;; nome did.
+;; WITH NO WIDTHS EVERY GLYPH IS ITS OWN SEGMENT (D1099): a string's pen moves by
+;; the `/W` width, and a writer that does not know it cannot let one glyph follow
+;; another -- so each is placed by its own matrix, as every glyph was before.
 (deftest test-a-glyph-run-becomes-a-text-object
   (let [^Cells run (new-cells) ^Cells tape (new-cells)
         ^Cells out (new-cells) ^Cells want (new-cells)]
@@ -308,49 +327,91 @@
     (comment "for: a law whose text is `0 0 0` cannot tell the run's colour")
     (comment "from a nought written in its place. Half green: `0x0080FF00`.")
     (dl-put-glyphs tape 0 1024 0 (opaque 8453888) run)
-    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells)) 1 "one run is one text object")
-    (comment "`0.5 0.99609375 0 rg` then `BT` then `/F0 12 Tf` -- 1024 layout")
-    (comment "units is sixteen pixels and twelve PDF units.")
-    (cells-drop want 0)
-    (cells-push want 48) (cells-push want 46) (cells-push want 53)
-    (cells-push want 32)
-    (cells-push want 48) (cells-push want 46)
-    (cells-push want 57) (cells-push want 57)
-    (cells-push want 54) (cells-push want 48)
-    (cells-push want 57) (cells-push want 51)
-    (cells-push want 55) (cells-push want 53)
-    (cells-push want 32)
-    (cells-push want 48) (cells-push want 32)
-    (cells-push want 114) (cells-push want 103) (cells-push want 10)
-    (cells-push want 66) (cells-push want 84) (cells-push want 10)
-    (cells-push want 47) (cells-push want 70) (cells-push want 48)
-    (cells-push want 32)
-    (cells-push want 49) (cells-push want 50) (cells-push want 32)
-    (cells-push want 84) (cells-push want 102) (cells-push want 10)
+    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells)) 1 "one run is one text object")
+    (comment "1024 layout units is sixteen pixels and twelve PDF units; 40 is")
+    (comment "0x28 and 65 is 0x41. AND `ET` CLOSES IT, which §9.4 requires:")
+    (comment "`text objects shall not be nested`.")
+    (push-text want (text-blob "0.5 0.99609375 0 rg\nBT\n/F0 12 Tf\n1 0 0 1 0.75 0.75 Tm[<0028>]TJ\n1 0 0 1 1.5 0.75 Tm[<0041>]TJ\nET\n"))
+    (assert-eq (same-bytes out want) -1
+               "the colour, `BT`, the font, a matrix and an array a glyph, `ET`")))
+
+;; A GLYPH JOINS THE STRING BEFORE IT when it shares its baseline and the width
+;; before it is known (D1099): §9.4.4 moves the pen `(w0 - Tj/1000) x Tfs`, so
+;; the number between two strings is the width less what nome advanced, in
+;; thousandths of the size. At a size of 1000 units every advance is whole: 557
+;; after a width of 557 is NOTHING written (one string, `<00280029>`), 599 after
+;; 600 is `1`, 560 after 557 is `-3`.
+(deftest test-a-glyph-on-the-same-baseline-joins-the-string
+  (let [^Cells run (new-cells) ^Cells tape (new-cells)
+        ^Cells out (new-cells) ^Cells want (new-cells)
+        ^Cells widths (new-cells)]
+    (widths-of widths 40 557 41 600)
+    (cells-push run 40) (cells-push run 1) (cells-push run 64)
+    (cells-push run 41) (cells-push run 558) (cells-push run 64)
+    (cells-push run 40) (cells-push run 1157) (cells-push run 64)
+    (cells-push run 41) (cells-push run 1717) (cells-push run 64)
+    (dl-put-glyphs tape 0 1000 0 (opaque 0) run)
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 widths)
+    (comment "x = 1 unit is 3/256 of a point; 1000 units is 11.71875.")
+    (push-text want (text-blob "0 0 0 rg\nBT\n/F0 11.71875 Tf\n1 0 0 1 0.01171875 0.75 Tm[<00280029>1<0028>-3<0029>]TJ\nET\n"))
+    (assert-eq (same-bytes out want) -1 "one segment, two numbers")))
+
+;; AND THE NUMBER IS ROUNDED WITHOUT DRIFT: at 939 units (11pt, which no binary
+;; fraction divides) the pen is kept in millionths of the size and each number
+;; moves it to the NEXT glyph's exact offset rounded -- 523 x 10^6 / 939 is
+;; 556975.5 and rounds to 556976, so after a width of 556 the number is -0.976;
+;; 1046 x 10^6 / 939 is 1113951.01, so after 557 it is 0.025 and not the 0.024
+;; that rounding each step alone would give.
+(deftest test-an-adjustment-is-rounded-against-the-exact-offset
+  (let [^Cells run (new-cells) ^Cells tape (new-cells)
+        ^Cells out (new-cells) ^Cells want (new-cells)
+        ^Cells widths (new-cells)]
+    (widths-of widths 40 556 41 557)
+    (cells-push run 40) (cells-push run 1) (cells-push run 64)
+    (cells-push run 41) (cells-push run 524) (cells-push run 64)
+    (cells-push run 42) (cells-push run 1047) (cells-push run 64)
+    (dl-put-glyphs tape 0 939 0 (opaque 0) run)
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 widths)
+    (push-text want (text-blob "Tm[<0028>-0.976<0029>0.025<002A>]TJ\n"))
+    (assert-that (>= (find-bytes out want 0) 0) "-0.976, then 0.025")))
+
+;; A SEGMENT STARTS AGAIN where a glyph cannot follow: on another baseline, after a
+;; glyph whose width is not known, and ON A QUARTER PIXEL -- an x that is a
+;; multiple of sixteen units on the PAGE, `left` included -- which is a bin edge
+;; for a rasteriser at the common resolutions, so that glyph keeps the matrix it
+;; always had (`pd-quarter`).
+(deftest test-a-segment-starts-where-a-glyph-cannot-follow
+  (let [^Cells run (new-cells) ^Cells tape (new-cells)
+        ^Cells out (new-cells) ^Cells want (new-cells)
+        ^Cells widths (new-cells)]
+    (widths-of widths 40 557 41 600)
+    (comment "40 at 1; 41 at 560 is a quarter pixel; 40 at 1159 is on a")
+    (comment "baseline one unit lower; 99 has no width, so 41 after it starts")
+    (comment "again too.")
+    (cells-push run 40) (cells-push run 1) (cells-push run 64)
+    (cells-push run 41) (cells-push run 560) (cells-push run 64)
+    (cells-push run 40) (cells-push run 1159) (cells-push run 65)
+    (cells-push run 99) (cells-push run 1716) (cells-push run 65)
+    (cells-push run 41) (cells-push run 2273) (cells-push run 65)
+    (dl-put-glyphs tape 0 1000 0 (opaque 0) run)
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 widths)
+    (push-text want (text-blob "Tm[<0028>]TJ\n1 0 0 1 6.5625 0.75 Tm[<0029>]TJ\n1 0 0 1 13.58203125 0.73828125 Tm[<00280063>]TJ\n1 0 0 1 26.63671875 0.73828125 Tm[<0029>]TJ\n"))
     (assert-that (>= (find-bytes out want 0) 0)
-                 "the colour, then `BT`, then the font and its size")
-    (comment "AND THE FIRST GLYPH: `1 0 0 1 0.75 0.75 Tm <0028> Tj`. 40 is 0x28.")
-    (cells-drop want 0)
-    (cells-push want 49) (cells-push want 32)
-    (cells-push want 48) (cells-push want 32)
-    (cells-push want 48) (cells-push want 32)
-    (cells-push want 49) (cells-push want 32)
-    (cells-push want 48) (cells-push want 46)
-    (cells-push want 55) (cells-push want 53) (cells-push want 32)
-    (cells-push want 48) (cells-push want 46)
-    (cells-push want 55) (cells-push want 53) (cells-push want 32)
-    (cells-push want 84) (cells-push want 109) (cells-push want 10)
-    (cells-push want 60)
-    (cells-push want 48) (cells-push want 48)
-    (cells-push want 50) (cells-push want 56)
-    (cells-push want 62) (cells-push want 32)
-    (cells-push want 84) (cells-push want 106) (cells-push want 10)
-    (assert-that (>= (find-bytes out want 0) 0)
-                 "a matrix, the glyph as two hex bytes, and `Tj`")
-    (comment "AND `ET` CLOSES IT, which §9.4 requires: `text objects shall not")
-    (comment "be nested`, so an unclosed one would swallow the next page's.")
-    (assert-eq (cells-at out (- (cells-len out) 3)) 69 "an `E`")
-    (assert-eq (cells-at out (- (cells-len out) 2)) 84 "and a `T`")))
+                 "a quarter pixel, a baseline, an unknown width")
+    (comment "AND `left` MOVES THE QUARTERS: fifteen units to the left of the")
+    (comment "area, 41 at 558 is 573 on the page and joins; with the left at")
+    (comment "two, 558 is 560 on the page and does not.")
+    (let [^Cells run2 (new-cells) ^Cells tape2 (new-cells)
+          ^Cells out2 (new-cells) ^Cells want2 (new-cells)]
+      (cells-push run2 40) (cells-push run2 1) (cells-push run2 64)
+      (cells-push run2 41) (cells-push run2 558) (cells-push run2 64)
+      (dl-put-glyphs tape2 0 1000 0 (opaque 0) run2)
+      (pd-ops tape2 128 (new-cells) 0 0 (new-cells) out2 (new-cells) (new-cells) 15 widths)
+      (push-text want2 (text-blob "Tm[<00280029>]TJ\n"))
+      (assert-that (>= (find-bytes out2 want2 0) 0) "573 on the page joins")
+      (cells-drop out2 0)
+      (pd-ops tape2 128 (new-cells) 0 0 (new-cells) out2 (new-cells) (new-cells) 2 widths)
+      (assert-eq (find-bytes out2 want2 0) -1 "and 560 does not"))))
 
 ;; AND THE Y IS FLIPPED FOR A BASELINE TOO, which is the one thing a text object
 ;; shares with a path: a glyph's origin is a point on the page. A writer that
@@ -361,9 +422,9 @@
         ^Cells tape2 (new-cells) ^Cells out2 (new-cells)]
     (cells-push run 40) (cells-push run 0) (cells-push run 64)
     (dl-put-glyphs tape 0 1024 0 (opaque 0) run)
-    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells))
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells))
     (dl-put-glyphs tape2 0 1024 0 (opaque 0) run)
-    (pd-ops tape2 256 (new-cells) 0 0 (new-cells) out2 (new-cells) (new-cells))
+    (pd-ops tape2 256 (new-cells) 0 0 (new-cells) out2 (new-cells) (new-cells) 0 (new-cells))
     (assert-that (!= (same-bytes out out2) -1)
                  "the same run on a taller page is a different stream")))
 
@@ -374,7 +435,7 @@
   (let [^Cells run (new-cells) ^Cells tape (new-cells)
         ^Cells out (new-cells)]
     (dl-put-glyphs tape 0 1024 0 (opaque 0) run)
-    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells)) 0 "no glyphs is no command")
+    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells)) 0 "no glyphs is no command")
     (assert-eq (cells-len out) 0 "and no byte")))
 
 ;; AN IMAGE BECOMES `q w 0 0 h x y cm /Im3 Do Q`. §8.9.5 paints an image XObject
@@ -395,7 +456,7 @@
     (comment "64 by 128 units at (0, 64) on a page 256 tall: the bottom edge is")
     (comment "at 64 + 128 = 192, which flips to 64 -- 0.75 PDF units.")
     (dl-put-image tape 0 0 64 64 128)
-    (assert-eq (pd-ops tape 256 images 0 0 (new-cells) out (new-cells) (new-cells)) 1 "one image is one command")
+    (assert-eq (pd-ops tape 256 images 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells)) 1 "one image is one command")
     (comment "`q` then `0.75 0 0 1.5 0 0.75 cm` then `/Im0 Do` then `Q`")
     (cells-push want 113) (cells-push want 10)
     (cells-push want 48) (cells-push want 46)
@@ -428,12 +489,12 @@
     (cells-push images 0) (cells-push images 0)
     (cells-push images 0) (cells-push images 0) (cells-push images 0)
     (dl-put-image tape 0 0 0 64 64)
-    (assert-eq (pd-ops tape 256 images 0 0 (new-cells) out (new-cells) (new-cells)) 0
+    (assert-eq (pd-ops tape 256 images 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells)) 0
                "an image with no bytes writes no operator")
     (assert-eq (pd-drawable images 0) 0 "because it is not drawable")
     (cells-drop tape 0)
     (dl-put-image tape 7 0 0 64 64)
-    (assert-eq (pd-ops tape 256 images 0 0 (new-cells) out (new-cells) (new-cells)) 0
+    (assert-eq (pd-ops tape 256 images 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells)) 0
                "nor does an image past the end of the index")
     (assert-eq (cells-len out) 0 "and neither wrote a byte")))
 
@@ -451,7 +512,7 @@
     (cells-push images 0) (cells-push images 0)
     (cells-push images 0) (cells-push images 0) (cells-push images 0)
     (dl-put-tile tape 0 0 0 3000 4000 500 600 500 700 100 200)
-    (assert-eq (pd-ops tape 1280 images 0 3 patterns out (new-cells) (new-cells)) 1 "one command")
+    (assert-eq (pd-ops tape 1280 images 0 3 patterns out (new-cells) (new-cells) 0 (new-cells)) 1 "one command")
     (assert-eq (cells-len patterns) (pd-pattern-stride) "and one pattern row")
     (assert-eq (cells-at patterns 0) 3 "on the page it was drawn on")
     (assert-eq (cells-at patterns 1) 0 "naming its picture")
@@ -479,10 +540,10 @@
     (cells-push images 0) (cells-push images 0)
     (cells-push images 0) (cells-push images 0) (cells-push images 0)
     (dl-put-tile tape 0 0 0 3000 4000 500 600 500 600 0 0)
-    (assert-eq (pd-ops tape 1280 images 0 0 patterns out (new-cells) (new-cells)) 0
+    (assert-eq (pd-ops tape 1280 images 0 0 patterns out (new-cells) (new-cells) 0 (new-cells)) 0
                "picture 0 is not drawable")
     (assert-eq (cells-len out) 0 "so nothing is written")
-    (assert-eq (pd-ops tape 1280 images 1 0 patterns out (new-cells) (new-cells)) 1
+    (assert-eq (pd-ops tape 1280 images 1 0 patterns out (new-cells) (new-cells) 0 (new-cells)) 1
                "but as background 0 after one replaced picture, it is")
     (assert-eq (cells-at patterns 1) 1 "and the row names picture 1")))
 
@@ -500,7 +561,7 @@
     (cells-push images 0) (cells-push images 0)
     (cells-push images 0) (cells-push images 0) (cells-push images 0)
     (dl-put-tile tape 0 1000 2000 3000 4000 500 600 0 0 900 2300)
-    (pd-ops tape 9000 images 0 0 patterns out (new-cells) (new-cells))
+    (pd-ops tape 9000 images 0 0 patterns out (new-cells) (new-cells) 0 (new-cells))
     (assert-eq (cells-at patterns 4) 3601 "3000 + 500 + |900 - 1000| + 1 across")
     (assert-eq (cells-at patterns 5) 4901 "4000 + 600 + |2300 - 2000| + 1 down")))
 
@@ -516,7 +577,7 @@
     (push-rect path 0 0 64 64)
     (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
     (assert-eq (dl-count tape) 2 "the tape holds two commands")
-    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells)) 1
+    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells)) 1
                "and one of them becomes operators")
     (assert-that (> (cells-len out) 0) "which wrote bytes")))
 
@@ -774,7 +835,7 @@
     (push-rect path 0 0 64 64)
     (comment "Opaque red: `0xFFFF0000`, which is -65536.")
     (dl-put-fill tape (ra-nonzero) 0 (- 0 65536) path)
-    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells))
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells))
     (comment "`0.99609375 0 0 rg`")
     (cells-push want 48) (cells-push want 46)
     (cells-push want 57) (cells-push want 57)
@@ -799,7 +860,7 @@
     (cells-drop tape 0)
     (push-rect path 0 0 64 64)
     (dl-put-fill tape (ra-nonzero) 0 (- 0 1) path)
-    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells))
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells))
     (cells-drop want 0)
     (let [^:mut ^I32 c 0]
       (while (< c 3)
@@ -919,7 +980,7 @@
         ^Cells out (new-cells) ^Cells want (new-cells)]
     (push-rect path 0 0 64 64)
     (dl-put-fill tape (ra-nonzero) 0 (- 0 2130771968) path)
-    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells)) 1 "one fill")
+    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells)) 1 "one fill")
     (comment "`q` then `/A128 gs`")
     (cells-push want 113) (cells-push want 10)
     (cells-push want 47) (cells-push want 65)
@@ -946,7 +1007,7 @@
         ^Cells out (new-cells)]
     (push-rect path 0 0 64 64)
     (dl-put-fill tape (ra-nonzero) 0 (- 0 65536) path)
-    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells))
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells))
     (assert-that (!= (cells-at out 0) 113) "it does not open with `q`")
     (assert-that (!= (cells-at out (- (cells-len out) 2)) 81)
                  "and does not close with `Q`")))
@@ -959,7 +1020,7 @@
         ^Cells out (new-cells) ^Cells bt (new-cells)]
     (cells-push run 40) (cells-push run 0) (cells-push run 64)
     (dl-put-glyphs tape 0 1024 0 (- 0 2130771968) run)
-    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells))
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells))
     (cells-push bt 66) (cells-push bt 84) (cells-push bt 10)
     (assert-eq (cells-at out 0) 113 "`q` comes first")
     (assert-that (> (find-bytes out bt 0) 0) "and `BT` after it")
@@ -1244,7 +1305,7 @@
     (push-rect path 0 0 64 64)
     (dl-put-clip tape (ra-nonzero) path)
     (dl-put-unclip tape)
-    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells)) 2 "a push and a pop")
+    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells)) 2 "a push and a pop")
     (assert-eq (cells-at out 0) 113 "the push opens with `q`")
     (comment "`W` then `n`, each on a line -- and NOT `f`, which would paint.")
     (cells-push want 104) (cells-push want 10)
@@ -1261,7 +1322,7 @@
         ^Cells want (new-cells)]
     (push-rect path 0 0 64 64)
     (dl-put-clip tape (ra-evenodd) path)
-    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells))
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells))
     (cells-push want 87) (cells-push want 42) (cells-push want 10)
     (assert-that (>= (find-bytes out want 0) 0) "the clip is `W*`")))
 
@@ -1272,8 +1333,8 @@
         ^Cells out2 (new-cells)]
     (push-rect path 0 0 64 64)
     (dl-put-clip tape (ra-nonzero) path)
-    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells))
-    (pd-ops tape 256 (new-cells) 0 0 (new-cells) out2 (new-cells) (new-cells))
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells))
+    (pd-ops tape 256 (new-cells) 0 0 (new-cells) out2 (new-cells) (new-cells) 0 (new-cells))
     (assert-that (!= (same-bytes out out2) -1)
                  "the same clip on a taller page is a different stream")))
 
@@ -1308,7 +1369,7 @@
     (dl-put-group tape 128)
     (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
     (dl-put-ungroup tape)
-    (assert-eq (pd-ops tape 128 (new-cells) 0 2 (new-cells) out forms gbytes) 3
+    (assert-eq (pd-ops tape 128 (new-cells) 0 2 (new-cells) out forms gbytes 0 (new-cells)) 3
                "a group, a fill and an ungroup")
     (cells-push want 113) (cells-push want 10) (cells-push want 47) (cells-push want 65) (cells-push want 49)
     (cells-push want 50) (cells-push want 56) (cells-push want 32) (cells-push want 103) (cells-push want 115) (cells-push want 10) (cells-push want 47) (cells-push want 70) (cells-push want 109) (cells-push want 48) (cells-push want 32)
@@ -1336,7 +1397,7 @@
     (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
     (dl-put-ungroup tape)
     (dl-put-ungroup tape)
-    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out forms gbytes)
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out forms gbytes 0 (new-cells))
     (cells-push want 113) (cells-push want 10) (cells-push want 47) (cells-push want 65) (cells-push want 49)
     (cells-push want 50) (cells-push want 56) (cells-push want 32) (cells-push want 103) (cells-push want 115) (cells-push want 10) (cells-push want 47) (cells-push want 70) (cells-push want 109) (cells-push want 48) (cells-push want 32)
     (cells-push want 68) (cells-push want 111) (cells-push want 10) (cells-push want 81) (cells-push want 10)
@@ -1362,7 +1423,7 @@
     (push-rect path 0 0 64 64)
     (dl-put-group tape 200)
     (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
-    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out forms gbytes)
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out forms gbytes 0 (new-cells))
     (assert-that (> (pd-form-len forms 0) 0) "the form is finished")
     (cells-push want 113) (cells-push want 10) (cells-push want 47) (cells-push want 65) (cells-push want 50)
     (cells-push want 48) (cells-push want 48) (cells-push want 32) (cells-push want 103) (cells-push want 115) (cells-push want 10) (cells-push want 47) (cells-push want 70) (cells-push want 109) (cells-push want 48) (cells-push want 32)
@@ -1371,7 +1432,7 @@
     (comment "AND AN UNGROUP WITH NO GROUP IS WALKED PAST.")
     (let [^Cells t2 (new-cells) ^Cells o2 (new-cells)]
       (dl-put-ungroup t2)
-      (assert-eq (pd-ops t2 128 (new-cells) 0 0 (new-cells) o2 forms gbytes) 0
+      (assert-eq (pd-ops t2 128 (new-cells) 0 0 (new-cells) o2 forms gbytes 0 (new-cells)) 0
                  "nothing to close")
       (assert-eq (cells-len o2) 0 "and nothing written"))))
 

@@ -340,6 +340,7 @@ job from `smalldocs.sh` in the same sitting.
 | S-C: background layers read in kin (D1095) -- one sitting, D1094's binary before | 0.653 / 0.641 | 2.692 / **2.638** | 11.370 / 11.043 | 160.8 / 164.1 | 0.55 / 0.41 / 0.50 to 0.56 / 0.41 / 0.52 | 142.2 / 142.6 (11.6x) | S-C's not yet met |
 | S-D: the word cache (D1097) -- one sitting, D1096's binary before | 0.660 / 0.589 | 2.680 / **2.363** | 11.254 / 10.007 | 161.6 / 183.2 | 0.58 / 0.42 / 0.53 to 0.65 / 0.48 / 0.60 | 144.8 / 141.1 (11.4x) | S-D's not yet met: text pass ~760 ns a code point (bar 250) |
 | S-D: fast paths, one fit, no per-line-and-box repeats (D1098) -- one sitting, D1097's binary before | 0.561 / 0.492 | 2.397 / **2.104** | 10.012 / 8.863 | 180.6 / 205.8 | 0.64 / 0.48 / 0.60 to 0.73 / 0.55 / 0.68 | 146.9 / 151.1 (12.2x) | S-D's not yet met: text pass ~490 ns a code point (bar 250) |
+| S-B: `TJ` segments (D1099) -- one sitting, D1098's binary before | 0.494 / 0.380 | 2.081 / **1.628** | 8.866 / 7.067 | 208.1 / 266.0 | 0.71 / 0.55 / 0.66 to 0.92 / 0.70 / 0.83 | 144.3 / 151.6 (12.2x) | S-B's: ≤20 B a glyph **met** (16.9), ≤2.9 s **met**; emit ≤10% not yet (23%) |
 
 **S-C's whole-run bar (48 chapters ≤2.0 s) is out of reach from style work
 alone while S-B is not done** (measured after D1095, `sample` at 1 ms, Rust,
@@ -392,6 +393,29 @@ paragraph). The checkpoint's ≤250 ns needs the 8 passes cut (option 5, the
 rounds): a replayed paragraph still costs its row copies and the pass its
 per-box loops, eight times. Chrome in this sitting (load 5-7): 0.360 / 1.160
 / 5.98 CPU-s; 10.9 small documents per CPU-second.
+
+**S-B's first step, `TJ` segments (D1099).** A run is cut into segments,
+each `1 0 0 1 x y Tm` (its first glyph's own matrix, byte for byte) and one
+`TJ` array; a glyph joins when it shares the baseline, the glyph before it
+has a known `/W` width, and it is not on a quarter pixel. Inside a segment
+the number between two strings moves the reader's pen (`/W` width less the
+number, in thousandths of the size) to nome's x, rounded in millionths of
+the size against the exact offset, so the error is one rounding and never a
+sum. The quarter-pixel rule is what makes rasters identical: a reader's pen
+is summed in floating point, and a glyph exactly on a rasteriser's
+quarter-pixel bin edge (at 72-600 dpi, the x's that are multiples of 16
+units) fell either side of it when anything but its own `Tm` placed it --
+6-10 of the render document's 10 pages differed by a glyph at 96 dpi until
+those glyphs kept their matrix; none does now, at any of six resolutions.
+Content streams at 48 chapters went from 43.8 MB (47.2 B a glyph) to 15.7
+MB (16.9 B); the plan's 5.2x was a rewrite with an adjustment a WORD, and
+nome's per-glyph advances are rounded to layout units, so nearly every
+glyph carries a small number (`0.323`, `-0.328`) -- that, the four hex
+digits and the segment restarts (about one in ten glyphs) are the 16.9.
+Deflate went 0.62 to ~0.23 s on the smaller input, the PDF 8.46 to 2.96 MB.
+Emit (0.382 s of 1.628 s, `sample`, inclusive): deflate ~42%, the paint
+inputs ~27%, `pd-ops` ~10%. Chrome in this sitting (load 5-7): 0.350 /
+1.140 / 5.83 CPU-s.
 
 Chrome in the S-A sitting: 0.370 / 1.100 / 5.86 CPU-s at 12 / 48 / 192
 chapters; 12.1 small documents per CPU-second. In the D1091 sitting (load

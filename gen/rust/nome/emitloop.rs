@@ -7,6 +7,7 @@ use crate::nome::pagectx::*;
 use crate::nome::paint::*;
 use crate::nome::paintfill::*;
 use crate::nome::pdfdl::*;
+use crate::nome::pdffont::*;
 use crate::nome::round::*;
 
 pub fn ep_page_geo(geo: &mut crate::port::Cells, prog: i32, page: i32, field: i32) -> i32 {
@@ -137,7 +138,7 @@ pub fn ep_group_keeps(pairs: &mut crate::port::Cells, nfaces: i32, mut keeps: &m
     }
     return crate::port::cells_len(keeps);
 }
-pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, imgrows: &mut crate::port::Cells, bgbase: i32, nfaces: i32, mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells) -> i32 {
+pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, imgrows: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells) -> i32 {
     // Every page's display list as a content stream: the area moved
     // right by the left margin ahead of the page's operators (D959),
     // flipped against the box less the top margin, one entry of
@@ -146,13 +147,21 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
     // used (`/ExtGState`), and the glyph ids each face drew -- grouped by
     // face into `keeps`, each in the order first drawn, `kspan` a start
     // and a count a face. Answers the page count.
+    // 
+    // `faces` IS THE FACE TABLE (SPEC 5.6), read here for one thing: each
+    // drawn glyph's `/W` width (`pf-width`, what `pf-widths` writes), so
+    // `pd-ops` can let a string's own widths move the pen between glyphs
+    // (D1099). A glyph's width is kept in `kseen`, plus one -- the cell
+    // that already said whether the glyph was seen -- so the tape is read
+    // BEFORE `pd-ops` and not after it, in the same order.
+    let nfaces: i32 = (faces).len() as i32;
     let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let aseen: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kseen: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pairs: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let gspan: i32 = 65536;
+    let gspan: i32 = pd_width_span();
     let mut pg: i32 = 0;
     let mut i: i32 = 0;
     while i < 256 {
@@ -169,14 +178,6 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
         let shift: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut at: i32 = 0;
         db_page_ix(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index);
-        pd_ops(tape, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes);
-        pd_shift(shift, ep_page_geo(geo, prog, pg, pcx_geo_area_left()));
-        crate::port::cells_push(pindex, crate::port::cells_len(streams));
-        crate::port::cells_push(pindex, crate::port::cells_len(shift) + crate::port::cells_len(ops));
-        ep_copy(shift, streams);
-        ep_copy(ops, streams);
-        crate::port::cells_push(psizes, ep_page_geo(geo, prog, pg, pcx_geo_box_width()));
-        crate::port::cells_push(psizes, ep_page_geo(geo, prog, pg, pcx_geo_box_height()));
         while at < crate::port::cells_len(tape) {
             let op: i32 = dl_op(tape, at);
             if op == dl_fill() {
@@ -205,7 +206,8 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
                             if id >= 0 {
                                 if id < gspan {
                                     if crate::port::cells_at(kseen, (gf * gspan) + id) == 0 {
-                                        crate::port::cells_set(kseen, (gf * gspan) + id, 1);
+                                        let face: &[u8] = (faces)[(gf) as usize];
+                                        crate::port::cells_set(kseen, (gf * gspan) + id, pf_width(face, id) + 1);
                                         crate::port::cells_push(pairs, gf);
                                         crate::port::cells_push(pairs, id);
                                     }
@@ -218,6 +220,14 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
             }
             at = dl_next(tape, at);
         }
+        pd_ops(tape, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, ep_page_geo(geo, prog, pg, pcx_geo_area_left()), kseen);
+        pd_shift(shift, ep_page_geo(geo, prog, pg, pcx_geo_area_left()));
+        crate::port::cells_push(pindex, crate::port::cells_len(streams));
+        crate::port::cells_push(pindex, crate::port::cells_len(shift) + crate::port::cells_len(ops));
+        ep_copy(shift, streams);
+        ep_copy(ops, streams);
+        crate::port::cells_push(psizes, ep_page_geo(geo, prog, pg, pcx_geo_box_width()));
+        crate::port::cells_push(psizes, ep_page_geo(geo, prog, pg, pcx_geo_box_height()));
         pg += 1;
     }
     ep_group_keeps(pairs, nfaces, keeps, kspan);

@@ -14,6 +14,7 @@ import (
 	"hash/crc32"
 	"io"
 	"math"
+	"math/big"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -2020,11 +2021,32 @@ func main() {
 	check("a document of text renders to a PDF",
 		fmt.Sprint(bytes.HasPrefix(textPDF, []byte("%PDF-1.7\n%"))), "true")
 	// §9.4's text object, and §9.7.4.2's `Identity-H` means the string IS the
-	// glyph ids -- so `Tj` takes a hexadecimal string and not a literal one.
-	for _, want := range []string{"BT\n", "\nET\n", " Tf\n", " Tm\n", " Tj\n"} {
+	// glyph ids -- so a string is hexadecimal and not a literal one. SINCE D1099
+	// a run is SEGMENTS, each a `Tm` and a `TJ` array whose strings the `/W`
+	// widths advance (`pd-text`); the rows after this one read the file through
+	// `readable`, which writes each glyph back out as the `Tm` and `Tj` it had.
+	textOps := inflated(renderRaw(`<html><head><style>` + fontCSS +
+		`body{margin:0;display:contents}` +
+		`p{font:16px A;line-height:20px;width:400px;margin:0;color:#000000}` +
+		`</style></head><body><p>hello</p></body></html>`))
+	for _, want := range []string{"BT\n", "\nET\n", " Tf\n", " Tm[<", "]TJ\n"} {
 		check("and its content stream carries "+strings.TrimSpace(want),
-			fmt.Sprint(bytes.Contains(textPDF, []byte(want))), "true")
+			fmt.Sprint(bytes.Contains(textOps, []byte(want))), "true")
 	}
+	// AND `hello` IS ONE SEGMENT: no glyph after `h` is on a quarter pixel, so
+	// four glyphs follow the first by their widths, five ids in one array.
+	check("and five glyphs on one baseline are one segment",
+		fmt.Sprint(bytes.Count(textOps, []byte("]TJ\n")), " ",
+			bytes.Count(textOps, []byte(" Tj\n"))), "1 0")
+	check("whose strings are the five ids",
+		regexp.MustCompile(`<[0-9A-F]+>|-?[0-9.]+`).ReplaceAllStringFunc(
+			string(regexp.MustCompile(`Tm\[([^\]]*)\]TJ`).FindSubmatch(textOps)[1]),
+			func(s string) string {
+				if s[0] == '<' {
+					return s
+				}
+				return " "
+			}), "<004B> <0048> <004F> <004F> <0052>")
 	// AND THE FIVE FONT OBJECTS ARE THERE, which is what makes the text visible
 	// rather than a reference to nothing.
 	for _, want := range []string{"/Type /Font", "/Subtype /Type0",
@@ -8880,7 +8902,11 @@ func oneJPEG(w, h int32) []byte {
 // A STREAM'S DICTIONARY MAY HOLD DICTIONARIES -- a form's `/Group` and
 // `/Resources` (D919) -- so it is found by walking back from `>>\nstream\n` to
 // the `<<` that balances it, which a regular expression cannot do.
-func readable(pdf []byte) []byte {
+// readable is a PDF with its FlateDecode streams inflated in place and its text
+// segments written back out a glyph at a time (`perGlyph`, D1099).
+func readable(pdf []byte) []byte { return perGlyph(inflated(pdf)) }
+
+func inflated(pdf []byte) []byte {
 	length := regexp.MustCompile(`/Length (\d+)`)
 	var out bytes.Buffer
 	at := 0
@@ -8935,6 +8961,119 @@ func readable(pdf []byte) []byte {
 		out.WriteString("<<" + body + ">>\nstream\n")
 		out.Write(plain)
 		at = m[1] + n
+	}
+	out.Write(pdf[at:])
+	return out.Bytes()
+}
+
+// perGlyph is a readable PDF with every text segment written back out as ONE
+// `Tm` AND ONE `Tj` A GLYPH -- the form every glyph had until D1099, and the
+// form the rows below were written against. Since D1099 a segment is
+// `1 0 0 1 x y Tm[<g1g2>n<g3>...]TJ`: a glyph after the first is placed by
+// the `/W` width of the one before it less the number between them, in
+// thousandths of the `Tf` size (ISO 32000-1 §9.4.4). This walks that
+// arithmetic EXACTLY (rationals, the `/W` read from the file itself) and
+// rounds each glyph's x to the nearest layout unit (3/256 of a point) -- the
+// grid every x nome writes is on. A pen more than a thousandth of a point off
+// that grid is written as `OFF-GRID`, so a wrong width or number fails the
+// rows rather than being rounded away.
+func perGlyph(pdf []byte) []byte {
+	widths := map[string]map[int]*big.Rat{}
+	dws := map[string]*big.Rat{}
+	objAt := func(n string) string {
+		i := bytes.Index(pdf, []byte("\n"+n+" 0 obj\n"))
+		if i < 0 {
+			return ""
+		}
+		j := bytes.Index(pdf[i:], []byte("\nendobj\n"))
+		if j < 0 {
+			return ""
+		}
+		return string(pdf[i : i+j])
+	}
+	for _, fd := range regexp.MustCompile(`/Font << ([^>]*)>>`).FindAllSubmatch(pdf, -1) {
+		for _, m := range regexp.MustCompile(`/(F\d+) (\d+) 0 R`).FindAllStringSubmatch(string(fd[1]), -1) {
+			if _, ok := widths[m[1]]; ok {
+				continue
+			}
+			d := regexp.MustCompile(`/DescendantFonts \[ (\d+) 0 R`).FindStringSubmatch(objAt(m[2]))
+			if d == nil {
+				continue
+			}
+			cid := objAt(d[1])
+			w := map[int]*big.Rat{}
+			dw := big.NewRat(1000, 1)
+			if x := regexp.MustCompile(`/DW (\d+)`).FindStringSubmatch(cid); x != nil {
+				dw.SetString(x[1])
+			}
+			if x := regexp.MustCompile(`/W \[((?: \d+ \[[ \d.]*\])*) \]`).FindStringSubmatch(cid); x != nil {
+				for _, g := range regexp.MustCompile(`(\d+) \[([ \d.]*)\]`).FindAllStringSubmatch(x[1], -1) {
+					c, _ := strconv.Atoi(g[1])
+					for k, v := range strings.Fields(g[2]) {
+						r, _ := new(big.Rat).SetString(v)
+						w[c+k] = r
+					}
+				}
+			}
+			widths[m[1]], dws[m[1]] = w, dw
+		}
+	}
+	lu := func(v *big.Rat) (string, bool) {
+		u := new(big.Rat).Mul(v, big.NewRat(256, 3))
+		n := new(big.Int).Quo(new(big.Int).Add(new(big.Int).Mul(u.Num(), big.NewInt(2)), u.Denom()),
+			new(big.Int).Mul(u.Denom(), big.NewInt(2)))
+		if u.Sign() < 0 {
+			n = new(big.Int).Neg(new(big.Int).Quo(new(big.Int).Add(new(big.Int).Mul(new(big.Int).Neg(u.Num()), big.NewInt(2)), u.Denom()),
+				new(big.Int).Mul(u.Denom(), big.NewInt(2))))
+		}
+		on := new(big.Rat).SetFrac(new(big.Int).Mul(n, big.NewInt(3)), big.NewInt(256))
+		off := new(big.Rat).Sub(on, v)
+		ok := new(big.Rat).Abs(off).Cmp(big.NewRat(1, 1000)) < 0
+		s := on.FloatString(8)
+		s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
+		if s == "-0" {
+			s = "0"
+		}
+		return s, ok
+	}
+	tok := regexp.MustCompile(`/(F\d+) ([0-9.]+) Tf\n|1 0 0 1 (-?[0-9.]+) (-?[0-9.]+) Tm\[([^\]]*)\]TJ\n`)
+	font, size := "", new(big.Rat)
+	var out bytes.Buffer
+	at := 0
+	for _, m := range tok.FindAllSubmatchIndex(pdf, -1) {
+		if m[2] >= 0 {
+			font = string(pdf[m[2]:m[3]])
+			size.SetString(string(pdf[m[4]:m[5]]))
+			continue
+		}
+		out.Write(pdf[at:m[0]])
+		at = m[1]
+		x, _ := new(big.Rat).SetString(string(pdf[m[6]:m[7]]))
+		y := string(pdf[m[8]:m[9]])
+		arr := string(pdf[m[10]:m[11]])
+		for _, part := range regexp.MustCompile(`<([0-9A-F]*)>|(-?[0-9.]+)`).FindAllStringSubmatch(arr, -1) {
+			if part[1] == "" && part[2] != "" {
+				n, _ := new(big.Rat).SetString(part[2])
+				x.Sub(x, new(big.Rat).Mul(n, new(big.Rat).Quo(size, big.NewRat(1000, 1))))
+				continue
+			}
+			for k := 0; k+4 <= len(part[1]); k += 4 {
+				g, _ := strconv.ParseInt(part[1][k:k+4], 16, 32)
+				xs, ok := lu(x)
+				if !ok {
+					xs = "OFF-GRID"
+				}
+				out.WriteString("1 0 0 1 " + xs + " " + y + " Tm\n<" + part[1][k:k+4] + "> Tj\n")
+				w, has := widths[font][int(g)]
+				if !has {
+					w = dws[font]
+					if w == nil {
+						w = big.NewRat(1000, 1)
+					}
+				}
+				x.Add(x, new(big.Rat).Mul(w, new(big.Rat).Quo(size, big.NewRat(1000, 1))))
+			}
+		}
 	}
 	out.Write(pdf[at:])
 	return out.Bytes()
