@@ -447,6 +447,42 @@ one sitting (load 5-6); the PDF 3.32 to 2.96 MB. Chrome in this sitting:
 0.440 / 1.130 / 5.67 CPU-s; its small-document arm not re-measured (12.4
 used).
 
+**Option 5 (the rounds) cannot reach S-D's checkpoint, measured before
+starting it (D1102).** A round census (an instrumented copy of
+`pj-project`'s generated Rust, after D1101; paragraphs whose bands the next
+round reads differently from the last):
+
+| book | runs | paragraphs whose bands move, by round | cycling (pinned) |
+|---|---:|---|---:|
+| 12 ch | 6 (+1 pushed) | 109 / 30 / 7 / 4 / 4 / 0 | 4 |
+| 48 ch | 7 (+1) | 375 / 100 / 27 / 8 / 6 / 6 / 0 | 6 |
+| 192 ch | 7 (+1) | 1412 / 426 / 60 / 12 / 9 / 9 / 0 | 9 |
+
+What forces each round: the first banding (round 1); then the knock-on
+(rounds 2-3), a narrowed paragraph's new height moving the next paragraph
+against the same float and moving page breaks; then D1066's self-break class
+(rounds 4-6): a handful of paragraphs whose bands depend on where they
+themselves break across a page, a period-2 cycle the rule needs two rounds to
+see and a third to settle after the pins. Nothing else feeds a round today --
+forced breaks already propagate (D1068), so the chapters are independent, and
+nothing reads a page number (no counters, running heads or page references
+cross rounds yet).
+
+What a round past the first costs at 48 chapters: `rd-break` ~0.020 s, the
+bands ~0.002 s and the incremental text pass ~0.022-0.054 s (a replay still
+visits every paragraph: it re-widens every row, re-measures the line metrics
+and copies each paragraph's rows back) -- **~0.27 s for all six, ~17% of the
+run.** The floor, measured: the same build stopped after its FIRST round
+(unbanded text, wrong output, a bound only) runs 48 chapters in 1.32-1.40 s
+against 1.66-1.69 s for the full loop. So even a loop of ONE round leaves 48
+chapters at ~1.3 s against S-D's ≤0.8 s, and the text pass at its first
+pass's 0.347 s -- ~320 ns a code point against the ≤250 bar. Breaking text
+inside layout (the browser's order, `fixpoint.md` §6 step 2) would remove the
+knock-on rounds but not the cycle's three, so its realistic yield is 7 runs
+to ~4: ~0.13 s, ~8%. **The S-D checkpoint needs the first text pass itself
+cut (~0.35 s at 48 chapters, the rest of option 2), not the rounds;** option
+5 was the plan's ~1.1x and measures as at most ~1.2x.
+
 Chrome in the S-A sitting: 0.370 / 1.100 / 5.86 CPU-s at 12 / 48 / 192
 chapters; 12.1 small documents per CPU-second. In the D1091 sitting (load
 6-10): 0.440 / 1.120 / 5.95. In D1095's (load 3-5): 0.360 / 1.090 / 5.73,
