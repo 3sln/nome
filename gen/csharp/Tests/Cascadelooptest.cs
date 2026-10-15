@@ -30,7 +30,7 @@ public static class Cascadelooptest {
         return d;
     }
     internal static int LtBegin(nome.Port.Cells nodes, nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells cwm, nome.Port.Cells cor) {
-        return Cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, nome.Port.NewBytes(), nome.Port.NewCells(), nodes, nome.Port.NewCells(), nome.Port.NewCells(), 0);
+        return Cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, nome.Port.NewBytes(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nodes, nome.Port.NewCells(), nome.Port.NewCells(), 0);
     }
     [Xunit.Fact]
     public static void TestElementsAreInDocumentOrder() {
@@ -547,5 +547,104 @@ public static class Cascadelooptest {
         Cascadeloop.CwPageGeometry(cpg2, cdt2, cdx2, cdb2, 1024, 51200, 38400, 1, 0, 50000, 60000, 40000, geo2);
         nome.Port.AssertEq(nome.Port.CellsAt(geo2, 0), 50000, "vertical: the medium's, unchanged");
         nome.Port.AssertEq(nome.Port.CellsAt(geo2, 3), 0, "...");
+    }
+    internal static int LtEntry(nome.Port.Cells kp, nome.Port.Cells stamp) {
+        // An entry: its length, the stamp, one match (2, ::before, rule 1,
+        // specificity 7).
+        int at = nome.Port.CellsLen(kp);
+        int i = 0;
+        nome.Port.CellsPush(kp, 0);
+        while (i < nome.Port.CellsLen(stamp)) {
+            int v = nome.Port.CellsAt(stamp, i);
+            nome.Port.CellsPush(kp, v);
+            i += 1;
+        }
+        nome.Port.CellsPush(kp, 2);
+        nome.Port.CellsPush(kp, 26);
+        nome.Port.CellsPush(kp, 1);
+        nome.Port.CellsPush(kp, 7);
+        int n = nome.Port.CellsLen(kp) - at;
+        nome.Port.CellsSet(kp, at, n);
+        return at;
+    }
+    [Xunit.Fact]
+    public static void TestKeptMatchesAreFoundByTheirInputs() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells cel = nome.Port.NewCells();
+        nome.Port.Cells cmt = nome.Port.NewCells();
+        nome.Port.Cells cdr = nome.Port.NewCells();
+        nome.Port.Cells cdx = nome.Port.NewCells();
+        nome.Port.Cells cdb = nome.Port.NewCells();
+        nome.Port.Cells cpp = nome.Port.NewCells();
+        nome.Port.Cells cwm = nome.Port.NewCells();
+        nome.Port.Cells cor = nome.Port.NewCells();
+        nome.Port.Cells rules1 = nome.Port.NewCells();
+        nome.Port.Cells rules2 = nome.Port.NewCells();
+        nome.Port.Cells reg = nome.Port.NewCells();
+        nome.Port.Cells reg8 = nome.Port.NewCells();
+        nome.Port.Cells app = nome.Port.NewCells();
+        nome.Port.Cells app0 = nome.Port.NewCells();
+        nome.Port.Cells kp = nome.Port.NewCells();
+        nome.Port.Cells kn = nome.Port.NewCells();
+        nome.Port.Cells stamp = nome.Port.NewCells();
+        nome.Port.Cells rd = nome.Port.NewCells();
+        int z = 0;
+        LtDoc(nodes);
+        LtBegin(nodes, cel, cmt, cdr, cdx, cdb, cpp, cwm, cor);
+        while (z < 12) {
+            nome.Port.CellsPush(rules1, 0);
+            nome.Port.CellsPush(rules2, 0);
+            nome.Port.CellsPush(rules2, 0);
+            z += 1;
+        }
+        nome.Port.CellsPush(reg, 7);
+        nome.Port.CellsPush(reg8, 8);
+        nome.Port.CellsPush(app, 1);
+        nome.Port.CellsPush(app0, 0);
+        Cascadeloop.CwKeptStamp(stamp, cel, rules1, reg, nome.Port.TextBlob("p{}"), app, 2, 0, -1, 0, 6);
+        LtEntry(kp, stamp);
+        Cascadeloop.CwKeptStamp(stamp, cel, rules2, reg, nome.Port.TextBlob("q{}"), app, 2, 0, -1, 0, 6);
+        int b = LtEntry(kp, stamp);
+        nome.Port.AssertEq(Cascadeloop.CwKeptFind(kp, stamp), b, "the second sheet's entry");
+        Cascadeloop.CwKeptStamp(stamp, cel, rules1, reg, nome.Port.TextBlob("p{}"), app, 2, 0, -1, 0, 6);
+        nome.Port.AssertEq(Cascadeloop.CwKeptFind(kp, stamp), 0, "the first's");
+        Cascadeloop.CwKeptStamp(stamp, cel, rules1, reg, nome.Port.TextBlob("p{}"), app, 2, 0, -1, 0, 5);
+        nome.Port.AssertEq(Cascadeloop.CwKeptFind(kp, stamp), -1, "another range");
+        Cascadeloop.CwKeptStamp(stamp, cel, rules2, reg, nome.Port.TextBlob("p{}"), app, 2, 0, -1, 0, 6);
+        nome.Port.AssertEq(Cascadeloop.CwKeptFind(kp, stamp), -1, "another rule count");
+        Cascadeloop.CwKeptStamp(stamp, cel, rules1, reg8, nome.Port.TextBlob("p{}"), app, 2, 0, -1, 0, 6);
+        nome.Port.AssertEq(Cascadeloop.CwKeptFind(kp, stamp), -1, "a registry of the same length that says another thing");
+        Cascadeloop.CwKeptStamp(stamp, cel, rules1, reg, nome.Port.TextBlob("q{}"), app, 2, 0, -1, 0, 6);
+        nome.Port.AssertEq(Cascadeloop.CwKeptFind(kp, stamp), -1, "other bytes of the same length");
+        Cascadeloop.CwKeptStamp(stamp, cel, rules1, reg, nome.Port.TextBlob("p{}"), app0, 2, 0, -1, 0, 6);
+        nome.Port.AssertEq(Cascadeloop.CwKeptFind(kp, stamp), -1, "other conditions");
+        Cascadeloop.CwKeptStamp(stamp, cel, rules1, reg, nome.Port.TextBlob("p{}"), app, 1, 0, -1, 0, 6);
+        nome.Port.AssertEq(Cascadeloop.CwKeptFind(kp, stamp), -1, "another origin");
+        Cascadeloop.CwKeptStamp(stamp, cel, rules1, reg, nome.Port.TextBlob("p{}"), app, 2, 1, -1, 0, 6);
+        nome.Port.AssertEq(Cascadeloop.CwKeptFind(kp, stamp), -1, "another context");
+        Cascadeloop.CwKeptStamp(stamp, cel, rules1, reg, nome.Port.TextBlob("p{}"), app, 2, 0, 3, 0, 6);
+        nome.Port.AssertEq(Cascadeloop.CwKeptFind(kp, stamp), -1, "another tree");
+        nome.Port.AssertEq(Cascadeloop.CwKeptFind(nome.Port.NewCells(), stamp), -1, "nothing kept");
+        nome.Port.CellsPush(rd, -1);
+        nome.Port.CellsPush(rd, 0);
+        nome.Port.CellsPush(rd, 5);
+        nome.Port.CellsPush(rd, 3);
+        nome.Port.AssertEq(Cascadeloop.CwKeptReplay(kp, b, kn, cmt, rd), 1, "one row");
+        nome.Port.AssertEq(nome.Port.CellsAt(cmt, 0), 2, "its position");
+        nome.Port.AssertEq(nome.Port.CellsAt(cmt, 1), 26, "its pseudo-element");
+        nome.Port.AssertEq(nome.Port.CellsAt(cmt, 2), 5, "this hand-in's first row for its rule");
+        nome.Port.AssertEq(nome.Port.CellsAt(cmt, 3), 3, "and how many");
+        nome.Port.AssertEq(nome.Port.CellsAt(cmt, 4), 7, "its specificity");
+        nome.Port.AssertEq(nome.Port.CellsLen(kn), nome.Port.CellsAt(kp, b), "and kept again, whole");
+        // The next cascade begins: this one's kept become the replays.
+        nome.Port.Cells kp2 = nome.Port.NewCells();
+        nome.Port.Cells kn2 = nome.Port.NewCells();
+        nome.Port.CellsPush(kp2, 99);
+        nome.Port.CellsPush(kn2, 5);
+        nome.Port.CellsPush(kn2, 6);
+        Cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, nome.Port.NewBytes(), nome.Port.NewCells(), kp2, kn2, nodes, nome.Port.NewCells(), nome.Port.NewCells(), 0);
+        nome.Port.AssertEq(nome.Port.CellsLen(kp2), 2, "the last cascade's, and only those");
+        nome.Port.AssertEq(nome.Port.CellsAt(kp2, 1), 6, "...");
+        nome.Port.AssertEq(nome.Port.CellsLen(kn2), 0, "and nothing kept yet");
     }
 }

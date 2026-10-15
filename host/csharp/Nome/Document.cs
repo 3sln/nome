@@ -76,12 +76,12 @@ public sealed class Document {
         new System.Collections.Generic.Dictionary<int, nome.Port.Cells>();
     // `nome.cascadeloop`'s arenas (HK.6), kept between the element cascade and
     // the pseudo-elements' passes that read its matches; the Go half names
-    // them. `cascaded` says the element cascade has filled them.
+    // them; a cascade has filled them when the first is not empty.
     private readonly nome.Port.Cells[] cw = {nome.Port.NewCells(),
         nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
         nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells()};
-    private bool cascaded;
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells()};
     // The link rectangles the text pass found (D956); the Go host has the rest.
     internal nome.Port.Cells LinkRows = nome.Port.NewCells();
     // WHICH PARAGRAPHS' BLOCK SIZE WAS `auto` before the text pass first
@@ -2643,13 +2643,13 @@ public sealed class Document {
         // each attribute, then the loop. The Go half has why.
         nome.Port.Cells[] c = cw;
         int n = nome.Cascadeloop.CwBegin(c[0], c[1], c[2], c[3], c[4], c[5],
-            c[6], c[7], cdt, c[8], Nodes, Attrs, Text, Root);
+            c[6], c[7], cdt, c[8], c[9], c[10], Nodes, Attrs, Text, Root);
         foreach (nome.StyleSheet sh in Sheets) {
             LayerArenas(sh.Origin);
             nome.Cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
-                c[8], sh.Rules, sh.Decls, sh.Sels, sh.Src, sh.Toks, sh.Owner,
-                Ords[sh.Origin], sh.Applies, Nodes, Attrs, Text, SlotOf, reg,
-                sh.Tree, sh.Origin, sh.Ctx, 0, n);
+                c[8], c[9], c[10], sh.Rules, sh.Decls, sh.Sels, sh.Src, sh.Toks,
+                sh.Owner, Ords[sh.Origin], sh.Applies, Nodes, Attrs, Text,
+                SlotOf, reg, sh.Tree, sh.Origin, sh.Ctx, 0, n);
         }
         for (int k = 0; k < Inline.Count; k++) {
             nome.StyleSheet istyle = Inline[k];
@@ -2659,7 +2659,6 @@ public sealed class Document {
         }
         nome.Cascadeloop.CwCascade(c[0], c[1], c[2], c[3], c[4], c[5], c[7],
             c[6], Nodes, Style, StyleIndex);
-        cascaded = true;
     }
 
     // The sheet a candidate names, WHICH MAY BE A `style` ATTRIBUTE rather than a
@@ -2793,7 +2792,7 @@ public sealed class Document {
             return pstyle[code];
         }
         var made = nome.Port.NewCells();
-        if (cascaded) {
+        if (nome.Port.CellsLen(cw[0]) > 0) {
             nome.Cascadeloop.CwPseudo(cw[0], cw[1], cw[2], cw[3], cw[4], cw[5],
                 cw[7], cw[6], made, code);
         }

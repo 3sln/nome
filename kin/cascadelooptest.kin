@@ -28,6 +28,10 @@
 ;;   * a bucket keeps its ordinals in order and each once, a slot taken by
 ;;     another key is passed, and the merge of an element's buckets is every
 ;;     ordinal in them, ascending, once;
+;;   * (D1108) a sheet's kept matches are found by a stamp of everything a
+;;     match reads -- the range, the elements, the registry, the sheet's rules,
+;;     bytes and conditions, its origin, context and tree -- and a replay is
+;;     the kept rows over this hand-in's declaration rows, kept again;
 ;;   * (D1107) the `@page` geometry: a context's winners read from the kept
 ;;     texts -- `size`, the margins, a `:first` rule outranking a plain one,
 ;;     a percentage margin of its own axis -- and the medium's box with no
@@ -36,7 +40,7 @@
   (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes]]
             [nome.test :refer [deftest assert-eq assert-that new-cells
                                text-blob]]
-            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set]]
             [nome.dom :refer [new-node append-child node-put nf-shadow
                               nk-element nk-text nk-document nk-shadow
                               nk-comment add-attr]]
@@ -62,7 +66,8 @@
                                       cw-modes cw-styles cw-bucket-add
                                       cw-bucket-head cw-merge cw-page-sheet
                                       cw-page-geometry cw-sheet-texts
-                                      cw-texts-begin]]
+                                      cw-texts-begin cw-kept-stamp
+                                      cw-kept-find cw-kept-replay]]
             [nome.sheet :refer [build]]
             [nome.layers :refer [ly-scan ly-order]]
 
@@ -96,7 +101,7 @@
 (defn ^I32 lt-begin [^Cells nodes ^Cells cel ^Cells cmt ^Cells cdr ^Cells cdx
                      ^Cells cdb ^Cells cpp ^Cells cwm ^Cells cor]
   (return (cw-begin cel cmt cdr cdx cdb cpp cwm cor (new-bytes) (new-cells)
-                   nodes (new-cells) (new-cells) 0)))
+                   (new-cells) (new-cells) nodes (new-cells) (new-cells) 0)))
 
 (deftest test-elements-are-in-document-order
   (let [^Cells nodes (new-cells)
@@ -592,3 +597,95 @@
                       40000 geo2)
     (assert-eq (cells-at geo2 0) 50000 "vertical: the medium's, unchanged")
     (assert-eq (cells-at geo2 3) 0 "...")))
+
+(defn ^I32 lt-entry [^Cells kp ^Cells stamp]
+  (comment "An entry: its length, the stamp, one match (2, ::before, rule 1,")
+  (comment "specificity 7).")
+  (let [^I32 at (cells-len kp)
+        ^:mut ^I32 i 0]
+    (cells-push kp 0)
+    (while (< i (cells-len stamp))
+      (let [^I32 v (cells-at stamp i)]
+        (cells-push kp v)
+        (set i (+ i 1))))
+    (cells-push kp 2) (cells-push kp 26) (cells-push kp 1) (cells-push kp 7)
+    (let [^I32 n (- (cells-len kp) at)]
+      (cells-set kp at n))
+    (return at)))
+
+(deftest test-kept-matches-are-found-by-their-inputs
+  (let [^Cells nodes (new-cells)
+        ^Cells cel (new-cells)
+        ^Cells cmt (new-cells)
+        ^Cells cdr (new-cells)
+        ^Cells cdx (new-cells)
+        ^Cells cdb (new-cells)
+        ^Cells cpp (new-cells)
+        ^Cells cwm (new-cells)
+        ^Cells cor (new-cells)
+        ^Cells rules1 (new-cells)
+        ^Cells rules2 (new-cells)
+        ^Cells reg (new-cells)
+        ^Cells reg8 (new-cells)
+        ^Cells app (new-cells)
+        ^Cells app0 (new-cells)
+        ^Cells kp (new-cells)
+        ^Cells kn (new-cells)
+        ^Cells stamp (new-cells)
+        ^Cells rd (new-cells)
+        ^:mut ^I32 z 0]
+    (lt-doc nodes)
+    (lt-begin nodes cel cmt cdr cdx cdb cpp cwm cor)
+    (while (< z 12)
+      (do (cells-push rules1 0)
+          (cells-push rules2 0)
+          (cells-push rules2 0)
+          (set z (+ z 1))))
+    (cells-push reg 7)
+    (cells-push reg8 8)
+    (cells-push app 1)
+    (cells-push app0 0)
+    (cw-kept-stamp stamp cel rules1 reg (text-blob "p{}") app 2 0 -1 0 6)
+    (lt-entry kp stamp)
+    (cw-kept-stamp stamp cel rules2 reg (text-blob "q{}") app 2 0 -1 0 6)
+    (let [^I32 b (lt-entry kp stamp)]
+      (assert-eq (cw-kept-find kp stamp) b "the second sheet's entry")
+      (cw-kept-stamp stamp cel rules1 reg (text-blob "p{}") app 2 0 -1 0 6)
+      (assert-eq (cw-kept-find kp stamp) 0 "the first's")
+      (cw-kept-stamp stamp cel rules1 reg (text-blob "p{}") app 2 0 -1 0 5)
+      (assert-eq (cw-kept-find kp stamp) -1 "another range")
+      (cw-kept-stamp stamp cel rules2 reg (text-blob "p{}") app 2 0 -1 0 6)
+      (assert-eq (cw-kept-find kp stamp) -1 "another rule count")
+      (cw-kept-stamp stamp cel rules1 reg8 (text-blob "p{}") app 2 0 -1 0 6)
+      (assert-eq (cw-kept-find kp stamp) -1
+                 "a registry of the same length that says another thing")
+      (cw-kept-stamp stamp cel rules1 reg (text-blob "q{}") app 2 0 -1 0 6)
+      (assert-eq (cw-kept-find kp stamp) -1 "other bytes of the same length")
+      (cw-kept-stamp stamp cel rules1 reg (text-blob "p{}") app0 2 0 -1 0 6)
+      (assert-eq (cw-kept-find kp stamp) -1 "other conditions")
+      (cw-kept-stamp stamp cel rules1 reg (text-blob "p{}") app 1 0 -1 0 6)
+      (assert-eq (cw-kept-find kp stamp) -1 "another origin")
+      (cw-kept-stamp stamp cel rules1 reg (text-blob "p{}") app 2 1 -1 0 6)
+      (assert-eq (cw-kept-find kp stamp) -1 "another context")
+      (cw-kept-stamp stamp cel rules1 reg (text-blob "p{}") app 2 0 3 0 6)
+      (assert-eq (cw-kept-find kp stamp) -1 "another tree")
+      (assert-eq (cw-kept-find (new-cells) stamp) -1 "nothing kept")
+      (cells-push rd -1) (cells-push rd 0) (cells-push rd 5) (cells-push rd 3)
+      (assert-eq (cw-kept-replay kp b kn cmt rd) 1 "one row")
+      (assert-eq (cells-at cmt 0) 2 "its position")
+      (assert-eq (cells-at cmt 1) 26 "its pseudo-element")
+      (assert-eq (cells-at cmt 2) 5 "this hand-in's first row for its rule")
+      (assert-eq (cells-at cmt 3) 3 "and how many")
+      (assert-eq (cells-at cmt 4) 7 "its specificity")
+      (assert-eq (cells-len kn) (cells-at kp b) "and kept again, whole")
+      (comment "The next cascade begins: this one's kept become the replays.")
+      (let [^Cells kp2 (new-cells)
+            ^Cells kn2 (new-cells)]
+        (cells-push kp2 99)
+        (cells-push kn2 5)
+        (cells-push kn2 6)
+        (cw-begin cel cmt cdr cdx cdb cpp cwm cor (new-bytes) (new-cells) kp2
+                  kn2 nodes (new-cells) (new-cells) 0)
+        (assert-eq (cells-len kp2) 2 "the last cascade's, and only those")
+        (assert-eq (cells-at kp2 1) 6 "...")
+        (assert-eq (cells-len kn2) 0 "and nothing kept yet")))))

@@ -104,7 +104,7 @@ func cwWalk(cel *port.Cells, nodes *port.Cells, root int32) int32 {
 	return n
 }
 
-func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cwm *port.Cells, cor *port.Cells, cdt *port.Bytes, cpg *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32) int32 {
+func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cwm *port.Cells, cor *port.Cells, cdt *port.Bytes, cpg *port.Cells, kp *port.Cells, kn *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32) int32 {
 	// A cascade starts: every arena emptied, the elements listed in
 	// document order with each node's position and each element's
 	// keys, the document element found (the first element child of the
@@ -120,6 +120,15 @@ func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 	port.CellsDrop(cor, 0)
 	port.CellsDrop(cpg, 0)
 	port.BytesDrop(cdt, 0)
+	// The last cascade's kept matches become the ones to replay.
+	port.CellsDrop(kp, 0)
+	var q0 int32 = 0
+	for q0 < port.CellsLen(kn) {
+		var kv int32 = port.CellsAt(kn, q0)
+		port.CellsPush(kp, kv)
+		q0 += 1
+	}
+	port.CellsDrop(kn, 0)
 	port.CellsPush(cel, 0)
 	port.CellsPush(cel, root)
 	port.CellsPush(cel, dom.NodeCount(nodes))
@@ -733,7 +742,7 @@ func CwMerge(bl *port.Cells, cur *port.Cells, hits *port.Cells) int32 {
 	return port.CellsLen(hits)
 }
 
-func cwSheetMatch(cel *port.Cells, cmt *port.Cells, rules *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, ix *port.Cells, rd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, root int32, reach int32, lo int32, hi int32) int32 {
+func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, ix *port.Cells, rd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, root int32, reach int32, lo int32, hi int32) int32 {
 	// Positions `lo` to `hi` matched against one sheet through its
 	// buckets: every rule that can contribute (`rd`) whose members an
 	// element's keys reach, in tree order, one match row a
@@ -850,6 +859,10 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, rules *port.Cells, sels *por
 					port.CellsPush(cmt, port.CellsAt(rd, rule*2))
 					port.CellsPush(cmt, port.CellsAt(rd, (rule*2)+1))
 					port.CellsPush(cmt, bsp)
+					port.CellsPush(kept, p)
+					port.CellsPush(kept, cascade.CcSlotWant(ws))
+					port.CellsPush(kept, rule)
+					port.CellsPush(kept, bsp)
 					added += 1
 				}
 				ws += 1
@@ -861,7 +874,107 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, rules *port.Cells, sels *por
 	return added
 }
 
-func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cdt *port.Bytes, cpg *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, scope int32, origin int32, ctx int32, lo int32, hi int32) int32 {
+func CwKeptHead() int32 {
+	return 13
+}
+
+func cwMix(h int32, v int32) int32 {
+	var x int32 = ((h * 31) + ((v % 1000003) + 1000003)) % 1000003
+	if x < 0 {
+		x = 0 - x
+	}
+	return x
+}
+
+func CwKeptStamp(stamp *port.Cells, cel *port.Cells, rules *port.Cells, reg *port.Cells, b []byte, applies *port.Cells, origin int32, ctx int32, scope int32, lo int32, hi int32) int32 {
+	// What a sheet's matches are a function of, `cw-kept-head` cells:
+	// the range, the element and node counts, the registry (length and
+	// hash), the sheet's rule count, its bytes (length and hash), its
+	// conditions' marks (hash), origin, context and tree.
+	port.CellsDrop(stamp, 0)
+	port.CellsPush(stamp, lo)
+	port.CellsPush(stamp, hi)
+	port.CellsPush(stamp, CwElCount(cel))
+	port.CellsPush(stamp, port.CellsAt(cel, 2))
+	port.CellsPush(stamp, port.CellsLen(reg))
+	var h int32 = 7
+	var i int32 = 0
+	for i < port.CellsLen(reg) {
+		h = cwMix(h, port.CellsAt(reg, i))
+		i += 1
+	}
+	port.CellsPush(stamp, h)
+	port.CellsPush(stamp, sheet.RuleCount(rules))
+	port.CellsPush(stamp, port.BlobLen(b))
+	var h2 int32 = 11
+	var j int32 = 0
+	for j < port.BlobLen(b) {
+		h2 = cwMix(h2, port.BlobU8(b, j))
+		j += 1
+	}
+	port.CellsPush(stamp, h2)
+	var h3 int32 = 13
+	var k int32 = 0
+	for k < port.CellsLen(applies) {
+		h3 = cwMix(h3, port.CellsAt(applies, k))
+		k += 1
+	}
+	port.CellsPush(stamp, h3)
+	port.CellsPush(stamp, origin)
+	port.CellsPush(stamp, ctx)
+	port.CellsPush(stamp, scope)
+	return port.CellsLen(stamp)
+}
+
+func CwKeptFind(kp *port.Cells, stamp *port.Cells) int32 {
+	// Where the last cascade's entry with this stamp is in `kp`, or -1.
+	var at int32 = 0
+	for at < port.CellsLen(kp) {
+		var n int32 = port.CellsAt(kp, at)
+		var same int32 = 1
+		var i int32 = 0
+		for (i < CwKeptHead()) && (same == 1) {
+			if port.CellsAt(kp, (at+1)+i) != port.CellsAt(stamp, i) {
+				same = 0
+			}
+			i += 1
+		}
+		if same == 1 {
+			return at
+		}
+		at += n
+	}
+	return -1
+}
+
+func CwKeptReplay(kp *port.Cells, at int32, kn *port.Cells, cmt *port.Cells, rd *port.Cells) int32 {
+	// The entry at `at` as this cascade's rows -- position,
+	// pseudo-element and specificity as matched, each rule's
+	// declaration rows as this hand-in made them -- and kept again in
+	// `kn`. Answers how many.
+	var n int32 = port.CellsAt(kp, at)
+	var i int32 = (at + 1) + CwKeptHead()
+	var c int32 = at
+	var rows int32 = 0
+	for c < (at + n) {
+		var v int32 = port.CellsAt(kp, c)
+		port.CellsPush(kn, v)
+		c += 1
+	}
+	for i < (at + n) {
+		var rule int32 = port.CellsAt(kp, i+2)
+		port.CellsPush(cmt, port.CellsAt(kp, i))
+		port.CellsPush(cmt, port.CellsAt(kp, i+1))
+		port.CellsPush(cmt, port.CellsAt(rd, rule*2))
+		port.CellsPush(cmt, port.CellsAt(rd, (rule*2)+1))
+		port.CellsPush(cmt, port.CellsAt(kp, i+3))
+		rows += 1
+		i += 4
+	}
+	return rows
+}
+
+func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cdt *port.Bytes, cpg *port.Cells, kp *port.Cells, kn *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, b []byte, toks *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, slotof *port.Cells, reg *port.Cells, scope int32, origin int32, ctx int32, lo int32, hi int32) int32 {
 	// One stylesheet, the next in the cascade's order: its facts, then
 	// every element from position `lo` to `hi` matched against it for
 	// the element and every pseudo-element at once. A rule that applies
@@ -915,8 +1028,27 @@ func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 		}
 		r = sheet.NextInTree(rules, r)
 	}
+	// THE SHEET'S MATCHES, KEPT (D1108): replayed when the last
+	// cascade kept this sheet's stamp, else matched and kept.
+	var stamp *port.Cells = port.NewCells()
+	var entry int32 = port.CellsLen(kn)
+	CwKeptStamp(stamp, cel, rules, reg, b, applies, origin, ctx, reach, lo, hi)
+	var found int32 = CwKeptFind(kp, stamp)
+	if found >= 0 {
+		return CwKeptReplay(kp, found, kn, cmt, rd)
+	}
+	port.CellsPush(kn, 0)
+	var z int32 = 0
+	for z < port.CellsLen(stamp) {
+		var sv int32 = port.CellsAt(stamp, z)
+		port.CellsPush(kn, sv)
+		z += 1
+	}
 	cascade.CcSheetIndex(rules, sels, bounds, ix)
-	return cwSheetMatch(cel, cmt, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, root, reach, lo, hi)
+	var added int32 = cwSheetMatch(cel, cmt, kn, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, root, reach, lo, hi)
+	var klen int32 = port.CellsLen(kn) - entry
+	port.CellsSet(kn, entry, klen)
+	return added
 }
 
 func CwInline(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cdt *port.Bytes, rules *port.Cells, decls *port.Cells, b []byte, toks *port.Cells, at int32, el int32) int32 {

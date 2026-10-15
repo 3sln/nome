@@ -91,7 +91,7 @@ pub(crate) fn cw_walk(mut cel: &mut crate::port::Cells, nodes: &mut crate::port:
     }
     return n;
 }
-pub fn cw_begin(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cwm: &mut crate::port::Cells, mut cor: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, mut cpg: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32) -> i32 {
+pub fn cw_begin(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cwm: &mut crate::port::Cells, mut cor: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, mut cpg: &mut crate::port::Cells, mut kp: &mut crate::port::Cells, mut kn: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32) -> i32 {
     // A cascade starts: every arena emptied, the elements listed in
     // document order with each node's position and each element's
     // keys, the document element found (the first element child of the
@@ -107,6 +107,15 @@ pub fn cw_begin(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cel
     crate::port::cells_drop(cor, 0);
     crate::port::cells_drop(cpg, 0);
     crate::port::bytes_drop(cdt, 0);
+    // The last cascade's kept matches become the ones to replay.
+    crate::port::cells_drop(kp, 0);
+    let mut q0: i32 = 0;
+    while q0 < crate::port::cells_len(kn) {
+        let kv: i32 = crate::port::cells_at(kn, q0);
+        crate::port::cells_push(kp, kv);
+        q0 += 1;
+    }
+    crate::port::cells_drop(kn, 0);
     crate::port::cells_push(cel, 0);
     crate::port::cells_push(cel, root);
     crate::port::cells_push(cel, node_count(nodes));
@@ -690,7 +699,7 @@ pub fn cw_merge(bl: &mut crate::port::Cells, mut cur: &mut crate::port::Cells, m
     }
     return crate::port::cells_len(hits);
 }
-pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, rules: &mut crate::port::Cells, sels: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, rd: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, root: i32, reach: i32, lo: i32, hi: i32) -> i32 {
+pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut kept: &mut crate::port::Cells, rules: &mut crate::port::Cells, sels: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, rd: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, root: i32, reach: i32, lo: i32, hi: i32) -> i32 {
     // Positions `lo` to `hi` matched against one sheet through its
     // buckets: every rule that can contribute (`rd`) whose members an
     // element's keys reach, in tree order, one match row a
@@ -807,6 +816,10 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
                     crate::port::cells_push(cmt, crate::port::cells_at(rd, rule * 2));
                     crate::port::cells_push(cmt, crate::port::cells_at(rd, (rule * 2) + 1));
                     crate::port::cells_push(cmt, bsp);
+                    crate::port::cells_push(kept, p);
+                    crate::port::cells_push(kept, cc_slot_want(ws));
+                    crate::port::cells_push(kept, rule);
+                    crate::port::cells_push(kept, bsp);
                     added += 1;
                 }
                 ws += 1;
@@ -817,7 +830,102 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
     }
     return added;
 }
-pub fn cw_sheet(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, mut cpg: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, origin: i32, ctx: i32, lo: i32, hi: i32) -> i32 {
+pub fn cw_kept_head() -> i32 {
+    return 13;
+}
+pub(crate) fn cw_mix(h: i32, v: i32) -> i32 {
+    let mut x: i32 = ((h * 31) + ((v % 1000003) + 1000003)) % 1000003;
+    if x < 0 {
+        x = 0 - x;
+    }
+    return x;
+}
+pub fn cw_kept_stamp(mut stamp: &mut crate::port::Cells, cel: &mut crate::port::Cells, rules: &mut crate::port::Cells, reg: &mut crate::port::Cells, b: &[u8], applies: &mut crate::port::Cells, origin: i32, ctx: i32, scope: i32, lo: i32, hi: i32) -> i32 {
+    // What a sheet's matches are a function of, `cw-kept-head` cells:
+    // the range, the element and node counts, the registry (length and
+    // hash), the sheet's rule count, its bytes (length and hash), its
+    // conditions' marks (hash), origin, context and tree.
+    crate::port::cells_drop(stamp, 0);
+    crate::port::cells_push(stamp, lo);
+    crate::port::cells_push(stamp, hi);
+    crate::port::cells_push(stamp, cw_el_count(cel));
+    crate::port::cells_push(stamp, crate::port::cells_at(cel, 2));
+    crate::port::cells_push(stamp, crate::port::cells_len(reg));
+    let mut h: i32 = 7;
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(reg) {
+        h = cw_mix(h, crate::port::cells_at(reg, i));
+        i += 1;
+    }
+    crate::port::cells_push(stamp, h);
+    crate::port::cells_push(stamp, rule_count(rules));
+    crate::port::cells_push(stamp, crate::port::blob_len(b));
+    let mut h2: i32 = 11;
+    let mut j: i32 = 0;
+    while j < crate::port::blob_len(b) {
+        h2 = cw_mix(h2, crate::port::blob_u8(b, j));
+        j += 1;
+    }
+    crate::port::cells_push(stamp, h2);
+    let mut h3: i32 = 13;
+    let mut k: i32 = 0;
+    while k < crate::port::cells_len(applies) {
+        h3 = cw_mix(h3, crate::port::cells_at(applies, k));
+        k += 1;
+    }
+    crate::port::cells_push(stamp, h3);
+    crate::port::cells_push(stamp, origin);
+    crate::port::cells_push(stamp, ctx);
+    crate::port::cells_push(stamp, scope);
+    return crate::port::cells_len(stamp);
+}
+pub fn cw_kept_find(kp: &mut crate::port::Cells, stamp: &mut crate::port::Cells) -> i32 {
+    // Where the last cascade's entry with this stamp is in `kp`, or -1.
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(kp) {
+        let n: i32 = crate::port::cells_at(kp, at);
+        let mut same: i32 = 1;
+        let mut i: i32 = 0;
+        while (i < cw_kept_head()) && (same == 1) {
+            if crate::port::cells_at(kp, (at + 1) + i) != crate::port::cells_at(stamp, i) {
+                same = 0;
+            }
+            i += 1;
+        }
+        if same == 1 {
+            return at;
+        }
+        at += n;
+    }
+    return -1;
+}
+pub fn cw_kept_replay(kp: &mut crate::port::Cells, at: i32, mut kn: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, rd: &mut crate::port::Cells) -> i32 {
+    // The entry at `at` as this cascade's rows -- position,
+    // pseudo-element and specificity as matched, each rule's
+    // declaration rows as this hand-in made them -- and kept again in
+    // `kn`. Answers how many.
+    let n: i32 = crate::port::cells_at(kp, at);
+    let mut i: i32 = (at + 1) + cw_kept_head();
+    let mut c: i32 = at;
+    let mut rows: i32 = 0;
+    while c < (at + n) {
+        let v: i32 = crate::port::cells_at(kp, c);
+        crate::port::cells_push(kn, v);
+        c += 1;
+    }
+    while i < (at + n) {
+        let rule: i32 = crate::port::cells_at(kp, i + 2);
+        crate::port::cells_push(cmt, crate::port::cells_at(kp, i));
+        crate::port::cells_push(cmt, crate::port::cells_at(kp, i + 1));
+        crate::port::cells_push(cmt, crate::port::cells_at(rd, rule * 2));
+        crate::port::cells_push(cmt, crate::port::cells_at(rd, (rule * 2) + 1));
+        crate::port::cells_push(cmt, crate::port::cells_at(kp, i + 3));
+        rows += 1;
+        i += 4;
+    }
+    return rows;
+}
+pub fn cw_sheet(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, mut cpg: &mut crate::port::Cells, kp: &mut crate::port::Cells, mut kn: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, origin: i32, ctx: i32, lo: i32, hi: i32) -> i32 {
     // One stylesheet, the next in the cascade's order: its facts, then
     // every element from position `lo` to `hi` matched against it for
     // the element and every pseudo-element at once. A rule that applies
@@ -871,8 +979,27 @@ pub fn cw_sheet(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, 
         }
         r = next_in_tree(rules, r);
     }
+    // THE SHEET'S MATCHES, KEPT (D1108): replayed when the last
+    // cascade kept this sheet's stamp, else matched and kept.
+    let stamp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let entry: i32 = crate::port::cells_len(kn);
+    cw_kept_stamp(stamp, cel, rules, reg, b, applies, origin, ctx, reach, lo, hi);
+    let found: i32 = cw_kept_find(kp, stamp);
+    if found >= 0 {
+        return cw_kept_replay(kp, found, kn, cmt, rd);
+    }
+    crate::port::cells_push(kn, 0);
+    let mut z: i32 = 0;
+    while z < crate::port::cells_len(stamp) {
+        let sv: i32 = crate::port::cells_at(stamp, z);
+        crate::port::cells_push(kn, sv);
+        z += 1;
+    }
     cc_sheet_index(rules, sels, bounds, ix);
-    return cw_sheet_match(cel, cmt, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, root, reach, lo, hi);
+    let added: i32 = cw_sheet_match(cel, cmt, kn, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, root, reach, lo, hi);
+    let klen: i32 = crate::port::cells_len(kn) - entry;
+    crate::port::cells_set(kn, entry, klen);
+    return added;
 }
 pub fn cw_inline(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, mut cdr: &mut crate::port::Cells, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cdt: &mut Vec<u8>, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, at: i32, el: i32) -> i32 {
     // A `style` ATTRIBUTE on `el`, the next in the cascade's order

@@ -44,7 +44,7 @@
 ;; given -- so per-range arenas concatenated in range order are the serial
 ;; arena. Nothing runs in parallel; nothing has to be undone for it to.
 ;;
-;; THE ARENAS, kin's, held by the host between calls (nine `Cells`):
+;; THE ARENAS, kin's, held by the host between calls (eleven `Cells`):
 ;;
 ;;     cel  [n, the document element, the n elements in document order, then
 ;;           each node's position in that list or -1]
@@ -62,6 +62,7 @@
 ;;     cwm  each node's writing mode and direction (SPEC 5.6's `wmd`)
 ;;     cor  the matches by position: [lo, hi, a start a position, the indices]
 ;;     cpg  each sheet's `@page` candidates for four page contexts (D1107)
+;;     ckp  the last cascade's kept matches, and ckn this one's (D1108)
 ;;
 ;; and one `Bytes`, `cdt`: every declaration's text, as the hosts' `declText`
 ;; made it (`cw-text-of`) -- what `nome.substitute` reads instead of a sheet.
@@ -69,8 +70,8 @@
   (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
                               bytes-len bytes-at bytes-push bytes-drop
                               bytes-blob]]
-            [nome.port :refer [blob-u8 cells-len cells-at cells-push cells-set
-                               cells-drop]]
+            [nome.port :refer [blob-u8 blob-len cells-len cells-at cells-push
+                               cells-set cells-drop]]
             [nome.dom :refer [node-count node-at first-child nf-kind nf-next
                               nf-parent nf-shadow nk-element]]
             [nome.sheet :refer [url-ref rule-count rule-at rf-kind rf-first-kid
@@ -183,8 +184,8 @@
 (defn ^:pub ^I32 cw-begin [^:mut ^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
                            ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
                            ^:mut ^Cells cwm ^:mut ^Cells cor ^:mut ^Bytes cdt
-                           ^:mut ^Cells cpg ^Cells nodes ^Cells attrs
-                           ^Cells text ^I32 root]
+                           ^:mut ^Cells cpg ^:mut ^Cells kp ^:mut ^Cells kn
+                           ^Cells nodes ^Cells attrs ^Cells text ^I32 root]
   (comment "A cascade starts: every arena emptied, the elements listed in")
   (comment "document order with each node's position and each element's")
   (comment "keys, the document element found (the first element child of the")
@@ -200,6 +201,14 @@
   (cells-drop cor 0)
   (cells-drop cpg 0)
   (bytes-drop cdt 0)
+  (comment "The last cascade's kept matches become the ones to replay.")
+  (cells-drop kp 0)
+  (let [^:mut ^I32 q0 0]
+    (while (< q0 (cells-len kn))
+      (let [^I32 kv (cells-at kn q0)]
+        (cells-push kp kv)
+        (set q0 (+ q0 1)))))
+  (cells-drop kn 0)
   (cells-push cel 0)
   (cells-push cel root)
   (cells-push cel (node-count nodes))
@@ -747,7 +756,8 @@
                     (set c2 (+ c2 1)))))))))
     (return (cells-len hits))))
 
-(defn ^I32 cw-sheet-match [^Cells cel ^:mut ^Cells cmt ^Cells rules ^Cells sels
+(defn ^I32 cw-sheet-match [^Cells cel ^:mut ^Cells cmt ^:mut ^Cells kept
+                           ^Cells rules ^Cells sels
                            ^Blob b ^Cells toks ^:mut ^Cells ix ^Cells rd
                            ^Cells nodes ^Cells attrs ^Cells text ^Cells slotof
                            ^Cells reg ^I32 root ^I32 reach ^I32 lo ^I32 hi]
@@ -859,15 +869,119 @@
                             (cells-push cmt (cells-at rd (* rule 2)))
                             (cells-push cmt (cells-at rd (+ (* rule 2) 1)))
                             (cells-push cmt bsp)
+                            (cells-push kept p)
+                            (cells-push kept (cc-slot-want ws))
+                            (cells-push kept rule)
+                            (cells-push kept bsp)
                             (set added (+ added 1))))
                       (set ws (+ ws 1)))))
                 (set i j2)))))
         (set p (+ p 1))))
     (return added)))
 
+;; A SHEET'S MATCHES, KEPT ACROSS CASCADES (track CP's S4, the resolve phase's
+;; half, D1108). A match depends on the sheet's own rules and selectors (a
+;; function of its BYTES), its conditions' marks, its origin, context and
+;; tree, the elements and the registry `:defined` reads -- not on the other
+;; sheets, the layer order or the sheet's place (the rank is the declaration
+;; row's, made at every hand-in). So each cascade keeps every sheet's matches
+;; under a STAMP of those inputs (`kn`, the next cascade's `kp`), and a sheet
+;; whose stamp the last cascade kept is replayed rather than matched: the
+;; resolve phase's re-cascade asks only the sheets it fetched. An entry is
+;; [its length, the stamp, then four cells a match: position, pseudo-element,
+;; rule, specificity].
+
+(defn ^:pub ^I32 cw-kept-head [] (return 13))
+
+(defn ^I32 cw-mix [^I32 h ^I32 v]
+  (let [^:mut ^I32 x (rem (+ (* h 31) (+ (rem v 1000003) 1000003)) 1000003)]
+    (if (< x 0)
+      (set x (- 0 x)))
+    (return x)))
+
+(defn ^:pub ^I32 cw-kept-stamp [^:mut ^Cells stamp ^Cells cel ^Cells rules
+                                ^Cells reg ^Blob b ^Cells applies ^I32 origin
+                                ^I32 ctx ^I32 scope ^I32 lo ^I32 hi]
+  (comment "What a sheet's matches are a function of, `cw-kept-head` cells:")
+  (comment "the range, the element and node counts, the registry (length and")
+  (comment "hash), the sheet's rule count, its bytes (length and hash), its")
+  (comment "conditions' marks (hash), origin, context and tree.")
+  (cells-drop stamp 0)
+  (cells-push stamp lo)
+  (cells-push stamp hi)
+  (cells-push stamp (cw-el-count cel))
+  (cells-push stamp (cells-at cel 2))
+  (cells-push stamp (cells-len reg))
+  (let [^:mut ^I32 h 7
+        ^:mut ^I32 i 0]
+    (while (< i (cells-len reg))
+      (do (set h (cw-mix h (cells-at reg i)))
+          (set i (+ i 1))))
+    (cells-push stamp h))
+  (cells-push stamp (rule-count rules))
+  (cells-push stamp (blob-len b))
+  (let [^:mut ^I32 h2 11
+        ^:mut ^I32 j 0]
+    (while (< j (blob-len b))
+      (do (set h2 (cw-mix h2 (blob-u8 b j)))
+          (set j (+ j 1))))
+    (cells-push stamp h2))
+  (let [^:mut ^I32 h3 13
+        ^:mut ^I32 k 0]
+    (while (< k (cells-len applies))
+      (do (set h3 (cw-mix h3 (cells-at applies k)))
+          (set k (+ k 1))))
+    (cells-push stamp h3))
+  (cells-push stamp origin)
+  (cells-push stamp ctx)
+  (cells-push stamp scope)
+  (return (cells-len stamp)))
+
+(defn ^:pub ^I32 cw-kept-find [^Cells kp ^Cells stamp]
+  (comment "Where the last cascade's entry with this stamp is in `kp`, or -1.")
+  (let [^:mut ^I32 at 0]
+    (while (< at (cells-len kp))
+      (let [^I32 n (cells-at kp at)
+            ^:mut ^I32 same 1
+            ^:mut ^I32 i 0]
+        (while (and (< i (cw-kept-head)) (== same 1))
+          (do (if (!= (cells-at kp (+ (+ at 1) i)) (cells-at stamp i))
+                (set same 0))
+              (set i (+ i 1))))
+        (if (== same 1)
+          (return at))
+        (set at (+ at n))))
+    (return -1)))
+
+(defn ^:pub ^I32 cw-kept-replay [^Cells kp ^I32 at ^:mut ^Cells kn
+                                 ^:mut ^Cells cmt ^Cells rd]
+  (comment "The entry at `at` as this cascade's rows -- position,")
+  (comment "pseudo-element and specificity as matched, each rule's")
+  (comment "declaration rows as this hand-in made them -- and kept again in")
+  (comment "`kn`. Answers how many.")
+  (let [^I32 n (cells-at kp at)
+        ^:mut ^I32 i (+ (+ at 1) (cw-kept-head))
+        ^:mut ^I32 c at
+        ^:mut ^I32 rows 0]
+    (while (< c (+ at n))
+      (let [^I32 v (cells-at kp c)]
+        (cells-push kn v)
+        (set c (+ c 1))))
+    (while (< i (+ at n))
+      (let [^I32 rule (cells-at kp (+ i 2))]
+        (cells-push cmt (cells-at kp i))
+        (cells-push cmt (cells-at kp (+ i 1)))
+        (cells-push cmt (cells-at rd (* rule 2)))
+        (cells-push cmt (cells-at rd (+ (* rule 2) 1)))
+        (cells-push cmt (cells-at kp (+ i 3)))
+        (set rows (+ rows 1))
+        (set i (+ i 4))))
+    (return rows)))
+
 (defn ^:pub ^I32 cw-sheet [^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
                            ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp
-                           ^:mut ^Bytes cdt ^:mut ^Cells cpg
+                           ^:mut ^Bytes cdt ^:mut ^Cells cpg ^Cells kp
+                           ^:mut ^Cells kn
                            ^Cells rules ^Cells decls ^Cells sels ^Blob b
                            ^Cells toks ^Cells owner ^Cells ord ^Cells applies
                            ^Cells nodes ^Cells attrs ^Cells text ^Cells slotof
@@ -922,9 +1036,27 @@
                     (do (cells-set rd (* r 2) start)
                         (cells-set rd (+ (* r 2) 1) many))))))
             (set r (next-in-tree rules r))))
-      (cc-sheet-index rules sels bounds ix)
-      (return (cw-sheet-match cel cmt rules sels b toks ix rd nodes attrs text
-                              slotof reg root reach lo hi)))))
+      (comment "THE SHEET'S MATCHES, KEPT (D1108): replayed when the last")
+      (comment "cascade kept this sheet's stamp, else matched and kept.")
+      (let [^Cells stamp (new-cells)
+            ^I32 entry (cells-len kn)]
+        (cw-kept-stamp stamp cel rules reg b applies origin ctx reach lo hi)
+        (let [^I32 found (cw-kept-find kp stamp)]
+          (if (>= found 0)
+            (return (cw-kept-replay kp found kn cmt rd))))
+        (cells-push kn 0)
+        (let [^:mut ^I32 z 0]
+          (while (< z (cells-len stamp))
+            (let [^I32 sv (cells-at stamp z)]
+              (cells-push kn sv)
+              (set z (+ z 1)))))
+        (cc-sheet-index rules sels bounds ix)
+        (let [^I32 added (cw-sheet-match cel cmt kn rules sels b toks ix rd
+                                         nodes attrs text slotof reg root reach
+                                         lo hi)
+              ^I32 klen (- (cells-len kn) entry)]
+          (cells-set kn entry klen)
+          (return added))))))
 
 (defn ^:pub ^I32 cw-inline [^Cells cel ^:mut ^Cells cmt ^:mut ^Cells cdr
                             ^:mut ^Cells cdx ^:mut ^Cells cdb ^:mut ^Cells cpp

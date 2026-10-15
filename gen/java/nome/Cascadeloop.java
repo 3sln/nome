@@ -77,7 +77,7 @@ public final class Cascadeloop {
         }
         return n;
     }
-    public static int cwBegin(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells cwm, nome.Port.Cells cor, nome.Port.Bytes cdt, nome.Port.Cells cpg, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root) {
+    public static int cwBegin(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells cwm, nome.Port.Cells cor, nome.Port.Bytes cdt, nome.Port.Cells cpg, nome.Port.Cells kp, nome.Port.Cells kn, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root) {
         // A cascade starts: every arena emptied, the elements listed in
         // document order with each node's position and each element's
         // keys, the document element found (the first element child of the
@@ -93,6 +93,15 @@ public final class Cascadeloop {
         nome.Port.cellsDrop(cor, 0);
         nome.Port.cellsDrop(cpg, 0);
         nome.Port.bytesDrop(cdt, 0);
+        // The last cascade's kept matches become the ones to replay.
+        nome.Port.cellsDrop(kp, 0);
+        int q0 = 0;
+        while (q0 < nome.Port.cellsLen(kn)) {
+            int kv = nome.Port.cellsAt(kn, q0);
+            nome.Port.cellsPush(kp, kv);
+            q0 += 1;
+        }
+        nome.Port.cellsDrop(kn, 0);
         nome.Port.cellsPush(cel, 0);
         nome.Port.cellsPush(cel, root);
         nome.Port.cellsPush(cel, Dom.nodeCount(nodes));
@@ -676,7 +685,7 @@ public final class Cascadeloop {
         }
         return nome.Port.cellsLen(hits);
     }
-    public static int cwSheetMatch(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells rules, nome.Port.Cells sels, byte[] b, nome.Port.Cells toks, nome.Port.Cells ix, nome.Port.Cells rd, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells slotof, nome.Port.Cells reg, int root, int reach, int lo, int hi) {
+    public static int cwSheetMatch(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells kept, nome.Port.Cells rules, nome.Port.Cells sels, byte[] b, nome.Port.Cells toks, nome.Port.Cells ix, nome.Port.Cells rd, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells slotof, nome.Port.Cells reg, int root, int reach, int lo, int hi) {
         // Positions `lo` to `hi` matched against one sheet through its
         // buckets: every rule that can contribute (`rd`) whose members an
         // element's keys reach, in tree order, one match row a
@@ -793,6 +802,10 @@ public final class Cascadeloop {
                         nome.Port.cellsPush(cmt, nome.Port.cellsAt(rd, rule * 2));
                         nome.Port.cellsPush(cmt, nome.Port.cellsAt(rd, (rule * 2) + 1));
                         nome.Port.cellsPush(cmt, bsp);
+                        nome.Port.cellsPush(kept, p);
+                        nome.Port.cellsPush(kept, Cascade.ccSlotWant(ws));
+                        nome.Port.cellsPush(kept, rule);
+                        nome.Port.cellsPush(kept, bsp);
                         added += 1;
                     }
                     ws += 1;
@@ -803,7 +816,102 @@ public final class Cascadeloop {
         }
         return added;
     }
-    public static int cwSheet(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Bytes cdt, nome.Port.Cells cpg, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, byte[] b, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int origin, int ctx, int lo, int hi) {
+    public static int cwKeptHead() {
+        return 13;
+    }
+    public static int cwMix(int h, int v) {
+        int x = ((h * 31) + ((v % 1000003) + 1000003)) % 1000003;
+        if (x < 0) {
+            x = 0 - x;
+        }
+        return x;
+    }
+    public static int cwKeptStamp(nome.Port.Cells stamp, nome.Port.Cells cel, nome.Port.Cells rules, nome.Port.Cells reg, byte[] b, nome.Port.Cells applies, int origin, int ctx, int scope, int lo, int hi) {
+        // What a sheet's matches are a function of, `cw-kept-head` cells:
+        // the range, the element and node counts, the registry (length and
+        // hash), the sheet's rule count, its bytes (length and hash), its
+        // conditions' marks (hash), origin, context and tree.
+        nome.Port.cellsDrop(stamp, 0);
+        nome.Port.cellsPush(stamp, lo);
+        nome.Port.cellsPush(stamp, hi);
+        nome.Port.cellsPush(stamp, cwElCount(cel));
+        nome.Port.cellsPush(stamp, nome.Port.cellsAt(cel, 2));
+        nome.Port.cellsPush(stamp, nome.Port.cellsLen(reg));
+        int h = 7;
+        int i = 0;
+        while (i < nome.Port.cellsLen(reg)) {
+            h = cwMix(h, nome.Port.cellsAt(reg, i));
+            i += 1;
+        }
+        nome.Port.cellsPush(stamp, h);
+        nome.Port.cellsPush(stamp, Sheet.ruleCount(rules));
+        nome.Port.cellsPush(stamp, nome.Port.blobLen(b));
+        int h2 = 11;
+        int j = 0;
+        while (j < nome.Port.blobLen(b)) {
+            h2 = cwMix(h2, nome.Port.blobU8(b, j));
+            j += 1;
+        }
+        nome.Port.cellsPush(stamp, h2);
+        int h3 = 13;
+        int k = 0;
+        while (k < nome.Port.cellsLen(applies)) {
+            h3 = cwMix(h3, nome.Port.cellsAt(applies, k));
+            k += 1;
+        }
+        nome.Port.cellsPush(stamp, h3);
+        nome.Port.cellsPush(stamp, origin);
+        nome.Port.cellsPush(stamp, ctx);
+        nome.Port.cellsPush(stamp, scope);
+        return nome.Port.cellsLen(stamp);
+    }
+    public static int cwKeptFind(nome.Port.Cells kp, nome.Port.Cells stamp) {
+        // Where the last cascade's entry with this stamp is in `kp`, or -1.
+        int at = 0;
+        while (at < nome.Port.cellsLen(kp)) {
+            int n = nome.Port.cellsAt(kp, at);
+            int same = 1;
+            int i = 0;
+            while ((i < cwKeptHead()) && (same == 1)) {
+                if (nome.Port.cellsAt(kp, (at + 1) + i) != nome.Port.cellsAt(stamp, i)) {
+                    same = 0;
+                }
+                i += 1;
+            }
+            if (same == 1) {
+                return at;
+            }
+            at += n;
+        }
+        return -1;
+    }
+    public static int cwKeptReplay(nome.Port.Cells kp, int at, nome.Port.Cells kn, nome.Port.Cells cmt, nome.Port.Cells rd) {
+        // The entry at `at` as this cascade's rows -- position,
+        // pseudo-element and specificity as matched, each rule's
+        // declaration rows as this hand-in made them -- and kept again in
+        // `kn`. Answers how many.
+        int n = nome.Port.cellsAt(kp, at);
+        int i = (at + 1) + cwKeptHead();
+        int c = at;
+        int rows = 0;
+        while (c < (at + n)) {
+            int v = nome.Port.cellsAt(kp, c);
+            nome.Port.cellsPush(kn, v);
+            c += 1;
+        }
+        while (i < (at + n)) {
+            int rule = nome.Port.cellsAt(kp, i + 2);
+            nome.Port.cellsPush(cmt, nome.Port.cellsAt(kp, i));
+            nome.Port.cellsPush(cmt, nome.Port.cellsAt(kp, i + 1));
+            nome.Port.cellsPush(cmt, nome.Port.cellsAt(rd, rule * 2));
+            nome.Port.cellsPush(cmt, nome.Port.cellsAt(rd, (rule * 2) + 1));
+            nome.Port.cellsPush(cmt, nome.Port.cellsAt(kp, i + 3));
+            rows += 1;
+            i += 4;
+        }
+        return rows;
+    }
+    public static int cwSheet(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Bytes cdt, nome.Port.Cells cpg, nome.Port.Cells kp, nome.Port.Cells kn, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, byte[] b, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int origin, int ctx, int lo, int hi) {
         // One stylesheet, the next in the cascade's order: its facts, then
         // every element from position `lo` to `hi` matched against it for
         // the element and every pseudo-element at once. A rule that applies
@@ -857,8 +965,27 @@ public final class Cascadeloop {
             }
             r = Sheet.nextInTree(rules, r);
         }
+        // THE SHEET'S MATCHES, KEPT (D1108): replayed when the last
+        // cascade kept this sheet's stamp, else matched and kept.
+        nome.Port.Cells stamp = nome.Port.newCells();
+        int entry = nome.Port.cellsLen(kn);
+        cwKeptStamp(stamp, cel, rules, reg, b, applies, origin, ctx, reach, lo, hi);
+        int found = cwKeptFind(kp, stamp);
+        if (found >= 0) {
+            return cwKeptReplay(kp, found, kn, cmt, rd);
+        }
+        nome.Port.cellsPush(kn, 0);
+        int z = 0;
+        while (z < nome.Port.cellsLen(stamp)) {
+            int sv = nome.Port.cellsAt(stamp, z);
+            nome.Port.cellsPush(kn, sv);
+            z += 1;
+        }
         Cascade.ccSheetIndex(rules, sels, bounds, ix);
-        return cwSheetMatch(cel, cmt, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, root, reach, lo, hi);
+        int added = cwSheetMatch(cel, cmt, kn, rules, sels, b, toks, ix, rd, nodes, attrs, text, slotof, reg, root, reach, lo, hi);
+        int klen = nome.Port.cellsLen(kn) - entry;
+        nome.Port.cellsSet(kn, entry, klen);
+        return added;
     }
     public static int cwInline(nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Bytes cdt, nome.Port.Cells rules, nome.Port.Cells decls, byte[] b, nome.Port.Cells toks, int at, int el) {
         // A `style` ATTRIBUTE on `el`, the next in the cascade's order

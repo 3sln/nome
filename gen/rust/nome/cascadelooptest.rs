@@ -38,7 +38,7 @@ pub(crate) fn lt_doc(nodes: &mut crate::port::Cells) -> i32 {
     return d;
 }
 pub(crate) fn lt_begin(nodes: &mut crate::port::Cells, cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr: &mut crate::port::Cells, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cpp: &mut crate::port::Cells, cwm: &mut crate::port::Cells, cor: &mut crate::port::Cells) -> i32 {
-    return cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, &mut Vec::<u8>::new(), &mut crate::port::Cells::new(), nodes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
+    return cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, &mut Vec::<u8>::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), nodes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
 }
 #[test]
 fn test_elements_are_in_document_order() {
@@ -555,4 +555,103 @@ fn test_the_page_geometry_reads_the_kept_texts() {
     cw_page_geometry(cpg2, cdt2, cdx2, cdb2, 1024, 51200, 38400, 1, 0, 50000, 60000, 40000, geo2);
     crate::port::assert_eq(crate::port::cells_at(geo2, 0), 50000, "vertical: the medium's, unchanged");
     crate::port::assert_eq(crate::port::cells_at(geo2, 3), 0, "...");
+}
+pub(crate) fn lt_entry(kp: &mut crate::port::Cells, stamp: &mut crate::port::Cells) -> i32 {
+    // An entry: its length, the stamp, one match (2, ::before, rule 1,
+    // specificity 7).
+    let at: i32 = crate::port::cells_len(kp);
+    let mut i: i32 = 0;
+    crate::port::cells_push(kp, 0);
+    while i < crate::port::cells_len(stamp) {
+        let v: i32 = crate::port::cells_at(stamp, i);
+        crate::port::cells_push(kp, v);
+        i += 1;
+    }
+    crate::port::cells_push(kp, 2);
+    crate::port::cells_push(kp, 26);
+    crate::port::cells_push(kp, 1);
+    crate::port::cells_push(kp, 7);
+    let n: i32 = crate::port::cells_len(kp) - at;
+    crate::port::cells_set(kp, at, n);
+    return at;
+}
+#[test]
+fn test_kept_matches_are_found_by_their_inputs() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cmt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cpp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cwm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cor: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rules1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rules2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let reg: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let reg8: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let app: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let app0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stamp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut z: i32 = 0;
+    lt_doc(nodes);
+    lt_begin(nodes, cel, cmt, cdr, cdx, cdb, cpp, cwm, cor);
+    while z < 12 {
+        crate::port::cells_push(rules1, 0);
+        crate::port::cells_push(rules2, 0);
+        crate::port::cells_push(rules2, 0);
+        z += 1;
+    }
+    crate::port::cells_push(reg, 7);
+    crate::port::cells_push(reg8, 8);
+    crate::port::cells_push(app, 1);
+    crate::port::cells_push(app0, 0);
+    cw_kept_stamp(stamp, cel, rules1, reg, &crate::port::text_blob("p{}")[..], app, 2, 0, -1, 0, 6);
+    lt_entry(kp, stamp);
+    cw_kept_stamp(stamp, cel, rules2, reg, &crate::port::text_blob("q{}")[..], app, 2, 0, -1, 0, 6);
+    let b: i32 = lt_entry(kp, stamp);
+    crate::port::assert_eq(cw_kept_find(kp, stamp), b, "the second sheet's entry");
+    cw_kept_stamp(stamp, cel, rules1, reg, &crate::port::text_blob("p{}")[..], app, 2, 0, -1, 0, 6);
+    crate::port::assert_eq(cw_kept_find(kp, stamp), 0, "the first's");
+    cw_kept_stamp(stamp, cel, rules1, reg, &crate::port::text_blob("p{}")[..], app, 2, 0, -1, 0, 5);
+    crate::port::assert_eq(cw_kept_find(kp, stamp), -1, "another range");
+    cw_kept_stamp(stamp, cel, rules2, reg, &crate::port::text_blob("p{}")[..], app, 2, 0, -1, 0, 6);
+    crate::port::assert_eq(cw_kept_find(kp, stamp), -1, "another rule count");
+    cw_kept_stamp(stamp, cel, rules1, reg8, &crate::port::text_blob("p{}")[..], app, 2, 0, -1, 0, 6);
+    crate::port::assert_eq(cw_kept_find(kp, stamp), -1, "a registry of the same length that says another thing");
+    cw_kept_stamp(stamp, cel, rules1, reg, &crate::port::text_blob("q{}")[..], app, 2, 0, -1, 0, 6);
+    crate::port::assert_eq(cw_kept_find(kp, stamp), -1, "other bytes of the same length");
+    cw_kept_stamp(stamp, cel, rules1, reg, &crate::port::text_blob("p{}")[..], app0, 2, 0, -1, 0, 6);
+    crate::port::assert_eq(cw_kept_find(kp, stamp), -1, "other conditions");
+    cw_kept_stamp(stamp, cel, rules1, reg, &crate::port::text_blob("p{}")[..], app, 1, 0, -1, 0, 6);
+    crate::port::assert_eq(cw_kept_find(kp, stamp), -1, "another origin");
+    cw_kept_stamp(stamp, cel, rules1, reg, &crate::port::text_blob("p{}")[..], app, 2, 1, -1, 0, 6);
+    crate::port::assert_eq(cw_kept_find(kp, stamp), -1, "another context");
+    cw_kept_stamp(stamp, cel, rules1, reg, &crate::port::text_blob("p{}")[..], app, 2, 0, 3, 0, 6);
+    crate::port::assert_eq(cw_kept_find(kp, stamp), -1, "another tree");
+    crate::port::assert_eq(cw_kept_find(&mut crate::port::Cells::new(), stamp), -1, "nothing kept");
+    crate::port::cells_push(rd, -1);
+    crate::port::cells_push(rd, 0);
+    crate::port::cells_push(rd, 5);
+    crate::port::cells_push(rd, 3);
+    crate::port::assert_eq(cw_kept_replay(kp, b, kn, cmt, rd), 1, "one row");
+    crate::port::assert_eq(crate::port::cells_at(cmt, 0), 2, "its position");
+    crate::port::assert_eq(crate::port::cells_at(cmt, 1), 26, "its pseudo-element");
+    crate::port::assert_eq(crate::port::cells_at(cmt, 2), 5, "this hand-in's first row for its rule");
+    crate::port::assert_eq(crate::port::cells_at(cmt, 3), 3, "and how many");
+    crate::port::assert_eq(crate::port::cells_at(cmt, 4), 7, "its specificity");
+    crate::port::assert_eq(crate::port::cells_len(kn), crate::port::cells_at(kp, b), "and kept again, whole");
+    // The next cascade begins: this one's kept become the replays.
+    let kp2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kn2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(kp2, 99);
+    crate::port::cells_push(kn2, 5);
+    crate::port::cells_push(kn2, 6);
+    cw_begin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, &mut Vec::<u8>::new(), &mut crate::port::Cells::new(), kp2, kn2, nodes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
+    crate::port::assert_eq(crate::port::cells_len(kp2), 2, "the last cascade's, and only those");
+    crate::port::assert_eq(crate::port::cells_at(kp2, 1), 6, "...");
+    crate::port::assert_eq(crate::port::cells_len(kn2), 0, "and nothing kept yet");
 }

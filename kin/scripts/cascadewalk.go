@@ -233,7 +233,7 @@ func cwFullWalk(sheets, inline []cwSheet, inlineEl []int32,
 
 // cwLoop is the arenas `nome.cascadeloop` leaves, as a host holds them.
 type cwLoop struct {
-	c      [9]*port.Cells
+	c      [11]*port.Cells
 	cdt    *port.Bytes
 	style  *port.Cells
 	index  *port.Cells
@@ -244,17 +244,29 @@ type cwLoop struct {
 func cwLoopRun(sheets, inline []cwSheet, inlineEl []int32,
 	ords map[int32]*port.Cells, nodes, attrs, text, slotof, reg *port.Cells,
 	root int32) cwLoop {
+	return cwLoopFrom(nil, sheets, inline, inlineEl, ords, nodes, attrs, text,
+		slotof, reg, root)
+}
+
+// cwLoopFrom is that over the arenas of an earlier run (nil for none), whose
+// kept matches a sheet with the same stamp replays (D1108).
+func cwLoopFrom(prev *cwLoop, sheets, inline []cwSheet, inlineEl []int32,
+	ords map[int32]*port.Cells, nodes, attrs, text, slotof, reg *port.Cells,
+	root int32) cwLoop {
 	var l cwLoop
 	c := &l.c
 	for i := range c {
 		c[i] = port.NewCells()
 	}
+	if prev != nil {
+		c[9], c[10] = prev.c[9], prev.c[10]
+	}
 	l.cdt = port.NewBytes()
 	n := cascadeloop.CwBegin(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
-		l.cdt, c[8], nodes, attrs, text, root)
+		l.cdt, c[8], c[9], c[10], nodes, attrs, text, root)
 	for _, s := range sheets {
 		cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], l.cdt, c[8],
-			s.rules,
+			c[9], c[10], s.rules,
 			s.decls, s.sels, s.src, s.toks, s.owner, ords[s.origin], s.applies,
 			nodes, attrs, text, slotof, reg, s.tree, s.origin, s.ctx, 0, n)
 	}
@@ -273,15 +285,6 @@ func cwLoopRun(sheets, inline []cwSheet, inlineEl []int32,
 		l.pseudo[code] = ps
 	}
 	return l
-}
-
-// cwLoopWalk is `cwLoopRun`'s style arena and pseudo-element arenas.
-func cwLoopWalk(sheets, inline []cwSheet, inlineEl []int32,
-	ords map[int32]*port.Cells, nodes, attrs, text, slotof, reg *port.Cells,
-	root int32) (*port.Cells, map[int32]*port.Cells) {
-	l := cwLoopRun(sheets, inline, inlineEl, ords, nodes, attrs, text, slotof,
-		reg, root)
-	return l.style, l.pseudo
 }
 
 // cwInlineOf builds every `style` attribute of the document as the hosts do,
@@ -307,14 +310,21 @@ func cwCompare(sheets []cwSheet, ords map[int32]*port.Cells,
 	inline, inlineEl := cwInlineOf(nodes, attrs, text, root)
 	fs, fp := cwFullWalk(sheets, inline, inlineEl, ords, nodes, attrs, text,
 		slotof, reg, root)
-	ls, lp := cwLoopWalk(sheets, inline, inlineEl, ords, nodes, attrs, text,
-		slotof, reg, root)
-	if d := cwDiff(fs, ls); d != "" {
-		return "the element arena: " + d
-	}
-	for _, code := range cwPseudos {
-		if d := cwDiff(fp[code], lp[code]); d != "" {
-			return fmt.Sprintf("pseudo-element %d's arena: %s", code, d)
+	// TWICE, THE SECOND TIME OVER THE FIRST'S KEPT MATCHES (D1108): what a
+	// re-cascade of the same document replays must be what it matched.
+	var prev *cwLoop
+	for pass := 0; pass < 2; pass++ {
+		l := cwLoopFrom(prev, sheets, inline, inlineEl, ords, nodes, attrs, text,
+			slotof, reg, root)
+		prev = &l
+		if d := cwDiff(fs, l.style); d != "" {
+			return fmt.Sprintf("pass %d, the element arena: %s", pass+1, d)
+		}
+		for _, code := range cwPseudos {
+			if d := cwDiff(fp[code], l.pseudo[code]); d != "" {
+				return fmt.Sprintf("pass %d, pseudo-element %d's arena: %s",
+					pass+1, code, d)
+			}
 		}
 	}
 	return ""

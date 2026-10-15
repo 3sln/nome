@@ -45,7 +45,7 @@ func ltDoc(nodes *port.Cells) int32 {
 }
 
 func ltBegin(nodes *port.Cells, cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, cwm *port.Cells, cor *port.Cells) int32 {
-	return cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, port.NewBytes(), port.NewCells(), nodes, port.NewCells(), port.NewCells(), 0)
+	return cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, port.NewBytes(), port.NewCells(), port.NewCells(), port.NewCells(), nodes, port.NewCells(), port.NewCells(), 0)
 }
 
 func TestElementsAreInDocumentOrder(t *testing.T) {
@@ -568,4 +568,104 @@ func TestThePageGeometryReadsTheKeptTexts(t *testing.T) {
 	cascadeloop.CwPageGeometry(cpg2, cdt2, cdx2, cdb2, 1024, 51200, 38400, 1, 0, 50000, 60000, 40000, geo2)
 	port.AssertEq(t, port.CellsAt(geo2, 0), 50000, "vertical: the medium's, unchanged")
 	port.AssertEq(t, port.CellsAt(geo2, 3), 0, "...")
+}
+
+func ltEntry(kp *port.Cells, stamp *port.Cells) int32 {
+	// An entry: its length, the stamp, one match (2, ::before, rule 1,
+	// specificity 7).
+	var at int32 = port.CellsLen(kp)
+	var i int32 = 0
+	port.CellsPush(kp, 0)
+	for i < port.CellsLen(stamp) {
+		var v int32 = port.CellsAt(stamp, i)
+		port.CellsPush(kp, v)
+		i += 1
+	}
+	port.CellsPush(kp, 2)
+	port.CellsPush(kp, 26)
+	port.CellsPush(kp, 1)
+	port.CellsPush(kp, 7)
+	var n int32 = port.CellsLen(kp) - at
+	port.CellsSet(kp, at, n)
+	return at
+}
+
+func TestKeptMatchesAreFoundByTheirInputs(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var cel *port.Cells = port.NewCells()
+	var cmt *port.Cells = port.NewCells()
+	var cdr *port.Cells = port.NewCells()
+	var cdx *port.Cells = port.NewCells()
+	var cdb *port.Cells = port.NewCells()
+	var cpp *port.Cells = port.NewCells()
+	var cwm *port.Cells = port.NewCells()
+	var cor *port.Cells = port.NewCells()
+	var rules1 *port.Cells = port.NewCells()
+	var rules2 *port.Cells = port.NewCells()
+	var reg *port.Cells = port.NewCells()
+	var reg8 *port.Cells = port.NewCells()
+	var app *port.Cells = port.NewCells()
+	var app0 *port.Cells = port.NewCells()
+	var kp *port.Cells = port.NewCells()
+	var kn *port.Cells = port.NewCells()
+	var stamp *port.Cells = port.NewCells()
+	var rd *port.Cells = port.NewCells()
+	var z int32 = 0
+	ltDoc(nodes)
+	ltBegin(nodes, cel, cmt, cdr, cdx, cdb, cpp, cwm, cor)
+	for z < 12 {
+		port.CellsPush(rules1, 0)
+		port.CellsPush(rules2, 0)
+		port.CellsPush(rules2, 0)
+		z += 1
+	}
+	port.CellsPush(reg, 7)
+	port.CellsPush(reg8, 8)
+	port.CellsPush(app, 1)
+	port.CellsPush(app0, 0)
+	cascadeloop.CwKeptStamp(stamp, cel, rules1, reg, port.TextBlob("p{}"), app, 2, 0, -1, 0, 6)
+	ltEntry(kp, stamp)
+	cascadeloop.CwKeptStamp(stamp, cel, rules2, reg, port.TextBlob("q{}"), app, 2, 0, -1, 0, 6)
+	var b int32 = ltEntry(kp, stamp)
+	port.AssertEq(t, cascadeloop.CwKeptFind(kp, stamp), b, "the second sheet's entry")
+	cascadeloop.CwKeptStamp(stamp, cel, rules1, reg, port.TextBlob("p{}"), app, 2, 0, -1, 0, 6)
+	port.AssertEq(t, cascadeloop.CwKeptFind(kp, stamp), 0, "the first's")
+	cascadeloop.CwKeptStamp(stamp, cel, rules1, reg, port.TextBlob("p{}"), app, 2, 0, -1, 0, 5)
+	port.AssertEq(t, cascadeloop.CwKeptFind(kp, stamp), -1, "another range")
+	cascadeloop.CwKeptStamp(stamp, cel, rules2, reg, port.TextBlob("p{}"), app, 2, 0, -1, 0, 6)
+	port.AssertEq(t, cascadeloop.CwKeptFind(kp, stamp), -1, "another rule count")
+	cascadeloop.CwKeptStamp(stamp, cel, rules1, reg8, port.TextBlob("p{}"), app, 2, 0, -1, 0, 6)
+	port.AssertEq(t, cascadeloop.CwKeptFind(kp, stamp), -1, "a registry of the same length that says another thing")
+	cascadeloop.CwKeptStamp(stamp, cel, rules1, reg, port.TextBlob("q{}"), app, 2, 0, -1, 0, 6)
+	port.AssertEq(t, cascadeloop.CwKeptFind(kp, stamp), -1, "other bytes of the same length")
+	cascadeloop.CwKeptStamp(stamp, cel, rules1, reg, port.TextBlob("p{}"), app0, 2, 0, -1, 0, 6)
+	port.AssertEq(t, cascadeloop.CwKeptFind(kp, stamp), -1, "other conditions")
+	cascadeloop.CwKeptStamp(stamp, cel, rules1, reg, port.TextBlob("p{}"), app, 1, 0, -1, 0, 6)
+	port.AssertEq(t, cascadeloop.CwKeptFind(kp, stamp), -1, "another origin")
+	cascadeloop.CwKeptStamp(stamp, cel, rules1, reg, port.TextBlob("p{}"), app, 2, 1, -1, 0, 6)
+	port.AssertEq(t, cascadeloop.CwKeptFind(kp, stamp), -1, "another context")
+	cascadeloop.CwKeptStamp(stamp, cel, rules1, reg, port.TextBlob("p{}"), app, 2, 0, 3, 0, 6)
+	port.AssertEq(t, cascadeloop.CwKeptFind(kp, stamp), -1, "another tree")
+	port.AssertEq(t, cascadeloop.CwKeptFind(port.NewCells(), stamp), -1, "nothing kept")
+	port.CellsPush(rd, -1)
+	port.CellsPush(rd, 0)
+	port.CellsPush(rd, 5)
+	port.CellsPush(rd, 3)
+	port.AssertEq(t, cascadeloop.CwKeptReplay(kp, b, kn, cmt, rd), 1, "one row")
+	port.AssertEq(t, port.CellsAt(cmt, 0), 2, "its position")
+	port.AssertEq(t, port.CellsAt(cmt, 1), 26, "its pseudo-element")
+	port.AssertEq(t, port.CellsAt(cmt, 2), 5, "this hand-in's first row for its rule")
+	port.AssertEq(t, port.CellsAt(cmt, 3), 3, "and how many")
+	port.AssertEq(t, port.CellsAt(cmt, 4), 7, "its specificity")
+	port.AssertEq(t, port.CellsLen(kn), port.CellsAt(kp, b), "and kept again, whole")
+	// The next cascade begins: this one's kept become the replays.
+	var kp2 *port.Cells = port.NewCells()
+	var kn2 *port.Cells = port.NewCells()
+	port.CellsPush(kp2, 99)
+	port.CellsPush(kn2, 5)
+	port.CellsPush(kn2, 6)
+	cascadeloop.CwBegin(cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, port.NewBytes(), port.NewCells(), kp2, kn2, nodes, port.NewCells(), port.NewCells(), 0)
+	port.AssertEq(t, port.CellsLen(kp2), 2, "the last cascade's, and only those")
+	port.AssertEq(t, port.CellsAt(kp2, 1), 6, "...")
+	port.AssertEq(t, port.CellsLen(kn2), 0, "and nothing kept yet")
 }

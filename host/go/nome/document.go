@@ -171,7 +171,7 @@ type Document struct {
 	// the declaration rows and facts, the property order, each node's writing
 	// mode and direction, the matches by element. Kin's, kept between the
 	// element cascade and the pseudo-elements' passes that read its matches.
-	cw [9]*port.Cells
+	cw [11]*port.Cells
 	// cdt is every declaration's text, kept as each sheet is handed in
 	// (`cw-sheet-texts`, D1106): what `nome.substitute` reads instead of a
 	// sheet.
@@ -2654,10 +2654,10 @@ func (e *Engine) cascade(d *Document) {
 	reg := e.definedRegistry(d)
 	c := d.cw
 	n := cascadeloop.CwBegin(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
-		d.cdt, c[8], d.Nodes, d.Attrs, d.Text, d.Root)
+		d.cdt, c[8], c[9], c[10], d.Nodes, d.Attrs, d.Text, d.Root)
 	for _, s := range d.sheets {
 		cascadeloop.CwSheet(c[0], c[1], c[2], c[3], c[4], c[5], d.cdt, c[8],
-			s.Rules,
+			c[9], c[10], s.Rules,
 			s.Decls, s.Sels, s.Src, s.Toks, s.Owner, d.ords[s.Origin],
 			s.Applies, d.Nodes, d.Attrs, d.Text, d.SlotOf, reg, s.Tree-1,
 			s.Origin, s.Ctx, 0, n)

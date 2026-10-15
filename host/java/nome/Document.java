@@ -3296,13 +3296,13 @@ public final class Document {
         // each attribute, then the loop. The Go half has why.
         nome.Port.Cells[] c = cw;
         int n = nome.Cascadeloop.cwBegin(c[0], c[1], c[2], c[3], c[4], c[5],
-            c[6], c[7], cdt, c[8], nodes, attrs, text, root);
+            c[6], c[7], cdt, c[8], c[9], c[10], nodes, attrs, text, root);
         for (nome.StyleSheet sh : sheets) {
             layerArenas(sh.origin);
             nome.Cascadeloop.cwSheet(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
-                c[8], sh.rules, sh.decls, sh.sels, sh.src, sh.toks, sh.owner,
-                ords.get(sh.origin), sh.applies, nodes, attrs, text, slotOf,
-                reg, sh.tree, sh.origin, sh.ctx, 0, n);
+                c[8], c[9], c[10], sh.rules, sh.decls, sh.sels, sh.src, sh.toks,
+                sh.owner, ords.get(sh.origin), sh.applies, nodes, attrs, text,
+                slotOf, reg, sh.tree, sh.origin, sh.ctx, 0, n);
         }
         for (int k = 0; k < inline.size(); k++) {
             nome.StyleSheet is = inline.get(k);
@@ -3311,7 +3311,6 @@ public final class Document {
         }
         nome.Cascadeloop.cwCascade(c[0], c[1], c[2], c[3], c[4], c[5], c[7],
             c[6], nodes, style, styleIndex);
-        cascaded = true;
     }
 
     /// The sheet a candidate names, WHICH MAY BE A `style` ATTRIBUTE rather
@@ -3423,12 +3422,12 @@ public final class Document {
 
     /// `nome.cascadeloop`'s arenas (HK.6), kept between the element cascade
     /// and the pseudo-elements' passes that read its matches; the Go half
-    /// names them. `cascaded` says the element cascade has filled them.
+    /// names them; a cascade has filled them when the first is not empty.
     private final nome.Port.Cells[] cw = {nome.Port.newCells(),
         nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
         nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-        nome.Port.newCells(), nome.Port.newCells()};
-    private boolean cascaded;
+        nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+        nome.Port.newCells()};
     // The link rectangles the text pass found (D956); the Go host has the rest.
     nome.Port.Cells linkRows = nome.Port.newCells();
     // WHICH PARAGRAPHS' BLOCK SIZE WAS `auto` before the text pass first
@@ -3684,7 +3683,7 @@ public final class Document {
             return kept;
         }
         nome.Port.Cells made = nome.Port.newCells();
-        if (cascaded) {
+        if (nome.Port.cellsLen(cw[0]) > 0) {
             nome.Cascadeloop.cwPseudo(cw[0], cw[1], cw[2], cw[3], cw[4], cw[5],
                 cw[7], cw[6], made, code);
         }
