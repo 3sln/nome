@@ -338,6 +338,7 @@ job from `smalldocs.sh` in the same sitting.
 | style sharing (D1091; the plan's S-C, taken first) -- before / after, one sitting | 0.821 / 0.705 | 3.357 / **2.894** | 13.883 / 12.101 | 129.0 / 149.6 | 0.54 / 0.33 / 0.43 to 0.62 / 0.39 / 0.49 | 119.9 / 129.1 (10.4x) | S-C's (≤2.0 s) not yet met |
 | a colour parsed once a text (D1092) -- same sitting, D1091's binary before | 0.705 / 0.681 | 2.894 / **2.796** | 12.101 / 11.543 | 149.6 / 154.9 | 0.62 / 0.39 / 0.49 to 0.65 / 0.40 / 0.52 | 129.1 / 131.2 (10.6x) | S-C's not yet met |
 | S-C: background layers read in kin (D1095) -- one sitting, D1094's binary before | 0.653 / 0.641 | 2.692 / **2.638** | 11.370 / 11.043 | 160.8 / 164.1 | 0.55 / 0.41 / 0.50 to 0.56 / 0.41 / 0.52 | 142.2 / 142.6 (11.6x) | S-C's not yet met |
+| S-D: the word cache (D1097) -- one sitting, D1096's binary before | 0.660 / 0.589 | 2.680 / **2.363** | 11.254 / 10.007 | 161.6 / 183.2 | 0.58 / 0.42 / 0.53 to 0.65 / 0.48 / 0.60 | 144.8 / 141.1 (11.4x) | S-D's not yet met: text pass ~760 ns a code point (bar 250) |
 
 **S-C's whole-run bar (48 chapters ≤2.0 s) is out of reach from style work
 alone while S-B is not done** (measured after D1095, `sample` at 1 ms, Rust,
@@ -356,6 +357,23 @@ Rows from D1095 on label the style stage S-C, the plan's own letter
 (D1091 and D1092 were committed as "S-B: style"). D1095's "before" (2.692 s)
 is below D1092's "after" (2.796 s) with no hot-path change between them
 (D1093 and D1094 touch a gate script and the outline): that is the sitting.
+
+**S-D's first step, the word cache (D1097).** Shaping was ~12% of the run
+(`sh-shape-native`, inclusive) and is now ~1.5%: a run is cut in front of each
+run of spaces after a word and each unit shaped once a document, where
+`sh-cut-free` proves no lookup of the plan reaches across the space (pair
+kerning against the space is allowed and put back exactly: the unit is shaped
+with a trailing space whose row is dropped, and that space's unsafe flag is
+carried over). The text pass (`tp-text-pass-inc`, inclusive `sample` share
+times the run) went from ~1.15 s to ~0.83 s at 48 chapters, ~1,056 to ~760 ns
+a code point over 1.09M. What leads it now (`sample` with the text modules'
+inlining off): the glyph-run rows (`tp-para-runs`, ~15% of the pass, half of
+it `sh-slice-first`/`-last` scanning the paragraph's whole buffer once a line
+and box), UAX #14 (`ln-index`, ~13%), UAX #9 for all-left-to-right text
+(`pa-bidi-levels-inline`, ~11%), the per-pass line metrics
+(`tf-line-metrics`, ~10%) and the script itemizer (`sc-runs`, ~8%).
+Chrome in this sitting (load 4-7): 0.380 / 1.130 / 5.97 CPU-s and 12.7 small
+documents per CPU-second.
 
 Chrome in the S-A sitting: 0.370 / 1.100 / 5.86 CPU-s at 12 / 48 / 192
 chapters; 12.1 small documents per CPU-second. In the D1091 sitting (load

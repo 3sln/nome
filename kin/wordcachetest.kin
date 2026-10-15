@@ -1,0 +1,188 @@
+;; D1097: the word cache's laws.
+;;
+;; `nome.wordcache` keeps a unit's shaped rows under a key -- its context,
+;; whether a space follows it, its code points -- and a unit is answered from
+;; the cache only when every part of that key is the same. Whether shaping a
+;; unit alone IS shaping it in place is the font's question, and `bb shape`
+;; asks it of every case against the whole run; these are the claims the
+;; cache itself rests on:
+;;
+;;   * a context is every input shaping reads but the text -- face, script,
+;;     language, direction, cut character, the feature list -- and any one of
+;;     them differing is another context; one not free answers -1, and so
+;;     does any right-to-left run;
+;;   * a unit misses on another context, another follower, another code
+;;     point, or another length -- a prefix of a key is not the key;
+;;   * a hash only finds candidates: two keys that fold to one hash are two
+;;     units;
+;;   * a unit past `wc-max-unit` is not kept;
+;;   * rows come back as the whole run's: clusters moved by the unit's
+;;     start, attachments by the glyphs before it, and a carried unsafe flag
+;;     on its first cluster and nowhere else.
+(ns nome.wordcachetest
+  (:require [nome.lang :refer [I32 Cells Blob]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells
+                               text-blob]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.wordcache :refer [wc-context-of wc-context wc-hash wc-find
+                                    wc-put wc-rows-at wc-nrows wc-trail
+                                    wc-emit wc-units wc-max-unit]]
+            [kin.lang :refer [defn return let set while do comment
+                              + < !=]]))
+
+(defn ^I32 wt-push-row [^Cells rows ^I32 glyph ^I32 cluster ^I32 attached
+                        ^I32 unsafe]
+  (comment "One shaped row of twelve: glyph, cluster, hidden, advance,")
+  (comment "offsets, attachment, its kind, ligature id and component, mask,")
+  (comment "unsafe.")
+  (cells-push rows glyph)
+  (cells-push rows cluster)
+  (cells-push rows 0)
+  (cells-push rows (+ 500 glyph))
+  (cells-push rows 0)
+  (cells-push rows 0)
+  (cells-push rows attached)
+  (cells-push rows 0)
+  (cells-push rows 0)
+  (cells-push rows 0)
+  (cells-push rows 1)
+  (cells-push rows unsafe)
+  (return 0))
+
+(defn ^I32 wt-text [^Cells cps ^I32 a ^I32 b ^I32 c]
+  (cells-drop cps 0)
+  (cells-push cps a)
+  (cells-push cps b)
+  (cells-push cps c)
+  (return 3))
+
+(deftest test-a-context-is-every-input-but-the-text
+  (let [^Cells wc (new-cells)
+        ^Cells want (new-cells)
+        ^Cells other (new-cells)
+        ^Cells longer (new-cells)]
+    (cells-push want 1801810542)
+    (cells-push want 1818847073)
+    (cells-push other 1801810542)
+    (cells-push other 1818847074)
+    (cells-push longer 1801810542)
+    (cells-push longer 1818847073)
+    (cells-push longer 1919707495)
+    (assert-eq (wc-context-of wc 0 1818326126 1684434036 0 32 want 1) 0
+               "the first context is id nought")
+    (assert-eq (wc-context-of wc 0 1818326126 1684434036 0 32 want 1) 0
+               "and asked again is the same one")
+    (assert-eq (wc-context-of wc 1 1818326126 1684434036 0 32 want 1) 1
+               "another face is another context")
+    (assert-eq (wc-context-of wc 0 1735550315 1684434036 0 32 want 1) 2
+               "another script")
+    (assert-eq (wc-context-of wc 0 1818326126 1162757408 0 32 want 1) 3
+               "another language")
+    (assert-eq (wc-context-of wc 0 1818326126 1684434036 1 32 want 1) 4
+               "another direction")
+    (assert-eq (wc-context-of wc 0 1818326126 1684434036 0 44 want 1) 5
+               "another cut character")
+    (assert-eq (wc-context-of wc 0 1818326126 1684434036 0 32 other 1) 6
+               "a feature that differs")
+    (assert-eq (wc-context-of wc 0 1818326126 1684434036 0 32 longer 1) 7
+               "one feature more")
+    (assert-eq (wc-context-of wc 2 1818326126 1684434036 0 32 want 0) -1
+               "a context that is not free answers -1")
+    (assert-eq (wc-context-of wc 2 1818326126 1684434036 0 32 want 1) -1
+               "and keeps answering it")
+    (assert-eq (wc-context-of wc 3 1818326126 1684434036 0 32 want 1) 9
+               "the refused one still took an id")))
+
+(deftest test-a-right-to-left-run-is-never-cut
+  (let [^Cells wc (new-cells)
+        ^Cells want (new-cells)
+        ^Blob b (text-blob "no font")]
+    (assert-eq (wc-context wc b 0 1751474802 1684434036 1 32 want) -1
+               "right to left answers -1 before the font is read")
+    (assert-eq (cells-len wc) 0 "and keeps nothing")))
+
+(deftest test-a-unit-key-is-context-follower-and-text
+  (let [^Cells wc (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells cps (new-cells)
+        ^I32 made (wt-text cps 32 97 98)
+        ^I32 h (wc-hash 0 1 cps 0 made)]
+    (wt-push-row rows 3 0 -1 0)
+    (wt-push-row rows 68 1 -1 1)
+    (wt-push-row rows 69 2 -1 0)
+    (let [^I32 e (wc-put wc h 0 1 cps 0 3 rows 2 1)]
+      (assert-that (< -1 e) "kept")
+      (assert-eq (wc-units wc) 1 "one unit")
+      (assert-eq (wc-find wc h 0 1 cps 0 3) e "found by its key")
+      (assert-eq (wc-nrows wc e) 2 "with the rows it was given")
+      (assert-eq (wc-trail wc e) 1 "and the dropped space's flag")
+      (let [^I32 second (+ (wc-rows-at wc e) 12)]
+        (assert-eq (cells-at wc second) 68 "its second row's glyph"))
+      (comment "Asked under the unit's own hash, so only the key can miss:")
+      (assert-eq (wc-find wc h 1 1 cps 0 3) -1 "another context misses")
+      (assert-eq (wc-find wc h 0 0 cps 0 3) -1 "another follower misses")
+      (wt-text cps 32 97 99)
+      (assert-eq (wc-find wc h 0 1 cps 0 3) -1 "another code point misses")
+      (wt-text cps 32 97 98)
+      (assert-eq (wc-find wc h 0 1 cps 0 2) -1 "a prefix misses")
+      (cells-push cps 100)
+      (assert-eq (wc-find wc h 0 1 cps 0 4) -1 "one more code point misses")
+      (assert-eq (wc-find wc h 0 1 cps 0 3) e "and the key still hits"))))
+
+;; A HASH ONLY FINDS CANDIDATES. Code points 5 and 5 + 1000003 fold to the
+;; same hash (the fold is modulo 1000003), so these two units COLLIDE, and
+;; the cell-for-cell check is the only thing that tells them apart.
+(deftest test-a-collision-is-not-a-match
+  (let [^Cells wc (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells a (new-cells)
+        ^Cells b (new-cells)]
+    (cells-push a 5)
+    (cells-push b 1000008)
+    (wt-push-row rows 7 0 -1 0)
+    (assert-eq (wc-hash 0 0 a 0 1) (wc-hash 0 0 b 0 1) "they collide")
+    (let [^I32 ea (wc-put wc (wc-hash 0 0 a 0 1) 0 0 a 0 1 rows 1 0)
+          ^I32 eb (wc-put wc (wc-hash 0 0 b 0 1) 0 0 b 0 1 rows 1 0)]
+      (assert-that (!= ea eb) "two records")
+      (assert-eq (wc-find wc (wc-hash 0 0 a 0 1) 0 0 a 0 1) ea
+                 "the first finds its own")
+      (assert-eq (wc-find wc (wc-hash 0 0 b 0 1) 0 0 b 0 1) eb
+                 "the second finds its own"))))
+
+(deftest test-a-long-unit-is-not-kept
+  (let [^Cells wc (new-cells)
+        ^Cells rows (new-cells)
+        ^Cells cps (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i (+ (wc-max-unit) 1))
+      (do (cells-push cps 97)
+          (set i (+ i 1))))
+    (assert-eq (wc-put wc 1 0 0 cps 0 (+ (wc-max-unit) 1) rows 0 0) -1
+               "one past the bound is shaped, not kept")
+    (assert-that (< -1 (wc-put wc 1 0 0 cps 0 (wc-max-unit) rows 0 0))
+                 "the bound itself is kept")
+    (assert-eq (wc-units wc) 1 "one unit")))
+
+(deftest test-rows-come-back-as-the-whole-runs
+  (comment "A unit of a space, a mark on it, and a letter attached to the")
+  (comment "space, emitted after one row already there, at character 5 of")
+  (comment "the run, with the flag carried from the unit before.")
+  (let [^Cells src (new-cells)
+        ^Cells buf (new-cells)]
+    (wt-push-row buf 40 0 -1 0)
+    (wt-push-row src 3 0 -1 0)
+    (wt-push-row src 1225 0 0 0)
+    (wt-push-row src 68 2 -1 0)
+    (assert-eq (wc-emit src 0 3 buf 5 1) 3 "three rows")
+    (assert-eq (cells-len buf) 48 "after the one there was")
+    (assert-eq (cells-at buf 13) 5 "the space's cluster moved by 5")
+    (assert-eq (cells-at buf 25) 5 "the mark's too")
+    (assert-eq (cells-at buf 37) 7 "and the letter's")
+    (assert-eq (cells-at buf 30) 1 "the mark hangs from glyph 1 now")
+    (assert-eq (cells-at buf 42) -1 "an unattached row stays unattached")
+    (assert-eq (cells-at buf 23) 1 "the carried flag on the space")
+    (assert-eq (cells-at buf 35) 1 "and on its cluster's mark")
+    (assert-eq (cells-at buf 47) 0 "and not on the next cluster")
+    (assert-eq (cells-at buf 11) 0 "nor on the row before")
+    (assert-eq (wc-emit src 0 3 buf 0 0) 3 "again, carrying nothing")
+    (assert-eq (cells-at buf 59) 0 "no flag")))

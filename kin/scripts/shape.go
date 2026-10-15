@@ -22,8 +22,10 @@ import (
 	"strings"
 
 	"nome/bidi"
+	"nome/cmap"
 	"nome/port"
 	"nome/shape"
+	"nome/wordcache"
 )
 
 type caseRow struct {
@@ -253,6 +255,96 @@ func show(v []int32) string {
 			v[i+2], v[i+3], v[i+4], v[i+5]))
 	}
 	return strings.Join(parts, " ")
+}
+
+// rowsOf prints every cell of every row of a shaped buffer but the ligature
+// id (cell 8), which is numbered within the shaping that made it.
+func rowsOf(buf *port.Cells) string {
+	var parts []string
+	for i := int32(0); i < shape.ShBufferLen(buf); i++ {
+		var r []string
+		for k := int32(0); k < 12; k++ {
+			if k == 8 {
+				continue
+			}
+			r = append(r, strconv.Itoa(int(port.CellsAt(buf, i*12+k))))
+		}
+		parts = append(parts, strings.Join(r, ","))
+	}
+	return strings.Join(parts, " ")
+}
+
+// cmapGlyph is the font's glyph for a code point, through nome's own cmap.
+func cmapGlyph(b []byte, cp int32) int32 {
+	return cmap.GlyphFor(b, cp)
+}
+
+// ligatureFont is the smallest font `sh-cut-free` can read that has one rule:
+// a GSUB with `latn` under `liga` and one ligature lookup -- glyph 10 then
+// glyph 20 make glyph 30 -- and nothing else. Glyph 20 is ONLY a component,
+// which no font in the corpus has: each of theirs that is one is also a
+// coverage glyph somewhere, so the component rule could go unread and no
+// verdict would move.
+func ligatureFont() []byte {
+	var g []byte
+	u16 := func(v int) { g = append(g, byte(v>>8), byte(v)) }
+	tag4 := func(t string) { g = append(g, t...) }
+	// GSUB header: version 1.0, then the three list offsets.
+	u16(1)
+	u16(0)
+	u16(10)
+	u16(30)
+	u16(44)
+	// 10: ScriptList, one record `latn` -> Script at +8 from the list.
+	u16(1)
+	tag4("latn")
+	u16(8)
+	// 18: Script: default LangSys at +4, no others.
+	u16(4)
+	u16(0)
+	// 22: LangSys: no order, no required feature, one feature (index 0).
+	u16(0)
+	u16(0xFFFF)
+	u16(1)
+	u16(0)
+	// 30: FeatureList, one record `liga` -> Feature at +8.
+	u16(1)
+	tag4("liga")
+	u16(8)
+	// 38: Feature: no params, one lookup (index 0).
+	u16(0)
+	u16(1)
+	u16(0)
+	// 44: LookupList, one lookup at +4.
+	u16(1)
+	u16(4)
+	// 48: Lookup: type 4, flags 0, one subtable at +8.
+	u16(4)
+	u16(0)
+	u16(1)
+	u16(8)
+	// 56: LigatureSubst 1: coverage at +8, one set at +14.
+	u16(1)
+	u16(8)
+	u16(1)
+	u16(14)
+	// 64: Coverage 1: glyph 10.
+	u16(1)
+	u16(1)
+	u16(10)
+	// 70: LigatureSet: one ligature at +4.
+	u16(1)
+	u16(4)
+	// 74: Ligature: glyph 30 from two components, the second glyph 20.
+	u16(30)
+	u16(2)
+	u16(20)
+	head := []byte{0, 1, 0, 0, 0, 1, 0, 16, 0, 0, 0, 0}
+	head = append(head, "GSUB"...)
+	head = append(head, 0, 0, 0, 0, 0, 0, 0, 28)
+	n := len(g)
+	head = append(head, byte(n>>24), byte(n>>16), byte(n>>8), byte(n))
+	return append(head, g...)
 }
 
 func main() {
@@ -710,6 +802,130 @@ func main() {
 			}
 		}
 	}
+	// --- a run shaped a word at a time (D1097) -------------------------------
+	//
+	// `nome.wordcache` cuts a run in front of each run of spaces after a word
+	// and shapes the pieces apart, through a cache, where `sh-cut-free` says
+	// no lookup reaches across the space. So first the verdict, against
+	// `kin/scripts`-independent arithmetic: these were read off each font
+	// with fontTools (every lookup the default plan and its contexts reach,
+	// the rules `sh-cut-free` states), and each 0 names why.
+	{
+		verdicts := []struct {
+			font, script string
+			cp           int32
+			want         int32
+		}{
+			{"LiberationSansBold.ttf", "latn", 0x20, 1}, // kerns `A space` with no second value
+			{"LiberationSansBold.ttf", "latn", 0x2019, 1},
+			{"LiberationSansBold.ttf", "latn", 0x2C, 1},
+			{"LiberationSansBold.ttf", "latn", 0x2E9, 0}, // a ccmp ligature component (GSUB 3)
+			{"LiberationSansBold.ttf", "latn", 0x2E5, 0}, // a ccmp ligature's first glyph
+			{"LiberationSansBold.ttf", "latn", 0x41, 0},  // a mark base (GPOS 26)
+			{"LiberationSansBold.ttf", "latn", 0x301, 0}, // a mark (GPOS 26)
+			{"LiberationSansBold.ttf", "hebr", 0x20, 0},  // skipped by GPOS 3's flags 7
+			{"LiberationSansBold.ttf", "grek", 0x20, 1},
+			{"LiberationSansBold.ttf", "arab", 0x20, 0}, // a joining script is never cut
+			{"SubsetLatin.ttf", "latn", 0x20, 1},
+			{"VerticalLatin.ttf", "latn", 0x20, 1},
+			{"LookupsLatin.ttf", "latn", 0x20, 1},
+			{"LookupsLatin.ttf", "latn", 0x61, 0},         // a chained rule's glyph (GSUB 3)
+			{"LookupsLatin.ttf", "latn", 0x69, 0},         // only a ligature component (GSUB 6)
+			{"NotoSansArabicSubset.ttf", "latn", 0x20, 0}, // a mark base (GPOS 2)
+		}
+		dflt := port.NewCells()
+		shape.ShDefaultFeatures(dflt)
+		for _, v := range verdicts {
+			b := load(v.font)
+			g := cmapGlyph(b, v.cp)
+			got := shape.ShCutFree(b, tag(v.script), shape.ShTagDfltLang(),
+				dflt, g)
+			if got != v.want {
+				note(fmt.Sprintf("sh-cut-free %s %s U+%04X: %d, want %d",
+					v.font, v.script, v.cp, got, v.want))
+				continue
+			}
+			pass++
+		}
+		lig := ligatureFont()
+		for _, v := range []struct{ g, want int32 }{
+			{20, 0}, // a component
+			{10, 0}, // the coverage glyph
+			{30, 1}, // the ligature itself, which no rule reads
+			{21, 1},
+		} {
+			if got := shape.ShCutFree(lig, tag("latn"),
+				shape.ShTagDfltLang(), dflt, v.g); got != v.want {
+				note(fmt.Sprintf("sh-cut-free, one ligature, glyph %d: %d, "+
+					"want %d", v.g, got, v.want))
+				continue
+			}
+			pass++
+		}
+		fmt.Printf("  %d cut verdicts against the fonts' lookups, 4 against "+
+			"a one-ligature font\n", len(verdicts))
+	}
+
+	// Then THE ROWS THEMSELVES: every case, three times over with each cut
+	// character between and around the copies, shaped whole and shaped by
+	// `wc-shape-run` -- cold, and again through the cache it filled -- must
+	// give the same rows in every cell but a ligature's id (cell 8, numbered
+	// within the shaping that made it). A cut character the verdict refuses
+	// is shaped whole, so it must agree too; one it allows is where a wrong
+	// verdict, a lost pair or a lost flag would show.
+	{
+		caches := map[string]*port.Cells{}
+		wbuf, ubuf, unit := port.NewCells(), port.NewCells(), port.NewCells()
+		wpd := port.NewCells()
+		shape.ShPosDigestStart(wpd, 1)
+		compared, hits := 0, 0
+		for _, row := range rows {
+			blob := load(row.font)
+			wanted(row.features, want)
+			rtl := int32(0)
+			if row.script == "Hebr" || row.script == "Arab" || row.dir == "rtl" {
+				rtl = 1
+			}
+			for _, cut := range []int32{0x20, 0x2E9, 0x41, 0x69} {
+				key := fmt.Sprintf("%s|%x", row.font, cut)
+				if caches[key] == nil {
+					caches[key] = port.NewCells()
+				}
+				wc := caches[key]
+				text := port.NewCells()
+				for _, c := range append(append(append(append(append(
+					[]int32{cut}, row.cps...), cut), row.cps...), cut, cut),
+					append(row.cps, cut)...) {
+					port.CellsPush(text, c)
+				}
+				shape.ShShapeLogicalX(blob, text, otScript(row.script),
+					tag(row.lang), want, buf, norm, work, plan, rtl, wpd, 0)
+				whole := rowsOf(buf)
+				for round := 0; round < 2; round++ {
+					before := wordcache.WcUnits(wc)
+					wordcache.WcShapeRun(blob, 0, text, otScript(row.script),
+						tag(row.lang), want, wbuf, norm, work, plan, rtl, wpd,
+						wc, cut, unit, ubuf)
+					if round == 1 && wordcache.WcUnits(wc) == before &&
+						before > 0 {
+						hits++
+					}
+					if got := rowsOf(wbuf); got != whole {
+						note(fmt.Sprintf("%s (line %d), cut at U+%04X, %s: "+
+							"word by word %s, whole %s", row.name, row.line,
+							cut, []string{"cold", "cached"}[round], got,
+							whole))
+						continue
+					}
+					compared++
+					pass++
+				}
+			}
+		}
+		fmt.Printf("  %d runs shaped a word at a time against whole, %d of "+
+			"them wholly from the cache\n", compared, hits)
+	}
+
 	fmt.Printf("  %d cases against hb-shape\n", len(rows))
 	fmt.Printf("  %d safe cuts sliced and reshaped, %d the flag held back\n",
 		cuts, held)

@@ -3664,6 +3664,523 @@ pub fn sh_shape_logical_x(b: &[u8], cps: &mut crate::port::Cells, script: i32, l
     }
     return 0;
 }
+pub(crate) fn sh_cut_u16(b: &[u8], at: i32) -> i32 {
+    // `blob-u16`, or -1 past the blob's end or before its start.
+    if at < 0 {
+        return -1;
+    }
+    if (at + 2) > crate::port::blob_len(b) {
+        return -1;
+    }
+    return crate::port::blob_u16(b, at);
+}
+pub(crate) fn sh_cut_in_cov(b: &[u8], cov: i32, g: i32) -> i32 {
+    // 1 when coverage table `cov` may name `g`: when `sh-coverage`
+    // finds it, or when the table is not inside the blob.
+    let fmt: i32 = sh_cut_u16(b, cov);
+    let n: i32 = sh_cut_u16(b, cov + 2);
+    if n < 0 {
+        return 1;
+    }
+    if fmt == 1 {
+        if ((cov + 4) + (n * 2)) > crate::port::blob_len(b) {
+            return 1;
+        }
+    }
+    if fmt == 2 {
+        if ((cov + 4) + (n * 6)) > crate::port::blob_len(b) {
+            return 1;
+        }
+    }
+    if sh_coverage(b, cov, g) >= 0 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn sh_cut_cov_at(b: &[u8], st: i32, at: i32, g: i32) -> i32 {
+    // `sh-cut-in-cov` of the coverage table whose offset from `st` is
+    // at `at`.
+    let o: i32 = sh_cut_u16(b, at);
+    if o < 0 {
+        return 1;
+    }
+    return sh_cut_in_cov(b, st + o, g);
+}
+pub(crate) fn sh_cut_covs(b: &[u8], st: i32, at: i32, count: i32, g: i32) -> i32 {
+    // 1 when any of `count` coverage offsets at `at` (each from `st`)
+    // may name `g`.
+    let mut i: i32 = 0;
+    while i < count {
+        let o: i32 = sh_cut_u16(b, at + (i * 2));
+        if o < 0 {
+            return 1;
+        }
+        if sh_cut_in_cov(b, st + o, g) == 1 {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn sh_cut_glyphs(b: &[u8], at: i32, count: i32, g: i32) -> i32 {
+    // 1 when any of `count` glyph ids at `at` is `g`, or unreadable.
+    let mut i: i32 = 0;
+    while i < count {
+        let v: i32 = sh_cut_u16(b, at + (i * 2));
+        if v < 0 {
+            return 1;
+        }
+        if v == g {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn sh_cut_todo(mut todo: &mut crate::port::Cells, lk: i32) -> i32 {
+    // Lookup `lk` onto the worklist, once.
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(todo) {
+        if crate::port::cells_at(todo, i) == lk {
+            return 0;
+        }
+        i += 1;
+    }
+    crate::port::cells_push(todo, lk);
+    return 1;
+}
+pub(crate) fn sh_cut_nested(b: &[u8], at: i32, count: i32, mut todo: &mut crate::port::Cells) -> i32 {
+    // The lookups `count` (sequence, lookup) records at `at` run inside
+    // a contextual match, onto the worklist. 1 when unreadable.
+    let mut i: i32 = 0;
+    while i < count {
+        let lk: i32 = sh_cut_u16(b, (at + (i * 4)) + 2);
+        if lk < 0 {
+            return 1;
+        }
+        sh_cut_todo(todo, lk);
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn sh_cut_chain1(b: &[u8], st: i32, g: i32, mut todo: &mut crate::port::Cells) -> i32 {
+    // A chained context, format 1 (`sh-chain1`, `sh-pos-chain1`): its
+    // coverage, then every rule of every set, glyph by glyph.
+    if sh_cut_cov_at(b, st, st + 2, g) == 1 {
+        return 1;
+    }
+    let sets: i32 = sh_cut_u16(b, st + 4);
+    let mut s: i32 = 0;
+    if sets < 0 {
+        return 1;
+    }
+    while s < sets {
+        let so: i32 = sh_cut_u16(b, (st + 6) + (s * 2));
+        if so < 0 {
+            return 1;
+        }
+        if so > 0 {
+            let set_off: i32 = st + so;
+            let rules: i32 = sh_cut_u16(b, set_off);
+            let mut r: i32 = 0;
+            if rules < 0 {
+                return 1;
+            }
+            while r < rules {
+                let ro: i32 = sh_cut_u16(b, (set_off + 2) + (r * 2));
+                if ro < 0 {
+                    return 1;
+                }
+                let rule: i32 = set_off + ro;
+                let back: i32 = sh_cut_u16(b, rule);
+                if back < 0 {
+                    return 1;
+                }
+                if sh_cut_glyphs(b, rule + 2, back, g) == 1 {
+                    return 1;
+                }
+                let in_off: i32 = (rule + 2) + (back * 2);
+                let input: i32 = sh_cut_u16(b, in_off);
+                if input < 0 {
+                    return 1;
+                }
+                if sh_cut_glyphs(b, in_off + 2, input - 1, g) == 1 {
+                    return 1;
+                }
+                let ahead_off: i32 = (in_off + 2) + ((input - 1) * 2);
+                let ahead: i32 = sh_cut_u16(b, ahead_off);
+                if ahead < 0 {
+                    return 1;
+                }
+                if sh_cut_glyphs(b, ahead_off + 2, ahead, g) == 1 {
+                    return 1;
+                }
+                let rec_off: i32 = (ahead_off + 2) + (ahead * 2);
+                let recs: i32 = sh_cut_u16(b, rec_off);
+                if recs < 0 {
+                    return 1;
+                }
+                if sh_cut_nested(b, rec_off + 2, recs, todo) == 1 {
+                    return 1;
+                }
+                r += 1;
+            }
+        }
+        s += 1;
+    }
+    return 0;
+}
+pub(crate) fn sh_cut_chain3(b: &[u8], st: i32, g: i32, mut todo: &mut crate::port::Cells) -> i32 {
+    // A chained context, format 3 (`sh-chain3`, `sh-chain-pos`): the
+    // three lists of coverage tables, then its records.
+    let back: i32 = sh_cut_u16(b, st + 2);
+    if back < 0 {
+        return 1;
+    }
+    if sh_cut_covs(b, st, st + 4, back, g) == 1 {
+        return 1;
+    }
+    let in_off: i32 = (st + 4) + (back * 2);
+    let input: i32 = sh_cut_u16(b, in_off);
+    if input < 0 {
+        return 1;
+    }
+    if sh_cut_covs(b, st, in_off + 2, input, g) == 1 {
+        return 1;
+    }
+    let ahead_off: i32 = (in_off + 2) + (input * 2);
+    let ahead: i32 = sh_cut_u16(b, ahead_off);
+    if ahead < 0 {
+        return 1;
+    }
+    if sh_cut_covs(b, st, ahead_off + 2, ahead, g) == 1 {
+        return 1;
+    }
+    let rec_off: i32 = (ahead_off + 2) + (ahead * 2);
+    let recs: i32 = sh_cut_u16(b, rec_off);
+    if recs < 0 {
+        return 1;
+    }
+    return sh_cut_nested(b, rec_off + 2, recs, todo);
+}
+pub(crate) fn sh_cut_context3(b: &[u8], st: i32, g: i32, mut todo: &mut crate::port::Cells) -> i32 {
+    // A plain context, format 3 (`sh-context3`, `sh-pos-context3`).
+    let input: i32 = sh_cut_u16(b, st + 2);
+    let recs: i32 = sh_cut_u16(b, st + 4);
+    if input < 0 {
+        return 1;
+    }
+    if recs < 0 {
+        return 1;
+    }
+    if sh_cut_covs(b, st, st + 6, input, g) == 1 {
+        return 1;
+    }
+    return sh_cut_nested(b, (st + 6) + (input * 2), recs, todo);
+}
+pub(crate) fn sh_cut_pair(b: &[u8], st: i32, g: i32) -> i32 {
+    // A pair (`sh-pair-pos`): 1 when it may give `g` a value as the
+    // SECOND glyph -- any format-2 subtable with a second value, whose
+    // classes reach every glyph, or a format-1 pair that names `g`.
+    let fmt: i32 = sh_cut_u16(b, st);
+    let vf1: i32 = sh_cut_u16(b, st + 4);
+    let vf2: i32 = sh_cut_u16(b, st + 6);
+    if vf2 < 0 {
+        return 1;
+    }
+    if vf1 < 0 {
+        return 1;
+    }
+    let w1: i32 = sh_value_size(vf1);
+    let w2: i32 = sh_value_size(vf2);
+    if w2 == 0 {
+        return 0;
+    }
+    if fmt == 2 {
+        return 1;
+    }
+    if fmt == 1 {
+        let sets: i32 = sh_cut_u16(b, st + 8);
+        let mut s: i32 = 0;
+        if sets < 0 {
+            return 1;
+        }
+        while s < sets {
+            let so: i32 = sh_cut_u16(b, (st + 10) + (s * 2));
+            if so < 0 {
+                return 1;
+            }
+            let set_off: i32 = st + so;
+            let n: i32 = sh_cut_u16(b, set_off);
+            let mut i: i32 = 0;
+            if n < 0 {
+                return 1;
+            }
+            while i < n {
+                let second: i32 = sh_cut_u16(b, (set_off + 2) + (i * ((2 + w1) + w2)));
+                if second < 0 {
+                    return 1;
+                }
+                if second == g {
+                    return 1;
+                }
+                i += 1;
+            }
+            s += 1;
+        }
+    }
+    return 0;
+}
+pub(crate) fn sh_cut_ligset(b: &[u8], st: i32, at: i32, g: i32) -> i32 {
+    // 1 when a ligature set (its offset from `st` at `at`) names `g`
+    // as a component, or cannot be read (`sh-ligature`).
+    let so: i32 = sh_cut_u16(b, at);
+    if so < 0 {
+        return 1;
+    }
+    let set_off: i32 = st + so;
+    let count: i32 = sh_cut_u16(b, set_off);
+    let mut k: i32 = 0;
+    if count < 0 {
+        return 1;
+    }
+    while k < count {
+        let lo: i32 = sh_cut_u16(b, (set_off + 2) + (k * 2));
+        if lo < 0 {
+            return 1;
+        }
+        let parts: i32 = sh_cut_u16(b, (set_off + lo) + 2);
+        if parts < 0 {
+            return 1;
+        }
+        if sh_cut_glyphs(b, (set_off + lo) + 4, parts - 1, g) == 1 {
+            return 1;
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn sh_cut_sub(b: &[u8], ty: i32, st: i32, g: i32, pos: i32, mut todo: &mut crate::port::Cells) -> i32 {
+    // 1 when one subtable, of lookup type `ty` (`pos` 1 for GPOS), may
+    // reach across `g` -- read as `sh-apply-at` and `sh-pos-at` read it.
+    let fmt: i32 = sh_cut_u16(b, st);
+    if fmt < 0 {
+        return 1;
+    }
+    if pos == 0 {
+        if ty <= 3 {
+            if ty >= 1 {
+                return sh_cut_cov_at(b, st, st + 2, g);
+            }
+        }
+        if ty == 4 {
+            if sh_cut_cov_at(b, st, st + 2, g) == 1 {
+                return 1;
+            }
+            let sets: i32 = sh_cut_u16(b, st + 4);
+            let mut s: i32 = 0;
+            if sets < 0 {
+                return 1;
+            }
+            while s < sets {
+                if sh_cut_ligset(b, st, (st + 6) + (s * 2), g) == 1 {
+                    return 1;
+                }
+                s += 1;
+            }
+            return 0;
+        }
+        if ty == 5 {
+            if fmt == 3 {
+                return sh_cut_context3(b, st, g, todo);
+            }
+        }
+        if ty == 6 {
+            if fmt == 1 {
+                return sh_cut_chain1(b, st, g, todo);
+            }
+            if fmt == 3 {
+                return sh_cut_chain3(b, st, g, todo);
+            }
+        }
+        return 0;
+    }
+    if ty == 1 {
+        return sh_cut_cov_at(b, st, st + 2, g);
+    }
+    if ty == 2 {
+        return sh_cut_pair(b, st, g);
+    }
+    if ty == 3 {
+        return sh_cut_cov_at(b, st, st + 2, g);
+    }
+    if ty >= 4 {
+        if ty <= 6 {
+            if sh_cut_cov_at(b, st, st + 2, g) == 1 {
+                return 1;
+            }
+            return sh_cut_cov_at(b, st, st + 4, g);
+        }
+    }
+    if ty == 7 {
+        if fmt == 3 {
+            return sh_cut_context3(b, st, g, todo);
+        }
+    }
+    if ty == 8 {
+        if fmt == 1 {
+            return sh_cut_chain1(b, st, g, todo);
+        }
+        if fmt == 3 {
+            return sh_cut_chain3(b, st, g, todo);
+        }
+    }
+    return 0;
+}
+pub(crate) fn sh_cut_reverse(b: &[u8], st: i32, g: i32) -> i32 {
+    // A reverse chaining substitution (`sh-reverse-subst`), format 1:
+    // its coverage and its two lists of coverage tables.
+    if sh_cut_u16(b, st) != 1 {
+        return 0;
+    }
+    if sh_cut_cov_at(b, st, st + 2, g) == 1 {
+        return 1;
+    }
+    let back: i32 = sh_cut_u16(b, st + 4);
+    if back < 0 {
+        return 1;
+    }
+    if sh_cut_covs(b, st, st + 6, back, g) == 1 {
+        return 1;
+    }
+    let ahead_off: i32 = (st + 6) + (back * 2);
+    let ahead: i32 = sh_cut_u16(b, ahead_off);
+    if ahead < 0 {
+        return 1;
+    }
+    return sh_cut_covs(b, st, ahead_off + 2, ahead, g);
+}
+pub(crate) fn sh_cut_lookup(b: &[u8], tbl: i32, idx: i32, g: i32, pos: i32, mut todo: &mut crate::port::Cells) -> i32 {
+    // 1 when lookup `idx` of the table at `tbl` may reach across `g`.
+    let lo: i32 = sh_cut_u16(b, tbl + 8);
+    let ll: i32 = tbl + lo;
+    let count: i32 = sh_cut_u16(b, ll);
+    if lo < 0 {
+        return 1;
+    }
+    if count < 0 {
+        return 1;
+    }
+    if idx >= count {
+        return 1;
+    }
+    let lko: i32 = sh_cut_u16(b, (ll + 2) + (idx * 2));
+    let lk: i32 = ll + lko;
+    let raw: i32 = sh_cut_u16(b, lk);
+    let flags: i32 = sh_cut_u16(b, lk + 2);
+    let subs: i32 = sh_cut_u16(b, lk + 4);
+    let mut j: i32 = 0;
+    if lko < 0 {
+        return 1;
+    }
+    if subs < 0 {
+        return 1;
+    }
+    if flags < 0 {
+        return 1;
+    }
+    if sh_skipped(b, flags, g) == 1 {
+        return 1;
+    }
+    while j < subs {
+        let so: i32 = sh_cut_u16(b, (lk + 6) + (j * 2));
+        if so < 0 {
+            return 1;
+        }
+        let mut ty: i32 = raw;
+        let mut st: i32 = lk + so;
+        // AN EXTENSION is unwrapped where the lookups above
+        // unwrap it; GSUB's reverse lookup is read only
+        // unwrapped, as `sh-reverse-subst` reads it.
+        if pos == 0 {
+            if raw == 7 {
+                if sh_cut_u16(b, st + 6) < 0 {
+                    return 1;
+                }
+                ty = sh_cut_u16(b, st + 2);
+                st += sh_u32(b, st + 4);
+            }
+        }
+        if pos == 1 {
+            if raw == 9 {
+                if sh_cut_u16(b, st + 6) < 0 {
+                    return 1;
+                }
+                ty = sh_cut_u16(b, st + 2);
+                st += sh_u32(b, st + 4);
+            }
+        }
+        if pos == 0 {
+            if raw == 8 {
+                if sh_cut_reverse(b, st, g) == 1 {
+                    return 1;
+                }
+            } else if sh_cut_sub(b, ty, st, g, pos, todo) == 1 {
+                return 1;
+            }
+        } else if sh_cut_sub(b, ty, st, g, pos, todo) == 1 {
+            return 1;
+        }
+        j += 1;
+    }
+    return 0;
+}
+pub(crate) fn sh_cut_table(b: &[u8], tbl: i32, script: i32, lang: i32, want: &mut crate::port::Cells, g: i32, pos: i32) -> i32 {
+    // 1 when any lookup one table's plan runs, or runs inside a match,
+    // may reach across `g`.
+    if tbl < 0 {
+        return 0;
+    }
+    let plan: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let todo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    sh_plan(b, tbl, script, lang, want, plan);
+    while i < sh_plan_len(plan) {
+        sh_cut_todo(todo, sh_plan_lookup(plan, i));
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(todo) {
+        if sh_cut_lookup(b, tbl, crate::port::cells_at(todo, i), g, pos, todo) == 1 {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub fn sh_cut_free(b: &[u8], script: i32, lang: i32, want: &mut crate::port::Cells, g: i32) -> i32 {
+    // 1 when text shaped with this script, language and feature list
+    // may be cut in front of glyph `g` and the pieces shaped apart --
+    // the section's rules -- else 0. A joining script's plan and masks
+    // are another shaper (`sh-plan-arabic`), and a glyph the font does
+    // not have is no cut at all: 0 for both.
+    if g <= 0 {
+        return 0;
+    }
+    if script == sh_tag_arab() {
+        return 0;
+    }
+    if sh_skipped(b, 8, g) == 1 {
+        return 0;
+    }
+    if sh_cut_table(b, sh_table(b, sh_tag_gsub()), script, lang, want, g, 0) == 1 {
+        return 0;
+    }
+    if sh_cut_table(b, sh_table(b, sh_tag_gpos()), script, lang, want, g, 1) == 1 {
+        return 0;
+    }
+    return 1;
+}
 pub fn sh_cut_safe(buf: &mut crate::port::Cells, cluster: i32) -> i32 {
     // May the text be cut in front of this cluster? 1 yes, 0 no.
     // 

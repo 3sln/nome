@@ -76,6 +76,7 @@ public final class Projloop {
         nome.Port.Cells tranges = nome.Port.newCells();
         nome.Port.Cells tmemo = nome.Port.newCells();
         nome.Port.Cells tpd = nome.Port.newCells();
+        nome.Port.Cells twc = nome.Port.newCells();
         int width = 0;
         int rounds = 0;
         int status = Settle.seRunning();
@@ -92,7 +93,7 @@ public final class Projloop {
         // STAGE TWO OF THE FIVE, round 0's text against NO bands (P3.13
         // S4), and nothing left over from an earlier projection.
         nome.Port.cellsDrop(auto, 0);
-        Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, broot, inline, dir, root, 1);
+        Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
         if (broot >= 0) {
             nome.Port.Cells gridcols = nome.Port.newCells();
             int moved = 0;
@@ -110,7 +111,7 @@ public final class Projloop {
             moved = (shrunk + flexed) + gridded;
             while ((moved > 0) && (pass < 4)) {
                 pjClearText(lines, heights, texts, runs, uni, atomics);
-                Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, broot, inline, dir, root, 1);
+                Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
                 Intrinsic.inFill(boxes, kids, facts, model, intr, broot);
                 moved = Round.rdShrinkInlineBlocks(model, boxes, kids, intr, nome.Port.newCells(), broot, inline, dir);
                 pass += 1;
@@ -189,7 +190,7 @@ public final class Projloop {
                         i += 1;
                     }
                     pjClearText(lines, heights, texts, runs, uni, atomics);
-                    Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, broot, inline, dir, root, 1);
+                    Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
                     if (broot >= 0) {
                         Intrinsic.inFill(boxes, kids, facts, model, intr, broot);
                     }

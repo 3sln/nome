@@ -1,0 +1,360 @@
+;; THE WORD CACHE: a run of text shaped a word at a time, and a word shaped
+;; once (track CP's S-D, `path-to-10x.md` §2 and option 2; D1097).
+;;
+;; THE MEASUREMENT. A 48-chapter book shapes 1.09M code points at ~300 ns
+;; each -- every run of every paragraph through the whole of `nome.shape`,
+;; normalization, two plans, every lookup over every glyph -- and the book
+;; has 54 distinct words. HarfBuzz itself takes 41 ns a code point on the same
+;; text; Blink's `ShapeCache` and every browser's word cache take a lookup a
+;; word. So does this.
+;;
+;; WHERE A RUN IS CUT. In front of each run of spaces after a word: a UNIT
+;; is the spaces before a word and the word, `␠␠word`, and a run is its units
+;; in order (the first may have no spaces, the last no word). Shaping a unit
+;; alone is shaping it in place only where `sh-cut-free` says the space
+;; glyph is one no lookup reaches across -- once a (face, script, language,
+;; features) a document. Two things still cross the cut, and both are put
+;; back:
+;;
+;;   * A PAIR `(x, space)` -- this font kerns `A space` by -76 units -- moves
+;;     the unit's LAST glyph. So a unit followed by another is shaped with
+;;     one space after it, and that space's glyph is dropped: the pair is in
+;;     the shaping, its effect on `x` kept and on the space (which belongs
+;;     to the next unit, where `(space, y)` is shaped) thrown away.
+;;   * THE UNSAFE FLAG that pair puts on the space and on what shares its
+;;     cluster (`sh-mark-unsafe`). The dropped space carries the answer; the
+;;     next unit's first cluster takes it.
+;;
+;; So the unit's KEY is everything its rows are a function of: the context
+;; (face, script, language, direction, the cut character, the feature list
+;; -- a `wc-context`), whether a space follows, and its code points. Size is
+;; not in it: shaping is in font units, and `sh-append` scales after.
+;;
+;; WHAT IS NOT THE SAME: a ligature's id (cell 8 of a row) is numbered within
+;; the shaping that made it, and nothing past shaping reads one
+;; (`sh-append`); a unit's are numbered from its own start. Every cell a
+;; reader reads -- glyph, cluster, hidden, the three positions, the
+;; attachment, the unsafe flag -- is the whole run's. `bb shape` checks it.
+;;
+;; NOT CACHED, AND SHAPED WHOLE AS BEFORE: a right-to-left run, a joining
+;; script, a context whose space is not free. A unit longer than
+;; `wc-max-unit` is shaped alone but not kept, and once the arena holds
+;; `wc-max-cells` nothing more is kept: a document of a million distinct
+;; words costs its shaping, not its memory.
+;;
+;; THE ARENA, one a projection (the text pass's `wc`), empty until used:
+;;
+;;     [0] 1 once laid out  [1] bucket count  [2] first context (-1)
+;;     [3] contexts so far  [4] units so far  [5 ..] a chain head a bucket
+;;
+;; then records, appended. A CONTEXT: next, id, face, script, language,
+;; direction, cut, free (1/0), feature count, the features. A UNIT: next in
+;; its bucket, hash, context id, followed (1/0), code points, rows, the flag
+;; its dropped space carried, the code points, then `rows` rows of twelve.
+(ns nome.wordcache
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.cmap :refer [glyph-for]]
+            [nome.shape :refer [sh-cut-free sh-shape-logical-x
+                                sh-buffer-len sh-cluster-at sh-attached-to
+                                sh-unsafe-at]]
+            [kin.lang :refer [defn return let set while if comment do and
+                              + - * < > <= >= == != rem bit-and]]))
+
+;; ------------------------------------------------------------- the bounds
+
+(defn ^:pub ^I32 wc-cut-space [] (return 32))
+(defn ^:pub ^I32 wc-buckets [] (return 4096))
+(defn ^:pub ^I32 wc-max-unit [] (return 48))
+(defn ^:pub ^I32 wc-max-cells [] (return 2097152))
+
+(defn ^I32 wc-head [] (return 5))
+
+;; ------------------------------------------------------------- the records
+
+(defn ^:pub ^I32 wc-init [^:mut ^Cells wc]
+  (comment "Lay an empty arena out; one already laid out is left alone.")
+  (if (> (cells-len wc) 0)
+    (return 0))
+  (cells-push wc 1)
+  (cells-push wc (wc-buckets))
+  (cells-push wc -1)
+  (cells-push wc 0)
+  (cells-push wc 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (wc-buckets))
+      (do (cells-push wc -1)
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 wc-units [^Cells wc]
+  (comment "How many units the arena keeps.")
+  (if (== (cells-len wc) 0)
+    (return 0))
+  (return (cells-at wc 4)))
+
+(defn ^I32 wc-ctx-same [^Cells wc ^I32 c ^I32 f ^I32 script ^I32 lang
+                        ^I32 rtl ^I32 cut ^Cells want]
+  (if (!= (cells-at wc (+ c 2)) f) (return 0))
+  (if (!= (cells-at wc (+ c 3)) script) (return 0))
+  (if (!= (cells-at wc (+ c 4)) lang) (return 0))
+  (if (!= (cells-at wc (+ c 5)) rtl) (return 0))
+  (if (!= (cells-at wc (+ c 6)) cut) (return 0))
+  (if (!= (cells-at wc (+ c 8)) (cells-len want)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len want))
+      (do (if (!= (cells-at wc (+ (+ c 9) i)) (cells-at want i))
+            (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 wc-ctx-find [^Cells wc ^I32 f ^I32 script ^I32 lang ^I32 rtl
+                        ^I32 cut ^Cells want]
+  (comment "The record of a context, or -1.")
+  (if (== (cells-len wc) 0)
+    (return -1))
+  (let [^:mut ^I32 c (cells-at wc 2)]
+    (while (>= c 0)
+      (do (if (== (wc-ctx-same wc c f script lang rtl cut want) 1)
+            (return c))
+          (set c (cells-at wc c))))
+    (return -1)))
+
+(defn ^I32 wc-ctx-id [^Cells wc ^I32 c]
+  (comment "A context record's id, or -1 for one that is not free.")
+  (if (== (cells-at wc (+ c 7)) 1)
+    (return (cells-at wc (+ c 1))))
+  (return -1))
+
+(defn ^:pub ^I32 wc-context-of [^:mut ^Cells wc ^I32 f ^I32 script ^I32 lang
+                                ^I32 rtl ^I32 cut ^Cells want ^I32 free]
+  (comment "The id of the context (face, script, language, direction, cut,")
+  (comment "features), made with `free` the first time it is asked for.")
+  (comment "Answers -1 for one that is not free: nothing in it is cut.")
+  (wc-init wc)
+  (let [^I32 found (wc-ctx-find wc f script lang rtl cut want)]
+    (if (>= found 0)
+      (return (wc-ctx-id wc found))))
+  (let [^I32 at (cells-len wc)
+        ^I32 id (cells-at wc 3)
+        ^:mut ^I32 i 0]
+    (cells-push wc (cells-at wc 2))
+    (cells-push wc id)
+    (cells-push wc f)
+    (cells-push wc script)
+    (cells-push wc lang)
+    (cells-push wc rtl)
+    (cells-push wc cut)
+    (cells-push wc free)
+    (cells-push wc (cells-len want))
+    (while (< i (cells-len want))
+      (do (cells-push wc (cells-at want i))
+          (set i (+ i 1))))
+    (cells-set wc 2 at)
+    (cells-set wc 3 (+ id 1))
+    (return (wc-ctx-id wc at))))
+
+(defn ^:pub ^I32 wc-context [^:mut ^Cells wc ^Blob b ^I32 f ^I32 script
+                             ^I32 lang ^I32 rtl ^I32 cut ^Cells want]
+  (comment "`wc-context-of`, deciding `free` from the font the first time:")
+  (comment "a right-to-left run is never cut (its units would come out")
+  (comment "reversed), and otherwise the cut character's glyph must be")
+  (comment "`sh-cut-free`.")
+  (if (!= rtl 0)
+    (return -1))
+  (let [^I32 found (wc-ctx-find wc f script lang rtl cut want)]
+    (if (>= found 0)
+      (return (wc-ctx-id wc found))))
+  (let [^I32 g (glyph-for b cut)
+        ^I32 free (sh-cut-free b script lang want g)]
+    (return (wc-context-of wc f script lang rtl cut want free))))
+
+(defn ^:pub ^I32 wc-hash [^I32 ctx ^I32 followed ^Cells cps ^I32 from ^I32 to]
+  (comment "A unit's hash, BOUNDED so no target overflows: the context, the")
+  (comment "follower, the length and every code point.")
+  (let [^:mut ^I32 h (rem (+ (* (rem ctx 1000003) 2) followed) 1000003)
+        ^:mut ^I32 i from]
+    (set h (rem (+ (* h 31) (- to from)) 1000003))
+    (while (< i to)
+      (do (set h (rem (+ (* h 31) (rem (cells-at cps i) 1000003)) 1000003))
+          (set i (+ i 1))))
+    (return h)))
+
+(defn ^I32 wc-bucket [^Cells wc ^I32 h]
+  (return (+ (wc-head) (bit-and h (- (cells-at wc 1) 1)))))
+
+(defn ^:pub ^I32 wc-find [^Cells wc ^I32 h ^I32 ctx ^I32 followed ^Cells cps
+                          ^I32 from ^I32 to]
+  (comment "The unit record keyed (context, follower, code points `from`..")
+  (comment "`to`) -- its offset -- or -1. The hash finds candidates; the key")
+  (comment "is compared cell for cell.")
+  (if (== (cells-len wc) 0)
+    (return -1))
+  (let [^I32 n (- to from)
+        ^I32 bk (wc-bucket wc h)
+        ^:mut ^I32 e (cells-at wc bk)]
+    (while (>= e 0)
+      (do (if (== (cells-at wc (+ e 1)) h)
+            (if (== (cells-at wc (+ e 2)) ctx)
+              (if (== (cells-at wc (+ e 3)) followed)
+                (if (== (cells-at wc (+ e 4)) n)
+                  (let [^:mut ^I32 i 0
+                        ^:mut ^I32 same 1]
+                    (while (and (== same 1) (< i n))
+                      (do (if (!= (cells-at wc (+ (+ e 7) i))
+                                  (cells-at cps (+ from i)))
+                            (set same 0))
+                          (set i (+ i 1))))
+                    (if (== same 1)
+                      (return e)))))))
+          (set e (cells-at wc e))))
+    (return -1)))
+
+(defn ^:pub ^I32 wc-put [^:mut ^Cells wc ^I32 h ^I32 ctx ^I32 followed
+                         ^Cells cps ^I32 from ^I32 to ^Cells rows ^I32 nrows
+                         ^I32 trail]
+  (comment "Keep a unit: its key and its first `nrows` rows of `rows`, and")
+  (comment "the flag its dropped space carried. Answers the record, or -1")
+  (comment "past the bounds (`wc-max-unit`, `wc-max-cells`).")
+  (wc-init wc)
+  (let [^I32 n (- to from)
+        ^I32 need (+ (+ 7 n) (* nrows 12))]
+    (if (> n (wc-max-unit))
+      (return -1))
+    (if (> (+ (cells-len wc) need) (wc-max-cells))
+      (return -1))
+    (let [^I32 at (cells-len wc)
+          ^I32 bk (wc-bucket wc h)
+          ^I32 chain (cells-at wc bk)
+          ^:mut ^I32 i from
+          ^:mut ^I32 k 0]
+      (cells-push wc chain)
+      (cells-push wc h)
+      (cells-push wc ctx)
+      (cells-push wc followed)
+      (cells-push wc n)
+      (cells-push wc nrows)
+      (cells-push wc trail)
+      (while (< i to)
+        (do (cells-push wc (cells-at cps i))
+            (set i (+ i 1))))
+      (while (< k (* nrows 12))
+        (do (cells-push wc (cells-at rows k))
+            (set k (+ k 1))))
+      (cells-set wc bk at)
+      (cells-set wc 4 (+ (cells-at wc 4) 1))
+      (return at))))
+
+(defn ^:pub ^I32 wc-rows-at [^Cells wc ^I32 e]
+  (comment "Where record `e`'s rows start.")
+  (return (+ (+ e 7) (cells-at wc (+ e 4)))))
+
+(defn ^:pub ^I32 wc-nrows [^Cells wc ^I32 e]
+  (return (cells-at wc (+ e 5))))
+
+(defn ^:pub ^I32 wc-trail [^Cells wc ^I32 e]
+  (return (cells-at wc (+ e 6))))
+
+;; ------------------------------------------------------------- the run
+
+(defn ^:pub ^I32 wc-emit [^Cells src ^I32 at ^I32 nrows ^:mut ^Cells buf
+                          ^I32 base ^I32 carry]
+  (comment "`nrows` rows of `src` from cell `at` onto `buf`, as the whole")
+  (comment "run's: each cluster moved by `base` (the unit's first character")
+  (comment "in the run), each attachment by the glyphs already there -- and,")
+  (comment "with `carry`, the unsafe flag on the unit's first cluster.")
+  (let [^I32 before (sh-buffer-len buf)
+        ^:mut ^I32 i 0]
+    (while (< i nrows)
+      (do (let [^I32 row (+ at (* i 12))
+                ^:mut ^I32 k 0]
+            (while (< k 12)
+              (do (cells-push buf (cells-at src (+ row k)))
+                  (set k (+ k 1))))
+            (let [^I32 out (* (+ before i) 12)
+                  ^I32 to (cells-at src (+ row 6))]
+              (cells-set buf (+ out 1) (+ (cells-at src (+ row 1)) base))
+              (if (>= to 0)
+                (cells-set buf (+ out 6) (+ to before)))))
+          (set i (+ i 1))))
+    (if (== carry 1)
+      (if (> nrows 0)
+        (let [^I32 first (sh-cluster-at buf before)
+              ^:mut ^I32 j before]
+          (while (and (< j (sh-buffer-len buf))
+                      (== (sh-cluster-at buf j) first))
+            (do (cells-set buf (+ (* j 12) 11) 1)
+                (set j (+ j 1)))))))
+    (return nrows)))
+
+(defn ^:pub ^I32 wc-shape-run [^Blob b ^I32 f ^Cells cps ^I32 script
+                               ^I32 lang ^Cells want ^:mut ^Cells buf
+                               ^:mut ^Cells norm ^:mut ^Cells work
+                               ^:mut ^Cells plan ^I32 rtl ^:mut ^Cells pd
+                               ^:mut ^Cells wc ^I32 cut ^:mut ^Cells unit
+                               ^:mut ^Cells ubuf]
+  (comment "`sh-shape-logical-x` of the run `cps` into `buf`, a unit at a")
+  (comment "time through the cache where the context is free -- the same")
+  (comment "rows but for ligature ids. `unit` and `ubuf` are scratch.")
+  (let [^I32 ctx (wc-context wc b f script lang rtl cut want)
+        ^I32 n (cells-len cps)
+        ^:mut ^I32 u0 0
+        ^:mut ^I32 carry 0]
+    (if (< ctx 0)
+      (do (sh-shape-logical-x b cps script lang want buf norm work plan rtl pd
+                              f)
+          (return 0)))
+    (cells-drop buf 0)
+    (while (< u0 n)
+      (let [^:mut ^I32 u1 u0
+            ^:mut ^I32 followed 0]
+        (while (and (< u1 n) (== (cells-at cps u1) cut))
+          (set u1 (+ u1 1)))
+        (while (and (< u1 n) (!= (cells-at cps u1) cut))
+          (set u1 (+ u1 1)))
+        (if (< u1 n)
+          (set followed 1))
+        (let [^I32 h (wc-hash ctx followed cps u0 u1)
+              ^:mut ^I32 e (wc-find wc h ctx followed cps u0 u1)]
+          (if (>= e 0)
+            (let [^I32 rat (wc-rows-at wc e)
+                  ^I32 rn (wc-nrows wc e)]
+              (wc-emit wc rat rn buf u0 carry)
+              (set carry (wc-trail wc e)))
+            (let [^:mut ^I32 c u0
+                  ^:mut ^I32 rows 0
+                  ^:mut ^I32 trail 0]
+              (cells-drop unit 0)
+              (while (< c u1)
+                (do (cells-push unit (cells-at cps c))
+                    (set c (+ c 1))))
+              (if (== followed 1)
+                (cells-push unit cut))
+              (sh-shape-logical-x b unit script lang want ubuf norm work plan
+                                  rtl pd f)
+              (set rows (sh-buffer-len ubuf))
+              (if (== followed 1)
+                (do (comment "THE DROPPED SPACE is the last row and alone in")
+                    (comment "its cluster, or the cut was not what")
+                    (comment "`sh-cut-free` promised: the run is shaped whole.")
+                    (if (< rows 1)
+                      (do (sh-shape-logical-x b cps script lang want buf norm
+                                              work plan rtl pd f)
+                          (return 0)))
+                    (if (!= (sh-cluster-at ubuf (- rows 1)) (- u1 u0))
+                      (do (sh-shape-logical-x b cps script lang want buf norm
+                                              work plan rtl pd f)
+                          (return 0)))
+                    (if (> rows 1)
+                      (if (== (sh-cluster-at ubuf (- rows 2)) (- u1 u0))
+                        (do (sh-shape-logical-x b cps script lang want buf
+                                                norm work plan rtl pd f)
+                            (return 0))))
+                    (set trail (sh-unsafe-at ubuf (- rows 1)))
+                    (set rows (- rows 1))))
+              (set e (wc-put wc h ctx followed cps u0 u1 ubuf rows trail))
+              (wc-emit ubuf 0 rows buf u0 carry)
+              (set carry trail)))
+          (set u0 u1))))
+    (return 1)))

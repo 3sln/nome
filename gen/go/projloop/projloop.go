@@ -93,6 +93,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	var tranges *port.Cells = port.NewCells()
 	var tmemo *port.Cells = port.NewCells()
 	var tpd *port.Cells = port.NewCells()
+	var twc *port.Cells = port.NewCells()
 	var width int32 = 0
 	var rounds int32 = 0
 	var status int32 = settle.SeRunning()
@@ -109,7 +110,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	// STAGE TWO OF THE FIVE, round 0's text against NO bands (P3.13
 	// S4), and nothing left over from an earlier projection.
 	port.CellsDrop(auto, 0)
-	textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, broot, inline, dir, root, 1)
+	textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
 	if broot >= 0 {
 		var gridcols *port.Cells = port.NewCells()
 		var moved int32 = 0
@@ -127,7 +128,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		moved = (shrunk + flexed) + gridded
 		for (moved > 0) && (pass < 4) {
 			pjClearText(lines, heights, texts, runs, uni, atomics)
-			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, broot, inline, dir, root, 1)
+			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
 			intrinsic.InFill(boxes, kids, facts, model, intr, broot)
 			moved = round.RdShrinkInlineBlocks(model, boxes, kids, intr, port.NewCells(), broot, inline, dir)
 			pass += 1
@@ -206,7 +207,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 					i += 1
 				}
 				pjClearText(lines, heights, texts, runs, uni, atomics)
-				textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, broot, inline, dir, root, 1)
+				textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
 				if broot >= 0 {
 					intrinsic.InFill(boxes, kids, facts, model, intr, broot)
 				}

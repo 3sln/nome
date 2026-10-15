@@ -121,6 +121,7 @@
         ^Cells tranges (new-cells)
         ^Cells tmemo (new-cells)
         ^Cells tpd (new-cells)
+        ^Cells twc (new-cells)
         ^:mut ^I32 width 0
         ^:mut ^I32 rounds 0
         ^:mut ^I32 status (se-running)
@@ -140,7 +141,7 @@
     (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens wmd imgs
                       faces fdesc fspan facts model lines heights texts runs uni
                       atomics intr tbands auto tlinks tc tdata tdirty tsnap
-                      tstat tff tfnm tftx tcover tranges tmemo tpd broot
+                      tstat tff tfnm tftx tcover tranges tmemo tpd twc broot
                       inline dir root 1)
     (if (>= broot 0)
       (let [^Cells gridcols (new-cells)
@@ -176,7 +177,7 @@
                                 wmd imgs faces fdesc fspan facts model lines
                                 heights texts runs uni atomics intr tbands auto
                                 tlinks tc tdata tdirty tsnap tstat tff tfnm
-                                tftx tcover tranges tmemo tpd broot inline
+                                tftx tcover tranges tmemo tpd twc broot inline
                                 dir root 1)
               (in-fill boxes kids facts model intr broot)
               (set moved (rd-shrink-inline-blocks model boxes kids intr
@@ -251,7 +252,7 @@
                                   wmd imgs faces fdesc fspan facts model lines
                                   heights texts runs uni atomics intr tbands
                                   auto tlinks tc tdata tdirty tsnap tstat tff
-                                  tfnm tftx tcover tranges tmemo tpd broot
+                                  tfnm tftx tcover tranges tmemo tpd twc broot
                                   inline dir root 1)
                 (if (>= broot 0)
                   (in-fill boxes kids facts model intr broot)))))))

@@ -3661,6 +3661,523 @@ public final class Shape {
         }
         return 0;
     }
+    public static int shCutU16(byte[] b, int at) {
+        // `blob-u16`, or -1 past the blob's end or before its start.
+        if (at < 0) {
+            return -1;
+        }
+        if ((at + 2) > nome.Port.blobLen(b)) {
+            return -1;
+        }
+        return nome.Port.blobU16(b, at);
+    }
+    public static int shCutInCov(byte[] b, int cov, int g) {
+        // 1 when coverage table `cov` may name `g`: when `sh-coverage`
+        // finds it, or when the table is not inside the blob.
+        int fmt = shCutU16(b, cov);
+        int n = shCutU16(b, cov + 2);
+        if (n < 0) {
+            return 1;
+        }
+        if (fmt == 1) {
+            if (((cov + 4) + (n * 2)) > nome.Port.blobLen(b)) {
+                return 1;
+            }
+        }
+        if (fmt == 2) {
+            if (((cov + 4) + (n * 6)) > nome.Port.blobLen(b)) {
+                return 1;
+            }
+        }
+        if (shCoverage(b, cov, g) >= 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int shCutCovAt(byte[] b, int st, int at, int g) {
+        // `sh-cut-in-cov` of the coverage table whose offset from `st` is
+        // at `at`.
+        int o = shCutU16(b, at);
+        if (o < 0) {
+            return 1;
+        }
+        return shCutInCov(b, st + o, g);
+    }
+    public static int shCutCovs(byte[] b, int st, int at, int count, int g) {
+        // 1 when any of `count` coverage offsets at `at` (each from `st`)
+        // may name `g`.
+        int i = 0;
+        while (i < count) {
+            int o = shCutU16(b, at + (i * 2));
+            if (o < 0) {
+                return 1;
+            }
+            if (shCutInCov(b, st + o, g) == 1) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int shCutGlyphs(byte[] b, int at, int count, int g) {
+        // 1 when any of `count` glyph ids at `at` is `g`, or unreadable.
+        int i = 0;
+        while (i < count) {
+            int v = shCutU16(b, at + (i * 2));
+            if (v < 0) {
+                return 1;
+            }
+            if (v == g) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int shCutTodo(nome.Port.Cells todo, int lk) {
+        // Lookup `lk` onto the worklist, once.
+        int i = 0;
+        while (i < nome.Port.cellsLen(todo)) {
+            if (nome.Port.cellsAt(todo, i) == lk) {
+                return 0;
+            }
+            i += 1;
+        }
+        nome.Port.cellsPush(todo, lk);
+        return 1;
+    }
+    public static int shCutNested(byte[] b, int at, int count, nome.Port.Cells todo) {
+        // The lookups `count` (sequence, lookup) records at `at` run inside
+        // a contextual match, onto the worklist. 1 when unreadable.
+        int i = 0;
+        while (i < count) {
+            int lk = shCutU16(b, (at + (i * 4)) + 2);
+            if (lk < 0) {
+                return 1;
+            }
+            shCutTodo(todo, lk);
+            i += 1;
+        }
+        return 0;
+    }
+    public static int shCutChain1(byte[] b, int st, int g, nome.Port.Cells todo) {
+        // A chained context, format 1 (`sh-chain1`, `sh-pos-chain1`): its
+        // coverage, then every rule of every set, glyph by glyph.
+        if (shCutCovAt(b, st, st + 2, g) == 1) {
+            return 1;
+        }
+        int sets = shCutU16(b, st + 4);
+        int s = 0;
+        if (sets < 0) {
+            return 1;
+        }
+        while (s < sets) {
+            int so = shCutU16(b, (st + 6) + (s * 2));
+            if (so < 0) {
+                return 1;
+            }
+            if (so > 0) {
+                int setOff = st + so;
+                int rules = shCutU16(b, setOff);
+                int r = 0;
+                if (rules < 0) {
+                    return 1;
+                }
+                while (r < rules) {
+                    int ro = shCutU16(b, (setOff + 2) + (r * 2));
+                    if (ro < 0) {
+                        return 1;
+                    }
+                    int rule = setOff + ro;
+                    int back = shCutU16(b, rule);
+                    if (back < 0) {
+                        return 1;
+                    }
+                    if (shCutGlyphs(b, rule + 2, back, g) == 1) {
+                        return 1;
+                    }
+                    int inOff = (rule + 2) + (back * 2);
+                    int input = shCutU16(b, inOff);
+                    if (input < 0) {
+                        return 1;
+                    }
+                    if (shCutGlyphs(b, inOff + 2, input - 1, g) == 1) {
+                        return 1;
+                    }
+                    int aheadOff = (inOff + 2) + ((input - 1) * 2);
+                    int ahead = shCutU16(b, aheadOff);
+                    if (ahead < 0) {
+                        return 1;
+                    }
+                    if (shCutGlyphs(b, aheadOff + 2, ahead, g) == 1) {
+                        return 1;
+                    }
+                    int recOff = (aheadOff + 2) + (ahead * 2);
+                    int recs = shCutU16(b, recOff);
+                    if (recs < 0) {
+                        return 1;
+                    }
+                    if (shCutNested(b, recOff + 2, recs, todo) == 1) {
+                        return 1;
+                    }
+                    r += 1;
+                }
+            }
+            s += 1;
+        }
+        return 0;
+    }
+    public static int shCutChain3(byte[] b, int st, int g, nome.Port.Cells todo) {
+        // A chained context, format 3 (`sh-chain3`, `sh-chain-pos`): the
+        // three lists of coverage tables, then its records.
+        int back = shCutU16(b, st + 2);
+        if (back < 0) {
+            return 1;
+        }
+        if (shCutCovs(b, st, st + 4, back, g) == 1) {
+            return 1;
+        }
+        int inOff = (st + 4) + (back * 2);
+        int input = shCutU16(b, inOff);
+        if (input < 0) {
+            return 1;
+        }
+        if (shCutCovs(b, st, inOff + 2, input, g) == 1) {
+            return 1;
+        }
+        int aheadOff = (inOff + 2) + (input * 2);
+        int ahead = shCutU16(b, aheadOff);
+        if (ahead < 0) {
+            return 1;
+        }
+        if (shCutCovs(b, st, aheadOff + 2, ahead, g) == 1) {
+            return 1;
+        }
+        int recOff = (aheadOff + 2) + (ahead * 2);
+        int recs = shCutU16(b, recOff);
+        if (recs < 0) {
+            return 1;
+        }
+        return shCutNested(b, recOff + 2, recs, todo);
+    }
+    public static int shCutContext3(byte[] b, int st, int g, nome.Port.Cells todo) {
+        // A plain context, format 3 (`sh-context3`, `sh-pos-context3`).
+        int input = shCutU16(b, st + 2);
+        int recs = shCutU16(b, st + 4);
+        if (input < 0) {
+            return 1;
+        }
+        if (recs < 0) {
+            return 1;
+        }
+        if (shCutCovs(b, st, st + 6, input, g) == 1) {
+            return 1;
+        }
+        return shCutNested(b, (st + 6) + (input * 2), recs, todo);
+    }
+    public static int shCutPair(byte[] b, int st, int g) {
+        // A pair (`sh-pair-pos`): 1 when it may give `g` a value as the
+        // SECOND glyph -- any format-2 subtable with a second value, whose
+        // classes reach every glyph, or a format-1 pair that names `g`.
+        int fmt = shCutU16(b, st);
+        int vf1 = shCutU16(b, st + 4);
+        int vf2 = shCutU16(b, st + 6);
+        if (vf2 < 0) {
+            return 1;
+        }
+        if (vf1 < 0) {
+            return 1;
+        }
+        int w1 = shValueSize(vf1);
+        int w2 = shValueSize(vf2);
+        if (w2 == 0) {
+            return 0;
+        }
+        if (fmt == 2) {
+            return 1;
+        }
+        if (fmt == 1) {
+            int sets = shCutU16(b, st + 8);
+            int s = 0;
+            if (sets < 0) {
+                return 1;
+            }
+            while (s < sets) {
+                int so = shCutU16(b, (st + 10) + (s * 2));
+                if (so < 0) {
+                    return 1;
+                }
+                int setOff = st + so;
+                int n = shCutU16(b, setOff);
+                int i = 0;
+                if (n < 0) {
+                    return 1;
+                }
+                while (i < n) {
+                    int second = shCutU16(b, (setOff + 2) + (i * ((2 + w1) + w2)));
+                    if (second < 0) {
+                        return 1;
+                    }
+                    if (second == g) {
+                        return 1;
+                    }
+                    i += 1;
+                }
+                s += 1;
+            }
+        }
+        return 0;
+    }
+    public static int shCutLigset(byte[] b, int st, int at, int g) {
+        // 1 when a ligature set (its offset from `st` at `at`) names `g`
+        // as a component, or cannot be read (`sh-ligature`).
+        int so = shCutU16(b, at);
+        if (so < 0) {
+            return 1;
+        }
+        int setOff = st + so;
+        int count = shCutU16(b, setOff);
+        int k = 0;
+        if (count < 0) {
+            return 1;
+        }
+        while (k < count) {
+            int lo = shCutU16(b, (setOff + 2) + (k * 2));
+            if (lo < 0) {
+                return 1;
+            }
+            int parts = shCutU16(b, (setOff + lo) + 2);
+            if (parts < 0) {
+                return 1;
+            }
+            if (shCutGlyphs(b, (setOff + lo) + 4, parts - 1, g) == 1) {
+                return 1;
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int shCutSub(byte[] b, int ty, int st, int g, int pos, nome.Port.Cells todo) {
+        // 1 when one subtable, of lookup type `ty` (`pos` 1 for GPOS), may
+        // reach across `g` -- read as `sh-apply-at` and `sh-pos-at` read it.
+        int fmt = shCutU16(b, st);
+        if (fmt < 0) {
+            return 1;
+        }
+        if (pos == 0) {
+            if (ty <= 3) {
+                if (ty >= 1) {
+                    return shCutCovAt(b, st, st + 2, g);
+                }
+            }
+            if (ty == 4) {
+                if (shCutCovAt(b, st, st + 2, g) == 1) {
+                    return 1;
+                }
+                int sets = shCutU16(b, st + 4);
+                int s = 0;
+                if (sets < 0) {
+                    return 1;
+                }
+                while (s < sets) {
+                    if (shCutLigset(b, st, (st + 6) + (s * 2), g) == 1) {
+                        return 1;
+                    }
+                    s += 1;
+                }
+                return 0;
+            }
+            if (ty == 5) {
+                if (fmt == 3) {
+                    return shCutContext3(b, st, g, todo);
+                }
+            }
+            if (ty == 6) {
+                if (fmt == 1) {
+                    return shCutChain1(b, st, g, todo);
+                }
+                if (fmt == 3) {
+                    return shCutChain3(b, st, g, todo);
+                }
+            }
+            return 0;
+        }
+        if (ty == 1) {
+            return shCutCovAt(b, st, st + 2, g);
+        }
+        if (ty == 2) {
+            return shCutPair(b, st, g);
+        }
+        if (ty == 3) {
+            return shCutCovAt(b, st, st + 2, g);
+        }
+        if (ty >= 4) {
+            if (ty <= 6) {
+                if (shCutCovAt(b, st, st + 2, g) == 1) {
+                    return 1;
+                }
+                return shCutCovAt(b, st, st + 4, g);
+            }
+        }
+        if (ty == 7) {
+            if (fmt == 3) {
+                return shCutContext3(b, st, g, todo);
+            }
+        }
+        if (ty == 8) {
+            if (fmt == 1) {
+                return shCutChain1(b, st, g, todo);
+            }
+            if (fmt == 3) {
+                return shCutChain3(b, st, g, todo);
+            }
+        }
+        return 0;
+    }
+    public static int shCutReverse(byte[] b, int st, int g) {
+        // A reverse chaining substitution (`sh-reverse-subst`), format 1:
+        // its coverage and its two lists of coverage tables.
+        if (shCutU16(b, st) != 1) {
+            return 0;
+        }
+        if (shCutCovAt(b, st, st + 2, g) == 1) {
+            return 1;
+        }
+        int back = shCutU16(b, st + 4);
+        if (back < 0) {
+            return 1;
+        }
+        if (shCutCovs(b, st, st + 6, back, g) == 1) {
+            return 1;
+        }
+        int aheadOff = (st + 6) + (back * 2);
+        int ahead = shCutU16(b, aheadOff);
+        if (ahead < 0) {
+            return 1;
+        }
+        return shCutCovs(b, st, aheadOff + 2, ahead, g);
+    }
+    public static int shCutLookup(byte[] b, int tbl, int idx, int g, int pos, nome.Port.Cells todo) {
+        // 1 when lookup `idx` of the table at `tbl` may reach across `g`.
+        int lo = shCutU16(b, tbl + 8);
+        int ll = tbl + lo;
+        int count = shCutU16(b, ll);
+        if (lo < 0) {
+            return 1;
+        }
+        if (count < 0) {
+            return 1;
+        }
+        if (idx >= count) {
+            return 1;
+        }
+        int lko = shCutU16(b, (ll + 2) + (idx * 2));
+        int lk = ll + lko;
+        int raw = shCutU16(b, lk);
+        int flags = shCutU16(b, lk + 2);
+        int subs = shCutU16(b, lk + 4);
+        int j = 0;
+        if (lko < 0) {
+            return 1;
+        }
+        if (subs < 0) {
+            return 1;
+        }
+        if (flags < 0) {
+            return 1;
+        }
+        if (shSkipped(b, flags, g) == 1) {
+            return 1;
+        }
+        while (j < subs) {
+            int so = shCutU16(b, (lk + 6) + (j * 2));
+            if (so < 0) {
+                return 1;
+            }
+            int ty = raw;
+            int st = lk + so;
+            // AN EXTENSION is unwrapped where the lookups above
+            // unwrap it; GSUB's reverse lookup is read only
+            // unwrapped, as `sh-reverse-subst` reads it.
+            if (pos == 0) {
+                if (raw == 7) {
+                    if (shCutU16(b, st + 6) < 0) {
+                        return 1;
+                    }
+                    ty = shCutU16(b, st + 2);
+                    st += shU32(b, st + 4);
+                }
+            }
+            if (pos == 1) {
+                if (raw == 9) {
+                    if (shCutU16(b, st + 6) < 0) {
+                        return 1;
+                    }
+                    ty = shCutU16(b, st + 2);
+                    st += shU32(b, st + 4);
+                }
+            }
+            if (pos == 0) {
+                if (raw == 8) {
+                    if (shCutReverse(b, st, g) == 1) {
+                        return 1;
+                    }
+                } else if (shCutSub(b, ty, st, g, pos, todo) == 1) {
+                    return 1;
+                }
+            } else if (shCutSub(b, ty, st, g, pos, todo) == 1) {
+                return 1;
+            }
+            j += 1;
+        }
+        return 0;
+    }
+    public static int shCutTable(byte[] b, int tbl, int script, int lang, nome.Port.Cells want, int g, int pos) {
+        // 1 when any lookup one table's plan runs, or runs inside a match,
+        // may reach across `g`.
+        if (tbl < 0) {
+            return 0;
+        }
+        nome.Port.Cells plan = nome.Port.newCells();
+        nome.Port.Cells todo = nome.Port.newCells();
+        int i = 0;
+        shPlan(b, tbl, script, lang, want, plan);
+        while (i < shPlanLen(plan)) {
+            shCutTodo(todo, shPlanLookup(plan, i));
+            i += 1;
+        }
+        i = 0;
+        while (i < nome.Port.cellsLen(todo)) {
+            if (shCutLookup(b, tbl, nome.Port.cellsAt(todo, i), g, pos, todo) == 1) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int shCutFree(byte[] b, int script, int lang, nome.Port.Cells want, int g) {
+        // 1 when text shaped with this script, language and feature list
+        // may be cut in front of glyph `g` and the pieces shaped apart --
+        // the section's rules -- else 0. A joining script's plan and masks
+        // are another shaper (`sh-plan-arabic`), and a glyph the font does
+        // not have is no cut at all: 0 for both.
+        if (g <= 0) {
+            return 0;
+        }
+        if (script == shTagArab()) {
+            return 0;
+        }
+        if (shSkipped(b, 8, g) == 1) {
+            return 0;
+        }
+        if (shCutTable(b, shTable(b, shTagGsub()), script, lang, want, g, 0) == 1) {
+            return 0;
+        }
+        if (shCutTable(b, shTable(b, shTagGpos()), script, lang, want, g, 1) == 1) {
+            return 0;
+        }
+        return 1;
+    }
     public static int shCutSafe(nome.Port.Cells buf, int cluster) {
         // May the text be cut in front of this cluster? 1 yes, 0 no.
         // 

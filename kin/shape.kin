@@ -21,7 +21,7 @@
 ;; something else passes its own.
 (ns nome.shape
   (:require [nome.lang :refer [I32 Blob Cells new-cells]]
-            [nome.port :refer [blob-u16 cells-len cells-at cells-push cells-set
+            [nome.port :refer [blob-u16 blob-len cells-len cells-at cells-push cells-set
                                cells-drop]]
             [nome.cmap :refer [table-offset glyph-for]]
             [nome.metrics :refer [advance]]
@@ -2964,6 +2964,454 @@
   (if (== rtl 1)
     (sh-reverse buf))
   (return 0))
+
+;; ------------------------------------------------------------- the cut
+;;
+;; WHERE A RUN MAY BE SHAPED IN PIECES (track CP's S-D, D1097). A book's text
+;; is a few thousand distinct words said a hundred thousand times, and
+;; `nome.wordcache` shapes a word once -- which is only right where shaping
+;; the pieces and putting them together is shaping the whole. `sh-cut-free`
+;; answers that for ONE glyph `g` (the space's, in the text pass) under one
+;; script, language and feature list, by reading every lookup the plans run
+;; the way the lookups above read them:
+;;
+;;   * NO LOOKUP SKIPS `g`. A lookup that walked past it would match across
+;;     it -- a ligature's components, a pair, a cursive join -- and so would
+;;     mark positioning's base search, which skips marks whatever the
+;;     lookup's own flags say (`sh-mark-base`, `sh-mark-lig`: flags 8).
+;;   * NO LOOKUP BUT A PAIR NAMES `g`: not in a coverage table, not a
+;;     ligature component, not a glyph of a format-1 rule, at any position --
+;;     backtrack, input or lookahead -- and that for every lookup a
+;;     contextual one runs inside its match as well. A window of glyphs that
+;;     cannot hold `g` cannot reach across it: the contextual lookups here
+;;     match ADJACENT glyphs, and the rest skip only what the first rule
+;;     rules out.
+;;   * A PAIR MAY NAME `g` (kerning against the space is ordinary: this
+;;     font's `A space` is -76 units) but must not MOVE it when it is the
+;;     SECOND glyph: a value on the second glyph would be a position the
+;;     piece after the cut cannot know, and taking it would carry the
+;;     cursor PAST `g` (`sh-pair-pos` answers past the second glyph when
+;;     the second has a value). With no second value, a pair `(x, g)`
+;;     changes only `x`, which is the piece before -- and that piece is
+;;     shaped with `g` after it (`nome.wordcache`), so it sees the pair.
+;;
+;; What is left crossing a cut is the unsafe flag a pair `(x, g)` sets on `g`
+;; and on what shares `g`'s cluster, which the caller carries across.
+;;
+;; A SUBTABLE THE LOOKUPS ABOVE NEVER APPLY (a format they do not read) is
+;; not read here either: it does nothing on either side of a cut. A table
+;; this cannot read within the blob, or a lookup index past the list, is NOT
+;; free -- an answer of 1 is a proof, and 0 only costs the cache.
+
+(defn ^I32 sh-cut-u16 [^Blob b ^I32 at]
+  (comment "`blob-u16`, or -1 past the blob's end or before its start.")
+  (if (< at 0)
+    (return -1))
+  (if (> (+ at 2) (blob-len b))
+    (return -1))
+  (return (blob-u16 b at)))
+
+(defn ^I32 sh-cut-in-cov [^Blob b ^I32 cov ^I32 g]
+  (comment "1 when coverage table `cov` may name `g`: when `sh-coverage`")
+  (comment "finds it, or when the table is not inside the blob.")
+  (let [^I32 fmt (sh-cut-u16 b cov)
+        ^I32 n (sh-cut-u16 b (+ cov 2))]
+    (if (< n 0)
+      (return 1))
+    (if (== fmt 1)
+      (if (> (+ (+ cov 4) (* n 2)) (blob-len b))
+        (return 1)))
+    (if (== fmt 2)
+      (if (> (+ (+ cov 4) (* n 6)) (blob-len b))
+        (return 1)))
+    (if (>= (sh-coverage b cov g) 0)
+      (return 1))
+    (return 0)))
+
+(defn ^I32 sh-cut-cov-at [^Blob b ^I32 st ^I32 at ^I32 g]
+  (comment "`sh-cut-in-cov` of the coverage table whose offset from `st` is")
+  (comment "at `at`.")
+  (let [^I32 o (sh-cut-u16 b at)]
+    (if (< o 0)
+      (return 1))
+    (return (sh-cut-in-cov b (+ st o) g))))
+
+(defn ^I32 sh-cut-covs [^Blob b ^I32 st ^I32 at ^I32 count ^I32 g]
+  (comment "1 when any of `count` coverage offsets at `at` (each from `st`)")
+  (comment "may name `g`.")
+  (let [^:mut ^I32 i 0]
+    (while (< i count)
+      (do (let [^I32 o (sh-cut-u16 b (+ at (* i 2)))]
+            (if (< o 0)
+              (return 1))
+            (if (== (sh-cut-in-cov b (+ st o) g) 1)
+              (return 1)))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 sh-cut-glyphs [^Blob b ^I32 at ^I32 count ^I32 g]
+  (comment "1 when any of `count` glyph ids at `at` is `g`, or unreadable.")
+  (let [^:mut ^I32 i 0]
+    (while (< i count)
+      (do (let [^I32 v (sh-cut-u16 b (+ at (* i 2)))]
+            (if (< v 0)
+              (return 1))
+            (if (== v g)
+              (return 1)))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 sh-cut-todo [^:mut ^Cells todo ^I32 lk]
+  (comment "Lookup `lk` onto the worklist, once.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len todo))
+      (do (if (== (cells-at todo i) lk)
+            (return 0))
+          (set i (+ i 1))))
+    (cells-push todo lk)
+    (return 1)))
+
+(defn ^I32 sh-cut-nested [^Blob b ^I32 at ^I32 count ^:mut ^Cells todo]
+  (comment "The lookups `count` (sequence, lookup) records at `at` run inside")
+  (comment "a contextual match, onto the worklist. 1 when unreadable.")
+  (let [^:mut ^I32 i 0]
+    (while (< i count)
+      (do (let [^I32 lk (sh-cut-u16 b (+ (+ at (* i 4)) 2))]
+            (if (< lk 0)
+              (return 1))
+            (sh-cut-todo todo lk))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 sh-cut-chain1 [^Blob b ^I32 st ^I32 g ^:mut ^Cells todo]
+  (comment "A chained context, format 1 (`sh-chain1`, `sh-pos-chain1`): its")
+  (comment "coverage, then every rule of every set, glyph by glyph.")
+  (if (== (sh-cut-cov-at b st (+ st 2) g) 1)
+    (return 1))
+  (let [^I32 sets (sh-cut-u16 b (+ st 4))
+        ^:mut ^I32 s 0]
+    (if (< sets 0)
+      (return 1))
+    (while (< s sets)
+      (do (let [^I32 so (sh-cut-u16 b (+ (+ st 6) (* s 2)))]
+            (if (< so 0)
+              (return 1))
+            (if (> so 0)
+              (let [^I32 set-off (+ st so)
+                    ^I32 rules (sh-cut-u16 b set-off)
+                    ^:mut ^I32 r 0]
+                (if (< rules 0)
+                  (return 1))
+                (while (< r rules)
+                  (do (let [^I32 ro (sh-cut-u16 b (+ (+ set-off 2) (* r 2)))]
+                        (if (< ro 0)
+                          (return 1))
+                        (let [^I32 rule (+ set-off ro)
+                              ^I32 back (sh-cut-u16 b rule)]
+                          (if (< back 0)
+                            (return 1))
+                          (if (== (sh-cut-glyphs b (+ rule 2) back g) 1)
+                            (return 1))
+                          (let [^I32 in-off (+ (+ rule 2) (* back 2))
+                                ^I32 input (sh-cut-u16 b in-off)]
+                            (if (< input 0)
+                              (return 1))
+                            (if (== (sh-cut-glyphs b (+ in-off 2) (- input 1) g)
+                                    1)
+                              (return 1))
+                            (let [^I32 ahead-off (+ (+ in-off 2)
+                                                    (* (- input 1) 2))
+                                  ^I32 ahead (sh-cut-u16 b ahead-off)]
+                              (if (< ahead 0)
+                                (return 1))
+                              (if (== (sh-cut-glyphs b (+ ahead-off 2) ahead g)
+                                      1)
+                                (return 1))
+                              (let [^I32 rec-off (+ (+ ahead-off 2)
+                                                    (* ahead 2))
+                                    ^I32 recs (sh-cut-u16 b rec-off)]
+                                (if (< recs 0)
+                                  (return 1))
+                                (if (== (sh-cut-nested b (+ rec-off 2) recs
+                                                       todo)
+                                        1)
+                                  (return 1)))))))
+                      (set r (+ r 1)))))))
+          (set s (+ s 1)))))
+  (return 0))
+
+(defn ^I32 sh-cut-chain3 [^Blob b ^I32 st ^I32 g ^:mut ^Cells todo]
+  (comment "A chained context, format 3 (`sh-chain3`, `sh-chain-pos`): the")
+  (comment "three lists of coverage tables, then its records.")
+  (let [^I32 back (sh-cut-u16 b (+ st 2))]
+    (if (< back 0)
+      (return 1))
+    (if (== (sh-cut-covs b st (+ st 4) back g) 1)
+      (return 1))
+    (let [^I32 in-off (+ (+ st 4) (* back 2))
+          ^I32 input (sh-cut-u16 b in-off)]
+      (if (< input 0)
+        (return 1))
+      (if (== (sh-cut-covs b st (+ in-off 2) input g) 1)
+        (return 1))
+      (let [^I32 ahead-off (+ (+ in-off 2) (* input 2))
+            ^I32 ahead (sh-cut-u16 b ahead-off)]
+        (if (< ahead 0)
+          (return 1))
+        (if (== (sh-cut-covs b st (+ ahead-off 2) ahead g) 1)
+          (return 1))
+        (let [^I32 rec-off (+ (+ ahead-off 2) (* ahead 2))
+              ^I32 recs (sh-cut-u16 b rec-off)]
+          (if (< recs 0)
+            (return 1))
+          (return (sh-cut-nested b (+ rec-off 2) recs todo)))))))
+
+(defn ^I32 sh-cut-context3 [^Blob b ^I32 st ^I32 g ^:mut ^Cells todo]
+  (comment "A plain context, format 3 (`sh-context3`, `sh-pos-context3`).")
+  (let [^I32 input (sh-cut-u16 b (+ st 2))
+        ^I32 recs (sh-cut-u16 b (+ st 4))]
+    (if (< input 0)
+      (return 1))
+    (if (< recs 0)
+      (return 1))
+    (if (== (sh-cut-covs b st (+ st 6) input g) 1)
+      (return 1))
+    (return (sh-cut-nested b (+ (+ st 6) (* input 2)) recs todo))))
+
+(defn ^I32 sh-cut-pair [^Blob b ^I32 st ^I32 g]
+  (comment "A pair (`sh-pair-pos`): 1 when it may give `g` a value as the")
+  (comment "SECOND glyph -- any format-2 subtable with a second value, whose")
+  (comment "classes reach every glyph, or a format-1 pair that names `g`.")
+  (let [^I32 fmt (sh-cut-u16 b st)
+        ^I32 vf1 (sh-cut-u16 b (+ st 4))
+        ^I32 vf2 (sh-cut-u16 b (+ st 6))]
+    (if (< vf2 0)
+      (return 1))
+    (if (< vf1 0)
+      (return 1))
+    (let [^I32 w1 (sh-value-size vf1)
+          ^I32 w2 (sh-value-size vf2)]
+      (if (== w2 0)
+        (return 0))
+      (if (== fmt 2)
+        (return 1))
+      (if (== fmt 1)
+        (let [^I32 sets (sh-cut-u16 b (+ st 8))
+              ^:mut ^I32 s 0]
+          (if (< sets 0)
+            (return 1))
+          (while (< s sets)
+            (do (let [^I32 so (sh-cut-u16 b (+ (+ st 10) (* s 2)))]
+                  (if (< so 0)
+                    (return 1))
+                  (let [^I32 set-off (+ st so)
+                        ^I32 n (sh-cut-u16 b set-off)
+                        ^:mut ^I32 i 0]
+                    (if (< n 0)
+                      (return 1))
+                    (while (< i n)
+                      (do (let [^I32 second
+                                (sh-cut-u16 b (+ (+ set-off 2)
+                                                 (* i (+ (+ 2 w1) w2))))]
+                            (if (< second 0)
+                              (return 1))
+                            (if (== second g)
+                              (return 1)))
+                          (set i (+ i 1))))))
+                (set s (+ s 1))))))
+      (return 0))))
+
+(defn ^I32 sh-cut-ligset [^Blob b ^I32 st ^I32 at ^I32 g]
+  (comment "1 when a ligature set (its offset from `st` at `at`) names `g`")
+  (comment "as a component, or cannot be read (`sh-ligature`).")
+  (let [^I32 so (sh-cut-u16 b at)]
+    (if (< so 0)
+      (return 1))
+    (let [^I32 set-off (+ st so)
+          ^I32 count (sh-cut-u16 b set-off)
+          ^:mut ^I32 k 0]
+      (if (< count 0)
+        (return 1))
+      (while (< k count)
+        (do (let [^I32 lo (sh-cut-u16 b (+ (+ set-off 2) (* k 2)))]
+              (if (< lo 0)
+                (return 1))
+              (let [^I32 parts (sh-cut-u16 b (+ (+ set-off lo) 2))]
+                (if (< parts 0)
+                  (return 1))
+                (if (== (sh-cut-glyphs b (+ (+ set-off lo) 4) (- parts 1) g)
+                        1)
+                  (return 1))))
+            (set k (+ k 1))))
+      (return 0))))
+
+(defn ^I32 sh-cut-sub [^Blob b ^I32 ty ^I32 st ^I32 g ^I32 pos
+                       ^:mut ^Cells todo]
+  (comment "1 when one subtable, of lookup type `ty` (`pos` 1 for GPOS), may")
+  (comment "reach across `g` -- read as `sh-apply-at` and `sh-pos-at` read it.")
+  (let [^I32 fmt (sh-cut-u16 b st)]
+    (if (< fmt 0)
+      (return 1))
+    (if (== pos 0)
+      (do (if (<= ty 3)
+            (if (>= ty 1)
+              (return (sh-cut-cov-at b st (+ st 2) g))))
+          (if (== ty 4)
+            (do (if (== (sh-cut-cov-at b st (+ st 2) g) 1)
+                  (return 1))
+                (let [^I32 sets (sh-cut-u16 b (+ st 4))
+                      ^:mut ^I32 s 0]
+                  (if (< sets 0)
+                    (return 1))
+                  (while (< s sets)
+                    (do (if (== (sh-cut-ligset b st (+ (+ st 6) (* s 2)) g) 1)
+                          (return 1))
+                        (set s (+ s 1)))))
+                (return 0)))
+          (if (== ty 5)
+            (if (== fmt 3)
+              (return (sh-cut-context3 b st g todo))))
+          (if (== ty 6)
+            (do (if (== fmt 1)
+                  (return (sh-cut-chain1 b st g todo)))
+                (if (== fmt 3)
+                  (return (sh-cut-chain3 b st g todo)))))
+          (return 0)))
+    (if (== ty 1)
+      (return (sh-cut-cov-at b st (+ st 2) g)))
+    (if (== ty 2)
+      (return (sh-cut-pair b st g)))
+    (if (== ty 3)
+      (return (sh-cut-cov-at b st (+ st 2) g)))
+    (if (>= ty 4)
+      (if (<= ty 6)
+        (do (if (== (sh-cut-cov-at b st (+ st 2) g) 1)
+              (return 1))
+            (return (sh-cut-cov-at b st (+ st 4) g)))))
+    (if (== ty 7)
+      (if (== fmt 3)
+        (return (sh-cut-context3 b st g todo))))
+    (if (== ty 8)
+      (do (if (== fmt 1)
+            (return (sh-cut-chain1 b st g todo)))
+          (if (== fmt 3)
+            (return (sh-cut-chain3 b st g todo)))))
+    (return 0)))
+
+(defn ^I32 sh-cut-reverse [^Blob b ^I32 st ^I32 g]
+  (comment "A reverse chaining substitution (`sh-reverse-subst`), format 1:")
+  (comment "its coverage and its two lists of coverage tables.")
+  (if (!= (sh-cut-u16 b st) 1)
+    (return 0))
+  (if (== (sh-cut-cov-at b st (+ st 2) g) 1)
+    (return 1))
+  (let [^I32 back (sh-cut-u16 b (+ st 4))]
+    (if (< back 0)
+      (return 1))
+    (if (== (sh-cut-covs b st (+ st 6) back g) 1)
+      (return 1))
+    (let [^I32 ahead-off (+ (+ st 6) (* back 2))
+          ^I32 ahead (sh-cut-u16 b ahead-off)]
+      (if (< ahead 0)
+        (return 1))
+      (return (sh-cut-covs b st (+ ahead-off 2) ahead g)))))
+
+(defn ^I32 sh-cut-lookup [^Blob b ^I32 tbl ^I32 idx ^I32 g ^I32 pos
+                          ^:mut ^Cells todo]
+  (comment "1 when lookup `idx` of the table at `tbl` may reach across `g`.")
+  (let [^I32 lo (sh-cut-u16 b (+ tbl 8))
+        ^I32 ll (+ tbl lo)
+        ^I32 count (sh-cut-u16 b ll)]
+    (if (< lo 0)
+      (return 1))
+    (if (< count 0)
+      (return 1))
+    (if (>= idx count)
+      (return 1))
+    (let [^I32 lko (sh-cut-u16 b (+ (+ ll 2) (* idx 2)))
+          ^I32 lk (+ ll lko)
+          ^I32 raw (sh-cut-u16 b lk)
+          ^I32 flags (sh-cut-u16 b (+ lk 2))
+          ^I32 subs (sh-cut-u16 b (+ lk 4))
+          ^:mut ^I32 j 0]
+      (if (< lko 0)
+        (return 1))
+      (if (< subs 0)
+        (return 1))
+      (if (< flags 0)
+        (return 1))
+      (if (== (sh-skipped b flags g) 1)
+        (return 1))
+      (while (< j subs)
+        (do (let [^I32 so (sh-cut-u16 b (+ (+ lk 6) (* j 2)))]
+              (if (< so 0)
+                (return 1))
+              (let [^:mut ^I32 ty raw
+                    ^:mut ^I32 st (+ lk so)]
+                (comment "AN EXTENSION is unwrapped where the lookups above")
+                (comment "unwrap it; GSUB's reverse lookup is read only")
+                (comment "unwrapped, as `sh-reverse-subst` reads it.")
+                (if (== pos 0)
+                  (if (== raw 7)
+                    (do (if (< (sh-cut-u16 b (+ st 6)) 0)
+                          (return 1))
+                        (set ty (sh-cut-u16 b (+ st 2)))
+                        (set st (+ st (sh-u32 b (+ st 4)))))))
+                (if (== pos 1)
+                  (if (== raw 9)
+                    (do (if (< (sh-cut-u16 b (+ st 6)) 0)
+                          (return 1))
+                        (set ty (sh-cut-u16 b (+ st 2)))
+                        (set st (+ st (sh-u32 b (+ st 4)))))))
+                (if (== pos 0)
+                  (if (== raw 8)
+                    (if (== (sh-cut-reverse b st g) 1)
+                      (return 1))
+                    (if (== (sh-cut-sub b ty st g pos todo) 1)
+                      (return 1)))
+                  (if (== (sh-cut-sub b ty st g pos todo) 1)
+                    (return 1)))))
+            (set j (+ j 1))))
+      (return 0))))
+
+(defn ^I32 sh-cut-table [^Blob b ^I32 tbl ^I32 script ^I32 lang ^Cells want
+                         ^I32 g ^I32 pos]
+  (comment "1 when any lookup one table's plan runs, or runs inside a match,")
+  (comment "may reach across `g`.")
+  (if (< tbl 0)
+    (return 0))
+  (let [^Cells plan (new-cells)
+        ^Cells todo (new-cells)
+        ^:mut ^I32 i 0]
+    (sh-plan b tbl script lang want plan)
+    (while (< i (sh-plan-len plan))
+      (do (sh-cut-todo todo (sh-plan-lookup plan i))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len todo))
+      (do (if (== (sh-cut-lookup b tbl (cells-at todo i) g pos todo) 1)
+            (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 sh-cut-free [^Blob b ^I32 script ^I32 lang ^Cells want
+                              ^I32 g]
+  (comment "1 when text shaped with this script, language and feature list")
+  (comment "may be cut in front of glyph `g` and the pieces shaped apart --")
+  (comment "the section's rules -- else 0. A joining script's plan and masks")
+  (comment "are another shaper (`sh-plan-arabic`), and a glyph the font does")
+  (comment "not have is no cut at all: 0 for both.")
+  (if (<= g 0)
+    (return 0))
+  (if (== script (sh-tag-arab))
+    (return 0))
+  (if (== (sh-skipped b 8 g) 1)
+    (return 0))
+  (if (== (sh-cut-table b (sh-table b (sh-tag-gsub)) script lang want g 0) 1)
+    (return 0))
+  (if (== (sh-cut-table b (sh-table b (sh-tag-gpos)) script lang want g 1) 1)
+    (return 0))
+  (return 1))
 
 ;; ------------------------------------------------------------- the probe
 

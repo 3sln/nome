@@ -3798,6 +3798,540 @@ func ShShapeLogicalX(b []byte, cps *port.Cells, script int32, lang int32, want *
 	return 0
 }
 
+func shCutU16(b []byte, at int32) int32 {
+	// `blob-u16`, or -1 past the blob's end or before its start.
+	if at < 0 {
+		return -1
+	}
+	if (at + 2) > port.BlobLen(b) {
+		return -1
+	}
+	return port.BlobU16(b, at)
+}
+
+func shCutInCov(b []byte, cov int32, g int32) int32 {
+	// 1 when coverage table `cov` may name `g`: when `sh-coverage`
+	// finds it, or when the table is not inside the blob.
+	var fmt int32 = shCutU16(b, cov)
+	var n int32 = shCutU16(b, cov+2)
+	if n < 0 {
+		return 1
+	}
+	if fmt == 1 {
+		if ((cov + 4) + (n * 2)) > port.BlobLen(b) {
+			return 1
+		}
+	}
+	if fmt == 2 {
+		if ((cov + 4) + (n * 6)) > port.BlobLen(b) {
+			return 1
+		}
+	}
+	if shCoverage(b, cov, g) >= 0 {
+		return 1
+	}
+	return 0
+}
+
+func shCutCovAt(b []byte, st int32, at int32, g int32) int32 {
+	// `sh-cut-in-cov` of the coverage table whose offset from `st` is
+	// at `at`.
+	var o int32 = shCutU16(b, at)
+	if o < 0 {
+		return 1
+	}
+	return shCutInCov(b, st+o, g)
+}
+
+func shCutCovs(b []byte, st int32, at int32, count int32, g int32) int32 {
+	// 1 when any of `count` coverage offsets at `at` (each from `st`)
+	// may name `g`.
+	var i int32 = 0
+	for i < count {
+		var o int32 = shCutU16(b, at+(i*2))
+		if o < 0 {
+			return 1
+		}
+		if shCutInCov(b, st+o, g) == 1 {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func shCutGlyphs(b []byte, at int32, count int32, g int32) int32 {
+	// 1 when any of `count` glyph ids at `at` is `g`, or unreadable.
+	var i int32 = 0
+	for i < count {
+		var v int32 = shCutU16(b, at+(i*2))
+		if v < 0 {
+			return 1
+		}
+		if v == g {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func shCutTodo(todo *port.Cells, lk int32) int32 {
+	// Lookup `lk` onto the worklist, once.
+	var i int32 = 0
+	for i < port.CellsLen(todo) {
+		if port.CellsAt(todo, i) == lk {
+			return 0
+		}
+		i += 1
+	}
+	port.CellsPush(todo, lk)
+	return 1
+}
+
+func shCutNested(b []byte, at int32, count int32, todo *port.Cells) int32 {
+	// The lookups `count` (sequence, lookup) records at `at` run inside
+	// a contextual match, onto the worklist. 1 when unreadable.
+	var i int32 = 0
+	for i < count {
+		var lk int32 = shCutU16(b, (at+(i*4))+2)
+		if lk < 0 {
+			return 1
+		}
+		shCutTodo(todo, lk)
+		i += 1
+	}
+	return 0
+}
+
+func shCutChain1(b []byte, st int32, g int32, todo *port.Cells) int32 {
+	// A chained context, format 1 (`sh-chain1`, `sh-pos-chain1`): its
+	// coverage, then every rule of every set, glyph by glyph.
+	if shCutCovAt(b, st, st+2, g) == 1 {
+		return 1
+	}
+	var sets int32 = shCutU16(b, st+4)
+	var s int32 = 0
+	if sets < 0 {
+		return 1
+	}
+	for s < sets {
+		var so int32 = shCutU16(b, (st+6)+(s*2))
+		if so < 0 {
+			return 1
+		}
+		if so > 0 {
+			var setOff int32 = st + so
+			var rules int32 = shCutU16(b, setOff)
+			var r int32 = 0
+			if rules < 0 {
+				return 1
+			}
+			for r < rules {
+				var ro int32 = shCutU16(b, (setOff+2)+(r*2))
+				if ro < 0 {
+					return 1
+				}
+				var rule int32 = setOff + ro
+				var back int32 = shCutU16(b, rule)
+				if back < 0 {
+					return 1
+				}
+				if shCutGlyphs(b, rule+2, back, g) == 1 {
+					return 1
+				}
+				var inOff int32 = (rule + 2) + (back * 2)
+				var input int32 = shCutU16(b, inOff)
+				if input < 0 {
+					return 1
+				}
+				if shCutGlyphs(b, inOff+2, input-1, g) == 1 {
+					return 1
+				}
+				var aheadOff int32 = (inOff + 2) + ((input - 1) * 2)
+				var ahead int32 = shCutU16(b, aheadOff)
+				if ahead < 0 {
+					return 1
+				}
+				if shCutGlyphs(b, aheadOff+2, ahead, g) == 1 {
+					return 1
+				}
+				var recOff int32 = (aheadOff + 2) + (ahead * 2)
+				var recs int32 = shCutU16(b, recOff)
+				if recs < 0 {
+					return 1
+				}
+				if shCutNested(b, recOff+2, recs, todo) == 1 {
+					return 1
+				}
+				r += 1
+			}
+		}
+		s += 1
+	}
+	return 0
+}
+
+func shCutChain3(b []byte, st int32, g int32, todo *port.Cells) int32 {
+	// A chained context, format 3 (`sh-chain3`, `sh-chain-pos`): the
+	// three lists of coverage tables, then its records.
+	var back int32 = shCutU16(b, st+2)
+	if back < 0 {
+		return 1
+	}
+	if shCutCovs(b, st, st+4, back, g) == 1 {
+		return 1
+	}
+	var inOff int32 = (st + 4) + (back * 2)
+	var input int32 = shCutU16(b, inOff)
+	if input < 0 {
+		return 1
+	}
+	if shCutCovs(b, st, inOff+2, input, g) == 1 {
+		return 1
+	}
+	var aheadOff int32 = (inOff + 2) + (input * 2)
+	var ahead int32 = shCutU16(b, aheadOff)
+	if ahead < 0 {
+		return 1
+	}
+	if shCutCovs(b, st, aheadOff+2, ahead, g) == 1 {
+		return 1
+	}
+	var recOff int32 = (aheadOff + 2) + (ahead * 2)
+	var recs int32 = shCutU16(b, recOff)
+	if recs < 0 {
+		return 1
+	}
+	return shCutNested(b, recOff+2, recs, todo)
+}
+
+func shCutContext3(b []byte, st int32, g int32, todo *port.Cells) int32 {
+	// A plain context, format 3 (`sh-context3`, `sh-pos-context3`).
+	var input int32 = shCutU16(b, st+2)
+	var recs int32 = shCutU16(b, st+4)
+	if input < 0 {
+		return 1
+	}
+	if recs < 0 {
+		return 1
+	}
+	if shCutCovs(b, st, st+6, input, g) == 1 {
+		return 1
+	}
+	return shCutNested(b, (st+6)+(input*2), recs, todo)
+}
+
+func shCutPair(b []byte, st int32, g int32) int32 {
+	// A pair (`sh-pair-pos`): 1 when it may give `g` a value as the
+	// SECOND glyph -- any format-2 subtable with a second value, whose
+	// classes reach every glyph, or a format-1 pair that names `g`.
+	var fmt int32 = shCutU16(b, st)
+	var vf1 int32 = shCutU16(b, st+4)
+	var vf2 int32 = shCutU16(b, st+6)
+	if vf2 < 0 {
+		return 1
+	}
+	if vf1 < 0 {
+		return 1
+	}
+	var w1 int32 = ShValueSize(vf1)
+	var w2 int32 = ShValueSize(vf2)
+	if w2 == 0 {
+		return 0
+	}
+	if fmt == 2 {
+		return 1
+	}
+	if fmt == 1 {
+		var sets int32 = shCutU16(b, st+8)
+		var s int32 = 0
+		if sets < 0 {
+			return 1
+		}
+		for s < sets {
+			var so int32 = shCutU16(b, (st+10)+(s*2))
+			if so < 0 {
+				return 1
+			}
+			var setOff int32 = st + so
+			var n int32 = shCutU16(b, setOff)
+			var i int32 = 0
+			if n < 0 {
+				return 1
+			}
+			for i < n {
+				var second int32 = shCutU16(b, (setOff+2)+(i*((2+w1)+w2)))
+				if second < 0 {
+					return 1
+				}
+				if second == g {
+					return 1
+				}
+				i += 1
+			}
+			s += 1
+		}
+	}
+	return 0
+}
+
+func shCutLigset(b []byte, st int32, at int32, g int32) int32 {
+	// 1 when a ligature set (its offset from `st` at `at`) names `g`
+	// as a component, or cannot be read (`sh-ligature`).
+	var so int32 = shCutU16(b, at)
+	if so < 0 {
+		return 1
+	}
+	var setOff int32 = st + so
+	var count int32 = shCutU16(b, setOff)
+	var k int32 = 0
+	if count < 0 {
+		return 1
+	}
+	for k < count {
+		var lo int32 = shCutU16(b, (setOff+2)+(k*2))
+		if lo < 0 {
+			return 1
+		}
+		var parts int32 = shCutU16(b, (setOff+lo)+2)
+		if parts < 0 {
+			return 1
+		}
+		if shCutGlyphs(b, (setOff+lo)+4, parts-1, g) == 1 {
+			return 1
+		}
+		k += 1
+	}
+	return 0
+}
+
+func shCutSub(b []byte, ty int32, st int32, g int32, pos int32, todo *port.Cells) int32 {
+	// 1 when one subtable, of lookup type `ty` (`pos` 1 for GPOS), may
+	// reach across `g` -- read as `sh-apply-at` and `sh-pos-at` read it.
+	var fmt int32 = shCutU16(b, st)
+	if fmt < 0 {
+		return 1
+	}
+	if pos == 0 {
+		if ty <= 3 {
+			if ty >= 1 {
+				return shCutCovAt(b, st, st+2, g)
+			}
+		}
+		if ty == 4 {
+			if shCutCovAt(b, st, st+2, g) == 1 {
+				return 1
+			}
+			var sets int32 = shCutU16(b, st+4)
+			var s int32 = 0
+			if sets < 0 {
+				return 1
+			}
+			for s < sets {
+				if shCutLigset(b, st, (st+6)+(s*2), g) == 1 {
+					return 1
+				}
+				s += 1
+			}
+			return 0
+		}
+		if ty == 5 {
+			if fmt == 3 {
+				return shCutContext3(b, st, g, todo)
+			}
+		}
+		if ty == 6 {
+			if fmt == 1 {
+				return shCutChain1(b, st, g, todo)
+			}
+			if fmt == 3 {
+				return shCutChain3(b, st, g, todo)
+			}
+		}
+		return 0
+	}
+	if ty == 1 {
+		return shCutCovAt(b, st, st+2, g)
+	}
+	if ty == 2 {
+		return shCutPair(b, st, g)
+	}
+	if ty == 3 {
+		return shCutCovAt(b, st, st+2, g)
+	}
+	if ty >= 4 {
+		if ty <= 6 {
+			if shCutCovAt(b, st, st+2, g) == 1 {
+				return 1
+			}
+			return shCutCovAt(b, st, st+4, g)
+		}
+	}
+	if ty == 7 {
+		if fmt == 3 {
+			return shCutContext3(b, st, g, todo)
+		}
+	}
+	if ty == 8 {
+		if fmt == 1 {
+			return shCutChain1(b, st, g, todo)
+		}
+		if fmt == 3 {
+			return shCutChain3(b, st, g, todo)
+		}
+	}
+	return 0
+}
+
+func shCutReverse(b []byte, st int32, g int32) int32 {
+	// A reverse chaining substitution (`sh-reverse-subst`), format 1:
+	// its coverage and its two lists of coverage tables.
+	if shCutU16(b, st) != 1 {
+		return 0
+	}
+	if shCutCovAt(b, st, st+2, g) == 1 {
+		return 1
+	}
+	var back int32 = shCutU16(b, st+4)
+	if back < 0 {
+		return 1
+	}
+	if shCutCovs(b, st, st+6, back, g) == 1 {
+		return 1
+	}
+	var aheadOff int32 = (st + 6) + (back * 2)
+	var ahead int32 = shCutU16(b, aheadOff)
+	if ahead < 0 {
+		return 1
+	}
+	return shCutCovs(b, st, aheadOff+2, ahead, g)
+}
+
+func shCutLookup(b []byte, tbl int32, idx int32, g int32, pos int32, todo *port.Cells) int32 {
+	// 1 when lookup `idx` of the table at `tbl` may reach across `g`.
+	var lo int32 = shCutU16(b, tbl+8)
+	var ll int32 = tbl + lo
+	var count int32 = shCutU16(b, ll)
+	if lo < 0 {
+		return 1
+	}
+	if count < 0 {
+		return 1
+	}
+	if idx >= count {
+		return 1
+	}
+	var lko int32 = shCutU16(b, (ll+2)+(idx*2))
+	var lk int32 = ll + lko
+	var raw int32 = shCutU16(b, lk)
+	var flags int32 = shCutU16(b, lk+2)
+	var subs int32 = shCutU16(b, lk+4)
+	var j int32 = 0
+	if lko < 0 {
+		return 1
+	}
+	if subs < 0 {
+		return 1
+	}
+	if flags < 0 {
+		return 1
+	}
+	if ShSkipped(b, flags, g) == 1 {
+		return 1
+	}
+	for j < subs {
+		var so int32 = shCutU16(b, (lk+6)+(j*2))
+		if so < 0 {
+			return 1
+		}
+		var ty int32 = raw
+		var st int32 = lk + so
+		// AN EXTENSION is unwrapped where the lookups above
+		// unwrap it; GSUB's reverse lookup is read only
+		// unwrapped, as `sh-reverse-subst` reads it.
+		if pos == 0 {
+			if raw == 7 {
+				if shCutU16(b, st+6) < 0 {
+					return 1
+				}
+				ty = shCutU16(b, st+2)
+				st += shU32(b, st+4)
+			}
+		}
+		if pos == 1 {
+			if raw == 9 {
+				if shCutU16(b, st+6) < 0 {
+					return 1
+				}
+				ty = shCutU16(b, st+2)
+				st += shU32(b, st+4)
+			}
+		}
+		if pos == 0 {
+			if raw == 8 {
+				if shCutReverse(b, st, g) == 1 {
+					return 1
+				}
+			} else if shCutSub(b, ty, st, g, pos, todo) == 1 {
+				return 1
+			}
+		} else if shCutSub(b, ty, st, g, pos, todo) == 1 {
+			return 1
+		}
+		j += 1
+	}
+	return 0
+}
+
+func shCutTable(b []byte, tbl int32, script int32, lang int32, want *port.Cells, g int32, pos int32) int32 {
+	// 1 when any lookup one table's plan runs, or runs inside a match,
+	// may reach across `g`.
+	if tbl < 0 {
+		return 0
+	}
+	var plan *port.Cells = port.NewCells()
+	var todo *port.Cells = port.NewCells()
+	var i int32 = 0
+	ShPlan(b, tbl, script, lang, want, plan)
+	for i < shPlanLen(plan) {
+		shCutTodo(todo, shPlanLookup(plan, i))
+		i += 1
+	}
+	i = 0
+	for i < port.CellsLen(todo) {
+		if shCutLookup(b, tbl, port.CellsAt(todo, i), g, pos, todo) == 1 {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func ShCutFree(b []byte, script int32, lang int32, want *port.Cells, g int32) int32 {
+	// 1 when text shaped with this script, language and feature list
+	// may be cut in front of glyph `g` and the pieces shaped apart --
+	// the section's rules -- else 0. A joining script's plan and masks
+	// are another shaper (`sh-plan-arabic`), and a glyph the font does
+	// not have is no cut at all: 0 for both.
+	if g <= 0 {
+		return 0
+	}
+	if script == ShTagArab() {
+		return 0
+	}
+	if ShSkipped(b, 8, g) == 1 {
+		return 0
+	}
+	if shCutTable(b, ShTable(b, ShTagGsub()), script, lang, want, g, 0) == 1 {
+		return 0
+	}
+	if shCutTable(b, ShTable(b, ShTagGpos()), script, lang, want, g, 1) == 1 {
+		return 0
+	}
+	return 1
+}
+
 func ShCutSafe(buf *port.Cells, cluster int32) int32 {
 	// May the text be cut in front of this cluster? 1 yes, 0 no.
 	//

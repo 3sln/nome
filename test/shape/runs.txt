@@ -15,6 +15,17 @@ Latn dflt - 006E 006F 0070 0071 0072 0073 0074 0075 0076 0077 0078 0079 007A
 Latn dflt - 0030 0031 0032 0033 0034 0035 0036 0037 0038 0039 002E 002C 003B
 # Latin, the fi pair -- this font has no `liga`, so it stays two glyphs
 Latn dflt - 0066 0069
+# Latin, kerning against the space on both sides -- `A space` and `space A`
+# are pairs in this font, and D1097's word cache cuts a run in front of them
+Latn dflt - 0041 0020 0041
+Latn dflt - 0059 0020 0059 0020 0041
+Latn dflt - 0050 0020 0020 0041
+Latn dflt - 004C 2019 0020 0054 0020
+Latn dflt - 0020 0041 0301 0020 0076
+# Latin, a mark after a space, which takes the space's cluster
+Latn dflt - 0061 0020 0301 0062
+# Latin, tone letters, which this font's `ccmp` ligates
+Latn dflt - 02E5 02E9 02E9 0020 02E5 02E9
 # Latin, precomposed
 Latn dflt - 00E9 00E8 00EA 00EB
 # Latin, decomposed -- normalization must compose it back
