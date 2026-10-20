@@ -11,6 +11,8 @@ use crate::nome::csstokens::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::imageset::*;
+use crate::nome::layoutfill::*;
+use crate::nome::leader::*;
 use crate::nome::marker::*;
 use crate::nome::paintfill::*;
 use crate::nome::propname::*;
@@ -129,8 +131,39 @@ pub(crate) fn gn_image_node(mut nodes: &mut crate::port::Cells, mut text: &mut c
     crate::port::cells_push(text, 109);
     crate::port::cells_push(text, 103);
     let node: i32 = new_element(nodes, at, 3, 0, 0);
+    let mut r: i32 = gn_cimg_row(cimg, el, prop, nth, pseudo);
+    let mut k: i32 = 0;
+    if r < 0 {
+        r = gn_cimg_row(cimg, el, prop, nth, 0);
+    }
+    while k < 4 {
+        crate::port::cells_push(text, crate::port::cells_at(cimg, (r * pf_cimg_stride()) + k));
+        k += 1;
+    }
     crate::port::cells_push(pimg, node);
     return node;
+}
+pub fn gn_image_key_stride() -> i32 {
+    return 5;
+}
+pub fn gn_image_keys(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, pimg: &mut crate::port::Cells, mut keys: &mut crate::port::Cells) -> i32 {
+    // Resource attachment rows: node, originating element, property,
+    // item, pseudo. The four keys follow the generated image's name in
+    // the text arena; its name remains the three characters `img`.
+    crate::port::cells_drop(keys, 0);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(pimg) {
+        let node: i32 = crate::port::cells_at(pimg, i);
+        let at: i32 = node_at(nodes, node, nf_start()) + 3;
+        let mut k: i32 = 0;
+        crate::port::cells_push(keys, node);
+        while k < 4 {
+            crate::port::cells_push(keys, crate::port::cells_at(text, at + k));
+            k += 1;
+        }
+        i += 1;
+    }
+    return crate::port::cells_len(pimg);
 }
 pub(crate) fn gn_url_bearing(b: &[u8], toks: &mut crate::port::Cells, t: i32, end: i32) -> i32 {
     // Whether an `<image>` item NAMES A URL -- `url()` or
@@ -146,8 +179,8 @@ pub(crate) fn gn_url_bearing(b: &[u8], toks: &mut crate::port::Cells, t: i32, en
     return 0;
 }
 pub fn gn_defers(b: &[u8], toks: &mut crate::port::Cells, n: i32) -> i32 {
-    // 1 when a content list holds a counter or a quote, before its alt
-    // text.
+    // 1 when a content list holds a counter, a quote or an
+    // in-document `target-counter()`, before its alt text.
     let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut end: i32 = n;
     let mut i: i32 = 0;
@@ -162,6 +195,11 @@ pub fn gn_defers(b: &[u8], toks: &mut crate::port::Cells, n: i32) -> i32 {
         }
         if cl_kind(items, i) == ci_quote() {
             return 1;
+        }
+        if cl_kind(items, i) == ci_target() {
+            if gn_target_name(b, toks, cl_token(items, i)) >= 0 {
+                return 1;
+            }
         }
         i += 1;
     }
@@ -266,6 +304,12 @@ pub(crate) fn gn_note_names(b: &[u8], toks: &mut crate::port::Cells, n: i32, mut
                 gn_name_intern(b, toks, a, cnm, cno);
             }
         }
+        if cl_kind(items, i) == ci_target() {
+            let c: i32 = gn_target_name(b, toks, cl_token(items, i));
+            if c >= 0 {
+                gn_name_intern(b, toks, c, cnm, cno);
+            }
+        }
         i += 1;
     }
     return crate::port::cells_len(cno) / 2;
@@ -326,16 +370,126 @@ pub(crate) fn gn_push_number(mut text: &mut crate::port::Cells, style: i32, valu
     }
     return crate::port::cells_len(piece);
 }
-pub fn gn_counter_text(b: &[u8], toks: &mut crate::port::Cells, t: i32, detail: i32, cnm: &mut crate::port::Cells, cno: &mut crate::port::Cells, cidx: &mut crate::port::Cells, csets: &mut crate::port::Cells, rows: i32, row: i32, mut text: &mut crate::port::Cells) -> i32 {
-    // A `counter()` (detail 0) or `counters()` (1) item's text onto
-    // `text`, read at counter row `row` of the resolved names (`cidx`
-    // and `csets`, `rows` rows a name). css-lists-3 8.1: `counter()`
-    // is the INNERMOST counter of the name, `counters()` every one of
-    // them outermost first joined by the separator -- and a name with
-    // none in scope is a counter at 0, which is what the element would
-    // instantiate (4.4.2). Answers how many code points.
-    let a: i32 = gn_fn_name(toks, t);
-    let style: i32 = gn_style_row(b, toks, t);
+pub(crate) fn gx_head(gcx: &mut crate::port::Cells, f: i32) -> i32 {
+    return crate::port::cells_at(gcx, f);
+}
+pub fn gx_erow(gcx: &mut crate::port::Cells, el: i32) -> i32 {
+    // Element `el`'s counter row, or -1.
+    if crate::port::cells_len(gcx) < 8 {
+        return -1;
+    }
+    if el < 0 {
+        return -1;
+    }
+    if el >= gx_head(gcx, 3) {
+        return -1;
+    }
+    let oe: i32 = gx_head(gcx, 2);
+    return crate::port::cells_at(gcx, oe + el);
+}
+pub(crate) fn gx_pair(gcx: &mut crate::port::Cells, k: i32, row: i32, f: i32) -> i32 {
+    let oi: i32 = gx_head(gcx, 4);
+    let rows: i32 = gx_head(gcx, 0);
+    return crate::port::cells_at(gcx, oi + ((((k * rows) + row) * 2) + f));
+}
+pub fn gx_depth(gcx: &mut crate::port::Cells, k: i32, row: i32) -> i32 {
+    // How many counters named `k` are in scope at row `row`.
+    return gx_pair(gcx, k, row, 1);
+}
+pub fn gx_nth(gcx: &mut crate::port::Cells, k: i32, row: i32, lvl: i32) -> i32 {
+    // The `lvl`th of them, outermost first.
+    let os: i32 = gx_head(gcx, 5);
+    let start: i32 = gx_pair(gcx, k, row, 0);
+    return crate::port::cells_at(gcx, os + (((start + lvl) * 2) + 1));
+}
+pub fn gx_name_find(gcx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
+    // Which name of `gcx` ident token `t` is, or -1: exactly, as a
+    // custom-ident is compared.
+    if crate::port::cells_len(gcx) < 8 {
+        return -1;
+    }
+    let at: i32 = crate::port::cells_at(toks, t + 1);
+    let end: i32 = at + crate::port::cells_at(toks, t + 2);
+    let nn: i32 = gx_head(gcx, 1);
+    let onm: i32 = gx_head(gcx, 6);
+    let ono: i32 = gx_head(gcx, 7);
+    let mut k: i32 = 0;
+    while k < nn {
+        let from: i32 = crate::port::cells_at(gcx, ono + (k * 2));
+        let nlen: i32 = crate::port::cells_at(gcx, ono + ((k * 2) + 1));
+        let mut j: i32 = at;
+        let mut i: i32 = 0;
+        let mut same: i32 = 1;
+        while (j < end) && (same == 1) {
+            if i >= nlen {
+                same = 0;
+            } else if name_cp(b, j, end) != crate::port::cells_at(gcx, onm + (from + i)) {
+                same = 0;
+            }
+            j = name_next(b, j, end);
+            i += 1;
+        }
+        if same == 1 {
+            if i == nlen {
+                return k;
+            }
+        }
+        k += 1;
+    }
+    return -1;
+}
+pub fn gx_build(rows: i32, erow: &mut crate::port::Cells, cidx: &mut crate::port::Cells, csets: &mut crate::port::Cells, cnm: &mut crate::port::Cells, cno: &mut crate::port::Cells, mut gcx: &mut crate::port::Cells) -> i32 {
+    // `gcx` from the deferred pass's arenas (`gn-resolve-names`').
+    crate::port::cells_drop(gcx, 0);
+    let ne: i32 = crate::port::cells_len(erow);
+    let oe: i32 = 8;
+    let oi: i32 = oe + ne;
+    let os: i32 = oi + crate::port::cells_len(cidx);
+    let om: i32 = os + crate::port::cells_len(csets);
+    let oo: i32 = om + crate::port::cells_len(cnm);
+    let mut i: i32 = 0;
+    crate::port::cells_push(gcx, rows);
+    crate::port::cells_push(gcx, crate::port::cells_len(cno) / 2);
+    crate::port::cells_push(gcx, oe);
+    crate::port::cells_push(gcx, ne);
+    crate::port::cells_push(gcx, oi);
+    crate::port::cells_push(gcx, os);
+    crate::port::cells_push(gcx, om);
+    crate::port::cells_push(gcx, oo);
+    while i < ne {
+        crate::port::cells_push(gcx, crate::port::cells_at(erow, i));
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(cidx) {
+        crate::port::cells_push(gcx, crate::port::cells_at(cidx, i));
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(csets) {
+        crate::port::cells_push(gcx, crate::port::cells_at(csets, i));
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(cnm) {
+        crate::port::cells_push(gcx, crate::port::cells_at(cnm, i));
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(cno) {
+        crate::port::cells_push(gcx, crate::port::cells_at(cno, i));
+        i += 1;
+    }
+    return crate::port::cells_len(gcx);
+}
+pub fn gx_counter_text(gcx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, t: i32, a: i32, sep: i32, style: i32, detail: i32, row: i32, mut text: &mut crate::port::Cells) -> i32 {
+    // A counter's text onto `text`, read at counter row `row` of
+    // `gcx`: the name at ident token `a`, `detail` 0 the innermost
+    // (`counter()`, css-lists-3 8.1), 1 every one outermost first
+    // joined by the separator string at token `sep` (`counters()`). A
+    // name with none in scope is a counter at 0 -- what the element
+    // would instantiate (4.4.2). `style` is `gn-style-row`'s: -2 writes
+    // nothing. Answers how many code points.
     let at0: i32 = crate::port::cells_len(text);
     if a < 0 {
         return 0;
@@ -343,41 +497,54 @@ pub fn gn_counter_text(b: &[u8], toks: &mut crate::port::Cells, t: i32, detail: 
     if style == -2 {
         return 0;
     }
-    let k: i32 = gn_name_find(b, toks, a, cnm, cno);
+    if row < 0 {
+        return 0;
+    }
+    let k: i32 = gx_name_find(gcx, b, toks, a);
     if k < 0 {
         return 0;
     }
-    let e: i32 = (k * rows) + row;
-    let depth: i32 = ct_depth(cidx, e);
-    if detail == 0 {
-        gn_push_number(text, style, ct_value(cidx, csets, e));
-        return crate::port::cells_len(text) - at0;
-    }
+    let depth: i32 = gx_depth(gcx, k, row);
     if depth == 0 {
         gn_push_number(text, style, 0);
         return crate::port::cells_len(text) - at0;
     }
-    let n: i32 = crate::port::cells_len(toks);
-    let shut: i32 = gn_shut_of(toks, t, n);
-    let mut sep: i32 = -1;
-    let mut j: i32 = a + 3;
-    let mut lvl: i32 = 0;
-    while (j < shut) && (sep < 0) {
-        if crate::port::cells_at(toks, j) == ct_string() {
-            sep = j;
-        }
-        j += 3;
+    if detail == 0 {
+        gn_push_number(text, style, gx_nth(gcx, k, row, depth - 1));
+        return crate::port::cells_len(text) - at0;
     }
+    let mut lvl: i32 = 0;
     while lvl < depth {
         if lvl > 0 {
             if sep >= 0 {
                 ref_decode(b, toks, sep, text);
             }
         }
-        gn_push_number(text, style, ct_nth(cidx, csets, e, lvl));
+        gn_push_number(text, style, gx_nth(gcx, k, row, lvl));
         lvl += 1;
     }
     return crate::port::cells_len(text) - at0;
+}
+pub fn gn_counter_text(gcx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, t: i32, detail: i32, row: i32, mut text: &mut crate::port::Cells) -> i32 {
+    // A `counter()` (detail 0) or `counters()` (1) item at token `t`
+    // onto `text`, at counter row `row` (`gx-counter-text`).
+    let a: i32 = gn_fn_name(toks, t);
+    let n: i32 = crate::port::cells_len(toks);
+    let shut: i32 = gn_shut_of(toks, t, n);
+    let mut sep: i32 = -1;
+    let mut j: i32 = 0;
+    if a < 0 {
+        return 0;
+    }
+    j = a + 3;
+    while (j < shut) && (sep < 0) {
+        if crate::port::cells_at(toks, j) == ct_string() {
+            sep = j;
+        }
+        j += 3;
+    }
+    let style: i32 = gn_style_row(b, toks, t);
+    return gx_counter_text(gcx, b, toks, t, a, sep, style, detail, row, text);
 }
 pub(crate) fn gn_fold(c: i32) -> i32 {
     if c >= 65 {
@@ -453,6 +620,154 @@ pub fn gn_attr_text(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cel
     }
     return 0;
 }
+pub fn gn_page_name(b: &[u8], toks: &mut crate::port::Cells, c: i32) -> i32 {
+    // 0 when ident token `c` is `page`, 1 for `pages`, -1 otherwise:
+    // the two counters the projection owns.
+    let at: i32 = crate::port::cells_at(toks, c + 1);
+    let end: i32 = at + crate::port::cells_at(toks, c + 2);
+    let cp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut j: i32 = at;
+    while j < end {
+        crate::port::cells_push(cp, name_cp(b, j, end));
+        j = name_next(b, j, end);
+    }
+    let n: i32 = crate::port::cells_len(cp);
+    if n < 4 {
+        return -1;
+    }
+    if n > 5 {
+        return -1;
+    }
+    if crate::port::cells_at(cp, 0) != 112 {
+        return -1;
+    }
+    if crate::port::cells_at(cp, 1) != 97 {
+        return -1;
+    }
+    if crate::port::cells_at(cp, 2) != 103 {
+        return -1;
+    }
+    if crate::port::cells_at(cp, 3) != 101 {
+        return -1;
+    }
+    if n == 4 {
+        return 0;
+    }
+    if crate::port::cells_at(cp, 4) != 115 {
+        return -1;
+    }
+    return 1;
+}
+pub fn gn_target_name(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
+    // The ident token of the counter a `target-counter()` or
+    // `target-counters()` at token `t` names when it is an IN-DOCUMENT
+    // one, or -1: `page`, `pages`, `target-text()` and a call with no
+    // name are the projection's (D1113).
+    let n: i32 = crate::port::cells_len(toks);
+    let fnk: i32 = xr_fn_at(b, toks, t);
+    if (fnk == xr_fn_counter()) || (fnk == xr_fn_counters()) {
+        let c: i32 = xr_arg_at(toks, t, n, 1);
+        if c < 0 {
+            return -1;
+        }
+        if crate::port::cells_at(toks, c) != ct_ident() {
+            return -1;
+        }
+        if gn_page_name(b, toks, c) >= 0 {
+            return -1;
+        }
+        return c;
+    }
+    return -1;
+}
+pub fn gn_target_el(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, root: i32, b: &[u8], toks: &mut crate::port::Cells, t: i32, el: i32) -> i32 {
+    // The element a `target-*()` at token `t` of element `el`'s value
+    // points at, or -1: its URL a string, a `url()` or the element's
+    // `attr()`, as `xp-item` reads it (D1113), resolved by
+    // `xr-resolve`. The text arena is given back as it was found.
+    let n: i32 = crate::port::cells_len(toks);
+    let u: i32 = xr_arg_at(toks, t, n, 0);
+    let back: i32 = crate::port::cells_len(text);
+    let mut target: i32 = -1;
+    if u < 0 {
+        return -1;
+    }
+    let uk: i32 = crate::port::cells_at(toks, u);
+    if (uk == ct_string()) || (uk == ct_url()) {
+        let from: i32 = crate::port::cells_at(toks, u + 1);
+        let span: i32 = crate::port::cells_at(toks, u + 2);
+        let mut j: i32 = from + 1;
+        let stop: i32 = (from + span) - 1;
+        if uk == ct_url() {
+            j = from + 4;
+        }
+        while j < stop {
+            crate::port::cells_push(text, name_cp(b, j, stop));
+            j = name_next(b, j, stop);
+        }
+    }
+    // `xr-arg-at` STEPS INTO A FUNCTION: `attr(href)` answers its
+    // first argument, and its function token is the one before.
+    if uk == ct_ident() {
+        let mut f: i32 = u - 3;
+        while (f > t) && (crate::port::cells_at(toks, f) != ct_function()) {
+            f -= 3;
+        }
+        if f > t {
+            gn_attr_text(nodes, attrs, text, el, b, toks, f);
+        }
+    }
+    let got: i32 = crate::port::cells_len(text) - back;
+    if got > 0 {
+        target = xr_resolve(nodes, attrs, text, root, back, got);
+    }
+    crate::port::cells_drop(text, back);
+    if target < 0 {
+        return -1;
+    }
+    return target;
+}
+pub fn gn_target_text(gcx: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, root: i32, b: &[u8], toks: &mut crate::port::Cells, t: i32, el: i32) -> i32 {
+    // An in-document `target-counter()`/`target-counters()` item's
+    // text onto `text`: the counter at the target ELEMENT's row, in the
+    // style its last argument names. Answers how many code points.
+    let c: i32 = gn_target_name(b, toks, t);
+    if c < 0 {
+        return 0;
+    }
+    let target: i32 = gn_target_el(nodes, attrs, text, root, b, toks, t, el);
+    if target < 0 {
+        return 0;
+    }
+    let n: i32 = crate::port::cells_len(toks);
+    let fnk: i32 = xr_fn_at(b, toks, t);
+    let st: i32 = xr_style_at(toks, t, n, fnk);
+    let sep: i32 = xr_sep_at(toks, t, n, fnk);
+    let mut style: i32 = -1;
+    let mut detail: i32 = 0;
+    if fnk == xr_fn_counters() {
+        detail = 1;
+    }
+    if st >= 0 {
+        if crate::port::cells_at(toks, st) == ct_ident() {
+            let name: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let at: i32 = crate::port::cells_at(toks, st + 1);
+            let e: i32 = at + crate::port::cells_at(toks, st + 2);
+            let mut q: i32 = at;
+            while q < e {
+                crate::port::cells_push(name, name_cp(b, q, e));
+                q = name_next(b, q, e);
+            }
+            if cs_name_none(name, 0, crate::port::cells_len(name)) == 1 {
+                style = -2;
+            } else {
+                style = cs_predefined(name, 0, crate::port::cells_len(name));
+            }
+        }
+    }
+    let trow: i32 = gx_erow(gcx, target);
+    return gx_counter_text(gcx, b, toks, t, c, sep, style, detail, trow, text);
+}
 pub fn gn_quote_pairs(v: &mut Vec<u8>, mut pairs: &mut crate::port::Cells, mut qtext: &mut crate::port::Cells) -> i32 {
     // A computed `quotes` text into `pairs`: `none` none, a list of
     // strings in twos, anything else English's two pairs. Answers how
@@ -511,7 +826,7 @@ pub fn gn_quote_text(pairs: &mut crate::port::Cells, qtext: &mut crate::port::Ce
     }
     return qt_step(depth, which);
 }
-pub fn gn_content_node(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, b: &[u8], nb: i32, toks: &mut crate::port::Cells, n: i32, el: i32, prop: i32, pseudo: i32, mut cx: &mut crate::port::Cells, cnm: &mut crate::port::Cells, cno: &mut crate::port::Cells, cidx: &mut crate::port::Cells, csets: &mut crate::port::Cells, pairs: &mut crate::port::Cells, qtext: &mut crate::port::Cells) -> i32 {
+pub fn gn_content_node(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, b: &[u8], nb: i32, toks: &mut crate::port::Cells, n: i32, el: i32, prop: i32, pseudo: i32, mut cx: &mut crate::port::Cells, gcx: &mut crate::port::Cells, pairs: &mut crate::port::Cells, qtext: &mut crate::port::Cells) -> i32 {
     // A content list -- `n` tokens of the `nb` bytes `b` -- resolved
     // into NODES, answering the first (-1 for none); the rest follow it
     // by `nf-next` (D779). `contentNode`.
@@ -525,9 +840,10 @@ pub fn gn_content_node(mut nodes: &mut crate::port::Cells, mut text: &mut crate:
     // solidus is not the content.
     // 
     // `cx` is the deferred pass's: the counter row this slot reads
-    // (cell 0), the quote depth (1, updated) and the rows a counter name
-    // has (2). The walk never reaches a counter or a quote with it, by
-    // `gn-defers`.
+    // (cell 0), the quote depth (1, updated) and the document element
+    // a target is looked for under (2); `gcx` the resolved counters. The
+    // walk never reaches a counter, a quote or an in-document target
+    // with it, by `gn-defers`.
     let mut end: i32 = n;
     let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut first: i32 = -1;
@@ -560,6 +876,11 @@ pub fn gn_content_node(mut nodes: &mut crate::port::Cells, mut text: &mut crate:
             if kind == ci_quote() {
                 run = 1;
             }
+            if kind == ci_target() {
+                if gn_target_name(b, toks, t) >= 0 {
+                    run = 1;
+                }
+            }
         }
         if kind == ci_string() {
             if open < 0 {
@@ -578,9 +899,12 @@ pub fn gn_content_node(mut nodes: &mut crate::port::Cells, mut text: &mut crate:
                 gn_attr_text(nodes, attrs, text, el, b, toks, t);
             }
             if kind == ci_counter() {
-                let rows: i32 = crate::port::cells_at(cx, 2);
                 let row: i32 = crate::port::cells_at(cx, 0);
-                gn_counter_text(b, toks, t, cl_detail(items, i), cnm, cno, cidx, csets, rows, row, text);
+                gn_counter_text(gcx, b, toks, t, cl_detail(items, i), row, text);
+            }
+            if kind == ci_target() {
+                let root: i32 = crate::port::cells_at(cx, 2);
+                gn_target_text(gcx, nodes, attrs, text, root, b, toks, t, el);
             }
             if kind == ci_quote() {
                 let depth: i32 = crate::port::cells_at(cx, 1);
@@ -596,13 +920,30 @@ pub fn gn_content_node(mut nodes: &mut crate::port::Cells, mut text: &mut crate:
                 open_end = crate::port::cells_len(text);
             }
         }
+        if kind == ci_leader() {
+            let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let clean: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let at: i32 = crate::port::cells_len(text);
+            let arg: i32 = ld_arg_at(toks, t, end);
+            ld_chars(b, toks, arg, raw);
+            ld_clean(raw, clean);
+            let mut q: i32 = 0;
+            while q < crate::port::cells_len(clean) {
+                crate::port::cells_push(text, crate::port::cells_at(clean, q));
+                q += 1;
+            }
+            if crate::port::cells_len(clean) > 0 {
+                add = new_node(nodes, nk_text(), at, crate::port::cells_len(clean));
+                node_put(nodes, add, nf_tag(), ld_node_tag());
+            }
+        }
         if kind == ci_image() {
             if gn_url_bearing(b, toks, t, end) == 1 {
                 add = gn_image_node(nodes, text, cimg, pimg, el, prop, pseudo, nth);
                 nth += 1;
             }
         }
-        if kind == ci_target() {
+        if (kind == ci_target()) && (run == 0) {
             // A page reference, written by the projection
             // (D1113): the run closes before its placeholder.
             if open >= 0 {
@@ -733,6 +1074,53 @@ pub(crate) fn gn_li_values(style: &mut crate::port::Cells, index: &mut crate::po
     }
     return n;
 }
+pub fn gn_symbols_format(b: &[u8], toks: &mut crate::port::Cells, value: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // css-counter-styles-3 6: an anonymous custom style, symbols().
+    // The validated grammar's five system keywords have distinct first
+    // letters. Strings are whole symbols, not individual code points.
+    let symbols: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut system: i32 = cs_symbolic();
+    let mut j: i32 = 3;
+    let mut nsym: i32 = 0;
+    while j < crate::port::cells_len(toks) {
+        if crate::port::cells_at(toks, j) == ct_ident() {
+            let at: i32 = crate::port::cells_at(toks, j + 1);
+            let end: i32 = at + crate::port::cells_at(toks, j + 2);
+            let cp: i32 = gn_fold(name_cp(b, at, end));
+            if cp == 99 {
+                system = cs_cyclic();
+            }
+            if cp == 102 {
+                system = cs_fixed();
+            }
+            if cp == 110 {
+                system = cs_numeric();
+            }
+            if cp == 97 {
+                system = cs_alphabetic();
+            }
+        }
+        if crate::port::cells_at(toks, j) == ct_string() {
+            let at2: i32 = crate::port::cells_len(symbols);
+            ref_decode(b, toks, j, symbols);
+            crate::port::cells_push(sr, at2);
+            crate::port::cells_push(sr, crate::port::cells_len(symbols) - at2);
+            crate::port::cells_push(sr, 0);
+            nsym += 1;
+        }
+        j += 3;
+    }
+    let neg: i32 = crate::port::cells_len(symbols);
+    crate::port::cells_push(symbols, 45);
+    crate::port::cells_push(sr, neg);
+    crate::port::cells_push(sr, 1);
+    crate::port::cells_push(sr, 0);
+    crate::port::cells_push(sr, 0);
+    crate::port::cells_push(sr, 0);
+    crate::port::cells_push(sr, 0);
+    return cs_format(system, symbols, sr, nsym, value, 1, nsym, nsym + 1, out, &mut crate::port::Cells::new());
+}
 pub(crate) fn gn_marker_string(style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, mut livals: &mut crate::port::Cells, mut cx: &mut crate::port::Cells, el: i32, base: i32) -> i32 {
     // css-lists-3 3.2's THIRD condition (D862): `list-style-type` as
     // the marker's text (`markerString`). A `<string>` is itself, with
@@ -756,7 +1144,7 @@ pub(crate) fn gn_marker_string(style: &mut crate::port::Cells, index: &mut crate
     let n: i32 = crate::port::cells_len(toks);
     if n > 0 {
         if crate::port::cells_at(toks, 0) == ct_string() {
-            let node: i32 = gn_content_node(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, prop_content(), ps_marker(), cx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+            let node: i32 = gn_content_node(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, prop_content(), ps_marker(), cx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
             if node < 0 {
                 return 0;
             }
@@ -784,7 +1172,15 @@ pub(crate) fn gn_marker_string(style: &mut crate::port::Cells, index: &mut crate
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     // AND ITS WRITING MODE, which a disclosure triangle
     // points by (D873).
-    cs_marker(srow, value, mode, rtl, out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    if crate::port::cells_at(toks, 0) == ct_function() {
+        if gn_symbols_format(b, toks, value, out) == 1 {
+            crate::port::cells_push(out, 32);
+        } else {
+            cs_marker(0, value, mode, rtl, out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+        }
+    } else {
+        cs_marker(srow, value, mode, rtl, out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    }
     let at: i32 = crate::port::cells_len(text);
     let m: i32 = crate::port::cells_len(out);
     let mut k: i32 = 0;
@@ -849,7 +1245,7 @@ pub(crate) fn gn_self(style: &mut crate::port::Cells, index: &mut crate::port::C
         }
         // AND THE PSEUDO IS 0: the element's own `content`,
         // filed under the element's key (D736).
-        let node: i32 = gn_content_node(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, prop_content(), 0, cx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+        let node: i32 = gn_content_node(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, prop_content(), 0, cx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
         crate::port::cells_set(pgen, base + 2, node + 1);
         return 0;
     }
@@ -887,7 +1283,7 @@ pub(crate) fn gn_pseudo(pstyle: &mut crate::port::Cells, pidx: &mut crate::port:
     let dt: &mut Vec<u8> = &mut Vec::<u8>::new();
     let base: i32 = (el * pg_stride()) + (slot * pg_size());
     if later == 0 {
-        node = gn_content_node(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, prop_content(), code, cx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+        node = gn_content_node(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, prop_content(), code, cx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     }
     if gn_winner(pstyle, pidx, cdt, cdx, cdb, el, prop_display(), dv) >= 0 {
         gn_trim(dt, dv);
@@ -954,7 +1350,7 @@ pub(crate) fn gn_marker(style: &mut crate::port::Cells, index: &mut crate::port:
             gn_defer(dfr, cnm, cno, b, toks, n, el, pg_marker());
             return 1;
         }
-        let node: i32 = gn_content_node(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, prop_content(), ps_marker(), cx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+        let node: i32 = gn_content_node(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, prop_content(), ps_marker(), cx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
         crate::port::cells_set(pgen, base + 2, node + 1);
         return 1;
     }
@@ -1344,7 +1740,7 @@ pub(crate) fn gn_quote_system(style: &mut crate::port::Cells, index: &mut crate:
     gn_trim(v, raw);
     return gn_quote_pairs(v, pairs, qtext);
 }
-pub(crate) fn gn_build(style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pstyle: &mut crate::port::Cells, pidx: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, mut cx: &mut crate::port::Cells, cnm: &mut crate::port::Cells, cno: &mut crate::port::Cells, cidx: &mut crate::port::Cells, csets: &mut crate::port::Cells, el: i32, slot: i32, row: i32) -> i32 {
+pub(crate) fn gn_build(style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pstyle: &mut crate::port::Cells, pidx: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, mut cx: &mut crate::port::Cells, gcx: &mut crate::port::Cells, el: i32, slot: i32, row: i32) -> i32 {
     // One deferred slot's nodes, its counters read at `row` and its
     // quotes at the running depth in `cx`.
     let base: i32 = (el * pg_stride()) + (slot * pg_size());
@@ -1373,17 +1769,56 @@ pub(crate) fn gn_build(style: &mut crate::port::Cells, index: &mut crate::port::
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     css_tokenize(toks, b);
     let n: i32 = crate::port::cells_len(toks);
-    let node: i32 = gn_content_node(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, prop, code, cx, cnm, cno, cidx, csets, pairs, qtext);
+    let node: i32 = gn_content_node(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, prop, code, cx, gcx, pairs, qtext);
     crate::port::cells_set(pgen, base + 2, node + 1);
     return 1;
 }
-pub fn gn_deferred(style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, pb: &mut crate::port::Cells, ib: &mut crate::port::Cells, pa: &mut crate::port::Cells, ia: &mut crate::port::Cells, pm: &mut crate::port::Cells, im: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, dfr: &mut crate::port::Cells, cnm: &mut crate::port::Cells, cno: &mut crate::port::Cells) -> i32 {
-    // Every deferred slot's nodes, in TREE ORDER: per element its
-    // `::marker`, `::before` and own content where its row opens, its
-    // `::after` where it closes -- the order css-content-3 2.4.2's
-    // quote depth runs in. The counters are resolved first, over the
-    // rows. Answers how many slots it built.
-    if crate::port::cells_len(dfr) == 0 {
+pub(crate) fn gn_string_set_names(cel: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut cnm: &mut crate::port::Cells, mut cno: &mut crate::port::Cells) -> i32 {
+    // Every counter a `string-set` names (`counter()`, `counters()`),
+    // interned: the projection reads a named string's counter from the
+    // same resolution (D1116). Answers how many names there are.
+    let n: i32 = cw_el_count(cel);
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut p: i32 = 0;
+    while p < n {
+        let el: i32 = cw_el_at(cel, p);
+        let i: i32 = ut_at(rows, el, us_string_set());
+        if i >= 0 {
+            let at: i32 = crate::port::cells_at(rows, i);
+            let tl: i32 = crate::port::cells_at(rows, i + 1);
+            if tl > 4 {
+                let mut j: i32 = 0;
+                crate::port::cells_drop(toks, 0);
+                css_tokenize_range(toks, t, at, at + tl);
+                while j < crate::port::cells_len(toks) {
+                    if crate::port::cells_at(toks, j) == ct_function() {
+                        let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                        cl_read(t, toks, j, j + 3, items);
+                        if cl_count(items) == 1 {
+                            if cl_kind(items, 0) == ci_counter() {
+                                let a: i32 = gn_fn_name(toks, j);
+                                if a >= 0 {
+                                    gn_name_intern(t, toks, a, cnm, cno);
+                                }
+                            }
+                        }
+                    }
+                    j += 3;
+                }
+            }
+        }
+        p += 1;
+    }
+    return crate::port::cells_len(cno) / 2;
+}
+pub fn gn_deferred(style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, pb: &mut crate::port::Cells, ib: &mut crate::port::Cells, pa: &mut crate::port::Cells, ia: &mut crate::port::Cells, pm: &mut crate::port::Cells, im: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, dfr: &mut crate::port::Cells, cnm: &mut crate::port::Cells, cno: &mut crate::port::Cells, mut gcx: &mut crate::port::Cells) -> i32 {
+    // The counters resolved over the rows into `gcx`, then every
+    // deferred slot's nodes in TREE ORDER: per element its `::marker`,
+    // `::before` and own content where its row opens, its `::after`
+    // where it closes -- the order css-content-3 2.4.2's quote depth
+    // runs in. Answers how many slots it built.
+    crate::port::cells_drop(gcx, 0);
+    if (crate::port::cells_len(dfr) == 0) && (crate::port::cells_len(cno) == 0) {
         return 0;
     }
     let rk: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1422,9 +1857,10 @@ pub fn gn_deferred(style: &mut crate::port::Cells, index: &mut crate::port::Cell
     }
     let rows: i32 = gn_rows(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pgen, rk, erow, brow, arow, ptx, pto);
     gn_resolve_names(rk, ptx, pto, cnm, cno, cidx, csets);
+    gx_build(rows, erow, cidx, csets, cnm, cno, gcx);
     crate::port::cells_push(cx, 0);
     crate::port::cells_push(cx, 0);
-    crate::port::cells_push(cx, rows);
+    crate::port::cells_push(cx, cw_doc_el(cel));
     let mut r: i32 = 0;
     while r < rows {
         let el: i32 = gn_rk(rk, r, 0);
@@ -1433,49 +1869,51 @@ pub fn gn_deferred(style: &mut crate::port::Cells, index: &mut crate::port::Cell
         let er: i32 = crate::port::cells_at(erow, el);
         if kind == 0 {
             if (f % 2) == 1 {
-                built += gn_build(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pm, im, attrs, cimg, text, pgen, pimg, cx, cnm, cno, cidx, csets, el, pg_marker(), er);
+                built += gn_build(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pm, im, attrs, cimg, text, pgen, pimg, cx, gcx, el, pg_marker(), er);
             }
             if crate::port::cells_at(brow, el) < 0 {
                 if ((f / 2) % 2) == 1 {
-                    built += gn_build(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, attrs, cimg, text, pgen, pimg, cx, cnm, cno, cidx, csets, el, pg_before(), er);
+                    built += gn_build(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, attrs, cimg, text, pgen, pimg, cx, gcx, el, pg_before(), er);
                 }
                 if ((f / 4) % 2) == 1 {
-                    built += gn_build(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, attrs, cimg, text, pgen, pimg, cx, cnm, cno, cidx, csets, el, pg_self(), er);
+                    built += gn_build(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, attrs, cimg, text, pgen, pimg, cx, gcx, el, pg_self(), er);
                 }
             }
             if crate::port::cells_at(arow, el) < 0 {
                 if ((f / 8) % 2) == 1 {
-                    built += gn_build(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, ia, attrs, cimg, text, pgen, pimg, cx, cnm, cno, cidx, csets, el, pg_after(), er);
+                    built += gn_build(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, ia, attrs, cimg, text, pgen, pimg, cx, gcx, el, pg_after(), er);
                 }
             }
         }
         if kind == 1 {
             if ((f / 2) % 2) == 1 {
-                built += gn_build(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, attrs, cimg, text, pgen, pimg, cx, cnm, cno, cidx, csets, el, pg_before(), r);
+                built += gn_build(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, attrs, cimg, text, pgen, pimg, cx, gcx, el, pg_before(), r);
             }
             if ((f / 4) % 2) == 1 {
-                built += gn_build(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, attrs, cimg, text, pgen, pimg, cx, cnm, cno, cidx, csets, el, pg_self(), er);
+                built += gn_build(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, attrs, cimg, text, pgen, pimg, cx, gcx, el, pg_self(), er);
             }
         }
         if kind == 2 {
             if ((f / 8) % 2) == 1 {
-                built += gn_build(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, ia, attrs, cimg, text, pgen, pimg, cx, cnm, cno, cidx, csets, el, pg_after(), r);
+                built += gn_build(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, ia, attrs, cimg, text, pgen, pimg, cx, gcx, el, pg_after(), r);
             }
         }
         r += 1;
     }
     return built;
 }
-pub fn gn_generate(style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, pb: &mut crate::port::Cells, pa: &mut crate::port::Cells, pm: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells) -> i32 {
+pub fn gn_generate(style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, pb: &mut crate::port::Cells, pa: &mut crate::port::Cells, pm: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, mut gcx: &mut crate::port::Cells) -> i32 {
     // The `pgen` arena (`Generated`): one row per node up to the last
     // element, `ot-none` in every cell -- what a node past the end
     // reads -- and per element in document order its own `content`
     // FIRST, although its slot is the third, then `::before`, `::after`
     // and the `::marker`; then the deferred slots, in tree order. `pb`,
     // `pa` and `pm` are the three pseudo-elements' arenas
-    // (`cw-pseudo`). Answers how many elements.
+    // (`cw-pseudo`). `gcx` gets the resolved counters (empty where the
+    // document names none). Answers how many elements.
     crate::port::cells_drop(pgen, 0);
     crate::port::cells_drop(pimg, 0);
+    crate::port::cells_drop(gcx, 0);
     let mut n: i32 = 0;
     let mut max: i32 = 0;
     let mut p: i32 = 0;
@@ -1525,6 +1963,60 @@ pub fn gn_generate(style: &mut crate::port::Cells, index: &mut crate::port::Cell
         gn_marker(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, dfr, cnm, cno, cx, el);
         p += 1;
     }
-    gn_deferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno);
+    if n > 0 {
+        gn_string_set_names(cel, t, rows, cnm, cno);
+    }
+    gn_deferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx);
     return n;
+}
+pub fn gn_picture_list(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    let mut b: i32 = 0;
+    let mut el: i32 = 0;
+    let n: i32 = node_count(nodes);
+    while b < bx_count(boxes) {
+        let be: i32 = bx_at(boxes, b, bf_el());
+        if pf_image_width(imgs, be) >= 0 {
+            crate::port::cells_push(out, be);
+        }
+        b += 1;
+    }
+    while el < n {
+        if pf_image_width(imgs, el) >= 0 {
+            let mut seen: i32 = 0;
+            let mut j: i32 = 0;
+            let mut origin: i32 = el;
+            while j < crate::port::cells_len(out) {
+                if crate::port::cells_at(out, j) == el {
+                    seen = 1;
+                }
+                j += 1;
+            }
+            if seen == 0 {
+                if node_at(nodes, origin, nf_parent()) < 0 {
+                    let mut at: i32 = 2;
+                    while at < crate::port::cells_len(pgen) {
+                        let mut c: i32 = crate::port::cells_at(pgen, at) - 1;
+                        while c >= 0 {
+                            if c == el {
+                                origin = at / pg_stride();
+                            }
+                            c = node_at(nodes, c, nf_next());
+                        }
+                        at += pg_size();
+                    }
+                }
+                while origin >= 0 {
+                    if lo_running(t, rows, origin) == 1 {
+                        crate::port::cells_push(out, el);
+                        origin = -1;
+                    } else {
+                        origin = node_at(nodes, origin, nf_parent());
+                    }
+                }
+            }
+        }
+        el += 1;
+    }
+    return crate::port::cells_len(out);
 }

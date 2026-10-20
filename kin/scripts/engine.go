@@ -6486,6 +6486,13 @@ func main() {
 		}
 		return strings.Join(out, " ")
 	}
+	check("leader: generated string reaches the chain",
+		gtext(`p::before{content:leader(space) "b"}`, `<p id=a>x</p>`, "a:before"), `" b"`)
+	// css-counter-styles-3 6: symbols() makes an anonymous custom counter style.
+	check("marker: symbols numeric is a custom counter style",
+		gtext(`li{list-style-type:symbols(numeric "a" "b")}`,
+			`<ol><li id=a>x</li><li id=b>x</li></ol>`, "a:marker", "b:marker"),
+		`"b " "ba "`)
 	// A `::before` IS ITS ELEMENT'S FIRST CHILD AND ITS OWN COUNTER
 	// PROPERTIES ACT THERE, which is how a heading numbers itself.
 	secs := `body{counter-reset:s}h2::before{counter-increment:s;content:counter(s) ". "}`
@@ -8844,6 +8851,8 @@ func main() {
 		cfg := nomeapi.NewConfig()
 		cfg.BaseURL = "https://example.org/m/"
 		cfg.Resolver("https", func(u string) resources.Outcome {
+			if strings.HasSuffix(u, "b.png") { return resources.Outcome{Kind: resources.Found, Bytes: tinyPNG(6, 3, 0)} }
+			if strings.HasSuffix(u, ".png") { return resources.Outcome{Kind: resources.Found, Bytes: tinyPNG(4, 2, 0)} }
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
 		g := nomeapi.New(cfg)
@@ -8997,6 +9006,60 @@ func main() {
 		check("running: it is drawn on every page that asks",
 			mbody(hd+`@page{@top-left{content:element(hd)}}`, `<div class="hd">ab</div>`+cs(10), 1),
 			"68@0,-2880 69@1139,-2880")
+		// css-gcpm-3 1.2.1: the copied element includes its generated content.
+		check("running: before and after survive the clone",
+			mbody(hd+`.hd::before{content:"a"}.hd::after{content:"b"}`+
+				`@page{@top-left{content:element(hd)}}`, `<div class="hd">a</div>`+cs(1), 0),
+			"68@0,-2880 68@1139,-2880 69@2278,-2880")
+		// css-content-3 2.5: a 300px line is 19200 LU; b advances 1251.
+		// leader(space) stretches the gap and leaves b at 19200 - 1251.
+		leaderInk := func(kind, extra, title string) string {
+			raw := mbody(`.lead::after{content:leader(`+kind+`) "b"}`+extra,
+				`<p>c</p><p class="lead">`+title+`</p>`, 0)
+			var ink []string
+			for _, g := range strings.Fields(raw) { if !strings.HasPrefix(g, "3@") { ink = append(ink,g) } }
+			return strings.Join(ink," ")
+		}
+		check("leader: space fills the line to the end edge",
+			leaderInk(`space`, ``, `a`), "68@0,2560 69@17949,2560")
+		dots := func(glyph, start, advance, count int) string {
+			out := []string{"68@0,2560"}
+			for i:=0; i<count; i++ { out=append(out, fmt.Sprintf("%d@%d,2560",glyph,start+i*advance)) }
+			return strings.Join(append(out,"69@17949,2560")," ")
+		}
+		check("leader: dotted uses complete copies anchored at the end",
+			leaderInk(`dotted`, ``, `a`), dots(17,1448,569,29))
+		check("leader: a string is decoded and its line breaks ignored",
+			leaderInk(`"\2e\a"`, ``, `a`), dots(17,1448,569,29))
+		check("leader: solid uses underscore boxes",
+			leaderInk(`solid`, ``, `a`), dots(66,2003,1139,14))
+		check("leader: empty pattern contributes no copies",
+			leaderInk(`""`, ``, `a`), "68@0,2560 69@1139,2560")
+		{
+			var expected []string
+			for i:=0;i<16;i++ { expected=append(expected,fmt.Sprintf("68@%d,2560",i*1139)) }
+			for i:=0;i<31;i++ { expected=append(expected,fmt.Sprintf("17@%d,5120",310+i*569)) }
+			expected=append(expected,"69@17949,5120")
+			check("leader: one full copy requires a break before the leader",
+				leaderInk(`dotted`, ``, strings.Repeat("a",16)), strings.Join(expected," "))
+		}
+		imagesIn := func(css, body string) string {
+			d, pr := projectBody(hd+`@page{@top-left{content:element(hd)}}`+css, body+cs(1))
+			tape := port.NewCells(); pr.DisplayList(g,d,0,tape)
+			var out []string
+			for at:=int32(0); at<port.CellsLen(tape); at=displaylist.DlNext(tape,at) {
+				if displaylist.DlOp(tape,at)==displaylist.DlImage() {
+					out=append(out,fmt.Sprint(displaylist.DlImageId(tape,at), ":", displaylist.DlImageW(tape,at), "x", displaylist.DlImageH(tape,at)))
+				}
+			}
+			pdf := g.Emit(pr,d)
+			return strings.Join(out," ")+fmt.Sprintf(" /objects=%d",len(imagesOf(pdf)))
+		}
+		check("running: an image in the subtree keeps its image and natural size",
+			imagesIn(``, `<div class="hd"><img src="a.png"></div>`), "0:256x128 /objects=1")
+		check("running: a generated image survives with its own id",
+			imagesIn(`.hd::before{content:url(a.png)}`, `<img src="b.png"><div class="hd">a</div>`),
+			"0:384x192 1:256x128 /objects=2")
 		// TWO ASSIGNMENTS ON THE FIRST PAGE AND NONE ON THE SECOND: `a`
 		// leads page one, `b` comes after three paragraphs, five fill it.
 		two := `<div class="hd">a</div>` + cs(3) + `<div class="hd">b</div>` + cs(7)
@@ -9099,6 +9162,17 @@ func main() {
 			ss(`hd content()`, `string(hd,first-except)`, sTwo, 0), "")
 		check("string: and empty before anything is assigned",
 			ss(`hd content()`, `string(hd)`, cs(5)+`<div class="s">a</div>`, 0), "")
+		// AND A COUNTER IN A STRING IS THE ELEMENT'S (D1116), from the same
+		// resolution the generated content reads, and an `attr()` its
+		// attribute.
+		check("string: counter() is the element's counter",
+			inTop(mbody(`.s{counter-increment:n;string-set:hd "b" counter(n)}`+
+				`@page{@top-left{content:string(hd, last)}}`,
+				`<p>c</p><div class="s">a</div><div class="s">a</div>`, 0)),
+			"69@0,-2880 21@1251,-2880")
+		check("string: and attr() its attribute",
+			inTop(mbody(`.s{string-set:hd attr(title)}@page{@top-left{content:string(hd)}}`,
+				`<p>c</p><div class="s" title="b">a</div>`, 0)), "69@0,-2880")
 		// D1113: PAGE REFERENCES (css-content-3 2.6) -- `target-counter(url,
 		// page)` written by the projection from where its target landed.
 		// A link `c` on the first page and its target five lines a page
@@ -9128,8 +9202,22 @@ func main() {
 			"25@1139,0")
 		check("pageref: an id nobody has writes nothing",
 			tc(`target-counter(attr(href), page)`, ``, cs(5)+`<p id="u">c</p>`, 0), "")
-		check("pageref: another counter is not this slice's and writes nothing",
-			tc(`target-counter(attr(href), chapter)`, ``, cs(5)+`<p id="t">c</p>`, 0), "")
+		// AN IN-DOCUMENT COUNTER IS THE TARGET ELEMENT'S (D1116), css-content-3
+		// 2.6 -- written once, with the generated content, because the tree
+		// decides it and no page does. One nobody made is 0 (css-lists-3
+		// 4.4.2); this row said nothing while only `page` was written.
+		check("pageref: a counter nobody made is 0 at the target",
+			tc(`target-counter(attr(href), chapter)`, ``, cs(5)+`<p id="t">c</p>`, 0), "19@1139,0")
+		check("pageref: an in-document counter is the target's",
+			tc(`target-counter(attr(href), n)`, `body{counter-reset:n}p{counter-increment:n}`,
+				`<p>c</p><p>c</p><p id="t">c</p>`, 0), "23@1139,0")
+		check("pageref: and in the style it names",
+			tc(`target-counter(attr(href), n, upper-roman)`, `body{counter-reset:n}p{counter-increment:n}`,
+				`<p>c</p><p>c</p><p id="t">c</p>`, 0), "44@1139,0 57@1708,0")
+		check("pageref: target-counters joins the target's levels",
+			tc(`target-counters(attr(href), s, "-")`, `div{counter-reset:s}div p{counter-increment:s}`,
+				`<div><p>c</p><div><p>c</p><p id="t">c</p></div></div>`, 0),
+			"20@1139,0 16@2278,0 21@2960,0")
 		check("pageref: target-text writes the target's text",
 			tc(`target-text(attr(href))`, ``, cs(5)+`<p id="t">ab</p>`, 0),
 			"68@1139,0 69@2278,0")

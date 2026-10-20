@@ -16,13 +16,15 @@
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
             [nome.port :refer [cells-push cells-len cells-at blob-len blob-u8]]
             [nome.dom :refer [new-node node-at nk-element nk-text nf-kind
-                              nf-start nf-span nf-next]]
+                              nf-start nf-span nf-next nf-tag]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.props :refer [prop-content prop-list-style-image]]
             [nome.selectors :refer [ps-marker ps-after]]
             [nome.generated :refer [gn-content-node gn-has-image
                                     gn-name-intern gn-prop-for
-                                    gn-quote-pairs gn-defers]]
+                                    gn-quote-pairs gn-defers gn-image-keys gx-build
+                                    gx-erow gx-depth gx-nth gx-name-find]]
+            [nome.leader :refer [ld-node-tag]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == !=]]))
 
@@ -48,7 +50,6 @@
     (let [^I32 n (cells-len toks)
           ^I32 first (gn-content-node nodes text (new-cells) cimg pimg b 18
                                       toks n 0 (prop-content) 0 (new-cells)
-                                      (new-cells) (new-cells) (new-cells)
                                       (new-cells) (new-cells) (new-cells))]
       (assert-eq first 1 "one new node")
       (assert-eq (node-at nodes first (nf-kind)) (nk-text) "a text node")
@@ -70,7 +71,6 @@
     (let [^I32 n (cells-len toks)
           ^I32 first (gn-content-node nodes text (new-cells) cimg pimg b 18
                                       toks n 0 (prop-content) 0 (new-cells)
-                                      (new-cells) (new-cells) (new-cells)
                                       (new-cells) (new-cells) (new-cells))
           ^I32 second (node-at nodes first (nf-next))
           ^I32 third (node-at nodes second (nf-next))]
@@ -79,6 +79,13 @@
       (assert-eq second 1 "the image node first in the arena")
       (assert-eq (node-at nodes second (nf-kind)) (nk-element) "an element")
       (assert-eq (cells-at pimg 0) 1 "and listed as an image")
+      (let [^Cells keys (new-cells)]
+        (gn-image-keys nodes text pimg keys)
+        (assert-eq (cells-at keys 0) second "the image attachment's node")
+        (assert-eq (cells-at keys 1) 0 "its originating element")
+        (assert-eq (cells-at keys 2) (prop-content) "its property")
+        (assert-eq (cells-at keys 3) 0 "its item")
+        (assert-eq (cells-at keys 4) 0 "its pseudo"))
       (assert-eq (node-at nodes third (nf-kind)) (nk-text) "then `b`")
       (assert-eq (node-at nodes third (nf-span)) 1 "one character"))))
 
@@ -94,7 +101,6 @@
     (let [^I32 n (cells-len toks)
           ^I32 first (gn-content-node nodes text (new-cells) cimg pimg b 11
                                       toks n 0 (prop-content) 0 (new-cells)
-                                      (new-cells) (new-cells) (new-cells)
                                       (new-cells) (new-cells) (new-cells))]
       (assert-eq (node-at nodes first (nf-span)) 1 "only `a`")
       (assert-eq (cells-len text) 1 "and nothing else written"))))
@@ -177,3 +183,50 @@
     (assert-eq (gn-defers a t1 (cells-len t1)) 1 "a counter waits")
     (assert-eq (gn-defers q t2 (cells-len t2)) 1 "so does a quote")
     (assert-eq (gn-defers s t3 (cells-len t3)) 0 "an attr() does not")))
+
+(deftest test-the-resolved-counters-read-back-by-name-and-row
+  (let [^Cells erow (new-cells)
+        ^Cells cidx (new-cells)
+        ^Cells csets (new-cells)
+        ^Cells cnm (new-cells)
+        ^Cells cno (new-cells)
+        ^Cells gcx (new-cells)
+        ^Cells toks (new-cells)
+        ^Blob nb (text-blob "n")]
+    (comment "Two rows, one name `n`: row 0 has one counter (5), row 1 two")
+    (comment "(7 outside 9); node 3 is row 1.")
+    (cells-push erow -1) (cells-push erow -1) (cells-push erow 0)
+    (cells-push erow 1)
+    (cells-push cidx 0) (cells-push cidx 1)
+    (cells-push cidx 1) (cells-push cidx 2)
+    (cells-push csets 2) (cells-push csets 5)
+    (cells-push csets 2) (cells-push csets 7)
+    (cells-push csets 3) (cells-push csets 9)
+    (cells-push cnm 110)
+    (cells-push cno 0) (cells-push cno 1)
+    (gx-build 2 erow cidx csets cnm cno gcx)
+    (css-tokenize toks nb)
+    (assert-eq (gx-name-find gcx nb toks 0) 0 "the name is found")
+    (assert-eq (gx-erow gcx 3) 1 "node 3's row")
+    (assert-eq (gx-erow gcx 0) -1 "and a node with none")
+    (assert-eq (gx-erow gcx 9) -1 "and a node past the table")
+    (assert-eq (gx-depth gcx 0 1) 2 "two counters in scope at row 1")
+    (assert-eq (gx-nth gcx 0 1 0) 7 "the outer one first")
+    (assert-eq (gx-nth gcx 0 1 1) 9 "then the inner")
+    (assert-eq (gx-nth gcx 0 0 0) 5 "and row 0's own")))
+
+(deftest test-a-leader-is-a-tagged-text-node-with-a-clean-pattern
+  (let [^Cells nodes (new-cells) ^Cells text (new-cells)
+        ^Cells toks (new-cells) ^Blob b (text-blob "leader(\".\\a-\") \"b\"")]
+    (new-node nodes (nk-element) 0 0)
+    (css-tokenize toks b)
+    (let [^I32 n (cells-len toks)
+          ^I32 first (gn-content-node nodes text (new-cells) (new-cells)
+                                      (new-cells) b (blob-len b) toks n 0
+                                      (prop-content) 0 (new-cells) (new-cells)
+                                      (new-cells) (new-cells))
+          ^I32 after (node-at nodes first (nf-next))]
+      (assert-eq (node-at nodes first (nf-tag)) (ld-node-tag) "layout can identify it")
+      (assert-eq (node-at nodes first (nf-span)) 2 "line break removed")
+      (assert-eq (cells-at text (node-at nodes first (nf-start))) 46 "the dot")
+      (assert-eq (node-at nodes after (nf-span)) 1 "following content has its own node"))))

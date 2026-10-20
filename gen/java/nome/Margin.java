@@ -941,9 +941,13 @@ public final class Margin {
         }
         return nome.Port.cellsLen(raw);
     }
-    public static int mgStringValue(byte[] b, nome.Port.Cells toks, int from, int to, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, int el, nome.Port.Cells out) {
+    public static int mgStringValue(byte[] b, nome.Port.Cells toks, int from, int to, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells gcx, int el, nome.Port.Cells out) {
         // One assignment's content list, tokens `from` to `to`, appended to
-        // `out` as code points. Answers how many it appended.
+        // `out` as code points. Answers how many it appended. A
+        // `counter()` or `counters()` is the element's (`gcx`, the
+        // generated-content pass's resolution, D1116) and an `attr()` its
+        // attribute -- each written past the text arena's end and moved
+        // into `out`, the arena given back.
         int start = nome.Port.cellsLen(out);
         nome.Port.Cells raw = nome.Port.newCells();
         nome.Port.Cells piece = nome.Port.newCells();
@@ -955,6 +959,27 @@ public final class Margin {
             if (depth == 0) {
                 if (k == Csstokens.ctString()) {
                     Sheet.refDecode(b, toks, j, out);
+                }
+                if (k == Csstokens.ctFunction()) {
+                    nome.Port.Cells items = nome.Port.newCells();
+                    int back = nome.Port.cellsLen(text);
+                    Contentlist.clRead(b, toks, j, j + 3, items);
+                    if (Contentlist.clCount(items) == 1) {
+                        if (Contentlist.clKind(items, 0) == Contentlist.ciCounter()) {
+                            int det = Contentlist.clDetail(items, 0);
+                            int erow = Generated.gxErow(gcx, el);
+                            Generated.gnCounterText(gcx, b, toks, j, det, erow, text);
+                        }
+                        if (Contentlist.clKind(items, 0) == Contentlist.ciAttr()) {
+                            Generated.gnAttrText(nodes, attrs, text, el, b, toks, j);
+                        }
+                    }
+                    int q2 = back;
+                    while (q2 < nome.Port.cellsLen(text)) {
+                        nome.Port.cellsPush(out, nome.Port.cellsAt(text, q2));
+                        q2 += 1;
+                    }
+                    nome.Port.cellsDrop(text, back);
                 }
                 if (k == Csstokens.ctFunction()) {
                     if (mgTokenIsCi(b, toks, j, 19, 1) == 1) {
@@ -991,7 +1016,7 @@ public final class Margin {
         }
         return nome.Port.cellsLen(out) - start;
     }
-    public static int mgStringTable(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells state, int pages, nome.Port.Cells str, nome.Port.Cells snames, nome.Port.Cells svals) {
+    public static int mgStringTable(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells gcx, byte[] t, nome.Port.Cells rows, nome.Port.Cells state, int pages, nome.Port.Cells str, nome.Port.Cells snames, nome.Port.Cells svals) {
         // Every named-string assignment of the document, as `str` rows
         // (above); a `string-set` of several pairs is several rows. Answers
         // how many.
@@ -1050,7 +1075,7 @@ public final class Margin {
                                     }
                                     e += 3;
                                 }
-                                mgStringValue(vb, toks, j + 3, e, boxes, kids, nodes, text, el, svals);
+                                mgStringValue(vb, toks, j + 3, e, boxes, kids, nodes, attrs, text, gcx, el, svals);
                                 nome.Port.cellsPush(str, el);
                                 nome.Port.cellsPush(str, nome.Port.cellsAt(pl, 0));
                                 nome.Port.cellsPush(str, nome.Port.cellsAt(pl, 1));
@@ -1528,7 +1553,7 @@ public final class Margin {
         }
         return 0;
     }
-    public static int mgClone(nome.Port.Cells dnodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells icache, nome.Port.Cells pairs, int orig, int parent, int top) {
+    public static int mgClone(nome.Port.Cells dnodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells icache, nome.Port.Cells pairs, int orig, int parent, int top, int attached) {
         // `orig`'s subtree under `parent`; `top` the clone of the running
         // element, -1 while it is being made. Answers the clone, or -1 for
         // a node that is neither an element nor text.
@@ -1547,16 +1572,77 @@ public final class Margin {
             Dom.nodePut(nodes, c, Dom.nfNs(), Dom.nodeAt(dnodes, orig, Dom.nfNs()));
             Dom.nodePut(nodes, c, Dom.nfTag(), Dom.nodeAt(dnodes, orig, Dom.nfTag()));
         }
-        Dom.appendChild(nodes, parent, c);
+        if (attached == 1) {
+            Dom.appendChild(nodes, parent, c);
+        }
+        Dom.nodePut(nodes, c, Dom.nfTag(), Dom.nodeAt(dnodes, orig, Dom.nfTag()));
         nome.Port.cellsPush(pairs, orig);
         nome.Port.cellsPush(pairs, c);
-        mgCloneRows(t, rows, mrows, mt, icache, pairs, orig, c, tc);
+        if ((attached == 0) || (Usedtext.utAt(rows, orig, 0) < 0)) {
+            mgTextRows(mrows, mt, icache, c, parent);
+        } else {
+            mgCloneRows(t, rows, mrows, mt, icache, pairs, orig, c, tc);
+        }
         int k = Dom.firstChild(dnodes, orig);
         while (k >= 0) {
-            mgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, k, c, tc);
+            mgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, k, c, tc, 1);
             k = Dom.nodeAt(dnodes, k, Dom.nfNext());
         }
         return c;
+    }
+    public static int mgCloneGenerated(nome.Port.Cells dnodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells dpgen, nome.Port.Cells dpimg, nome.Port.Cells dimgs, nome.Port.Cells nodes, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells icache, nome.Port.Cells pairs, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells imgs) {
+        // Remap generated slots and image sizes through the clone pairs.
+        int i = 0;
+        while (i < (nome.Port.cellsLen(pairs) / 2)) {
+            int orig = nome.Port.cellsAt(pairs, i * 2);
+            int c = nome.Port.cellsAt(pairs, (i * 2) + 1);
+            int slot = 0;
+            while (nome.Port.cellsLen(pgen) < ((c + 1) * Boxtree.pgStride())) {
+                nome.Port.cellsPush(pgen, 0);
+            }
+            while (slot < 4) {
+                int src = (orig * Boxtree.pgStride()) + (slot * Boxtree.pgSize());
+                int dst = (c * Boxtree.pgStride()) + (slot * Boxtree.pgSize());
+                if ((src + 2) < nome.Port.cellsLen(dpgen)) {
+                    int k = 0;
+                    int old = nome.Port.cellsAt(dpgen, src + 2) - 1;
+                    int first = -1;
+                    int prev = -1;
+                    while (k < 3) {
+                        nome.Port.cellsSet(pgen, dst + k, nome.Port.cellsAt(dpgen, src + k));
+                        k += 1;
+                    }
+                    while (old >= 0) {
+                        int fresh = mgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, old, c, c, 0);
+                        if (first < 0) {
+                            first = fresh;
+                        } else {
+                            Dom.nodePut(nodes, prev, Dom.nfNext(), fresh);
+                        }
+                        prev = fresh;
+                        old = Dom.nodeAt(dnodes, old, Dom.nfNext());
+                    }
+                    if (first >= 0) {
+                        nome.Port.cellsSet(pgen, dst + 2, first + 1);
+                    }
+                }
+                slot += 1;
+            }
+            while (nome.Port.cellsLen(imgs) < ((c + 1) * 2)) {
+                nome.Port.cellsPush(imgs, -1);
+            }
+            nome.Port.cellsSet(imgs, c * 2, Paintfill.pfImageWidth(dimgs, orig));
+            nome.Port.cellsSet(imgs, (c * 2) + 1, Paintfill.pfImageHeight(dimgs, orig));
+            int j = 0;
+            while (j < nome.Port.cellsLen(dpimg)) {
+                if (nome.Port.cellsAt(dpimg, j) == orig) {
+                    nome.Port.cellsPush(pimg, c);
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+        return 0;
     }
     public static int mgInstStride() {
         return 13;
@@ -1862,13 +1948,14 @@ public final class Margin {
         nome.Port.cellsDrop(atomics, 0);
         return 0;
     }
-    public static int mgBoxes(nome.Port.Cells inst, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells attrs, nome.Port.Cells pairs, nome.Port.Cells dsizes, nome.Port.Cells dlens, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells boxes, nome.Port.Cells kids, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, nome.Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
+    public static int mgBoxes(nome.Port.Cells inst, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells attrs, nome.Port.Cells pairs, nome.Port.Cells dsizes, nome.Port.Cells dlens, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells imgs, nome.Port.Cells pictures, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells boxes, nome.Port.Cells kids, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, nome.Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
         // The synthetic document built, laid out and painted: see
         // `mg-pass`. Answers how many margin boxes it drew.
         byte[] tb = nome.Port.bytesBlob(mt);
         nome.Port.Cells sizes = nome.Port.newCells();
         nome.Port.Cells lens = nome.Port.newCells();
         nome.Port.Cells disp = nome.Port.newCells();
+        nome.Port.Cells res = nome.Port.newCells();
         nome.Port.Cells facts = nome.Port.newCells();
         nome.Port.Cells model = nome.Port.newCells();
         nome.Port.Cells empty = nome.Port.newCells();
@@ -1916,12 +2003,21 @@ public final class Margin {
             }
             pq += 1;
         }
-        Layoutfill.loDisplay(nodes, attrs, text, tb, mrows, nome.Port.newCells(), 1, 0, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), disp);
-        mroot = Boxtree.btBuild(boxes, kids, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nodes, nome.Port.newCells(), text, disp, nome.Port.newCells(), 0);
+        int re = 0;
+        while (re < Dom.nodeCount(nodes)) {
+            if (Paintfill.pfImageWidth(imgs, re) >= 0) {
+                nome.Port.cellsPush(res, 1);
+            } else {
+                nome.Port.cellsPush(res, 0);
+            }
+            re += 1;
+        }
+        Layoutfill.loDisplay(nodes, attrs, text, tb, mrows, res, 1, 0, pimg, nome.Port.newCells(), nome.Port.newCells(), disp);
+        mroot = Boxtree.btBuild(boxes, kids, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nodes, nome.Port.newCells(), text, disp, pgen, 0);
         if (mroot < 0) {
             return 0;
         }
-        Layoutfill.loLayoutFacts(boxes, nodes, tb, mrows, sizes, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), mroot, root, facts, model);
+        Layoutfill.loLayoutFacts(boxes, nodes, tb, mrows, sizes, lens, imgs, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), mroot, root, facts, model);
         // EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
         int nb = Boxtree.bxCount(boxes);
         int bi = 0;
@@ -1956,7 +2052,7 @@ public final class Margin {
         // THE TEXT, then each paragraph's two intrinsic widths up the
         // tree, which the top and bottom edges share their widths by.
         int inline = mgGeo(geo, prog, 0, 0);
-        Textpass.tpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, nome.Port.newCells(), nome.Port.newCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.newCells(), auto, links, mroot, inline, dir, root);
+        Textpass.tpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, nome.Port.newCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.newCells(), auto, links, mroot, inline, dir, root);
         Intrinsic.inFill(boxes, kids, facts, model, intr, mroot);
         int p = 0;
         while (p < pages) {
@@ -1966,7 +2062,7 @@ public final class Margin {
         }
         // AND AGAIN AT THE WIDTHS THEY WERE GIVEN.
         mgClearText(lns, heights, texts, runs, muni, atomics);
-        Textpass.tpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, nome.Port.newCells(), nome.Port.newCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.newCells(), auto, links, mroot, inline, dir, root);
+        Textpass.tpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, nome.Port.newCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.newCells(), auto, links, mroot, inline, dir, root);
         // EACH BOX'S CONTENT HEIGHT at its width, which a side shares its
         // height by and every box is aligned in.
         i = 0;
@@ -2022,7 +2118,7 @@ public final class Margin {
             i += 1;
         }
         mgClearText(lns, heights, texts, runs, muni, atomics);
-        Textpass.tpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, nome.Port.newCells(), nome.Port.newCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.newCells(), auto, links, mroot, mgGeo(geo, prog, 0, 0), dir, root);
+        Textpass.tpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, nome.Port.newCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.newCells(), auto, links, mroot, mgGeo(geo, prog, 0, 0), dir, root);
         // AND THE LAST LAYOUT, placed on its page: a placement is in the
         // page AREA's coordinates.
         i = 0;
@@ -2040,6 +2136,7 @@ public final class Margin {
             i += 1;
         }
         Round.rdPlaceOut(frags, flinks, out, placed);
+        Round.rdPlaceAtomics(frags, placed, atomics, boxes, model, nome.Port.newCells());
         // AND PAINTED, a tape a page, in the margin tree's paint order --
         // node order, which is the page's boxes clockwise from the top
         // left corner (3.1).
@@ -2054,7 +2151,27 @@ public final class Margin {
         nome.Port.Cells path = nome.Port.newCells();
         nome.Port.Cells quad = nome.Port.newCells();
         int pg = 0;
-        Emitloop.epPaintInputs(boxes, kids, nodes, tb, mrows, sizes, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh);
+        Emitloop.epPaintInputs(boxes, kids, nodes, tb, mrows, sizes, lens, imgs, nome.Port.newCells(), nome.Port.newCells(), placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh);
+        int ib = 0;
+        while (ib < Boxtree.bxCount(boxes)) {
+            int ce = Boxtree.bxAt(boxes, ib, Boxtree.bfEl());
+            int orig = -1;
+            int q = 0;
+            while (q < (nome.Port.cellsLen(pairs) / 2)) {
+                if (nome.Port.cellsAt(pairs, (q * 2) + 1) == ce) {
+                    orig = nome.Port.cellsAt(pairs, q * 2);
+                }
+                q += 1;
+            }
+            q = 0;
+            while (q < nome.Port.cellsLen(pictures)) {
+                if (nome.Port.cellsAt(pictures, q) == orig) {
+                    nome.Port.cellsSet(images, ib * Dlbuild.imStride(), q);
+                }
+                q += 1;
+            }
+            ib += 1;
+        }
         nome.Port.cellsPush(mtape, pages);
         while (pg <= pages) {
             nome.Port.cellsPush(mtape, 0);
@@ -2081,7 +2198,7 @@ public final class Margin {
         }
         return n;
     }
-    public static int mgPass(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, nome.Port.Cells mboxes, nome.Port.Cells mkids, nome.Port.Cells dboxes, nome.Port.Cells dkids, nome.Port.Cells dnodes, nome.Port.Cells attrs, nome.Port.Cells dtext, nome.Port.Cells state, nome.Port.Cells dsizes, nome.Port.Cells dlens, byte[] t, nome.Port.Cells rows, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
+    public static int mgPass(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, nome.Port.Cells mboxes, nome.Port.Cells mkids, nome.Port.Cells dboxes, nome.Port.Cells dkids, nome.Port.Cells dnodes, nome.Port.Cells attrs, nome.Port.Cells dtext, nome.Port.Cells dpgen, nome.Port.Cells dpimg, nome.Port.Cells dimgs, nome.Port.Cells gcx, nome.Port.Cells state, nome.Port.Cells dsizes, nome.Port.Cells dlens, byte[] t, nome.Port.Cells rows, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
         // Every page's margin boxes, laid out and painted into `mtape`; the
         // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
         // the root element (the main document's), `rows` and `t` its
@@ -2117,10 +2234,15 @@ public final class Margin {
         nome.Port.Cells str = nome.Port.newCells();
         nome.Port.Cells snames = nome.Port.newCells();
         nome.Port.Cells svals = nome.Port.newCells();
+        nome.Port.Cells pgen = nome.Port.newCells();
+        nome.Port.Cells pimg = nome.Port.newCells();
+        nome.Port.Cells imgs = nome.Port.newCells();
+        nome.Port.Cells pictures = nome.Port.newCells();
         int p = 0;
+        Generated.gnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
         mgPageCounters(cpg, cdt, cdx, cdb, pages, prog, pgc);
         mgRunningTable(dboxes, dnodes, t, rows, state, pages, run, rnames);
-        mgStringTable(dboxes, dkids, dnodes, dtext, t, rows, state, pages, str, snames, svals);
+        mgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, str, snames, svals);
         // THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
         // and its attributes' keep their offsets.
         int tx = 0;
@@ -2164,7 +2286,7 @@ public final class Margin {
                             mgTextRows(mrows, mt, icache, tn, el);
                         }
                         if (nome.Port.cellsLen(elems) > 0) {
-                            mgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, nome.Port.cellsAt(elems, 0), el, -1);
+                            mgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, nome.Port.cellsAt(elems, 0), el, -1, 1);
                         }
                     }
                 }
@@ -2175,6 +2297,7 @@ public final class Margin {
         if (nome.Port.cellsLen(inst) == 0) {
             return 0;
         }
-        return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh);
+        mgCloneGenerated(dnodes, t, rows, dpgen, dpimg, dimgs, nodes, mrows, mt, icache, pairs, pgen, pimg, imgs);
+        return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh);
     }
 }

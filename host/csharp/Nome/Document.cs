@@ -1668,7 +1668,7 @@ public sealed class Document {
         nome.Projloop.PjProject(boxes, boxKids, Nodes, Attrs, Text, utText, utRows,
             utSizes, utLens, WmTable(), ImageTable(), FaceBlobs(), fdesc, fspan, facts,
             model, brk, shapes, gridNames, gridText, AutoBlock, LinkRows, frags, placed,
-            windows, texts, runs, uni, outp, info, cw[8], cdt, cw[3], cw[4], geo, boxRoot, m.Inline, m.FirstRoom,
+            windows, texts, runs, uni, outp, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, geo, boxRoot, m.Inline, m.FirstRoom,
             m.NextRoom, m.Mode, m.Dir, Cfg.RootFontSize, Cfg.ViewportWidth,
             Cfg.ViewportHeight);
     }
@@ -1929,20 +1929,13 @@ public sealed class Document {
             Cfg.ViewportHeight, outp);
     }
 
-    /// <summary>Every element a box shows a picture for, in box order -- the
-    /// order `Images` assigns ids in, so the nth entry is image id n.</summary>
-    ///
-    /// ONE LIST FOR BOTH CALLERS: the display list names a picture by id and the
-    /// file writes its bytes by id.
+    /// Kin's shared order for page and running pictures.
     internal System.Collections.Generic.List<int> ImageElements(nome.Engine e) {
-        int n = BoxCount(e);
+        BoxTree(e); Used();
+        var pics = nome.Port.NewCells();
+        nome.Generated.GnPictureList(boxes, Nodes, utText, utRows, ImageTable(), pgen, pics);
         var outl = new System.Collections.Generic.List<int>();
-        for (int b = 0; b < n; b++) {
-            int el = BoxAt(e, b, nome.Boxtree.BfEl());
-            if (el >= 0 && ImageOf(el)[2] == 1) {
-                outl.Add(el);
-            }
-        }
+        for (int i = 0; i < nome.Port.CellsLen(pics); i++) outl.Add(nome.Port.CellsAt(pics, i));
         return outl;
     }
 
@@ -2988,7 +2981,7 @@ public sealed class Document {
     private nome.Port.Cells pgen;
     // The nodes an image `content` item made (`gn-generate`'s), so `display`
     // can say they are replaced.
-    private readonly nome.Port.Cells pimg = nome.Port.NewCells();
+    private readonly nome.Port.Cells pimg = nome.Port.NewCells(), gcx = nome.Port.NewCells();
 
     // The `pgen` arena the box tree takes: what the cascade decided is in each
     // element's `::before`, `::after` and `::marker` and its own `content`, and
@@ -3002,7 +2995,13 @@ public sealed class Document {
         nome.Generated.GnGenerate(Style, StyleIndex, Nodes, Cnames, Ctext, cdt,
             cw[3], cw[4], cw[0], PseudoStyle(e, "before"),
             PseudoStyle(e, "after"), PseudoStyle(e, "marker"), utText, utRows,
-            Attrs, CssImageTable(), Text, outp, pimg);
+            Attrs, CssImageTable(), Text, outp, pimg, gcx);
+        var keys = nome.Port.NewCells();
+        for (int i=0,n=nome.Generated.GnImageKeys(Nodes,Text,pimg,keys); i<n; i++) {
+            int a=i*nome.Generated.GnImageKeyStride(), node=nome.Port.CellsAt(keys,a);
+            string k=Key(nome.Port.CellsAt(keys,a+1),nome.Port.CellsAt(keys,a+2),nome.Port.CellsAt(keys,a+3),nome.Port.CellsAt(keys,a+4));
+            images[node]=cssImages[k]; imgDensity[node]=cssDensity.ContainsKey(k)?cssDensity[k]:0;
+        }
         pgen = outp;
         return outp;
     }

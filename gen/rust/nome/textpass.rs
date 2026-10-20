@@ -14,6 +14,7 @@ use crate::nome::fragment::*;
 use crate::nome::intrinsic::*;
 use crate::nome::kwtable::*;
 use crate::nome::layoutfill::*;
+use crate::nome::leaderlayout::*;
 use crate::nome::linebox::*;
 use crate::nome::lines::*;
 use crate::nome::lu::*;
@@ -1206,6 +1207,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     }
     // THE LINE INDEX (D1082): every width and opportunity the
     // three fits below ask, once, now the advances are final.
+    ly_layout(boxes, nodes, cps, owner, levels, letters, buf, avail, indent);
     ln_index(cps, buf, lx, 0);
     tp_para_intrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
     let mut count: i32 = 0;

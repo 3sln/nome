@@ -18,11 +18,13 @@ import (
 	"nome/dom"
 	"nome/emitloop"
 	"nome/fragment"
+	"nome/generated"
 	"nome/intrinsic"
 	"nome/layoutfill"
 	"nome/lu"
 	"nome/pagebox"
 	"nome/pagectx"
+	"nome/paintfill"
 	"nome/port"
 	"nome/propname"
 	"nome/props"
@@ -999,9 +1001,13 @@ func MgBoxText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *por
 	return port.CellsLen(raw)
 }
 
-func MgStringValue(b []byte, toks *port.Cells, from int32, to int32, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, el int32, out *port.Cells) int32 {
+func MgStringValue(b []byte, toks *port.Cells, from int32, to int32, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, gcx *port.Cells, el int32, out *port.Cells) int32 {
 	// One assignment's content list, tokens `from` to `to`, appended to
-	// `out` as code points. Answers how many it appended.
+	// `out` as code points. Answers how many it appended. A
+	// `counter()` or `counters()` is the element's (`gcx`, the
+	// generated-content pass's resolution, D1116) and an `attr()` its
+	// attribute -- each written past the text arena's end and moved
+	// into `out`, the arena given back.
 	var start int32 = port.CellsLen(out)
 	var raw *port.Cells = port.NewCells()
 	var piece *port.Cells = port.NewCells()
@@ -1013,6 +1019,27 @@ func MgStringValue(b []byte, toks *port.Cells, from int32, to int32, boxes *port
 		if depth == 0 {
 			if k == csstokens.CtString() {
 				sheet.RefDecode(b, toks, j, out)
+			}
+			if k == csstokens.CtFunction() {
+				var items *port.Cells = port.NewCells()
+				var back int32 = port.CellsLen(text)
+				contentlist.ClRead(b, toks, j, j+3, items)
+				if contentlist.ClCount(items) == 1 {
+					if contentlist.ClKind(items, 0) == contentlist.CiCounter() {
+						var det int32 = contentlist.ClDetail(items, 0)
+						var erow int32 = generated.GxErow(gcx, el)
+						generated.GnCounterText(gcx, b, toks, j, det, erow, text)
+					}
+					if contentlist.ClKind(items, 0) == contentlist.CiAttr() {
+						generated.GnAttrText(nodes, attrs, text, el, b, toks, j)
+					}
+				}
+				var q2 int32 = back
+				for q2 < port.CellsLen(text) {
+					port.CellsPush(out, port.CellsAt(text, q2))
+					q2 += 1
+				}
+				port.CellsDrop(text, back)
 			}
 			if k == csstokens.CtFunction() {
 				if mgTokenIsCi(b, toks, j, 19, 1) == 1 {
@@ -1050,7 +1077,7 @@ func MgStringValue(b []byte, toks *port.Cells, from int32, to int32, boxes *port
 	return port.CellsLen(out) - start
 }
 
-func MgStringTable(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, state *port.Cells, pages int32, str *port.Cells, snames *port.Cells, svals *port.Cells) int32 {
+func MgStringTable(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, gcx *port.Cells, t []byte, rows *port.Cells, state *port.Cells, pages int32, str *port.Cells, snames *port.Cells, svals *port.Cells) int32 {
 	// Every named-string assignment of the document, as `str` rows
 	// (above); a `string-set` of several pairs is several rows. Answers
 	// how many.
@@ -1109,7 +1136,7 @@ func MgStringTable(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text 
 								}
 								e += 3
 							}
-							MgStringValue(vb, toks, j+3, e, boxes, kids, nodes, text, el, svals)
+							MgStringValue(vb, toks, j+3, e, boxes, kids, nodes, attrs, text, gcx, el, svals)
 							port.CellsPush(str, el)
 							port.CellsPush(str, port.CellsAt(pl, 0))
 							port.CellsPush(str, port.CellsAt(pl, 1))
@@ -1602,7 +1629,7 @@ func mgCloneRows(t []byte, rows *port.Cells, mrows *port.Cells, mt *port.Bytes, 
 	return 0
 }
 
-func mgClone(dnodes *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, mrows *port.Cells, mt *port.Bytes, icache *port.Cells, pairs *port.Cells, orig int32, parent int32, top int32) int32 {
+func mgClone(dnodes *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, mrows *port.Cells, mt *port.Bytes, icache *port.Cells, pairs *port.Cells, orig int32, parent int32, top int32, attached int32) int32 {
 	// `orig`'s subtree under `parent`; `top` the clone of the running
 	// element, -1 while it is being made. Answers the clone, or -1 for
 	// a node that is neither an element nor text.
@@ -1621,16 +1648,78 @@ func mgClone(dnodes *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, 
 		dom.NodePut(nodes, c, dom.NfNs(), dom.NodeAt(dnodes, orig, dom.NfNs()))
 		dom.NodePut(nodes, c, dom.NfTag(), dom.NodeAt(dnodes, orig, dom.NfTag()))
 	}
-	dom.AppendChild(nodes, parent, c)
+	if attached == 1 {
+		dom.AppendChild(nodes, parent, c)
+	}
+	dom.NodePut(nodes, c, dom.NfTag(), dom.NodeAt(dnodes, orig, dom.NfTag()))
 	port.CellsPush(pairs, orig)
 	port.CellsPush(pairs, c)
-	mgCloneRows(t, rows, mrows, mt, icache, pairs, orig, c, tc)
+	if (attached == 0) || (usedtext.UtAt(rows, orig, 0) < 0) {
+		mgTextRows(mrows, mt, icache, c, parent)
+	} else {
+		mgCloneRows(t, rows, mrows, mt, icache, pairs, orig, c, tc)
+	}
 	var k int32 = dom.FirstChild(dnodes, orig)
 	for k >= 0 {
-		mgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, k, c, tc)
+		mgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, k, c, tc, 1)
 		k = dom.NodeAt(dnodes, k, dom.NfNext())
 	}
 	return c
+}
+
+func mgCloneGenerated(dnodes *port.Cells, t []byte, rows *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, nodes *port.Cells, mrows *port.Cells, mt *port.Bytes, icache *port.Cells, pairs *port.Cells, pgen *port.Cells, pimg *port.Cells, imgs *port.Cells) int32 {
+	// Remap generated slots and image sizes through the clone pairs.
+	var i int32 = 0
+	for i < (port.CellsLen(pairs) / 2) {
+		var orig int32 = port.CellsAt(pairs, i*2)
+		var c int32 = port.CellsAt(pairs, (i*2)+1)
+		var slot int32 = 0
+		for port.CellsLen(pgen) < ((c + 1) * boxtree.PgStride()) {
+			port.CellsPush(pgen, 0)
+		}
+		for slot < 4 {
+			var src int32 = (orig * boxtree.PgStride()) + (slot * boxtree.PgSize())
+			var dst int32 = (c * boxtree.PgStride()) + (slot * boxtree.PgSize())
+			if (src + 2) < port.CellsLen(dpgen) {
+				var k int32 = 0
+				var old int32 = port.CellsAt(dpgen, src+2) - 1
+				var first int32 = -1
+				var prev int32 = -1
+				for k < 3 {
+					port.CellsSet(pgen, dst+k, port.CellsAt(dpgen, src+k))
+					k += 1
+				}
+				for old >= 0 {
+					var fresh int32 = mgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, old, c, c, 0)
+					if first < 0 {
+						first = fresh
+					} else {
+						dom.NodePut(nodes, prev, dom.NfNext(), fresh)
+					}
+					prev = fresh
+					old = dom.NodeAt(dnodes, old, dom.NfNext())
+				}
+				if first >= 0 {
+					port.CellsSet(pgen, dst+2, first+1)
+				}
+			}
+			slot += 1
+		}
+		for port.CellsLen(imgs) < ((c + 1) * 2) {
+			port.CellsPush(imgs, -1)
+		}
+		port.CellsSet(imgs, c*2, paintfill.PfImageWidth(dimgs, orig))
+		port.CellsSet(imgs, (c*2)+1, paintfill.PfImageHeight(dimgs, orig))
+		var j int32 = 0
+		for j < port.CellsLen(dpimg) {
+			if port.CellsAt(dpimg, j) == orig {
+				port.CellsPush(pimg, c)
+			}
+			j += 1
+		}
+		i += 1
+	}
+	return 0
 }
 
 func MgInstStride() int32 {
@@ -1967,13 +2056,14 @@ func mgClearText(lines *port.Cells, heights *port.Cells, texts *port.Cells, runs
 	return 0
 }
 
-func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.Cells, pairs *port.Cells, dsizes *port.Cells, dlens *port.Cells, mrows *port.Cells, mt *port.Bytes, boxes *port.Cells, kids *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, geo *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32) int32 {
+func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.Cells, pairs *port.Cells, dsizes *port.Cells, dlens *port.Cells, pgen *port.Cells, pimg *port.Cells, imgs *port.Cells, pictures *port.Cells, mrows *port.Cells, mt *port.Bytes, boxes *port.Cells, kids *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, geo *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32) int32 {
 	// The synthetic document built, laid out and painted: see
 	// `mg-pass`. Answers how many margin boxes it drew.
 	var tb []byte = port.BytesBlob(mt)
 	var sizes *port.Cells = port.NewCells()
 	var lens *port.Cells = port.NewCells()
 	var disp *port.Cells = port.NewCells()
+	var res *port.Cells = port.NewCells()
 	var facts *port.Cells = port.NewCells()
 	var model *port.Cells = port.NewCells()
 	var empty *port.Cells = port.NewCells()
@@ -2021,12 +2111,21 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 		}
 		pq += 1
 	}
-	layoutfill.LoDisplay(nodes, attrs, text, tb, mrows, port.NewCells(), 1, 0, port.NewCells(), port.NewCells(), port.NewCells(), disp)
-	mroot = boxtree.BtBuild(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), nodes, port.NewCells(), text, disp, port.NewCells(), 0)
+	var re int32 = 0
+	for re < dom.NodeCount(nodes) {
+		if paintfill.PfImageWidth(imgs, re) >= 0 {
+			port.CellsPush(res, 1)
+		} else {
+			port.CellsPush(res, 0)
+		}
+		re += 1
+	}
+	layoutfill.LoDisplay(nodes, attrs, text, tb, mrows, res, 1, 0, pimg, port.NewCells(), port.NewCells(), disp)
+	mroot = boxtree.BtBuild(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), nodes, port.NewCells(), text, disp, pgen, 0)
 	if mroot < 0 {
 		return 0
 	}
-	layoutfill.LoLayoutFacts(boxes, nodes, tb, mrows, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), mroot, root, facts, model)
+	layoutfill.LoLayoutFacts(boxes, nodes, tb, mrows, sizes, lens, imgs, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), mroot, root, facts, model)
 	// EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
 	var nb int32 = boxtree.BxCount(boxes)
 	var bi int32 = 0
@@ -2061,7 +2160,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	// THE TEXT, then each paragraph's two intrinsic widths up the
 	// tree, which the top and bottom edges share their widths by.
 	var inline int32 = mgGeo(geo, prog, 0, 0)
-	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
+	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
 	intrinsic.InFill(boxes, kids, facts, model, intr, mroot)
 	var p int32 = 0
 	for p < pages {
@@ -2071,7 +2170,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	}
 	// AND AGAIN AT THE WIDTHS THEY WERE GIVEN.
 	mgClearText(lns, heights, texts, runs, muni, atomics)
-	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
+	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
 	// EACH BOX'S CONTENT HEIGHT at its width, which a side shares its
 	// height by and every box is aligned in.
 	i = 0
@@ -2127,7 +2226,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 		i += 1
 	}
 	mgClearText(lns, heights, texts, runs, muni, atomics)
-	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, mgGeo(geo, prog, 0, 0), dir, root)
+	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, mgGeo(geo, prog, 0, 0), dir, root)
 	// AND THE LAST LAYOUT, placed on its page: a placement is in the
 	// page AREA's coordinates.
 	i = 0
@@ -2145,6 +2244,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 		i += 1
 	}
 	round.RdPlaceOut(frags, flinks, out, placed)
+	round.RdPlaceAtomics(frags, placed, atomics, boxes, model, port.NewCells())
 	// AND PAINTED, a tape a page, in the margin tree's paint order --
 	// node order, which is the page's boxes clockwise from the top
 	// left corner (3.1).
@@ -2159,7 +2259,27 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var pg int32 = 0
-	emitloop.EpPaintInputs(boxes, kids, nodes, tb, mrows, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh)
+	emitloop.EpPaintInputs(boxes, kids, nodes, tb, mrows, sizes, lens, imgs, port.NewCells(), port.NewCells(), placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh)
+	var ib int32 = 0
+	for ib < boxtree.BxCount(boxes) {
+		var ce int32 = boxtree.BxAt(boxes, ib, boxtree.BfEl())
+		var orig int32 = -1
+		var q int32 = 0
+		for q < (port.CellsLen(pairs) / 2) {
+			if port.CellsAt(pairs, (q*2)+1) == ce {
+				orig = port.CellsAt(pairs, q*2)
+			}
+			q += 1
+		}
+		q = 0
+		for q < port.CellsLen(pictures) {
+			if port.CellsAt(pictures, q) == orig {
+				port.CellsSet(images, ib*dlbuild.ImStride(), q)
+			}
+			q += 1
+		}
+		ib += 1
+	}
 	port.CellsPush(mtape, pages)
 	for pg <= pages {
 		port.CellsPush(mtape, 0)
@@ -2187,7 +2307,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	return n
 }
 
-func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32) int32 {
+func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32) int32 {
 	// Every page's margin boxes, laid out and painted into `mtape`; the
 	// ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
 	// the root element (the main document's), `rows` and `t` its
@@ -2223,10 +2343,15 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	var str *port.Cells = port.NewCells()
 	var snames *port.Cells = port.NewCells()
 	var svals *port.Cells = port.NewCells()
+	var pgen *port.Cells = port.NewCells()
+	var pimg *port.Cells = port.NewCells()
+	var imgs *port.Cells = port.NewCells()
+	var pictures *port.Cells = port.NewCells()
 	var p int32 = 0
+	generated.GnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures)
 	MgPageCounters(cpg, cdt, cdx, cdb, pages, prog, pgc)
 	MgRunningTable(dboxes, dnodes, t, rows, state, pages, run, rnames)
-	MgStringTable(dboxes, dkids, dnodes, dtext, t, rows, state, pages, str, snames, svals)
+	MgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, str, snames, svals)
 	// THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
 	// and its attributes' keep their offsets.
 	var tx int32 = 0
@@ -2270,7 +2395,7 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 						mgTextRows(mrows, mt, icache, tn, el)
 					}
 					if port.CellsLen(elems) > 0 {
-						mgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, port.CellsAt(elems, 0), el, -1)
+						mgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, port.CellsAt(elems, 0), el, -1, 1)
 					}
 				}
 			}
@@ -2281,5 +2406,6 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	if port.CellsLen(inst) == 0 {
 		return 0
 	}
-	return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh)
+	mgCloneGenerated(dnodes, t, rows, dpgen, dpimg, dimgs, nodes, mrows, mt, icache, pairs, pgen, pimg, imgs)
+	return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh)
 }

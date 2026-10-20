@@ -318,6 +318,10 @@
     (return (ld-gap line 0 after)))
   (return (ld-gap line before after)))
 
+;; A generated text node holding one leader string. Text nodes have no HTML
+;; tag, so this private tag cannot collide with parsed document content.
+(defn ^:pub ^I32 ld-node-tag [] (return -12))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells in ^:mut ^Cells out]

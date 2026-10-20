@@ -25,7 +25,7 @@ public static class Generatedtest {
         Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
         Csstokens.CssTokenize(toks, b);
         int n = nome.Port.CellsLen(toks);
-        int first = Generated.GnContentNode(nodes, text, nome.Port.NewCells(), cimg, pimg, b, 18, toks, n, 0, Props.PropContent(), 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        int first = Generated.GnContentNode(nodes, text, nome.Port.NewCells(), cimg, pimg, b, 18, toks, n, 0, Props.PropContent(), 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         nome.Port.AssertEq(first, 1, "one new node");
         nome.Port.AssertEq(Dom.NodeAt(nodes, first, Dom.NfKind()), Dom.NkText(), "a text node");
         nome.Port.AssertEq(Dom.NodeAt(nodes, first, Dom.NfSpan()), 2, "holding both strings");
@@ -45,7 +45,7 @@ public static class Generatedtest {
         Picture(cimg, 0, Props.PropContent(), 0, 0, 10);
         Csstokens.CssTokenize(toks, b);
         int n = nome.Port.CellsLen(toks);
-        int first = Generated.GnContentNode(nodes, text, nome.Port.NewCells(), cimg, pimg, b, 18, toks, n, 0, Props.PropContent(), 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        int first = Generated.GnContentNode(nodes, text, nome.Port.NewCells(), cimg, pimg, b, 18, toks, n, 0, Props.PropContent(), 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         int second = Dom.NodeAt(nodes, first, Dom.NfNext());
         int third = Dom.NodeAt(nodes, second, Dom.NfNext());
         nome.Port.AssertEq(Dom.NodeAt(nodes, first, Dom.NfSpan()), 1, "the run before is `a`");
@@ -53,6 +53,13 @@ public static class Generatedtest {
         nome.Port.AssertEq(second, 1, "the image node first in the arena");
         nome.Port.AssertEq(Dom.NodeAt(nodes, second, Dom.NfKind()), Dom.NkElement(), "an element");
         nome.Port.AssertEq(nome.Port.CellsAt(pimg, 0), 1, "and listed as an image");
+        nome.Port.Cells keys = nome.Port.NewCells();
+        Generated.GnImageKeys(nodes, text, pimg, keys);
+        nome.Port.AssertEq(nome.Port.CellsAt(keys, 0), second, "the image attachment's node");
+        nome.Port.AssertEq(nome.Port.CellsAt(keys, 1), 0, "its originating element");
+        nome.Port.AssertEq(nome.Port.CellsAt(keys, 2), Props.PropContent(), "its property");
+        nome.Port.AssertEq(nome.Port.CellsAt(keys, 3), 0, "its item");
+        nome.Port.AssertEq(nome.Port.CellsAt(keys, 4), 0, "its pseudo");
         nome.Port.AssertEq(Dom.NodeAt(nodes, third, Dom.NfKind()), Dom.NkText(), "then `b`");
         nome.Port.AssertEq(Dom.NodeAt(nodes, third, Dom.NfSpan()), 1, "one character");
     }
@@ -67,7 +74,7 @@ public static class Generatedtest {
         Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
         Csstokens.CssTokenize(toks, b);
         int n = nome.Port.CellsLen(toks);
-        int first = Generated.GnContentNode(nodes, text, nome.Port.NewCells(), cimg, pimg, b, 11, toks, n, 0, Props.PropContent(), 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        int first = Generated.GnContentNode(nodes, text, nome.Port.NewCells(), cimg, pimg, b, 11, toks, n, 0, Props.PropContent(), 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         nome.Port.AssertEq(Dom.NodeAt(nodes, first, Dom.NfSpan()), 1, "only `a`");
         nome.Port.AssertEq(nome.Port.CellsLen(text), 1, "and nothing else written");
     }
@@ -139,5 +146,61 @@ public static class Generatedtest {
         nome.Port.AssertEq(Generated.GnDefers(a, t1, nome.Port.CellsLen(t1)), 1, "a counter waits");
         nome.Port.AssertEq(Generated.GnDefers(q, t2, nome.Port.CellsLen(t2)), 1, "so does a quote");
         nome.Port.AssertEq(Generated.GnDefers(s, t3, nome.Port.CellsLen(t3)), 0, "an attr() does not");
+    }
+    [Xunit.Fact]
+    public static void TestTheResolvedCountersReadBackByNameAndRow() {
+        nome.Port.Cells erow = nome.Port.NewCells();
+        nome.Port.Cells cidx = nome.Port.NewCells();
+        nome.Port.Cells csets = nome.Port.NewCells();
+        nome.Port.Cells cnm = nome.Port.NewCells();
+        nome.Port.Cells cno = nome.Port.NewCells();
+        nome.Port.Cells gcx = nome.Port.NewCells();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        byte[] nb = nome.Port.TextBlob("n");
+        // Two rows, one name `n`: row 0 has one counter (5), row 1 two
+        // (7 outside 9); node 3 is row 1.
+        nome.Port.CellsPush(erow, -1);
+        nome.Port.CellsPush(erow, -1);
+        nome.Port.CellsPush(erow, 0);
+        nome.Port.CellsPush(erow, 1);
+        nome.Port.CellsPush(cidx, 0);
+        nome.Port.CellsPush(cidx, 1);
+        nome.Port.CellsPush(cidx, 1);
+        nome.Port.CellsPush(cidx, 2);
+        nome.Port.CellsPush(csets, 2);
+        nome.Port.CellsPush(csets, 5);
+        nome.Port.CellsPush(csets, 2);
+        nome.Port.CellsPush(csets, 7);
+        nome.Port.CellsPush(csets, 3);
+        nome.Port.CellsPush(csets, 9);
+        nome.Port.CellsPush(cnm, 110);
+        nome.Port.CellsPush(cno, 0);
+        nome.Port.CellsPush(cno, 1);
+        Generated.GxBuild(2, erow, cidx, csets, cnm, cno, gcx);
+        Csstokens.CssTokenize(toks, nb);
+        nome.Port.AssertEq(Generated.GxNameFind(gcx, nb, toks, 0), 0, "the name is found");
+        nome.Port.AssertEq(Generated.GxErow(gcx, 3), 1, "node 3's row");
+        nome.Port.AssertEq(Generated.GxErow(gcx, 0), -1, "and a node with none");
+        nome.Port.AssertEq(Generated.GxErow(gcx, 9), -1, "and a node past the table");
+        nome.Port.AssertEq(Generated.GxDepth(gcx, 0, 1), 2, "two counters in scope at row 1");
+        nome.Port.AssertEq(Generated.GxNth(gcx, 0, 1, 0), 7, "the outer one first");
+        nome.Port.AssertEq(Generated.GxNth(gcx, 0, 1, 1), 9, "then the inner");
+        nome.Port.AssertEq(Generated.GxNth(gcx, 0, 0, 0), 5, "and row 0's own");
+    }
+    [Xunit.Fact]
+    public static void TestALeaderIsATaggedTextNodeWithACleanPattern() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        byte[] b = nome.Port.TextBlob("leader(\".\\a-\") \"b\"");
+        Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Csstokens.CssTokenize(toks, b);
+        int n = nome.Port.CellsLen(toks);
+        int first = Generated.GnContentNode(nodes, text, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), b, nome.Port.BlobLen(b), toks, n, 0, Props.PropContent(), 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        int after = Dom.NodeAt(nodes, first, Dom.NfNext());
+        nome.Port.AssertEq(Dom.NodeAt(nodes, first, Dom.NfTag()), Leader.LdNodeTag(), "layout can identify it");
+        nome.Port.AssertEq(Dom.NodeAt(nodes, first, Dom.NfSpan()), 2, "line break removed");
+        nome.Port.AssertEq(nome.Port.CellsAt(text, Dom.NodeAt(nodes, first, Dom.NfStart())), 46, "the dot");
+        nome.Port.AssertEq(Dom.NodeAt(nodes, after, Dom.NfSpan()), 1, "following content has its own node");
     }
 }

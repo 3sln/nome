@@ -1236,6 +1236,7 @@ pub struct Document {
     /// Every node `generated` made that is an IMAGE rather than text, which is
     /// what `display` gives a replaced row to.
     pimg: port::Cells,
+    gcx: port::Cells,
     /// The display arena the box tree takes, built on demand -- see `display`.
     disp: Option<port::Cells>,
     /// The box tree, made on demand and kept, like `disp` and `pgen`.
@@ -1375,6 +1376,7 @@ impl Document {
             pstyle: Vec::new(),
             pgen: None,
             pimg: port::Cells::new(),
+            gcx: port::Cells::new(),
             grid_names: port::Cells::new(),
             grid_text: port::Cells::new(),
             disp: None,
@@ -2131,7 +2133,8 @@ impl Engine {
             &mut brk, &mut shapes, &mut d.grid_names, &mut d.grid_text,
             &mut d.auto_block, &mut d.link_rows, &mut frags, &mut placed,
             &mut windows, &mut texts, &mut runs, &mut uni, &mut out, &mut info, cpg,
-            &mut d.cdt, cw_dx, cw_db, &mut geo, root_box, m.inline, m.first_room, m.next_room, m.mode, m.dir,
+            &mut d.cdt, cw_dx, cw_db, d.pgen.as_mut().unwrap(), &mut d.pimg,
+            &mut d.gcx, &mut geo, root_box, m.inline, m.first_room, m.next_room, m.mode, m.dir,
             d.cfg.root_font_size, d.cfg.viewport_width, d.cfg.viewport_height);
         drop(fb);
         d.boxes = Some((boxes, kids, root_box));
@@ -4948,23 +4951,14 @@ impl Document {
         n
     }
 
-    /// Every element a box shows a picture for, in box order -- the order `images`
-    /// assigns ids in, so the nth entry is image id n. ONE LIST FOR BOTH CALLERS:
-    /// the display list names a picture by id and the file writes its bytes by id.
+    /// Kin's shared order for page and running pictures.
     fn image_elements(&mut self, e: &Engine) -> Vec<i32> {
-        let n = self.box_count(e);
-        let mut out = Vec::new();
-        for b in 0..n {
-            let el = self.box_at(e, b, boxtree::bf_el());
-            if el < 0 {
-                continue;
-            }
-            let (_, _, ok) = self.image_of(el);
-            if ok {
-                out.push(el);
-            }
-        }
-        out
+        self.box_tree(e); self.used();
+        let mut imgs = self.image_table();
+        let mut pics = port::Cells::new();
+        generated::gn_picture_list(&mut self.boxes.as_mut().unwrap().0, &mut self.nodes,
+            &self.ut_text, &mut self.ut_rows, &mut imgs, self.pgen.as_mut().unwrap(), &mut pics);
+        (0..port::cells_len(&pics)).map(|i| port::cells_at(&pics, i)).collect()
     }
 
     /// An element's image as a JPEG's bytes, or `None` for one that is not a JPEG.
@@ -5057,19 +5051,16 @@ impl Document {
 
     /// The `i`th child of a box, by its position in that run.
     pub fn box_kid(&mut self, e: &Engine, box_: i32, i: i32) -> i32 {
-        let first = self.box_at(e, box_, boxtree::bf_first());
-        let (boxes, mut kids, root) = self.boxes.take().unwrap();
-        let v = port::cells_at(&mut kids, first + i);
-        self.boxes = Some((boxes, kids, root));
-        v
+        self.box_tree(e);
+        let (boxes, kids, _) = self.boxes.as_mut().unwrap();
+        boxtree::bx_kid(boxes, kids, box_, i)
     }
 
     pub fn generated(&mut self, _e: &Engine) -> port::Cells {
         if let Some(p) = &self.pgen {
             return p.clone();
         }
-        // `gn-generate` (HK.5) over the three pseudo-element arenas, each
-        // cascaded on demand and kept, and taken out for the call.
+        // The three pseudo-element arenas, cascaded on demand and kept.
         let codes = [selectors::ps_before(), selectors::ps_after(),
                      selectors::ps_marker()];
         let mut ps: Vec<port::Cells> = Vec::new();
@@ -5090,11 +5081,19 @@ impl Document {
             generated::gn_generate(&mut self.style, &mut self.style_index,
                 &mut self.nodes, &mut self.cnames, &mut self.ctext, &mut self.cdt,
                 cdx, cdb, cel, pb, pa, pm, &self.ut_text, &mut self.ut_rows,
-                &mut self.attrs, &mut cimg, &mut self.text, &mut pgen, &mut pimg);
+                &mut self.attrs, &mut cimg, &mut self.text, &mut pgen, &mut pimg,
+                &mut self.gcx);
         }
         for (k, code) in codes.iter().enumerate() {
             let i = self.pstyle.iter().position(|(c, _)| c == code).unwrap();
             self.pstyle[i].1 = std::mem::replace(&mut ps[k], port::Cells::new());
+        }
+        let mut keys = port::Cells::new();
+        for i in 0..generated::gn_image_keys(&mut self.nodes, &mut self.text, &mut pimg, &mut keys) {
+            let a = i*generated::gn_image_key_stride();
+            let k = (port::cells_at(&keys,a+1),port::cells_at(&keys,a+2),port::cells_at(&keys,a+3),port::cells_at(&keys,a+4));
+            self.images.insert(port::cells_at(&keys,a),self.css_images[&k]);
+            self.img_density.insert(port::cells_at(&keys,a),self.css_density.get(&k).copied().unwrap_or(0));
         }
         self.pimg = pimg;
         self.pgen = Some(pgen.clone());

@@ -27,11 +27,9 @@
 ;; emission appends to each page's own (`ep-page-tape`). A document with no
 ;; margin box costs one scan of its `@page` candidates.
 ;;
-;; WHAT IS NOT HERE, said rather than found: `var()` in a margin box's
-;; declaration (its text is read as written); `string()`, `element()` and
-;; every counter but `page` and `pages` (P6.1, P6.2 and the in-document
-;; counters of 6.1's last clause), which contribute nothing; a vertical page
-;; (its margin boxes are not drawn); `:blank` pages; images.
+; WHAT IS NOT HERE: var() in a margin declaration; vertical pages;
+;; :blank page selection; backgrounds on running clones. Running subtrees
+;; retain their generated slots, replaced pictures, and resolved lengths.
 (ns nome.margin
   (:require [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes
                               bytes-len bytes-at bytes-push bytes-drop
@@ -43,7 +41,7 @@
                               nf-kind nf-start nf-span nf-next nf-parent
                               nf-tag nf-ns nf-attrs nf-attrs-last]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-el bf-count
-                                  bx-before bx-after]]
+                                  bx-before bx-after pg-stride pg-size]]
             [nome.cascade :refer [cc-winner cand-at cand-count cf-sheet
                                   cf-decl]]
             [nome.cascadeloop :refer [cw-text-at cw-text-len cw-margin-code]]
@@ -53,7 +51,8 @@
             [nome.contentlist :refer [cl-value cl-list cl-alt-at cl-read
                                       cl-count cl-kind cl-token cl-detail
                                       ci-string ci-counter ci-image
-                                      ci-string-fn]]
+                                      ci-string-fn ci-attr]]
+            [nome.generated :refer [gn-counter-text gn-attr-text gx-erow gn-picture-list]]
             [nome.stringset :refer [ss-which ss-value ss-text ss-before
                                     ss-after]]
             [nome.wspace :refer [ws-string]]
@@ -91,9 +90,10 @@
             [nome.pagectx :refer [pcx-geo-box-width pcx-geo-box-height
                                   pcx-geo-area-left pcx-geo-area-top
                                   pcx-geo-area-width pcx-geo-area-height]]
-            [nome.round :refer [rd-page-left rd-place-out]]
+            [nome.round :refer [rd-page-left rd-place-out rd-place-atomics]]
             [nome.emitloop :refer [ep-paint-inputs ep-page-geo]]
-            [nome.dlbuild :refer [db-page-ix]]
+            [nome.dlbuild :refer [db-page-ix im-stride]]
+            [nome.paintfill :refer [pf-image-width pf-image-height]]
             [nome.lu :refer [lu-none lu-max]]
             [nome.breaks :refer [bk-type-page]]
             [nome.wm :refer [wm-vertical]]
@@ -758,9 +758,14 @@
 
 (defn ^:pub ^I32 mg-string-value [^Blob b ^Cells toks ^I32 from ^I32 to
                                   ^Cells boxes ^Cells kids ^Cells nodes
-                                  ^Cells text ^I32 el ^:mut ^Cells out]
+                                  ^Cells attrs ^:mut ^Cells text ^Cells gcx
+                                  ^I32 el ^:mut ^Cells out]
   (comment "One assignment's content list, tokens `from` to `to`, appended to")
-  (comment "`out` as code points. Answers how many it appended.")
+  (comment "`out` as code points. Answers how many it appended. A")
+  (comment "`counter()` or `counters()` is the element's (`gcx`, the")
+  (comment "generated-content pass's resolution, D1116) and an `attr()` its")
+  (comment "attribute -- each written past the text arena's end and moved")
+  (comment "into `out`, the arena given back.")
   (let [^I32 start (cells-len out)
         ^Cells raw (new-cells)
         ^Cells piece (new-cells)
@@ -772,6 +777,22 @@
             (if (== depth 0)
               (do (if (== k (ct-string))
                     (ref-decode b toks j out))
+                  (if (== k (ct-function))
+                    (let [^Cells items (new-cells)
+                          ^I32 back (cells-len text)]
+                      (cl-read b toks j (+ j 3) items)
+                      (if (== (cl-count items) 1)
+                        (do (if (== (cl-kind items 0) (ci-counter))
+                              (let [^I32 det (cl-detail items 0)
+                                    ^I32 erow (gx-erow gcx el)]
+                                (gn-counter-text gcx b toks j det erow text)))
+                            (if (== (cl-kind items 0) (ci-attr))
+                              (gn-attr-text nodes attrs text el b toks j))))
+                      (let [^:mut ^I32 q2 back]
+                        (while (< q2 (cells-len text))
+                          (do (cells-push out (cells-at text q2))
+                              (set q2 (+ q2 1)))))
+                      (cells-drop text back)))
                   (if (== k (ct-function))
                     (if (== (mg-token-is-ci b toks j 19 1) 1)
                       (let [^I32 which (ss-which b toks j to)]
@@ -797,7 +818,8 @@
     (return (- (cells-len out) start))))
 
 (defn ^:pub ^I32 mg-string-table [^Cells boxes ^Cells kids ^Cells nodes
-                                  ^Cells text ^Blob t ^Cells rows
+                                  ^Cells attrs ^:mut ^Cells text ^Cells gcx
+                                  ^Blob t ^Cells rows
                                   ^Cells state ^I32 pages ^:mut ^Cells str
                                   ^:mut ^Cells snames ^:mut ^Cells svals]
   (comment "Every named-string assignment of the document, as `str` rows")
@@ -854,7 +876,7 @@
                                         (set depth (- depth 1))))
                                     (set e (+ e 3))))
                               (mg-string-value vb toks (+ j 3) e boxes kids
-                                               nodes text el svals)
+                                               nodes attrs text gcx el svals)
                               (cells-push str el)
                               (cells-push str (cells-at pl 0))
                               (cells-push str (cells-at pl 1))
@@ -1259,7 +1281,7 @@
 
 (defn ^I32 mg-clone [^Cells dnodes ^Blob t ^Cells rows ^:mut ^Cells nodes
                      ^:mut ^Cells mrows ^:mut ^Bytes mt ^:mut ^Cells icache
-                     ^:mut ^Cells pairs ^I32 orig ^I32 parent ^I32 top]
+                     ^:mut ^Cells pairs ^I32 orig ^I32 parent ^I32 top ^I32 attached]
   (comment "`orig`'s subtree under `parent`; `top` the clone of the running")
   (comment "element, -1 while it is being made. Answers the clone, or -1 for")
   (comment "a node that is neither an element nor text.")
@@ -1277,15 +1299,61 @@
                       (node-at dnodes orig (nf-attrs-last)))
             (node-put nodes c (nf-ns) (node-at dnodes orig (nf-ns)))
             (node-put nodes c (nf-tag) (node-at dnodes orig (nf-tag)))))
-      (append-child nodes parent c)
+      (if (== attached 1) (append-child nodes parent c))
+      (node-put nodes c (nf-tag) (node-at dnodes orig (nf-tag)))
       (cells-push pairs orig)
       (cells-push pairs c)
-      (mg-clone-rows t rows mrows mt icache pairs orig c tc)
+      (if (or (== attached 0) (< (ut-at rows orig 0) 0))
+        (mg-text-rows mrows mt icache c parent)
+        (mg-clone-rows t rows mrows mt icache pairs orig c tc))
       (let [^:mut ^I32 k (first-child dnodes orig)]
         (while (>= k 0)
-          (do (mg-clone dnodes t rows nodes mrows mt icache pairs k c tc)
+          (do (mg-clone dnodes t rows nodes mrows mt icache pairs k c tc 1)
               (set k (node-at dnodes k (nf-next))))))
       (return c))))
+
+(defn ^I32 mg-clone-generated [^Cells dnodes ^Blob t ^Cells rows
+                                ^Cells dpgen ^Cells dpimg ^Cells dimgs
+                                ^:mut ^Cells nodes ^:mut ^Cells mrows
+                                ^:mut ^Bytes mt ^:mut ^Cells icache
+                                ^:mut ^Cells pairs ^:mut ^Cells pgen
+                                ^:mut ^Cells pimg ^:mut ^Cells imgs]
+  (comment "Remap generated slots and image sizes through the clone pairs.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (quot (cells-len pairs) 2))
+      (let [^I32 orig (cells-at pairs (* i 2))
+            ^I32 c (cells-at pairs (+ (* i 2) 1))
+            ^:mut ^I32 slot 0]
+        (while (< (cells-len pgen) (* (+ c 1) (pg-stride)))
+          (cells-push pgen 0))
+        (while (< slot 4)
+          (let [^I32 src (+ (* orig (pg-stride)) (* slot (pg-size)))
+                ^I32 dst (+ (* c (pg-stride)) (* slot (pg-size)))]
+            (if (< (+ src 2) (cells-len dpgen))
+              (let [^:mut ^I32 k 0
+                    ^:mut ^I32 old (- (cells-at dpgen (+ src 2)) 1)
+                    ^:mut ^I32 first -1 ^:mut ^I32 prev -1]
+                (while (< k 3)
+                  (do (cells-set pgen (+ dst k) (cells-at dpgen (+ src k)))
+                      (set k (+ k 1))))
+                (while (>= old 0)
+                  (let [^I32 fresh (mg-clone dnodes t rows nodes mrows mt icache
+                                             pairs old c c 0)]
+                    (if (< first 0) (set first fresh)
+                      (node-put nodes prev (nf-next) fresh))
+                    (set prev fresh)
+                    (set old (node-at dnodes old (nf-next)))))
+                (if (>= first 0) (cells-set pgen (+ dst 2) (+ first 1)))))
+            (set slot (+ slot 1))))
+        (while (< (cells-len imgs) (* (+ c 1) 2)) (cells-push imgs -1))
+        (cells-set imgs (* c 2) (pf-image-width dimgs orig))
+        (cells-set imgs (+ (* c 2) 1) (pf-image-height dimgs orig))
+        (let [^:mut ^I32 j 0]
+          (while (< j (cells-len dpimg))
+            (do (if (== (cells-at dpimg j) orig) (cells-push pimg c))
+                (set j (+ j 1)))))
+        (set i (+ i 1))))
+    (return 0)))
 
 ;; ------------------------------------------------------------- the shapes
 ;;
@@ -1575,6 +1643,7 @@
 
 (defn ^I32 mg-boxes [^:mut ^Cells inst ^Cells nodes ^Cells text
                      ^Cells attrs ^Cells pairs ^Cells dsizes ^Cells dlens
+                     ^Cells pgen ^Cells pimg ^Cells imgs ^Cells pictures
                      ^Cells mrows ^Bytes mt ^:mut ^Cells boxes
                      ^:mut ^Cells kids ^Blobs faces ^Blob fdesc
                      ^Cells fspan ^:mut ^Cells uni ^:mut ^Cells mtape
@@ -1586,6 +1655,7 @@
         ^Cells sizes (new-cells)
         ^Cells lens (new-cells)
         ^Cells disp (new-cells)
+        ^Cells res (new-cells)
         ^Cells facts (new-cells)
         ^Cells model (new-cells)
         ^Cells empty (new-cells)
@@ -1631,13 +1701,18 @@
                                  (cells-at dlens (+ (* o ls) f)))
                       (set f (+ f 1))))))
             (set pq (+ pq 1)))))
-    (lo-display nodes attrs text tb mrows (new-cells) 1 0 (new-cells)
+    (let [^:mut ^I32 re 0]
+      (while (< re (node-count nodes))
+        (do (if (>= (pf-image-width imgs re) 0) (cells-push res 1)
+              (cells-push res 0))
+            (set re (+ re 1)))))
+    (lo-display nodes attrs text tb mrows res 1 0 pimg
                 (new-cells) (new-cells) disp)
     (set mroot (bt-build boxes kids (new-cells) (new-cells) (new-cells) nodes
-                         (new-cells) text disp (new-cells) 0))
+                         (new-cells) text disp pgen 0))
     (if (< mroot 0)
       (return 0))
-    (lo-layout-facts boxes nodes tb mrows sizes lens (new-cells) (new-cells)
+    (lo-layout-facts boxes nodes tb mrows sizes lens imgs (new-cells)
                      (new-cells) (new-cells) (new-cells) mroot root facts
                      model)
     (comment "EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.")
@@ -1670,7 +1745,7 @@
     (comment "tree, which the top and bottom edges share their widths by.")
     (let [^I32 inline (mg-geo geo prog 0 0)]
       (tp-text-pass boxes kids nodes attrs text tb mrows sizes lens
-                    (new-cells) (new-cells) faces fdesc fspan facts model lns
+                    (new-cells) imgs faces fdesc fspan facts model lns
                     heights texts runs muni atomics intr (new-cells) auto links
                     mroot inline dir root)
       (in-fill boxes kids facts model intr mroot)
@@ -1682,7 +1757,7 @@
       (comment "AND AGAIN AT THE WIDTHS THEY WERE GIVEN.")
       (mg-clear-text lns heights texts runs muni atomics)
       (tp-text-pass boxes kids nodes attrs text tb mrows sizes lens
-                    (new-cells) (new-cells) faces fdesc fspan facts model lns
+                    (new-cells) imgs faces fdesc fspan facts model lns
                     heights texts runs muni atomics intr (new-cells) auto links
                     mroot inline dir root))
     (comment "EACH BOX'S CONTENT HEIGHT at its width, which a side shares its")
@@ -1736,7 +1811,7 @@
           (set i (+ i 1))))
     (mg-clear-text lns heights texts runs muni atomics)
     (tp-text-pass boxes kids nodes attrs text tb mrows sizes lens
-                  (new-cells) (new-cells) faces fdesc fspan facts model lns
+                  (new-cells) imgs faces fdesc fspan facts model lns
                   heights texts runs muni atomics intr (new-cells) auto links
                   mroot (mg-geo geo prog 0 0) dir root)
     (comment "AND THE LAST LAYOUT, placed on its page: a placement is in the")
@@ -1757,6 +1832,7 @@
                                    (mg-geo geo prog pi 2))))))
           (set i (+ i 1))))
     (rd-place-out frags flinks out placed)
+    (rd-place-atomics frags placed atomics boxes model (new-cells))
     (comment "AND PAINTED, a tape a page, in the margin tree's paint order --")
     (comment "node order, which is the page's boxes clockwise from the top")
     (comment "left corner (3.1).")
@@ -1771,9 +1847,23 @@
           ^Cells path (new-cells)
           ^Cells quad (new-cells)
           ^:mut ^I32 pg 0]
-      (ep-paint-inputs boxes kids nodes tb mrows sizes lens (new-cells)
+      (ep-paint-inputs boxes kids nodes tb mrows sizes lens imgs
                        (new-cells) (new-cells) placed texts steps colours borders radii images lattice
                        index root vw vh)
+      (let [^:mut ^I32 ib 0]
+        (while (< ib (bx-count boxes))
+          (let [^I32 ce (bx-at boxes ib (bf-el))
+                ^:mut ^I32 orig -1 ^:mut ^I32 q 0]
+            (while (< q (quot (cells-len pairs) 2))
+              (do (if (== (cells-at pairs (+ (* q 2) 1)) ce)
+                    (set orig (cells-at pairs (* q 2))))
+                  (set q (+ q 1))))
+            (set q 0)
+            (while (< q (cells-len pictures))
+              (do (if (== (cells-at pictures q) orig)
+                    (cells-set images (* ib (im-stride)) q))
+                  (set q (+ q 1))))
+            (set ib (+ ib 1)))))
       (cells-push mtape pages)
       (while (<= pg pages)
         (do (cells-push mtape 0)
@@ -1802,7 +1892,9 @@
 (defn ^:pub ^I32 mg-pass [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                           ^Cells geo ^Cells mboxes ^Cells mkids
                           ^Cells dboxes ^Cells dkids ^Cells dnodes ^Cells attrs
-                          ^Cells dtext ^Cells state ^Cells dsizes
+                          ^:mut ^Cells dtext ^Cells dpgen ^Cells dpimg ^Cells dimgs
+                          ^Cells gcx ^Cells state
+                          ^Cells dsizes
                           ^Cells dlens ^Blob t
                           ^Cells rows ^Blobs faces ^Blob fdesc ^Cells fspan
                           ^:mut ^Cells uni ^:mut ^Cells mtape ^I32 rel
@@ -1840,11 +1932,14 @@
         ^Cells str (new-cells)
         ^Cells snames (new-cells)
         ^Cells svals (new-cells)
+        ^Cells pgen (new-cells) ^Cells pimg (new-cells)
+        ^Cells imgs (new-cells) ^Cells pictures (new-cells)
         ^:mut ^I32 p 0]
+    (gn-picture-list dboxes dnodes t rows dimgs dpgen pictures)
     (mg-page-counters cpg cdt cdx cdb pages prog pgc)
     (mg-running-table dboxes dnodes t rows state pages run rnames)
-    (mg-string-table dboxes dkids dnodes dtext t rows state pages str snames
-                     svals)
+    (mg-string-table dboxes dkids dnodes attrs dtext gcx t rows state pages str
+                     snames svals)
     (comment "THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters")
     (comment "and its attributes' keep their offsets.")
     (let [^:mut ^I32 tx 0]
@@ -1888,11 +1983,13 @@
                           (mg-text-rows mrows mt icache tn el))))
                     (if (> (cells-len elems) 0)
                       (mg-clone dnodes t rows nodes mrows mt icache pairs
-                                (cells-at elems 0) el -1)))))
+                                (cells-at elems 0) el -1 1)))))
               (set which (+ which 1))))
         (set p (+ p 1))))
     (if (== (cells-len inst) 0)
       (return 0))
-    (return (mg-boxes inst nodes text attrs pairs dsizes dlens mrows mt mboxes
+    (mg-clone-generated dnodes t rows dpgen dpimg dimgs nodes mrows mt icache
+                        pairs pgen pimg imgs)
+    (return (mg-boxes inst nodes text attrs pairs dsizes dlens pgen pimg imgs pictures mrows mt mboxes
                       mkids faces fdesc fspan uni mtape geo pages mode dir prog
                       root vw vh))))

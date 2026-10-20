@@ -14,6 +14,8 @@ import (
 	"nome/display"
 	"nome/dom"
 	"nome/imageset"
+	"nome/layoutfill"
+	"nome/leader"
 	"nome/marker"
 	"nome/paintfill"
 	"nome/port"
@@ -141,8 +143,41 @@ func gnImageNode(nodes *port.Cells, text *port.Cells, cimg *port.Cells, pimg *po
 	port.CellsPush(text, 109)
 	port.CellsPush(text, 103)
 	var node int32 = dom.NewElement(nodes, at, 3, 0, 0)
+	var r int32 = gnCimgRow(cimg, el, prop, nth, pseudo)
+	var k int32 = 0
+	if r < 0 {
+		r = gnCimgRow(cimg, el, prop, nth, 0)
+	}
+	for k < 4 {
+		port.CellsPush(text, port.CellsAt(cimg, (r*paintfill.PfCimgStride())+k))
+		k += 1
+	}
 	port.CellsPush(pimg, node)
 	return node
+}
+
+func GnImageKeyStride() int32 {
+	return 5
+}
+
+func GnImageKeys(nodes *port.Cells, text *port.Cells, pimg *port.Cells, keys *port.Cells) int32 {
+	// Resource attachment rows: node, originating element, property,
+	// item, pseudo. The four keys follow the generated image's name in
+	// the text arena; its name remains the three characters `img`.
+	port.CellsDrop(keys, 0)
+	var i int32 = 0
+	for i < port.CellsLen(pimg) {
+		var node int32 = port.CellsAt(pimg, i)
+		var at int32 = dom.NodeAt(nodes, node, dom.NfStart()) + 3
+		var k int32 = 0
+		port.CellsPush(keys, node)
+		for k < 4 {
+			port.CellsPush(keys, port.CellsAt(text, at+k))
+			k += 1
+		}
+		i += 1
+	}
+	return port.CellsLen(pimg)
 }
 
 func gnUrlBearing(b []byte, toks *port.Cells, t int32, end int32) int32 {
@@ -160,8 +195,8 @@ func gnUrlBearing(b []byte, toks *port.Cells, t int32, end int32) int32 {
 }
 
 func GnDefers(b []byte, toks *port.Cells, n int32) int32 {
-	// 1 when a content list holds a counter or a quote, before its alt
-	// text.
+	// 1 when a content list holds a counter, a quote or an
+	// in-document `target-counter()`, before its alt text.
 	var items *port.Cells = port.NewCells()
 	var end int32 = n
 	var i int32 = 0
@@ -176,6 +211,11 @@ func GnDefers(b []byte, toks *port.Cells, n int32) int32 {
 		}
 		if contentlist.ClKind(items, i) == contentlist.CiQuote() {
 			return 1
+		}
+		if contentlist.ClKind(items, i) == contentlist.CiTarget() {
+			if GnTargetName(b, toks, contentlist.ClToken(items, i)) >= 0 {
+				return 1
+			}
 		}
 		i += 1
 	}
@@ -286,6 +326,12 @@ func gnNoteNames(b []byte, toks *port.Cells, n int32, cnm *port.Cells, cno *port
 				GnNameIntern(b, toks, a, cnm, cno)
 			}
 		}
+		if contentlist.ClKind(items, i) == contentlist.CiTarget() {
+			var c int32 = GnTargetName(b, toks, contentlist.ClToken(items, i))
+			if c >= 0 {
+				GnNameIntern(b, toks, c, cnm, cno)
+			}
+		}
 		i += 1
 	}
 	return port.CellsLen(cno) / 2
@@ -349,16 +395,133 @@ func gnPushNumber(text *port.Cells, style int32, value int32) int32 {
 	return port.CellsLen(piece)
 }
 
-func GnCounterText(b []byte, toks *port.Cells, t int32, detail int32, cnm *port.Cells, cno *port.Cells, cidx *port.Cells, csets *port.Cells, rows int32, row int32, text *port.Cells) int32 {
-	// A `counter()` (detail 0) or `counters()` (1) item's text onto
-	// `text`, read at counter row `row` of the resolved names (`cidx`
-	// and `csets`, `rows` rows a name). css-lists-3 8.1: `counter()`
-	// is the INNERMOST counter of the name, `counters()` every one of
-	// them outermost first joined by the separator -- and a name with
-	// none in scope is a counter at 0, which is what the element would
-	// instantiate (4.4.2). Answers how many code points.
-	var a int32 = gnFnName(toks, t)
-	var style int32 = gnStyleRow(b, toks, t)
+func gxHead(gcx *port.Cells, f int32) int32 {
+	return port.CellsAt(gcx, f)
+}
+
+func GxErow(gcx *port.Cells, el int32) int32 {
+	// Element `el`'s counter row, or -1.
+	if port.CellsLen(gcx) < 8 {
+		return -1
+	}
+	if el < 0 {
+		return -1
+	}
+	if el >= gxHead(gcx, 3) {
+		return -1
+	}
+	var oe int32 = gxHead(gcx, 2)
+	return port.CellsAt(gcx, oe+el)
+}
+
+func gxPair(gcx *port.Cells, k int32, row int32, f int32) int32 {
+	var oi int32 = gxHead(gcx, 4)
+	var rows int32 = gxHead(gcx, 0)
+	return port.CellsAt(gcx, oi+((((k*rows)+row)*2)+f))
+}
+
+func GxDepth(gcx *port.Cells, k int32, row int32) int32 {
+	// How many counters named `k` are in scope at row `row`.
+	return gxPair(gcx, k, row, 1)
+}
+
+func GxNth(gcx *port.Cells, k int32, row int32, lvl int32) int32 {
+	// The `lvl`th of them, outermost first.
+	var os int32 = gxHead(gcx, 5)
+	var start int32 = gxPair(gcx, k, row, 0)
+	return port.CellsAt(gcx, os+(((start+lvl)*2)+1))
+}
+
+func GxNameFind(gcx *port.Cells, b []byte, toks *port.Cells, t int32) int32 {
+	// Which name of `gcx` ident token `t` is, or -1: exactly, as a
+	// custom-ident is compared.
+	if port.CellsLen(gcx) < 8 {
+		return -1
+	}
+	var at int32 = port.CellsAt(toks, t+1)
+	var end int32 = at + port.CellsAt(toks, t+2)
+	var nn int32 = gxHead(gcx, 1)
+	var onm int32 = gxHead(gcx, 6)
+	var ono int32 = gxHead(gcx, 7)
+	var k int32 = 0
+	for k < nn {
+		var from int32 = port.CellsAt(gcx, ono+(k*2))
+		var nlen int32 = port.CellsAt(gcx, ono+((k*2)+1))
+		var j int32 = at
+		var i int32 = 0
+		var same int32 = 1
+		for (j < end) && (same == 1) {
+			if i >= nlen {
+				same = 0
+			} else if csstokens.NameCp(b, j, end) != port.CellsAt(gcx, onm+(from+i)) {
+				same = 0
+			}
+			j = csstokens.NameNext(b, j, end)
+			i += 1
+		}
+		if same == 1 {
+			if i == nlen {
+				return k
+			}
+		}
+		k += 1
+	}
+	return -1
+}
+
+func GxBuild(rows int32, erow *port.Cells, cidx *port.Cells, csets *port.Cells, cnm *port.Cells, cno *port.Cells, gcx *port.Cells) int32 {
+	// `gcx` from the deferred pass's arenas (`gn-resolve-names`').
+	port.CellsDrop(gcx, 0)
+	var ne int32 = port.CellsLen(erow)
+	var oe int32 = 8
+	var oi int32 = oe + ne
+	var os int32 = oi + port.CellsLen(cidx)
+	var om int32 = os + port.CellsLen(csets)
+	var oo int32 = om + port.CellsLen(cnm)
+	var i int32 = 0
+	port.CellsPush(gcx, rows)
+	port.CellsPush(gcx, port.CellsLen(cno)/2)
+	port.CellsPush(gcx, oe)
+	port.CellsPush(gcx, ne)
+	port.CellsPush(gcx, oi)
+	port.CellsPush(gcx, os)
+	port.CellsPush(gcx, om)
+	port.CellsPush(gcx, oo)
+	for i < ne {
+		port.CellsPush(gcx, port.CellsAt(erow, i))
+		i += 1
+	}
+	i = 0
+	for i < port.CellsLen(cidx) {
+		port.CellsPush(gcx, port.CellsAt(cidx, i))
+		i += 1
+	}
+	i = 0
+	for i < port.CellsLen(csets) {
+		port.CellsPush(gcx, port.CellsAt(csets, i))
+		i += 1
+	}
+	i = 0
+	for i < port.CellsLen(cnm) {
+		port.CellsPush(gcx, port.CellsAt(cnm, i))
+		i += 1
+	}
+	i = 0
+	for i < port.CellsLen(cno) {
+		port.CellsPush(gcx, port.CellsAt(cno, i))
+		i += 1
+	}
+	return port.CellsLen(gcx)
+}
+
+func GxCounterText(gcx *port.Cells, b []byte, toks *port.Cells, t int32, a int32, sep int32, style int32, detail int32, row int32, text *port.Cells) int32 {
+	// A counter's text onto `text`, read at counter row `row` of
+	// `gcx`: the name at ident token `a`, `detail` 0 the innermost
+	// (`counter()`, css-lists-3 8.1), 1 every one outermost first
+	// joined by the separator string at token `sep` (`counters()`). A
+	// name with none in scope is a counter at 0 -- what the element
+	// would instantiate (4.4.2). `style` is `gn-style-row`'s: -2 writes
+	// nothing. Answers how many code points.
 	var at0 int32 = port.CellsLen(text)
 	if a < 0 {
 		return 0
@@ -366,41 +529,55 @@ func GnCounterText(b []byte, toks *port.Cells, t int32, detail int32, cnm *port.
 	if style == -2 {
 		return 0
 	}
-	var k int32 = GnNameFind(b, toks, a, cnm, cno)
+	if row < 0 {
+		return 0
+	}
+	var k int32 = GxNameFind(gcx, b, toks, a)
 	if k < 0 {
 		return 0
 	}
-	var e int32 = (k * rows) + row
-	var depth int32 = counters.CtDepth(cidx, e)
-	if detail == 0 {
-		gnPushNumber(text, style, counters.CtValue(cidx, csets, e))
-		return port.CellsLen(text) - at0
-	}
+	var depth int32 = GxDepth(gcx, k, row)
 	if depth == 0 {
 		gnPushNumber(text, style, 0)
 		return port.CellsLen(text) - at0
 	}
-	var n int32 = port.CellsLen(toks)
-	var shut int32 = gnShutOf(toks, t, n)
-	var sep int32 = -1
-	var j int32 = a + 3
-	var lvl int32 = 0
-	for (j < shut) && (sep < 0) {
-		if port.CellsAt(toks, j) == csstokens.CtString() {
-			sep = j
-		}
-		j += 3
+	if detail == 0 {
+		gnPushNumber(text, style, GxNth(gcx, k, row, depth-1))
+		return port.CellsLen(text) - at0
 	}
+	var lvl int32 = 0
 	for lvl < depth {
 		if lvl > 0 {
 			if sep >= 0 {
 				sheet.RefDecode(b, toks, sep, text)
 			}
 		}
-		gnPushNumber(text, style, counters.CtNth(cidx, csets, e, lvl))
+		gnPushNumber(text, style, GxNth(gcx, k, row, lvl))
 		lvl += 1
 	}
 	return port.CellsLen(text) - at0
+}
+
+func GnCounterText(gcx *port.Cells, b []byte, toks *port.Cells, t int32, detail int32, row int32, text *port.Cells) int32 {
+	// A `counter()` (detail 0) or `counters()` (1) item at token `t`
+	// onto `text`, at counter row `row` (`gx-counter-text`).
+	var a int32 = gnFnName(toks, t)
+	var n int32 = port.CellsLen(toks)
+	var shut int32 = gnShutOf(toks, t, n)
+	var sep int32 = -1
+	var j int32 = 0
+	if a < 0 {
+		return 0
+	}
+	j = a + 3
+	for (j < shut) && (sep < 0) {
+		if port.CellsAt(toks, j) == csstokens.CtString() {
+			sep = j
+		}
+		j += 3
+	}
+	var style int32 = gnStyleRow(b, toks, t)
+	return GxCounterText(gcx, b, toks, t, a, sep, style, detail, row, text)
 }
 
 func gnFold(c int32) int32 {
@@ -479,6 +656,158 @@ func GnAttrText(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32
 	return 0
 }
 
+func GnPageName(b []byte, toks *port.Cells, c int32) int32 {
+	// 0 when ident token `c` is `page`, 1 for `pages`, -1 otherwise:
+	// the two counters the projection owns.
+	var at int32 = port.CellsAt(toks, c+1)
+	var end int32 = at + port.CellsAt(toks, c+2)
+	var cp *port.Cells = port.NewCells()
+	var j int32 = at
+	for j < end {
+		port.CellsPush(cp, csstokens.NameCp(b, j, end))
+		j = csstokens.NameNext(b, j, end)
+	}
+	var n int32 = port.CellsLen(cp)
+	if n < 4 {
+		return -1
+	}
+	if n > 5 {
+		return -1
+	}
+	if port.CellsAt(cp, 0) != 112 {
+		return -1
+	}
+	if port.CellsAt(cp, 1) != 97 {
+		return -1
+	}
+	if port.CellsAt(cp, 2) != 103 {
+		return -1
+	}
+	if port.CellsAt(cp, 3) != 101 {
+		return -1
+	}
+	if n == 4 {
+		return 0
+	}
+	if port.CellsAt(cp, 4) != 115 {
+		return -1
+	}
+	return 1
+}
+
+func GnTargetName(b []byte, toks *port.Cells, t int32) int32 {
+	// The ident token of the counter a `target-counter()` or
+	// `target-counters()` at token `t` names when it is an IN-DOCUMENT
+	// one, or -1: `page`, `pages`, `target-text()` and a call with no
+	// name are the projection's (D1113).
+	var n int32 = port.CellsLen(toks)
+	var fnk int32 = xref.XrFnAt(b, toks, t)
+	if (fnk == xref.XrFnCounter()) || (fnk == xref.XrFnCounters()) {
+		var c int32 = xref.XrArgAt(toks, t, n, 1)
+		if c < 0 {
+			return -1
+		}
+		if port.CellsAt(toks, c) != csstokens.CtIdent() {
+			return -1
+		}
+		if GnPageName(b, toks, c) >= 0 {
+			return -1
+		}
+		return c
+	}
+	return -1
+}
+
+func GnTargetEl(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, b []byte, toks *port.Cells, t int32, el int32) int32 {
+	// The element a `target-*()` at token `t` of element `el`'s value
+	// points at, or -1: its URL a string, a `url()` or the element's
+	// `attr()`, as `xp-item` reads it (D1113), resolved by
+	// `xr-resolve`. The text arena is given back as it was found.
+	var n int32 = port.CellsLen(toks)
+	var u int32 = xref.XrArgAt(toks, t, n, 0)
+	var back int32 = port.CellsLen(text)
+	var target int32 = -1
+	if u < 0 {
+		return -1
+	}
+	var uk int32 = port.CellsAt(toks, u)
+	if (uk == csstokens.CtString()) || (uk == csstokens.CtUrl()) {
+		var from int32 = port.CellsAt(toks, u+1)
+		var span int32 = port.CellsAt(toks, u+2)
+		var j int32 = from + 1
+		var stop int32 = (from + span) - 1
+		if uk == csstokens.CtUrl() {
+			j = from + 4
+		}
+		for j < stop {
+			port.CellsPush(text, csstokens.NameCp(b, j, stop))
+			j = csstokens.NameNext(b, j, stop)
+		}
+	}
+	// `xr-arg-at` STEPS INTO A FUNCTION: `attr(href)` answers its
+	// first argument, and its function token is the one before.
+	if uk == csstokens.CtIdent() {
+		var f int32 = u - 3
+		for (f > t) && (port.CellsAt(toks, f) != csstokens.CtFunction()) {
+			f -= 3
+		}
+		if f > t {
+			GnAttrText(nodes, attrs, text, el, b, toks, f)
+		}
+	}
+	var got int32 = port.CellsLen(text) - back
+	if got > 0 {
+		target = xref.XrResolve(nodes, attrs, text, root, back, got)
+	}
+	port.CellsDrop(text, back)
+	if target < 0 {
+		return -1
+	}
+	return target
+}
+
+func GnTargetText(gcx *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, b []byte, toks *port.Cells, t int32, el int32) int32 {
+	// An in-document `target-counter()`/`target-counters()` item's
+	// text onto `text`: the counter at the target ELEMENT's row, in the
+	// style its last argument names. Answers how many code points.
+	var c int32 = GnTargetName(b, toks, t)
+	if c < 0 {
+		return 0
+	}
+	var target int32 = GnTargetEl(nodes, attrs, text, root, b, toks, t, el)
+	if target < 0 {
+		return 0
+	}
+	var n int32 = port.CellsLen(toks)
+	var fnk int32 = xref.XrFnAt(b, toks, t)
+	var st int32 = xref.XrStyleAt(toks, t, n, fnk)
+	var sep int32 = xref.XrSepAt(toks, t, n, fnk)
+	var style int32 = -1
+	var detail int32 = 0
+	if fnk == xref.XrFnCounters() {
+		detail = 1
+	}
+	if st >= 0 {
+		if port.CellsAt(toks, st) == csstokens.CtIdent() {
+			var name *port.Cells = port.NewCells()
+			var at int32 = port.CellsAt(toks, st+1)
+			var e int32 = at + port.CellsAt(toks, st+2)
+			var q int32 = at
+			for q < e {
+				port.CellsPush(name, csstokens.NameCp(b, q, e))
+				q = csstokens.NameNext(b, q, e)
+			}
+			if counterstyle.CsNameNone(name, 0, port.CellsLen(name)) == 1 {
+				style = -2
+			} else {
+				style = counterstyle.CsPredefined(name, 0, port.CellsLen(name))
+			}
+		}
+	}
+	var trow int32 = GxErow(gcx, target)
+	return GxCounterText(gcx, b, toks, t, c, sep, style, detail, trow, text)
+}
+
 func GnQuotePairs(v *port.Bytes, pairs *port.Cells, qtext *port.Cells) int32 {
 	// A computed `quotes` text into `pairs`: `none` none, a list of
 	// strings in twos, anything else English's two pairs. Answers how
@@ -539,7 +868,7 @@ func GnQuoteText(pairs *port.Cells, qtext *port.Cells, depth int32, which int32,
 	return quotes.QtStep(depth, which)
 }
 
-func GnContentNode(nodes *port.Cells, text *port.Cells, attrs *port.Cells, cimg *port.Cells, pimg *port.Cells, b []byte, nb int32, toks *port.Cells, n int32, el int32, prop int32, pseudo int32, cx *port.Cells, cnm *port.Cells, cno *port.Cells, cidx *port.Cells, csets *port.Cells, pairs *port.Cells, qtext *port.Cells) int32 {
+func GnContentNode(nodes *port.Cells, text *port.Cells, attrs *port.Cells, cimg *port.Cells, pimg *port.Cells, b []byte, nb int32, toks *port.Cells, n int32, el int32, prop int32, pseudo int32, cx *port.Cells, gcx *port.Cells, pairs *port.Cells, qtext *port.Cells) int32 {
 	// A content list -- `n` tokens of the `nb` bytes `b` -- resolved
 	// into NODES, answering the first (-1 for none); the rest follow it
 	// by `nf-next` (D779). `contentNode`.
@@ -553,9 +882,10 @@ func GnContentNode(nodes *port.Cells, text *port.Cells, attrs *port.Cells, cimg 
 	// solidus is not the content.
 	//
 	// `cx` is the deferred pass's: the counter row this slot reads
-	// (cell 0), the quote depth (1, updated) and the rows a counter name
-	// has (2). The walk never reaches a counter or a quote with it, by
-	// `gn-defers`.
+	// (cell 0), the quote depth (1, updated) and the document element
+	// a target is looked for under (2); `gcx` the resolved counters. The
+	// walk never reaches a counter, a quote or an in-document target
+	// with it, by `gn-defers`.
 	var end int32 = n
 	var items *port.Cells = port.NewCells()
 	var first int32 = -1
@@ -588,6 +918,11 @@ func GnContentNode(nodes *port.Cells, text *port.Cells, attrs *port.Cells, cimg 
 			if kind == contentlist.CiQuote() {
 				run = 1
 			}
+			if kind == contentlist.CiTarget() {
+				if GnTargetName(b, toks, t) >= 0 {
+					run = 1
+				}
+			}
 		}
 		if kind == contentlist.CiString() {
 			if open < 0 {
@@ -606,9 +941,12 @@ func GnContentNode(nodes *port.Cells, text *port.Cells, attrs *port.Cells, cimg 
 				GnAttrText(nodes, attrs, text, el, b, toks, t)
 			}
 			if kind == contentlist.CiCounter() {
-				var rows int32 = port.CellsAt(cx, 2)
 				var row int32 = port.CellsAt(cx, 0)
-				GnCounterText(b, toks, t, contentlist.ClDetail(items, i), cnm, cno, cidx, csets, rows, row, text)
+				GnCounterText(gcx, b, toks, t, contentlist.ClDetail(items, i), row, text)
+			}
+			if kind == contentlist.CiTarget() {
+				var root int32 = port.CellsAt(cx, 2)
+				GnTargetText(gcx, nodes, attrs, text, root, b, toks, t, el)
 			}
 			if kind == contentlist.CiQuote() {
 				var depth int32 = port.CellsAt(cx, 1)
@@ -624,13 +962,30 @@ func GnContentNode(nodes *port.Cells, text *port.Cells, attrs *port.Cells, cimg 
 				openEnd = port.CellsLen(text)
 			}
 		}
+		if kind == contentlist.CiLeader() {
+			var raw *port.Cells = port.NewCells()
+			var clean *port.Cells = port.NewCells()
+			var at int32 = port.CellsLen(text)
+			var arg int32 = leader.LdArgAt(toks, t, end)
+			leader.LdChars(b, toks, arg, raw)
+			leader.LdClean(raw, clean)
+			var q int32 = 0
+			for q < port.CellsLen(clean) {
+				port.CellsPush(text, port.CellsAt(clean, q))
+				q += 1
+			}
+			if port.CellsLen(clean) > 0 {
+				add = dom.NewNode(nodes, dom.NkText(), at, port.CellsLen(clean))
+				dom.NodePut(nodes, add, dom.NfTag(), leader.LdNodeTag())
+			}
+		}
 		if kind == contentlist.CiImage() {
 			if gnUrlBearing(b, toks, t, end) == 1 {
 				add = gnImageNode(nodes, text, cimg, pimg, el, prop, pseudo, nth)
 				nth += 1
 			}
 		}
-		if kind == contentlist.CiTarget() {
+		if (kind == contentlist.CiTarget()) && (run == 0) {
 			// A page reference, written by the projection
 			// (D1113): the run closes before its placeholder.
 			if open >= 0 {
@@ -764,6 +1119,54 @@ func gnLiValues(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 	return n
 }
 
+func GnSymbolsFormat(b []byte, toks *port.Cells, value int32, out *port.Cells) int32 {
+	// css-counter-styles-3 6: an anonymous custom style, symbols().
+	// The validated grammar's five system keywords have distinct first
+	// letters. Strings are whole symbols, not individual code points.
+	var symbols *port.Cells = port.NewCells()
+	var sr *port.Cells = port.NewCells()
+	var system int32 = counterstyle.CsSymbolic()
+	var j int32 = 3
+	var nsym int32 = 0
+	for j < port.CellsLen(toks) {
+		if port.CellsAt(toks, j) == csstokens.CtIdent() {
+			var at int32 = port.CellsAt(toks, j+1)
+			var end int32 = at + port.CellsAt(toks, j+2)
+			var cp int32 = gnFold(csstokens.NameCp(b, at, end))
+			if cp == 99 {
+				system = counterstyle.CsCyclic()
+			}
+			if cp == 102 {
+				system = counterstyle.CsFixed()
+			}
+			if cp == 110 {
+				system = counterstyle.CsNumeric()
+			}
+			if cp == 97 {
+				system = counterstyle.CsAlphabetic()
+			}
+		}
+		if port.CellsAt(toks, j) == csstokens.CtString() {
+			var at2 int32 = port.CellsLen(symbols)
+			sheet.RefDecode(b, toks, j, symbols)
+			port.CellsPush(sr, at2)
+			port.CellsPush(sr, port.CellsLen(symbols)-at2)
+			port.CellsPush(sr, 0)
+			nsym += 1
+		}
+		j += 3
+	}
+	var neg int32 = port.CellsLen(symbols)
+	port.CellsPush(symbols, 45)
+	port.CellsPush(sr, neg)
+	port.CellsPush(sr, 1)
+	port.CellsPush(sr, 0)
+	port.CellsPush(sr, 0)
+	port.CellsPush(sr, 0)
+	port.CellsPush(sr, 0)
+	return counterstyle.CsFormat(system, symbols, sr, nsym, value, 1, nsym, nsym+1, out, port.NewCells())
+}
+
 func gnMarkerString(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, livals *port.Cells, cx *port.Cells, el int32, base int32) int32 {
 	// css-lists-3 3.2's THIRD condition (D862): `list-style-type` as
 	// the marker's text (`markerString`). A `<string>` is itself, with
@@ -787,7 +1190,7 @@ func gnMarkerString(style *port.Cells, index *port.Cells, nodes *port.Cells, cna
 	var n int32 = port.CellsLen(toks)
 	if n > 0 {
 		if port.CellsAt(toks, 0) == csstokens.CtString() {
-			var node int32 = GnContentNode(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, props.PropContent(), selectors.PsMarker(), cx, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+			var node int32 = GnContentNode(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, props.PropContent(), selectors.PsMarker(), cx, port.NewCells(), port.NewCells(), port.NewCells())
 			if node < 0 {
 				return 0
 			}
@@ -815,7 +1218,15 @@ func gnMarkerString(style *port.Cells, index *port.Cells, nodes *port.Cells, cna
 	var out *port.Cells = port.NewCells()
 	// AND ITS WRITING MODE, which a disclosure triangle
 	// points by (D873).
-	counterstyle.CsMarker(srow, value, mode, rtl, out, port.NewCells(), port.NewCells(), port.NewCells())
+	if port.CellsAt(toks, 0) == csstokens.CtFunction() {
+		if GnSymbolsFormat(b, toks, value, out) == 1 {
+			port.CellsPush(out, 32)
+		} else {
+			counterstyle.CsMarker(0, value, mode, rtl, out, port.NewCells(), port.NewCells(), port.NewCells())
+		}
+	} else {
+		counterstyle.CsMarker(srow, value, mode, rtl, out, port.NewCells(), port.NewCells(), port.NewCells())
+	}
 	var at int32 = port.CellsLen(text)
 	var m int32 = port.CellsLen(out)
 	var k int32 = 0
@@ -883,7 +1294,7 @@ func gnSelf(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 		}
 		// AND THE PSEUDO IS 0: the element's own `content`,
 		// filed under the element's key (D736).
-		var node int32 = GnContentNode(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, props.PropContent(), 0, cx, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+		var node int32 = GnContentNode(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, props.PropContent(), 0, cx, port.NewCells(), port.NewCells(), port.NewCells())
 		port.CellsSet(pgen, base+2, node+1)
 		return 0
 	}
@@ -922,7 +1333,7 @@ func gnPseudo(pstyle *port.Cells, pidx *port.Cells, nodes *port.Cells, cdt *port
 	var dt *port.Bytes = port.NewBytes()
 	var base int32 = (el * boxtree.PgStride()) + (slot * boxtree.PgSize())
 	if later == 0 {
-		node = GnContentNode(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, props.PropContent(), code, cx, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+		node = GnContentNode(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, props.PropContent(), code, cx, port.NewCells(), port.NewCells(), port.NewCells())
 	}
 	if GnWinner(pstyle, pidx, cdt, cdx, cdb, el, props.PropDisplay(), dv) >= 0 {
 		gnTrim(dt, dv)
@@ -990,7 +1401,7 @@ func gnMarker(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *p
 			gnDefer(dfr, cnm, cno, b, toks, n, el, boxtree.PgMarker())
 			return 1
 		}
-		var node int32 = GnContentNode(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, props.PropContent(), selectors.PsMarker(), cx, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+		var node int32 = GnContentNode(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, props.PropContent(), selectors.PsMarker(), cx, port.NewCells(), port.NewCells(), port.NewCells())
 		port.CellsSet(pgen, base+2, node+1)
 		return 1
 	}
@@ -1392,7 +1803,7 @@ func gnQuoteSystem(style *port.Cells, index *port.Cells, nodes *port.Cells, cnam
 	return GnQuotePairs(v, pairs, qtext)
 }
 
-func gnBuild(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pstyle *port.Cells, pidx *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, cx *port.Cells, cnm *port.Cells, cno *port.Cells, cidx *port.Cells, csets *port.Cells, el int32, slot int32, row int32) int32 {
+func gnBuild(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pstyle *port.Cells, pidx *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, cx *port.Cells, gcx *port.Cells, el int32, slot int32, row int32) int32 {
 	// One deferred slot's nodes, its counters read at `row` and its
 	// quotes at the running depth in `cx`.
 	var base int32 = (el * boxtree.PgStride()) + (slot * boxtree.PgSize())
@@ -1421,18 +1832,58 @@ func gnBuild(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *po
 	var toks *port.Cells = port.NewCells()
 	csstokens.CssTokenize(toks, b)
 	var n int32 = port.CellsLen(toks)
-	var node int32 = GnContentNode(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, prop, code, cx, cnm, cno, cidx, csets, pairs, qtext)
+	var node int32 = GnContentNode(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, prop, code, cx, gcx, pairs, qtext)
 	port.CellsSet(pgen, base+2, node+1)
 	return 1
 }
 
-func GnDeferred(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pb *port.Cells, ib *port.Cells, pa *port.Cells, ia *port.Cells, pm *port.Cells, im *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, dfr *port.Cells, cnm *port.Cells, cno *port.Cells) int32 {
-	// Every deferred slot's nodes, in TREE ORDER: per element its
-	// `::marker`, `::before` and own content where its row opens, its
-	// `::after` where it closes -- the order css-content-3 2.4.2's
-	// quote depth runs in. The counters are resolved first, over the
-	// rows. Answers how many slots it built.
-	if port.CellsLen(dfr) == 0 {
+func gnStringSetNames(cel *port.Cells, t []byte, rows *port.Cells, cnm *port.Cells, cno *port.Cells) int32 {
+	// Every counter a `string-set` names (`counter()`, `counters()`),
+	// interned: the projection reads a named string's counter from the
+	// same resolution (D1116). Answers how many names there are.
+	var n int32 = cascadeloop.CwElCount(cel)
+	var toks *port.Cells = port.NewCells()
+	var p int32 = 0
+	for p < n {
+		var el int32 = cascadeloop.CwElAt(cel, p)
+		var i int32 = usedtext.UtAt(rows, el, usedtext.UsStringSet())
+		if i >= 0 {
+			var at int32 = port.CellsAt(rows, i)
+			var tl int32 = port.CellsAt(rows, i+1)
+			if tl > 4 {
+				var j int32 = 0
+				port.CellsDrop(toks, 0)
+				csstokens.CssTokenizeRange(toks, t, at, at+tl)
+				for j < port.CellsLen(toks) {
+					if port.CellsAt(toks, j) == csstokens.CtFunction() {
+						var items *port.Cells = port.NewCells()
+						contentlist.ClRead(t, toks, j, j+3, items)
+						if contentlist.ClCount(items) == 1 {
+							if contentlist.ClKind(items, 0) == contentlist.CiCounter() {
+								var a int32 = gnFnName(toks, j)
+								if a >= 0 {
+									GnNameIntern(t, toks, a, cnm, cno)
+								}
+							}
+						}
+					}
+					j += 3
+				}
+			}
+		}
+		p += 1
+	}
+	return port.CellsLen(cno) / 2
+}
+
+func GnDeferred(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pb *port.Cells, ib *port.Cells, pa *port.Cells, ia *port.Cells, pm *port.Cells, im *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, dfr *port.Cells, cnm *port.Cells, cno *port.Cells, gcx *port.Cells) int32 {
+	// The counters resolved over the rows into `gcx`, then every
+	// deferred slot's nodes in TREE ORDER: per element its `::marker`,
+	// `::before` and own content where its row opens, its `::after`
+	// where it closes -- the order css-content-3 2.4.2's quote depth
+	// runs in. Answers how many slots it built.
+	port.CellsDrop(gcx, 0)
+	if (port.CellsLen(dfr) == 0) && (port.CellsLen(cno) == 0) {
 		return 0
 	}
 	var rk *port.Cells = port.NewCells()
@@ -1471,9 +1922,10 @@ func GnDeferred(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 	}
 	var rows int32 = GnRows(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pgen, rk, erow, brow, arow, ptx, pto)
 	GnResolveNames(rk, ptx, pto, cnm, cno, cidx, csets)
+	GxBuild(rows, erow, cidx, csets, cnm, cno, gcx)
 	port.CellsPush(cx, 0)
 	port.CellsPush(cx, 0)
-	port.CellsPush(cx, rows)
+	port.CellsPush(cx, cascadeloop.CwDocEl(cel))
 	var r int32 = 0
 	for r < rows {
 		var el int32 = gnRk(rk, r, 0)
@@ -1482,33 +1934,33 @@ func GnDeferred(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 		var er int32 = port.CellsAt(erow, el)
 		if kind == 0 {
 			if (f % 2) == 1 {
-				built += gnBuild(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pm, im, attrs, cimg, text, pgen, pimg, cx, cnm, cno, cidx, csets, el, boxtree.PgMarker(), er)
+				built += gnBuild(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pm, im, attrs, cimg, text, pgen, pimg, cx, gcx, el, boxtree.PgMarker(), er)
 			}
 			if port.CellsAt(brow, el) < 0 {
 				if ((f / 2) % 2) == 1 {
-					built += gnBuild(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, attrs, cimg, text, pgen, pimg, cx, cnm, cno, cidx, csets, el, boxtree.PgBefore(), er)
+					built += gnBuild(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, attrs, cimg, text, pgen, pimg, cx, gcx, el, boxtree.PgBefore(), er)
 				}
 				if ((f / 4) % 2) == 1 {
-					built += gnBuild(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, attrs, cimg, text, pgen, pimg, cx, cnm, cno, cidx, csets, el, boxtree.PgSelf(), er)
+					built += gnBuild(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, attrs, cimg, text, pgen, pimg, cx, gcx, el, boxtree.PgSelf(), er)
 				}
 			}
 			if port.CellsAt(arow, el) < 0 {
 				if ((f / 8) % 2) == 1 {
-					built += gnBuild(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, ia, attrs, cimg, text, pgen, pimg, cx, cnm, cno, cidx, csets, el, boxtree.PgAfter(), er)
+					built += gnBuild(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, ia, attrs, cimg, text, pgen, pimg, cx, gcx, el, boxtree.PgAfter(), er)
 				}
 			}
 		}
 		if kind == 1 {
 			if ((f / 2) % 2) == 1 {
-				built += gnBuild(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, attrs, cimg, text, pgen, pimg, cx, cnm, cno, cidx, csets, el, boxtree.PgBefore(), r)
+				built += gnBuild(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, attrs, cimg, text, pgen, pimg, cx, gcx, el, boxtree.PgBefore(), r)
 			}
 			if ((f / 4) % 2) == 1 {
-				built += gnBuild(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, attrs, cimg, text, pgen, pimg, cx, cnm, cno, cidx, csets, el, boxtree.PgSelf(), er)
+				built += gnBuild(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ib, attrs, cimg, text, pgen, pimg, cx, gcx, el, boxtree.PgSelf(), er)
 			}
 		}
 		if kind == 2 {
 			if ((f / 8) % 2) == 1 {
-				built += gnBuild(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, ia, attrs, cimg, text, pgen, pimg, cx, cnm, cno, cidx, csets, el, boxtree.PgAfter(), r)
+				built += gnBuild(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, ia, attrs, cimg, text, pgen, pimg, cx, gcx, el, boxtree.PgAfter(), r)
 			}
 		}
 		r += 1
@@ -1516,16 +1968,18 @@ func GnDeferred(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 	return built
 }
 
-func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pb *port.Cells, pa *port.Cells, pm *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells) int32 {
+func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pb *port.Cells, pa *port.Cells, pm *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells) int32 {
 	// The `pgen` arena (`Generated`): one row per node up to the last
 	// element, `ot-none` in every cell -- what a node past the end
 	// reads -- and per element in document order its own `content`
 	// FIRST, although its slot is the third, then `::before`, `::after`
 	// and the `::marker`; then the deferred slots, in tree order. `pb`,
 	// `pa` and `pm` are the three pseudo-elements' arenas
-	// (`cw-pseudo`). Answers how many elements.
+	// (`cw-pseudo`). `gcx` gets the resolved counters (empty where the
+	// document names none). Answers how many elements.
 	port.CellsDrop(pgen, 0)
 	port.CellsDrop(pimg, 0)
+	port.CellsDrop(gcx, 0)
 	var n int32 = 0
 	var max int32 = 0
 	var p int32 = 0
@@ -1575,6 +2029,61 @@ func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 		gnMarker(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, dfr, cnm, cno, cx, el)
 		p += 1
 	}
-	GnDeferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno)
+	if n > 0 {
+		gnStringSetNames(cel, t, rows, cnm, cno)
+	}
+	GnDeferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx)
 	return n
+}
+
+func GnPictureList(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, imgs *port.Cells, pgen *port.Cells, out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	var b int32 = 0
+	var el int32 = 0
+	var n int32 = dom.NodeCount(nodes)
+	for b < boxtree.BxCount(boxes) {
+		var be int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if paintfill.PfImageWidth(imgs, be) >= 0 {
+			port.CellsPush(out, be)
+		}
+		b += 1
+	}
+	for el < n {
+		if paintfill.PfImageWidth(imgs, el) >= 0 {
+			var seen int32 = 0
+			var j int32 = 0
+			var origin int32 = el
+			for j < port.CellsLen(out) {
+				if port.CellsAt(out, j) == el {
+					seen = 1
+				}
+				j += 1
+			}
+			if seen == 0 {
+				if dom.NodeAt(nodes, origin, dom.NfParent()) < 0 {
+					var at int32 = 2
+					for at < port.CellsLen(pgen) {
+						var c int32 = port.CellsAt(pgen, at) - 1
+						for c >= 0 {
+							if c == el {
+								origin = at / boxtree.PgStride()
+							}
+							c = dom.NodeAt(nodes, c, dom.NfNext())
+						}
+						at += boxtree.PgSize()
+					}
+				}
+				for origin >= 0 {
+					if layoutfill.LoRunning(t, rows, origin) == 1 {
+						port.CellsPush(out, el)
+						origin = -1
+					} else {
+						origin = dom.NodeAt(nodes, origin, dom.NfParent())
+					}
+				}
+			}
+		}
+		el += 1
+	}
+	return port.CellsLen(out)
 }

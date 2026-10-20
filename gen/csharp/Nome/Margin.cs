@@ -941,9 +941,13 @@ public static class Margin {
         }
         return nome.Port.CellsLen(raw);
     }
-    public static int MgStringValue(byte[] b, nome.Port.Cells toks, int from, int to, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, int el, nome.Port.Cells @out) {
+    public static int MgStringValue(byte[] b, nome.Port.Cells toks, int from, int to, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells gcx, int el, nome.Port.Cells @out) {
         // One assignment's content list, tokens `from` to `to`, appended to
-        // `out` as code points. Answers how many it appended.
+        // `out` as code points. Answers how many it appended. A
+        // `counter()` or `counters()` is the element's (`gcx`, the
+        // generated-content pass's resolution, D1116) and an `attr()` its
+        // attribute -- each written past the text arena's end and moved
+        // into `out`, the arena given back.
         int start = nome.Port.CellsLen(@out);
         nome.Port.Cells raw = nome.Port.NewCells();
         nome.Port.Cells piece = nome.Port.NewCells();
@@ -955,6 +959,27 @@ public static class Margin {
             if (depth == 0) {
                 if (k == Csstokens.CtString()) {
                     Sheet.RefDecode(b, toks, j, @out);
+                }
+                if (k == Csstokens.CtFunction()) {
+                    nome.Port.Cells items = nome.Port.NewCells();
+                    int back = nome.Port.CellsLen(text);
+                    Contentlist.ClRead(b, toks, j, j + 3, items);
+                    if (Contentlist.ClCount(items) == 1) {
+                        if (Contentlist.ClKind(items, 0) == Contentlist.CiCounter()) {
+                            int det = Contentlist.ClDetail(items, 0);
+                            int erow = Generated.GxErow(gcx, el);
+                            Generated.GnCounterText(gcx, b, toks, j, det, erow, text);
+                        }
+                        if (Contentlist.ClKind(items, 0) == Contentlist.CiAttr()) {
+                            Generated.GnAttrText(nodes, attrs, text, el, b, toks, j);
+                        }
+                    }
+                    int q2 = back;
+                    while (q2 < nome.Port.CellsLen(text)) {
+                        nome.Port.CellsPush(@out, nome.Port.CellsAt(text, q2));
+                        q2 += 1;
+                    }
+                    nome.Port.CellsDrop(text, back);
                 }
                 if (k == Csstokens.CtFunction()) {
                     if (MgTokenIsCi(b, toks, j, 19, 1) == 1) {
@@ -991,7 +1016,7 @@ public static class Margin {
         }
         return nome.Port.CellsLen(@out) - start;
     }
-    public static int MgStringTable(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells state, int pages, nome.Port.Cells str, nome.Port.Cells snames, nome.Port.Cells svals) {
+    public static int MgStringTable(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells gcx, byte[] t, nome.Port.Cells rows, nome.Port.Cells state, int pages, nome.Port.Cells str, nome.Port.Cells snames, nome.Port.Cells svals) {
         // Every named-string assignment of the document, as `str` rows
         // (above); a `string-set` of several pairs is several rows. Answers
         // how many.
@@ -1050,7 +1075,7 @@ public static class Margin {
                                     }
                                     e += 3;
                                 }
-                                MgStringValue(vb, toks, j + 3, e, boxes, kids, nodes, text, el, svals);
+                                MgStringValue(vb, toks, j + 3, e, boxes, kids, nodes, attrs, text, gcx, el, svals);
                                 nome.Port.CellsPush(str, el);
                                 nome.Port.CellsPush(str, nome.Port.CellsAt(pl, 0));
                                 nome.Port.CellsPush(str, nome.Port.CellsAt(pl, 1));
@@ -1528,7 +1553,7 @@ public static class Margin {
         }
         return 0;
     }
-    internal static int MgClone(nome.Port.Cells dnodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells icache, nome.Port.Cells pairs, int orig, int parent, int top) {
+    internal static int MgClone(nome.Port.Cells dnodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells icache, nome.Port.Cells pairs, int orig, int parent, int top, int attached) {
         // `orig`'s subtree under `parent`; `top` the clone of the running
         // element, -1 while it is being made. Answers the clone, or -1 for
         // a node that is neither an element nor text.
@@ -1547,16 +1572,77 @@ public static class Margin {
             Dom.NodePut(nodes, c, Dom.NfNs(), Dom.NodeAt(dnodes, orig, Dom.NfNs()));
             Dom.NodePut(nodes, c, Dom.NfTag(), Dom.NodeAt(dnodes, orig, Dom.NfTag()));
         }
-        Dom.AppendChild(nodes, parent, c);
+        if (attached == 1) {
+            Dom.AppendChild(nodes, parent, c);
+        }
+        Dom.NodePut(nodes, c, Dom.NfTag(), Dom.NodeAt(dnodes, orig, Dom.NfTag()));
         nome.Port.CellsPush(pairs, orig);
         nome.Port.CellsPush(pairs, c);
-        MgCloneRows(t, rows, mrows, mt, icache, pairs, orig, c, tc);
+        if ((attached == 0) || (Usedtext.UtAt(rows, orig, 0) < 0)) {
+            MgTextRows(mrows, mt, icache, c, parent);
+        } else {
+            MgCloneRows(t, rows, mrows, mt, icache, pairs, orig, c, tc);
+        }
         int k = Dom.FirstChild(dnodes, orig);
         while (k >= 0) {
-            MgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, k, c, tc);
+            MgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, k, c, tc, 1);
             k = Dom.NodeAt(dnodes, k, Dom.NfNext());
         }
         return c;
+    }
+    internal static int MgCloneGenerated(nome.Port.Cells dnodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells dpgen, nome.Port.Cells dpimg, nome.Port.Cells dimgs, nome.Port.Cells nodes, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells icache, nome.Port.Cells pairs, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells imgs) {
+        // Remap generated slots and image sizes through the clone pairs.
+        int i = 0;
+        while (i < (nome.Port.CellsLen(pairs) / 2)) {
+            int orig = nome.Port.CellsAt(pairs, i * 2);
+            int c = nome.Port.CellsAt(pairs, (i * 2) + 1);
+            int slot = 0;
+            while (nome.Port.CellsLen(pgen) < ((c + 1) * Boxtree.PgStride())) {
+                nome.Port.CellsPush(pgen, 0);
+            }
+            while (slot < 4) {
+                int src = (orig * Boxtree.PgStride()) + (slot * Boxtree.PgSize());
+                int dst = (c * Boxtree.PgStride()) + (slot * Boxtree.PgSize());
+                if ((src + 2) < nome.Port.CellsLen(dpgen)) {
+                    int k = 0;
+                    int old = nome.Port.CellsAt(dpgen, src + 2) - 1;
+                    int first = -1;
+                    int prev = -1;
+                    while (k < 3) {
+                        nome.Port.CellsSet(pgen, dst + k, nome.Port.CellsAt(dpgen, src + k));
+                        k += 1;
+                    }
+                    while (old >= 0) {
+                        int fresh = MgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, old, c, c, 0);
+                        if (first < 0) {
+                            first = fresh;
+                        } else {
+                            Dom.NodePut(nodes, prev, Dom.NfNext(), fresh);
+                        }
+                        prev = fresh;
+                        old = Dom.NodeAt(dnodes, old, Dom.NfNext());
+                    }
+                    if (first >= 0) {
+                        nome.Port.CellsSet(pgen, dst + 2, first + 1);
+                    }
+                }
+                slot += 1;
+            }
+            while (nome.Port.CellsLen(imgs) < ((c + 1) * 2)) {
+                nome.Port.CellsPush(imgs, -1);
+            }
+            nome.Port.CellsSet(imgs, c * 2, Paintfill.PfImageWidth(dimgs, orig));
+            nome.Port.CellsSet(imgs, (c * 2) + 1, Paintfill.PfImageHeight(dimgs, orig));
+            int j = 0;
+            while (j < nome.Port.CellsLen(dpimg)) {
+                if (nome.Port.CellsAt(dpimg, j) == orig) {
+                    nome.Port.CellsPush(pimg, c);
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+        return 0;
     }
     public static int MgInstStride() {
         return 13;
@@ -1862,13 +1948,14 @@ public static class Margin {
         nome.Port.CellsDrop(atomics, 0);
         return 0;
     }
-    internal static int MgBoxes(nome.Port.Cells inst, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells attrs, nome.Port.Cells pairs, nome.Port.Cells dsizes, nome.Port.Cells dlens, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells boxes, nome.Port.Cells kids, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, nome.Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
+    internal static int MgBoxes(nome.Port.Cells inst, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells attrs, nome.Port.Cells pairs, nome.Port.Cells dsizes, nome.Port.Cells dlens, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells imgs, nome.Port.Cells pictures, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells boxes, nome.Port.Cells kids, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, nome.Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
         // The synthetic document built, laid out and painted: see
         // `mg-pass`. Answers how many margin boxes it drew.
         byte[] tb = nome.Port.BytesBlob(mt);
         nome.Port.Cells sizes = nome.Port.NewCells();
         nome.Port.Cells lens = nome.Port.NewCells();
         nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells res = nome.Port.NewCells();
         nome.Port.Cells facts = nome.Port.NewCells();
         nome.Port.Cells model = nome.Port.NewCells();
         nome.Port.Cells empty = nome.Port.NewCells();
@@ -1916,12 +2003,21 @@ public static class Margin {
             }
             pq += 1;
         }
-        Layoutfill.LoDisplay(nodes, attrs, text, tb, mrows, nome.Port.NewCells(), 1, 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), disp);
-        mroot = Boxtree.BtBuild(boxes, kids, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nodes, nome.Port.NewCells(), text, disp, nome.Port.NewCells(), 0);
+        int re = 0;
+        while (re < Dom.NodeCount(nodes)) {
+            if (Paintfill.PfImageWidth(imgs, re) >= 0) {
+                nome.Port.CellsPush(res, 1);
+            } else {
+                nome.Port.CellsPush(res, 0);
+            }
+            re += 1;
+        }
+        Layoutfill.LoDisplay(nodes, attrs, text, tb, mrows, res, 1, 0, pimg, nome.Port.NewCells(), nome.Port.NewCells(), disp);
+        mroot = Boxtree.BtBuild(boxes, kids, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nodes, nome.Port.NewCells(), text, disp, pgen, 0);
         if (mroot < 0) {
             return 0;
         }
-        Layoutfill.LoLayoutFacts(boxes, nodes, tb, mrows, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), mroot, root, facts, model);
+        Layoutfill.LoLayoutFacts(boxes, nodes, tb, mrows, sizes, lens, imgs, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), mroot, root, facts, model);
         // EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
         int nb = Boxtree.BxCount(boxes);
         int bi = 0;
@@ -1956,7 +2052,7 @@ public static class Margin {
         // THE TEXT, then each paragraph's two intrinsic widths up the
         // tree, which the top and bottom edges share their widths by.
         int inline = MgGeo(geo, prog, 0, 0);
-        Textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.NewCells(), auto, links, mroot, inline, dir, root);
+        Textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, nome.Port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.NewCells(), auto, links, mroot, inline, dir, root);
         Intrinsic.InFill(boxes, kids, facts, model, intr, mroot);
         int p = 0;
         while (p < pages) {
@@ -1966,7 +2062,7 @@ public static class Margin {
         }
         // AND AGAIN AT THE WIDTHS THEY WERE GIVEN.
         MgClearText(lns, heights, texts, runs, muni, atomics);
-        Textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.NewCells(), auto, links, mroot, inline, dir, root);
+        Textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, nome.Port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.NewCells(), auto, links, mroot, inline, dir, root);
         // EACH BOX'S CONTENT HEIGHT at its width, which a side shares its
         // height by and every box is aligned in.
         i = 0;
@@ -2022,7 +2118,7 @@ public static class Margin {
             i += 1;
         }
         MgClearText(lns, heights, texts, runs, muni, atomics);
-        Textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.NewCells(), auto, links, mroot, MgGeo(geo, prog, 0, 0), dir, root);
+        Textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, nome.Port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, nome.Port.NewCells(), auto, links, mroot, MgGeo(geo, prog, 0, 0), dir, root);
         // AND THE LAST LAYOUT, placed on its page: a placement is in the
         // page AREA's coordinates.
         i = 0;
@@ -2040,6 +2136,7 @@ public static class Margin {
             i += 1;
         }
         Round.RdPlaceOut(frags, flinks, @out, placed);
+        Round.RdPlaceAtomics(frags, placed, atomics, boxes, model, nome.Port.NewCells());
         // AND PAINTED, a tape a page, in the margin tree's paint order --
         // node order, which is the page's boxes clockwise from the top
         // left corner (3.1).
@@ -2054,7 +2151,27 @@ public static class Margin {
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         int pg = 0;
-        Emitloop.EpPaintInputs(boxes, kids, nodes, tb, mrows, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh);
+        Emitloop.EpPaintInputs(boxes, kids, nodes, tb, mrows, sizes, lens, imgs, nome.Port.NewCells(), nome.Port.NewCells(), placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh);
+        int ib = 0;
+        while (ib < Boxtree.BxCount(boxes)) {
+            int ce = Boxtree.BxAt(boxes, ib, Boxtree.BfEl());
+            int orig = -1;
+            int q = 0;
+            while (q < (nome.Port.CellsLen(pairs) / 2)) {
+                if (nome.Port.CellsAt(pairs, (q * 2) + 1) == ce) {
+                    orig = nome.Port.CellsAt(pairs, q * 2);
+                }
+                q += 1;
+            }
+            q = 0;
+            while (q < nome.Port.CellsLen(pictures)) {
+                if (nome.Port.CellsAt(pictures, q) == orig) {
+                    nome.Port.CellsSet(images, ib * Dlbuild.ImStride(), q);
+                }
+                q += 1;
+            }
+            ib += 1;
+        }
         nome.Port.CellsPush(mtape, pages);
         while (pg <= pages) {
             nome.Port.CellsPush(mtape, 0);
@@ -2081,7 +2198,7 @@ public static class Margin {
         }
         return n;
     }
-    public static int MgPass(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, nome.Port.Cells mboxes, nome.Port.Cells mkids, nome.Port.Cells dboxes, nome.Port.Cells dkids, nome.Port.Cells dnodes, nome.Port.Cells attrs, nome.Port.Cells dtext, nome.Port.Cells state, nome.Port.Cells dsizes, nome.Port.Cells dlens, byte[] t, nome.Port.Cells rows, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
+    public static int MgPass(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, nome.Port.Cells mboxes, nome.Port.Cells mkids, nome.Port.Cells dboxes, nome.Port.Cells dkids, nome.Port.Cells dnodes, nome.Port.Cells attrs, nome.Port.Cells dtext, nome.Port.Cells dpgen, nome.Port.Cells dpimg, nome.Port.Cells dimgs, nome.Port.Cells gcx, nome.Port.Cells state, nome.Port.Cells dsizes, nome.Port.Cells dlens, byte[] t, nome.Port.Cells rows, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
         // Every page's margin boxes, laid out and painted into `mtape`; the
         // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
         // the root element (the main document's), `rows` and `t` its
@@ -2117,10 +2234,15 @@ public static class Margin {
         nome.Port.Cells str = nome.Port.NewCells();
         nome.Port.Cells snames = nome.Port.NewCells();
         nome.Port.Cells svals = nome.Port.NewCells();
+        nome.Port.Cells pgen = nome.Port.NewCells();
+        nome.Port.Cells pimg = nome.Port.NewCells();
+        nome.Port.Cells imgs = nome.Port.NewCells();
+        nome.Port.Cells pictures = nome.Port.NewCells();
         int p = 0;
+        Generated.GnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
         MgPageCounters(cpg, cdt, cdx, cdb, pages, prog, pgc);
         MgRunningTable(dboxes, dnodes, t, rows, state, pages, run, rnames);
-        MgStringTable(dboxes, dkids, dnodes, dtext, t, rows, state, pages, str, snames, svals);
+        MgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, str, snames, svals);
         // THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
         // and its attributes' keep their offsets.
         int tx = 0;
@@ -2164,7 +2286,7 @@ public static class Margin {
                             MgTextRows(mrows, mt, icache, tn, el);
                         }
                         if (nome.Port.CellsLen(elems) > 0) {
-                            MgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, nome.Port.CellsAt(elems, 0), el, -1);
+                            MgClone(dnodes, t, rows, nodes, mrows, mt, icache, pairs, nome.Port.CellsAt(elems, 0), el, -1, 1);
                         }
                     }
                 }
@@ -2175,6 +2297,7 @@ public static class Margin {
         if (nome.Port.CellsLen(inst) == 0) {
             return 0;
         }
-        return MgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh);
+        MgCloneGenerated(dnodes, t, rows, dpgen, dpimg, dimgs, nodes, mrows, mt, icache, pairs, pgen, pimg, imgs);
+        return MgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh);
     }
 }

@@ -1,0 +1,109 @@
+;; P6.5's layout caller: expand a measured leader string into complete copies.
+;; The generated text node retains one pattern; every text pass expands its
+;; paragraph afresh, so page references and changed widths never leave stale dots.
+(ns nome.leaderlayout
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+            [nome.dom :refer [node-at nf-tag]]
+            [nome.boxtree :refer [bx-at bf-el]]
+            [nome.leader :refer [ld-node-tag ld-gap ld-copies ld-start ld-breaks]]
+            [nome.shape :refer [sh-buffer-len sh-cluster-at sh-slice-width]]
+            [nome.lines :refer [ln-fit ln-line-count ln-line-start ln-line-end ln-width]]
+            [kin.lang :refer [defn return let set while if do comment quot
+                              + - * < > <= >= == != and or]]))
+
+(defn ^I32 ly-leader [^Cells boxes ^Cells nodes ^Cells owner ^I32 i]
+  (let [^I32 b (cells-at owner i)]
+    (if (< b 0) (return 0))
+    (let [^I32 el (bx-at boxes b (bf-el))]
+      (if (< el 0) (return 0))
+      (if (== (node-at nodes el (nf-tag)) (ld-node-tag)) (return 1)))
+  (return 0)))
+
+(defn ^I32 ly-copy [^Cells src ^:mut ^Cells dst]
+  (cells-drop dst 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len src))
+      (do (cells-push dst (cells-at src i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 ly-piece [^Cells cps ^Cells own ^Cells lev ^Cells letters ^Cells buf
+                      ^I32 from ^I32 to ^I32 pad ^:mut ^Cells nc
+                      ^:mut ^Cells no ^:mut ^Cells nl ^:mut ^Cells ns
+                      ^:mut ^Cells nb]
+  (comment "Copy a character slice and its shaped glyphs; offset clusters and")
+  (comment "attachments. Only the first glyph takes the end-anchoring slack.")
+  (let [^I32 at (cells-len nc) ^:mut ^I32 i from
+        ^:mut ^I32 g 0 ^:mut ^I32 first -1 ^:mut ^I32 pending pad]
+    (while (< i to)
+      (do (cells-push nc (cells-at cps i)) (cells-push no (cells-at own i))
+          (if (== (cells-len lev) 0) (cells-push nl 0)
+            (cells-push nl (cells-at lev i))) (cells-push ns (cells-at letters i))
+          (set i (+ i 1))))
+    (while (< g (sh-buffer-len buf))
+      (let [^I32 cl (sh-cluster-at buf g)]
+        (if (and (>= cl from) (< cl to))
+          (let [^I32 dst (cells-len nb) ^:mut ^I32 f 0]
+            (if (< first 0) (set first (- (quot dst 12) g)))
+            (while (< f 12)
+              (let [^:mut ^I32 v (cells-at buf (+ (* g 12) f))]
+                (if (== f 1) (set v (+ at (- v from))))
+                (if (== f 6) (if (>= v 0) (set v (+ v first))))
+                (if (or (== f 3) (== f 4)) (set v (+ v pending)))
+                (cells-push nb v) (set f (+ f 1))))
+            (set pending 0)))
+        (set g (+ g 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 ly-layout [^Cells boxes ^Cells nodes ^:mut ^Cells cps
+                            ^:mut ^Cells owner ^:mut ^Cells levels
+                            ^:mut ^Cells letters ^:mut ^Cells buf
+                            ^I32 avail ^I32 indent]
+  (comment "css-content-3 2.5.2-3: measure complete pattern boxes, fill the")
+  (comment "line, anchor at its end, and break before a leader that cannot fit.")
+  (let [^I32 n (cells-len cps) ^:mut ^I32 i 0 ^:mut ^I32 found 0]
+    (while (< i n)
+      (do (if (== (ly-leader boxes nodes owner i) 1) (set found 1))
+          (set i (+ i 1))))
+    (if (== found 0) (return 0))
+    (let [^Cells nc (new-cells) ^Cells no (new-cells) ^Cells nl (new-cells)
+          ^Cells ns (new-cells) ^Cells nb (new-cells) ^Cells fitted (new-cells)
+          ^:mut ^I32 from 0 ^:mut ^I32 line-start 0]
+      (ln-fit cps buf (- avail indent) fitted)
+      (set i 0)
+      (while (< i n)
+        (if (== (ly-leader boxes nodes owner i) 0)
+          (set i (+ i 1))
+          (let [^:mut ^I32 end (+ i 1) ^:mut ^I32 stop n
+                ^:mut ^I32 l 0 ^:mut ^I32 copies 0 ^:mut ^I32 pad 0]
+            (while (and (< end n) (== (cells-at owner end) (cells-at owner i)))
+              (set end (+ end 1)))
+            (while (< l (ln-line-count fitted))
+              (do (if (<= (ln-line-start fitted l) i)
+                    (set line-start (ln-line-start fitted l)))
+                  (set l (+ l 1))))
+            (set l end)
+            (while (< l stop)
+              (do (if (== (cells-at cps l) 10) (set stop l))
+                  (set l (+ l 1))))
+            (let [^I32 width (sh-slice-width buf i end)
+                  ^I32 before (sh-slice-width buf line-start i)
+                  ^I32 after (ln-width cps buf end stop)
+                  ^:mut ^I32 gap (ld-gap (- avail indent) before after)]
+              (ly-piece cps owner levels letters buf from i 0 nc no nl ns nb)
+              (if (== (ld-breaks (- avail indent) before after width) 1)
+                (do (cells-push nc 10) (cells-push no (cells-at owner i))
+                    (if (== (cells-len levels) 0) (cells-push nl 0)
+                      (cells-push nl (cells-at levels i))) (cells-push ns 0)
+                    (set gap (ld-gap avail 0 after))))
+              (if (or (> before 0) (> after 0))
+                (do (set copies (ld-copies gap width))
+                    (set pad (ld-start gap width))))
+              (while (> copies 0)
+                (do (ly-piece cps owner levels letters buf i end pad nc no nl ns nb)
+                    (set pad 0) (set copies (- copies 1)))))
+            (set from end) (set i end))))
+      (ly-piece cps owner levels letters buf from n 0 nc no nl ns nb)
+      (ly-copy nc cps) (ly-copy no owner) (ly-copy nl levels)
+      (ly-copy ns letters) (ly-copy nb buf))
+    (return 1)))

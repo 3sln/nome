@@ -335,6 +335,9 @@ public static class Leader {
         }
         return LdGap(line, before, after);
     }
+    public static int LdNodeTag() {
+        return -12;
+    }
     public static int Probe(nome.Port.Cells @in, nome.Port.Cells @out) {
         // Through the identity gate: the three keywords, a string with
         // both line-break spellings in it, and the geometry over a line

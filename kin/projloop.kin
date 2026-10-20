@@ -85,6 +85,7 @@
                              ^:mut ^Cells runs ^:mut ^Cells uni
                              ^:mut ^Cells out ^:mut ^Cells info
                              ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                             ^Cells pgen ^Cells pimg ^Cells gcx
                              ^:mut ^Cells geo
                              ^I32 broot ^I32 inline ^I32 first-room
                              ^I32 next-room ^I32 mode ^I32 dir ^I32 root
@@ -345,7 +346,7 @@
     (comment "every reader of a page's geometry already holds (`ep-page-tape`).")
     (let [^Cells mtape (new-cells)]
       (mg-pass cpg cdt cdx cdb geo (new-cells) (new-cells) boxes kids nodes attrs
-               text out sizes lens t rows faces fdesc
+               text pgen pimg imgs gcx out sizes lens t rows faces fdesc
                fspan uni mtape relem (cells-len pagefrags) mode dir
                (rd-progression mode dir) root vw vh)
       (cells-drop geo (* 3 (pcx-geo-stride)))

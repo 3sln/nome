@@ -32,27 +32,30 @@
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop blob-u8]]
             [nome.dom :refer [node-at node-put new-node new-element
-                              node-count nf-parent nf-prev nf-next nf-attrs
+                              node-count nf-start nf-tag nf-parent nf-prev nf-next nf-attrs
                               nk-text attr-at af-name af-name-span af-value
                               af-value-span af-next utf8-size utf8-cp]]
             [nome.csstokens :refer [css-tokenize css-tokenize-range ct-string
                                     ct-ident ct-function ct-rparen ct-number
-                                    ct-comma ct-whitespace ct-comment name-cp
+                                    ct-comma ct-url ct-whitespace ct-comment name-cp
                                     name-next]]
             [nome.computed :refer [sv-find sv-at sv-index vf-sheet vf-decl]]
             [nome.substitute :refer [su-text su-decl-text su-trimmed
                                      su-blank su-append su-pseudo-value]]
-            [nome.cascadeloop :refer [cw-el-count cw-el-at cw-pos-of]]
+            [nome.cascadeloop :refer [cw-el-count cw-el-at cw-pos-of
+                                      cw-doc-el]]
             [nome.contentlist :refer [cl-value cl-none cl-list cl-normal
                                       cl-holds-contents cl-alt-at cl-read
                                       cl-count cl-kind cl-token cl-detail
                                       ci-string ci-image ci-target ci-attr
-                                      ci-counter ci-quote]]
+                                      ci-counter ci-quote ci-leader]]
             [nome.sheet :refer [url-here ref-decode]]
             [nome.imageset :refer [is-at]]
-            [nome.xref :refer [xr-placeholder]]
+            [nome.xref :refer [xr-placeholder xr-fn-at xr-fn-counter
+                               xr-fn-counters xr-arg-at xr-style-at xr-sep-at
+                               xr-resolve]]
             [nome.boxtree :refer [pg-stride pg-size pg-before pg-after
-                                  pg-self pg-empty pg-text pg-marker]]
+                                  pg-self pg-empty pg-text pg-marker bx-count bx-at bf-el]]
             [nome.display :refer [dp-parse dp-marker ot-none ot-inline
                                   it-flow]]
             [nome.marker :refer [mk-content mk-image mk-string mk-space-cp]]
@@ -67,12 +70,18 @@
                                    ct-names-list-item ct-reset-kind
                                    ct-list-item-amount]]
             [nome.counterstyle :refer [cs-predefined cs-marker cs-text
-                                       cs-name-none]]
+                                       cs-name-none cs-format cs-symbolic cs-cyclic
+                                       cs-fixed cs-numeric cs-alphabetic]]
             [nome.quotes :refer [qt-mark-at qt-step]]
-            [nome.usedtext :refer [ut-rtl ut-writing-mode]]
-            [nome.paintfill :refer [pf-cimg-stride]]
-            [kin.lang :refer [defn return let set while if do comment quot rem
-                              + - * < > <= >= == != and or]]))
+            [nome.usedtext :refer [ut-rtl ut-writing-mode ut-at
+                                   us-string-set us-position]]
+            [nome.paintfill :refer [pf-cimg-stride pf-image-width]]
+            [nome.layoutfill :refer [lo-running]]
+            [nome.leader :refer [ld-chars ld-clean ld-node-tag ld-arg-at]]
+            [kin.lang :refer [defn declarefn return let set while if do comment
+                              quot rem + - * < > <= >= == != and or]]))
+
+(declarefn gn-target-name)
 
 ;; ------------------------------------------------------------ the readers
 
@@ -167,9 +176,34 @@
     (cells-push text 105)
     (cells-push text 109)
     (cells-push text 103)
-    (let [^I32 node (new-element nodes at 3 0 0)]
+    (let [^I32 node (new-element nodes at 3 0 0)
+          ^:mut ^I32 r (gn-cimg-row cimg el prop nth pseudo)
+          ^:mut ^I32 k 0]
+      (if (< r 0) (set r (gn-cimg-row cimg el prop nth 0)))
+      (while (< k 4)
+        (do (cells-push text (cells-at cimg (+ (* r (pf-cimg-stride)) k)))
+            (set k (+ k 1))))
       (cells-push pimg node)
       (return node))))
+
+(defn ^:pub ^I32 gn-image-key-stride [] (return 5))
+
+(defn ^:pub ^I32 gn-image-keys [^Cells nodes ^Cells text ^Cells pimg
+                                ^:mut ^Cells keys]
+  (comment "Resource attachment rows: node, originating element, property,")
+  (comment "item, pseudo. The four keys follow the generated image's name in")
+  (comment "the text arena; its name remains the three characters `img`.")
+  (cells-drop keys 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len pimg))
+      (let [^I32 node (cells-at pimg i)
+            ^I32 at (+ (node-at nodes node (nf-start)) 3)
+            ^:mut ^I32 k 0]
+        (cells-push keys node)
+        (while (< k 4)
+          (do (cells-push keys (cells-at text (+ at k))) (set k (+ k 1))))
+        (set i (+ i 1))))
+    (return (cells-len pimg))))
 
 (defn ^I32 gn-url-bearing [^Blob b ^Cells toks ^I32 t ^I32 end]
   (comment "Whether an `<image>` item NAMES A URL -- `url()` or")
@@ -196,8 +230,8 @@
 ;; nodes are made exactly as before.
 
 (defn ^:pub ^I32 gn-defers [^Blob b ^Cells toks ^I32 n]
-  (comment "1 when a content list holds a counter or a quote, before its alt")
-  (comment "text.")
+  (comment "1 when a content list holds a counter, a quote or an")
+  (comment "in-document `target-counter()`, before its alt text.")
   (let [^Cells items (new-cells)
         ^:mut ^I32 end n
         ^:mut ^I32 i 0
@@ -210,6 +244,9 @@
             (return 1))
           (if (== (cl-kind items i) (ci-quote))
             (return 1))
+          (if (== (cl-kind items i) (ci-target))
+            (if (>= (gn-target-name b toks (cl-token items i)) 0)
+              (return 1)))
           (set i (+ i 1))))
     (return 0)))
 
@@ -300,6 +337,10 @@
             (let [^I32 a (gn-fn-name toks (cl-token items i))]
               (if (>= a 0)
                 (gn-name-intern b toks a cnm cno))))
+          (if (== (cl-kind items i) (ci-target))
+            (let [^I32 c (gn-target-name b toks (cl-token items i))]
+              (if (>= c 0)
+                (gn-name-intern b toks c cnm cno))))
           (set i (+ i 1))))
     (return (quot (cells-len cno) 2))))
 
@@ -349,51 +390,167 @@
           (set i (+ i 1))))
     (return (cells-len piece))))
 
-(defn ^:pub ^I32 gn-counter-text [^Blob b ^Cells toks ^I32 t ^I32 detail
-                                  ^Cells cnm ^Cells cno ^Cells cidx
-                                  ^Cells csets ^I32 rows ^I32 row
-                                  ^:mut ^Cells text]
-  (comment "A `counter()` (detail 0) or `counters()` (1) item's text onto")
-  (comment "`text`, read at counter row `row` of the resolved names (`cidx`")
-  (comment "and `csets`, `rows` rows a name). css-lists-3 8.1: `counter()`")
-  (comment "is the INNERMOST counter of the name, `counters()` every one of")
-  (comment "them outermost first joined by the separator -- and a name with")
-  (comment "none in scope is a counter at 0, which is what the element would")
-  (comment "instantiate (4.4.2). Answers how many code points.")
-  (let [^I32 a (gn-fn-name toks t)
-        ^I32 style (gn-style-row b toks t)
-        ^I32 at0 (cells-len text)]
+;; THE RESOLVED COUNTERS, `gcx`, which the projection reads too (a named
+;; string's `counter()`, D1116): a head of eight cells -- the rows, the
+;; names, then where each section starts -- and four sections: each node's
+;; element row (-1 for none), each name's rows as `ct-resolve`'s (start,
+;; count) pairs with the start into the sets section, the sets as (creator,
+;; value) pairs, and the names' code points with a (start, length) each.
+;; Empty when the document names no counter.
+
+(defn ^I32 gx-head [^Cells gcx ^I32 f]
+  (return (cells-at gcx f)))
+
+(defn ^:pub ^I32 gx-erow [^Cells gcx ^I32 el]
+  (comment "Element `el`'s counter row, or -1.")
+  (if (< (cells-len gcx) 8)
+    (return -1))
+  (if (< el 0)
+    (return -1))
+  (if (>= el (gx-head gcx 3))
+    (return -1))
+  (let [^I32 oe (gx-head gcx 2)]
+    (return (cells-at gcx (+ oe el)))))
+
+(defn ^I32 gx-pair [^Cells gcx ^I32 k ^I32 row ^I32 f]
+  (let [^I32 oi (gx-head gcx 4)
+        ^I32 rows (gx-head gcx 0)]
+    (return (cells-at gcx (+ oi (+ (* (+ (* k rows) row) 2) f))))))
+
+(defn ^:pub ^I32 gx-depth [^Cells gcx ^I32 k ^I32 row]
+  (comment "How many counters named `k` are in scope at row `row`.")
+  (return (gx-pair gcx k row 1)))
+
+(defn ^:pub ^I32 gx-nth [^Cells gcx ^I32 k ^I32 row ^I32 lvl]
+  (comment "The `lvl`th of them, outermost first.")
+  (let [^I32 os (gx-head gcx 5)
+        ^I32 start (gx-pair gcx k row 0)]
+    (return (cells-at gcx (+ os (+ (* (+ start lvl) 2) 1))))))
+
+(defn ^:pub ^I32 gx-name-find [^Cells gcx ^Blob b ^Cells toks ^I32 t]
+  (comment "Which name of `gcx` ident token `t` is, or -1: exactly, as a")
+  (comment "custom-ident is compared.")
+  (if (< (cells-len gcx) 8)
+    (return -1))
+  (let [^I32 at (cells-at toks (+ t 1))
+        ^I32 end (+ at (cells-at toks (+ t 2)))
+        ^I32 nn (gx-head gcx 1)
+        ^I32 onm (gx-head gcx 6)
+        ^I32 ono (gx-head gcx 7)
+        ^:mut ^I32 k 0]
+    (while (< k nn)
+      (let [^I32 from (cells-at gcx (+ ono (* k 2)))
+            ^I32 nlen (cells-at gcx (+ ono (+ (* k 2) 1)))
+            ^:mut ^I32 j at
+            ^:mut ^I32 i 0
+            ^:mut ^I32 same 1]
+        (while (and (< j end) (== same 1))
+          (do (if (>= i nlen)
+                (set same 0)
+                (if (!= (name-cp b j end) (cells-at gcx (+ onm (+ from i))))
+                  (set same 0)))
+              (set j (name-next b j end))
+              (set i (+ i 1))))
+        (if (== same 1)
+          (if (== i nlen)
+            (return k)))
+        (set k (+ k 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 gx-build [^I32 rows ^Cells erow ^Cells cidx ^Cells csets
+                           ^Cells cnm ^Cells cno ^:mut ^Cells gcx]
+  (comment "`gcx` from the deferred pass's arenas (`gn-resolve-names`').")
+  (cells-drop gcx 0)
+  (let [^I32 ne (cells-len erow)
+        ^I32 oe 8
+        ^I32 oi (+ oe ne)
+        ^I32 os (+ oi (cells-len cidx))
+        ^I32 om (+ os (cells-len csets))
+        ^I32 oo (+ om (cells-len cnm))
+        ^:mut ^I32 i 0]
+    (cells-push gcx rows)
+    (cells-push gcx (quot (cells-len cno) 2))
+    (cells-push gcx oe)
+    (cells-push gcx ne)
+    (cells-push gcx oi)
+    (cells-push gcx os)
+    (cells-push gcx om)
+    (cells-push gcx oo)
+    (while (< i ne)
+      (do (cells-push gcx (cells-at erow i))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len cidx))
+      (do (cells-push gcx (cells-at cidx i))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len csets))
+      (do (cells-push gcx (cells-at csets i))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len cnm))
+      (do (cells-push gcx (cells-at cnm i))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len cno))
+      (do (cells-push gcx (cells-at cno i))
+          (set i (+ i 1))))
+    (return (cells-len gcx))))
+
+(defn ^:pub ^I32 gx-counter-text [^Cells gcx ^Blob b ^Cells toks ^I32 t
+                                  ^I32 a ^I32 sep ^I32 style ^I32 detail
+                                  ^I32 row ^:mut ^Cells text]
+  (comment "A counter's text onto `text`, read at counter row `row` of")
+  (comment "`gcx`: the name at ident token `a`, `detail` 0 the innermost")
+  (comment "(`counter()`, css-lists-3 8.1), 1 every one outermost first")
+  (comment "joined by the separator string at token `sep` (`counters()`). A")
+  (comment "name with none in scope is a counter at 0 -- what the element")
+  (comment "would instantiate (4.4.2). `style` is `gn-style-row`'s: -2 writes")
+  (comment "nothing. Answers how many code points.")
+  (let [^I32 at0 (cells-len text)]
     (if (< a 0)
       (return 0))
     (if (== style -2)
       (return 0))
-    (let [^I32 k (gn-name-find b toks a cnm cno)]
+    (if (< row 0)
+      (return 0))
+    (let [^I32 k (gx-name-find gcx b toks a)]
       (if (< k 0)
         (return 0))
-      (let [^I32 e (+ (* k rows) row)
-            ^I32 depth (ct-depth cidx e)]
-        (if (== detail 0)
-          (do (gn-push-number text style (ct-value cidx csets e))
-              (return (- (cells-len text) at0))))
+      (let [^I32 depth (gx-depth gcx k row)]
         (if (== depth 0)
           (do (gn-push-number text style 0)
               (return (- (cells-len text) at0))))
-        (let [^I32 n (cells-len toks)
-              ^I32 shut (gn-shut-of toks t n)
-              ^:mut ^I32 sep -1
-              ^:mut ^I32 j (+ a 3)
-              ^:mut ^I32 lvl 0]
-          (while (and (< j shut) (< sep 0))
-            (do (if (== (cells-at toks j) (ct-string))
-                  (set sep j))
-                (set j (+ j 3))))
+        (if (== detail 0)
+          (do (gn-push-number text style (gx-nth gcx k row (- depth 1)))
+              (return (- (cells-len text) at0))))
+        (let [^:mut ^I32 lvl 0]
           (while (< lvl depth)
             (do (if (> lvl 0)
                   (if (>= sep 0)
                     (ref-decode b toks sep text)))
-                (gn-push-number text style (ct-nth cidx csets e lvl))
+                (gn-push-number text style (gx-nth gcx k row lvl))
                 (set lvl (+ lvl 1))))
           (return (- (cells-len text) at0)))))))
+
+(defn ^:pub ^I32 gn-counter-text [^Cells gcx ^Blob b ^Cells toks ^I32 t
+                                  ^I32 detail ^I32 row ^:mut ^Cells text]
+  (comment "A `counter()` (detail 0) or `counters()` (1) item at token `t`")
+  (comment "onto `text`, at counter row `row` (`gx-counter-text`).")
+  (let [^I32 a (gn-fn-name toks t)
+        ^I32 n (cells-len toks)
+        ^I32 shut (gn-shut-of toks t n)
+        ^:mut ^I32 sep -1
+        ^:mut ^I32 j 0]
+    (if (< a 0)
+      (return 0))
+    (set j (+ a 3))
+    (while (and (< j shut) (< sep 0))
+      (do (if (== (cells-at toks j) (ct-string))
+            (set sep j))
+          (set j (+ j 3))))
+    (let [^I32 style (gn-style-row b toks t)]
+      (return (gx-counter-text gcx b toks t a sep style detail row text)))))
 
 (defn ^I32 gn-fold [^I32 c]
   (if (>= c 65)
@@ -456,6 +613,125 @@
                       (return (- (cells-len text) at0)))))
               (set q (+ q 3)))))
       (return 0))))
+
+;; A `target-counter()` OF AN IN-DOCUMENT COUNTER (D1116): css-content-3 2.6's
+;; `the value of the counter on the target element`, which -- unlike the
+;; `page` counter's, D1113 -- the tree decides and the pages do not, so it is
+;; written with the rest of the deferred slot rather than each round.
+
+(defn ^:pub ^I32 gn-page-name [^Blob b ^Cells toks ^I32 c]
+  (comment "0 when ident token `c` is `page`, 1 for `pages`, -1 otherwise:")
+  (comment "the two counters the projection owns.")
+  (let [^I32 at (cells-at toks (+ c 1))
+        ^I32 end (+ at (cells-at toks (+ c 2)))
+        ^Cells cp (new-cells)
+        ^:mut ^I32 j at]
+    (while (< j end)
+      (do (cells-push cp (name-cp b j end))
+          (set j (name-next b j end))))
+    (let [^I32 n (cells-len cp)]
+      (if (< n 4) (return -1))
+      (if (> n 5) (return -1))
+      (if (!= (cells-at cp 0) 112) (return -1))
+      (if (!= (cells-at cp 1) 97) (return -1))
+      (if (!= (cells-at cp 2) 103) (return -1))
+      (if (!= (cells-at cp 3) 101) (return -1))
+      (if (== n 4) (return 0))
+      (if (!= (cells-at cp 4) 115) (return -1))
+      (return 1))))
+
+(defn ^:pub ^I32 gn-target-name [^Blob b ^Cells toks ^I32 t]
+  (comment "The ident token of the counter a `target-counter()` or")
+  (comment "`target-counters()` at token `t` names when it is an IN-DOCUMENT")
+  (comment "one, or -1: `page`, `pages`, `target-text()` and a call with no")
+  (comment "name are the projection's (D1113).")
+  (let [^I32 n (cells-len toks)
+        ^I32 fnk (xr-fn-at b toks t)]
+    (if (or (== fnk (xr-fn-counter)) (== fnk (xr-fn-counters)))
+      (let [^I32 c (xr-arg-at toks t n 1)]
+        (if (< c 0)
+          (return -1))
+        (if (!= (cells-at toks c) (ct-ident))
+          (return -1))
+        (if (>= (gn-page-name b toks c) 0)
+          (return -1))
+        (return c)))
+    (return -1)))
+
+(defn ^:pub ^I32 gn-target-el [^Cells nodes ^Cells attrs ^:mut ^Cells text
+                               ^I32 root ^Blob b ^Cells toks ^I32 t ^I32 el]
+  (comment "The element a `target-*()` at token `t` of element `el`'s value")
+  (comment "points at, or -1: its URL a string, a `url()` or the element's")
+  (comment "`attr()`, as `xp-item` reads it (D1113), resolved by")
+  (comment "`xr-resolve`. The text arena is given back as it was found.")
+  (let [^I32 n (cells-len toks)
+        ^I32 u (xr-arg-at toks t n 0)
+        ^I32 back (cells-len text)
+        ^:mut ^I32 target -1]
+    (if (< u 0)
+      (return -1))
+    (let [^I32 uk (cells-at toks u)]
+      (if (or (== uk (ct-string)) (== uk (ct-url)))
+        (let [^I32 from (cells-at toks (+ u 1))
+              ^I32 span (cells-at toks (+ u 2))
+              ^:mut ^I32 j (+ from 1)
+              ^I32 stop (- (+ from span) 1)]
+          (if (== uk (ct-url))
+            (set j (+ from 4)))
+          (while (< j stop)
+            (do (cells-push text (name-cp b j stop))
+                (set j (name-next b j stop))))))
+      (comment "`xr-arg-at` STEPS INTO A FUNCTION: `attr(href)` answers its")
+      (comment "first argument, and its function token is the one before.")
+      (if (== uk (ct-ident))
+        (let [^:mut ^I32 f (- u 3)]
+          (while (and (> f t) (!= (cells-at toks f) (ct-function)))
+            (set f (- f 3)))
+          (if (> f t)
+            (gn-attr-text nodes attrs text el b toks f)))))
+    (let [^I32 got (- (cells-len text) back)]
+      (if (> got 0)
+        (set target (xr-resolve nodes attrs text root back got))))
+    (cells-drop text back)
+    (if (< target 0)
+      (return -1))
+    (return target)))
+
+(defn ^:pub ^I32 gn-target-text [^Cells gcx ^Cells nodes ^Cells attrs
+                                 ^:mut ^Cells text ^I32 root ^Blob b
+                                 ^Cells toks ^I32 t ^I32 el]
+  (comment "An in-document `target-counter()`/`target-counters()` item's")
+  (comment "text onto `text`: the counter at the target ELEMENT's row, in the")
+  (comment "style its last argument names. Answers how many code points.")
+  (let [^I32 c (gn-target-name b toks t)]
+    (if (< c 0)
+      (return 0))
+    (let [^I32 target (gn-target-el nodes attrs text root b toks t el)]
+      (if (< target 0)
+        (return 0))
+      (let [^I32 n (cells-len toks)
+            ^I32 fnk (xr-fn-at b toks t)
+            ^I32 st (xr-style-at toks t n fnk)
+            ^I32 sep (xr-sep-at toks t n fnk)
+            ^:mut ^I32 style -1
+            ^:mut ^I32 detail 0]
+        (if (== fnk (xr-fn-counters))
+          (set detail 1))
+        (if (>= st 0)
+          (if (== (cells-at toks st) (ct-ident))
+            (let [^Cells name (new-cells)
+                  ^I32 at (cells-at toks (+ st 1))
+                  ^I32 e (+ at (cells-at toks (+ st 2)))
+                  ^:mut ^I32 q at]
+              (while (< q e)
+                (do (cells-push name (name-cp b q e))
+                    (set q (name-next b q e))))
+              (if (== (cs-name-none name 0 (cells-len name)) 1)
+                (set style -2)
+                (set style (cs-predefined name 0 (cells-len name)))))))
+        (let [^I32 trow (gx-erow gcx target)]
+          (return (gx-counter-text gcx b toks t c sep style detail trow
+                                   text)))))))
 
 ;; The quote system: `quotes` read into pairs over a text arena of its own,
 ;; four cells a pair (`nome.quotes`). `auto` is css-content-3 2.4.1's
@@ -522,8 +798,7 @@
                                   ^Cells attrs ^Cells cimg ^:mut ^Cells pimg
                                   ^Blob b ^I32 nb ^Cells toks ^I32 n ^I32 el
                                   ^I32 prop ^I32 pseudo ^:mut ^Cells cx
-                                  ^Cells cnm ^Cells cno ^Cells cidx
-                                  ^Cells csets ^Cells pairs ^Cells qtext]
+                                  ^Cells gcx ^Cells pairs ^Cells qtext]
   (comment "A content list -- `n` tokens of the `nb` bytes `b` -- resolved")
   (comment "into NODES, answering the first (-1 for none); the rest follow it")
   (comment "by `nf-next` (D779). `contentNode`.")
@@ -537,9 +812,10 @@
   (comment "solidus is not the content.")
   (comment "")
   (comment "`cx` is the deferred pass's: the counter row this slot reads")
-  (comment "(cell 0), the quote depth (1, updated) and the rows a counter name")
-  (comment "has (2). The walk never reaches a counter or a quote with it, by")
-  (comment "`gn-defers`.")
+  (comment "(cell 0), the quote depth (1, updated) and the document element")
+  (comment "a target is looked for under (2); `gcx` the resolved counters. The")
+  (comment "walk never reaches a counter, a quote or an in-document target")
+  (comment "with it, by `gn-defers`.")
   (let [^:mut ^I32 end n
         ^Cells items (new-cells)
         ^:mut ^I32 first -1
@@ -566,7 +842,10 @@
                 (do (if (== kind (ci-counter))
                       (set run 1))
                     (if (== kind (ci-quote))
-                      (set run 1))))
+                      (set run 1))
+                    (if (== kind (ci-target))
+                      (if (>= (gn-target-name b toks t) 0)
+                        (set run 1)))))
               (if (== kind (ci-string))
                 (if (< open 0)
                   (set open (cells-len text))))
@@ -580,10 +859,13 @@
                     (if (== kind (ci-attr))
                       (gn-attr-text nodes attrs text el b toks t))
                     (if (== kind (ci-counter))
-                      (let [^I32 rows (cells-at cx 2)
-                            ^I32 row (cells-at cx 0)]
-                        (gn-counter-text b toks t (cl-detail items i) cnm cno
-                                         cidx csets rows row text)))
+                      (let [^I32 row (cells-at cx 0)]
+                        (gn-counter-text gcx b toks t (cl-detail items i) row
+                                         text)))
+                    (if (== kind (ci-target))
+                      (let [^I32 root (cells-at cx 2)]
+                        (gn-target-text gcx nodes attrs text root b toks t
+                                        el)))
                     (if (== kind (ci-quote))
                       (let [^I32 depth (cells-at cx 1)
                             ^I32 next (gn-quote-text pairs qtext depth
@@ -595,12 +877,26 @@
                         (set open at0)))
                     (if (>= open 0)
                       (set open-end (cells-len text)))))
+              (if (== kind (ci-leader))
+                (let [^Cells raw (new-cells)
+                      ^Cells clean (new-cells)
+                      ^I32 at (cells-len text)]
+                  (let [^I32 arg (ld-arg-at toks t end)]
+                    (ld-chars b toks arg raw))
+                  (ld-clean raw clean)
+                  (let [^:mut ^I32 q 0]
+                    (while (< q (cells-len clean))
+                      (do (cells-push text (cells-at clean q))
+                          (set q (+ q 1)))))
+                  (if (> (cells-len clean) 0)
+                    (do (set add (new-node nodes (nk-text) at (cells-len clean)))
+                        (node-put nodes add (nf-tag) (ld-node-tag))))))
               (if (== kind (ci-image))
                 (if (== (gn-url-bearing b toks t end) 1)
                   (do (set add (gn-image-node nodes text cimg pimg el prop
                                               pseudo nth))
                       (set nth (+ nth 1)))))
-              (if (== kind (ci-target))
+              (if (and (== kind (ci-target)) (== run 0))
                 (do
                   (comment "A page reference, written by the projection")
                   (comment "(D1113): the run closes before its placeholder.")
@@ -720,6 +1016,35 @@
 
 ;; ------------------------------------------------------------ the marker
 
+(defn ^:pub ^I32 gn-symbols-format [^Blob b ^Cells toks ^I32 value
+                                    ^:mut ^Cells out]
+  (comment "css-counter-styles-3 6: an anonymous custom style, symbols().")
+  (comment "The validated grammar's five system keywords have distinct first")
+  (comment "letters. Strings are whole symbols, not individual code points.")
+  (let [^Cells symbols (new-cells) ^Cells sr (new-cells)
+        ^:mut ^I32 system (cs-symbolic) ^:mut ^I32 j 3 ^:mut ^I32 nsym 0]
+    (while (< j (cells-len toks))
+      (do (if (== (cells-at toks j) (ct-ident))
+            (let [^I32 at (cells-at toks (+ j 1))
+                  ^I32 end (+ at (cells-at toks (+ j 2)))
+                  ^I32 cp (gn-fold (name-cp b at end))]
+              (if (== cp 99) (set system (cs-cyclic)))
+              (if (== cp 102) (set system (cs-fixed)))
+              (if (== cp 110) (set system (cs-numeric)))
+              (if (== cp 97) (set system (cs-alphabetic)))))
+          (if (== (cells-at toks j) (ct-string))
+            (let [^I32 at2 (cells-len symbols)]
+              (ref-decode b toks j symbols)
+              (cells-push sr at2) (cells-push sr (- (cells-len symbols) at2))
+              (cells-push sr 0) (set nsym (+ nsym 1))))
+          (set j (+ j 3))))
+    (let [^I32 neg (cells-len symbols)]
+      (cells-push symbols 45)
+      (cells-push sr neg) (cells-push sr 1) (cells-push sr 0)
+      (cells-push sr 0) (cells-push sr 0) (cells-push sr 0))
+    (return (cs-format system symbols sr nsym value 1 nsym (+ nsym 1) out
+                       (new-cells)))))
+
 (defn ^I32 gn-marker-string [^Cells style ^Cells index ^:mut ^Cells nodes
                              ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
                              ^Cells cdb ^Cells cel ^Blob t ^Cells rows
@@ -750,7 +1075,7 @@
           (if (== (cells-at toks 0) (ct-string))
             (let [^I32 node (gn-content-node nodes text attrs cimg pimg b nb
                                              toks n el (prop-content)
-                                             (ps-marker) cx (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))]
+                                             (ps-marker) cx (new-cells) (new-cells) (new-cells))]
               (if (< node 0)
                 (return 0))
               (cells-set pgen base (+ (mk-string) 1))
@@ -773,8 +1098,12 @@
                 ^Cells out (new-cells)]
             (comment "AND ITS WRITING MODE, which a disclosure triangle")
             (comment "points by (D873).")
-            (cs-marker srow value mode rtl out (new-cells) (new-cells)
-                       (new-cells))
+            (if (== (cells-at toks 0) (ct-function))
+              (if (== (gn-symbols-format b toks value out) 1)
+                (cells-push out 32)
+                (cs-marker 0 value mode rtl out (new-cells) (new-cells) (new-cells)))
+              (cs-marker srow value mode rtl out (new-cells) (new-cells)
+                         (new-cells)))
             (let [^I32 at (cells-len text)
                   ^I32 m (cells-len out)
                   ^:mut ^I32 k 0]
@@ -855,7 +1184,7 @@
               (comment "filed under the element's key (D736).")
               (let [^I32 node (gn-content-node nodes text attrs cimg pimg b nb
                                                toks n el (prop-content) 0 cx
-                                               (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))]
+                                               (new-cells) (new-cells) (new-cells))]
                 (cells-set pgen (+ base 2) (+ node 1))
                 (return 0))))
         (return 1)))))
@@ -895,8 +1224,7 @@
               ^I32 base (+ (* el (pg-stride)) (* slot (pg-size)))]
           (if (== later 0)
             (set node (gn-content-node nodes text attrs cimg pimg b nb toks n
-                                       el (prop-content) code cx (new-cells) (new-cells) (new-cells) (new-cells)
-                                       (new-cells) (new-cells))))
+                                       el (prop-content) code cx (new-cells) (new-cells) (new-cells))))
           (if (>= (gn-winner pstyle pidx cdt cdx cdb el (prop-display) dv) 0)
             (do (gn-trim dt dv)
                 (if (> (bytes-len dt) 0)
@@ -962,8 +1290,7 @@
                       (return 1)))
                 (let [^I32 node (gn-content-node nodes text attrs cimg pimg b
                                                  nb toks n el (prop-content)
-                                                 (ps-marker) cx (new-cells) (new-cells) (new-cells) (new-cells)
-                                                 (new-cells) (new-cells))]
+                                                 (ps-marker) cx (new-cells) (new-cells) (new-cells))]
                   (cells-set pgen (+ base 2) (+ node 1))
                   (return 1))))
           (if (!= kind (cl-normal))
@@ -1328,8 +1655,8 @@
                      ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
                      ^Cells cdb ^Cells pstyle ^Cells pidx ^Cells attrs
                      ^Cells cimg ^:mut ^Cells text ^:mut ^Cells pgen
-                     ^:mut ^Cells pimg ^:mut ^Cells cx ^Cells cnm ^Cells cno
-                     ^Cells cidx ^Cells csets ^I32 el ^I32 slot ^I32 row]
+                     ^:mut ^Cells pimg ^:mut ^Cells cx ^Cells gcx ^I32 el
+                     ^I32 slot ^I32 row]
   (comment "One deferred slot's nodes, its counters read at `row` and its")
   (comment "quotes at the running depth in `cx`.")
   (let [^I32 base (+ (* el (pg-stride)) (* slot (pg-size)))
@@ -1357,10 +1684,40 @@
       (css-tokenize toks b)
       (let [^I32 n (cells-len toks)
             ^I32 node (gn-content-node nodes text attrs cimg pimg b nb toks n el
-                                       prop code cx cnm cno cidx csets pairs
-                                       qtext)]
+                                       prop code cx gcx pairs qtext)]
         (cells-set pgen (+ base 2) (+ node 1))
         (return 1)))))
+
+(defn ^I32 gn-string-set-names [^Cells cel ^Blob t ^Cells rows
+                                ^:mut ^Cells cnm ^:mut ^Cells cno]
+  (comment "Every counter a `string-set` names (`counter()`, `counters()`),")
+  (comment "interned: the projection reads a named string's counter from the")
+  (comment "same resolution (D1116). Answers how many names there are.")
+  (let [^I32 n (cw-el-count cel)
+        ^Cells toks (new-cells)
+        ^:mut ^I32 p 0]
+    (while (< p n)
+      (let [^I32 el (cw-el-at cel p)
+            ^I32 i (ut-at rows el (us-string-set))]
+        (if (>= i 0)
+          (let [^I32 at (cells-at rows i)
+                ^I32 tl (cells-at rows (+ i 1))]
+            (if (> tl 4)
+              (let [^:mut ^I32 j 0]
+                (cells-drop toks 0)
+                (css-tokenize-range toks t at (+ at tl))
+                (while (< j (cells-len toks))
+                  (do (if (== (cells-at toks j) (ct-function))
+                        (let [^Cells items (new-cells)]
+                          (cl-read t toks j (+ j 3) items)
+                          (if (== (cl-count items) 1)
+                            (if (== (cl-kind items 0) (ci-counter))
+                              (let [^I32 a (gn-fn-name toks j)]
+                                (if (>= a 0)
+                                  (gn-name-intern t toks a cnm cno)))))))
+                      (set j (+ j 3))))))))
+        (set p (+ p 1))))
+    (return (quot (cells-len cno) 2))))
 
 (defn ^:pub ^I32 gn-deferred [^Cells style ^Cells index ^:mut ^Cells nodes
                               ^Cells cnames ^Cells ctext ^Bytes cdt
@@ -1369,13 +1726,14 @@
                               ^Cells im ^Cells attrs ^Cells cimg
                               ^:mut ^Cells text ^:mut ^Cells pgen
                               ^:mut ^Cells pimg ^Cells dfr ^Cells cnm
-                              ^Cells cno]
-  (comment "Every deferred slot's nodes, in TREE ORDER: per element its")
-  (comment "`::marker`, `::before` and own content where its row opens, its")
-  (comment "`::after` where it closes -- the order css-content-3 2.4.2's")
-  (comment "quote depth runs in. The counters are resolved first, over the")
-  (comment "rows. Answers how many slots it built.")
-  (if (== (cells-len dfr) 0)
+                              ^Cells cno ^:mut ^Cells gcx]
+  (comment "The counters resolved over the rows into `gcx`, then every")
+  (comment "deferred slot's nodes in TREE ORDER: per element its `::marker`,")
+  (comment "`::before` and own content where its row opens, its `::after`")
+  (comment "where it closes -- the order css-content-3 2.4.2's quote depth")
+  (comment "runs in. Answers how many slots it built.")
+  (cells-drop gcx 0)
+  (if (and (== (cells-len dfr) 0) (== (cells-len cno) 0))
     (return 0))
   (let [^Cells rk (new-cells)
         ^Cells erow (new-cells)
@@ -1406,9 +1764,10 @@
     (let [^I32 rows (gn-rows style index nodes cnames ctext cdt cdx cdb cel pb
                              pa pgen rk erow brow arow ptx pto)]
       (gn-resolve-names rk ptx pto cnm cno cidx csets)
+      (gx-build rows erow cidx csets cnm cno gcx)
       (cells-push cx 0)
       (cells-push cx 0)
-      (cells-push cx rows)
+      (cells-push cx (cw-doc-el cel))
       (let [^:mut ^I32 r 0]
         (while (< r rows)
           (let [^I32 el (gn-rk rk r 0)
@@ -1419,45 +1778,43 @@
               (do (if (== (rem f 2) 1)
                     (set built (+ built (gn-build style index nodes cnames ctext
                                                   cdt cdx cdb pm im attrs cimg
-                                                  text pgen pimg cx cnm cno cidx
-                                                  csets el (pg-marker) er))))
+                                                  text pgen pimg cx gcx el
+                                                  (pg-marker) er))))
                   (if (< (cells-at brow el) 0)
                     (do (if (== (rem (quot f 2) 2) 1)
                           (set built (+ built (gn-build style index nodes
                                                         cnames ctext cdt cdx cdb
                                                         pb ib attrs cimg text pgen
-                                                        pimg cx cnm cno cidx csets
-                                                        el (pg-before) er))))
+                                                        pimg cx gcx el
+                                                        (pg-before) er))))
                         (if (== (rem (quot f 4) 2) 1)
                           (set built (+ built (gn-build style index nodes
                                                         cnames ctext cdt cdx cdb
                                                         pb ib attrs cimg text pgen
-                                                        pimg cx cnm cno cidx csets
-                                                        el (pg-self) er))))))
+                                                        pimg cx gcx el (pg-self)
+                                                        er))))))
                   (if (< (cells-at arow el) 0)
                     (if (== (rem (quot f 8) 2) 1)
                       (set built (+ built (gn-build style index nodes cnames
                                                     ctext cdt cdx cdb pa ia attrs
-                                                    cimg text pgen pimg cx cnm
-                                                    cno cidx csets el (pg-after)
-                                                    er)))))))
+                                                    cimg text pgen pimg cx gcx el
+                                                    (pg-after) er)))))))
             (if (== kind 1)
               (do (if (== (rem (quot f 2) 2) 1)
                     (set built (+ built (gn-build style index nodes cnames ctext
                                                   cdt cdx cdb pb ib attrs cimg
-                                                  text pgen pimg cx cnm cno cidx
-                                                  csets el (pg-before) r))))
+                                                  text pgen pimg cx gcx el
+                                                  (pg-before) r))))
                   (if (== (rem (quot f 4) 2) 1)
                     (set built (+ built (gn-build style index nodes cnames ctext
                                                   cdt cdx cdb pb ib attrs cimg
-                                                  text pgen pimg cx cnm cno cidx
-                                                  csets el (pg-self) er))))))
+                                                  text pgen pimg cx gcx el
+                                                  (pg-self) er))))))
             (if (== kind 2)
               (if (== (rem (quot f 8) 2) 1)
                 (set built (+ built (gn-build style index nodes cnames ctext cdt
                                               cdx cdb pa ia attrs cimg text pgen
-                                              pimg cx cnm cno cidx csets el
-                                              (pg-after) r)))))
+                                              pimg cx gcx el (pg-after) r)))))
             (set r (+ r 1)))))
       (return built))))
 
@@ -1468,16 +1825,19 @@
                               ^Cells cdx ^Cells cdb ^Cells cel ^Cells pb
                               ^Cells pa ^Cells pm ^Blob t ^Cells rows
                               ^Cells attrs ^Cells cimg ^:mut ^Cells text
-                              ^:mut ^Cells pgen ^:mut ^Cells pimg]
+                              ^:mut ^Cells pgen ^:mut ^Cells pimg
+                              ^:mut ^Cells gcx]
   (comment "The `pgen` arena (`Generated`): one row per node up to the last")
   (comment "element, `ot-none` in every cell -- what a node past the end")
   (comment "reads -- and per element in document order its own `content`")
   (comment "FIRST, although its slot is the third, then `::before`, `::after`")
   (comment "and the `::marker`; then the deferred slots, in tree order. `pb`,")
   (comment "`pa` and `pm` are the three pseudo-elements' arenas")
-  (comment "(`cw-pseudo`). Answers how many elements.")
+  (comment "(`cw-pseudo`). `gcx` gets the resolved counters (empty where the")
+  (comment "document names none). Answers how many elements.")
   (cells-drop pgen 0)
   (cells-drop pimg 0)
+  (cells-drop gcx 0)
   (let [^:mut ^I32 n 0
         ^:mut ^I32 max 0
         ^:mut ^I32 p 0
@@ -1525,6 +1885,47 @@
         (gn-marker style index nodes cnames ctext cdt cdx cdb cel pm im t rows
                    attrs cimg text pgen pimg livals dfr cnm cno cx el)
         (set p (+ p 1))))
+    (if (> n 0)
+      (gn-string-set-names cel t rows cnm cno))
     (gn-deferred style index nodes cnames ctext cdt cdx cdb cel pb ib pa ia pm
-                 im attrs cimg text pgen pimg dfr cnm cno)
+                 im attrs cimg text pgen pimg dfr cnm cno gcx)
     (return n)))
+
+;; Replaced pictures have one numbering shared by painting and embedding.
+;; Keep the existing box order; append pictures in running subtrees, which
+;; have no main-tree box. Generated chains are detached, so find their owner
+;; through pgen before testing its ancestors.
+(defn ^:pub ^I32 gn-picture-list [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
+                                  ^Cells imgs ^Cells pgen ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^:mut ^I32 b 0
+        ^:mut ^I32 el 0
+        ^I32 n (node-count nodes)]
+    (while (< b (bx-count boxes))
+      (do (let [^I32 be (bx-at boxes b (bf-el))]
+            (if (>= (pf-image-width imgs be) 0)
+              (cells-push out be)))
+          (set b (+ b 1))))
+    (while (< el n)
+      (do (if (>= (pf-image-width imgs el) 0)
+            (let [^:mut ^I32 seen 0 ^:mut ^I32 j 0
+                  ^:mut ^I32 origin el]
+              (while (< j (cells-len out))
+                (do (if (== (cells-at out j) el) (set seen 1))
+                    (set j (+ j 1))))
+              (if (== seen 0)
+                (do (if (< (node-at nodes origin (nf-parent)) 0)
+                      (let [^:mut ^I32 at 2]
+                        (while (< at (cells-len pgen))
+                          (let [^:mut ^I32 c (- (cells-at pgen at) 1)]
+                            (while (>= c 0)
+                              (do (if (== c el)
+                                    (set origin (quot at (pg-stride))))
+                                  (set c (node-at nodes c (nf-next)))))
+                            (set at (+ at (pg-size)))))))
+                    (while (>= origin 0)
+                      (do (if (== (lo-running t rows origin) 1)
+                            (do (cells-push out el) (set origin -1))
+                            (set origin (node-at nodes origin (nf-parent))))))))))
+          (set el (+ el 1))))
+    (return (cells-len out))))

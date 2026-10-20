@@ -4,6 +4,7 @@
 use crate::nome::csstokens::*;
 use crate::nome::dom::*;
 use crate::nome::generated::*;
+use crate::nome::leader::*;
 use crate::nome::props::*;
 use crate::nome::selectors::*;
 
@@ -27,7 +28,7 @@ fn test_strings_are_one_run_and_an_unknown_image_breaks_nothing() {
     new_node(nodes, nk_element(), 0, 0);
     css_tokenize(toks, b);
     let n: i32 = crate::port::cells_len(toks);
-    let first: i32 = gn_content_node(nodes, text, &mut crate::port::Cells::new(), cimg, pimg, b, 18, toks, n, 0, prop_content(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    let first: i32 = gn_content_node(nodes, text, &mut crate::port::Cells::new(), cimg, pimg, b, 18, toks, n, 0, prop_content(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     crate::port::assert_eq(first, 1, "one new node");
     crate::port::assert_eq(node_at(nodes, first, nf_kind()), nk_text(), "a text node");
     crate::port::assert_eq(node_at(nodes, first, nf_span()), 2, "holding both strings");
@@ -47,7 +48,7 @@ fn test_an_image_splits_the_run() {
     picture(cimg, 0, prop_content(), 0, 0, 10);
     css_tokenize(toks, b);
     let n: i32 = crate::port::cells_len(toks);
-    let first: i32 = gn_content_node(nodes, text, &mut crate::port::Cells::new(), cimg, pimg, b, 18, toks, n, 0, prop_content(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    let first: i32 = gn_content_node(nodes, text, &mut crate::port::Cells::new(), cimg, pimg, b, 18, toks, n, 0, prop_content(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     let second: i32 = node_at(nodes, first, nf_next());
     let third: i32 = node_at(nodes, second, nf_next());
     crate::port::assert_eq(node_at(nodes, first, nf_span()), 1, "the run before is `a`");
@@ -55,6 +56,13 @@ fn test_an_image_splits_the_run() {
     crate::port::assert_eq(second, 1, "the image node first in the arena");
     crate::port::assert_eq(node_at(nodes, second, nf_kind()), nk_element(), "an element");
     crate::port::assert_eq(crate::port::cells_at(pimg, 0), 1, "and listed as an image");
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    gn_image_keys(nodes, text, pimg, keys);
+    crate::port::assert_eq(crate::port::cells_at(keys, 0), second, "the image attachment's node");
+    crate::port::assert_eq(crate::port::cells_at(keys, 1), 0, "its originating element");
+    crate::port::assert_eq(crate::port::cells_at(keys, 2), prop_content(), "its property");
+    crate::port::assert_eq(crate::port::cells_at(keys, 3), 0, "its item");
+    crate::port::assert_eq(crate::port::cells_at(keys, 4), 0, "its pseudo");
     crate::port::assert_eq(node_at(nodes, third, nf_kind()), nk_text(), "then `b`");
     crate::port::assert_eq(node_at(nodes, third, nf_span()), 1, "one character");
 }
@@ -69,7 +77,7 @@ fn test_the_alt_text_is_not_the_content() {
     new_node(nodes, nk_element(), 0, 0);
     css_tokenize(toks, b);
     let n: i32 = crate::port::cells_len(toks);
-    let first: i32 = gn_content_node(nodes, text, &mut crate::port::Cells::new(), cimg, pimg, b, 11, toks, n, 0, prop_content(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    let first: i32 = gn_content_node(nodes, text, &mut crate::port::Cells::new(), cimg, pimg, b, 11, toks, n, 0, prop_content(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     crate::port::assert_eq(node_at(nodes, first, nf_span()), 1, "only `a`");
     crate::port::assert_eq(crate::port::cells_len(text), 1, "and nothing else written");
 }
@@ -141,4 +149,60 @@ fn test_a_counter_or_a_quote_defers_a_slot() {
     crate::port::assert_eq(gn_defers(a, t1, crate::port::cells_len(t1)), 1, "a counter waits");
     crate::port::assert_eq(gn_defers(q, t2, crate::port::cells_len(t2)), 1, "so does a quote");
     crate::port::assert_eq(gn_defers(s, t3, crate::port::cells_len(t3)), 0, "an attr() does not");
+}
+#[test]
+fn test_the_resolved_counters_read_back_by_name_and_row() {
+    let erow: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let csets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cnm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cno: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let gcx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nb: &[u8] = &crate::port::text_blob("n")[..];
+    // Two rows, one name `n`: row 0 has one counter (5), row 1 two
+    // (7 outside 9); node 3 is row 1.
+    crate::port::cells_push(erow, -1);
+    crate::port::cells_push(erow, -1);
+    crate::port::cells_push(erow, 0);
+    crate::port::cells_push(erow, 1);
+    crate::port::cells_push(cidx, 0);
+    crate::port::cells_push(cidx, 1);
+    crate::port::cells_push(cidx, 1);
+    crate::port::cells_push(cidx, 2);
+    crate::port::cells_push(csets, 2);
+    crate::port::cells_push(csets, 5);
+    crate::port::cells_push(csets, 2);
+    crate::port::cells_push(csets, 7);
+    crate::port::cells_push(csets, 3);
+    crate::port::cells_push(csets, 9);
+    crate::port::cells_push(cnm, 110);
+    crate::port::cells_push(cno, 0);
+    crate::port::cells_push(cno, 1);
+    gx_build(2, erow, cidx, csets, cnm, cno, gcx);
+    css_tokenize(toks, nb);
+    crate::port::assert_eq(gx_name_find(gcx, nb, toks, 0), 0, "the name is found");
+    crate::port::assert_eq(gx_erow(gcx, 3), 1, "node 3's row");
+    crate::port::assert_eq(gx_erow(gcx, 0), -1, "and a node with none");
+    crate::port::assert_eq(gx_erow(gcx, 9), -1, "and a node past the table");
+    crate::port::assert_eq(gx_depth(gcx, 0, 1), 2, "two counters in scope at row 1");
+    crate::port::assert_eq(gx_nth(gcx, 0, 1, 0), 7, "the outer one first");
+    crate::port::assert_eq(gx_nth(gcx, 0, 1, 1), 9, "then the inner");
+    crate::port::assert_eq(gx_nth(gcx, 0, 0, 0), 5, "and row 0's own");
+}
+#[test]
+fn test_a_leader_is_a_tagged_text_node_with_a_clean_pattern() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let b: &[u8] = &crate::port::text_blob("leader(\".\\a-\") \"b\"")[..];
+    new_node(nodes, nk_element(), 0, 0);
+    css_tokenize(toks, b);
+    let n: i32 = crate::port::cells_len(toks);
+    let first: i32 = gn_content_node(nodes, text, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, crate::port::blob_len(b), toks, n, 0, prop_content(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    let after: i32 = node_at(nodes, first, nf_next());
+    crate::port::assert_eq(node_at(nodes, first, nf_tag()), ld_node_tag(), "layout can identify it");
+    crate::port::assert_eq(node_at(nodes, first, nf_span()), 2, "line break removed");
+    crate::port::assert_eq(crate::port::cells_at(text, node_at(nodes, first, nf_start())), 46, "the dot");
+    crate::port::assert_eq(node_at(nodes, after, nf_span()), 1, "following content has its own node");
 }

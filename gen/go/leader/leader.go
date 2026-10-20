@@ -361,6 +361,10 @@ func LdLineGap(line int32, before int32, after int32, width int32) int32 {
 	return LdGap(line, before, after)
 }
 
+func LdNodeTag() int32 {
+	return -12
+}
+
 func Probe(in *port.Cells, out *port.Cells) int32 {
 	// Through the identity gate: the three keywords, a string with
 	// both line-break spellings in it, and the geometry over a line

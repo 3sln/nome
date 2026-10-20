@@ -333,6 +333,9 @@ pub fn ld_line_gap(line: i32, before: i32, after: i32, width: i32) -> i32 {
     }
     return ld_gap(line, before, after);
 }
+pub fn ld_node_tag() -> i32 {
+    return -12;
+}
 pub fn probe(mut r#in: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: the three keywords, a string with
     // both line-break spellings in it, and the geometry over a line

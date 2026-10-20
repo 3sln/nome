@@ -1680,6 +1680,13 @@ only if the table's measured memory fails at the `NODES` limit.
 list, the three pseudo-element arenas (`::before`, `::after`, `::marker`), the
 computed-text table and the `cimg` image table in; `pgen`, the new nodes and
 text, and the image nodes (`pimg`, which `lo-display` makes replaced) out.
+The resolved counter context (`gcx`, D1116) is also output: named strings
+and in-document target counters read this same resolution. Generated image
+attachment keys are kin data (`gn-image-keys`); the host attaches the fetched
+image records to those nodes. `gn-picture-list` supplies the shared image
+order, including running subtrees, for painting and PDF resource embedding.
+Running clones remap their generated slots and image ids in kin; leader
+patterns are expanded by the text stage at the paragraph's current width.
 
 **The order of the migration is the ROADMAP's track HK**: decoding first,
 because every later item goes through it; then the arena builders, the text

@@ -7,6 +7,7 @@ import (
 	"nome/csstokens"
 	"nome/dom"
 	"nome/generated"
+	"nome/leader"
 	"nome/port"
 	"nome/props"
 	"nome/selectors"
@@ -33,7 +34,7 @@ func TestStringsAreOneRunAndAnUnknownImageBreaksNothing(t *testing.T) {
 	dom.NewNode(nodes, dom.NkElement(), 0, 0)
 	csstokens.CssTokenize(toks, b)
 	var n int32 = port.CellsLen(toks)
-	var first int32 = generated.GnContentNode(nodes, text, port.NewCells(), cimg, pimg, b, 18, toks, n, 0, props.PropContent(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	var first int32 = generated.GnContentNode(nodes, text, port.NewCells(), cimg, pimg, b, 18, toks, n, 0, props.PropContent(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	port.AssertEq(t, first, 1, "one new node")
 	port.AssertEq(t, dom.NodeAt(nodes, first, dom.NfKind()), dom.NkText(), "a text node")
 	port.AssertEq(t, dom.NodeAt(nodes, first, dom.NfSpan()), 2, "holding both strings")
@@ -53,7 +54,7 @@ func TestAnImageSplitsTheRun(t *testing.T) {
 	picture(cimg, 0, props.PropContent(), 0, 0, 10)
 	csstokens.CssTokenize(toks, b)
 	var n int32 = port.CellsLen(toks)
-	var first int32 = generated.GnContentNode(nodes, text, port.NewCells(), cimg, pimg, b, 18, toks, n, 0, props.PropContent(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	var first int32 = generated.GnContentNode(nodes, text, port.NewCells(), cimg, pimg, b, 18, toks, n, 0, props.PropContent(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	var second int32 = dom.NodeAt(nodes, first, dom.NfNext())
 	var third int32 = dom.NodeAt(nodes, second, dom.NfNext())
 	port.AssertEq(t, dom.NodeAt(nodes, first, dom.NfSpan()), 1, "the run before is `a`")
@@ -61,6 +62,13 @@ func TestAnImageSplitsTheRun(t *testing.T) {
 	port.AssertEq(t, second, 1, "the image node first in the arena")
 	port.AssertEq(t, dom.NodeAt(nodes, second, dom.NfKind()), dom.NkElement(), "an element")
 	port.AssertEq(t, port.CellsAt(pimg, 0), 1, "and listed as an image")
+	var keys *port.Cells = port.NewCells()
+	generated.GnImageKeys(nodes, text, pimg, keys)
+	port.AssertEq(t, port.CellsAt(keys, 0), second, "the image attachment's node")
+	port.AssertEq(t, port.CellsAt(keys, 1), 0, "its originating element")
+	port.AssertEq(t, port.CellsAt(keys, 2), props.PropContent(), "its property")
+	port.AssertEq(t, port.CellsAt(keys, 3), 0, "its item")
+	port.AssertEq(t, port.CellsAt(keys, 4), 0, "its pseudo")
 	port.AssertEq(t, dom.NodeAt(nodes, third, dom.NfKind()), dom.NkText(), "then `b`")
 	port.AssertEq(t, dom.NodeAt(nodes, third, dom.NfSpan()), 1, "one character")
 }
@@ -75,7 +83,7 @@ func TestTheAltTextIsNotTheContent(t *testing.T) {
 	dom.NewNode(nodes, dom.NkElement(), 0, 0)
 	csstokens.CssTokenize(toks, b)
 	var n int32 = port.CellsLen(toks)
-	var first int32 = generated.GnContentNode(nodes, text, port.NewCells(), cimg, pimg, b, 11, toks, n, 0, props.PropContent(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	var first int32 = generated.GnContentNode(nodes, text, port.NewCells(), cimg, pimg, b, 11, toks, n, 0, props.PropContent(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	port.AssertEq(t, dom.NodeAt(nodes, first, dom.NfSpan()), 1, "only `a`")
 	port.AssertEq(t, port.CellsLen(text), 1, "and nothing else written")
 }
@@ -149,4 +157,60 @@ func TestACounterOrAQuoteDefersASlot(t *testing.T) {
 	port.AssertEq(t, generated.GnDefers(a, t1, port.CellsLen(t1)), 1, "a counter waits")
 	port.AssertEq(t, generated.GnDefers(q, t2, port.CellsLen(t2)), 1, "so does a quote")
 	port.AssertEq(t, generated.GnDefers(s, t3, port.CellsLen(t3)), 0, "an attr() does not")
+}
+
+func TestTheResolvedCountersReadBackByNameAndRow(t *testing.T) {
+	var erow *port.Cells = port.NewCells()
+	var cidx *port.Cells = port.NewCells()
+	var csets *port.Cells = port.NewCells()
+	var cnm *port.Cells = port.NewCells()
+	var cno *port.Cells = port.NewCells()
+	var gcx *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var nb []byte = port.TextBlob("n")
+	// Two rows, one name `n`: row 0 has one counter (5), row 1 two
+	// (7 outside 9); node 3 is row 1.
+	port.CellsPush(erow, -1)
+	port.CellsPush(erow, -1)
+	port.CellsPush(erow, 0)
+	port.CellsPush(erow, 1)
+	port.CellsPush(cidx, 0)
+	port.CellsPush(cidx, 1)
+	port.CellsPush(cidx, 1)
+	port.CellsPush(cidx, 2)
+	port.CellsPush(csets, 2)
+	port.CellsPush(csets, 5)
+	port.CellsPush(csets, 2)
+	port.CellsPush(csets, 7)
+	port.CellsPush(csets, 3)
+	port.CellsPush(csets, 9)
+	port.CellsPush(cnm, 110)
+	port.CellsPush(cno, 0)
+	port.CellsPush(cno, 1)
+	generated.GxBuild(2, erow, cidx, csets, cnm, cno, gcx)
+	csstokens.CssTokenize(toks, nb)
+	port.AssertEq(t, generated.GxNameFind(gcx, nb, toks, 0), 0, "the name is found")
+	port.AssertEq(t, generated.GxErow(gcx, 3), 1, "node 3's row")
+	port.AssertEq(t, generated.GxErow(gcx, 0), -1, "and a node with none")
+	port.AssertEq(t, generated.GxErow(gcx, 9), -1, "and a node past the table")
+	port.AssertEq(t, generated.GxDepth(gcx, 0, 1), 2, "two counters in scope at row 1")
+	port.AssertEq(t, generated.GxNth(gcx, 0, 1, 0), 7, "the outer one first")
+	port.AssertEq(t, generated.GxNth(gcx, 0, 1, 1), 9, "then the inner")
+	port.AssertEq(t, generated.GxNth(gcx, 0, 0, 0), 5, "and row 0's own")
+}
+
+func TestALeaderIsATaggedTextNodeWithACleanPattern(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var b []byte = port.TextBlob("leader(\".\\a-\") \"b\"")
+	dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	csstokens.CssTokenize(toks, b)
+	var n int32 = port.CellsLen(toks)
+	var first int32 = generated.GnContentNode(nodes, text, port.NewCells(), port.NewCells(), port.NewCells(), b, port.BlobLen(b), toks, n, 0, props.PropContent(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	var after int32 = dom.NodeAt(nodes, first, dom.NfNext())
+	port.AssertEq(t, dom.NodeAt(nodes, first, dom.NfTag()), leader.LdNodeTag(), "layout can identify it")
+	port.AssertEq(t, dom.NodeAt(nodes, first, dom.NfSpan()), 2, "line break removed")
+	port.AssertEq(t, port.CellsAt(text, dom.NodeAt(nodes, first, dom.NfStart())), 46, "the dot")
+	port.AssertEq(t, dom.NodeAt(nodes, after, dom.NfSpan()), 1, "following content has its own node")
 }

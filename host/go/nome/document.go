@@ -21,8 +21,8 @@ import (
 	"nome/custom"
 	"nome/docurl"
 	"nome/dom"
-	"nome/exclusion"
 	"nome/emitloop"
+	"nome/exclusion"
 	"nome/expand"
 	"nome/fontface"
 	"nome/generated"
@@ -39,7 +39,6 @@ import (
 	"nome/metrics"
 	"nome/pagectx"
 	"nome/paintfill"
-	"nome/props"
 	"nome/para"
 	"nome/pdfdl"
 	"nome/pdfwrite"
@@ -47,6 +46,7 @@ import (
 	"nome/port"
 	"nome/projloop"
 	"nome/propname"
+	"nome/props"
 	"nome/registry"
 	"nome/resources"
 	"nome/round"
@@ -138,9 +138,9 @@ type Document struct {
 	// may be asked again, so concluding the object represents nothing would make
 	// its fallback permanent on a fetch still in flight.
 	objects map[int32]bool
-	// pimg is every node `Generated` made that is an IMAGE rather than text,
-	// which is what `Display` gives a replaced row to (`gn-generate`'s).
-	pimg *port.Cells
+	// gn-generate gives Display its image nodes (pimg), and the projection
+	// its resolved counters (gcx).
+	pimg, gcx *port.Cells
 	// pgen is the generated content the box tree takes, resolved on demand --
 	// see `Generated`. Nil until something asks, which is what keeps a
 	// document nobody asked for a box tree from growing text nodes.
@@ -240,8 +240,8 @@ type Document struct {
 	// and evaluated lengths over it (D1038), extended with it.
 	utb             *port.Bytes // the table's interned texts (`su-fill`)
 	utRows          *port.Cells
-	utSeen          *port.Cells // `su-intern`'s chains
-	utShare         [4]*port.Cells // `nome.styleshare`'s arenas over it (D1091)
+	utSeen          *port.Cells      // `su-intern`'s chains
+	utShare         [4]*port.Cells   // `nome.styleshare`'s arenas over it (D1091)
 	anchorPlaced    *port.Cells      // the placements `anchors` was built over (D1083)
 	anchors         *port.Cells      // `rd-anchor-places`: each node's link landing
 	anchorIDs       map[string]int32 // each `id`'s element, the first box's
@@ -2745,8 +2745,6 @@ func (d *Document) PseudoValue(e *Engine, el int32, pseudo, property string) str
 	return string(out.V)
 }
 
-
-
 // Display is `nome.display`'s arena, `dp-size` cells a node: `lo-display`
 // (HK.2), over the resolve phase's `res` table (SPEC §5.6) and the image
 // nodes the content pass made.
@@ -3044,22 +3042,15 @@ func imageRow(im *Image, imgbytes *port.Cells) []int32 {
 	return row
 }
 
-// imageElements is every element a box shows a picture for, in box order -- the
-// order `Images` assigns ids in, so the nth entry is image id n. ONE LIST FOR BOTH
-// CALLERS, because the display list names a picture by id and the file writes its
-// bytes by id, and two walks that each assigned ids would be a mismatch waiting
-// for the first element that appears in two boxes.
+// imageElements is kin's shared order for page and running pictures.
 func (d *Document) imageElements(e *Engine) []int32 {
 	d.BoxTree(e)
+	t, r := d.used()
+	pics := port.NewCells()
+	generated.GnPictureList(d.boxes, d.Nodes, t, r, d.imageTable(), d.pgen, pics)
 	var out []int32
-	for b := int32(0); b < boxtree.BxCount(d.boxes); b++ {
-		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		if el < 0 {
-			continue
-		}
-		if _, _, ok := d.ImageOf(el); ok {
-			out = append(out, el)
-		}
+	for i := int32(0); i < port.CellsLen(pics); i++ {
+		out = append(out, port.CellsAt(pics, i))
 	}
 	return out
 }
@@ -3126,12 +3117,18 @@ func (d *Document) Generated(e *Engine) *port.Cells {
 		cel = port.NewCells()
 	}
 	t, r := d.used()
-	pgen, pimg := port.NewCells(), port.NewCells()
+	pgen, pimg, gcx := port.NewCells(), port.NewCells(), port.NewCells()
 	generated.GnGenerate(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext,
 		d.cdt, d.cw[3], d.cw[4], cel, d.pseudoStyle(e, "before"),
 		d.pseudoStyle(e, "after"), d.pseudoStyle(e, "marker"), t, r,
-		d.Attrs, d.cssImageTable(), d.Text, pgen, pimg)
-	d.pgen, d.pimg = pgen, pimg
+		d.Attrs, d.cssImageTable(), d.Text, pgen, pimg, gcx)
+	keys := port.NewCells()
+	for i, n := int32(0), generated.GnImageKeys(d.Nodes, d.Text, pimg, keys); i < n; i++ {
+		a := i * generated.GnImageKeyStride()
+		k := imgKey{port.CellsAt(keys, a+1), port.CellsAt(keys, a+2), port.CellsAt(keys, a+3), port.CellsAt(keys, a+4)}
+		d.images[port.CellsAt(keys, a)], d.imgDensity[port.CellsAt(keys, a)] = d.cssImages[k], d.cssDensity[k]
+	}
+	d.pgen, d.pimg, d.gcx = pgen, pimg, gcx
 	return pgen
 }
 
@@ -4408,7 +4405,7 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		d.wmTable(), d.imageTable(), faces, fdesc, fspan, facts, model, brk,
 		d.floatShapes(model), names, gtext, d.autoBlock, d.linkRows, frags,
 		placed, windows, texts, runs, uni, out, info, d.cw[8], d.cdt, d.cw[3],
-		d.cw[4], geo, rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize,
+		d.cw[4], d.pgen, d.pimg, d.gcx, geo, rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize,
 		d.cfg.ViewportWidth, d.cfg.ViewportHeight)
 	return &Projection{
 		state:     out,

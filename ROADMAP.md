@@ -9399,6 +9399,15 @@ is worth looking at.
     `open-quote`, `close-quote`, the `no-` forms, `quotes` as `none`, a list,
     or `auto` (English's marks -- nome has no language data). `bb engine`
     **1113 → 1127**, `bb unit` **799 → 802 laws**.
+  - [x] **Leaders and in-document reference counters reach layout** (D1116) --
+    the resolved counter context is shared with named strings and target
+    counters; leader patterns are expanded during text layout. See P6.2,
+    P6.4 and P6.5 for their boundaries.
+  - [x] **Anonymous custom counter styles in list markers** (D1116) --
+    `symbols()` with numeric, alphabetic, symbolic, cyclic or fixed systems
+    uses `cs-format`, whole string symbols, and its single-space suffix.
+    Unknown named styles still fall back to decimal; collecting named
+    `@counter-style` definitions is not part of this connection.
   - [ ] **The alt text's destination**, which is P5.13's `/Alt` — the reader
     answers where it is (D730) and the structure tree is what consumes it.
 
@@ -11645,11 +11654,15 @@ have it.
     text nodes with the computed texts, font sizes and lengths it had there
     (`the element inherits from its original position`), its `position`
     initial. `bb engine` 15 rows, a law over the four keywords,
-    `test/driver/render/invoice.html`'s company header. Not yet: images and
-    `::before`/`::after` inside a running element (the image ids and `pgen`
-    are the main tree's), and a writer outside the subtree resolving a
-    relative length the clone re-reads (its lengths are copied, not
-    re-read).
+    `test/driver/render/invoice.html`'s company header. A writer outside the
+    subtree resolving a relative length the clone re-reads remains a boundary
+    (its lengths are copied, not re-read).
+  - [x] **Generated content and images in running subtrees** (D1116) -- the
+    clone remaps every `pgen` slot and generated-node chain, preserves image
+    sizes, places atomic inlines, and maps their paint ids to the shared
+    picture list used for PDF embedding. Normal and generated pictures are
+    covered, including a page image preceding a running picture. Backgrounds
+    on the clones remain separate work.
 - [x] **P6.2 — `string-set` / `string()`.** Its `string()` keywords are
   P6.1's `rn-of` -- the same four, defined once (D667).
   - [x] **The copy**, which is §1.1.1.1's `content(text)`: `the string value
@@ -11674,8 +11687,12 @@ have it.
     the running elements; an element with `display: none` assigns too,
     1.1.1), its value strings and `content()`; `string(<name>,
     <keyword>)` in a margin box picks one by `rn-of`. `bb engine` 10 rows, a
-    law. Not yet: `counter()`, `counters()` and `attr()` in a `string-set`
-    (they contribute nothing), `content(first-letter)`, `var()`.
+    law. `counter()`, `counters()` and `attr()` are connected in D1116 below;
+    `var()` in a margin declaration remains separate work.
+  - [x] **Counter and attribute assignments** (D1116) -- `string-set` interns
+    the counters it names into generated content's resolution. Its counter
+    functions read the assigning element's row, its attributes the original
+    DOM, and temporary text is removed after each assignment.
   - [x] **`content(first-letter)`**, which is P3.10d's `fl-extent` over the
     gathered text (D670) -- the same module answering `::first-letter` and a
     named string, which is why it is in Phase 3 rather than here.
@@ -11809,8 +11826,11 @@ have it.
     string, `url()` or `attr()` of the originating element, its target the
     page of its first box after the page context's resets. `bb engine` 13 rows,
     a law, and `test/driver/render/report.html`'s table of contents in `bb
-    driver`. Not yet: `target-counter()` of an in-document counter (writes
-    nothing), `leader()` (not drawn).
+    driver`. In-document counters and leaders are connected in D1116.
+  - [x] **In-document target counters** (D1116) -- `target-counter()` and
+    `target-counters()` resolve once from the target element's counter row,
+    including nested scopes, separators and predefined styles; `page` and
+    `pages` retain the round-dependent path.
   - [x] **The counter-style argument** and `target-counters()`' separator
     (D729) — READ HERE AND MEANT ELSEWHERE, which is D728's division again: the
     arguments' shape is the function's, so `nome.xref` says which token each
@@ -11840,10 +11860,16 @@ have it.
     `white-space: pre` -- `line break characters must be ignored` is
     unconditional where rule five hands the spaces to css-text-3 §4.1.
     D672.
-  - [ ] **Drawing it**, which is the display list's: the row is a run of
-    inline boxes and §2.5.3's `if any part of the before content or after
-    content overlaps a glyph in a leader string box, that glyph is not
-    displayed` is a painting rule.
+  - [x] **Drawing it** (D1116) -- generated content emits a tagged text node
+    holding one cleaned pattern. `nome.leaderlayout` expands its shaped
+    pattern into complete copies at the paragraph's width, with slack before
+    the first copy to anchor at the end, or a forced break when one copy
+    requires another line. The ordinary text and paint paths draw the result.
+    Space, dotted, solid, escaped strings, an empty pattern and the fallback
+    break have engine rows; `report.html` uses leaders with page references.
+  - [ ] **Float bands and multiple leaders on one line.** The current layout
+    caller uses the paragraph width. Sharing its gap across several leaders
+    and resolving against a float's per-line band remain separate work.
   - [x] **The parse** (D728), `leader(<leader-type>)`. THE GRAMMAR HAD IT
     ALREADY -- `<content-list>` contains `<leader()>` and css-content-3 defines
     it, so `content: leader(dotted)` and `content: leader('.')` were both valid
@@ -15611,3 +15637,4 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 - **`wrap-flow` / `float-offset` (P4.10, §6/§7).** No shipping engine
   implements css-exclusions `wrap-flow`, and page floats are not laid out.
   Revisit after P4.10 has a caller.
+| [x] | D1116 | RUNNING CLONES RETAIN GENERATED CONTENT AND IMAGES, DOCUMENT COUNTERS SHARE ONE CONTEXT, AND LEADERS FILL THE LINE | css-gcpm-3 1.1/1.2, css-content-3 2.5/2.6 and css-counter-styles-3 6. Finished the inherited uncommitted slice. `gn-generate` exports a resolved counter context (`gcx`): deferred content, in-document `target-counter()`/`target-counters()`, and `string-set` read the same counter tree; string assignments also read `attr()`. Page counters retain D1113's round-dependent path. `mg-clone-generated` remaps every generated slot and content chain into running clones; copied image sizes, atomic placements and remapped paint ids retain both ordinary and generated pictures. This exposed D1114's missing resource attachment: generated image nodes existed but had no fetched image record. `gn-image-keys` now supplies attachment rows; the hosts copy resource records by those keys, while `gn-picture-list` owns the shared page/running image order. `leader()` emits one cleaned pattern in a tagged text node; NEW `nome.leaderlayout` repeats its shaped glyphs at the paragraph width, remapping clusters, owners, levels and attachments, leaving slack before the first copy, and forcing a break when one complete copy needs the next line. Dotted, solid, space, escaped strings, empty patterns and the fallback break are exercised. Anonymous `symbols()` styles number list markers through `cs-format`. `test/driver/render/report.html` has leader-plus-page-reference TOC entries, a custom numeric symbol list, and a running brand with an image and both pseudo-elements, byte-identical across all four hosts. HEAD confirmed the previous missing leaders, cloned pseudos/images and anonymous-style decimal fallback; one previous engine expectation changes from empty to 0 for an uninstantiated target counter (css-lists-3 4.4.2). Engine 1127 -> 1143; unit 802 -> 804 laws in three targets. MUTATIONS 4/4 RED: the link's counter row instead of the target's; no cloned generated slots; no leader slack; numeric symbols treated as cyclic. Every mutation restored, re-emitted, engine and unit rerun on the final tree. SAME BYTES: 567 original documents (all tracked HTML, render fixtures, books 3/6/12/24/48/96/192 and 200 small documents), Go against the driver built from pre-change HEAD a70dd8a7. HOSTS: 75 lines added, 81 removed; every host shrank. Remaining: float-band and multiple-leader layout, named `@counter-style` collection, running-clone backgrounds, and P3.19's other leaves including tagged alt text. Gates (UTF-8 locale): engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables; drift after commit; embedders, hosts, boxtree, driverboxtree, marker, counters, counterstyle, contentlist, quotes, xref, stringset, running, pagebox, leader, absolute, paint, background, border, floats, fragmentainer, pagecol, multicol, exclusion. |

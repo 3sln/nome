@@ -6,8 +6,12 @@ h1 { font-size: 20px; line-height: 24px; margin: 0 0 12px }
 h2 { font-size: 14px; line-height: 18px; margin: 10px 0 6px; string-set: section content() }
 h2.first { break-before: auto }
 p { margin: 0 0 6px }
-.toc a::after { content: " -- page " target-counter(attr(href), page) }
+.toc a::after { content: leader(dotted) target-counter(attr(href), page) }
+.numbered { list-style-type: symbols(numeric "0" "1" "2" "3" "4" "5" "6" "7" "8" "9"); margin: 0 0 6px }
 .toc a { color: #336699 }
+.brand::before { content: "Report: " }
+.brand::after { content: " -- Acme" }
+.brand img { width: 10px; height: 10px }
 .brand { position: running(brand); font-size: 9px; color: #336699 }
 @page { size: 420px 320px; margin: 46px 36px 42px;
   @top-left { content: element(brand); vertical-align: bottom }
@@ -15,7 +19,7 @@ p { margin: 0 0 6px }
   @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 9px } }
 @page :first { @top-right { content: none } }
 </style></head><body>
-<div class="brand">Acme <b>Typesetting</b> Ltd -- quarterly report</div>
+<div class="brand"><img src="driver/identity/pic.png"> Acme <b>Typesetting</b> Ltd -- quarterly report</div>
 <h1>Quarterly report</h1>
 <h2 style="string-set: none">Contents</h2>
 <p class="toc"><a href="#s1">1. Scope and method</a></p>
@@ -26,6 +30,7 @@ p { margin: 0 0 6px }
 <p class="toc"><a href="#s6">6. Cross-references</a></p>
 <p class="toc"><a href="#s7">7. Running heads</a></p>
 <p class="toc"><a href="#s8">8. Conclusions</a></p>
+<ol class="numbered"><li>Collect the corpus</li><li>Render each host</li><li>Compare the output</li></ol>
 <h2 id="s1">1. Scope and method</h2>
 <p>Paragraph 1.1: the measurements in this section were taken on the same machine, one document at a time, and each figure is the median of five runs. The text is long enough to wrap onto a second line in the page area.</p>
 <p>Paragraph 1.2: the measurements in this section were taken on the same machine, one document at a time, and each figure is the median of five runs. The text is long enough to wrap onto a second line in the page area.</p>

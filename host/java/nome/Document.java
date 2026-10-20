@@ -977,7 +977,7 @@ public final class Document {
         nome.Projloop.pjProject(boxes, boxKids, nodes, attrs, text, utText, utRows,
             utSizes, utLens, wmTable(), imageTable(), faceBlobs(), fdesc, fspan, facts,
             model, brk, shapes, gridNames, gridText, autoBlock, linkRows, frags, placed,
-            windows, texts, runs, uni, out, info, cw[8], cdt, cw[3], cw[4], geo, boxRoot, m.inline, m.firstRoom,
+            windows, texts, runs, uni, out, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, geo, boxRoot, m.inline, m.firstRoom,
             m.nextRoom, m.mode, m.dir, cfg.rootFontSize, cfg.viewportWidth,
             cfg.viewportHeight);
     }
@@ -1236,21 +1236,13 @@ public final class Document {
             cfg.viewportHeight, out);
     }
 
-    /**
-     * Every element a box shows a picture for, in box order -- the order
-     * `images` assigns ids in, so the nth entry is image id n. ONE LIST FOR BOTH
-     * CALLERS: the display list names a picture by id and the file writes its
-     * bytes by id.
-     */
+    /** Kin's shared order for page and running pictures. */
     java.util.List<Integer> imageElements(nome.Engine e) {
-        int n = boxCount(e);
+        boxTree(e); used();
+        nome.Port.Cells pics = nome.Port.newCells();
+        nome.Generated.gnPictureList(boxes, nodes, utText, utRows, imageTable(), pgen, pics);
         java.util.List<Integer> out = new java.util.ArrayList<>();
-        for (int b = 0; b < n; b++) {
-            int el = boxAt(e, b, nome.Boxtree.bfEl());
-            if (el >= 0 && imageOf(el)[2] == 1) {
-                out.add(el);
-            }
-        }
+        for (int i = 0; i < nome.Port.cellsLen(pics); i++) out.add(nome.Port.cellsAt(pics, i));
         return out;
     }
 
@@ -2508,7 +2500,13 @@ public final class Document {
         nome.Generated.gnGenerate(style, styleIndex, nodes, cnames, ctext, cdt,
             cw[3], cw[4], cw[0], pseudoStyle(e, "before"),
             pseudoStyle(e, "after"), pseudoStyle(e, "marker"), utText, utRows,
-            attrs, cssImageTable(), text, out, pimg);
+            attrs, cssImageTable(), text, out, pimg, gcx);
+        nome.Port.Cells keys = nome.Port.newCells();
+        for (int i=0,n=nome.Generated.gnImageKeys(nodes,text,pimg,keys); i<n; i++) {
+            int a=i*nome.Generated.gnImageKeyStride(), node=nome.Port.cellsAt(keys,a);
+            String k=key(nome.Port.cellsAt(keys,a+1),nome.Port.cellsAt(keys,a+2),nome.Port.cellsAt(keys,a+3),nome.Port.cellsAt(keys,a+4));
+            images.put(node,cssImages.get(k)); imgDensity.put(node,cssDensity.getOrDefault(k,0));
+        }
         pgen = out;
         return out;
     }
@@ -2540,6 +2538,7 @@ public final class Document {
     /// The nodes an image `content` item made (`gn-generate`'s), so `display`
     /// can say they are replaced.
     private final nome.Port.Cells pimg = nome.Port.newCells();
+    private final nome.Port.Cells gcx = nome.Port.newCells();
 
     /// A length in image pixels as a length in CSS pixels, rounded to nearest.
     /// In sixty-four bits, because a picture's width times a million leaves an
