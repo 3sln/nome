@@ -13,6 +13,7 @@ use crate::nome::paint::*;
 use crate::nome::radius::*;
 use crate::nome::raster::*;
 use crate::nome::round::*;
+use crate::nome::tagged::*;
 use crate::nome::trig::*;
 use crate::nome::wm::*;
 
@@ -1475,6 +1476,7 @@ pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cell
     // 
     // THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps
     // a page skips are not visited at all.
+    let tagged: i32 = st_enabled();
     let shi: i32 = db_ix_hi(ix, page);
     let mut si: i32 = db_ix_lo(ix, page);
     let mut wrote: i32 = 0;
@@ -1534,11 +1536,17 @@ pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cell
                     // nothing to interleave -- and otherwise
                     // walks the line boxes. A box with an image
                     // has no text of its own.
+                    if tagged == 1 {
+                        dl_put_owner(tape, r#box);
+                    }
                     let pic: i32 = db_picture(images, colours, borders, radii, r#box, x, y, w, h, path, quad, tape);
                     wrote += pic;
                     if pic == 0 {
                         let g: i32 = db_glyphs(texts, runs, windows, p, r#box, x, y, quad, tape);
                         wrote += g;
+                    }
+                    if tagged == 1 {
+                        dl_put_owner(tape, -1);
                     }
                 }
                 // A GROUP IS OPENED AND CLOSED ONCE A PAGE, at

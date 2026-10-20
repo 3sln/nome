@@ -773,3 +773,14 @@ func DlFlattenTiles(tape *port.Cells, base int32, ceiling int32, path *port.Cell
 	}
 	return wrote
 }
+
+func DlOwner() int32 {
+	return 9
+}
+
+func DlPutOwner(tape *port.Cells, owner int32) int32 {
+	port.CellsPush(tape, DlOwner())
+	port.CellsPush(tape, 1)
+	port.CellsPush(tape, owner)
+	return 0
+}

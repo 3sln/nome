@@ -440,6 +440,23 @@ for doc in "$repo/test/driver/render/doc.html" "$repo/test/woff/woff1.html" \
   # AND THE OTHER TWO HOSTS (D953), through the same file.
   others "$label" --stage=render
 done
+# The same invoice and report, now requesting tagged output through the
+# existing configuration port. Compare the actual PDF across all four hosts.
+export NOME_SETTING_PROFILE_UA=1
+for doc in "$repo/test/driver/render/invoice.html" "$repo/test/driver/render/report.html" \
+           "$repo/test/driver/render/tagged.html"; do
+  root="$repo/test"
+  label="--stage=render tagged $(basename "$doc")"
+  run --stage=render
+  compare "$label" assert
+  others "$label" --stage=render
+  if [ "$(basename "$doc")" = tagged.html ]; then
+    python3 kin/scripts/tagged.py --fixture "$out/go.txt"
+  else
+    python3 kin/scripts/tagged.py "$out/go.txt"
+  fi
+done
+unset NOME_SETTING_PROFILE_UA
 doc=$keepdoc root=$keeproot
 
 # --- the corpus §9.1 actually names -----------------------------------------

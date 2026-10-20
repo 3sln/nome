@@ -30,7 +30,7 @@ public static class Emitloop {
         }
         return nome.Port.CellsLen(from);
     }
-    public static int EpPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh) {
+    public static int EpTaggedPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tags) {
         // What every page's display list reads and no page changes (D1060):
         // the paint order with a group around every box whose `opacity` is
         // below one (D918), the background, border, radius, image and
@@ -58,10 +58,31 @@ public static class Emitloop {
         Paintfill.PfRadii(boxes, nodes, t, rows, sizes, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, radii);
         Paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, images);
         Paintfill.PfLattices(boxes, t, rows, sizes, bgx, bgl, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, lattice);
+        if (nome.Port.CellsLen(text) > 0) {
+            Tagged.StBuild(boxes, kids, nodes, attrs, text, tags);
+        }
         Dlbuild.DbIndex(steps, placed, texts, index);
         return nome.Port.CellsLen(steps);
     }
-    public static int EpPageTape(nome.Port.Cells steps, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells index, nome.Port.Cells geo) {
+    public static int EpPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh) {
+        return EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+    }
+    internal static int EpStructureOwners(nome.Port.Cells tags, nome.Port.Cells tape) {
+        // Resolve producer box owners to structure resource ids BEFORE the
+        // backend sees the tape. The PDF writer reads no box or fragment.
+        int at = 0;
+        while (at < nome.Port.CellsLen(tape)) {
+            if (Displaylist.DlOp(tape, at) == Displaylist.DlOwner()) {
+                int box = Displaylist.DlArg(tape, at, 0);
+                if (box >= 0) {
+                    nome.Port.CellsSet(tape, at + 2, Tagged.StOwner(tags, box));
+                }
+            }
+            at = Displaylist.DlNext(tape, at);
+        }
+        return 0;
+    }
+    public static int EpTaggedPageTape(nome.Port.Cells steps, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells index, nome.Port.Cells geo, nome.Port.Cells tags) {
         // One page's display list: the page area's (`db-page-ix`), then
         // its page-margin boxes' (`nome.margin`, D1110) -- css-page-3 3.1
         // paints them after the document's contents. Their tape follows the
@@ -86,7 +107,11 @@ public static class Emitloop {
                 }
             }
         }
+        EpStructureOwners(tags, tape);
         return wrote;
+    }
+    public static int EpPageTape(nome.Port.Cells steps, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells index, nome.Port.Cells geo) {
+        return EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index, geo, nome.Port.NewCells());
     }
     public static int EpNoteAlpha(nome.Port.Cells alphas, nome.Port.Cells aseen, int a) {
         // An alpha below 255 the page states must declare, once each, in
@@ -160,7 +185,7 @@ public static class Emitloop {
         }
         return nome.Port.CellsLen(keeps);
     }
-    public static int EpPages(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan) {
+    public static int EpPages(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells tags) {
         // Every page's display list as a content stream: the area moved
         // right by the left margin ahead of the page's operators (D959),
         // flipped against the box less the top margin, one entry of
@@ -200,7 +225,7 @@ public static class Emitloop {
             nome.Port.Cells tape = nome.Port.NewCells();
             nome.Port.Cells shift = nome.Port.NewCells();
             int at = 0;
-            EpPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo);
+            EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
             while (at < nome.Port.CellsLen(tape)) {
                 int op = Displaylist.DlOp(tape, at);
                 if (op == Displaylist.DlFill()) {
@@ -243,7 +268,7 @@ public static class Emitloop {
                 }
                 at = Displaylist.DlNext(tape, at);
             }
-            Pdfdl.PdOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), kseen);
+            Pdfdl.PdTaggedOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), kseen, tags);
             Pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()));
             nome.Port.CellsPush(pindex, nome.Port.CellsLen(streams));
             nome.Port.CellsPush(pindex, nome.Port.CellsLen(shift) + nome.Port.CellsLen(ops));
@@ -255,5 +280,28 @@ public static class Emitloop {
         }
         EpGroupKeeps(pairs, nfaces, keeps, kspan);
         return pages;
+    }
+    public static int EpFontInputs(byte[] face, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells uni, int f, nome.Port.Cells keep, nome.Port.Cells sub, nome.Port.Cells name, nome.Port.Cells funi) {
+        int n = EpKeepCount(kspan, f);
+        int at = EpKeepFace(kspan, f);
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(keep, nome.Port.CellsAt(keeps, at + i));
+            i += 1;
+        }
+        i = 0;
+        while (i < nome.Port.BlobLen(face)) {
+            nome.Port.CellsPush(sub, nome.Port.BlobU8(face, i));
+            i += 1;
+        }
+        nome.Port.CellsPush(name, 78);
+        nome.Port.CellsPush(name, 111);
+        nome.Port.CellsPush(name, 109);
+        nome.Port.CellsPush(name, 101);
+        if (f > 0) {
+            Pdfwrite.PwInt(name, f);
+        }
+        Para.PaUniFace(uni, f, funi);
+        return n;
     }
 }

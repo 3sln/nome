@@ -1464,6 +1464,7 @@ public static class Dlbuild {
         // 
         // THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps
         // a page skips are not visited at all.
+        int tagged = Tagged.StEnabled();
         int shi = DbIxHi(ix, page);
         int si = DbIxLo(ix, page);
         int wrote = 0;
@@ -1523,11 +1524,17 @@ public static class Dlbuild {
                         // nothing to interleave -- and otherwise
                         // walks the line boxes. A box with an image
                         // has no text of its own.
+                        if (tagged == 1) {
+                            Displaylist.DlPutOwner(tape, box);
+                        }
                         int pic = DbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape);
                         wrote += pic;
                         if (pic == 0) {
                             int g = DbGlyphs(texts, runs, windows, p, box, x, y, quad, tape);
                             wrote += g;
+                        }
+                        if (tagged == 1) {
+                            Displaylist.DlPutOwner(tape, -1);
                         }
                     }
                     // A GROUP IS OPENED AND CLOSED ONCE A PAGE, at

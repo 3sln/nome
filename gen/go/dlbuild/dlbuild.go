@@ -17,6 +17,7 @@ import (
 	"nome/radius"
 	"nome/raster"
 	"nome/round"
+	"nome/tagged"
 	"nome/trig"
 	"nome/wm"
 )
@@ -1566,6 +1567,7 @@ func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags 
 	//
 	// THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps
 	// a page skips are not visited at all.
+	var tagged int32 = tagged.StEnabled()
 	var shi int32 = DbIxHi(ix, page)
 	var si int32 = DbIxLo(ix, page)
 	var wrote int32 = 0
@@ -1625,11 +1627,17 @@ func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags 
 					// nothing to interleave -- and otherwise
 					// walks the line boxes. A box with an image
 					// has no text of its own.
+					if tagged == 1 {
+						displaylist.DlPutOwner(tape, box)
+					}
 					var pic int32 = dbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape)
 					wrote += pic
 					if pic == 0 {
 						var g int32 = dbGlyphs(texts, runs, windows, p, box, x, y, quad, tape)
 						wrote += g
+					}
+					if tagged == 1 {
+						displaylist.DlPutOwner(tape, -1)
 					}
 				}
 				// A GROUP IS OPENED AND CLOSED ONCE A PAGE, at

@@ -662,23 +662,10 @@ public sealed class Engine {
                 nome.Port.CellsPush(fonts, -1);
                 continue;
             }
-            nome.Port.Cells fkeep = nome.Port.NewCells();
-            int kat = nome.Emitloop.EpKeepFace(kspan, fi);
-            for (int i = 0; i < kn; i++) {
-                nome.Port.CellsPush(fkeep, nome.Port.CellsAt(keeps, kat + i));
-            }
             byte[] face = d.FaceBytes(fi);
-            nome.Port.Cells sub = nome.Port.NewCells();
-            foreach (byte fb in face) {
-                nome.Port.CellsPush(sub, fb);
-            }
-            nome.Port.Cells fname = nome.Port.NewCells();
-            foreach (byte fb in System.Text.Encoding.UTF8.GetBytes(
-                         fi > 0 ? "Nome" + fi : "Nome")) {
-                nome.Port.CellsPush(fname, fb);
-            }
-            nome.Port.Cells funi = nome.Port.NewCells();
-            nome.Para.PaUniFace(uni, fi, funi);
+            nome.Port.Cells fkeep = nome.Port.NewCells(), sub = nome.Port.NewCells(),
+                fname = nome.Port.NewCells(), funi = nome.Port.NewCells();
+            nome.Emitloop.EpFontInputs(face, keeps, kspan, uni, fi, fkeep, sub, fname, funi);
             int obj = nome.Pdfdl.PdFont(face, sub, fkeep, fname, funi, 1, outp,
                 xref, fbase, ftmp, flags, fbytes, flo, fdir, zout, ztmp, zst,
                 zhead, zprev, zbest, ztoks);
@@ -767,10 +754,10 @@ public sealed class Engine {
                 nome.Port.CellsPush(marks, v);
             }
         }
-        if (nome.Pdfdl.PdBody(streams, index, sizes, fonts, alphas, imgbytes,
+        if (nome.Pdfdl.PdTaggedBody(streams, index, sizes, fonts, alphas, imgbytes,
                 images, xobjects, buf, nome.Port.NewCells(), outp, xref, 1, zout,
                 ztmp, zst, zhead, zprev, zbest, ztoks, patterns,
-                nome.Port.NewCells(), gforms, gbytes, annots, abytes, marks, mbytes) < 0) {
+                nome.Port.NewCells(), gforms, gbytes, annots, abytes, marks, mbytes, paint.Tags) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.CellsLen(outp)];

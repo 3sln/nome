@@ -44,7 +44,9 @@
                                       dl-tile-th dl-tile-sx dl-tile-sy
                                       dl-tile-ox dl-tile-oy dl-group dl-ungroup
                                       dl-group-alpha dl-put-group
-                                      dl-put-ungroup]]
+                                      dl-put-ungroup dl-owner dl-arg]]
+            [nome.tagged :refer [st-begin st-emc st-write st-root-key st-mark-info
+                                 st-parents-key st-lang-key st-string st-at]]
             [nome.pdffont :refer [pf-embed pf-compact pf-cmap]]
             [nome.fontsubset :refer [sb-keep-none sb-ask sb-close sb-ready
                                      sb-subset sb-ok sb-table-len]]
@@ -67,9 +69,10 @@
             [nome.bookmark :refer [bo-tree bo-cells bo-none bo-root-count]]
             [nome.raster :refer [ra-evenodd]]
             [kin.lang :refer [defn declarefn return let set while if comment
-                              do + - * < > <= >= == != quot rem]]))
+                              do + - * < > <= >= == != quot rem or]]))
 
 (declarefn pd-body)
+(declarefn pd-tagged-body)
 
 ;; ----------------------------------------------------------- the operators
 ;;
@@ -965,10 +968,17 @@
           (set k (+ k 1))))
     (return c)))
 
-(defn ^:pub ^I32 pd-ops [^Cells tape ^I32 height ^Cells images
+(defn ^I32 pd-open-form [^Cells forms]
+  (let [^:mut ^I32 k (- (quot (cells-len forms) (pd-form-stride)) 1)]
+    (while (>= k 0)
+      (do (if (< (pd-form-len forms k) 0) (return k))
+          (set k (- k 1)))))
+  (return -1))
+
+(defn ^:pub ^I32 pd-tagged-ops [^Cells tape ^I32 height ^Cells images
                          ^I32 tbase ^I32 page ^:mut ^Cells patterns
                          ^:mut ^Cells out ^:mut ^Cells forms
-                         ^:mut ^Cells gbytes ^I32 left ^Cells widths]
+                         ^:mut ^Cells gbytes ^I32 left ^Cells widths ^:mut ^Cells tags]
   (comment "One page's display list as a content stream's operators. Answers")
   (comment "how many commands it turned into operators -- which is not how")
   (comment "many the tape holds, because the ones needing a resource are")
@@ -988,9 +998,18 @@
   (cells-drop out 0)
   (let [^I32 n (cells-len tape)
         ^:mut ^I32 at 0
-        ^:mut ^I32 wrote 0]
+        ^:mut ^I32 wrote 0
+        ^:mut ^I32 owner -1]
     (while (< at n)
-      (do (if (== (dl-op tape at) (dl-fill))
+      (do (if (== (dl-op tape at) (dl-owner))
+            (set owner (dl-arg tape at 0)))
+          (let [^I32 op (dl-op tape at)
+                ^:mut ^I32 mark-open 0]
+            (if (> (cells-len tags) 0)
+              (if (or (== op (dl-glyphs)) (== op (dl-image)))
+                (let [^I32 fm (pd-open-form forms)]
+                  (set mark-open (st-begin tags out owner page fm)))))
+          (if (== (dl-op tape at) (dl-fill))
             (do (let [^I32 opened (pd-translucent-open
                                     out (dl-fill-colour tape at))]
                   (pd-rgb out (dl-fill-colour tape at))
@@ -1036,6 +1055,7 @@
                                                (dl-group-alpha tape at)))))
           (if (== (dl-op tape at) (dl-ungroup))
             (set wrote (+ wrote (pd-group-close forms gbytes out))))
+          (if (== mark-open 1) (st-emc out)))
           (set at (dl-next tape at))))
     (comment "A GROUP THE TAPE NEVER CLOSED IS CLOSED AT THE PAGE'S END, so")
     (comment "a cut-short tape still has every form row finished: an open row")
@@ -1044,6 +1064,13 @@
     (while (== (pd-group-close forms gbytes out) 1)
       (set wrote (+ wrote 1)))
     (return wrote)))
+
+(defn ^:pub ^I32 pd-ops [^Cells tape ^I32 height ^Cells images
+                         ^I32 tbase ^I32 page ^:mut ^Cells patterns
+                         ^:mut ^Cells out ^:mut ^Cells forms
+                         ^:mut ^Cells gbytes ^I32 left ^Cells widths]
+  (return (pd-tagged-ops tape height images tbase page patterns out forms
+                         gbytes left widths (new-cells))))
 
 (defn ^:pub ^I32 pd-shift [^:mut ^Cells out ^I32 x]
   (comment "The operator that moves a page's content `x` to the right, into")
@@ -1587,7 +1614,7 @@
                            ^:mut ^Cells xref ^:mut ^Cells zout
                            ^:mut ^Cells ztmp ^:mut ^Cells zst
                            ^:mut ^Cells zhead ^:mut ^Cells zprev
-                           ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+                           ^:mut ^Cells zbest ^:mut ^Cells ztoks ^Cells tags]
   (comment "Form row `k` as a transparency group XObject. Answers its object")
   (comment "number. ITS BOX IS ITS PAGE'S and its space is the page's, because")
   (comment "`pd-ops` wrote its operators for the page and the identity")
@@ -1619,6 +1646,9 @@
       (pd-n-group out)
       (pw-space out)
       (pd-resources out fonts alphas xobjects patterns pobjs page forms first)
+      (if (> (cells-len tags) 0)
+        (do (st-parents-key out)
+            (pw-int out (+ (quot (cells-len sizes) 2) k)) (pw-space out)))
       (pd-n-length out)
       (pw-space out)
       (if (== flate 1)
@@ -2208,7 +2238,7 @@
                         ^:mut ^Cells zprev ^:mut ^Cells zbest
                         ^:mut ^Cells ztoks ^Cells patterns ^Cells pobjs
                         ^Cells forms ^I32 ffirst ^Cells annots ^Cells abytes
-                        ^Cells marks ^Cells mbytes]
+                        ^Cells marks ^Cells mbytes ^Cells tags]
   (comment "The content streams, the page tree and the catalog: what")
   (comment "`pd-body` writes once everything a page names is written.")
   (let [^I32 n (pd-pages index)]
@@ -2331,6 +2361,8 @@
               (pd-resources out fonts alphas xobjects patterns pobjs q forms
                             ffirst)
               (pd-page-annots out annots (+ first-stream n) q)
+              (if (> (cells-len tags) 0)
+                (do (st-parents-key out) (pw-int out q) (pw-space out)))
               (pd-n-contents out)
               (pw-space out)
               (comment "A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from")
@@ -2344,7 +2376,9 @@
       (comment "AND THE OUTLINE (D958), after the pages and before the")
       (comment "catalog that names it -- every reference in it is to a page or")
       (comment "to another of its own objects, all numbered by then.")
-      (let [^I32 oroot (pd-outlines out xref marks mbytes zout zst ztmp zhead
+      (let [^I32 sroot (st-write out xref tags n tree ffirst
+                                      (quot (cells-len forms) (pd-form-stride)))
+            ^I32 oroot (pd-outlines out xref marks mbytes zout zst ztmp zhead
                                     tree)]
       (comment "2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two")
       (comment "REQUIRED entries, and `/Outlines` is written when there is one.")
@@ -2358,6 +2392,15 @@
         (pw-space out)
         (pw-ref out tree)
         (pw-space out)
+        (if (>= sroot 0)
+          (do (st-root-key out) (pw-ref out sroot) (pw-space out) (st-mark-info out)
+              (let [^I32 doc (- (cells-at tags 0) 1)]
+                (if (> (st-at tags doc 7) 0)
+                  (do (st-lang-key out)
+                      (let [^I32 lang-at (+ (cells-at tags 3) (st-at tags doc 6))
+                            ^I32 lang-len (st-at tags doc 7)]
+                        (st-string out tags lang-at lang-len))
+                      (pw-space out))))))
         (if (>= oroot 0)
           (do (pd-word out 47 79 117 116 108 105 110 101)
               (pd-word out 115 0 0 0 0 0 0 0)
@@ -2374,7 +2417,7 @@
           (pw-trailer out xref root table-at))
         (return root)))))))
 
-(defn ^:pub ^I32 pd-body [^Cells streams ^Cells index ^Cells sizes
+(defn ^:pub ^I32 pd-tagged-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes
                           ^Cells images ^:mut ^Cells xobjects
                           ^:mut ^Cells buf ^:mut ^Cells pbuf ^:mut ^Cells out
@@ -2384,7 +2427,7 @@
                           ^:mut ^Cells zbest ^:mut ^Cells ztoks
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
-                          ^Cells abytes ^Cells marks ^Cells mbytes]
+                          ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags]
   (comment "Everything after the fonts: images, patterns, content streams,")
   (comment "the page tree and the catalog. Answers the catalog's number, or")
   (comment "-1. `fonts` is the object number of each face `pd-font` wrote,")
@@ -2456,12 +2499,28 @@
         (do (let [^I32 fobj (pd-form-object forms gk gbytes sizes fonts alphas
                                             xobjects patterns pobjs ffirst
                                             flate buf out xref zout ztmp zst
-                                            zhead zprev zbest ztoks)]
+                                            zhead zprev zbest ztoks tags)]
               (if (< ffirst 0)
                 (set ffirst fobj)))
             (set gk (+ gk 1))))
       (return (pd-pages-of streams index sizes fonts alphas xobjects buf out
                            xref flate zout ztmp zst zhead zprev zbest ztoks
                            patterns pobjs forms ffirst annots abytes marks
-                           mbytes)))))
+                           mbytes tags)))))
 
+
+(defn ^:pub ^I32 pd-body [^Cells streams ^Cells index ^Cells sizes
+                          ^Cells fonts ^Cells alphas ^Cells imgbytes
+                          ^Cells images ^:mut ^Cells xobjects
+                          ^:mut ^Cells buf ^:mut ^Cells pbuf ^:mut ^Cells out
+                          ^:mut ^Cells xref ^I32 flate ^:mut ^Cells zout
+                          ^:mut ^Cells ztmp ^:mut ^Cells zst
+                          ^:mut ^Cells zhead ^:mut ^Cells zprev
+                          ^:mut ^Cells zbest ^:mut ^Cells ztoks
+                          ^Cells patterns ^:mut ^Cells pobjs
+                          ^Cells forms ^Cells gbytes ^Cells annots
+                          ^Cells abytes ^Cells marks ^Cells mbytes]
+  (return (pd-tagged-body streams index sizes fonts alphas imgbytes images
+                          xobjects buf pbuf out xref flate zout ztmp zst zhead
+                          zprev zbest ztoks patterns pobjs forms gbytes annots
+                          abytes marks mbytes (new-cells))))

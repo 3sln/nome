@@ -130,7 +130,7 @@ public sealed class Projection {
     /// building them once a page made emission O(pages x boxes) -- `Emit`
     /// builds them once and hands them to every page.
     internal sealed class PaintInputs {
-        internal nome.Port.Cells Steps, Colours, Borders, Radii, Images, Lattice, Index;
+        internal nome.Port.Cells Steps, Colours, Borders, Radii, Images, Lattice, Index, Tags;
     }
 
     internal PaintInputs PaintInputsOf(nome.Engine e, nome.Document d) {
@@ -138,10 +138,10 @@ public sealed class Projection {
             Steps = nome.Port.NewCells(), Colours = nome.Port.NewCells(),
             Borders = nome.Port.NewCells(), Radii = nome.Port.NewCells(),
             Images = nome.Port.NewCells(), Lattice = nome.Port.NewCells(),
-            Index = nome.Port.NewCells(),
+            Index = nome.Port.NewCells(), Tags = nome.Port.NewCells(),
         };
         d.PaintInputs(e, placed, texts, pin.Steps, pin.Colours, pin.Borders,
-            pin.Radii, pin.Images, pin.Lattice, pin.Index);
+            pin.Radii, pin.Images, pin.Lattice, pin.Index, pin.Tags);
         return pin;
     }
 
@@ -155,7 +155,7 @@ public sealed class Projection {
         return nome.Emitloop.EpPages(pin.Steps, pin.Colours, pin.Borders, pin.Radii,
             pin.Images, pin.Lattice, pin.Index, placed, windows, frags, texts, runs,
             mode, geo, prog, pages, imgrows, bgBase, faces, streams, index, sizes,
-            patterns, gforms, gbytes, alphas, keeps, kspan);
+            patterns, gforms, gbytes, alphas, keeps, kspan, pin.Tags);
     }
 
     /// <summary>One page's display list over inputs built once.</summary>
@@ -165,9 +165,9 @@ public sealed class Projection {
         // count ahead of it. Cells only push.
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
-        return nome.Emitloop.EpPageTape(pin.Steps, placed, windows, frags, pin.Colours,
+        return nome.Emitloop.EpTaggedPageTape(pin.Steps, placed, windows, frags, pin.Colours,
             pin.Borders, pin.Radii, texts, runs, pin.Images, pin.Lattice, page, mode,
-            path, quad, tape, pin.Index, geo);
+            path, quad, tape, pin.Index, geo, pin.Tags);
     }
 
     /// <summary>The page a box's first fragment landed on, or -1.</summary>

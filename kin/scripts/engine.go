@@ -27,9 +27,9 @@ import (
 	"nome/cascade"
 	"nome/display"
 	"nome/displaylist"
-	"nome/metrics"
 	"nome/dom"
 	"nome/marker"
+	"nome/metrics"
 	nomeapi "nome/nome"
 	"nome/port"
 	"nome/resources"
@@ -2014,6 +2014,33 @@ func main() {
 	// compressed -- so every row below reads the file with its FlateDecode
 	// streams inflated in place, and the rows about compression read it raw.
 	renderText := func(html string) []byte { return readable(renderRaw(html)) }
+	// D1117: the public profile setting requests a structure tree. HEAD's
+	// invoice with PROFILE_UA=1 had no StructTreeRoot (26,155 bytes).
+	{
+		cfg := nomeapi.NewConfig()
+		cfg.Setting("pdf-ua", "yes")
+		cfg.BaseURL = "https://example.org/t/"
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+		})
+		g := nomeapi.New(cfg)
+		tagged := string(inflated(g.Render(`<html lang="en"><head><style>`+fontCSS+
+			`body{margin:0}p,h1{font:16px A;line-height:20px;color:#000} .ghost{display:none}</style></head><body>`+
+			`<h1>Title</h1><p lang="es">uno <span>dos</span></p>`+
+			`<p style="opacity:.5">group</p><p class="ghost">hidden</p>`+
+			`</body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})))
+		for _, want := range []string{"/Type /StructTreeRoot", "/ParentTree ",
+			"/MarkInfo << /Marked true >>", "/S /Document", "/S /H1", "/S /P",
+			"/S /Span", "/StructParents 0", "/Lang <FEFF0065006E>",
+			"/Lang <FEFF00650073>", "/Type /MCR", "/MCID 0", "BDC\n", "EMC\n", "/Stm "} {
+			check("tagged PDF: "+want, fmt.Sprint(strings.Contains(tagged, want)), "true")
+		}
+		check("tagged PDF: marks surround line-level TJ arrays",
+			fmt.Sprint(strings.Contains(tagged, "]TJ") && strings.Count(tagged, "BDC\n") == strings.Count(tagged, "EMC\n")), "true")
+		// Restore this process's port before the following untagged engine rows.
+		port.InstallSetting(3, 0, false)
+	}
+
 	textPDF := renderText(`<html><head><style>` + fontCSS +
 		`body{margin:0;display:contents}` +
 		`p{font:16px A;line-height:20px;width:400px;margin:0;color:#000000}` +
@@ -3421,7 +3448,7 @@ func main() {
 		}
 		check("a definite-width inline-block's background is its border box", got, "75 15")
 		check("and the text after it starts past it",
-			fmt.Sprint(lastX(`<p>a<span style="display:inline-block;width:100px">bc</span>d</p>`) -
+			fmt.Sprint(lastX(`<p>a<span style="display:inline-block;width:100px">bc</span>d</p>`)-
 				firstX(`<p>a<span style="display:inline-block;width:100px">bc</span>d</p>`)), "81.6796875")
 		// AND A NARROW ONE WRAPS INSIDE ITSELF: three lines in 30px, and the line
 		// it sits on takes its LAST line's baseline, so `a` and `d` are level
@@ -4137,7 +4164,7 @@ func main() {
 			`<h1>One</h1><h2>One a</h2><h2 style="bookmark-state:closed">One b</h2><h3>deep</h3>` +
 			`<p style="break-before:page">x</p><h1>Twö</h1></body></html>`))
 		item := func(title string) string {
-			return regexp.MustCompile(`<</Title `+regexp.QuoteMeta(title)+`[^\n]*`).FindString(outl)
+			return regexp.MustCompile(`<</Title ` + regexp.QuoteMeta(title) + `[^\n]*`).FindString(outl)
 		}
 		root := regexp.MustCompile(`([0-9]+) 0 obj\s*<</Type /Outlines /First [0-9]+ 0 R /Last [0-9]+ 0 R /Count ([0-9]+)`).FindStringSubmatch(outl)
 		pagesO := regexp.MustCompile(`([0-9]+) 0 obj\s*<</Type /Page `).FindAllStringSubmatch(outl, -1)
@@ -8851,8 +8878,12 @@ func main() {
 		cfg := nomeapi.NewConfig()
 		cfg.BaseURL = "https://example.org/m/"
 		cfg.Resolver("https", func(u string) resources.Outcome {
-			if strings.HasSuffix(u, "b.png") { return resources.Outcome{Kind: resources.Found, Bytes: tinyPNG(6, 3, 0)} }
-			if strings.HasSuffix(u, ".png") { return resources.Outcome{Kind: resources.Found, Bytes: tinyPNG(4, 2, 0)} }
+			if strings.HasSuffix(u, "b.png") {
+				return resources.Outcome{Kind: resources.Found, Bytes: tinyPNG(6, 3, 0)}
+			}
+			if strings.HasSuffix(u, ".png") {
+				return resources.Outcome{Kind: resources.Found, Bytes: tinyPNG(4, 2, 0)}
+			}
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
 		g := nomeapi.New(cfg)
@@ -9017,43 +9048,54 @@ func main() {
 			raw := mbody(`.lead::after{content:leader(`+kind+`) "b"}`+extra,
 				`<p>c</p><p class="lead">`+title+`</p>`, 0)
 			var ink []string
-			for _, g := range strings.Fields(raw) { if !strings.HasPrefix(g, "3@") { ink = append(ink,g) } }
-			return strings.Join(ink," ")
+			for _, g := range strings.Fields(raw) {
+				if !strings.HasPrefix(g, "3@") {
+					ink = append(ink, g)
+				}
+			}
+			return strings.Join(ink, " ")
 		}
 		check("leader: space fills the line to the end edge",
 			leaderInk(`space`, ``, `a`), "68@0,2560 69@17949,2560")
 		dots := func(glyph, start, advance, count int) string {
 			out := []string{"68@0,2560"}
-			for i:=0; i<count; i++ { out=append(out, fmt.Sprintf("%d@%d,2560",glyph,start+i*advance)) }
-			return strings.Join(append(out,"69@17949,2560")," ")
+			for i := 0; i < count; i++ {
+				out = append(out, fmt.Sprintf("%d@%d,2560", glyph, start+i*advance))
+			}
+			return strings.Join(append(out, "69@17949,2560"), " ")
 		}
 		check("leader: dotted uses complete copies anchored at the end",
-			leaderInk(`dotted`, ``, `a`), dots(17,1448,569,29))
+			leaderInk(`dotted`, ``, `a`), dots(17, 1448, 569, 29))
 		check("leader: a string is decoded and its line breaks ignored",
-			leaderInk(`"\2e\a"`, ``, `a`), dots(17,1448,569,29))
+			leaderInk(`"\2e\a"`, ``, `a`), dots(17, 1448, 569, 29))
 		check("leader: solid uses underscore boxes",
-			leaderInk(`solid`, ``, `a`), dots(66,2003,1139,14))
+			leaderInk(`solid`, ``, `a`), dots(66, 2003, 1139, 14))
 		check("leader: empty pattern contributes no copies",
 			leaderInk(`""`, ``, `a`), "68@0,2560 69@1139,2560")
 		{
 			var expected []string
-			for i:=0;i<16;i++ { expected=append(expected,fmt.Sprintf("68@%d,2560",i*1139)) }
-			for i:=0;i<31;i++ { expected=append(expected,fmt.Sprintf("17@%d,5120",310+i*569)) }
-			expected=append(expected,"69@17949,5120")
+			for i := 0; i < 16; i++ {
+				expected = append(expected, fmt.Sprintf("68@%d,2560", i*1139))
+			}
+			for i := 0; i < 31; i++ {
+				expected = append(expected, fmt.Sprintf("17@%d,5120", 310+i*569))
+			}
+			expected = append(expected, "69@17949,5120")
 			check("leader: one full copy requires a break before the leader",
-				leaderInk(`dotted`, ``, strings.Repeat("a",16)), strings.Join(expected," "))
+				leaderInk(`dotted`, ``, strings.Repeat("a", 16)), strings.Join(expected, " "))
 		}
 		imagesIn := func(css, body string) string {
 			d, pr := projectBody(hd+`@page{@top-left{content:element(hd)}}`+css, body+cs(1))
-			tape := port.NewCells(); pr.DisplayList(g,d,0,tape)
+			tape := port.NewCells()
+			pr.DisplayList(g, d, 0, tape)
 			var out []string
-			for at:=int32(0); at<port.CellsLen(tape); at=displaylist.DlNext(tape,at) {
-				if displaylist.DlOp(tape,at)==displaylist.DlImage() {
-					out=append(out,fmt.Sprint(displaylist.DlImageId(tape,at), ":", displaylist.DlImageW(tape,at), "x", displaylist.DlImageH(tape,at)))
+			for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+				if displaylist.DlOp(tape, at) == displaylist.DlImage() {
+					out = append(out, fmt.Sprint(displaylist.DlImageId(tape, at), ":", displaylist.DlImageW(tape, at), "x", displaylist.DlImageH(tape, at)))
 				}
 			}
-			pdf := g.Emit(pr,d)
-			return strings.Join(out," ")+fmt.Sprintf(" /objects=%d",len(imagesOf(pdf)))
+			pdf := g.Emit(pr, d)
+			return strings.Join(out, " ") + fmt.Sprintf(" /objects=%d", len(imagesOf(pdf)))
 		}
 		check("running: an image in the subtree keeps its image and natural size",
 			imagesIn(``, `<div class="hd"><img src="a.png"></div>`), "0:256x128 /objects=1")

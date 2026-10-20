@@ -526,23 +526,10 @@ public final class Engine {
                 nome.Port.cellsPush(fonts, -1);
                 continue;
             }
-            nome.Port.Cells keep = nome.Port.newCells();
-            int kat = nome.Emitloop.epKeepFace(kspan, f);
-            for (int i = 0; i < kn; i++) {
-                nome.Port.cellsPush(keep, nome.Port.cellsAt(keeps, kat + i));
-            }
             byte[] face = d.faceBytes(f);
-            nome.Port.Cells sub = nome.Port.newCells();
-            for (byte fb : face) {
-                nome.Port.cellsPush(sub, fb & 0xFF);
-            }
-            nome.Port.Cells fname = nome.Port.newCells();
-            for (byte fb : (f > 0 ? "Nome" + f : "Nome")
-                    .getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
-                nome.Port.cellsPush(fname, fb & 0xFF);
-            }
-            nome.Port.Cells funi = nome.Port.newCells();
-            nome.Para.paUniFace(uni, f, funi);
+            nome.Port.Cells keep = nome.Port.newCells(), sub = nome.Port.newCells(),
+                fname = nome.Port.newCells(), funi = nome.Port.newCells();
+            nome.Emitloop.epFontInputs(face, keeps, kspan, uni, f, keep, sub, fname, funi);
             int obj = nome.Pdfdl.pdFont(face, sub, keep, fname, funi, 1, out, xref,
                 base, tmp, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev,
                 zbest, ztoks);
@@ -634,10 +621,10 @@ public final class Engine {
                 nome.Port.cellsPush(marks, v);
             }
         }
-        if (nome.Pdfdl.pdBody(streams, index, sizes, fonts, alphas, imgbytes,
+        if (nome.Pdfdl.pdTaggedBody(streams, index, sizes, fonts, alphas, imgbytes,
                 images, xobjects, buf, nome.Port.newCells(), out, xref, 1, zout,
                 ztmp, zst, zhead, zprev, zbest, ztoks, patterns,
-                nome.Port.newCells(), gforms, gbytes, annots, abytes, marks, mbytes) < 0) {
+                nome.Port.newCells(), gforms, gbytes, annots, abytes, marks, mbytes, paint.tags) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.cellsLen(out)];

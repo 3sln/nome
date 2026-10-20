@@ -133,7 +133,7 @@ public final class Projection {
      * them once and hands them to every page.
      */
     static final class PaintInputs {
-        nome.Port.Cells steps, colours, borders, radii, images, lattice, index;
+        nome.Port.Cells steps, colours, borders, radii, images, lattice, index, tags;
     }
 
     PaintInputs paintInputs(nome.Engine e, nome.Document d) {
@@ -141,9 +141,9 @@ public final class Projection {
         in.steps = nome.Port.newCells(); in.colours = nome.Port.newCells();
         in.borders = nome.Port.newCells(); in.radii = nome.Port.newCells();
         in.images = nome.Port.newCells(); in.lattice = nome.Port.newCells();
-        in.index = nome.Port.newCells();
+        in.index = nome.Port.newCells(); in.tags = nome.Port.newCells();
         d.paintInputs(e, placed, texts, in.steps, in.colours, in.borders, in.radii,
-            in.images, in.lattice, in.index);
+            in.images, in.lattice, in.index, in.tags);
         return in;
     }
 
@@ -156,7 +156,7 @@ public final class Projection {
         return nome.Emitloop.epPages(in.steps, in.colours, in.borders, in.radii,
             in.images, in.lattice, in.index, placed, windows, frags, texts, runs,
             mode, geo, prog, pages, imgrows, bgBase, faces, streams, index, sizes,
-            patterns, gforms, gbytes, alphas, keeps, kspan);
+            patterns, gforms, gbytes, alphas, keeps, kspan, in.tags);
     }
 
     /** One page's display list over inputs built once. */
@@ -166,9 +166,9 @@ public final class Projection {
         // count ahead of it. Cells only push.
         nome.Port.Cells path = nome.Port.newCells();
         nome.Port.Cells quad = nome.Port.newCells();
-        return nome.Emitloop.epPageTape(in.steps, placed, windows, frags, in.colours,
+        return nome.Emitloop.epTaggedPageTape(in.steps, placed, windows, frags, in.colours,
             in.borders, in.radii, texts, runs, in.images, in.lattice, page, mode,
-            path, quad, tape, in.index, geo);
+            path, quad, tape, in.index, geo, in.tags);
     }
 
     /** The page a box's first fragment landed on, or -1 (SPEC 2.2.1). */

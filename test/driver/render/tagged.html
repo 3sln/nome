@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Accessible structure fixture</title><style>
+@font-face { font-family: L; src: url(fonts/LiberationSansBold.ttf) }
+html { font: 12px L; line-height: 16px; color: #222 }
+body { margin: 0 }
+h1 { font-size: 18px; line-height: 22px } h2 { font-size: 14px }
+p { margin: 0 0 8px } .contents { display: contents }
+caption { caption-side: bottom } table { border-collapse: collapse }
+th, td { border: 1px solid #888; padding: 3px }
+.group { opacity: .5; background: #eee; text-decoration: underline }
+.brand { position: running(brand) }
+.generated::before { content: url(driver/identity/pic.png) / "Generated \00A1 logo" }
+img { width: 20px; height: 10px }
+@page { size: 320px 320px; margin: 28px;
+ @top-center { content: element(brand) }
+ @bottom-center { content: "Page " counter(page) " of " counter(pages) } }
+</style></head><body>
+<div class="brand">Running brand</div>
+<h1>Accessible invoice</h1>
+<p lang="es">Uno <span dir="rtl">שלום</span> dos, office.</p>
+<div class="contents"><h2>Source order</h2></div>
+<ol><li>First item</li><li>Second item</li></ol>
+<table><caption>Caption comes first in source</caption><thead><tr><th>Item</th><th>Price</th></tr></thead><tbody><tr><td>Paper</td><td>20</td></tr></tbody></table>
+<p class="group">An opacity form retains its own content references.</p>
+<figure aria-label="The company emblem"><img src="driver/identity/pic.png" alt="Company logo"><figcaption>Emblem</figcaption></figure>
+<img src="driver/identity/pic.png" alt="">
+<p class="generated">Generated image alternative</p>
+<p style="width:90px"><a href="https://example.org/help">A link wrapping over several lines</a> <a href="#target">Internal destination</a></p>
+<h2 id="target">Destination</h2>
+<p style="display:none">This must not enter the structure.</p>
+</body></html>

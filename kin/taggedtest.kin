@@ -1,0 +1,67 @@
+;; Structure references are logical owners plus stream-local identifiers.
+(ns nome.taggedtest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-set]]
+            [nome.tagged :refer [st-stride st-at st-owner st-mark st-string st-logical-order]]
+            [nome.dom :refer [new-node new-element append-child nk-document]]
+            [kin.lang :refer [defn return let set while if do + * <]]))
+
+(defn ^I32 sg-tree [^:mut ^Cells tree]
+  (let [^:mut ^I32 i 0]
+    (cells-push tree 1) (cells-push tree 2) (cells-push tree 1)
+    (cells-push tree (+ 7 (st-stride))) (cells-push tree (+ 7 (st-stride)))
+    (while (< i (st-stride))
+      (do (cells-push tree -1) (set i (+ i 1))))
+    (cells-push tree 0) (cells-push tree -1)
+    (return 0)))
+
+(deftest test-mcids-restart-each-page-and-never-repeat-within-it
+  (let [^Cells tree (new-cells)]
+    (sg-tree tree)
+    (assert-eq (st-mark tree 0 0 -1) 0 "page zero starts at zero")
+    (assert-eq (st-mark tree 0 0 2) 1 "a form has a distinct stream scope")
+    (assert-eq (st-mark tree 0 0 -1) 2 "returning to the page cannot reuse an id")
+    (assert-eq (st-mark tree 0 1 -1) 0 "next page restarts")
+    (assert-eq (st-at tree 0 12) (+ 7 (st-stride)) "owner's first mark")
+    (assert-eq (st-at tree 0 13) (+ 22 (st-stride)) "owner's last mark")
+    (assert-eq (cells-at tree (+ 11 (st-stride))) (+ 12 (st-stride)) "first links to second")
+    (assert-eq (cells-at tree (+ 26 (st-stride))) -1 "last terminates the chain")))
+
+(deftest test-owners-are-box-indices-and-absent-owners-are-not-content
+  (let [^Cells tree (new-cells)]
+    (sg-tree tree)
+    (assert-eq (st-owner tree 0) 0 "box maps to its logical element")
+    (assert-eq (st-owner tree 1) -1 "an anonymous box need not own content")
+    (assert-eq (st-owner tree 2) -1 "a margin clone is outside the main tree")
+    (assert-eq (st-owner (new-cells) 0) -1 "untagged has no owners")))
+
+(deftest test-structure-text-strings-use-utf16-including-surrogate-pairs
+  (let [^Cells text (new-cells) ^Cells out (new-cells)]
+    (cells-push text 65) (cells-push text 128512)
+    (st-string out text 0 2)
+    (assert-eq (cells-len out) 18 "BOM, A and one surrogate pair as hex")
+    (assert-eq (cells-at out 0) 60 "hex string open")
+    (assert-eq (cells-at out 17) 62 "hex string close")
+    (assert-eq (cells-at out 6) 48 "A's high byte is zero")
+    (assert-eq (cells-at out 10) 56 "high surrogate D83D")
+    (assert-eq (cells-at out 12) 68 "high surrogate low nibble is D")))
+
+(deftest test-caption-placement-cannot-reorder-logical-children
+  (let [^Cells nodes (new-cells) ^Cells tree (new-cells) ^:mut ^I32 i 0]
+    (new-node nodes (nk-document) 0 0)
+    (new-element nodes 0 0 -1 0) (new-element nodes 0 0 -1 0)
+    (append-child nodes 0 1) (append-child nodes 0 2)
+    (cells-push tree 5) (cells-push tree 0) (cells-push tree 0)
+    (cells-push tree 0) (cells-push tree 0)
+    (while (< i (* 5 (st-stride)))
+      (do (cells-push tree -1) (set i (+ i 1))))
+    ;; Synthetic before-content (3), body (2), caption (1), document (4).
+    (cells-set tree (+ (+ 5 (* 4 (st-stride))) 2) 3)
+    (cells-set tree (+ (+ 5 (* 3 (st-stride))) 4) 2)
+    (cells-set tree (+ (+ 5 (* 2 (st-stride))) 4) 1)
+    (st-logical-order nodes tree)
+    (assert-eq (st-at tree 4 2) 3 "generated before stays first")
+    (assert-eq (st-at tree 3 4) 1 "source caption precedes body")
+    (assert-eq (st-at tree 1 4) 2 "body follows caption")
+    (assert-eq (st-at tree 2 4) -1 "body ends the child list")))

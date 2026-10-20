@@ -856,7 +856,17 @@ public static class Pdfdl {
         }
         return c;
     }
-    public static int PdOps(nome.Port.Cells tape, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells @out, nome.Port.Cells forms, nome.Port.Cells gbytes, int left, nome.Port.Cells widths) {
+    internal static int PdOpenForm(nome.Port.Cells forms) {
+        int k = (nome.Port.CellsLen(forms) / PdFormStride()) - 1;
+        while (k >= 0) {
+            if (PdFormLen(forms, k) < 0) {
+                return k;
+            }
+            k -= 1;
+        }
+        return -1;
+    }
+    public static int PdTaggedOps(nome.Port.Cells tape, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells @out, nome.Port.Cells forms, nome.Port.Cells gbytes, int left, nome.Port.Cells widths, nome.Port.Cells tags) {
         // One page's display list as a content stream's operators. Answers
         // how many commands it turned into operators -- which is not how
         // many the tape holds, because the ones needing a resource are
@@ -877,7 +887,19 @@ public static class Pdfdl {
         int n = nome.Port.CellsLen(tape);
         int at = 0;
         int wrote = 0;
+        int owner = -1;
         while (at < n) {
+            if (Displaylist.DlOp(tape, at) == Displaylist.DlOwner()) {
+                owner = Displaylist.DlArg(tape, at, 0);
+            }
+            int op = Displaylist.DlOp(tape, at);
+            int markOpen = 0;
+            if (nome.Port.CellsLen(tags) > 0) {
+                if ((op == Displaylist.DlGlyphs()) || (op == Displaylist.DlImage())) {
+                    int fm = PdOpenForm(forms);
+                    markOpen = Tagged.StBegin(tags, @out, owner, page, fm);
+                }
+            }
             if (Displaylist.DlOp(tape, at) == Displaylist.DlFill()) {
                 int opened = PdTranslucentOpen(@out, Displaylist.DlFillColour(tape, at));
                 PdRgb(@out, Displaylist.DlFillColour(tape, at));
@@ -933,6 +955,9 @@ public static class Pdfdl {
             if (Displaylist.DlOp(tape, at) == Displaylist.DlUngroup()) {
                 wrote += PdGroupClose(forms, gbytes, @out);
             }
+            if (markOpen == 1) {
+                Tagged.StEmc(@out);
+            }
             at = Displaylist.DlNext(tape, at);
         }
         // A GROUP THE TAPE NEVER CLOSED IS CLOSED AT THE PAGE'S END, so
@@ -943,6 +968,9 @@ public static class Pdfdl {
             wrote += 1;
         }
         return wrote;
+    }
+    public static int PdOps(nome.Port.Cells tape, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells @out, nome.Port.Cells forms, nome.Port.Cells gbytes, int left, nome.Port.Cells widths) {
+        return PdTaggedOps(tape, height, images, tbase, page, patterns, @out, forms, gbytes, left, widths, nome.Port.NewCells());
     }
     public static int PdShift(nome.Port.Cells @out, int x) {
         // The operator that moves a page's content `x` to the right, into
@@ -1625,7 +1653,7 @@ public static class Pdfdl {
         nome.Port.CellsPush(@out, 62);
         return 0;
     }
-    internal static int PdFormObject(nome.Port.Cells forms, int k, nome.Port.Cells gbytes, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int ffirst, int flate, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+    internal static int PdFormObject(nome.Port.Cells forms, int k, nome.Port.Cells gbytes, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int ffirst, int flate, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells tags) {
         // Form row `k` as a transparency group XObject. Answers its object
         // number. ITS BOX IS ITS PAGE'S and its space is the page's, because
         // `pd-ops` wrote its operators for the page and the identity
@@ -1659,6 +1687,11 @@ public static class Pdfdl {
         PdNGroup(@out);
         Pdfwrite.PwSpace(@out);
         PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first);
+        if (nome.Port.CellsLen(tags) > 0) {
+            Tagged.StParentsKey(@out);
+            Pdfwrite.PwInt(@out, (nome.Port.CellsLen(sizes) / 2) + k);
+            Pdfwrite.PwSpace(@out);
+        }
         PdNLength(@out);
         Pdfwrite.PwSpace(@out);
         if (flate == 1) {
@@ -2262,7 +2295,7 @@ public static class Pdfdl {
         }
         return oroot;
     }
-    internal static int PdPagesOf(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes) {
+    internal static int PdPagesOf(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags) {
         // The content streams, the page tree and the catalog: what
         // `pd-body` writes once everything a page names is written.
         int n = PdPages(index);
@@ -2394,6 +2427,11 @@ public static class Pdfdl {
             Pdfwrite.PwSpace(@out);
             PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst);
             PdPageAnnots(@out, annots, firstStream + n, q);
+            if (nome.Port.CellsLen(tags) > 0) {
+                Tagged.StParentsKey(@out);
+                Pdfwrite.PwInt(@out, q);
+                Pdfwrite.PwSpace(@out);
+            }
             PdNContents(@out);
             Pdfwrite.PwSpace(@out);
             // A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from
@@ -2408,6 +2446,7 @@ public static class Pdfdl {
         // AND THE OUTLINE (D958), after the pages and before the
         // catalog that names it -- every reference in it is to a page or
         // to another of its own objects, all numbered by then.
+        int sroot = Tagged.StWrite(@out, xref, tags, n, tree, ffirst, nome.Port.CellsLen(forms) / PdFormStride());
         int oroot = PdOutlines(@out, xref, marks, mbytes, zout, zst, ztmp, zhead, tree);
         // 2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two
         // REQUIRED entries, and `/Outlines` is written when there is one.
@@ -2421,6 +2460,20 @@ public static class Pdfdl {
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwRef(@out, tree);
         Pdfwrite.PwSpace(@out);
+        if (sroot >= 0) {
+            Tagged.StRootKey(@out);
+            Pdfwrite.PwRef(@out, sroot);
+            Pdfwrite.PwSpace(@out);
+            Tagged.StMarkInfo(@out);
+            int doc = nome.Port.CellsAt(tags, 0) - 1;
+            if (Tagged.StAt(tags, doc, 7) > 0) {
+                Tagged.StLangKey(@out);
+                int langAt = nome.Port.CellsAt(tags, 3) + Tagged.StAt(tags, doc, 6);
+                int langLen = Tagged.StAt(tags, doc, 7);
+                Tagged.StString(@out, tags, langAt, langLen);
+                Pdfwrite.PwSpace(@out);
+            }
+        }
         if (oroot >= 0) {
             PdWord(@out, 47, 79, 117, 116, 108, 105, 110, 101);
             PdWord(@out, 115, 0, 0, 0, 0, 0, 0, 0);
@@ -2438,7 +2491,7 @@ public static class Pdfdl {
         Pdfwrite.PwTrailer(@out, xref, root, tableAt);
         return root;
     }
-    public static int PdBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes) {
+    public static int PdTaggedBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags) {
         // Everything after the fonts: images, patterns, content streams,
         // the page tree and the catalog. Answers the catalog's number, or
         // -1. `fonts` is the object number of each face `pd-font` wrote,
@@ -2511,12 +2564,15 @@ public static class Pdfdl {
         int ffirst = -1;
         int gk = 0;
         while (gk < groups) {
-            int fobj = PdFormObject(forms, gk, gbytes, sizes, fonts, alphas, xobjects, patterns, pobjs, ffirst, flate, buf, @out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            int fobj = PdFormObject(forms, gk, gbytes, sizes, fonts, alphas, xobjects, patterns, pobjs, ffirst, flate, buf, @out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags);
             if (ffirst < 0) {
                 ffirst = fobj;
             }
             gk += 1;
         }
-        return PdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes);
+        return PdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags);
+    }
+    public static int PdBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes) {
+        return PdTaggedBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, nome.Port.NewCells());
     }
 }

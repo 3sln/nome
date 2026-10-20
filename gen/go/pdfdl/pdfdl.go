@@ -18,6 +18,7 @@ import (
 	"nome/pngread"
 	"nome/port"
 	"nome/raster"
+	"nome/tagged"
 )
 
 func pdSp(out *port.Cells) int32 {
@@ -926,7 +927,18 @@ func pdPageForms(forms *port.Cells, page int32) int32 {
 	return c
 }
 
-func PdOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells, forms *port.Cells, gbytes *port.Cells, left int32, widths *port.Cells) int32 {
+func pdOpenForm(forms *port.Cells) int32 {
+	var k int32 = (port.CellsLen(forms) / PdFormStride()) - 1
+	for k >= 0 {
+		if PdFormLen(forms, k) < 0 {
+			return k
+		}
+		k -= 1
+	}
+	return -1
+}
+
+func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells, forms *port.Cells, gbytes *port.Cells, left int32, widths *port.Cells, tags *port.Cells) int32 {
 	// One page's display list as a content stream's operators. Answers
 	// how many commands it turned into operators -- which is not how
 	// many the tape holds, because the ones needing a resource are
@@ -947,7 +959,19 @@ func PdOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page
 	var n int32 = port.CellsLen(tape)
 	var at int32 = 0
 	var wrote int32 = 0
+	var owner int32 = -1
 	for at < n {
+		if displaylist.DlOp(tape, at) == displaylist.DlOwner() {
+			owner = displaylist.DlArg(tape, at, 0)
+		}
+		var op int32 = displaylist.DlOp(tape, at)
+		var markOpen int32 = 0
+		if port.CellsLen(tags) > 0 {
+			if (op == displaylist.DlGlyphs()) || (op == displaylist.DlImage()) {
+				var fm int32 = pdOpenForm(forms)
+				markOpen = tagged.StBegin(tags, out, owner, page, fm)
+			}
+		}
 		if displaylist.DlOp(tape, at) == displaylist.DlFill() {
 			var opened int32 = pdTranslucentOpen(out, displaylist.DlFillColour(tape, at))
 			pdRgb(out, displaylist.DlFillColour(tape, at))
@@ -1003,6 +1027,9 @@ func PdOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page
 		if displaylist.DlOp(tape, at) == displaylist.DlUngroup() {
 			wrote += pdGroupClose(forms, gbytes, out)
 		}
+		if markOpen == 1 {
+			tagged.StEmc(out)
+		}
 		at = displaylist.DlNext(tape, at)
 	}
 	// A GROUP THE TAPE NEVER CLOSED IS CLOSED AT THE PAGE'S END, so
@@ -1013,6 +1040,10 @@ func PdOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page
 		wrote += 1
 	}
 	return wrote
+}
+
+func PdOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells, forms *port.Cells, gbytes *port.Cells, left int32, widths *port.Cells) int32 {
+	return PdTaggedOps(tape, height, images, tbase, page, patterns, out, forms, gbytes, left, widths, port.NewCells())
 }
 
 func PdShift(out *port.Cells, x int32) int32 {
@@ -1726,7 +1757,7 @@ func pdNGroup(out *port.Cells) int32 {
 	return 0
 }
 
-func pdFormObject(forms *port.Cells, k int32, gbytes *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, ffirst int32, flate int32, buf *port.Cells, out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+func pdFormObject(forms *port.Cells, k int32, gbytes *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, ffirst int32, flate int32, buf *port.Cells, out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, tags *port.Cells) int32 {
 	// Form row `k` as a transparency group XObject. Answers its object
 	// number. ITS BOX IS ITS PAGE'S and its space is the page's, because
 	// `pd-ops` wrote its operators for the page and the identity
@@ -1760,6 +1791,11 @@ func pdFormObject(forms *port.Cells, k int32, gbytes *port.Cells, sizes *port.Ce
 	pdNGroup(out)
 	pdfwrite.PwSpace(out)
 	pdResources(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first)
+	if port.CellsLen(tags) > 0 {
+		tagged.StParentsKey(out)
+		pdfwrite.PwInt(out, (port.CellsLen(sizes)/2)+k)
+		pdfwrite.PwSpace(out)
+	}
 	pdNLength(out)
 	pdfwrite.PwSpace(out)
 	if flate == 1 {
@@ -2378,7 +2414,7 @@ func pdOutlines(out *port.Cells, xref *port.Cells, marks *port.Cells, mbytes *po
 	return oroot
 }
 
-func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells) int32 {
+func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells) int32 {
 	// The content streams, the page tree and the catalog: what
 	// `pd-body` writes once everything a page names is written.
 	var n int32 = PdPages(index)
@@ -2510,6 +2546,11 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 		pdfwrite.PwSpace(out)
 		pdResources(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst)
 		pdPageAnnots(out, annots, firstStream+n, q)
+		if port.CellsLen(tags) > 0 {
+			tagged.StParentsKey(out)
+			pdfwrite.PwInt(out, q)
+			pdfwrite.PwSpace(out)
+		}
 		pdNContents(out)
 		pdfwrite.PwSpace(out)
 		// A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from
@@ -2524,6 +2565,7 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	// AND THE OUTLINE (D958), after the pages and before the
 	// catalog that names it -- every reference in it is to a page or
 	// to another of its own objects, all numbered by then.
+	var sroot int32 = tagged.StWrite(out, xref, tags, n, tree, ffirst, port.CellsLen(forms)/PdFormStride())
 	var oroot int32 = pdOutlines(out, xref, marks, mbytes, zout, zst, ztmp, zhead, tree)
 	// 2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two
 	// REQUIRED entries, and `/Outlines` is written when there is one.
@@ -2537,6 +2579,20 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwRef(out, tree)
 	pdfwrite.PwSpace(out)
+	if sroot >= 0 {
+		tagged.StRootKey(out)
+		pdfwrite.PwRef(out, sroot)
+		pdfwrite.PwSpace(out)
+		tagged.StMarkInfo(out)
+		var doc int32 = port.CellsAt(tags, 0) - 1
+		if tagged.StAt(tags, doc, 7) > 0 {
+			tagged.StLangKey(out)
+			var langAt int32 = port.CellsAt(tags, 3) + tagged.StAt(tags, doc, 6)
+			var langLen int32 = tagged.StAt(tags, doc, 7)
+			tagged.StString(out, tags, langAt, langLen)
+			pdfwrite.PwSpace(out)
+		}
+	}
 	if oroot >= 0 {
 		pdWord(out, 47, 79, 117, 116, 108, 105, 110, 101)
 		pdWord(out, 115, 0, 0, 0, 0, 0, 0, 0)
@@ -2555,7 +2611,7 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	return root
 }
 
-func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells) int32 {
+func PdTaggedBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells) int32 {
 	// Everything after the fonts: images, patterns, content streams,
 	// the page tree and the catalog. Answers the catalog's number, or
 	// -1. `fonts` is the object number of each face `pd-font` wrote,
@@ -2628,11 +2684,15 @@ func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *po
 	var ffirst int32 = -1
 	var gk int32 = 0
 	for gk < groups {
-		var fobj int32 = pdFormObject(forms, gk, gbytes, sizes, fonts, alphas, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+		var fobj int32 = pdFormObject(forms, gk, gbytes, sizes, fonts, alphas, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags)
 		if ffirst < 0 {
 			ffirst = fobj
 		}
 		gk += 1
 	}
-	return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes)
+	return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags)
+}
+
+func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells) int32 {
+	return PdTaggedBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, port.NewCells())
 }

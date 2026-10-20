@@ -65,6 +65,10 @@ script engine to sandbox or patch; **deterministic** — byte-identical output
 across all four targets (Rust, Go, Java, C#), every run; and **embeddable**
 down to wasm, C and a Babashka pod (§1), nowhere a browser can follow.
 
+Accessibility belongs to this workload: invoices, reports and letters often
+require tagged PDF or PDF/UA. Emission preserves document reading order and
+natural language independently of visual positioning and bidi order.
+
 On long, text-dense documents — books, the case hardest on a hand-written
 layout engine against a decade of browser engineering — the honest target is
 **2x Chrome per CPU-second today, with a staged plan toward 4x**
@@ -1176,6 +1180,18 @@ are additions rather than rewrites.
   `bookmark-level`, and "from headings" is nome's user-agent sheet giving
   `h1`–`h6` levels 1–6 after HTML's own rules — so an author's `bookmark-level`
   on any element, or `none` on a heading, decides as it would anywhere.
+
+  Tagging is opt in through the existing output settings: `pdf-ua: yes`
+  (`NOME_SETTING_PROFILE_UA=1` at the port), or a PDF/A level `a`, requests
+  the structure required by that profile. The default writes the same
+  untagged bytes. Selecting a profile does not by itself certify conformance;
+  P6.7 tracks the obligations the writer still cannot meet. The structure
+  walks the box tree in document order, retaining semantic ancestors through
+  anonymous boxes, `display: contents` and split inline boxes. Each content
+  run has a logical owner and a per-page MCID; opacity forms have their own
+  ParentTree scopes and MCR `/Stm` references. TJ segmentation stays inside
+  each owner's marked-content sequence. Document and element `lang` become
+  `/Lang`, and standard roles need no custom `/RoleMap` dictionary.
 * **Conformance profiles**: PDF/A-{1,2,3}, PDF/UA. These constrain what the
   writer may emit and are selected on the medium, not patched on afterwards.
 
@@ -1671,6 +1687,9 @@ layer tables, the projection's arenas, the page geometry and the PDF image
 rows -- the one input that needs the codecs and the picture bytes -- and
 answers the content streams with their index and page boxes, the patterns and
 group forms, the alphas and each face's glyphs (`nome.emitloop`).
+The optional structure arena is also kin's (`nome.tagged`): box and DOM
+tables in, logical elements, owner mapping and marked-content references
+out. Hosts pass it between paint preparation, the page walk and the writer.
 
 **A callback port into the host (`StyleSource`) is not one of them.** It
 would hold a closure the core calls, which §6 forbids; it stays the fallback

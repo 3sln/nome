@@ -39,7 +39,6 @@ import (
 	"nome/metrics"
 	"nome/pagectx"
 	"nome/paintfill"
-	"nome/para"
 	"nome/pdfdl"
 	"nome/pdfwrite"
 	"nome/pngread"
@@ -4090,7 +4089,7 @@ func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 // building them once a page made emission O(pages x boxes) -- `Emit` builds
 // them once and hands them to every page.
 type paintInputs struct {
-	steps, colours, borders, radii, images, lattice, index *port.Cells
+	steps, colours, borders, radii, images, lattice, index, tags *port.Cells
 }
 
 func (p *Projection) paintInputs(e *Engine, d *Document) *paintInputs {
@@ -4098,11 +4097,11 @@ func (p *Projection) paintInputs(e *Engine, d *Document) *paintInputs {
 	t, r, sz, l := d.lens()
 	bgx, bgl, _ := d.layerTables()
 	in := &paintInputs{port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()}
-	emitloop.EpPaintInputs(d.boxes, d.boxKids, d.Nodes, t, r, sz, l,
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()}
+	emitloop.EpTaggedPaintInputs(d.boxes, d.boxKids, d.Nodes, t, r, sz, l,
 		d.imageTable(), bgx, bgl, p.placed, p.texts, in.steps, in.colours,
 		in.borders, in.radii, in.images, in.lattice, in.index,
-		d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight)
+		d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.Attrs, d.Text, in.tags)
 	return in
 }
 
@@ -4114,9 +4113,9 @@ func (p *Projection) displayListWith(in *paintInputs, page int32,
 	// ahead of it. Cells only push, so the header cannot be put in front of
 	// points that are already there.
 	path, quad := port.NewCells(), port.NewCells()
-	return emitloop.EpPageTape(in.steps, p.placed, p.windows, p.frags, in.colours,
+	return emitloop.EpTaggedPageTape(in.steps, p.placed, p.windows, p.frags, in.colours,
 		in.borders, in.radii, p.texts, p.runs, in.images, in.lattice, page,
-		p.mode, path, quad, tape, in.index, p.geo)
+		p.mode, path, quad, tape, in.index, p.geo, in.tags)
 }
 
 // PageOf is the page a box's first fragment landed on, or -1 for a box that
@@ -4203,7 +4202,7 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
 		p.texts, p.runs, p.mode, p.geo, p.prog, p.Pages(), images, bgBase,
 		faces, streams, index, sizes, patterns, gforms, gbytes,
-		alphas, keeps, kspan)
+		alphas, keeps, kspan, paint.tags)
 	uni := p.uni
 	// A DOCUMENT OF NO PAGES IS NO FILE, which `pd-pages` decides and this
 	// reports as it was given: nought bytes rather than a header with nothing
@@ -4232,24 +4231,8 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 			port.CellsPush(fonts, -1)
 			continue
 		}
-		keep := port.NewCells()
-		for i, at := int32(0), emitloop.EpKeepFace(kspan, int32(f)); i < n; i++ {
-			port.CellsPush(keep, port.CellsAt(keeps, at+i))
-		}
-		sub := port.NewCells()
-		for _, b := range face {
-			port.CellsPush(sub, int32(b))
-		}
-		name := "Nome"
-		if f > 0 {
-			name += strconv.Itoa(f)
-		}
-		fname := port.NewCells()
-		for _, b := range []byte(name) {
-			port.CellsPush(fname, int32(b))
-		}
-		funi := port.NewCells()
-		para.PaUniFace(uni, int32(f), funi)
+		keep, sub, fname, funi := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
+		emitloop.EpFontInputs(face, keeps, kspan, uni, int32(f), keep, sub, fname, funi)
 		obj := pdfdl.PdFont(face, sub, keep, fname, funi, 1, out, xref, base,
 			tmp, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest,
 			ztoks)
@@ -4340,10 +4323,10 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 			port.CellsPush(marks, v)
 		}
 	}
-	if pdfdl.PdBody(streams, index, sizes, fonts, alphas, imgbytes, images,
+	if pdfdl.PdTaggedBody(streams, index, sizes, fonts, alphas, imgbytes, images,
 		xobjects, buf, port.NewCells(), out, xref, 1, zout, ztmp, zst, zhead,
 		zprev, zbest, ztoks, patterns, port.NewCells(), gforms, gbytes, annots,
-		abytes, marks, mbytes) < 0 {
+		abytes, marks, mbytes, paint.tags) < 0 {
 		return nil
 	}
 	file := make([]byte, port.CellsLen(out))

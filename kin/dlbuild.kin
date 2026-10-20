@@ -27,7 +27,8 @@
             [nome.displaylist :refer [dl-put-fill dl-put-glyphs
                                       dl-put-image dl-put-tile dl-put-group
                                       dl-put-ungroup dl-put-clip
-                                      dl-put-unclip]]
+                                      dl-put-unclip dl-put-owner]]
+            [nome.tagged :refer [st-enabled]]
             [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color
                                pa-border pa-content pa-bg-image
                                pa-group-begin pa-group-end]]
@@ -1569,7 +1570,8 @@
   (comment "")
   (comment "THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps")
   (comment "a page skips are not visited at all.")
-  (let [^I32 shi (db-ix-hi ix page)
+  (let [^I32 tagged (st-enabled)
+        ^I32 shi (db-ix-hi ix page)
         ^:mut ^I32 si (db-ix-lo ix page)
         ^:mut ^I32 wrote 0]
     (while (< si shi)
@@ -1627,6 +1629,7 @@
                           (comment "nothing to interleave -- and otherwise")
                           (comment "walks the line boxes. A box with an image")
                           (comment "has no text of its own.")
+                          (if (== tagged 1) (dl-put-owner tape box))
                           (let [^I32 pic (db-picture images colours borders
                                                      radii box x y w h path
                                                      quad tape)]
@@ -1634,7 +1637,8 @@
                             (if (== pic 0)
                               (let [^I32 g (db-glyphs texts runs windows p
                                                       box x y quad tape)]
-                                (set wrote (+ wrote g))))))))
+                                (set wrote (+ wrote g))))
+                            (if (== tagged 1) (dl-put-owner tape -1))))))
                       (comment "A GROUP IS OPENED AND CLOSED ONCE A PAGE, at")
                       (comment "its first placement, so its opacity is")
                       (comment "applied once.")

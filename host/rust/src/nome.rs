@@ -954,6 +954,7 @@ struct PaintInputs {
     images: port::Cells,
     lattice: port::Cells,
     index: port::Cells,
+    tags: port::Cells,
 }
 
 pub struct Projection {
@@ -1083,14 +1084,15 @@ impl Projection {
             steps: port::Cells::new(), colours: port::Cells::new(),
             borders: port::Cells::new(), radii: port::Cells::new(),
             images: port::Cells::new(), lattice: port::Cells::new(),
-            index: port::Cells::new(),
+            index: port::Cells::new(), tags: port::Cells::new(),
         };
-        emitloop::ep_paint_inputs(&mut boxes, &mut kids, &mut d.nodes, &d.ut_text,
+        emitloop::ep_tagged_paint_inputs(&mut boxes, &mut kids, &mut d.nodes, &d.ut_text,
             &mut d.ut_rows, &mut d.ut_sizes, &mut d.ut_lens, &mut imgs, &mut bgx,
             &mut bgl, &mut self.placed, &mut self.texts, &mut paint.steps,
             &mut paint.colours, &mut paint.borders, &mut paint.radii,
             &mut paint.images, &mut paint.lattice, &mut paint.index,
-            d.cfg.root_font_size, d.cfg.viewport_width, d.cfg.viewport_height);
+            d.cfg.root_font_size, d.cfg.viewport_width, d.cfg.viewport_height,
+            &mut d.attrs, &mut d.text, &mut paint.tags);
         d.boxes = Some((boxes, kids, root));
         paint
     }
@@ -1103,10 +1105,10 @@ impl Projection {
         // count ahead of it. Cells only push.
         let mut path = port::Cells::new();
         let mut quad = port::Cells::new();
-        emitloop::ep_page_tape(&mut paint.steps, &mut self.placed, &mut self.windows,
+        emitloop::ep_tagged_page_tape(&mut paint.steps, &mut self.placed, &mut self.windows,
             &mut self.frags, &mut paint.colours, &mut paint.borders, &mut paint.radii,
             &mut self.texts, &mut self.runs, &mut paint.images, &mut paint.lattice, page,
-            self.mode, &mut path, &mut quad, tape, &mut paint.index, &mut self.geo)
+            self.mode, &mut path, &mut quad, tape, &mut paint.index, &mut self.geo, &mut paint.tags)
     }
 
     /// The page a box's first fragment landed on, or -1 for a box that produced
@@ -1906,7 +1908,7 @@ impl Engine {
             p.mode, &mut p.geo, p.prog, pages, &mut images, bg_base,
             &fb, &mut streams, &mut index, &mut sizes,
             &mut patterns, &mut gforms, &mut gbytes, &mut alphas, &mut keeps,
-            &mut kspan);
+            &mut kspan, &mut paint.tags);
         let mut uni = p.uni_pairs();
         // A DOCUMENT OF NO PAGES IS NO FILE, asked FIRST because the fonts are
         // written before `pd_body`.
@@ -1937,22 +1939,12 @@ impl Engine {
             }
             let from = emitloop::ep_keep_face(&mut kspan, f as i32);
             let mut kept = port::Cells::new();
-            for i in 0..n {
-                let v = port::cells_at(&mut keeps, from + i);
-                port::cells_push(&mut kept, v);
-            }
-            let keep = &mut kept;
             let mut sub = port::Cells::new();
-            for b in face.iter() {
-                port::cells_push(&mut sub, *b as i32);
-            }
-            let name = if f > 0 { format!("Nome{}", f) } else { "Nome".to_string() };
             let mut fname = port::Cells::new();
-            for b in name.as_bytes() {
-                port::cells_push(&mut fname, *b as i32);
-            }
             let mut funi = port::Cells::new();
-            para::pa_uni_face(&mut uni, f as i32, &mut funi);
+            emitloop::ep_font_inputs(face, &mut keeps, &mut kspan, &mut uni, f as i32,
+                &mut kept, &mut sub, &mut fname, &mut funi);
+            let keep = &mut kept;
             let obj = pdfdl::pd_font(face, &mut sub, keep, &mut fname, &mut funi,
                                      1, &mut out, &mut xref, &mut base, &mut tmp,
                                      &mut flags, &mut fbytes, &mut lo, &mut dir,
@@ -2063,7 +2055,7 @@ impl Engine {
                 }
             }
         }
-        if pdfdl::pd_body(&mut streams, &mut index, &mut sizes, &mut fonts,
+        if pdfdl::pd_tagged_body(&mut streams, &mut index, &mut sizes, &mut fonts,
                           &mut alphas, &mut imgbytes, &mut images,
                           &mut xobjects, &mut buf, &mut port::Cells::new(),
                           &mut out, &mut xref, 1, &mut zout, &mut ztmp,
@@ -2071,7 +2063,7 @@ impl Engine {
                           &mut ztoks, &mut patterns,
                           &mut port::Cells::new(), &mut gforms,
                           &mut gbytes, &mut annots, &mut abytes, &mut marks,
-                          &mut mbytes) < 0 {
+                          &mut mbytes, &mut paint.tags) < 0 {
             return Vec::new();
         }
         let n = port::cells_len(&mut out);

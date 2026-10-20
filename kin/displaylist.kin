@@ -772,3 +772,10 @@
                     (set k (+ k 1))))))
           (set at (dl-next tape at))))
     (return wrote)))
+
+;; A semantic owner, independent of paint order: a structure resource id. Non-drawing metadata; backends
+;; that do not consume structure skip it by length, as any unknown command.
+(defn ^:pub ^I32 dl-owner [] (return 9))
+(defn ^:pub ^I32 dl-put-owner [^:mut ^Cells tape ^I32 owner]
+  (cells-push tape (dl-owner)) (cells-push tape 1) (cells-push tape owner)
+  (return 0))

@@ -9,10 +9,13 @@ import (
 	"nome/pagectx"
 	"nome/paint"
 	"nome/paintfill"
+	"nome/para"
 	"nome/pdfdl"
 	"nome/pdffont"
+	"nome/pdfwrite"
 	"nome/port"
 	"nome/round"
+	"nome/tagged"
 )
 
 func EpPageGeo(geo *port.Cells, prog int32, page int32, field int32) int32 {
@@ -43,7 +46,7 @@ func epCopy(from *port.Cells, to *port.Cells) int32 {
 	return port.CellsLen(from)
 }
 
-func EpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, bgl *port.Cells, placed *port.Cells, texts *port.Cells, steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, root int32, vw int32, vh int32) int32 {
+func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, bgl *port.Cells, placed *port.Cells, texts *port.Cells, steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, root int32, vw int32, vh int32, attrs *port.Cells, text *port.Cells, tags *port.Cells) int32 {
 	// What every page's display list reads and no page changes (D1060):
 	// the paint order with a group around every box whose `opacity` is
 	// below one (D918), the background, border, radius, image and
@@ -71,11 +74,34 @@ func EpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []b
 	paintfill.PfRadii(boxes, nodes, t, rows, sizes, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, radii)
 	paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, images)
 	paintfill.PfLattices(boxes, t, rows, sizes, bgx, bgl, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, lattice)
+	if port.CellsLen(text) > 0 {
+		tagged.StBuild(boxes, kids, nodes, attrs, text, tags)
+	}
 	dlbuild.DbIndex(steps, placed, texts, index)
 	return port.CellsLen(steps)
 }
 
-func EpPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, index *port.Cells, geo *port.Cells) int32 {
+func EpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, bgl *port.Cells, placed *port.Cells, texts *port.Cells, steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, root int32, vw int32, vh int32) int32 {
+	return EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, port.NewCells(), port.NewCells(), port.NewCells())
+}
+
+func epStructureOwners(tags *port.Cells, tape *port.Cells) int32 {
+	// Resolve producer box owners to structure resource ids BEFORE the
+	// backend sees the tape. The PDF writer reads no box or fragment.
+	var at int32 = 0
+	for at < port.CellsLen(tape) {
+		if displaylist.DlOp(tape, at) == displaylist.DlOwner() {
+			var box int32 = displaylist.DlArg(tape, at, 0)
+			if box >= 0 {
+				port.CellsSet(tape, at+2, tagged.StOwner(tags, box))
+			}
+		}
+		at = displaylist.DlNext(tape, at)
+	}
+	return 0
+}
+
+func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, index *port.Cells, geo *port.Cells, tags *port.Cells) int32 {
 	// One page's display list: the page area's (`db-page-ix`), then
 	// its page-margin boxes' (`nome.margin`, D1110) -- css-page-3 3.1
 	// paints them after the document's contents. Their tape follows the
@@ -100,7 +126,12 @@ func EpPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells, frag
 			}
 		}
 	}
+	epStructureOwners(tags, tape)
 	return wrote
+}
+
+func EpPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, index *port.Cells, geo *port.Cells) int32 {
+	return EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index, geo, port.NewCells())
 }
 
 func EpNoteAlpha(alphas *port.Cells, aseen *port.Cells, a int32) int32 {
@@ -179,7 +210,7 @@ func EpGroupKeeps(pairs *port.Cells, nfaces int32, keeps *port.Cells, kspan *por
 	return port.CellsLen(keeps)
 }
 
-func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells) int32 {
+func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells) int32 {
 	// Every page's display list as a content stream: the area moved
 	// right by the left margin ahead of the page's operators (D959),
 	// flipped against the box less the top margin, one entry of
@@ -219,7 +250,7 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 		var tape *port.Cells = port.NewCells()
 		var shift *port.Cells = port.NewCells()
 		var at int32 = 0
-		EpPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo)
+		EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags)
 		for at < port.CellsLen(tape) {
 			var op int32 = displaylist.DlOp(tape, at)
 			if op == displaylist.DlFill() {
@@ -262,7 +293,7 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 			}
 			at = displaylist.DlNext(tape, at)
 		}
-		pdfdl.PdOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), kseen)
+		pdfdl.PdTaggedOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), kseen, tags)
 		pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()))
 		port.CellsPush(pindex, port.CellsLen(streams))
 		port.CellsPush(pindex, port.CellsLen(shift)+port.CellsLen(ops))
@@ -274,4 +305,28 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 	}
 	EpGroupKeeps(pairs, nfaces, keeps, kspan)
 	return pages
+}
+
+func EpFontInputs(face []byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, f int32, keep *port.Cells, sub *port.Cells, name *port.Cells, funi *port.Cells) int32 {
+	var n int32 = EpKeepCount(kspan, f)
+	var at int32 = EpKeepFace(kspan, f)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(keep, port.CellsAt(keeps, at+i))
+		i += 1
+	}
+	i = 0
+	for i < port.BlobLen(face) {
+		port.CellsPush(sub, port.BlobU8(face, i))
+		i += 1
+	}
+	port.CellsPush(name, 78)
+	port.CellsPush(name, 111)
+	port.CellsPush(name, 109)
+	port.CellsPush(name, 101)
+	if f > 0 {
+		pdfwrite.PwInt(name, f)
+	}
+	para.PaUniFace(uni, f, funi)
+	return n
 }

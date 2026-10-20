@@ -24,7 +24,7 @@
   (:require [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len
                               blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
-                               cells-set]]
+                               cells-set blob-len blob-u8]]
             [nome.paint :refer [pa-count pa-order pa-group-marks]]
             [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders
                                     pf-radii pf-images pf-lattices]]
@@ -32,9 +32,12 @@
             [nome.displaylist :refer [dl-op dl-next dl-fill dl-fill-colour
                                       dl-group dl-group-alpha dl-glyphs
                                       dl-glyph-colour dl-glyph-font
-                                      dl-glyph-count dl-glyph-id]]
-            [nome.pdfdl :refer [pd-ops pd-shift pd-alpha pd-width-span]]
+                                      dl-glyph-count dl-glyph-id dl-owner dl-arg]]
+            [nome.pdfdl :refer [pd-tagged-ops pd-shift pd-alpha pd-width-span]]
             [nome.pdffont :refer [pf-width]]
+            [nome.tagged :refer [st-build st-owner]]
+            [nome.para :refer [pa-uni-face]]
+            [nome.pdfwrite :refer [pw-int]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-box-width
                                   pcx-geo-box-height pcx-geo-area-left
                                   pcx-geo-area-top]]
@@ -65,7 +68,7 @@
           (set i (+ i 1)))))
   (return (cells-len from)))
 
-(defn ^:pub ^I32 ep-paint-inputs [^Cells boxes ^Cells kids ^Cells nodes
+(defn ^:pub ^I32 ep-tagged-paint-inputs [^Cells boxes ^Cells kids ^Cells nodes
                                   ^Blob t ^Cells rows ^Cells sizes
                                   ^Cells lens ^Cells imgs ^Cells bgx
                                   ^Cells bgl ^Cells placed ^Cells texts
@@ -73,7 +76,7 @@
                                   ^:mut ^Cells borders ^:mut ^Cells radii
                                   ^:mut ^Cells images ^:mut ^Cells lattice
                                   ^:mut ^Cells index ^I32 root ^I32 vw
-                                  ^I32 vh]
+                                  ^I32 vh ^Cells attrs ^Cells text ^:mut ^Cells tags]
   (comment "What every page's display list reads and no page changes (D1060):")
   (comment "the paint order with a group around every box whose `opacity` is")
   (comment "below one (D918), the background, border, radius, image and")
@@ -108,15 +111,42 @@
                  (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
                  (new-cells) (new-cells) (new-cells) (new-cells) root vw vh
                  lattice)
+    (if (> (cells-len text) 0) (st-build boxes kids nodes attrs text tags))
     (db-index steps placed texts index)
     (return (cells-len steps))))
 
-(defn ^:pub ^I32 ep-page-tape [^Cells steps ^Cells placed ^Cells windows
+(defn ^:pub ^I32 ep-paint-inputs [^Cells boxes ^Cells kids ^Cells nodes
+                                  ^Blob t ^Cells rows ^Cells sizes
+                                  ^Cells lens ^Cells imgs ^Cells bgx
+                                  ^Cells bgl ^Cells placed ^Cells texts
+                                  ^:mut ^Cells steps ^:mut ^Cells colours
+                                  ^:mut ^Cells borders ^:mut ^Cells radii
+                                  ^:mut ^Cells images ^:mut ^Cells lattice
+                                  ^:mut ^Cells index ^I32 root ^I32 vw
+                                  ^I32 vh]
+  (return (ep-tagged-paint-inputs boxes kids nodes t rows sizes lens imgs bgx bgl
+                                  placed texts steps colours borders radii images
+                                  lattice index root vw vh (new-cells)
+                                  (new-cells) (new-cells))))
+
+(defn ^I32 ep-structure-owners [^Cells tags ^:mut ^Cells tape]
+  (comment "Resolve producer box owners to structure resource ids BEFORE the")
+  (comment "backend sees the tape. The PDF writer reads no box or fragment.")
+  (let [^:mut ^I32 at 0]
+    (while (< at (cells-len tape))
+      (do (if (== (dl-op tape at) (dl-owner))
+            (let [^I32 box (dl-arg tape at 0)]
+              (if (>= box 0)
+                (cells-set tape (+ at 2) (st-owner tags box)))))
+          (set at (dl-next tape at)))))
+  (return 0))
+
+(defn ^:pub ^I32 ep-tagged-page-tape [^Cells steps ^Cells placed ^Cells windows
                                ^Cells frags ^Cells colours ^Cells borders
                                ^Cells radii ^Cells texts ^Cells runs
                                ^Cells images ^Cells lattice ^I32 page
                                ^I32 mode ^:mut ^Cells path ^:mut ^Cells quad
-                               ^:mut ^Cells tape ^Cells index ^Cells geo]
+                               ^:mut ^Cells tape ^Cells index ^Cells geo ^Cells tags]
   (comment "One page's display list: the page area's (`db-page-ix`), then")
   (comment "its page-margin boxes' (`nome.margin`, D1110) -- css-page-3 3.1")
   (comment "paints them after the document's contents. Their tape follows the")
@@ -139,7 +169,18 @@
             (while (< c (cells-len tape))
               (do (set wrote (+ wrote 1))
                   (set c (dl-next tape c))))))))
+    (ep-structure-owners tags tape)
     (return wrote)))
+
+(defn ^:pub ^I32 ep-page-tape [^Cells steps ^Cells placed ^Cells windows
+                               ^Cells frags ^Cells colours ^Cells borders
+                               ^Cells radii ^Cells texts ^Cells runs
+                               ^Cells images ^Cells lattice ^I32 page
+                               ^I32 mode ^:mut ^Cells path ^:mut ^Cells quad
+                               ^:mut ^Cells tape ^Cells index ^Cells geo]
+  (return (ep-tagged-page-tape steps placed windows frags colours borders radii
+                               texts runs images lattice page mode path quad tape
+                               index geo (new-cells))))
 
 (defn ^:pub ^I32 ep-note-alpha [^:mut ^Cells alphas ^:mut ^Cells aseen ^I32 a]
   (comment "An alpha below 255 the page states must declare, once each, in")
@@ -215,7 +256,7 @@
                            ^:mut ^Cells psizes ^:mut ^Cells patterns
                            ^:mut ^Cells gforms ^:mut ^Cells gbytes
                            ^:mut ^Cells alphas ^:mut ^Cells keeps
-                           ^:mut ^Cells kspan]
+                           ^:mut ^Cells kspan ^:mut ^Cells tags]
   (comment "Every page's display list as a content stream: the area moved")
   (comment "right by the left margin ahead of the page's operators (D959),")
   (comment "flipped against the box less the top margin, one entry of")
@@ -253,8 +294,8 @@
       (let [^Cells tape (new-cells)
             ^Cells shift (new-cells)
             ^:mut ^I32 at 0]
-        (ep-page-tape steps placed windows frags colours borders radii texts
-                      runs images lattice pg mode path quad tape index geo)
+        (ep-tagged-page-tape steps placed windows frags colours borders radii texts
+                      runs images lattice pg mode path quad tape index geo tags)
         (while (< at (cells-len tape))
           (do (let [^I32 op (dl-op tape at)]
                 (if (== op (dl-fill))
@@ -290,9 +331,9 @@
                                         (cells-push pairs id))))))
                               (set g (+ g 1)))))))))
               (set at (dl-next tape at))))
-        (pd-ops tape (ep-flip geo prog pg) imgrows bgbase pg patterns ops
+        (pd-tagged-ops tape (ep-flip geo prog pg) imgrows bgbase pg patterns ops
                 gforms gbytes (ep-page-geo geo prog pg (pcx-geo-area-left))
-                kseen)
+                kseen tags)
         (pd-shift shift (ep-page-geo geo prog pg (pcx-geo-area-left)))
         (cells-push pindex (cells-len streams))
         (cells-push pindex (+ (cells-len shift) (cells-len ops)))
@@ -303,3 +344,20 @@
         (set pg (+ pg 1))))
     (ep-group-keeps pairs nfaces keeps kspan)
     (return pages)))
+
+(defn ^:pub ^I32 ep-font-inputs [^Blob face ^Cells keeps ^Cells kspan
+                                  ^Cells uni ^I32 f ^:mut ^Cells keep
+                                  ^:mut ^Cells sub ^:mut ^Cells name
+                                  ^:mut ^Cells funi]
+  (let [^I32 n (ep-keep-count kspan f) ^I32 at (ep-keep-face kspan f)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push keep (cells-at keeps (+ at i))) (set i (+ i 1))))
+    (set i 0)
+    (while (< i (blob-len face))
+      (do (cells-push sub (blob-u8 face i)) (set i (+ i 1))))
+    (cells-push name 78) (cells-push name 111) (cells-push name 109)
+    (cells-push name 101)
+    (if (> f 0) (pw-int name f))
+    (pa-uni-face uni f funi)
+    (return n)))

@@ -1886,14 +1886,14 @@ public sealed class Document {
     internal void PaintInputs(nome.Engine e, nome.Port.Cells placed,
             nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours,
             nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images,
-            nome.Port.Cells lattice, nome.Port.Cells index) {
+            nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells tags) {
         BoxTree(e);
         Used();
         nome.Port.Cells[] lt = LayerTables();
-        nome.Emitloop.EpPaintInputs(boxes, boxKids, Nodes, utText, utRows, utSizes,
+        nome.Emitloop.EpTaggedPaintInputs(boxes, boxKids, Nodes, utText, utRows, utSizes,
             utLens, ImageTable(), lt[0], lt[1], placed, texts, steps, colours,
             borders, radii, images, lattice, index, Cfg.RootFontSize,
-            Cfg.ViewportWidth, Cfg.ViewportHeight);
+            Cfg.ViewportWidth, Cfg.ViewportHeight, Attrs, Text, tags);
     }
 
     /// <summary>`nome.paint`'s box arena: `PfPaintBoxes` (HK.2).</summary>

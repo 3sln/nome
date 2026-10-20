@@ -702,3 +702,12 @@ pub fn dl_flatten_tiles(tape: &mut crate::port::Cells, base: i32, ceiling: i32, 
     }
     return wrote;
 }
+pub fn dl_owner() -> i32 {
+    return 9;
+}
+pub fn dl_put_owner(mut tape: &mut crate::port::Cells, owner: i32) -> i32 {
+    crate::port::cells_push(tape, dl_owner());
+    crate::port::cells_push(tape, 1);
+    crate::port::cells_push(tape, owner);
+    return 0;
+}

@@ -705,4 +705,13 @@ public final class Displaylist {
         }
         return wrote;
     }
+    public static int dlOwner() {
+        return 9;
+    }
+    public static int dlPutOwner(nome.Port.Cells tape, int owner) {
+        nome.Port.cellsPush(tape, dlOwner());
+        nome.Port.cellsPush(tape, 1);
+        nome.Port.cellsPush(tape, owner);
+        return 0;
+    }
 }
