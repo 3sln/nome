@@ -2,6 +2,7 @@
 // source: nome.taggedtest
 
 use crate::nome::dom::*;
+use crate::nome::margin::*;
 use crate::nome::tagged::*;
 
 pub(crate) fn sg_tree(mut tree: &mut crate::port::Cells) -> i32 {
@@ -82,4 +83,27 @@ fn test_caption_placement_cannot_reorder_logical_children() {
     crate::port::assert_eq(st_at(tree, 3, 4), 1, "source caption precedes body");
     crate::port::assert_eq(st_at(tree, 1, 4), 2, "body follows caption");
     crate::port::assert_eq(st_at(tree, 2, 4), -1, "body ends the child list");
+}
+#[test]
+fn test_pagination_has_five_top_five_bottom_and_six_side_contexts() {
+    let mut which: i32 = 0;
+    let mut headers: i32 = 0;
+    let mut footers: i32 = 0;
+    let mut sides: i32 = 0;
+    while which < 16 {
+        let kind: i32 = mg_pagination_kind(which);
+        if kind == -2 {
+            headers += 1;
+        }
+        if kind == -3 {
+            footers += 1;
+        }
+        if kind == -4 {
+            sides += 1;
+        }
+        which += 1;
+    }
+    crate::port::assert_eq(headers, 5, "three top boxes and two top corners");
+    crate::port::assert_eq(footers, 5, "three bottom boxes and two bottom corners");
+    crate::port::assert_eq(sides, 6, "the six side boxes are pagination without a subtype");
 }

@@ -1496,6 +1496,9 @@ pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cell
                 let fmode: i32 = fr_at(frags, f, ff_mode());
                 let w: i32 = gm_width(isize, bsize, fmode);
                 let h: i32 = gm_height(isize, bsize, fmode);
+                if tagged == 1 {
+                    dl_put_owner(tape, r#box);
+                }
                 if phase == pa_bg_color() {
                     let space: i32 = bg_space(colours, r#box);
                     if space != bg_none() {
@@ -1536,9 +1539,6 @@ pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cell
                     // nothing to interleave -- and otherwise
                     // walks the line boxes. A box with an image
                     // has no text of its own.
-                    if tagged == 1 {
-                        dl_put_owner(tape, r#box);
-                    }
                     let pic: i32 = db_picture(images, colours, borders, radii, r#box, x, y, w, h, path, quad, tape);
                     wrote += pic;
                     if pic == 0 {

@@ -1484,6 +1484,9 @@ public static class Dlbuild {
                     int fmode = Fragment.FrAt(frags, f, Fragment.FfMode());
                     int w = Geom.GmWidth(isize, bsize, fmode);
                     int h = Geom.GmHeight(isize, bsize, fmode);
+                    if (tagged == 1) {
+                        Displaylist.DlPutOwner(tape, box);
+                    }
                     if (phase == Paint.PaBgColor()) {
                         int space = BgSpace(colours, box);
                         if (space != BgNone()) {
@@ -1524,9 +1527,6 @@ public static class Dlbuild {
                         // nothing to interleave -- and otherwise
                         // walks the line boxes. A box with an image
                         // has no text of its own.
-                        if (tagged == 1) {
-                            Displaylist.DlPutOwner(tape, box);
-                        }
                         int pic = DbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape);
                         wrote += pic;
                         if (pic == 0) {

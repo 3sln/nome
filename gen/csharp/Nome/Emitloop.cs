@@ -107,7 +107,9 @@ public static class Emitloop {
                 }
             }
         }
-        EpStructureOwners(tags, tape);
+        if (nome.Port.CellsLen(tags) > 0) {
+            EpStructureOwners(tags, tape);
+        }
         return wrote;
     }
     public static int EpPageTape(nome.Port.Cells steps, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells index, nome.Port.Cells geo) {

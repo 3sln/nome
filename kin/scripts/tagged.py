@@ -99,6 +99,16 @@ def validate(path, complete=False, fixture=False):
             if token.group(1):
                 role, props = token.group(1, 2)
                 if role == '/Artifact':
+                    subtype = re.search(r'/Subtype\s+/(Header|Footer)', props)
+                    if subtype:
+                        end = content.find('EMC', token.end())
+                        part = content[token.end():end]
+                        matrix = re.search(r'1 0 0 1 [-0-9.]+ ([-0-9.]+) Tm', part)
+                        if matrix:
+                            d = objs['obj:' + stream]['stream']['dict']
+                            height = obj(pg)['/MediaBox'][3] if pg else d['/BBox'][3]
+                            y = float(matrix[1])
+                            assert (y > height / 2) == (subtype[1] == 'Header'), 'pagination subtype disagrees with placement'
                     stack.append('artifact')
                     artifacts += 1
                 else:

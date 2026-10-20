@@ -1484,6 +1484,9 @@ public final class Dlbuild {
                     int fmode = Fragment.frAt(frags, f, Fragment.ffMode());
                     int w = Geom.gmWidth(isize, bsize, fmode);
                     int h = Geom.gmHeight(isize, bsize, fmode);
+                    if (tagged == 1) {
+                        Displaylist.dlPutOwner(tape, box);
+                    }
                     if (phase == Paint.paBgColor()) {
                         int space = bgSpace(colours, box);
                         if (space != bgNone()) {
@@ -1524,9 +1527,6 @@ public final class Dlbuild {
                         // nothing to interleave -- and otherwise
                         // walks the line boxes. A box with an image
                         // has no text of its own.
-                        if (tagged == 1) {
-                            Displaylist.dlPutOwner(tape, box);
-                        }
                         int pic = dbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape);
                         wrote += pic;
                         if (pic == 0) {

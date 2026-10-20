@@ -451,9 +451,9 @@ for doc in "$repo/test/driver/render/invoice.html" "$repo/test/driver/render/rep
   compare "$label" assert
   others "$label" --stage=render
   if [ "$(basename "$doc")" = tagged.html ]; then
-    python3 kin/scripts/tagged.py --fixture "$out/go.txt"
+    python3 kin/scripts/tagged.py --complete --fixture "$out/go.txt"
   else
-    python3 kin/scripts/tagged.py "$out/go.txt"
+    python3 kin/scripts/tagged.py --complete "$out/go.txt"
   fi
 done
 unset NOME_SETTING_PROFILE_UA

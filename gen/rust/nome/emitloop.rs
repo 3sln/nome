@@ -115,7 +115,9 @@ pub fn ep_tagged_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::p
             }
         }
     }
-    ep_structure_owners(tags, tape);
+    if crate::port::cells_len(tags) > 0 {
+        ep_structure_owners(tags, tape);
+    }
     return wrote;
 }
 pub fn ep_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, index: &mut crate::port::Cells, geo: &mut crate::port::Cells) -> i32 {

@@ -10,6 +10,7 @@
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bx-marker]]
             [nome.roles :refer [ro-of ro-named ro-span ro-document ro-li ro-lbl ro-lbody]]
             [nome.settings :refer [sk-claim]]
+            [nome.leader :refer [ld-node-tag]]
             [nome.conform :refer [cn-requires cn-req-structure]]
             [nome.pdfwrite :refer [pw-open pw-close pw-int pw-ref pw-hex-string]]
             [kin.lang :refer [defn declarefn return let set while if do comment
@@ -483,9 +484,14 @@
             ^I32 box (cells-at stack last)
             ^I32 el (bx-at boxes box (bf-el))
             ^:mut ^I32 owner (cells-at stack (+ last 1))
+            ^:mut ^I32 decorative 0
             ^:mut ^I32 kid (- (bx-at boxes box (bf-count)) 1)]
         (cells-drop stack last)
-        (if (>= el 0) (set owner (st-ensure nodes attrs text el owner tree)))
+        (if (>= el 0)
+          (if (and (== (node-at nodes el (nf-kind)) (nk-text))
+                   (== (node-at nodes el (nf-tag)) (ld-node-tag)))
+            (set decorative 1)
+            (set owner (st-ensure nodes attrs text el owner tree))))
         (if (== el (bx-marker))
           (let [^I32 label (+ (* (node-count nodes) 2) box)
                 ^I32 body (st-at tree owner 14)]
@@ -495,6 +501,8 @@
                   (st-set tree label 4 body) (st-set tree body 4 -1)))
             (set owner label)))
         (cells-set tree (+ (+ 5 (* nn (st-stride))) box) owner)
+        (if (== decorative 1)
+          (cells-set tree (+ (+ 5 (* nn (st-stride))) box) -1))
         (while (>= kid 0)
           (do (cells-push stack (bx-kid boxes kids box kid))
               (cells-push stack owner)
@@ -609,3 +617,52 @@
                 (pw-close out)))
           (set el (+ el 1))))
     (return root)))
+
+;; Pagination subtype: 1 Header, 2 Footer, 3 other page-margin content;
+;; zero is an ordinary layout artifact. No MCID or structure element.
+(defn ^:pub ^I32 st-artifact [^:mut ^Cells out ^I32 pagination]
+  (cells-push out 47)
+  (cells-push out 65)
+  (cells-push out 114)
+  (cells-push out 116)
+  (cells-push out 105)
+  (cells-push out 102)
+  (cells-push out 97)
+  (cells-push out 99)
+  (cells-push out 116)
+  (if (== pagination 0)
+    (do (cells-push out 32) (cells-push out 66) (cells-push out 77) (cells-push out 67) (cells-push out 10) (return 1)))
+  (cells-push out 32)
+  (cells-push out 60)
+  (cells-push out 60)
+  (cells-push out 32)
+  (cells-push out 47)
+  (cells-push out 84)
+  (cells-push out 121)
+  (cells-push out 112)
+  (cells-push out 101)
+  (cells-push out 32)
+  (cells-push out 47)
+  (cells-push out 80)
+  (cells-push out 97)
+  (cells-push out 103)
+  (cells-push out 105)
+  (cells-push out 110)
+  (cells-push out 97)
+  (cells-push out 116)
+  (cells-push out 105)
+  (cells-push out 111)
+  (cells-push out 110)
+  (if (== pagination 1)
+    (do (cells-push out 32) (cells-push out 47) (cells-push out 83) (cells-push out 117) (cells-push out 98) (cells-push out 116) (cells-push out 121) (cells-push out 112) (cells-push out 101) (cells-push out 32) (cells-push out 47) (cells-push out 72) (cells-push out 101) (cells-push out 97) (cells-push out 100) (cells-push out 101) (cells-push out 114)))
+  (if (== pagination 2)
+    (do (cells-push out 32) (cells-push out 47) (cells-push out 83) (cells-push out 117) (cells-push out 98) (cells-push out 116) (cells-push out 121) (cells-push out 112) (cells-push out 101) (cells-push out 32) (cells-push out 47) (cells-push out 70) (cells-push out 111) (cells-push out 111) (cells-push out 116) (cells-push out 101) (cells-push out 114)))
+  (cells-push out 32)
+  (cells-push out 62)
+  (cells-push out 62)
+  (cells-push out 32)
+  (cells-push out 66)
+  (cells-push out 68)
+  (cells-push out 67)
+  (cells-push out 10)
+  (return 1))

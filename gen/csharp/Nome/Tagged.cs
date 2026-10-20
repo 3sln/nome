@@ -797,10 +797,15 @@ public static class Tagged {
             int box = nome.Port.CellsAt(stack, last);
             int el = Boxtree.BxAt(boxes, box, Boxtree.BfEl());
             int owner = nome.Port.CellsAt(stack, last + 1);
+            int decorative = 0;
             int kid = Boxtree.BxAt(boxes, box, Boxtree.BfCount()) - 1;
             nome.Port.CellsDrop(stack, last);
             if (el >= 0) {
-                owner = StEnsure(nodes, attrs, text, el, owner, tree);
+                if ((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkText()) && (Dom.NodeAt(nodes, el, Dom.NfTag()) == Leader.LdNodeTag())) {
+                    decorative = 1;
+                } else {
+                    owner = StEnsure(nodes, attrs, text, el, owner, tree);
+                }
             }
             if (el == Boxtree.BxMarker()) {
                 int label = (Dom.NodeCount(nodes) * 2) + box;
@@ -815,6 +820,9 @@ public static class Tagged {
                 owner = label;
             }
             nome.Port.CellsSet(tree, (5 + (nn * StStride())) + box, owner);
+            if (decorative == 1) {
+                nome.Port.CellsSet(tree, (5 + (nn * StStride())) + box, -1);
+            }
             while (kid >= 0) {
                 nome.Port.CellsPush(stack, Boxtree.BxKid(boxes, kids, box, kid));
                 nome.Port.CellsPush(stack, owner);
@@ -1003,5 +1011,92 @@ public static class Tagged {
             el += 1;
         }
         return root;
+    }
+    public static int StArtifact(nome.Port.Cells @out, int pagination) {
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 65);
+        nome.Port.CellsPush(@out, 114);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 105);
+        nome.Port.CellsPush(@out, 102);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 99);
+        nome.Port.CellsPush(@out, 116);
+        if (pagination == 0) {
+            nome.Port.CellsPush(@out, 32);
+            nome.Port.CellsPush(@out, 66);
+            nome.Port.CellsPush(@out, 77);
+            nome.Port.CellsPush(@out, 67);
+            nome.Port.CellsPush(@out, 10);
+            return 1;
+        }
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 60);
+        nome.Port.CellsPush(@out, 60);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 84);
+        nome.Port.CellsPush(@out, 121);
+        nome.Port.CellsPush(@out, 112);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 80);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 103);
+        nome.Port.CellsPush(@out, 105);
+        nome.Port.CellsPush(@out, 110);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 105);
+        nome.Port.CellsPush(@out, 111);
+        nome.Port.CellsPush(@out, 110);
+        if (pagination == 1) {
+            nome.Port.CellsPush(@out, 32);
+            nome.Port.CellsPush(@out, 47);
+            nome.Port.CellsPush(@out, 83);
+            nome.Port.CellsPush(@out, 117);
+            nome.Port.CellsPush(@out, 98);
+            nome.Port.CellsPush(@out, 116);
+            nome.Port.CellsPush(@out, 121);
+            nome.Port.CellsPush(@out, 112);
+            nome.Port.CellsPush(@out, 101);
+            nome.Port.CellsPush(@out, 32);
+            nome.Port.CellsPush(@out, 47);
+            nome.Port.CellsPush(@out, 72);
+            nome.Port.CellsPush(@out, 101);
+            nome.Port.CellsPush(@out, 97);
+            nome.Port.CellsPush(@out, 100);
+            nome.Port.CellsPush(@out, 101);
+            nome.Port.CellsPush(@out, 114);
+        }
+        if (pagination == 2) {
+            nome.Port.CellsPush(@out, 32);
+            nome.Port.CellsPush(@out, 47);
+            nome.Port.CellsPush(@out, 83);
+            nome.Port.CellsPush(@out, 117);
+            nome.Port.CellsPush(@out, 98);
+            nome.Port.CellsPush(@out, 116);
+            nome.Port.CellsPush(@out, 121);
+            nome.Port.CellsPush(@out, 112);
+            nome.Port.CellsPush(@out, 101);
+            nome.Port.CellsPush(@out, 32);
+            nome.Port.CellsPush(@out, 47);
+            nome.Port.CellsPush(@out, 70);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 116);
+            nome.Port.CellsPush(@out, 101);
+            nome.Port.CellsPush(@out, 114);
+        }
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 62);
+        nome.Port.CellsPush(@out, 62);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 66);
+        nome.Port.CellsPush(@out, 68);
+        nome.Port.CellsPush(@out, 67);
+        nome.Port.CellsPush(@out, 10);
+        return 1;
     }
 }

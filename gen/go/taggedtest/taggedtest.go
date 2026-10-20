@@ -5,6 +5,7 @@ package taggedtest
 
 import (
 	"nome/dom"
+	"nome/margin"
 	"nome/port"
 	"nome/tagged"
 	"testing"
@@ -88,4 +89,27 @@ func TestCaptionPlacementCannotReorderLogicalChildren(t *testing.T) {
 	port.AssertEq(t, tagged.StAt(tree, 3, 4), 1, "source caption precedes body")
 	port.AssertEq(t, tagged.StAt(tree, 1, 4), 2, "body follows caption")
 	port.AssertEq(t, tagged.StAt(tree, 2, 4), -1, "body ends the child list")
+}
+
+func TestPaginationHasFiveTopFiveBottomAndSixSideContexts(t *testing.T) {
+	var which int32 = 0
+	var headers int32 = 0
+	var footers int32 = 0
+	var sides int32 = 0
+	for which < 16 {
+		var kind int32 = margin.MgPaginationKind(which)
+		if kind == -2 {
+			headers += 1
+		}
+		if kind == -3 {
+			footers += 1
+		}
+		if kind == -4 {
+			sides += 1
+		}
+		which += 1
+	}
+	port.AssertEq(t, headers, 5, "three top boxes and two top corners")
+	port.AssertEq(t, footers, 5, "three bottom boxes and two bottom corners")
+	port.AssertEq(t, sides, 6, "the six side boxes are pagination without a subtype")
 }

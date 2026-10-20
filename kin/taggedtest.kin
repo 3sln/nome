@@ -4,8 +4,9 @@
             [nome.test :refer [deftest assert-eq new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-set]]
             [nome.tagged :refer [st-stride st-at st-owner st-mark st-string st-logical-order]]
+            [nome.margin :refer [mg-pagination-kind]]
             [nome.dom :refer [new-node new-element append-child nk-document]]
-            [kin.lang :refer [defn return let set while if do + * <]]))
+            [kin.lang :refer [defn return let set while if do + * < ==]]))
 
 (defn ^I32 sg-tree [^:mut ^Cells tree]
   (let [^:mut ^I32 i 0]
@@ -65,3 +66,16 @@
     (assert-eq (st-at tree 3 4) 1 "source caption precedes body")
     (assert-eq (st-at tree 1 4) 2 "body follows caption")
     (assert-eq (st-at tree 2 4) -1 "body ends the child list")))
+
+(deftest test-pagination-has-five-top-five-bottom-and-six-side-contexts
+  (let [^:mut ^I32 which 0 ^:mut ^I32 headers 0 ^:mut ^I32 footers 0
+        ^:mut ^I32 sides 0]
+    (while (< which 16)
+      (do (let [^I32 kind (mg-pagination-kind which)]
+            (if (== kind -2) (set headers (+ headers 1)))
+            (if (== kind -3) (set footers (+ footers 1)))
+            (if (== kind -4) (set sides (+ sides 1))))
+          (set which (+ which 1))))
+    (assert-eq headers 5 "three top boxes and two top corners")
+    (assert-eq footers 5 "three bottom boxes and two bottom corners")
+    (assert-eq sides 6 "the six side boxes are pagination without a subtype")))

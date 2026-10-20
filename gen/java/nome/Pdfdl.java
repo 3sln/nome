@@ -888,16 +888,26 @@ public final class Pdfdl {
         int at = 0;
         int wrote = 0;
         int owner = -1;
+        int pagination = 0;
         while (at < n) {
             if (Displaylist.dlOp(tape, at) == Displaylist.dlOwner()) {
-                owner = Displaylist.dlArg(tape, at, 0);
+                int raw = Displaylist.dlArg(tape, at, 0);
+                owner = raw;
+                pagination = 0;
+                if (raw < -1) {
+                    pagination = -raw - 1;
+                }
             }
             int op = Displaylist.dlOp(tape, at);
             int markOpen = 0;
             if (nome.Port.cellsLen(tags) > 0) {
-                if ((op == Displaylist.dlGlyphs()) || (op == Displaylist.dlImage())) {
-                    int fm = pdOpenForm(forms);
-                    markOpen = Tagged.stBegin(tags, out, owner, page, fm);
+                if (((op == Displaylist.dlGlyphs()) || (op == Displaylist.dlImage())) || ((op == Displaylist.dlFill()) || (op == Displaylist.dlTile()))) {
+                    if ((owner >= 0) && ((op == Displaylist.dlGlyphs()) || (op == Displaylist.dlImage()))) {
+                        int fm = pdOpenForm(forms);
+                        markOpen = Tagged.stBegin(tags, out, owner, page, fm);
+                    } else {
+                        markOpen = Tagged.stArtifact(out, pagination);
+                    }
                 }
             }
             if (Displaylist.dlOp(tape, at) == Displaylist.dlFill()) {

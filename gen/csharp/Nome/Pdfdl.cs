@@ -888,16 +888,26 @@ public static class Pdfdl {
         int at = 0;
         int wrote = 0;
         int owner = -1;
+        int pagination = 0;
         while (at < n) {
             if (Displaylist.DlOp(tape, at) == Displaylist.DlOwner()) {
-                owner = Displaylist.DlArg(tape, at, 0);
+                int raw = Displaylist.DlArg(tape, at, 0);
+                owner = raw;
+                pagination = 0;
+                if (raw < -1) {
+                    pagination = -raw - 1;
+                }
             }
             int op = Displaylist.DlOp(tape, at);
             int markOpen = 0;
             if (nome.Port.CellsLen(tags) > 0) {
-                if ((op == Displaylist.DlGlyphs()) || (op == Displaylist.DlImage())) {
-                    int fm = PdOpenForm(forms);
-                    markOpen = Tagged.StBegin(tags, @out, owner, page, fm);
+                if (((op == Displaylist.DlGlyphs()) || (op == Displaylist.DlImage())) || ((op == Displaylist.DlFill()) || (op == Displaylist.DlTile()))) {
+                    if ((owner >= 0) && ((op == Displaylist.DlGlyphs()) || (op == Displaylist.DlImage()))) {
+                        int fm = PdOpenForm(forms);
+                        markOpen = Tagged.StBegin(tags, @out, owner, page, fm);
+                    } else {
+                        markOpen = Tagged.StArtifact(@out, pagination);
+                    }
                 }
             }
             if (Displaylist.DlOp(tape, at) == Displaylist.DlFill()) {

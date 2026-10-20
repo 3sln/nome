@@ -899,16 +899,26 @@ pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
     let mut at: i32 = 0;
     let mut wrote: i32 = 0;
     let mut owner: i32 = -1;
+    let mut pagination: i32 = 0;
     while at < n {
         if dl_op(tape, at) == dl_owner() {
-            owner = dl_arg(tape, at, 0);
+            let raw: i32 = dl_arg(tape, at, 0);
+            owner = raw;
+            pagination = 0;
+            if raw < -1 {
+                pagination = -raw - 1;
+            }
         }
         let op: i32 = dl_op(tape, at);
         let mut mark_open: i32 = 0;
         if crate::port::cells_len(tags) > 0 {
-            if (op == dl_glyphs()) || (op == dl_image()) {
-                let fm: i32 = pd_open_form(forms);
-                mark_open = st_begin(tags, out, owner, page, fm);
+            if ((op == dl_glyphs()) || (op == dl_image())) || ((op == dl_fill()) || (op == dl_tile())) {
+                if (owner >= 0) && ((op == dl_glyphs()) || (op == dl_image())) {
+                    let fm: i32 = pd_open_form(forms);
+                    mark_open = st_begin(tags, out, owner, page, fm);
+                } else {
+                    mark_open = st_artifact(out, pagination);
+                }
             }
         }
         if dl_op(tape, at) == dl_fill() {

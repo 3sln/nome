@@ -960,16 +960,26 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 	var at int32 = 0
 	var wrote int32 = 0
 	var owner int32 = -1
+	var pagination int32 = 0
 	for at < n {
 		if displaylist.DlOp(tape, at) == displaylist.DlOwner() {
-			owner = displaylist.DlArg(tape, at, 0)
+			var raw int32 = displaylist.DlArg(tape, at, 0)
+			owner = raw
+			pagination = 0
+			if raw < -1 {
+				pagination = -raw - 1
+			}
 		}
 		var op int32 = displaylist.DlOp(tape, at)
 		var markOpen int32 = 0
 		if port.CellsLen(tags) > 0 {
-			if (op == displaylist.DlGlyphs()) || (op == displaylist.DlImage()) {
-				var fm int32 = pdOpenForm(forms)
-				markOpen = tagged.StBegin(tags, out, owner, page, fm)
+			if ((op == displaylist.DlGlyphs()) || (op == displaylist.DlImage())) || ((op == displaylist.DlFill()) || (op == displaylist.DlTile())) {
+				if (owner >= 0) && ((op == displaylist.DlGlyphs()) || (op == displaylist.DlImage())) {
+					var fm int32 = pdOpenForm(forms)
+					markOpen = tagged.StBegin(tags, out, owner, page, fm)
+				} else {
+					markOpen = tagged.StArtifact(out, pagination)
+				}
 			}
 		}
 		if displaylist.DlOp(tape, at) == displaylist.DlFill() {

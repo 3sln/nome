@@ -2037,6 +2037,25 @@ func main() {
 		}
 		check("tagged PDF: marks surround line-level TJ arrays",
 			fmt.Sprint(strings.Contains(tagged, "]TJ") && strings.Count(tagged, "BDC\n") == strings.Count(tagged, "EMC\n")), "true")
+		g = nomeapi.New(cfg)
+		artifact := string(inflated(g.Render(`<html lang="en"><head><style>`+fontCSS+
+			`html{font:12px A;line-height:16px;color:#000}body{margin:0;display:contents}div,p{font:12px A;line-height:16px;color:#000}p{background:#eee;`+
+			`border-bottom:1px solid red;text-decoration:underline}.hd{position:running(hd)}`+
+			`@page{font:12px A;line-height:16px;color:#000;size:200px 160px;margin:24px;@top-left{content:element(hd)}`+
+			`@bottom-center{content:"Page " counter(page)}}`+
+			`</style></head><body><div class="hd">Running brand</div><p>Body text</p>`+
+			`</body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})))
+		for _, want := range []string{"/Artifact BMC\n",
+			"/Artifact << /Type /Pagination /Subtype /Header >> BDC\n",
+			"/Artifact << /Type /Pagination /Subtype /Footer >> BDC\n"} {
+			got := "true"
+			if !strings.Contains(artifact, want) {
+				got = fmt.Sprint(regexp.MustCompile(`/Artifact[^\n]*(?:BDC|BMC)`).FindAllString(artifact, -1))
+			}
+			check("tagged artifacts: "+want, got, "true")
+		}
+		check("tagged artifacts: every open mark closes",
+			fmt.Sprint(strings.Count(artifact, "BDC\n")+strings.Count(artifact, "BMC\n") == strings.Count(artifact, "EMC\n")), "true")
 		// Restore this process's port before the following untagged engine rows.
 		port.InstallSetting(3, 0, false)
 	}

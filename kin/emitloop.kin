@@ -169,7 +169,7 @@
             (while (< c (cells-len tape))
               (do (set wrote (+ wrote 1))
                   (set c (dl-next tape c))))))))
-    (ep-structure-owners tags tape)
+    (if (> (cells-len tags) 0) (ep-structure-owners tags tape))
     (return wrote)))
 
 (defn ^:pub ^I32 ep-page-tape [^Cells steps ^Cells placed ^Cells windows

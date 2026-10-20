@@ -4,6 +4,7 @@
 use crate::nome::boxtree::*;
 use crate::nome::conform::*;
 use crate::nome::dom::*;
+use crate::nome::leader::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::roles::*;
 use crate::nome::settings::*;
@@ -800,10 +801,15 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
         let r#box: i32 = crate::port::cells_at(stack, last);
         let el: i32 = bx_at(boxes, r#box, bf_el());
         let mut owner: i32 = crate::port::cells_at(stack, last + 1);
+        let mut decorative: i32 = 0;
         let mut kid: i32 = bx_at(boxes, r#box, bf_count()) - 1;
         crate::port::cells_drop(stack, last);
         if el >= 0 {
-            owner = st_ensure(nodes, attrs, text, el, owner, tree);
+            if (node_at(nodes, el, nf_kind()) == nk_text()) && (node_at(nodes, el, nf_tag()) == ld_node_tag()) {
+                decorative = 1;
+            } else {
+                owner = st_ensure(nodes, attrs, text, el, owner, tree);
+            }
         }
         if el == bx_marker() {
             let label: i32 = (node_count(nodes) * 2) + r#box;
@@ -818,6 +824,9 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
             owner = label;
         }
         crate::port::cells_set(tree, (5 + (nn * st_stride())) + r#box, owner);
+        if decorative == 1 {
+            crate::port::cells_set(tree, (5 + (nn * st_stride())) + r#box, -1);
+        }
         while kid >= 0 {
             crate::port::cells_push(stack, bx_kid(boxes, kids, r#box, kid));
             crate::port::cells_push(stack, owner);
@@ -1006,4 +1015,91 @@ pub fn st_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Ce
         el += 1;
     }
     return root;
+}
+pub fn st_artifact(mut out: &mut crate::port::Cells, pagination: i32) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 65);
+    crate::port::cells_push(out, 114);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 105);
+    crate::port::cells_push(out, 102);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 99);
+    crate::port::cells_push(out, 116);
+    if pagination == 0 {
+        crate::port::cells_push(out, 32);
+        crate::port::cells_push(out, 66);
+        crate::port::cells_push(out, 77);
+        crate::port::cells_push(out, 67);
+        crate::port::cells_push(out, 10);
+        return 1;
+    }
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 60);
+    crate::port::cells_push(out, 60);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 84);
+    crate::port::cells_push(out, 121);
+    crate::port::cells_push(out, 112);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 80);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 103);
+    crate::port::cells_push(out, 105);
+    crate::port::cells_push(out, 110);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 105);
+    crate::port::cells_push(out, 111);
+    crate::port::cells_push(out, 110);
+    if pagination == 1 {
+        crate::port::cells_push(out, 32);
+        crate::port::cells_push(out, 47);
+        crate::port::cells_push(out, 83);
+        crate::port::cells_push(out, 117);
+        crate::port::cells_push(out, 98);
+        crate::port::cells_push(out, 116);
+        crate::port::cells_push(out, 121);
+        crate::port::cells_push(out, 112);
+        crate::port::cells_push(out, 101);
+        crate::port::cells_push(out, 32);
+        crate::port::cells_push(out, 47);
+        crate::port::cells_push(out, 72);
+        crate::port::cells_push(out, 101);
+        crate::port::cells_push(out, 97);
+        crate::port::cells_push(out, 100);
+        crate::port::cells_push(out, 101);
+        crate::port::cells_push(out, 114);
+    }
+    if pagination == 2 {
+        crate::port::cells_push(out, 32);
+        crate::port::cells_push(out, 47);
+        crate::port::cells_push(out, 83);
+        crate::port::cells_push(out, 117);
+        crate::port::cells_push(out, 98);
+        crate::port::cells_push(out, 116);
+        crate::port::cells_push(out, 121);
+        crate::port::cells_push(out, 112);
+        crate::port::cells_push(out, 101);
+        crate::port::cells_push(out, 32);
+        crate::port::cells_push(out, 47);
+        crate::port::cells_push(out, 70);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 116);
+        crate::port::cells_push(out, 101);
+        crate::port::cells_push(out, 114);
+    }
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 62);
+    crate::port::cells_push(out, 62);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 66);
+    crate::port::cells_push(out, 68);
+    crate::port::cells_push(out, 67);
+    crate::port::cells_push(out, 10);
+    return 1;
 }

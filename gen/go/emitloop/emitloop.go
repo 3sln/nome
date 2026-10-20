@@ -126,7 +126,9 @@ func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells
 			}
 		}
 	}
-	epStructureOwners(tags, tape)
+	if port.CellsLen(tags) > 0 {
+		epStructureOwners(tags, tape)
+	}
 	return wrote
 }
 

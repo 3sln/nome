@@ -1948,6 +1948,44 @@ public static class Margin {
         nome.Port.CellsDrop(atomics, 0);
         return 0;
     }
+    public static int MgPaginationKind(int which) {
+        if (which <= 4) {
+            return -2;
+        }
+        if ((which >= 8) && (which <= 12)) {
+            return -3;
+        }
+        return -4;
+    }
+    internal static int MgArtifactOwners(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells inst, nome.Port.Cells owners) {
+        nome.Port.Cells stack = nome.Port.NewCells();
+        int i = 0;
+        while (i < Boxtree.BxCount(boxes)) {
+            nome.Port.CellsPush(owners, -4);
+            i += 1;
+        }
+        i = 0;
+        while (i < (nome.Port.CellsLen(inst) / MgInstStride())) {
+            int root = MiAt(inst, i, MiBox());
+            int kind = MgPaginationKind(MiAt(inst, i, MiWhich()));
+            if (root >= 0) {
+                nome.Port.CellsPush(stack, root);
+            }
+            while (nome.Port.CellsLen(stack) > 0) {
+                int last = nome.Port.CellsLen(stack) - 1;
+                int box = nome.Port.CellsAt(stack, last);
+                int k = 0;
+                nome.Port.CellsDrop(stack, last);
+                nome.Port.CellsSet(owners, box, kind);
+                while (k < Boxtree.BxAt(boxes, box, Boxtree.BfCount())) {
+                    nome.Port.CellsPush(stack, Boxtree.BxKid(boxes, kids, box, k));
+                    k += 1;
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
     internal static int MgBoxes(nome.Port.Cells inst, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells attrs, nome.Port.Cells pairs, nome.Port.Cells dsizes, nome.Port.Cells dlens, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells imgs, nome.Port.Cells pictures, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells boxes, nome.Port.Cells kids, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, nome.Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
         // The synthetic document built, laid out and painted: see
         // `mg-pass`. Answers how many margin boxes it drew.
@@ -2148,6 +2186,7 @@ public static class Margin {
         nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells index = nome.Port.NewCells();
         nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells owners = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         int pg = 0;
@@ -2172,6 +2211,9 @@ public static class Margin {
             }
             ib += 1;
         }
+        if (Tagged.StEnabled() == 1) {
+            MgArtifactOwners(boxes, kids, inst, owners);
+        }
         nome.Port.CellsPush(mtape, pages);
         while (pg <= pages) {
             nome.Port.CellsPush(mtape, 0);
@@ -2182,6 +2224,18 @@ public static class Margin {
             nome.Port.CellsSet(mtape, pg + 1, nome.Port.CellsLen(mtape));
             nome.Port.CellsDrop(ops, 0);
             Dlbuild.DbPageIx(steps, placed, nome.Port.NewCells(), frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, ops, index);
+            if (Tagged.StEnabled() == 1) {
+                int a = 0;
+                while (a < nome.Port.CellsLen(ops)) {
+                    if (Displaylist.DlOp(ops, a) == Displaylist.DlOwner()) {
+                        int b = Displaylist.DlArg(ops, a, 0);
+                        if (b >= 0) {
+                            nome.Port.CellsSet(ops, a + 2, nome.Port.CellsAt(owners, b));
+                        }
+                    }
+                    a = Displaylist.DlNext(ops, a);
+                }
+            }
             int q = 0;
             while (q < nome.Port.CellsLen(ops)) {
                 nome.Port.CellsPush(mtape, nome.Port.CellsAt(ops, q));

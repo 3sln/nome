@@ -1587,6 +1587,9 @@ func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags 
 				var fmode int32 = fragment.FrAt(frags, f, fragment.FfMode())
 				var w int32 = geom.GmWidth(isize, bsize, fmode)
 				var h int32 = geom.GmHeight(isize, bsize, fmode)
+				if tagged == 1 {
+					displaylist.DlPutOwner(tape, box)
+				}
 				if phase == paint.PaBgColor() {
 					var space int32 = BgSpace(colours, box)
 					if space != BgNone() {
@@ -1627,9 +1630,6 @@ func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags 
 					// nothing to interleave -- and otherwise
 					// walks the line boxes. A box with an image
 					// has no text of its own.
-					if tagged == 1 {
-						displaylist.DlPutOwner(tape, box)
-					}
 					var pic int32 = dbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape)
 					wrote += pic
 					if pic == 0 {

@@ -45,7 +45,7 @@
                                       dl-tile-ox dl-tile-oy dl-group dl-ungroup
                                       dl-group-alpha dl-put-group
                                       dl-put-ungroup dl-owner dl-arg]]
-            [nome.tagged :refer [st-begin st-emc st-write st-root-key st-mark-info
+            [nome.tagged :refer [st-begin st-artifact st-emc st-write st-root-key st-mark-info
                                  st-parents-key st-lang-key st-string st-at]]
             [nome.pdffont :refer [pf-embed pf-compact pf-cmap]]
             [nome.fontsubset :refer [sb-keep-none sb-ask sb-close sb-ready
@@ -69,7 +69,7 @@
             [nome.bookmark :refer [bo-tree bo-cells bo-none bo-root-count]]
             [nome.raster :refer [ra-evenodd]]
             [kin.lang :refer [defn declarefn return let set while if comment
-                              do + - * < > <= >= == != quot rem or]]))
+                              do + - * < > <= >= == != quot rem or and]]))
 
 (declarefn pd-body)
 (declarefn pd-tagged-body)
@@ -999,16 +999,24 @@
   (let [^I32 n (cells-len tape)
         ^:mut ^I32 at 0
         ^:mut ^I32 wrote 0
-        ^:mut ^I32 owner -1]
+        ^:mut ^I32 owner -1
+        ^:mut ^I32 pagination 0]
     (while (< at n)
       (do (if (== (dl-op tape at) (dl-owner))
-            (set owner (dl-arg tape at 0)))
+            (let [^I32 raw (dl-arg tape at 0)]
+              (set owner raw)
+              (set pagination 0)
+              (if (< raw -1) (set pagination (- (- raw) 1)))))
           (let [^I32 op (dl-op tape at)
                 ^:mut ^I32 mark-open 0]
             (if (> (cells-len tags) 0)
-              (if (or (== op (dl-glyphs)) (== op (dl-image)))
-                (let [^I32 fm (pd-open-form forms)]
-                  (set mark-open (st-begin tags out owner page fm)))))
+              (if (or (or (== op (dl-glyphs)) (== op (dl-image)))
+                      (or (== op (dl-fill)) (== op (dl-tile))))
+                (if (and (>= owner 0)
+                         (or (== op (dl-glyphs)) (== op (dl-image))))
+                  (let [^I32 fm (pd-open-form forms)]
+                    (set mark-open (st-begin tags out owner page fm)))
+                  (set mark-open (st-artifact out pagination)))))
           (if (== (dl-op tape at) (dl-fill))
             (do (let [^I32 opened (pd-translucent-open
                                     out (dl-fill-colour tape at))]

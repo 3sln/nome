@@ -84,4 +84,27 @@ public static class Taggedtest {
         nome.Port.AssertEq(Tagged.StAt(tree, 1, 4), 2, "body follows caption");
         nome.Port.AssertEq(Tagged.StAt(tree, 2, 4), -1, "body ends the child list");
     }
+    [Xunit.Fact]
+    public static void TestPaginationHasFiveTopFiveBottomAndSixSideContexts() {
+        int which = 0;
+        int headers = 0;
+        int footers = 0;
+        int sides = 0;
+        while (which < 16) {
+            int kind = Margin.MgPaginationKind(which);
+            if (kind == -2) {
+                headers += 1;
+            }
+            if (kind == -3) {
+                footers += 1;
+            }
+            if (kind == -4) {
+                sides += 1;
+            }
+            which += 1;
+        }
+        nome.Port.AssertEq(headers, 5, "three top boxes and two top corners");
+        nome.Port.AssertEq(footers, 5, "three bottom boxes and two bottom corners");
+        nome.Port.AssertEq(sides, 6, "the six side boxes are pagination without a subtype");
+    }
 }

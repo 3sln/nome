@@ -11,6 +11,7 @@ use crate::nome::contentlist::*;
 use crate::nome::counters::*;
 use crate::nome::counterstyle::*;
 use crate::nome::csstokens::*;
+use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
 use crate::nome::dom::*;
 use crate::nome::emitloop::*;
@@ -30,6 +31,7 @@ use crate::nome::sheet::*;
 use crate::nome::sizing::*;
 use crate::nome::stringset::*;
 use crate::nome::substitute::*;
+use crate::nome::tagged::*;
 use crate::nome::textpass::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
@@ -1979,6 +1981,44 @@ pub(crate) fn mg_clear_text(mut lines: &mut crate::port::Cells, mut heights: &mu
     crate::port::cells_drop(atomics, 0);
     return 0;
 }
+pub fn mg_pagination_kind(which: i32) -> i32 {
+    if which <= 4 {
+        return -2;
+    }
+    if (which >= 8) && (which <= 12) {
+        return -3;
+    }
+    return -4;
+}
+pub(crate) fn mg_artifact_owners(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, inst: &mut crate::port::Cells, mut owners: &mut crate::port::Cells) -> i32 {
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < bx_count(boxes) {
+        crate::port::cells_push(owners, -4);
+        i += 1;
+    }
+    i = 0;
+    while i < (crate::port::cells_len(inst) / mg_inst_stride()) {
+        let root: i32 = mi_at(inst, i, mi_box());
+        let kind: i32 = mg_pagination_kind(mi_at(inst, i, mi_which()));
+        if root >= 0 {
+            crate::port::cells_push(stack, root);
+        }
+        while crate::port::cells_len(stack) > 0 {
+            let last: i32 = crate::port::cells_len(stack) - 1;
+            let r#box: i32 = crate::port::cells_at(stack, last);
+            let mut k: i32 = 0;
+            crate::port::cells_drop(stack, last);
+            crate::port::cells_set(owners, r#box, kind);
+            while k < bx_at(boxes, r#box, bf_count()) {
+                crate::port::cells_push(stack, bx_kid(boxes, kids, r#box, k));
+                k += 1;
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, attrs: &mut crate::port::Cells, pairs: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pictures: &mut crate::port::Cells, mrows: &mut crate::port::Cells, mt: &mut Vec<u8>, mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, geo: &mut crate::port::Cells, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32) -> i32 {
     // The synthetic document built, laid out and painted: see
     // `mg-pass`. Answers how many margin boxes it drew.
@@ -2179,6 +2219,7 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
     let lattice: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owners: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut pg: i32 = 0;
@@ -2203,6 +2244,9 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
         }
         ib += 1;
     }
+    if st_enabled() == 1 {
+        mg_artifact_owners(boxes, kids, inst, owners);
+    }
     crate::port::cells_push(mtape, pages);
     while pg <= pages {
         crate::port::cells_push(mtape, 0);
@@ -2213,6 +2257,18 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
         crate::port::cells_set(mtape, pg + 1, crate::port::cells_len(mtape));
         crate::port::cells_drop(ops, 0);
         db_page_ix(steps, placed, &mut crate::port::Cells::new(), frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, ops, index);
+        if st_enabled() == 1 {
+            let mut a: i32 = 0;
+            while a < crate::port::cells_len(ops) {
+                if dl_op(ops, a) == dl_owner() {
+                    let b: i32 = dl_arg(ops, a, 0);
+                    if b >= 0 {
+                        crate::port::cells_set(ops, a + 2, crate::port::cells_at(owners, b));
+                    }
+                }
+                a = dl_next(ops, a);
+            }
+        }
         let mut q: i32 = 0;
         while q < crate::port::cells_len(ops) {
             crate::port::cells_push(mtape, crate::port::cells_at(ops, q));

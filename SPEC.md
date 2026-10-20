@@ -1192,6 +1192,9 @@ are additions rather than rewrites.
   ParentTree scopes and MCR `/Stm` references. TJ segmentation stays inside
   each owner's marked-content sequence. Document and element `lang` become
   `/Lang`, and standard roles need no custom `/RoleMap` dictionary.
+  Page-margin boxes, running elements and page numbers are pagination
+  artifacts, with Header/Footer subtypes for top/bottom contexts. Backgrounds,
+  rules, borders, text decorations and leaders are artifacts without MCIDs.
 * **Conformance profiles**: PDF/A-{1,2,3}, PDF/UA. These constrain what the
   writer may emit and are selected on the medium, not patched on afterwards.
 

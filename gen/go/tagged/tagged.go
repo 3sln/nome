@@ -7,6 +7,7 @@ import (
 	"nome/boxtree"
 	"nome/conform"
 	"nome/dom"
+	"nome/leader"
 	"nome/pdfwrite"
 	"nome/port"
 	"nome/roles"
@@ -830,10 +831,15 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 		var box int32 = port.CellsAt(stack, last)
 		var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
 		var owner int32 = port.CellsAt(stack, last+1)
+		var decorative int32 = 0
 		var kid int32 = boxtree.BxAt(boxes, box, boxtree.BfCount()) - 1
 		port.CellsDrop(stack, last)
 		if el >= 0 {
-			owner = stEnsure(nodes, attrs, text, el, owner, tree)
+			if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText()) && (dom.NodeAt(nodes, el, dom.NfTag()) == leader.LdNodeTag()) {
+				decorative = 1
+			} else {
+				owner = stEnsure(nodes, attrs, text, el, owner, tree)
+			}
 		}
 		if el == boxtree.BxMarker() {
 			var label int32 = (dom.NodeCount(nodes) * 2) + box
@@ -848,6 +854,9 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 			owner = label
 		}
 		port.CellsSet(tree, (5+(nn*StStride()))+box, owner)
+		if decorative == 1 {
+			port.CellsSet(tree, (5+(nn*StStride()))+box, -1)
+		}
 		for kid >= 0 {
 			port.CellsPush(stack, boxtree.BxKid(boxes, kids, box, kid))
 			port.CellsPush(stack, owner)
@@ -1040,4 +1049,92 @@ func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, p
 		el += 1
 	}
 	return root
+}
+
+func StArtifact(out *port.Cells, pagination int32) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 65)
+	port.CellsPush(out, 114)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 105)
+	port.CellsPush(out, 102)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 99)
+	port.CellsPush(out, 116)
+	if pagination == 0 {
+		port.CellsPush(out, 32)
+		port.CellsPush(out, 66)
+		port.CellsPush(out, 77)
+		port.CellsPush(out, 67)
+		port.CellsPush(out, 10)
+		return 1
+	}
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 60)
+	port.CellsPush(out, 60)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 84)
+	port.CellsPush(out, 121)
+	port.CellsPush(out, 112)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 80)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 103)
+	port.CellsPush(out, 105)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 105)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 110)
+	if pagination == 1 {
+		port.CellsPush(out, 32)
+		port.CellsPush(out, 47)
+		port.CellsPush(out, 83)
+		port.CellsPush(out, 117)
+		port.CellsPush(out, 98)
+		port.CellsPush(out, 116)
+		port.CellsPush(out, 121)
+		port.CellsPush(out, 112)
+		port.CellsPush(out, 101)
+		port.CellsPush(out, 32)
+		port.CellsPush(out, 47)
+		port.CellsPush(out, 72)
+		port.CellsPush(out, 101)
+		port.CellsPush(out, 97)
+		port.CellsPush(out, 100)
+		port.CellsPush(out, 101)
+		port.CellsPush(out, 114)
+	}
+	if pagination == 2 {
+		port.CellsPush(out, 32)
+		port.CellsPush(out, 47)
+		port.CellsPush(out, 83)
+		port.CellsPush(out, 117)
+		port.CellsPush(out, 98)
+		port.CellsPush(out, 116)
+		port.CellsPush(out, 121)
+		port.CellsPush(out, 112)
+		port.CellsPush(out, 101)
+		port.CellsPush(out, 32)
+		port.CellsPush(out, 47)
+		port.CellsPush(out, 70)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 116)
+		port.CellsPush(out, 101)
+		port.CellsPush(out, 114)
+	}
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 62)
+	port.CellsPush(out, 62)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 66)
+	port.CellsPush(out, 68)
+	port.CellsPush(out, 67)
+	port.CellsPush(out, 10)
+	return 1
 }

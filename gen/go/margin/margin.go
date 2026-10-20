@@ -14,6 +14,7 @@ import (
 	"nome/counters"
 	"nome/counterstyle"
 	"nome/csstokens"
+	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/dom"
 	"nome/emitloop"
@@ -34,6 +35,7 @@ import (
 	"nome/sizing"
 	"nome/stringset"
 	"nome/substitute"
+	"nome/tagged"
 	"nome/textpass"
 	"nome/usedlen"
 	"nome/usedtext"
@@ -2056,6 +2058,46 @@ func mgClearText(lines *port.Cells, heights *port.Cells, texts *port.Cells, runs
 	return 0
 }
 
+func MgPaginationKind(which int32) int32 {
+	if which <= 4 {
+		return -2
+	}
+	if (which >= 8) && (which <= 12) {
+		return -3
+	}
+	return -4
+}
+
+func mgArtifactOwners(boxes *port.Cells, kids *port.Cells, inst *port.Cells, owners *port.Cells) int32 {
+	var stack *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < boxtree.BxCount(boxes) {
+		port.CellsPush(owners, -4)
+		i += 1
+	}
+	i = 0
+	for i < (port.CellsLen(inst) / MgInstStride()) {
+		var root int32 = miAt(inst, i, miBox())
+		var kind int32 = MgPaginationKind(miAt(inst, i, miWhich()))
+		if root >= 0 {
+			port.CellsPush(stack, root)
+		}
+		for port.CellsLen(stack) > 0 {
+			var last int32 = port.CellsLen(stack) - 1
+			var box int32 = port.CellsAt(stack, last)
+			var k int32 = 0
+			port.CellsDrop(stack, last)
+			port.CellsSet(owners, box, kind)
+			for k < boxtree.BxAt(boxes, box, boxtree.BfCount()) {
+				port.CellsPush(stack, boxtree.BxKid(boxes, kids, box, k))
+				k += 1
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
 func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.Cells, pairs *port.Cells, dsizes *port.Cells, dlens *port.Cells, pgen *port.Cells, pimg *port.Cells, imgs *port.Cells, pictures *port.Cells, mrows *port.Cells, mt *port.Bytes, boxes *port.Cells, kids *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, geo *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32) int32 {
 	// The synthetic document built, laid out and painted: see
 	// `mg-pass`. Answers how many margin boxes it drew.
@@ -2256,6 +2298,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	var lattice *port.Cells = port.NewCells()
 	var index *port.Cells = port.NewCells()
 	var ops *port.Cells = port.NewCells()
+	var owners *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var pg int32 = 0
@@ -2280,6 +2323,9 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 		}
 		ib += 1
 	}
+	if tagged.StEnabled() == 1 {
+		mgArtifactOwners(boxes, kids, inst, owners)
+	}
 	port.CellsPush(mtape, pages)
 	for pg <= pages {
 		port.CellsPush(mtape, 0)
@@ -2290,6 +2336,18 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 		port.CellsSet(mtape, pg+1, port.CellsLen(mtape))
 		port.CellsDrop(ops, 0)
 		dlbuild.DbPageIx(steps, placed, port.NewCells(), frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, ops, index)
+		if tagged.StEnabled() == 1 {
+			var a int32 = 0
+			for a < port.CellsLen(ops) {
+				if displaylist.DlOp(ops, a) == displaylist.DlOwner() {
+					var b int32 = displaylist.DlArg(ops, a, 0)
+					if b >= 0 {
+						port.CellsSet(ops, a+2, port.CellsAt(owners, b))
+					}
+				}
+				a = displaylist.DlNext(ops, a)
+			}
+		}
 		var q int32 = 0
 		for q < port.CellsLen(ops) {
 			port.CellsPush(mtape, port.CellsAt(ops, q))
