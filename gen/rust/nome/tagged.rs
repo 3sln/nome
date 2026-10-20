@@ -4,10 +4,12 @@
 use crate::nome::boxtree::*;
 use crate::nome::conform::*;
 use crate::nome::dom::*;
+use crate::nome::genalt::*;
 use crate::nome::leader::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::roles::*;
 use crate::nome::settings::*;
+use crate::nome::tags::*;
 
 pub fn st_stride() -> i32 {
     return 15;
@@ -242,356 +244,6 @@ pub fn st_emc(mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(out, 10);
     return 0;
 }
-pub fn st_role_name(mut out: &mut crate::port::Cells, role: i32) -> i32 {
-    crate::port::cells_push(out, 47);
-    if role == 0 {
-        crate::port::cells_push(out, 68);
-        crate::port::cells_push(out, 111);
-        crate::port::cells_push(out, 99);
-        crate::port::cells_push(out, 117);
-        crate::port::cells_push(out, 109);
-        crate::port::cells_push(out, 101);
-        crate::port::cells_push(out, 110);
-        crate::port::cells_push(out, 116);
-        return 0;
-    }
-    if role == 1 {
-        crate::port::cells_push(out, 80);
-        crate::port::cells_push(out, 97);
-        crate::port::cells_push(out, 114);
-        crate::port::cells_push(out, 116);
-        return 0;
-    }
-    if role == 2 {
-        crate::port::cells_push(out, 65);
-        crate::port::cells_push(out, 114);
-        crate::port::cells_push(out, 116);
-        return 0;
-    }
-    if role == 3 {
-        crate::port::cells_push(out, 83);
-        crate::port::cells_push(out, 101);
-        crate::port::cells_push(out, 99);
-        crate::port::cells_push(out, 116);
-        return 0;
-    }
-    if role == 4 {
-        crate::port::cells_push(out, 68);
-        crate::port::cells_push(out, 105);
-        crate::port::cells_push(out, 118);
-        return 0;
-    }
-    if role == 5 {
-        crate::port::cells_push(out, 66);
-        crate::port::cells_push(out, 108);
-        crate::port::cells_push(out, 111);
-        crate::port::cells_push(out, 99);
-        crate::port::cells_push(out, 107);
-        crate::port::cells_push(out, 81);
-        crate::port::cells_push(out, 117);
-        crate::port::cells_push(out, 111);
-        crate::port::cells_push(out, 116);
-        crate::port::cells_push(out, 101);
-        return 0;
-    }
-    if role == 6 {
-        crate::port::cells_push(out, 67);
-        crate::port::cells_push(out, 97);
-        crate::port::cells_push(out, 112);
-        crate::port::cells_push(out, 116);
-        crate::port::cells_push(out, 105);
-        crate::port::cells_push(out, 111);
-        crate::port::cells_push(out, 110);
-        return 0;
-    }
-    if role == 7 {
-        crate::port::cells_push(out, 84);
-        crate::port::cells_push(out, 79);
-        crate::port::cells_push(out, 67);
-        return 0;
-    }
-    if role == 8 {
-        crate::port::cells_push(out, 84);
-        crate::port::cells_push(out, 79);
-        crate::port::cells_push(out, 67);
-        crate::port::cells_push(out, 73);
-        return 0;
-    }
-    if role == 9 {
-        crate::port::cells_push(out, 73);
-        crate::port::cells_push(out, 110);
-        crate::port::cells_push(out, 100);
-        crate::port::cells_push(out, 101);
-        crate::port::cells_push(out, 120);
-        return 0;
-    }
-    if role == 10 {
-        crate::port::cells_push(out, 78);
-        crate::port::cells_push(out, 111);
-        crate::port::cells_push(out, 110);
-        crate::port::cells_push(out, 83);
-        crate::port::cells_push(out, 116);
-        crate::port::cells_push(out, 114);
-        crate::port::cells_push(out, 117);
-        crate::port::cells_push(out, 99);
-        crate::port::cells_push(out, 116);
-        return 0;
-    }
-    if role == 11 {
-        crate::port::cells_push(out, 80);
-        crate::port::cells_push(out, 114);
-        crate::port::cells_push(out, 105);
-        crate::port::cells_push(out, 118);
-        crate::port::cells_push(out, 97);
-        crate::port::cells_push(out, 116);
-        crate::port::cells_push(out, 101);
-        return 0;
-    }
-    if role == 12 {
-        crate::port::cells_push(out, 80);
-        return 0;
-    }
-    if role == 13 {
-        crate::port::cells_push(out, 72);
-        return 0;
-    }
-    if role == 14 {
-        crate::port::cells_push(out, 72);
-        crate::port::cells_push(out, 49);
-        return 0;
-    }
-    if role == 15 {
-        crate::port::cells_push(out, 72);
-        crate::port::cells_push(out, 50);
-        return 0;
-    }
-    if role == 16 {
-        crate::port::cells_push(out, 72);
-        crate::port::cells_push(out, 51);
-        return 0;
-    }
-    if role == 17 {
-        crate::port::cells_push(out, 72);
-        crate::port::cells_push(out, 52);
-        return 0;
-    }
-    if role == 18 {
-        crate::port::cells_push(out, 72);
-        crate::port::cells_push(out, 53);
-        return 0;
-    }
-    if role == 19 {
-        crate::port::cells_push(out, 72);
-        crate::port::cells_push(out, 54);
-        return 0;
-    }
-    if role == 20 {
-        crate::port::cells_push(out, 76);
-        return 0;
-    }
-    if role == 21 {
-        crate::port::cells_push(out, 76);
-        crate::port::cells_push(out, 73);
-        return 0;
-    }
-    if role == 22 {
-        crate::port::cells_push(out, 76);
-        crate::port::cells_push(out, 98);
-        crate::port::cells_push(out, 108);
-        return 0;
-    }
-    if role == 23 {
-        crate::port::cells_push(out, 76);
-        crate::port::cells_push(out, 66);
-        crate::port::cells_push(out, 111);
-        crate::port::cells_push(out, 100);
-        crate::port::cells_push(out, 121);
-        return 0;
-    }
-    if role == 24 {
-        crate::port::cells_push(out, 84);
-        crate::port::cells_push(out, 97);
-        crate::port::cells_push(out, 98);
-        crate::port::cells_push(out, 108);
-        crate::port::cells_push(out, 101);
-        return 0;
-    }
-    if role == 25 {
-        crate::port::cells_push(out, 84);
-        crate::port::cells_push(out, 82);
-        return 0;
-    }
-    if role == 26 {
-        crate::port::cells_push(out, 84);
-        crate::port::cells_push(out, 72);
-        return 0;
-    }
-    if role == 27 {
-        crate::port::cells_push(out, 84);
-        crate::port::cells_push(out, 68);
-        return 0;
-    }
-    if role == 28 {
-        crate::port::cells_push(out, 84);
-        crate::port::cells_push(out, 72);
-        crate::port::cells_push(out, 101);
-        crate::port::cells_push(out, 97);
-        crate::port::cells_push(out, 100);
-        return 0;
-    }
-    if role == 29 {
-        crate::port::cells_push(out, 84);
-        crate::port::cells_push(out, 66);
-        crate::port::cells_push(out, 111);
-        crate::port::cells_push(out, 100);
-        crate::port::cells_push(out, 121);
-        return 0;
-    }
-    if role == 30 {
-        crate::port::cells_push(out, 84);
-        crate::port::cells_push(out, 70);
-        crate::port::cells_push(out, 111);
-        crate::port::cells_push(out, 111);
-        crate::port::cells_push(out, 116);
-        return 0;
-    }
-    if role == 31 {
-        crate::port::cells_push(out, 83);
-        crate::port::cells_push(out, 112);
-        crate::port::cells_push(out, 97);
-        crate::port::cells_push(out, 110);
-        return 0;
-    }
-    if role == 32 {
-        crate::port::cells_push(out, 81);
-        crate::port::cells_push(out, 117);
-        crate::port::cells_push(out, 111);
-        crate::port::cells_push(out, 116);
-        crate::port::cells_push(out, 101);
-        return 0;
-    }
-    if role == 33 {
-        crate::port::cells_push(out, 78);
-        crate::port::cells_push(out, 111);
-        crate::port::cells_push(out, 116);
-        crate::port::cells_push(out, 101);
-        return 0;
-    }
-    if role == 34 {
-        crate::port::cells_push(out, 82);
-        crate::port::cells_push(out, 101);
-        crate::port::cells_push(out, 102);
-        crate::port::cells_push(out, 101);
-        crate::port::cells_push(out, 114);
-        crate::port::cells_push(out, 101);
-        crate::port::cells_push(out, 110);
-        crate::port::cells_push(out, 99);
-        crate::port::cells_push(out, 101);
-        return 0;
-    }
-    if role == 35 {
-        crate::port::cells_push(out, 66);
-        crate::port::cells_push(out, 105);
-        crate::port::cells_push(out, 98);
-        crate::port::cells_push(out, 69);
-        crate::port::cells_push(out, 110);
-        crate::port::cells_push(out, 116);
-        crate::port::cells_push(out, 114);
-        crate::port::cells_push(out, 121);
-        return 0;
-    }
-    if role == 36 {
-        crate::port::cells_push(out, 67);
-        crate::port::cells_push(out, 111);
-        crate::port::cells_push(out, 100);
-        crate::port::cells_push(out, 101);
-        return 0;
-    }
-    if role == 37 {
-        crate::port::cells_push(out, 76);
-        crate::port::cells_push(out, 105);
-        crate::port::cells_push(out, 110);
-        crate::port::cells_push(out, 107);
-        return 0;
-    }
-    if role == 38 {
-        crate::port::cells_push(out, 65);
-        crate::port::cells_push(out, 110);
-        crate::port::cells_push(out, 110);
-        crate::port::cells_push(out, 111);
-        crate::port::cells_push(out, 116);
-        return 0;
-    }
-    if role == 39 {
-        crate::port::cells_push(out, 82);
-        crate::port::cells_push(out, 117);
-        crate::port::cells_push(out, 98);
-        crate::port::cells_push(out, 121);
-        return 0;
-    }
-    if role == 40 {
-        crate::port::cells_push(out, 82);
-        crate::port::cells_push(out, 66);
-        return 0;
-    }
-    if role == 41 {
-        crate::port::cells_push(out, 82);
-        crate::port::cells_push(out, 84);
-        return 0;
-    }
-    if role == 42 {
-        crate::port::cells_push(out, 82);
-        crate::port::cells_push(out, 80);
-        return 0;
-    }
-    if role == 43 {
-        crate::port::cells_push(out, 87);
-        crate::port::cells_push(out, 97);
-        crate::port::cells_push(out, 114);
-        crate::port::cells_push(out, 105);
-        crate::port::cells_push(out, 99);
-        crate::port::cells_push(out, 104);
-        crate::port::cells_push(out, 117);
-        return 0;
-    }
-    if role == 44 {
-        crate::port::cells_push(out, 87);
-        crate::port::cells_push(out, 84);
-        return 0;
-    }
-    if role == 45 {
-        crate::port::cells_push(out, 87);
-        crate::port::cells_push(out, 80);
-        return 0;
-    }
-    if role == 46 {
-        crate::port::cells_push(out, 70);
-        crate::port::cells_push(out, 105);
-        crate::port::cells_push(out, 103);
-        crate::port::cells_push(out, 117);
-        crate::port::cells_push(out, 114);
-        crate::port::cells_push(out, 101);
-        return 0;
-    }
-    if role == 47 {
-        crate::port::cells_push(out, 70);
-        crate::port::cells_push(out, 111);
-        crate::port::cells_push(out, 114);
-        crate::port::cells_push(out, 109);
-        crate::port::cells_push(out, 117);
-        crate::port::cells_push(out, 108);
-        crate::port::cells_push(out, 97);
-        return 0;
-    }
-    if role == 48 {
-        crate::port::cells_push(out, 70);
-        crate::port::cells_push(out, 111);
-        crate::port::cells_push(out, 114);
-        crate::port::cells_push(out, 109);
-        return 0;
-    }
-    return -1;
-}
 pub fn st_string(mut out: &mut crate::port::Cells, text: &mut crate::port::Cells, at: i32, n: i32) -> i32 {
     let wide: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
@@ -615,7 +267,83 @@ pub fn st_string(mut out: &mut crate::port::Cells, text: &mut crate::port::Cells
     }
     return pw_hex_string(out, wide);
 }
+pub fn st_attribute(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, which: i32) -> i32 {
+    if node_at(nodes, el, nf_kind()) != nk_element() {
+        return -1;
+    }
+    let mut a: i32 = node_at(nodes, el, nf_attrs());
+    while a >= 0 {
+        let at: i32 = attr_at(attrs, a, af_name());
+        let span: i32 = attr_at(attrs, a, af_name_span());
+        let mut r#match: i32 = 0;
+        if which == 0 {
+            if span == 3 {
+                if (crate::port::cells_at(text, at + 0) == 97) && (crate::port::cells_at(text, at + 1) == 108) && (crate::port::cells_at(text, at + 2) == 116) {
+                    r#match = 1;
+                }
+            }
+        }
+        if which == 1 {
+            if span == 10 {
+                if (crate::port::cells_at(text, at + 0) == 97) && (crate::port::cells_at(text, at + 1) == 114) && (crate::port::cells_at(text, at + 2) == 105) && (crate::port::cells_at(text, at + 3) == 97) && (crate::port::cells_at(text, at + 4) == 45) && (crate::port::cells_at(text, at + 5) == 108) && (crate::port::cells_at(text, at + 6) == 97) && (crate::port::cells_at(text, at + 7) == 98) && (crate::port::cells_at(text, at + 8) == 101) && (crate::port::cells_at(text, at + 9) == 108) {
+                    r#match = 1;
+                }
+            }
+        }
+        if which == 2 {
+            if span == 4 {
+                if (crate::port::cells_at(text, at + 0) == 104) && (crate::port::cells_at(text, at + 1) == 114) && (crate::port::cells_at(text, at + 2) == 101) && (crate::port::cells_at(text, at + 3) == 102) {
+                    r#match = 1;
+                }
+            }
+        }
+        if r#match == 1 {
+            return a;
+        }
+        a = attr_at(attrs, a, af_next());
+    }
+    return -1;
+}
+pub(crate) fn st_alt_attribute(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    let aria: i32 = st_attribute(nodes, attrs, text, el, 1);
+    if aria >= 0 {
+        if attr_at(attrs, aria, af_value_span()) > 0 {
+            return aria;
+        }
+    }
+    return st_attribute(nodes, attrs, text, el, 0);
+}
+pub(crate) fn st_decorative(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    if el < 0 {
+        return 0;
+    }
+    if ga_alt_at(nodes, text, el) == -1 {
+        if (node_at(nodes, el, nf_kind()) == nk_text()) && (node_at(nodes, el, nf_tag()) == ld_node_tag()) {
+            return 1;
+        }
+    }
+    if ga_image(nodes, text, el) == 1 {
+        if ga_alt_span(nodes, text, el) == 0 {
+            return 1;
+        }
+        return 0;
+    }
+    if node_at(nodes, el, nf_kind()) == nk_element() {
+        if node_at(nodes, el, nf_tag()) == tag_img() {
+            let a: i32 = st_alt_attribute(nodes, attrs, text, el);
+            if a >= 0 {
+                if attr_at(attrs, a, af_value_span()) == 0 {
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
 pub(crate) fn st_language(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut tree: &mut crate::port::Cells) -> i32 {
+    if node_at(nodes, el, nf_kind()) != nk_element() {
+        return 0;
+    }
     let mut a: i32 = node_at(nodes, el, nf_attrs());
     while a >= 0 {
         let at: i32 = attr_at(attrs, a, af_name());
@@ -641,6 +369,37 @@ pub(crate) fn st_child(mut tree: &mut crate::port::Cells, el: i32, parent: i32, 
     }
     st_set(tree, parent, 3, el);
     return el;
+}
+pub(crate) fn st_definition_parent(nodes: &mut crate::port::Cells, el: i32, parent: i32, mut tree: &mut crate::port::Cells) -> i32 {
+    if st_at(tree, parent, 1) != ro_l() {
+        return parent;
+    }
+    let tag: i32 = node_at(nodes, el, nf_tag());
+    let mut prev: i32 = node_at(nodes, el, nf_prev());
+    if (tag != tag_dt()) && (tag != tag_dd()) {
+        return parent;
+    }
+    while prev >= 0 {
+        if st_at(tree, prev, 1) >= 0 {
+            if (node_at(nodes, prev, nf_tag()) == tag_dt()) || (node_at(nodes, prev, nf_tag()) == tag_dd()) {
+                let group: i32 = st_at(tree, prev, 0);
+                let last: i32 = st_at(tree, group, 3);
+                if tag == tag_dd() {
+                    return group;
+                }
+                if st_at(tree, last, 1) == ro_lbl() {
+                    return group;
+                }
+                prev = -1;
+            }
+        }
+        if prev >= 0 {
+            prev = node_at(nodes, prev, nf_prev());
+        }
+    }
+    let item: i32 = node_count(nodes) + el;
+    st_child(tree, item, parent, ro_li());
+    return item;
 }
 pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, fallback: i32, mut tree: &mut crate::port::Cells) -> i32 {
     let doc: i32 = crate::port::cells_at(tree, 0) - 1;
@@ -669,6 +428,17 @@ pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
     if kind == nk_text() {
         role = ro_span();
     }
+    if ga_image(nodes, text, el) == 1 {
+        role = ro_figure();
+        if st_at(tree, parent, 9) >= 0 {
+            role = ro_span();
+        }
+    }
+    if role < 0 {
+        if st_language(nodes, attrs, text, el, tree) == 1 {
+            role = ro_div();
+        }
+    }
     if role == ro_document() {
         st_language(nodes, attrs, text, el, tree);
         let at: i32 = st_at(tree, el, 6);
@@ -680,14 +450,39 @@ pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
     if role < 0 {
         return parent;
     }
+    if kind == nk_element() {
+        parent = st_definition_parent(nodes, el, parent, tree);
+    }
     st_child(tree, el, parent, role);
     st_language(nodes, attrs, text, el, tree);
+    if (kind == nk_text()) && (st_at(tree, parent, 9) < 0) {
+        st_set(tree, el, 10, node_at(nodes, el, nf_start()));
+        st_set(tree, el, 11, node_at(nodes, el, nf_span()));
+    }
+    if ga_image(nodes, text, el) == 0 {
+        let label: i32 = st_alt_attribute(nodes, attrs, text, el);
+        if label >= 0 {
+            st_set(tree, el, 8, attr_at(attrs, label, af_value()));
+            st_set(tree, el, 9, attr_at(attrs, label, af_value_span()));
+        }
+    }
     if role == ro_li() {
         let body: i32 = node_count(nodes) + el;
         st_child(tree, body, el, ro_lbody());
         st_set(tree, el, 14, body);
     }
     return el;
+}
+pub(crate) fn st_source_rank(ranks: &mut crate::port::Cells, tree: &mut crate::port::Cells, item: i32, original: i32) -> i32 {
+    if item < original {
+        return crate::port::cells_at(ranks, item);
+    }
+    if item < (original * 2) {
+        if st_at(tree, item, 1) == ro_li() {
+            return crate::port::cells_at(ranks, item - original);
+        }
+    }
+    return -1;
 }
 pub fn st_logical_order(nodes: &mut crate::port::Cells, mut tree: &mut crate::port::Cells) -> i32 {
     // Box repair can move a bottom caption behind its table body.
@@ -735,11 +530,11 @@ pub fn st_logical_order(nodes: &mut crate::port::Cells, mut tree: &mut crate::po
         let mut kid: i32 = st_at(tree, i, 2);
         while kid >= 0 {
             crate::port::cells_push(all, kid);
-            if kid < original {
-                if crate::port::cells_at(ranks, kid) >= 0 {
+            if st_source_rank(ranks, tree, kid, original) >= 0 {
+                if kid >= 0 {
                     let mut pos: i32 = crate::port::cells_len(regular);
                     crate::port::cells_push(regular, kid);
-                    while (pos > 0) && (crate::port::cells_at(ranks, crate::port::cells_at(regular, pos - 1)) > crate::port::cells_at(ranks, kid)) {
+                    while (pos > 0) && (st_source_rank(ranks, tree, crate::port::cells_at(regular, pos - 1), original) > st_source_rank(ranks, tree, kid, original)) {
                         crate::port::cells_set(regular, pos, crate::port::cells_at(regular, pos - 1));
                         pos -= 1;
                     }
@@ -753,8 +548,8 @@ pub fn st_logical_order(nodes: &mut crate::port::Cells, mut tree: &mut crate::po
         let mut prev: i32 = -1;
         while a < crate::port::cells_len(all) {
             let mut item: i32 = crate::port::cells_at(all, a);
-            if item < original {
-                if crate::port::cells_at(ranks, item) >= 0 {
+            if st_source_rank(ranks, tree, item, original) >= 0 {
+                if item >= 0 {
                     item = crate::port::cells_at(regular, r);
                     r += 1;
                 }
@@ -779,7 +574,7 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
         return 0;
     }
     let nb: i32 = bx_count(boxes);
-    let nn: i32 = ((node_count(nodes) * 2) + nb) + 1;
+    let nn: i32 = ((node_count(nodes) * 2) + (nb * 2)) + 1;
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
     crate::port::cells_push(tree, nn);
@@ -795,19 +590,25 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
     if nb > 0 {
         crate::port::cells_push(stack, 0);
         crate::port::cells_push(stack, nn - 1);
+        crate::port::cells_push(stack, 0);
     }
     while crate::port::cells_len(stack) > 0 {
-        let last: i32 = crate::port::cells_len(stack) - 2;
+        let last: i32 = crate::port::cells_len(stack) - 3;
         let r#box: i32 = crate::port::cells_at(stack, last);
         let el: i32 = bx_at(boxes, r#box, bf_el());
         let mut owner: i32 = crate::port::cells_at(stack, last + 1);
-        let mut decorative: i32 = 0;
+        let mut frame_owner: i32 = crate::port::cells_at(stack, last + 1);
+        let mut frame_decorative: i32 = crate::port::cells_at(stack, last + 2);
+        let mut decorative: i32 = crate::port::cells_at(stack, last + 2);
         let mut kid: i32 = bx_at(boxes, r#box, bf_count()) - 1;
         crate::port::cells_drop(stack, last);
         if el >= 0 {
-            if (node_at(nodes, el, nf_kind()) == nk_text()) && (node_at(nodes, el, nf_tag()) == ld_node_tag()) {
+            if st_decorative(nodes, attrs, text, el) == 1 {
                 decorative = 1;
-            } else {
+            }
+        }
+        if decorative == 0 {
+            if el >= 0 {
                 owner = st_ensure(nodes, attrs, text, el, owner, tree);
             }
         }
@@ -823,13 +624,64 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
             }
             owner = label;
         }
+        frame_owner = owner;
+        frame_decorative = decorative;
+        if decorative == 0 {
+            let mut scan: i32 = 0;
+            let mut alt_node: i32 = -1;
+            let mut graphical: i32 = 0;
+            while scan < bx_at(boxes, r#box, bf_count()) {
+                let cb: i32 = bx_kid(boxes, kids, r#box, scan);
+                let ce: i32 = bx_at(boxes, cb, bf_el());
+                if ce >= 0 {
+                    if ga_image(nodes, text, ce) == 1 {
+                        graphical = 1;
+                    }
+                    if ga_alt_at(nodes, text, ce) >= 0 {
+                        if st_at(tree, ce, 1) < 0 {
+                            alt_node = ce;
+                        }
+                    }
+                }
+                scan += 1;
+            }
+            if alt_node >= 0 {
+                let start: i32 = ga_alt_at(nodes, text, alt_node);
+                let span: i32 = ga_alt_span(nodes, text, alt_node);
+                let wrapper: i32 = ((node_count(nodes) * 2) + nb) + r#box;
+                let mut wrapper_role: i32 = ro_span();
+                let mut alt_parent: i32 = owner;
+                if span == 0 {
+                    decorative = 1;
+                } else {
+                    if graphical == 1 {
+                        wrapper_role = ro_figure();
+                    }
+                    if st_at(tree, owner, 14) >= 0 {
+                        alt_parent = st_at(tree, owner, 14);
+                    }
+                    st_child(tree, wrapper, alt_parent, wrapper_role);
+                    st_set(tree, wrapper, 8, start);
+                    st_set(tree, wrapper, 9, span);
+                    owner = wrapper;
+                }
+            }
+        }
         crate::port::cells_set(tree, (5 + (nn * st_stride())) + r#box, owner);
         if decorative == 1 {
             crate::port::cells_set(tree, (5 + (nn * st_stride())) + r#box, -1);
         }
         while kid >= 0 {
-            crate::port::cells_push(stack, bx_kid(boxes, kids, r#box, kid));
-            crate::port::cells_push(stack, owner);
+            let cbox: i32 = bx_kid(boxes, kids, r#box, kid);
+            let mut context: i32 = owner;
+            let mut hidden: i32 = decorative;
+            if bx_at(boxes, cbox, bf_el()) == bx_marker() {
+                context = frame_owner;
+                hidden = frame_decorative;
+            }
+            crate::port::cells_push(stack, cbox);
+            crate::port::cells_push(stack, context);
+            crate::port::cells_push(stack, hidden);
             kid -= 1;
         }
     }
@@ -879,7 +731,7 @@ pub fn st_begin(mut tree: &mut crate::port::Cells, mut out: &mut crate::port::Ce
         return 0;
     }
     let mcid: i32 = st_mark(tree, owner, page, form);
-    st_role_name(out, st_at(tree, owner, 1));
+    ro_name(out, st_at(tree, owner, 1));
     crate::port::cells_push(out, 32);
     crate::port::cells_push(out, 60);
     crate::port::cells_push(out, 60);
@@ -890,6 +742,29 @@ pub fn st_begin(mut tree: &mut crate::port::Cells, mut out: &mut crate::port::Ce
     crate::port::cells_push(out, 32);
     st_bdc(out);
     return 1;
+}
+pub(crate) fn st_alt_key(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 65);
+    crate::port::cells_push(out, 108);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 32);
+    return 0;
+}
+pub(crate) fn st_actual_key(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 65);
+    crate::port::cells_push(out, 99);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 117);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 108);
+    crate::port::cells_push(out, 84);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 120);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 32);
+    return 0;
 }
 pub(crate) fn st_ref(mut out: &mut crate::port::Cells, tree: &mut crate::port::Cells, el: i32, base: i32) -> i32 {
     pw_ref(out, base + st_at(tree, el, 5));
@@ -965,7 +840,7 @@ pub fn st_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Ce
             crate::port::cells_push(out, 60);
             crate::port::cells_push(out, 60);
             st_element_dict(out);
-            st_role_name(out, st_at(tree, el, 1));
+            ro_name(out, st_at(tree, el, 1));
             crate::port::cells_push(out, 32);
             st_parent_key(out);
             if el == doc {
@@ -980,6 +855,20 @@ pub fn st_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Ce
                 let lat: i32 = crate::port::cells_at(tree, 3) + st_at(tree, el, 6);
                 let ln: i32 = st_at(tree, el, 7);
                 st_string(out, tree, lat, ln);
+                crate::port::cells_push(out, 32);
+            }
+            if st_at(tree, el, 9) >= 0 {
+                let aa: i32 = crate::port::cells_at(tree, 3) + st_at(tree, el, 8);
+                let an: i32 = st_at(tree, el, 9);
+                st_alt_key(out);
+                st_string(out, tree, aa, an);
+                crate::port::cells_push(out, 32);
+            }
+            if (st_at(tree, el, 11) > 0) && (st_at(tree, el, 12) >= 0) {
+                let ta: i32 = crate::port::cells_at(tree, 3) + st_at(tree, el, 10);
+                let tn: i32 = st_at(tree, el, 11);
+                st_actual_key(out);
+                st_string(out, tree, ta, tn);
                 crate::port::cells_push(out, 32);
             }
             st_kids_open(out);

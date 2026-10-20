@@ -76,7 +76,10 @@ public static class Generatedtest {
         int n = nome.Port.CellsLen(toks);
         int first = Generated.GnContentNode(nodes, text, nome.Port.NewCells(), cimg, pimg, b, 11, toks, n, 0, Props.PropContent(), 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         nome.Port.AssertEq(Dom.NodeAt(nodes, first, Dom.NfSpan()), 1, "only `a`");
-        nome.Port.AssertEq(nome.Port.CellsLen(text), 1, "and nothing else written");
+        nome.Port.AssertEq(nome.Port.CellsLen(text), 4, "one visual character plus three alternative characters");
+        nome.Port.AssertEq(Genalt.GaAltAt(nodes, text, first), 1, "alternative starts after the visual text");
+        nome.Port.AssertEq(Genalt.GaAltSpan(nodes, text, first), 3, "alternative is alt");
+        nome.Port.AssertEq(Dom.NodeAt(nodes, first, Dom.NfNext()), -1, "no alternative text box");
     }
     [Xunit.Fact]
     public static void TestAPseudoPictureFallsBackOnlyWhereThePropertyInherits() {

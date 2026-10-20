@@ -1,0 +1,38 @@
+;; Alternatives add semantics without changing visual text or resource keys.
+(ns nome.genalttest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-push cells-at]]
+            [nome.dom :refer [new-node new-element node-put node-at nk-text
+                              nf-tag nf-start nf-span nf-attrs]]
+            [nome.genalt :refer [ga-image-marker ga-image ga-set-alt ga-alt-at
+                                 ga-alt-span]]
+            [nome.leader :refer [ld-node-tag]]
+            [kin.lang :refer [let]]))
+(deftest test-text-alternatives-preserve-visual-data-and-leader-identity
+  (let [^Cells nodes (new-cells) ^Cells text (new-cells)]
+    (new-node nodes (nk-text) 0 1)
+    (node-put nodes 0 (nf-tag) (ld-node-tag))
+    (cells-push text 46) (cells-push text 65) (cells-push text 66)
+    (ga-set-alt nodes text 0 1 2)
+    (assert-eq (ga-alt-at nodes text 0) 1 "alternative's own span")
+    (assert-eq (ga-alt-span nodes text 0) 2 "two alternative characters")
+    (assert-eq (node-at nodes 0 (nf-start)) 0 "visual text stays put")
+    (assert-eq (node-at nodes 0 (nf-span)) 1 "visual text stays one dot")
+    (assert-eq (node-at nodes 0 (nf-tag)) (ld-node-tag) "leader still expands")))
+(deftest test-image-alternatives-preserve-resource-attachment-and-attributes
+  (let [^Cells nodes (new-cells) ^Cells text (new-cells)]
+    (new-element nodes 0 3 0 0)
+    (cells-push text 105) (cells-push text 109) (cells-push text 103)
+    (cells-push text 10) (cells-push text 20) (cells-push text 30) (cells-push text 40)
+    (cells-push text (ga-image-marker)) (cells-push text -1) (cells-push text -1)
+    (cells-push text 65) (cells-push text 66)
+    (assert-eq (ga-image nodes text 0) 1 "generated image metadata recognized")
+    (ga-set-alt nodes text 0 10 2)
+    (assert-eq (ga-alt-at nodes text 0) 10 "alternative after the resource key")
+    (assert-eq (ga-alt-span nodes text 0) 2 "its own length")
+    (assert-eq (cells-at text 3) 10 "source element unchanged")
+    (assert-eq (cells-at text 4) 20 "property unchanged")
+    (assert-eq (cells-at text 5) 30 "item unchanged")
+    (assert-eq (cells-at text 6) 40 "pseudo unchanged")
+    (assert-eq (node-at nodes 0 (nf-attrs)) -1 "image still has no attributes")))

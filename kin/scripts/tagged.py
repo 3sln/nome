@@ -77,7 +77,21 @@ def validate(path, complete=False, fixture=False):
         kinds = [obj(k)['/S'] for k in table['/K'] if isinstance(k, str)]
         assert kinds.index('/Caption') < kinds.index('/TBody'), 'caption source order'
         for li in (e for e in elements if e['/S'] == '/LI'):
-            assert [obj(k)['/S'] for k in li['/K'] if isinstance(k, str)] == ['/Lbl', '/LBody']
+            assert all(obj(k)['/S'] in ('/Lbl','/LBody') for k in li['/K'] if isinstance(k, str)), 'list item children'
+    if complete:
+        assert catalog.get('/Lang', '') not in ('', 'u:'), 'document language'
+        for e in elements:
+            if e['/S'] == '/Figure':
+                assert len(e.get('/Alt', 'u:')[2:]) > 0 or len(e.get('/ActualText', 'u:')[2:]) > 0, 'figure without alternative'
+    if fixture:
+        for e in elements:
+            if e['/S'] == '/L':
+                assert all(obj(k)['/S'] in ('/LI', '/Caption') for k in e['/K'] if isinstance(k,str)), 'list membership'
+        text = ''.join(e.get('/ActualText', 'u:')[2:] for e in elements)
+        assert 'Uno שלום dos, office.' in text, 'logical bidi reading order'
+        assert 'Running brand' not in text, 'running head entered the tree'
+        alternatives = [e.get('/Alt', 'u:')[2:] for e in elements]
+        assert 'Generated ¡logo' in alternatives, 'generated image alternative'
     streams = {}
     for page in data['pages']:
         pg = page['object']

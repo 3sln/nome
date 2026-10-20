@@ -9408,8 +9408,10 @@ is worth looking at.
     uses `cs-format`, whole string symbols, and its single-space suffix.
     Unknown named styles still fall back to decimal; collecting named
     `@counter-style` definitions is not part of this connection.
-  - [ ] **The alt text's destination**, which is P5.13's `/Alt` — the reader
-    answers where it is (D730) and the structure tree is what consumes it.
+  - [x] **The alt text's destination** (D1119): resolved generated strings,
+    images and mixed lists carry their solidus alternative to one structure
+    wrapper's `/Alt`; strings, `attr()` and counters supply the alternative.
+    It never enters the visible text or glyph stream.
 
 ---
 
@@ -11221,8 +11223,10 @@ is worth looking at.
     ParentTree, MarkInfo, language, and MCRs for page and opacity-form MCIDs.
     Standard roles use `nome.roles`; list items have Lbl and LBody children.
     Profile settings opt in; untagged output retains its original bytes.
-  - [ ] **`/Alt` text** from `alt` and `aria-label`, which is content
-    rather than structure.
+  - [x] **`/Alt` text** (D1119): image/figure `alt`, nonempty `aria-label`
+    precedence, and generated-content alternatives. Empty image alternatives
+    are artifacts. Logical text supplies `/ActualText`, including bidi,
+    ligatures and non-BMP characters. Language also survives unroled elements.
   - [x] **Artifacts** (§14.8.2, D1118): page-margin boxes and running
     clones are pagination artifacts, with Header/Footer subtypes at the top
     and bottom; side boxes have Pagination without a subtype. Backgrounds,
@@ -11981,8 +11985,10 @@ have it.
     language, per-page MCIDs and opacity-form stream scopes.
   - [x] **Every drawing is content or an artifact** (D1118), checked against
     decoded page and opacity-form streams, including pagination subtypes.
-    Supplying alternative text is P5.13's next slice. Profile
-    selection still does not certify the other unmet PDF/UA obligations.
+  - [x] **Alternative and logical text** (D1119): image/figure alternatives,
+    generated-content `/Alt`, and logical `/ActualText`. The validator requires
+    a language and a nonempty alternative for each Figure in complete mode.
+    Profile selection still does not certify the other unmet PDF/UA obligations.
   - [x] **Selecting the profile on the medium**, which arrived as P7.7:
     `sk-claim` assembles `cn-claim` out of three settings read through the
     port, so the configuration's profile IS this module's claim and not a
@@ -15651,3 +15657,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1117 | THE STRUCTURE IS LOGICAL AND THE PAINT OWNER SURVIVES TJ SEGMENTATION | ISO 32000-1 14.7/14.8. `nome.tagged` walks the box tree in document order and retains DOM semantic ancestors through anonymous boxes, display:contents and inline continuations. Detached generated nodes inherit the box context; list items gain Lbl/LBody. Standard roles come from `nome.roles`; language comes from document/element lang. A non-drawing display-list owner command carries box identity to the writer. Each text/image run is BDC/EMC around the existing TJ segments; MCIDs restart per page, ParentTree inverts every MCR, and opacity forms have separate StructParents scopes plus MCR Stm references. SPEC did not prescribe a default, so the existing pdf-ua:yes or PDF/A level-a profile settings opt in; the default remains untagged. This supplies structure, not certification of the remaining P6.7 obligations. The pre-change invoice at PROFILE_UA=1 was 26,155 bytes with no StructTreeRoot. Font-input preparation moves from four hosts to kin to keep each host smaller. Validation is qpdf --check plus an independent qpdf-JSON graph/stream parser; veraPDF is absent and no unlicensed profiles are fetched. Engine 1143 -> 1159; unit 804 -> 808 laws. Three targeted mutations RED: MCID increment, owner-reference chain, UTF-16 surrogate offset. All restored, emitted, engine/unit rerun. A bottom-caption fixture first failed on source order; the reconciliation pass now retains generated slots while ordering ordinary children by DOM preorder. Tagged invoice, report and the mixed semantic fixture agree byte for byte in all four hosts. 568 untagged PDFs (all tracked HTML plus the new semantic fixture, books 3/6/12/24/48/96/192 and 200 small documents) are byte-identical to the pre-change 28d0c465 driver. Hosts shrink by 51 lines (Go 17, Rust 8, Java 13, C# 13). Gates: engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables, roles, conform, settings, paint, link, embedders, hosts, boxtree, driverboxtree, pdffont, pdfwrite, pdfimage; drift after commit. Artifacts, alternative text and annotation OBJRs remain the next three slices. |
 
 | [x] | D1118 | PAGINATION AND DECORATION ARE ARTIFACTS AND NEVER MCIDS | ISO 32000-1 14.8.2. Margin-tree box owners are resolved to pagination classes while the margin context still exists, so running clones never alias main-document box ids. Top contexts and corners are Header, bottom contexts and corners Footer, side contexts Pagination without a subtype. Each painted background, rule, border, text decoration and unlabelled leader is an Artifact; semantic glyph/image runs retain their MCIDs. Each mark closes before an opacity group can cut a form. The untagged tape receives no owner commands, and the owner-resolution pass is skipped without a structure arena. No host changes. Engine 1159 -> 1163; unit 808 -> 809 laws. MUTATIONS 3/3 assertion RED: footer classified as header, layout artifacts classified as pagination, semantic body runs classified as artifacts. All restored and final engine/unit re-emitted and rerun. The independent qpdf graph/stream validator now requires every drawing to be marked, validates pagination subtype against placement, and checks all page/form MCID inverses. Tagged invoice/report/semantic fixtures remain byte-identical across four hosts. Gates: engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables, roles, conform, settings, paint, link, embedders, hosts, boxtree, driverboxtree, pdffont, pdfwrite, pdfimage, pagebox, running, background, border, marker, leader; drift after commit. |
+
+| [x] | D1119 | ALTERNATIVES LABEL THE CONTENT AND ACTUALTEXT RETAINS ITS LOGICAL CHARACTERS | ISO 32000-1 14.8 and css-content-3 1.2. `nome.genalt` carries generated alternatives independently of visible text and image resource keys; the whole resolved string/image list gets one Span/Figure wrapper and one UTF-16BE Alt. Strings, attr() and resolved counters supply that alternative. Image/figure aria-label takes precedence over alt, empty image alternatives become artifacts, and logical source text supplies ActualText across visual bidi/TJ runs and ligatures. Non-BMP characters use the tested surrogate encoder. Text-node union cells and image metadata retain the alternative without widening DOM nodes, generated slots or host state. Running clones copy that metadata but remain pagination artifacts. The old generated-content unit expected the entire text arena to contain only its visible character; css-content-3 separates the alternative from the visible content, so it now checks the unchanged one-character visible span and the separate three-character alternative. Definition-list terms and definitions gain the required LI grouping; language survives elements without an ordinary structure role. The standard PDF role-name writer moves into nome.roles and its 49 names are checked against the independently extracted ISO vocabulary (roles 84/84). Engine 1163 -> 1176; unit 809 -> 811 laws. MUTATIONS 3/3 assertion RED: truncated generated image alternative, alt incorrectly outranking aria-label, ActualText emitted as Alt. All restored, emitted and engine/unit rerun. Tagged invoice/report/semantic fixture agree in four hosts, with independent qpdf graph/stream validation requiring language and Figure alternatives. 568 untagged corpus/render/book/small-document PDFs are byte-identical to the pre-change 28d0c465 driver. No host changes. Gates: engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables, roles, conform, settings, paint, link, embedders, hosts, boxtree, driverboxtree, pdffont, pdfwrite, pdfimage, pagebox, running, background, border, marker, leader, contentlist, counters, counterstyle, quotes, xref, stringset, bidi, shape, script; drift after commit. |

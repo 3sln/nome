@@ -1572,6 +1572,10 @@ public final class Margin {
             Dom.nodePut(nodes, c, Dom.nfNs(), Dom.nodeAt(dnodes, orig, Dom.nfNs()));
             Dom.nodePut(nodes, c, Dom.nfTag(), Dom.nodeAt(dnodes, orig, Dom.nfTag()));
         }
+        if (kind == Dom.nkText()) {
+            Dom.nodePut(nodes, c, Dom.nfTextAltAt(), Dom.nodeAt(dnodes, orig, Dom.nfTextAltAt()));
+            Dom.nodePut(nodes, c, Dom.nfTextAltSpan(), Dom.nodeAt(dnodes, orig, Dom.nfTextAltSpan()));
+        }
         if (attached == 1) {
             Dom.appendChild(nodes, parent, c);
         }

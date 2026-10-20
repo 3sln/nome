@@ -1572,6 +1572,10 @@ public static class Margin {
             Dom.NodePut(nodes, c, Dom.NfNs(), Dom.NodeAt(dnodes, orig, Dom.NfNs()));
             Dom.NodePut(nodes, c, Dom.NfTag(), Dom.NodeAt(dnodes, orig, Dom.NfTag()));
         }
+        if (kind == Dom.NkText()) {
+            Dom.NodePut(nodes, c, Dom.NfTextAltAt(), Dom.NodeAt(dnodes, orig, Dom.NfTextAltAt()));
+            Dom.NodePut(nodes, c, Dom.NfTextAltSpan(), Dom.NodeAt(dnodes, orig, Dom.NfTextAltSpan()));
+        }
         if (attached == 1) {
             Dom.AppendChild(nodes, parent, c);
         }

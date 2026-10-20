@@ -41,7 +41,7 @@
             [nome.dom :refer [node-at node-put node-count new-node new-element
                               append-child first-child nk-text nk-element
                               nf-kind nf-start nf-span nf-next nf-parent
-                              nf-tag nf-ns nf-attrs nf-attrs-last]]
+                              nf-tag nf-ns nf-attrs nf-attrs-last nf-text-alt-at nf-text-alt-span]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-el bf-count
                                   bx-before bx-after pg-stride pg-size]]
             [nome.cascade :refer [cc-winner cand-at cand-count cf-sheet
@@ -1301,6 +1301,9 @@
                       (node-at dnodes orig (nf-attrs-last)))
             (node-put nodes c (nf-ns) (node-at dnodes orig (nf-ns)))
             (node-put nodes c (nf-tag) (node-at dnodes orig (nf-tag)))))
+      (if (== kind (nk-text))
+        (do (node-put nodes c (nf-text-alt-at) (node-at dnodes orig (nf-text-alt-at)))
+            (node-put nodes c (nf-text-alt-span) (node-at dnodes orig (nf-text-alt-span)))))
       (if (== attached 1) (append-child nodes parent c))
       (node-put nodes c (nf-tag) (node-at dnodes orig (nf-tag)))
       (cells-push pairs orig)

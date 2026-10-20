@@ -238,356 +238,6 @@ public final class Tagged {
         nome.Port.cellsPush(out, 10);
         return 0;
     }
-    public static int stRoleName(nome.Port.Cells out, int role) {
-        nome.Port.cellsPush(out, 47);
-        if (role == 0) {
-            nome.Port.cellsPush(out, 68);
-            nome.Port.cellsPush(out, 111);
-            nome.Port.cellsPush(out, 99);
-            nome.Port.cellsPush(out, 117);
-            nome.Port.cellsPush(out, 109);
-            nome.Port.cellsPush(out, 101);
-            nome.Port.cellsPush(out, 110);
-            nome.Port.cellsPush(out, 116);
-            return 0;
-        }
-        if (role == 1) {
-            nome.Port.cellsPush(out, 80);
-            nome.Port.cellsPush(out, 97);
-            nome.Port.cellsPush(out, 114);
-            nome.Port.cellsPush(out, 116);
-            return 0;
-        }
-        if (role == 2) {
-            nome.Port.cellsPush(out, 65);
-            nome.Port.cellsPush(out, 114);
-            nome.Port.cellsPush(out, 116);
-            return 0;
-        }
-        if (role == 3) {
-            nome.Port.cellsPush(out, 83);
-            nome.Port.cellsPush(out, 101);
-            nome.Port.cellsPush(out, 99);
-            nome.Port.cellsPush(out, 116);
-            return 0;
-        }
-        if (role == 4) {
-            nome.Port.cellsPush(out, 68);
-            nome.Port.cellsPush(out, 105);
-            nome.Port.cellsPush(out, 118);
-            return 0;
-        }
-        if (role == 5) {
-            nome.Port.cellsPush(out, 66);
-            nome.Port.cellsPush(out, 108);
-            nome.Port.cellsPush(out, 111);
-            nome.Port.cellsPush(out, 99);
-            nome.Port.cellsPush(out, 107);
-            nome.Port.cellsPush(out, 81);
-            nome.Port.cellsPush(out, 117);
-            nome.Port.cellsPush(out, 111);
-            nome.Port.cellsPush(out, 116);
-            nome.Port.cellsPush(out, 101);
-            return 0;
-        }
-        if (role == 6) {
-            nome.Port.cellsPush(out, 67);
-            nome.Port.cellsPush(out, 97);
-            nome.Port.cellsPush(out, 112);
-            nome.Port.cellsPush(out, 116);
-            nome.Port.cellsPush(out, 105);
-            nome.Port.cellsPush(out, 111);
-            nome.Port.cellsPush(out, 110);
-            return 0;
-        }
-        if (role == 7) {
-            nome.Port.cellsPush(out, 84);
-            nome.Port.cellsPush(out, 79);
-            nome.Port.cellsPush(out, 67);
-            return 0;
-        }
-        if (role == 8) {
-            nome.Port.cellsPush(out, 84);
-            nome.Port.cellsPush(out, 79);
-            nome.Port.cellsPush(out, 67);
-            nome.Port.cellsPush(out, 73);
-            return 0;
-        }
-        if (role == 9) {
-            nome.Port.cellsPush(out, 73);
-            nome.Port.cellsPush(out, 110);
-            nome.Port.cellsPush(out, 100);
-            nome.Port.cellsPush(out, 101);
-            nome.Port.cellsPush(out, 120);
-            return 0;
-        }
-        if (role == 10) {
-            nome.Port.cellsPush(out, 78);
-            nome.Port.cellsPush(out, 111);
-            nome.Port.cellsPush(out, 110);
-            nome.Port.cellsPush(out, 83);
-            nome.Port.cellsPush(out, 116);
-            nome.Port.cellsPush(out, 114);
-            nome.Port.cellsPush(out, 117);
-            nome.Port.cellsPush(out, 99);
-            nome.Port.cellsPush(out, 116);
-            return 0;
-        }
-        if (role == 11) {
-            nome.Port.cellsPush(out, 80);
-            nome.Port.cellsPush(out, 114);
-            nome.Port.cellsPush(out, 105);
-            nome.Port.cellsPush(out, 118);
-            nome.Port.cellsPush(out, 97);
-            nome.Port.cellsPush(out, 116);
-            nome.Port.cellsPush(out, 101);
-            return 0;
-        }
-        if (role == 12) {
-            nome.Port.cellsPush(out, 80);
-            return 0;
-        }
-        if (role == 13) {
-            nome.Port.cellsPush(out, 72);
-            return 0;
-        }
-        if (role == 14) {
-            nome.Port.cellsPush(out, 72);
-            nome.Port.cellsPush(out, 49);
-            return 0;
-        }
-        if (role == 15) {
-            nome.Port.cellsPush(out, 72);
-            nome.Port.cellsPush(out, 50);
-            return 0;
-        }
-        if (role == 16) {
-            nome.Port.cellsPush(out, 72);
-            nome.Port.cellsPush(out, 51);
-            return 0;
-        }
-        if (role == 17) {
-            nome.Port.cellsPush(out, 72);
-            nome.Port.cellsPush(out, 52);
-            return 0;
-        }
-        if (role == 18) {
-            nome.Port.cellsPush(out, 72);
-            nome.Port.cellsPush(out, 53);
-            return 0;
-        }
-        if (role == 19) {
-            nome.Port.cellsPush(out, 72);
-            nome.Port.cellsPush(out, 54);
-            return 0;
-        }
-        if (role == 20) {
-            nome.Port.cellsPush(out, 76);
-            return 0;
-        }
-        if (role == 21) {
-            nome.Port.cellsPush(out, 76);
-            nome.Port.cellsPush(out, 73);
-            return 0;
-        }
-        if (role == 22) {
-            nome.Port.cellsPush(out, 76);
-            nome.Port.cellsPush(out, 98);
-            nome.Port.cellsPush(out, 108);
-            return 0;
-        }
-        if (role == 23) {
-            nome.Port.cellsPush(out, 76);
-            nome.Port.cellsPush(out, 66);
-            nome.Port.cellsPush(out, 111);
-            nome.Port.cellsPush(out, 100);
-            nome.Port.cellsPush(out, 121);
-            return 0;
-        }
-        if (role == 24) {
-            nome.Port.cellsPush(out, 84);
-            nome.Port.cellsPush(out, 97);
-            nome.Port.cellsPush(out, 98);
-            nome.Port.cellsPush(out, 108);
-            nome.Port.cellsPush(out, 101);
-            return 0;
-        }
-        if (role == 25) {
-            nome.Port.cellsPush(out, 84);
-            nome.Port.cellsPush(out, 82);
-            return 0;
-        }
-        if (role == 26) {
-            nome.Port.cellsPush(out, 84);
-            nome.Port.cellsPush(out, 72);
-            return 0;
-        }
-        if (role == 27) {
-            nome.Port.cellsPush(out, 84);
-            nome.Port.cellsPush(out, 68);
-            return 0;
-        }
-        if (role == 28) {
-            nome.Port.cellsPush(out, 84);
-            nome.Port.cellsPush(out, 72);
-            nome.Port.cellsPush(out, 101);
-            nome.Port.cellsPush(out, 97);
-            nome.Port.cellsPush(out, 100);
-            return 0;
-        }
-        if (role == 29) {
-            nome.Port.cellsPush(out, 84);
-            nome.Port.cellsPush(out, 66);
-            nome.Port.cellsPush(out, 111);
-            nome.Port.cellsPush(out, 100);
-            nome.Port.cellsPush(out, 121);
-            return 0;
-        }
-        if (role == 30) {
-            nome.Port.cellsPush(out, 84);
-            nome.Port.cellsPush(out, 70);
-            nome.Port.cellsPush(out, 111);
-            nome.Port.cellsPush(out, 111);
-            nome.Port.cellsPush(out, 116);
-            return 0;
-        }
-        if (role == 31) {
-            nome.Port.cellsPush(out, 83);
-            nome.Port.cellsPush(out, 112);
-            nome.Port.cellsPush(out, 97);
-            nome.Port.cellsPush(out, 110);
-            return 0;
-        }
-        if (role == 32) {
-            nome.Port.cellsPush(out, 81);
-            nome.Port.cellsPush(out, 117);
-            nome.Port.cellsPush(out, 111);
-            nome.Port.cellsPush(out, 116);
-            nome.Port.cellsPush(out, 101);
-            return 0;
-        }
-        if (role == 33) {
-            nome.Port.cellsPush(out, 78);
-            nome.Port.cellsPush(out, 111);
-            nome.Port.cellsPush(out, 116);
-            nome.Port.cellsPush(out, 101);
-            return 0;
-        }
-        if (role == 34) {
-            nome.Port.cellsPush(out, 82);
-            nome.Port.cellsPush(out, 101);
-            nome.Port.cellsPush(out, 102);
-            nome.Port.cellsPush(out, 101);
-            nome.Port.cellsPush(out, 114);
-            nome.Port.cellsPush(out, 101);
-            nome.Port.cellsPush(out, 110);
-            nome.Port.cellsPush(out, 99);
-            nome.Port.cellsPush(out, 101);
-            return 0;
-        }
-        if (role == 35) {
-            nome.Port.cellsPush(out, 66);
-            nome.Port.cellsPush(out, 105);
-            nome.Port.cellsPush(out, 98);
-            nome.Port.cellsPush(out, 69);
-            nome.Port.cellsPush(out, 110);
-            nome.Port.cellsPush(out, 116);
-            nome.Port.cellsPush(out, 114);
-            nome.Port.cellsPush(out, 121);
-            return 0;
-        }
-        if (role == 36) {
-            nome.Port.cellsPush(out, 67);
-            nome.Port.cellsPush(out, 111);
-            nome.Port.cellsPush(out, 100);
-            nome.Port.cellsPush(out, 101);
-            return 0;
-        }
-        if (role == 37) {
-            nome.Port.cellsPush(out, 76);
-            nome.Port.cellsPush(out, 105);
-            nome.Port.cellsPush(out, 110);
-            nome.Port.cellsPush(out, 107);
-            return 0;
-        }
-        if (role == 38) {
-            nome.Port.cellsPush(out, 65);
-            nome.Port.cellsPush(out, 110);
-            nome.Port.cellsPush(out, 110);
-            nome.Port.cellsPush(out, 111);
-            nome.Port.cellsPush(out, 116);
-            return 0;
-        }
-        if (role == 39) {
-            nome.Port.cellsPush(out, 82);
-            nome.Port.cellsPush(out, 117);
-            nome.Port.cellsPush(out, 98);
-            nome.Port.cellsPush(out, 121);
-            return 0;
-        }
-        if (role == 40) {
-            nome.Port.cellsPush(out, 82);
-            nome.Port.cellsPush(out, 66);
-            return 0;
-        }
-        if (role == 41) {
-            nome.Port.cellsPush(out, 82);
-            nome.Port.cellsPush(out, 84);
-            return 0;
-        }
-        if (role == 42) {
-            nome.Port.cellsPush(out, 82);
-            nome.Port.cellsPush(out, 80);
-            return 0;
-        }
-        if (role == 43) {
-            nome.Port.cellsPush(out, 87);
-            nome.Port.cellsPush(out, 97);
-            nome.Port.cellsPush(out, 114);
-            nome.Port.cellsPush(out, 105);
-            nome.Port.cellsPush(out, 99);
-            nome.Port.cellsPush(out, 104);
-            nome.Port.cellsPush(out, 117);
-            return 0;
-        }
-        if (role == 44) {
-            nome.Port.cellsPush(out, 87);
-            nome.Port.cellsPush(out, 84);
-            return 0;
-        }
-        if (role == 45) {
-            nome.Port.cellsPush(out, 87);
-            nome.Port.cellsPush(out, 80);
-            return 0;
-        }
-        if (role == 46) {
-            nome.Port.cellsPush(out, 70);
-            nome.Port.cellsPush(out, 105);
-            nome.Port.cellsPush(out, 103);
-            nome.Port.cellsPush(out, 117);
-            nome.Port.cellsPush(out, 114);
-            nome.Port.cellsPush(out, 101);
-            return 0;
-        }
-        if (role == 47) {
-            nome.Port.cellsPush(out, 70);
-            nome.Port.cellsPush(out, 111);
-            nome.Port.cellsPush(out, 114);
-            nome.Port.cellsPush(out, 109);
-            nome.Port.cellsPush(out, 117);
-            nome.Port.cellsPush(out, 108);
-            nome.Port.cellsPush(out, 97);
-            return 0;
-        }
-        if (role == 48) {
-            nome.Port.cellsPush(out, 70);
-            nome.Port.cellsPush(out, 111);
-            nome.Port.cellsPush(out, 114);
-            nome.Port.cellsPush(out, 109);
-            return 0;
-        }
-        return -1;
-    }
     public static int stString(nome.Port.Cells out, nome.Port.Cells text, int at, int n) {
         nome.Port.Cells wide = nome.Port.newCells();
         int i = 0;
@@ -611,7 +261,83 @@ public final class Tagged {
         }
         return Pdfwrite.pwHexString(out, wide);
     }
+    public static int stAttribute(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int which) {
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkElement()) {
+            return -1;
+        }
+        int a = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+        while (a >= 0) {
+            int at = Dom.attrAt(attrs, a, Dom.afName());
+            int span = Dom.attrAt(attrs, a, Dom.afNameSpan());
+            int match = 0;
+            if (which == 0) {
+                if (span == 3) {
+                    if ((nome.Port.cellsAt(text, at + 0) == 97) && (nome.Port.cellsAt(text, at + 1) == 108) && (nome.Port.cellsAt(text, at + 2) == 116)) {
+                        match = 1;
+                    }
+                }
+            }
+            if (which == 1) {
+                if (span == 10) {
+                    if ((nome.Port.cellsAt(text, at + 0) == 97) && (nome.Port.cellsAt(text, at + 1) == 114) && (nome.Port.cellsAt(text, at + 2) == 105) && (nome.Port.cellsAt(text, at + 3) == 97) && (nome.Port.cellsAt(text, at + 4) == 45) && (nome.Port.cellsAt(text, at + 5) == 108) && (nome.Port.cellsAt(text, at + 6) == 97) && (nome.Port.cellsAt(text, at + 7) == 98) && (nome.Port.cellsAt(text, at + 8) == 101) && (nome.Port.cellsAt(text, at + 9) == 108)) {
+                        match = 1;
+                    }
+                }
+            }
+            if (which == 2) {
+                if (span == 4) {
+                    if ((nome.Port.cellsAt(text, at + 0) == 104) && (nome.Port.cellsAt(text, at + 1) == 114) && (nome.Port.cellsAt(text, at + 2) == 101) && (nome.Port.cellsAt(text, at + 3) == 102)) {
+                        match = 1;
+                    }
+                }
+            }
+            if (match == 1) {
+                return a;
+            }
+            a = Dom.attrAt(attrs, a, Dom.afNext());
+        }
+        return -1;
+    }
+    public static int stAltAttribute(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        int aria = stAttribute(nodes, attrs, text, el, 1);
+        if (aria >= 0) {
+            if (Dom.attrAt(attrs, aria, Dom.afValueSpan()) > 0) {
+                return aria;
+            }
+        }
+        return stAttribute(nodes, attrs, text, el, 0);
+    }
+    public static int stDecorative(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        if (el < 0) {
+            return 0;
+        }
+        if (Genalt.gaAltAt(nodes, text, el) == -1) {
+            if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText()) && (Dom.nodeAt(nodes, el, Dom.nfTag()) == Leader.ldNodeTag())) {
+                return 1;
+            }
+        }
+        if (Genalt.gaImage(nodes, text, el) == 1) {
+            if (Genalt.gaAltSpan(nodes, text, el) == 0) {
+                return 1;
+            }
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
+            if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagImg()) {
+                int a = stAltAttribute(nodes, attrs, text, el);
+                if (a >= 0) {
+                    if (Dom.attrAt(attrs, a, Dom.afValueSpan()) == 0) {
+                        return 1;
+                    }
+                }
+            }
+        }
+        return 0;
+    }
     public static int stLanguage(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, nome.Port.Cells tree) {
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkElement()) {
+            return 0;
+        }
         int a = Dom.nodeAt(nodes, el, Dom.nfAttrs());
         while (a >= 0) {
             int at = Dom.attrAt(attrs, a, Dom.afName());
@@ -637,6 +363,37 @@ public final class Tagged {
         }
         stSet(tree, parent, 3, el);
         return el;
+    }
+    public static int stDefinitionParent(nome.Port.Cells nodes, int el, int parent, nome.Port.Cells tree) {
+        if (stAt(tree, parent, 1) != Roles.roL()) {
+            return parent;
+        }
+        int tag = Dom.nodeAt(nodes, el, Dom.nfTag());
+        int prev = Dom.nodeAt(nodes, el, Dom.nfPrev());
+        if ((tag != Tags.tagDt()) && (tag != Tags.tagDd())) {
+            return parent;
+        }
+        while (prev >= 0) {
+            if (stAt(tree, prev, 1) >= 0) {
+                if ((Dom.nodeAt(nodes, prev, Dom.nfTag()) == Tags.tagDt()) || (Dom.nodeAt(nodes, prev, Dom.nfTag()) == Tags.tagDd())) {
+                    int group = stAt(tree, prev, 0);
+                    int last = stAt(tree, group, 3);
+                    if (tag == Tags.tagDd()) {
+                        return group;
+                    }
+                    if (stAt(tree, last, 1) == Roles.roLbl()) {
+                        return group;
+                    }
+                    prev = -1;
+                }
+            }
+            if (prev >= 0) {
+                prev = Dom.nodeAt(nodes, prev, Dom.nfPrev());
+            }
+        }
+        int item = Dom.nodeCount(nodes) + el;
+        stChild(tree, item, parent, Roles.roLi());
+        return item;
     }
     public static int stEnsure(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int fallback, nome.Port.Cells tree) {
         int doc = nome.Port.cellsAt(tree, 0) - 1;
@@ -665,6 +422,17 @@ public final class Tagged {
         if (kind == Dom.nkText()) {
             role = Roles.roSpan();
         }
+        if (Genalt.gaImage(nodes, text, el) == 1) {
+            role = Roles.roFigure();
+            if (stAt(tree, parent, 9) >= 0) {
+                role = Roles.roSpan();
+            }
+        }
+        if (role < 0) {
+            if (stLanguage(nodes, attrs, text, el, tree) == 1) {
+                role = Roles.roDiv();
+            }
+        }
         if (role == Roles.roDocument()) {
             stLanguage(nodes, attrs, text, el, tree);
             int at = stAt(tree, el, 6);
@@ -676,14 +444,39 @@ public final class Tagged {
         if (role < 0) {
             return parent;
         }
+        if (kind == Dom.nkElement()) {
+            parent = stDefinitionParent(nodes, el, parent, tree);
+        }
         stChild(tree, el, parent, role);
         stLanguage(nodes, attrs, text, el, tree);
+        if ((kind == Dom.nkText()) && (stAt(tree, parent, 9) < 0)) {
+            stSet(tree, el, 10, Dom.nodeAt(nodes, el, Dom.nfStart()));
+            stSet(tree, el, 11, Dom.nodeAt(nodes, el, Dom.nfSpan()));
+        }
+        if (Genalt.gaImage(nodes, text, el) == 0) {
+            int label = stAltAttribute(nodes, attrs, text, el);
+            if (label >= 0) {
+                stSet(tree, el, 8, Dom.attrAt(attrs, label, Dom.afValue()));
+                stSet(tree, el, 9, Dom.attrAt(attrs, label, Dom.afValueSpan()));
+            }
+        }
         if (role == Roles.roLi()) {
             int body = Dom.nodeCount(nodes) + el;
             stChild(tree, body, el, Roles.roLbody());
             stSet(tree, el, 14, body);
         }
         return el;
+    }
+    public static int stSourceRank(nome.Port.Cells ranks, nome.Port.Cells tree, int item, int original) {
+        if (item < original) {
+            return nome.Port.cellsAt(ranks, item);
+        }
+        if (item < (original * 2)) {
+            if (stAt(tree, item, 1) == Roles.roLi()) {
+                return nome.Port.cellsAt(ranks, item - original);
+            }
+        }
+        return -1;
     }
     public static int stLogicalOrder(nome.Port.Cells nodes, nome.Port.Cells tree) {
         // Box repair can move a bottom caption behind its table body.
@@ -731,11 +524,11 @@ public final class Tagged {
             int kid = stAt(tree, i, 2);
             while (kid >= 0) {
                 nome.Port.cellsPush(all, kid);
-                if (kid < original) {
-                    if (nome.Port.cellsAt(ranks, kid) >= 0) {
+                if (stSourceRank(ranks, tree, kid, original) >= 0) {
+                    if (kid >= 0) {
                         int pos = nome.Port.cellsLen(regular);
                         nome.Port.cellsPush(regular, kid);
-                        while ((pos > 0) && (nome.Port.cellsAt(ranks, nome.Port.cellsAt(regular, pos - 1)) > nome.Port.cellsAt(ranks, kid))) {
+                        while ((pos > 0) && (stSourceRank(ranks, tree, nome.Port.cellsAt(regular, pos - 1), original) > stSourceRank(ranks, tree, kid, original))) {
                             nome.Port.cellsSet(regular, pos, nome.Port.cellsAt(regular, pos - 1));
                             pos -= 1;
                         }
@@ -749,8 +542,8 @@ public final class Tagged {
             int prev = -1;
             while (a < nome.Port.cellsLen(all)) {
                 int item = nome.Port.cellsAt(all, a);
-                if (item < original) {
-                    if (nome.Port.cellsAt(ranks, item) >= 0) {
+                if (stSourceRank(ranks, tree, item, original) >= 0) {
+                    if (item >= 0) {
                         item = nome.Port.cellsAt(regular, r);
                         r += 1;
                     }
@@ -775,7 +568,7 @@ public final class Tagged {
             return 0;
         }
         int nb = Boxtree.bxCount(boxes);
-        int nn = ((Dom.nodeCount(nodes) * 2) + nb) + 1;
+        int nn = ((Dom.nodeCount(nodes) * 2) + (nb * 2)) + 1;
         nome.Port.Cells stack = nome.Port.newCells();
         int i = 0;
         nome.Port.cellsPush(tree, nn);
@@ -791,19 +584,25 @@ public final class Tagged {
         if (nb > 0) {
             nome.Port.cellsPush(stack, 0);
             nome.Port.cellsPush(stack, nn - 1);
+            nome.Port.cellsPush(stack, 0);
         }
         while (nome.Port.cellsLen(stack) > 0) {
-            int last = nome.Port.cellsLen(stack) - 2;
+            int last = nome.Port.cellsLen(stack) - 3;
             int box = nome.Port.cellsAt(stack, last);
             int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
             int owner = nome.Port.cellsAt(stack, last + 1);
-            int decorative = 0;
+            int frameOwner = nome.Port.cellsAt(stack, last + 1);
+            int frameDecorative = nome.Port.cellsAt(stack, last + 2);
+            int decorative = nome.Port.cellsAt(stack, last + 2);
             int kid = Boxtree.bxAt(boxes, box, Boxtree.bfCount()) - 1;
             nome.Port.cellsDrop(stack, last);
             if (el >= 0) {
-                if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText()) && (Dom.nodeAt(nodes, el, Dom.nfTag()) == Leader.ldNodeTag())) {
+                if (stDecorative(nodes, attrs, text, el) == 1) {
                     decorative = 1;
-                } else {
+                }
+            }
+            if (decorative == 0) {
+                if (el >= 0) {
                     owner = stEnsure(nodes, attrs, text, el, owner, tree);
                 }
             }
@@ -819,13 +618,64 @@ public final class Tagged {
                 }
                 owner = label;
             }
+            frameOwner = owner;
+            frameDecorative = decorative;
+            if (decorative == 0) {
+                int scan = 0;
+                int altNode = -1;
+                int graphical = 0;
+                while (scan < Boxtree.bxAt(boxes, box, Boxtree.bfCount())) {
+                    int cb = Boxtree.bxKid(boxes, kids, box, scan);
+                    int ce = Boxtree.bxAt(boxes, cb, Boxtree.bfEl());
+                    if (ce >= 0) {
+                        if (Genalt.gaImage(nodes, text, ce) == 1) {
+                            graphical = 1;
+                        }
+                        if (Genalt.gaAltAt(nodes, text, ce) >= 0) {
+                            if (stAt(tree, ce, 1) < 0) {
+                                altNode = ce;
+                            }
+                        }
+                    }
+                    scan += 1;
+                }
+                if (altNode >= 0) {
+                    int start = Genalt.gaAltAt(nodes, text, altNode);
+                    int span = Genalt.gaAltSpan(nodes, text, altNode);
+                    int wrapper = ((Dom.nodeCount(nodes) * 2) + nb) + box;
+                    int wrapperRole = Roles.roSpan();
+                    int altParent = owner;
+                    if (span == 0) {
+                        decorative = 1;
+                    } else {
+                        if (graphical == 1) {
+                            wrapperRole = Roles.roFigure();
+                        }
+                        if (stAt(tree, owner, 14) >= 0) {
+                            altParent = stAt(tree, owner, 14);
+                        }
+                        stChild(tree, wrapper, altParent, wrapperRole);
+                        stSet(tree, wrapper, 8, start);
+                        stSet(tree, wrapper, 9, span);
+                        owner = wrapper;
+                    }
+                }
+            }
             nome.Port.cellsSet(tree, (5 + (nn * stStride())) + box, owner);
             if (decorative == 1) {
                 nome.Port.cellsSet(tree, (5 + (nn * stStride())) + box, -1);
             }
             while (kid >= 0) {
-                nome.Port.cellsPush(stack, Boxtree.bxKid(boxes, kids, box, kid));
-                nome.Port.cellsPush(stack, owner);
+                int cbox = Boxtree.bxKid(boxes, kids, box, kid);
+                int context = owner;
+                int hidden = decorative;
+                if (Boxtree.bxAt(boxes, cbox, Boxtree.bfEl()) == Boxtree.bxMarker()) {
+                    context = frameOwner;
+                    hidden = frameDecorative;
+                }
+                nome.Port.cellsPush(stack, cbox);
+                nome.Port.cellsPush(stack, context);
+                nome.Port.cellsPush(stack, hidden);
                 kid -= 1;
             }
         }
@@ -875,7 +725,7 @@ public final class Tagged {
             return 0;
         }
         int mcid = stMark(tree, owner, page, form);
-        stRoleName(out, stAt(tree, owner, 1));
+        Roles.roName(out, stAt(tree, owner, 1));
         nome.Port.cellsPush(out, 32);
         nome.Port.cellsPush(out, 60);
         nome.Port.cellsPush(out, 60);
@@ -886,6 +736,29 @@ public final class Tagged {
         nome.Port.cellsPush(out, 32);
         stBdc(out);
         return 1;
+    }
+    public static int stAltKey(nome.Port.Cells out) {
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 65);
+        nome.Port.cellsPush(out, 108);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 32);
+        return 0;
+    }
+    public static int stActualKey(nome.Port.Cells out) {
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 65);
+        nome.Port.cellsPush(out, 99);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 117);
+        nome.Port.cellsPush(out, 97);
+        nome.Port.cellsPush(out, 108);
+        nome.Port.cellsPush(out, 84);
+        nome.Port.cellsPush(out, 101);
+        nome.Port.cellsPush(out, 120);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 32);
+        return 0;
     }
     public static int stRef(nome.Port.Cells out, nome.Port.Cells tree, int el, int base) {
         Pdfwrite.pwRef(out, base + stAt(tree, el, 5));
@@ -961,7 +834,7 @@ public final class Tagged {
                 nome.Port.cellsPush(out, 60);
                 nome.Port.cellsPush(out, 60);
                 stElementDict(out);
-                stRoleName(out, stAt(tree, el, 1));
+                Roles.roName(out, stAt(tree, el, 1));
                 nome.Port.cellsPush(out, 32);
                 stParentKey(out);
                 if (el == doc) {
@@ -976,6 +849,20 @@ public final class Tagged {
                     int lat = nome.Port.cellsAt(tree, 3) + stAt(tree, el, 6);
                     int ln = stAt(tree, el, 7);
                     stString(out, tree, lat, ln);
+                    nome.Port.cellsPush(out, 32);
+                }
+                if (stAt(tree, el, 9) >= 0) {
+                    int aa = nome.Port.cellsAt(tree, 3) + stAt(tree, el, 8);
+                    int an = stAt(tree, el, 9);
+                    stAltKey(out);
+                    stString(out, tree, aa, an);
+                    nome.Port.cellsPush(out, 32);
+                }
+                if ((stAt(tree, el, 11) > 0) && (stAt(tree, el, 12) >= 0)) {
+                    int ta = nome.Port.cellsAt(tree, 3) + stAt(tree, el, 10);
+                    int tn = stAt(tree, el, 11);
+                    stActualKey(out);
+                    stString(out, tree, ta, tn);
                     nome.Port.cellsPush(out, 32);
                 }
                 stKidsOpen(out);

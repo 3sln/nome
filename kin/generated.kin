@@ -29,6 +29,7 @@
 (ns nome.generated
   (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
                               bytes-len bytes-at bytes-drop bytes-blob]]
+            [nome.genalt :refer [ga-image-marker ga-set-alt]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop blob-u8]]
             [nome.dom :refer [node-at node-put new-node new-element
@@ -183,6 +184,8 @@
       (while (< k 4)
         (do (cells-push text (cells-at cimg (+ (* r (pf-cimg-stride)) k)))
             (set k (+ k 1))))
+      (cells-push text (ga-image-marker))
+      (cells-push text -1) (cells-push text -1)
       (cells-push pimg node)
       (return node))))
 
@@ -231,14 +234,10 @@
 
 (defn ^:pub ^I32 gn-defers [^Blob b ^Cells toks ^I32 n]
   (comment "1 when a content list holds a counter, a quote or an")
-  (comment "in-document `target-counter()`, before its alt text.")
+  (comment "in-document target counter; alternative counters defer too.")
   (let [^Cells items (new-cells)
-        ^:mut ^I32 end n
-        ^:mut ^I32 i 0
-        ^I32 alt (cl-alt-at b toks 0 n)]
-    (if (>= alt 0)
-      (set end alt))
-    (cl-read b toks 0 end items)
+        ^:mut ^I32 i 0]
+    (cl-read b toks 0 n items)
     (while (< i (cl-count items))
       (do (if (== (cl-kind items i) (ci-counter))
             (return 1))
@@ -794,6 +793,24 @@
 
 ;; ------------------------------------------------------- the content list
 
+(defn ^I32 gn-alternative [^Cells attrs ^:mut ^Cells nodes ^:mut ^Cells text
+                            ^Cells gcx ^Cells cx ^Blob b ^Cells toks
+                            ^I32 from ^I32 to ^I32 el ^I32 first]
+  (let [^Cells items (new-cells) ^I32 at (cells-len text) ^:mut ^I32 i 0]
+    (cl-read b toks from to items)
+    (while (< i (cl-count items))
+      (do (let [^I32 kind (cl-kind items i) ^I32 token (cl-token items i)]
+            (if (== kind (ci-string)) (ref-decode b toks token text))
+            (if (== kind (ci-attr)) (gn-attr-text nodes attrs text el b toks token))
+            (if (== kind (ci-counter))
+              (if (> (cells-len cx) 0)
+                (gn-counter-text gcx b toks token (cl-detail items i)
+                                 (cells-at cx 0) text))))
+          (set i (+ i 1))))
+    (let [^I32 span (- (cells-len text) at)]
+      (ga-set-alt nodes text first at span))
+    (return at)))
+
 (defn ^:pub ^I32 gn-content-node [^:mut ^Cells nodes ^:mut ^Cells text
                                   ^Cells attrs ^Cells cimg ^:mut ^Cells pimg
                                   ^Blob b ^I32 nb ^Cells toks ^I32 n ^I32 el
@@ -928,6 +945,8 @@
         (if (< first 0)
           (set first tn3)
           (node-put nodes prev (nf-next) tn3))))
+    (if (and (>= alt 0) (>= first 0))
+      (gn-alternative attrs nodes text gcx cx b toks alt n el first))
     (return first)))
 
 ;; -------------------------------------------------- the list-item counter

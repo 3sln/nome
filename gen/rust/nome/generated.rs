@@ -10,6 +10,7 @@ use crate::nome::counterstyle::*;
 use crate::nome::csstokens::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
+use crate::nome::genalt::*;
 use crate::nome::imageset::*;
 use crate::nome::layoutfill::*;
 use crate::nome::leader::*;
@@ -140,6 +141,9 @@ pub(crate) fn gn_image_node(mut nodes: &mut crate::port::Cells, mut text: &mut c
         crate::port::cells_push(text, crate::port::cells_at(cimg, (r * pf_cimg_stride()) + k));
         k += 1;
     }
+    crate::port::cells_push(text, ga_image_marker());
+    crate::port::cells_push(text, -1);
+    crate::port::cells_push(text, -1);
     crate::port::cells_push(pimg, node);
     return node;
 }
@@ -180,15 +184,10 @@ pub(crate) fn gn_url_bearing(b: &[u8], toks: &mut crate::port::Cells, t: i32, en
 }
 pub fn gn_defers(b: &[u8], toks: &mut crate::port::Cells, n: i32) -> i32 {
     // 1 when a content list holds a counter, a quote or an
-    // in-document `target-counter()`, before its alt text.
+    // in-document target counter; alternative counters defer too.
     let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut end: i32 = n;
     let mut i: i32 = 0;
-    let alt: i32 = cl_alt_at(b, toks, 0, n);
-    if alt >= 0 {
-        end = alt;
-    }
-    cl_read(b, toks, 0, end, items);
+    cl_read(b, toks, 0, n, items);
     while i < cl_count(items) {
         if cl_kind(items, i) == ci_counter() {
             return 1;
@@ -826,6 +825,31 @@ pub fn gn_quote_text(pairs: &mut crate::port::Cells, qtext: &mut crate::port::Ce
     }
     return qt_step(depth, which);
 }
+pub(crate) fn gn_alternative(attrs: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, gcx: &mut crate::port::Cells, cx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, el: i32, first: i32) -> i32 {
+    let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let at: i32 = crate::port::cells_len(text);
+    let mut i: i32 = 0;
+    cl_read(b, toks, from, to, items);
+    while i < cl_count(items) {
+        let kind: i32 = cl_kind(items, i);
+        let token: i32 = cl_token(items, i);
+        if kind == ci_string() {
+            ref_decode(b, toks, token, text);
+        }
+        if kind == ci_attr() {
+            gn_attr_text(nodes, attrs, text, el, b, toks, token);
+        }
+        if kind == ci_counter() {
+            if crate::port::cells_len(cx) > 0 {
+                gn_counter_text(gcx, b, toks, token, cl_detail(items, i), crate::port::cells_at(cx, 0), text);
+            }
+        }
+        i += 1;
+    }
+    let span: i32 = crate::port::cells_len(text) - at;
+    ga_set_alt(nodes, text, first, at, span);
+    return at;
+}
 pub fn gn_content_node(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, b: &[u8], nb: i32, toks: &mut crate::port::Cells, n: i32, el: i32, prop: i32, pseudo: i32, mut cx: &mut crate::port::Cells, gcx: &mut crate::port::Cells, pairs: &mut crate::port::Cells, qtext: &mut crate::port::Cells) -> i32 {
     // A content list -- `n` tokens of the `nb` bytes `b` -- resolved
     // into NODES, answering the first (-1 for none); the rest follow it
@@ -985,6 +1009,9 @@ pub fn gn_content_node(mut nodes: &mut crate::port::Cells, mut text: &mut crate:
         } else {
             node_put(nodes, prev, nf_next(), tn3);
         }
+    }
+    if (alt >= 0) && (first >= 0) {
+        gn_alternative(attrs, nodes, text, gcx, cx, b, toks, alt, n, el, first);
     }
     return first;
 }

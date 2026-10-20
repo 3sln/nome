@@ -488,4 +488,354 @@ public static class Roles {
         acc = (acc * 31) + (RoNone() + 2);
         return acc;
     }
+    public static int RoName(nome.Port.Cells @out, int role) {
+        nome.Port.CellsPush(@out, 47);
+        if (role == 0) {
+            nome.Port.CellsPush(@out, 68);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 99);
+            nome.Port.CellsPush(@out, 117);
+            nome.Port.CellsPush(@out, 109);
+            nome.Port.CellsPush(@out, 101);
+            nome.Port.CellsPush(@out, 110);
+            nome.Port.CellsPush(@out, 116);
+            return 0;
+        }
+        if (role == 1) {
+            nome.Port.CellsPush(@out, 80);
+            nome.Port.CellsPush(@out, 97);
+            nome.Port.CellsPush(@out, 114);
+            nome.Port.CellsPush(@out, 116);
+            return 0;
+        }
+        if (role == 2) {
+            nome.Port.CellsPush(@out, 65);
+            nome.Port.CellsPush(@out, 114);
+            nome.Port.CellsPush(@out, 116);
+            return 0;
+        }
+        if (role == 3) {
+            nome.Port.CellsPush(@out, 83);
+            nome.Port.CellsPush(@out, 101);
+            nome.Port.CellsPush(@out, 99);
+            nome.Port.CellsPush(@out, 116);
+            return 0;
+        }
+        if (role == 4) {
+            nome.Port.CellsPush(@out, 68);
+            nome.Port.CellsPush(@out, 105);
+            nome.Port.CellsPush(@out, 118);
+            return 0;
+        }
+        if (role == 5) {
+            nome.Port.CellsPush(@out, 66);
+            nome.Port.CellsPush(@out, 108);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 99);
+            nome.Port.CellsPush(@out, 107);
+            nome.Port.CellsPush(@out, 81);
+            nome.Port.CellsPush(@out, 117);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 116);
+            nome.Port.CellsPush(@out, 101);
+            return 0;
+        }
+        if (role == 6) {
+            nome.Port.CellsPush(@out, 67);
+            nome.Port.CellsPush(@out, 97);
+            nome.Port.CellsPush(@out, 112);
+            nome.Port.CellsPush(@out, 116);
+            nome.Port.CellsPush(@out, 105);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 110);
+            return 0;
+        }
+        if (role == 7) {
+            nome.Port.CellsPush(@out, 84);
+            nome.Port.CellsPush(@out, 79);
+            nome.Port.CellsPush(@out, 67);
+            return 0;
+        }
+        if (role == 8) {
+            nome.Port.CellsPush(@out, 84);
+            nome.Port.CellsPush(@out, 79);
+            nome.Port.CellsPush(@out, 67);
+            nome.Port.CellsPush(@out, 73);
+            return 0;
+        }
+        if (role == 9) {
+            nome.Port.CellsPush(@out, 73);
+            nome.Port.CellsPush(@out, 110);
+            nome.Port.CellsPush(@out, 100);
+            nome.Port.CellsPush(@out, 101);
+            nome.Port.CellsPush(@out, 120);
+            return 0;
+        }
+        if (role == 10) {
+            nome.Port.CellsPush(@out, 78);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 110);
+            nome.Port.CellsPush(@out, 83);
+            nome.Port.CellsPush(@out, 116);
+            nome.Port.CellsPush(@out, 114);
+            nome.Port.CellsPush(@out, 117);
+            nome.Port.CellsPush(@out, 99);
+            nome.Port.CellsPush(@out, 116);
+            return 0;
+        }
+        if (role == 11) {
+            nome.Port.CellsPush(@out, 80);
+            nome.Port.CellsPush(@out, 114);
+            nome.Port.CellsPush(@out, 105);
+            nome.Port.CellsPush(@out, 118);
+            nome.Port.CellsPush(@out, 97);
+            nome.Port.CellsPush(@out, 116);
+            nome.Port.CellsPush(@out, 101);
+            return 0;
+        }
+        if (role == 12) {
+            nome.Port.CellsPush(@out, 80);
+            return 0;
+        }
+        if (role == 13) {
+            nome.Port.CellsPush(@out, 72);
+            return 0;
+        }
+        if (role == 14) {
+            nome.Port.CellsPush(@out, 72);
+            nome.Port.CellsPush(@out, 49);
+            return 0;
+        }
+        if (role == 15) {
+            nome.Port.CellsPush(@out, 72);
+            nome.Port.CellsPush(@out, 50);
+            return 0;
+        }
+        if (role == 16) {
+            nome.Port.CellsPush(@out, 72);
+            nome.Port.CellsPush(@out, 51);
+            return 0;
+        }
+        if (role == 17) {
+            nome.Port.CellsPush(@out, 72);
+            nome.Port.CellsPush(@out, 52);
+            return 0;
+        }
+        if (role == 18) {
+            nome.Port.CellsPush(@out, 72);
+            nome.Port.CellsPush(@out, 53);
+            return 0;
+        }
+        if (role == 19) {
+            nome.Port.CellsPush(@out, 72);
+            nome.Port.CellsPush(@out, 54);
+            return 0;
+        }
+        if (role == 20) {
+            nome.Port.CellsPush(@out, 76);
+            return 0;
+        }
+        if (role == 21) {
+            nome.Port.CellsPush(@out, 76);
+            nome.Port.CellsPush(@out, 73);
+            return 0;
+        }
+        if (role == 22) {
+            nome.Port.CellsPush(@out, 76);
+            nome.Port.CellsPush(@out, 98);
+            nome.Port.CellsPush(@out, 108);
+            return 0;
+        }
+        if (role == 23) {
+            nome.Port.CellsPush(@out, 76);
+            nome.Port.CellsPush(@out, 66);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 100);
+            nome.Port.CellsPush(@out, 121);
+            return 0;
+        }
+        if (role == 24) {
+            nome.Port.CellsPush(@out, 84);
+            nome.Port.CellsPush(@out, 97);
+            nome.Port.CellsPush(@out, 98);
+            nome.Port.CellsPush(@out, 108);
+            nome.Port.CellsPush(@out, 101);
+            return 0;
+        }
+        if (role == 25) {
+            nome.Port.CellsPush(@out, 84);
+            nome.Port.CellsPush(@out, 82);
+            return 0;
+        }
+        if (role == 26) {
+            nome.Port.CellsPush(@out, 84);
+            nome.Port.CellsPush(@out, 72);
+            return 0;
+        }
+        if (role == 27) {
+            nome.Port.CellsPush(@out, 84);
+            nome.Port.CellsPush(@out, 68);
+            return 0;
+        }
+        if (role == 28) {
+            nome.Port.CellsPush(@out, 84);
+            nome.Port.CellsPush(@out, 72);
+            nome.Port.CellsPush(@out, 101);
+            nome.Port.CellsPush(@out, 97);
+            nome.Port.CellsPush(@out, 100);
+            return 0;
+        }
+        if (role == 29) {
+            nome.Port.CellsPush(@out, 84);
+            nome.Port.CellsPush(@out, 66);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 100);
+            nome.Port.CellsPush(@out, 121);
+            return 0;
+        }
+        if (role == 30) {
+            nome.Port.CellsPush(@out, 84);
+            nome.Port.CellsPush(@out, 70);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 116);
+            return 0;
+        }
+        if (role == 31) {
+            nome.Port.CellsPush(@out, 83);
+            nome.Port.CellsPush(@out, 112);
+            nome.Port.CellsPush(@out, 97);
+            nome.Port.CellsPush(@out, 110);
+            return 0;
+        }
+        if (role == 32) {
+            nome.Port.CellsPush(@out, 81);
+            nome.Port.CellsPush(@out, 117);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 116);
+            nome.Port.CellsPush(@out, 101);
+            return 0;
+        }
+        if (role == 33) {
+            nome.Port.CellsPush(@out, 78);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 116);
+            nome.Port.CellsPush(@out, 101);
+            return 0;
+        }
+        if (role == 34) {
+            nome.Port.CellsPush(@out, 82);
+            nome.Port.CellsPush(@out, 101);
+            nome.Port.CellsPush(@out, 102);
+            nome.Port.CellsPush(@out, 101);
+            nome.Port.CellsPush(@out, 114);
+            nome.Port.CellsPush(@out, 101);
+            nome.Port.CellsPush(@out, 110);
+            nome.Port.CellsPush(@out, 99);
+            nome.Port.CellsPush(@out, 101);
+            return 0;
+        }
+        if (role == 35) {
+            nome.Port.CellsPush(@out, 66);
+            nome.Port.CellsPush(@out, 105);
+            nome.Port.CellsPush(@out, 98);
+            nome.Port.CellsPush(@out, 69);
+            nome.Port.CellsPush(@out, 110);
+            nome.Port.CellsPush(@out, 116);
+            nome.Port.CellsPush(@out, 114);
+            nome.Port.CellsPush(@out, 121);
+            return 0;
+        }
+        if (role == 36) {
+            nome.Port.CellsPush(@out, 67);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 100);
+            nome.Port.CellsPush(@out, 101);
+            return 0;
+        }
+        if (role == 37) {
+            nome.Port.CellsPush(@out, 76);
+            nome.Port.CellsPush(@out, 105);
+            nome.Port.CellsPush(@out, 110);
+            nome.Port.CellsPush(@out, 107);
+            return 0;
+        }
+        if (role == 38) {
+            nome.Port.CellsPush(@out, 65);
+            nome.Port.CellsPush(@out, 110);
+            nome.Port.CellsPush(@out, 110);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 116);
+            return 0;
+        }
+        if (role == 39) {
+            nome.Port.CellsPush(@out, 82);
+            nome.Port.CellsPush(@out, 117);
+            nome.Port.CellsPush(@out, 98);
+            nome.Port.CellsPush(@out, 121);
+            return 0;
+        }
+        if (role == 40) {
+            nome.Port.CellsPush(@out, 82);
+            nome.Port.CellsPush(@out, 66);
+            return 0;
+        }
+        if (role == 41) {
+            nome.Port.CellsPush(@out, 82);
+            nome.Port.CellsPush(@out, 84);
+            return 0;
+        }
+        if (role == 42) {
+            nome.Port.CellsPush(@out, 82);
+            nome.Port.CellsPush(@out, 80);
+            return 0;
+        }
+        if (role == 43) {
+            nome.Port.CellsPush(@out, 87);
+            nome.Port.CellsPush(@out, 97);
+            nome.Port.CellsPush(@out, 114);
+            nome.Port.CellsPush(@out, 105);
+            nome.Port.CellsPush(@out, 99);
+            nome.Port.CellsPush(@out, 104);
+            nome.Port.CellsPush(@out, 117);
+            return 0;
+        }
+        if (role == 44) {
+            nome.Port.CellsPush(@out, 87);
+            nome.Port.CellsPush(@out, 84);
+            return 0;
+        }
+        if (role == 45) {
+            nome.Port.CellsPush(@out, 87);
+            nome.Port.CellsPush(@out, 80);
+            return 0;
+        }
+        if (role == 46) {
+            nome.Port.CellsPush(@out, 70);
+            nome.Port.CellsPush(@out, 105);
+            nome.Port.CellsPush(@out, 103);
+            nome.Port.CellsPush(@out, 117);
+            nome.Port.CellsPush(@out, 114);
+            nome.Port.CellsPush(@out, 101);
+            return 0;
+        }
+        if (role == 47) {
+            nome.Port.CellsPush(@out, 70);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 114);
+            nome.Port.CellsPush(@out, 109);
+            nome.Port.CellsPush(@out, 117);
+            nome.Port.CellsPush(@out, 108);
+            nome.Port.CellsPush(@out, 97);
+            return 0;
+        }
+        if (role == 48) {
+            nome.Port.CellsPush(@out, 70);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 114);
+            nome.Port.CellsPush(@out, 109);
+            return 0;
+        }
+        return -1;
+    }
 }

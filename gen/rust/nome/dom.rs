@@ -87,6 +87,12 @@ pub fn nf_next() -> i32 {
 pub fn nf_prev() -> i32 {
     return 7;
 }
+pub fn nf_text_alt_at() -> i32 {
+    return 8;
+}
+pub fn nf_text_alt_span() -> i32 {
+    return 9;
+}
 pub fn nf_attrs() -> i32 {
     return 8;
 }

@@ -6,6 +6,7 @@ package generatedtest
 import (
 	"nome/csstokens"
 	"nome/dom"
+	"nome/genalt"
 	"nome/generated"
 	"nome/leader"
 	"nome/port"
@@ -85,7 +86,10 @@ func TestTheAltTextIsNotTheContent(t *testing.T) {
 	var n int32 = port.CellsLen(toks)
 	var first int32 = generated.GnContentNode(nodes, text, port.NewCells(), cimg, pimg, b, 11, toks, n, 0, props.PropContent(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	port.AssertEq(t, dom.NodeAt(nodes, first, dom.NfSpan()), 1, "only `a`")
-	port.AssertEq(t, port.CellsLen(text), 1, "and nothing else written")
+	port.AssertEq(t, port.CellsLen(text), 4, "one visual character plus three alternative characters")
+	port.AssertEq(t, genalt.GaAltAt(nodes, text, first), 1, "alternative starts after the visual text")
+	port.AssertEq(t, genalt.GaAltSpan(nodes, text, first), 3, "alternative is alt")
+	port.AssertEq(t, dom.NodeAt(nodes, first, dom.NfNext()), -1, "no alternative text box")
 }
 
 func TestAPseudoPictureFallsBackOnlyWhereThePropertyInherits(t *testing.T) {

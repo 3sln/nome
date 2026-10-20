@@ -1650,6 +1650,10 @@ func mgClone(dnodes *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, 
 		dom.NodePut(nodes, c, dom.NfNs(), dom.NodeAt(dnodes, orig, dom.NfNs()))
 		dom.NodePut(nodes, c, dom.NfTag(), dom.NodeAt(dnodes, orig, dom.NfTag()))
 	}
+	if kind == dom.NkText() {
+		dom.NodePut(nodes, c, dom.NfTextAltAt(), dom.NodeAt(dnodes, orig, dom.NfTextAltAt()))
+		dom.NodePut(nodes, c, dom.NfTextAltSpan(), dom.NodeAt(dnodes, orig, dom.NfTextAltSpan()))
+	}
 	if attached == 1 {
 		dom.AppendChild(nodes, parent, c)
 	}

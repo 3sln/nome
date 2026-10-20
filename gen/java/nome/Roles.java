@@ -488,4 +488,354 @@ public final class Roles {
         acc = (acc * 31) + (roNone() + 2);
         return acc;
     }
+    public static int roName(nome.Port.Cells out, int role) {
+        nome.Port.cellsPush(out, 47);
+        if (role == 0) {
+            nome.Port.cellsPush(out, 68);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 99);
+            nome.Port.cellsPush(out, 117);
+            nome.Port.cellsPush(out, 109);
+            nome.Port.cellsPush(out, 101);
+            nome.Port.cellsPush(out, 110);
+            nome.Port.cellsPush(out, 116);
+            return 0;
+        }
+        if (role == 1) {
+            nome.Port.cellsPush(out, 80);
+            nome.Port.cellsPush(out, 97);
+            nome.Port.cellsPush(out, 114);
+            nome.Port.cellsPush(out, 116);
+            return 0;
+        }
+        if (role == 2) {
+            nome.Port.cellsPush(out, 65);
+            nome.Port.cellsPush(out, 114);
+            nome.Port.cellsPush(out, 116);
+            return 0;
+        }
+        if (role == 3) {
+            nome.Port.cellsPush(out, 83);
+            nome.Port.cellsPush(out, 101);
+            nome.Port.cellsPush(out, 99);
+            nome.Port.cellsPush(out, 116);
+            return 0;
+        }
+        if (role == 4) {
+            nome.Port.cellsPush(out, 68);
+            nome.Port.cellsPush(out, 105);
+            nome.Port.cellsPush(out, 118);
+            return 0;
+        }
+        if (role == 5) {
+            nome.Port.cellsPush(out, 66);
+            nome.Port.cellsPush(out, 108);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 99);
+            nome.Port.cellsPush(out, 107);
+            nome.Port.cellsPush(out, 81);
+            nome.Port.cellsPush(out, 117);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 116);
+            nome.Port.cellsPush(out, 101);
+            return 0;
+        }
+        if (role == 6) {
+            nome.Port.cellsPush(out, 67);
+            nome.Port.cellsPush(out, 97);
+            nome.Port.cellsPush(out, 112);
+            nome.Port.cellsPush(out, 116);
+            nome.Port.cellsPush(out, 105);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 110);
+            return 0;
+        }
+        if (role == 7) {
+            nome.Port.cellsPush(out, 84);
+            nome.Port.cellsPush(out, 79);
+            nome.Port.cellsPush(out, 67);
+            return 0;
+        }
+        if (role == 8) {
+            nome.Port.cellsPush(out, 84);
+            nome.Port.cellsPush(out, 79);
+            nome.Port.cellsPush(out, 67);
+            nome.Port.cellsPush(out, 73);
+            return 0;
+        }
+        if (role == 9) {
+            nome.Port.cellsPush(out, 73);
+            nome.Port.cellsPush(out, 110);
+            nome.Port.cellsPush(out, 100);
+            nome.Port.cellsPush(out, 101);
+            nome.Port.cellsPush(out, 120);
+            return 0;
+        }
+        if (role == 10) {
+            nome.Port.cellsPush(out, 78);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 110);
+            nome.Port.cellsPush(out, 83);
+            nome.Port.cellsPush(out, 116);
+            nome.Port.cellsPush(out, 114);
+            nome.Port.cellsPush(out, 117);
+            nome.Port.cellsPush(out, 99);
+            nome.Port.cellsPush(out, 116);
+            return 0;
+        }
+        if (role == 11) {
+            nome.Port.cellsPush(out, 80);
+            nome.Port.cellsPush(out, 114);
+            nome.Port.cellsPush(out, 105);
+            nome.Port.cellsPush(out, 118);
+            nome.Port.cellsPush(out, 97);
+            nome.Port.cellsPush(out, 116);
+            nome.Port.cellsPush(out, 101);
+            return 0;
+        }
+        if (role == 12) {
+            nome.Port.cellsPush(out, 80);
+            return 0;
+        }
+        if (role == 13) {
+            nome.Port.cellsPush(out, 72);
+            return 0;
+        }
+        if (role == 14) {
+            nome.Port.cellsPush(out, 72);
+            nome.Port.cellsPush(out, 49);
+            return 0;
+        }
+        if (role == 15) {
+            nome.Port.cellsPush(out, 72);
+            nome.Port.cellsPush(out, 50);
+            return 0;
+        }
+        if (role == 16) {
+            nome.Port.cellsPush(out, 72);
+            nome.Port.cellsPush(out, 51);
+            return 0;
+        }
+        if (role == 17) {
+            nome.Port.cellsPush(out, 72);
+            nome.Port.cellsPush(out, 52);
+            return 0;
+        }
+        if (role == 18) {
+            nome.Port.cellsPush(out, 72);
+            nome.Port.cellsPush(out, 53);
+            return 0;
+        }
+        if (role == 19) {
+            nome.Port.cellsPush(out, 72);
+            nome.Port.cellsPush(out, 54);
+            return 0;
+        }
+        if (role == 20) {
+            nome.Port.cellsPush(out, 76);
+            return 0;
+        }
+        if (role == 21) {
+            nome.Port.cellsPush(out, 76);
+            nome.Port.cellsPush(out, 73);
+            return 0;
+        }
+        if (role == 22) {
+            nome.Port.cellsPush(out, 76);
+            nome.Port.cellsPush(out, 98);
+            nome.Port.cellsPush(out, 108);
+            return 0;
+        }
+        if (role == 23) {
+            nome.Port.cellsPush(out, 76);
+            nome.Port.cellsPush(out, 66);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 100);
+            nome.Port.cellsPush(out, 121);
+            return 0;
+        }
+        if (role == 24) {
+            nome.Port.cellsPush(out, 84);
+            nome.Port.cellsPush(out, 97);
+            nome.Port.cellsPush(out, 98);
+            nome.Port.cellsPush(out, 108);
+            nome.Port.cellsPush(out, 101);
+            return 0;
+        }
+        if (role == 25) {
+            nome.Port.cellsPush(out, 84);
+            nome.Port.cellsPush(out, 82);
+            return 0;
+        }
+        if (role == 26) {
+            nome.Port.cellsPush(out, 84);
+            nome.Port.cellsPush(out, 72);
+            return 0;
+        }
+        if (role == 27) {
+            nome.Port.cellsPush(out, 84);
+            nome.Port.cellsPush(out, 68);
+            return 0;
+        }
+        if (role == 28) {
+            nome.Port.cellsPush(out, 84);
+            nome.Port.cellsPush(out, 72);
+            nome.Port.cellsPush(out, 101);
+            nome.Port.cellsPush(out, 97);
+            nome.Port.cellsPush(out, 100);
+            return 0;
+        }
+        if (role == 29) {
+            nome.Port.cellsPush(out, 84);
+            nome.Port.cellsPush(out, 66);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 100);
+            nome.Port.cellsPush(out, 121);
+            return 0;
+        }
+        if (role == 30) {
+            nome.Port.cellsPush(out, 84);
+            nome.Port.cellsPush(out, 70);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 116);
+            return 0;
+        }
+        if (role == 31) {
+            nome.Port.cellsPush(out, 83);
+            nome.Port.cellsPush(out, 112);
+            nome.Port.cellsPush(out, 97);
+            nome.Port.cellsPush(out, 110);
+            return 0;
+        }
+        if (role == 32) {
+            nome.Port.cellsPush(out, 81);
+            nome.Port.cellsPush(out, 117);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 116);
+            nome.Port.cellsPush(out, 101);
+            return 0;
+        }
+        if (role == 33) {
+            nome.Port.cellsPush(out, 78);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 116);
+            nome.Port.cellsPush(out, 101);
+            return 0;
+        }
+        if (role == 34) {
+            nome.Port.cellsPush(out, 82);
+            nome.Port.cellsPush(out, 101);
+            nome.Port.cellsPush(out, 102);
+            nome.Port.cellsPush(out, 101);
+            nome.Port.cellsPush(out, 114);
+            nome.Port.cellsPush(out, 101);
+            nome.Port.cellsPush(out, 110);
+            nome.Port.cellsPush(out, 99);
+            nome.Port.cellsPush(out, 101);
+            return 0;
+        }
+        if (role == 35) {
+            nome.Port.cellsPush(out, 66);
+            nome.Port.cellsPush(out, 105);
+            nome.Port.cellsPush(out, 98);
+            nome.Port.cellsPush(out, 69);
+            nome.Port.cellsPush(out, 110);
+            nome.Port.cellsPush(out, 116);
+            nome.Port.cellsPush(out, 114);
+            nome.Port.cellsPush(out, 121);
+            return 0;
+        }
+        if (role == 36) {
+            nome.Port.cellsPush(out, 67);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 100);
+            nome.Port.cellsPush(out, 101);
+            return 0;
+        }
+        if (role == 37) {
+            nome.Port.cellsPush(out, 76);
+            nome.Port.cellsPush(out, 105);
+            nome.Port.cellsPush(out, 110);
+            nome.Port.cellsPush(out, 107);
+            return 0;
+        }
+        if (role == 38) {
+            nome.Port.cellsPush(out, 65);
+            nome.Port.cellsPush(out, 110);
+            nome.Port.cellsPush(out, 110);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 116);
+            return 0;
+        }
+        if (role == 39) {
+            nome.Port.cellsPush(out, 82);
+            nome.Port.cellsPush(out, 117);
+            nome.Port.cellsPush(out, 98);
+            nome.Port.cellsPush(out, 121);
+            return 0;
+        }
+        if (role == 40) {
+            nome.Port.cellsPush(out, 82);
+            nome.Port.cellsPush(out, 66);
+            return 0;
+        }
+        if (role == 41) {
+            nome.Port.cellsPush(out, 82);
+            nome.Port.cellsPush(out, 84);
+            return 0;
+        }
+        if (role == 42) {
+            nome.Port.cellsPush(out, 82);
+            nome.Port.cellsPush(out, 80);
+            return 0;
+        }
+        if (role == 43) {
+            nome.Port.cellsPush(out, 87);
+            nome.Port.cellsPush(out, 97);
+            nome.Port.cellsPush(out, 114);
+            nome.Port.cellsPush(out, 105);
+            nome.Port.cellsPush(out, 99);
+            nome.Port.cellsPush(out, 104);
+            nome.Port.cellsPush(out, 117);
+            return 0;
+        }
+        if (role == 44) {
+            nome.Port.cellsPush(out, 87);
+            nome.Port.cellsPush(out, 84);
+            return 0;
+        }
+        if (role == 45) {
+            nome.Port.cellsPush(out, 87);
+            nome.Port.cellsPush(out, 80);
+            return 0;
+        }
+        if (role == 46) {
+            nome.Port.cellsPush(out, 70);
+            nome.Port.cellsPush(out, 105);
+            nome.Port.cellsPush(out, 103);
+            nome.Port.cellsPush(out, 117);
+            nome.Port.cellsPush(out, 114);
+            nome.Port.cellsPush(out, 101);
+            return 0;
+        }
+        if (role == 47) {
+            nome.Port.cellsPush(out, 70);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 114);
+            nome.Port.cellsPush(out, 109);
+            nome.Port.cellsPush(out, 117);
+            nome.Port.cellsPush(out, 108);
+            nome.Port.cellsPush(out, 97);
+            return 0;
+        }
+        if (role == 48) {
+            nome.Port.cellsPush(out, 70);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 114);
+            nome.Port.cellsPush(out, 109);
+            return 0;
+        }
+        return -1;
+    }
 }

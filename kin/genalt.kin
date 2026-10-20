@@ -1,0 +1,43 @@
+;; Alternative text for detached generated content. The image's first four
+;; metadata cells remain D1116's resource attachment key, unchanged.
+(ns nome.genalt
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-at cells-len cells-set]]
+            [nome.dom :refer [node-at node-put nf-kind nf-start nf-span
+                              nk-text nk-element nf-text-alt-at nf-text-alt-span]]
+            [kin.lang :refer [defn return let if do + < >= == !=]]))
+(defn ^:pub ^I32 ga-image-marker [] (return -1119))
+(defn ^:pub ^I32 ga-image [^Cells nodes ^Cells text ^I32 node]
+  (if (< node 0) (return 0))
+  (if (!= (node-at nodes node (nf-kind)) (nk-element)) (return 0))
+  (if (!= (node-at nodes node (nf-span)) 3) (return 0))
+  (let [^I32 at (node-at nodes node (nf-start))]
+    (if (>= (+ at 9) (cells-len text)) (return 0))
+    (if (!= (cells-at text at) 105) (return 0))
+    (if (!= (cells-at text (+ at 1)) 109) (return 0))
+    (if (!= (cells-at text (+ at 2)) 103) (return 0))
+    (if (== (cells-at text (+ at 7)) (ga-image-marker)) (return 1)))
+  (return 0))
+(defn ^:pub ^I32 ga-alt-at [^Cells nodes ^Cells text ^I32 node]
+  (if (< node 0) (return -1))
+  (if (== (node-at nodes node (nf-kind)) (nk-text))
+    (return (node-at nodes node (nf-text-alt-at))))
+  (if (== (ga-image nodes text node) 1)
+    (return (cells-at text (+ (node-at nodes node (nf-start)) 8))))
+  (return -1))
+(defn ^:pub ^I32 ga-alt-span [^Cells nodes ^Cells text ^I32 node]
+  (if (< node 0) (return -1))
+  (if (== (node-at nodes node (nf-kind)) (nk-text))
+    (return (node-at nodes node (nf-text-alt-span))))
+  (if (== (ga-image nodes text node) 1)
+    (return (cells-at text (+ (node-at nodes node (nf-start)) 9))))
+  (return -1))
+(defn ^:pub ^I32 ga-set-alt [^:mut ^Cells nodes ^:mut ^Cells text ^I32 node
+                             ^I32 at ^I32 span]
+  (if (== (node-at nodes node (nf-kind)) (nk-text))
+    (do (node-put nodes node (nf-text-alt-at) at)
+        (node-put nodes node (nf-text-alt-span) span)))
+  (if (== (ga-image nodes text node) 1)
+    (let [^I32 base (node-at nodes node (nf-start))]
+      (cells-set text (+ base 8) at) (cells-set text (+ base 9) span)))
+  (return span))

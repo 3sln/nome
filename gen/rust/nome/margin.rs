@@ -1605,6 +1605,10 @@ pub(crate) fn mg_clone(dnodes: &mut crate::port::Cells, t: &[u8], rows: &mut cra
         node_put(nodes, c, nf_ns(), node_at(dnodes, orig, nf_ns()));
         node_put(nodes, c, nf_tag(), node_at(dnodes, orig, nf_tag()));
     }
+    if kind == nk_text() {
+        node_put(nodes, c, nf_text_alt_at(), node_at(dnodes, orig, nf_text_alt_at()));
+        node_put(nodes, c, nf_text_alt_span(), node_at(dnodes, orig, nf_text_alt_span()));
+    }
     if attached == 1 {
         append_child(nodes, parent, c);
     }

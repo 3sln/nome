@@ -121,6 +121,9 @@ public static class Generated {
             nome.Port.CellsPush(text, nome.Port.CellsAt(cimg, (r * Paintfill.PfCimgStride()) + k));
             k += 1;
         }
+        nome.Port.CellsPush(text, Genalt.GaImageMarker());
+        nome.Port.CellsPush(text, -1);
+        nome.Port.CellsPush(text, -1);
         nome.Port.CellsPush(pimg, node);
         return node;
     }
@@ -161,15 +164,10 @@ public static class Generated {
     }
     public static int GnDefers(byte[] b, nome.Port.Cells toks, int n) {
         // 1 when a content list holds a counter, a quote or an
-        // in-document `target-counter()`, before its alt text.
+        // in-document target counter; alternative counters defer too.
         nome.Port.Cells items = nome.Port.NewCells();
-        int end = n;
         int i = 0;
-        int alt = Contentlist.ClAltAt(b, toks, 0, n);
-        if (alt >= 0) {
-            end = alt;
-        }
-        Contentlist.ClRead(b, toks, 0, end, items);
+        Contentlist.ClRead(b, toks, 0, n, items);
         while (i < Contentlist.ClCount(items)) {
             if (Contentlist.ClKind(items, i) == Contentlist.CiCounter()) {
                 return 1;
@@ -807,6 +805,31 @@ public static class Generated {
         }
         return Quotes.QtStep(depth, which);
     }
+    internal static int GnAlternative(nome.Port.Cells attrs, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells gcx, nome.Port.Cells cx, byte[] b, nome.Port.Cells toks, int from, int to, int el, int first) {
+        nome.Port.Cells items = nome.Port.NewCells();
+        int at = nome.Port.CellsLen(text);
+        int i = 0;
+        Contentlist.ClRead(b, toks, from, to, items);
+        while (i < Contentlist.ClCount(items)) {
+            int kind = Contentlist.ClKind(items, i);
+            int token = Contentlist.ClToken(items, i);
+            if (kind == Contentlist.CiString()) {
+                Sheet.RefDecode(b, toks, token, text);
+            }
+            if (kind == Contentlist.CiAttr()) {
+                GnAttrText(nodes, attrs, text, el, b, toks, token);
+            }
+            if (kind == Contentlist.CiCounter()) {
+                if (nome.Port.CellsLen(cx) > 0) {
+                    GnCounterText(gcx, b, toks, token, Contentlist.ClDetail(items, i), nome.Port.CellsAt(cx, 0), text);
+                }
+            }
+            i += 1;
+        }
+        int span = nome.Port.CellsLen(text) - at;
+        Genalt.GaSetAlt(nodes, text, first, at, span);
+        return at;
+    }
     public static int GnContentNode(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells pimg, byte[] b, int nb, nome.Port.Cells toks, int n, int el, int prop, int pseudo, nome.Port.Cells cx, nome.Port.Cells gcx, nome.Port.Cells pairs, nome.Port.Cells qtext) {
         // A content list -- `n` tokens of the `nb` bytes `b` -- resolved
         // into NODES, answering the first (-1 for none); the rest follow it
@@ -966,6 +989,9 @@ public static class Generated {
             } else {
                 Dom.NodePut(nodes, prev, Dom.NfNext(), tn3);
             }
+        }
+        if ((alt >= 0) && (first >= 0)) {
+            GnAlternative(attrs, nodes, text, gcx, cx, b, toks, alt, n, el, first);
         }
         return first;
     }

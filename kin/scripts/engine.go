@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"nome/adjoin"
 	"nome/blocklayout"
@@ -2056,6 +2057,40 @@ func main() {
 		}
 		check("tagged artifacts: every open mark closes",
 			fmt.Sprint(strings.Count(artifact, "BDC\n")+strings.Count(artifact, "BMC\n") == strings.Count(artifact, "EMC\n")), "true")
+		cfg = nomeapi.NewConfig()
+		cfg.Setting("pdf-ua", "yes")
+		cfg.BaseURL = "https://example.org/alt/"
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			if strings.HasSuffix(u, ".png") {
+				return resources.Outcome{Kind: resources.Found, Bytes: tinyPNG(4, 2, 0)}
+			}
+			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+		})
+		g = nomeapi.New(cfg)
+		alternative := string(inflated(g.Render(`<html lang="en"><head><style>`+fontCSS+
+			`html{font:16px A;line-height:20px;color:#000}body{margin:0}p{margin:0}`+
+			`img{width:20px;height:10px}.gen::before{content:url(x.png)/"Generated café"}`+
+			`.text::before{content:"visible"/"Spoken replacement"}`+
+			`.counter{counter-reset:n 7}.counter::before{content:"v"/"Label " attr(data-name) " " counter(n)}`+
+			`</style></head><body lang="fr"><p>office שלום 😀</p>`+
+			`<img src="x.png" alt="Café"><img src="x.png" alt="ignored" aria-label="Readable">`+
+			`<figure aria-label="The emblem"><img src="x.png" alt="Logo"></figure>`+
+			`<img src="x.png" alt=""><p class="gen">body</p><p class="text">body</p>`+
+			`<p class="counter" data-name="Alpha">body</p><x-language lang="de">Guten</x-language>`+
+			`<dl><dt>Code</dt><dd>Value</dd><dt>Other</dt><dd>Definition</dd></dl>`+
+			`</body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})))
+		for _, text := range []string{"Café", "Readable", "The emblem", "Logo", "Generated café", "Spoken replacement", "Label Alpha 7"} {
+			check("tagged alternatives: "+text, fmt.Sprint(strings.Contains(alternative, "/Alt "+pdfWideText(text))), "true")
+		}
+		check("tagged alternatives: aria-label takes precedence over image alt",
+			fmt.Sprint(strings.Contains(alternative, "/Alt "+pdfWideText("ignored"))), "false")
+		check("tagged alternatives: logical bidi and non-BMP text is ActualText",
+			fmt.Sprint(strings.Contains(alternative, "/ActualText "+pdfWideText("office שלום 😀"))), "true")
+		for _, lang := range []string{"en", "fr", "de"} {
+			check("tagged alternatives: language "+lang, fmt.Sprint(strings.Contains(alternative, "/Lang "+pdfWideText(lang))), "true")
+		}
+		check("tagged alternatives: decorative image paints as an artifact",
+			fmt.Sprint(regexp.MustCompile(`(?s)/Artifact BMC.*?/Im[0-9]+ Do.*?EMC`).MatchString(alternative)), "true")
 		// Restore this process's port before the following untagged engine rows.
 		port.InstallSetting(3, 0, false)
 	}
@@ -9793,4 +9828,14 @@ func splitImages(imgs []pdfImage) (*pdfImage, *pdfImage) {
 		}
 	}
 	return colour, mask
+}
+
+func pdfWideText(s string) string {
+	var out strings.Builder
+	out.WriteString("<FEFF")
+	for _, cp := range utf16.Encode([]rune(s)) {
+		fmt.Fprintf(&out, "%04X", cp)
+	}
+	out.WriteByte('>')
+	return out.String()
 }

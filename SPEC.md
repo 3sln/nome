@@ -1195,6 +1195,15 @@ are additions rather than rewrites.
   Page-margin boxes, running elements and page numbers are pagination
   artifacts, with Header/Footer subtypes for top/bottom contexts. Backgrounds,
   rules, borders, text decorations and leaders are artifacts without MCIDs.
+  Images and figures use nonempty `aria-label` before `alt` for `/Alt`;
+  an explicitly empty image alternative makes the image an artifact.
+  Generated-content alternatives after `/` label the whole resolved content
+  list, including image lists, without contributing visible characters.
+  Strings, `attr()` and counters can supply that alternative. Logical source
+  text becomes UTF-16BE `/ActualText` on text elements, preserving bidi,
+  ligatures and supplementary characters independently of visual TJ order.
+  Definition lists group terms and definitions into `LI` elements containing
+  `Lbl` and `LBody`, including multiple terms or definitions in a group.
 * **Conformance profiles**: PDF/A-{1,2,3}, PDF/UA. These constrain what the
   writer may emit and are selected on the medium, not patched on afterwards.
 

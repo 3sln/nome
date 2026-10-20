@@ -7,11 +7,13 @@ import (
 	"nome/boxtree"
 	"nome/conform"
 	"nome/dom"
+	"nome/genalt"
 	"nome/leader"
 	"nome/pdfwrite"
 	"nome/port"
 	"nome/roles"
 	"nome/settings"
+	"nome/tags"
 )
 
 func StStride() int32 {
@@ -266,357 +268,6 @@ func StEmc(out *port.Cells) int32 {
 	return 0
 }
 
-func StRoleName(out *port.Cells, role int32) int32 {
-	port.CellsPush(out, 47)
-	if role == 0 {
-		port.CellsPush(out, 68)
-		port.CellsPush(out, 111)
-		port.CellsPush(out, 99)
-		port.CellsPush(out, 117)
-		port.CellsPush(out, 109)
-		port.CellsPush(out, 101)
-		port.CellsPush(out, 110)
-		port.CellsPush(out, 116)
-		return 0
-	}
-	if role == 1 {
-		port.CellsPush(out, 80)
-		port.CellsPush(out, 97)
-		port.CellsPush(out, 114)
-		port.CellsPush(out, 116)
-		return 0
-	}
-	if role == 2 {
-		port.CellsPush(out, 65)
-		port.CellsPush(out, 114)
-		port.CellsPush(out, 116)
-		return 0
-	}
-	if role == 3 {
-		port.CellsPush(out, 83)
-		port.CellsPush(out, 101)
-		port.CellsPush(out, 99)
-		port.CellsPush(out, 116)
-		return 0
-	}
-	if role == 4 {
-		port.CellsPush(out, 68)
-		port.CellsPush(out, 105)
-		port.CellsPush(out, 118)
-		return 0
-	}
-	if role == 5 {
-		port.CellsPush(out, 66)
-		port.CellsPush(out, 108)
-		port.CellsPush(out, 111)
-		port.CellsPush(out, 99)
-		port.CellsPush(out, 107)
-		port.CellsPush(out, 81)
-		port.CellsPush(out, 117)
-		port.CellsPush(out, 111)
-		port.CellsPush(out, 116)
-		port.CellsPush(out, 101)
-		return 0
-	}
-	if role == 6 {
-		port.CellsPush(out, 67)
-		port.CellsPush(out, 97)
-		port.CellsPush(out, 112)
-		port.CellsPush(out, 116)
-		port.CellsPush(out, 105)
-		port.CellsPush(out, 111)
-		port.CellsPush(out, 110)
-		return 0
-	}
-	if role == 7 {
-		port.CellsPush(out, 84)
-		port.CellsPush(out, 79)
-		port.CellsPush(out, 67)
-		return 0
-	}
-	if role == 8 {
-		port.CellsPush(out, 84)
-		port.CellsPush(out, 79)
-		port.CellsPush(out, 67)
-		port.CellsPush(out, 73)
-		return 0
-	}
-	if role == 9 {
-		port.CellsPush(out, 73)
-		port.CellsPush(out, 110)
-		port.CellsPush(out, 100)
-		port.CellsPush(out, 101)
-		port.CellsPush(out, 120)
-		return 0
-	}
-	if role == 10 {
-		port.CellsPush(out, 78)
-		port.CellsPush(out, 111)
-		port.CellsPush(out, 110)
-		port.CellsPush(out, 83)
-		port.CellsPush(out, 116)
-		port.CellsPush(out, 114)
-		port.CellsPush(out, 117)
-		port.CellsPush(out, 99)
-		port.CellsPush(out, 116)
-		return 0
-	}
-	if role == 11 {
-		port.CellsPush(out, 80)
-		port.CellsPush(out, 114)
-		port.CellsPush(out, 105)
-		port.CellsPush(out, 118)
-		port.CellsPush(out, 97)
-		port.CellsPush(out, 116)
-		port.CellsPush(out, 101)
-		return 0
-	}
-	if role == 12 {
-		port.CellsPush(out, 80)
-		return 0
-	}
-	if role == 13 {
-		port.CellsPush(out, 72)
-		return 0
-	}
-	if role == 14 {
-		port.CellsPush(out, 72)
-		port.CellsPush(out, 49)
-		return 0
-	}
-	if role == 15 {
-		port.CellsPush(out, 72)
-		port.CellsPush(out, 50)
-		return 0
-	}
-	if role == 16 {
-		port.CellsPush(out, 72)
-		port.CellsPush(out, 51)
-		return 0
-	}
-	if role == 17 {
-		port.CellsPush(out, 72)
-		port.CellsPush(out, 52)
-		return 0
-	}
-	if role == 18 {
-		port.CellsPush(out, 72)
-		port.CellsPush(out, 53)
-		return 0
-	}
-	if role == 19 {
-		port.CellsPush(out, 72)
-		port.CellsPush(out, 54)
-		return 0
-	}
-	if role == 20 {
-		port.CellsPush(out, 76)
-		return 0
-	}
-	if role == 21 {
-		port.CellsPush(out, 76)
-		port.CellsPush(out, 73)
-		return 0
-	}
-	if role == 22 {
-		port.CellsPush(out, 76)
-		port.CellsPush(out, 98)
-		port.CellsPush(out, 108)
-		return 0
-	}
-	if role == 23 {
-		port.CellsPush(out, 76)
-		port.CellsPush(out, 66)
-		port.CellsPush(out, 111)
-		port.CellsPush(out, 100)
-		port.CellsPush(out, 121)
-		return 0
-	}
-	if role == 24 {
-		port.CellsPush(out, 84)
-		port.CellsPush(out, 97)
-		port.CellsPush(out, 98)
-		port.CellsPush(out, 108)
-		port.CellsPush(out, 101)
-		return 0
-	}
-	if role == 25 {
-		port.CellsPush(out, 84)
-		port.CellsPush(out, 82)
-		return 0
-	}
-	if role == 26 {
-		port.CellsPush(out, 84)
-		port.CellsPush(out, 72)
-		return 0
-	}
-	if role == 27 {
-		port.CellsPush(out, 84)
-		port.CellsPush(out, 68)
-		return 0
-	}
-	if role == 28 {
-		port.CellsPush(out, 84)
-		port.CellsPush(out, 72)
-		port.CellsPush(out, 101)
-		port.CellsPush(out, 97)
-		port.CellsPush(out, 100)
-		return 0
-	}
-	if role == 29 {
-		port.CellsPush(out, 84)
-		port.CellsPush(out, 66)
-		port.CellsPush(out, 111)
-		port.CellsPush(out, 100)
-		port.CellsPush(out, 121)
-		return 0
-	}
-	if role == 30 {
-		port.CellsPush(out, 84)
-		port.CellsPush(out, 70)
-		port.CellsPush(out, 111)
-		port.CellsPush(out, 111)
-		port.CellsPush(out, 116)
-		return 0
-	}
-	if role == 31 {
-		port.CellsPush(out, 83)
-		port.CellsPush(out, 112)
-		port.CellsPush(out, 97)
-		port.CellsPush(out, 110)
-		return 0
-	}
-	if role == 32 {
-		port.CellsPush(out, 81)
-		port.CellsPush(out, 117)
-		port.CellsPush(out, 111)
-		port.CellsPush(out, 116)
-		port.CellsPush(out, 101)
-		return 0
-	}
-	if role == 33 {
-		port.CellsPush(out, 78)
-		port.CellsPush(out, 111)
-		port.CellsPush(out, 116)
-		port.CellsPush(out, 101)
-		return 0
-	}
-	if role == 34 {
-		port.CellsPush(out, 82)
-		port.CellsPush(out, 101)
-		port.CellsPush(out, 102)
-		port.CellsPush(out, 101)
-		port.CellsPush(out, 114)
-		port.CellsPush(out, 101)
-		port.CellsPush(out, 110)
-		port.CellsPush(out, 99)
-		port.CellsPush(out, 101)
-		return 0
-	}
-	if role == 35 {
-		port.CellsPush(out, 66)
-		port.CellsPush(out, 105)
-		port.CellsPush(out, 98)
-		port.CellsPush(out, 69)
-		port.CellsPush(out, 110)
-		port.CellsPush(out, 116)
-		port.CellsPush(out, 114)
-		port.CellsPush(out, 121)
-		return 0
-	}
-	if role == 36 {
-		port.CellsPush(out, 67)
-		port.CellsPush(out, 111)
-		port.CellsPush(out, 100)
-		port.CellsPush(out, 101)
-		return 0
-	}
-	if role == 37 {
-		port.CellsPush(out, 76)
-		port.CellsPush(out, 105)
-		port.CellsPush(out, 110)
-		port.CellsPush(out, 107)
-		return 0
-	}
-	if role == 38 {
-		port.CellsPush(out, 65)
-		port.CellsPush(out, 110)
-		port.CellsPush(out, 110)
-		port.CellsPush(out, 111)
-		port.CellsPush(out, 116)
-		return 0
-	}
-	if role == 39 {
-		port.CellsPush(out, 82)
-		port.CellsPush(out, 117)
-		port.CellsPush(out, 98)
-		port.CellsPush(out, 121)
-		return 0
-	}
-	if role == 40 {
-		port.CellsPush(out, 82)
-		port.CellsPush(out, 66)
-		return 0
-	}
-	if role == 41 {
-		port.CellsPush(out, 82)
-		port.CellsPush(out, 84)
-		return 0
-	}
-	if role == 42 {
-		port.CellsPush(out, 82)
-		port.CellsPush(out, 80)
-		return 0
-	}
-	if role == 43 {
-		port.CellsPush(out, 87)
-		port.CellsPush(out, 97)
-		port.CellsPush(out, 114)
-		port.CellsPush(out, 105)
-		port.CellsPush(out, 99)
-		port.CellsPush(out, 104)
-		port.CellsPush(out, 117)
-		return 0
-	}
-	if role == 44 {
-		port.CellsPush(out, 87)
-		port.CellsPush(out, 84)
-		return 0
-	}
-	if role == 45 {
-		port.CellsPush(out, 87)
-		port.CellsPush(out, 80)
-		return 0
-	}
-	if role == 46 {
-		port.CellsPush(out, 70)
-		port.CellsPush(out, 105)
-		port.CellsPush(out, 103)
-		port.CellsPush(out, 117)
-		port.CellsPush(out, 114)
-		port.CellsPush(out, 101)
-		return 0
-	}
-	if role == 47 {
-		port.CellsPush(out, 70)
-		port.CellsPush(out, 111)
-		port.CellsPush(out, 114)
-		port.CellsPush(out, 109)
-		port.CellsPush(out, 117)
-		port.CellsPush(out, 108)
-		port.CellsPush(out, 97)
-		return 0
-	}
-	if role == 48 {
-		port.CellsPush(out, 70)
-		port.CellsPush(out, 111)
-		port.CellsPush(out, 114)
-		port.CellsPush(out, 109)
-		return 0
-	}
-	return -1
-}
-
 func StString(out *port.Cells, text *port.Cells, at int32, n int32) int32 {
 	var wide *port.Cells = port.NewCells()
 	var i int32 = 0
@@ -641,7 +292,86 @@ func StString(out *port.Cells, text *port.Cells, at int32, n int32) int32 {
 	return pdfwrite.PwHexString(out, wide)
 }
 
+func StAttribute(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, which int32) int32 {
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+		return -1
+	}
+	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for a >= 0 {
+		var at int32 = dom.AttrAt(attrs, a, dom.AfName())
+		var span int32 = dom.AttrAt(attrs, a, dom.AfNameSpan())
+		var match int32 = 0
+		if which == 0 {
+			if span == 3 {
+				if (port.CellsAt(text, at+0) == 97) && (port.CellsAt(text, at+1) == 108) && (port.CellsAt(text, at+2) == 116) {
+					match = 1
+				}
+			}
+		}
+		if which == 1 {
+			if span == 10 {
+				if (port.CellsAt(text, at+0) == 97) && (port.CellsAt(text, at+1) == 114) && (port.CellsAt(text, at+2) == 105) && (port.CellsAt(text, at+3) == 97) && (port.CellsAt(text, at+4) == 45) && (port.CellsAt(text, at+5) == 108) && (port.CellsAt(text, at+6) == 97) && (port.CellsAt(text, at+7) == 98) && (port.CellsAt(text, at+8) == 101) && (port.CellsAt(text, at+9) == 108) {
+					match = 1
+				}
+			}
+		}
+		if which == 2 {
+			if span == 4 {
+				if (port.CellsAt(text, at+0) == 104) && (port.CellsAt(text, at+1) == 114) && (port.CellsAt(text, at+2) == 101) && (port.CellsAt(text, at+3) == 102) {
+					match = 1
+				}
+			}
+		}
+		if match == 1 {
+			return a
+		}
+		a = dom.AttrAt(attrs, a, dom.AfNext())
+	}
+	return -1
+}
+
+func stAltAttribute(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	var aria int32 = StAttribute(nodes, attrs, text, el, 1)
+	if aria >= 0 {
+		if dom.AttrAt(attrs, aria, dom.AfValueSpan()) > 0 {
+			return aria
+		}
+	}
+	return StAttribute(nodes, attrs, text, el, 0)
+}
+
+func stDecorative(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	if el < 0 {
+		return 0
+	}
+	if genalt.GaAltAt(nodes, text, el) == -1 {
+		if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText()) && (dom.NodeAt(nodes, el, dom.NfTag()) == leader.LdNodeTag()) {
+			return 1
+		}
+	}
+	if genalt.GaImage(nodes, text, el) == 1 {
+		if genalt.GaAltSpan(nodes, text, el) == 0 {
+			return 1
+		}
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+		if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagImg() {
+			var a int32 = stAltAttribute(nodes, attrs, text, el)
+			if a >= 0 {
+				if dom.AttrAt(attrs, a, dom.AfValueSpan()) == 0 {
+					return 1
+				}
+			}
+		}
+	}
+	return 0
+}
+
 func stLanguage(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, tree *port.Cells) int32 {
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
 	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
 	for a >= 0 {
 		var at int32 = dom.AttrAt(attrs, a, dom.AfName())
@@ -668,6 +398,38 @@ func stChild(tree *port.Cells, el int32, parent int32, role int32) int32 {
 	}
 	stSet(tree, parent, 3, el)
 	return el
+}
+
+func stDefinitionParent(nodes *port.Cells, el int32, parent int32, tree *port.Cells) int32 {
+	if StAt(tree, parent, 1) != roles.RoL() {
+		return parent
+	}
+	var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
+	var prev int32 = dom.NodeAt(nodes, el, dom.NfPrev())
+	if (tag != tags.TagDt()) && (tag != tags.TagDd()) {
+		return parent
+	}
+	for prev >= 0 {
+		if StAt(tree, prev, 1) >= 0 {
+			if (dom.NodeAt(nodes, prev, dom.NfTag()) == tags.TagDt()) || (dom.NodeAt(nodes, prev, dom.NfTag()) == tags.TagDd()) {
+				var group int32 = StAt(tree, prev, 0)
+				var last int32 = StAt(tree, group, 3)
+				if tag == tags.TagDd() {
+					return group
+				}
+				if StAt(tree, last, 1) == roles.RoLbl() {
+					return group
+				}
+				prev = -1
+			}
+		}
+		if prev >= 0 {
+			prev = dom.NodeAt(nodes, prev, dom.NfPrev())
+		}
+	}
+	var item int32 = dom.NodeCount(nodes) + el
+	stChild(tree, item, parent, roles.RoLi())
+	return item
 }
 
 func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, fallback int32, tree *port.Cells) int32 {
@@ -697,6 +459,17 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, 
 	if kind == dom.NkText() {
 		role = roles.RoSpan()
 	}
+	if genalt.GaImage(nodes, text, el) == 1 {
+		role = roles.RoFigure()
+		if StAt(tree, parent, 9) >= 0 {
+			role = roles.RoSpan()
+		}
+	}
+	if role < 0 {
+		if stLanguage(nodes, attrs, text, el, tree) == 1 {
+			role = roles.RoDiv()
+		}
+	}
 	if role == roles.RoDocument() {
 		stLanguage(nodes, attrs, text, el, tree)
 		var at int32 = StAt(tree, el, 6)
@@ -708,14 +481,40 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, 
 	if role < 0 {
 		return parent
 	}
+	if kind == dom.NkElement() {
+		parent = stDefinitionParent(nodes, el, parent, tree)
+	}
 	stChild(tree, el, parent, role)
 	stLanguage(nodes, attrs, text, el, tree)
+	if (kind == dom.NkText()) && (StAt(tree, parent, 9) < 0) {
+		stSet(tree, el, 10, dom.NodeAt(nodes, el, dom.NfStart()))
+		stSet(tree, el, 11, dom.NodeAt(nodes, el, dom.NfSpan()))
+	}
+	if genalt.GaImage(nodes, text, el) == 0 {
+		var label int32 = stAltAttribute(nodes, attrs, text, el)
+		if label >= 0 {
+			stSet(tree, el, 8, dom.AttrAt(attrs, label, dom.AfValue()))
+			stSet(tree, el, 9, dom.AttrAt(attrs, label, dom.AfValueSpan()))
+		}
+	}
 	if role == roles.RoLi() {
 		var body int32 = dom.NodeCount(nodes) + el
 		stChild(tree, body, el, roles.RoLbody())
 		stSet(tree, el, 14, body)
 	}
 	return el
+}
+
+func stSourceRank(ranks *port.Cells, tree *port.Cells, item int32, original int32) int32 {
+	if item < original {
+		return port.CellsAt(ranks, item)
+	}
+	if item < (original * 2) {
+		if StAt(tree, item, 1) == roles.RoLi() {
+			return port.CellsAt(ranks, item-original)
+		}
+	}
+	return -1
 }
 
 func StLogicalOrder(nodes *port.Cells, tree *port.Cells) int32 {
@@ -764,11 +563,11 @@ func StLogicalOrder(nodes *port.Cells, tree *port.Cells) int32 {
 		var kid int32 = StAt(tree, i, 2)
 		for kid >= 0 {
 			port.CellsPush(all, kid)
-			if kid < original {
-				if port.CellsAt(ranks, kid) >= 0 {
+			if stSourceRank(ranks, tree, kid, original) >= 0 {
+				if kid >= 0 {
 					var pos int32 = port.CellsLen(regular)
 					port.CellsPush(regular, kid)
-					for (pos > 0) && (port.CellsAt(ranks, port.CellsAt(regular, pos-1)) > port.CellsAt(ranks, kid)) {
+					for (pos > 0) && (stSourceRank(ranks, tree, port.CellsAt(regular, pos-1), original) > stSourceRank(ranks, tree, kid, original)) {
 						port.CellsSet(regular, pos, port.CellsAt(regular, pos-1))
 						pos -= 1
 					}
@@ -782,8 +581,8 @@ func StLogicalOrder(nodes *port.Cells, tree *port.Cells) int32 {
 		var prev int32 = -1
 		for a < port.CellsLen(all) {
 			var item int32 = port.CellsAt(all, a)
-			if item < original {
-				if port.CellsAt(ranks, item) >= 0 {
+			if stSourceRank(ranks, tree, item, original) >= 0 {
+				if item >= 0 {
 					item = port.CellsAt(regular, r)
 					r += 1
 				}
@@ -809,7 +608,7 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 		return 0
 	}
 	var nb int32 = boxtree.BxCount(boxes)
-	var nn int32 = ((dom.NodeCount(nodes) * 2) + nb) + 1
+	var nn int32 = ((dom.NodeCount(nodes) * 2) + (nb * 2)) + 1
 	var stack *port.Cells = port.NewCells()
 	var i int32 = 0
 	port.CellsPush(tree, nn)
@@ -825,19 +624,25 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 	if nb > 0 {
 		port.CellsPush(stack, 0)
 		port.CellsPush(stack, nn-1)
+		port.CellsPush(stack, 0)
 	}
 	for port.CellsLen(stack) > 0 {
-		var last int32 = port.CellsLen(stack) - 2
+		var last int32 = port.CellsLen(stack) - 3
 		var box int32 = port.CellsAt(stack, last)
 		var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
 		var owner int32 = port.CellsAt(stack, last+1)
-		var decorative int32 = 0
+		var frameOwner int32 = port.CellsAt(stack, last+1)
+		var frameDecorative int32 = port.CellsAt(stack, last+2)
+		var decorative int32 = port.CellsAt(stack, last+2)
 		var kid int32 = boxtree.BxAt(boxes, box, boxtree.BfCount()) - 1
 		port.CellsDrop(stack, last)
 		if el >= 0 {
-			if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText()) && (dom.NodeAt(nodes, el, dom.NfTag()) == leader.LdNodeTag()) {
+			if stDecorative(nodes, attrs, text, el) == 1 {
 				decorative = 1
-			} else {
+			}
+		}
+		if decorative == 0 {
+			if el >= 0 {
 				owner = stEnsure(nodes, attrs, text, el, owner, tree)
 			}
 		}
@@ -853,13 +658,64 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 			}
 			owner = label
 		}
+		frameOwner = owner
+		frameDecorative = decorative
+		if decorative == 0 {
+			var scan int32 = 0
+			var altNode int32 = -1
+			var graphical int32 = 0
+			for scan < boxtree.BxAt(boxes, box, boxtree.BfCount()) {
+				var cb int32 = boxtree.BxKid(boxes, kids, box, scan)
+				var ce int32 = boxtree.BxAt(boxes, cb, boxtree.BfEl())
+				if ce >= 0 {
+					if genalt.GaImage(nodes, text, ce) == 1 {
+						graphical = 1
+					}
+					if genalt.GaAltAt(nodes, text, ce) >= 0 {
+						if StAt(tree, ce, 1) < 0 {
+							altNode = ce
+						}
+					}
+				}
+				scan += 1
+			}
+			if altNode >= 0 {
+				var start int32 = genalt.GaAltAt(nodes, text, altNode)
+				var span int32 = genalt.GaAltSpan(nodes, text, altNode)
+				var wrapper int32 = ((dom.NodeCount(nodes) * 2) + nb) + box
+				var wrapperRole int32 = roles.RoSpan()
+				var altParent int32 = owner
+				if span == 0 {
+					decorative = 1
+				} else {
+					if graphical == 1 {
+						wrapperRole = roles.RoFigure()
+					}
+					if StAt(tree, owner, 14) >= 0 {
+						altParent = StAt(tree, owner, 14)
+					}
+					stChild(tree, wrapper, altParent, wrapperRole)
+					stSet(tree, wrapper, 8, start)
+					stSet(tree, wrapper, 9, span)
+					owner = wrapper
+				}
+			}
+		}
 		port.CellsSet(tree, (5+(nn*StStride()))+box, owner)
 		if decorative == 1 {
 			port.CellsSet(tree, (5+(nn*StStride()))+box, -1)
 		}
 		for kid >= 0 {
-			port.CellsPush(stack, boxtree.BxKid(boxes, kids, box, kid))
-			port.CellsPush(stack, owner)
+			var cbox int32 = boxtree.BxKid(boxes, kids, box, kid)
+			var context int32 = owner
+			var hidden int32 = decorative
+			if boxtree.BxAt(boxes, cbox, boxtree.BfEl()) == boxtree.BxMarker() {
+				context = frameOwner
+				hidden = frameDecorative
+			}
+			port.CellsPush(stack, cbox)
+			port.CellsPush(stack, context)
+			port.CellsPush(stack, hidden)
 			kid -= 1
 		}
 	}
@@ -911,7 +767,7 @@ func StBegin(tree *port.Cells, out *port.Cells, owner int32, page int32, form in
 		return 0
 	}
 	var mcid int32 = StMark(tree, owner, page, form)
-	StRoleName(out, StAt(tree, owner, 1))
+	roles.RoName(out, StAt(tree, owner, 1))
 	port.CellsPush(out, 32)
 	port.CellsPush(out, 60)
 	port.CellsPush(out, 60)
@@ -922,6 +778,31 @@ func StBegin(tree *port.Cells, out *port.Cells, owner int32, page int32, form in
 	port.CellsPush(out, 32)
 	StBdc(out)
 	return 1
+}
+
+func stAltKey(out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 65)
+	port.CellsPush(out, 108)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 32)
+	return 0
+}
+
+func stActualKey(out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 65)
+	port.CellsPush(out, 99)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 117)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 108)
+	port.CellsPush(out, 84)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 120)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 32)
+	return 0
 }
 
 func stRef(out *port.Cells, tree *port.Cells, el int32, base int32) int32 {
@@ -999,7 +880,7 @@ func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, p
 			port.CellsPush(out, 60)
 			port.CellsPush(out, 60)
 			StElementDict(out)
-			StRoleName(out, StAt(tree, el, 1))
+			roles.RoName(out, StAt(tree, el, 1))
 			port.CellsPush(out, 32)
 			StParentKey(out)
 			if el == doc {
@@ -1014,6 +895,20 @@ func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, p
 				var lat int32 = port.CellsAt(tree, 3) + StAt(tree, el, 6)
 				var ln int32 = StAt(tree, el, 7)
 				StString(out, tree, lat, ln)
+				port.CellsPush(out, 32)
+			}
+			if StAt(tree, el, 9) >= 0 {
+				var aa int32 = port.CellsAt(tree, 3) + StAt(tree, el, 8)
+				var an int32 = StAt(tree, el, 9)
+				stAltKey(out)
+				StString(out, tree, aa, an)
+				port.CellsPush(out, 32)
+			}
+			if (StAt(tree, el, 11) > 0) && (StAt(tree, el, 12) >= 0) {
+				var ta int32 = port.CellsAt(tree, 3) + StAt(tree, el, 10)
+				var tn int32 = StAt(tree, el, 11)
+				stActualKey(out)
+				StString(out, tree, ta, tn)
 				port.CellsPush(out, 32)
 			}
 			StKidsOpen(out)

@@ -3,6 +3,7 @@
 
 use crate::nome::csstokens::*;
 use crate::nome::dom::*;
+use crate::nome::genalt::*;
 use crate::nome::generated::*;
 use crate::nome::leader::*;
 use crate::nome::props::*;
@@ -79,7 +80,10 @@ fn test_the_alt_text_is_not_the_content() {
     let n: i32 = crate::port::cells_len(toks);
     let first: i32 = gn_content_node(nodes, text, &mut crate::port::Cells::new(), cimg, pimg, b, 11, toks, n, 0, prop_content(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     crate::port::assert_eq(node_at(nodes, first, nf_span()), 1, "only `a`");
-    crate::port::assert_eq(crate::port::cells_len(text), 1, "and nothing else written");
+    crate::port::assert_eq(crate::port::cells_len(text), 4, "one visual character plus three alternative characters");
+    crate::port::assert_eq(ga_alt_at(nodes, text, first), 1, "alternative starts after the visual text");
+    crate::port::assert_eq(ga_alt_span(nodes, text, first), 3, "alternative is alt");
+    crate::port::assert_eq(node_at(nodes, first, nf_next()), -1, "no alternative text box");
 }
 #[test]
 fn test_a_pseudo_picture_falls_back_only_where_the_property_inherits() {

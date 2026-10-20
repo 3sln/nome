@@ -91,6 +91,16 @@ func main() {
 		}
 	}
 
+	for kind, name := range names {
+		out := port.NewCells()
+		roles.RoName(out, kind)
+		var emitted strings.Builder
+		for i := int32(0); i < port.CellsLen(out); i++ {
+			emitted.WriteRune(rune(port.CellsAt(out, i)))
+		}
+		ok(emitted.String() == "/"+name, "emitted standard role "+name)
+	}
+
 	// --------------------------------- the three with no interned name
 	//
 	// `ro-of` keys on an interned name and `<q>`, `<cite>` and `<dfn>`

@@ -120,6 +120,14 @@ func NfPrev() int32 {
 	return 7
 }
 
+func NfTextAltAt() int32 {
+	return 8
+}
+
+func NfTextAltSpan() int32 {
+	return 9
+}
+
 func NfAttrs() int32 {
 	return 8
 }

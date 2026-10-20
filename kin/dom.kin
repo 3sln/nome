@@ -102,6 +102,10 @@
 (defn ^:pub ^I32 nf-last [] (return 5))
 (defn ^:pub ^I32 nf-next [] (return 6))
 (defn ^:pub ^I32 nf-prev [] (return 7))
+(defn ^:pub ^I32 nf-text-alt-at [] (return 8))
+(defn ^:pub ^I32 nf-text-alt-span [] (return 9))
+;; On a text node these two cells are generated-content alternative text,
+;; not an attribute chain. The default -1 means no alternative was supplied.
 (defn ^:pub ^I32 nf-attrs [] (return 8))
 (defn ^:pub ^I32 nf-attrs-last [] (return 9))
 (defn ^:pub ^I32 nf-ns [] (return 10))

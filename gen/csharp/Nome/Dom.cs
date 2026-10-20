@@ -89,6 +89,12 @@ public static class Dom {
     public static int NfPrev() {
         return 7;
     }
+    public static int NfTextAltAt() {
+        return 8;
+    }
+    public static int NfTextAltSpan() {
+        return 9;
+    }
     public static int NfAttrs() {
         return 8;
     }

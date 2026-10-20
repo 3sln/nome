@@ -25,6 +25,7 @@
                                     gn-quote-pairs gn-defers gn-image-keys gx-build
                                     gx-erow gx-depth gx-nth gx-name-find]]
             [nome.leader :refer [ld-node-tag]]
+            [nome.genalt :refer [ga-alt-at ga-alt-span]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == !=]]))
 
@@ -103,7 +104,12 @@
                                       toks n 0 (prop-content) 0 (new-cells)
                                       (new-cells) (new-cells) (new-cells))]
       (assert-eq (node-at nodes first (nf-span)) 1 "only `a`")
-      (assert-eq (cells-len text) 1 "and nothing else written"))))
+      ;; css-content-3 1: the alternative is retained for P5.13, while the
+      ;; visual node still spans only `a`. No second visual node is made.
+      (assert-eq (cells-len text) 4 "one visual character plus three alternative characters")
+      (assert-eq (ga-alt-at nodes text first) 1 "alternative starts after the visual text")
+      (assert-eq (ga-alt-span nodes text first) 3 "alternative is alt")
+      (assert-eq (node-at nodes first (nf-next)) -1 "no alternative text box"))))
 
 (deftest test-a-pseudo-picture-falls-back-only-where-the-property-inherits
   (let [^Cells cimg (new-cells)]

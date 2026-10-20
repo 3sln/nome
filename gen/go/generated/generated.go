@@ -13,6 +13,7 @@ import (
 	"nome/csstokens"
 	"nome/display"
 	"nome/dom"
+	"nome/genalt"
 	"nome/imageset"
 	"nome/layoutfill"
 	"nome/leader"
@@ -152,6 +153,9 @@ func gnImageNode(nodes *port.Cells, text *port.Cells, cimg *port.Cells, pimg *po
 		port.CellsPush(text, port.CellsAt(cimg, (r*paintfill.PfCimgStride())+k))
 		k += 1
 	}
+	port.CellsPush(text, genalt.GaImageMarker())
+	port.CellsPush(text, -1)
+	port.CellsPush(text, -1)
 	port.CellsPush(pimg, node)
 	return node
 }
@@ -196,15 +200,10 @@ func gnUrlBearing(b []byte, toks *port.Cells, t int32, end int32) int32 {
 
 func GnDefers(b []byte, toks *port.Cells, n int32) int32 {
 	// 1 when a content list holds a counter, a quote or an
-	// in-document `target-counter()`, before its alt text.
+	// in-document target counter; alternative counters defer too.
 	var items *port.Cells = port.NewCells()
-	var end int32 = n
 	var i int32 = 0
-	var alt int32 = contentlist.ClAltAt(b, toks, 0, n)
-	if alt >= 0 {
-		end = alt
-	}
-	contentlist.ClRead(b, toks, 0, end, items)
+	contentlist.ClRead(b, toks, 0, n, items)
 	for i < contentlist.ClCount(items) {
 		if contentlist.ClKind(items, i) == contentlist.CiCounter() {
 			return 1
@@ -868,6 +867,32 @@ func GnQuoteText(pairs *port.Cells, qtext *port.Cells, depth int32, which int32,
 	return quotes.QtStep(depth, which)
 }
 
+func gnAlternative(attrs *port.Cells, nodes *port.Cells, text *port.Cells, gcx *port.Cells, cx *port.Cells, b []byte, toks *port.Cells, from int32, to int32, el int32, first int32) int32 {
+	var items *port.Cells = port.NewCells()
+	var at int32 = port.CellsLen(text)
+	var i int32 = 0
+	contentlist.ClRead(b, toks, from, to, items)
+	for i < contentlist.ClCount(items) {
+		var kind int32 = contentlist.ClKind(items, i)
+		var token int32 = contentlist.ClToken(items, i)
+		if kind == contentlist.CiString() {
+			sheet.RefDecode(b, toks, token, text)
+		}
+		if kind == contentlist.CiAttr() {
+			GnAttrText(nodes, attrs, text, el, b, toks, token)
+		}
+		if kind == contentlist.CiCounter() {
+			if port.CellsLen(cx) > 0 {
+				GnCounterText(gcx, b, toks, token, contentlist.ClDetail(items, i), port.CellsAt(cx, 0), text)
+			}
+		}
+		i += 1
+	}
+	var span int32 = port.CellsLen(text) - at
+	genalt.GaSetAlt(nodes, text, first, at, span)
+	return at
+}
+
 func GnContentNode(nodes *port.Cells, text *port.Cells, attrs *port.Cells, cimg *port.Cells, pimg *port.Cells, b []byte, nb int32, toks *port.Cells, n int32, el int32, prop int32, pseudo int32, cx *port.Cells, gcx *port.Cells, pairs *port.Cells, qtext *port.Cells) int32 {
 	// A content list -- `n` tokens of the `nb` bytes `b` -- resolved
 	// into NODES, answering the first (-1 for none); the rest follow it
@@ -1027,6 +1052,9 @@ func GnContentNode(nodes *port.Cells, text *port.Cells, attrs *port.Cells, cimg 
 		} else {
 			dom.NodePut(nodes, prev, dom.NfNext(), tn3)
 		}
+	}
+	if (alt >= 0) && (first >= 0) {
+		gnAlternative(attrs, nodes, text, gcx, cx, b, toks, alt, n, el, first)
 	}
 	return first
 }

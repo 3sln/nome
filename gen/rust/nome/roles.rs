@@ -486,3 +486,353 @@ pub fn probe() -> i32 {
     acc = (acc * 31) + (ro_none() + 2);
     return acc;
 }
+pub fn ro_name(mut out: &mut crate::port::Cells, role: i32) -> i32 {
+    crate::port::cells_push(out, 47);
+    if role == 0 {
+        crate::port::cells_push(out, 68);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 99);
+        crate::port::cells_push(out, 117);
+        crate::port::cells_push(out, 109);
+        crate::port::cells_push(out, 101);
+        crate::port::cells_push(out, 110);
+        crate::port::cells_push(out, 116);
+        return 0;
+    }
+    if role == 1 {
+        crate::port::cells_push(out, 80);
+        crate::port::cells_push(out, 97);
+        crate::port::cells_push(out, 114);
+        crate::port::cells_push(out, 116);
+        return 0;
+    }
+    if role == 2 {
+        crate::port::cells_push(out, 65);
+        crate::port::cells_push(out, 114);
+        crate::port::cells_push(out, 116);
+        return 0;
+    }
+    if role == 3 {
+        crate::port::cells_push(out, 83);
+        crate::port::cells_push(out, 101);
+        crate::port::cells_push(out, 99);
+        crate::port::cells_push(out, 116);
+        return 0;
+    }
+    if role == 4 {
+        crate::port::cells_push(out, 68);
+        crate::port::cells_push(out, 105);
+        crate::port::cells_push(out, 118);
+        return 0;
+    }
+    if role == 5 {
+        crate::port::cells_push(out, 66);
+        crate::port::cells_push(out, 108);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 99);
+        crate::port::cells_push(out, 107);
+        crate::port::cells_push(out, 81);
+        crate::port::cells_push(out, 117);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 116);
+        crate::port::cells_push(out, 101);
+        return 0;
+    }
+    if role == 6 {
+        crate::port::cells_push(out, 67);
+        crate::port::cells_push(out, 97);
+        crate::port::cells_push(out, 112);
+        crate::port::cells_push(out, 116);
+        crate::port::cells_push(out, 105);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 110);
+        return 0;
+    }
+    if role == 7 {
+        crate::port::cells_push(out, 84);
+        crate::port::cells_push(out, 79);
+        crate::port::cells_push(out, 67);
+        return 0;
+    }
+    if role == 8 {
+        crate::port::cells_push(out, 84);
+        crate::port::cells_push(out, 79);
+        crate::port::cells_push(out, 67);
+        crate::port::cells_push(out, 73);
+        return 0;
+    }
+    if role == 9 {
+        crate::port::cells_push(out, 73);
+        crate::port::cells_push(out, 110);
+        crate::port::cells_push(out, 100);
+        crate::port::cells_push(out, 101);
+        crate::port::cells_push(out, 120);
+        return 0;
+    }
+    if role == 10 {
+        crate::port::cells_push(out, 78);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 110);
+        crate::port::cells_push(out, 83);
+        crate::port::cells_push(out, 116);
+        crate::port::cells_push(out, 114);
+        crate::port::cells_push(out, 117);
+        crate::port::cells_push(out, 99);
+        crate::port::cells_push(out, 116);
+        return 0;
+    }
+    if role == 11 {
+        crate::port::cells_push(out, 80);
+        crate::port::cells_push(out, 114);
+        crate::port::cells_push(out, 105);
+        crate::port::cells_push(out, 118);
+        crate::port::cells_push(out, 97);
+        crate::port::cells_push(out, 116);
+        crate::port::cells_push(out, 101);
+        return 0;
+    }
+    if role == 12 {
+        crate::port::cells_push(out, 80);
+        return 0;
+    }
+    if role == 13 {
+        crate::port::cells_push(out, 72);
+        return 0;
+    }
+    if role == 14 {
+        crate::port::cells_push(out, 72);
+        crate::port::cells_push(out, 49);
+        return 0;
+    }
+    if role == 15 {
+        crate::port::cells_push(out, 72);
+        crate::port::cells_push(out, 50);
+        return 0;
+    }
+    if role == 16 {
+        crate::port::cells_push(out, 72);
+        crate::port::cells_push(out, 51);
+        return 0;
+    }
+    if role == 17 {
+        crate::port::cells_push(out, 72);
+        crate::port::cells_push(out, 52);
+        return 0;
+    }
+    if role == 18 {
+        crate::port::cells_push(out, 72);
+        crate::port::cells_push(out, 53);
+        return 0;
+    }
+    if role == 19 {
+        crate::port::cells_push(out, 72);
+        crate::port::cells_push(out, 54);
+        return 0;
+    }
+    if role == 20 {
+        crate::port::cells_push(out, 76);
+        return 0;
+    }
+    if role == 21 {
+        crate::port::cells_push(out, 76);
+        crate::port::cells_push(out, 73);
+        return 0;
+    }
+    if role == 22 {
+        crate::port::cells_push(out, 76);
+        crate::port::cells_push(out, 98);
+        crate::port::cells_push(out, 108);
+        return 0;
+    }
+    if role == 23 {
+        crate::port::cells_push(out, 76);
+        crate::port::cells_push(out, 66);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 100);
+        crate::port::cells_push(out, 121);
+        return 0;
+    }
+    if role == 24 {
+        crate::port::cells_push(out, 84);
+        crate::port::cells_push(out, 97);
+        crate::port::cells_push(out, 98);
+        crate::port::cells_push(out, 108);
+        crate::port::cells_push(out, 101);
+        return 0;
+    }
+    if role == 25 {
+        crate::port::cells_push(out, 84);
+        crate::port::cells_push(out, 82);
+        return 0;
+    }
+    if role == 26 {
+        crate::port::cells_push(out, 84);
+        crate::port::cells_push(out, 72);
+        return 0;
+    }
+    if role == 27 {
+        crate::port::cells_push(out, 84);
+        crate::port::cells_push(out, 68);
+        return 0;
+    }
+    if role == 28 {
+        crate::port::cells_push(out, 84);
+        crate::port::cells_push(out, 72);
+        crate::port::cells_push(out, 101);
+        crate::port::cells_push(out, 97);
+        crate::port::cells_push(out, 100);
+        return 0;
+    }
+    if role == 29 {
+        crate::port::cells_push(out, 84);
+        crate::port::cells_push(out, 66);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 100);
+        crate::port::cells_push(out, 121);
+        return 0;
+    }
+    if role == 30 {
+        crate::port::cells_push(out, 84);
+        crate::port::cells_push(out, 70);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 116);
+        return 0;
+    }
+    if role == 31 {
+        crate::port::cells_push(out, 83);
+        crate::port::cells_push(out, 112);
+        crate::port::cells_push(out, 97);
+        crate::port::cells_push(out, 110);
+        return 0;
+    }
+    if role == 32 {
+        crate::port::cells_push(out, 81);
+        crate::port::cells_push(out, 117);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 116);
+        crate::port::cells_push(out, 101);
+        return 0;
+    }
+    if role == 33 {
+        crate::port::cells_push(out, 78);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 116);
+        crate::port::cells_push(out, 101);
+        return 0;
+    }
+    if role == 34 {
+        crate::port::cells_push(out, 82);
+        crate::port::cells_push(out, 101);
+        crate::port::cells_push(out, 102);
+        crate::port::cells_push(out, 101);
+        crate::port::cells_push(out, 114);
+        crate::port::cells_push(out, 101);
+        crate::port::cells_push(out, 110);
+        crate::port::cells_push(out, 99);
+        crate::port::cells_push(out, 101);
+        return 0;
+    }
+    if role == 35 {
+        crate::port::cells_push(out, 66);
+        crate::port::cells_push(out, 105);
+        crate::port::cells_push(out, 98);
+        crate::port::cells_push(out, 69);
+        crate::port::cells_push(out, 110);
+        crate::port::cells_push(out, 116);
+        crate::port::cells_push(out, 114);
+        crate::port::cells_push(out, 121);
+        return 0;
+    }
+    if role == 36 {
+        crate::port::cells_push(out, 67);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 100);
+        crate::port::cells_push(out, 101);
+        return 0;
+    }
+    if role == 37 {
+        crate::port::cells_push(out, 76);
+        crate::port::cells_push(out, 105);
+        crate::port::cells_push(out, 110);
+        crate::port::cells_push(out, 107);
+        return 0;
+    }
+    if role == 38 {
+        crate::port::cells_push(out, 65);
+        crate::port::cells_push(out, 110);
+        crate::port::cells_push(out, 110);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 116);
+        return 0;
+    }
+    if role == 39 {
+        crate::port::cells_push(out, 82);
+        crate::port::cells_push(out, 117);
+        crate::port::cells_push(out, 98);
+        crate::port::cells_push(out, 121);
+        return 0;
+    }
+    if role == 40 {
+        crate::port::cells_push(out, 82);
+        crate::port::cells_push(out, 66);
+        return 0;
+    }
+    if role == 41 {
+        crate::port::cells_push(out, 82);
+        crate::port::cells_push(out, 84);
+        return 0;
+    }
+    if role == 42 {
+        crate::port::cells_push(out, 82);
+        crate::port::cells_push(out, 80);
+        return 0;
+    }
+    if role == 43 {
+        crate::port::cells_push(out, 87);
+        crate::port::cells_push(out, 97);
+        crate::port::cells_push(out, 114);
+        crate::port::cells_push(out, 105);
+        crate::port::cells_push(out, 99);
+        crate::port::cells_push(out, 104);
+        crate::port::cells_push(out, 117);
+        return 0;
+    }
+    if role == 44 {
+        crate::port::cells_push(out, 87);
+        crate::port::cells_push(out, 84);
+        return 0;
+    }
+    if role == 45 {
+        crate::port::cells_push(out, 87);
+        crate::port::cells_push(out, 80);
+        return 0;
+    }
+    if role == 46 {
+        crate::port::cells_push(out, 70);
+        crate::port::cells_push(out, 105);
+        crate::port::cells_push(out, 103);
+        crate::port::cells_push(out, 117);
+        crate::port::cells_push(out, 114);
+        crate::port::cells_push(out, 101);
+        return 0;
+    }
+    if role == 47 {
+        crate::port::cells_push(out, 70);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 114);
+        crate::port::cells_push(out, 109);
+        crate::port::cells_push(out, 117);
+        crate::port::cells_push(out, 108);
+        crate::port::cells_push(out, 97);
+        return 0;
+    }
+    if role == 48 {
+        crate::port::cells_push(out, 70);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 114);
+        crate::port::cells_push(out, 109);
+        return 0;
+    }
+    return -1;
+}

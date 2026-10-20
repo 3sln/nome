@@ -546,3 +546,354 @@ func Probe() int32 {
 	acc = (acc * 31) + (RoNone() + 2)
 	return acc
 }
+
+func RoName(out *port.Cells, role int32) int32 {
+	port.CellsPush(out, 47)
+	if role == 0 {
+		port.CellsPush(out, 68)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 99)
+		port.CellsPush(out, 117)
+		port.CellsPush(out, 109)
+		port.CellsPush(out, 101)
+		port.CellsPush(out, 110)
+		port.CellsPush(out, 116)
+		return 0
+	}
+	if role == 1 {
+		port.CellsPush(out, 80)
+		port.CellsPush(out, 97)
+		port.CellsPush(out, 114)
+		port.CellsPush(out, 116)
+		return 0
+	}
+	if role == 2 {
+		port.CellsPush(out, 65)
+		port.CellsPush(out, 114)
+		port.CellsPush(out, 116)
+		return 0
+	}
+	if role == 3 {
+		port.CellsPush(out, 83)
+		port.CellsPush(out, 101)
+		port.CellsPush(out, 99)
+		port.CellsPush(out, 116)
+		return 0
+	}
+	if role == 4 {
+		port.CellsPush(out, 68)
+		port.CellsPush(out, 105)
+		port.CellsPush(out, 118)
+		return 0
+	}
+	if role == 5 {
+		port.CellsPush(out, 66)
+		port.CellsPush(out, 108)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 99)
+		port.CellsPush(out, 107)
+		port.CellsPush(out, 81)
+		port.CellsPush(out, 117)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 116)
+		port.CellsPush(out, 101)
+		return 0
+	}
+	if role == 6 {
+		port.CellsPush(out, 67)
+		port.CellsPush(out, 97)
+		port.CellsPush(out, 112)
+		port.CellsPush(out, 116)
+		port.CellsPush(out, 105)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 110)
+		return 0
+	}
+	if role == 7 {
+		port.CellsPush(out, 84)
+		port.CellsPush(out, 79)
+		port.CellsPush(out, 67)
+		return 0
+	}
+	if role == 8 {
+		port.CellsPush(out, 84)
+		port.CellsPush(out, 79)
+		port.CellsPush(out, 67)
+		port.CellsPush(out, 73)
+		return 0
+	}
+	if role == 9 {
+		port.CellsPush(out, 73)
+		port.CellsPush(out, 110)
+		port.CellsPush(out, 100)
+		port.CellsPush(out, 101)
+		port.CellsPush(out, 120)
+		return 0
+	}
+	if role == 10 {
+		port.CellsPush(out, 78)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 110)
+		port.CellsPush(out, 83)
+		port.CellsPush(out, 116)
+		port.CellsPush(out, 114)
+		port.CellsPush(out, 117)
+		port.CellsPush(out, 99)
+		port.CellsPush(out, 116)
+		return 0
+	}
+	if role == 11 {
+		port.CellsPush(out, 80)
+		port.CellsPush(out, 114)
+		port.CellsPush(out, 105)
+		port.CellsPush(out, 118)
+		port.CellsPush(out, 97)
+		port.CellsPush(out, 116)
+		port.CellsPush(out, 101)
+		return 0
+	}
+	if role == 12 {
+		port.CellsPush(out, 80)
+		return 0
+	}
+	if role == 13 {
+		port.CellsPush(out, 72)
+		return 0
+	}
+	if role == 14 {
+		port.CellsPush(out, 72)
+		port.CellsPush(out, 49)
+		return 0
+	}
+	if role == 15 {
+		port.CellsPush(out, 72)
+		port.CellsPush(out, 50)
+		return 0
+	}
+	if role == 16 {
+		port.CellsPush(out, 72)
+		port.CellsPush(out, 51)
+		return 0
+	}
+	if role == 17 {
+		port.CellsPush(out, 72)
+		port.CellsPush(out, 52)
+		return 0
+	}
+	if role == 18 {
+		port.CellsPush(out, 72)
+		port.CellsPush(out, 53)
+		return 0
+	}
+	if role == 19 {
+		port.CellsPush(out, 72)
+		port.CellsPush(out, 54)
+		return 0
+	}
+	if role == 20 {
+		port.CellsPush(out, 76)
+		return 0
+	}
+	if role == 21 {
+		port.CellsPush(out, 76)
+		port.CellsPush(out, 73)
+		return 0
+	}
+	if role == 22 {
+		port.CellsPush(out, 76)
+		port.CellsPush(out, 98)
+		port.CellsPush(out, 108)
+		return 0
+	}
+	if role == 23 {
+		port.CellsPush(out, 76)
+		port.CellsPush(out, 66)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 100)
+		port.CellsPush(out, 121)
+		return 0
+	}
+	if role == 24 {
+		port.CellsPush(out, 84)
+		port.CellsPush(out, 97)
+		port.CellsPush(out, 98)
+		port.CellsPush(out, 108)
+		port.CellsPush(out, 101)
+		return 0
+	}
+	if role == 25 {
+		port.CellsPush(out, 84)
+		port.CellsPush(out, 82)
+		return 0
+	}
+	if role == 26 {
+		port.CellsPush(out, 84)
+		port.CellsPush(out, 72)
+		return 0
+	}
+	if role == 27 {
+		port.CellsPush(out, 84)
+		port.CellsPush(out, 68)
+		return 0
+	}
+	if role == 28 {
+		port.CellsPush(out, 84)
+		port.CellsPush(out, 72)
+		port.CellsPush(out, 101)
+		port.CellsPush(out, 97)
+		port.CellsPush(out, 100)
+		return 0
+	}
+	if role == 29 {
+		port.CellsPush(out, 84)
+		port.CellsPush(out, 66)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 100)
+		port.CellsPush(out, 121)
+		return 0
+	}
+	if role == 30 {
+		port.CellsPush(out, 84)
+		port.CellsPush(out, 70)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 116)
+		return 0
+	}
+	if role == 31 {
+		port.CellsPush(out, 83)
+		port.CellsPush(out, 112)
+		port.CellsPush(out, 97)
+		port.CellsPush(out, 110)
+		return 0
+	}
+	if role == 32 {
+		port.CellsPush(out, 81)
+		port.CellsPush(out, 117)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 116)
+		port.CellsPush(out, 101)
+		return 0
+	}
+	if role == 33 {
+		port.CellsPush(out, 78)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 116)
+		port.CellsPush(out, 101)
+		return 0
+	}
+	if role == 34 {
+		port.CellsPush(out, 82)
+		port.CellsPush(out, 101)
+		port.CellsPush(out, 102)
+		port.CellsPush(out, 101)
+		port.CellsPush(out, 114)
+		port.CellsPush(out, 101)
+		port.CellsPush(out, 110)
+		port.CellsPush(out, 99)
+		port.CellsPush(out, 101)
+		return 0
+	}
+	if role == 35 {
+		port.CellsPush(out, 66)
+		port.CellsPush(out, 105)
+		port.CellsPush(out, 98)
+		port.CellsPush(out, 69)
+		port.CellsPush(out, 110)
+		port.CellsPush(out, 116)
+		port.CellsPush(out, 114)
+		port.CellsPush(out, 121)
+		return 0
+	}
+	if role == 36 {
+		port.CellsPush(out, 67)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 100)
+		port.CellsPush(out, 101)
+		return 0
+	}
+	if role == 37 {
+		port.CellsPush(out, 76)
+		port.CellsPush(out, 105)
+		port.CellsPush(out, 110)
+		port.CellsPush(out, 107)
+		return 0
+	}
+	if role == 38 {
+		port.CellsPush(out, 65)
+		port.CellsPush(out, 110)
+		port.CellsPush(out, 110)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 116)
+		return 0
+	}
+	if role == 39 {
+		port.CellsPush(out, 82)
+		port.CellsPush(out, 117)
+		port.CellsPush(out, 98)
+		port.CellsPush(out, 121)
+		return 0
+	}
+	if role == 40 {
+		port.CellsPush(out, 82)
+		port.CellsPush(out, 66)
+		return 0
+	}
+	if role == 41 {
+		port.CellsPush(out, 82)
+		port.CellsPush(out, 84)
+		return 0
+	}
+	if role == 42 {
+		port.CellsPush(out, 82)
+		port.CellsPush(out, 80)
+		return 0
+	}
+	if role == 43 {
+		port.CellsPush(out, 87)
+		port.CellsPush(out, 97)
+		port.CellsPush(out, 114)
+		port.CellsPush(out, 105)
+		port.CellsPush(out, 99)
+		port.CellsPush(out, 104)
+		port.CellsPush(out, 117)
+		return 0
+	}
+	if role == 44 {
+		port.CellsPush(out, 87)
+		port.CellsPush(out, 84)
+		return 0
+	}
+	if role == 45 {
+		port.CellsPush(out, 87)
+		port.CellsPush(out, 80)
+		return 0
+	}
+	if role == 46 {
+		port.CellsPush(out, 70)
+		port.CellsPush(out, 105)
+		port.CellsPush(out, 103)
+		port.CellsPush(out, 117)
+		port.CellsPush(out, 114)
+		port.CellsPush(out, 101)
+		return 0
+	}
+	if role == 47 {
+		port.CellsPush(out, 70)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 114)
+		port.CellsPush(out, 109)
+		port.CellsPush(out, 117)
+		port.CellsPush(out, 108)
+		port.CellsPush(out, 97)
+		return 0
+	}
+	if role == 48 {
+		port.CellsPush(out, 70)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 114)
+		port.CellsPush(out, 109)
+		return 0
+	}
+	return -1
+}
