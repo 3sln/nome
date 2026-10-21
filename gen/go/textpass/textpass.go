@@ -597,7 +597,7 @@ func TpParaFaces(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cell
 	return psize
 }
 
-func TpParaShapeX(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, csizes *port.Cells, psize int32, buf *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
+func TpParaShapePrecise(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, csizes *port.Cells, psize int32, buf *port.Cells, pd *port.Cells, wc *port.Cells, precision *port.Cells) int32 {
 	// THE SHAPER, ONCE PER RUN OF ONE FACE (D898), ONE LEVEL (bidi
 	// S3: an odd level shaped right to left in logical order, its
 	// paired brackets mirrored first) AND ONE SCRIPT (script S2, with
@@ -607,6 +607,7 @@ func TpParaShapeX(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *por
 	// every glyph carrying its face (D914). A RUN IS SHAPED A WORD AT A
 	// TIME through `wc` (D1097), the same rows.
 	port.CellsDrop(buf, 0)
+	port.CellsDrop(precision, 0)
 	var norm *port.Cells = port.NewCells()
 	var unit *port.Cells = port.NewCells()
 	var ubuf *port.Cells = port.NewCells()
@@ -657,10 +658,15 @@ func TpParaShapeX(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *por
 			den = textfaces.TfUpem(memo, f)
 		}
 		// EACH UNIT COPIED ONCE (D1104), straight into `buf`.
-		wordcache.WcShapeAppend((faces)[f], f, sub, tag, TpLangDflt(), want, part, norm, work, plan, rtlRun, pd, wc, wordcache.WcCutSpace(), unit, ubuf, buf, start, csizes, den, f)
+		wordcache.WcShapeAppendX((faces)[f], f, sub, tag, TpLangDflt(), want, part, norm, work, plan, rtlRun, pd, wc, wordcache.WcCutSpace(), unit, ubuf, buf, start, csizes, den, f, precision)
 		start = end
 	}
 	return port.CellsLen(buf)
+}
+
+func TpParaShapeX(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, csizes *port.Cells, psize int32, buf *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
+	var none *port.Cells = port.NewCells()
+	return TpParaShapePrecise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, none)
 }
 
 func TpParaShape(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, csizes *port.Cells, psize int32, buf *port.Cells) int32 {
@@ -1165,6 +1171,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var chface *port.Cells = port.NewCells()
 	var csizes *port.Cells = port.NewCells()
 	var buf *port.Cells = port.NewCells()
+	var precision *port.Cells = port.NewCells()
 	var pface int32 = textfaces.TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, el)
 	TpParaLevels(boxes, nodes, t, rows, bparents, ubidi, cps, owner, b, el, levels)
 	// EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer.
@@ -1175,7 +1182,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var letters *port.Cells = port.NewCells()
 	var words *port.Cells = port.NewCells()
 	var ob int32 = 0
-	TpParaShapeX(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc)
+	TpParaShapePrecise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision)
 	// EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN
 	// INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE
 	// (P3.13, P3.16), its place in the text an anchor.
@@ -1220,6 +1227,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	para.PaSpacing(cps, buf, letters, words)
 	var out *port.Cells = port.NewCells()
 	var lx *port.Cells = port.NewCells()
+	var painted *port.Cells = port.NewCells()
 	var avail int32 = port.CellsAt(widths, b)
 	var ipct int32 = usedlen.UlPctOf(t, rows, el, usedlen.UlTextIndent())
 	var indent int32 = 0
@@ -1244,6 +1252,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	leaderlayout.LyLayout(boxes, nodes, cps, owner, levels, letters, buf, avail, indent)
 	lines.LnIndex(cps, buf, lx, 0)
 	TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b)
+	lines.LnRefine(cps, buf, precision, lx, painted)
 	var count int32 = 0
 	var flts *port.Cells = port.NewCells()
 	var spots *port.Cells = port.NewCells()
@@ -1285,7 +1294,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 					}
 				}
 			}
-			count = para.PaLinesHyphenated(cps, buf, avail, hyps, hyw, hmode, port.NewCells(), out, hflags, indent)
+			count = para.PaLinesHyphenatedX(cps, buf, lx, avail, hyps, hyw, hmode, port.NewCells(), out, hflags, indent)
 		}
 	}
 	// A TAB ON A WRAPPED LINE (D936) is measured again from
@@ -1295,7 +1304,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		if banded == 0 {
 			if para.PaRetab(cps, buf, out, tabw, half, indent) > 0 {
 				if hmode == lines.LnHyManual() {
-					count = para.PaLinesIndent(cps, buf, avail, out, indent)
+					lines.LnIndex(cps, buf, lx, 0)
+					lines.LnRefine(cps, buf, precision, lx, painted)
+					count = para.PaLinesIndentX(cps, buf, lx, avail, out, indent)
 					para.PaRetab(cps, buf, out, tabw, half, indent)
 				}
 			}
@@ -1303,6 +1314,19 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	}
 	if count <= 0 {
 		return 0
+	}
+	var paintLine int32 = 0
+	for paintLine < count {
+		var from int32 = lines.LnLineStart(out, paintLine)
+		var to int32 = lines.LnLineEnd(out, paintLine)
+		var width int32 = lines.LnWidthX(cps, buf, painted, from, to)
+		if paintLine < port.CellsLen(hflags) {
+			if port.CellsAt(hflags, paintLine) == 1 {
+				width += hyw
+			}
+		}
+		port.CellsSet(out, (paintLine*3)+2, width)
+		paintLine += 1
 	}
 	return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hglyph, hyw, pface, wrote)
 }

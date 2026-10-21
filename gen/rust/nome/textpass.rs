@@ -575,7 +575,7 @@ pub fn tp_para_faces(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     }
     return psize;
 }
-pub fn tp_para_shape_x(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, csizes: &mut crate::port::Cells, psize: i32, mut buf: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells) -> i32 {
+pub fn tp_para_shape_precise(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, csizes: &mut crate::port::Cells, psize: i32, mut buf: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut precision: &mut crate::port::Cells) -> i32 {
     // THE SHAPER, ONCE PER RUN OF ONE FACE (D898), ONE LEVEL (bidi
     // S3: an odd level shaped right to left in logical order, its
     // paired brackets mirrored first) AND ONE SCRIPT (script S2, with
@@ -585,6 +585,7 @@ pub fn tp_para_shape_x(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut
     // every glyph carrying its face (D914). A RUN IS SHAPED A WORD AT A
     // TIME through `wc` (D1097), the same rows.
     crate::port::cells_drop(buf, 0);
+    crate::port::cells_drop(precision, 0);
     let norm: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let unit: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ubuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -635,10 +636,14 @@ pub fn tp_para_shape_x(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut
             den = tf_upem(memo, f);
         }
         // EACH UNIT COPIED ONCE (D1104), straight into `buf`.
-        wc_shape_append((faces)[(f) as usize], f, sub, tag, tp_lang_dflt(), want, part, norm, work, plan, rtl_run, pd, wc, wc_cut_space(), unit, ubuf, buf, start, csizes, den, f);
+        wc_shape_append_x((faces)[(f) as usize], f, sub, tag, tp_lang_dflt(), want, part, norm, work, plan, rtl_run, pd, wc, wc_cut_space(), unit, ubuf, buf, start, csizes, den, f, precision);
         start = end;
     }
     return crate::port::cells_len(buf);
+}
+pub fn tp_para_shape_x(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, csizes: &mut crate::port::Cells, psize: i32, mut buf: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells) -> i32 {
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return tp_para_shape_precise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, none);
 }
 pub fn tp_para_shape(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, csizes: &mut crate::port::Cells, psize: i32, mut buf: &mut crate::port::Cells) -> i32 {
     // `tp-para-shape-x` with no lookup digests: every lookup asked at
@@ -1133,6 +1138,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let chface: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let csizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let precision: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pface: i32 = tf_face_of(t, rows, nodes, ff, fnm, ftx, memo, el);
     tp_para_levels(boxes, nodes, t, rows, bparents, ubidi, cps, owner, b, el, levels);
     // EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer.
@@ -1143,7 +1149,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let letters: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut ob: i32 = 0;
-    tp_para_shape_x(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc);
+    tp_para_shape_precise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision);
     // EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN
     // INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE
     // (P3.13, P3.16), its place in the text an anchor.
@@ -1188,6 +1194,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     pa_spacing(cps, buf, letters, words);
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let painted: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let avail: i32 = crate::port::cells_at(widths, b);
     let ipct: i32 = ul_pct_of(t, rows, el, ul_text_indent());
     let mut indent: i32 = 0;
@@ -1212,6 +1219,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     ly_layout(boxes, nodes, cps, owner, levels, letters, buf, avail, indent);
     ln_index(cps, buf, lx, 0);
     tp_para_intrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
+    ln_refine(cps, buf, precision, lx, painted);
     let mut count: i32 = 0;
     let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let spots: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1253,7 +1261,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
                     }
                 }
             }
-            count = pa_lines_hyphenated(cps, buf, avail, hyps, hyw, hmode, &mut crate::port::Cells::new(), out, hflags, indent);
+            count = pa_lines_hyphenated_x(cps, buf, lx, avail, hyps, hyw, hmode, &mut crate::port::Cells::new(), out, hflags, indent);
         }
     }
     // A TAB ON A WRAPPED LINE (D936) is measured again from
@@ -1263,7 +1271,9 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         if banded == 0 {
             if pa_retab(cps, buf, out, tabw, half, indent) > 0 {
                 if hmode == ln_hy_manual() {
-                    count = pa_lines_indent(cps, buf, avail, out, indent);
+                    ln_index(cps, buf, lx, 0);
+                    ln_refine(cps, buf, precision, lx, painted);
+                    count = pa_lines_indent_x(cps, buf, lx, avail, out, indent);
                     pa_retab(cps, buf, out, tabw, half, indent);
                 }
             }
@@ -1271,6 +1281,19 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     }
     if count <= 0 {
         return 0;
+    }
+    let mut paint_line: i32 = 0;
+    while paint_line < count {
+        let from: i32 = ln_line_start(out, paint_line);
+        let to: i32 = ln_line_end(out, paint_line);
+        let mut width: i32 = ln_width_x(cps, buf, painted, from, to);
+        if paint_line < crate::port::cells_len(hflags) {
+            if crate::port::cells_at(hflags, paint_line) == 1 {
+                width += hyw;
+            }
+        }
+        crate::port::cells_set(out, (paint_line * 3) + 2, width);
+        paint_line += 1;
     }
     return tp_para_lines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, last_base, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hglyph, hyw, pface, wrote);
 }

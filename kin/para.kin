@@ -49,7 +49,7 @@
                                 ln-offset ln-justify ln-start ln-fit-ti
                                 ln-align-of ln-align-auto ln-opportunities
                                 ln-expansion ln-word-separator
-                                ln-fit-hyphens ln-fit-hyphens-ti
+                                ln-fit-hyphens ln-fit-hyphens-ti ln-fit-hyphens-ti-x
                                 ln-line-shift ln-line-break-at ln-band-to
                                 ln-width ln-spot-top ln-fit-ti-x
                                 ln-line-shift-x ln-line-break-at-x
@@ -809,7 +809,7 @@
         (set line (+ line 1))))
     (return changed)))
 
-(defn ^:pub ^I32 pa-lines-hyphenated [^Cells para ^Cells buf ^I32 avail
+(defn ^:pub ^I32 pa-lines-hyphenated-x [^Cells para ^Cells buf ^Cells lx ^I32 avail
                                       ^Cells hyps ^I32 hyw ^I32 mode
                                       ^:mut ^Cells raw ^:mut ^Cells out
                                       ^:mut ^Cells flags ^I32 indent]
@@ -818,7 +818,7 @@
   (comment "`ln-line-*` reader expects, the flags beside them in `flags`. The")
   (comment "width already counts the hyphen. Answers the line count.")
   (comment "The first line is `indent` narrower (D899).")
-  (ln-fit-hyphens-ti para buf avail hyps hyw mode raw indent)
+  (ln-fit-hyphens-ti-x para buf lx avail hyps hyw mode raw indent)
   (cells-drop out 0)
   (cells-drop flags 0)
   (let [^I32 n (quot (cells-len raw) 4)
@@ -830,6 +830,13 @@
           (cells-push flags (cells-at raw (+ (* i 4) 3)))
           (set i (+ i 1))))
     (return n)))
+
+(defn ^:pub ^I32 pa-lines-hyphenated [^Cells para ^Cells buf ^I32 avail
+                                      ^Cells hyps ^I32 hyw ^I32 mode
+                                      ^:mut ^Cells raw ^:mut ^Cells out
+                                      ^:mut ^Cells flags ^I32 indent]
+  (let [^Cells none (new-cells)]
+    (return (pa-lines-hyphenated-x para buf none avail hyps hyw mode raw out flags indent))))
 
 ;; -------------------------------------------------------------- the lines
 

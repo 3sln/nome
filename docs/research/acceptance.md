@@ -1,7 +1,7 @@
 # Real document acceptance results
 
 Measured 2026-10-21 on macOS; initial Go driver D1129 plus D1130, updated
-for D1132 automatic table widths; Google Chrome **155.0.8059.85**, Node 24.6.0, the repository's
+for D1132 automatic table widths and D1133 wrapping; Google Chrome **155.0.8059.85**, Node 24.6.0, the repository's
 `LiberationSansBold.ttf`, and Poppler for both arms. No document network access.
 The same HTML, resource bytes, print media and authored page sizes reach both
 engines. CDP waits for the bundled fonts and image decoding before printing.
@@ -9,8 +9,8 @@ Chrome's browser profile is temporary; no existing browser process is touched.
 
 There are **24 documents / 36 pages per engine**. All page counts match.
 The initial differential had **7 passes and 17 failures**. After D1132 it has
-**16 passes and 8 failures**, with every remaining failure kept red and associated
-with the observations below. Fifteen passes have narrowly documented raster
+**17 passes and 7 failures**, with every remaining failure kept red and associated
+with the observations below. Sixteen passes have narrowly documented raster
 allowances; one passes the default limits. This is a test net, not a
 claim of Chrome parity. `bb acceptance-check` separately checks render/content
 contracts, repeat determinism and eight representative PDFs across four hosts.
@@ -36,7 +36,7 @@ across the document. Page-size mismatches beyond one 96-dpi pixel fail too.
 | `receipt-return` | 1/1 | 0.00379 | 0.1993 | 0.0000 | PASS | R (D1132) |
 | `letter-business` | 1/1 | 0.00959 | 0.2980 | 0.0000 | PASS | R |
 | `letter-window` | 1/1 | 0.00590 | 0.2784 | 0.0000 | PASS | R |
-| `letter-multipage` | 2/2 | 0.05544 | 0.9919 | 0.0000 | FAIL | B |
+| `letter-multipage` | 2/2 | 0.01709 | 0.3062 | 0.0000 | PASS | R (D1133) |
 | `report-quarterly` | 1/1 | 0.03001 | 0.6198 | 0.0000 | FAIL | C, D |
 | `report-toc` | 4/4 | 0.00884 | 1.7347 | 0.0327 | FAIL | F, X |
 | `report-footnotes` | 1/1 | 0.00788 | 0.3800 | 0.0000 | FAIL | D, G, X |
@@ -95,11 +95,24 @@ historical D323 solver is still independently gated; production calls the
 new browser distribution. See `tables.md` for arithmetic and the changed
 constrained-column unit expectation.
 
-**B — Line wrapping: nome investigation.** `letter-multipage` puts
-`November.` on the preceding line, shifting subsequent paragraphs 12pt upward.
-Small accumulated advance differences near the line's right edge are a likely
-cause; the cause is not proven. The complete word sequence and two-page count
-still match. A full shifted paragraph is not an antialiasing difference.
+**B — Line wrapping: resolved in D1133.** The schedule sentence's raw font
+advance is `91494*12/2048 = 536.09765625px`; independently rounded glyph
+advances added to only `535.921875px`, incorrectly fitting the 536px line.
+The word cache now retains signed sub-LayoutUnit fractions from both cached
+and uncached shaping. The paragraph width index accumulates them before
+truncation to LayoutUnits, including the hyphenated/none path and tab refits.
+Painted glyph advances, intrinsic sizes and stored paint widths keep their
+previous convention, so unchanged breaks retain byte-identical output.
+Six engine rows include cold/warm cache, uncached RTL, `hyphens:none`, a
+537px fit control and Chrome's sub-unit quantization control. The three main
+fixtures and the separate `hyphens:none` fixture were RED before their fixes.
+
+The complete acceptance document now has matching line/page placement:
+matched word origins differ by at most **0.16pt x / 0.41pt y**, with exact
+word sequences and two-page counts. Its dense text has residual MAE 0.01709
+and ink difference 0.3062; the manifest permits at most **0.018 / 0.33**.
+That allowance still rejects the original 12pt paragraph displacement
+(MAE 0.05544 / ink 0.9919). Every other acceptance score is unchanged.
 
 **C — HTML image dimensions: nome production gap.** `report-quarterly` declares
 its JPEG `width="240" height="80"`; nome paints the intrinsic 120×40 image,
@@ -270,3 +283,28 @@ HTML files, including all seventeen changed tracked files, were also compared
 in all four new hosts with no disagreement; driver/identity/acceptance-check
 provide the regular cross-host checks. Chrome snapshot/resource bytes and
 all authored acceptance HTML remain unchanged.
+
+## D1133 validation and compatibility
+
+Engine **1286 → 1292**; all previous expectations are unchanged. Unit has
+**855 laws in each of Go/Rust/C#**. Three targeted source mutations were
+assertion RED: omit refined fitting, omit cached word fractions, and omit
+uncached run fractions (the RTL fixture alone catches the last). Source was
+restored, all targets emitted, and full engine/unit rerun. Rust required the
+uncached row count bound before borrowing its arena; no host changed.
+
+The 32 sequential green gates are engine, unit, limits, identity, driver,
+check, harnesses, values, ua, cascade, computed, linebox, lines, positioned,
+tables, bidi, shape, script, wspace, fontpick, fontrun, fontmatch,
+fragmentainer, floats, exclusion, pagecol, multicol, pagebox, leader,
+embedders, hosts and acceptance-check. The self gate remains 24/24; stored
+Chrome verification moves **16 PASS / 8 FAIL → 17 PASS / 7 FAIL**. Every
+other acceptance score is identical. Post-commit drift is required too.
+
+The pre-change driver comparison covers 595 documents: **542 exact bytes;
+53 intended line-break/reflow changes** in `letter-multipage`, all seven
+3/6/12/24/48/96/192-chapter books and 45 small invoices. Every other tracked
+HTML document, every driver render fixture and all small letters are exact.
+The changed small-document seeds are: 0,2,4,6,12,14,16,18,22,24,26,28,30,32,34,36,38,40,42,44,46,48,50,52,54,56,60,62,64,66,68,70,72,74,76,78,80,82,84,86,88,90,92,94,96. Glyph paint widths and intrinsic sizing keep their previous integer
+convention; only fitting uses the accumulated fractions. Original references
+and authored acceptance HTML are unchanged. Disk stayed above 17 GiB free.

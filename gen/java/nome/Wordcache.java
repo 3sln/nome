@@ -397,7 +397,29 @@ public final class Wordcache {
         }
         return nrows;
     }
-    public static int wcShapeAppend(byte[] b, int f, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells part, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int rtl, nome.Port.Cells pd, nome.Port.Cells wc, int cut, nome.Port.Cells unit, nome.Port.Cells ubuf, nome.Port.Cells buf, int start, nome.Port.Cells sizes, int den, int face) {
+    public static int wcPrecision(nome.Port.Cells src, int at, int count, int base, nome.Port.Cells sizes, int den, nome.Port.Cells precision) {
+        int i = 0;
+        while (i < count) {
+            int row = at + (i * 12);
+            int cluster = nome.Port.cellsAt(src, row + 1) + base;
+            int fraction = 0;
+            if (den > 0) {
+                if ((cluster >= 0) && (cluster < nome.Port.cellsLen(sizes))) {
+                    int size = nome.Port.cellsAt(sizes, cluster);
+                    int adv = nome.Port.cellsAt(src, row + 3);
+                    int rounded = Lu.luScale(adv, size, den);
+                    long residual = (((long) adv) * ((long) size)) - (((long) rounded) * ((long) den));
+                    if ((size > 0) && ((residual >= (0 - ((long) den))) && (residual <= ((long) den)))) {
+                        fraction = (int) ((residual * ((long) 64)) / ((long) den));
+                    }
+                }
+            }
+            nome.Port.cellsPush(precision, fraction);
+            i += 1;
+        }
+        return count;
+    }
+    public static int wcShapeAppendX(byte[] b, int f, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells part, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int rtl, nome.Port.Cells pd, nome.Port.Cells wc, int cut, nome.Port.Cells unit, nome.Port.Cells ubuf, nome.Port.Cells buf, int start, nome.Port.Cells sizes, int den, int face, nome.Port.Cells precision) {
         // `wc-shape-run` into `part` and then `sh-append` of `part` onto
         // `buf` at character `start` -- the same rows, each copied once
         // where the cache answers. Where `wc-shape-run` shapes the run
@@ -406,10 +428,13 @@ public final class Wordcache {
         int ctx = wcContext(wc, b, f, script, lang, rtl, cut, want);
         int n = nome.Port.cellsLen(cps);
         int back = nome.Port.cellsLen(buf);
+        int pback = nome.Port.cellsLen(precision);
         int u0 = 0;
         int carry = 0;
         if (ctx < 0) {
             Shape.shShapeLogicalX(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f);
+            int uncachedRows = Shape.shBufferLen(part);
+            wcPrecision(part, 0, uncachedRows, start, sizes, den, precision);
             Shape.shAppend(buf, part, start, sizes, den, face);
             return 0;
         }
@@ -431,6 +456,7 @@ public final class Wordcache {
                 int rat = wcRowsAt(wc, e);
                 int rn = wcNrows(wc, e);
                 wcEmitInto(wc, rat, rn, buf, start + u0, carry, sizes, den, face);
+                wcPrecision(wc, rat, rn, start + u0, sizes, den, precision);
                 carry = wcTrail(wc, e);
             } else {
                 int c = u0;
@@ -460,7 +486,10 @@ public final class Wordcache {
                     }
                     if (whole == 1) {
                         nome.Port.cellsDrop(buf, back);
+                        nome.Port.cellsDrop(precision, pback);
                         Shape.shShapeLogicalX(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f);
+                        int retryRows = Shape.shBufferLen(part);
+                        wcPrecision(part, 0, retryRows, start, sizes, den, precision);
                         Shape.shAppend(buf, part, start, sizes, den, face);
                         return 0;
                     }
@@ -469,10 +498,15 @@ public final class Wordcache {
                 }
                 e = wcPut(wc, h, ctx, followed, cps, u0, u1, ubuf, rows, trail);
                 wcEmitInto(ubuf, 0, rows, buf, start + u0, carry, sizes, den, face);
+                wcPrecision(ubuf, 0, rows, start + u0, sizes, den, precision);
                 carry = trail;
             }
             u0 = u1;
         }
         return 1;
+    }
+    public static int wcShapeAppend(byte[] b, int f, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells part, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int rtl, nome.Port.Cells pd, nome.Port.Cells wc, int cut, nome.Port.Cells unit, nome.Port.Cells ubuf, nome.Port.Cells buf, int start, nome.Port.Cells sizes, int den, int face) {
+        nome.Port.Cells none = nome.Port.newCells();
+        return wcShapeAppendX(b, f, cps, script, lang, want, part, norm, work, plan, rtl, pd, wc, cut, unit, ubuf, buf, start, sizes, den, face, none);
     }
 }

@@ -549,7 +549,7 @@ public static class Textpass {
         }
         return psize;
     }
-    public static int TpParaShapeX(byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells csizes, int psize, nome.Port.Cells buf, nome.Port.Cells pd, nome.Port.Cells wc) {
+    public static int TpParaShapePrecise(byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells csizes, int psize, nome.Port.Cells buf, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells precision) {
         // THE SHAPER, ONCE PER RUN OF ONE FACE (D898), ONE LEVEL (bidi
         // S3: an odd level shaped right to left in logical order, its
         // paired brackets mirrored first) AND ONE SCRIPT (script S2, with
@@ -559,6 +559,7 @@ public static class Textpass {
         // every glyph carrying its face (D914). A RUN IS SHAPED A WORD AT A
         // TIME through `wc` (D1097), the same rows.
         nome.Port.CellsDrop(buf, 0);
+        nome.Port.CellsDrop(precision, 0);
         nome.Port.Cells norm = nome.Port.NewCells();
         nome.Port.Cells unit = nome.Port.NewCells();
         nome.Port.Cells ubuf = nome.Port.NewCells();
@@ -609,10 +610,14 @@ public static class Textpass {
                 den = Textfaces.TfUpem(memo, f);
             }
             // EACH UNIT COPIED ONCE (D1104), straight into `buf`.
-            Wordcache.WcShapeAppend((faces)[f], f, sub, tag, TpLangDflt(), want, part, norm, work, plan, rtlRun, pd, wc, Wordcache.WcCutSpace(), unit, ubuf, buf, start, csizes, den, f);
+            Wordcache.WcShapeAppendX((faces)[f], f, sub, tag, TpLangDflt(), want, part, norm, work, plan, rtlRun, pd, wc, Wordcache.WcCutSpace(), unit, ubuf, buf, start, csizes, den, f, precision);
             start = end;
         }
         return nome.Port.CellsLen(buf);
+    }
+    public static int TpParaShapeX(byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells csizes, int psize, nome.Port.Cells buf, nome.Port.Cells pd, nome.Port.Cells wc) {
+        nome.Port.Cells none = nome.Port.NewCells();
+        return TpParaShapePrecise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, none);
     }
     public static int TpParaShape(byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells csizes, int psize, nome.Port.Cells buf) {
         // `tp-para-shape-x` with no lookup digests: every lookup asked at
@@ -1107,6 +1112,7 @@ public static class Textpass {
         nome.Port.Cells chface = nome.Port.NewCells();
         nome.Port.Cells csizes = nome.Port.NewCells();
         nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells precision = nome.Port.NewCells();
         int pface = Textfaces.TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, el);
         TpParaLevels(boxes, nodes, t, rows, bparents, ubidi, cps, owner, b, el, levels);
         // EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer.
@@ -1117,7 +1123,7 @@ public static class Textpass {
         nome.Port.Cells letters = nome.Port.NewCells();
         nome.Port.Cells words = nome.Port.NewCells();
         int ob = 0;
-        TpParaShapeX(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc);
+        TpParaShapePrecise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision);
         // EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN
         // INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE
         // (P3.13, P3.16), its place in the text an anchor.
@@ -1162,6 +1168,7 @@ public static class Textpass {
         Para.PaSpacing(cps, buf, letters, words);
         nome.Port.Cells @out = nome.Port.NewCells();
         nome.Port.Cells lx = nome.Port.NewCells();
+        nome.Port.Cells painted = nome.Port.NewCells();
         int avail = nome.Port.CellsAt(widths, b);
         int ipct = Usedlen.UlPctOf(t, rows, el, Usedlen.UlTextIndent());
         int indent = 0;
@@ -1186,6 +1193,7 @@ public static class Textpass {
         Leaderlayout.LyLayout(boxes, nodes, cps, owner, levels, letters, buf, avail, indent);
         Lines.LnIndex(cps, buf, lx, 0);
         TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
+        Lines.LnRefine(cps, buf, precision, lx, painted);
         int count = 0;
         nome.Port.Cells flts = nome.Port.NewCells();
         nome.Port.Cells spots = nome.Port.NewCells();
@@ -1227,7 +1235,7 @@ public static class Textpass {
                         }
                     }
                 }
-                count = Para.PaLinesHyphenated(cps, buf, avail, hyps, hyw, hmode, nome.Port.NewCells(), @out, hflags, indent);
+                count = Para.PaLinesHyphenatedX(cps, buf, lx, avail, hyps, hyw, hmode, nome.Port.NewCells(), @out, hflags, indent);
             }
         }
         // A TAB ON A WRAPPED LINE (D936) is measured again from
@@ -1237,7 +1245,9 @@ public static class Textpass {
             if (banded == 0) {
                 if (Para.PaRetab(cps, buf, @out, tabw, half, indent) > 0) {
                     if (hmode == Lines.LnHyManual()) {
-                        count = Para.PaLinesIndent(cps, buf, avail, @out, indent);
+                        Lines.LnIndex(cps, buf, lx, 0);
+                        Lines.LnRefine(cps, buf, precision, lx, painted);
+                        count = Para.PaLinesIndentX(cps, buf, lx, avail, @out, indent);
                         Para.PaRetab(cps, buf, @out, tabw, half, indent);
                     }
                 }
@@ -1245,6 +1255,19 @@ public static class Textpass {
         }
         if (count <= 0) {
             return 0;
+        }
+        int paintLine = 0;
+        while (paintLine < count) {
+            int from = Lines.LnLineStart(@out, paintLine);
+            int to = Lines.LnLineEnd(@out, paintLine);
+            int width = Lines.LnWidthX(cps, buf, painted, from, to);
+            if (paintLine < nome.Port.CellsLen(hflags)) {
+                if (nome.Port.CellsAt(hflags, paintLine) == 1) {
+                    width += hyw;
+                }
+            }
+            nome.Port.CellsSet(@out, (paintLine * 3) + 2, width);
+            paintLine += 1;
         }
         return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, @out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hglyph, hyw, pface, wrote);
     }

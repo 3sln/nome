@@ -18,7 +18,7 @@
 ;; lines a browser does not.
 (ns nome.lines
   (:require [nome.lang :refer [I32 Blob Cells new-cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set]]
             [nome.linebreak :refer [lb-break-between lb-break-between-t
                                     lb-no-break
                                     lb-tailor lb-tailor-strict lb-tailor-words
@@ -166,6 +166,35 @@
     (return 0))
   (if (!= (cells-at lx 0) (cells-len text))
     (return 0))
+  (return 1))
+
+;; D1133: sum sub-LayoutUnit font residuals before truncating a prefix to LayoutUnits.
+;; Objects and tabs were replaced by layout widths after shaping; their
+;; original font advance contributes no residual. An expanded leader or a
+;; non-monotone cluster stream keeps the ordinary width path.
+(defn ^:pub ^I32 ln-refine [^Cells text ^Cells buf ^Cells precision ^:mut ^Cells lx ^:mut ^Cells painted]
+  (cells-drop painted 0)
+  (if (== (ln-indexed text lx) 0) (return 0))
+  ;; Keep paint queries indexed too: do not reintroduce a glyph scan for
+  ;; every line after the breaker has already done its indexed fit.
+  (let [^:mut ^I32 copy-at 0]
+    (while (< copy-at (+ (cells-len text) 3))
+      (do (cells-push painted (cells-at lx copy-at))
+          (set copy-at (+ copy-at 1)))))
+  (if (!= (cells-len precision) (sh-buffer-len buf)) (return 0))
+  (let [^:mut ^I32 x 0 ^:mut ^I32 j 0 ^:mut ^I32 sum 0
+        ^I32 n (cells-len text) ^I32 g (sh-buffer-len buf)]
+    (while (<= x n)
+      (do (while (and (< j g) (< (sh-cluster-at buf j) x))
+            (do (let [^I32 cp (cells-at text (sh-cluster-at buf j))]
+                  (if (and (!= cp 9) (and (!= cp 10) (and (!= cp 13) (!= cp 65532))))
+                    (set sum (+ sum (cells-at precision j)))))
+                (set j (+ j 1))))
+          (let [^:mut ^I32 correction (quot sum 64)
+                ^I32 had (cells-at lx (+ 2 x))]
+            (if (< sum 0) (set correction (- 0 (quot (+ (- 0 sum) 63) 64))))
+            (cells-set lx (+ 2 x) (+ had correction)))
+          (set x (+ x 1)))))
   (return 1))
 
 (defn ^:pub ^I32 ln-width-x [^Cells text ^Cells buf ^Cells lx ^I32 start
@@ -660,7 +689,7 @@
 (defn ^:pub ^I32 lh-stride [] (return 4))
 (defn ^:pub ^I32 lh-hyphen [] (return 3))
 
-(defn ^:pub ^I32 ln-fit-hyphens-ti [^Cells text ^Cells buf ^I32 avail
+(defn ^:pub ^I32 ln-fit-hyphens-ti-x [^Cells text ^Cells buf ^Cells lx ^I32 avail
                                     ^Cells hyps ^I32 hyw ^I32 mode
                                     ^:mut ^Cells out ^I32 indent]
   (comment "The fit loop with the hyphenator's opportunities in it. Rows of")
@@ -716,7 +745,7 @@
                           (if (== (ln-suggests (cells-at text i)) 1)
                             (set b 0))))
                       (if (> b 0)
-                        (let [^I32 w (ln-width text buf start end)]
+                        (let [^I32 w (ln-width-x text buf lx start end)]
                           (if (<= w room)
                             (do (set best end)
                                 (set besth 0)
@@ -727,7 +756,7 @@
                                       (set besth 0)))
                                 (set going 0))))
                         (if (== (ln-has-point hyps end) 1)
-                          (let [^I32 w (+ (ln-width text buf start end) hyw)]
+                          (let [^I32 w (+ (ln-width-x text buf lx start end) hyw)]
                             (if (<= w room)
                               (do (set best end)
                                   (set besth 1))))))))
@@ -738,11 +767,17 @@
             (cells-push out start)
             (cells-push out best)
             (if (== besth 1)
-              (cells-push out (+ (ln-width text buf start best) hyw))
-              (cells-push out (ln-width text buf start best)))
+              (cells-push out (+ (ln-width-x text buf lx start best) hyw))
+              (cells-push out (ln-width-x text buf lx start best)))
             (cells-push out besth)
             (set start best)))))
   (return 0))
+
+(defn ^:pub ^I32 ln-fit-hyphens-ti [^Cells text ^Cells buf ^I32 avail
+                                    ^Cells hyps ^I32 hyw ^I32 mode
+                                    ^:mut ^Cells out ^I32 indent]
+  (let [^Cells none (new-cells)]
+    (return (ln-fit-hyphens-ti-x text buf none avail hyps hyw mode out indent))))
 
 (defn ^:pub ^I32 ln-fit-hyphens [^Cells text ^Cells buf ^I32 avail
                                  ^Cells hyps ^I32 hyw ^I32 mode

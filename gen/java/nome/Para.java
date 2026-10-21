@@ -779,13 +779,13 @@ public final class Para {
         }
         return changed;
     }
-    public static int paLinesHyphenated(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells raw, nome.Port.Cells out, nome.Port.Cells flags, int indent) {
+    public static int paLinesHyphenatedX(nome.Port.Cells para, nome.Port.Cells buf, nome.Port.Cells lx, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells raw, nome.Port.Cells out, nome.Port.Cells flags, int indent) {
         // `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the
         // fourth says the line ends mid-word -- as the THREE every
         // `ln-line-*` reader expects, the flags beside them in `flags`. The
         // width already counts the hyphen. Answers the line count.
         // The first line is `indent` narrower (D899).
-        Lines.lnFitHyphensTi(para, buf, avail, hyps, hyw, mode, raw, indent);
+        Lines.lnFitHyphensTiX(para, buf, lx, avail, hyps, hyw, mode, raw, indent);
         nome.Port.cellsDrop(out, 0);
         nome.Port.cellsDrop(flags, 0);
         int n = nome.Port.cellsLen(raw) / 4;
@@ -798,6 +798,10 @@ public final class Para {
             i += 1;
         }
         return n;
+    }
+    public static int paLinesHyphenated(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells raw, nome.Port.Cells out, nome.Port.Cells flags, int indent) {
+        nome.Port.Cells none = nome.Port.newCells();
+        return paLinesHyphenatedX(para, buf, none, avail, hyps, hyw, mode, raw, out, flags, indent);
     }
     public static int paLinesTX(nome.Port.Cells para, nome.Port.Cells buf, nome.Port.Cells lx, int avail, nome.Port.Cells out, int tailor, int overflow) {
         // `pa-lines-t` over the paragraph's line index (D1082).

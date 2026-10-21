@@ -829,13 +829,13 @@ func PaRetab(text *port.Cells, buf *port.Cells, out *port.Cells, tabw int32, hal
 	return changed
 }
 
-func PaLinesHyphenated(para *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, raw *port.Cells, out *port.Cells, flags *port.Cells, indent int32) int32 {
+func PaLinesHyphenatedX(para *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, raw *port.Cells, out *port.Cells, flags *port.Cells, indent int32) int32 {
 	// `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the
 	// fourth says the line ends mid-word -- as the THREE every
 	// `ln-line-*` reader expects, the flags beside them in `flags`. The
 	// width already counts the hyphen. Answers the line count.
 	// The first line is `indent` narrower (D899).
-	lines.LnFitHyphensTi(para, buf, avail, hyps, hyw, mode, raw, indent)
+	lines.LnFitHyphensTiX(para, buf, lx, avail, hyps, hyw, mode, raw, indent)
 	port.CellsDrop(out, 0)
 	port.CellsDrop(flags, 0)
 	var n int32 = port.CellsLen(raw) / 4
@@ -848,6 +848,11 @@ func PaLinesHyphenated(para *port.Cells, buf *port.Cells, avail int32, hyps *por
 		i += 1
 	}
 	return n
+}
+
+func PaLinesHyphenated(para *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, raw *port.Cells, out *port.Cells, flags *port.Cells, indent int32) int32 {
+	var none *port.Cells = port.NewCells()
+	return PaLinesHyphenatedX(para, buf, none, avail, hyps, hyw, mode, raw, out, flags, indent)
 }
 
 func PaLinesTX(para *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32) int32 {

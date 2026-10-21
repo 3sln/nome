@@ -424,7 +424,30 @@ func WcEmitInto(src *port.Cells, at int32, nrows int32, buf *port.Cells, base in
 	return nrows
 }
 
-func WcShapeAppend(b []byte, f int32, cps *port.Cells, script int32, lang int32, want *port.Cells, part *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, pd *port.Cells, wc *port.Cells, cut int32, unit *port.Cells, ubuf *port.Cells, buf *port.Cells, start int32, sizes *port.Cells, den int32, face int32) int32 {
+func wcPrecision(src *port.Cells, at int32, count int32, base int32, sizes *port.Cells, den int32, precision *port.Cells) int32 {
+	var i int32 = 0
+	for i < count {
+		var row int32 = at + (i * 12)
+		var cluster int32 = port.CellsAt(src, row+1) + base
+		var fraction int32 = 0
+		if den > 0 {
+			if (cluster >= 0) && (cluster < port.CellsLen(sizes)) {
+				var size int32 = port.CellsAt(sizes, cluster)
+				var adv int32 = port.CellsAt(src, row+3)
+				var rounded int32 = lu.LuScale(adv, size, den)
+				var residual int64 = (int64(adv) * int64(size)) - (int64(rounded) * int64(den))
+				if (size > 0) && ((residual >= (0 - int64(den))) && (residual <= int64(den))) {
+					fraction = int32((residual * int64(64)) / int64(den))
+				}
+			}
+		}
+		port.CellsPush(precision, fraction)
+		i += 1
+	}
+	return count
+}
+
+func WcShapeAppendX(b []byte, f int32, cps *port.Cells, script int32, lang int32, want *port.Cells, part *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, pd *port.Cells, wc *port.Cells, cut int32, unit *port.Cells, ubuf *port.Cells, buf *port.Cells, start int32, sizes *port.Cells, den int32, face int32, precision *port.Cells) int32 {
 	// `wc-shape-run` into `part` and then `sh-append` of `part` onto
 	// `buf` at character `start` -- the same rows, each copied once
 	// where the cache answers. Where `wc-shape-run` shapes the run
@@ -433,10 +456,13 @@ func WcShapeAppend(b []byte, f int32, cps *port.Cells, script int32, lang int32,
 	var ctx int32 = WcContext(wc, b, f, script, lang, rtl, cut, want)
 	var n int32 = port.CellsLen(cps)
 	var back int32 = port.CellsLen(buf)
+	var pback int32 = port.CellsLen(precision)
 	var u0 int32 = 0
 	var carry int32 = 0
 	if ctx < 0 {
 		shape.ShShapeLogicalX(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f)
+		var uncachedRows int32 = shape.ShBufferLen(part)
+		wcPrecision(part, 0, uncachedRows, start, sizes, den, precision)
 		shape.ShAppend(buf, part, start, sizes, den, face)
 		return 0
 	}
@@ -458,6 +484,7 @@ func WcShapeAppend(b []byte, f int32, cps *port.Cells, script int32, lang int32,
 			var rat int32 = WcRowsAt(wc, e)
 			var rn int32 = WcNrows(wc, e)
 			WcEmitInto(wc, rat, rn, buf, start+u0, carry, sizes, den, face)
+			wcPrecision(wc, rat, rn, start+u0, sizes, den, precision)
 			carry = WcTrail(wc, e)
 		} else {
 			var c int32 = u0
@@ -487,7 +514,10 @@ func WcShapeAppend(b []byte, f int32, cps *port.Cells, script int32, lang int32,
 				}
 				if whole == 1 {
 					port.CellsDrop(buf, back)
+					port.CellsDrop(precision, pback)
 					shape.ShShapeLogicalX(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f)
+					var retryRows int32 = shape.ShBufferLen(part)
+					wcPrecision(part, 0, retryRows, start, sizes, den, precision)
 					shape.ShAppend(buf, part, start, sizes, den, face)
 					return 0
 				}
@@ -496,9 +526,15 @@ func WcShapeAppend(b []byte, f int32, cps *port.Cells, script int32, lang int32,
 			}
 			e = WcPut(wc, h, ctx, followed, cps, u0, u1, ubuf, rows, trail)
 			WcEmitInto(ubuf, 0, rows, buf, start+u0, carry, sizes, den, face)
+			wcPrecision(ubuf, 0, rows, start+u0, sizes, den, precision)
 			carry = trail
 		}
 		u0 = u1
 	}
 	return 1
+}
+
+func WcShapeAppend(b []byte, f int32, cps *port.Cells, script int32, lang int32, want *port.Cells, part *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, pd *port.Cells, wc *port.Cells, cut int32, unit *port.Cells, ubuf *port.Cells, buf *port.Cells, start int32, sizes *port.Cells, den int32, face int32) int32 {
+	var none *port.Cells = port.NewCells()
+	return WcShapeAppendX(b, f, cps, script, lang, want, part, norm, work, plan, rtl, pd, wc, cut, unit, ubuf, buf, start, sizes, den, face, none)
 }

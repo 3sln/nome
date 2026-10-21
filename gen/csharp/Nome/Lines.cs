@@ -137,6 +137,42 @@ public static class Lines {
         }
         return 1;
     }
+    public static int LnRefine(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells lx, nome.Port.Cells painted) {
+        nome.Port.CellsDrop(painted, 0);
+        if (LnIndexed(text, lx) == 0) {
+            return 0;
+        }
+        int copyAt = 0;
+        while (copyAt < (nome.Port.CellsLen(text) + 3)) {
+            nome.Port.CellsPush(painted, nome.Port.CellsAt(lx, copyAt));
+            copyAt += 1;
+        }
+        if (nome.Port.CellsLen(precision) != Shape.ShBufferLen(buf)) {
+            return 0;
+        }
+        int x = 0;
+        int j = 0;
+        int sum = 0;
+        int n = nome.Port.CellsLen(text);
+        int g = Shape.ShBufferLen(buf);
+        while (x <= n) {
+            while ((j < g) && (Shape.ShClusterAt(buf, j) < x)) {
+                int cp = nome.Port.CellsAt(text, Shape.ShClusterAt(buf, j));
+                if ((cp != 9) && ((cp != 10) && ((cp != 13) && (cp != 65532)))) {
+                    sum += nome.Port.CellsAt(precision, j);
+                }
+                j += 1;
+            }
+            int correction = sum / 64;
+            int had = nome.Port.CellsAt(lx, 2 + x);
+            if (sum < 0) {
+                correction = 0 - (((0 - sum) + 63) / 64);
+            }
+            nome.Port.CellsSet(lx, 2 + x, had + correction);
+            x += 1;
+        }
+        return 1;
+    }
     public static int LnWidthX(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int start, int end) {
         // `ln-width`, read from the index when there is one.
         if (LnIndexed(text, lx) == 0) {
@@ -552,7 +588,7 @@ public static class Lines {
     public static int LhHyphen() {
         return 3;
     }
-    public static int LnFitHyphensTi(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells @out, int indent) {
+    public static int LnFitHyphensTiX(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells @out, int indent) {
         // The fit loop with the hyphenator's opportunities in it. Rows of
         // (START, END, WIDTH, HYPHEN), where the fourth cell says the line
         // ends mid-word and a hyphen has to be drawn.
@@ -598,7 +634,7 @@ public static class Lines {
                         }
                     }
                     if (b > 0) {
-                        int w = LnWidth(text, buf, start, end);
+                        int w = LnWidthX(text, buf, lx, start, end);
                         if (w <= room) {
                             best = end;
                             besth = 0;
@@ -613,7 +649,7 @@ public static class Lines {
                             going = 0;
                         }
                     } else if (LnHasPoint(hyps, end) == 1) {
-                        int w = LnWidth(text, buf, start, end) + hyw;
+                        int w = LnWidthX(text, buf, lx, start, end) + hyw;
                         if (w <= room) {
                             best = end;
                             besth = 1;
@@ -629,14 +665,18 @@ public static class Lines {
             nome.Port.CellsPush(@out, start);
             nome.Port.CellsPush(@out, best);
             if (besth == 1) {
-                nome.Port.CellsPush(@out, LnWidth(text, buf, start, best) + hyw);
+                nome.Port.CellsPush(@out, LnWidthX(text, buf, lx, start, best) + hyw);
             } else {
-                nome.Port.CellsPush(@out, LnWidth(text, buf, start, best));
+                nome.Port.CellsPush(@out, LnWidthX(text, buf, lx, start, best));
             }
             nome.Port.CellsPush(@out, besth);
             start = best;
         }
         return 0;
+    }
+    public static int LnFitHyphensTi(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells @out, int indent) {
+        nome.Port.Cells none = nome.Port.NewCells();
+        return LnFitHyphensTiX(text, buf, none, avail, hyps, hyw, mode, @out, indent);
     }
     public static int LnFitHyphens(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells @out) {
         // `ln-fit-hyphens-ti` with no indent.

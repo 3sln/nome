@@ -139,6 +139,42 @@ pub(crate) fn ln_indexed(text: &mut crate::port::Cells, lx: &mut crate::port::Ce
     }
     return 1;
 }
+pub fn ln_refine(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, precision: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, mut painted: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(painted, 0);
+    if ln_indexed(text, lx) == 0 {
+        return 0;
+    }
+    let mut copy_at: i32 = 0;
+    while copy_at < (crate::port::cells_len(text) + 3) {
+        crate::port::cells_push(painted, crate::port::cells_at(lx, copy_at));
+        copy_at += 1;
+    }
+    if crate::port::cells_len(precision) != sh_buffer_len(buf) {
+        return 0;
+    }
+    let mut x: i32 = 0;
+    let mut j: i32 = 0;
+    let mut sum: i32 = 0;
+    let n: i32 = crate::port::cells_len(text);
+    let g: i32 = sh_buffer_len(buf);
+    while x <= n {
+        while (j < g) && (sh_cluster_at(buf, j) < x) {
+            let cp: i32 = crate::port::cells_at(text, sh_cluster_at(buf, j));
+            if (cp != 9) && ((cp != 10) && ((cp != 13) && (cp != 65532))) {
+                sum += crate::port::cells_at(precision, j);
+            }
+            j += 1;
+        }
+        let mut correction: i32 = sum / 64;
+        let had: i32 = crate::port::cells_at(lx, 2 + x);
+        if sum < 0 {
+            correction = 0 - (((0 - sum) + 63) / 64);
+        }
+        crate::port::cells_set(lx, 2 + x, had + correction);
+        x += 1;
+    }
+    return 1;
+}
 pub fn ln_width_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, start: i32, end: i32) -> i32 {
     // `ln-width`, read from the index when there is one.
     if ln_indexed(text, lx) == 0 {
@@ -554,7 +590,7 @@ pub fn lh_stride() -> i32 {
 pub fn lh_hyphen() -> i32 {
     return 3;
 }
-pub fn ln_fit_hyphens_ti(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut out: &mut crate::port::Cells, indent: i32) -> i32 {
+pub fn ln_fit_hyphens_ti_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut out: &mut crate::port::Cells, indent: i32) -> i32 {
     // The fit loop with the hyphenator's opportunities in it. Rows of
     // (START, END, WIDTH, HYPHEN), where the fourth cell says the line
     // ends mid-word and a hyphen has to be drawn.
@@ -600,7 +636,7 @@ pub fn ln_fit_hyphens_ti(text: &mut crate::port::Cells, buf: &mut crate::port::C
                     }
                 }
                 if b > 0 {
-                    let w: i32 = ln_width(text, buf, start, end);
+                    let w: i32 = ln_width_x(text, buf, lx, start, end);
                     if w <= room {
                         best = end;
                         besth = 0;
@@ -615,7 +651,7 @@ pub fn ln_fit_hyphens_ti(text: &mut crate::port::Cells, buf: &mut crate::port::C
                         going = 0;
                     }
                 } else if ln_has_point(hyps, end) == 1 {
-                    let w: i32 = ln_width(text, buf, start, end) + hyw;
+                    let w: i32 = ln_width_x(text, buf, lx, start, end) + hyw;
                     if w <= room {
                         best = end;
                         besth = 1;
@@ -631,14 +667,18 @@ pub fn ln_fit_hyphens_ti(text: &mut crate::port::Cells, buf: &mut crate::port::C
         crate::port::cells_push(out, start);
         crate::port::cells_push(out, best);
         if besth == 1 {
-            crate::port::cells_push(out, ln_width(text, buf, start, best) + hyw);
+            crate::port::cells_push(out, ln_width_x(text, buf, lx, start, best) + hyw);
         } else {
-            crate::port::cells_push(out, ln_width(text, buf, start, best));
+            crate::port::cells_push(out, ln_width_x(text, buf, lx, start, best));
         }
         crate::port::cells_push(out, besth);
         start = best;
     }
     return 0;
+}
+pub fn ln_fit_hyphens_ti(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut out: &mut crate::port::Cells, indent: i32) -> i32 {
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return ln_fit_hyphens_ti_x(text, buf, none, avail, hyps, hyw, mode, out, indent);
 }
 pub fn ln_fit_hyphens(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
     // `ln-fit-hyphens-ti` with no indent.

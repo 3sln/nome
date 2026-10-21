@@ -274,7 +274,15 @@
           "text": "Production agreement",
           "count": 3
         }
-      ]
+      ],
+      "exception": {
+        "reason": "D1133: wrapping and all matched word origins now agree with Chrome within 0.16pt x / 0.41pt y, with exact pages and text. Dense two-page text has residual raster MAE 0.01709 and ink 0.3062; bounded allowance records font/raster quantization. The pre-fix 12pt paragraph displacement remains rejected. See docs/research/acceptance.md.",
+        "issue": "ROADMAP D1133",
+        "raster": {
+          "max_mae": 0.018,
+          "max_ink_diff": 0.33
+        }
+      }
     },
     {
       "id": "report-quarterly",

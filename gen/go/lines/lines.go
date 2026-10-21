@@ -151,6 +151,43 @@ func lnIndexed(text *port.Cells, lx *port.Cells) int32 {
 	return 1
 }
 
+func LnRefine(text *port.Cells, buf *port.Cells, precision *port.Cells, lx *port.Cells, painted *port.Cells) int32 {
+	port.CellsDrop(painted, 0)
+	if lnIndexed(text, lx) == 0 {
+		return 0
+	}
+	var copyAt int32 = 0
+	for copyAt < (port.CellsLen(text) + 3) {
+		port.CellsPush(painted, port.CellsAt(lx, copyAt))
+		copyAt += 1
+	}
+	if port.CellsLen(precision) != shape.ShBufferLen(buf) {
+		return 0
+	}
+	var x int32 = 0
+	var j int32 = 0
+	var sum int32 = 0
+	var n int32 = port.CellsLen(text)
+	var g int32 = shape.ShBufferLen(buf)
+	for x <= n {
+		for (j < g) && (shape.ShClusterAt(buf, j) < x) {
+			var cp int32 = port.CellsAt(text, shape.ShClusterAt(buf, j))
+			if (cp != 9) && ((cp != 10) && ((cp != 13) && (cp != 65532))) {
+				sum += port.CellsAt(precision, j)
+			}
+			j += 1
+		}
+		var correction int32 = sum / 64
+		var had int32 = port.CellsAt(lx, 2+x)
+		if sum < 0 {
+			correction = 0 - (((0 - sum) + 63) / 64)
+		}
+		port.CellsSet(lx, 2+x, had+correction)
+		x += 1
+	}
+	return 1
+}
+
 func LnWidthX(text *port.Cells, buf *port.Cells, lx *port.Cells, start int32, end int32) int32 {
 	// `ln-width`, read from the index when there is one.
 	if lnIndexed(text, lx) == 0 {
@@ -596,7 +633,7 @@ func LhHyphen() int32 {
 	return 3
 }
 
-func LnFitHyphensTi(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, out *port.Cells, indent int32) int32 {
+func LnFitHyphensTiX(text *port.Cells, buf *port.Cells, lx *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, out *port.Cells, indent int32) int32 {
 	// The fit loop with the hyphenator's opportunities in it. Rows of
 	// (START, END, WIDTH, HYPHEN), where the fourth cell says the line
 	// ends mid-word and a hyphen has to be drawn.
@@ -642,7 +679,7 @@ func LnFitHyphensTi(text *port.Cells, buf *port.Cells, avail int32, hyps *port.C
 					}
 				}
 				if b > 0 {
-					var w int32 = LnWidth(text, buf, start, end)
+					var w int32 = LnWidthX(text, buf, lx, start, end)
 					if w <= room {
 						best = end
 						besth = 0
@@ -657,7 +694,7 @@ func LnFitHyphensTi(text *port.Cells, buf *port.Cells, avail int32, hyps *port.C
 						going = 0
 					}
 				} else if lnHasPoint(hyps, end) == 1 {
-					var w int32 = LnWidth(text, buf, start, end) + hyw
+					var w int32 = LnWidthX(text, buf, lx, start, end) + hyw
 					if w <= room {
 						best = end
 						besth = 1
@@ -673,14 +710,19 @@ func LnFitHyphensTi(text *port.Cells, buf *port.Cells, avail int32, hyps *port.C
 		port.CellsPush(out, start)
 		port.CellsPush(out, best)
 		if besth == 1 {
-			port.CellsPush(out, LnWidth(text, buf, start, best)+hyw)
+			port.CellsPush(out, LnWidthX(text, buf, lx, start, best)+hyw)
 		} else {
-			port.CellsPush(out, LnWidth(text, buf, start, best))
+			port.CellsPush(out, LnWidthX(text, buf, lx, start, best))
 		}
 		port.CellsPush(out, besth)
 		start = best
 	}
 	return 0
+}
+
+func LnFitHyphensTi(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, out *port.Cells, indent int32) int32 {
+	var none *port.Cells = port.NewCells()
+	return LnFitHyphensTiX(text, buf, none, avail, hyps, hyw, mode, out, indent)
 }
 
 func LnFitHyphens(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, out *port.Cells) int32 {

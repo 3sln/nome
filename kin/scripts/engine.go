@@ -1354,6 +1354,22 @@ func main() {
 		return out
 	}
 	const fontCSS = `@font-face{font-family:A;src:url(a.ttf)}`
+	// D1133, CSS Text 3 5: accumulated advance rounding must not make an
+	// overflowing word fit. hb-shape at UPEM: 91494*12/2048=536.09765625px;
+	// per-glyph LU rounding incorrectly made it 535.921875px. Chrome: 2 lines.
+	const scheduleText = "Copy is due on 2 November; first proofs follow on 9 November and final files on 16 November."
+	check("wrapping precision: the realistic schedule overflows 536px",
+		fmt.Sprint(lc(`<style>`+fontCSS+`p{font:12px A;line-height:16px;width:536px}</style><p>`+scheduleText+`</p>`)), "[2]")
+	check("wrapping precision: cached repeated paragraphs preserve fractional widths",
+		fmt.Sprint(lc(`<style>`+fontCSS+`p{font:12px A;line-height:16px;width:536px}</style><p>`+scheduleText+`</p><p>`+scheduleText+`</p>`)), "[2 2]")
+	check("wrapping precision: an uncached RTL schedule retains fractional widths",
+		fmt.Sprint(lc(`<style>`+fontCSS+`p{font:12px A;line-height:16px;width:536.625px;direction:rtl;unicode-bidi:bidi-override}</style><p>`+scheduleText+`</p>`)), "[2]")
+	check("wrapping precision: sub-unit quantization does not create a break",
+		fmt.Sprint(lc(`<style>`+fontCSS+`p{font:12px A;line-height:16px;width:6.65625px;word-break:break-all}</style><p>ii</p>`)), "[1]")
+	check("wrapping precision: hyphens none uses the same measured widths",
+		fmt.Sprint(lc(`<style>`+fontCSS+`p{font:12px A;line-height:16px;width:536px;hyphens:none}</style><p>`+scheduleText+`</p>`)), "[2]")
+	check("wrapping precision: the schedule fits when 537px is available",
+		fmt.Sprint(lc(`<style>`+fontCSS+`p{font:12px A;line-height:16px;width:537px}</style><p>`+scheduleText+`</p>`)), "[1]")
 	// AND THE TEXT PASS MEASURES EVERY PARAGRAPH'S INTRINSIC SIZES (D938):
 	// `intr` went into layout empty, so every min- and max-content size was
 	// nought. `hello world` is as wide as `hello` at its minimum and as both

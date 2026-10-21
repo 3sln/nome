@@ -397,7 +397,29 @@ pub fn wc_emit_into(src: &mut crate::port::Cells, at: i32, nrows: i32, mut buf: 
     }
     return nrows;
 }
-pub fn wc_shape_append(b: &[u8], f: i32, cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut part: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, cut: i32, mut unit: &mut crate::port::Cells, mut ubuf: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, start: i32, sizes: &mut crate::port::Cells, den: i32, face: i32) -> i32 {
+pub(crate) fn wc_precision(src: &mut crate::port::Cells, at: i32, count: i32, base: i32, sizes: &mut crate::port::Cells, den: i32, mut precision: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = 0;
+    while i < count {
+        let row: i32 = at + (i * 12);
+        let cluster: i32 = crate::port::cells_at(src, row + 1) + base;
+        let mut fraction: i32 = 0;
+        if den > 0 {
+            if (cluster >= 0) && (cluster < crate::port::cells_len(sizes)) {
+                let size: i32 = crate::port::cells_at(sizes, cluster);
+                let adv: i32 = crate::port::cells_at(src, row + 3);
+                let rounded: i32 = lu_scale(adv, size, den);
+                let residual: i64 = ((adv as i64) * (size as i64)) - ((rounded as i64) * (den as i64));
+                if (size > 0) && ((residual >= (0 - (den as i64))) && (residual <= (den as i64))) {
+                    fraction = ((residual * (64 as i64)) / (den as i64)) as i32;
+                }
+            }
+        }
+        crate::port::cells_push(precision, fraction);
+        i += 1;
+    }
+    return count;
+}
+pub fn wc_shape_append_x(b: &[u8], f: i32, cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut part: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, cut: i32, mut unit: &mut crate::port::Cells, mut ubuf: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, start: i32, sizes: &mut crate::port::Cells, den: i32, face: i32, mut precision: &mut crate::port::Cells) -> i32 {
     // `wc-shape-run` into `part` and then `sh-append` of `part` onto
     // `buf` at character `start` -- the same rows, each copied once
     // where the cache answers. Where `wc-shape-run` shapes the run
@@ -406,10 +428,13 @@ pub fn wc_shape_append(b: &[u8], f: i32, cps: &mut crate::port::Cells, script: i
     let ctx: i32 = wc_context(wc, b, f, script, lang, rtl, cut, want);
     let n: i32 = crate::port::cells_len(cps);
     let back: i32 = crate::port::cells_len(buf);
+    let pback: i32 = crate::port::cells_len(precision);
     let mut u0: i32 = 0;
     let mut carry: i32 = 0;
     if ctx < 0 {
         sh_shape_logical_x(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f);
+        let uncached_rows: i32 = sh_buffer_len(part);
+        wc_precision(part, 0, uncached_rows, start, sizes, den, precision);
         sh_append(buf, part, start, sizes, den, face);
         return 0;
     }
@@ -431,6 +456,7 @@ pub fn wc_shape_append(b: &[u8], f: i32, cps: &mut crate::port::Cells, script: i
             let rat: i32 = wc_rows_at(wc, e);
             let rn: i32 = wc_nrows(wc, e);
             wc_emit_into(wc, rat, rn, buf, start + u0, carry, sizes, den, face);
+            wc_precision(wc, rat, rn, start + u0, sizes, den, precision);
             carry = wc_trail(wc, e);
         } else {
             let mut c: i32 = u0;
@@ -460,7 +486,10 @@ pub fn wc_shape_append(b: &[u8], f: i32, cps: &mut crate::port::Cells, script: i
                 }
                 if whole == 1 {
                     crate::port::cells_drop(buf, back);
+                    crate::port::cells_drop(precision, pback);
                     sh_shape_logical_x(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f);
+                    let retry_rows: i32 = sh_buffer_len(part);
+                    wc_precision(part, 0, retry_rows, start, sizes, den, precision);
                     sh_append(buf, part, start, sizes, den, face);
                     return 0;
                 }
@@ -469,9 +498,14 @@ pub fn wc_shape_append(b: &[u8], f: i32, cps: &mut crate::port::Cells, script: i
             }
             e = wc_put(wc, h, ctx, followed, cps, u0, u1, ubuf, rows, trail);
             wc_emit_into(ubuf, 0, rows, buf, start + u0, carry, sizes, den, face);
+            wc_precision(ubuf, 0, rows, start + u0, sizes, den, precision);
             carry = trail;
         }
         u0 = u1;
     }
     return 1;
+}
+pub fn wc_shape_append(b: &[u8], f: i32, cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut part: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, cut: i32, mut unit: &mut crate::port::Cells, mut ubuf: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, start: i32, sizes: &mut crate::port::Cells, den: i32, face: i32) -> i32 {
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return wc_shape_append_x(b, f, cps, script, lang, want, part, norm, work, plan, rtl, pd, wc, cut, unit, ubuf, buf, start, sizes, den, face, none);
 }
