@@ -1702,3 +1702,11 @@ func PropTableLayout() int32 {
 func PropEmptyCells() int32 {
 	return 171
 }
+
+func PropFootnoteDisplay() int32 {
+	return 215
+}
+
+func PropFootnotePolicy() int32 {
+	return 216
+}

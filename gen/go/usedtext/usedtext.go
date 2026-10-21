@@ -1153,6 +1153,13 @@ func UtOutOfFlow(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 
 	return 0
 }
 
+func UtFootnote(t []byte, rows *port.Cells, el int32) int32 {
+	if UtWord(t, rows, el, UsFloat(), kwtable.KwtFloatSide()) == 2 {
+		return 1
+	}
+	return 0
+}
+
 func UtFloats(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 {
 	// 1 when `float` takes effect on an element (P3.13 inline floats
 	// S3): `left` or `right`, and not on an out-of-flow box (CSS 2.1

@@ -987,6 +987,12 @@ func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []by
 	if usedtext.UtWord(t, rows, el, usedtext.UsCaptionSide(), kwtable.KwtDisplayWord()) == 2 {
 		port.CellsSet(disp, base+display.DpCaptionSide(), display.CpBottom())
 	}
+	if usedtext.UtFootnote(t, rows, el) == 1 {
+		if port.CellsAt(disp, base) != display.OtNone() {
+			port.CellsSet(disp, base, display.OtInline())
+			port.CellsSet(disp, base+1, display.ItFlowRoot())
+		}
+	}
 	// A FLOAT OR AN ABSPOS BOX INSIDE INLINE CONTENT IS AN ATOMIC
 	// (P3.13 S3, P3.16): CSS 2.1 §9.7 blockifies both, and the box
 	// tree keeps them OUTER-INLINE where they are -- the placeholder

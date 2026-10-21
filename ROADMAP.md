@@ -11756,18 +11756,25 @@ have it.
   available page height, so they feed back into P3.14. `kin/footnote.kin`,
   `bb footnote` — css-gcpm-3 §2, vendored at `test/running/css-gcpm-3.html`.
   D674.
-  - [ ] **Production integration (D1138 plan).** The arithmetic module has
-    no production collector, call/marker generator, page reservation or body
-    paint caller. Follow [the integration plan](docs/research/footnotes.md)
-    in kin; hosts may only shrink. A real block/auto-policy vertical slice
-    must include calls, separate body layout, fitting and painting together,
-    with an independently authored manual reference. Chrome's inline fallback
-    cannot validate footnotes. Keep each unsupported policy/style explicit.
+  - [~] **Production integration (D1138 plan).** Follow
+    [the integration plan](docs/research/footnotes.md) in kin; hosts only shrink.
+    - [x] **Block/auto production milestone (D1140).** Computed collection,
+      real calls/markers and shared counters, shaped-line anchors, independent
+      body contexts, monotone reservation and ordinary display-list painting
+      are connected together. Deferred bodies and oversized auto-height notes
+      continue through note-only final pages. The report has a separately
+      authored manual reference rendered by Chrome and nome; its inline Chrome
+      fallback remains diagnostic. A footnote-heavy driver report compares all
+      four hosts, including tagged output. Ordinary documents retain their path.
+    - [ ] **Remaining production slices.** Inline/compact display, line/block
+      policy, page-context styles and explicit limits, page counter resets,
+      named-page width variation, and calls inside nested/atomic/positioned/
+      running contexts remain explicit work; they are not advertised as integrated.
   - [x] **Source records and pseudo-element cascade preparation (D1139).**
     Kin owns stable source/anchor/body records and post-shaping line rebinding.
     Both footnote pseudo-elements parse and cascade distinctly; all four host
-    name switches shrink into kin's lookup. This is preparation only: body
-    collection, generated calls/markers, fitting and painting remain open.
+    name switches shrink into kin's lookup. D1139 was preparation only;
+    D1140 connects the block/auto collection, generation, fitting and painting.
   - [x] **How much of a page is left, and that it is a SCAN rather than a
     loop.** The section ends with the issue `We need an algorithm for laying
     out footnotes`, so this is a decision — but a decision with a property:
@@ -11801,10 +11808,10 @@ have it.
     does not have: §2.4 asks `How would one describe this in the grammar of
     CSS3-Page?`. `nome.pagesel` and `nome.pagebox` would need a slot that is
     not one of the sixteen margin boxes.
-  - [ ] **The two pseudo-elements.** `::footnote-call` is an inline in the
-    text and `::footnote-marker` `behaves like a ::marker pseudo-element, as
-    defined in [CSS3LIST]`, with `list-style-position: inside` by default —
-    both wait on the parse and on `nome.selectors`' pseudo-element set.
+  - [x] **The two pseudo-elements (D1139–D1140).** Distinct selector cascades,
+    a superscripted numeric call and an inside marker, with authored content
+    and text styling, generated once and retained through deferral. The source
+    owner remains stable when the body moves to its page area.
   - [ ] **What `compact` measures.** §2.3 leaves it to the user agent: `if two
     or more footnotes could fit on the same line in the footnote area, they
     should be placed inline`. `fn-inlines` takes that answer as an argument
@@ -13102,14 +13109,14 @@ have it.
     within 0.14pt x / 0.41pt y. Only exact indexed Chrome navigation omissions
     and measured residual ink receive allowances; the old 11.6pt shift still
     fails. Differential 23/24 → 24/24; raw text differences remain visible.
-  - [ ] **Production footnote placement.** `report-footnotes.html` leaves
-    `float:footnote` text inline without calls, markers or a footnote area.
-    Chrome 155 lacks these features too, so parity cannot establish support.
-    Add a manually placed nome reference and assertions when integrating the
-    production footnote caller; the current self gate asserts render/content
-    stability, not footnote correctness. D1138 records a scoped
-    [integration plan](docs/research/footnotes.md); no production support is
-    claimed and this item remains open.
+  - [x] **Production placement in the footnote report (D1140).** Calls and
+    markers are generated; the two bodies occupy the page-area foot. An
+    independently authored ordinary-CSS manual reference is rendered by both
+    Chrome and nome; stored manual Chrome metrics have exact pages/text,
+    MAE0.00538/ink0.2582. Limits tighten to0.0065/0.28. The original Chrome
+    corpus stays unchanged and its inline fallback remains diagnostic only.
+    The self gate checks the manual geometry and four-host identity. P6.3
+    keeps the remaining policies/styles/context limits open under D1138.
 - [x] **P8.4 — Determinism gates**: serial vs parallel, run vs run. **Both
   halves are done** — `bb repeat`, FIVE passes over the cascade corpus in all four
   hosts: forward, forward again in the same process, reversed, in a second
@@ -15815,3 +15822,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1138 | FOOTNOTE PRODUCTION INTEGRATION HAS A CONCRETE PLAN AND SUPPORT STAYS OPEN | User-authorized plan option: GCPM footnotes are not a contained placement patch. Source audit finds the existing kin footnote arithmetic has no production collector, call/marker generation, page reservation or body paint caller; Chrome 155 also leaves acceptance note bodies inline and supplies no oracle. docs/research/footnotes.md specifies stable document indices and call anchors, independent body measurement, monotone fitting with progress/policies, area painting/tagged ownership, page-context styling and independently authored manual references. First production milestone is a complete block/auto-policy vertical slice; keep collection inactive until every collected body can be placed and painted, including oversized-note progress. All runtime work stays in kin; hosts may only shrink. P6.3/P8.3 production items remain OPEN, no new engine row or passing Chrome fallback claims support, and no partial runtime activation. Three existing-kernel mutants assertion RED: off-by-one numbering, separator on empty area, zero cap on note-only final page. These prove helper tests, not production layout. Restored/emitted; engine 1325/1325, unit 855 laws x3, footnote 25628/25628. Twelve sequential gates green: engine, unit, limits, identity, driver, check, harnesses, footnote, values, selectors, pagebox, acceptance-check; post-commit drift. Self 24/24; stored verify remains 24 PASS/0 FAIL, every score/limit/raw edit identical to D1137. All 595 corpus/render/book/small PDFs byte-identical to the saved pre-group driver; ZERO intended output changes. Docs-only commit; no kin/generated/host/input/reference/allowance changes; disk approximately 17 GiB. |
 
 | [x] | D1139 | FOOTNOTE SOURCE IDENTITY AND PSEUDO CASCADES PRECEDE EXTRACTION | GCPM 3 2.5.2/2.6/2.7: kin footnote records retain source index, owner, call anchor, body root, policy, display and number; shaped paragraph/line can be rebound without recollection or renumbering. Distinct call/marker selector identities and cascade slots preserve specificity and inheritance. All four hosts shrink their duplicate pseudo-name switches into kin's parser. Six engine rows, five assertion RED before fixing, now pass; four new unit laws. Three targeted mutants assertion RED: call sent to marker slot, marker sent to call slot, record number advanced twice. Restored/emitted; full engine 1331/1331 and unit 859 laws x3 on exact restored sources. Thirty-one sequential gates green: engine, unit, limits, identity, driver, check, harnesses, selectors, cascade, computed, values, ua, footnote, linebox, positioned, tables, floats, exclusion, pagecol, multicol, fragmentainer, pagebox, marker, leader, running, bidi, shape, script, embedders, hosts, acceptance-check; post-commit drift. Self24/24; stored verify24/24, all metrics/limits/raw edits identical to D1138. All 595 corpus/render/acceptance/book/small PDFs byte-identical to the saved pre-change driver (seven bench books and 200 small documents included). No production extraction or generated/painted-footnote claim: full block/auto integration remains open under D1138. Baseline saved before changes: bench-doc48 best of3 total3941.8ms, small200 Rust1.0746 CPU-s/Go1.9922 wall-s; final production comparison pending. Disk17GiB. |
+
+| [x] | D1140 | REAL BLOCK FOOTNOTES RESERVE AND PAINT A PARALLEL PAGE FLOW | D1138 plan slices 1/2/4/5 form the bounded block/auto milestone: kin collects element bodies once, generates distinct styled calls/markers and shared counters, binds actual shaped lines, independently measures and tokenizes bodies, fits page-local reservations and paints accepted fragments through the ordinary display-list path. Original owners remain for pictures, links and tagged structure; hosts shrink in every arm. Oversized auto-height notes continue, deferred bodies make note-only final pages, first-page heights and forced breaks retain their own areas. Sixteen spec-derived engine rows (initial eight: 1/8 before wiring); three unit laws added. Four mutants assertion RED: retain the body in main flow, omit the area charge, move the area foot by 1px, double the implicit increment. Restored/emitted, engine1347/1347 and unit862 laws x3 on exact final sources. Forty-three sequential gates green (all required plus affected selectors/cascade/generated-content/layout/page gates), acceptance self24/24 and stored verify24/24; post-commit drift required. Independent literal-number/fixed-box report reference rendered by Chrome and nome, kept separately from the unchanged original Chrome corpus: exact text/pages, MAE0.00538246, ink0.258169; ink allowance tightened0.35→0.28, MAE capped0.0065. Original Chrome inline fallback retained as diagnostics; the reference cannot check policies, continuations, named widths or arbitrary area styles. All595 non-footnote PDFs byte-identical to pre-change ea50a377 across corpus/render/acceptance, seven books and200 small documents; only the two footnote reports change out of597 inputs. Four-host ordinary/tagged driver includes a twelve-note report. Seven interleaved CPU pairs before/after (min/median seconds): small200 2.1378/2.1538→2.1125/2.1248, book48 4.2158/4.2780→4.2327/4.2692; no measurable regression. Requested wrappers: bench-doc48 best3 total3977.8ms (baseline3941.8), small200 Rust1.0672 CPU-s (1.0746 before), Go1.9794 wall-s/2.150 CPU-s (1.9922/2.170 before). Disk17GiB throughout. Remaining production policies, inline/compact display, page-context styling/limits and named-width variation remain open, not inferred from arithmetic-only support. |

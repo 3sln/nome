@@ -15,7 +15,7 @@
                                   kwt-text-align kwt-direction kwt-hyphens
                                   kwt-text-transform kwt-unicode-bidi
                                   kwt-special-casing kwt-english
-                                  kwt-lang-attr kwt-float-side
+                                  kwt-lang-attr kwt-float-side kwt-footnote-word kwt-footnote-atomic
                                   kwt-out-of-flow kwt-flex-or-grid
                                   kwt-border-style kwt-flex-align
                                   kwt-writing-mode kwt-bg-repeat
@@ -211,3 +211,12 @@
     (assert-eq (kw-index-cells c 4 8 (kwt-lang-attr) 0) 0 "lang is lang")
     (assert-eq (kw-index-cells c 4 7 (kwt-lang-attr) 0) -1
                "lan is not")))
+
+(deftest test-footnote-keyword-tables
+  (assert-eq (kw-index (text-blob "auto") 0 4 (kwt-footnote-word)) 0 "auto policy")
+  (assert-eq (kw-index (text-blob "line") 0 4 (kwt-footnote-word)) 1 "line policy")
+  (assert-eq (kw-index (text-blob "block") 0 5 (kwt-footnote-word)) 2 "block value")
+  (assert-eq (kw-index (text-blob "inline") 0 6 (kwt-footnote-word)) 3 "inline display")
+  (assert-eq (kw-index (text-blob "compact") 0 7 (kwt-footnote-word)) 4 "compact display")
+  (assert-eq (kw-index (text-blob "inline-block") 0 12 (kwt-footnote-atomic)) 0 "atomic context")
+  (assert-eq (kw-index (text-blob "inline-table") 0 12 (kwt-footnote-atomic)) 1 "inline table context"))

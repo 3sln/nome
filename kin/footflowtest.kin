@@ -1,0 +1,74 @@
+(ns nome.footflowtest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-push cells-set cells-at cells-len]]
+            [nome.dom :refer [new-node node-put nk-element nk-text nf-parent]]
+            [nome.boxtree :refer [box-stride bf-el bf-outer bf-inner bf-first
+                                  bf-count bf-split pg-stride pg-size
+                                  pg-footnote-call]]
+            [nome.display :refer [ot-inline it-flow]]
+            [nome.usedtext :refer [ut-slot-count ut-stride ut-at us-float]]
+            [nome.adjoin :refer [af-push af-at af-flow af-bfc]]
+            [nome.footnote :refer [fn-record-count fn-record-at]]
+            [nome.footflow :refer [fl-init fl-widths]]
+            [nome.blocklayout :refer [bm-push bm-at bm-inline-size]]
+            [nome.sizing :refer [sz-auto]]
+            [kin.lang :refer [defn return let set while if do + - * < ==]]))
+
+(defn ^I32 test-box [^:mut ^Cells boxes ^I32 el]
+  (let [^:mut ^I32 f 0]
+    (while (< f (box-stride))
+      (do (let [^:mut ^I32 v 0]
+            (if (== f (bf-el)) (set v el))
+            (if (== f (bf-outer)) (set v (ot-inline)))
+            (if (== f (bf-inner)) (set v (it-flow)))
+            (if (== f (bf-split)) (set v -1))
+            (cells-push boxes v))
+          (set f (+ f 1)))))
+  (return 0))
+
+(deftest test-footnote-collection-excludes-text-sharing-the-parent-style
+  (let [^Cells nodes (new-cells) ^Cells boxes (new-cells)
+        ^Cells text (new-cells) ^Cells rows (new-cells) ^Cells pgen (new-cells)
+        ^Cells facts (new-cells) ^Cells records (new-cells)
+        ^:mut ^I32 i 0]
+    (new-node nodes (nk-element) 0 0)
+    (new-node nodes (nk-text) 0 0)
+    (node-put nodes 1 (nf-parent) 0)
+    (new-node nodes (nk-element) 0 0)
+    (cells-push text 115) (cells-push text 112) (cells-push text 97)
+    (cells-push text 110) (cells-push text 5) (cells-push text 1) (cells-push text 2)
+    (test-box boxes 0) (test-box boxes 1)
+    (af-push facts 1 0 0 0 0 1 0 1 0 0 0 0)
+    (af-push facts 1 0 0 0 0 1 0 1 0 0 0 0)
+    (while (< i (* 3 (* (ut-slot-count) (ut-stride))))
+      (do (cells-push rows 0) (set i (+ i 1))))
+    (let [^I32 f0 (ut-at rows 0 (us-float)) ^I32 f1 (ut-at rows 1 (us-float))]
+      (cells-set rows (+ f0 1) 8)
+      (cells-set rows (+ f1 1) 8))
+    (set i 0)
+    (while (< i (* 3 (pg-stride)))
+      (do (cells-push pgen 0) (set i (+ i 1))))
+    (cells-set pgen (+ (* (pg-footnote-call) (pg-size)) 2) 3)
+    (assert-eq (fl-init boxes nodes text pgen (text-blob "footnote") rows facts records) 1
+               "only the element is a footnote; its text shares float bytes")
+    (assert-eq (fn-record-at records 0 1) 0 "source owner retained")
+    (assert-eq (fn-record-at records 0 2) 2 "detached generated call retained")
+    (assert-eq (fn-record-at records 0 3) 0 "independent body box retained")
+    (assert-eq (fn-record-at records 0 4) 1 "authored line policy retained")
+    (assert-eq (fn-record-at records 0 5) 2 "authored compact display retained")
+    (assert-eq (fn-record-at records 0 6) 5 "authored generated number retained")
+    (assert-eq (af-at facts 0 (af-flow)) 2 "parallel footnote flow")
+    (assert-eq (af-at facts 0 (af-bfc)) 1 "body has its own context")
+    (assert-eq (af-at facts 1 (af-flow)) 1 "body text remains in its body flow")))
+
+(deftest test-empty-footnote-collection-is-inactive
+  (let [^Cells nodes (new-cells) ^Cells boxes (new-cells)
+        ^Cells rows (new-cells) ^Cells facts (new-cells)
+        ^Cells records (new-cells)]
+    (new-node nodes (nk-element) 0 0)
+    (test-box boxes 0)
+    (af-push facts 1 1 0 0 0 1 0 1 0 0 1 0)
+    (assert-eq (fl-init boxes nodes (new-cells) (new-cells) (text-blob "") rows facts records) 0
+               "no footnote value means no record or extraction")
+    (assert-eq (af-at facts 0 (af-flow)) 1 "ordinary flow untouched")))

@@ -2189,4 +2189,10 @@ public final class Props {
     public static int propEmptyCells() {
         return 171;
     }
+    public static int propFootnoteDisplay() {
+        return 215;
+    }
+    public static int propFootnotePolicy() {
+        return 216;
+    }
 }

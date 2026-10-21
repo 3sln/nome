@@ -210,7 +210,12 @@ def main():
         "[dir=rtl i] { direction: rtl; }\n"
         "[dir=auto i] { unicode-bidi: plaintext; }\n"
     )
-    css = NS + "\n" + body.strip() + "\n" + DIR_SUPPLEMENT
+    # GCPM 3 2.6/2.7: a superscripted call and an inside numeric marker.
+    FOOTNOTE_SUPPLEMENT = (
+        '::footnote-call { content: counter(footnote); vertical-align: super; font-size: 75%; line-height: inherit; }\n'
+        '::footnote-marker { content: counter(footnote) ". "; }\n'
+    )
+    css = NS + "\n" + body.strip() + "\n" + DIR_SUPPLEMENT + FOOTNOTE_SUPPLEMENT
 
     qbody = "\n".join(l for l in "\n".join(quirks).splitlines()
                       if l.strip() != NS)
@@ -251,7 +256,7 @@ def main():
 ;; the rules CSS already states for a sheet from anywhere. `bb ua` counts
 ;; what survives, so the gap is a number and not a belief.
 ;;
-;; The sheet's last three rules are the one exception: not extracted, but a
+;; The final rules supplement HTML with GCPM footnote defaults and a
 ;; nome-authored supplement for the `dir` attribute, appended because the
 ;; spec's own rules for it use `:dir()`, which nome does not parse (see
 ;; `uasheet.py`'s `DIR_SUPPLEMENT` for why, and `test/ua/ua.json`'s

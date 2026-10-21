@@ -806,7 +806,7 @@ public final class Boxtree {
         return 3;
     }
     public static int pgStride() {
-        return 12;
+        return 18;
     }
     public static int pgBefore() {
         return 0;
@@ -828,6 +828,22 @@ public final class Boxtree {
     }
     public static int pgMarker() {
         return 3;
+    }
+    public static int pgFootnoteCall() {
+        return 4;
+    }
+    public static int pgFootnoteMarker() {
+        return 5;
+    }
+    public static int pgFootnoteNode(nome.Port.Cells pgen, int el, int slot) {
+        int at = (el * pgStride()) + (slot * pgSize());
+        if (el < 0) {
+            return -1;
+        }
+        if ((at + 2) >= nome.Port.cellsLen(pgen)) {
+            return -1;
+        }
+        return nome.Port.cellsAt(pgen, at + 2) - 1;
     }
     public static int pgCell(nome.Port.Cells pgen, int node, int which, int f) {
         // One cell of one pseudo-element's row, or 0 past the end -- and 0
@@ -945,6 +961,15 @@ public final class Boxtree {
         if (outer == Display.otNone()) {
             return 0;
         }
+        if (which >= pgFootnoteCall()) {
+            int pseudo = pgTextNode(pgen, node, which);
+            if (pseudo >= 0) {
+                int pb = bxAdd(boxes, pseudo, outer, Display.itFlow(), 0);
+                nome.Port.cellsPush(scratch, pb);
+                gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, pseudo, pb);
+            }
+            return 1;
+        }
         int inner = pgCell(pgen, node, which, 1);
         int el = bxAfter();
         int b = -1;
@@ -1026,6 +1051,7 @@ public final class Boxtree {
         // taken first and dropped to at the end, which is how one arena
         // serves a whole tree without an allocation per level.
         int mark = nome.Port.cellsLen(scratch);
+        pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pgFootnoteMarker());
         pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pgBefore());
         // AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its
         // descendants by default, nothing when `content` is `none`, and one
@@ -1486,6 +1512,7 @@ public final class Boxtree {
                         tableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b, wrap);
                     } else {
                         int b = bxAdd(boxes, c, outer, innerOf(disp, c), marksNode(disp, pgen, c));
+                        pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pgFootnoteCall());
                         nome.Port.cellsPush(scratch, b);
                         gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b);
                     }
@@ -1760,6 +1787,12 @@ public final class Boxtree {
                 nome.Port.cellsPush(pgen, 0);
                 nome.Port.cellsPush(pgen, 0);
             }
+            nome.Port.cellsPush(pgen, 0);
+            nome.Port.cellsPush(pgen, 0);
+            nome.Port.cellsPush(pgen, 0);
+            nome.Port.cellsPush(pgen, 0);
+            nome.Port.cellsPush(pgen, 0);
+            nome.Port.cellsPush(pgen, 0);
             i += 1;
         }
         int b = btBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root);

@@ -1567,8 +1567,7 @@ public sealed class Document {
         Used();
         var outp = nome.Port.NewCells();
         nome.Generated.GnGenerate(Style, StyleIndex, Nodes, Cnames, Ctext, cdt,
-            cw[3], cw[4], cw[0], PseudoStyle(e, "before"),
-            PseudoStyle(e, "after"), PseudoStyle(e, "marker"), utText, utRows,
+            cw[3], cw[4], cw[0], cw[1], cw[2], cw[5], cw[7], cw[6], utText, utRows,
             Attrs, CssImageTable(), Text, outp, pimg, gcx);
         var keys = nome.Port.NewCells();
         for (int i=0,n=nome.Generated.GnImageKeys(Nodes,Text,pimg,keys); i<n; i++) {

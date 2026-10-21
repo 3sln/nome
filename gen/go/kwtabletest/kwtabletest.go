@@ -115,3 +115,13 @@ func TestOverCodePoints(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndexCells(c, 4, 8, kwtable.KwtLangAttr(), 0), 0, "lang is lang")
 	port.AssertEq(t, kwtable.KwIndexCells(c, 4, 7, kwtable.KwtLangAttr(), 0), -1, "lan is not")
 }
+
+func TestFootnoteKeywordTables(t *testing.T) {
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("auto"), 0, 4, kwtable.KwtFootnoteWord()), 0, "auto policy")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("line"), 0, 4, kwtable.KwtFootnoteWord()), 1, "line policy")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("block"), 0, 5, kwtable.KwtFootnoteWord()), 2, "block value")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("inline"), 0, 6, kwtable.KwtFootnoteWord()), 3, "inline display")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("compact"), 0, 7, kwtable.KwtFootnoteWord()), 4, "compact display")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("inline-block"), 0, 12, kwtable.KwtFootnoteAtomic()), 0, "atomic context")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("inline-table"), 0, 12, kwtable.KwtFootnoteAtomic()), 1, "inline table context")
+}

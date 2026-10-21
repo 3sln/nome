@@ -436,7 +436,8 @@ keepdoc=$doc keeproot=$root
 for doc in "$repo/test/driver/render/doc.html" "$repo/test/woff/woff1.html" \
            "$repo/test/driver/render/invoice.html" \
            "$repo/test/driver/render/report.html" "$repo/test/driver/render/root-break.html" \
-           "$repo/test/driver/render/table-invoice.html" "$repo/test/driver/render/table-report.html"; do
+           "$repo/test/driver/render/table-invoice.html" "$repo/test/driver/render/table-report.html" \
+           "$repo/test/driver/render/footnote-report.html"; do
   root="$repo/test"
   label="--stage=render $(basename "$doc")"
   run --stage=render
@@ -449,7 +450,8 @@ done
 export NOME_SETTING_PROFILE_UA=1
 for doc in "$repo/test/driver/render/invoice.html" "$repo/test/driver/render/report.html" \
            "$repo/test/driver/render/tagged.html" "$repo/test/driver/render/root-break.html" \
-           "$repo/test/driver/render/table-invoice.html" "$repo/test/driver/render/table-report.html"; do
+           "$repo/test/driver/render/table-invoice.html" "$repo/test/driver/render/table-report.html" \
+           "$repo/test/driver/render/footnote-report.html"; do
   root="$repo/test"
   label="--stage=render tagged $(basename "$doc")"
   run --stage=render

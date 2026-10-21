@@ -597,7 +597,7 @@ func RdBlankBefore(boxes *port.Cells, kids *port.Cells, brk *port.Cells, tokens 
 	return 1
 }
 
-func rdTableBlankBefore(boxes *port.Cells, kids *port.Cells, brk *port.Cells, tokens *port.Cells, model *port.Cells, root int32, page int32, progression int32) int32 {
+func RdTableBlankBefore(boxes *port.Cells, kids *port.Cells, brk *port.Cells, tokens *port.Cells, model *port.Cells, root int32, page int32, progression int32) int32 {
 	var deep int32 = RdDeepest(boxes, kids, tokens, root)
 	if deep >= 0 {
 		if boxtree.BxAt(boxes, deep, boxtree.BfInner()) == display.ItTable() {
@@ -961,7 +961,7 @@ func RdMarginsSafe(model *port.Cells) int32 {
 	return RdMarginsSafeCount(model, n)
 }
 
-func rdTokenRoom(tokens *port.Cells, boxes int32, room int32, capped int32) int32 {
+func RdTokenRoom(tokens *port.Cells, boxes int32, room int32, capped int32) int32 {
 	// The token arena with the page's own room one cell past its last
 	// box, which `bl-page-room` reads (P3.13 b-lite): a float that fits
 	// a page and not the room left goes to the next page, and one
@@ -1028,7 +1028,7 @@ func RdPageFragsMode(frags *port.Cells, links *port.Cells, results *port.Cells, 
 		// too tall for its page overflows it whole -- floats are
 		// not split between pages yet.
 		port.CellsDrop(flts, 0)
-		rdTokenRoom(tokens, boxtree.BxCount(boxes), RdPageRoom(sizes, port.CellsLen(pagefrags), room), capped)
+		RdTokenRoom(tokens, boxtree.BxCount(boxes), RdPageRoom(sizes, port.CellsLen(pagefrags), room), capped)
 		var p int32 = port.CellsLen(pagefrags)
 		var nextPhysical int32 = (p + 1) + (printed * lead)
 		var frag int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), RdPageRoom(sizes, p, room), -1, breaks.BkTypePage(), mode, dir)
@@ -1047,7 +1047,7 @@ func RdPageFragsMode(frags *port.Cells, links *port.Cells, results *port.Cells, 
 			// no fragment -- pushed here, where the token
 			// arena still describes the break that asked for
 			// it.
-			if rdTableBlankBefore(boxes, kids, brk, tokens, model, rootbox, nextPhysical, RdProgression(mode, dir)) == 1 {
+			if RdTableBlankBefore(boxes, kids, brk, tokens, model, rootbox, nextPhysical, RdProgression(mode, dir)) == 1 {
 				port.CellsPush(pagefrags, -1)
 				if port.CellsLen(pagefrags) > most {
 					port.LimitBreach(limits.LkPages(), port.CellsLen(pagefrags))
@@ -4516,4 +4516,13 @@ func Probe(a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.C
 		mode += 1
 	}
 	return acc
+}
+
+func RdOutPages(frags *port.Cells, links *port.Cells, out *port.Cells, pages *port.Cells) int32 {
+	var i int32 = 0
+	for i < RdFpCount(out) {
+		rdDescend(frags, links, RdFpAt(out, i, RdFpFrag()), RdFpAt(out, i, RdFpPage()), pages)
+		i += 1
+	}
+	return 0
 }

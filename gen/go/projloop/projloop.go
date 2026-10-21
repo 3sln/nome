@@ -7,6 +7,8 @@ import (
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/cascadeloop"
+	"nome/footflow"
+	"nome/footnote"
 	"nome/intrinsic"
 	"nome/layoutfill"
 	"nome/margin"
@@ -105,6 +107,8 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	var twc *port.Cells = port.NewCells()
 	var xsave *port.Cells = port.NewCells()
 	var xpgc *port.Cells = port.NewCells()
+	var notes *port.Cells = port.NewCells()
+	var noteout *port.Cells = port.NewCells()
 	var tables int32 = 0
 	var xchanged int32 = 0
 	var relem int32 = -1
@@ -116,11 +120,13 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	// AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
 	// `break-before` and a last child's `break-after` are its
 	// container's too (css-break-3 3.1.1).
+	footflow.FlInit(boxes, nodes, text, pgen, t, rows, facts, notes)
 	round.RdPropagateBreaks(boxes, kids, facts, model, broot, brk)
 	var prog int32 = round.RdProjectionProgression(brk, broot, mode, dir)
 	port.CellsDrop(geo, 0)
 	cascadeloop.CwPageGeometryProgression(cpg, cdt, cdx, cdb, root, vw, vh, mode, dir, inline, firstRoom, nextRoom, prog, geo)
 	inline = port.CellsAt(geo, pagectx.PcxGeoAreaWidth())
+	footflow.FlWidths(notes, inline, model)
 	firstRoom = port.CellsAt(geo, pagectx.PcxGeoAreaHeight())
 	nextRoom = port.CellsAt(geo, pagectx.PcxGeoStride()+pagectx.PcxGeoAreaHeight())
 	// THE PAGE SIZES: one row, page 0's; every page after it falls
@@ -175,7 +181,11 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	for going == 1 {
 		// `rd-printed-break`, not `rd-run` (D685): layout with a page's
 		// ROOM, the token it gives back, and again.
-		round.RdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir)
+		if footnote.FnRecordCount(notes) > 0 {
+			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, broot, inline, nextRoom, mode, dir)
+		} else {
+			round.RdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir)
+		}
 		// EACH PARAGRAPH'S BANDS from this round's placements, read
 		// through each placement's window (D1015).
 		var rplaced *port.Cells = port.NewCells()
@@ -270,6 +280,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	port.CellsDrop(placed, 0)
 	port.CellsDrop(windows, 0)
 	round.RdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, placed)
+	round.RdPlaceOut(frags, links, noteout, placed)
 	round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
 	round.RdColumnRules(frags, links, facts, model, brk, placed, windows)
 	round.RdPlaceAtomics(frags, placed, atomics, boxes, model, windows)

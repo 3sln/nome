@@ -540,7 +540,7 @@ public static class Round {
         }
         return 1;
     }
-    internal static int RdTableBlankBefore(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells brk, nome.Port.Cells tokens, nome.Port.Cells model, int root, int page, int progression) {
+    public static int RdTableBlankBefore(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells brk, nome.Port.Cells tokens, nome.Port.Cells model, int root, int page, int progression) {
         int deep = RdDeepest(boxes, kids, tokens, root);
         if (deep >= 0) {
             if (Boxtree.BxAt(boxes, deep, Boxtree.BfInner()) == Display.ItTable()) {
@@ -891,7 +891,7 @@ public static class Round {
         int n = Blocklayout.BmCount(model);
         return RdMarginsSafeCount(model, n);
     }
-    internal static int RdTokenRoom(nome.Port.Cells tokens, int boxes, int room, int capped) {
+    public static int RdTokenRoom(nome.Port.Cells tokens, int boxes, int room, int capped) {
         // The token arena with the page's own room one cell past its last
         // box, which `bl-page-room` reads (P3.13 b-lite): a float that fits
         // a page and not the room left goes to the next page, and one
@@ -4301,5 +4301,13 @@ public static class Round {
             mode += 1;
         }
         return acc;
+    }
+    public static int RdOutPages(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells @out, nome.Port.Cells pages) {
+        int i = 0;
+        while (i < RdFpCount(@out)) {
+            RdDescend(frags, links, RdFpAt(@out, i, RdFpFrag()), RdFpAt(@out, i, RdFpPage()), pages);
+            i += 1;
+        }
+        return 0;
     }
 }

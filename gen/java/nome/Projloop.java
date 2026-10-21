@@ -82,6 +82,8 @@ public final class Projloop {
         nome.Port.Cells twc = nome.Port.newCells();
         nome.Port.Cells xsave = nome.Port.newCells();
         nome.Port.Cells xpgc = nome.Port.newCells();
+        nome.Port.Cells notes = nome.Port.newCells();
+        nome.Port.Cells noteout = nome.Port.newCells();
         int tables = 0;
         int xchanged = 0;
         int relem = -1;
@@ -93,11 +95,13 @@ public final class Projloop {
         // AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
         // `break-before` and a last child's `break-after` are its
         // container's too (css-break-3 3.1.1).
+        Footflow.flInit(boxes, nodes, text, pgen, t, rows, facts, notes);
         Round.rdPropagateBreaks(boxes, kids, facts, model, broot, brk);
         int prog = Round.rdProjectionProgression(brk, broot, mode, dir);
         nome.Port.cellsDrop(geo, 0);
         Cascadeloop.cwPageGeometryProgression(cpg, cdt, cdx, cdb, root, vw, vh, mode, dir, inline, firstRoom, nextRoom, prog, geo);
         inline = nome.Port.cellsAt(geo, Pagectx.pcxGeoAreaWidth());
+        Footflow.flWidths(notes, inline, model);
         firstRoom = nome.Port.cellsAt(geo, Pagectx.pcxGeoAreaHeight());
         nextRoom = nome.Port.cellsAt(geo, Pagectx.pcxGeoStride() + Pagectx.pcxGeoAreaHeight());
         // THE PAGE SIZES: one row, page 0's; every page after it falls
@@ -152,7 +156,11 @@ public final class Projloop {
         while (going == 1) {
             // `rd-printed-break`, not `rd-run` (D685): layout with a page's
             // ROOM, the token it gives back, and again.
-            Round.rdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir);
+            if (Footnote.fnRecordCount(notes) > 0) {
+                Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, broot, inline, nextRoom, mode, dir);
+            } else {
+                Round.rdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir);
+            }
             // EACH PARAGRAPH'S BANDS from this round's placements, read
             // through each placement's window (D1015).
             nome.Port.Cells rplaced = nome.Port.newCells();
@@ -247,6 +255,7 @@ public final class Projloop {
         nome.Port.cellsDrop(placed, 0);
         nome.Port.cellsDrop(windows, 0);
         Round.rdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, placed);
+        Round.rdPlaceOut(frags, links, noteout, placed);
         Round.rdLineWindows(frags, placed, lines, heights, model, brk, nome.Port.newCells(), windows);
         Round.rdColumnRules(frags, links, facts, model, brk, placed, windows);
         Round.rdPlaceAtomics(frags, placed, atomics, boxes, model, windows);

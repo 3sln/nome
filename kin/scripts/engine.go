@@ -1378,6 +1378,63 @@ func main() {
 		return out
 	}
 	const fontCSS = `@font-face{font-family:A;src:url(a.ttf)}`
+
+	// GCPM 3 2.2,2.4.1: a 20px note's bottom is at the 100px page
+	// area's foot, so y=(100-20)*64=5120, width=200*64=12800.
+	// These are hand-derived area/flow geometries; Chrome's float fallback
+	// cannot supply expectations for the production input.
+	footGeometry := func(css, body string, first, next int32) map[string]string {
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/f/"
+		cfg.Resolver("https", func(u string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: realFont} })
+		g := nomeapi.New(cfg)
+		d := g.Expand(`<style>`+fontCSS+`html{font:10px A;line-height:20px}body,p,div{margin:0}.note{float:footnote;font:10px A;line-height:10px;background:blue;height:20px}.tail{height:20px;background:red}.note::footnote-call{content:counter(footnote);vertical-align:baseline}.note::footnote-marker{content:counter(footnote) ". "}`+css+`</style>`+body)
+		d.Resolve(g)
+
+		pr := g.Project(d, nomeapi.Medium{Inline:12800, FirstRoom:first, NextRoom:next, Mode:wm.WmHorizontalTb(), Dir:wm.WmLtr()})
+		fills := map[int32][]string{}
+		digits := map[int32]int{}
+		for page:=int32(0);page<pr.Pages();page++ {
+			tape:=port.NewCells();pr.DisplayList(g,d,page,tape)
+			for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at) {
+				if displaylist.DlOp(tape,at)==displaylist.DlFill() {
+					pa:=displaylist.DlFillPathAt(tape,at);x:=port.CellsAt(tape,pa+2);y:=port.CellsAt(tape,pa+3)
+					col:=displaylist.DlFillColour(tape,at)
+					fills[col]=append(fills[col],fmt.Sprintf("%d:%d,%d,%d,%d",page,x,y,port.CellsAt(tape,pa+6)-x,port.CellsAt(tape,pa+7)-y))
+				}
+				if displaylist.DlOp(tape,at)==displaylist.DlGlyphs() {
+					for k:=int32(0);k<displaylist.DlGlyphCount(tape,at);k++ { digits[displaylist.DlGlyphId(tape,at,k)]++ }
+				}
+			}
+		}
+		return map[string]string{"pages":fmt.Sprint(pr.Pages()),"notes":strings.Join(fills[-16776961]," "),"tail":strings.Join(fills[-65536]," "),"ones":fmt.Sprint(digits[20]),"twos":fmt.Sprint(digits[21]),"fives":fmt.Sprint(digits[24]),"sevens":fmt.Sprint(digits[26])}
+	}
+	footBasic := footGeometry(``, `<p>A<span class=note>N</span>B</p><div class=tail></div>`,6400,6400)
+	check("production footnotes: body at page-area foot",footBasic["notes"],"0:0,5120,12800,1280")
+	check("production footnotes: body removed from ordinary line flow",footBasic["tail"],"0:0,1280,12800,1280")
+	check("production footnotes: real matching call and marker",footBasic["ones"],"2")
+	footTwo := footGeometry(``, `<p>A<span class=note>N</span></p><p>B<span class=note>M</span></p><div class=tail></div>`,6400,6400)
+	check("production footnotes: document-order area stack",footTwo["notes"],"0:0,3840,12800,1280 0:0,5120,12800,1280")
+	check("production footnotes: stable second call and marker",footTwo["twos"],"2")
+	footReserve := footGeometry(``, `<p>A<span class=note>N</span></p><p>B</p><p>C</p><p>D</p><div class=tail></div>`,6400,6400)
+	check("production footnotes: area reservation moves following content",footReserve["tail"],"1:0,0,12800,1280")
+	footFirst := footGeometry(``, `<p>A<span class=note>N</span></p><div class=tail></div>`,2560,6400)
+	check("production footnotes: first-page area has its own foot",footFirst["notes"],"0:0,1280,12800,1280")
+	check("production footnotes: first-page reservation moves following content",footFirst["tail"],"1:0,0,12800,1280")
+	footDeferred := footGeometry(`.note{height:30px}`, `<p>A<span class=note>N</span></p><p>B<span class=note>M</span></p>`,6400,6400)
+	check("production footnotes: area limit defers a body to a note-only final page",footDeferred["notes"],"0:0,4480,12800,1920 1:0,4480,12800,1920")
+	check("production footnotes: deferred number stays with its call",footDeferred["twos"],"2")
+	footSameLine := footGeometry(``, `<p>A<span class=note>N</span>B<span class=note>M</span>C</p>`,6400,6400)
+	check("production footnotes: multiple calls on one shaped line",footSameLine["notes"],"0:0,3840,12800,1280 0:0,5120,12800,1280")
+	footForced := footGeometry(`.later{break-before:page}`, `<p>A<span class=note>N</span></p><p class=later>B<span class=note>M</span></p>`,6400,6400)
+	check("production footnotes: forced break keeps each area's own bodies",footForced["notes"],"0:0,5120,12800,1280 1:0,5120,12800,1280")
+	footLong := footGeometry(`.note{height:auto;orphans:1;widows:1}`, `<p>A<span class=note>a<br>b<br>c<br>d<br>e<br>f<br>g<br>h<br>i<br>j<br>k<br>l</span></p>`,6400,6400)
+	check("production footnotes: oversized body continues on a note-only page",footLong["notes"],"0:0,3200,12800,3200 1:0,1920,12800,4480")
+	check("production footnotes: continuation does not repeat the marker",footLong["ones"],"2")
+	footReset := footGeometry(`html{counter-reset:footnote 3}.note{counter-increment:footnote 2}`, `<p>A<span class=note>N</span></p><p>B<span class=note>M</span></p>`,6400,6400)
+	check("production footnotes: authored counter reset and increment",footReset["fives"]+" "+footReset["sevens"],"2 2")
+	footAbsent := footGeometry(`.c::before{counter-increment:footnote;content:counter(footnote)}`, `<p><span class=c>A</span></p><p><span class=c>B</span></p>`,6400,6400)
+	check("production footnotes: ordinary counter scopes unchanged without footnotes",footAbsent["ones"]+" "+footAbsent["twos"],"2 0")
 	// CSS Lists 3 3.5: outside markers do not consume the principal line.
 	// Liberation at 12px: decimal plus suffix = 427+213+213=853 LU;
 	// a bullet plus suffix = 269+213=482 LU. List content starts at 24px.

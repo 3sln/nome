@@ -1785,15 +1785,10 @@ func (d *Document) Generated(e *Engine) *port.Cells {
 	if d.pgen != nil {
 		return d.pgen
 	}
-	cel := d.cw[0]
-	if cel == nil {
-		cel = port.NewCells()
-	}
 	t, r := d.used()
 	pgen, pimg, gcx := port.NewCells(), port.NewCells(), port.NewCells()
 	generated.GnGenerate(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext,
-		d.cdt, d.cw[3], d.cw[4], cel, d.pseudoStyle(e, "before"),
-		d.pseudoStyle(e, "after"), d.pseudoStyle(e, "marker"), t, r,
+		d.cdt, d.cw[3], d.cw[4], d.cw[0], d.cw[1], d.cw[2], d.cw[5], d.cw[7], d.cw[6], t, r,
 		d.Attrs, d.cssImageTable(), d.Text, pgen, pimg, gcx)
 	keys := port.NewCells()
 	for i, n := int32(0), generated.GnImageKeys(d.Nodes, d.Text, pimg, keys); i < n; i++ {

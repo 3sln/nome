@@ -808,7 +808,7 @@ pub fn pg_size() -> i32 {
     return 3;
 }
 pub fn pg_stride() -> i32 {
-    return 12;
+    return 18;
 }
 pub fn pg_before() -> i32 {
     return 0;
@@ -830,6 +830,22 @@ pub fn pg_text() -> i32 {
 }
 pub fn pg_marker() -> i32 {
     return 3;
+}
+pub fn pg_footnote_call() -> i32 {
+    return 4;
+}
+pub fn pg_footnote_marker() -> i32 {
+    return 5;
+}
+pub fn pg_footnote_node(pgen: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    let at: i32 = (el * pg_stride()) + (slot * pg_size());
+    if el < 0 {
+        return -1;
+    }
+    if (at + 2) >= crate::port::cells_len(pgen) {
+        return -1;
+    }
+    return crate::port::cells_at(pgen, at + 2) - 1;
 }
 pub(crate) fn pg_cell(pgen: &mut crate::port::Cells, node: i32, which: i32, f: i32) -> i32 {
     // One cell of one pseudo-element's row, or 0 past the end -- and 0
@@ -947,6 +963,15 @@ pub(crate) fn pseudo_child(mut boxes: &mut crate::port::Cells, mut kids: &mut cr
     if outer == ot_none() {
         return 0;
     }
+    if which >= pg_footnote_call() {
+        let pseudo: i32 = pg_text_node(pgen, node, which);
+        if pseudo >= 0 {
+            let pb: i32 = bx_add(boxes, pseudo, outer, it_flow(), 0);
+            crate::port::cells_push(scratch, pb);
+            gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, pseudo, pb);
+        }
+        return 1;
+    }
     let inner: i32 = pg_cell(pgen, node, which, 1);
     let mut el: i32 = bx_after();
     let mut b: i32 = -1;
@@ -1028,6 +1053,7 @@ pub(crate) fn gather(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::p
     // taken first and dropped to at the end, which is how one arena
     // serves a whole tree without an allocation per level.
     let mark: i32 = crate::port::cells_len(scratch);
+    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pg_footnote_marker());
     pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pg_before());
     // AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its
     // descendants by default, nothing when `content` is `none`, and one
@@ -1488,6 +1514,7 @@ pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
                     table_kids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b, wrap);
                 } else {
                     let b: i32 = bx_add(boxes, c, outer, inner_of(disp, c), marks_node(disp, pgen, c));
+                    pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, pg_footnote_call());
                     crate::port::cells_push(scratch, b);
                     gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b);
                 }
@@ -1762,6 +1789,12 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
             crate::port::cells_push(pgen, 0);
             crate::port::cells_push(pgen, 0);
         }
+        crate::port::cells_push(pgen, 0);
+        crate::port::cells_push(pgen, 0);
+        crate::port::cells_push(pgen, 0);
+        crate::port::cells_push(pgen, 0);
+        crate::port::cells_push(pgen, 0);
+        crate::port::cells_push(pgen, 0);
         i += 1;
     }
     let b: i32 = bt_build(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root);

@@ -927,7 +927,7 @@
 ;; `<image>`, which is a REPLACED box and not text; the host resolves the items
 ;; it can to characters and this puts them in one text box.
 (defn ^:pub ^I32 pg-size [] (return 3))
-(defn ^:pub ^I32 pg-stride [] (return 12))
+(defn ^:pub ^I32 pg-stride [] (return 18))
 (defn ^:pub ^I32 pg-before [] (return 0))
 (defn ^:pub ^I32 pg-after [] (return 1))
 ;; AND A THIRD SLOT FOR THE ELEMENT ITSELF (D736), because `content` applies to
@@ -964,6 +964,14 @@
 ;; stride and a slot whose cells meant different things in different places is
 ;; how an arena becomes unreadable.
 (defn ^:pub ^I32 pg-marker [] (return 3))
+(defn ^:pub ^I32 pg-footnote-call [] (return 4))
+(defn ^:pub ^I32 pg-footnote-marker [] (return 5))
+(defn ^:pub ^I32 pg-footnote-node [^Cells pgen ^I32 el ^I32 slot]
+  (let [^I32 at (+ (* el (pg-stride)) (* slot (pg-size)))]
+    (if (< el 0) (return -1))
+    (if (>= (+ at 2) (cells-len pgen)) (return -1))
+    (return (- (cells-at pgen (+ at 2)) 1))))
+
 
 (defn ^I32 pg-cell [^Cells pgen ^I32 node ^I32 which ^I32 f]
   (comment "One cell of one pseudo-element's row, or 0 past the end -- and 0")
@@ -1080,6 +1088,15 @@
   (let [^I32 outer (pg-cell pgen node which 0)]
     (if (== outer (ot-none))
       (return 0))
+    ;; Footnote pseudos are detached styled element nodes. Their DOM parent
+    ;; retains source ownership; their box parent supplies visual placement.
+    (if (>= which (pg-footnote-call))
+      (let [^I32 pseudo (pg-text-node pgen node which)]
+        (if (>= pseudo 0)
+          (let [^I32 pb (bx-add boxes pseudo outer (it-flow) 0)]
+            (cells-push scratch pb)
+            (gather boxes kids scratch fkids fstack nodes slotof text disp pgen pseudo pb)))
+        (return 1)))
     (let [^I32 inner (pg-cell pgen node which 1)
           ^:mut ^I32 el (bx-after)
           ^:mut ^I32 b -1]
@@ -1162,6 +1179,8 @@
   (comment "taken first and dropped to at the end, which is how one arena")
   (comment "serves a whole tree without an allocation per level.")
   (let [^I32 mark (cells-len scratch)]
+    (pseudo-child boxes kids scratch fkids fstack pgen nodes slotof text
+                  disp node (pg-footnote-marker))
     (pseudo-child boxes kids scratch fkids fstack pgen nodes slotof text
                   disp node (pg-before))
     (comment "AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its")
@@ -1708,6 +1727,8 @@
                                         slotof text disp pgen c b wrap))
                           (let [^I32 b (bx-add boxes c outer (inner-of disp c)
                                                (marks-node disp pgen c))]
+                            (pseudo-child boxes kids scratch fkids fstack pgen
+                                          nodes slotof text disp c (pg-footnote-call))
                             (cells-push scratch b)
                             (gather boxes kids scratch fkids fstack nodes
                                     slotof text disp pgen c b)))))))))))
@@ -1947,6 +1968,10 @@
             (do (cells-push pgen 0)
                 (cells-push pgen 0)
                 (cells-push pgen 0)))
+          ;; Two inactive footnote pseudo slots preserve the established
+          ;; probe tree while exercising the production record stride.
+          (cells-push pgen 0) (cells-push pgen 0) (cells-push pgen 0)
+          (cells-push pgen 0) (cells-push pgen 0) (cells-push pgen 0)
           (set i (+ i 1)))))
   (let [^I32 b (bt-build boxes kids scratch fkids fstack nodes slotof text
                          disp pgen root)

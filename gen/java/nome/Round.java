@@ -4302,4 +4302,12 @@ public final class Round {
         }
         return acc;
     }
+    public static int rdOutPages(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells out, nome.Port.Cells pages) {
+        int i = 0;
+        while (i < rdFpCount(out)) {
+            rdDescend(frags, links, rdFpAt(out, i, rdFpFrag()), rdFpAt(out, i, rdFpPage()), pages);
+            i += 1;
+        }
+        return 0;
+    }
 }

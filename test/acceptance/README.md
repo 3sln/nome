@@ -70,3 +70,13 @@ and lists). It asserts contracts; it never updates expected nome output.
 Per-document exceptions, if added, require a reason and issue reference and may
 only cover measured font/raster differences. Actual layout or missing-content
 bugs remain red. See `docs/research/acceptance.md` for results and triage.
+
+For production footnotes, Chrome's original inline fallback remains a raw
+comparison diagnostic. `manual/report-footnotes.html` is a separately authored
+ordinary-CSS reference with literal numbers and hand-derived area positions.
+`manual-reference.json` stores its pinned Chrome metrics and source hash.
+`kin/scripts/manual-reference --regenerate` explicitly regenerates this small
+reference without touching `chrome-reference.json`. The self gate also renders
+the manual input in nome. This proves the report's geometry/content, not a
+browser implementation of GCPM or every footnote pagination case. The GCPM
+oracle-gap label remains; algorithmic cases have separate engine assertions.

@@ -936,6 +936,12 @@ public final class Layoutfill {
         if (Usedtext.utWord(t, rows, el, Usedtext.usCaptionSide(), Kwtable.kwtDisplayWord()) == 2) {
             nome.Port.cellsSet(disp, base + Display.dpCaptionSide(), Display.cpBottom());
         }
+        if (Usedtext.utFootnote(t, rows, el) == 1) {
+            if (nome.Port.cellsAt(disp, base) != Display.otNone()) {
+                nome.Port.cellsSet(disp, base, Display.otInline());
+                nome.Port.cellsSet(disp, base + 1, Display.itFlowRoot());
+            }
+        }
         // A FLOAT OR AN ABSPOS BOX INSIDE INLINE CONTENT IS AN ATOMIC
         // (P3.13 S3, P3.16): CSS 2.1 §9.7 blockifies both, and the box
         // tree keeps them OUTER-INLINE where they are -- the placeholder

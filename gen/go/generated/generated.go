@@ -15,6 +15,7 @@ import (
 	"nome/dom"
 	"nome/genalt"
 	"nome/imageset"
+	"nome/kwtable"
 	"nome/layoutfill"
 	"nome/leader"
 	"nome/marker"
@@ -26,9 +27,54 @@ import (
 	"nome/selectors"
 	"nome/sheet"
 	"nome/substitute"
+	"nome/tags"
 	"nome/usedtext"
 	"nome/xref"
 )
+
+var gnFootnoteTemplate [17]int32 = [17]int32{
+	99, 111, 117, 110, 116, 101, 114, 40, 102, 111, 111, 116, 110, 111, 116, 101,
+	41,
+}
+
+func gnFootnoteDefault(v *port.Bytes) int32 {
+	port.BytesDrop(v, 0)
+	var i int32 = 0
+	for i < 17 {
+		port.BytesPush(v, gnFootnoteTemplate[i])
+		i += 1
+	}
+	return 17
+}
+
+func gnFootnoteIncrement(v *port.Bytes) int32 {
+	var toks *port.Cells = port.NewCells()
+	var b []byte = port.BytesBlob(v)
+	var i int32 = 0
+	csstokens.CssTokenize(toks, b)
+	for i < port.CellsLen(toks) {
+		if port.CellsAt(toks, i) == csstokens.CtIdent() {
+			var a int32 = port.CellsAt(toks, i+1)
+			var z int32 = a + port.CellsAt(toks, i+2)
+			if kwtable.KwIndex(b, a, z, kwtable.KwtFloatSide()) == 2 {
+				return 0
+			}
+		}
+		i += 3
+	}
+	if port.BytesLen(v) == 4 {
+		if port.BytesAt(v, 0) == 110 {
+			port.BytesDrop(v, 0)
+		}
+	}
+	port.BytesPush(v, 32)
+	i = 8
+	for i < 16 {
+		port.BytesPush(v, gnFootnoteTemplate[i])
+		i += 1
+	}
+	return 1
+}
 
 func GnWinner(pstyle *port.Cells, pidx *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, row int32, out *port.Bytes) int32 {
 	// The winning DECLARATION's text for a property on a
@@ -1457,7 +1503,7 @@ func gnRk(rk *port.Cells, r int32, f int32) int32 {
 	return port.CellsAt(rk, (r*GnRkStride())+f)
 }
 
-func gnRowProps(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pstyle *port.Cells, code int32, el int32, ptx *port.Bytes, pto *port.Cells) int32 {
+func gnRowProps(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pstyle *port.Cells, code int32, el int32, ptx *port.Bytes, pto *port.Cells, notes int32) int32 {
 	// A row's three counter properties, computed, appended to `ptx`
 	// with a start and a length each in `pto`: the element's own
 	// (`code` 0) or a pseudo-element's (its arena and code).
@@ -1478,6 +1524,24 @@ func gnRowProps(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 			substitute.SuPseudoValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pstyle, code, el, prop, raw)
 		}
 		gnTrim(v, raw)
+		if (notes == 1) && ((code == 0) && (k == 0)) {
+			var parent int32 = dom.NodeAt(nodes, el, dom.NfParent())
+			if parent >= 0 {
+				if dom.NodeAt(nodes, parent, dom.NfKind()) == dom.NkDocument() {
+					if gnFootnoteIncrement(v) == 1 {
+						port.BytesPush(v, 32)
+						port.BytesPush(v, 48)
+					}
+				}
+			}
+		}
+		if (code == 0) && (k == 1) {
+			var fv *port.Bytes = port.NewBytes()
+			substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropFloat(), fv)
+			if kwtable.KwIndex(port.BytesBlob(fv), 0, port.BytesLen(fv), kwtable.KwtFloatSide()) == 2 {
+				gnFootnoteIncrement(v)
+			}
+		}
 		port.CellsPush(pto, port.BytesLen(ptx))
 		port.CellsPush(pto, port.BytesLen(v))
 		substitute.SuAppend(ptx, v)
@@ -1496,7 +1560,7 @@ func gnPushRow(rk *port.Cells, el int32, kind int32, parent int32, prev int32, b
 	return (port.CellsLen(rk) / GnRkStride()) - 1
 }
 
-func gnShutRow(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pa *port.Cells, pgen *port.Cells, rk *port.Cells, erow *port.Cells, brow *port.Cells, arow *port.Cells, lastkid *port.Cells, ptx *port.Bytes, pto *port.Cells, e int32) int32 {
+func gnShutRow(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pa *port.Cells, pgen *port.Cells, rk *port.Cells, erow *port.Cells, brow *port.Cells, arow *port.Cells, lastkid *port.Cells, ptx *port.Bytes, pto *port.Cells, e int32, notes int32) int32 {
 	// Element `e` closes: its `::after` row, when it makes a box --
 	// the last child, after every descendant's row.
 	if port.CellsAt(pgen, (e*boxtree.PgStride())+(boxtree.PgAfter()*boxtree.PgSize())) == display.OtNone() {
@@ -1508,11 +1572,11 @@ func gnShutRow(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *
 	}
 	var r int32 = gnPushRow(rk, e, 2, port.CellsAt(erow, e), prev, 1, 0)
 	port.CellsSet(arow, e, r)
-	gnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, selectors.PsAfter(), e, ptx, pto)
+	gnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, selectors.PsAfter(), e, ptx, pto, notes)
 	return r
 }
 
-func GnRows(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pb *port.Cells, pa *port.Cells, pgen *port.Cells, rk *port.Cells, erow *port.Cells, brow *port.Cells, arow *port.Cells, ptx *port.Bytes, pto *port.Cells) int32 {
+func GnRows(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pb *port.Cells, pa *port.Cells, pgen *port.Cells, rk *port.Cells, erow *port.Cells, brow *port.Cells, arow *port.Cells, ptx *port.Bytes, pto *port.Cells, notes int32) int32 {
 	// The rows, in tree order, and each element's three row numbers
 	// (`erow`, `brow`, `arow`; -1 for none). An element's parent and
 	// preceding sibling are the nearest ELEMENT along each chain, as
@@ -1565,7 +1629,7 @@ func GnRows(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 		// Close every open element that is not this one's parent.
 		for (port.CellsLen(stack) > 0) && (port.CellsAt(stack, port.CellsLen(stack)-1) != q) {
 			var top int32 = port.CellsAt(stack, port.CellsLen(stack)-1)
-			gnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top)
+			gnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top, notes)
 			port.CellsDrop(stack, port.CellsLen(stack)-1)
 		}
 		if prev < 0 {
@@ -1589,18 +1653,18 @@ func GnRows(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 		if q >= 0 {
 			port.CellsSet(lastkid, q, r)
 		}
-		gnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, 0, el, ptx, pto)
+		gnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, 0, el, ptx, pto, notes)
 		if port.CellsAt(pgen, (el*boxtree.PgStride())+(boxtree.PgBefore()*boxtree.PgSize())) != display.OtNone() {
 			var rb int32 = gnPushRow(rk, el, 1, r, -1, 1, 0)
 			port.CellsSet(brow, el, rb)
-			gnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, selectors.PsBefore(), el, ptx, pto)
+			gnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, selectors.PsBefore(), el, ptx, pto, notes)
 		}
 		port.CellsPush(stack, el)
 		p += 1
 	}
 	for port.CellsLen(stack) > 0 {
 		var top2 int32 = port.CellsAt(stack, port.CellsLen(stack)-1)
-		gnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top2)
+		gnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top2, notes)
 		port.CellsDrop(stack, port.CellsLen(stack)-1)
 	}
 	return port.CellsLen(rk) / GnRkStride()
@@ -1904,7 +1968,7 @@ func gnStringSetNames(cel *port.Cells, t []byte, rows *port.Cells, cnm *port.Cel
 	return port.CellsLen(cno) / 2
 }
 
-func GnDeferred(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pb *port.Cells, ib *port.Cells, pa *port.Cells, ia *port.Cells, pm *port.Cells, im *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, dfr *port.Cells, cnm *port.Cells, cno *port.Cells, gcx *port.Cells) int32 {
+func GnDeferred(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pb *port.Cells, ib *port.Cells, pa *port.Cells, ia *port.Cells, pm *port.Cells, im *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, dfr *port.Cells, cnm *port.Cells, cno *port.Cells, gcx *port.Cells, notes int32) int32 {
 	// The counters resolved over the rows into `gcx`, then every
 	// deferred slot's nodes in TREE ORDER: per element its `::marker`,
 	// `::before` and own content where its row opens, its `::after`
@@ -1948,7 +2012,7 @@ func GnDeferred(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 		port.CellsSet(flags, de, port.CellsAt(flags, de)+bit)
 		i += 2
 	}
-	var rows int32 = GnRows(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pgen, rk, erow, brow, arow, ptx, pto)
+	var rows int32 = GnRows(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pgen, rk, erow, brow, arow, ptx, pto, notes)
 	GnResolveNames(rk, ptx, pto, cnm, cno, cidx, csets)
 	GxBuild(rows, erow, cidx, csets, cnm, cno, gcx)
 	port.CellsPush(cx, 0)
@@ -1996,7 +2060,38 @@ func GnDeferred(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 	return built
 }
 
-func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pb *port.Cells, pa *port.Cells, pm *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells) int32 {
+func gnActiveFootnote(nodes *port.Cells, t []byte, rows *port.Cells, el int32) int32 {
+	if usedtext.UtFootnote(t, rows, el) != 1 {
+		return 0
+	}
+	if usedtext.UtFloats(t, rows, nodes, el) != 1 {
+		return 0
+	}
+	var n int32 = el
+	for n >= 0 {
+		if usedtext.UtWord(t, rows, n, usedtext.UsDisplay(), kwtable.KwtLayoutWord()) == 2 {
+			return 0
+		}
+		if usedtext.UtOutOfFlow(t, rows, nodes, n) == 1 {
+			return 0
+		}
+		if layoutfill.LoRunning(t, rows, n) == 1 {
+			return 0
+		}
+		if n != el {
+			if usedtext.UtFootnote(t, rows, n) == 1 {
+				return 0
+			}
+			if usedtext.UtWord(t, rows, n, usedtext.UsDisplay(), kwtable.KwtFootnoteAtomic()) >= 0 {
+				return 0
+			}
+		}
+		n = dom.NodeAt(nodes, n, dom.NfParent())
+	}
+	return 1
+}
+
+func gnBase(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pb *port.Cells, pa *port.Cells, pm *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells) int32 {
 	// The `pgen` arena (`Generated`): one row per node up to the last
 	// element, `ot-none` in every cell -- what a node past the end
 	// reads -- and per element in document order its own `content`
@@ -2011,6 +2106,7 @@ func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 	var n int32 = 0
 	var max int32 = 0
 	var p int32 = 0
+	var notes int32 = 0
 	var ib *port.Cells = port.NewCells()
 	var ia *port.Cells = port.NewCells()
 	var im *port.Cells = port.NewCells()
@@ -2060,8 +2156,144 @@ func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 	if n > 0 {
 		gnStringSetNames(cel, t, rows, cnm, cno)
 	}
-	GnDeferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx)
+	p = 0
+	for p < n {
+		if gnActiveFootnote(nodes, t, rows, cascadeloop.CwElAt(cel, p)) == 1 {
+			var nv *port.Bytes = port.NewBytes()
+			var nt *port.Cells = port.NewCells()
+			notes = 1
+			gnFootnoteDefault(nv)
+			csstokens.CssTokenize(nt, port.BytesBlob(nv))
+			GnNameIntern(port.BytesBlob(nv), nt, 3, cnm, cno)
+			p = n
+		}
+		p += 1
+	}
+	GnDeferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx, notes)
 	return n
+}
+
+func gnFootnotePseudo(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, ps *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, el int32, slot int32, code int32, root int32) int32 {
+	var value *port.Bytes = port.NewBytes()
+	var toks *port.Cells = port.NewCells()
+	var cx *port.Cells = port.NewCells()
+	var at int32 = (el * boxtree.PgStride()) + (slot * boxtree.PgSize())
+	var nameAt int32 = port.CellsLen(text)
+	var pseudo int32 = dom.NewElement(nodes, nameAt, 4, tags.TagSpan(), 0)
+	var r int32 = 0
+	port.CellsPush(text, 115)
+	port.CellsPush(text, 112)
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 110)
+	var nv *port.Bytes = port.NewBytes()
+	var nt *port.Cells = port.NewCells()
+	var number int32 = 0
+	gnFootnoteDefault(nv)
+	csstokens.CssTokenize(nt, port.BytesBlob(nv))
+	var nr int32 = GxErow(gcx, el)
+	var key int32 = GxNameFind(gcx, port.BytesBlob(nv), nt, 3)
+	if (nr >= 0) && (key >= 0) {
+		var depth int32 = GxDepth(gcx, key, nr)
+		if depth > 0 {
+			number = GxNth(gcx, key, nr, depth-1)
+		}
+	}
+	port.CellsPush(text, number)
+	var pv *port.Bytes = port.NewBytes()
+	var dv *port.Bytes = port.NewBytes()
+	var policy int32 = 0
+	var noteDisplay int32 = 0
+	substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropFootnotePolicy(), pv)
+	substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropFootnoteDisplay(), dv)
+	var pol int32 = kwtable.KwIndex(port.BytesBlob(pv), 0, port.BytesLen(pv), kwtable.KwtFootnoteWord())
+	var dis int32 = kwtable.KwIndex(port.BytesBlob(dv), 0, port.BytesLen(dv), kwtable.KwtFootnoteWord())
+	if pol == 1 {
+		policy = 1
+	}
+	if pol == 2 {
+		policy = 2
+	}
+	if dis == 3 {
+		noteDisplay = 1
+	}
+	if dis == 4 {
+		noteDisplay = 2
+	}
+	port.CellsPush(text, policy)
+	port.CellsPush(text, noteDisplay)
+	dom.NodePut(nodes, pseudo, dom.NfParent(), el)
+	substitute.SuPseudoValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, ps, code, el, props.PropContent(), value)
+	if gnIsNone(value) == 1 {
+		port.CellsSet(pgen, at+2, pseudo+1)
+		return pseudo
+	}
+	if port.BytesLen(value) == 6 {
+		if port.BytesAt(value, 0) == 110 {
+			gnFootnoteDefault(value)
+		}
+	}
+	csstokens.CssTokenize(toks, port.BytesBlob(value))
+	port.CellsPush(cx, GxErow(gcx, el))
+	port.CellsPush(cx, 0)
+	port.CellsPush(cx, root)
+	var first int32 = GnContentNode(nodes, text, attrs, cimg, pimg, port.BytesBlob(value), port.BytesLen(value), toks, port.CellsLen(toks), el, props.PropContent(), code, cx, gcx, port.NewCells(), port.NewCells())
+	var c int32 = first
+	dom.NodePut(nodes, pseudo, dom.NfFirst(), first)
+	for c >= 0 {
+		dom.NodePut(nodes, c, dom.NfParent(), pseudo)
+		dom.NodePut(nodes, pseudo, dom.NfLast(), c)
+		c = dom.NodeAt(nodes, c, dom.NfNext())
+	}
+	for r < computed.SvCount(ps) {
+		if computed.SvAt(ps, r, computed.VfEl()) == el {
+			var f int32 = 0
+			for f < computed.SvStride() {
+				if f == computed.VfEl() {
+					port.CellsPush(style, pseudo)
+				} else {
+					port.CellsPush(style, computed.SvAt(ps, r, f))
+				}
+				f += 1
+			}
+		}
+		r += 1
+	}
+	port.CellsSet(pgen, at, display.OtInline())
+	port.CellsSet(pgen, at+1, display.ItFlow())
+	port.CellsSet(pgen, at+2, pseudo+1)
+	return pseudo
+}
+
+func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cpp *port.Cells, cor *port.Cells, cwm *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells) int32 {
+	var pb *port.Cells = port.NewCells()
+	var pa *port.Cells = port.NewCells()
+	var pm *port.Cells = port.NewCells()
+	var call *port.Cells = port.NewCells()
+	var marker *port.Cells = port.NewCells()
+	var i int32 = 0
+	var notes int32 = 0
+	cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pb, selectors.PsBefore())
+	cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pa, selectors.PsAfter())
+	cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pm, selectors.PsMarker())
+	gnBase(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx)
+	for i < cascadeloop.CwElCount(cel) {
+		var el int32 = cascadeloop.CwElAt(cel, i)
+		if gnActiveFootnote(nodes, t, rows, el) == 1 {
+			if notes == 0 {
+				cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, call, selectors.PsFootnoteCall())
+				cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, marker, selectors.PsFootnoteMarker())
+			}
+			gnFootnotePseudo(style, index, nodes, cnames, ctext, cdt, cdx, cdb, call, attrs, cimg, text, pgen, pimg, gcx, el, boxtree.PgFootnoteCall(), selectors.PsFootnoteCall(), cascadeloop.CwDocEl(cel))
+			gnFootnotePseudo(style, index, nodes, cnames, ctext, cdt, cdx, cdb, marker, attrs, cimg, text, pgen, pimg, gcx, el, boxtree.PgFootnoteMarker(), selectors.PsFootnoteMarker(), cascadeloop.CwDocEl(cel))
+			notes += 1
+		}
+		i += 1
+	}
+	if notes > 0 {
+		computed.SvIndex(style, index)
+		port.CellsDrop(rows, 0)
+	}
+	return cascadeloop.CwElCount(cel)
 }
 
 func GnPictureList(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, imgs *port.Cells, pgen *port.Cells, out *port.Cells) int32 {

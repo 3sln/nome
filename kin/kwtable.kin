@@ -38,7 +38,7 @@
          [special-casing "tr" "az" "lt"]
          [english "en"]
          [lang-attr "lang"]
-         [float-side "left" "right"]
+         [float-side "left" "right" "footnote"]
          [out-of-flow "absolute" "fixed"]
          [flex-or-grid "flex" "inline-flex" "grid" "inline-grid"]
          [border-style "hidden" "dotted" "dashed" "solid" "double" "groove"
@@ -80,7 +80,9 @@
          [link-attr "a" "href"]
          [image-kind "jpeg" "png"]
          [bookmark-state "closed"]
-         [table-word "collapse" "separate" "fixed" "hide" "colspan" "rowspan" "span" "scope" "row" "col" "rowgroup" "colgroup"]]
+         [table-word "collapse" "separate" "fixed" "hide" "colspan" "rowspan" "span" "scope" "row" "col" "rowgroup" "colgroup"]
+         [footnote-word "auto" "line" "block" "inline" "compact"]
+         [footnote-atomic "inline-block" "inline-table" "inline-flex" "inline-grid"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -282,3 +284,7 @@
                 (return w))))
           (set w (+ w 1))))
     (return -1)))
+
+(defn ^:pub ^I32 kwt-footnote-word [] (return 45))
+
+(defn ^:pub ^I32 kwt-footnote-atomic [] (return 46))

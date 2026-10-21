@@ -1556,3 +1556,9 @@ pub fn prop_table_layout() -> i32 {
 pub fn prop_empty_cells() -> i32 {
     return 171;
 }
+pub fn prop_footnote_display() -> i32 {
+    return 215;
+}
+pub fn prop_footnote_policy() -> i32 {
+    return 216;
+}

@@ -4,6 +4,8 @@
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::cascadeloop::*;
+use crate::nome::footflow::*;
+use crate::nome::footnote::*;
 use crate::nome::intrinsic::*;
 use crate::nome::layoutfill::*;
 use crate::nome::margin::*;
@@ -91,6 +93,8 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     let twc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let xsave: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let xpgc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let notes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let noteout: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut tables: i32 = 0;
     let mut xchanged: i32 = 0;
     let mut relem: i32 = -1;
@@ -102,11 +106,13 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     // AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
     // `break-before` and a last child's `break-after` are its
     // container's too (css-break-3 3.1.1).
+    fl_init(boxes, nodes, text, pgen, t, rows, facts, notes);
     rd_propagate_breaks(boxes, kids, facts, model, broot, brk);
     let prog: i32 = rd_projection_progression(brk, broot, mode, dir);
     crate::port::cells_drop(geo, 0);
     cw_page_geometry_progression(cpg, cdt, cdx, cdb, root, vw, vh, mode, dir, inline, first_room, next_room, prog, geo);
     inline = crate::port::cells_at(geo, pcx_geo_area_width());
+    fl_widths(notes, inline, model);
     first_room = crate::port::cells_at(geo, pcx_geo_area_height());
     next_room = crate::port::cells_at(geo, pcx_geo_stride() + pcx_geo_area_height());
     // THE PAGE SIZES: one row, page 0's; every page after it falls
@@ -161,7 +167,11 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     while going == 1 {
         // `rd-printed-break`, not `rd-run` (D685): layout with a page's
         // ROOM, the token it gives back, and again.
-        rd_printed_break(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, next_room, mode, dir);
+        if fn_record_count(notes) > 0 {
+            fl_run(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, broot, inline, next_room, mode, dir);
+        } else {
+            rd_printed_break(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, next_room, mode, dir);
+        }
         // EACH PARAGRAPH'S BANDS from this round's placements, read
         // through each placement's window (D1015).
         let rplaced: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -256,6 +266,7 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     crate::port::cells_drop(placed, 0);
     crate::port::cells_drop(windows, 0);
     rd_placements(frags, links, pagefrags, psizes, inline, next_room, placed);
+    rd_place_out(frags, links, noteout, placed);
     rd_line_windows(frags, placed, lines, heights, model, brk, &mut crate::port::Cells::new(), windows);
     rd_column_rules(frags, links, facts, model, brk, placed, windows);
     rd_place_atomics(frags, placed, atomics, boxes, model, windows);

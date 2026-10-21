@@ -995,6 +995,12 @@ public final class Usedtext {
         }
         return 0;
     }
+    public static int utFootnote(byte[] t, nome.Port.Cells rows, int el) {
+        if (utWord(t, rows, el, usFloat(), Kwtable.kwtFloatSide()) == 2) {
+            return 1;
+        }
+        return 0;
+    }
     public static int utFloats(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, int el) {
         // 1 when `float` takes effect on an element (P3.13 inline floats
         // S3): `left` or `right`, and not on an out-of-flow box (CSS 2.1

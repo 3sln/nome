@@ -28,23 +28,23 @@
 ;; element `lo-display` makes replaced).
 (ns nome.generated
   (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
-                              bytes-len bytes-at bytes-drop bytes-blob]]
+                              bytes-len bytes-at bytes-drop bytes-blob bytes-push]]
             [nome.genalt :refer [ga-image-marker ga-set-alt]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop blob-u8]]
             [nome.dom :refer [node-at node-put new-node new-element
-                              node-count nf-start nf-tag nf-parent nf-prev nf-next nf-attrs
-                              nk-text attr-at af-name af-name-span af-value
+                              node-count nf-kind nf-start nf-tag nf-parent nf-first nf-last nf-prev nf-next nf-attrs
+                              nk-text nk-document attr-at af-name af-name-span af-value
                               af-value-span af-next utf8-size utf8-cp]]
             [nome.csstokens :refer [css-tokenize css-tokenize-range ct-string
                                     ct-ident ct-function ct-rparen ct-number
                                     ct-comma ct-url ct-whitespace ct-comment name-cp
                                     name-next]]
-            [nome.computed :refer [sv-find sv-at sv-index vf-sheet vf-decl]]
+            [nome.computed :refer [sv-find sv-at sv-index sv-count sv-stride vf-el vf-sheet vf-decl]]
             [nome.substitute :refer [su-text su-decl-text su-trimmed
                                      su-blank su-append su-pseudo-value]]
             [nome.cascadeloop :refer [cw-el-count cw-el-at cw-pos-of
-                                      cw-doc-el]]
+                                      cw-doc-el cw-pseudo]]
             [nome.contentlist :refer [cl-value cl-none cl-list cl-normal
                                       cl-holds-contents cl-alt-at cl-read
                                       cl-count cl-kind cl-token cl-detail
@@ -56,16 +56,16 @@
                                xr-fn-counters xr-arg-at xr-style-at xr-sep-at
                                xr-resolve]]
             [nome.boxtree :refer [pg-stride pg-size pg-before pg-after
-                                  pg-self pg-empty pg-text pg-marker bx-count bx-at bf-el]]
+                                  pg-self pg-empty pg-text pg-marker pg-footnote-call pg-footnote-marker bx-count bx-at bf-el]]
             [nome.display :refer [dp-parse dp-marker ot-none ot-inline
                                   it-flow]]
             [nome.marker :refer [mk-content mk-image mk-string mk-space-cp]]
-            [nome.selectors :refer [ps-before ps-after ps-marker]]
+            [nome.selectors :refer [ps-before ps-after ps-marker ps-footnote-call ps-footnote-marker]]
             [nome.propname :refer [inherits row-list-style-image]]
             [nome.props :refer [prop-content prop-display
                                 prop-list-style-type prop-counter-reset
                                 prop-counter-increment prop-counter-set
-                                prop-quotes]]
+                                prop-quotes prop-float prop-footnote-policy prop-footnote-display]]
             [nome.counters :refer [ct-push-row ct-resolve ct-implicit
                                    ct-not-implicit ct-value ct-depth ct-nth
                                    ct-names-list-item ct-reset-kind
@@ -75,16 +75,49 @@
                                        cs-fixed cs-numeric cs-alphabetic]]
             [nome.quotes :refer [qt-mark-at qt-step]]
             [nome.usedtext :refer [ut-rtl ut-writing-mode ut-at
-                                   us-string-set us-position]]
+                                   us-string-set us-position us-display ut-word ut-floats ut-out-of-flow ut-footnote]]
             [nome.paintfill :refer [pf-cimg-stride pf-image-width]]
             [nome.layoutfill :refer [lo-running]]
             [nome.leader :refer [ld-chars ld-clean ld-node-tag ld-arg-at]]
-            [kin.lang :refer [defn declarefn return let set while if do comment
+            [nome.kwtable :refer [kw-index kwt-float-side kwt-footnote-word kwt-layout-word kwt-footnote-atomic]]
+            [nome.tags :refer [tag-span]]
+            [kin.lang :refer [defdata defn declarefn return let set while if do comment
                               quot rem + - * < > <= >= == != and or]]))
 
 (declarefn gn-target-name)
 
 ;; ------------------------------------------------------------ the readers
+
+(defdata gn-footnote-template
+  :emitter kin.lang/flat-array
+  :data [99 111 117 110 116 101 114 40 102 111 111 116 110 111 116 101 41]
+  :accessors {^I32 gn-footnote-byte [^I32 ignored ^I32 i]})
+
+(defn ^I32 gn-footnote-default [^:mut ^Bytes v]
+  (bytes-drop v 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i 17)
+      (do (bytes-push v (gn-footnote-byte 0 i)) (set i (+ i 1)))))
+  (return 17))
+
+(defn ^I32 gn-footnote-increment [^:mut ^Bytes v]
+  (let [^Cells toks (new-cells)
+        ^Blob b (bytes-blob v)
+        ^:mut ^I32 i 0]
+    (css-tokenize toks b)
+    (while (< i (cells-len toks))
+      (do (if (== (cells-at toks i) (ct-ident))
+            (let [^I32 a (cells-at toks (+ i 1))
+                  ^I32 z (+ a (cells-at toks (+ i 2)))]
+              (if (== (kw-index b a z (kwt-float-side)) 2) (return 0))))
+          (set i (+ i 3))))
+    (if (== (bytes-len v) 4)
+      (if (== (bytes-at v 0) 110) (bytes-drop v 0)))
+    (bytes-push v 32)
+    (set i 8)
+    (while (< i 16)
+      (do (bytes-push v (gn-footnote-byte 0 i)) (set i (+ i 1))))
+    (return 1)))
 
 (defn ^:pub ^I32 gn-winner [^Cells pstyle ^Cells pidx ^Bytes cdt ^Cells cdx
                             ^Cells cdb ^I32 el ^I32 row ^:mut ^Bytes out]
@@ -1350,7 +1383,7 @@
 (defn ^I32 gn-row-props [^Cells style ^Cells index ^Cells nodes
                          ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
                          ^Cells cdb ^Cells pstyle ^I32 code ^I32 el
-                         ^:mut ^Bytes ptx ^:mut ^Cells pto]
+                         ^:mut ^Bytes ptx ^:mut ^Cells pto ^I32 notes]
   (comment "A row's three counter properties, computed, appended to `ptx`")
   (comment "with a start and a length each in `pto`: the element's own")
   (comment "(`code` 0) or a pseudo-element's (its arena and code).")
@@ -1368,6 +1401,20 @@
           (su-pseudo-value style index nodes cnames ctext cdt cdx cdb pstyle
                            code el prop raw))
         (gn-trim v raw)
+        ;; The predefined footnote counter has document scope. Without an
+        ;; initial root scope, CSS's implicit counter instantiation would
+        ;; restart inside each sibling paragraph containing a first note.
+        (if (and (== notes 1) (and (== code 0) (== k 0)))
+          (let [^I32 parent (node-at nodes el (nf-parent))]
+            (if (>= parent 0)
+              (if (== (node-at nodes parent (nf-kind)) (nk-document))
+                (if (== (gn-footnote-increment v) 1)
+                  (do (bytes-push v 32) (bytes-push v 48)))))))
+        (if (and (== code 0) (== k 1))
+          (let [^Bytes fv (new-bytes)]
+            (su-text style index nodes cnames ctext cdt cdx cdb el (prop-float) fv)
+            (if (== (kw-index (bytes-blob fv) 0 (bytes-len fv) (kwt-float-side)) 2)
+              (gn-footnote-increment v))))
         (cells-push pto (bytes-len ptx))
         (cells-push pto (bytes-len v))
         (su-append ptx v)
@@ -1389,7 +1436,7 @@
                          ^Cells cdb ^Cells pa ^Cells pgen ^:mut ^Cells rk
                          ^:mut ^Cells erow ^:mut ^Cells brow
                          ^:mut ^Cells arow ^Cells lastkid ^:mut ^Bytes ptx
-                         ^:mut ^Cells pto ^I32 e]
+                         ^:mut ^Cells pto ^I32 e ^I32 notes]
   (comment "Element `e` closes: its `::after` row, when it makes a box --")
   (comment "the last child, after every descendant's row.")
   (if (== (cells-at pgen (+ (* e (pg-stride)) (* (pg-after) (pg-size))))
@@ -1401,7 +1448,7 @@
     (let [^I32 r (gn-push-row rk e 2 (cells-at erow e) prev 1 0)]
       (cells-set arow e r)
       (gn-row-props style index nodes cnames ctext cdt cdx cdb pa (ps-after)
-                    e ptx pto)
+                    e ptx pto notes)
       (return r))))
 
 (defn ^:pub ^I32 gn-rows [^Cells style ^Cells index ^Cells nodes
@@ -1409,7 +1456,7 @@
                           ^Cells cdb ^Cells cel ^Cells pb ^Cells pa
                           ^Cells pgen ^:mut ^Cells rk ^:mut ^Cells erow
                           ^:mut ^Cells brow ^:mut ^Cells arow
-                          ^:mut ^Bytes ptx ^:mut ^Cells pto]
+                          ^:mut ^Bytes ptx ^:mut ^Cells pto ^I32 notes]
   (comment "The rows, in tree order, and each element's three row numbers")
   (comment "(`erow`, `brow`, `arow`; -1 for none). An element's parent and")
   (comment "preceding sibling are the nearest ELEMENT along each chain, as")
@@ -1457,7 +1504,7 @@
                     (!= (cells-at stack (- (cells-len stack) 1)) q))
           (let [^I32 top (cells-at stack (- (cells-len stack) 1))]
             (gn-shut-row style index nodes cnames ctext cdt cdx cdb pa pgen
-                          rk erow brow arow lastkid ptx pto top)
+                          rk erow brow arow lastkid ptx pto top notes)
             (cells-drop stack (- (cells-len stack) 1))))
         (if (< prev 0)
           (if (>= q 0)
@@ -1476,20 +1523,20 @@
             (if (>= q 0)
               (cells-set lastkid q r))
             (gn-row-props style index nodes cnames ctext cdt cdx cdb pb 0 el
-                          ptx pto)
+                          ptx pto notes)
             (if (!= (cells-at pgen (+ (* el (pg-stride))
                                       (* (pg-before) (pg-size))))
                     (ot-none))
               (let [^I32 rb (gn-push-row rk el 1 r -1 1 0)]
                 (cells-set brow el rb)
                 (gn-row-props style index nodes cnames ctext cdt cdx cdb pb
-                              (ps-before) el ptx pto)))))
+                              (ps-before) el ptx pto notes)))))
         (cells-push stack el)
         (set p (+ p 1))))
     (while (> (cells-len stack) 0)
       (let [^I32 top2 (cells-at stack (- (cells-len stack) 1))]
         (gn-shut-row style index nodes cnames ctext cdt cdx cdb pa pgen rk
-                      erow brow arow lastkid ptx pto top2)
+                      erow brow arow lastkid ptx pto top2 notes)
         (cells-drop stack (- (cells-len stack) 1))))
     (return (quot (cells-len rk) (gn-rk-stride)))))
 
@@ -1745,7 +1792,7 @@
                               ^Cells im ^Cells attrs ^Cells cimg
                               ^:mut ^Cells text ^:mut ^Cells pgen
                               ^:mut ^Cells pimg ^Cells dfr ^Cells cnm
-                              ^Cells cno ^:mut ^Cells gcx]
+                              ^Cells cno ^:mut ^Cells gcx ^I32 notes]
   (comment "The counters resolved over the rows into `gcx`, then every")
   (comment "deferred slot's nodes in TREE ORDER: per element its `::marker`,")
   (comment "`::before` and own content where its row opens, its `::after`")
@@ -1781,7 +1828,7 @@
         (cells-set flags de (+ (cells-at flags de) bit))
         (set i (+ i 2))))
     (let [^I32 rows (gn-rows style index nodes cnames ctext cdt cdx cdb cel pb
-                             pa pgen rk erow brow arow ptx pto)]
+                             pa pgen rk erow brow arow ptx pto notes)]
       (gn-resolve-names rk ptx pto cnm cno cidx csets)
       (gx-build rows erow cidx csets cnm cno gcx)
       (cells-push cx 0)
@@ -1839,7 +1886,21 @@
 
 ;; --------------------------------------------------------------- the walk
 
-(defn ^:pub ^I32 gn-generate [^Cells style ^Cells index ^:mut ^Cells nodes
+(defn ^I32 gn-active-footnote [^Cells nodes ^Blob t ^Cells rows ^I32 el]
+  (if (!= (ut-footnote t rows el) 1) (return 0))
+  (if (!= (ut-floats t rows nodes el) 1) (return 0))
+  (let [^:mut ^I32 n el]
+    (while (>= n 0)
+      (do (if (== (ut-word t rows n (us-display) (kwt-layout-word)) 2) (return 0))
+          (if (== (ut-out-of-flow t rows nodes n) 1) (return 0))
+          (if (== (lo-running t rows n) 1) (return 0))
+          (if (!= n el)
+            (do (if (== (ut-footnote t rows n) 1) (return 0))
+                (if (>= (ut-word t rows n (us-display) (kwt-footnote-atomic)) 0) (return 0))))
+          (set n (node-at nodes n (nf-parent)))))
+    (return 1)))
+
+(defn ^I32 gn-base [^Cells style ^Cells index ^:mut ^Cells nodes
                               ^Cells cnames ^Cells ctext ^Bytes cdt
                               ^Cells cdx ^Cells cdb ^Cells cel ^Cells pb
                               ^Cells pa ^Cells pm ^Blob t ^Cells rows
@@ -1860,6 +1921,7 @@
   (let [^:mut ^I32 n 0
         ^:mut ^I32 max 0
         ^:mut ^I32 p 0
+        ^:mut ^I32 notes 0
         ^Cells ib (new-cells)
         ^Cells ia (new-cells)
         ^Cells im (new-cells)
@@ -1906,9 +1968,125 @@
         (set p (+ p 1))))
     (if (> n 0)
       (gn-string-set-names cel t rows cnm cno))
+    ;; Implicit GCPM counter exists even when no author pseudo names it.
+    (set p 0)
+    (while (< p n)
+      (do (if (== (gn-active-footnote nodes t rows (cw-el-at cel p)) 1)
+            (let [^Bytes nv (new-bytes) ^Cells nt (new-cells)]
+              (set notes 1)
+              (gn-footnote-default nv)
+              (css-tokenize nt (bytes-blob nv))
+              (gn-name-intern (bytes-blob nv) nt 3 cnm cno)
+              (set p n)))
+          (set p (+ p 1))))
     (gn-deferred style index nodes cnames ctext cdt cdx cdb cel pb ib pa ia pm
-                 im attrs cimg text pgen pimg dfr cnm cno gcx)
+                 im attrs cimg text pgen pimg dfr cnm cno gcx notes)
     (return n)))
+
+(defn ^I32 gn-footnote-pseudo [^:mut ^Cells style ^Cells index
+                                ^:mut ^Cells nodes ^Cells cnames ^Cells ctext
+                                ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells ps
+                                ^Cells attrs ^Cells cimg ^:mut ^Cells text
+                                ^:mut ^Cells pgen ^:mut ^Cells pimg ^Cells gcx
+                                ^I32 el ^I32 slot ^I32 code ^I32 root]
+  (let [^Bytes value (new-bytes)
+        ^Cells toks (new-cells)
+        ^Cells cx (new-cells)
+        ^I32 at (+ (* el (pg-stride)) (* slot (pg-size)))
+        ^I32 name-at (cells-len text)
+        ^I32 pseudo (new-element nodes name-at 4 (tag-span) 0)
+        ^:mut ^I32 r 0]
+    ;; A valid detached span name followed by immutable note metadata:
+    ;; generated number, policy and display. Like generated image keys, these
+    ;; cells are outside the node's name span and are never visible content.
+    (cells-push text 115) (cells-push text 112)
+    (cells-push text 97) (cells-push text 110)
+    (let [^Bytes nv (new-bytes) ^Cells nt (new-cells)
+          ^:mut ^I32 number 0]
+      (gn-footnote-default nv)
+      (css-tokenize nt (bytes-blob nv))
+      (let [^I32 nr (gx-erow gcx el)
+            ^I32 key (gx-name-find gcx (bytes-blob nv) nt 3)]
+        (if (and (>= nr 0) (>= key 0))
+          (let [^I32 depth (gx-depth gcx key nr)]
+            (if (> depth 0) (set number (gx-nth gcx key nr (- depth 1)))))))
+      (cells-push text number))
+    (let [^Bytes pv (new-bytes) ^Bytes dv (new-bytes)
+          ^:mut ^I32 policy 0 ^:mut ^I32 note-display 0]
+      (su-text style index nodes cnames ctext cdt cdx cdb el (prop-footnote-policy) pv)
+      (su-text style index nodes cnames ctext cdt cdx cdb el (prop-footnote-display) dv)
+      (let [^I32 pol (kw-index (bytes-blob pv) 0 (bytes-len pv) (kwt-footnote-word))
+            ^I32 dis (kw-index (bytes-blob dv) 0 (bytes-len dv) (kwt-footnote-word))]
+        (if (== pol 1) (set policy 1)) (if (== pol 2) (set policy 2))
+        (if (== dis 3) (set note-display 1)) (if (== dis 4) (set note-display 2)))
+      (cells-push text policy) (cells-push text note-display))
+    (node-put nodes pseudo (nf-parent) el)
+    (su-pseudo-value style index nodes cnames ctext cdt cdx cdb ps code el
+                     (prop-content) value)
+    (if (== (gn-is-none value) 1)
+      (do (cells-set pgen (+ at 2) (+ pseudo 1)) (return pseudo)))
+    (if (== (bytes-len value) 6)
+      (if (== (bytes-at value 0) 110) (gn-footnote-default value)))
+    (css-tokenize toks (bytes-blob value))
+    (cells-push cx (gx-erow gcx el))
+    (cells-push cx 0)
+    (cells-push cx root)
+    (let [^I32 first (gn-content-node nodes text attrs cimg pimg
+                                      (bytes-blob value) (bytes-len value)
+                                      toks (cells-len toks) el (prop-content)
+                                      code cx gcx (new-cells) (new-cells))
+          ^:mut ^I32 c first]
+      (node-put nodes pseudo (nf-first) first)
+      (while (>= c 0)
+        (do (node-put nodes c (nf-parent) pseudo)
+            (node-put nodes pseudo (nf-last) c)
+            (set c (node-at nodes c (nf-next))))))
+    (while (< r (sv-count ps))
+      (do (if (== (sv-at ps r (vf-el)) el)
+            (let [^:mut ^I32 f 0]
+              (while (< f (sv-stride))
+                (do (if (== f (vf-el)) (cells-push style pseudo)
+                      (cells-push style (sv-at ps r f)))
+                    (set f (+ f 1))))))
+          (set r (+ r 1))))
+    (cells-set pgen at (ot-inline))
+    (cells-set pgen (+ at 1) (it-flow))
+    (cells-set pgen (+ at 2) (+ pseudo 1))
+    (return pseudo)))
+
+(defn ^:pub ^I32 gn-generate [^:mut ^Cells style ^:mut ^Cells index
+                              ^:mut ^Cells nodes ^Cells cnames ^Cells ctext
+                              ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells cel
+                              ^Cells cmt ^Cells cdr ^Cells cpp ^Cells cor
+                              ^Cells cwm ^Blob t ^:mut ^Cells rows ^Cells attrs
+                              ^Cells cimg ^:mut ^Cells text ^:mut ^Cells pgen
+                              ^:mut ^Cells pimg ^:mut ^Cells gcx]
+  (let [^Cells pb (new-cells) ^Cells pa (new-cells) ^Cells pm (new-cells)
+        ^Cells call (new-cells) ^Cells marker (new-cells)
+        ^:mut ^I32 i 0 ^:mut ^I32 notes 0]
+    (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pb (ps-before))
+    (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pa (ps-after))
+    (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pm (ps-marker))
+    (gn-base style index nodes cnames ctext cdt cdx cdb cel pb pa pm t rows
+             attrs cimg text pgen pimg gcx)
+    (while (< i (cw-el-count cel))
+      (do (let [^I32 el (cw-el-at cel i)]
+            (if (== (gn-active-footnote nodes t rows el) 1)
+              (do (if (== notes 0)
+                    (do (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm call (ps-footnote-call))
+                        (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm marker (ps-footnote-marker))))
+                  (gn-footnote-pseudo style index nodes cnames ctext cdt cdx cdb
+                                      call attrs cimg text pgen pimg gcx el
+                                      (pg-footnote-call) (ps-footnote-call) (cw-doc-el cel))
+                  (gn-footnote-pseudo style index nodes cnames ctext cdt cdx cdb
+                                      marker attrs cimg text pgen pimg gcx el
+                                      (pg-footnote-marker) (ps-footnote-marker) (cw-doc-el cel))
+                  (set notes (+ notes 1)))))
+          (set i (+ i 1))))
+    (if (> notes 0)
+      (do (sv-index style index)
+          (cells-drop rows 0)))
+    (return (cw-el-count cel))))
 
 ;; Replaced pictures have one numbering shared by painting and embedding.
 ;; Keep the existing box order; append pictures in running subtrees, which

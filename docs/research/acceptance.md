@@ -212,18 +212,22 @@ The old 11.6pt heading displacement still fails (ink **1.7347**). No other
 acceptance score changes. This allowance records Chrome's missing feature;
 it does not establish general navigation parity.
 
-**G — Footnotes: nome production gap without a Chrome oracle.**
-`report-footnotes` leaves both notes inline without calls, markers or a
-footnote area. Chrome also leaves them inline. Therefore matching text would
-not establish footnote support; D1134 resolves the marker placement and bounds the residual raster; a
-passing differential still does not establish footnote support.
-D1138 records the [production integration plan](footnotes.md): collection and
-call/marker generation, independent body measurement, page reservation and
-policy, area painting, then an independently authored manual reference. The
-source audit finds no production caller of the existing arithmetic module.
-This is not a contained placement fix, and no partial runtime activation is
-made. ROADMAP keeps production support open; matching Chrome's inline fallback
-still does not establish footnote support.
+**G — Footnotes: a manual geometry oracle, with Chrome's GCPM gap retained.**
+D1140 moves both report bodies to the page-area foot and generates matching
+calls/markers. Chrome 155 still renders the original input inline. Therefore
+that original corpus comparison is preserved as a raw diagnostic rather than
+used as an oracle for correct GCPM placement. A separately authored ordinary-CSS
+reference with literal numbers and hand-derived positions is rendered by
+Chrome and nome. Against its stored Chrome result, production has exact pages
+and text, MAE **0.00538**, ink **0.2582**. The allowance tightens from ink0.35
+to **0.28**, with MAE limited to **0.0065**. The self gate also compares nome's
+production/manual renders and all four hosts. See [the plan](footnotes.md).
+
+This manual reference validates this report's geometry and content. It cannot
+validate the general fitting algorithm, policies, continuations, note-only
+pages, page-context styling or named-page variation. Spec-derived engine rows
+cover the integrated block/auto cases; P6.3 keeps the later slices and context
+limits open. The GCPM oracle-gap label remains.
 
 **X — Expected Chrome limitations, not nome bugs.** Chrome 155 does not support
 `leader()`/`target-counter()` in `report-toc`, nor GCPM footnotes. Nome does
@@ -548,3 +552,10 @@ reference requirements remain in [the plan](footnotes.md).
 All **595/595** corpus/render/acceptance/book/small PDFs are byte-identical to
 the saved pre-change driver, including seven bench books and 200 small docs.
 No inputs, Chrome references, tolerances or allowances changed.
+
+D1140 validation: self 24/24 and stored verification 24/24. The footnote report
+uses the independent manual reference described above; exact pages/text,
+MAE 0.00538246 and ink 0.258169 pass the tightened 0.0065/0.28 allowance.
+All 595 inputs without footnotes remain byte-identical to the pre-change
+driver; the two footnote reports are the only changed inputs out of 597.
+No original Chrome corpus reference was regenerated.

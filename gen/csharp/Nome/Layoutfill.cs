@@ -936,6 +936,12 @@ public static class Layoutfill {
         if (Usedtext.UtWord(t, rows, el, Usedtext.UsCaptionSide(), Kwtable.KwtDisplayWord()) == 2) {
             nome.Port.CellsSet(disp, @base + Display.DpCaptionSide(), Display.CpBottom());
         }
+        if (Usedtext.UtFootnote(t, rows, el) == 1) {
+            if (nome.Port.CellsAt(disp, @base) != Display.OtNone()) {
+                nome.Port.CellsSet(disp, @base, Display.OtInline());
+                nome.Port.CellsSet(disp, @base + 1, Display.ItFlowRoot());
+            }
+        }
         // A FLOAT OR AN ABSPOS BOX INSIDE INLINE CONTENT IS AN ATOMIC
         // (P3.13 S3, P3.16): CSS 2.1 §9.7 blockifies both, and the box
         // tree keeps them OUTER-INLINE where they are -- the placeholder

@@ -563,7 +563,7 @@ pub fn rd_blank_before(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     }
     return 1;
 }
-pub(crate) fn rd_table_blank_before(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, page: i32, progression: i32) -> i32 {
+pub fn rd_table_blank_before(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, page: i32, progression: i32) -> i32 {
     let deep: i32 = rd_deepest(boxes, kids, tokens, root);
     if deep >= 0 {
         if bx_at(boxes, deep, bf_inner()) == it_table() {
@@ -914,7 +914,7 @@ pub fn rd_margins_safe(model: &mut crate::port::Cells) -> i32 {
     let n: i32 = bm_count(model);
     return rd_margins_safe_count(model, n);
 }
-pub(crate) fn rd_token_room(mut tokens: &mut crate::port::Cells, boxes: i32, room: i32, capped: i32) -> i32 {
+pub fn rd_token_room(mut tokens: &mut crate::port::Cells, boxes: i32, room: i32, capped: i32) -> i32 {
     // The token arena with the page's own room one cell past its last
     // box, which `bl-page-room` reads (P3.13 b-lite): a float that fits
     // a page and not the room left goes to the next page, and one
@@ -4324,4 +4324,12 @@ pub fn probe(mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut
         mode += 1;
     }
     return acc;
+}
+pub fn rd_out_pages(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, out: &mut crate::port::Cells, mut pages: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = 0;
+    while i < rd_fp_count(out) {
+        rd_descend(frags, links, rd_fp_at(out, i, rd_fp_frag()), rd_fp_at(out, i, rd_fp_page()), pages);
+        i += 1;
+    }
+    return 0;
 }

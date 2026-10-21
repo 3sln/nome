@@ -1559,4 +1559,10 @@ public static class Props {
     public static int PropEmptyCells() {
         return 171;
     }
+    public static int PropFootnoteDisplay() {
+        return 215;
+    }
+    public static int PropFootnotePolicy() {
+        return 216;
+    }
 }

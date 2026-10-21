@@ -951,6 +951,37 @@ records and selector cascades prepare production integration; they do not yet
 remove a body from flow. Collection must stay inactive until separate body
 layout, reservation and painting are connected together (D1138).
 
+**Production block/auto footnotes (D1140).** In ordinary main flow, computed
+`float: footnote` generates a styled call in the source position and an inside
+marker at the beginning of a separate body context. The implicit counter has
+document scope only when footnotes are active; authored document resets and
+increments apply to both call and marker. Source indices and numbers are
+assigned once, before pagination. Shaping binds calls to actual line indices;
+retrying page reservations cannot recollect or renumber a body.
+
+The body uses the page-area width. Its measured cost participates in the
+monotone prefix fitter alongside the main flow's shaped line ends. The default
+area limit is half the page height (D674); a deferred body remains queued in
+source order. Auto-height bodies fragment with their own break-token path.
+Pending bodies can create note-only final pages, where the default area cap is
+removed but the physical page still bounds each fragment. Every accepted page
+consumes ordinary content or note content. Definite-height note boxes retain
+their authored height and can overflow; they are never silently omitted.
+
+Accepted bodies become ordinary kin fragment placements, using the existing
+painting, image, link and tagged-ownership paths. They retain the source owner
+while their visual order changes. Page-margin boxes remain outside the
+footnote reservation. Documents without footnotes retain the ordinary
+projection and pagination path.
+
+This milestone integrates block display and auto policy at a definite area
+width, including a different first-page height. Other policy/display values
+are parsed and retained in the source records, but await production assertions.
+`@footnote` styling/explicit limits and named-page width variation remain later
+slices. Nested notes and notes inside atomic inline, positioned or running
+subtrees retain visible fallback content; collection is inactive there until
+those contexts can supply a page-owned call anchor.
+
 * **Fragmentation** — the part a browser treats as an afterthought and a
   document engine cannot: page breaks, `break-before` / `-after` / `-inside`,
   orphans and widows, repeated table headers, `@page` and its margin boxes,

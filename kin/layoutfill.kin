@@ -45,7 +45,7 @@
                                    us-overflow-x us-overflow-y us-clear
                                    us-list-style-position
                                    us-content-visibility us-caption-side
-                                   ut-at ut-floats ut-out-of-flow]]
+                                   ut-at ut-floats ut-footnote ut-out-of-flow]]
             [nome.usedlen :refer [ul-length ul-pct-of ul-font-size
                                   ul-flex-basis ul-row-gap ul-column-gap
                                   ul-column-width ul-size ul-top ul-edge
@@ -917,6 +917,12 @@
       (cells-set disp (+ base (dp-skips)) 1))
     (if (== (ut-word t rows el (us-caption-side) (kwt-display-word)) 2)
       (cells-set disp (+ base (dp-caption-side)) (cp-bottom)))
+    ;; GCPM 3 2.2: the call stays inline where the body was. The body keeps
+    ;; an independent context; projection selects it into the note flow.
+    (if (== (ut-footnote t rows el) 1)
+      (if (!= (cells-at disp base) (ot-none))
+        (do (cells-set disp base (ot-inline))
+            (cells-set disp (+ base 1) (it-flow-root)))))
     (comment "A FLOAT OR AN ABSPOS BOX INSIDE INLINE CONTENT IS AN ATOMIC")
     (comment "(P3.13 S3, P3.16): CSS 2.1 §9.7 blockifies both, and the box")
     (comment "tree keeps them OUTER-INLINE where they are -- the placeholder")

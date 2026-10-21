@@ -27,6 +27,8 @@
             [nome.port :refer [cells-at cells-len cells-push cells-drop]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.intrinsic :refer [in-fill]]
+            [nome.footflow :refer [fl-init fl-widths fl-run]]
+            [nome.footnote :refer [fn-record-count]]
             [nome.blocklayout :refer [bm-resolve-blocks]]
             [nome.tablelayout :refer [tl-prepare tl-widths]]
             [nome.layoutfill :refer [lo-positioned-rows lo-grid-columns]]
@@ -39,7 +41,7 @@
                                 rd-propagate-breaks rd-flex-widths
                                 rd-grid-widths rd-shrink-inline-blocks
                                 rd-table-repeat-windows rd-column-rules rd-place-atomics
-                                rd-inline-blocks rd-statics rd-fixed
+                                rd-inline-blocks rd-statics rd-fixed rd-place-out
                                 rd-place-out rd-absolute rd-rel-percent
                                 rd-place-shift rd-progression rd-projection-progression]]
             [nome.margin :refer [mg-pass mg-page-counters]]
@@ -136,6 +138,8 @@
         ^Cells twc (new-cells)
         ^Cells xsave (new-cells)
         ^Cells xpgc (new-cells)
+        ^Cells notes (new-cells)
+        ^Cells noteout (new-cells)
         ^:mut ^I32 tables 0
         ^:mut ^I32 xchanged 0
         ^:mut ^I32 relem -1
@@ -147,12 +151,14 @@
     (comment "AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's")
     (comment "`break-before` and a last child's `break-after` are its")
     (comment "container's too (css-break-3 3.1.1).")
+    (fl-init boxes nodes text pgen t rows facts notes)
     (rd-propagate-breaks boxes kids facts model broot brk)
     (let [^I32 prog (rd-projection-progression brk broot mode dir)]
       (cells-drop geo 0)
       (cw-page-geometry-progression cpg cdt cdx cdb root vw vh mode dir
                                     inline first-room next-room prog geo))
     (set inline (cells-at geo (pcx-geo-area-width)))
+    (fl-widths notes inline model)
     (set first-room (cells-at geo (pcx-geo-area-height)))
     (set next-room (cells-at geo (+ (pcx-geo-stride) (pcx-geo-area-height))))
     (comment "THE PAGE SIZES: one row, page 0's; every page after it falls")
@@ -226,9 +232,13 @@
     (while (== going 1)
       (do (comment "`rd-printed-break`, not `rd-run` (D685): layout with a page's")
           (comment "ROOM, the token it gives back, and again.")
+          (if (> (fn-record-count notes) 0)
+            (fl-run frags links pagefrags pages state boxes kids nodes facts
+                    model brk lines intr heights psizes texts runs notes noteout
+                    broot inline next-room mode dir)
           (rd-printed-break frags links results struts kidbuf pagefrags cands tokens
                     intr heights pages state boxes kids facts model flts brk
-                    lines psizes broot inline next-room mode dir)
+                    lines psizes broot inline next-room mode dir))
           (comment "EACH PARAGRAPH'S BANDS from this round's placements, read")
           (comment "through each placement's window (D1015).")
           (let [^Cells rplaced (new-cells)
@@ -314,6 +324,7 @@
     (cells-drop placed 0)
     (cells-drop windows 0)
     (rd-placements frags links pagefrags psizes inline next-room placed)
+    (rd-place-out frags links noteout placed)
     (rd-line-windows frags placed lines heights model brk (new-cells) windows)
     (rd-column-rules frags links facts model brk placed windows)
     (rd-place-atomics frags placed atomics boxes model windows)

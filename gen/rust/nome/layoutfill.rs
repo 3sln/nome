@@ -956,6 +956,12 @@ pub(crate) fn lo_display_one(nodes: &mut crate::port::Cells, attrs: &mut crate::
     if ut_word(t, rows, el, us_caption_side(), kwt_display_word()) == 2 {
         crate::port::cells_set(disp, base + dp_caption_side(), cp_bottom());
     }
+    if ut_footnote(t, rows, el) == 1 {
+        if crate::port::cells_at(disp, base) != ot_none() {
+            crate::port::cells_set(disp, base, ot_inline());
+            crate::port::cells_set(disp, base + 1, it_flow_root());
+        }
+    }
     // A FLOAT OR AN ABSPOS BOX INSIDE INLINE CONTENT IS AN ATOMIC
     // (P3.13 S3, P3.16): CSS 2.1 §9.7 blockifies both, and the box
     // tree keeps them OUTER-INLINE where they are -- the placeholder

@@ -109,3 +109,13 @@ fn test_over_code_points() {
     crate::port::assert_eq(kw_index_cells(c, 4, 8, kwt_lang_attr(), 0), 0, "lang is lang");
     crate::port::assert_eq(kw_index_cells(c, 4, 7, kwt_lang_attr(), 0), -1, "lan is not");
 }
+#[test]
+fn test_footnote_keyword_tables() {
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("auto")[..], 0, 4, kwt_footnote_word()), 0, "auto policy");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("line")[..], 0, 4, kwt_footnote_word()), 1, "line policy");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("block")[..], 0, 5, kwt_footnote_word()), 2, "block value");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("inline")[..], 0, 6, kwt_footnote_word()), 3, "inline display");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("compact")[..], 0, 7, kwt_footnote_word()), 4, "compact display");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("inline-block")[..], 0, 12, kwt_footnote_atomic()), 0, "atomic context");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("inline-table")[..], 0, 12, kwt_footnote_atomic()), 1, "inline table context");
+}

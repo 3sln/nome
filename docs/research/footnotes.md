@@ -1,10 +1,10 @@
 # Production footnotes: D1138 integration plan
 
-The acceptance document leaves `float:footnote` bodies inline in both nome and
+At D1138, the acceptance document left `float:footnote` bodies inline in both nome and
 Chrome. Chrome is not a footnote oracle. The existing [`nome.footnote`](../../kin/footnote.kin) module
-solves area arithmetic and monotone prefix fitting, but has no production
+solved area arithmetic and monotone prefix fitting, but had no production
 collector, call/marker generation, page-area integration or body paint caller.
-The source audit finds no production import/caller of that module in
+The D1138 source audit found no production import/caller of that module in
 `kin/*.kin` or the host trees; only its gate/probe use the arithmetic. The
 acceptance HTML requests both pseudo-elements, yet the extracted PDF contains
 the note bodies between the surrounding sentence words, with no call numbers.
@@ -91,3 +91,95 @@ use ordinary positioned boxes and literal call/marker numbers. Chrome can
 validate that reference's geometry, but its rendering of `float:footnote`
 cannot validate production footnotes, policies, deferral or counter semantics.
 No licensed renderer is installed or used.
+
+## D1140: complete block/auto production milestone
+
+Production generation now owns its pseudo cascades in kin; each host only
+binds the cascade arenas and shrinks. The call and marker are detached styled
+span nodes whose parent remains the originating note. Their immutable metadata
+retains the generated counter number, policy and display. The original body
+keeps its source node and box index. A parallel-flow fact excludes it exactly
+once from ordinary text/layout; text nodes sharing their parent's computed
+float value are never collected.
+
+`nome.footflow` measures independent body contexts and binds each visible call
+to its shaped paragraph/line. Candidate page reservations use the existing
+monotone fitter. A reservation suffix removed by widow/orphan backtracking is
+dropped without mutating the document or renumbering notes. Accepted fragments
+are painted through the same display-list path as ordinary content. Deferred
+bodies and independently tokenized auto-height continuations can produce
+note-only final pages. Definite boxes retain their authored height, including
+visible overflow. The default area limit is D674's half page; page-margin
+footers do not consume that area.
+
+Sixteen engine assertions derive from GCPM §2.2/§2.4.1/§2.5.2 and CSS Break 3.
+For a 200×100px area and a 20px note, the note is 200×20 at y=80px: in LU,
+12800×1280 at y=5120. Two notes stack at y=60px/80px. Reserving that area moves
+following content to the next page. A 40px first page places the same note at
+y=20px. Two 30px notes exceed the default 50px cap: the second body goes to a
+note-only page, keeping its number. Twelve 10px lines split 5+7 over a regular
+and a note-only page; the marker occurs only with the first fragment. Other
+assertions cover multiple calls on one line, forced breaks, explicit counter
+reset/increment, and unchanged ordinary counter scopes in a document with no
+footnotes. The initial eight assertions were 1/8 before integration. The
+no-footnote counter-scope assertion independently caught and prevented an
+unintended ordinary-document change.
+
+### Independent report reference
+
+[`test/acceptance/manual/report-footnotes.html`](../../test/acceptance/manual/report-footnotes.html)
+is separately authored with literal call/marker numbers and ordinary fixed
+positioning. It contains no footnote floats or pseudo-elements. The page area
+is 536×696px; the two one-line 14px bodies begin at y=696−28=668px. Both Chrome
+and nome render this manual input. The Chrome reference is stored separately
+in `manual-reference.json`; its source hash and pinned raster/version settings
+are verified. `kin/scripts/manual-reference --regenerate` explicitly regenerates
+only this reference, leaving the original Chrome corpus unchanged.
+
+Production report geometry and content pass against the manual Chrome result:
+MAE 0.00538, ink 0.2582, exact pages and text. The former allowance of 0.35 ink
+is tightened to 0.28, with MAE limited to 0.0065. Verification retains the
+original Chrome inline fallback's scores and edits as diagnostics, not an
+oracle for correct placement. The self gate additionally compares nome's
+production and manually positioned renders and compares all four hosts.
+
+The manual reference validates this report's geometry/content only. It cannot
+validate the general fitting algorithm, policies, continuations, note-only
+pages, arbitrary `@footnote` styles or named-page width changes. Those need
+spec-derived engine rows and independent geometry references of their own.
+The GCPM oracle-gap label remains. Inline/compact display, line/block policy,
+page-context styling/limits, per-page counter resets and named-page width
+variation remain later production slices. Collection stays inactive inside
+nested notes and atomic inline, positioned or running subtrees; their content
+remains visible fallback rather than entering an unplaceable reservation.
+
+### D1140 validation and ordinary-document cost
+
+All 43 required/affected gates passed sequentially. The exact restored tree
+passes engine 1347/1347 and 862 unit laws on each of Go, Rust and C#.
+Four targeted mutations fail assertions: keeping the body in ordinary flow,
+omitting its reservation cost, shifting its accepted position by 1px, and
+doubling the implicit counter increment. The boxtree probe needed two empty
+pseudo slots for its larger record stride; its established checksum is unchanged.
+Acceptance self and stored verification each pass 24/24. The original Chrome
+reference file and production acceptance HTML are unchanged.
+
+The pre-change driver is from `ea50a377`. Of 597 inputs, exactly the existing
+acceptance footnote report and the new twelve-note driver report change.
+All 595 documents without footnotes are byte-identical, including the manually
+positioned reference, seven benchmark books (3–192 chapters) and 200 small docs.
+The new report agrees in all four hosts, including tagged output.
+
+Seven alternating/interleaved CPU pairs give min/median seconds:
+
+| Workload | Before | D1140 |
+| --- | ---: | ---: |
+| 200 small documents, Go | 2.1378 / 2.1538 | 2.1125 / 2.1248 |
+| 48-chapter book, Go | 4.2158 / 4.2780 | 4.2327 / 4.2692 |
+
+There is no measurable regression. The requested wrappers also ran:
+`bb bench-doc 48 3` reports 3977.8ms best total (3941.8ms before);
+`bench/path10x/smalldocs.sh 200` reports Rust 1.0672 CPU-s (1.0746 before)
+and Go 1.9794 wall-s / 2.150 CPU-s (1.9922 / 2.170 before).
+Disk checks remained at 17GiB free. These are ordinary-document measurements;
+this milestone makes no footnote-heavy throughput claim.

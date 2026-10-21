@@ -35,7 +35,9 @@
 
 ;; IN-FLOW is not one property. 8.3.1's own note list says margins of floats
 ;; and of absolutely positioned boxes do not collapse, and both are "not in
-;; flow" -- so one field answers both, and the host decides which made it so.
+;; flow". Kin writes 1 for ordinary flow, 0 for positioned/side-float
+;; placeholders and 2 for the parallel footnote flow. Ordinary layout asks
+;; `== 1`; only the placeholder collectors ask `== 0`.
 (defn ^:pub ^I32 af-flow [] (return 0))
 (defn ^:pub ^I32 af-block [] (return 1))
 ;; ESTABLISHING A NEW BLOCK FORMATTING CONTEXT is the field that carries four

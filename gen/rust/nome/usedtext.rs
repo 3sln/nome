@@ -1007,6 +1007,12 @@ pub fn ut_out_of_flow(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate
     }
     return 0;
 }
+pub fn ut_footnote(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    if ut_word(t, rows, el, us_float(), kwt_float_side()) == 2 {
+        return 1;
+    }
+    return 0;
+}
 pub fn ut_floats(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32) -> i32 {
     // 1 when `float` takes effect on an element (P3.13 inline floats
     // S3): `left` or `right`, and not on an out-of-flow box (CSS 2.1

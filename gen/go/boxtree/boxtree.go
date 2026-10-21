@@ -869,7 +869,7 @@ func PgSize() int32 {
 }
 
 func PgStride() int32 {
-	return 12
+	return 18
 }
 
 func PgBefore() int32 {
@@ -898,6 +898,25 @@ func PgText() int32 {
 
 func PgMarker() int32 {
 	return 3
+}
+
+func PgFootnoteCall() int32 {
+	return 4
+}
+
+func PgFootnoteMarker() int32 {
+	return 5
+}
+
+func PgFootnoteNode(pgen *port.Cells, el int32, slot int32) int32 {
+	var at int32 = (el * PgStride()) + (slot * PgSize())
+	if el < 0 {
+		return -1
+	}
+	if (at + 2) >= port.CellsLen(pgen) {
+		return -1
+	}
+	return port.CellsAt(pgen, at+2) - 1
 }
 
 func pgCell(pgen *port.Cells, node int32, which int32, f int32) int32 {
@@ -1022,6 +1041,15 @@ func pseudoChild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids
 	if outer == display.OtNone() {
 		return 0
 	}
+	if which >= PgFootnoteCall() {
+		var pseudo int32 = pgTextNode(pgen, node, which)
+		if pseudo >= 0 {
+			var pb int32 = bxAdd(boxes, pseudo, outer, display.ItFlow(), 0)
+			port.CellsPush(scratch, pb)
+			gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, pseudo, pb)
+		}
+		return 1
+	}
 	var inner int32 = pgCell(pgen, node, which, 1)
 	var el int32 = BxAfter()
 	var b int32 = -1
@@ -1104,6 +1132,7 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	// taken first and dropped to at the end, which is how one arena
 	// serves a whole tree without an allocation per level.
 	var mark int32 = port.CellsLen(scratch)
+	pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgFootnoteMarker())
 	pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgBefore())
 	// AND THE ELEMENT'S OWN CONTENT SITS BETWEEN THEM (D736): its
 	// descendants by default, nothing when `content` is `none`, and one
@@ -1574,6 +1603,7 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 					tableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b, wrap)
 				} else {
 					var b int32 = bxAdd(boxes, c, outer, innerOf(disp, c), marksNode(disp, pgen, c))
+					pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgFootnoteCall())
 					port.CellsPush(scratch, b)
 					gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b)
 				}
@@ -1854,6 +1884,12 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 			port.CellsPush(pgen, 0)
 			port.CellsPush(pgen, 0)
 		}
+		port.CellsPush(pgen, 0)
+		port.CellsPush(pgen, 0)
+		port.CellsPush(pgen, 0)
+		port.CellsPush(pgen, 0)
+		port.CellsPush(pgen, 0)
+		port.CellsPush(pgen, 0)
 		i += 1
 	}
 	var b int32 = BtBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root)

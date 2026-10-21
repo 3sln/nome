@@ -626,6 +626,10 @@
     (return 1))
   (return 0))
 
+(defn ^:pub ^I32 ut-footnote [^Blob t ^Cells rows ^I32 el]
+  (if (== (ut-word t rows el (us-float) (kwt-float-side)) 2) (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 ut-floats [^Blob t ^Cells rows ^Cells nodes ^I32 el]
   (comment "1 when `float` takes effect on an element (P3.13 inline floats")
   (comment "S3): `left` or `right`, and not on an out-of-flow box (CSS 2.1")

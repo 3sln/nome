@@ -25,6 +25,7 @@ import zlib
 REPO = Path(__file__).resolve().parents[2]
 CORPUS = REPO / 'test/acceptance'
 REFERENCE = CORPUS / 'chrome-reference.json'
+MANUAL_REFERENCE = CORPUS / 'manual-reference.json'
 
 
 def run(args, **kwargs):
@@ -259,6 +260,15 @@ def main():
         assert set(args.doc)<=set(d['id'] for d in docs),'unknown document id'
         docs=[d for d in docs if d['id'] in args.doc]
     references={'schema':1,'fingerprints':fingerprint(),'raster':manifest['raster'],'documents':{}}
+    manual_refs=json.loads(MANUAL_REFERENCE.read_text()) if any('manual_reference' in d for d in docs) else None
+    if manual_refs:
+        assert manual_refs['chrome']==manifest['chrome'] and manual_refs['raster']==manifest['raster'], 'stale manual reference settings'
+        for d in docs:
+            if 'manual_reference' in d:
+                source=CORPUS/d['manual_reference'];ref=manual_refs['documents'][d['id']]
+                assert source.is_relative_to(CORPUS/'manual') and source.is_file(), 'missing independent reference'
+                assert ref['sha256']==hashlib.sha256(source.read_bytes()).hexdigest(), 'manual reference changed: regenerate explicitly'
+                assert ref['source']==d['manual_reference'], 'wrong independent reference'
     if args.verify:
         references=json.loads(REFERENCE.read_text())
         assert references['fingerprints']==fingerprint(),'inputs changed: regenerate Chrome reference explicitly'
@@ -306,6 +316,12 @@ def main():
                     if d['identity']:
                         for host in ['rust','java','csharp']:
                             if nome_pdf(drivers,d,folder/(host+'.pdf'),host)!=original:checks.append(host+' identity')
+                    if 'manual_reference' in d:
+                        manual_pdf=folder/'manual-nome.pdf'
+                        nome_pdf(drivers,{'id':d['manual_reference'][:-5]},manual_pdf)
+                        actual={'pages':pages,'words':words,'rasters':raster(pdf,folder/'self-production',manifest['raster'])}
+                        manual={'pages':page_count(manual_pdf),'words':pdf_words(manual_pdf),'rasters':raster(manual_pdf,folder/'self-manual',manifest['raster'])}
+                        checks += ['manual '+f for f in compare(actual,manual,manifest['raster'],0)['failures']]
                     result={'id':name,'nome_pages':pages,'failures':checks}
                 else:
                     actual={'pages':pages,'words':words,'rasters':raster(pdf,folder/'nome',manifest['raster'])}
@@ -316,9 +332,15 @@ def main():
                         references['documents'][name]=expected
                     else:expected=references['documents'][name]
                     settings=dict(manifest['raster']);settings.update(d.get('exception',{}).get('raster',{}))
+                    fallback=None
+                    if 'manual_reference' in d:
+                        fallback=compare(actual,expected,settings,manifest['max_text_diff'])
+                        expected=manual_refs['documents'][name]['expected']
                     result={'id':name,'oracle_gap':d.get('oracle_gap'),'nome_pages':pages,'chrome_pages':expected['pages'],
                             'limits':settings,**compare(actual,expected,settings,d.get('exception',{}).get('max_text_diff',manifest['max_text_diff']),
                               d.get('exception',{}).get('permitted_text_edits'))}
+                    if fallback is not None:
+                        result['reference']=d['manual_reference'];result['chrome_inline_fallback']=fallback
                     result['failures']+=checks
                 results.append(result)
                 failed=bool(result['failures']);errors+=failed

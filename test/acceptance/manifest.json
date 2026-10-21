@@ -380,19 +380,33 @@
         "footnote-marker"
       ],
       "required_text": [
-        "Research methods note"
+        "Research methods note",
+        "The sample excludes cancelled commissions and internal training work.",
+        "Small sample sizes do not establish a causal relationship."
       ],
-      "identity": false,
+      "identity": true,
       "oracle_gap": "gcpm-footnotes",
       "nome_pages": 1,
       "page_footer": true,
       "exception": {
-        "reason": "D1134: outside markers and matched word origins agree with Chrome within 0.15pt x / 0.41pt y after marker placement. Residual font/raster quantization; exact page/text checks remain. Resume alone permits the five precisely indexed standalone bullet extraction edits. See docs/research/acceptance.md.",
-        "issue": "ROADMAP D1134",
+        "reason": "D1140: compare production footnotes against the independently authored manual/report-footnotes.html reference. Chrome inline fallback remains diagnostic only; it cannot validate GCPM placement, policies or deferral. See docs/research/footnotes.md.",
+        "issue": "ROADMAP D1140",
         "raster": {
-          "max_ink_diff": 0.35
+          "max_ink_diff": 0.28,
+          "max_mae": 0.0065
         }
-      }
+      },
+      "manual_reference": "manual/report-footnotes.html",
+      "text_counts": [
+        {
+          "text": "The sample excludes",
+          "count": 1
+        },
+        {
+          "text": "Small sample sizes",
+          "count": 1
+        }
+      ]
     },
     {
       "id": "report-audit",

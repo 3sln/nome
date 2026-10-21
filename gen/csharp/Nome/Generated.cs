@@ -5,6 +5,47 @@ namespace nome;
 
 
 public static class Generated {
+    internal static readonly int[] GnFootnoteTemplate = new int[] {
+        99, 111, 117, 110, 116, 101, 114, 40, 102, 111, 111, 116, 110, 111, 116, 101,
+        41
+    };
+    internal static int GnFootnoteDefault(nome.Port.Bytes v) {
+        nome.Port.BytesDrop(v, 0);
+        int i = 0;
+        while (i < 17) {
+            nome.Port.BytesPush(v, GnFootnoteTemplate[i]);
+            i += 1;
+        }
+        return 17;
+    }
+    internal static int GnFootnoteIncrement(nome.Port.Bytes v) {
+        nome.Port.Cells toks = nome.Port.NewCells();
+        byte[] b = nome.Port.BytesBlob(v);
+        int i = 0;
+        Csstokens.CssTokenize(toks, b);
+        while (i < nome.Port.CellsLen(toks)) {
+            if (nome.Port.CellsAt(toks, i) == Csstokens.CtIdent()) {
+                int a = nome.Port.CellsAt(toks, i + 1);
+                int z = a + nome.Port.CellsAt(toks, i + 2);
+                if (Kwtable.KwIndex(b, a, z, Kwtable.KwtFloatSide()) == 2) {
+                    return 0;
+                }
+            }
+            i += 3;
+        }
+        if (nome.Port.BytesLen(v) == 4) {
+            if (nome.Port.BytesAt(v, 0) == 110) {
+                nome.Port.BytesDrop(v, 0);
+            }
+        }
+        nome.Port.BytesPush(v, 32);
+        i = 8;
+        while (i < 16) {
+            nome.Port.BytesPush(v, GnFootnoteTemplate[i]);
+            i += 1;
+        }
+        return 1;
+    }
     public static int GnWinner(nome.Port.Cells pstyle, nome.Port.Cells pidx, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el, int row, nome.Port.Bytes @out) {
         // The winning DECLARATION's text for a property on a
         // pseudo-element, as written (`PseudoWinner`), into `out`. Answers
@@ -1382,7 +1423,7 @@ public static class Generated {
     internal static int GnRk(nome.Port.Cells rk, int r, int f) {
         return nome.Port.CellsAt(rk, (r * GnRkStride()) + f);
     }
-    internal static int GnRowProps(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pstyle, int code, int el, nome.Port.Bytes ptx, nome.Port.Cells pto) {
+    internal static int GnRowProps(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pstyle, int code, int el, nome.Port.Bytes ptx, nome.Port.Cells pto, int notes) {
         // A row's three counter properties, computed, appended to `ptx`
         // with a start and a length each in `pto`: the element's own
         // (`code` 0) or a pseudo-element's (its arena and code).
@@ -1403,6 +1444,24 @@ public static class Generated {
                 Substitute.SuPseudoValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pstyle, code, el, prop, raw);
             }
             GnTrim(v, raw);
+            if ((notes == 1) && ((code == 0) && (k == 0))) {
+                int parent = Dom.NodeAt(nodes, el, Dom.NfParent());
+                if (parent >= 0) {
+                    if (Dom.NodeAt(nodes, parent, Dom.NfKind()) == Dom.NkDocument()) {
+                        if (GnFootnoteIncrement(v) == 1) {
+                            nome.Port.BytesPush(v, 32);
+                            nome.Port.BytesPush(v, 48);
+                        }
+                    }
+                }
+            }
+            if ((code == 0) && (k == 1)) {
+                nome.Port.Bytes fv = nome.Port.NewBytes();
+                Substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.PropFloat(), fv);
+                if (Kwtable.KwIndex(nome.Port.BytesBlob(fv), 0, nome.Port.BytesLen(fv), Kwtable.KwtFloatSide()) == 2) {
+                    GnFootnoteIncrement(v);
+                }
+            }
             nome.Port.CellsPush(pto, nome.Port.BytesLen(ptx));
             nome.Port.CellsPush(pto, nome.Port.BytesLen(v));
             Substitute.SuAppend(ptx, v);
@@ -1419,7 +1478,7 @@ public static class Generated {
         nome.Port.CellsPush(rk, li);
         return (nome.Port.CellsLen(rk) / GnRkStride()) - 1;
     }
-    internal static int GnShutRow(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pa, nome.Port.Cells pgen, nome.Port.Cells rk, nome.Port.Cells erow, nome.Port.Cells brow, nome.Port.Cells arow, nome.Port.Cells lastkid, nome.Port.Bytes ptx, nome.Port.Cells pto, int e) {
+    internal static int GnShutRow(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pa, nome.Port.Cells pgen, nome.Port.Cells rk, nome.Port.Cells erow, nome.Port.Cells brow, nome.Port.Cells arow, nome.Port.Cells lastkid, nome.Port.Bytes ptx, nome.Port.Cells pto, int e, int notes) {
         // Element `e` closes: its `::after` row, when it makes a box --
         // the last child, after every descendant's row.
         if (nome.Port.CellsAt(pgen, (e * Boxtree.PgStride()) + (Boxtree.PgAfter() * Boxtree.PgSize())) == Display.OtNone()) {
@@ -1431,10 +1490,10 @@ public static class Generated {
         }
         int r = GnPushRow(rk, e, 2, nome.Port.CellsAt(erow, e), prev, 1, 0);
         nome.Port.CellsSet(arow, e, r);
-        GnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, Selectors.PsAfter(), e, ptx, pto);
+        GnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, Selectors.PsAfter(), e, ptx, pto, notes);
         return r;
     }
-    public static int GnRows(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells pb, nome.Port.Cells pa, nome.Port.Cells pgen, nome.Port.Cells rk, nome.Port.Cells erow, nome.Port.Cells brow, nome.Port.Cells arow, nome.Port.Bytes ptx, nome.Port.Cells pto) {
+    public static int GnRows(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells pb, nome.Port.Cells pa, nome.Port.Cells pgen, nome.Port.Cells rk, nome.Port.Cells erow, nome.Port.Cells brow, nome.Port.Cells arow, nome.Port.Bytes ptx, nome.Port.Cells pto, int notes) {
         // The rows, in tree order, and each element's three row numbers
         // (`erow`, `brow`, `arow`; -1 for none). An element's parent and
         // preceding sibling are the nearest ELEMENT along each chain, as
@@ -1487,7 +1546,7 @@ public static class Generated {
             // Close every open element that is not this one's parent.
             while ((nome.Port.CellsLen(stack) > 0) && (nome.Port.CellsAt(stack, nome.Port.CellsLen(stack) - 1) != q)) {
                 int top = nome.Port.CellsAt(stack, nome.Port.CellsLen(stack) - 1);
-                GnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top);
+                GnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top, notes);
                 nome.Port.CellsDrop(stack, nome.Port.CellsLen(stack) - 1);
             }
             if (prev < 0) {
@@ -1511,18 +1570,18 @@ public static class Generated {
             if (q >= 0) {
                 nome.Port.CellsSet(lastkid, q, r);
             }
-            GnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, 0, el, ptx, pto);
+            GnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, 0, el, ptx, pto, notes);
             if (nome.Port.CellsAt(pgen, (el * Boxtree.PgStride()) + (Boxtree.PgBefore() * Boxtree.PgSize())) != Display.OtNone()) {
                 int rb = GnPushRow(rk, el, 1, r, -1, 1, 0);
                 nome.Port.CellsSet(brow, el, rb);
-                GnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, Selectors.PsBefore(), el, ptx, pto);
+                GnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, Selectors.PsBefore(), el, ptx, pto, notes);
             }
             nome.Port.CellsPush(stack, el);
             p += 1;
         }
         while (nome.Port.CellsLen(stack) > 0) {
             int top2 = nome.Port.CellsAt(stack, nome.Port.CellsLen(stack) - 1);
-            GnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top2);
+            GnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top2, notes);
             nome.Port.CellsDrop(stack, nome.Port.CellsLen(stack) - 1);
         }
         return nome.Port.CellsLen(rk) / GnRkStride();
@@ -1818,7 +1877,7 @@ public static class Generated {
         }
         return nome.Port.CellsLen(cno) / 2;
     }
-    public static int GnDeferred(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells pb, nome.Port.Cells ib, nome.Port.Cells pa, nome.Port.Cells ia, nome.Port.Cells pm, nome.Port.Cells im, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells dfr, nome.Port.Cells cnm, nome.Port.Cells cno, nome.Port.Cells gcx) {
+    public static int GnDeferred(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells pb, nome.Port.Cells ib, nome.Port.Cells pa, nome.Port.Cells ia, nome.Port.Cells pm, nome.Port.Cells im, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells dfr, nome.Port.Cells cnm, nome.Port.Cells cno, nome.Port.Cells gcx, int notes) {
         // The counters resolved over the rows into `gcx`, then every
         // deferred slot's nodes in TREE ORDER: per element its `::marker`,
         // `::before` and own content where its row opens, its `::after`
@@ -1862,7 +1921,7 @@ public static class Generated {
             nome.Port.CellsSet(flags, de, nome.Port.CellsAt(flags, de) + bit);
             i += 2;
         }
-        int rows = GnRows(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pgen, rk, erow, brow, arow, ptx, pto);
+        int rows = GnRows(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pgen, rk, erow, brow, arow, ptx, pto, notes);
         GnResolveNames(rk, ptx, pto, cnm, cno, cidx, csets);
         GxBuild(rows, erow, cidx, csets, cnm, cno, gcx);
         nome.Port.CellsPush(cx, 0);
@@ -1909,7 +1968,37 @@ public static class Generated {
         }
         return built;
     }
-    public static int GnGenerate(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells pb, nome.Port.Cells pa, nome.Port.Cells pm, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx) {
+    internal static int GnActiveFootnote(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int el) {
+        if (Usedtext.UtFootnote(t, rows, el) != 1) {
+            return 0;
+        }
+        if (Usedtext.UtFloats(t, rows, nodes, el) != 1) {
+            return 0;
+        }
+        int n = el;
+        while (n >= 0) {
+            if (Usedtext.UtWord(t, rows, n, Usedtext.UsDisplay(), Kwtable.KwtLayoutWord()) == 2) {
+                return 0;
+            }
+            if (Usedtext.UtOutOfFlow(t, rows, nodes, n) == 1) {
+                return 0;
+            }
+            if (Layoutfill.LoRunning(t, rows, n) == 1) {
+                return 0;
+            }
+            if (n != el) {
+                if (Usedtext.UtFootnote(t, rows, n) == 1) {
+                    return 0;
+                }
+                if (Usedtext.UtWord(t, rows, n, Usedtext.UsDisplay(), Kwtable.KwtFootnoteAtomic()) >= 0) {
+                    return 0;
+                }
+            }
+            n = Dom.NodeAt(nodes, n, Dom.NfParent());
+        }
+        return 1;
+    }
+    internal static int GnBase(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells pb, nome.Port.Cells pa, nome.Port.Cells pm, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx) {
         // The `pgen` arena (`Generated`): one row per node up to the last
         // element, `ot-none` in every cell -- what a node past the end
         // reads -- and per element in document order its own `content`
@@ -1924,6 +2013,7 @@ public static class Generated {
         int n = 0;
         int max = 0;
         int p = 0;
+        int notes = 0;
         nome.Port.Cells ib = nome.Port.NewCells();
         nome.Port.Cells ia = nome.Port.NewCells();
         nome.Port.Cells im = nome.Port.NewCells();
@@ -1973,8 +2063,142 @@ public static class Generated {
         if (n > 0) {
             GnStringSetNames(cel, t, rows, cnm, cno);
         }
-        GnDeferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx);
+        p = 0;
+        while (p < n) {
+            if (GnActiveFootnote(nodes, t, rows, Cascadeloop.CwElAt(cel, p)) == 1) {
+                nome.Port.Bytes nv = nome.Port.NewBytes();
+                nome.Port.Cells nt = nome.Port.NewCells();
+                notes = 1;
+                GnFootnoteDefault(nv);
+                Csstokens.CssTokenize(nt, nome.Port.BytesBlob(nv));
+                GnNameIntern(nome.Port.BytesBlob(nv), nt, 3, cnm, cno);
+                p = n;
+            }
+            p += 1;
+        }
+        GnDeferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx, notes);
         return n;
+    }
+    internal static int GnFootnotePseudo(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells ps, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, int el, int slot, int code, int root) {
+        nome.Port.Bytes value = nome.Port.NewBytes();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells cx = nome.Port.NewCells();
+        int at = (el * Boxtree.PgStride()) + (slot * Boxtree.PgSize());
+        int nameAt = nome.Port.CellsLen(text);
+        int pseudo = Dom.NewElement(nodes, nameAt, 4, Tags.TagSpan(), 0);
+        int r = 0;
+        nome.Port.CellsPush(text, 115);
+        nome.Port.CellsPush(text, 112);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 110);
+        nome.Port.Bytes nv = nome.Port.NewBytes();
+        nome.Port.Cells nt = nome.Port.NewCells();
+        int number = 0;
+        GnFootnoteDefault(nv);
+        Csstokens.CssTokenize(nt, nome.Port.BytesBlob(nv));
+        int nr = GxErow(gcx, el);
+        int key = GxNameFind(gcx, nome.Port.BytesBlob(nv), nt, 3);
+        if ((nr >= 0) && (key >= 0)) {
+            int depth = GxDepth(gcx, key, nr);
+            if (depth > 0) {
+                number = GxNth(gcx, key, nr, depth - 1);
+            }
+        }
+        nome.Port.CellsPush(text, number);
+        nome.Port.Bytes pv = nome.Port.NewBytes();
+        nome.Port.Bytes dv = nome.Port.NewBytes();
+        int policy = 0;
+        int noteDisplay = 0;
+        Substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.PropFootnotePolicy(), pv);
+        Substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.PropFootnoteDisplay(), dv);
+        int pol = Kwtable.KwIndex(nome.Port.BytesBlob(pv), 0, nome.Port.BytesLen(pv), Kwtable.KwtFootnoteWord());
+        int dis = Kwtable.KwIndex(nome.Port.BytesBlob(dv), 0, nome.Port.BytesLen(dv), Kwtable.KwtFootnoteWord());
+        if (pol == 1) {
+            policy = 1;
+        }
+        if (pol == 2) {
+            policy = 2;
+        }
+        if (dis == 3) {
+            noteDisplay = 1;
+        }
+        if (dis == 4) {
+            noteDisplay = 2;
+        }
+        nome.Port.CellsPush(text, policy);
+        nome.Port.CellsPush(text, noteDisplay);
+        Dom.NodePut(nodes, pseudo, Dom.NfParent(), el);
+        Substitute.SuPseudoValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, ps, code, el, Props.PropContent(), value);
+        if (GnIsNone(value) == 1) {
+            nome.Port.CellsSet(pgen, at + 2, pseudo + 1);
+            return pseudo;
+        }
+        if (nome.Port.BytesLen(value) == 6) {
+            if (nome.Port.BytesAt(value, 0) == 110) {
+                GnFootnoteDefault(value);
+            }
+        }
+        Csstokens.CssTokenize(toks, nome.Port.BytesBlob(value));
+        nome.Port.CellsPush(cx, GxErow(gcx, el));
+        nome.Port.CellsPush(cx, 0);
+        nome.Port.CellsPush(cx, root);
+        int first = GnContentNode(nodes, text, attrs, cimg, pimg, nome.Port.BytesBlob(value), nome.Port.BytesLen(value), toks, nome.Port.CellsLen(toks), el, Props.PropContent(), code, cx, gcx, nome.Port.NewCells(), nome.Port.NewCells());
+        int c = first;
+        Dom.NodePut(nodes, pseudo, Dom.NfFirst(), first);
+        while (c >= 0) {
+            Dom.NodePut(nodes, c, Dom.NfParent(), pseudo);
+            Dom.NodePut(nodes, pseudo, Dom.NfLast(), c);
+            c = Dom.NodeAt(nodes, c, Dom.NfNext());
+        }
+        while (r < Computed.SvCount(ps)) {
+            if (Computed.SvAt(ps, r, Computed.VfEl()) == el) {
+                int f = 0;
+                while (f < Computed.SvStride()) {
+                    if (f == Computed.VfEl()) {
+                        nome.Port.CellsPush(style, pseudo);
+                    } else {
+                        nome.Port.CellsPush(style, Computed.SvAt(ps, r, f));
+                    }
+                    f += 1;
+                }
+            }
+            r += 1;
+        }
+        nome.Port.CellsSet(pgen, at, Display.OtInline());
+        nome.Port.CellsSet(pgen, at + 1, Display.ItFlow());
+        nome.Port.CellsSet(pgen, at + 2, pseudo + 1);
+        return pseudo;
+    }
+    public static int GnGenerate(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cpp, nome.Port.Cells cor, nome.Port.Cells cwm, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx) {
+        nome.Port.Cells pb = nome.Port.NewCells();
+        nome.Port.Cells pa = nome.Port.NewCells();
+        nome.Port.Cells pm = nome.Port.NewCells();
+        nome.Port.Cells call = nome.Port.NewCells();
+        nome.Port.Cells marker = nome.Port.NewCells();
+        int i = 0;
+        int notes = 0;
+        Cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pb, Selectors.PsBefore());
+        Cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pa, Selectors.PsAfter());
+        Cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pm, Selectors.PsMarker());
+        GnBase(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx);
+        while (i < Cascadeloop.CwElCount(cel)) {
+            int el = Cascadeloop.CwElAt(cel, i);
+            if (GnActiveFootnote(nodes, t, rows, el) == 1) {
+                if (notes == 0) {
+                    Cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, call, Selectors.PsFootnoteCall());
+                    Cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, marker, Selectors.PsFootnoteMarker());
+                }
+                GnFootnotePseudo(style, index, nodes, cnames, ctext, cdt, cdx, cdb, call, attrs, cimg, text, pgen, pimg, gcx, el, Boxtree.PgFootnoteCall(), Selectors.PsFootnoteCall(), Cascadeloop.CwDocEl(cel));
+                GnFootnotePseudo(style, index, nodes, cnames, ctext, cdt, cdx, cdb, marker, attrs, cimg, text, pgen, pimg, gcx, el, Boxtree.PgFootnoteMarker(), Selectors.PsFootnoteMarker(), Cascadeloop.CwDocEl(cel));
+                notes += 1;
+            }
+            i += 1;
+        }
+        if (notes > 0) {
+            Computed.SvIndex(style, index);
+            nome.Port.CellsDrop(rows, 0);
+        }
+        return Cascadeloop.CwElCount(cel);
     }
     public static int GnPictureList(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells imgs, nome.Port.Cells pgen, nome.Port.Cells @out) {
         nome.Port.CellsDrop(@out, 0);

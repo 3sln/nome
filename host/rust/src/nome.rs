@@ -3198,33 +3198,17 @@ impl Document {
         if let Some(p) = &self.pgen {
             return p.clone();
         }
-        // The three pseudo-element arenas, cascaded on demand and kept.
-        let codes = [selectors::ps_before(), selectors::ps_after(),
-                     selectors::ps_marker()];
-        let mut ps: Vec<port::Cells> = Vec::new();
-        for code in codes {
-            if !self.pstyle.iter().any(|(c, _)| *c == code) {
-                self.pseudo_cascade(code);
-            }
-            let i = self.pstyle.iter().position(|(c, _)| *c == code).unwrap();
-            ps.push(std::mem::replace(&mut self.pstyle[i].1, port::Cells::new()));
-        }
         self.used();
         let mut cimg = self.css_image_table();
         let mut pgen = port::Cells::new();
         let mut pimg = port::Cells::new();
         {
-            let [cel, _, _, cdx, cdb, _, _, _, _, _, _] = &mut self.cw;
-            let [pb, pa, pm] = &mut ps[..] else { unreachable!() };
+            let [cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, _, _, _] = &mut self.cw;
             generated::gn_generate(&mut self.style, &mut self.style_index,
                 &mut self.nodes, &mut self.cnames, &mut self.ctext, &mut self.cdt,
-                cdx, cdb, cel, pb, pa, pm, &self.ut_text, &mut self.ut_rows,
+                cdx, cdb, cel, cmt, cdr, cpp, cor, cwm, &self.ut_text, &mut self.ut_rows,
                 &mut self.attrs, &mut cimg, &mut self.text, &mut pgen, &mut pimg,
                 &mut self.gcx);
-        }
-        for (k, code) in codes.iter().enumerate() {
-            let i = self.pstyle.iter().position(|(c, _)| c == code).unwrap();
-            self.pstyle[i].1 = std::mem::replace(&mut ps[k], port::Cells::new());
         }
         let mut keys = port::Cells::new();
         for i in 0..generated::gn_image_keys(&mut self.nodes, &mut self.text, &mut pimg, &mut keys) {

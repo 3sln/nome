@@ -111,4 +111,14 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndexCells(c, 4, 8, Kwtable.KwtLangAttr(), 0), 0, "lang is lang");
         nome.Port.AssertEq(Kwtable.KwIndexCells(c, 4, 7, Kwtable.KwtLangAttr(), 0), -1, "lan is not");
     }
+    [Xunit.Fact]
+    public static void TestFootnoteKeywordTables() {
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("auto"), 0, 4, Kwtable.KwtFootnoteWord()), 0, "auto policy");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("line"), 0, 4, Kwtable.KwtFootnoteWord()), 1, "line policy");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("block"), 0, 5, Kwtable.KwtFootnoteWord()), 2, "block value");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("inline"), 0, 6, Kwtable.KwtFootnoteWord()), 3, "inline display");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("compact"), 0, 7, Kwtable.KwtFootnoteWord()), 4, "compact display");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("inline-block"), 0, 12, Kwtable.KwtFootnoteAtomic()), 0, "atomic context");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("inline-table"), 0, 12, Kwtable.KwtFootnoteAtomic()), 1, "inline table context");
+    }
 }
