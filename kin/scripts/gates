@@ -23,6 +23,9 @@
 # `bb bench-tasks` prints `verdict SERIAL WINS` and succeeds -- so including them
 # would add minutes and assert nothing.
 #
+# The live Chrome acceptance differential is opt-in; acceptance-check runs
+# the nome-only document contracts and four-host subset in this sweep.
+#
 # AND IT EXCLUDES ITSELF, which is not a nicety: `bb gates` running `bb gates`
 # recurses until something gives out.
 set -e
@@ -38,7 +41,7 @@ os.chdir(repo)
 tasks = re.findall(r"\n  ([a-z][a-z0-9-]*) +\{:doc", open("bb.edn").read())
 # `emit` IS A UTILITY AND NOT A GATE -- it writes `gen/`, and `bb drift` is the
 # gate over whether what it writes is what is committed.
-skip = {"gates", "bench", "throwcost", "bench-tasks", "bench-doc", "emit"}
+skip = {"gates", "bench", "throwcost", "bench-tasks", "bench-doc", "emit", "acceptance"}
 
 # AND A FEW GATES CANNOT BE RUN WITHOUT AN ARGUMENT, which a sweep has to know
 # because the failure looks exactly like a broken gate: `bb driverdocs` with no

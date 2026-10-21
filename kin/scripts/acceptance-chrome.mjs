@@ -1,0 +1,43 @@
+// Local CDP only; the rendered document may load file/data resources, never HTTP.
+import {writeFileSync} from 'node:fs';
+const [endpoint, url, output] = process.argv.slice(2);
+const timer = setTimeout(() => { console.error('Chrome document timeout'); process.exit(1); }, 60000);
+const info = await (await fetch(`${endpoint}/json/new?about:blank`, {method:'PUT'})).json();
+const ws = new WebSocket(info.webSocketDebuggerUrl);
+await new Promise((resolve, reject) => { ws.onopen=resolve; ws.onerror=reject; });
+let next=0;
+const pending=new Map();
+ws.addEventListener('message', event => {
+  const message=JSON.parse(event.data), p=pending.get(message.id);
+  if (p) { pending.delete(message.id); message.error ? p.reject(new Error(JSON.stringify(message.error))) : p.resolve(message.result); }
+});
+function call(method, params={}) {
+  return new Promise((resolve,reject) => { const id=++next; pending.set(id,{resolve,reject}); ws.send(JSON.stringify({id,method,params})); });
+}
+try {
+  await call('Page.enable');
+  await call('Network.enable');
+  await call('Network.setBlockedURLs',{urls:['http://*','https://*','ws://*','wss://*','ftp://*']});
+  await call('Emulation.setEmulatedMedia',{media:'print'});
+  await call('Emulation.setTimezoneOverride',{timezoneId:'UTC'});
+  await call('Emulation.setLocaleOverride',{locale:'en-US'});
+  const loaded=new Promise(resolve => {
+    const listener=event => { if(JSON.parse(event.data).method==='Page.loadEventFired') {ws.removeEventListener('message',listener);resolve();} };
+    ws.addEventListener('message',listener);
+  });
+  const nav=await call('Page.navigate',{url});
+  if(nav.errorText) throw new Error(nav.errorText);
+  await loaded;
+  const ready=await call('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`(async()=>{
+    await document.fonts.ready;
+    await Promise.all([...document.images].map(image=>image.decode()));
+    return [...document.fonts].length>0 && [...document.fonts].every(face=>face.status==='loaded');
+  })()`});
+  if(ready.exceptionDetails || ready.result.value!==true) throw new Error('Font/image load failed');
+  const pdf=await call('Page.printToPDF',{preferCSSPageSize:true,printBackground:true,displayHeaderFooter:false,
+    scale:1,marginTop:0,marginBottom:0,marginLeft:0,marginRight:0});
+  writeFileSync(output,Buffer.from(pdf.data,'base64'));
+} finally {
+  await call('Target.closeTarget',{targetId:info.id});
+  ws.close(); clearTimeout(timer);
+}

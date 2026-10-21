@@ -13031,9 +13031,59 @@ have it.
 ## Phase 8 — Conformance, performance, parallelism
 
 - [ ] **P8.1 — The acceptance harness.** See `TESTING.md`.
+  - [x] **Real document workload (D1131).** `test/acceptance/` has 24 invoices,
+    receipts, quotes, letters, reports, labels, certificates, statements, a resume
+    and a packing list; bundled fonts, PNG/JPEG assets and no network.
+    `bb acceptance-check` renders all twice, checks authored page/content/footer
+    contracts and compares eight representative PDFs across all four hosts.
+  - [ ] General per-feature reftests and fragment assertions from `TESTING.md`
+    remain beyond this document-level corpus; a render/determinism pass is not
+    proof of correct layout, especially for Chrome's unsupported features.
 - [ ] **P8.2 — WPT subset**, vendored with a manifest saying which suites and why.
-- [ ] **P8.3 — Chromium differential**, expectations generated offline and
-  committed.
+- [x] **P8.3 — Chromium differential (D1131)**, expectations generated offline
+  and committed as compact per-page ink grids and word sequences, with Chrome
+  version and input hashes. `bb acceptance` runs live Chrome without document
+  network access; `--verify` uses those independent references without Chrome.
+  It remains RED on 17 of 24 documents; six bounded, measured raster allowances
+  and one ordinary pass leave seven passes. Every page count agrees. Details,
+  scores and the distinction between bugs and permitted differences are in
+  `docs/research/acceptance.md`.
+  - [ ] **Automatic table-width parity.** D323's permitted CSS 2.1 automatic
+    sizing differs from Chrome: `invoice-single`, `invoice-services`,
+    `invoice-multipage`, `invoice-spans`, `quote`, `receipt-thermal`,
+    `receipt-return`, `report-quarterly`, `shipping-customs`, `statement-bank`,
+    `statement-account`, `packing-list` (all `.html` in `test/acceptance/`).
+    Columns can differ by 75.7pt; the fixed-layout `report-audit.html` agrees
+    within 0.05pt horizontally. Preserve the automatic-layout algorithm's
+    specification freedom while investigating useful Chrome parity.
+  - [ ] **HTML image dimension hints.** `report-quarterly.html` renders its
+    JPEG at its intrinsic 120×40 instead of the authored HTML 240×80 dimensions,
+    moving the caption and subsequent section about 30pt upward. Connect valid
+    `img width`/`height` presentational hints through the kin cascade/layout.
+  - [ ] **Near-boundary line wrapping.** `letter-multipage.html` puts
+    `November.` on the preceding line and moves subsequent copy 12pt upward.
+    Investigate accumulated glyph-advance rounding against Chrome's line break;
+    do not paper over a whole shifted paragraph with raster fuzz.
+  - [ ] **Outside list marker placement/extraction.** `resume.html` places
+    bullet text 5.65pt too far right; ordered items in `report-footnotes.html`,
+    `report-quarterly.html`, `quote.html` and `packing-list.html` start about
+    10pt too far right. Chrome's painted bullets also do not extract as words,
+    while nome's do; keep that expected extraction difference distinguished
+    from the placement bug.
+  - [ ] **Flex item margin geometry.** `product-card.html` starts flex-child
+    headings 8.8pt earlier and following copy 16.5pt earlier than Chrome.
+    Investigate margin collapse across the flex item formatting context.
+  - [ ] **Forced-page leading margins.** `report-toc.html` starts the later
+    section headings about 11.6pt earlier than Chrome. Isolate adjoining and
+    retained margins at forced page boundaries. Chrome lacks `leader()` and
+    `target-counter()` independently; that expected navigation difference
+    must not hide the geometry discrepancy.
+  - [ ] **Production footnote placement.** `report-footnotes.html` leaves
+    `float:footnote` text inline without calls, markers or a footnote area.
+    Chrome 155 lacks these features too, so parity cannot establish support.
+    Add a manually placed nome reference and assertions when integrating the
+    production footnote caller; the current self gate asserts render/content
+    stability, not footnote correctness.
 - [x] **P8.4 — Determinism gates**: serial vs parallel, run vs run. **Both
   halves are done** — `bb repeat`, FIVE passes over the cascade corpus in all four
   hosts: forward, forward again in the same process, reversed, in a second
@@ -15719,3 +15769,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1129 | TABLE FRAGMENTS REPEAT THEIR FRAME WITHOUT REPEATING THEIR LOGICAL CONTENT | CSS 2.1 17.2, 17.5.3 and D325. The first header/footer groups reserve their complete frame on every page; additional groups remain ordinary rows. Header/footer-only tables complete once; oversized frames still take a body band, and captions appear once before/after the whole grid. Authored table-height surplus is shared equally above row minima, with start-side remainders, as the specification leaves its distribution unspecified. Repeated nested paragraphs reuse their first-copy line windows, matched by box and fragment token; later copies are layout artifacts and add no duplicate logical content or link OBJRs. Effective RowSpan/ColSpan and explicit/default TH scope become Table structure attributes. Collapsed borders are resolved against each printed fragment’s visible rows; the absent previous body row cannot win against a repeated header. Column boundaries carry across pages, with equal interpolation only for unobservable interior span boundaries. Engine 1265 -> 1279; unit 849 -> 855 laws in Go/Rust/C#. Six source mutations assertion RED: omitted header reservation, omitted footer copies, disabled paragraph-window repetition, skipped local columns, metadata read as box margins, and wrong-grid edge candidates. All restored and emitted; final engine/unit rerun on the exact kin tree. Invoice/report plain and tagged PDFs agree in all four hosts, including independent qpdf graph, span, scope and first-copy checks. Nome and Chrome 155 both produce three invoice pages (12/13/11 body rows) and thirteen report pages (11, eleven times 12, then 7); every body item occurs once and every page repeats headings/totals. Glyph ink bounds differ by about 0.120pt; x positions and pagination match. 430 actual table-free documents, including table-free versions of all seven benchmark books, match frozen 07f2509c byte for byte in all four hosts; 64 non-table tagged/archival profile comparisons also match. Original benchmark books contain tables and intentionally change. The book benchmark exposed a per-fragment whole-document column scan; column fragments now walk only their table’s children, preserving the same fragment order and bytes. Laws include nested columns and exclude another table. Actual box counts also keep table metadata out of the margin-safety test, preserving bounded measurements; edge candidates are collected once per grid. Both direct benchmark entrypoints complete. Seven alternating measured CPU pairs: invoice median 1.465414 -> 1.491364 s (+1.8%); letter 0.872337 -> 0.846647 s (-2.9%, overlapping ranges); table-heavy book 2.183625 -> 4.004436 s (+83.4%, newly implemented painting and remaining model-copy/empty-clip costs). The 200-document output drops from 394 to 208 pages. Method and bounds are in docs/research/tables.md. No host changes in this slice; task total is five fewer Go host lines, zero growth elsewhere, 11,296 main host lines. Gates (53): engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables, tablefix, tableauto, tableborder, tablepage, roles, paint, background, border, fragmentainer, floats, exclusion, pagecol, multicol, pagebox, running, leader, marker, boxtree, driverboxtree, embedders, hosts, pdffont, pdfwrite, pdfimage, bidi, shape, script, absolute, breakprop, earlybreak, pagesel, pagesize, namedpage, conform, settings, link, pdfpage, repeat, taskport; drift after commit. Visibility collapse, vertical table painting, cyclic percentages, a spatial edge index and table-heavy painting costs remain open. |
 
 | [x] | D1130 | NORMAL LINE HEIGHT CONSUMES THE FONT METRICS THE TEXT PASS ALREADY BUILT | Acceptance invoice-single exposed missing running page headers and Page X of Y after a font shorthand reset line-height to normal. tp-paragraph still enforced D829’s old no-metrics boundary although textfaces now supplies selected-face line metrics before it runs. Consume that arena’s measured line-height field, preserving refusal when no usable metrics exist; no host logic and no guessed factor. Three new engine rows cover page/margin font shorthand and normal body leading, deriving the 136 LayoutUnit half-leading from Liberation’s hhea ascent/descent at 32px; one historical boundary expectation now asserts its single paragraph is measured (CSS 2.1 10.8.1). Engine 1279 -> 1282; unit 855 laws in each of Go/Rust/C#. Two targeted source mutations assertion RED: disable the normal fallback and read an unmeasured box. An earlier explicit-line-height fixture survived a discarded margin-reader attempt; the final omitted-line-height fixtures kill both final mutants. Restored, re-emitted all four targets, engine/unit rerun on the committed kin tree. Gates (32): engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, lines, positioned, tables, pagebox, running, leader, marker, bidi, shape, script, fragmentainer, floats, exclusion, pagecol, multicol, fontpick, fontrun, fontmatch, embedders, hosts; drift after commit. Identity needed LC_ALL=en_US.UTF-8 because the inherited C locale made Java replace non-ASCII output; no host change. |
+
+| [x] | D1131 | REAL DOCUMENTS HAVE AN INDEPENDENT PRINT ORACLE AND FAILURES STAY VISIBLE | P8.1 workload slice and P8.3 differential: 24 self-contained realistic documents under test/acceptance, 36 pages in each engine, bundled fonts via a repository link, original tiny PNG/JPEG logos and no document network access. bb acceptance renders the same HTML through the production Go driver and pinned headless Chrome 155.0.8059.85; one Poppler rasterizer makes 96-dpi grayscale pages, fixed-origin 4x4 ink grids report MAE and ink-normalized error per page, and pdftotext -layout compares exact word sequences. All page counts agree; live and offline --verify results and edits are identical: 7 pass, 17 fail. Six narrowly measured subpixel font/physical-unit allowances retain page/text/MAE checks; actual layout gaps remain RED. A closed vocabulary names Chrome navigation/footnote limitations without blanket exclusions. Compact independent Chrome references, version and resource hashes occupy 124309 bytes; no reference images or PDFs are committed. --regenerate is explicit, version-pinned and full-corpus only. bb acceptance-check is in gates: all 24 render twice with authored page/body/header/footer/TOC contracts, and eight selected documents agree byte for byte across Go/Rust/Java/C#. Live Chrome is excluded from gates; missing tools/hosts, malformed output, stale snapshots and low disk fail rather than skip. Three comparator source mutations assertion RED when page-count, raster or text checks are disabled; controls also reject wrong page size. Engine/unit restored and green after mutation runs; acceptance-check, driver, harnesses and post-commit drift green. D1130 fixes the discovered normal-line-height omission. Seven larger gap groups are open beside P8.3 with named failing documents: allowed automatic table-width differences, image dimension hints, near-boundary wrapping, outside list placement, flex margins, forced-page margins and production footnotes. docs/research/acceptance.md gives every score, triage and evidence; generic per-feature reftests remain open in P8.1. Disk stayed at least 18 GiB free. No host growth. |

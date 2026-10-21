@@ -6,6 +6,17 @@ Chromium without that comparison quietly becoming the definition of correct.
 `SPEC.md` §9 names five gates. This document designs the two that need design:
 the acceptance corpus, and the Chromium differential.
 
+The first document-level implementation is `test/acceptance/` (D1131):
+24 realistic documents, `bb acceptance` for offline live Chrome comparison,
+`bb acceptance --verify` for committed compact Chrome references without
+Chrome, and `bb acceptance-check` for nome render/content contracts, repeated
+bytes and an eight-document four-host subset. The live differential is excluded
+from `bb gates`; the self gate is included. References store compressed ink
+metrics and extracted words instead of full PNGs to keep the repository small.
+`test/acceptance/README.md` documents dependencies, thresholds and regeneration;
+`docs/research/acceptance.md` records every current failure. The general
+per-feature reftest/fragment-assertion design below remains open in P8.1.
+
 ---
 
 ## 1. Three kinds of test, and why parity cannot be the only one

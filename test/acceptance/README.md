@@ -1,0 +1,72 @@
+# Real document acceptance corpus
+
+Twenty-four authored, script-free English documents exercise SPEC §1.3's small
+and medium print jobs. Every HTML file contains its CSS and an explicit `@page`
+size. The only resources are the two small original geometric studio logos in
+`assets/` and `fonts`, a repository symlink to `test/fonts`. Both engines receive
+the identical HTML and font bytes. No system font or network resource is used.
+The example names, addresses and transactions are fictional.
+
+`manifest.json` inventories the workload and feature coverage. Invoices include
+single and multi-page items, spans, PNG/JPEG branding, repeated table frames,
+footer totals and running page-margin text. Other documents cover quotes,
+receipts, letterhead/address/signature blocks, statements, a resume, reports
+with lists/tables/figures/captions, generated navigation and footnotes, 4×6-inch
+shipping labels, a grid of product labels, care cards and certificates.
+`oracle_gaps` is the closed list of Chrome features for which parity alone is
+not evidence of correctness. Such documents still run and report differences;
+none is silently excluded or given a blanket tolerance.
+
+From the repository root:
+
+```
+bb acceptance                         # Go vs live headless Chrome; nonzero on differences
+bb acceptance --verify                # Go vs committed Chrome metrics, no Chrome
+bb acceptance --regenerate             # explicitly regenerate compact references for review
+bb acceptance --output /tmp/nome-acceptance  # retain PDFs and JSON diagnostics
+bb acceptance --doc invoice-multipage  # select a document (repeat --doc for several)
+bb acceptance-check                   # no Chrome: render all twice; eight docs in four hosts
+```
+
+Requires Python 3.9+, Go and Poppler (`pdfinfo`, `pdftotext`; differential also
+`pdftoppm`). Live Chrome needs Node with built-in WebSocket (22+) and Chrome or
+Chromium; set `NOME_CHROME` if it is not found automatically. The exact version
+is pinned in the manifest; upgrading requires an explicit pin edit followed by
+`--regenerate` and review of the reference diff. The self gate
+requires Rust, Java and .NET as well, and refuses to skip missing hosts.
+`--drivers DIR` reuses a driver build deliberately, useful during investigation;
+normal invocations build/cache drivers using the repository's bounded cache.
+The differential is excluded from `bb gates`; `acceptance-check` is included.
+Every run checks free space before building and between documents, stopping
+below 10 GiB. Default artifact directories are temporary and removed on exit.
+
+The committed `chrome-reference.json` holds the Chrome version, input/resource
+SHA-256 hashes, raster settings, page dimensions, extracted word sequences and
+zlib-compressed 4×4-pixel ink averages. It is about a hundred KiB, rather than
+megabytes of PNGs. `--verify` refuses stale inputs/settings. `--regenerate` is
+explicit and full-corpus only, never a side effect of verification. Regeneration
+can exit nonzero: saving Chrome's answer does not make nome's failures pass.
+
+Comparison uses Poppler for both PDFs, grayscale at 96 dpi, aligned at the
+physical page origin. Each page reports mean absolute difference between ink
+cell averages (0–1) and that difference divided by the larger total ink mass
+(0–2). The latter prevents white page area from hiding displaced text. Both
+limits apply to every page. Page counts must agree; page dimensions may differ
+by one pixel, accounting for Chrome's physical-size quantization. Only the far
+edges are padded white; content is never translated or rescaled. Missing pages,
+image/font load failures, unavailable tools and malformed PDFs fail explicitly.
+Text comparison is the whitespace-delimited `pdftotext -layout` word sequence,
+using SequenceMatcher with autojunk disabled; no missing word is ignored.
+`results.json` retains each page's scores and every word edit. On count
+mismatches, paired-page scores are partial diagnostics, never a passing verdict.
+
+The nome-only gate checks authored page counts, required body text and selected
+item/header multiplicities, TOC target pages, every generated `Page X of Y`
+footer, byte-identical repeat
+renders, and byte-identical Go/Rust/Java/C# PDFs for the marked representative
+subset (both logo formats, ordinary/repeated tables, letters, labels, navigation
+and lists). It asserts contracts; it never updates expected nome output.
+
+Per-document exceptions, if added, require a reason and issue reference and may
+only cover measured font/raster differences. Actual layout or missing-content
+bugs remain red. See `docs/research/acceptance.md` for results and triage.

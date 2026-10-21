@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+"""Real documents through production drivers; no third-party Python packages.
+
+Comparison code belongs to this harness. Rendering stays entirely in kin.
+Never regenerates expectations implicitly, and never accepts missing tools.
+"""
+import argparse
+import base64
+import copy
+from collections import Counter
+import difflib
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import zlib
+
+REPO = Path(__file__).resolve().parents[2]
+CORPUS = REPO / 'test/acceptance'
+REFERENCE = CORPUS / 'chrome-reference.json'
+
+
+def run(args, **kwargs):
+    try:
+        return subprocess.run([str(x) for x in args], check=True, timeout=180,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs).stdout
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError(str(error)+'\n'+error.stderr.decode(errors='replace')[-2000:]) from error
+
+
+def disk_check():
+    free = shutil.disk_usage(REPO).free
+    if free < 10 * 1024**3:
+        raise RuntimeError(f'Only {free / 1024**3:.1f} GiB free; stop below 10 GiB')
+
+
+def fingerprint():
+    paths = sorted(CORPUS.glob('*.html')) + sorted((CORPUS/'assets').glob('*')) + [CORPUS/'fonts/LiberationSansBold.ttf']
+    return {str(p.relative_to(CORPUS)): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
+
+
+def lint(manifest):
+    ids = [d['id'] for d in manifest['documents']]
+    assert len(ids) == len(set(ids)) and 20 <= len(ids) <= 30, 'corpus needs 20–30 unique documents'
+    assert set(ids) == {p.stem for p in CORPUS.glob('*.html')}, 'manifest must name every HTML file'
+    used_gaps={d['oracle_gap'] for d in manifest['documents'] if 'oracle_gap' in d}
+    assert used_gaps==set(manifest['oracle_gaps']), 'unknown or unused oracle gap'
+    for d in manifest['documents']:
+        html = (CORPUS/(d['id']+'.html')).read_text()
+        assert '<script' not in html.lower(), 'script-free inputs only'
+        assert '@page' in html and '@font-face' in html and 'fonts/LiberationSansBold.ttf' in html
+        assert re.findall(r'font-family\s*:\s*([^;}]+)', html) == ['Acceptance'], 'unbundled font family'
+        for font in re.findall(r'(?<![-\w])font\s*:\s*([^;}]+)',html):
+            assert re.search(r'\bAcceptance\s*$',font), 'unbundled font shorthand'
+        for url in re.findall(r'(?:url\(\s*[\'\"]?|src=[\'\"])([^\s\)\'\"]+)', html):
+            path = (CORPUS/url).resolve()
+            assert path.is_relative_to(REPO/'test') and path.is_file(), f'nonlocal or missing resource {url}'
+        assert not re.search(r'(?:https?:)?//', html), 'network URL in corpus'
+        if 'exception' in d:
+            assert d['exception']['reason'] and d['exception']['issue'], 'document exceptions need evidence'
+
+
+def build_drivers(all_hosts):
+    output = run(['kin/scripts/driver', 'build' if all_hosts else 'build-go']).decode()
+    print(output.strip(), flush=True)
+    match = re.search(r'(?:into|in) (\S+)\s*$', output)
+    if not match:
+        raise RuntimeError('driver build did not return its directory')
+    return Path(match[1])
+
+
+def nome_pdf(drivers, d, dest, host='go'):
+    binary = drivers/('render-java' if host == 'java' else 'driver-'+host)
+    if not binary.is_file():
+        raise RuntimeError(f'Missing {host} driver; four-host gate never skips an arm')
+    stream = run([binary, '--stage=render', '--base=https://acceptance.invalid/',
+                  '--root='+str(CORPUS), CORPUS/(d['id']+'.html')])
+    cells = stream.split()
+    size = int(cells[0])
+    pdf = bytes(map(int, cells[1:]))
+    if size != len(pdf) or not pdf.startswith(b'%PDF-') or b'%%EOF' not in pdf[-40:]:
+        raise RuntimeError('Malformed PDF stream from '+host)
+    dest.write_bytes(pdf)
+    return pdf
+
+
+def pdf_words(pdf):
+    return run(['pdftotext','-layout','-enc','UTF-8',pdf,'-']).decode().split()
+
+
+def page_count(pdf):
+    info = run(['pdfinfo',pdf]).decode()
+    return int(re.search(r'^Pages:\s+(\d+)',info,re.M)[1])
+
+
+def pgm(path):
+    # pdftoppm -gray emits binary P5. Consume exactly one header delimiter:
+    # a leading raster byte can itself be ASCII whitespace.
+    data = path.read_bytes()
+    m = re.match(rb'P5\s+(\d+)\s+(\d+)\s+255\r?\n', data)
+    if not m:
+        raise RuntimeError('Unexpected PGM header')
+    width, height = map(int, m.groups())
+    pixels = data[m.end():]
+    assert len(pixels) == width*height
+    return width,height,pixels
+
+
+def tiles(width,height,pixels,tile):
+    # Ink averages in fixed page coordinates. No content-dependent registration
+    # that could align away a real displaced paragraph. Shared MediaBoxes align
+    # both engines; coarse cells suppress subpixel antialiasing differences.
+    output=bytearray()
+    for y in range(0,height,tile):
+        for x in range(0,width,tile):
+            n=total=0
+            for row in range(y,min(y+tile,height)):
+                strip=pixels[row*width+x:row*width+min(x+tile,width)]
+                n+=len(strip); total+=sum(strip)
+            output.append(round(255-total/n))
+    return bytes(output)
+
+
+def raster(pdf, target, settings):
+    run(['pdftoppm','-r',str(settings['dpi']),'-gray',pdf,target])
+    result=[]
+    for path in sorted(target.parent.glob(target.name+'-*.pgm'),key=lambda p:int(p.stem.rsplit('-',1)[1])):
+        w,h,pixels=pgm(path)
+        grid=tiles(w,h,pixels,settings['tile'])
+        result.append({'width':w,'height':h,'ink':base64.b64encode(zlib.compress(grid)).decode()})
+        path.unlink()
+    if len(result) != page_count(pdf):
+        raise RuntimeError('Missing raster pages')
+    return result
+
+
+def compare(actual,expected,settings,text_limit):
+    reasons=[]; scores=[]
+    if actual['pages'] != expected['pages']:
+        reasons.append('pages')
+    # Keep diagnostics for corresponding pages even on count mismatch, clearly
+    # marked partial. Missing pages cannot silently disappear from the verdict.
+    for a,b in zip(actual['rasters'],expected['rasters']):
+        if abs(a['width']-b['width'])>settings['max_size_delta_px'] or abs(a['height']-b['height'])>settings['max_size_delta_px']:
+            reasons.append('size'); scores.append({'mae':1.,'ink_diff':1.}); continue
+        aa=zlib.decompress(base64.b64decode(a['ink']))
+        bb=zlib.decompress(base64.b64decode(b['ink']))
+        tile=settings['tile']
+        aw=(a['width']+tile-1)//tile; bw=(b['width']+tile-1)//tile
+        ah=(a['height']+tile-1)//tile; bh=(b['height']+tile-1)//tile
+        width=max(aw,bw);height=max(ah,bh)
+        # Chrome quantizes CSS physical sizes at print time. Pad only the far
+        # edges with white; do not translate or rescale document content.
+        aa=b''.join(aa[y*aw:(y+1)*aw]+bytes(width-aw) if y<ah else bytes(width) for y in range(height))
+        bb=b''.join(bb[y*bw:(y+1)*bw]+bytes(width-bw) if y<bh else bytes(width) for y in range(height))
+        assert len(aa)==len(bb)
+        delta=sum(abs(x-y) for x,y in zip(aa,bb))
+        mae=delta/(255*len(aa))
+        ink_diff=delta/max(1,sum(aa),sum(bb))
+        scores.append({'mae':mae,'ink_diff':ink_diff})
+        if mae > settings['max_mae'] or ink_diff > settings['max_ink_diff']:
+            reasons.append('raster')
+    matcher=difflib.SequenceMatcher(None,actual['words'],expected['words'],autojunk=False)
+    text_diff=1-matcher.ratio()
+    edits=[{'kind':tag,'nome':actual['words'][a:b],'chrome':expected['words'][c:d]}
+           for tag,a,b,c,d in matcher.get_opcodes() if tag!='equal']
+    if text_diff > text_limit:
+        reasons.append('text')
+    return {'failures':sorted(set(reasons)), 'per_page':scores,'text_diff':text_diff,'text_edits':edits}
+
+
+def comparator_controls(manifest):
+    # Real independent Chrome output is the undamaged control. Each damaged
+    # copy models a production regression which this harness must reject.
+    source=json.loads(REFERENCE.read_text())['documents']['shipping-label']
+    settings=manifest['raster']
+    assert not compare(source,source,settings,0)['failures'], 'identical reference rejected'
+    fewer=copy.deepcopy(source);fewer['pages']+=1
+    missing=copy.deepcopy(source);missing['words']=missing['words'][1:]
+    moved=copy.deepcopy(source)
+    first=moved['rasters'][0]
+    ink=zlib.decompress(base64.b64decode(first['ink']))
+    width=(first['width']+settings['tile']-1)//settings['tile']
+    shift=6  # 24 CSS px at 96 dpi; move each row, not its line wrapping.
+    damaged=b''.join(bytes(shift)+ink[y:y+width-shift] for y in range(0,len(ink),width))
+    first['ink']=base64.b64encode(zlib.compress(damaged)).decode()
+    wrong_size=copy.deepcopy(source);wrong_size['rasters'][0]['width']+=4
+    for broken,reason in [(fewer,'pages'),(missing,'text'),(moved,'raster'),(wrong_size,'size')]:
+        assert reason in compare(broken,source,settings,0)['failures'], 'negative control missed '+reason
+    print('  PASS comparator: identity and four damaged-reference controls',flush=True)
+
+
+class Chrome:
+    def __init__(self,work):
+        candidates=[os.environ.get('NOME_CHROME',''),'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+                    '/Applications/Chromium.app/Contents/MacOS/Chromium','chromium','chromium-browser','google-chrome','chrome-headless-shell']
+        binary=next((shutil.which(p) for p in candidates if p and shutil.which(p)),None)
+        if not binary: raise RuntimeError('Chrome missing; set NOME_CHROME, or use --verify/--self')
+        if not shutil.which('node'): raise RuntimeError('Node with built-in WebSocket required')
+        self.version=run([binary,'--version']).decode().strip()
+        self.log=(work/'chrome.log').open('wb')
+        self.process=subprocess.Popen([binary,'--headless=new','--disable-gpu','--no-sandbox',
+            '--disable-background-networking','--disable-component-update','--no-first-run',
+            '--no-default-browser-check','--disable-sync','--disable-extensions',
+            '--host-resolver-rules=MAP * ~NOTFOUND','--force-device-scale-factor=1',
+            '--disable-lcd-text','--window-size=1280,960','--remote-debugging-port=0',
+            '--user-data-dir='+str(work/'chrome-profile'),'about:blank'],stdout=self.log,stderr=self.log)
+        try:
+            active=work/'chrome-profile/DevToolsActivePort'
+            for _ in range(300):
+                if active.exists():break
+                if self.process.poll() is not None:raise RuntimeError('Chrome exited; see chrome.log')
+                time.sleep(.1)
+            self.endpoint='http://127.0.0.1:'+active.read_text().splitlines()[0]
+        except BaseException:
+            self.close();raise
+    def render(self,d,pdf):
+        run(['node','kin/scripts/acceptance-chrome.mjs',self.endpoint,(CORPUS/(d['id']+'.html')).as_uri(),pdf])
+    def close(self):
+        self.process.terminate()
+        try:self.process.wait(timeout=10)
+        except subprocess.TimeoutExpired:self.process.kill();self.process.wait()
+        self.log.close()
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--test-comparator',action='store_true',help='run independent-reference negative controls only')
+    mode.add_argument('--self',action='store_true',help='nome renders all twice; four hosts agree on marked subset')
+    mode.add_argument('--verify',action='store_true',help='compare nome to committed compact Chrome reference, no Chrome')
+    mode.add_argument('--regenerate',action='store_true',help='explicitly rewrite compact Chrome reference for review')
+    parser.add_argument('--output',type=Path,help='keep PDFs, metrics and text edits here (otherwise temporary)')
+    parser.add_argument('--drivers',type=Path,help='reuse an explicitly built driver directory')
+    parser.add_argument('--doc',action='append',help='select an id; repeatable; cannot regenerate a partial reference')
+    args=parser.parse_args()
+    os.chdir(REPO);disk_check()
+    manifest=json.loads((CORPUS/'manifest.json').read_text());lint(manifest)
+    if args.self or args.test_comparator:comparator_controls(manifest)
+    if args.test_comparator:return 0
+    for tool in ['pdfinfo','pdftotext']+([] if args.self else ['pdftoppm']):
+        if not shutil.which(tool):raise RuntimeError('Required tool missing: '+tool)
+    docs=manifest['documents']
+    if args.doc:
+        assert not args.regenerate,'cannot regenerate partial reference'
+        assert set(args.doc)<=set(d['id'] for d in docs),'unknown document id'
+        docs=[d for d in docs if d['id'] in args.doc]
+    references={'schema':1,'fingerprints':fingerprint(),'raster':manifest['raster'],'documents':{}}
+    if args.verify:
+        references=json.loads(REFERENCE.read_text())
+        assert references['fingerprints']==fingerprint(),'inputs changed: regenerate Chrome reference explicitly'
+        assert references['raster']==manifest['raster'],'raster settings changed: regenerate explicitly'
+        assert references['chrome']==manifest['chrome'],'Chrome version pin changed: regenerate explicitly'
+        assert set(references['documents'])=={d['id'] for d in manifest['documents']}, 'incomplete reference inventory'
+        for reference in references['documents'].values():
+            assert reference['pages']==len(reference['rasters']) and reference['words'], 'incomplete reference document'
+            for page in reference['rasters']:
+                tile=manifest['raster']['tile']
+                assert len(zlib.decompress(base64.b64decode(page['ink'])))==((page['width']+tile-1)//tile)*((page['height']+tile-1)//tile), 'malformed reference raster'
+    drivers=args.drivers.resolve() if args.drivers else build_drivers(args.self)
+    temp=tempfile.TemporaryDirectory(prefix='nome-acceptance-') if not args.output else None
+    work=Path(temp.name) if temp else args.output.resolve()
+    work.mkdir(parents=True,exist_ok=True)
+    chrome=None;results=[];errors=0
+    try:
+        if not args.self and not args.verify:
+            chrome=Chrome(work)
+            assert chrome.version==manifest['chrome'], 'Chrome version differs from manifest pin; review pin and regenerate'
+            references['chrome']=chrome.version
+        print('document                         nome/chrome  max MAE  max ink  text diff  result',flush=True)
+        for d in docs:
+            disk_check()
+            name=d['id'];folder=work/name;folder.mkdir(exist_ok=True)
+            try:
+                pdf=folder/'nome.pdf';original=nome_pdf(drivers,d,pdf)
+                words=pdf_words(pdf);pages=page_count(pdf)
+                checks=[]
+                if not 0<pages<=30:checks.append('invalid page count')
+                joined=' '.join(words)
+                for required in d['required_text']:
+                    if required not in joined:checks.append('missing text: '+required)
+                if 'nome_pages' in d and pages!=d['nome_pages']:checks.append('nome page expectation')
+                for assertion in d.get('text_counts',[]):
+                    if joined.count(assertion['text'])!=assertion['count']:checks.append('text count: '+assertion['text'])
+                for pattern in d.get('text_patterns',[]):
+                    if not re.search(pattern,joined):checks.append('text pattern: '+pattern)
+                if d['page_footer']:
+                    for page in range(1,pages+1):
+                        page_words=run(['pdftotext','-layout','-f',str(page),'-l',str(page),pdf,'-']).decode().split()
+                        if f'Page {page} of {pages}' not in ' '.join(page_words):checks.append(f'page {page} footer')
+                if args.self:
+                    if nome_pdf(drivers,d,folder/'repeat.pdf')!=original:checks.append('nondeterministic PDF')
+                    if d['identity']:
+                        for host in ['rust','java','csharp']:
+                            if nome_pdf(drivers,d,folder/(host+'.pdf'),host)!=original:checks.append(host+' identity')
+                    result={'id':name,'nome_pages':pages,'failures':checks}
+                else:
+                    actual={'pages':pages,'words':words,'rasters':raster(pdf,folder/'nome',manifest['raster'])}
+                    if chrome:
+                        chrome_pdf=folder/'chrome.pdf';chrome.render(d,chrome_pdf)
+                        expected={'pages':page_count(chrome_pdf),'words':pdf_words(chrome_pdf),
+                                  'rasters':raster(chrome_pdf,folder/'chrome',manifest['raster'])}
+                        references['documents'][name]=expected
+                    else:expected=references['documents'][name]
+                    settings=dict(manifest['raster']);settings.update(d.get('exception',{}).get('raster',{}))
+                    result={'id':name,'oracle_gap':d.get('oracle_gap'),'nome_pages':pages,'chrome_pages':expected['pages'],
+                            'limits':settings,**compare(actual,expected,settings,d.get('exception',{}).get('max_text_diff',manifest['max_text_diff']))}
+                    result['failures']+=checks
+                results.append(result)
+                failed=bool(result['failures']);errors+=failed
+                perpage=result.get('per_page',[])
+                print(f"{name:32} {pages:2}/{str(result.get('chrome_pages','-')):2}       "
+                      f"{max((p['mae'] for p in perpage),default=0):.5f}  "
+                      f"{max((p['ink_diff'] for p in perpage),default=0):.4f}   "
+                      f"{result.get('text_diff',0):.4f}     "+('FAIL '+','.join(result['failures']) if failed else 'PASS'),flush=True)
+            except (Exception,) as error:
+                errors+=1;results.append({'id':name,'failures':['error'],'error':str(error)})
+                print(name+' FAIL '+str(error),flush=True)
+        if args.regenerate:
+            assert all('error' not in r for r in results),'refuse incomplete reference'
+            REFERENCE.write_text(json.dumps(references,sort_keys=True,separators=(',',':'))+'\n')
+        summary={'schema':1,'mode':'self' if args.self else 'verify' if args.verify else 'chrome',
+                 'chrome':references.get('chrome'),'raster':manifest['raster'],
+                 'passed':len(docs)-errors,'failed':errors,'results':results}
+        (work/'results.json').write_text(json.dumps(summary,indent=2)+'\n')
+        print((f"{len(docs)-errors} PASS; {errors} FAIL; {len(docs)} documents" if errors else f"{len(docs)} PASS; {len(docs)} documents"),flush=True)
+        if not temp:print('Artifacts: '+str(work))
+        return int(errors>0)
+    finally:
+        if chrome:chrome.close()
+        if temp:temp.cleanup()
+
+
+if __name__=='__main__':
+    try:sys.exit(main())
+    except Exception as error:
+        print('FAIL acceptance: '+str(error),file=sys.stderr);sys.exit(2)

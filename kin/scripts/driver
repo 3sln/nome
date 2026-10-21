@@ -78,10 +78,13 @@ repo=$(pwd)
 NOME_RUSTC_RELEASE="-C opt-level=3 -C codegen-units=1"
 [ "${1:-}" = rustflags ] && { echo "$NOME_RUSTC_RELEASE"; exit 0; }
 
+# build-go is the build-only Go arm for the acceptance differential. Both
+# build modes reuse the bounded cache unless given an explicit output path.
 mode=${1:-all}
 out=${2:-}
 case "$mode" in
   build) arms="go rust csharp java" ;;
+  build-go) arms="go" ;;
   go)    arms="go" ;;
   rust)  arms="rust" ;;
   all)   arms="go rust csharp java" ;;
@@ -139,7 +142,7 @@ for a in $arms; do
      { [ "$a" = java ] && [ ! -x "$out/render-java" ]; }; then todo="$todo $a"; fi
 done
 if [ -z "$todo" ]; then
-  [ "$mode" = build ] && { echo "  ok   cached $arms in $out"; exit 0; }
+  { [ "$mode" = build ] || [ "$mode" = build-go ]; } && { echo "  ok   cached $arms in $out"; exit 0; }
   echo "  ..   cached $arms in $out"
 fi
 
@@ -237,7 +240,7 @@ case "$todo" in *java*)
   ;;
 esac
 
-[ "$mode" = build ] && { echo "  ok   built $arms into $out"; exit 0; }
+{ [ "$mode" = build ] || [ "$mode" = build-go ]; } && { echo "  ok   built $arms into $out"; exit 0; }
 
 # --- the comparison ---------------------------------------------------------
 #

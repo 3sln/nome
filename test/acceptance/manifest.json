@@ -1,0 +1,536 @@
+{
+  "schema": 1,
+  "raster": {
+    "dpi": 96,
+    "tile": 4,
+    "max_mae": 0.012,
+    "max_ink_diff": 0.15,
+    "max_size_delta_px": 1
+  },
+  "max_text_diff": 0.0,
+  "documents": [
+    {
+      "id": "invoice-single",
+      "title": "Invoice NQ-1042",
+      "category": "invoice",
+      "features": [
+        "PNG",
+        "table",
+        "tfoot",
+        "page counters"
+      ],
+      "required_text": [
+        "Invoice NQ-1042"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "text_counts": [
+        {
+          "text": "1,000.00",
+          "count": 1
+        },
+        {
+          "text": "Brand discovery workshop",
+          "count": 1
+        }
+      ],
+      "page_footer": true
+    },
+    {
+      "id": "invoice-services",
+      "title": "Invoice NQ-1043",
+      "category": "invoice",
+      "features": [
+        "JPEG",
+        "table",
+        "tfoot"
+      ],
+      "required_text": [
+        "Invoice NQ-1043"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "text_counts": [
+        {
+          "text": "775.00",
+          "count": 1
+        },
+        {
+          "text": "Laboratory notebook typesetting",
+          "count": 1
+        }
+      ],
+      "page_footer": true
+    },
+    {
+      "id": "invoice-multipage",
+      "title": "Invoice NQ-1044",
+      "category": "invoice",
+      "features": [
+        "repeated thead/tfoot",
+        "multi-page table",
+        "running margin header",
+        "Page X of Y"
+      ],
+      "required_text": [
+        "Invoice NQ-1044"
+      ],
+      "identity": true,
+      "nome_pages": 3,
+      "text_counts": [
+        {
+          "text": "60 Editorial work package",
+          "count": 1
+        },
+        {
+          "text": "12,000.00",
+          "count": 3
+        },
+        {
+          "text": "Description",
+          "count": 3
+        },
+        {
+          "text": "North Quay Studio | Invoice NQ-1044",
+          "count": 3
+        }
+      ],
+      "page_footer": true
+    },
+    {
+      "id": "invoice-spans",
+      "title": "Invoice NQ-1045",
+      "category": "invoice",
+      "features": [
+        "rowspan",
+        "colspan",
+        "collapsed borders"
+      ],
+      "required_text": [
+        "Invoice NQ-1045"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "text_counts": [
+        {
+          "text": "1,550.00",
+          "count": 1
+        },
+        {
+          "text": "Final edition, 400 copies",
+          "count": 1
+        }
+      ],
+      "page_footer": true
+    },
+    {
+      "id": "quote",
+      "title": "Quote Q-208",
+      "category": "quote",
+      "features": [
+        "ordered list",
+        "signature block"
+      ],
+      "required_text": [
+        "Quote Q-208"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": true
+    },
+    {
+      "id": "receipt-thermal",
+      "title": "Receipt R-4821",
+      "category": "receipt",
+      "features": [
+        "thermal paper size",
+        "table"
+      ],
+      "required_text": [
+        "Receipt R-4821"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": false
+    },
+    {
+      "id": "receipt-return",
+      "title": "Return receipt R-4822",
+      "category": "receipt",
+      "features": [
+        "JPEG",
+        "table"
+      ],
+      "required_text": [
+        "Return receipt R-4822"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": true
+    },
+    {
+      "id": "letter-business",
+      "title": "Project confirmation",
+      "category": "letter",
+      "features": [
+        "letterhead",
+        "address blocks",
+        "signature"
+      ],
+      "required_text": [
+        "Project confirmation"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": true,
+      "exception": {
+        "reason": "All matched word origins differ by at most 0.17pt horizontally and 0.123pt vertically; 12px/24px Liberation ink antialiasing.",
+        "issue": "D1131; docs/research/acceptance.md, raster allowances",
+        "raster": {
+          "max_ink_diff": 0.32
+        }
+      }
+    },
+    {
+      "id": "letter-window",
+      "title": "Account verification",
+      "category": "letter",
+      "features": [
+        "envelope window address",
+        "physical margins"
+      ],
+      "required_text": [
+        "Account verification"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": true,
+      "exception": {
+        "reason": "All matched word origins differ by at most 0.12pt in either axis; 12px/24px Liberation ink antialiasing.",
+        "issue": "D1131; docs/research/acceptance.md, raster allowances",
+        "raster": {
+          "max_ink_diff": 0.3
+        }
+      }
+    },
+    {
+      "id": "letter-multipage",
+      "title": "Production agreement",
+      "category": "letter",
+      "features": [
+        "multi-page prose",
+        "running margin header"
+      ],
+      "required_text": [
+        "Production agreement"
+      ],
+      "identity": false,
+      "nome_pages": 2,
+      "page_footer": true,
+      "text_counts": [
+        {
+          "text": "Production agreement",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "report-quarterly",
+      "title": "Quarterly operations report",
+      "category": "report",
+      "features": [
+        "headings",
+        "numbered list",
+        "table",
+        "figure",
+        "caption"
+      ],
+      "required_text": [
+        "Quarterly operations report"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": true
+    },
+    {
+      "id": "report-toc",
+      "title": "Community impact report",
+      "category": "report",
+      "features": [
+        "TOC",
+        "leaders",
+        "target-counter",
+        "forced page breaks"
+      ],
+      "required_text": [
+        "Community impact report"
+      ],
+      "identity": true,
+      "oracle_gap": "gcpm-generated-navigation",
+      "nome_pages": 4,
+      "page_footer": true,
+      "text_patterns": [
+        "Overview\\.+2",
+        "Participation\\.+3",
+        "Outlook\\s*\\.+4"
+      ]
+    },
+    {
+      "id": "report-footnotes",
+      "title": "Research methods note",
+      "category": "report",
+      "features": [
+        "footnotes",
+        "footnote-call",
+        "footnote-marker"
+      ],
+      "required_text": [
+        "Research methods note"
+      ],
+      "identity": false,
+      "oracle_gap": "gcpm-footnotes",
+      "nome_pages": 1,
+      "page_footer": true
+    },
+    {
+      "id": "report-audit",
+      "title": "Asset register audit",
+      "category": "report",
+      "features": [
+        "long table",
+        "repeating header",
+        "fixed table layout"
+      ],
+      "required_text": [
+        "Asset register audit"
+      ],
+      "identity": false,
+      "nome_pages": 5,
+      "text_counts": [
+        {
+          "text": "EQ-090",
+          "count": 1
+        },
+        {
+          "text": "Asset",
+          "count": 6
+        }
+      ],
+      "page_footer": true,
+      "exception": {
+        "reason": "Fixed table column origins agree within 0.05pt; all matched word vertical origins within 0.24pt (caption/row half-pixel rounding).",
+        "issue": "D1131; docs/research/acceptance.md, raster allowances",
+        "raster": {
+          "max_ink_diff": 0.2
+        }
+      }
+    },
+    {
+      "id": "shipping-label",
+      "title": "Shipment SH-2048",
+      "category": "shipping label",
+      "features": [
+        "4x6 inch page",
+        "fixed size"
+      ],
+      "required_text": [
+        "Shipment SH-2048"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": false
+    },
+    {
+      "id": "shipping-customs",
+      "title": "Customs declaration CN-2049",
+      "category": "shipping label",
+      "features": [
+        "custom page size",
+        "table"
+      ],
+      "required_text": [
+        "Customs declaration CN-2049"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": false
+    },
+    {
+      "id": "product-grid",
+      "title": "Product labels",
+      "category": "product label",
+      "features": [
+        "grid",
+        "A4 label sheet"
+      ],
+      "required_text": [
+        "Product labels"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "text_counts": [
+        {
+          "text": "USD 12.00",
+          "count": 8
+        }
+      ],
+      "page_footer": false,
+      "exception": {
+        "reason": "All matched word origins differ by at most 0.30pt horizontally and 0.68pt vertically; A4 print quantization and Liberation font metrics.",
+        "issue": "D1131; docs/research/acceptance.md, raster allowances",
+        "raster": {
+          "max_ink_diff": 0.31
+        }
+      }
+    },
+    {
+      "id": "product-card",
+      "title": "Product care card",
+      "category": "product label",
+      "features": [
+        "flex",
+        "metric page size"
+      ],
+      "required_text": [
+        "Product care card"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": false
+    },
+    {
+      "id": "certificate",
+      "title": "Certificate of completion",
+      "category": "certificate",
+      "features": [
+        "double border",
+        "centered text"
+      ],
+      "required_text": [
+        "Certificate of completion"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": false,
+      "exception": {
+        "reason": "Centered Liberation text and metric-page print quantization: matched word origins within 0.52pt horizontally and 0.22pt vertically.",
+        "issue": "D1131; docs/research/acceptance.md, raster allowances",
+        "raster": {
+          "max_ink_diff": 0.25
+        }
+      }
+    },
+    {
+      "id": "certificate-landscape",
+      "title": "Community service award",
+      "category": "certificate",
+      "features": [
+        "landscape page",
+        "JPEG"
+      ],
+      "required_text": [
+        "Community service award"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": false,
+      "exception": {
+        "reason": "Centered Liberation text and metric-page print quantization: matched word origins within 0.60pt horizontally and 0.34pt vertically.",
+        "issue": "D1131; docs/research/acceptance.md, raster allowances",
+        "raster": {
+          "max_ink_diff": 0.27
+        }
+      }
+    },
+    {
+      "id": "statement-bank",
+      "title": "Account statement AC-2804",
+      "category": "statement",
+      "features": [
+        "multi-page table",
+        "financial text"
+      ],
+      "required_text": [
+        "Account statement AC-2804"
+      ],
+      "identity": false,
+      "nome_pages": 3,
+      "text_counts": [
+        {
+          "text": "TX-0045",
+          "count": 1
+        }
+      ],
+      "page_footer": true
+    },
+    {
+      "id": "statement-account",
+      "title": "Customer statement CB-331",
+      "category": "statement",
+      "features": [
+        "table",
+        "tfoot"
+      ],
+      "required_text": [
+        "Customer statement CB-331"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "text_counts": [
+        {
+          "text": "1,400.00",
+          "count": 1
+        }
+      ],
+      "page_footer": true
+    },
+    {
+      "id": "resume",
+      "title": "Jordan Ellis",
+      "category": "resume",
+      "features": [
+        "headings",
+        "unordered lists",
+        "contact details"
+      ],
+      "required_text": [
+        "Jordan Ellis"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "text_counts": [
+        {
+          "text": "Coordinated proof corrections",
+          "count": 1
+        }
+      ],
+      "page_footer": true
+    },
+    {
+      "id": "packing-list",
+      "title": "Packing list PK-771",
+      "category": "shipping document",
+      "features": [
+        "table",
+        "numbered checklist"
+      ],
+      "required_text": [
+        "Packing list PK-771"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": true
+    }
+  ],
+  "oracle_gaps": {
+    "gcpm-generated-navigation": {
+      "reason": "Chrome 155 does not implement leader() or target-counter(). Nome navigation must instead satisfy authored assertions.",
+      "spec": "test/xref/css-content-3.html"
+    },
+    "gcpm-footnotes": {
+      "reason": "Chrome 155 does not implement float:footnote or footnote pseudo-elements. Nome production integration is separately triaged.",
+      "spec": "test/running/css-gcpm-3.html"
+    }
+  },
+  "chrome": "Google Chrome 155.0.8059.85"
+}
