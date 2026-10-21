@@ -371,8 +371,17 @@ pub fn us_background_image() -> i32 {
 pub fn us_string_set() -> i32 {
     return 117;
 }
-pub fn ut_slot_count() -> i32 {
+pub fn us_bookmark_level() -> i32 {
     return 118;
+}
+pub fn us_bookmark_state() -> i32 {
+    return 119;
+}
+pub fn us_bookmark_label() -> i32 {
+    return 120;
+}
+pub fn ut_slot_count() -> i32 {
+    return 121;
 }
 pub fn ut_stride() -> i32 {
     // Cells per (node, slot): the answer's start, its length, and the
@@ -731,6 +740,15 @@ pub fn ut_slot_row(slot: i32) -> i32 {
     }
     if slot == us_string_set() {
         return prop_string_set();
+    }
+    if slot == us_bookmark_level() {
+        return prop_bookmark_level();
+    }
+    if slot == us_bookmark_state() {
+        return prop_bookmark_state();
+    }
+    if slot == us_bookmark_label() {
+        return prop_bookmark_label();
     }
     return prop_caption_side();
 }

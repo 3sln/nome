@@ -82,7 +82,7 @@
                                 prop-font-weight prop-font-style
                                 prop-font-stretch prop-text-decoration-line
                                 prop-text-decoration-style
-                                prop-background-image prop-string-set]]
+                                prop-background-image prop-string-set prop-bookmark-level prop-bookmark-state prop-bookmark-label]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold kw-trim-left kw-trim-right
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
@@ -295,7 +295,11 @@
 ;; reads for every element to know what each assigns (css-gcpm-3 1.1.1).
 (defn ^:pub ^I32 us-string-set [] (return 117))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 118))
+(defn ^:pub ^I32 us-bookmark-level [] (return 118))
+(defn ^:pub ^I32 us-bookmark-state [] (return 119))
+(defn ^:pub ^I32 us-bookmark-label [] (return 120))
+
+(defn ^:pub ^I32 ut-slot-count [] (return 121))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, its length, and the")
@@ -431,6 +435,9 @@
     (return (prop-text-decoration-style)))
   (if (== slot (us-background-image)) (return (prop-background-image)))
   (if (== slot (us-string-set)) (return (prop-string-set)))
+  (if (== slot (us-bookmark-level)) (return (prop-bookmark-level)))
+  (if (== slot (us-bookmark-state)) (return (prop-bookmark-state)))
+  (if (== slot (us-bookmark-label)) (return (prop-bookmark-label)))
   (return (prop-caption-side)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]

@@ -1690,40 +1690,6 @@ public sealed class Document {
         return cw[6];
     }
 
-    // Where a `#name` link lands (D957); the Go host's `placementOfID`:
-    // every node's landing and each `id`'s element, once an emission (D1083).
-    private nome.Port.Cells anchorPlaced, anchors;
-    private System.Collections.Generic.Dictionary<string, int> anchorIds;
-
-    internal int PlacementOfId(nome.Port.Cells placed, string name) {
-        if (name == "") {
-            return -1;
-        }
-        if (anchorIds == null || !ReferenceEquals(anchorPlaced, placed)) {
-            anchorPlaced = placed;
-            anchors = nome.Port.NewCells();
-            anchorIds = new System.Collections.Generic.Dictionary<string, int>();
-            nome.Round.RdAnchorPlaces(boxes, Nodes, placed, anchors);
-            int n = nome.Boxtree.BxCount(boxes);
-            for (int b = 0; b < n; b++) {
-                int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
-                if (el >= 0 && nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
-                    string id = Attr(el, "id");
-                    if (id != "" && !anchorIds.ContainsKey(id)) {
-                        anchorIds[id] = el;
-                    }
-                }
-            }
-        }
-        if (!anchorIds.TryGetValue(name, out int target)) {
-            return -1;
-        }
-        return nome.Port.CellsAt(anchors, target);
-    }
-
-
-
-
     // The document's line-name arenas (D991); the Go host's `gridIdents`.
     private readonly nome.Port.Cells gridNames = nome.Port.NewCells();
     private readonly nome.Port.Cells gridText = nome.Port.NewCells();
@@ -1863,21 +1829,24 @@ public sealed class Document {
         return outc;
     }
 
-    /// <summary>The background pictures the PDF embeds, in the order
-    /// `Lattices` numbers their layers: `PfBgPictures`' (element, picture)
-    /// pairs (D930, D1095).</summary>
-    internal System.Collections.Generic.List<nome.Image> BgPictures(nome.Engine e) {
+    internal byte[][] EmissionPictures(nome.Engine e, nome.Port.Cells keys) {
         BoxTree(e);
+        Used();
         nome.Port.Cells[] lt = LayerTables();
-        nome.Port.Cells pics = nome.Port.NewCells();
-        int n = nome.Paintfill.PfBgPictures(boxes, lt[0], lt[2], pics);
-        var outl = new System.Collections.Generic.List<nome.Image>();
-        for (int i = 0; i < n; i++) {
-            string k = Key(nome.Port.CellsAt(pics, 2 * i), nome.Props.PropBackgroundImage(),
-                nome.Port.CellsAt(pics, 2 * i + 1), 0);
-            outl.Add(cssImages.ContainsKey(k) ? cssImages[k] : null);
+        nome.Emitfile.EfPictureKeys(boxes, Nodes, utText, utRows, ImageTable(), pgen, lt[0], lt[2], keys);
+        byte[][] output = new byte[nome.Port.CellsLen(keys) / 3 * 2][];
+        for (int i = 0; i < output.Length / 2; i++) {
+            int el = nome.Port.CellsAt(keys, i * 3), prop = nome.Port.CellsAt(keys, i * 3 + 1), n = nome.Port.CellsAt(keys, i * 3 + 2);
+            nome.Image im = prop < 0 ? (images.ContainsKey(el) ? images[el] : null) : (cssImages.ContainsKey(Key(el, prop, n, 0)) ? cssImages[Key(el, prop, n, 0)] : null);
+            output[i * 2] = im == null ? new byte[0] : System.Text.Encoding.UTF8.GetBytes(im.Kind);
+            output[i * 2 + 1] = im == null ? new byte[0] : im.Bytes;
         }
-        return outl;
+        return output;
+    }
+
+    internal void EmitFile(nome.Projection p, nome.Projection.PaintInputs paint, byte[][] pictures, int bgBase, nome.Port.Cells output) {
+        p.EmitFile(paint, pictures, bgBase, FaceBlobs(), boxes, Nodes, Attrs, Text, utText, utRows,
+            System.Text.Encoding.UTF8.GetBytes(BaseURL()), LinkRows, output);
     }
 
     /// <summary>The paint inputs every page reads, `EpPaintInputs` (HK.4):
@@ -1927,24 +1896,6 @@ public sealed class Document {
             nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
             nome.Port.NewCells(), Cfg.RootFontSize, Cfg.ViewportWidth,
             Cfg.ViewportHeight, outp);
-    }
-
-    /// Kin's shared order for page and running pictures.
-    internal System.Collections.Generic.List<int> ImageElements(nome.Engine e) {
-        BoxTree(e); Used();
-        var pics = nome.Port.NewCells();
-        nome.Generated.GnPictureList(boxes, Nodes, utText, utRows, ImageTable(), pgen, pics);
-        var outl = new System.Collections.Generic.List<int>();
-        for (int i = 0; i < nome.Port.CellsLen(pics); i++) outl.Add(nome.Port.CellsAt(pics, i));
-        return outl;
-    }
-
-    /// <summary>An element's replaced picture, or null.</summary>
-    internal nome.Image PictureOf(int el) {
-        if (!images.ContainsKey(el) || images[el].Kind.Length == 0) {
-            return null;
-        }
-        return images[el];
     }
 
     /// <summary>An element's image as a PNG's bytes, or null for one that is

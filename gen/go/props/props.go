@@ -1674,3 +1674,15 @@ func PropCounterSet() int32 {
 func PropQuotes() int32 {
 	return 368
 }
+
+func PropBookmarkLevel() int32 {
+	return 38
+}
+
+func PropBookmarkState() int32 {
+	return 39
+}
+
+func PropBookmarkLabel() int32 {
+	return 37
+}

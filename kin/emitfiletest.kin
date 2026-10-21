@@ -1,0 +1,78 @@
+(ns nome.emitfiletest
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob cells-blob]]
+            [nome.port :refer [cells-push cells-at cells-len cells-set blob-len blob-u8]]
+            [nome.emitfile :refer [ef-image-row ef-resolve-url ef-anchor-index ef-anchor ef-bg-base]]
+            [nome.emitloop :refer [ep-font-inputs]]
+            [nome.pdfdl :refer [pd-image-stride pd-kind-jpeg]]
+            [nome.tree :refer [build]]
+            [nome.dom :refer [node-count node-at nf-kind nk-element nf-tag]]
+            [nome.tags :refer [tag-div]]
+            [nome.boxtree :refer [box-stride bf-el]]
+            [kin.lang :refer [defn return let set while if do + * < ==]]))
+
+(deftest test-emission-keeps-the-encoded-jpeg-and-its-row-span
+  (let [^Cells data (new-cells) ^Cells row (new-cells)]
+    (cells-push data 77)
+    (ef-image-row (text-blob "jpeg") (text-blob "encoded") data row)
+    (assert-eq (cells-len row) (pd-image-stride) "a complete row")
+    (assert-eq (cells-at row 0) 1 "span starts after previous bytes")
+    (assert-eq (cells-at row 1) 7 "encoded byte count")
+    (assert-eq (cells-at row 6) (pd-kind-jpeg) "JPEG passthrough")
+    (assert-eq (cells-at row 7) 8 "sample depth")
+    (assert-eq (cells-at data 1) 101 "first encoded byte")
+    (assert-eq (cells-len data) 8 "no recoding")))
+
+(deftest test-unsupported-and-refused-pictures-have-no-resource
+  (let [^Cells data (new-cells) ^Cells row (new-cells)]
+    (ef-image-row (text-blob "") (text-blob "unknown") data row)
+    (assert-eq (cells-at row 1) 0 "unsupported is not drawable")
+    (ef-image-row (text-blob "png") (text-blob "bad PNG") data row)
+    (assert-eq (cells-at row 1) 0 "refused PNG is not drawable")
+    (assert-eq (cells-len data) 0 "neither appends bytes")))
+
+(deftest test-face-inputs-preserve-name-number-and-unicode-owner
+  (let [^Cells keeps (new-cells) ^Cells spans (new-cells) ^Cells uni (new-cells)
+        ^Cells keep (new-cells) ^Cells sub (new-cells) ^Cells name (new-cells)
+        ^Cells funi (new-cells) ^:mut ^I32 i 0]
+    (cells-push keeps 11) (cells-push keeps 22)
+    (while (< i 3)
+      (do (cells-push spans i) (cells-push spans 1) (set i (+ i 1))))
+    (ep-font-inputs (text-blob "sfnt") keeps spans uni 1 keep sub name funi)
+    (assert-eq (cells-at keep 0) 22 "this face's glyphs")
+    (assert-eq (cells-len sub) 4 "whole program at hand-in")
+    (assert-eq (cells-len name) 5 "Nome1")
+    (assert-eq (cells-at name 4) 49 "face id, not ordinal among used faces")))
+
+(deftest test-emission-url-resolution-is-against-the-document-base
+  (let [^Cells url (new-cells)]
+    (assert-eq (ef-resolve-url (text-blob "https://example.org/a/b/")
+                              (text-blob "../c?q=1#x") url) 29 "serialized URI length")
+    (assert-eq (cells-at url 22) 99 "c in /a/c")
+    (assert-eq (cells-at url 28) 120 "fragment survives")))
+
+(deftest test-anchor-index-keeps-the-first-box-and-exact-id
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells)
+        ^Cells boxes (new-cells) ^Cells ids (new-cells) ^:mut ^I32 el 0
+        ^:mut ^I32 first -1]
+    (build (text-blob "<div id='same'>a</div><div id='same'>b</div>")
+           nodes attrs text (new-cells) (new-cells) (new-cells) (new-cells))
+    (while (< el (node-count nodes))
+      (do (if (== (node-at nodes el (nf-tag)) (tag-div))
+            (let [^I32 at (cells-len boxes) ^:mut ^I32 i 0]
+              (if (== first -1) (set first el))
+              (while (< i (box-stride)) (do (cells-push boxes 0) (set i (+ i 1))))
+              (cells-set boxes (+ at (bf-el)) el)))
+          (set el (+ el 1))))
+    (ef-anchor-index boxes nodes attrs text ids)
+    (let [^I32 queryat (cells-len text)]
+      (cells-push text 115) (cells-push text 97) (cells-push text 109) (cells-push text 101)
+      (assert-eq (ef-anchor ids nodes attrs text queryat 4) first "first duplicate id wins")
+      (assert-eq (ef-anchor ids nodes attrs text queryat 0) -1 "empty fragment has no target"))))
+
+(deftest test-background-pictures-follow-replaced-pictures
+  (let [^Cells keys (new-cells)]
+    (cells-push keys 8) (cells-push keys -1) (cells-push keys 0)
+    (cells-push keys 9) (cells-push keys -1) (cells-push keys 0)
+    (cells-push keys 8) (cells-push keys 7) (cells-push keys 0)
+    (assert-eq (ef-bg-base keys) 2 "background resources start after both elements")))

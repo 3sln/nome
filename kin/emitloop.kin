@@ -61,7 +61,7 @@
   (return (- (ep-page-geo geo prog page (pcx-geo-box-height))
              (ep-page-geo geo prog page (pcx-geo-area-top)))))
 
-(defn ^I32 ep-copy [^Cells from ^:mut ^Cells to]
+(defn ^:pub ^I32 ep-copy [^Cells from ^:mut ^Cells to]
   (let [^:mut ^I32 i 0]
     (while (< i (cells-len from))
       (do (cells-push to (cells-at from i))

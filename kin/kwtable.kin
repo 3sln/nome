@@ -77,7 +77,9 @@
          [replaced-attr "controls" "alt" "img"]
          [decoration-line "underline" "overline" "line-through"]
          [decoration-style "solid" "double" "dotted" "dashed" "wavy"]
-         [link-attr "a" "href"]]
+         [link-attr "a" "href"]
+         [image-kind "jpeg" "png"]
+         [bookmark-state "closed"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -166,6 +168,8 @@
 (defn ^:pub ^I32 kwt-decoration-line [] (return 39))
 (defn ^:pub ^I32 kwt-decoration-style [] (return 40))
 (defn ^:pub ^I32 kwt-link-attr [] (return 41))
+(defn ^:pub ^I32 kwt-image-kind [] (return 42))
+(defn ^:pub ^I32 kwt-bookmark-state [] (return 43))
 
 (defn ^:pub ^I32 kw-count [^I32 table]
   (comment "How many words a table has.")

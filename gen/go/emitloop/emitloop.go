@@ -37,7 +37,7 @@ func EpFlip(geo *port.Cells, prog int32, page int32) int32 {
 	return EpPageGeo(geo, prog, page, pagectx.PcxGeoBoxHeight()) - EpPageGeo(geo, prog, page, pagectx.PcxGeoAreaTop())
 }
 
-func epCopy(from *port.Cells, to *port.Cells) int32 {
+func EpCopy(from *port.Cells, to *port.Cells) int32 {
 	var i int32 = 0
 	for i < port.CellsLen(from) {
 		port.CellsPush(to, port.CellsAt(from, i))
@@ -66,7 +66,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 			var marked *port.Cells = port.NewCells()
 			paint.PaGroupMarks(order, steps, g, marked)
 			port.CellsDrop(steps, 0)
-			epCopy(marked, steps)
+			EpCopy(marked, steps)
 		}
 		g += 1
 	}
@@ -299,8 +299,8 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 		pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()))
 		port.CellsPush(pindex, port.CellsLen(streams))
 		port.CellsPush(pindex, port.CellsLen(shift)+port.CellsLen(ops))
-		epCopy(shift, streams)
-		epCopy(ops, streams)
+		EpCopy(shift, streams)
+		EpCopy(ops, streams)
 		port.CellsPush(psizes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()))
 		port.CellsPush(psizes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxHeight()))
 		pg += 1

@@ -494,8 +494,20 @@ func UsStringSet() int32 {
 	return 117
 }
 
-func UtSlotCount() int32 {
+func UsBookmarkLevel() int32 {
 	return 118
+}
+
+func UsBookmarkState() int32 {
+	return 119
+}
+
+func UsBookmarkLabel() int32 {
+	return 120
+}
+
+func UtSlotCount() int32 {
+	return 121
 }
 
 func UtStride() int32 {
@@ -856,6 +868,15 @@ func UtSlotRow(slot int32) int32 {
 	}
 	if slot == UsStringSet() {
 		return props.PropStringSet()
+	}
+	if slot == UsBookmarkLevel() {
+		return props.PropBookmarkLevel()
+	}
+	if slot == UsBookmarkState() {
+		return props.PropBookmarkState()
+	}
+	if slot == UsBookmarkLabel() {
+		return props.PropBookmarkLabel()
 	}
 	return props.PropCaptionSide()
 }

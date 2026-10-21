@@ -2168,4 +2168,13 @@ public final class Props {
     public static int propQuotes() {
         return 368;
     }
+    public static int propBookmarkLevel() {
+        return 38;
+    }
+    public static int propBookmarkState() {
+        return 39;
+    }
+    public static int propBookmarkLabel() {
+        return 37;
+    }
 }

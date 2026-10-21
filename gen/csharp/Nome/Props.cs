@@ -1538,4 +1538,13 @@ public static class Props {
     public static int PropQuotes() {
         return 368;
     }
+    public static int PropBookmarkLevel() {
+        return 38;
+    }
+    public static int PropBookmarkState() {
+        return 39;
+    }
+    public static int PropBookmarkLabel() {
+        return 37;
+    }
 }

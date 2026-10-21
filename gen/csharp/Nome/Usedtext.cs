@@ -359,8 +359,17 @@ public static class Usedtext {
     public static int UsStringSet() {
         return 117;
     }
-    public static int UtSlotCount() {
+    public static int UsBookmarkLevel() {
         return 118;
+    }
+    public static int UsBookmarkState() {
+        return 119;
+    }
+    public static int UsBookmarkLabel() {
+        return 120;
+    }
+    public static int UtSlotCount() {
+        return 121;
     }
     public static int UtStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -719,6 +728,15 @@ public static class Usedtext {
         }
         if (slot == UsStringSet()) {
             return Props.PropStringSet();
+        }
+        if (slot == UsBookmarkLevel()) {
+            return Props.PropBookmarkLevel();
+        }
+        if (slot == UsBookmarkState()) {
+            return Props.PropBookmarkState();
+        }
+        if (slot == UsBookmarkLabel()) {
+            return Props.PropBookmarkLabel();
         }
         return Props.PropCaptionSide();
     }

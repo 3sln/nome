@@ -30,19 +30,17 @@ use crate::nome::layoutfill;
 use crate::nome::textpass;
 use crate::nome::projloop;
 use crate::nome::emitloop;
+use crate::nome::emitfile;
 use crate::nome::cascadeloop;
 use crate::nome::substitute;
 use crate::nome::border;
 use crate::nome::objectfit;
 use crate::nome::round;
-use crate::nome::bookmark;
-use crate::nome::link;
 use crate::nome::gridtemplate;
 use crate::nome::flexmain;
 use crate::nome::flexcross;
 use crate::nome::positioned;
 use crate::nome::para;
-use crate::nome::pdfdl;
 use crate::nome::pagectx;
 use crate::nome::geom;
 use crate::nome::cascade;
@@ -59,7 +57,6 @@ use crate::nome::conds;
 use crate::nome::counters;
 use crate::nome::counterstyle;
 use crate::nome::csstokens;
-use crate::nome::pdfwrite;
 use crate::nome::cssvalues;
 use crate::nome::exclusion;
 use crate::nome::custom;
@@ -873,77 +870,7 @@ pub struct Medium {
 ///
 /// IT HOLDS THE STATE THE LOOP SETTLED ON, which is SPEC §2.2.1's vector: the page
 /// of every box in box order, -1 for a box that produced no fragment.
-/// One picture's row in `nome.pdfdl`'s image table, appending its stream (and a
-/// palette) to `imgbytes`. A picture the writer cannot draw exactly gets an EMPTY
-/// row, which `pd_ops` reads as `not drawable` -- so a `Do` never names an XObject
-/// that was not written.
-fn image_row(pic: Option<(String, Vec<u8>)>, imgbytes: &mut port::Cells) -> Vec<i32> {
-    let mut row = vec![0i32; pdfdl::pd_image_stride() as usize];
-    let (kind, b) = match pic {
-        Some(p) => p,
-        None => return row,
-    };
-    if kind == "jpeg" {
-        row[0] = port::cells_len(imgbytes);
-        row[1] = b.len() as i32;
-        row[2] = jpeg::jg_width(&b);
-        row[3] = jpeg::jg_height(&b);
-        row[4] = jpeg::jg_components(&b);
-        row[5] = jpeg::jg_inverted(&b);
-        row[6] = pdfdl::pd_kind_jpeg();
-        row[7] = 8;
-        for v in &b {
-            port::cells_push(imgbytes, *v as i32);
-        }
-    } else if kind == "png" {
-        // A PNG IS WHATEVER `pd_png_decode` MAKES OF IT (D855): its IDAT as
-        // it stands, or decoded, with a soft mask beside either when
-        // something is see-through.
-        let mut z = port::Cells::new();
-        let mut mask = port::Cells::new();
-        let kind = pdfdl::pd_png_decode(&b, &mut port::Cells::new(),
-                                        &mut port::Cells::new(), &mut port::Cells::new(),
-                                        &mut port::Cells::new(), &mut port::Cells::new(),
-                                        &mut port::Cells::new(), &mut port::Cells::new(),
-                                        &mut port::Cells::new(), &mut port::Cells::new(),
-                                        &mut z, &mut mask);
-        if kind < 0 {
-            return row;
-        }
-        row[4] = pngread::pr_colour_channels(&b);
-        row[6] = kind;
-        let zn = port::cells_len(&mut z);
-        row[0] = port::cells_len(imgbytes);
-        row[1] = zn;
-        row[2] = pngread::pr_width(&b);
-        row[3] = pngread::pr_height(&b);
-        row[7] = pngread::pr_depth(&b);
-        for i in 0..zn {
-            let v = port::cells_at(&mut z, i);
-            port::cells_push(imgbytes, v);
-        }
-        let at = pngread::pr_find(&b, pngread::pr_tag_plte());
-        if at >= 0 {
-            let n = pngread::pr_chunk_len(&b, at);
-            row[8] = port::cells_len(imgbytes);
-            row[9] = n;
-            for i in 0..n {
-                port::cells_push(imgbytes, b[(at + 8 + i) as usize] as i32);
-            }
-        }
-        let mn = port::cells_len(&mut mask);
-        if mn > 0 {
-            row[10] = port::cells_len(imgbytes);
-            row[11] = mn;
-            row[12] = pngread::pr_alpha_depth(&b);
-            for i in 0..mn {
-                let v = port::cells_at(&mut mask, i);
-                port::cells_push(imgbytes, v);
-            }
-        }
-    }
-    row
-}
+
 
 /// The paint inputs `emit` builds once for every page (D1060).
 struct PaintInputs {
@@ -1808,259 +1735,39 @@ impl Engine {
         reg
     }
 
-    /// SPEC §8's stage 0 plus stage 1.
-    ///
-    /// AND IT IS THREE CALLS WITH A NAME EACH, because SPEC §2.0.3 says the
-    /// expansion loop belongs to the HOST and one of the hosts cannot block.
-    /// `parse` is stage 0, `run_fixpoint` is the loop, `settle` is everything
-    /// stage 1 does after it — and a host that must await between naming an
-    /// element and applying its answer calls the first and the third and runs
-    /// the middle itself, through `Driver`. This one still does all three in a
-    /// row, because Rust can block and an expander written against this binding
-    /// should read as straight-line code.
-    /// Runs SPEC §2.2's loop and answers the `Projection` it settled on.
-    ///
-    /// THE LOOP IS THE HOST'S, which SPEC §2.2.1 says and D824 established: TEXT is
-    /// one of the five stages, shaping needs a font, and the pass is a loop over
-    /// paragraphs a kin module cannot hold -- so no kin function can run a whole
-    /// round. kin owns the three stages in the middle (`rd_run`), the comparison,
-    /// the cap and the tie-break (`nome.settle`); this owns the sequence.
-    ///
-    /// AND TEXT IS NOT WIRED YET, the one stage missing and stated rather than
-    /// hidden: `lines` goes in empty, so a paragraph contributes no line boxes.
-    /// `nome.para` exists (D682) and the loop over paragraphs that feeds it is the
-    /// next slice; a document of BLOCKS is unaffected.
-    ///
-    /// THREE ARENAS GO IN EMPTY ON PURPOSE and each means something: `brk` empty
-    /// means every box at its INITIAL break values, which `bl_break_at` answers by
-    /// reading off the end deliberately; `flts` empty means no floats; `lines` empty
-    /// is the TEXT gap. None is a placeholder for a number nobody computed.
     /// SPEC §8's `emit(projection) → bytes`: a projection as a PDF file.
     ///
-    /// THE LOOP OVER PAGES IS THE HOST'S, for the same reason the loop over rounds
-    /// and the loop over paragraphs are (D208, D824): each page's display list is
-    /// an arena, and a kin module cannot hold a collection of arenas.
+    /// Kin emission; bind the requested immutable pictures and the existing tables.
     pub fn emit(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {
-        // THE PAINT INPUTS ONCE (D1060), `ep_paint_inputs`.
         let mut paint = p.paint_inputs(self, d);
-        let mut streams = port::Cells::new();
-        let mut index = port::Cells::new();
-        let mut sizes = port::Cells::new();
-        let pages = p.pages();
-        // THE PICTURES, one row an image id. ONLY A JPEG IS GIVEN BYTES, because
-        // only a JPEG passes through whole (SPEC §2.3); a row with no bytes is how
-        // `pd_ops` is told not to write a `Do` for it.
-        let mut imgbytes = port::Cells::new();
-        let mut images = port::Cells::new();
-        // ONE FILE'S BYTES ONCE (D929); see the Go host's emit.
-        let mut seen_row: HashMap<(String, Vec<u8>), Vec<i32>> = HashMap::new();
-        let mut row_of = |pic: Option<(String, Vec<u8>)>, imgbytes: &mut port::Cells| -> Vec<i32> {
-            match pic {
-                None => image_row(None, imgbytes),
-                Some(p) => {
-                    if let Some(r) = seen_row.get(&p) {
-                        return r.clone();
-                    }
-                    let r = image_row(Some(p.clone()), imgbytes);
-                    seen_row.insert(p, r.clone());
-                    r
-                }
-            }
-        };
-        for el in d.image_elements(self) {
-            let pic = d.picture_of(el);
-            for v in row_of(pic, &mut imgbytes) {
-                port::cells_push(&mut images, v);
-            }
-        }
-        // AND THE BACKGROUND PICTURES AFTER THEM, in the same table: the two are
-        // numbered from nought by two walks, so the backgrounds start at `bg_base`
-        // and `dl_flatten_tiles` adds it to every tile.
-        let bg_base = d.image_elements(self).len() as i32;
-        // EACH LAYER'S PICTURE, top first, in box order: `pf_bg_pictures`
-        // answers which (element, picture) pairs (D930, D1095).
+        let mut imgs = d.image_table();
         let (mut bgx, _, mut bgn) = d.layer_tables();
-        let mut pics = port::Cells::new();
+        let baseurl = d.base_url();
         let (mut boxes, kids, root) = d.boxes.take().unwrap();
-        let npics = paintfill::pf_bg_pictures(&mut boxes, &mut bgx, &mut bgn, &mut pics);
-        d.boxes = Some((boxes, kids, root));
-        for i in 0..npics {
-            let key = (port::cells_at(&mut pics, 2 * i), props::prop_background_image(),
-                       port::cells_at(&mut pics, 2 * i + 1), 0);
-            let pic = d.css_images.get(&key).map(|&j| (d.imgs[j].kind.clone(), d.imgs[j].bytes.clone()));
-            for v in row_of(pic, &mut imgbytes) {
-                port::cells_push(&mut images, v);
-            }
+        let mut keys = port::Cells::new();
+        let bg_base = emitfile::ef_picture_keys(&mut boxes, &mut d.nodes, &d.ut_text,
+            &mut d.ut_rows, &mut imgs, d.pgen.get_or_insert_with(port::Cells::new), &mut bgx, &mut bgn, &mut keys);
+        let mut pictures: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+        for i in (0..port::cells_len(&keys)).step_by(3) {
+            let el = port::cells_at(&keys, i);
+            let prop = port::cells_at(&keys, i + 1);
+            let n = port::cells_at(&keys, i + 2);
+            let ix = if prop < 0 { d.images.get(&el) } else { d.css_images.get(&(el, prop, n, 0)) };
+            pictures.push(ix.map(|&j| (d.imgs[j].kind.as_bytes().to_vec(), d.imgs[j].bytes.clone())).unwrap_or_default());
         }
-        // THE PAGES, ONE WALK (HK.4, D1074): `ep_pages` turns each page's
-        // display list into its content stream and reads the same tape for the
-        // alphas and each face's glyphs; the Go host has the rest.
-        let mut patterns = port::Cells::new();
-        let mut gforms = port::Cells::new();
-        let mut gbytes = port::Cells::new();
-        let mut alphas = port::Cells::new();
-        let mut keeps = port::Cells::new();
-        let mut kspan = port::Cells::new();
+        let pb: Vec<&[u8]> = pictures.iter().flat_map(|(kind, bytes)| [kind.as_slice(), bytes.as_slice()]).collect();
         let fb: Vec<&[u8]> = d.faces.iter().map(|f| &f.sfnt[..]).collect();
-        emitloop::ep_pages(&mut paint.steps, &mut paint.colours, &mut paint.borders,
+        let mut out = port::Cells::new();
+        let pages = p.pages();
+        emitfile::ef_emit(&mut paint.steps, &mut paint.colours, &mut paint.borders,
             &mut paint.radii, &mut paint.images, &mut paint.lattice, &mut paint.index,
             &mut p.placed, &mut p.windows, &mut p.frags, &mut p.texts, &mut p.runs,
-            p.mode, &mut p.geo, p.prog, pages, &mut images, bg_base,
-            &fb, &mut streams, &mut index, &mut sizes,
-            &mut patterns, &mut gforms, &mut gbytes, &mut alphas, &mut keeps,
-            &mut kspan, &mut paint.tags);
-        let mut uni = p.uni_pairs();
-        // A DOCUMENT OF NO PAGES IS NO FILE, asked FIRST because the fonts are
-        // written before `pd_body`.
-        if pdfdl::pd_pages(&mut index) <= 0 {
-            return Vec::new();
-        }
-        let mut buf = port::Cells::new();
-        let mut out = port::Cells::new();
-        let mut xref = port::Cells::new();
-        let mut base = port::Cells::new();
-        let mut tmp = port::Cells::new();
-        let mut xobjects = port::Cells::new();
-        let (mut flags, mut fbytes, mut lo, mut dir) = (port::Cells::new(),
-            port::Cells::new(), port::Cells::new(), port::Cells::new());
-        let (mut zout, mut ztmp, mut zst, mut zhead) = (port::Cells::new(),
-            port::Cells::new(), port::Cells::new(), port::Cells::new());
-        let (mut zprev, mut zbest, mut ztoks) = (port::Cells::new(),
-            port::Cells::new(), port::Cells::new());
-        pdfwrite::pw_begin(&mut out, &mut xref);
-        // EACH FACE A PAGE DREW EMBEDDED ONCE (D898), at its face's index in
-        // `fonts`; a face nothing drew is -1. The Go host has the rest.
-        let mut fonts = port::Cells::new();
-        for (f, face) in fb.iter().enumerate() {
-            let n = emitloop::ep_keep_count(&mut kspan, f as i32);
-            if n == 0 {
-                port::cells_push(&mut fonts, -1);
-                continue;
-            }
-            let from = emitloop::ep_keep_face(&mut kspan, f as i32);
-            let mut kept = port::Cells::new();
-            let mut sub = port::Cells::new();
-            let mut fname = port::Cells::new();
-            let mut funi = port::Cells::new();
-            emitloop::ep_font_inputs(face, &mut keeps, &mut kspan, &mut uni, f as i32,
-                &mut kept, &mut sub, &mut fname, &mut funi);
-            let keep = &mut kept;
-            let obj = pdfdl::pd_font(face, &mut sub, keep, &mut fname, &mut funi,
-                                     1, &mut out, &mut xref, &mut base, &mut tmp,
-                                     &mut flags, &mut fbytes, &mut lo, &mut dir,
-                                     &mut zout, &mut ztmp, &mut zst, &mut zhead,
-                                     &mut zprev, &mut zbest, &mut ztoks);
-            if obj < 0 {
-                return Vec::new();
-            }
-            port::cells_push(&mut fonts, obj);
-        }
-        while port::cells_len(&fonts) > 0
-            && port::cells_at(&fonts, port::cells_len(&fonts) - 1) < 0 {
-            let last = port::cells_len(&fonts) - 1;
-            port::cells_drop(&mut fonts, last);
-        }
-        // AND THE LINKS (D956); the Go host's comment has the rest.
-        let mut annots = port::Cells::new();
-        let mut abytes = port::Cells::new();
-        {
-            let mut placed_links = port::Cells::new();
-            round::rd_place_links(&mut p.placed, &mut p.windows, &mut d.link_rows,
-                                  &mut placed_links);
-            let base = d.base_url();
-            let res = resources::Resources::new(&base);
-            let rows = port::cells_len(&placed_links) / round::rd_link_stride();
-            let mut anchors: Option<(port::Cells, HashMap<String, i32>)> = None;
-            for r in 0..rows {
-                let at = r * round::rd_link_stride();
-                let pg = port::cells_at(&placed_links, at);
-                let a = port::cells_at(&placed_links, at + 1);
-                let href = d.attr(a, "href").trim().to_string();
-                let mut rect = port::Cells::new();
-                let (x, y) = (port::cells_at(&placed_links, at + 2), port::cells_at(&placed_links, at + 3));
-                let (w, h) = (port::cells_at(&placed_links, at + 4), port::cells_at(&placed_links, at + 5));
-                let (left, flip) = (p.area_left(pg), p.flip(pg));
-                link::lk_flip(&mut rect, x + left, y, w, h, flip);
-                // A PLACE IN THIS DOCUMENT (D957); the Go host's comment has the rest.
-                if let Some(name) = href.strip_prefix('#') {
-                    if anchors.is_none() {
-                        anchors = Some(d.anchor_index(&mut p.placed));
-                    }
-                    let (ax, ids) = anchors.as_ref().unwrap();
-                    let q = if name.is_empty() { -1 } else {
-                        match ids.get(name) { Some(&el) => port::cells_at(ax, el), None => -1 }
-                    };
-                    if q >= 0 {
-                        let tp = round::rd_fp_at(&mut p.placed, q, round::rd_fp_page());
-                        let ty = round::rd_fp_at(&mut p.placed, q, round::rd_fp_block());
-                        let top = p.flip(tp) - ty;
-                        emitloop::ep_link_row(pg, link::lk_goto(), &mut rect, tp, top, a, &mut annots, &mut paint.tags);
-                    }
-                    continue;
-                }
-                let u = match res.resolve(&href) {
-                    Some((u, _)) => u,
-                    None => continue,
-                };
-                emitloop::ep_link_row(pg, link::lk_uri(), &mut rect, port::cells_len(&abytes), u.len() as i32, a, &mut annots, &mut paint.tags);
-                for c in u.bytes() {
-                    port::cells_push(&mut abytes, c as i32);
-                }
-            }
-        }
-        // AND THE OUTLINE (D958); the Go host's comment has the rest.
-        let mut marks = port::Cells::new();
-        let mut mbytes = port::Cells::new();
-        {
-            let mut seen = std::collections::HashSet::new();
-            let n = d.box_count(self);
-            for b in 0..n {
-                let el = d.box_at(self, b, boxtree::bf_el());
-                if el < 0 || !seen.insert(el)
-                    || dom::node_at(&mut d.nodes, el, dom::nf_kind()) != dom::nk_element() {
-                    continue;
-                }
-                let level: i32 = match d.value(el, "bookmark-level").trim().parse() {
-                    Ok(v) => v,
-                    Err(_) => continue,
-                };
-                if level < 1 {
-                    continue;
-                }
-                let q = round::rd_first_placement(&mut p.placed, b);
-                if q < 0 {
-                    continue;
-                }
-                let state = if d.value(el, "bookmark-state").trim() == "closed" {
-                    bookmark::bo_closed()
-                } else {
-                    bookmark::bo_open()
-                };
-                let tp = round::rd_fp_at(&mut p.placed, q, round::rd_fp_page());
-                let top = p.flip(tp) - round::rd_fp_at(&mut p.placed, q, round::rd_fp_block());
-                let text = d.child_text(el);
-                let label = d.value(el, "bookmark-label");
-                let at = port::cells_len(&mbytes);
-                let n = bookmark::bo_label(&mut mbytes, text.as_bytes(), label.as_bytes());
-                emitloop::ep_bookmark_row(level, state, tp, top, at, n, &mut marks);
-            }
-        }
-        if pdfdl::pd_document_body(&mut streams, &mut index, &mut sizes, &mut fonts,
-                          &mut alphas, &mut imgbytes, &mut images,
-                          &mut xobjects, &mut buf, &mut port::Cells::new(),
-                          &mut out, &mut xref, 1, &mut zout, &mut ztmp,
-                          &mut zst, &mut zhead, &mut zprev, &mut zbest,
-                          &mut ztoks, &mut patterns,
-                          &mut port::Cells::new(), &mut gforms,
-                          &mut gbytes, &mut annots, &mut abytes, &mut marks,
-                          &mut mbytes, &mut paint.tags, &mut d.nodes, &mut d.attrs, &mut d.text) < 0 {
-            return Vec::new();
-        }
-        let n = port::cells_len(&mut out);
-        let mut file = Vec::with_capacity(n as usize);
-        for i in 0..n {
-            file.push(port::cells_at(&mut out, i) as u8);
-        }
+            p.mode, &mut p.geo, p.prog, pages, &pb, bg_base, &fb, &mut p.uni,
+            &mut boxes, &mut d.nodes, &mut d.attrs, &mut d.text, &d.ut_text, &mut d.ut_rows,
+            baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, &mut out);
+        d.boxes = Some((boxes, kids, root));
+        let mut file = Vec::new();
+        for i in 0..port::cells_len(&out) { file.push(port::cells_at(&out, i) as u8); }
         file
     }
 
@@ -4819,31 +4526,6 @@ impl Document {
         self.cw[6].clone()
     }
 
-    /// Where every `#name` link lands (D957), at once (D1083): each node's
-    /// landing (`rd-anchor-places`) and each `id`'s element, the first box's
-    /// in box order -- the Go host's `placementOfID`, built once an emission.
-    fn anchor_index(&mut self, placed: &mut port::Cells) -> (port::Cells, HashMap<String, i32>) {
-        let (mut boxes, kids, root) = self.boxes.take().unwrap();
-        let mut anchors = port::Cells::new();
-        round::rd_anchor_places(&mut boxes, &mut self.nodes, placed, &mut anchors);
-        let mut ids: HashMap<String, i32> = HashMap::new();
-        let n = boxtree::bx_count(&mut boxes);
-        for b in 0..n {
-            let el = boxtree::bx_at(&mut boxes, b, boxtree::bf_el());
-            if el >= 0 && dom::node_at(&mut self.nodes, el, dom::nf_kind()) == dom::nk_element() {
-                let id = self.attr(el, "id");
-                if !id.is_empty() && !ids.contains_key(&id) {
-                    ids.insert(id, el);
-                }
-            }
-        }
-        self.boxes = Some((boxes, kids, root));
-        (anchors, ids)
-    }
-
-
-
-
     /// `nome.paintfill`'s `imgs` arena (SPEC §5.6): each node's `image_of`,
     /// -1 and -1 for none.
     fn image_table(&mut self) -> port::Cells {
@@ -4933,36 +4615,10 @@ impl Document {
         n
     }
 
-    /// Kin's shared order for page and running pictures.
-    fn image_elements(&mut self, e: &Engine) -> Vec<i32> {
-        self.box_tree(e); self.used();
-        let mut imgs = self.image_table();
-        let mut pics = port::Cells::new();
-        generated::gn_picture_list(&mut self.boxes.as_mut().unwrap().0, &mut self.nodes,
-            &self.ut_text, &mut self.ut_rows, &mut imgs, self.pgen.as_mut().unwrap(), &mut pics);
-        (0..port::cells_len(&pics)).map(|i| port::cells_at(&pics, i)).collect()
-    }
-
-    /// An element's image as a JPEG's bytes, or `None` for one that is not a JPEG.
-    fn jpeg_of(&self, el: i32) -> Option<Vec<u8>> {
-        match self.images.get(&el).map(|&i| &self.imgs[i]) {
-            Some(im) if im.kind == "jpeg" => Some(im.bytes.clone()),
-            _ => None,
-        }
-    }
-
     /// An element's image as a PNG's bytes, or `None` for one that is not a PNG.
     fn png_of(&self, el: i32) -> Option<Vec<u8>> {
         match self.images.get(&el).map(|&i| &self.imgs[i]) {
             Some(im) if im.kind == "png" => Some(im.bytes.clone()),
-            _ => None,
-        }
-    }
-
-    /// An element's replaced picture as its kind and bytes, or `None`.
-    fn picture_of(&self, el: i32) -> Option<(String, Vec<u8>)> {
-        match self.images.get(&el).map(|&i| &self.imgs[i]) {
-            Some(im) if !im.kind.is_empty() => Some((im.kind.clone(), im.bytes.clone())),
             _ => None,
         }
     }

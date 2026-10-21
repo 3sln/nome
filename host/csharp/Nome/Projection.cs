@@ -147,15 +147,13 @@ public sealed class Projection {
 
     /// <summary>Every page's content stream, and off the same tapes the alphas
     /// and each face's glyphs: `EpPages` (HK.4, D1074).</summary>
-    internal int EmitPages(PaintInputs pin, nome.Port.Cells imgrows, int bgBase,
-            byte[][] faces, nome.Port.Cells streams, nome.Port.Cells index,
-            nome.Port.Cells sizes, nome.Port.Cells patterns, nome.Port.Cells gforms,
-            nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps,
-            nome.Port.Cells kspan) {
-        return nome.Emitloop.EpPages(pin.Steps, pin.Colours, pin.Borders, pin.Radii,
+    internal int EmitFile(PaintInputs pin, byte[][] pictures, int bgBase, byte[][] faces,
+            nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text,
+            byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells output) {
+        return nome.Emitfile.EfEmit(pin.Steps, pin.Colours, pin.Borders, pin.Radii,
             pin.Images, pin.Lattice, pin.Index, placed, windows, frags, texts, runs,
-            mode, geo, prog, pages, imgrows, bgBase, faces, streams, index, sizes,
-            patterns, gforms, gbytes, alphas, keeps, kspan, pin.Tags);
+            mode, geo, prog, pages, pictures, bgBase, faces, uni, boxes, nodes, attrs, text,
+            t, rows, baseurl, links, pin.Tags, output);
     }
 
     /// <summary>One page's display list over inputs built once.</summary>

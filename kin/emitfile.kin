@@ -1,0 +1,360 @@
+;; HK.4: emission's remaining decisions. Hosts hand in picture kind/byte pairs
+;; at the keys ef-picture-keys requests and the existing SPEC 5.6 tables.
+;; Codecs, URL parsing, resource ordering and the whole PDF sequence are kin's.
+(ns nome.emitfile
+  (:require [nome.lang :refer [I32 I64 Blob Blobs Cells Bytes new-cells new-bytes
+                              bytes-push bytes-blob blobs-at blobs-len i32 i64]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
+            [nome.dom :refer [node-count node-at nf-kind nk-element nf-attrs
+                              attr-at af-name af-name-span af-next af-value af-value-span text-eq]]
+            [nome.boxtree :refer [bx-count bx-at bf-el]]
+            [nome.generated :refer [gn-picture-list]]
+            [nome.paintfill :refer [pf-bg-pictures]]
+            [nome.props :refer [prop-background-image]]
+            [nome.usedtext :refer [ut-at ut-integer ut-from ut-to us-bookmark-level us-bookmark-state us-bookmark-label]]
+            [nome.kwtable :refer [kw-index kwt-image-kind kwt-bookmark-state]]
+            [nome.docurl :refer [href-of]]
+            [nome.stringset :refer [ss-gather]]
+            [nome.bookmark :refer [bo-open bo-closed bo-label]]
+            [nome.jpeg :refer [jg-width jg-height jg-components jg-inverted]]
+            [nome.pngread :refer [pr-width pr-height pr-depth pr-alpha-depth pr-colour-channels pr-find pr-tag-plte pr-chunk-len]]
+            [nome.pdfdl :refer [pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-font pd-document-body]]
+            [nome.pdfwrite :refer [pw-begin]]
+            [nome.round :refer [rd-place-links rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
+            [nome.link :refer [lk-flip lk-goto lk-uri]]
+            [nome.url :refer [clean parse field serialize uf-valid]]
+            [nome.emitloop :refer [ep-pages ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
+            [nome.pagectx :refer [pcx-geo-area-left]]
+            [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+
+
+
+(defn ^:pub ^I32 ef-picture-keys [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
+                                  ^Cells imgs ^Cells pgen ^Cells bgx ^Cells bgn
+                                  ^:mut ^Cells keys]
+  (comment "Three cells a requested picture: element, property (-1 for an")
+  (comment "element's picture), item. Replaced/running first, backgrounds last.")
+  (let [^Cells els (new-cells) ^Cells bg (new-cells)
+        ^I32 n (gn-picture-list boxes nodes t rows imgs pgen els)
+        ^I32 nb (pf-bg-pictures boxes bgx bgn bg) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push keys (cells-at els i)) (cells-push keys -1)
+          (cells-push keys 0) (set i (+ i 1))))
+    (set i 0)
+    (while (< i nb)
+      (do (cells-push keys (cells-at bg (* i 2)))
+          (cells-push keys (prop-background-image))
+          (cells-push keys (cells-at bg (+ (* i 2) 1)))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 ef-image-row [^Blob kind ^Blob b ^:mut ^Cells data ^:mut ^Cells row]
+  (cells-drop row 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (pd-image-stride))
+      (do (cells-push row 0) (set i (+ i 1)))))
+  (let [^I32 k (kw-index kind 0 (blob-len kind) (kwt-image-kind))]
+    (if (== k 0)
+      (do (cells-set row 0 (cells-len data)) (cells-set row 1 (blob-len b))
+          (cells-set row 2 (jg-width b)) (cells-set row 3 (jg-height b))
+          (cells-set row 4 (jg-components b)) (cells-set row 5 (jg-inverted b))
+          (cells-set row 6 (pd-kind-jpeg)) (cells-set row 7 8)
+          (let [^:mut ^I32 j 0]
+            (while (< j (blob-len b))
+              (do (cells-push data (blob-u8 b j)) (set j (+ j 1)))))))
+    (if (== k 1)
+      (let [^Cells z (new-cells) ^Cells mask (new-cells)
+            ^I32 decoded (pd-png-decode b (new-cells) (new-cells) (new-cells)
+                         (new-cells) (new-cells) (new-cells) (new-cells)
+                         (new-cells) (new-cells) z mask)]
+        (if (< decoded 0) (return 0))
+        (cells-set row 0 (cells-len data)) (cells-set row 1 (cells-len z))
+        (cells-set row 2 (pr-width b)) (cells-set row 3 (pr-height b))
+        (cells-set row 4 (pr-colour-channels b)) (cells-set row 6 decoded)
+        (cells-set row 7 (pr-depth b))
+        (ep-copy z data)
+        (if (> (cells-len mask) 0)
+          (do (cells-set row 10 (cells-len data))
+              (cells-set row 11 (cells-len mask)) (cells-set row 12 (pr-alpha-depth b))
+              (ep-copy mask data)))
+        (let [^I32 at (pr-find b (pr-tag-plte))]
+          (if (>= at 0)
+            (let [^I32 n (pr-chunk-len b at) ^:mut ^I32 p 0]
+              (cells-set row 8 (cells-len data)) (cells-set row 9 n)
+              (while (< p n)
+                (do (cells-push data (blob-u8 b (+ (+ at 8) p)))
+                    (set p (+ p 1))))))))))
+  (return 0))
+
+(defn ^I32 ef-blob-hash [^Blob b ^I32 seed]
+  (let [^:mut ^I32 h seed ^:mut ^I32 i 0]
+    (while (< i (blob-len b))
+      (do (set h (rem (+ (* h 31) (blob-u8 b i)) 16777213))
+          (set i (+ i 1))))
+    (return h)))
+
+(defn ^I32 ef-blob-eq [^Blob a ^Blob b]
+  (if (!= (blob-len a) (blob-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len a))
+      (do (if (!= (blob-u8 a i) (blob-u8 b i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 ef-image-rows [^Blobs pictures ^:mut ^Cells data ^:mut ^Cells rows]
+  (comment "A hash table of first rows, collision-checked against both blobs.")
+  (comment "Thus aliases share one encoded stream without quadratic scans.")
+  (let [^I32 n (quot (blobs-len pictures) 2) ^I32 slots (+ (* n 2) 1)
+        ^Cells seen (new-cells) ^Cells row (new-cells) ^:mut ^I32 i 0]
+    (while (< i slots) (do (cells-push seen -1) (set i (+ i 1))))
+    (set i 0)
+    (while (< i n)
+      (let [^Blob kind (blobs-at pictures (* i 2))
+            ^Blob b (blobs-at pictures (+ (* i 2) 1))
+            ^I32 kh (ef-blob-hash kind 1)
+            ^:mut ^I32 slot (rem (ef-blob-hash b kh) slots)
+            ^:mut ^I32 match -1 ^:mut ^I32 searching 1]
+        (while (== searching 1)
+          (let [^I32 had (cells-at seen slot)]
+            (if (< had 0)
+              (do (cells-set seen slot i) (set searching 0))
+              (let [^Blob hk (blobs-at pictures (* had 2))
+                    ^Blob hb (blobs-at pictures (+ (* had 2) 1))]
+                (if (and (== (ef-blob-eq kind hk) 1) (== (ef-blob-eq b hb) 1))
+                  (do (set match had) (set searching 0))
+                  (set slot (rem (+ slot 1) slots)))))))
+        (if (< match 0)
+          (do (ef-image-row kind b data row) (ep-copy row rows))
+          (let [^:mut ^I32 j 0]
+            (while (< j (pd-image-stride))
+              (do (cells-push rows (cells-at rows (+ (* match (pd-image-stride)) j)))
+                  (set j (+ j 1))))))
+        (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 ef-utf8 [^:mut ^Bytes out ^I32 cp]
+  (if (< cp 128) (do (bytes-push out cp) (return 0)))
+  (if (< cp 2048)
+    (bytes-push out (+ 192 (quot cp 64)))
+    (do (if (< cp 65536)
+          (bytes-push out (+ 224 (quot cp 4096)))
+          (do (bytes-push out (+ 240 (quot cp 262144)))
+              (bytes-push out (+ 128 (rem (quot cp 4096) 64)))))
+        (bytes-push out (+ 128 (rem (quot cp 64) 64)))))
+  (bytes-push out (+ 128 (rem cp 64)))
+  (return 0))
+
+(defn ^I32 ef-id-attr [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (do (let [^I32 p (attr-at attrs a (af-name))]
+            (if (== (attr-at attrs a (af-name-span)) 2)
+              (if (and (== (cells-at text p) 105) (== (cells-at text (+ p 1)) 100))
+                (return a))))
+          (set a (attr-at attrs a (af-next))))))
+  (return -1))
+
+(defn ^I32 ef-text-hash [^Cells text ^I32 at ^I32 n]
+  (let [^:mut ^I32 h 1 ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set h (rem (+ (* h 31) (cells-at text (+ at i))) 16777213))
+          (set i (+ i 1))))
+    (return h)))
+
+(defn ^:pub ^I32 ef-anchor-index [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
+                                  ^:mut ^Cells ids]
+  (let [^I32 slots (+ (* (bx-count boxes) 2) 1) ^:mut ^I32 i 0]
+    (while (< i slots) (do (cells-push ids -1) (set i (+ i 1))))
+    (set i 0)
+    (while (< i (bx-count boxes))
+      (do (let [^I32 el (bx-at boxes i (bf-el))]
+            (if (>= el 0)
+              (if (== (node-at nodes el (nf-kind)) (nk-element))
+                (let [^I32 a (ef-id-attr nodes attrs text el)]
+                  (if (>= a 0)
+                    (let [^I32 p (attr-at attrs a (af-value))
+                          ^I32 n (attr-at attrs a (af-value-span))
+                          ^:mut ^I32 slot (rem (ef-text-hash text p n) slots)
+                          ^:mut ^I32 search 1]
+                      (if (> n 0)
+                        (while (== search 1)
+                          (let [^I32 had (cells-at ids slot)]
+                            (if (< had 0)
+                              (do (cells-set ids slot el) (set search 0))
+                              (let [^I32 ha (ef-id-attr nodes attrs text had)
+                                    ^I32 hp (attr-at attrs ha (af-value))
+                                    ^I32 hn (attr-at attrs ha (af-value-span))]
+                                (if (== (text-eq text p n hp hn) 1)
+                                  (set search 0)
+                                  (set slot (rem (+ slot 1) slots))))))))))))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 ef-anchor [^Cells ids ^Cells nodes ^Cells attrs ^Cells text
+                            ^I32 at ^I32 n]
+  (if (<= n 0) (return -1))
+  (let [^I32 slots (cells-len ids)
+        ^:mut ^I32 slot (rem (ef-text-hash text at n) slots)]
+    (while (>= (cells-at ids slot) 0)
+      (let [^I32 el (cells-at ids slot) ^I32 a (ef-id-attr nodes attrs text el)
+            ^I32 p (attr-at attrs a (af-value)) ^I32 span (attr-at attrs a (af-value-span))]
+        (if (== (text-eq text at n p span) 1) (return el))
+        (set slot (rem (+ slot 1) slots)))))
+  (return -1))
+
+(defn ^:pub ^I32 ef-resolve-url [^Blob base ^Blob reference ^:mut ^Cells result]
+  (let [^Cells out (new-cells) ^Cells recs (new-cells) ^Cells tmp (new-cells)
+        ^Cells in (new-cells) ^Cells i1 (new-cells) ^Cells i2 (new-cells)
+        ^Cells i3 (new-cells) ^Cells i4 (new-cells) ^Cells i5 (new-cells)
+        ^:mut ^I32 br -1]
+    (if (> (blob-len base) 0)
+      (let [^I32 bn (clean in base 0 (blob-len base))
+            ^I32 b (parse out recs tmp in 0 bn -1 i1 i2 i3 i4 i5)]
+        (if (== (field recs b (uf-valid)) 1) (set br b))))
+    (let [^I32 at (cells-len in) ^I32 n (clean in reference 0 (blob-len reference))
+          ^I32 r (parse out recs tmp in at (+ at n) br i1 i2 i3 i4 i5)]
+      (if (== (field recs r (uf-valid)) 0) (return -1))
+      (serialize result out recs r)))
+  (return (cells-len result)))
+
+(defn ^I32 ef-white [^I32 cp]
+  (comment "Unicode White_Space, matching the reference host's TrimSpace.")
+  (if (or (and (>= cp 9) (<= cp 13)) (== cp 32) (== cp 133) (== cp 160)
+          (== cp 5760) (and (>= cp 8192) (<= cp 8202)) (== cp 8232)
+          (== cp 8233) (== cp 8239) (== cp 8287) (== cp 12288)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ef-links [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
+                           ^Blob base ^Cells placed ^Cells windows ^Cells links
+                           ^Cells geo ^I32 prog ^:mut ^Cells annots ^:mut ^Cells data
+                           ^:mut ^Cells tags]
+  (let [^Cells pl (new-cells) ^Cells ids (new-cells) ^Cells anchors (new-cells)
+        ^:mut ^I32 indexed 0 ^:mut ^I32 i 0]
+    (rd-place-links placed windows links pl)
+    (while (< i (cells-len pl))
+      (do (let [^I32 pg (cells-at pl i) ^I32 el (cells-at pl (+ i 1))
+                ^I32 a (href-of nodes attrs text el)
+                ^Cells rect (new-cells)]
+            (lk-flip rect (+ (cells-at pl (+ i 2)) (ep-page-geo geo prog pg (pcx-geo-area-left)))
+                     (cells-at pl (+ i 3)) (cells-at pl (+ i 4)) (cells-at pl (+ i 5))
+                     (ep-flip geo prog pg))
+            (if (>= a 0)
+              (let [^:mut ^I32 from (attr-at attrs a (af-value))
+                    ^:mut ^I32 to (+ from (attr-at attrs a (af-value-span)))]
+                (while (and (< from to) (== (ef-white (cells-at text from)) 1)) (set from (+ from 1)))
+                (while (and (> to from) (== (ef-white (cells-at text (- to 1))) 1)) (set to (- to 1)))
+                (if (and (< from to) (== (cells-at text from) 35))
+                  (do (if (== indexed 0)
+                        (do (ef-anchor-index boxes nodes attrs text ids)
+                            (rd-anchor-places boxes nodes placed anchors) (set indexed 1)))
+                      (let [^I32 target (ef-anchor ids nodes attrs text (+ from 1) (- (- to from) 1))]
+                        (if (>= target 0)
+                          (let [^I32 q (cells-at anchors target)]
+                            (if (>= q 0)
+                              (let [^I32 tp (rd-fp-at placed q (rd-fp-page))
+                                    ^I32 top (- (ep-flip geo prog tp) (rd-fp-at placed q (rd-fp-block)))]
+                                (ep-link-row pg (lk-goto) rect tp top el annots tags)))))))
+                  (let [^Bytes ref (new-bytes) ^Cells u (new-cells) ^:mut ^I32 c from]
+                    (while (< c to) (do (ef-utf8 ref (cells-at text c)) (set c (+ c 1))))
+                    (let [^Blob rb (bytes-blob ref) ^I32 n (ef-resolve-url base rb u)]
+                      (if (>= n 0)
+                        (do (ep-link-row pg (lk-uri) rect (cells-len data) n el annots tags)
+                            (ep-copy u data)))))))))
+          (set i (+ i (rd-link-stride))))))
+  (return 0))
+
+(defn ^:pub ^I32 ef-bookmarks [^Cells boxes ^Cells nodes ^Cells text ^Blob t ^Cells rows
+                               ^Cells placed ^Cells geo ^I32 prog
+                               ^:mut ^Cells marks ^:mut ^Cells data]
+  (let [^Cells seen (new-cells) ^Cells raw (new-cells) ^:mut ^I32 b 0]
+    (while (< b (node-count nodes)) (do (cells-push seen 0) (set b (+ b 1))))
+    (set b 0)
+    (while (< b (bx-count boxes))
+      (do (let [^I32 el (bx-at boxes b (bf-el))]
+            (if (>= el 0)
+              (if (and (== (cells-at seen el) 0) (== (node-at nodes el (nf-kind)) (nk-element)))
+                (do (cells-set seen el 1)
+                    (let [^I64 level (ut-integer t rows el (us-bookmark-level))]
+                      (if (and (>= level (i64 1)) (<= level (i64 2147483647)))
+                        (let [^I32 q (rd-first-placement placed b)]
+                          (if (>= q 0)
+                        (let [^I32 si (ut-at rows el (us-bookmark-state))
+                              ^:mut ^I32 state (bo-open)
+                              ^I32 tp (rd-fp-at placed q (rd-fp-page))
+                              ^I32 top (- (ep-flip geo prog tp) (rd-fp-at placed q (rd-fp-block)))
+                              ^Bytes label (new-bytes) ^Bytes title (new-bytes)
+                              ^I32 li (ut-at rows el (us-bookmark-label))
+                              ^:mut ^I32 j (cells-at rows li)
+                              ^I32 end (+ j (cells-at rows (+ li 1)))]
+                          (if (== (kw-index t (cells-at rows si) (+ (cells-at rows si) (cells-at rows (+ si 1))) (kwt-bookmark-state)) 0)
+                            (set state (bo-closed)))
+                          (while (< j end) (do (bytes-push label (blob-u8 t j)) (set j (+ j 1))))
+                          (ss-gather nodes text el raw)
+                          (set j 0)
+                          (while (< j (cells-len raw)) (do (ef-utf8 title (cells-at raw j)) (set j (+ j 1))))
+                          (let [^Blob tb (bytes-blob title) ^Blob lb (bytes-blob label)
+                                ^I32 at (cells-len data) ^I32 n (bo-label data tb lb)]
+                            (ep-bookmark-row (i32 level) state tp top at n marks)))))))))))
+          (set b (+ b 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 ef-file [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
+                          ^Cells streams ^Cells index ^Cells sizes ^Cells alphas
+                          ^Cells imgbytes ^Cells images ^Cells patterns ^Cells gforms ^Cells gbytes
+                          ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows
+                          ^Blob baseurl ^Cells placed ^Cells windows ^Cells links ^Cells geo ^I32 prog
+                          ^:mut ^Cells tags ^:mut ^Cells out]
+  (if (<= (pd-pages index) 0) (return -1))
+  (let [^Cells xref (new-cells) ^Cells base (new-cells) ^Cells tmp (new-cells)
+        ^Cells flags (new-cells) ^Cells fbytes (new-cells) ^Cells lo (new-cells)
+        ^Cells dir (new-cells) ^Cells zout (new-cells) ^Cells ztmp (new-cells)
+        ^Cells zst (new-cells) ^Cells zhead (new-cells) ^Cells zprev (new-cells)
+        ^Cells zbest (new-cells) ^Cells ztoks (new-cells) ^Cells fonts (new-cells)
+        ^Cells annots (new-cells) ^Cells abytes (new-cells)
+        ^Cells marks (new-cells) ^Cells mbytes (new-cells) ^:mut ^I32 f 0]
+    (pw-begin out xref)
+    (while (< f (blobs-len faces))
+      (do (if (== (ep-keep-count kspan f) 0)
+            (cells-push fonts -1)
+            (let [^Blob face (blobs-at faces f) ^Cells keep (new-cells)
+                  ^Cells sub (new-cells) ^Cells name (new-cells) ^Cells funi (new-cells)]
+              (ep-font-inputs face keeps kspan uni f keep sub name funi)
+              (let [^I32 obj (pd-font face sub keep name funi 1 out xref base tmp flags fbytes lo dir
+                                     zout ztmp zst zhead zprev zbest ztoks)]
+                (if (< obj 0) (do (cells-drop out 0) (return -1)))
+                (cells-push fonts obj))))
+          (set f (+ f 1))))
+    (while (and (> (cells-len fonts) 0) (< (cells-at fonts (- (cells-len fonts) 1)) 0))
+      (cells-drop fonts (- (cells-len fonts) 1)))
+    (ef-links boxes nodes attrs text baseurl placed windows links geo prog annots abytes tags)
+    (ef-bookmarks boxes nodes text t rows placed geo prog marks mbytes)
+    (if (< (pd-document-body streams index sizes fonts alphas imgbytes images
+                (new-cells) (new-cells) (new-cells) out xref 1 zout ztmp zst zhead zprev zbest ztoks
+                patterns (new-cells) gforms gbytes annots abytes marks mbytes tags nodes attrs text) 0)
+      (do (cells-drop out 0) (return -1))))
+  (return (cells-len out)))
+
+(defn ^:pub ^I32 ef-emit [^Cells steps ^Cells colours ^Cells borders ^Cells radii
+                          ^Cells paintimages ^Cells lattice ^Cells paintindex
+                          ^Cells placed ^Cells windows ^Cells frags ^Cells texts ^Cells runs
+                          ^I32 mode ^Cells geo ^I32 prog ^I32 pages ^Blobs pictures ^I32 bgbase
+                          ^Blobs faces ^Cells uni ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
+                          ^Blob t ^Cells rows ^Blob baseurl ^Cells links
+                          ^:mut ^Cells tags ^:mut ^Cells out]
+  (let [^Cells imgbytes (new-cells) ^Cells images (new-cells)
+        ^Cells streams (new-cells) ^Cells index (new-cells) ^Cells sizes (new-cells)
+        ^Cells patterns (new-cells) ^Cells gforms (new-cells) ^Cells gbytes (new-cells)
+        ^Cells alphas (new-cells) ^Cells keeps (new-cells) ^Cells kspan (new-cells)]
+    (ef-image-rows pictures imgbytes images)
+    (ep-pages steps colours borders radii paintimages lattice paintindex placed windows
+              frags texts runs mode geo prog pages images bgbase faces streams index sizes
+              patterns gforms gbytes alphas keeps kspan tags)
+    (return (ef-file faces keeps kspan uni streams index sizes alphas imgbytes images patterns
+                    gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
+                    geo prog tags out))))
+
+(defn ^:pub ^I32 ef-bg-base [^Cells keys]
+  (let [^:mut ^I32 n 0]
+    (while (and (< (* n 3) (cells-len keys)) (< (cells-at keys (+ (* n 3) 1)) 0))
+      (set n (+ n 1)))
+    (return n)))

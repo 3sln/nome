@@ -71,22 +71,23 @@ unchanged.
 | HK.1 | used-style decoding: keywords, lengths, colours, layer lists, radii | done (D1034-D1045) |
 | HK.2 | layout and paint arena builders | done (D1047-D1052; `pageGeometry` D1107, through HK.6's loop) |
 | HK.3 | the text pass | done (D1054, D1055: `tp-text-pass`) |
-| HK.4 | `Project`, `Emit`, `DisplayList`, `Render` and the projection loop | `Project` done (D1070: `pj-project`); the page walk done (D1074: `nome.emitloop`); images, fonts, links and outline left |
-| HK.5 | generated content and markers | open |
+| HK.4 | `Project`, `Emit`, `DisplayList`, `Render` and the projection loop | `Project` done (D1070: `pj-project`); the page walk done (D1074: `nome.emitloop`); emission finished (D1123, `nome.emitfile`); root forced-break suppression left |
+| HK.5 | generated content and markers | done (D1114–D1116) |
 | HK.6 | substitution and the computed value: `Value`, `cascadeAs`, `pseudo*` | the cascade's loop (D1104: `nome.cascadeloop`, each sheet handed in by one call), and substitution, `Value`/`pseudo*` and the computed-text table's fill (D1106: `nome.substitute`, the declarations' texts kept at hand-in) done; `pageGeometry`'s `@page` cascade too (D1107); the `style` attributes' sheets left |
 | HK.7 | the resolve phase as a kin state machine | open |
 
 **Host lines** (the four main host files: `document.go`, `nome.rs`,
 `Document.java`, `Document.cs`): **34143 at D1033, 22843 at D1055, 22355 at
-D1070, 22224 at D1074, 20919 at D1104, 19834 at D1106, 19561 at D1107** (and D1106 deleted
+D1070, 22224 at D1074, 20919 at D1104, 19834 at D1106, 19561 at D1107, 17523 at D1122, 16800 at D1123** (and D1106 deleted
 `Resolver.java` and `Resolver.cs`, 767 lines, and moved Go's `substitute.go`
 to the harnesses) (and Java's and C#'s `Engine` files, which held their loops, lost
 ~240 lines each).
 
 ### What remains
 
-- **HK.4**: `Project`, `Emit`, `DisplayList`, `Render` and the projection
-  loop. Needs `Blobs` for image bytes and a Cells-keyed dedupe for `seenRow`.
+- **HK.4**: emission finished (D1123): kind/byte pairs in a `Blobs`,
+  collision-checked stream deduplication and ID indexing in `Cells`. The root
+  forced-break suppression bug remains a separate slice.
 - **HK.5**: `Generated`, `generate*`, `markerString`, `listItemValue`,
   `contentNode`, `imageNode`, `ChildTextOf`. Needs `Bytes`.
 - **HK.6**: substitution and the cascade itself. The cascade's loop is kin's
@@ -106,3 +107,40 @@ to the harnesses) (and Java's and C#'s `Engine` files, which held their loops, l
 - **Stays in the host** (~2.2k Go lines): the expansion loop and
   `Context`/`Provider`, the resource registry and I/O, `Config`/`Engine`/the
   public API, image codecs, brotli, `Task`, the wasm/c/pod bindings.
+
+## D1123: emission orchestration
+
+`nome.emitfile` owns picture resource keys, encoded image rows and stream
+deduplication, font embedding, links, bookmarks and the writer sequence.
+Hosts supply immutable kind/byte pairs at the requested keys and the existing
+SPEC §5.6 tables. The four main files shrink by 723 lines (Go 283, Rust 344,
+Java 47, C# 49), from 17,523 to 16,800. Including the Engine and Projection
+wrappers, the net host reduction is 1,193 lines.
+
+All 568 plain corpus/render/book/small documents match pre-change `536ea781`
+in all four hosts. Invoice, report, the tagged fixture and the 48-chapter
+book also match that driver in PDF/UA, PDF/A-2/3 b/u/a and combined 2a+UA
+(32 successful profile comparisons). The unannotated render document lacks
+a language and is correctly refused under PDF/UA; named refusals are checked
+by the driver gate. Engine remains 1,228 rows; unit grows 818 → 824 laws in
+Go, Rust and C#. Three mutations fail named assertions: JPEG stream offset,
+ignored URL base, and last duplicate ID replacing the first. The Go unit
+failure report now shows failures instead of only the first 40 passing tests.
+
+Timing uses the committed `benchdoc.go` and `smalldocsgo.go` harnesses compiled
+against both revisions, child user+system CPU, one discarded warm-up and seven
+alternating old/new samples per workload. The book has 48 chapters; the small
+workload renders 200 distinct `smalldoc.py` documents in one process.
+
+| Workload | Before CPU min / median (s) | After CPU min / median (s) | Median change |
+|---|---:|---:|---:|
+| book | 2.4758 / 2.5938 | 2.4927 / 2.6005 | +0.3% |
+| small | 2.4399 / 3.0274 | 2.6717 / 3.2037 | +5.8% |
+
+The book median is effectively unchanged. Small-document CPU has a +5.8%
+median in this run, with broad overlapping ranges (before 2.440–3.441 s,
+after 2.672–3.571 s); this is recorded rather than treated as a measured win.
+The table grows from 118 to 121 slots for the three bookmark properties.
+Both direct entrypoints (`bb bench-doc 48 3` and `smalldocs.sh 200`) also
+complete. The root-break suppression fix and the resolve state machine remain separate
+slices.

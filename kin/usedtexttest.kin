@@ -530,7 +530,7 @@
   (assert-eq (ut-slot-row (us-background-image)) (prop-background-image)
              "background-image")
   (assert-eq (ut-slot-row (us-string-set)) (prop-string-set) "string-set")
-  (assert-eq (ut-slot-count) 118 "and the table's last slot"))
+  (assert-eq (ut-slot-count) 121 "and the table's last slot"))
 
 ;; THE LAYER-LIST TABLE (D1042), over `repeat-x, no-repeat space, round`:
 ;; repeat-x 0, no-repeat space 10, round 27. Layer 0 is `repeat-x` (the

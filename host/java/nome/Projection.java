@@ -149,14 +149,13 @@ public final class Projection {
 
     /** Every page's content stream, and off the same tapes the alphas and
      * each face's glyphs: {@code epPages} (HK.4, D1074). */
-    int emitPages(PaintInputs in, nome.Port.Cells imgrows, int bgBase, byte[][] faces,
-            nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes,
-            nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes,
-            nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan) {
-        return nome.Emitloop.epPages(in.steps, in.colours, in.borders, in.radii,
+    int emitFile(PaintInputs in, byte[][] pictures, int bgBase, byte[][] faces,
+            nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text,
+            byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells out) {
+        return nome.Emitfile.efEmit(in.steps, in.colours, in.borders, in.radii,
             in.images, in.lattice, in.index, placed, windows, frags, texts, runs,
-            mode, geo, prog, pages, imgrows, bgBase, faces, streams, index, sizes,
-            patterns, gforms, gbytes, alphas, keeps, kspan, in.tags);
+            mode, geo, prog, pages, pictures, bgBase, faces, uni, boxes, nodes, attrs, text,
+            t, rows, baseurl, links, in.tags, out);
     }
 
     /** One page's display list over inputs built once. */

@@ -7,7 +7,6 @@ import (
 
 	"nome/annot"
 	"nome/blocklayout"
-	"nome/bookmark"
 	"nome/boxtree"
 	"nome/breaks"
 	"nome/bundle"
@@ -21,6 +20,7 @@ import (
 	"nome/custom"
 	"nome/docurl"
 	"nome/dom"
+	"nome/emitfile"
 	"nome/emitloop"
 	"nome/exclusion"
 	"nome/expand"
@@ -29,7 +29,6 @@ import (
 	"nome/imageset"
 	"nome/jpeg"
 	"nome/layers"
-	"nome/link"
 	"nome/substitute"
 	"nome/usedlen"
 	"nome/usedtext"
@@ -39,13 +38,10 @@ import (
 	"nome/metrics"
 	"nome/pagectx"
 	"nome/paintfill"
-	"nome/pdfdl"
-	"nome/pdfwrite"
 	"nome/pngread"
 	"nome/port"
 	"nome/projloop"
 	"nome/propname"
-	"nome/props"
 	"nome/registry"
 	"nome/resources"
 	"nome/round"
@@ -239,11 +235,8 @@ type Document struct {
 	// and evaluated lengths over it (D1038), extended with it.
 	utb             *port.Bytes // the table's interned texts (`su-fill`)
 	utRows          *port.Cells
-	utSeen          *port.Cells      // `su-intern`'s chains
-	utShare         [4]*port.Cells   // `nome.styleshare`'s arenas over it (D1091)
-	anchorPlaced    *port.Cells      // the placements `anchors` was built over (D1083)
-	anchors         *port.Cells      // `rd-anchor-places`: each node's link landing
-	anchorIDs       map[string]int32 // each `id`'s element, the first box's
+	utSeen          *port.Cells    // `su-intern`'s chains
+	utShare         [4]*port.Cells // `nome.styleshare`'s arenas over it (D1091)
 	utSizes, utLens *port.Cells
 }
 
@@ -2840,37 +2833,6 @@ func (d *Document) wmTable() *port.Cells {
 	return d.cw[6]
 }
 
-// placementOfID is where a `#name` link lands (D957): the first placement of
-// the element whose `id` is `name`, or of its nearest ancestor that was placed
-// -- an inline element has a box and no fragment of its own. -1 for none.
-func (d *Document) placementOfID(placed *port.Cells, name string) int32 {
-	if name == "" {
-		return -1
-	}
-	if d.anchorIDs == nil || d.anchorPlaced != placed {
-		// EVERY NODE'S LANDING AT ONCE (D1083), and each `id`'s element --
-		// the first box's, in box order -- once an emission: asked per link
-		// this was O(links x boxes x placements).
-		d.anchorPlaced, d.anchorIDs, d.anchors = placed, map[string]int32{}, port.NewCells()
-		round.RdAnchorPlaces(d.boxes, d.Nodes, placed, d.anchors)
-		for b := int32(0); b < boxtree.BxCount(d.boxes); b++ {
-			el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-			if el >= 0 && dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkElement() {
-				if id := d.attr(el, "id"); id != "" {
-					if _, ok := d.anchorIDs[id]; !ok {
-						d.anchorIDs[id] = el
-					}
-				}
-			}
-		}
-	}
-	target, ok := d.anchorIDs[name]
-	if !ok {
-		return -1
-	}
-	return port.CellsAt(d.anchors, target)
-}
-
 // gridIdents is the document's pair of line-name arenas (D991), made the
 // first time a grid asks.
 func (d *Document) gridIdents() (*port.Cells, *port.Cells) {
@@ -2972,86 +2934,6 @@ func (d *Document) Images(e *Engine, out *port.Cells) int32 {
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), d.cfg.RootFontSize, d.cfg.ViewportWidth,
 		d.cfg.ViewportHeight, out)
-}
-
-// imageRow is one picture's row in `nome.pdfdl`'s image table, appending its
-// stream (and palette) to `imgbytes`. A picture the writer cannot draw exactly gets
-// an EMPTY row, which `pd-ops` reads as `not drawable` -- so a `Do` never names an
-// XObject that was not written.
-func imageRow(im *Image, imgbytes *port.Cells) []int32 {
-	row := make([]int32, pdfdl.PdImageStride())
-	switch {
-	case im != nil && im.Kind == "jpeg":
-		row[0] = port.CellsLen(imgbytes)
-		row[1] = int32(len(im.Bytes))
-		row[2] = jpeg.JgWidth(im.Bytes)
-		row[3] = jpeg.JgHeight(im.Bytes)
-		row[4] = jpeg.JgComponents(im.Bytes)
-		row[5] = jpeg.JgInverted(im.Bytes)
-		row[6] = pdfdl.PdKindJpeg()
-		row[7] = 8
-		for _, b := range im.Bytes {
-			port.CellsPush(imgbytes, int32(b))
-		}
-	case im != nil && im.Kind == "png":
-		// A PNG IS WHATEVER `pd-png-decode` MAKES OF IT (D855): its IDAT as it
-		// stands when PDF can reproduce it, decoded when it cannot, and a
-		// soft mask beside either when something is see-through. A file the
-		// reader refuses keeps an empty row, which `pd-ops` reads as `not
-		// drawable`.
-		b := im.Bytes
-		z := port.NewCells()
-		mask := port.NewCells()
-		kind := pdfdl.PdPngDecode(b, port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), z, mask)
-		if kind < 0 {
-			break
-		}
-		row[4] = pngread.PrColourChannels(b)
-		row[6] = kind
-		row[0] = port.CellsLen(imgbytes)
-		row[1] = port.CellsLen(z)
-		row[2] = pngread.PrWidth(b)
-		row[3] = pngread.PrHeight(b)
-		row[7] = pngread.PrDepth(b)
-		for i := int32(0); i < port.CellsLen(z); i++ {
-			port.CellsPush(imgbytes, port.CellsAt(z, i))
-		}
-		if port.CellsLen(mask) > 0 {
-			row[10] = port.CellsLen(imgbytes)
-			row[11] = port.CellsLen(mask)
-			row[12] = pngread.PrAlphaDepth(b)
-			for i := int32(0); i < port.CellsLen(mask); i++ {
-				port.CellsPush(imgbytes, port.CellsAt(mask, i))
-			}
-		}
-		// AND THE PALETTE, after the stream in the same arena: PLTE's data is
-		// three bytes an entry, which is the `/Indexed` lookup as it stands.
-		if at := pngread.PrFind(b, pngread.PrTagPlte()); at >= 0 {
-			n := pngread.PrChunkLen(b, at)
-			row[8] = port.CellsLen(imgbytes)
-			row[9] = n
-			for i := int32(0); i < n; i++ {
-				port.CellsPush(imgbytes, int32(b[at+8+i]))
-			}
-		}
-	}
-	return row
-}
-
-// imageElements is kin's shared order for page and running pictures.
-func (d *Document) imageElements(e *Engine) []int32 {
-	d.BoxTree(e)
-	t, r := d.used()
-	pics := port.NewCells()
-	generated.GnPictureList(d.boxes, d.Nodes, t, r, d.imageTable(), d.pgen, pics)
-	var out []int32
-	for i := int32(0); i < port.CellsLen(pics); i++ {
-		out = append(out, port.CellsAt(pics, i))
-	}
-	return out
 }
 
 // Lattices fills `nome.dlbuild`'s background-image arena: `pf-lattices`
@@ -4130,197 +4012,32 @@ func (p *Projection) PageOf(box int32) int32 {
 
 // Emit is SPEC §8's `emit(projection) → bytes`: a projection as a PDF file.
 //
-// THE LOOP OVER PAGES IS THE HOST'S, for the same reason the loop over rounds and
-// the loop over paragraphs are (D208, D824): each page's display list is an arena,
-// and a kin module cannot hold a collection of arenas. So this builds one tape a
-// page, turns each into content-stream operators, concatenates them with an index,
-// and hands the whole thing to `pd-file` -- which is the shape `TextPass` uses for
-// its glyph runs and `pa-order` for its steps.
-//
-// AND EVERY DECISION IN IT IS ALREADY MADE. The coordinate flip is `pd-ops`'
-// (D842), what a page contains is the producer's (D836 to D841), and the object
-// numbering is `pd-file`'s. What is left here is the sequence.
+// Emission is kin's (HK.4); hosts bind the requested picture bytes and tables.
 func (e *Engine) Emit(p *Projection, d *Document) []byte {
-	// THE PAINT INPUTS ONCE (D1060), `ep-paint-inputs`.
 	paint := p.paintInputs(e, d)
-	// THE PICTURES, one row an image id: where its bytes are, how many, and the
-	// four numbers `pi-jpeg` writes into the XObject -- read here with `jg-*`
-	// because this is where the image is a `Blob`.
-	//
-	// ONLY A JPEG IS GIVEN BYTES, because only a JPEG passes through whole (SPEC
-	// 2.3); a PNG's samples have to be decoded and re-encoded, which is
-	// `pi-samples`' and its own slice. A row with no bytes is how `pd-ops` is
-	// told not to write a `Do` for it -- a `Do` naming a resource that was never
-	// written is a page a reader refuses.
-	imgbytes, images := port.NewCells(), port.NewCells()
-	// ONE FILE'S BYTES ONCE (D929): a picture already appended is given the row
-	// it had, so `pd-same-picture` sees one span and the file embeds it once.
-	// Keyed by the kind and the BYTES, which rule 7's one `Image` per URL
-	// implies and which also folds two URLs serving the same file.
-	seenRow := map[string][]int32{}
-	imageRow := func(im *Image, imgbytes *port.Cells) []int32 {
-		if im == nil {
-			return imageRow(nil, imgbytes)
-		}
-		key := im.Kind + "\x00" + string(im.Bytes)
-		if r, ok := seenRow[key]; ok {
-			return r
-		}
-		r := imageRow(im, imgbytes)
-		seenRow[key] = r
-		return r
-	}
-	for _, el := range d.imageElements(e) {
-		for _, v := range imageRow(d.images[el], imgbytes) {
-			port.CellsPush(images, v)
-		}
-	}
-	// AND THE BACKGROUND PICTURES AFTER THEM, in the same table: a tile's picture
-	// and a replaced element's are numbered from nought by two walks, so the
-	// backgrounds start at `bgBase` and `dl-flatten-tiles` adds it to every tile.
-	// EACH LAYER'S PICTURE, top first, in box order: `pf-bg-pictures` answers
-	// which (element, picture) pairs, in the order `Lattices` numbers them
-	// (D930, D1095).
-	bgBase := int32(len(d.imageElements(e)))
+	t, r := d.used()
 	bgx, _, bgn := d.layerTables()
-	pics := port.NewCells()
-	for i := int32(0); i < paintfill.PfBgPictures(d.boxes, bgx, bgn, pics); i++ {
-		k := imgKey{port.CellsAt(pics, 2*i), props.PropBackgroundImage(), port.CellsAt(pics, 2*i+1), 0}
-		for _, v := range imageRow(d.cssImages[k], imgbytes) {
-			port.CellsPush(images, v)
+	keys := port.NewCells()
+	bgBase := emitfile.EfPictureKeys(d.boxes, d.Nodes, t, r, d.imageTable(), d.pgen, bgx, bgn, keys)
+	var pictures [][]byte
+	for i := int32(0); i < port.CellsLen(keys); i += 3 {
+		el, prop, n := port.CellsAt(keys, i), port.CellsAt(keys, i+1), port.CellsAt(keys, i+2)
+		im := d.images[el]
+		if prop >= 0 {
+			im = d.cssImages[imgKey{el, prop, n, 0}]
+		}
+		if im == nil {
+			pictures = append(pictures, nil, nil)
+		} else {
+			pictures = append(pictures, []byte(im.Kind), im.Bytes)
 		}
 	}
-	// THE PAGES, ONE WALK (HK.4, D1074): `ep-pages` turns each page's display
-	// list into its content stream and reads the same tape for the alphas the
-	// page states declare and the glyphs each face drew -- the tiling patterns
-	// (D856) and opacity-group forms (D919) `pd-ops` cuts out with them.
-	streams, index, sizes := port.NewCells(), port.NewCells(), port.NewCells()
-	patterns, gforms, gbytes := port.NewCells(), port.NewCells(), port.NewCells()
-	alphas, keeps, kspan := port.NewCells(), port.NewCells(), port.NewCells()
 	faces, _, _ := d.faceTable()
-	emitloop.EpPages(paint.steps, paint.colours, paint.borders, paint.radii,
+	out := port.NewCells()
+	emitfile.EfEmit(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
-		p.texts, p.runs, p.mode, p.geo, p.prog, p.Pages(), images, bgBase,
-		faces, streams, index, sizes, patterns, gforms, gbytes,
-		alphas, keeps, kspan, paint.tags)
-	uni := p.uni
-	// A DOCUMENT OF NO PAGES IS NO FILE, which `pd-pages` decides and this
-	// reports as it was given: nought bytes rather than a header with nothing
-	// after it. Asked FIRST, because the fonts are written before `pd-body`.
-	if pdfdl.PdPages(index) <= 0 {
-		return nil
-	}
-	buf, out, xref := port.NewCells(), port.NewCells(), port.NewCells()
-	base, tmp := port.NewCells(), port.NewCells()
-	xobjects := port.NewCells()
-	flags, fbytes, lo, dir := port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells()
-	zout, ztmp, zst, zhead := port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells()
-	zprev, zbest, ztoks := port.NewCells(), port.NewCells(), port.NewCells()
-	pdfwrite.PwBegin(out, xref)
-	// EACH FACE A PAGE DREW EMBEDDED ONCE (D898), with its own glyphs and its
-	// own ToUnicode pairs, and `fonts` is each one's number at its face's index
-	// -- the `/Fn` the tape's runs name. A face nothing drew is -1, which
-	// `pd-resources` does not name; face nought keeps the name `Nome`, so a
-	// document in one face is the file it always was.
-	fonts := port.NewCells()
-	for f, face := range faces {
-		n := emitloop.EpKeepCount(kspan, int32(f))
-		if n == 0 {
-			port.CellsPush(fonts, -1)
-			continue
-		}
-		keep, sub, fname, funi := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
-		emitloop.EpFontInputs(face, keeps, kspan, uni, int32(f), keep, sub, fname, funi)
-		obj := pdfdl.PdFont(face, sub, keep, fname, funi, 1, out, xref, base,
-			tmp, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest,
-			ztoks)
-		if obj < 0 {
-			return nil
-		}
-		port.CellsPush(fonts, obj)
-	}
-	for port.CellsLen(fonts) > 0 && port.CellsAt(fonts, port.CellsLen(fonts)-1) < 0 {
-		port.CellsDrop(fonts, port.CellsLen(fonts)-1)
-	}
-	// AND THE LINKS (D956): each text rectangle placed on its page, turned
-	// into the file's space by `lk-flip`, and written as a URI action to the
-	// `href` resolved against the document's base. A same-document `#name`
-	// wants a named destination, which the file does not have yet, so it is
-	// not written.
-	annots, abytes := port.NewCells(), port.NewCells()
-	if d.linkRows != nil {
-		placedLinks := port.NewCells()
-		round.RdPlaceLinks(p.placed, p.windows, d.linkRows, placedLinks)
-		res := resources.New(d.baseURL())
-		for r := int32(0); r < port.CellsLen(placedLinks)/round.RdLinkStride(); r++ {
-			at := r * round.RdLinkStride()
-			pg := port.CellsAt(placedLinks, at)
-			href := strings.TrimSpace(d.attr(port.CellsAt(placedLinks, at+1), "href"))
-			rect := port.NewCells()
-			link.LkFlip(rect, port.CellsAt(placedLinks, at+2)+p.AreaLeft(pg),
-				port.CellsAt(placedLinks, at+3), port.CellsAt(placedLinks, at+4),
-				port.CellsAt(placedLinks, at+5), p.flip(pg))
-			// A PLACE IN THIS DOCUMENT (D957): the first placement of the
-			// element whose `id` is the fragment, or of its nearest ancestor
-			// that has one -- its page, and its top in the file's space. A name
-			// nothing carries is a link to nowhere and is not written.
-			if strings.HasPrefix(href, "#") {
-				if q := d.placementOfID(p.placed, href[1:]); q >= 0 {
-					tp := round.RdFpAt(p.placed, q, round.RdFpPage())
-					top := p.flip(tp) - round.RdFpAt(p.placed, q, round.RdFpBlock())
-					emitloop.EpLinkRow(pg, link.LkGoto(), rect, tp, top, port.CellsAt(placedLinks, at+1), annots, paint.tags)
-				}
-				continue
-			}
-			u, _, ok := res.Resolve(href)
-			if !ok {
-				continue
-			}
-			emitloop.EpLinkRow(pg, link.LkUri(), rect, port.CellsLen(abytes), int32(len(u)), port.CellsAt(placedLinks, at+1), annots, paint.tags)
-			for _, c := range []byte(u) {
-				port.CellsPush(abytes, int32(c))
-			}
-		}
-	}
-	// AND THE OUTLINE (D958): every element with a `bookmark-level` -- the
-	// UA sheet gives one to each heading -- in document order, with its
-	// `bookmark-state`, its text as the title (css-content-3's default
-	// `content(text)`), and the page and top of its first placement. An
-	// element never placed has nowhere to point and is left out.
-	marks, mbytes := port.NewCells(), port.NewCells()
-	seenMark := map[int32]bool{}
-	for b := int32(0); b < boxtree.BxCount(d.boxes); b++ {
-		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		if el < 0 || seenMark[el] || dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
-			continue
-		}
-		seenMark[el] = true
-		level, err := strconv.Atoi(strings.TrimSpace(d.Value(el, "bookmark-level")))
-		if err != nil || level < 1 {
-			continue
-		}
-		q := round.RdFirstPlacement(p.placed, b)
-		if q < 0 {
-			continue
-		}
-		state := bookmark.BoOpen()
-		if strings.TrimSpace(d.Value(el, "bookmark-state")) == "closed" {
-			state = bookmark.BoClosed()
-		}
-		tp := round.RdFpAt(p.placed, q, round.RdFpPage())
-		top := p.flip(tp) - round.RdFpAt(p.placed, q, round.RdFpBlock())
-		at := port.CellsLen(mbytes)
-		n := bookmark.BoLabel(mbytes, []byte(d.ChildText(el)), []byte(d.Value(el, "bookmark-label")))
-		emitloop.EpBookmarkRow(int32(level), state, tp, top, at, n, marks)
-	}
-	if pdfdl.PdDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images,
-		xobjects, buf, port.NewCells(), out, xref, 1, zout, ztmp, zst, zhead,
-		zprev, zbest, ztoks, patterns, port.NewCells(), gforms, gbytes, annots,
-		abytes, marks, mbytes, paint.tags, d.Nodes, d.Attrs, d.Text) < 0 {
-		return nil
-	}
+		p.texts, p.runs, p.mode, p.geo, p.prog, p.Pages(), pictures, bgBase, faces,
+		p.uni, d.boxes, d.Nodes, d.Attrs, d.Text, t, r, []byte(d.baseURL()), d.linkRows, paint.tags, out)
 	file := make([]byte, port.CellsLen(out))
 	for i := range file {
 		file[i] = byte(port.CellsAt(out, int32(i)))

@@ -1535,3 +1535,12 @@ pub fn prop_counter_set() -> i32 {
 pub fn prop_quotes() -> i32 {
     return 368;
 }
+pub fn prop_bookmark_level() -> i32 {
+    return 38;
+}
+pub fn prop_bookmark_state() -> i32 {
+    return 39;
+}
+pub fn prop_bookmark_label() -> i32 {
+    return 37;
+}

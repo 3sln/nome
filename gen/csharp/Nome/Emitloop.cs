@@ -22,7 +22,7 @@ public static class Emitloop {
         // margin -- so `flip - y` is the file's y of a point `y` down the area.
         return EpPageGeo(geo, prog, page, Pagectx.PcxGeoBoxHeight()) - EpPageGeo(geo, prog, page, Pagectx.PcxGeoAreaTop());
     }
-    internal static int EpCopy(nome.Port.Cells from, nome.Port.Cells to) {
+    public static int EpCopy(nome.Port.Cells from, nome.Port.Cells to) {
         int i = 0;
         while (i < nome.Port.CellsLen(from)) {
             nome.Port.CellsPush(to, nome.Port.CellsAt(from, i));

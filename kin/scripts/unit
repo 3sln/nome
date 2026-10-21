@@ -80,7 +80,7 @@ case "$arms" in *go*)
       echo "  ok   go     $(printf '%s\n' "$out" | grep -c '^--- PASS') laws"
     else
       echo "  FAIL go"
-      printf '%s\n' "$out" | sed 's/^/    /' | head -40
+      printf '%s\n' "$out" | grep -E -B 4 -A 8 '(^# |^--- FAIL:|^FAIL|panic:|[.]go:[0-9]+:)' | sed 's/^/    /' | head -80
       fails=$((fails+1))
     fi
   else

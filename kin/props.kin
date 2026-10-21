@@ -1160,3 +1160,6 @@
 (defn ^:pub ^I32 prop-string-set [] (return 420))
 (defn ^:pub ^I32 prop-counter-set [] (return 162))
 (defn ^:pub ^I32 prop-quotes [] (return 368))
+(defn ^:pub ^I32 prop-bookmark-level [] (return 38))
+(defn ^:pub ^I32 prop-bookmark-state [] (return 39))
+(defn ^:pub ^I32 prop-bookmark-label [] (return 37))

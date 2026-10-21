@@ -998,41 +998,6 @@ public final class Document {
         return cw[6];
     }
 
-    // Where a `#name` link lands (D957); the Go host's `placementOfID`:
-    // every node's landing and each `id`'s element, once an emission (D1083).
-    private nome.Port.Cells anchorPlaced, anchors;
-    private java.util.HashMap<String, Integer> anchorIds;
-
-    int placementOfId(nome.Port.Cells placed, String name) {
-        if (name.isEmpty()) {
-            return -1;
-        }
-        if (anchorIds == null || anchorPlaced != placed) {
-            anchorPlaced = placed;
-            anchors = nome.Port.newCells();
-            anchorIds = new java.util.HashMap<>();
-            nome.Round.rdAnchorPlaces(boxes, nodes, placed, anchors);
-            int n = nome.Boxtree.bxCount(boxes);
-            for (int b = 0; b < n; b++) {
-                int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
-                if (el >= 0 && nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
-                    String id = attr(el, "id");
-                    if (!id.isEmpty()) {
-                        anchorIds.putIfAbsent(id, el);
-                    }
-                }
-            }
-        }
-        Integer target = anchorIds.get(name);
-        if (target == null) {
-            return -1;
-        }
-        return nome.Port.cellsAt(anchors, target);
-    }
-
-
-
-
     // The document's line-name arenas (D991); the Go host's `gridIdents`.
     private final nome.Port.Cells gridNames = nome.Port.newCells();
     private final nome.Port.Cells gridText = nome.Port.newCells();
@@ -1172,20 +1137,24 @@ public final class Document {
         return out;
     }
 
-    /** The background pictures the PDF embeds, in the order {@code lattices}
-     * numbers their layers: {@code pfBgPictures}' (element, picture) pairs
-     * (D930, D1095). */
-    java.util.List<nome.Image> bgPictures(nome.Engine e) {
+    byte[][] emissionPictures(nome.Engine e, nome.Port.Cells keys) {
         boxTree(e);
+        used();
         nome.Port.Cells[] lt = layerTables();
-        nome.Port.Cells pics = nome.Port.newCells();
-        int n = nome.Paintfill.pfBgPictures(boxes, lt[0], lt[2], pics);
-        java.util.List<nome.Image> out = new java.util.ArrayList<>();
-        for (int i = 0; i < n; i++) {
-            out.add(cssImages.get(key(nome.Port.cellsAt(pics, 2 * i),
-                nome.Props.propBackgroundImage(), nome.Port.cellsAt(pics, 2 * i + 1), 0)));
+        nome.Emitfile.efPictureKeys(boxes, nodes, utText, utRows, imageTable(), pgen, lt[0], lt[2], keys);
+        byte[][] out = new byte[nome.Port.cellsLen(keys) / 3 * 2][];
+        for (int i = 0; i < out.length / 2; i++) {
+            int el = nome.Port.cellsAt(keys, i * 3), prop = nome.Port.cellsAt(keys, i * 3 + 1), n = nome.Port.cellsAt(keys, i * 3 + 2);
+            nome.Image im = prop < 0 ? images.get(el) : cssImages.get(key(el, prop, n, 0));
+            out[i * 2] = im == null ? new byte[0] : im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            out[i * 2 + 1] = im == null ? new byte[0] : im.bytes;
         }
         return out;
+    }
+
+    void emitFile(nome.Projection p, nome.Projection.PaintInputs paint, byte[][] pictures, int bgBase, nome.Port.Cells out) {
+        p.emitFile(paint, pictures, bgBase, faceBlobs(), boxes, nodes, attrs, text, utText, utRows,
+            baseURL().getBytes(java.nio.charset.StandardCharsets.UTF_8), linkRows, out);
     }
 
     /** The paint inputs every page reads, {@code epPaintInputs} (HK.4): the
@@ -1234,22 +1203,6 @@ public final class Document {
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), cfg.rootFontSize, cfg.viewportWidth,
             cfg.viewportHeight, out);
-    }
-
-    /** Kin's shared order for page and running pictures. */
-    java.util.List<Integer> imageElements(nome.Engine e) {
-        boxTree(e); used();
-        nome.Port.Cells pics = nome.Port.newCells();
-        nome.Generated.gnPictureList(boxes, nodes, utText, utRows, imageTable(), pgen, pics);
-        java.util.List<Integer> out = new java.util.ArrayList<>();
-        for (int i = 0; i < nome.Port.cellsLen(pics); i++) out.add(nome.Port.cellsAt(pics, i));
-        return out;
-    }
-
-    /** An element's replaced picture, or null. */
-    nome.Image pictureOf(int el) {
-        nome.Image im = images.get(el);
-        return im == null || im.kind.isEmpty() ? null : im;
     }
 
     /** An element's image as a PNG's bytes, or null for one that is not one. */

@@ -30,7 +30,7 @@ pub fn ep_flip(geo: &mut crate::port::Cells, prog: i32, page: i32) -> i32 {
     // margin -- so `flip - y` is the file's y of a point `y` down the area.
     return ep_page_geo(geo, prog, page, pcx_geo_box_height()) - ep_page_geo(geo, prog, page, pcx_geo_area_top());
 }
-pub(crate) fn ep_copy(from: &mut crate::port::Cells, mut to: &mut crate::port::Cells) -> i32 {
+pub fn ep_copy(from: &mut crate::port::Cells, mut to: &mut crate::port::Cells) -> i32 {
     let mut i: i32 = 0;
     while i < crate::port::cells_len(from) {
         crate::port::cells_push(to, crate::port::cells_at(from, i));
