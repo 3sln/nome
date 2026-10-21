@@ -15,7 +15,7 @@
             [nome.usedtext :refer [ut-word us-border-collapse us-border-spacing
                                    us-table-layout us-empty-cells us-vertical-align]]
             [nome.usedlen :refer [ul-radius-half]]
-            [nome.tabledata :refer [td-model-stride td-new td-at td-set td-base td-grid td-row td-col
+            [nome.tabledata :refer [td-model-stride td-new td-at td-set td-base td-head td-foot td-grid td-row td-col
                                     td-rs td-cs td-group td-align td-collapse td-sx
                                     td-sy td-fixed td-hide td-nrows td-ncols td-rows
                                     td-cols td-want td-pct td-wrapper]]
@@ -49,6 +49,22 @@
                 (return fallback))))
           (set a (attr-at attrs a (af-next))))))
   (return fallback))
+(defn ^:pub ^I32 tg-scope [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (if (< el 0) (return 0))
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (do (let [^I32 at (attr-at attrs a (af-name))
+                ^I32 end (+ at (attr-at attrs a (af-name-span)))]
+            (if (== (kw-index-cells text at end (kwt-table-word) 0) 7)
+              (let [^I32 value (attr-at attrs a (af-value))
+                    ^I32 stop (+ value (attr-at attrs a (af-value-span)))
+                    ^I32 word (kw-index-cells text value stop (kwt-table-word) 1)]
+                (if (or (== word 8) (== word 10)) (return 1))
+                (if (or (== word 9) (== word 11)) (return 2))
+                (return 0))))
+          (set a (attr-at attrs a (af-next))))))
+  (return 0))
+
 (defn ^I32 tg-object [^:mut ^Cells model ^I32 b ^I32 grid ^I32 group]
   (td-new model b grid)
   (td-set model b (td-group) group)
@@ -164,6 +180,12 @@
                     (set ci (+ ci 1)))))
             (set ri (+ ri 1)))))
     (while (< (cells-len cols) (cells-len occupied)) (cells-push cols -1))
+    (if (>= header 0)
+      (let [^I32 head-count (td-at model header (td-rs))]
+        (td-set model grid (td-head) head-count)))
+    (if (>= footer 0)
+      (let [^I32 foot-count (td-at model footer (td-rs))]
+        (td-set model grid (td-foot) foot-count)))
     (td-set model grid (td-cs) (cells-len cols))
     (td-set model grid (td-rs) (cells-len rlist))
     (td-set model grid (td-ncols) (cells-len cols))

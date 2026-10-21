@@ -75,7 +75,7 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
 }
 pub fn ep_table_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgl: &mut crate::port::Cells, placed: &mut crate::port::Cells, texts: &mut crate::port::Cells, mut steps: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut radii: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut index: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, frags: &mut crate::port::Cells) -> i32 {
     ep_tagged_paint_inputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags);
-    if tp_paint_inputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders) > 0 {
+    if tp_paint_inputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags) > 0 {
         db_index(steps, placed, texts, index);
     }
     return crate::port::cells_len(steps);

@@ -25,6 +25,7 @@ use crate::nome::multicol::*;
 use crate::nome::positioned::*;
 use crate::nome::sizing::*;
 use crate::nome::tabledata::*;
+use crate::nome::tablepage::*;
 use crate::nome::wm::*;
 
 pub fn rd_blocks(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, rootfrag: i32, brk: &mut crate::port::Cells, mut blocks: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
@@ -889,11 +890,10 @@ pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::C
     }
     return 0;
 }
-pub fn rd_margins_safe(model: &mut crate::port::Cells) -> i32 {
+pub fn rd_margins_safe_count(model: &mut crate::port::Cells, n: i32) -> i32 {
     // 1 when no box has a negative margin, or a percentage one not yet
     // resolved, which is when `nome.blocklayout` may cap a measure
     // (D1064): nothing later in a walk can then move its content up.
-    let n: i32 = bm_count(model);
     let mut b: i32 = 0;
     while b < n {
         let mut e: i32 = 0;
@@ -909,6 +909,10 @@ pub fn rd_margins_safe(model: &mut crate::port::Cells) -> i32 {
         b += 1;
     }
     return 1;
+}
+pub fn rd_margins_safe(model: &mut crate::port::Cells) -> i32 {
+    let n: i32 = bm_count(model);
+    return rd_margins_safe_count(model, n);
 }
 pub(crate) fn rd_token_room(mut tokens: &mut crate::port::Cells, boxes: i32, room: i32, capped: i32) -> i32 {
     // The token arena with the page's own room one cell past its last
@@ -959,7 +963,7 @@ pub fn rd_page_frags_mode(mut frags: &mut crate::port::Cells, mut links: &mut cr
         l += 1;
     }
     let most: i32 = crate::port::limit_of(lk_pages());
-    let capped: i32 = rd_margins_safe(model);
+    let capped: i32 = rd_margins_safe_count(model, bx_count(boxes));
     let mut going: i32 = 1;
     let mut prevmark: i32 = 0;
     while going == 1 {
@@ -1278,6 +1282,118 @@ pub fn rd_line_windows(frags: &mut crate::port::Cells, placed: &mut crate::port:
         p += 1;
     }
     return got;
+}
+pub fn rd_lw_repeated(windows: &mut crate::port::Cells, p: i32) -> i32 {
+    // A table-repeat bit shares the column-rule count's sign; its
+    // magnitude retains the real rule count, so nested multicol still paints.
+    if rd_lw_at(windows, p, rd_lw_rules()) < 0 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_repeat_group(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if td_base(model, r#box) < 0 {
+        return 0;
+    }
+    let kind: i32 = bx_at(boxes, r#box, bf_inner());
+    let grid: i32 = td_at(model, r#box, td_grid());
+    if kind == it_table_header_group() {
+        if td_at(model, grid, td_head()) > 0 {
+            if td_at(model, r#box, td_row()) == 0 {
+                return 1;
+            }
+        }
+    }
+    if kind == it_table_footer_group() {
+        if td_at(model, grid, td_foot()) > 0 {
+            if td_at(model, r#box, td_row()) == (td_at(model, grid, td_nrows()) - td_at(model, grid, td_foot())) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+pub fn rd_table_repeat_windows(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
+    let nb: i32 = bx_count(boxes);
+    let np: i32 = rd_fp_count(placed);
+    let parent: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let first_page: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut b: i32 = 0;
+    let mut p: i32 = 0;
+    let mut count: i32 = 0;
+    while b < nb {
+        crate::port::cells_push(parent, -1);
+        crate::port::cells_push(first_page, -1);
+        b += 1;
+    }
+    b = 0;
+    while b < nb {
+        let mut k: i32 = 0;
+        let n: i32 = bx_at(boxes, b, bf_count());
+        while k < n {
+            let kid: i32 = bx_kid(boxes, kids, b, k);
+            crate::port::cells_set(parent, kid, b);
+            k += 1;
+        }
+        b += 1;
+    }
+    while p < np {
+        let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
+        if (r#box >= 0) && (r#box < nb) {
+            if crate::port::cells_at(first_page, r#box) < 0 {
+                crate::port::cells_set(first_page, r#box, rd_fp_at(placed, p, rd_fp_page()));
+            }
+        }
+        p += 1;
+    }
+    p = 0;
+    while p < np {
+        let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
+        let mut ancestor: i32 = r#box;
+        let mut group: i32 = -1;
+        while ancestor >= 0 {
+            if rd_repeat_group(boxes, model, ancestor) == 1 {
+                group = ancestor;
+                ancestor = -1;
+            } else {
+                ancestor = crate::port::cells_at(parent, ancestor);
+            }
+        }
+        if group >= 0 {
+            let first: i32 = crate::port::cells_at(first_page, group);
+            let page: i32 = rd_fp_at(placed, p, rd_fp_page());
+            if tp_repeated(page - first) == 1 {
+                if ((p * rd_lw_stride()) + rd_lw_rules()) < crate::port::cells_len(windows) {
+                    let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+                    let end: i32 = fr_at(frags, f, ff_break());
+                    let mut q: i32 = 0;
+                    let mut copied: i32 = 0;
+                    while (q < p) && (copied == 0) {
+                        if (rd_fp_at(placed, q, rd_fp_box()) == r#box) && (rd_fp_at(placed, q, rd_fp_page()) == first) {
+                            let original: i32 = rd_fp_at(placed, q, rd_fp_frag());
+                            if fr_at(frags, original, ff_break()) == end {
+                                let mut field: i32 = 0;
+                                while field < 5 {
+                                    let value: i32 = rd_lw_at(windows, q, field);
+                                    crate::port::cells_set(windows, (p * rd_lw_stride()) + field, value);
+                                    field += 1;
+                                }
+                                copied = 1;
+                            }
+                        }
+                        q += 1;
+                    }
+                    let rules: i32 = rd_lw_at(windows, p, rd_lw_rules());
+                    if rules >= 0 {
+                        crate::port::cells_set(windows, (p * rd_lw_stride()) + rd_lw_rules(), -1 - rules);
+                    }
+                    count += 1;
+                }
+            }
+        }
+        p += 1;
+    }
+    return count;
 }
 pub fn rd_column_rules(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
     // Fill each multicol placement's rule cells in `windows`, which
@@ -3513,7 +3629,7 @@ pub fn rd_place_links(placed: &mut crate::port::Cells, windows: &mut crate::port
         let mut p: i32 = 0;
         while p < n0 {
             if rd_fp_at(placed, p, rd_fp_box()) == para {
-                if rd_lw_holds(windows, p, crate::port::cells_at(links, at + 3), crate::port::cells_at(links, at + 5)) == 1 {
+                if (rd_lw_repeated(windows, p) == 0) && (rd_lw_holds(windows, p, crate::port::cells_at(links, at + 3), crate::port::cells_at(links, at + 5)) == 1) {
                     crate::port::cells_push(out, rd_fp_at(placed, p, rd_fp_page()));
                     crate::port::cells_push(out, crate::port::cells_at(links, at));
                     crate::port::cells_push(out, rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(links, at + 2));

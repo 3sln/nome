@@ -103,6 +103,14 @@ func TdNedges() int32 {
 	return 20
 }
 
+func TdHead() int32 {
+	return 21
+}
+
+func TdFoot() int32 {
+	return 22
+}
+
 func TdEdgeStride() int32 {
 	return 7
 }

@@ -4346,9 +4346,17 @@ func BlTableWindow(boxes *port.Cells, model *port.Cells, cellboxes *port.Cells, 
 	var fill *port.Cells = port.NewCells()
 	var sy int32 = tabledata.TdAt(model, box, tabledata.TdSy())
 	var rp int32 = tabledata.TdAt(model, box, tabledata.TdRows())
+	var headCount int32 = tabledata.TdAt(model, box, tabledata.TdHead())
+	var footCount int32 = tabledata.TdAt(model, box, tabledata.TdFoot())
 	var header int32 = BmAt(model, box, BmEdgesBlockStart()) + sy
 	var footer int32 = BmAt(model, box, BmEdgesBlockEnd())
 	var r int32 = start
+	if headCount > 0 {
+		header += blTableSpan(rh, 0, headCount, sy) + sy
+	}
+	if footCount > 0 {
+		footer += blTableSpan(rh, nr, footCount, sy) + sy
+	}
 	port.CellsPush(ends, start)
 	for r < nr {
 		var end int32 = blTableBandEnd(model, cellboxes, r, nr)
@@ -4370,6 +4378,68 @@ func BlTableWindow(boxes *port.Cells, model *port.Cells, cellboxes *port.Cells, 
 	return port.CellsAt(ends, tablepage.TpRows(fill, 0))
 }
 
+func blTableVisible(row int32, from int32, stop int32, head int32, bodyEnd int32) int32 {
+	if row < head {
+		return 1
+	}
+	if row >= bodyEnd {
+		return 1
+	}
+	if (row >= from) && (row < stop) {
+		return 1
+	}
+	return 0
+}
+
+func blTableHeight(model *port.Cells, box int32, nr int32, sy int32, rh *port.Cells) int32 {
+	// 17.5.3 leaves extra-height distribution unspecified; equal shares
+	// and start-side remainders preserve every row's minimum (D1129).
+	var want int32 = BmAt(model, box, BmBlockSize())
+	if sizing.SzIsAuto(want) == 1 {
+		return 0
+	}
+	if nr <= 0 {
+		return 0
+	}
+	var have int32 = blTableSpan(rh, 0, nr, sy) + (sy * 2)
+	if want > have {
+		var extra int32 = want - have
+		var share int32 = extra / nr
+		var rest int32 = extra - (share * nr)
+		var r int32 = 0
+		for r < nr {
+			var had int32 = port.CellsAt(rh, r)
+			var add int32 = share
+			if r < rest {
+				add += 1
+			}
+			port.CellsSet(rh, r, had+add)
+			r += 1
+		}
+	}
+	return 0
+}
+
+func BlTableColumns(frags *port.Cells, links *port.Cells, results *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, parent int32, eis int32, top int32, height int32, mode int32) int32 {
+	var n int32 = boxtree.BxAt(boxes, parent, boxtree.BfCount())
+	var k int32 = 0
+	var count int32 = 0
+	for k < n {
+		var cb int32 = boxtree.BxKid(boxes, kids, parent, k)
+		var kind int32 = boxtree.BxAt(boxes, cb, boxtree.BfInner())
+		if (kind == display.ItTableColumn()) || (kind == display.ItTableColumnGroup()) {
+			var cw int32 = BmAt(model, cb, BmGridW())
+			var cf int32 = fragment.FrPush(frags, cb, cw, height, mode, fragment.FlCount(links), 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+			brSet(results, cf, 0, 0, 0)
+			blBuffer(kidbuf, cf, eis+BmAt(model, cb, BmGridX()), top)
+			count += 1
+			count += BlTableColumns(frags, links, results, kidbuf, boxes, kids, model, cb, eis, top, height, mode)
+		}
+		k += 1
+	}
+	return count
+}
+
 func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32) int32 {
 	var nr int32 = tabledata.TdAt(model, box, tabledata.TdNrows())
 	var rp int32 = tabledata.TdAt(model, box, tabledata.TdRows())
@@ -4385,11 +4455,16 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	var cellfrags *port.Cells = port.NewCells()
 	var rowfrags *port.Cells = port.NewCells()
 	var rowtops *port.Cells = port.NewCells()
+	var headCount int32 = tabledata.TdAt(model, box, tabledata.TdHead())
+	var bodyEnd int32 = nr - tabledata.TdAt(model, box, tabledata.TdFoot())
 	var from int32 = BlResume(tokens, box)
 	var pageRoom int32 = BlPageRoom(tokens, boxes)
-	var stop int32 = nr
+	var stop int32 = bodyEnd
 	var r int32 = 0
 	var cursor int32 = ebs + sy
+	if from < headCount {
+		from = headCount
+	}
 	for r < nr {
 		var rb int32 = port.CellsAt(model, rp+r)
 		var minimum int32 = BmAt(model, rb, BmBlockSize())
@@ -4461,105 +4536,102 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 		}
 		spanCell += 1
 	}
-	stop = BlTableWindow(boxes, model, cellboxes, rh, brk, box, from, nr, room, pageRoom)
-	r = from
-	for r < stop {
-		var rb int32 = port.CellsAt(model, rp+r)
-		var rheight int32 = port.CellsAt(rh, r)
-		var mark int32 = port.CellsLen(kidbuf)
-		var ncell int32 = 0
-		var ci int32 = 0
-		var cn int32 = port.CellsLen(cellboxes)
-		port.CellsSet(rowtops, r, cursor)
-		for ci < cn {
-			var cell int32 = port.CellsAt(cellboxes, ci)
-			var f int32 = port.CellsAt(cellfrags, ci)
-			if tabledata.TdAt(model, cell, tabledata.TdRow()) == r {
-				var full int32 = blTableSpan(rh, r, tabledata.TdAt(model, cell, tabledata.TdRs()), sy)
-				var natural int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
-				var align int32 = tabledata.TdAt(model, cell, tabledata.TdAlign())
-				var delta int32 = 0
-				var baseline int32 = fragment.FrAt(frags, f, fragment.FfBaselineFirst())
-				if align == 4 {
-					delta = (full - natural) / 2
-				}
-				if align == 7 {
-					delta = full - natural
-				}
-				if align == 0 {
-					if fragment.FrHasBaseline(baseline) == 0 {
-						baseline = natural - BmAt(model, cell, BmEdgesBlockEnd())
+	blTableHeight(model, box, nr, sy, rh)
+	stop = BlTableWindow(boxes, model, cellboxes, rh, brk, box, from, bodyEnd, room, pageRoom)
+	r = 0
+	for r < nr {
+		if blTableVisible(r, from, stop, headCount, bodyEnd) == 1 {
+			var rb int32 = port.CellsAt(model, rp+r)
+			var rheight int32 = port.CellsAt(rh, r)
+			var mark int32 = port.CellsLen(kidbuf)
+			var ncell int32 = 0
+			var ci int32 = 0
+			var cn int32 = port.CellsLen(cellboxes)
+			port.CellsSet(rowtops, r, cursor)
+			for ci < cn {
+				var cell int32 = port.CellsAt(cellboxes, ci)
+				var f int32 = port.CellsAt(cellfrags, ci)
+				if tabledata.TdAt(model, cell, tabledata.TdRow()) == r {
+					var full int32 = blTableSpan(rh, r, tabledata.TdAt(model, cell, tabledata.TdRs()), sy)
+					var natural int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
+					var align int32 = tabledata.TdAt(model, cell, tabledata.TdAlign())
+					var delta int32 = 0
+					var baseline int32 = fragment.FrAt(frags, f, fragment.FfBaselineFirst())
+					if align == 4 {
+						delta = (full - natural) / 2
 					}
-					delta = port.CellsAt(rbases, r) - baseline
+					if align == 7 {
+						delta = full - natural
+					}
+					if align == 0 {
+						if fragment.FrHasBaseline(baseline) == 0 {
+							baseline = natural - BmAt(model, cell, BmEdgesBlockEnd())
+						}
+						delta = port.CellsAt(rbases, r) - baseline
+					}
+					if delta < 0 {
+						delta = 0
+					}
+					blTableShift(frags, links, f, delta)
+					port.CellsSet(frags, (f*fragment.FrStride())+fragment.FfBlockSize(), full)
+					blBuffer(kidbuf, f, BmAt(model, cell, BmGridX()), 0)
+					ncell += 1
 				}
-				if delta < 0 {
-					delta = 0
-				}
-				blTableShift(frags, links, f, delta)
-				port.CellsSet(frags, (f*fragment.FrStride())+fragment.FfBlockSize(), full)
-				blBuffer(kidbuf, f, BmAt(model, cell, BmGridX()), 0)
-				ncell += 1
+				ci += 1
 			}
-			ci += 1
+			var span int32 = blFlush(links, kidbuf, mark, frags, facts, rb, isize)
+			var rf int32 = fragment.FrPush(frags, rb, isize, rheight, mode, span, ncell, port.CellsAt(rbases, r), port.CellsAt(rbases, r), fragment.FrComplete())
+			brSet(results, rf, 0, 0, 0)
+			port.CellsSet(rowfrags, r, rf)
+			cursor += rheight + sy
 		}
-		var span int32 = blFlush(links, kidbuf, mark, frags, facts, rb, isize)
-		var rf int32 = fragment.FrPush(frags, rb, isize, rheight, mode, span, ncell, port.CellsAt(rbases, r), port.CellsAt(rbases, r), fragment.FrComplete())
-		brSet(results, rf, 0, 0, 0)
-		port.CellsSet(rowfrags, r, rf)
-		cursor += rheight + sy
 		r += 1
 	}
 	var gridMark int32 = port.CellsLen(kidbuf)
 	var attached int32 = 0
-	var ri int32 = from
-	for ri < stop {
+	var ri int32 = 0
+	for ri < nr {
 		var rb int32 = port.CellsAt(model, rp+ri)
 		var group int32 = tabledata.TdAt(model, rb, tabledata.TdGroup())
 		var rf int32 = port.CellsAt(rowfrags, ri)
 		var top int32 = port.CellsAt(rowtops, ri)
-		if group < 0 {
-			blBuffer(kidbuf, rf, eis, top)
-			attached += 1
-		} else if (tabledata.TdAt(model, group, tabledata.TdRow()) == ri) || (ri == from) {
-			var ng int32 = (tabledata.TdAt(model, group, tabledata.TdRow()) + tabledata.TdAt(model, group, tabledata.TdRs())) - ri
-			var first int32 = fragment.FlCount(links)
-			var gh int32 = 0
-			var j int32 = 0
-			if ng > (stop - ri) {
-				ng = stop - ri
+		if rf >= 0 {
+			if group < 0 {
+				blBuffer(kidbuf, rf, eis, top)
+				attached += 1
+			} else if (tabledata.TdAt(model, group, tabledata.TdRow()) == ri) || (ri == from) {
+				var ng int32 = (tabledata.TdAt(model, group, tabledata.TdRow()) + tabledata.TdAt(model, group, tabledata.TdRs())) - ri
+				var first int32 = fragment.FlCount(links)
+				var gh int32 = 0
+				var j int32 = 0
+				var groupStop int32 = stop
+				if ri < headCount {
+					groupStop = headCount
+				}
+				if ri >= bodyEnd {
+					groupStop = nr
+				}
+				if ng > (groupStop - ri) {
+					ng = groupStop - ri
+				}
+				gh = blTableSpan(rh, ri, ng, sy)
+				for j < ng {
+					var gf int32 = port.CellsAt(rowfrags, ri+j)
+					var gy int32 = port.CellsAt(rowtops, ri+j) - top
+					fragment.FrAttach(links, gf, 0, gy)
+					j += 1
+				}
+				var g int32 = fragment.FrPush(frags, group, isize, gh, mode, first, ng, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+				brSet(results, g, 0, 0, 0)
+				blBuffer(kidbuf, g, eis, top)
+				attached += 1
 			}
-			gh = blTableSpan(rh, ri, ng, sy)
-			for j < ng {
-				var gf int32 = port.CellsAt(rowfrags, ri+j)
-				var gy int32 = port.CellsAt(rowtops, ri+j) - top
-				fragment.FrAttach(links, gf, 0, gy)
-				j += 1
-			}
-			var g int32 = fragment.FrPush(frags, group, isize, gh, mode, first, ng, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
-			brSet(results, g, 0, 0, 0)
-			blBuffer(kidbuf, g, eis, top)
-			attached += 1
 		}
 		ri += 1
 	}
-	var cb int32 = 0
-	var bn int32 = boxtree.BxCount(boxes)
-	for cb < bn {
-		if tabledata.TdBase(model, cb) >= 0 {
-			if tabledata.TdAt(model, cb, tabledata.TdGrid()) == box {
-				if (boxtree.BxAt(boxes, cb, boxtree.BfInner()) == display.ItTableColumn()) || (boxtree.BxAt(boxes, cb, boxtree.BfInner()) == display.ItTableColumnGroup()) {
-					var cw int32 = BmAt(model, cb, BmGridW())
-					var cf int32 = fragment.FrPush(frags, cb, cw, cursor-(ebs+(sy*2)), mode, fragment.FlCount(links), 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
-					brSet(results, cf, 0, 0, 0)
-					blBuffer(kidbuf, cf, eis+BmAt(model, cb, BmGridX()), ebs+sy)
-					attached += 1
-				}
-			}
-		}
-		cb += 1
-	}
+	attached += BlTableColumns(frags, links, results, kidbuf, boxes, kids, model, box, eis, ebs+sy, cursor-(ebs+(sy*2)), mode)
 	var outgoing int32 = fragment.FrComplete()
-	if stop < nr {
+	if stop < bodyEnd {
 		outgoing = stop
 	}
 	var tableSpan int32 = blFlush(links, kidbuf, gridMark, frags, facts, box, isize)

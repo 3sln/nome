@@ -179,4 +179,73 @@ public static class Tablelayouttest {
         TtBox(boxes, Display.ItTable(), 0, 1);
         nome.Port.AssertEq(Blocklayout.BlAtEnd(boxes, nome.Port.NewCells(), 0, 1), 0, "row 1 continues a table whose one child is a row group; it is not a deferred float");
     }
+    [Xunit.Fact]
+    public static void TestRepeatedHeaderAndFooterConsumeThePageBudget() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells cells = nome.Port.NewCells();
+        nome.Port.Cells rh = nome.Port.NewCells();
+        TtWindowFixture(boxes, kids, facts, model, cells, rh);
+        nome.Port.CellsPush(rh, 1280);
+        nome.Port.CellsPush(rh, 1280);
+        Tabledata.TdSet(model, 0, Tabledata.TdHead(), 1);
+        Tabledata.TdSet(model, 0, Tabledata.TdFoot(), 1);
+        nome.Port.AssertEq(Blocklayout.BlTableWindow(boxes, model, cells, rh, nome.Port.NewCells(), 0, 1, 3, 6400, 6400), 2, "30px header + 40px first body + 20px footer leaves no second body row");
+        nome.Port.AssertEq(Blocklayout.BlTableWindow(boxes, model, cells, rh, nome.Port.NewCells(), 0, 2, 3, 6400, 6400), 3, "the next fragment reserves both groups again");
+    }
+    [Xunit.Fact]
+    public static void TestColumnFragmentsVisitOnlyTheirOwnTableAndIncludeNestedColumns() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        int b = 0;
+        TtBox(boxes, Display.ItTable(), 0, 2);
+        TtBox(boxes, Display.ItTableColumnGroup(), 2, 1);
+        TtBox(boxes, Display.ItTableColumn(), 3, 0);
+        TtBox(boxes, Display.ItTable(), 3, 1);
+        TtBox(boxes, Display.ItTableColumn(), 4, 0);
+        nome.Port.CellsPush(kids, 1);
+        nome.Port.CellsPush(kids, 3);
+        nome.Port.CellsPush(kids, 2);
+        nome.Port.CellsPush(kids, 4);
+        while (b < 5) {
+            Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
+            b += 1;
+        }
+        nome.Port.AssertEq(Blocklayout.BlTableColumns(frags, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), boxes, kids, model, 0, 64, 128, 2560, 0), 2, "the local colgroup and its column, excluding the other table's column");
+        nome.Port.AssertEq(Fragment.FrAt(frags, 0, Fragment.FfBox()), 1, "column group before its child");
+        nome.Port.AssertEq(Fragment.FrAt(frags, 1, Fragment.FfBox()), 2, "nested column retains box identity");
+        nome.Port.AssertEq(Fragment.FrAt(frags, 1, Fragment.FfBlockSize()), 2560, "both stretch over this fragment");
+    }
+    [Xunit.Fact]
+    public static void TestTableTailRecordsAreNotBoxMarginsAndDoNotDisableMeasureCaps() {
+        nome.Port.Cells model = nome.Port.NewCells();
+        int i = 0;
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
+        Tabledata.TdNew(model, 0, 0);
+        while (i < 64) {
+            nome.Port.CellsPush(model, -17021);
+            i += 1;
+        }
+        nome.Port.AssertEq(Round.RdMarginsSafeCount(model, 1), 1, "only the actual box row contains margins, not its appended table records");
+        nome.Port.CellsSet(model, 0, -64);
+        nome.Port.AssertEq(Round.RdMarginsSafeCount(model, 1), 0, "an actual negative margin still disables the cap");
+    }
+    [Xunit.Fact]
+    public static void TestCollapsedEdgeCandidatesComeOnlyFromTheirOwnGrid() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells cells = nome.Port.NewCells();
+        nome.Port.Cells rh = nome.Port.NewCells();
+        nome.Port.Cells objects = nome.Port.NewCells();
+        TtWindowFixture(boxes, kids, facts, model, cells, rh);
+        Tabledata.TdSet(model, 6, Tabledata.TdGrid(), 6);
+        nome.Port.AssertEq(Tableedges.TeObjects(boxes, model, 0, objects), 6, "another grid cannot contribute an edge");
+        nome.Port.AssertEq(nome.Port.CellsAt(objects, 5), 5, "original source order survives collection");
+    }
 }

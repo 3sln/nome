@@ -29,6 +29,7 @@ import (
 	"nome/positioned"
 	"nome/sizing"
 	"nome/tabledata"
+	"nome/tablepage"
 	"nome/wm"
 )
 
@@ -934,11 +935,10 @@ func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32,
 	return 0
 }
 
-func RdMarginsSafe(model *port.Cells) int32 {
+func RdMarginsSafeCount(model *port.Cells, n int32) int32 {
 	// 1 when no box has a negative margin, or a percentage one not yet
 	// resolved, which is when `nome.blocklayout` may cap a measure
 	// (D1064): nothing later in a walk can then move its content up.
-	var n int32 = blocklayout.BmCount(model)
 	var b int32 = 0
 	for b < n {
 		var e int32 = 0
@@ -954,6 +954,11 @@ func RdMarginsSafe(model *port.Cells) int32 {
 		b += 1
 	}
 	return 1
+}
+
+func RdMarginsSafe(model *port.Cells) int32 {
+	var n int32 = blocklayout.BmCount(model)
+	return RdMarginsSafeCount(model, n)
 }
 
 func rdTokenRoom(tokens *port.Cells, boxes int32, room int32, capped int32) int32 {
@@ -1006,7 +1011,7 @@ func RdPageFragsMode(frags *port.Cells, links *port.Cells, results *port.Cells, 
 		l += 1
 	}
 	var most int32 = port.LimitOf(limits.LkPages())
-	var capped int32 = RdMarginsSafe(model)
+	var capped int32 = RdMarginsSafeCount(model, boxtree.BxCount(boxes))
 	var going int32 = 1
 	var prevmark int32 = 0
 	for going == 1 {
@@ -1369,6 +1374,121 @@ func RdLineWindows(frags *port.Cells, placed *port.Cells, lines *port.Cells, hei
 		p += 1
 	}
 	return got
+}
+
+func RdLwRepeated(windows *port.Cells, p int32) int32 {
+	// A table-repeat bit shares the column-rule count's sign; its
+	// magnitude retains the real rule count, so nested multicol still paints.
+	if RdLwAt(windows, p, RdLwRules()) < 0 {
+		return 1
+	}
+	return 0
+}
+
+func rdRepeatGroup(boxes *port.Cells, model *port.Cells, box int32) int32 {
+	if tabledata.TdBase(model, box) < 0 {
+		return 0
+	}
+	var kind int32 = boxtree.BxAt(boxes, box, boxtree.BfInner())
+	var grid int32 = tabledata.TdAt(model, box, tabledata.TdGrid())
+	if kind == display.ItTableHeaderGroup() {
+		if tabledata.TdAt(model, grid, tabledata.TdHead()) > 0 {
+			if tabledata.TdAt(model, box, tabledata.TdRow()) == 0 {
+				return 1
+			}
+		}
+	}
+	if kind == display.ItTableFooterGroup() {
+		if tabledata.TdAt(model, grid, tabledata.TdFoot()) > 0 {
+			if tabledata.TdAt(model, box, tabledata.TdRow()) == (tabledata.TdAt(model, grid, tabledata.TdNrows()) - tabledata.TdAt(model, grid, tabledata.TdFoot())) {
+				return 1
+			}
+		}
+	}
+	return 0
+}
+
+func RdTableRepeatWindows(boxes *port.Cells, kids *port.Cells, model *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells) int32 {
+	var nb int32 = boxtree.BxCount(boxes)
+	var np int32 = RdFpCount(placed)
+	var parent *port.Cells = port.NewCells()
+	var firstPage *port.Cells = port.NewCells()
+	var b int32 = 0
+	var p int32 = 0
+	var count int32 = 0
+	for b < nb {
+		port.CellsPush(parent, -1)
+		port.CellsPush(firstPage, -1)
+		b += 1
+	}
+	b = 0
+	for b < nb {
+		var k int32 = 0
+		var n int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+		for k < n {
+			var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+			port.CellsSet(parent, kid, b)
+			k += 1
+		}
+		b += 1
+	}
+	for p < np {
+		var box int32 = RdFpAt(placed, p, RdFpBox())
+		if (box >= 0) && (box < nb) {
+			if port.CellsAt(firstPage, box) < 0 {
+				port.CellsSet(firstPage, box, RdFpAt(placed, p, RdFpPage()))
+			}
+		}
+		p += 1
+	}
+	p = 0
+	for p < np {
+		var box int32 = RdFpAt(placed, p, RdFpBox())
+		var ancestor int32 = box
+		var group int32 = -1
+		for ancestor >= 0 {
+			if rdRepeatGroup(boxes, model, ancestor) == 1 {
+				group = ancestor
+				ancestor = -1
+			} else {
+				ancestor = port.CellsAt(parent, ancestor)
+			}
+		}
+		if group >= 0 {
+			var first int32 = port.CellsAt(firstPage, group)
+			var page int32 = RdFpAt(placed, p, RdFpPage())
+			if tablepage.TpRepeated(page-first) == 1 {
+				if ((p * RdLwStride()) + RdLwRules()) < port.CellsLen(windows) {
+					var f int32 = RdFpAt(placed, p, RdFpFrag())
+					var end int32 = fragment.FrAt(frags, f, fragment.FfBreak())
+					var q int32 = 0
+					var copied int32 = 0
+					for (q < p) && (copied == 0) {
+						if (RdFpAt(placed, q, RdFpBox()) == box) && (RdFpAt(placed, q, RdFpPage()) == first) {
+							var original int32 = RdFpAt(placed, q, RdFpFrag())
+							if fragment.FrAt(frags, original, fragment.FfBreak()) == end {
+								var field int32 = 0
+								for field < 5 {
+									var value int32 = RdLwAt(windows, q, field)
+									port.CellsSet(windows, (p*RdLwStride())+field, value)
+									field += 1
+								}
+								copied = 1
+							}
+						}
+						q += 1
+					}
+					var rules int32 = RdLwAt(windows, p, RdLwRules())
+					if rules >= 0 {
+						port.CellsSet(windows, (p*RdLwStride())+RdLwRules(), -1-rules)
+					}
+					count += 1
+				}
+			}
+		}
+		p += 1
+	}
+	return count
 }
 
 func RdColumnRules(frags *port.Cells, links *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, placed *port.Cells, windows *port.Cells) int32 {
@@ -3677,7 +3797,7 @@ func RdPlaceLinks(placed *port.Cells, windows *port.Cells, links *port.Cells, ou
 		var p int32 = 0
 		for p < n0 {
 			if RdFpAt(placed, p, RdFpBox()) == para {
-				if RdLwHolds(windows, p, port.CellsAt(links, at+3), port.CellsAt(links, at+5)) == 1 {
+				if (RdLwRepeated(windows, p) == 0) && (RdLwHolds(windows, p, port.CellsAt(links, at+3), port.CellsAt(links, at+5)) == 1) {
 					port.CellsPush(out, RdFpAt(placed, p, RdFpPage()))
 					port.CellsPush(out, port.CellsAt(links, at))
 					port.CellsPush(out, RdFpAt(placed, p, RdFpInline())+port.CellsAt(links, at+2))

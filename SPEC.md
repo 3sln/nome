@@ -881,8 +881,14 @@ This stage owns:
   style and colour, including hidden suppression and direction ties. Painting
   orders table, column groups, columns, row groups, rows, cells, then borders
   (§17.5.1); row/column backgrounds are clipped to cells. Empty separate cells
-  honour `empty-cells`. Visibility collapse and vertical table painting remain
-  open; `docs/research/tables.md` records bounds and comparisons.
+  honour `empty-cells`. An authored table height is a minimum; surplus is
+  shared equally between rows with start-side integer remainders (D1129;
+  §17.5.3 leaves its distribution unspecified). Visibility collapse and vertical table painting remain
+  open; `docs/research/tables.md` records bounds and comparisons. Appended
+  model metadata is not a box row: pagination bounds margin-safety checks by
+  the actual box-tree count, preserving the existing bounded measurement path.
+  Column fragments walk their own table; collapsed edges collect candidate
+  objects once per grid, preserving source indices and order (D1129).
 
   **The break token is both an argument and a field of the answer**, which is
   how this stays a function rather than a coroutine: a fragment carries the
@@ -907,7 +913,15 @@ This stage owns:
   order (D1128); it is never a child index, since one row group can hold many
   rows. Table rows are atomic, with rowspans connecting their crossed rows
   into one atomic band; an oversized band overflows whole while making
-  progress. Row-level orphans/widows do not apply. A grid may
+  progress. The first header/footer groups reserve their complete frame on
+  every page and repeat; additional groups remain ordinary rows (D1129,
+  CSS 2.1 §17.2 and D325). Header/footer-only tables complete once. Captions
+  occur once before/after the whole grid. Collapsed-border conflicts are
+  resolved between the rows actually adjacent in each printed fragment.
+  Repeated nested text reuses its first-copy paragraph window; later copies
+  are layout artifacts and do not duplicate logical content or link OBJRs.
+  Effective cell spans and TH scope are emitted as Table structure attributes.
+  Row-level orphans/widows do not apply. A grid may
   have more rows than items, so nothing may read a grid's cell as a child
   count (D1000). A wrapping flex row's is a **line index** the same way —
   the first flex line of the next fragment's window (D1002). A **multicol

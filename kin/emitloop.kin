@@ -126,7 +126,7 @@
   (ep-tagged-paint-inputs boxes kids nodes t rows sizes lens imgs bgx bgl placed texts
                          steps colours borders radii images lattice index root vw vh attrs text tags)
   (if (> (tp-paint-inputs boxes kids nodes attrs text t rows sizes lens placed frags imgs
-                         root vw vh steps colours borders) 0)
+                         root vw vh steps colours borders tags) 0)
     (db-index steps placed texts index))
   (return (cells-len steps)))
 

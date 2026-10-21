@@ -6,7 +6,7 @@ package nome;
 
 public final class Tagged {
     public static int stStride() {
-        return 15;
+        return 17;
     }
     public static int stAt(nome.Port.Cells tree, int el, int field) {
         return nome.Port.cellsAt(tree, (5 + (el * stStride())) + field);
@@ -26,6 +26,121 @@ public final class Tagged {
             return -1;
         }
         return nome.Port.cellsAt(tree, (5 + (nome.Port.cellsAt(tree, 0) * stStride())) + box);
+    }
+    public static int stTableSpan(nome.Port.Cells tree, int el, int rows, int cols, int scope) {
+        if (nome.Port.cellsLen(tree) == 0) {
+            return 0;
+        }
+        if ((el < 0) || (el >= nome.Port.cellsAt(tree, 0))) {
+            return 0;
+        }
+        int role = stAt(tree, el, 1);
+        int headerScope = 0;
+        if ((role != Roles.roTh()) && (role != Roles.roTd())) {
+            return 0;
+        }
+        if (role == Roles.roTh()) {
+            headerScope = scope;
+        }
+        stSet(tree, el, 15, rows);
+        stSet(tree, el, 16, (cols * 4) + headerScope);
+        return 0;
+    }
+    public static int stTableAttributes(nome.Port.Cells out, nome.Port.Cells tree, int el) {
+        int rowSpan = stAt(tree, el, 15);
+        int colSpec = stAt(tree, el, 16);
+        if ((rowSpan < 1) || (colSpec < 4)) {
+            return 0;
+        }
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 65);
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 60);
+        nome.Port.cellsPush(out, 60);
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 79);
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 84);
+        nome.Port.cellsPush(out, 97);
+        nome.Port.cellsPush(out, 98);
+        nome.Port.cellsPush(out, 108);
+        nome.Port.cellsPush(out, 101);
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 82);
+        nome.Port.cellsPush(out, 111);
+        nome.Port.cellsPush(out, 119);
+        nome.Port.cellsPush(out, 83);
+        nome.Port.cellsPush(out, 112);
+        nome.Port.cellsPush(out, 97);
+        nome.Port.cellsPush(out, 110);
+        nome.Port.cellsPush(out, 32);
+        Pdfwrite.pwInt(out, rowSpan);
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 67);
+        nome.Port.cellsPush(out, 111);
+        nome.Port.cellsPush(out, 108);
+        nome.Port.cellsPush(out, 83);
+        nome.Port.cellsPush(out, 112);
+        nome.Port.cellsPush(out, 97);
+        nome.Port.cellsPush(out, 110);
+        nome.Port.cellsPush(out, 32);
+        Pdfwrite.pwInt(out, colSpec / 4);
+        int scope = colSpec % 4;
+        if (scope == 1) {
+            nome.Port.cellsPush(out, 32);
+            nome.Port.cellsPush(out, 47);
+            nome.Port.cellsPush(out, 83);
+            nome.Port.cellsPush(out, 99);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 112);
+            nome.Port.cellsPush(out, 101);
+            nome.Port.cellsPush(out, 32);
+            nome.Port.cellsPush(out, 47);
+            nome.Port.cellsPush(out, 82);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 119);
+        }
+        if (scope == 2) {
+            nome.Port.cellsPush(out, 32);
+            nome.Port.cellsPush(out, 47);
+            nome.Port.cellsPush(out, 83);
+            nome.Port.cellsPush(out, 99);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 112);
+            nome.Port.cellsPush(out, 101);
+            nome.Port.cellsPush(out, 32);
+            nome.Port.cellsPush(out, 47);
+            nome.Port.cellsPush(out, 67);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 108);
+            nome.Port.cellsPush(out, 117);
+            nome.Port.cellsPush(out, 109);
+            nome.Port.cellsPush(out, 110);
+        }
+        if (scope == 3) {
+            nome.Port.cellsPush(out, 32);
+            nome.Port.cellsPush(out, 47);
+            nome.Port.cellsPush(out, 83);
+            nome.Port.cellsPush(out, 99);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 112);
+            nome.Port.cellsPush(out, 101);
+            nome.Port.cellsPush(out, 32);
+            nome.Port.cellsPush(out, 47);
+            nome.Port.cellsPush(out, 66);
+            nome.Port.cellsPush(out, 111);
+            nome.Port.cellsPush(out, 116);
+            nome.Port.cellsPush(out, 104);
+        }
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 62);
+        nome.Port.cellsPush(out, 62);
+        nome.Port.cellsPush(out, 32);
+        return 1;
     }
     public static int stRootDict(nome.Port.Cells out) {
         nome.Port.cellsPush(out, 47);
@@ -976,6 +1091,7 @@ public final class Tagged {
                     stString(out, tree, ta, tn);
                     nome.Port.cellsPush(out, 32);
                 }
+                stTableAttributes(out, tree, el);
                 stKidsOpen(out);
                 int child = stAt(tree, el, 2);
                 while (child >= 0) {

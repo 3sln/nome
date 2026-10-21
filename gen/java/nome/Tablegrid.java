@@ -54,6 +54,30 @@ public final class Tablegrid {
         }
         return fallback;
     }
+    public static int tgScope(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        if (el < 0) {
+            return 0;
+        }
+        int a = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+        while (a >= 0) {
+            int at = Dom.attrAt(attrs, a, Dom.afName());
+            int end = at + Dom.attrAt(attrs, a, Dom.afNameSpan());
+            if (Kwtable.kwIndexCells(text, at, end, Kwtable.kwtTableWord(), 0) == 7) {
+                int value = Dom.attrAt(attrs, a, Dom.afValue());
+                int stop = value + Dom.attrAt(attrs, a, Dom.afValueSpan());
+                int word = Kwtable.kwIndexCells(text, value, stop, Kwtable.kwtTableWord(), 1);
+                if ((word == 8) || (word == 10)) {
+                    return 1;
+                }
+                if ((word == 9) || (word == 11)) {
+                    return 2;
+                }
+                return 0;
+            }
+            a = Dom.attrAt(attrs, a, Dom.afNext());
+        }
+        return 0;
+    }
     public static int tgObject(nome.Port.Cells model, int b, int grid, int group) {
         Tabledata.tdNew(model, b, grid);
         Tabledata.tdSet(model, b, Tabledata.tdGroup(), group);
@@ -226,6 +250,14 @@ public final class Tablegrid {
         }
         while (nome.Port.cellsLen(cols) < nome.Port.cellsLen(occupied)) {
             nome.Port.cellsPush(cols, -1);
+        }
+        if (header >= 0) {
+            int headCount = Tabledata.tdAt(model, header, Tabledata.tdRs());
+            Tabledata.tdSet(model, grid, Tabledata.tdHead(), headCount);
+        }
+        if (footer >= 0) {
+            int footCount = Tabledata.tdAt(model, footer, Tabledata.tdRs());
+            Tabledata.tdSet(model, grid, Tabledata.tdFoot(), footCount);
         }
         Tabledata.tdSet(model, grid, Tabledata.tdCs(), nome.Port.cellsLen(cols));
         Tabledata.tdSet(model, grid, Tabledata.tdRs(), nome.Port.cellsLen(rlist));

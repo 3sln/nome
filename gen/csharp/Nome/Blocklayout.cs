@@ -4090,9 +4090,17 @@ public static class Blocklayout {
         nome.Port.Cells fill = nome.Port.NewCells();
         int sy = Tabledata.TdAt(model, box, Tabledata.TdSy());
         int rp = Tabledata.TdAt(model, box, Tabledata.TdRows());
+        int headCount = Tabledata.TdAt(model, box, Tabledata.TdHead());
+        int footCount = Tabledata.TdAt(model, box, Tabledata.TdFoot());
         int header = BmAt(model, box, BmEdgesBlockStart()) + sy;
         int footer = BmAt(model, box, BmEdgesBlockEnd());
         int r = start;
+        if (headCount > 0) {
+            header += BlTableSpan(rh, 0, headCount, sy) + sy;
+        }
+        if (footCount > 0) {
+            footer += BlTableSpan(rh, nr, footCount, sy) + sy;
+        }
         nome.Port.CellsPush(ends, start);
         while (r < nr) {
             int end = BlTableBandEnd(model, cellboxes, r, nr);
@@ -4113,6 +4121,65 @@ public static class Blocklayout {
         Tablepage.TpFragments(rows, header, footer, room, nextRoom, fill);
         return nome.Port.CellsAt(ends, Tablepage.TpRows(fill, 0));
     }
+    internal static int BlTableVisible(int row, int from, int stop, int head, int bodyEnd) {
+        if (row < head) {
+            return 1;
+        }
+        if (row >= bodyEnd) {
+            return 1;
+        }
+        if ((row >= from) && (row < stop)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int BlTableHeight(nome.Port.Cells model, int box, int nr, int sy, nome.Port.Cells rh) {
+        // 17.5.3 leaves extra-height distribution unspecified; equal shares
+        // and start-side remainders preserve every row's minimum (D1129).
+        int want = BmAt(model, box, BmBlockSize());
+        if (Sizing.SzIsAuto(want) == 1) {
+            return 0;
+        }
+        if (nr <= 0) {
+            return 0;
+        }
+        int have = BlTableSpan(rh, 0, nr, sy) + (sy * 2);
+        if (want > have) {
+            int extra = want - have;
+            int share = extra / nr;
+            int rest = extra - (share * nr);
+            int r = 0;
+            while (r < nr) {
+                int had = nome.Port.CellsAt(rh, r);
+                int add = share;
+                if (r < rest) {
+                    add += 1;
+                }
+                nome.Port.CellsSet(rh, r, had + add);
+                r += 1;
+            }
+        }
+        return 0;
+    }
+    public static int BlTableColumns(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, int parent, int eis, int top, int height, int mode) {
+        int n = Boxtree.BxAt(boxes, parent, Boxtree.BfCount());
+        int k = 0;
+        int count = 0;
+        while (k < n) {
+            int cb = Boxtree.BxKid(boxes, kids, parent, k);
+            int kind = Boxtree.BxAt(boxes, cb, Boxtree.BfInner());
+            if ((kind == Display.ItTableColumn()) || (kind == Display.ItTableColumnGroup())) {
+                int cw = BmAt(model, cb, BmGridW());
+                int cf = Fragment.FrPush(frags, cb, cw, height, mode, Fragment.FlCount(links), 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+                BrSet(results, cf, 0, 0, 0);
+                BlBuffer(kidbuf, cf, eis + BmAt(model, cb, BmGridX()), top);
+                count += 1;
+                count += BlTableColumns(frags, links, results, kidbuf, boxes, kids, model, cb, eis, top, height, mode);
+            }
+            k += 1;
+        }
+        return count;
+    }
     internal static int BlTable(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir) {
         int nr = Tabledata.TdAt(model, box, Tabledata.TdNrows());
         int rp = Tabledata.TdAt(model, box, Tabledata.TdRows());
@@ -4128,11 +4195,16 @@ public static class Blocklayout {
         nome.Port.Cells cellfrags = nome.Port.NewCells();
         nome.Port.Cells rowfrags = nome.Port.NewCells();
         nome.Port.Cells rowtops = nome.Port.NewCells();
+        int headCount = Tabledata.TdAt(model, box, Tabledata.TdHead());
+        int bodyEnd = nr - Tabledata.TdAt(model, box, Tabledata.TdFoot());
         int from = BlResume(tokens, box);
         int pageRoom = BlPageRoom(tokens, boxes);
-        int stop = nr;
+        int stop = bodyEnd;
         int r = 0;
         int cursor = ebs + sy;
+        if (from < headCount) {
+            from = headCount;
+        }
         while (r < nr) {
             int rb = nome.Port.CellsAt(model, rp + r);
             int minimum = BmAt(model, rb, BmBlockSize());
@@ -4204,105 +4276,102 @@ public static class Blocklayout {
             }
             spanCell += 1;
         }
-        stop = BlTableWindow(boxes, model, cellboxes, rh, brk, box, from, nr, room, pageRoom);
-        r = from;
-        while (r < stop) {
-            int rb = nome.Port.CellsAt(model, rp + r);
-            int rheight = nome.Port.CellsAt(rh, r);
-            int mark = nome.Port.CellsLen(kidbuf);
-            int ncell = 0;
-            int ci = 0;
-            int cn = nome.Port.CellsLen(cellboxes);
-            nome.Port.CellsSet(rowtops, r, cursor);
-            while (ci < cn) {
-                int cell = nome.Port.CellsAt(cellboxes, ci);
-                int f = nome.Port.CellsAt(cellfrags, ci);
-                if (Tabledata.TdAt(model, cell, Tabledata.TdRow()) == r) {
-                    int full = BlTableSpan(rh, r, Tabledata.TdAt(model, cell, Tabledata.TdRs()), sy);
-                    int natural = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
-                    int align = Tabledata.TdAt(model, cell, Tabledata.TdAlign());
-                    int delta = 0;
-                    int baseline = Fragment.FrAt(frags, f, Fragment.FfBaselineFirst());
-                    if (align == 4) {
-                        delta = (full - natural) / 2;
-                    }
-                    if (align == 7) {
-                        delta = full - natural;
-                    }
-                    if (align == 0) {
-                        if (Fragment.FrHasBaseline(baseline) == 0) {
-                            baseline = natural - BmAt(model, cell, BmEdgesBlockEnd());
+        BlTableHeight(model, box, nr, sy, rh);
+        stop = BlTableWindow(boxes, model, cellboxes, rh, brk, box, from, bodyEnd, room, pageRoom);
+        r = 0;
+        while (r < nr) {
+            if (BlTableVisible(r, from, stop, headCount, bodyEnd) == 1) {
+                int rb = nome.Port.CellsAt(model, rp + r);
+                int rheight = nome.Port.CellsAt(rh, r);
+                int mark = nome.Port.CellsLen(kidbuf);
+                int ncell = 0;
+                int ci = 0;
+                int cn = nome.Port.CellsLen(cellboxes);
+                nome.Port.CellsSet(rowtops, r, cursor);
+                while (ci < cn) {
+                    int cell = nome.Port.CellsAt(cellboxes, ci);
+                    int f = nome.Port.CellsAt(cellfrags, ci);
+                    if (Tabledata.TdAt(model, cell, Tabledata.TdRow()) == r) {
+                        int full = BlTableSpan(rh, r, Tabledata.TdAt(model, cell, Tabledata.TdRs()), sy);
+                        int natural = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
+                        int align = Tabledata.TdAt(model, cell, Tabledata.TdAlign());
+                        int delta = 0;
+                        int baseline = Fragment.FrAt(frags, f, Fragment.FfBaselineFirst());
+                        if (align == 4) {
+                            delta = (full - natural) / 2;
                         }
-                        delta = nome.Port.CellsAt(rbases, r) - baseline;
+                        if (align == 7) {
+                            delta = full - natural;
+                        }
+                        if (align == 0) {
+                            if (Fragment.FrHasBaseline(baseline) == 0) {
+                                baseline = natural - BmAt(model, cell, BmEdgesBlockEnd());
+                            }
+                            delta = nome.Port.CellsAt(rbases, r) - baseline;
+                        }
+                        if (delta < 0) {
+                            delta = 0;
+                        }
+                        BlTableShift(frags, links, f, delta);
+                        nome.Port.CellsSet(frags, (f * Fragment.FrStride()) + Fragment.FfBlockSize(), full);
+                        BlBuffer(kidbuf, f, BmAt(model, cell, BmGridX()), 0);
+                        ncell += 1;
                     }
-                    if (delta < 0) {
-                        delta = 0;
-                    }
-                    BlTableShift(frags, links, f, delta);
-                    nome.Port.CellsSet(frags, (f * Fragment.FrStride()) + Fragment.FfBlockSize(), full);
-                    BlBuffer(kidbuf, f, BmAt(model, cell, BmGridX()), 0);
-                    ncell += 1;
+                    ci += 1;
                 }
-                ci += 1;
+                int span = BlFlush(links, kidbuf, mark, frags, facts, rb, isize);
+                int rf = Fragment.FrPush(frags, rb, isize, rheight, mode, span, ncell, nome.Port.CellsAt(rbases, r), nome.Port.CellsAt(rbases, r), Fragment.FrComplete());
+                BrSet(results, rf, 0, 0, 0);
+                nome.Port.CellsSet(rowfrags, r, rf);
+                cursor += rheight + sy;
             }
-            int span = BlFlush(links, kidbuf, mark, frags, facts, rb, isize);
-            int rf = Fragment.FrPush(frags, rb, isize, rheight, mode, span, ncell, nome.Port.CellsAt(rbases, r), nome.Port.CellsAt(rbases, r), Fragment.FrComplete());
-            BrSet(results, rf, 0, 0, 0);
-            nome.Port.CellsSet(rowfrags, r, rf);
-            cursor += rheight + sy;
             r += 1;
         }
         int gridMark = nome.Port.CellsLen(kidbuf);
         int attached = 0;
-        int ri = from;
-        while (ri < stop) {
+        int ri = 0;
+        while (ri < nr) {
             int rb = nome.Port.CellsAt(model, rp + ri);
             int group = Tabledata.TdAt(model, rb, Tabledata.TdGroup());
             int rf = nome.Port.CellsAt(rowfrags, ri);
             int top = nome.Port.CellsAt(rowtops, ri);
-            if (group < 0) {
-                BlBuffer(kidbuf, rf, eis, top);
-                attached += 1;
-            } else if ((Tabledata.TdAt(model, group, Tabledata.TdRow()) == ri) || (ri == from)) {
-                int ng = (Tabledata.TdAt(model, group, Tabledata.TdRow()) + Tabledata.TdAt(model, group, Tabledata.TdRs())) - ri;
-                int first = Fragment.FlCount(links);
-                int gh = 0;
-                int j = 0;
-                if (ng > (stop - ri)) {
-                    ng = stop - ri;
+            if (rf >= 0) {
+                if (group < 0) {
+                    BlBuffer(kidbuf, rf, eis, top);
+                    attached += 1;
+                } else if ((Tabledata.TdAt(model, group, Tabledata.TdRow()) == ri) || (ri == from)) {
+                    int ng = (Tabledata.TdAt(model, group, Tabledata.TdRow()) + Tabledata.TdAt(model, group, Tabledata.TdRs())) - ri;
+                    int first = Fragment.FlCount(links);
+                    int gh = 0;
+                    int j = 0;
+                    int groupStop = stop;
+                    if (ri < headCount) {
+                        groupStop = headCount;
+                    }
+                    if (ri >= bodyEnd) {
+                        groupStop = nr;
+                    }
+                    if (ng > (groupStop - ri)) {
+                        ng = groupStop - ri;
+                    }
+                    gh = BlTableSpan(rh, ri, ng, sy);
+                    while (j < ng) {
+                        int gf = nome.Port.CellsAt(rowfrags, ri + j);
+                        int gy = nome.Port.CellsAt(rowtops, ri + j) - top;
+                        Fragment.FrAttach(links, gf, 0, gy);
+                        j += 1;
+                    }
+                    int g = Fragment.FrPush(frags, group, isize, gh, mode, first, ng, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+                    BrSet(results, g, 0, 0, 0);
+                    BlBuffer(kidbuf, g, eis, top);
+                    attached += 1;
                 }
-                gh = BlTableSpan(rh, ri, ng, sy);
-                while (j < ng) {
-                    int gf = nome.Port.CellsAt(rowfrags, ri + j);
-                    int gy = nome.Port.CellsAt(rowtops, ri + j) - top;
-                    Fragment.FrAttach(links, gf, 0, gy);
-                    j += 1;
-                }
-                int g = Fragment.FrPush(frags, group, isize, gh, mode, first, ng, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
-                BrSet(results, g, 0, 0, 0);
-                BlBuffer(kidbuf, g, eis, top);
-                attached += 1;
             }
             ri += 1;
         }
-        int cb = 0;
-        int bn = Boxtree.BxCount(boxes);
-        while (cb < bn) {
-            if (Tabledata.TdBase(model, cb) >= 0) {
-                if (Tabledata.TdAt(model, cb, Tabledata.TdGrid()) == box) {
-                    if ((Boxtree.BxAt(boxes, cb, Boxtree.BfInner()) == Display.ItTableColumn()) || (Boxtree.BxAt(boxes, cb, Boxtree.BfInner()) == Display.ItTableColumnGroup())) {
-                        int cw = BmAt(model, cb, BmGridW());
-                        int cf = Fragment.FrPush(frags, cb, cw, cursor - (ebs + (sy * 2)), mode, Fragment.FlCount(links), 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
-                        BrSet(results, cf, 0, 0, 0);
-                        BlBuffer(kidbuf, cf, eis + BmAt(model, cb, BmGridX()), ebs + sy);
-                        attached += 1;
-                    }
-                }
-            }
-            cb += 1;
-        }
+        attached += BlTableColumns(frags, links, results, kidbuf, boxes, kids, model, box, eis, ebs + sy, cursor - (ebs + (sy * 2)), mode);
         int outgoing = Fragment.FrComplete();
-        if (stop < nr) {
+        if (stop < bodyEnd) {
             outgoing = stop;
         }
         int tableSpan = BlFlush(links, kidbuf, gridMark, frags, facts, box, isize);

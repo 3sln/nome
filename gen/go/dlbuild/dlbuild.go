@@ -1414,6 +1414,9 @@ func dbRules(borders *port.Cells, windows *port.Cells, p int32, box int32, x int
 	var count int32 = round.RdLwAt(windows, p, round.RdLwRules())
 	var width int32 = BsWidth(borders, box, BsRule())
 	var i int32 = 0
+	if count < 0 {
+		count = -1 - count
+	}
 	if count <= 0 {
 		return 0
 	}
@@ -1689,7 +1692,11 @@ func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags 
 				var w int32 = geom.GmWidth(isize, bsize, fmode)
 				var h int32 = geom.GmHeight(isize, bsize, fmode)
 				if tagged == 1 {
-					displaylist.DlPutOwner(tape, box)
+					if round.RdLwRepeated(windows, p) == 1 {
+						displaylist.DlPutOwner(tape, -1)
+					} else {
+						displaylist.DlPutOwner(tape, box)
+					}
 				}
 				if phase == paint.PaBgColor() {
 					if BgClipOf(colours, box) < 0 {

@@ -102,8 +102,28 @@ ending at its row group rather than occupying the footer.
 
 The invoice's first cells now start at page 0, y=7904 (123.5px) rather than
 moving the entire grid to page 1. The 36 body rows fit across three pages.
-Header/footer groups currently participate once in ordinary row order;
-repeating their reserved frame is the next slice.
+D1129 reserves the first header/footer groups' complete frame on every page.
+Additional groups remain ordinary body groups. A 100px page with a 20px
+header, 35px row and 20px footer takes one body row per page, not two.
+Oversized frames still take one body band. Header/footer-only tables complete
+once; a bottom caption follows only the final footer.
+
+Nested repeated paragraphs reuse the first copy's line windows, matched by
+box and fragment end token. Their later placements paint as layout artifacts
+and do not add logical content or duplicate link annotations. The independent
+qpdf validator checks one logical Table/THead/TBody/TFoot, all 40/154 TRs,
+five column scopes, three spanning totals headers and the invoice's effective
+rowspan. Effective spans and explicit/default TH scopes are Table attributes.
+Explicit scope is retained; absent scope defaults to Column in a header group
+and Row otherwise. Complex HTML auto/header-ID associations are not inferred.
+
+Collapsed borders are resolved anew against each printed fragment's visible
+rows. A repeated header meets that page's first body row; an absent previous
+row cannot contribute a winning edge. Column boundaries are shared across
+fragments, with equal interpolation only where every row spans the same
+unobservable interior boundary. Engine rows pin both cases. An authored
+minimum table height distributes surplus equally above row minima (CSS 2.1
+17.5.3 deliberately leaves the distribution unspecified).
 
 
 ## Measurements
@@ -113,8 +133,61 @@ repeating their reserved frame is the next slice.
 wall 1.9549s and process CPU 2.140s. Interleaved per-process totals: Chrome
 17.170 CPU seconds (80ms median/document), Go 1.020s (10ms median); Rust was
 below the per-process timer's resolution. These single samples establish the
-requested direct-script baseline; repeated interleaved before/after CPU
-samples are needed for a performance conclusion.
+requested direct-script baseline; the repeated comparison below supplies
+the performance evidence.
+
+Final measurements use the same 200 deterministic documents and the same
+vendored font. The repeated comparison builds `smalldocsgo.go` against each
+frozen driver source tree, then alternates old/new order for one warm-up pair
+and seven measured pairs. CPU is child user+system time; min and median are
+reported separately from wall time. Mixed batches have 200 documents;
+invoices-only and letters-only batches each have 100, retaining the original
+even/odd seeds. The book comparison uses the 48-chapter driver's complete
+render path, including serialization to its normal integer output. Its real
+tables intentionally change layout, so that timing includes useful work
+which the old production path omitted. No timing claim is inferred from a
+single wall-clock sample on this shared machine.
+
+The final `smalldocs.sh 200` run completes with 208 pages and 4,409,298
+bytes, versus 394 pages and 4,654,925 bytes before activation. Rust
+one-process CPU is 1.1495s. Go one-process wall time is 2.0723s and process
+CPU is 2.270s. Per-process interleaved CPU totals are Chrome 16.680s and Go
+1.030s; Rust's 0.020s total and zero median remain below useful per-process
+timer resolution. Those are single direct-script samples, not paired claims.
+
+Seven measured alternating pairs, CPU seconds:
+
+| Workload | Before min | Before median | After min | After median | Median change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 200 mixed documents | 2.068865 | 2.411330 | 2.266931 | 2.343471 | -2.8% |
+| 100 invoices | 1.370592 | 1.465414 | 1.427064 | 1.491364 | +1.8% |
+| 100 letters | 0.768488 | 0.872337 | 0.779397 | 0.846647 | -2.9% |
+| 48-chapter book | 2.154533 | 2.183625 | 3.926693 | 4.004436 | +83.4% |
+
+The invoice median rises 1.8% while replacing the stacked-cell output with
+real grids; the invoice, letter and mixed ranges overlap. Letters retain
+identical bytes. The table-heavy book has a clear 83.4% median CPU increase,
+including newly implemented table painting; it is not a performance-neutral
+change for that workload. Per-fragment model copying and empty background
+clip construction remain useful painting optimization targets. These costs
+must remain visible alongside the functional improvement.
+
+`bb bench-doc 48 3` completes: 18,922 elements, 2,903,033 PDF bytes; best total
+3.9133s (expand 0.1564s, resolve 0.0048s, project 1.7025s, emit 2.0267s).
+Its profile assigns 39.1% of sampled CPU to projection and 41.1% to emission.
+A one-run stage probe against the frozen pre-change source takes 2.1040s,
+including 1.3718s projection and 0.5544s emission. The paired CPU table above
+is the repeated comparison; these stage probes locate the extra work.
+
+The first book profile exposed a whole-document column scan per table
+fragment. Column fragments now walk only their table's children, retaining
+nested column groups and source order. It also exposed appended model records
+being mistaken for additional box rows by the margin-safety test. That disabled
+bounded measurements and repeatedly measured the whole remaining book.
+Pagination now uses the actual box count; a domain law guards metadata tails
+and still rejects real negative margins. Collapsed-edge candidates are also
+collected once per grid instead of scanning unrelated tables for every edge.
+All three changes preserve layout semantics and have assertion-RED mutations.
 
 ## Bounds and remaining leaves
 
@@ -125,9 +198,40 @@ hosts. The other 146 baseline cases contain real table grids, including 100
 small invoices; their geometry is intentionally affected. Classification
 uses the driver's box-tree output, not a source-text search.
 
+The final comparison retains those 423 matches and excludes 148 documents
+with real grids (the two new fixtures account for the increase). All seven
+original benchmark books contain tables and intentionally change. Removing
+their three tables per chapter gives seven additional documents, 3 through
+192 chapters, whose complete PDFs match the pre-change driver in all four
+hosts: 430 table-free document comparisons overall. The other render
+fixtures and the 100 small letters are included in the original 423.
+The root-break fixture and the table-free three-chapter book also match the
+baseline as PDF/UA, PDF/A-2b/u/a, PDF/A-3b/u/a and combined PDF/A-2a+UA:
+64 complete tagged/archival comparisons against the old Go driver across
+all four new hosts.
+
 Visibility collapse, vertical-writing-mode table painting and cyclic
-percentage constraints are separate leaves. The conflict collector currently
-visits grid edges and the table objects for each edge; wide sparse tables
+percentage constraints are separate leaves. Candidate objects are collected once per grid; the conflict collector still
+visits those objects for each grid edge; wide sparse tables
 and very large reports need an indexed collector before claiming scalable
 behaviour at the configured million-node bound. No host layout or painting
 algorithm is added.
+
+## Chrome comparison (D1129)
+
+Headless Chrome 155 and nome render the identical fixtures and font with the
+same CSS page size (600×760px, 32px margins). Chrome uses
+`--headless --print-to-pdf --no-pdf-header-footer` with an isolated profile;
+no stylesheet adjustments are needed. First-page invoice rasters were
+inspected, including the rowspan and all three totals rows.
+
+Both engines produce three invoice pages with 12, 13 and 11 body rows.
+Both produce thirteen report pages: 11 body rows, eleven pages of 12 rows,
+then 7. Every page has one heading and three totals rows. Raw PDF text
+extraction verifies all 36 invoice items and all 150 report items exactly
+once, and each caption once. The invoice's first and last page Description
+and totals text have matching x coordinates to 0.00001pt. Nome's glyph ink
+bounds are about 0.120pt lower; row and column alignment and page breaks
+match in these fixtures. This comparison
+does not replace the documented automatic sizing decisions or establish
+complete browser parity for cyclic percentages or pathological sparse grids.

@@ -130,3 +130,28 @@ func TestAnnotationReferencesBelongToLinksAndDoNotConsumeMcids(t *testing.T) {
 	port.AssertEq(t, tagged.StAnnotation(tree, 0, 0, 5), 0, "a paragraph cannot own an OBJR")
 	port.AssertEq(t, tagged.StAnnotation(port.NewCells(), 0, 0, 0), 0, "untagged appends no data")
 }
+
+func TestEffectiveTableSpansAndHeaderScopeAreSemanticAttributes(t *testing.T) {
+	var tree *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	sgTree(tree)
+	port.CellsSet(tree, 6, roles.RoTh())
+	tagged.StTableSpan(tree, 0, 2, 3, 2)
+	port.AssertEq(t, tagged.StAt(tree, 0, 15), 2, "effective rowspan")
+	port.AssertEq(t, tagged.StAt(tree, 0, 16), 14, "three columns and Column scope")
+	tagged.StTableAttributes(out, tree, 0)
+	port.AssertEq(t, port.CellsLen(out), 56, "Table owner, spans and Column scope dictionary")
+	port.CellsSet(tree, 6, roles.RoTd())
+	tagged.StTableSpan(tree, 0, 1, 1, 2)
+	port.AssertEq(t, tagged.StAt(tree, 0, 16), 4, "data cells have no header scope")
+}
+
+func TestTableAttributesDoNotChangeOrdinaryStructure(t *testing.T) {
+	var tree *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	sgTree(tree)
+	port.CellsSet(tree, 6, roles.RoP())
+	tagged.StTableSpan(tree, 0, 2, 3, 2)
+	tagged.StTableAttributes(out, tree, 0)
+	port.AssertEq(t, port.CellsLen(out), 0, "non-table tagged bytes remain unchanged")
+}

@@ -8,7 +8,7 @@
                               nf-span nf-attrs nk-element nk-text attr-at af-name
                               af-name-span af-value af-value-span af-next first-child nf-last nf-prev nf-next nf-shadow]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bx-marker]]
-            [nome.roles :refer [ro-of ro-named ro-span ro-document ro-li ro-lbl ro-lbody ro-l ro-name ro-div ro-figure ro-link ro-table ro-tr ro-thead ro-tbody ro-tfoot]]
+            [nome.roles :refer [ro-of ro-named ro-span ro-document ro-li ro-lbl ro-lbody ro-l ro-name ro-div ro-figure ro-th ro-td ro-link ro-table ro-tr ro-thead ro-tbody ro-tfoot]]
             [nome.kwtable :refer [kw-space]]
             [nome.genalt :refer [ga-image ga-alt-at ga-alt-span]]
             [nome.tags :refer [tag-img tag-dt tag-dd tag-a]]
@@ -20,10 +20,10 @@
                               + - * quot rem < > <= >= == != and or]]))
 
 ;; Header: DOM row count including a synthetic Document, box count, active
-;; element count, copied DOM text start, marked-content start. Each 15-cell row:
+;; element count, copied DOM text start, marked-content start. Each 17-cell row:
 ;; parent, role, first/last/next child, object offset, language start/length,
-;; alt start/length, ActualText start/length, first/last content reference, list body.
-(defn ^:pub ^I32 st-stride [] (return 15))
+;; alt start/length, ActualText start/length, first/last content reference, list body; effective RowSpan and packed ColSpan/Scope.
+(defn ^:pub ^I32 st-stride [] (return 17))
 (defn ^:pub ^I32 st-at [^Cells tree ^I32 el ^I32 field]
   (return (cells-at tree (+ (+ 5 (* el (st-stride))) field))))
 (defn ^I32 st-set [^:mut ^Cells tree ^I32 el ^I32 field ^I32 value]
@@ -35,6 +35,111 @@
   (if (== (cells-len tree) 0) (return -1))
   (if (or (< box 0) (>= box (cells-at tree 1))) (return -1))
   (return (cells-at tree (+ (+ 5 (* (cells-at tree 0) (st-stride))) box))))
+
+(defn ^:pub ^I32 st-table-span [^:mut ^Cells tree ^I32 el ^I32 rows ^I32 cols ^I32 scope]
+  (if (== (cells-len tree) 0) (return 0))
+  (if (or (< el 0) (>= el (cells-at tree 0))) (return 0))
+  (let [^I32 role (st-at tree el 1) ^:mut ^I32 header-scope 0]
+    (if (and (!= role (ro-th)) (!= role (ro-td))) (return 0))
+    (if (== role (ro-th)) (set header-scope scope))
+    (st-set tree el 15 rows)
+    (st-set tree el 16 (+ (* cols 4) header-scope)))
+  (return 0))
+(defn ^:pub ^I32 st-table-attributes [^:mut ^Cells out ^Cells tree ^I32 el]
+  (let [^I32 row-span (st-at tree el 15) ^I32 col-spec (st-at tree el 16)]
+    (if (or (< row-span 1) (< col-spec 4)) (return 0))
+    (cells-push out 47)
+    (cells-push out 65)
+    (cells-push out 32)
+    (cells-push out 60)
+    (cells-push out 60)
+    (cells-push out 32)
+    (cells-push out 47)
+    (cells-push out 79)
+    (cells-push out 32)
+    (cells-push out 47)
+    (cells-push out 84)
+    (cells-push out 97)
+    (cells-push out 98)
+    (cells-push out 108)
+    (cells-push out 101)
+    (cells-push out 32)
+    (cells-push out 47)
+    (cells-push out 82)
+    (cells-push out 111)
+    (cells-push out 119)
+    (cells-push out 83)
+    (cells-push out 112)
+    (cells-push out 97)
+    (cells-push out 110)
+    (cells-push out 32)
+    (pw-int out row-span)
+    (cells-push out 32)
+    (cells-push out 47)
+    (cells-push out 67)
+    (cells-push out 111)
+    (cells-push out 108)
+    (cells-push out 83)
+    (cells-push out 112)
+    (cells-push out 97)
+    (cells-push out 110)
+    (cells-push out 32)
+    (pw-int out (quot col-spec 4))
+    (let [^I32 scope (rem col-spec 4)]
+      (if (== scope 1)
+        (do
+          (cells-push out 32)
+          (cells-push out 47)
+          (cells-push out 83)
+          (cells-push out 99)
+          (cells-push out 111)
+          (cells-push out 112)
+          (cells-push out 101)
+          (cells-push out 32)
+          (cells-push out 47)
+          (cells-push out 82)
+          (cells-push out 111)
+          (cells-push out 119)
+        ))
+      (if (== scope 2)
+        (do
+          (cells-push out 32)
+          (cells-push out 47)
+          (cells-push out 83)
+          (cells-push out 99)
+          (cells-push out 111)
+          (cells-push out 112)
+          (cells-push out 101)
+          (cells-push out 32)
+          (cells-push out 47)
+          (cells-push out 67)
+          (cells-push out 111)
+          (cells-push out 108)
+          (cells-push out 117)
+          (cells-push out 109)
+          (cells-push out 110)
+        ))
+      (if (== scope 3)
+        (do
+          (cells-push out 32)
+          (cells-push out 47)
+          (cells-push out 83)
+          (cells-push out 99)
+          (cells-push out 111)
+          (cells-push out 112)
+          (cells-push out 101)
+          (cells-push out 32)
+          (cells-push out 47)
+          (cells-push out 66)
+          (cells-push out 111)
+          (cells-push out 116)
+          (cells-push out 104)
+        )))
+    (cells-push out 32)
+    (cells-push out 62)
+    (cells-push out 62)
+    (cells-push out 32)
+    (return 1)))
 
 (defn ^:pub ^I32 st-root-dict [^:mut ^Cells out]
   (cells-push out 47)
@@ -715,6 +820,7 @@
                   (let [^I32 ta (+ (cells-at tree 3) (st-at tree el 10))
                         ^I32 tn (st-at tree el 11)]
                     (st-actual-key out) (st-string out tree ta tn) (cells-push out 32)))
+                (st-table-attributes out tree el)
                 (st-kids-open out)
                 (let [^:mut ^I32 child (st-at tree el 2)]
                   (while (>= child 0)

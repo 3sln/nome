@@ -27,15 +27,25 @@
   (if (== rank 7) (return 4)) (if (== rank 8) (return 5))
   (if (== rank 2) (return 6)) (if (== rank 4) (return 7))
   (if (== rank 1) (return 8)) (return 9))
-(defn ^:pub ^I32 te-edge [^Cells boxes ^Blob t ^Cells rows ^Cells lens
+;; Gather this grid's objects once. Edge conflicts retain global source
+;; indices and their original order, without rescanning unrelated tables.
+(defn ^:pub ^I32 te-objects [^Cells boxes ^Cells model ^I32 grid ^:mut ^Cells out]
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (if (>= (td-base model b) 0)
+            (if (== (td-at model b (td-grid)) grid) (cells-push out b)))
+          (set b (+ b 1)))))
+  (return (cells-len out)))
+(defn ^:pub ^I32 te-edge [^Cells boxes ^Cells objects ^Blob t ^Cells rows ^Cells lens
                            ^Cells model ^I32 grid ^I32 axis ^I32 r ^I32 c
                            ^I32 ltr ^:mut ^Cells out]
   (let [^Cells candidates (new-cells) ^Cells sources (new-cells)
         ^I32 nr (td-at model grid (td-nrows)) ^I32 nc (td-at model grid (td-ncols))
-        ^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 covered 0]
+        ^I32 n (cells-len objects) ^:mut ^I32 object-index 0 ^:mut ^I32 b 0 ^:mut ^I32 covered 0]
     (cells-drop out 0)
-    (while (< b n)
-      (do (if (>= (td-base model b) 0)
+    (while (< object-index n)
+      (do (set b (cells-at objects object-index))
+          (if (>= (td-base model b) 0)
             (if (== (td-at model b (td-grid)) grid)
               (let [^I32 kind (bx-at boxes b (bf-inner))
                     ^:mut ^I32 rr (td-at model b (td-row))
@@ -73,7 +83,7 @@
                       (cells-push candidates (te-rank style)) (cells-push candidates w)
                       (cells-push candidates origin) (cells-push candidates rr) (cells-push candidates order-col)
                       (cells-push sources b) (cells-push sources physical)))))))
-          (set b (+ b 1))))
+          (set object-index (+ object-index 1))))
     (let [^I32 win (bc-resolve candidates ltr) ^:mut ^I32 width 0 ^:mut ^I32 winning-style 0
           ^:mut ^I32 box -1 ^:mut ^I32 winning-side 0]
       (if (and (>= win 0) (== covered 0))
@@ -89,14 +99,15 @@
 (defn ^:pub ^I32 te-build [^Cells boxes ^Blob t ^Cells rows ^Cells lens
                             ^I32 grid ^I32 ltr ^:mut ^Cells model]
   (let [^I32 nr (td-at model grid (td-nrows)) ^I32 nc (td-at model grid (td-ncols))
-        ^Cells edge (new-cells) ^Cells all (new-cells) ^:mut ^I32 axis 0]
+        ^Cells edge (new-cells) ^Cells all (new-cells) ^Cells objects (new-cells) ^:mut ^I32 axis 0]
+    (te-objects boxes model grid objects)
     (while (< axis 2)
       (do (let [^:mut ^I32 r 0 ^:mut ^I32 rend nr ^:mut ^I32 cend nc]
             (if (== axis 0) (set rend (+ rend 1)) (set cend (+ cend 1)))
             (while (< r rend)
               (do (let [^:mut ^I32 c 0]
                     (while (< c cend)
-                      (do (te-edge boxes t rows lens model grid axis r c ltr edge)
+                      (do (te-edge boxes objects t rows lens model grid axis r c ltr edge)
                           (let [^:mut ^I32 q 0]
                             (while (< q 7) (do (cells-push all (cells-at edge q)) (set q (+ q 1)))))
                           (set c (+ c 1)))))

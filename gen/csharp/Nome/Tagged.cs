@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Tagged {
     public static int StStride() {
-        return 15;
+        return 17;
     }
     public static int StAt(nome.Port.Cells tree, int el, int field) {
         return nome.Port.CellsAt(tree, (5 + (el * StStride())) + field);
@@ -26,6 +26,121 @@ public static class Tagged {
             return -1;
         }
         return nome.Port.CellsAt(tree, (5 + (nome.Port.CellsAt(tree, 0) * StStride())) + box);
+    }
+    public static int StTableSpan(nome.Port.Cells tree, int el, int rows, int cols, int scope) {
+        if (nome.Port.CellsLen(tree) == 0) {
+            return 0;
+        }
+        if ((el < 0) || (el >= nome.Port.CellsAt(tree, 0))) {
+            return 0;
+        }
+        int role = StAt(tree, el, 1);
+        int headerScope = 0;
+        if ((role != Roles.RoTh()) && (role != Roles.RoTd())) {
+            return 0;
+        }
+        if (role == Roles.RoTh()) {
+            headerScope = scope;
+        }
+        StSet(tree, el, 15, rows);
+        StSet(tree, el, 16, (cols * 4) + headerScope);
+        return 0;
+    }
+    public static int StTableAttributes(nome.Port.Cells @out, nome.Port.Cells tree, int el) {
+        int rowSpan = StAt(tree, el, 15);
+        int colSpec = StAt(tree, el, 16);
+        if ((rowSpan < 1) || (colSpec < 4)) {
+            return 0;
+        }
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 65);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 60);
+        nome.Port.CellsPush(@out, 60);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 79);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 84);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 98);
+        nome.Port.CellsPush(@out, 108);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 82);
+        nome.Port.CellsPush(@out, 111);
+        nome.Port.CellsPush(@out, 119);
+        nome.Port.CellsPush(@out, 83);
+        nome.Port.CellsPush(@out, 112);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 110);
+        nome.Port.CellsPush(@out, 32);
+        Pdfwrite.PwInt(@out, rowSpan);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 67);
+        nome.Port.CellsPush(@out, 111);
+        nome.Port.CellsPush(@out, 108);
+        nome.Port.CellsPush(@out, 83);
+        nome.Port.CellsPush(@out, 112);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 110);
+        nome.Port.CellsPush(@out, 32);
+        Pdfwrite.PwInt(@out, colSpec / 4);
+        int scope = colSpec % 4;
+        if (scope == 1) {
+            nome.Port.CellsPush(@out, 32);
+            nome.Port.CellsPush(@out, 47);
+            nome.Port.CellsPush(@out, 83);
+            nome.Port.CellsPush(@out, 99);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 112);
+            nome.Port.CellsPush(@out, 101);
+            nome.Port.CellsPush(@out, 32);
+            nome.Port.CellsPush(@out, 47);
+            nome.Port.CellsPush(@out, 82);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 119);
+        }
+        if (scope == 2) {
+            nome.Port.CellsPush(@out, 32);
+            nome.Port.CellsPush(@out, 47);
+            nome.Port.CellsPush(@out, 83);
+            nome.Port.CellsPush(@out, 99);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 112);
+            nome.Port.CellsPush(@out, 101);
+            nome.Port.CellsPush(@out, 32);
+            nome.Port.CellsPush(@out, 47);
+            nome.Port.CellsPush(@out, 67);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 108);
+            nome.Port.CellsPush(@out, 117);
+            nome.Port.CellsPush(@out, 109);
+            nome.Port.CellsPush(@out, 110);
+        }
+        if (scope == 3) {
+            nome.Port.CellsPush(@out, 32);
+            nome.Port.CellsPush(@out, 47);
+            nome.Port.CellsPush(@out, 83);
+            nome.Port.CellsPush(@out, 99);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 112);
+            nome.Port.CellsPush(@out, 101);
+            nome.Port.CellsPush(@out, 32);
+            nome.Port.CellsPush(@out, 47);
+            nome.Port.CellsPush(@out, 66);
+            nome.Port.CellsPush(@out, 111);
+            nome.Port.CellsPush(@out, 116);
+            nome.Port.CellsPush(@out, 104);
+        }
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 62);
+        nome.Port.CellsPush(@out, 62);
+        nome.Port.CellsPush(@out, 32);
+        return 1;
     }
     public static int StRootDict(nome.Port.Cells @out) {
         nome.Port.CellsPush(@out, 47);
@@ -976,6 +1091,7 @@ public static class Tagged {
                     StString(@out, tree, ta, tn);
                     nome.Port.CellsPush(@out, 32);
                 }
+                StTableAttributes(@out, tree, el);
                 StKidsOpen(@out);
                 int child = StAt(tree, el, 2);
                 while (child >= 0) {

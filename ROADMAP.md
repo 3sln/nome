@@ -30,9 +30,9 @@ the remaining profile rules and PDF/A-1 CIDSet emission remain open (P6.7).
 SPEC §1.3 and `docs/research/path-to-10x.md` carry the workload and throughput
 goals; this is a working engine with named limits, not a completed platform.
 
-**Next work is in the open leaves and tracks below.** Table sizing, collapsed
-borders and repeated-header pagination are done in their modules but have no
-production callers at D1125 (P4.5–P4.7). Other integration gaps include GIF/JP2
+**Next work is in the open leaves and tracks below.** Production table sizing,
+collapsed borders and repeated-header pagination are connected at D1127–D1129
+(P4.5–P4.7); their remaining leaves are named below. Other integration gaps include GIF/JP2
 images (P5.6), CSS font feature controls (P3.9f), page-dependent geometry,
 footnotes and subgrid. The D565 milestone list and D649/D652 blocker surveys
 are historical checkpoints; they no longer describe the frontier.
@@ -9392,8 +9392,8 @@ is worth looking at.
 
 > **Flex, grid and multicol have production layout paths.** Their remaining
 > algorithm and fragmentation limits are listed below. Table sizing,
-> collapsed-border resolution and table pagination are tested modules without
-> production callers at D1125; P4.5–P4.7 distinguish those two states. Subgrid
+> collapsed-border resolution and repeating table pagination have production
+> callers at D1127–D1129; P4.5–P4.7 retain their remaining bounds. Subgrid
 > and page floats still need integration. D652's phase-wide blocker summary is
 > historical, not a claim that all remaining work is blocked.
 
@@ -9811,6 +9811,8 @@ is worth looking at.
     grid; the existing box-tree repair supplies anonymous objects.
   - [ ] **Remaining table leaves:** visibility collapse, vertical table
     painting, cyclic percentages and an indexed large-table edge collector.
+    Table-heavy book painting also needs work on model copies and empty clips;
+    D1129 records its measured CPU cost.
     D1128 corrects spanning-cell origin coverage and hidden-cell transparency
     through all five upper background layers.
 - [x] **P4.6 — `border-collapse` conflict resolution.** `kin/tableborder.kin`,
@@ -9828,7 +9830,7 @@ is worth looking at.
     existing resolver, and retains each winning source for layout and paint.
     `nome.tablepaint` supplies one segment per shared edge, after all six
     background layers.
-- [~] **P4.7 — Repeating table headers and footers across pages.**
+- [x] **P4.7 — Repeating table headers and footers across pages.**
   `kin/tablepage.kin`, `bb tablepage` — **112 of 112** over 14 tables. CSS 2.1
   says only that a print user agent MAY repeat them, twice, with no
   algorithm, so this is a written decision per SPEC §13.3: the frame comes off
@@ -9843,9 +9845,11 @@ is worth looking at.
     retain the wrapper/caption flow. Rows joined by a rowspan stay atomic,
     forced row boundaries and spread sides are honoured, and oversized bands
     make progress. `orphans`/`widows` never count rows.
-  - [ ] **Repeat header/footer groups in production.** Reserve their frame
-    on each page, repeat their fragments and make later copies PDF artifacts;
-    the first header/footer group alone has the repeating role.
+  - [x] **Repeat header/footer groups in production (D1129).** Reserve their
+    full frame on each page, repeat nested paragraphs and make later copies
+    PDF artifacts; the first header/footer group alone repeats. Captions
+    appear once. Collapsed edges resolve against each page’s visible rows.
+    Effective TH/TD spans and header scope reach the structure tree.
 - [x] **P4.8 — Multi-column.** `kin/multicol.kin`, `bb multicol` — **62 of
   62** over 10 containers and 8 balanced flows. css-multicol-1 §3.4 is
   eleven numbered lines and is transcribed; §7's balancing is a `should` and
@@ -15709,3 +15713,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1127 | PRODUCTION TABLES HAVE COLUMNS, ROWS AND ONE SHARED BORDER | CSS 2.1 17.2/17.4/17.5/17.6. The survey is reproduced before fixing: a 36-row invoice with caption, five percentage columns, spans and totals takes ten pages and its first two cells are each 536px wide, stacked vertically. Passing pre-change engine assertions and inspected PDF record that geometry. New tablegrid/tabledata records reuse the existing model tail; tablelayout calls the existing fixed/automatic solvers and refreshes text widths. Blocklayout lays out rows/cells, rowspans, minima and baseline/top/middle/bottom alignment; wrapper margins surround captions and grid. A new engine row exposed cell vertical-align also shifting its inline strut; textfaces now leaves that strut on its baseline. Tableedges calls the existing collapsed-border resolver for all six candidate origins and retains source colours; tablepaint orders the six background layers and paints winning segments once. Separate spacing and empty-cell suppression are wired. Engine 1245 -> 1255; unit 841 -> 845 laws in all three targets. Three source mutations assertion RED: percentage basis, shared-edge width, middle offset. Restored, emitted, engine/unit rerun on the exact kin tree. Both new invoice/report fixtures agree as plain and tagged PDFs in all four hosts, with independent qpdf graph/stream checks. 423 actual non-table documents (corpus, render, books and small letters) match frozen 07f2509c byte for byte in all four hosts; 146 table-containing cases are intentionally excluded. Direct 200-small-document pre-change benchmark and method in docs/research/tables.md; final after measurement follows pagination. Host bindings only: Go shrinks five lines; Rust/Java/C# do not grow. Check and positioned harness dependency lists gain tabledata. Gates (47): engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables, tablefix, tableauto, tableborder, tablepage, roles, paint, background, border, fragmentainer, floats, exclusion, pagecol, multicol, pagebox, running, leader, marker, boxtree, driverboxtree, embedders, hosts, pdffont, pdfwrite, pdfimage, bidi, shape, script, absolute, breakprop, earlybreak, pagesel, pagesize, namedpage; drift after commit. This is the grid slice: pagination/repeating groups and span-origin/hidden-cell background coverage follow; visibility collapse, vertical table painting, cyclic percentages and indexed large-table collection remain separate leaves. |
 
 | [x] | D1128 | TABLE ROWS PAGINATE AND SPANNING BACKGROUNDS BELONG TO THEIR ORIGINS | CSS Break 3 class-A row boundaries; CSS 2.1 17.5.1 and 17.6.2.1. bl-table-window now calls tp-fragments with the actual remaining/full room and carries a row-index continuation. Rows are atomic; a rowspan joins crossed rows into one atomic band and oversized bands still make progress. Wrapper/caption flow survives partial first pages. Forced row page/spread breaks are read through the row table, not as child indices; row orphans/widows do not count. Tablepaint assigns spanning-cell backgrounds to their row/column of origin and hidden empty cells expose the table through all five upper layers. Image positioning stays in the donor area while painting covers the originating cell; empty image tapes add no clips. Physical-column coordinates now reach the existing RTL conflict tie-break. Engine 1255 -> 1265; unit 845 -> 849 laws in all three targets. Three distinct source mutations assertion RED: treating a table row token as a child-end token, ignoring a forced row boundary, and assigning a colspan to its ending column. The token mutation first survived the engine examples; a domain law now pins the one-row-group/many-row contract and kills it. All restored and emitted, final engine/unit rerun. The realistic invoice is three pages, its grid starting on page 0 at y=7904; the 150-row report is eleven pages. Both fixtures agree byte for byte in four hosts, plain and tagged, with the independent qpdf graph/stream checks. No host changes. Final non-table corpus/benchmark comparison follows repetition. Gates (47): engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables, tablefix, tableauto, tableborder, tablepage, roles, paint, background, border, fragmentainer, floats, exclusion, pagecol, multicol, pagebox, running, leader, marker, boxtree, driverboxtree, embedders, hosts, pdffont, pdfwrite, pdfimage, bidi, shape, script, absolute, breakprop, earlybreak, pagesel, pagesize, namedpage; drift after commit. Header/footer groups still print once in this slice; their repeated frame and later-copy artifacts follow. |
+
+| [x] | D1129 | TABLE FRAGMENTS REPEAT THEIR FRAME WITHOUT REPEATING THEIR LOGICAL CONTENT | CSS 2.1 17.2, 17.5.3 and D325. The first header/footer groups reserve their complete frame on every page; additional groups remain ordinary rows. Header/footer-only tables complete once; oversized frames still take a body band, and captions appear once before/after the whole grid. Authored table-height surplus is shared equally above row minima, with start-side remainders, as the specification leaves its distribution unspecified. Repeated nested paragraphs reuse their first-copy line windows, matched by box and fragment token; later copies are layout artifacts and add no duplicate logical content or link OBJRs. Effective RowSpan/ColSpan and explicit/default TH scope become Table structure attributes. Collapsed borders are resolved against each printed fragment’s visible rows; the absent previous body row cannot win against a repeated header. Column boundaries carry across pages, with equal interpolation only for unobservable interior span boundaries. Engine 1265 -> 1279; unit 849 -> 855 laws in Go/Rust/C#. Six source mutations assertion RED: omitted header reservation, omitted footer copies, disabled paragraph-window repetition, skipped local columns, metadata read as box margins, and wrong-grid edge candidates. All restored and emitted; final engine/unit rerun on the exact kin tree. Invoice/report plain and tagged PDFs agree in all four hosts, including independent qpdf graph, span, scope and first-copy checks. Nome and Chrome 155 both produce three invoice pages (12/13/11 body rows) and thirteen report pages (11, eleven times 12, then 7); every body item occurs once and every page repeats headings/totals. Glyph ink bounds differ by about 0.120pt; x positions and pagination match. 430 actual table-free documents, including table-free versions of all seven benchmark books, match frozen 07f2509c byte for byte in all four hosts; 64 non-table tagged/archival profile comparisons also match. Original benchmark books contain tables and intentionally change. The book benchmark exposed a per-fragment whole-document column scan; column fragments now walk only their table’s children, preserving the same fragment order and bytes. Laws include nested columns and exclude another table. Actual box counts also keep table metadata out of the margin-safety test, preserving bounded measurements; edge candidates are collected once per grid. Both direct benchmark entrypoints complete. Seven alternating measured CPU pairs: invoice median 1.465414 -> 1.491364 s (+1.8%); letter 0.872337 -> 0.846647 s (-2.9%, overlapping ranges); table-heavy book 2.183625 -> 4.004436 s (+83.4%, newly implemented painting and remaining model-copy/empty-clip costs). The 200-document output drops from 394 to 208 pages. Method and bounds are in docs/research/tables.md. No host changes in this slice; task total is five fewer Go host lines, zero growth elsewhere, 11,296 main host lines. Gates (53): engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables, tablefix, tableauto, tableborder, tablepage, roles, paint, background, border, fragmentainer, floats, exclusion, pagecol, multicol, pagebox, running, leader, marker, boxtree, driverboxtree, embedders, hosts, pdffont, pdfwrite, pdfimage, bidi, shape, script, absolute, breakprop, earlybreak, pagesel, pagesize, namedpage, conform, settings, link, pdfpage, repeat, taskport; drift after commit. Visibility collapse, vertical table painting, cyclic percentages, a spatial edge index and table-heavy painting costs remain open. |

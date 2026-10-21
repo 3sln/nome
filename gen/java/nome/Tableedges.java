@@ -65,16 +65,31 @@ public final class Tableedges {
         }
         return 9;
     }
-    public static int teEdge(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, nome.Port.Cells out) {
+    public static int teObjects(nome.Port.Cells boxes, nome.Port.Cells model, int grid, nome.Port.Cells out) {
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            if (Tabledata.tdBase(model, b) >= 0) {
+                if (Tabledata.tdAt(model, b, Tabledata.tdGrid()) == grid) {
+                    nome.Port.cellsPush(out, b);
+                }
+            }
+            b += 1;
+        }
+        return nome.Port.cellsLen(out);
+    }
+    public static int teEdge(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, nome.Port.Cells out) {
         nome.Port.Cells candidates = nome.Port.newCells();
         nome.Port.Cells sources = nome.Port.newCells();
         int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
         int nc = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
-        int n = Boxtree.bxCount(boxes);
+        int n = nome.Port.cellsLen(objects);
+        int objectIndex = 0;
         int b = 0;
         int covered = 0;
         nome.Port.cellsDrop(out, 0);
-        while (b < n) {
+        while (objectIndex < n) {
+            b = nome.Port.cellsAt(objects, objectIndex);
             if (Tabledata.tdBase(model, b) >= 0) {
                 if (Tabledata.tdAt(model, b, Tabledata.tdGrid()) == grid) {
                     int kind = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
@@ -155,7 +170,7 @@ public final class Tableedges {
                     }
                 }
             }
-            b += 1;
+            objectIndex += 1;
         }
         int win = Tableborder.bcResolve(candidates, ltr);
         int width = 0;
@@ -189,7 +204,9 @@ public final class Tableedges {
         int nc = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
         nome.Port.Cells edge = nome.Port.newCells();
         nome.Port.Cells all = nome.Port.newCells();
+        nome.Port.Cells objects = nome.Port.newCells();
         int axis = 0;
+        teObjects(boxes, model, grid, objects);
         while (axis < 2) {
             int r = 0;
             int rend = nr;
@@ -202,7 +219,7 @@ public final class Tableedges {
             while (r < rend) {
                 int c = 0;
                 while (c < cend) {
-                    teEdge(boxes, t, rows, lens, model, grid, axis, r, c, ltr, edge);
+                    teEdge(boxes, objects, t, rows, lens, model, grid, axis, r, c, ltr, edge);
                     int q = 0;
                     while (q < 7) {
                         nome.Port.cellsPush(all, nome.Port.cellsAt(edge, q));

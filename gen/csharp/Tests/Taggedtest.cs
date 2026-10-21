@@ -123,4 +123,29 @@ public static class Taggedtest {
         nome.Port.AssertEq(Tagged.StAnnotation(tree, 0, 0, 5), 0, "a paragraph cannot own an OBJR");
         nome.Port.AssertEq(Tagged.StAnnotation(nome.Port.NewCells(), 0, 0, 0), 0, "untagged appends no data");
     }
+    [Xunit.Fact]
+    public static void TestEffectiveTableSpansAndHeaderScopeAreSemanticAttributes() {
+        nome.Port.Cells tree = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        SgTree(tree);
+        nome.Port.CellsSet(tree, 6, Roles.RoTh());
+        Tagged.StTableSpan(tree, 0, 2, 3, 2);
+        nome.Port.AssertEq(Tagged.StAt(tree, 0, 15), 2, "effective rowspan");
+        nome.Port.AssertEq(Tagged.StAt(tree, 0, 16), 14, "three columns and Column scope");
+        Tagged.StTableAttributes(@out, tree, 0);
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 56, "Table owner, spans and Column scope dictionary");
+        nome.Port.CellsSet(tree, 6, Roles.RoTd());
+        Tagged.StTableSpan(tree, 0, 1, 1, 2);
+        nome.Port.AssertEq(Tagged.StAt(tree, 0, 16), 4, "data cells have no header scope");
+    }
+    [Xunit.Fact]
+    public static void TestTableAttributesDoNotChangeOrdinaryStructure() {
+        nome.Port.Cells tree = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        SgTree(tree);
+        nome.Port.CellsSet(tree, 6, Roles.RoP());
+        Tagged.StTableSpan(tree, 0, 2, 3, 2);
+        Tagged.StTableAttributes(@out, tree, 0);
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 0, "non-table tagged bytes remain unchanged");
+    }
 }

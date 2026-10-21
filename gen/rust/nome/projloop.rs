@@ -286,6 +286,9 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     // against the containing block's laid-out size.
     rd_rel_percent(rel, relpct, boxes, kids, frags, model, placed, &mut crate::port::Cells::new());
     rd_place_shift(boxes, kids, rel, &mut crate::port::Cells::new(), placed);
+    if tables > 0 {
+        rd_table_repeat_windows(boxes, kids, model, frags, placed, windows);
+    }
     // AND THE PAGE-MARGIN BOXES (D1110), once the pages are known:
     // nothing they hold can move a box of the page area, so they are
     // laid out after the loop, on arenas of their own, into a tape a

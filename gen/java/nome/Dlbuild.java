@@ -1321,6 +1321,9 @@ public final class Dlbuild {
         int count = Round.rdLwAt(windows, p, Round.rdLwRules());
         int width = bsWidth(borders, box, bsRule());
         int i = 0;
+        if (count < 0) {
+            count = -1 - count;
+        }
         if (count <= 0) {
             return 0;
         }
@@ -1584,7 +1587,11 @@ public final class Dlbuild {
                     int w = Geom.gmWidth(isize, bsize, fmode);
                     int h = Geom.gmHeight(isize, bsize, fmode);
                     if (tagged == 1) {
-                        Displaylist.dlPutOwner(tape, box);
+                        if (Round.rdLwRepeated(windows, p) == 1) {
+                            Displaylist.dlPutOwner(tape, -1);
+                        } else {
+                            Displaylist.dlPutOwner(tape, box);
+                        }
                     }
                     if (phase == Paint.paBgColor()) {
                         if (bgClipOf(colours, box) < 0) {

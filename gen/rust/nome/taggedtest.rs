@@ -124,3 +124,28 @@ fn test_annotation_references_belong_to_links_and_do_not_consume_mcids() {
     crate::port::assert_eq(st_annotation(tree, 0, 0, 5), 0, "a paragraph cannot own an OBJR");
     crate::port::assert_eq(st_annotation(&mut crate::port::Cells::new(), 0, 0, 0), 0, "untagged appends no data");
 }
+#[test]
+fn test_effective_table_spans_and_header_scope_are_semantic_attributes() {
+    let tree: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    sg_tree(tree);
+    crate::port::cells_set(tree, 6, ro_th());
+    st_table_span(tree, 0, 2, 3, 2);
+    crate::port::assert_eq(st_at(tree, 0, 15), 2, "effective rowspan");
+    crate::port::assert_eq(st_at(tree, 0, 16), 14, "three columns and Column scope");
+    st_table_attributes(out, tree, 0);
+    crate::port::assert_eq(crate::port::cells_len(out), 56, "Table owner, spans and Column scope dictionary");
+    crate::port::cells_set(tree, 6, ro_td());
+    st_table_span(tree, 0, 1, 1, 2);
+    crate::port::assert_eq(st_at(tree, 0, 16), 4, "data cells have no header scope");
+}
+#[test]
+fn test_table_attributes_do_not_change_ordinary_structure() {
+    let tree: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    sg_tree(tree);
+    crate::port::cells_set(tree, 6, ro_p());
+    st_table_span(tree, 0, 2, 3, 2);
+    st_table_attributes(out, tree, 0);
+    crate::port::assert_eq(crate::port::cells_len(out), 0, "non-table tagged bytes remain unchanged");
+}

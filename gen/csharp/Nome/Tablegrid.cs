@@ -54,6 +54,30 @@ public static class Tablegrid {
         }
         return fallback;
     }
+    public static int TgScope(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        if (el < 0) {
+            return 0;
+        }
+        int a = Dom.NodeAt(nodes, el, Dom.NfAttrs());
+        while (a >= 0) {
+            int at = Dom.AttrAt(attrs, a, Dom.AfName());
+            int end = at + Dom.AttrAt(attrs, a, Dom.AfNameSpan());
+            if (Kwtable.KwIndexCells(text, at, end, Kwtable.KwtTableWord(), 0) == 7) {
+                int value = Dom.AttrAt(attrs, a, Dom.AfValue());
+                int stop = value + Dom.AttrAt(attrs, a, Dom.AfValueSpan());
+                int word = Kwtable.KwIndexCells(text, value, stop, Kwtable.KwtTableWord(), 1);
+                if ((word == 8) || (word == 10)) {
+                    return 1;
+                }
+                if ((word == 9) || (word == 11)) {
+                    return 2;
+                }
+                return 0;
+            }
+            a = Dom.AttrAt(attrs, a, Dom.AfNext());
+        }
+        return 0;
+    }
     internal static int TgObject(nome.Port.Cells model, int b, int grid, int group) {
         Tabledata.TdNew(model, b, grid);
         Tabledata.TdSet(model, b, Tabledata.TdGroup(), group);
@@ -226,6 +250,14 @@ public static class Tablegrid {
         }
         while (nome.Port.CellsLen(cols) < nome.Port.CellsLen(occupied)) {
             nome.Port.CellsPush(cols, -1);
+        }
+        if (header >= 0) {
+            int headCount = Tabledata.TdAt(model, header, Tabledata.TdRs());
+            Tabledata.TdSet(model, grid, Tabledata.TdHead(), headCount);
+        }
+        if (footer >= 0) {
+            int footCount = Tabledata.TdAt(model, footer, Tabledata.TdRs());
+            Tabledata.TdSet(model, grid, Tabledata.TdFoot(), footCount);
         }
         Tabledata.TdSet(model, grid, Tabledata.TdCs(), nome.Port.CellsLen(cols));
         Tabledata.TdSet(model, grid, Tabledata.TdRs(), nome.Port.CellsLen(rlist));

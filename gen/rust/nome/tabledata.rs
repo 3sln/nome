@@ -73,6 +73,12 @@ pub fn td_edges() -> i32 {
 pub fn td_nedges() -> i32 {
     return 20;
 }
+pub fn td_head() -> i32 {
+    return 21;
+}
+pub fn td_foot() -> i32 {
+    return 22;
+}
 pub fn td_edge_stride() -> i32 {
     return 7;
 }

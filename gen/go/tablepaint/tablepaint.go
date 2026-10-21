@@ -19,6 +19,7 @@ import (
 	"nome/tabledata"
 	"nome/tableedges"
 	"nome/tablegrid"
+	"nome/tagged"
 	"nome/usedtext"
 )
 
@@ -199,7 +200,89 @@ func tpClips(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.
 	return 0
 }
 
-func tpLines(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *port.Cells, grid int32, page int32, ltr int32, xs *port.Cells, ys *port.Cells) int32 {
+func tpXLines(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *port.Cells, grid int32, page int32, ltr int32, xs *port.Cells) int32 {
+	var np int32 = round.RdFpCount(placed)
+	var nc int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
+	var origins *port.Cells = port.NewCells()
+	var p int32 = 0
+	for p < np {
+		if round.RdFpAt(placed, p, round.RdFpBox()) == grid {
+			var pg int32 = round.RdFpAt(placed, p, round.RdFpPage())
+			for port.CellsLen(origins) <= pg {
+				port.CellsPush(origins, -2147483647)
+			}
+			port.CellsSet(origins, pg, round.RdFpAt(placed, p, round.RdFpInline()))
+		}
+		p += 1
+	}
+	if page >= port.CellsLen(origins) {
+		return 0
+	}
+	var origin int32 = port.CellsAt(origins, page)
+	p = 0
+	for p < np {
+		var b int32 = round.RdFpAt(placed, p, round.RdFpBox())
+		var pg int32 = round.RdFpAt(placed, p, round.RdFpPage())
+		if tabledata.TdBase(model, b) >= 0 {
+			if (tabledata.TdAt(model, b, tabledata.TdGrid()) == grid) && (pg < port.CellsLen(origins)) {
+				var kind int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+				if (kind == display.ItTableCell()) || ((kind == display.ItTableColumn()) || (kind == display.ItTableColumnGroup())) {
+					var oldOrigin int32 = port.CellsAt(origins, pg)
+					var c int32 = tabledata.TdAt(model, b, tabledata.TdCol())
+					var cs int32 = tabledata.TdAt(model, b, tabledata.TdCs())
+					var x int32 = (round.RdFpAt(placed, p, round.RdFpInline()) - oldOrigin) + origin
+					var w int32 = tpSize(placed, frags, p, fragment.FfInlineSize())
+					if ltr == 1 {
+						port.CellsSet(xs, c, x)
+						port.CellsSet(xs, c+cs, x+w)
+					} else {
+						port.CellsSet(xs, c, x+w)
+						port.CellsSet(xs, c+cs, x)
+					}
+				}
+			}
+		}
+		p += 1
+	}
+	// An unobservable interior boundary has only spanning constraints;
+	// their equal distribution and start-side remainders are the solver's.
+	var i int32 = 0
+	for i < nc {
+		if port.CellsAt(xs, i) > -2147483647 {
+			var j int32 = i + 1
+			for (j <= nc) && (port.CellsAt(xs, j) == -2147483647) {
+				j += 1
+			}
+			if j <= nc {
+				var left int32 = port.CellsAt(xs, i)
+				var right int32 = port.CellsAt(xs, j)
+				var span int32 = j - i
+				var distance int32 = right - left
+				var sign int32 = 1
+				var k int32 = 1
+				if distance < 0 {
+					distance = 0 - distance
+					sign = -1
+				}
+				var share int32 = distance / span
+				var rest int32 = distance - (share * span)
+				for k < span {
+					var odd int32 = k
+					if odd > rest {
+						odd = rest
+					}
+					port.CellsSet(xs, i+k, left+(sign*((k*share)+odd)))
+					k += 1
+				}
+				i = j - 1
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func tpLines(boxes *port.Cells, model *port.Cells, sourceModel *port.Cells, placed *port.Cells, frags *port.Cells, grid int32, page int32, ltr int32, xs *port.Cells, ys *port.Cells) int32 {
 	var nc int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
 	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
 	var n int32 = round.RdFpCount(placed)
@@ -241,6 +324,90 @@ func tpLines(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *po
 			}
 		}
 		p += 1
+	}
+	tpXLines(boxes, sourceModel, placed, frags, grid, page, ltr, xs)
+	return 0
+}
+
+func tpPageModel(boxes *port.Cells, model *port.Cells, placed *port.Cells, grid int32, page int32, out *port.Cells) int32 {
+	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
+	var nb int32 = boxtree.BxCount(boxes)
+	var np int32 = round.RdFpCount(placed)
+	var rowMap *port.Cells = port.NewCells()
+	var visible *port.Cells = port.NewCells()
+	var i int32 = 0
+	var p int32 = 0
+	var b int32 = 0
+	for i < port.CellsLen(model) {
+		port.CellsPush(out, port.CellsAt(model, i))
+		i += 1
+	}
+	i = 0
+	for i < nr {
+		port.CellsPush(rowMap, -1)
+		i += 1
+	}
+	for p < np {
+		var rb int32 = round.RdFpAt(placed, p, round.RdFpBox())
+		if round.RdFpAt(placed, p, round.RdFpPage()) == page {
+			if tabledata.TdBase(model, rb) >= 0 {
+				if (tabledata.TdAt(model, rb, tabledata.TdGrid()) == grid) && (boxtree.BxAt(boxes, rb, boxtree.BfInner()) == display.ItTableRow()) {
+					var row int32 = tabledata.TdAt(model, rb, tabledata.TdRow())
+					var nextRow int32 = port.CellsLen(visible)
+					port.CellsSet(rowMap, row, nextRow)
+					port.CellsPush(visible, rb)
+				}
+			}
+		}
+		p += 1
+	}
+	for b < nb {
+		if tabledata.TdBase(model, b) >= 0 {
+			if tabledata.TdAt(model, b, tabledata.TdGrid()) == grid {
+				var kind int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+				if (kind == display.ItTableRow()) || (kind == display.ItTableCell()) {
+					var oldRow int32 = tabledata.TdAt(model, b, tabledata.TdRow())
+					var newRow int32 = port.CellsAt(rowMap, oldRow)
+					if newRow < 0 {
+						tabledata.TdSet(out, b, tabledata.TdGrid(), -1)
+					} else {
+						tabledata.TdSet(out, b, tabledata.TdRow(), newRow)
+					}
+				}
+				if tablegrid.TgGroup(kind) == 1 {
+					var start int32 = -1
+					var count int32 = 0
+					var j int32 = 0
+					for j < port.CellsLen(visible) {
+						var rb int32 = port.CellsAt(visible, j)
+						if tabledata.TdAt(model, rb, tabledata.TdGroup()) == b {
+							if start < 0 {
+								start = j
+							}
+							count += 1
+						}
+						j += 1
+					}
+					if count == 0 {
+						tabledata.TdSet(out, b, tabledata.TdGrid(), -1)
+					} else {
+						tabledata.TdSet(out, b, tabledata.TdRow(), start)
+						tabledata.TdSet(out, b, tabledata.TdRs(), count)
+					}
+				}
+			}
+		}
+		b += 1
+	}
+	var visibleCount int32 = port.CellsLen(visible)
+	var rowBase int32 = port.CellsLen(out)
+	var q int32 = 0
+	tabledata.TdSet(out, grid, tabledata.TdNrows(), visibleCount)
+	tabledata.TdSet(out, grid, tabledata.TdRs(), visibleCount)
+	tabledata.TdSet(out, grid, tabledata.TdRows(), rowBase)
+	for q < visibleCount {
+		port.CellsPush(out, port.CellsAt(visible, q))
+		q += 1
 	}
 	return 0
 }
@@ -298,7 +465,7 @@ func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, 
 	return count
 }
 
-func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, placed *port.Cells, frags *port.Cells, imgs *port.Cells, root int32, vw int32, vh int32, steps *port.Cells, colours *port.Cells, borders *port.Cells) int32 {
+func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, placed *port.Cells, frags *port.Cells, imgs *port.Cells, root int32, vw int32, vh int32, steps *port.Cells, colours *port.Cells, borders *port.Cells, tags *port.Cells) int32 {
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
 	var has int32 = 0
@@ -331,6 +498,20 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 			var grid int32 = tabledata.TdAt(model, b, tabledata.TdGrid())
 			var kind int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
 			var collapse int32 = tabledata.TdAt(model, grid, tabledata.TdCollapse())
+			if kind == display.ItTableCell() {
+				var cel int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+				var rowGroup int32 = tabledata.TdAt(model, b, tabledata.TdGroup())
+				var scope int32 = tablegrid.TgScope(nodes, attrs, text, cel)
+				if scope == 0 {
+					scope = 1
+					if rowGroup >= 0 {
+						if boxtree.BxAt(boxes, rowGroup, boxtree.BfInner()) == display.ItTableHeaderGroup() {
+							scope = 2
+						}
+					}
+				}
+				tagged.StTableSpan(tags, cel, tabledata.TdAt(model, b, tabledata.TdRs()), tabledata.TdAt(model, b, tabledata.TdCs()), scope)
+			}
 			if (kind == display.ItTable()) && (collapse == 1) {
 				var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 				var ltr int32 = 1
@@ -341,14 +522,16 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 				if usedtext.UtWord(t, rows, el, usedtext.UsDirection(), kwtable.KwtDirection()) == 1 {
 					ltr = 0
 				}
-				tableedges.TeBuild(boxes, t, rows, lens, b, ltr, model)
 				for p < pn {
 					if round.RdFpAt(placed, p, round.RdFpBox()) == b {
 						var page int32 = round.RdFpAt(placed, p, round.RdFpPage())
+						var fragmentModel *port.Cells = port.NewCells()
 						var xs *port.Cells = port.NewCells()
 						var ys *port.Cells = port.NewCells()
-						tpLines(boxes, model, placed, frags, b, page, ltr, xs, ys)
-						count += tpPageEdges(model, xs, ys, b, page, original, segments)
+						tpPageModel(boxes, model, placed, b, page, fragmentModel)
+						tableedges.TeBuild(boxes, t, rows, lens, b, ltr, fragmentModel)
+						tpLines(boxes, fragmentModel, model, placed, frags, b, page, ltr, xs, ys)
+						count += tpPageEdges(fragmentModel, xs, ys, b, page, original, segments)
 					}
 					p += 1
 				}

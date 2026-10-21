@@ -18,7 +18,7 @@ import (
 )
 
 func StStride() int32 {
-	return 15
+	return 17
 }
 
 func StAt(tree *port.Cells, el int32, field int32) int32 {
@@ -42,6 +42,123 @@ func StOwner(tree *port.Cells, box int32) int32 {
 		return -1
 	}
 	return port.CellsAt(tree, (5+(port.CellsAt(tree, 0)*StStride()))+box)
+}
+
+func StTableSpan(tree *port.Cells, el int32, rows int32, cols int32, scope int32) int32 {
+	if port.CellsLen(tree) == 0 {
+		return 0
+	}
+	if (el < 0) || (el >= port.CellsAt(tree, 0)) {
+		return 0
+	}
+	var role int32 = StAt(tree, el, 1)
+	var headerScope int32 = 0
+	if (role != roles.RoTh()) && (role != roles.RoTd()) {
+		return 0
+	}
+	if role == roles.RoTh() {
+		headerScope = scope
+	}
+	stSet(tree, el, 15, rows)
+	stSet(tree, el, 16, (cols*4)+headerScope)
+	return 0
+}
+
+func StTableAttributes(out *port.Cells, tree *port.Cells, el int32) int32 {
+	var rowSpan int32 = StAt(tree, el, 15)
+	var colSpec int32 = StAt(tree, el, 16)
+	if (rowSpan < 1) || (colSpec < 4) {
+		return 0
+	}
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 65)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 60)
+	port.CellsPush(out, 60)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 79)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 84)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 98)
+	port.CellsPush(out, 108)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 82)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 119)
+	port.CellsPush(out, 83)
+	port.CellsPush(out, 112)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 32)
+	pdfwrite.PwInt(out, rowSpan)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 67)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 108)
+	port.CellsPush(out, 83)
+	port.CellsPush(out, 112)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 32)
+	pdfwrite.PwInt(out, colSpec/4)
+	var scope int32 = colSpec % 4
+	if scope == 1 {
+		port.CellsPush(out, 32)
+		port.CellsPush(out, 47)
+		port.CellsPush(out, 83)
+		port.CellsPush(out, 99)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 112)
+		port.CellsPush(out, 101)
+		port.CellsPush(out, 32)
+		port.CellsPush(out, 47)
+		port.CellsPush(out, 82)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 119)
+	}
+	if scope == 2 {
+		port.CellsPush(out, 32)
+		port.CellsPush(out, 47)
+		port.CellsPush(out, 83)
+		port.CellsPush(out, 99)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 112)
+		port.CellsPush(out, 101)
+		port.CellsPush(out, 32)
+		port.CellsPush(out, 47)
+		port.CellsPush(out, 67)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 108)
+		port.CellsPush(out, 117)
+		port.CellsPush(out, 109)
+		port.CellsPush(out, 110)
+	}
+	if scope == 3 {
+		port.CellsPush(out, 32)
+		port.CellsPush(out, 47)
+		port.CellsPush(out, 83)
+		port.CellsPush(out, 99)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 112)
+		port.CellsPush(out, 101)
+		port.CellsPush(out, 32)
+		port.CellsPush(out, 47)
+		port.CellsPush(out, 66)
+		port.CellsPush(out, 111)
+		port.CellsPush(out, 116)
+		port.CellsPush(out, 104)
+	}
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 62)
+	port.CellsPush(out, 62)
+	port.CellsPush(out, 32)
+	return 1
 }
 
 func StRootDict(out *port.Cells) int32 {
@@ -1027,6 +1144,7 @@ func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, p
 				StString(out, tree, ta, tn)
 				port.CellsPush(out, 32)
 			}
+			StTableAttributes(out, tree, el)
 			StKidsOpen(out)
 			var child int32 = StAt(tree, el, 2)
 			for child >= 0 {

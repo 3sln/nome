@@ -11,6 +11,7 @@ import (
 	"nome/fragment"
 	"nome/lu"
 	"nome/port"
+	"nome/round"
 	"nome/sizing"
 	"nome/tabledata"
 	"nome/tableedges"
@@ -193,4 +194,73 @@ func TestTableTokenIsARowIndexEvenWhenTheTableHasOneChildGroup(t *testing.T) {
 	var boxes *port.Cells = port.NewCells()
 	ttBox(boxes, display.ItTable(), 0, 1)
 	port.AssertEq(t, blocklayout.BlAtEnd(boxes, port.NewCells(), 0, 1), 0, "row 1 continues a table whose one child is a row group; it is not a deferred float")
+}
+
+func TestRepeatedHeaderAndFooterConsumeThePageBudget(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var cells *port.Cells = port.NewCells()
+	var rh *port.Cells = port.NewCells()
+	ttWindowFixture(boxes, kids, facts, model, cells, rh)
+	port.CellsPush(rh, 1280)
+	port.CellsPush(rh, 1280)
+	tabledata.TdSet(model, 0, tabledata.TdHead(), 1)
+	tabledata.TdSet(model, 0, tabledata.TdFoot(), 1)
+	port.AssertEq(t, blocklayout.BlTableWindow(boxes, model, cells, rh, port.NewCells(), 0, 1, 3, 6400, 6400), 2, "30px header + 40px first body + 20px footer leaves no second body row")
+	port.AssertEq(t, blocklayout.BlTableWindow(boxes, model, cells, rh, port.NewCells(), 0, 2, 3, 6400, 6400), 3, "the next fragment reserves both groups again")
+}
+
+func TestColumnFragmentsVisitOnlyTheirOwnTableAndIncludeNestedColumns(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var b int32 = 0
+	ttBox(boxes, display.ItTable(), 0, 2)
+	ttBox(boxes, display.ItTableColumnGroup(), 2, 1)
+	ttBox(boxes, display.ItTableColumn(), 3, 0)
+	ttBox(boxes, display.ItTable(), 3, 1)
+	ttBox(boxes, display.ItTableColumn(), 4, 0)
+	port.CellsPush(kids, 1)
+	port.CellsPush(kids, 3)
+	port.CellsPush(kids, 2)
+	port.CellsPush(kids, 4)
+	for b < 5 {
+		blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+		b += 1
+	}
+	port.AssertEq(t, blocklayout.BlTableColumns(frags, port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, model, 0, 64, 128, 2560, 0), 2, "the local colgroup and its column, excluding the other table's column")
+	port.AssertEq(t, fragment.FrAt(frags, 0, fragment.FfBox()), 1, "column group before its child")
+	port.AssertEq(t, fragment.FrAt(frags, 1, fragment.FfBox()), 2, "nested column retains box identity")
+	port.AssertEq(t, fragment.FrAt(frags, 1, fragment.FfBlockSize()), 2560, "both stretch over this fragment")
+}
+
+func TestTableTailRecordsAreNotBoxMarginsAndDoNotDisableMeasureCaps(t *testing.T) {
+	var model *port.Cells = port.NewCells()
+	var i int32 = 0
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+	tabledata.TdNew(model, 0, 0)
+	for i < 64 {
+		port.CellsPush(model, -17021)
+		i += 1
+	}
+	port.AssertEq(t, round.RdMarginsSafeCount(model, 1), 1, "only the actual box row contains margins, not its appended table records")
+	port.CellsSet(model, 0, -64)
+	port.AssertEq(t, round.RdMarginsSafeCount(model, 1), 0, "an actual negative margin still disables the cap")
+}
+
+func TestCollapsedEdgeCandidatesComeOnlyFromTheirOwnGrid(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var cells *port.Cells = port.NewCells()
+	var rh *port.Cells = port.NewCells()
+	var objects *port.Cells = port.NewCells()
+	ttWindowFixture(boxes, kids, facts, model, cells, rh)
+	tabledata.TdSet(model, 6, tabledata.TdGrid(), 6)
+	port.AssertEq(t, tableedges.TeObjects(boxes, model, 0, objects), 6, "another grid cannot contribute an edge")
+	port.AssertEq(t, port.CellsAt(objects, 5), 5, "original source order survives collection")
 }

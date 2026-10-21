@@ -58,6 +58,30 @@ pub fn tg_attr(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, t
     }
     return fallback;
 }
+pub fn tg_scope(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    if el < 0 {
+        return 0;
+    }
+    let mut a: i32 = node_at(nodes, el, nf_attrs());
+    while a >= 0 {
+        let at: i32 = attr_at(attrs, a, af_name());
+        let end: i32 = at + attr_at(attrs, a, af_name_span());
+        if kw_index_cells(text, at, end, kwt_table_word(), 0) == 7 {
+            let value: i32 = attr_at(attrs, a, af_value());
+            let stop: i32 = value + attr_at(attrs, a, af_value_span());
+            let word: i32 = kw_index_cells(text, value, stop, kwt_table_word(), 1);
+            if (word == 8) || (word == 10) {
+                return 1;
+            }
+            if (word == 9) || (word == 11) {
+                return 2;
+            }
+            return 0;
+        }
+        a = attr_at(attrs, a, af_next());
+    }
+    return 0;
+}
 pub(crate) fn tg_object(mut model: &mut crate::port::Cells, b: i32, grid: i32, group: i32) -> i32 {
     td_new(model, b, grid);
     td_set(model, b, td_group(), group);
@@ -230,6 +254,14 @@ pub(crate) fn tg_one(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     }
     while crate::port::cells_len(cols) < crate::port::cells_len(occupied) {
         crate::port::cells_push(cols, -1);
+    }
+    if header >= 0 {
+        let head_count: i32 = td_at(model, header, td_rs());
+        td_set(model, grid, td_head(), head_count);
+    }
+    if footer >= 0 {
+        let foot_count: i32 = td_at(model, footer, td_rs());
+        td_set(model, grid, td_foot(), foot_count);
     }
     td_set(model, grid, td_cs(), crate::port::cells_len(cols));
     td_set(model, grid, td_rs(), crate::port::cells_len(rlist));

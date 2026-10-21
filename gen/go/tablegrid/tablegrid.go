@@ -65,6 +65,31 @@ func TgAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, wo
 	return fallback
 }
 
+func TgScope(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	if el < 0 {
+		return 0
+	}
+	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for a >= 0 {
+		var at int32 = dom.AttrAt(attrs, a, dom.AfName())
+		var end int32 = at + dom.AttrAt(attrs, a, dom.AfNameSpan())
+		if kwtable.KwIndexCells(text, at, end, kwtable.KwtTableWord(), 0) == 7 {
+			var value int32 = dom.AttrAt(attrs, a, dom.AfValue())
+			var stop int32 = value + dom.AttrAt(attrs, a, dom.AfValueSpan())
+			var word int32 = kwtable.KwIndexCells(text, value, stop, kwtable.KwtTableWord(), 1)
+			if (word == 8) || (word == 10) {
+				return 1
+			}
+			if (word == 9) || (word == 11) {
+				return 2
+			}
+			return 0
+		}
+		a = dom.AttrAt(attrs, a, dom.AfNext())
+	}
+	return 0
+}
+
 func tgObject(model *port.Cells, b int32, grid int32, group int32) int32 {
 	tabledata.TdNew(model, b, grid)
 	tabledata.TdSet(model, b, tabledata.TdGroup(), group)
@@ -240,6 +265,14 @@ func tgOne(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	}
 	for port.CellsLen(cols) < port.CellsLen(occupied) {
 		port.CellsPush(cols, -1)
+	}
+	if header >= 0 {
+		var headCount int32 = tabledata.TdAt(model, header, tabledata.TdRs())
+		tabledata.TdSet(model, grid, tabledata.TdHead(), headCount)
+	}
+	if footer >= 0 {
+		var footCount int32 = tabledata.TdAt(model, footer, tabledata.TdRs())
+		tabledata.TdSet(model, grid, tabledata.TdFoot(), footCount)
 	}
 	tabledata.TdSet(model, grid, tabledata.TdCs(), port.CellsLen(cols))
 	tabledata.TdSet(model, grid, tabledata.TdRs(), port.CellsLen(rlist))

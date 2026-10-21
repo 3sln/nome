@@ -13,7 +13,7 @@ use crate::nome::settings::*;
 use crate::nome::tags::*;
 
 pub fn st_stride() -> i32 {
-    return 15;
+    return 17;
 }
 pub fn st_at(tree: &mut crate::port::Cells, el: i32, field: i32) -> i32 {
     return crate::port::cells_at(tree, (5 + (el * st_stride())) + field);
@@ -33,6 +33,121 @@ pub fn st_owner(tree: &mut crate::port::Cells, r#box: i32) -> i32 {
         return -1;
     }
     return crate::port::cells_at(tree, (5 + (crate::port::cells_at(tree, 0) * st_stride())) + r#box);
+}
+pub fn st_table_span(mut tree: &mut crate::port::Cells, el: i32, rows: i32, cols: i32, scope: i32) -> i32 {
+    if crate::port::cells_len(tree) == 0 {
+        return 0;
+    }
+    if (el < 0) || (el >= crate::port::cells_at(tree, 0)) {
+        return 0;
+    }
+    let role: i32 = st_at(tree, el, 1);
+    let mut header_scope: i32 = 0;
+    if (role != ro_th()) && (role != ro_td()) {
+        return 0;
+    }
+    if role == ro_th() {
+        header_scope = scope;
+    }
+    st_set(tree, el, 15, rows);
+    st_set(tree, el, 16, (cols * 4) + header_scope);
+    return 0;
+}
+pub fn st_table_attributes(mut out: &mut crate::port::Cells, tree: &mut crate::port::Cells, el: i32) -> i32 {
+    let row_span: i32 = st_at(tree, el, 15);
+    let col_spec: i32 = st_at(tree, el, 16);
+    if (row_span < 1) || (col_spec < 4) {
+        return 0;
+    }
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 65);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 60);
+    crate::port::cells_push(out, 60);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 79);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 84);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 98);
+    crate::port::cells_push(out, 108);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 82);
+    crate::port::cells_push(out, 111);
+    crate::port::cells_push(out, 119);
+    crate::port::cells_push(out, 83);
+    crate::port::cells_push(out, 112);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 110);
+    crate::port::cells_push(out, 32);
+    pw_int(out, row_span);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 67);
+    crate::port::cells_push(out, 111);
+    crate::port::cells_push(out, 108);
+    crate::port::cells_push(out, 83);
+    crate::port::cells_push(out, 112);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 110);
+    crate::port::cells_push(out, 32);
+    pw_int(out, col_spec / 4);
+    let scope: i32 = col_spec % 4;
+    if scope == 1 {
+        crate::port::cells_push(out, 32);
+        crate::port::cells_push(out, 47);
+        crate::port::cells_push(out, 83);
+        crate::port::cells_push(out, 99);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 112);
+        crate::port::cells_push(out, 101);
+        crate::port::cells_push(out, 32);
+        crate::port::cells_push(out, 47);
+        crate::port::cells_push(out, 82);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 119);
+    }
+    if scope == 2 {
+        crate::port::cells_push(out, 32);
+        crate::port::cells_push(out, 47);
+        crate::port::cells_push(out, 83);
+        crate::port::cells_push(out, 99);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 112);
+        crate::port::cells_push(out, 101);
+        crate::port::cells_push(out, 32);
+        crate::port::cells_push(out, 47);
+        crate::port::cells_push(out, 67);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 108);
+        crate::port::cells_push(out, 117);
+        crate::port::cells_push(out, 109);
+        crate::port::cells_push(out, 110);
+    }
+    if scope == 3 {
+        crate::port::cells_push(out, 32);
+        crate::port::cells_push(out, 47);
+        crate::port::cells_push(out, 83);
+        crate::port::cells_push(out, 99);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 112);
+        crate::port::cells_push(out, 101);
+        crate::port::cells_push(out, 32);
+        crate::port::cells_push(out, 47);
+        crate::port::cells_push(out, 66);
+        crate::port::cells_push(out, 111);
+        crate::port::cells_push(out, 116);
+        crate::port::cells_push(out, 104);
+    }
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 62);
+    crate::port::cells_push(out, 62);
+    crate::port::cells_push(out, 32);
+    return 1;
 }
 pub fn st_root_dict(mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(out, 47);
@@ -983,6 +1098,7 @@ pub fn st_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Ce
                 st_string(out, tree, ta, tn);
                 crate::port::cells_push(out, 32);
             }
+            st_table_attributes(out, tree, el);
             st_kids_open(out);
             let mut child: i32 = st_at(tree, el, 2);
             while child >= 0 {

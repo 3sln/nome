@@ -65,16 +65,31 @@ public static class Tableedges {
         }
         return 9;
     }
-    public static int TeEdge(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, nome.Port.Cells @out) {
+    public static int TeObjects(nome.Port.Cells boxes, nome.Port.Cells model, int grid, nome.Port.Cells @out) {
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            if (Tabledata.TdBase(model, b) >= 0) {
+                if (Tabledata.TdAt(model, b, Tabledata.TdGrid()) == grid) {
+                    nome.Port.CellsPush(@out, b);
+                }
+            }
+            b += 1;
+        }
+        return nome.Port.CellsLen(@out);
+    }
+    public static int TeEdge(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, nome.Port.Cells @out) {
         nome.Port.Cells candidates = nome.Port.NewCells();
         nome.Port.Cells sources = nome.Port.NewCells();
         int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
         int nc = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
-        int n = Boxtree.BxCount(boxes);
+        int n = nome.Port.CellsLen(objects);
+        int objectIndex = 0;
         int b = 0;
         int covered = 0;
         nome.Port.CellsDrop(@out, 0);
-        while (b < n) {
+        while (objectIndex < n) {
+            b = nome.Port.CellsAt(objects, objectIndex);
             if (Tabledata.TdBase(model, b) >= 0) {
                 if (Tabledata.TdAt(model, b, Tabledata.TdGrid()) == grid) {
                     int kind = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
@@ -155,7 +170,7 @@ public static class Tableedges {
                     }
                 }
             }
-            b += 1;
+            objectIndex += 1;
         }
         int win = Tableborder.BcResolve(candidates, ltr);
         int width = 0;
@@ -189,7 +204,9 @@ public static class Tableedges {
         int nc = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
         nome.Port.Cells edge = nome.Port.NewCells();
         nome.Port.Cells all = nome.Port.NewCells();
+        nome.Port.Cells objects = nome.Port.NewCells();
         int axis = 0;
+        TeObjects(boxes, model, grid, objects);
         while (axis < 2) {
             int r = 0;
             int rend = nr;
@@ -202,7 +219,7 @@ public static class Tableedges {
             while (r < rend) {
                 int c = 0;
                 while (c < cend) {
-                    TeEdge(boxes, t, rows, lens, model, grid, axis, r, c, ltr, edge);
+                    TeEdge(boxes, objects, t, rows, lens, model, grid, axis, r, c, ltr, edge);
                     int q = 0;
                     while (q < 7) {
                         nome.Port.CellsPush(all, nome.Port.CellsAt(edge, q));

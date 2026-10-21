@@ -39,7 +39,7 @@
             [nome.dom :refer [node-count node-at nf-parent]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer bf-el bf-inner]]
-            [nome.display :refer [it-table it-table-cell ot-inline it-flow it-flex it-grid]]
+            [nome.display :refer [it-table-header-group it-table-footer-group it-table it-table-cell ot-inline it-flow it-flex it-grid]]
             [nome.gridtemplate :refer [tg-place tg-record tg-lines
                                        tg-area-span tg-auto-repeat
                                        tg-repeats tg-expand]]
@@ -51,7 +51,8 @@
                                  af-dir]]
             [nome.flexline :refer [fx-resolve fx-collect fx-count fx-hypothetical
                                    fx-extra fx-single-line fx-multi-line]]
-            [nome.tabledata :refer [td-base td-at td-rows]]
+            [nome.tabledata :refer [td-base td-at td-rows td-head td-foot td-grid td-row td-nrows]]
+            [nome.tablepage :refer [tp-repeated]]
             [nome.blocklayout :refer [bm-base-first bl-layout bl-break-at bl-before bl-stride
                                       bl-token-at
                                       bm-at bm-inline-of bm-block-size
@@ -1133,12 +1134,11 @@
           (set r (+ r 1))))
     (return 0)))
 
-(defn ^:pub ^I32 rd-margins-safe [^Cells model]
+(defn ^:pub ^I32 rd-margins-safe-count [^Cells model ^I32 n]
   (comment "1 when no box has a negative margin, or a percentage one not yet")
   (comment "resolved, which is when `nome.blocklayout` may cap a measure")
   (comment "(D1064): nothing later in a walk can then move its content up.")
-  (let [^I32 n (bm-count model)
-        ^:mut ^I32 b 0]
+  (let [^:mut ^I32 b 0]
     (while (< b n)
       (do (let [^:mut ^I32 e 0]
             (while (< e 4)
@@ -1152,6 +1152,10 @@
                   (set e (+ e 1)))))
           (set b (+ b 1))))
     (return 1)))
+
+(defn ^:pub ^I32 rd-margins-safe [^Cells model]
+  (let [^I32 n (bm-count model)]
+    (return (rd-margins-safe-count model n))))
 
 (defn ^I32 rd-token-room [^:mut ^Cells tokens ^I32 boxes ^I32 room
                           ^I32 capped]
@@ -1208,7 +1212,7 @@
       (do (cells-push pagefrags -1)
           (set l (+ l 1))))
     (let [^I32 most (limit-of (lk-pages))
-          ^I32 capped (rd-margins-safe model)
+          ^I32 capped (rd-margins-safe-count model (bx-count boxes))
           ^:mut ^I32 going 1
           ^:mut ^I32 prevmark 0]
       (while (== going 1)
@@ -1597,6 +1601,79 @@
           (set got (+ got 1)))
         (set p (+ p 1))))
     (return got)))
+
+(defn ^:pub ^I32 rd-lw-repeated [^Cells windows ^I32 p]
+  (comment "A table-repeat bit shares the column-rule count's sign; its")
+  (comment "magnitude retains the real rule count, so nested multicol still paints.")
+  (if (< (rd-lw-at windows p (rd-lw-rules)) 0) (return 1))
+  (return 0))
+(defn ^I32 rd-repeat-group [^Cells boxes ^Cells model ^I32 box]
+  (if (< (td-base model box) 0) (return 0))
+  (let [^I32 kind (bx-at boxes box (bf-inner)) ^I32 grid (td-at model box (td-grid))]
+    (if (== kind (it-table-header-group))
+      (if (> (td-at model grid (td-head)) 0)
+        (if (== (td-at model box (td-row)) 0) (return 1))))
+    (if (== kind (it-table-footer-group))
+      (if (> (td-at model grid (td-foot)) 0)
+        (if (== (td-at model box (td-row))
+                (- (td-at model grid (td-nrows)) (td-at model grid (td-foot))))
+          (return 1)))))
+  (return 0))
+(defn ^:pub ^I32 rd-table-repeat-windows [^Cells boxes ^Cells kids ^Cells model ^Cells frags
+                                         ^Cells placed ^:mut ^Cells windows]
+  (let [^I32 nb (bx-count boxes) ^I32 np (rd-fp-count placed)
+        ^Cells parent (new-cells) ^Cells first-page (new-cells)
+        ^:mut ^I32 b 0 ^:mut ^I32 p 0 ^:mut ^I32 count 0]
+    (while (< b nb)
+      (do (cells-push parent -1) (cells-push first-page -1) (set b (+ b 1))))
+    (set b 0)
+    (while (< b nb)
+      (do (let [^:mut ^I32 k 0 ^I32 n (bx-at boxes b (bf-count))]
+            (while (< k n)
+              (do (let [^I32 kid (bx-kid boxes kids b k)] (cells-set parent kid b))
+                  (set k (+ k 1)))))
+          (set b (+ b 1))))
+    (while (< p np)
+      (do (let [^I32 box (rd-fp-at placed p (rd-fp-box))]
+            (if (and (>= box 0) (< box nb))
+              (if (< (cells-at first-page box) 0)
+                (cells-set first-page box (rd-fp-at placed p (rd-fp-page))))))
+          (set p (+ p 1))))
+    (set p 0)
+    (while (< p np)
+      (do
+        (let [^I32 box (rd-fp-at placed p (rd-fp-box)) ^:mut ^I32 ancestor box
+              ^:mut ^I32 group -1]
+          (while (>= ancestor 0)
+            (do (if (== (rd-repeat-group boxes model ancestor) 1)
+                  (do (set group ancestor) (set ancestor -1))
+                  (set ancestor (cells-at parent ancestor)))))
+          (if (>= group 0)
+            (let [^I32 first (cells-at first-page group)
+                  ^I32 page (rd-fp-at placed p (rd-fp-page))]
+              (if (== (tp-repeated (- page first)) 1)
+                (if (< (+ (* p (rd-lw-stride)) (rd-lw-rules)) (cells-len windows))
+                  (let [^I32 f (rd-fp-at placed p (rd-fp-frag))
+                        ^I32 end (fr-at frags f (ff-break)) ^:mut ^I32 q 0 ^:mut ^I32 copied 0]
+                    (while (and (< q p) (== copied 0))
+                      (do
+                        (if (and (== (rd-fp-at placed q (rd-fp-box)) box)
+                                 (== (rd-fp-at placed q (rd-fp-page)) first))
+                          (let [^I32 original (rd-fp-at placed q (rd-fp-frag))]
+                            (if (== (fr-at frags original (ff-break)) end)
+                              (do (let [^:mut ^I32 field 0]
+                                    (while (< field 5)
+                                      (do (let [^I32 value (rd-lw-at windows q field)]
+                                            (cells-set windows (+ (* p (rd-lw-stride)) field) value))
+                                          (set field (+ field 1)))))
+                                  (set copied 1)))))
+                        (set q (+ q 1))))
+                    (let [^I32 rules (rd-lw-at windows p (rd-lw-rules))]
+                      (if (>= rules 0)
+                        (cells-set windows (+ (* p (rd-lw-stride)) (rd-lw-rules)) (- -1 rules))))
+                    (set count (+ count 1))))))))
+        (set p (+ p 1))))
+    (return count)))
 
 ;; ------------------------------------------------------ the column rules
 ;;
@@ -3753,8 +3830,9 @@
             ^:mut ^I32 p 0]
         (while (< p n0)
           (do (if (== (rd-fp-at placed p (rd-fp-box)) para)
-                (if (== (rd-lw-holds windows p (cells-at links (+ at 3))
-                                     (cells-at links (+ at 5))) 1)
+                (if (and (== (rd-lw-repeated windows p) 0)
+                         (== (rd-lw-holds windows p (cells-at links (+ at 3))
+                                         (cells-at links (+ at 5))) 1))
                 (do (cells-push out (rd-fp-at placed p (rd-fp-page)))
                     (cells-push out (cells-at links at))
                     (cells-push out (+ (rd-fp-at placed p (rd-fp-inline))

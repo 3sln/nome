@@ -3,8 +3,8 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-set]]
-            [nome.tagged :refer [st-stride st-at st-owner st-mark st-string st-logical-order st-annotation st-annotation-owner]]
-            [nome.roles :refer [ro-link ro-p]]
+            [nome.tagged :refer [st-stride st-at st-owner st-mark st-string st-logical-order st-annotation st-annotation-owner st-table-span st-table-attributes]]
+            [nome.roles :refer [ro-link ro-p ro-th ro-td]]
             [nome.margin :refer [mg-pagination-kind]]
             [nome.dom :refer [new-node new-element append-child nk-document]]
             [kin.lang :refer [defn return let set while if do + * < ==]]))
@@ -95,3 +95,23 @@
     (cells-set tree 6 (ro-p))
     (assert-eq (st-annotation tree 0 0 5) 0 "a paragraph cannot own an OBJR")
     (assert-eq (st-annotation (new-cells) 0 0 0) 0 "untagged appends no data")))
+
+(deftest test-effective-table-spans-and-header-scope-are-semantic-attributes
+  (let [^Cells tree (new-cells) ^Cells out (new-cells)]
+    (sg-tree tree)
+    (cells-set tree 6 (ro-th))
+    (st-table-span tree 0 2 3 2)
+    (assert-eq (st-at tree 0 15) 2 "effective rowspan")
+    (assert-eq (st-at tree 0 16) 14 "three columns and Column scope")
+    (st-table-attributes out tree 0)
+    (assert-eq (cells-len out) 56 "Table owner, spans and Column scope dictionary")
+    (cells-set tree 6 (ro-td))
+    (st-table-span tree 0 1 1 2)
+    (assert-eq (st-at tree 0 16) 4 "data cells have no header scope")))
+(deftest test-table-attributes-do-not-change-ordinary-structure
+  (let [^Cells tree (new-cells) ^Cells out (new-cells)]
+    (sg-tree tree)
+    (cells-set tree 6 (ro-p))
+    (st-table-span tree 0 2 3 2)
+    (st-table-attributes out tree 0)
+    (assert-eq (cells-len out) 0 "non-table tagged bytes remain unchanged")))

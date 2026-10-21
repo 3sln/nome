@@ -35,7 +35,7 @@
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box
                                 rd-fp-frag rd-fp-inline rd-fp-block
                                 rd-lw-at rd-lw-holds rd-lw-from rd-lw-to
-                                rd-lw-shift rd-lw-rules rd-lw-rule-x
+                                rd-lw-shift rd-lw-rules rd-lw-repeated rd-lw-rule-x
                                 rd-lw-rule-step rd-lw-rule-y rd-lw-rule-h]]
             [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode]]
             [nome.geom :refer [gm-width gm-height]]
@@ -1383,9 +1383,10 @@
                      ^I32 y ^:mut ^Cells path ^:mut ^Cells tape]
   (comment "Placement `p`'s column rules, one solid fill each, centred on")
   (comment "the middles its window row holds. Answers how many it wrote.")
-  (let [^I32 count (rd-lw-at windows p (rd-lw-rules))
+  (let [^:mut ^I32 count (rd-lw-at windows p (rd-lw-rules))
         ^I32 width (bs-width borders box (bs-rule))
         ^:mut ^I32 i 0]
+    (if (< count 0) (set count (- -1 count)))
     (if (<= count 0)
       (return 0))
     (if (!= (bs-style borders box (bs-rule)) (bd-solid))
@@ -1659,7 +1660,10 @@
                         ^I32 fmode (fr-at frags f (ff-mode))
                         ^I32 w (gm-width isize bsize fmode)
                         ^I32 h (gm-height isize bsize fmode)]
-                    (if (== tagged 1) (dl-put-owner tape box))
+                    (if (== tagged 1)
+                      (if (== (rd-lw-repeated windows p) 1)
+                        (dl-put-owner tape -1)
+                        (dl-put-owner tape box)))
                     (if (== phase (pa-bg-color))
                       (if (< (bg-clip-of colours box) 0)
                         (set wrote (+ wrote (db-table-background colours borders radii lattice box page phase

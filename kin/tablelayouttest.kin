@@ -3,16 +3,17 @@
            [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
            [nome.port :refer [cells-push cells-at cells-set cells-len]]
            [nome.boxtree :refer [bx-at bf-count]]
-           [nome.display :refer [it-table it-table-row it-table-cell]]
+           [nome.display :refer [it-table it-table-row it-table-cell it-table-column it-table-column-group]]
            [nome.adjoin :refer [af-push]]
            [nome.blocklayout :refer [bm-push bm-stride bm-at bm-inline-size bm-grid-x bm-grid-w
-                                     bl-layout bl-table-window bl-stride bl-before bl-at-end]]
+                                     bl-layout bl-table-window bl-table-columns bl-stride bl-before bl-at-end]]
            [nome.tablelayout :refer [tl-prepare tl-widths]]
            [nome.tabledata :refer [td-new td-base td-at td-set td-grid td-nrows td-ncols
-                                   td-row td-col td-rs td-cs td-align td-rows td-slot]]
-           [nome.tableedges :refer [te-rank te-style]]
+                                   td-row td-col td-rs td-cs td-align td-rows td-slot td-head td-foot]]
+           [nome.tableedges :refer [te-rank te-style te-objects]]
+           [nome.round :refer [rd-margins-safe-count]]
            [nome.fragment :refer [fr-at fr-child fr-child-inline fr-child-block
-                                  ff-block-size ff-inline-size ff-count]]
+                                  ff-block-size ff-inline-size ff-count ff-box]]
            [nome.lu :refer [lu-none]]
            [nome.breaks :refer [bk-type-page bk-page]]
            [nome.sizing :refer [sz-auto]]
@@ -135,3 +136,52 @@
     (tt-box boxes (it-table) 0 1)
     (assert-eq (bl-at-end boxes (new-cells) 0 1) 0
                "row 1 continues a table whose one child is a row group; it is not a deferred float")))
+
+(deftest test-repeated-header-and-footer-consume-the-page-budget
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells facts (new-cells)
+        ^Cells model (new-cells) ^Cells cells (new-cells) ^Cells rh (new-cells)]
+    (tt-window-fixture boxes kids facts model cells rh)
+    (cells-push rh 1280) (cells-push rh 1280)
+    (td-set model 0 (td-head) 1) (td-set model 0 (td-foot) 1)
+    (assert-eq (bl-table-window boxes model cells rh (new-cells) 0 1 3 6400 6400) 2
+               "30px header + 40px first body + 20px footer leaves no second body row")
+    (assert-eq (bl-table-window boxes model cells rh (new-cells) 0 2 3 6400 6400) 3
+               "the next fragment reserves both groups again")))
+
+(deftest test-column-fragments-visit-only-their-own-table-and-include-nested-columns
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^:mut ^I32 b 0]
+    (tt-box boxes (it-table) 0 2)
+    (tt-box boxes (it-table-column-group) 2 1)
+    (tt-box boxes (it-table-column) 3 0)
+    (tt-box boxes (it-table) 3 1)
+    (tt-box boxes (it-table-column) 4 0)
+    (cells-push kids 1) (cells-push kids 3) (cells-push kids 2) (cells-push kids 4)
+    (while (< b 5)
+      (do (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto)) (set b (+ b 1))))
+    (assert-eq (bl-table-columns frags (new-cells) (new-cells) (new-cells)
+                                 boxes kids model 0 64 128 2560 0) 2
+               "the local colgroup and its column, excluding the other table's column")
+    (assert-eq (fr-at frags 0 (ff-box)) 1 "column group before its child")
+    (assert-eq (fr-at frags 1 (ff-box)) 2 "nested column retains box identity")
+    (assert-eq (fr-at frags 1 (ff-block-size)) 2560 "both stretch over this fragment")))
+
+(deftest test-table-tail-records-are-not-box-margins-and-do-not-disable-measure-caps
+  (let [^Cells model (new-cells) ^:mut ^I32 i 0]
+    (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+    (td-new model 0 0)
+    (while (< i 64) (do (cells-push model -17021) (set i (+ i 1))))
+    (assert-eq (rd-margins-safe-count model 1) 1
+               "only the actual box row contains margins, not its appended table records")
+    (cells-set model 0 -64)
+    (assert-eq (rd-margins-safe-count model 1) 0
+               "an actual negative margin still disables the cap")))
+
+(deftest test-collapsed-edge-candidates-come-only-from-their-own-grid
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells facts (new-cells)
+        ^Cells model (new-cells) ^Cells cells (new-cells) ^Cells rh (new-cells)
+        ^Cells objects (new-cells)]
+    (tt-window-fixture boxes kids facts model cells rh)
+    (td-set model 6 (td-grid) 6)
+    (assert-eq (te-objects boxes model 0 objects) 6 "another grid cannot contribute an edge")
+    (assert-eq (cells-at objects 5) 5 "original source order survives collection")))

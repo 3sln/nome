@@ -300,6 +300,9 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	// against the containing block's laid-out size.
 	round.RdRelPercent(rel, relpct, boxes, kids, frags, model, placed, port.NewCells())
 	round.RdPlaceShift(boxes, kids, rel, port.NewCells(), placed)
+	if tables > 0 {
+		round.RdTableRepeatWindows(boxes, kids, model, frags, placed, windows)
+	}
 	// AND THE PAGE-MARGIN BOXES (D1110), once the pages are known:
 	// nothing they hold can move a box of the page area, so they are
 	// laid out after the loop, on arenas of their own, into a tape a

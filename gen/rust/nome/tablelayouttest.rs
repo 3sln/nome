@@ -7,6 +7,7 @@ use crate::nome::breaks::*;
 use crate::nome::display::*;
 use crate::nome::fragment::*;
 use crate::nome::lu::*;
+use crate::nome::round::*;
 use crate::nome::sizing::*;
 use crate::nome::tabledata::*;
 use crate::nome::tableedges::*;
@@ -185,4 +186,73 @@ fn test_table_token_is_a_row_index_even_when_the_table_has_one_child_group() {
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     tt_box(boxes, it_table(), 0, 1);
     crate::port::assert_eq(bl_at_end(boxes, &mut crate::port::Cells::new(), 0, 1), 0, "row 1 continues a table whose one child is a row group; it is not a deferred float");
+}
+#[test]
+fn test_repeated_header_and_footer_consume_the_page_budget() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cells: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tt_window_fixture(boxes, kids, facts, model, cells, rh);
+    crate::port::cells_push(rh, 1280);
+    crate::port::cells_push(rh, 1280);
+    td_set(model, 0, td_head(), 1);
+    td_set(model, 0, td_foot(), 1);
+    crate::port::assert_eq(bl_table_window(boxes, model, cells, rh, &mut crate::port::Cells::new(), 0, 1, 3, 6400, 6400), 2, "30px header + 40px first body + 20px footer leaves no second body row");
+    crate::port::assert_eq(bl_table_window(boxes, model, cells, rh, &mut crate::port::Cells::new(), 0, 2, 3, 6400, 6400), 3, "the next fragment reserves both groups again");
+}
+#[test]
+fn test_column_fragments_visit_only_their_own_table_and_include_nested_columns() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut b: i32 = 0;
+    tt_box(boxes, it_table(), 0, 2);
+    tt_box(boxes, it_table_column_group(), 2, 1);
+    tt_box(boxes, it_table_column(), 3, 0);
+    tt_box(boxes, it_table(), 3, 1);
+    tt_box(boxes, it_table_column(), 4, 0);
+    crate::port::cells_push(kids, 1);
+    crate::port::cells_push(kids, 3);
+    crate::port::cells_push(kids, 2);
+    crate::port::cells_push(kids, 4);
+    while b < 5 {
+        bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
+        b += 1;
+    }
+    crate::port::assert_eq(bl_table_columns(frags, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, model, 0, 64, 128, 2560, 0), 2, "the local colgroup and its column, excluding the other table's column");
+    crate::port::assert_eq(fr_at(frags, 0, ff_box()), 1, "column group before its child");
+    crate::port::assert_eq(fr_at(frags, 1, ff_box()), 2, "nested column retains box identity");
+    crate::port::assert_eq(fr_at(frags, 1, ff_block_size()), 2560, "both stretch over this fragment");
+}
+#[test]
+fn test_table_tail_records_are_not_box_margins_and_do_not_disable_measure_caps() {
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
+    td_new(model, 0, 0);
+    while i < 64 {
+        crate::port::cells_push(model, -17021);
+        i += 1;
+    }
+    crate::port::assert_eq(rd_margins_safe_count(model, 1), 1, "only the actual box row contains margins, not its appended table records");
+    crate::port::cells_set(model, 0, -64);
+    crate::port::assert_eq(rd_margins_safe_count(model, 1), 0, "an actual negative margin still disables the cap");
+}
+#[test]
+fn test_collapsed_edge_candidates_come_only_from_their_own_grid() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cells: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let objects: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tt_window_fixture(boxes, kids, facts, model, cells, rh);
+    td_set(model, 6, td_grid(), 6);
+    crate::port::assert_eq(te_objects(boxes, model, 0, objects), 6, "another grid cannot contribute an edge");
+    crate::port::assert_eq(crate::port::cells_at(objects, 5), 5, "original source order survives collection");
 }

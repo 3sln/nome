@@ -76,16 +76,32 @@ func TeStyle(rank int32) int32 {
 	return 9
 }
 
-func TeEdge(boxes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, grid int32, axis int32, r int32, c int32, ltr int32, out *port.Cells) int32 {
+func TeObjects(boxes *port.Cells, model *port.Cells, grid int32, out *port.Cells) int32 {
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		if tabledata.TdBase(model, b) >= 0 {
+			if tabledata.TdAt(model, b, tabledata.TdGrid()) == grid {
+				port.CellsPush(out, b)
+			}
+		}
+		b += 1
+	}
+	return port.CellsLen(out)
+}
+
+func TeEdge(boxes *port.Cells, objects *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, grid int32, axis int32, r int32, c int32, ltr int32, out *port.Cells) int32 {
 	var candidates *port.Cells = port.NewCells()
 	var sources *port.Cells = port.NewCells()
 	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
 	var nc int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
-	var n int32 = boxtree.BxCount(boxes)
+	var n int32 = port.CellsLen(objects)
+	var objectIndex int32 = 0
 	var b int32 = 0
 	var covered int32 = 0
 	port.CellsDrop(out, 0)
-	for b < n {
+	for objectIndex < n {
+		b = port.CellsAt(objects, objectIndex)
 		if tabledata.TdBase(model, b) >= 0 {
 			if tabledata.TdAt(model, b, tabledata.TdGrid()) == grid {
 				var kind int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
@@ -166,7 +182,7 @@ func TeEdge(boxes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, mod
 				}
 			}
 		}
-		b += 1
+		objectIndex += 1
 	}
 	var win int32 = tableborder.BcResolve(candidates, ltr)
 	var width int32 = 0
@@ -201,7 +217,9 @@ func TeBuild(boxes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, gr
 	var nc int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
 	var edge *port.Cells = port.NewCells()
 	var all *port.Cells = port.NewCells()
+	var objects *port.Cells = port.NewCells()
 	var axis int32 = 0
+	TeObjects(boxes, model, grid, objects)
 	for axis < 2 {
 		var r int32 = 0
 		var rend int32 = nr
@@ -214,7 +232,7 @@ func TeBuild(boxes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, gr
 		for r < rend {
 			var c int32 = 0
 			for c < cend {
-				TeEdge(boxes, t, rows, lens, model, grid, axis, r, c, ltr, edge)
+				TeEdge(boxes, objects, t, rows, lens, model, grid, axis, r, c, ltr, edge)
 				var q int32 = 0
 				for q < 7 {
 					port.CellsPush(all, port.CellsAt(edge, q))

@@ -454,6 +454,10 @@ for doc in "$repo/test/driver/render/invoice.html" "$repo/test/driver/render/rep
   others "$label" --stage=render
   if [ "$(basename "$doc")" = tagged.html ]; then
     python3 kin/scripts/tagged.py --profile --complete --fixture "$out/go.txt"
+  elif [ "$(basename "$doc")" = table-invoice.html ]; then
+    python3 kin/scripts/tagged.py --profile --complete --table-invoice "$out/go.txt"
+  elif [ "$(basename "$doc")" = table-report.html ]; then
+    python3 kin/scripts/tagged.py --profile --complete --table-report "$out/go.txt"
   else
     python3 kin/scripts/tagged.py --profile --complete "$out/go.txt"
   fi

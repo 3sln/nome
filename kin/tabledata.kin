@@ -28,6 +28,8 @@
 (defn ^:pub ^I32 td-wrapper [] (return 18))
 (defn ^:pub ^I32 td-edges [] (return 19))
 (defn ^:pub ^I32 td-nedges [] (return 20))
+(defn ^:pub ^I32 td-head [] (return 21))
+(defn ^:pub ^I32 td-foot [] (return 22))
 (defn ^:pub ^I32 td-edge-stride [] (return 7))
 (defn ^:pub ^I32 td-base [^Cells model ^I32 box]
   (if (< box 0) (return -1))

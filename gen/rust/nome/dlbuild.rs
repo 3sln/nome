@@ -1330,9 +1330,12 @@ pub(crate) fn db_table_borders(borders: &mut crate::port::Cells, r#box: i32, pag
 pub(crate) fn db_rules(borders: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, mut path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // Placement `p`'s column rules, one solid fill each, centred on
     // the middles its window row holds. Answers how many it wrote.
-    let count: i32 = rd_lw_at(windows, p, rd_lw_rules());
+    let mut count: i32 = rd_lw_at(windows, p, rd_lw_rules());
     let width: i32 = bs_width(borders, r#box, bs_rule());
     let mut i: i32 = 0;
+    if count < 0 {
+        count = -1 - count;
+    }
     if count <= 0 {
         return 0;
     }
@@ -1596,7 +1599,11 @@ pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cell
                 let w: i32 = gm_width(isize, bsize, fmode);
                 let h: i32 = gm_height(isize, bsize, fmode);
                 if tagged == 1 {
-                    dl_put_owner(tape, r#box);
+                    if rd_lw_repeated(windows, p) == 1 {
+                        dl_put_owner(tape, -1);
+                    } else {
+                        dl_put_owner(tape, r#box);
+                    }
                 }
                 if phase == pa_bg_color() {
                     if bg_clip_of(colours, r#box) < 0 {

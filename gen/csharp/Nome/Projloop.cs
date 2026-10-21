@@ -277,6 +277,9 @@ public static class Projloop {
         // against the containing block's laid-out size.
         Round.RdRelPercent(rel, relpct, boxes, kids, frags, model, placed, nome.Port.NewCells());
         Round.RdPlaceShift(boxes, kids, rel, nome.Port.NewCells(), placed);
+        if (tables > 0) {
+            Round.RdTableRepeatWindows(boxes, kids, model, frags, placed, windows);
+        }
         // AND THE PAGE-MARGIN BOXES (D1110), once the pages are known:
         // nothing they hold can move a box of the page area, so they are
         // laid out after the loop, on arenas of their own, into a tape a

@@ -1321,6 +1321,9 @@ public static class Dlbuild {
         int count = Round.RdLwAt(windows, p, Round.RdLwRules());
         int width = BsWidth(borders, box, BsRule());
         int i = 0;
+        if (count < 0) {
+            count = -1 - count;
+        }
         if (count <= 0) {
             return 0;
         }
@@ -1584,7 +1587,11 @@ public static class Dlbuild {
                     int w = Geom.GmWidth(isize, bsize, fmode);
                     int h = Geom.GmHeight(isize, bsize, fmode);
                     if (tagged == 1) {
-                        Displaylist.DlPutOwner(tape, box);
+                        if (Round.RdLwRepeated(windows, p) == 1) {
+                            Displaylist.DlPutOwner(tape, -1);
+                        } else {
+                            Displaylist.DlPutOwner(tape, box);
+                        }
                     }
                     if (phase == Paint.PaBgColor()) {
                         if (BgClipOf(colours, box) < 0) {

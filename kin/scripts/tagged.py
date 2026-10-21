@@ -165,7 +165,7 @@ def validate_profile(raw, data, catalog, objs, obj, required=False):
     print(f'  ok profile: PDF/A-{part}{level or ""}, PDF/UA-{ua}, XMP/Info/ICC/fonts/rules')
 
 
-def validate(path, complete=False, fixture=False, structure=False, profile=False):
+def validate(path, complete=False, fixture=False, structure=False, profile=False, table_fixture=None):
     raw = Path(path).read_bytes()
     with tempfile.TemporaryDirectory(prefix='nome-tagged-') as tmp:
         pdf = Path(tmp) / 'document.pdf'
@@ -204,6 +204,14 @@ def validate(path, complete=False, fixture=False, structure=False, profile=False
         el = obj(ref)
         assert el['/Type'] == '/StructElem' and el['/P'] == parent
         assert el['/S'][1:] in ROLES, 'non-standard structure role'
+        if el['/S'] in ('/TH', '/TD') and '/A' in el:
+            a = el['/A']
+            assert a.get('/O') == '/Table', 'table attribute owner'
+            assert a.get('/RowSpan', 0) >= 1 and a.get('/ColSpan', 0) >= 1, 'effective table spans'
+            if el['/S'] == '/TH':
+                assert a.get('/Scope') in ('/Row', '/Column', '/Both'), 'header scope'
+            else:
+                assert '/Scope' not in a, 'data cell has header scope'
         elements.append(el)
         kids = el.get('/K', [])
         if not isinstance(kids, list):
@@ -231,6 +239,25 @@ def validate(path, complete=False, fixture=False, structure=False, profile=False
         table = next(e for e in elements if e['/S'] == '/Table')
         kinds = [obj(k)['/S'] for k in table['/K'] if isinstance(k, str)]
         assert kinds.index('/Caption') < kinds.index('/TBody'), 'caption source order'
+    if table_fixture:
+        roles = [e['/S'] for e in elements]
+        for role in ('/Table', '/THead', '/TBody', '/TFoot', '/Caption'):
+            assert roles.count(role) == 1, 'one logical table group: ' + role
+        assert roles.count('/TR') == (40 if table_fixture == 'invoice' else 154), 'logical row count'
+        headers = [e['/A'] for e in elements if e['/S'] == '/TH']
+        assert len(headers) == 8, 'five column headings and three totals headings'
+        assert sum(a['/Scope'] == '/Column' for a in headers) == 5, 'column header scope'
+        assert sum(a['/Scope'] == '/Row' and a['/ColSpan'] == 4 for a in headers) == 3, 'totals header spans'
+        if table_fixture == 'invoice':
+            assert any(e.get('/A', {}).get('/RowSpan') == 2 for e in elements), 'effective rowspan'
+        group_pages = {'/THead': set(), '/TFoot': set()}
+        for owner, role, page in refs.values():
+            while owner != rootref:
+                ancestor = obj(owner)
+                if ancestor['/S'] in group_pages:
+                    group_pages[ancestor['/S']].add(page)
+                owner = ancestor['/P']
+        assert all(len(pages) == 1 for pages in group_pages.values()), 'repeated group entered logical content on multiple pages'
     if complete or structure:
         group_children = {
             '/L': {'/LI', '/Caption'}, '/LI': {'/Lbl', '/LBody'},
@@ -331,4 +358,5 @@ if __name__ == '__main__':
     structure = '--structure' in sys.argv
     for path in sys.argv[1:]:
         if not path.startswith('--'):
-            validate(path, complete, fixture, structure, '--profile' in sys.argv)
+            validate(path, complete, fixture, structure, '--profile' in sys.argv,
+                     'invoice' if '--table-invoice' in sys.argv else 'report' if '--table-report' in sys.argv else None)

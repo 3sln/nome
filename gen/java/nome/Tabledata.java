@@ -76,6 +76,12 @@ public final class Tabledata {
     public static int tdNedges() {
         return 20;
     }
+    public static int tdHead() {
+        return 21;
+    }
+    public static int tdFoot() {
+        return 22;
+    }
     public static int tdEdgeStride() {
         return 7;
     }

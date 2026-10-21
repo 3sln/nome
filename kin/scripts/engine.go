@@ -942,6 +942,42 @@ func main() {
 		tableGeometry(`table{table-layout:fixed;width:200px;border-spacing:0;background:lime}td{height:20px;padding:0;empty-cells:hide}`,
 			`<table><col style="background:red"><tbody style="background:blue"><tr style="background:red"><td> </td></tr></tbody></table>`),
 		"-16711936:0,0,12800,1280")
+	framedRows := `<table><thead><tr><td style="background:red"></td></tr></thead><tbody><tr><td style="background:lime"></td></tr><tr><td style="background:lime"></td></tr><tr><td style="background:lime"></td></tr></tbody><tfoot><tr><td style="background:blue"></td></tr></tfoot></table>`
+	frameCSS := `thead td,tfoot td{height:20px}tbody td{height:35px}`
+	check("production tables: the complete header/footer frame is reserved on every page",
+		pagedTableGeometry(frameCSS, framedRows),
+		"3 0:-65536:0,0,12800,1280 0:-16711936:0,1280,12800,2240 0:-16776961:0,3520,12800,1280 1:-65536:0,0,12800,1280 1:-16711936:0,1280,12800,2240 1:-16776961:0,3520,12800,1280 2:-65536:0,0,12800,1280 2:-16711936:0,1280,12800,2240 2:-16776961:0,3520,12800,1280")
+	check("production tables: an oversized repeated frame still takes a body row",
+		pagedTableGeometry(`thead td{height:70px}tfoot td{height:50px}tbody td{height:35px}`,
+			strings.Replace(framedRows, `<tr><td style="background:lime"></td></tr>`, "", 1)),
+		"2 0:-65536:0,0,12800,4480 0:-16711936:0,4480,12800,2240 0:-16776961:0,6720,12800,3200 1:-65536:0,0,12800,4480 1:-16711936:0,4480,12800,2240 1:-16776961:0,6720,12800,3200")
+	check("production tables: header/footer-only tables produce one fragment",
+		pagedTableGeometry(`thead td,tfoot td{height:20px}`, `<table><thead><tr><td style="background:red"></td></tr></thead><tfoot><tr><td style="background:blue"></td></tr></tfoot></table>`),
+		"1 0:-65536:0,0,12800,1280 0:-16776961:0,1280,12800,1280")
+	{
+		secondGroups := `<table><thead><tr><td style="background:red;height:20px"></td></tr></thead><thead><tr><td style="background:lime;height:20px"></td></tr></thead><tbody><tr><td></td></tr><tr><td></td></tr><tr><td></td></tr></tbody><tfoot><tr><td style="background:blue;height:20px"></td></tr></tfoot><tfoot><tr><td style="background:lime;height:20px"></td></tr></tfoot></table>`
+		answer := pagedTableGeometry(`tbody td{height:35px}`, secondGroups)
+		check("production tables: only the first header/footer groups repeat", fmt.Sprintf("%s %d %d %d", strings.Fields(answer)[0], strings.Count(answer, ":-65536:"), strings.Count(answer, ":-16776961:"), strings.Count(answer, ":-16711936:")), "3 3 3 2")
+		bottomCaption := strings.Replace(framedRows, "<table>", `<table><caption style="caption-side:bottom;height:10px;background:red"></caption>`, 1)
+		bottomCaption = strings.Replace(bottomCaption, `<td style="background:red">`, `<td>`, 1)
+		answer = pagedTableGeometry(frameCSS, bottomCaption)
+		check("production tables: a bottom caption appears once after the final footer", fmt.Sprint(strings.Count(answer, ":-65536:") == 1 && strings.Contains(answer, "2:-65536:0,4800,12800,640")), "true")
+	}
+	check("production tables: an authored table height distributes surplus above row minima",
+		tableGeometry(`table{table-layout:fixed;width:200px;height:70px;border-spacing:0}td{height:20px;padding:0}`,
+			`<table><tr><td style="background:red"></td></tr><tr><td style="background:blue"></td></tr></table>`),
+		"-65536:0,0,12800,2240 -16776961:0,2240,12800,2240")
+	check("production tables: a colspan-only collapsed grid paints its whole top border",
+		tableGeometry(`table{table-layout:fixed;width:200px;border-collapse:collapse}td{height:20px;padding:0;border-top:2px solid lime}`,
+			`<table><tr><td colspan=2></td></tr></table>`),
+		"-16711936:0,0,6400,128 -16711936:6400,0,6400,128")
+	{
+		// On page two the header's 4px lime edge meets the second body's
+		// 2px blue edge. The absent first body's 8px red edge cannot win.
+		answer := pagedTableGeometry(`table{border-collapse:collapse}thead td{height:20px;border-bottom:4px solid lime}tbody td{height:60px}tbody tr:first-child td{border-bottom:8px solid red}tbody tr:last-child td{border-top:2px solid blue}`,
+			`<table><thead><tr><td></td></tr></thead><tbody><tr><td></td></tr><tr><td></td></tr></tbody></table>`)
+		check("production tables: collapsed edges use the rows adjacent on each page", fmt.Sprint(strings.Count(answer, ":-16711936:") == 2 && strings.Contains(answer, "0:-65536:") && !strings.Contains(answer, "1:-65536:") && !strings.Contains(answer, ":-16776961:")), "true")
+	}
 	bgHTML := `<html><head><style>body{margin:0;display:contents}` +
 		`p{height:100px;width:200px;margin:0;background-color:#ff0000}` +
 		`</style></head><body><p>a</p></body></html>`
@@ -1507,6 +1543,24 @@ func main() {
 			}
 		}
 		check("production tables: middle shifts a cell's own paragraph", fmt.Sprint(ya-yb), "1280")
+	}
+	// Each repeated group reuses its original paragraph windows, including
+	// nested blocks. The 40px frame leaves one 200px body row per 400px page.
+	repeatHTML := `<html lang="en"><head><title>Repeated table</title><style>` + fontCSS + `html{font:12px A;line-height:20px}body{margin:0;display:contents}table{width:200px;table-layout:fixed;border-spacing:0}td,th{padding:0}p{margin:0;font:12px A;line-height:20px}thead p{color:red}tfoot p{color:blue}tbody td{height:200px}</style></head><body><table><thead><tr><th colspan=2><p>Head</p><p>Code</p></th></tr></thead><tbody><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr><tr><td>E</td><td>F</td></tr></tbody><tfoot><tr><td colspan=2><p>Sum</p></td></tr></tfoot></table></body></html>`
+	for page := int32(0); page < 3; page++ {
+		tape := dlText(repeatHTML, page)
+		red, blue := int32(0), int32(0)
+		for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+			if displaylist.DlOp(tape, at) == displaylist.DlGlyphs() {
+				if displaylist.DlGlyphColour(tape, at) == -65536 {
+					red += displaylist.DlGlyphCount(tape, at)
+				}
+				if displaylist.DlGlyphColour(tape, at) == -16776961 {
+					blue += displaylist.DlGlyphCount(tape, at)
+				}
+			}
+		}
+		check(fmt.Sprintf("production tables: nested repeated paragraph glyphs on page %d", page), fmt.Sprint(red, blue), "8 3")
 	}
 	tapeTxt := dlText(`<html><head><style>`+fontCSS+
 		`body{margin:0;display:contents}`+
@@ -2237,6 +2291,10 @@ func main() {
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
 		g := nomeapi.New(cfg)
+		repeatedTagged := string(inflated(g.Render(repeatHTML, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600})))
+		check("production tables: repeated groups retain one logical TH", fmt.Sprint(strings.Count(repeatedTagged, "/S /TH ")), "1")
+		check("production tables: effective column span and header scope reach PDF", fmt.Sprint(strings.Contains(repeatedTagged, "/A << /O /Table /RowSpan 1 /ColSpan 2 /Scope /Column >>")), "true")
+		check("production tables: later repeated text is marked as an artifact", fmt.Sprint(strings.Count(repeatedTagged, "/Artifact BMC") >= 6), "true")
 		packedRaw := g.Render(`<html lang="en"><head><title>Tagged fixture</title><style>`+fontCSS+`</style></head><body><p>Pack this structure</p></body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})
 		check("tagged storage: compressed object stream", fmt.Sprint(bytes.Contains(packedRaw, []byte("/Type /ObjStm /N "))), "true")
 		check("tagged storage: cross-reference stream", fmt.Sprint(bytes.Contains(packedRaw, []byte("/Type /XRef /W [1 4 4]"))), "true")

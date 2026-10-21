@@ -80,7 +80,7 @@
          [link-attr "a" "href"]
          [image-kind "jpeg" "png"]
          [bookmark-state "closed"]
-         [table-word "collapse" "separate" "fixed" "hide" "colspan" "rowspan" "span"]]
+         [table-word "collapse" "separate" "fixed" "hide" "colspan" "rowspan" "span" "scope" "row" "col" "rowgroup" "colgroup"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))

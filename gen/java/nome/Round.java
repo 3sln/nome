@@ -867,11 +867,10 @@ public final class Round {
         }
         return 0;
     }
-    public static int rdMarginsSafe(nome.Port.Cells model) {
+    public static int rdMarginsSafeCount(nome.Port.Cells model, int n) {
         // 1 when no box has a negative margin, or a percentage one not yet
         // resolved, which is when `nome.blocklayout` may cap a measure
         // (D1064): nothing later in a walk can then move its content up.
-        int n = Blocklayout.bmCount(model);
         int b = 0;
         while (b < n) {
             int e = 0;
@@ -887,6 +886,10 @@ public final class Round {
             b += 1;
         }
         return 1;
+    }
+    public static int rdMarginsSafe(nome.Port.Cells model) {
+        int n = Blocklayout.bmCount(model);
+        return rdMarginsSafeCount(model, n);
     }
     public static int rdTokenRoom(nome.Port.Cells tokens, int boxes, int room, int capped) {
         // The token arena with the page's own room one cell past its last
@@ -937,7 +940,7 @@ public final class Round {
             l += 1;
         }
         int most = nome.Port.limitOf(Limits.lkPages());
-        int capped = rdMarginsSafe(model);
+        int capped = rdMarginsSafeCount(model, Boxtree.bxCount(boxes));
         int going = 1;
         int prevmark = 0;
         while (going == 1) {
@@ -1256,6 +1259,118 @@ public final class Round {
             p += 1;
         }
         return got;
+    }
+    public static int rdLwRepeated(nome.Port.Cells windows, int p) {
+        // A table-repeat bit shares the column-rule count's sign; its
+        // magnitude retains the real rule count, so nested multicol still paints.
+        if (rdLwAt(windows, p, rdLwRules()) < 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int rdRepeatGroup(nome.Port.Cells boxes, nome.Port.Cells model, int box) {
+        if (Tabledata.tdBase(model, box) < 0) {
+            return 0;
+        }
+        int kind = Boxtree.bxAt(boxes, box, Boxtree.bfInner());
+        int grid = Tabledata.tdAt(model, box, Tabledata.tdGrid());
+        if (kind == Display.itTableHeaderGroup()) {
+            if (Tabledata.tdAt(model, grid, Tabledata.tdHead()) > 0) {
+                if (Tabledata.tdAt(model, box, Tabledata.tdRow()) == 0) {
+                    return 1;
+                }
+            }
+        }
+        if (kind == Display.itTableFooterGroup()) {
+            if (Tabledata.tdAt(model, grid, Tabledata.tdFoot()) > 0) {
+                if (Tabledata.tdAt(model, box, Tabledata.tdRow()) == (Tabledata.tdAt(model, grid, Tabledata.tdNrows()) - Tabledata.tdAt(model, grid, Tabledata.tdFoot()))) {
+                    return 1;
+                }
+            }
+        }
+        return 0;
+    }
+    public static int rdTableRepeatWindows(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows) {
+        int nb = Boxtree.bxCount(boxes);
+        int np = rdFpCount(placed);
+        nome.Port.Cells parent = nome.Port.newCells();
+        nome.Port.Cells firstPage = nome.Port.newCells();
+        int b = 0;
+        int p = 0;
+        int count = 0;
+        while (b < nb) {
+            nome.Port.cellsPush(parent, -1);
+            nome.Port.cellsPush(firstPage, -1);
+            b += 1;
+        }
+        b = 0;
+        while (b < nb) {
+            int k = 0;
+            int n = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+            while (k < n) {
+                int kid = Boxtree.bxKid(boxes, kids, b, k);
+                nome.Port.cellsSet(parent, kid, b);
+                k += 1;
+            }
+            b += 1;
+        }
+        while (p < np) {
+            int box = rdFpAt(placed, p, rdFpBox());
+            if ((box >= 0) && (box < nb)) {
+                if (nome.Port.cellsAt(firstPage, box) < 0) {
+                    nome.Port.cellsSet(firstPage, box, rdFpAt(placed, p, rdFpPage()));
+                }
+            }
+            p += 1;
+        }
+        p = 0;
+        while (p < np) {
+            int box = rdFpAt(placed, p, rdFpBox());
+            int ancestor = box;
+            int group = -1;
+            while (ancestor >= 0) {
+                if (rdRepeatGroup(boxes, model, ancestor) == 1) {
+                    group = ancestor;
+                    ancestor = -1;
+                } else {
+                    ancestor = nome.Port.cellsAt(parent, ancestor);
+                }
+            }
+            if (group >= 0) {
+                int first = nome.Port.cellsAt(firstPage, group);
+                int page = rdFpAt(placed, p, rdFpPage());
+                if (Tablepage.tpRepeated(page - first) == 1) {
+                    if (((p * rdLwStride()) + rdLwRules()) < nome.Port.cellsLen(windows)) {
+                        int f = rdFpAt(placed, p, rdFpFrag());
+                        int end = Fragment.frAt(frags, f, Fragment.ffBreak());
+                        int q = 0;
+                        int copied = 0;
+                        while ((q < p) && (copied == 0)) {
+                            if ((rdFpAt(placed, q, rdFpBox()) == box) && (rdFpAt(placed, q, rdFpPage()) == first)) {
+                                int original = rdFpAt(placed, q, rdFpFrag());
+                                if (Fragment.frAt(frags, original, Fragment.ffBreak()) == end) {
+                                    int field = 0;
+                                    while (field < 5) {
+                                        int value = rdLwAt(windows, q, field);
+                                        nome.Port.cellsSet(windows, (p * rdLwStride()) + field, value);
+                                        field += 1;
+                                    }
+                                    copied = 1;
+                                }
+                            }
+                            q += 1;
+                        }
+                        int rules = rdLwAt(windows, p, rdLwRules());
+                        if (rules >= 0) {
+                            nome.Port.cellsSet(windows, (p * rdLwStride()) + rdLwRules(), -1 - rules);
+                        }
+                        count += 1;
+                    }
+                }
+            }
+            p += 1;
+        }
+        return count;
     }
     public static int rdColumnRules(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells placed, nome.Port.Cells windows) {
         // Fill each multicol placement's rule cells in `windows`, which
@@ -3491,7 +3606,7 @@ public final class Round {
             int p = 0;
             while (p < n0) {
                 if (rdFpAt(placed, p, rdFpBox()) == para) {
-                    if (rdLwHolds(windows, p, nome.Port.cellsAt(links, at + 3), nome.Port.cellsAt(links, at + 5)) == 1) {
+                    if ((rdLwRepeated(windows, p) == 0) && (rdLwHolds(windows, p, nome.Port.cellsAt(links, at + 3), nome.Port.cellsAt(links, at + 5)) == 1)) {
                         nome.Port.cellsPush(out, rdFpAt(placed, p, rdFpPage()));
                         nome.Port.cellsPush(out, nome.Port.cellsAt(links, at));
                         nome.Port.cellsPush(out, rdFpAt(placed, p, rdFpInline()) + nome.Port.cellsAt(links, at + 2));
