@@ -629,13 +629,12 @@ func cwPageMargin(cand *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.
 	return pagectx.PcxUsed(port.NewCells(), port.NewCells(), port.NewCells(), ctx, port.BytesBlob(v), toks, 0, n, 0)
 }
 
-func CwPageGeometry(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, font int32, vw int32, vh int32, mode int32, dir int32, inline int32, firstRoom int32, nextRoom int32, geo *port.Cells) int32 {
+func CwPageGeometryProgression(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, font int32, vw int32, vh int32, mode int32, dir int32, inline int32, firstRoom int32, nextRoom int32, prog int32, geo *port.Cells) int32 {
 	// The page geometry rows the projection takes (`pcx-geo-stride`
 	// cells each): the first page, a left page, a right page -- each
 	// the medium's box unless `@page`'s `size` won, inset by the
 	// winning margins; a vertical writing mode the medium's box
 	// unchanged. Every host's `pageGeometry`. Answers 3.
-	var prog int32 = round.RdProgression(mode, dir)
 	var cand *port.Cells = port.NewCells()
 	var k int32 = 0
 	for k < 3 {
@@ -702,6 +701,10 @@ func CwPageGeometry(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 		k += 1
 	}
 	return 3
+}
+
+func CwPageGeometry(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, font int32, vw int32, vh int32, mode int32, dir int32, inline int32, firstRoom int32, nextRoom int32, geo *port.Cells) int32 {
+	return CwPageGeometryProgression(cpg, cdt, cdx, cdb, font, vw, vh, mode, dir, inline, firstRoom, nextRoom, round.RdProgression(mode, dir), geo)
 }
 
 func cwBucketSlot(bt *port.Cells, size int32, kind int32, key int32) int32 {

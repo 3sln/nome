@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en" style="break-before:page">
+<head>
+<title>Printed page zero</title>
+<style>
+@font-face { font-family: A; src: url(fonts/LiberationSansBold.ttf) }
+@page { size: 300px 260px; margin: 20px;
+  @bottom-center { content: counter(page) "/" counter(pages) }
+}
+@page :first:left { size: 280px 240px;
+  @top-left { content: "First " counter(page) }
+}
+body,h1,h2,p { margin: 0; font: 16px A; line-height: 20px }
+.later { break-before: page }
+a::after { content: " (" target-counter(attr(href), page) ")" }
+</style>
+</head>
+<body>
+<h1 id="start">Start</h1>
+<p><a href="#target">Later</a></p>
+<section class="later">
+<h2 id="target">Target</h2>
+<p><a href="#start">Start</a></p>
+</section>
+</body>
+</html>

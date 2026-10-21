@@ -18,6 +18,7 @@
 # call sites cannot be specialised against.
 set -e
 cd "$(dirname "$0")/../.."
+[ "${1:-}" != table ] || exec kin/scripts/bench-table
 
 command -v rustc > /dev/null || { echo "  SKIP rustc not on PATH"; exit 0; }
 font="$PWD/test/fonts/LiberationSansBold.ttf"

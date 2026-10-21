@@ -3177,4 +3177,78 @@ public static class Roundtest {
         nome.Port.AssertEq(nome.Port.CellsAt(tokens, 1), Fragment.FrComplete(), "box 1's stale stop is undone, not left at 5");
         nome.Port.AssertEq(nome.Port.CellsAt(tokens, 2), Fragment.FrComplete(), "box 2 stays finished");
     }
+    internal static int RootPrinted(int value, int dir, nome.Port.Cells observed) {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        // THE BREAK IS ON BOX NOUGHT, the root: `build-doc-spread` puts it
+        // on the block whose index it is given, and nought is the root.
+        int root = BuildDocSpread(nodes, disp, facts, model, brk, 2, 3200, 0, value);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
+        int printed = Round.RdPrintedFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, Wm.WmHorizontalTb(), dir);
+        nome.Port.CellsPush(observed, printed);
+        nome.Port.CellsPush(observed, Round.RdPageBlank(pagefrags, 0));
+        return Round.RdProjectionProgression(brk, rootbox, Wm.WmHorizontalTb(), dir);
+    }
+    [Xunit.Fact]
+    public static void TestRootPageBreakHasOnePrintedPageWithItsPhysicalSide() {
+        nome.Port.Cells observed = nome.Port.NewCells();
+        int prog = RootPrinted(Breaks.BkPage(), Wm.WmLtr(), observed);
+        nome.Port.AssertEq(nome.Port.CellsAt(observed, 0), 1, "only one printed page");
+        nome.Port.AssertEq(nome.Port.CellsAt(observed, 1), 0, "its first page has content");
+        nome.Port.AssertEq(Round.RdPageLeft(0, prog), 1, "the suppressed slot preserves a left first page");
+        nome.Port.AssertEq(Round.RdPageRight(1, prog), 1, "the next printed page is right");
+    }
+    [Xunit.Fact]
+    public static void TestRootSpreadBreaksPreserveBothDocumentProgressions() {
+        nome.Port.Cells observed = nome.Port.NewCells();
+        int ll = RootPrinted(Breaks.BkLeft(), Wm.WmLtr(), observed);
+        int lr = RootPrinted(Breaks.BkLeft(), Wm.WmRtl(), observed);
+        int rl = RootPrinted(Breaks.BkRight(), Wm.WmLtr(), observed);
+        int rr = RootPrinted(Breaks.BkRight(), Wm.WmRtl(), observed);
+        int i = 0;
+        while (i < 4) {
+            nome.Port.AssertEq(nome.Port.CellsAt(observed, i * 2), 1, "one printed page on either side");
+            nome.Port.AssertEq(nome.Port.CellsAt(observed, (i * 2) + 1), 0, "it contains the root fragment");
+            i += 1;
+        }
+        nome.Port.AssertEq(Round.RdPageLeft(0, ll), 1, "left in ltr");
+        nome.Port.AssertEq(Round.RdPageLeft(0, lr), 1, "left in rtl");
+        nome.Port.AssertEq(Round.RdPageRight(0, rl), 1, "right in ltr");
+        nome.Port.AssertEq(Round.RdPageRight(0, rr), 1, "right in rtl");
+    }
+    [Xunit.Fact]
+    public static void TestADocumentWithNoRootBreakRetainsItsFirstSide() {
+        nome.Port.Cells observed = nome.Port.NewCells();
+        int ltr = RootPrinted(Breaks.BkAuto(), Wm.WmLtr(), observed);
+        int rtl = RootPrinted(Breaks.BkAuto(), Wm.WmRtl(), observed);
+        nome.Port.AssertEq(nome.Port.CellsAt(observed, 0), 1, "normal ltr page count");
+        nome.Port.AssertEq(nome.Port.CellsAt(observed, 2), 1, "normal rtl page count");
+        nome.Port.AssertEq(ltr, Wm.WmLtr(), "no hidden offset in ltr");
+        nome.Port.AssertEq(rtl, Wm.WmRtl(), "no hidden offset in rtl");
+        nome.Port.AssertEq(Round.RdPageRight(0, ltr), 1, "ltr still starts right");
+        nome.Port.AssertEq(Round.RdPageLeft(0, rtl), 1, "rtl still starts left");
+    }
 }

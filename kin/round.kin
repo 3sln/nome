@@ -109,7 +109,7 @@
                                         fg-block-count fg-block-height
                                         fg-start fg-blocks]]
             [nome.impose :refer [im-sheets im-sides im-slots im-order]]
-            [kin.lang :refer [defn return let set while if comment do or
+            [kin.lang :refer [defn return let set while if comment do or and
                               + - * < > <= >= == != quot bit-and rem]]))
 
 ;; ---------------------------------------------------- the blocks to paginate
@@ -599,13 +599,16 @@
 (defn ^:pub ^I32 rd-page-right [^I32 page ^I32 progression]
   (comment "Is this a RIGHT page? §3.3: the first page is a right page when the")
   (comment "progression is left-to-right, and the sides alternate from there.")
+  (comment "Low bit is the direction; higher bits count suppressed leading")
+  (comment "slots. Printed page zero therefore retains its physical side.")
   (comment "")
   (comment "A PAGE BEFORE THE FIRST IS NEITHER, which is what -1 asks and is")
   (comment "not the same question as `is page nought a left page`.")
   (if (< page 0)
     (return 0))
-  (let [^I32 even (- page (* 2 (quot page 2)))]
-    (if (== progression (wm-ltr))
+  (let [^I32 absolute (+ page (quot progression 2))
+        ^I32 even (rem absolute 2)]
+    (if (== (rem progression 2) (wm-ltr))
       (do (if (== even 0)
             (return 1))
           (return 0)))
@@ -755,11 +758,11 @@
   (if (== value (bk-right))
     (return 1))
   (if (== value (bk-recto))
-    (do (if (== progression (wm-ltr))
+    (do (if (== (rem progression 2) (wm-ltr))
           (return 1))
         (return 0)))
   (if (== value (bk-verso))
-    (do (if (== progression (wm-ltr))
+    (do (if (== (rem progression 2) (wm-ltr))
           (return 0))
         (return 1)))
   (return -1))
@@ -964,15 +967,10 @@
                 ^:mut ^I32 reorders 0]
             (if (>= p 0)
               (set pp (cells-at pos p)))
-            (comment "THE ROOT TAKES NO PAGE BREAK FROM BELOW. css-page-3 §3.3")
-            (comment "answers one that reaches it with a SUPPRESSED empty page")
-            (comment "(D722) -- and no host suppresses one yet: `rd-printed`,")
-            (comment "`rd-page-printed` and `:first` on the printed page are laws")
-            (comment "only, so every book whose first heading breaks before it")
-            (comment "would print a blank first page. So the page is the root's")
-            (comment "context here: a page value stops below it (`pr-stops`),")
-            (comment "at the document's start, where no break is taken -- what")
-            (comment "browsers do. The root's OWN value is untouched.")
+            (comment "THE ROOT IS THE MATCHING PAGE FRAGMENTATION CONTEXT:")
+            (comment "css-break-3 3.1.1 stops propagation below it (`pr-stops`).")
+            (comment "Its OWN value is untouched; `rd-printed-break` suppresses")
+            (comment "that break's empty prefix without generating page records.")
             (if (== b root)
               (set ctx (bk-type-page)))
             (if (== (mu-is-multicol (bm-at model b (bm-mc-width))
@@ -1025,6 +1023,13 @@
       (if (== want (rd-page-right 1 progression))
         (return 1))
       (return 2))))
+
+(defn ^:pub ^I32 rd-projection-progression [^Cells brk ^I32 rootbox ^I32 mode ^I32 dir]
+  (comment "Low bit is the document progression; higher bits count suppressed")
+  (comment "leading slots. Printed page zero retains its physical left/right side.")
+  (let [^I32 prog (rd-progression mode dir)]
+    (if (< rootbox 0) (return prog))
+    (return (+ prog (* 2 (rd-lead-blanks brk rootbox prog))))))
 
 ;; --------------------------------------------- pagination by the token
 ;;
@@ -1146,7 +1151,7 @@
   (cells-push tokens capped)
   (return 0))
 
-(defn ^:pub ^I32 rd-page-frags [^:mut ^Cells frags ^:mut ^Cells links
+(defn ^:pub ^I32 rd-page-frags-mode [^:mut ^Cells frags ^:mut ^Cells links
                                 ^:mut ^Cells results ^:mut ^Cells struts
                                 ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
                                 ^:mut ^Cells cands ^:mut ^Cells tokens
@@ -1155,8 +1160,10 @@
                                 ^Cells model ^:mut ^Cells flts ^Cells brk
                                 ^Cells lines ^Cells sizes
                                 ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
-                                ^I32 dir]
+                                ^I32 dir ^I32 printed]
   (comment "One fragment per page, in `pagefrags`. Answers how many pages.")
+  (comment "`printed` omits the leading empty records; their count survives")
+  (comment "only for spread parity. Sizes, limits and state use printed indices.")
   (cells-drop frags 0)
   (cells-drop links 0)
   (cells-drop results 0)
@@ -1173,68 +1180,96 @@
   (comment "the page just added -- because a box that finished on this page")
   (comment "must read `fr-complete` on the next even though it stopped on an")
   (comment "earlier one.")
-  (comment "AND THE PAGES §3.3 SUPPRESSES COME FIRST (D722): a break-before")
-  (comment "that reached the root puts one or two EMPTY pages in front of the")
-  (comment "content, and they are pushed here rather than discovered later")
-  (comment "because everything after this counts pages.")
+  (comment "THE PREFIX §3.3 SUPPRESSES (D722, D1124): absolute-page callers")
+  (comment "keep its empty records; printed rounds omit them before sizes,")
+  (comment "limits and state count pages. The prefix survives only for parity.")
   (let [^I32 lead (rd-lead-blanks brk rootbox (rd-progression mode dir))
         ^:mut ^I32 l 0]
-    (while (< l lead)
+    (while (and (== printed 0) (< l lead))
       (do (cells-push pagefrags -1)
-          (set l (+ l 1)))))
-  (let [^I32 most (limit-of (lk-pages))
-        ^I32 capped (rd-margins-safe model)
-        ^:mut ^I32 going 1
-        ^:mut ^I32 prevmark 0]
-    (while (== going 1)
-      (do (let [^I32 mark (fr-count frags)]
-            (comment "AND THIS PAGE'S OWN SIZE, which is `avail` and `room`")
-            (comment "for a document whose pages are all alike and the arena's")
-            (comment "row otherwise. THE PAGE BEING LAID OUT IS THE ONE")
-            (comment "`pagefrags` IS ABOUT TO GET A ROW FOR, so its index is")
-            (comment "the count so far -- which is the only place in this loop")
-            (comment "that needs to know which page it is on.")
-            (comment "AND NO FLOAT CARRIES OVER (D978): each page's fragment")
-            (comment "is the root's laid out afresh from its token, so a float")
-            (comment "the last page placed is not one this page has. A float")
-            (comment "too tall for its page overflows it whole -- floats are")
-            (comment "not split between pages yet.")
-            (cells-drop flts 0)
-            (rd-token-room tokens (bx-count boxes)
-                           (rd-page-room sizes (cells-len pagefrags) room)
-                           capped)
-            (let [^I32 p (cells-len pagefrags)
-                  ^I32 frag (bl-layout frags links results struts kidbuf boxes
-                                       kids facts cands model flts brk lines
-                                       tokens intr heights rootbox
-                                       (rd-page-avail sizes p avail)
-                                       (rd-page-room sizes p room)
-                                       -1 (bk-type-page) mode dir)]
-              (cells-push pagefrags frag)
-              (if (> (cells-len pagefrags) most)
-                (limit-breach (lk-pages) (cells-len pagefrags)))
-              (if (== (fr-is-complete frags frag) 1)
-                (set going 0)
-                (do (rd-tokens frags tokens prevmark mark (bx-count boxes))
-                    (set prevmark mark)
-                    (comment "AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST")
-                    (comment "(D721): `break-before: left` forces `one or two")
-                    (comment "page breaks`, and the second one is a page with")
-                    (comment "no fragment -- pushed here, where the token")
-                    (comment "arena still describes the break that asked for")
-                    (comment "it.")
-                    (if (== (rd-blank-before boxes kids brk tokens rootbox
-                                             (+ p 1)
-                                             (rd-progression mode dir)) 1)
-                      (do (cells-push pagefrags -1)
-                          (if (> (cells-len pagefrags) most)
-                            (limit-breach (lk-pages)
-                                          (cells-len pagefrags)))))))))))
-    (comment "AND THE PAGE'S ROOM COMES OFF AGAIN: what is left is the last")
-    (comment "page's token, one cell per box, as it always was.")
-    (if (> (cells-len tokens) (bx-count boxes))
-      (cells-drop tokens (bx-count boxes)))
-    (return (cells-len pagefrags))))
+          (set l (+ l 1))))
+    (let [^I32 most (limit-of (lk-pages))
+          ^I32 capped (rd-margins-safe model)
+          ^:mut ^I32 going 1
+          ^:mut ^I32 prevmark 0]
+      (while (== going 1)
+        (do (let [^I32 mark (fr-count frags)]
+              (comment "AND THIS PAGE'S OWN SIZE, which is `avail` and `room`")
+              (comment "for a document whose pages are all alike and the arena's")
+              (comment "row otherwise. THE PAGE BEING LAID OUT IS THE ONE")
+              (comment "`pagefrags` IS ABOUT TO GET A ROW FOR, so its index is")
+              (comment "the count so far -- which is the only place in this loop")
+              (comment "that needs to know which page it is on.")
+              (comment "AND NO FLOAT CARRIES OVER (D978): each page's fragment")
+              (comment "is the root's laid out afresh from its token, so a float")
+              (comment "the last page placed is not one this page has. A float")
+              (comment "too tall for its page overflows it whole -- floats are")
+              (comment "not split between pages yet.")
+              (cells-drop flts 0)
+              (rd-token-room tokens (bx-count boxes)
+                             (rd-page-room sizes (cells-len pagefrags) room)
+                             capped)
+              (let [^I32 p (cells-len pagefrags)
+                    ^I32 next-physical (+ (+ p 1) (* printed lead))
+                    ^I32 frag (bl-layout frags links results struts kidbuf boxes
+                                         kids facts cands model flts brk lines
+                                         tokens intr heights rootbox
+                                         (rd-page-avail sizes p avail)
+                                         (rd-page-room sizes p room)
+                                         -1 (bk-type-page) mode dir)]
+                (cells-push pagefrags frag)
+                (if (> (cells-len pagefrags) most)
+                  (limit-breach (lk-pages) (cells-len pagefrags)))
+                (if (== (fr-is-complete frags frag) 1)
+                  (set going 0)
+                  (do (rd-tokens frags tokens prevmark mark (bx-count boxes))
+                      (set prevmark mark)
+                      (comment "AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST")
+                      (comment "(D721): `break-before: left` forces `one or two")
+                      (comment "page breaks`, and the second one is a page with")
+                      (comment "no fragment -- pushed here, where the token")
+                      (comment "arena still describes the break that asked for")
+                      (comment "it.")
+                      (if (== (rd-blank-before boxes kids brk tokens rootbox
+                                               next-physical
+                                               (rd-progression mode dir)) 1)
+                        (do (cells-push pagefrags -1)
+                            (if (> (cells-len pagefrags) most)
+                              (limit-breach (lk-pages)
+                                            (cells-len pagefrags)))))))))))
+      (comment "AND THE PAGE'S ROOM COMES OFF AGAIN: what is left is the last")
+      (comment "page's token, one cell per box, as it always was.")
+      (if (> (cells-len tokens) (bx-count boxes))
+        (cells-drop tokens (bx-count boxes)))
+      (return (cells-len pagefrags)))))
+
+(defn ^:pub ^I32 rd-page-frags [^:mut ^Cells frags ^:mut ^Cells links
+                                ^:mut ^Cells results ^:mut ^Cells struts
+                                ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
+                                ^:mut ^Cells cands ^:mut ^Cells tokens
+                                ^:mut ^Cells intr ^:mut ^Cells heights
+                                ^Cells boxes ^Cells kids ^Cells facts
+                                ^Cells model ^:mut ^Cells flts ^Cells brk
+                                ^Cells lines ^Cells sizes
+                                ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
+                                ^I32 dir]
+  (return (rd-page-frags-mode frags links results struts kidbuf pagefrags cands tokens
+             intr heights boxes kids facts model flts brk lines
+             sizes rootbox avail room mode dir 0)))
+
+(defn ^:pub ^I32 rd-printed-frags [^:mut ^Cells frags ^:mut ^Cells links
+                                ^:mut ^Cells results ^:mut ^Cells struts
+                                ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
+                                ^:mut ^Cells cands ^:mut ^Cells tokens
+                                ^:mut ^Cells intr ^:mut ^Cells heights
+                                ^Cells boxes ^Cells kids ^Cells facts
+                                ^Cells model ^:mut ^Cells flts ^Cells brk
+                                ^Cells lines ^Cells sizes
+                                ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
+                                ^I32 dir]
+  (return (rd-page-frags-mode frags links results struts kidbuf pagefrags cands tokens
+             intr heights boxes kids facts model flts brk lines
+             sizes rootbox avail room mode dir 1)))
 
 (defn ^:pub ^I32 rd-token-pages [^Cells frags ^Cells links ^Cells pagefrags
                                  ^:mut ^Cells pages]
@@ -1255,6 +1290,26 @@
           (set p (+ p 1))))
     (return n)))
 
+(defn ^:pub ^I32 rd-break-mode [^:mut ^Cells frags ^:mut ^Cells links
+                           ^:mut ^Cells results ^:mut ^Cells struts
+                           ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
+                           ^:mut ^Cells cands ^:mut ^Cells tokens
+                           ^:mut ^Cells intr ^:mut ^Cells heights
+                           ^:mut ^Cells pages ^:mut ^Cells state
+                           ^Cells boxes ^Cells kids ^Cells facts
+                           ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
+                           ^Cells sizes
+                           ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
+                           ^I32 dir ^I32 printed]
+  (comment "A round paginated by the token rather than by the fill: the page")
+  (comment "loop, the page of every fragment, and §2.2.1's state vector.")
+  (comment "Answers the box count, as `rd-run` does.")
+  (rd-page-frags-mode frags links results struts kidbuf pagefrags cands tokens intr
+                 heights boxes kids facts model flts brk lines sizes rootbox
+                 avail room mode dir printed)
+  (rd-token-pages frags links pagefrags pages)
+  (return (fr-box-state frags pages (bx-count boxes) state)))
+
 (defn ^:pub ^I32 rd-break [^:mut ^Cells frags ^:mut ^Cells links
                            ^:mut ^Cells results ^:mut ^Cells struts
                            ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
@@ -1266,14 +1321,24 @@
                            ^Cells sizes
                            ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
                            ^I32 dir]
-  (comment "A round paginated by the token rather than by the fill: the page")
-  (comment "loop, the page of every fragment, and §2.2.1's state vector.")
-  (comment "Answers the box count, as `rd-run` does.")
-  (rd-page-frags frags links results struts kidbuf pagefrags cands tokens intr
-                 heights boxes kids facts model flts brk lines sizes rootbox
-                 avail room mode dir)
-  (rd-token-pages frags links pagefrags pages)
-  (return (fr-box-state frags pages (bx-count boxes) state)))
+  (return (rd-break-mode frags links results struts kidbuf pagefrags cands tokens
+             intr heights pages state boxes kids facts model flts
+             brk lines sizes rootbox avail room mode dir 0)))
+
+(defn ^:pub ^I32 rd-printed-break [^:mut ^Cells frags ^:mut ^Cells links
+                           ^:mut ^Cells results ^:mut ^Cells struts
+                           ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
+                           ^:mut ^Cells cands ^:mut ^Cells tokens
+                           ^:mut ^Cells intr ^:mut ^Cells heights
+                           ^:mut ^Cells pages ^:mut ^Cells state
+                           ^Cells boxes ^Cells kids ^Cells facts
+                           ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
+                           ^Cells sizes
+                           ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
+                           ^I32 dir]
+  (return (rd-break-mode frags links results struts kidbuf pagefrags cands tokens
+             intr heights pages state boxes kids facts model flts
+             brk lines sizes rootbox avail room mode dir 1)))
 
 ;; -------------------------------------- a fixed box, on every page (D716)
 ;;

@@ -67,7 +67,7 @@
                                 rd-page-first rd-page-left rd-page-right
                                 rd-page-start rd-page-blank rd-wants-side
                                 rd-break-value rd-blank-before rd-suppressed
-                                rd-printed rd-page-printed rd-lead-blanks
+                                rd-printed rd-page-printed rd-lead-blanks rd-printed-frags rd-projection-progression
                                 rd-para-bands rd-para-flts rd-bands-count
                                 rd-bands-at rd-bands-para rd-bands-side
                                 rd-bands-inline-start rd-bands-inline-end
@@ -3454,3 +3454,66 @@
     (assert-eq (cells-at tokens 1) (fr-complete)
                "box 1's stale stop is undone, not left at 5")
     (assert-eq (cells-at tokens 2) (fr-complete) "box 2 stays finished")))
+
+(defn ^I32 root-printed [^I32 value ^I32 dir ^:mut ^Cells observed]
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)]
+    (comment "THE BREAK IS ON BOX NOUGHT, the root: `build-doc-spread` puts it")
+    (comment "on the block whose index it is given, and nought is the root.")
+    (let [^I32 root (build-doc-spread nodes disp facts model brk 2 3200 0
+                                      value)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp (new-cells) root)]
+
+        (let [^I32 printed (rd-printed-frags frags links results struts kidbuf
+                          pagefrags cands tokens intr heights boxes kids facts model flts
+                          brk lines sizes rootbox 12800 12800 (wm-horizontal-tb) dir)]
+          (cells-push observed printed)
+          (cells-push observed (rd-page-blank pagefrags 0)))
+        (return (rd-projection-progression brk rootbox (wm-horizontal-tb) dir))))))
+
+(deftest test-root-page-break-has-one-printed-page-with-its-physical-side
+  (let [^Cells observed (new-cells)
+        ^I32 prog (root-printed (bk-page) (wm-ltr) observed)]
+    (assert-eq (cells-at observed 0) 1 "only one printed page")
+    (assert-eq (cells-at observed 1) 0 "its first page has content")
+    (assert-eq (rd-page-left 0 prog) 1 "the suppressed slot preserves a left first page")
+    (assert-eq (rd-page-right 1 prog) 1 "the next printed page is right")))
+
+(deftest test-root-spread-breaks-preserve-both-document-progressions
+  (let [^Cells observed (new-cells)
+        ^I32 ll (root-printed (bk-left) (wm-ltr) observed)
+        ^I32 lr (root-printed (bk-left) (wm-rtl) observed)
+        ^I32 rl (root-printed (bk-right) (wm-ltr) observed)
+        ^I32 rr (root-printed (bk-right) (wm-rtl) observed)
+        ^:mut ^I32 i 0]
+    (while (< i 4)
+      (do (assert-eq (cells-at observed (* i 2)) 1 "one printed page on either side")
+          (assert-eq (cells-at observed (+ (* i 2) 1)) 0 "it contains the root fragment")
+          (set i (+ i 1))))
+    (assert-eq (rd-page-left 0 ll) 1 "left in ltr")
+    (assert-eq (rd-page-left 0 lr) 1 "left in rtl")
+    (assert-eq (rd-page-right 0 rl) 1 "right in ltr")
+    (assert-eq (rd-page-right 0 rr) 1 "right in rtl")))
+
+(deftest test-a-document-with-no-root-break-retains-its-first-side
+  (let [^Cells observed (new-cells)
+        ^I32 ltr (root-printed (bk-auto) (wm-ltr) observed)
+        ^I32 rtl (root-printed (bk-auto) (wm-rtl) observed)]
+    (assert-eq (cells-at observed 0) 1 "normal ltr page count")
+    (assert-eq (cells-at observed 2) 1 "normal rtl page count")
+    (assert-eq ltr (wm-ltr) "no hidden offset in ltr")
+    (assert-eq rtl (wm-rtl) "no hidden offset in rtl")
+    (assert-eq (rd-page-right 0 ltr) 1 "ltr still starts right")
+    (assert-eq (rd-page-left 0 rtl) 1 "rtl still starts left")))

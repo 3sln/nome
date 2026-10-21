@@ -6,6 +6,7 @@ package projloop
 import (
 	"nome/blocklayout"
 	"nome/boxtree"
+	"nome/cascadeloop"
 	"nome/intrinsic"
 	"nome/layoutfill"
 	"nome/margin"
@@ -43,6 +44,10 @@ func PjInfoReplayed() int32 {
 
 func PjInfoForgot() int32 {
 	return 6
+}
+
+func PjInfoProgression() int32 {
+	return 7
 }
 
 func pjClearText(lines *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells) int32 {
@@ -110,6 +115,12 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	// `break-before` and a last child's `break-after` are its
 	// container's too (css-break-3 3.1.1).
 	round.RdPropagateBreaks(boxes, kids, facts, model, broot, brk)
+	var prog int32 = round.RdProjectionProgression(brk, broot, mode, dir)
+	port.CellsDrop(geo, 0)
+	cascadeloop.CwPageGeometryProgression(cpg, cdt, cdx, cdb, root, vw, vh, mode, dir, inline, firstRoom, nextRoom, prog, geo)
+	inline = port.CellsAt(geo, pagectx.PcxGeoAreaWidth())
+	firstRoom = port.CellsAt(geo, pagectx.PcxGeoAreaHeight())
+	nextRoom = port.CellsAt(geo, pagectx.PcxGeoStride()+pagectx.PcxGeoAreaHeight())
 	// THE PAGE SIZES: one row, page 0's; every page after it falls
 	// back to `next-room` (`rd-page-avail`/`rd-page-room`).
 	port.CellsPush(psizes, inline)
@@ -123,7 +134,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		relem = boxtree.BxAt(boxes, broot, boxtree.BfEl())
 	}
 	if pageref.XpBegin(nodes, text, boxes, xsave) > 0 {
-		margin.MgPageCounters(cpg, cdt, cdx, cdb, 1, round.RdProgression(mode, dir), xpgc)
+		margin.MgPageCounters(cpg, cdt, cdx, cdb, 1, round.RdProjectionProgression(brk, broot, mode, dir), xpgc)
 		pageref.XpApply(boxes, kids, nodes, attrs, text, xsave, port.NewCells(), xpgc, 1, relem, tdirty)
 	}
 	textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
@@ -155,9 +166,9 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	blocklayout.BmResolveBlocks(model, facts, boxes, kids, broot, firstRoom)
 	round.RdBandsBegin(hist, hix)
 	for going == 1 {
-		// `rd-break`, not `rd-run` (D685): layout with a page's
+		// `rd-printed-break`, not `rd-run` (D685): layout with a page's
 		// ROOM, the token it gives back, and again.
-		round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir)
+		round.RdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir)
 		// EACH PARAGRAPH'S BANDS from this round's placements, read
 		// through each placement's window (D1015).
 		var rplaced *port.Cells = port.NewCells()
@@ -174,7 +185,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		// the previous round's page assignments (SPEC 2.2.1).
 		xchanged = 0
 		if pageref.XpCount(xsave) > 0 {
-			margin.MgPageCounters(cpg, cdt, cdx, cdb, port.CellsLen(pagefrags), round.RdProgression(mode, dir), xpgc)
+			margin.MgPageCounters(cpg, cdt, cdx, cdb, port.CellsLen(pagefrags), round.RdProjectionProgression(brk, broot, mode, dir), xpgc)
 			xchanged = pageref.XpApply(boxes, kids, nodes, attrs, text, xsave, state, xpgc, port.CellsLen(pagefrags), relem, tdirty)
 		}
 		if width == 0 {
@@ -291,7 +302,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	// THE TAPE RIDES AFTER THE GEOMETRY'S THREE ROWS in `geo`, which
 	// every reader of a page's geometry already holds (`ep-page-tape`).
 	var mtape *port.Cells = port.NewCells()
-	margin.MgPass(cpg, cdt, cdx, cdb, geo, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProgression(mode, dir), root, vw, vh)
+	margin.MgPass(cpg, cdt, cdx, cdb, geo, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh)
 	port.CellsDrop(geo, 3*pagectx.PcxGeoStride())
 	var g int32 = 0
 	for g < port.CellsLen(mtape) {
@@ -317,5 +328,6 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	port.CellsPush(info, port.CellsAt(tstat, textpass.TcStatBroken()))
 	port.CellsPush(info, port.CellsAt(tstat, textpass.TcStatReplayed()))
 	port.CellsPush(info, port.CellsAt(tstat, textpass.TcStatForgot()))
+	port.CellsPush(info, round.RdProjectionProgression(brk, broot, mode, dir))
 	return port.CellsLen(pagefrags)
 }

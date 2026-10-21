@@ -35,7 +35,6 @@ use crate::nome::cascadeloop;
 use crate::nome::substitute;
 use crate::nome::border;
 use crate::nome::objectfit;
-use crate::nome::round;
 use crate::nome::gridtemplate;
 use crate::nome::flexmain;
 use crate::nome::flexcross;
@@ -924,11 +923,7 @@ impl Projection {
     /// One cell of a page's geometry row: the first page's, else a left or a
     /// right page's by §3.3's parity.
     fn page_geo(&mut self, page: i32, field: i32) -> i32 {
-        let mut row = 0;
-        if page > 0 {
-            row = if round::rd_page_left(page, self.prog) == 1 { 1 } else { 2 };
-        }
-        port::cells_at(&mut self.geo, row * pagectx::pcx_geo_stride() + field)
+        emitloop::ep_page_geo(&mut self.geo, self.prog, page, field)
     }
     /// A page's page box -- its `/MediaBox` -- and where its area sits in it.
     pub fn box_width(&mut self, page: i32) -> i32 {
@@ -942,10 +937,6 @@ impl Projection {
     }
     pub fn area_top(&mut self, page: i32) -> i32 {
         self.page_geo(page, pagectx::pcx_geo_area_top())
-    }
-    /// The height a page's y is flipped against: the box's less the top margin.
-    fn flip(&mut self, page: i32) -> i32 {
-        self.box_height(page) - self.area_top(page)
     }
     pub fn boxes(&self) -> i32 { self.boxes }
     pub fn pages(&self) -> i32 { self.pages }
@@ -1666,19 +1657,7 @@ impl Document {
         c
     }
 
-    /// The page box and page area `@page` makes of a medium (D959): three rows
-    /// of `pcx-geo-stride` into `geo` -- the first page, a left page and a
-    /// right page. THE MEDIUM IS THE DEFAULT SHEET, so a document with no
-    /// `@page` gets the page it always had; a vertical medium keeps it (parked).
-    /// The Go half's comment is the argument.
-    fn page_geometry(&mut self, m: &Medium, geo: &mut port::Cells) {
-        let [_, _, _, cw_dx, cw_db, _, _, _, cpg, _, _] = &mut self.cw;
-        cascadeloop::cw_page_geometry(cpg, &mut self.cdt, cw_dx, cw_db,
-                                      self.cfg.root_font_size,
-                                      self.cfg.viewport_width,
-                                      self.cfg.viewport_height, m.mode, m.dir,
-                                      m.inline, m.first_room, m.next_room, geo);
-    }
+
 }
 
 impl Engine {
@@ -1785,15 +1764,8 @@ impl Engine {
     /// reads the arenas a `Projection` keeps. The Go host's comment has the rest.
     pub fn project(&self, d: &mut Document, m: Medium) -> Projection {
         d.box_tree(self);
-        // THE PAGE `@page` MAKES OF THE MEDIUM (D959), laid out in its AREA:
-        // the first page's width and height, and a left page's room after it.
-        let mut m = m;
+        // Kin selects geometry after root break propagation (D1124).
         let mut geo = port::Cells::new();
-        d.page_geometry(&m, &mut geo);
-        m.inline = port::cells_at(&mut geo, pagectx::pcx_geo_area_width());
-        m.first_room = port::cells_at(&mut geo, pagectx::pcx_geo_area_height());
-        m.next_room = port::cells_at(&mut geo,
-            pagectx::pcx_geo_stride() + pagectx::pcx_geo_area_height());
         let mut facts = port::Cells::new();
         let mut model = port::Cells::new();
         d.layout_facts(self, &mut facts, &mut model);
@@ -1840,11 +1812,11 @@ impl Engine {
             texts,
             runs,
             uni,
-            inline: m.inline,
-            first_room: m.first_room,
-            next_room: m.next_room,
+            inline: port::cells_at(&geo, pagectx::pcx_geo_area_width()),
+            first_room: port::cells_at(&geo, pagectx::pcx_geo_area_height()),
+            next_room: port::cells_at(&geo, pagectx::pcx_geo_stride() + pagectx::pcx_geo_area_height()),
             geo,
-            prog: round::rd_progression(m.mode, m.dir),
+            prog: port::cells_at(&info, projloop::pj_info_progression()),
         }
     }
 

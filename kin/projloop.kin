@@ -13,10 +13,11 @@
 ;; DOM, the computed-text table and `nome.usedlen`'s arenas over it, the
 ;; writing-mode, image and face tables, the layout facts and box model
 ;; (`lo-layout-facts`), the break values, the floats' `shape-outside` records,
-;; the grid line-name arenas, and the medium's five numbers after `@page`.
+;; the grid line-name arenas, and the medium's five numbers before `@page`.
 ;; It reads back the arenas a `Projection` keeps: the fragments, their
 ;; placements and line windows, the text rows, glyph runs and ToUnicode
-;; pairs, the winner's state, and four numbers in `info`. The link rows the
+;; pairs, the winner's state, and `info`'s counts, statistics and physical
+;; progression. Page geometry is selected after root break propagation. The link rows the
 ;; text pass writes and the paragraphs whose heights it wrote are the
 ;; DOCUMENT's (emission places the links), so they are handed in to fill.
 ;; And the page-margin boxes' tape (D1110), from the cascade's `@page`
@@ -31,7 +32,7 @@
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-check-cap se-winner se-holds
                                  se-cycle-length]]
-            [nome.round :refer [rd-break rd-placements rd-line-windows
+            [nome.round :refer [rd-printed-break rd-placements rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-next
                                 rd-bands-same rd-push-band-digests
                                 rd-propagate-breaks rd-flex-widths
@@ -39,10 +40,11 @@
                                 rd-column-rules rd-place-atomics
                                 rd-inline-blocks rd-statics rd-fixed
                                 rd-place-out rd-absolute rd-rel-percent
-                                rd-place-shift rd-progression]]
+                                rd-place-shift rd-progression rd-projection-progression]]
             [nome.margin :refer [mg-pass mg-page-counters]]
             [nome.pageref :refer [xp-begin xp-count xp-apply xp-end]]
-            [nome.pagectx :refer [pcx-geo-stride]]
+            [nome.pagectx :refer [pcx-geo-stride pcx-geo-area-width pcx-geo-area-height]]
+            [nome.cascadeloop :refer [cw-page-geometry-progression]]
             [nome.textpass :refer [tp-text-pass-inc tc-stat-broken
                                    tc-stat-replayed tc-stat-forgot]]
             [kin.lang :refer [defn return let set while if do comment
@@ -57,6 +59,7 @@
 (defn ^:pub ^I32 pj-info-broken [] (return 4))
 (defn ^:pub ^I32 pj-info-replayed [] (return 5))
 (defn ^:pub ^I32 pj-info-forgot [] (return 6))
+(defn ^:pub ^I32 pj-info-progression [] (return 7))
 
 (defn ^I32 pj-clear-text [^:mut ^Cells lines ^:mut ^Cells heights
                           ^:mut ^Cells texts ^:mut ^Cells runs
@@ -87,8 +90,8 @@
                              ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                              ^Cells pgen ^Cells pimg ^Cells gcx
                              ^:mut ^Cells geo
-                             ^I32 broot ^I32 inline ^I32 first-room
-                             ^I32 next-room ^I32 mode ^I32 dir ^I32 root
+                             ^I32 broot ^:mut ^I32 inline ^:mut ^I32 first-room
+                             ^:mut ^I32 next-room ^I32 mode ^I32 dir ^I32 root
                              ^I32 vw ^I32 vh]
   (comment "SPEC 2.2's loop over a document already cascaded and boxed:")
   (comment "the text, the shrink passes, then rounds until `nome.settle`")
@@ -143,6 +146,13 @@
     (comment "`break-before` and a last child's `break-after` are its")
     (comment "container's too (css-break-3 3.1.1).")
     (rd-propagate-breaks boxes kids facts model broot brk)
+    (let [^I32 prog (rd-projection-progression brk broot mode dir)]
+      (cells-drop geo 0)
+      (cw-page-geometry-progression cpg cdt cdx cdb root vw vh mode dir
+                                    inline first-room next-room prog geo))
+    (set inline (cells-at geo (pcx-geo-area-width)))
+    (set first-room (cells-at geo (pcx-geo-area-height)))
+    (set next-room (cells-at geo (+ (pcx-geo-stride) (pcx-geo-area-height))))
     (comment "THE PAGE SIZES: one row, page 0's; every page after it falls")
     (comment "back to `next-room` (`rd-page-avail`/`rd-page-room`).")
     (cells-push psizes inline)
@@ -155,7 +165,7 @@
     (if (>= broot 0)
       (set relem (bx-at boxes broot (bf-el))))
     (if (> (xp-begin nodes text boxes xsave) 0)
-      (do (mg-page-counters cpg cdt cdx cdb 1 (rd-progression mode dir) xpgc)
+      (do (mg-page-counters cpg cdt cdx cdb 1 (rd-projection-progression brk broot mode dir) xpgc)
           (xp-apply boxes kids nodes attrs text xsave (new-cells) xpgc 1 relem
                     tdirty)))
     (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens wmd imgs
@@ -209,9 +219,9 @@
     (bm-resolve-blocks model facts boxes kids broot first-room)
     (rd-bands-begin hist hix)
     (while (== going 1)
-      (do (comment "`rd-break`, not `rd-run` (D685): layout with a page's")
+      (do (comment "`rd-printed-break`, not `rd-run` (D685): layout with a page's")
           (comment "ROOM, the token it gives back, and again.")
-          (rd-break frags links results struts kidbuf pagefrags cands tokens
+          (rd-printed-break frags links results struts kidbuf pagefrags cands tokens
                     intr heights pages state boxes kids facts model flts brk
                     lines psizes broot inline next-room mode dir)
           (comment "EACH PARAGRAPH'S BANDS from this round's placements, read")
@@ -234,7 +244,7 @@
           (set xchanged 0)
           (if (> (xp-count xsave) 0)
             (do (mg-page-counters cpg cdt cdx cdb (cells-len pagefrags)
-                                  (rd-progression mode dir) xpgc)
+                                  (rd-projection-progression brk broot mode dir) xpgc)
                 (set xchanged (xp-apply boxes kids nodes attrs text xsave state
                                         xpgc (cells-len pagefrags) relem
                                         tdirty))))
@@ -348,7 +358,7 @@
       (mg-pass cpg cdt cdx cdb geo (new-cells) (new-cells) boxes kids nodes attrs
                text pgen pimg imgs gcx out sizes lens t rows faces fdesc
                fspan uni mtape relem (cells-len pagefrags) mode dir
-               (rd-progression mode dir) root vw vh)
+               (rd-projection-progression brk broot mode dir) root vw vh)
       (cells-drop geo (* 3 (pcx-geo-stride)))
       (let [^:mut ^I32 g 0]
         (while (< g (cells-len mtape))
@@ -370,4 +380,5 @@
     (cells-push info (cells-at tstat (tc-stat-broken)))
     (cells-push info (cells-at tstat (tc-stat-replayed)))
     (cells-push info (cells-at tstat (tc-stat-forgot)))
+    (cells-push info (rd-projection-progression brk broot mode dir))
     (return (cells-len pagefrags))))

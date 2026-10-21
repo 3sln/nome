@@ -1980,6 +1980,39 @@ func main() {
 	check("a root break-before renders",
 		fmt.Sprint(bytes.HasPrefix(render(`<html style="break-before:page"><body><p>a</p></body></html>`),
 			[]byte("%PDF-"))), "true")
+	check("root break: suppresses the leading empty page",
+		fmt.Sprint(bytes.Count(render(`<html style="break-before:page"><body><p>a</p></body></html>`), []byte("/Type /Page "))), "1")
+	// D1124: css-break-3 3.1.1 permits breaks between siblings; css-page-3
+	// 3.3 suppresses the empty prefix at the root and preserves its physical
+	// side. :first, counters and destinations use printed page zero.
+	rootGeometry := func(value string, dir int32) string {
+		g := nomeapi.New(nomeapi.NewConfig())
+		html := `<html style="break-before:` + value + `"><head><style>` +
+			`@page{size:200px 200px;margin:0}` +
+			`@page:first:left{size:300px 200px}` +
+			`@page:first:right{size:400px 200px}` +
+			`body,p{margin:0}p{height:20px}</style></head><body><p>a</p></body></html>`
+		pdf := string(readable(g.Render(html, nomeapi.Medium{
+			Inline: 40800, FirstRoom: 52800, NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: dir})))
+		return fmt.Sprint(strings.Count(pdf, "/Type /Page "), " ", mediaBox.FindString(pdf))
+	}
+	for _, tc := range []struct {
+		value    string
+		ltr, rtl string
+	}{
+		{"auto", "300", "225"}, {"page", "225", "300"},
+		{"left", "225", "225"}, {"right", "300", "300"},
+		{"recto", "300", "225"}, {"verso", "225", "300"},
+	} {
+		check("root break: first printed geometry ltr "+tc.value,
+			rootGeometry(tc.value, wm.WmLtr()), "1 /MediaBox [0 0 "+tc.ltr+" 150]")
+		check("root break: first printed geometry rtl "+tc.value,
+			rootGeometry(tc.value, wm.WmRtl()), "1 /MediaBox [0 0 "+tc.rtl+" 150]")
+	}
+	check("root break: an interior spread blank remains printed",
+		fmt.Sprint(bytes.Count(render(`<html style="break-before:left"><head><style>`+
+			`p{height:20px;margin:0}body{margin:0}</style></head><body>`+
+			`<p>a</p><p style="break-before:left">b</p></body></html>`), []byte("/Type /Page "))), "3")
 	check("and a flex item's does not leave its container",
 		propagated(`<p>a</p><div style="display:flex"><p style="break-before:page">b</p></div>`), "1")
 	// AND THE LEGACY ONE IS A SHORTHAND OF THE MODERN (D937), css-break-3 §3.4,
@@ -4299,6 +4332,17 @@ func main() {
 			got = fmt.Sprintln(strings.Count(jump, "/Subtype /Link"), dest[0][1] == pagesObj[1][1], dest[0][2])
 		}
 		check("a #name link goes to its target's page and top", got, "1 true 603.75\n")
+		rootJump := string(renderText(`<html style="break-before:page"><head><style>` + fontCSS +
+			`body,h1,p{margin:0}h1,p{font:16px A;line-height:20px}</style></head><body>` +
+			`<h1 id="start">Start</h1><p><a href="#far">jump</a></p>` +
+			`<p id="far" style="break-before:page">target</p></body></html>`))
+		rootDests := regexp.MustCompile(`/Dest \[([0-9]+) 0 R /XYZ`).FindAllStringSubmatch(rootJump, -1)
+		rootPages := regexp.MustCompile(`([0-9]+) 0 obj\s*<</Type /Page `).FindAllStringSubmatch(rootJump, -1)
+		rootTargets := "missing"
+		if len(rootDests) == 2 && len(rootPages) == 2 {
+			rootTargets = fmt.Sprint(rootDests[0][1] == rootPages[1][1], " ", rootDests[1][1] == rootPages[0][1])
+		}
+		check("root break: link and bookmark use printed page objects", rootTargets, "true true")
 		// AND TWO ELEMENTS WITH ONE `id` ARE THE FIRST'S (D1083): HTML's
 		// indicated part is `the first element in tree order` with the id, so
 		// the link lands on page two, not three, whichever way the hosts
@@ -9173,6 +9217,12 @@ func main() {
 		check("margin: counter(page) and counter(pages) on the second of three pages",
 			mpage(pageOf, 11, 1),
 			"21@6925,13120 3@8064,13120 82@8633,13120 73@9884,13120 3@10566,13120 22@11135,13120")
+		check("root break: page and pages counters start at one",
+			mpage(`html{break-before:page}`+pageOf, 1, 0),
+			"20@6925,13120 3@8064,13120 82@8633,13120 73@9884,13120 3@10566,13120 20@11135,13120")
+		check("root break: first printed page gets the first context",
+			mpage(`html{break-before:page}@page:first{@top-left{content:"a"}}`, 1, 0),
+			"68@0,-2880")
 		check("margin: and on the last",
 			mpage(pageOf, 11, 2),
 			"22@6925,13120 3@8064,13120 82@8633,13120 73@9884,13120 3@10566,13120 22@11135,13120")

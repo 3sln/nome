@@ -653,17 +653,16 @@
       (return (pcx-used (new-cells) (new-cells) (new-cells) ctx (bytes-blob v)
                         toks 0 n 0)))))
 
-(defn ^:pub ^I32 cw-page-geometry [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+(defn ^:pub ^I32 cw-page-geometry-progression [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                                    ^I32 font ^I32 vw ^I32 vh ^I32 mode
                                    ^I32 dir ^I32 inline ^I32 first-room
-                                   ^I32 next-room ^:mut ^Cells geo]
+                                   ^I32 next-room ^I32 prog ^:mut ^Cells geo]
   (comment "The page geometry rows the projection takes (`pcx-geo-stride`")
   (comment "cells each): the first page, a left page, a right page -- each")
   (comment "the medium's box unless `@page`'s `size` won, inset by the")
   (comment "winning margins; a vertical writing mode the medium's box")
   (comment "unchanged. Every host's `pageGeometry`. Answers 3.")
-  (let [^I32 prog (rd-progression mode dir)
-        ^Cells cand (new-cells)
+  (let [^Cells cand (new-cells)
         ^:mut ^I32 k 0]
     (while (< k 3)
       (let [^:mut ^I32 dh next-room
@@ -722,6 +721,12 @@
                   (set g (+ g 1))))))))
       (set k (+ k 1)))
     (return 3)))
+
+(defn ^:pub ^I32 cw-page-geometry [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                                   ^I32 font ^I32 vw ^I32 vh ^I32 mode
+                                   ^I32 dir ^I32 inline ^I32 first-room
+                                   ^I32 next-room ^:mut ^Cells geo]
+  (return (cw-page-geometry-progression cpg cdt cdx cdb font vw vh mode dir inline first-room next-room (rd-progression mode dir) geo)))
 
 ;; THE BUCKETS (track CP's S1). A member can match only an element that
 ;; carries its subject's key (`sel-subject-key`: its `#id`, else a `.class`,

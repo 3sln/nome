@@ -588,13 +588,12 @@ pub(crate) fn cw_page_margin(cand: &mut crate::port::Cells, cdt: &mut Vec<u8>, c
     let n: i32 = crate::port::cells_len(toks);
     return pcx_used(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, &(v)[..], toks, 0, n, 0);
 }
-pub fn cw_page_geometry(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, font: i32, vw: i32, vh: i32, mode: i32, dir: i32, inline: i32, first_room: i32, next_room: i32, mut geo: &mut crate::port::Cells) -> i32 {
+pub fn cw_page_geometry_progression(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, font: i32, vw: i32, vh: i32, mode: i32, dir: i32, inline: i32, first_room: i32, next_room: i32, prog: i32, mut geo: &mut crate::port::Cells) -> i32 {
     // The page geometry rows the projection takes (`pcx-geo-stride`
     // cells each): the first page, a left page, a right page -- each
     // the medium's box unless `@page`'s `size` won, inset by the
     // winning margins; a vertical writing mode the medium's box
     // unchanged. Every host's `pageGeometry`. Answers 3.
-    let prog: i32 = rd_progression(mode, dir);
     let cand: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut k: i32 = 0;
     while k < 3 {
@@ -661,6 +660,9 @@ pub fn cw_page_geometry(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &m
         k += 1;
     }
     return 3;
+}
+pub fn cw_page_geometry(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, font: i32, vw: i32, vh: i32, mode: i32, dir: i32, inline: i32, first_room: i32, next_room: i32, mut geo: &mut crate::port::Cells) -> i32 {
+    return cw_page_geometry_progression(cpg, cdt, cdx, cdb, font, vw, vh, mode, dir, inline, first_room, next_room, rd_progression(mode, dir), geo);
 }
 pub(crate) fn cw_bucket_slot(bt: &mut crate::port::Cells, size: i32, kind: i32, key: i32) -> i32 {
     // Where (kind, key)'s slot is in the table, or the empty slot it

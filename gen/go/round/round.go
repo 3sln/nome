@@ -430,14 +430,17 @@ func RdPageFirst(page int32, suppressed int32) int32 {
 func RdPageRight(page int32, progression int32) int32 {
 	// Is this a RIGHT page? §3.3: the first page is a right page when the
 	// progression is left-to-right, and the sides alternate from there.
+	// Low bit is the direction; higher bits count suppressed leading
+	// slots. Printed page zero therefore retains its physical side.
 	//
 	// A PAGE BEFORE THE FIRST IS NEITHER, which is what -1 asks and is
 	// not the same question as `is page nought a left page`.
 	if page < 0 {
 		return 0
 	}
-	var even int32 = page - (2 * (page / 2))
-	if progression == wm.WmLtr() {
+	var absolute int32 = page + (progression / 2)
+	var even int32 = absolute % 2
+	if (progression % 2) == wm.WmLtr() {
 		if even == 0 {
 			return 1
 		}
@@ -564,13 +567,13 @@ func RdWantsSide(value int32, progression int32) int32 {
 		return 1
 	}
 	if value == breaks.BkRecto() {
-		if progression == wm.WmLtr() {
+		if (progression % 2) == wm.WmLtr() {
 			return 1
 		}
 		return 0
 	}
 	if value == breaks.BkVerso() {
-		if progression == wm.WmLtr() {
+		if (progression % 2) == wm.WmLtr() {
 			return 0
 		}
 		return 1
@@ -752,15 +755,10 @@ func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, m
 		if p >= 0 {
 			pp = port.CellsAt(pos, p)
 		}
-		// THE ROOT TAKES NO PAGE BREAK FROM BELOW. css-page-3 §3.3
-		// answers one that reaches it with a SUPPRESSED empty page
-		// (D722) -- and no host suppresses one yet: `rd-printed`,
-		// `rd-page-printed` and `:first` on the printed page are laws
-		// only, so every book whose first heading breaks before it
-		// would print a blank first page. So the page is the root's
-		// context here: a page value stops below it (`pr-stops`),
-		// at the document's start, where no break is taken -- what
-		// browsers do. The root's OWN value is untouched.
+		// THE ROOT IS THE MATCHING PAGE FRAGMENTATION CONTEXT:
+		// css-break-3 3.1.1 stops propagation below it (`pr-stops`).
+		// Its OWN value is untouched; `rd-printed-break` suppresses
+		// that break's empty prefix without generating page records.
 		if b == root {
 			ctx = breaks.BkTypePage()
 		}
@@ -824,6 +822,16 @@ func RdLeadBlanks(brk *port.Cells, rootbox int32, progression int32) int32 {
 		return 1
 	}
 	return 2
+}
+
+func RdProjectionProgression(brk *port.Cells, rootbox int32, mode int32, dir int32) int32 {
+	// Low bit is the document progression; higher bits count suppressed
+	// leading slots. Printed page zero retains its physical left/right side.
+	var prog int32 = RdProgression(mode, dir)
+	if rootbox < 0 {
+		return prog
+	}
+	return prog + (2 * RdLeadBlanks(brk, rootbox, prog))
 }
 
 func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32, boxes int32) int32 {
@@ -940,8 +948,10 @@ func rdTokenRoom(tokens *port.Cells, boxes int32, room int32, capped int32) int3
 	return 0
 }
 
-func RdPageFrags(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, sizes *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32) int32 {
+func RdPageFragsMode(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, sizes *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32, printed int32) int32 {
 	// One fragment per page, in `pagefrags`. Answers how many pages.
+	// `printed` omits the leading empty records; their count survives
+	// only for spread parity. Sizes, limits and state use printed indices.
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
 	port.CellsDrop(results, 0)
@@ -959,13 +969,12 @@ func RdPageFrags(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	// the page just added -- because a box that finished on this page
 	// must read `fr-complete` on the next even though it stopped on an
 	// earlier one.
-	// AND THE PAGES §3.3 SUPPRESSES COME FIRST (D722): a break-before
-	// that reached the root puts one or two EMPTY pages in front of the
-	// content, and they are pushed here rather than discovered later
-	// because everything after this counts pages.
+	// THE PREFIX §3.3 SUPPRESSES (D722, D1124): absolute-page callers
+	// keep its empty records; printed rounds omit them before sizes,
+	// limits and state count pages. The prefix survives only for parity.
 	var lead int32 = RdLeadBlanks(brk, rootbox, RdProgression(mode, dir))
 	var l int32 = 0
-	for l < lead {
+	for (printed == 0) && (l < lead) {
 		port.CellsPush(pagefrags, -1)
 		l += 1
 	}
@@ -989,6 +998,7 @@ func RdPageFrags(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 		port.CellsDrop(flts, 0)
 		rdTokenRoom(tokens, boxtree.BxCount(boxes), RdPageRoom(sizes, port.CellsLen(pagefrags), room), capped)
 		var p int32 = port.CellsLen(pagefrags)
+		var nextPhysical int32 = (p + 1) + (printed * lead)
 		var frag int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), RdPageRoom(sizes, p, room), -1, breaks.BkTypePage(), mode, dir)
 		port.CellsPush(pagefrags, frag)
 		if port.CellsLen(pagefrags) > most {
@@ -1005,7 +1015,7 @@ func RdPageFrags(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 			// no fragment -- pushed here, where the token
 			// arena still describes the break that asked for
 			// it.
-			if RdBlankBefore(boxes, kids, brk, tokens, rootbox, p+1, RdProgression(mode, dir)) == 1 {
+			if RdBlankBefore(boxes, kids, brk, tokens, rootbox, nextPhysical, RdProgression(mode, dir)) == 1 {
 				port.CellsPush(pagefrags, -1)
 				if port.CellsLen(pagefrags) > most {
 					port.LimitBreach(limits.LkPages(), port.CellsLen(pagefrags))
@@ -1019,6 +1029,14 @@ func RdPageFrags(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 		port.CellsDrop(tokens, boxtree.BxCount(boxes))
 	}
 	return port.CellsLen(pagefrags)
+}
+
+func RdPageFrags(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, sizes *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32) int32 {
+	return RdPageFragsMode(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, 0)
+}
+
+func RdPrintedFrags(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, sizes *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32) int32 {
+	return RdPageFragsMode(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, 1)
 }
 
 func RdTokenPages(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells) int32 {
@@ -1042,13 +1060,21 @@ func RdTokenPages(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, p
 	return n
 }
 
-func RdBreak(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, sizes *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32) int32 {
+func RdBreakMode(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, sizes *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32, printed int32) int32 {
 	// A round paginated by the token rather than by the fill: the page
 	// loop, the page of every fragment, and §2.2.1's state vector.
 	// Answers the box count, as `rd-run` does.
-	RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir)
+	RdPageFragsMode(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, printed)
 	RdTokenPages(frags, links, pagefrags, pages)
 	return fragment.FrBoxState(frags, pages, boxtree.BxCount(boxes), state)
+}
+
+func RdBreak(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, sizes *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32) int32 {
+	return RdBreakMode(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, 0)
+}
+
+func RdPrintedBreak(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, sizes *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32) int32 {
+	return RdBreakMode(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, 1)
 }
 
 func RdFxStride() int32 {

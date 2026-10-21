@@ -385,14 +385,17 @@ public static class Round {
     public static int RdPageRight(int page, int progression) {
         // Is this a RIGHT page? §3.3: the first page is a right page when the
         // progression is left-to-right, and the sides alternate from there.
+        // Low bit is the direction; higher bits count suppressed leading
+        // slots. Printed page zero therefore retains its physical side.
         // 
         // A PAGE BEFORE THE FIRST IS NEITHER, which is what -1 asks and is
         // not the same question as `is page nought a left page`.
         if (page < 0) {
             return 0;
         }
-        int even = page - (2 * (page / 2));
-        if (progression == Wm.WmLtr()) {
+        int absolute = page + (progression / 2);
+        int even = absolute % 2;
+        if ((progression % 2) == Wm.WmLtr()) {
             if (even == 0) {
                 return 1;
             }
@@ -511,13 +514,13 @@ public static class Round {
             return 1;
         }
         if (value == Breaks.BkRecto()) {
-            if (progression == Wm.WmLtr()) {
+            if ((progression % 2) == Wm.WmLtr()) {
                 return 1;
             }
             return 0;
         }
         if (value == Breaks.BkVerso()) {
-            if (progression == Wm.WmLtr()) {
+            if ((progression % 2) == Wm.WmLtr()) {
                 return 0;
             }
             return 1;
@@ -691,15 +694,10 @@ public static class Round {
             if (p >= 0) {
                 pp = nome.Port.CellsAt(pos, p);
             }
-            // THE ROOT TAKES NO PAGE BREAK FROM BELOW. css-page-3 §3.3
-            // answers one that reaches it with a SUPPRESSED empty page
-            // (D722) -- and no host suppresses one yet: `rd-printed`,
-            // `rd-page-printed` and `:first` on the printed page are laws
-            // only, so every book whose first heading breaks before it
-            // would print a blank first page. So the page is the root's
-            // context here: a page value stops below it (`pr-stops`),
-            // at the document's start, where no break is taken -- what
-            // browsers do. The root's OWN value is untouched.
+            // THE ROOT IS THE MATCHING PAGE FRAGMENTATION CONTEXT:
+            // css-break-3 3.1.1 stops propagation below it (`pr-stops`).
+            // Its OWN value is untouched; `rd-printed-break` suppresses
+            // that break's empty prefix without generating page records.
             if (b == root) {
                 ctx = Breaks.BkTypePage();
             }
@@ -762,6 +760,15 @@ public static class Round {
             return 1;
         }
         return 2;
+    }
+    public static int RdProjectionProgression(nome.Port.Cells brk, int rootbox, int mode, int dir) {
+        // Low bit is the document progression; higher bits count suppressed
+        // leading slots. Printed page zero retains its physical left/right side.
+        int prog = RdProgression(mode, dir);
+        if (rootbox < 0) {
+            return prog;
+        }
+        return prog + (2 * RdLeadBlanks(brk, rootbox, prog));
     }
     public static int RdTokens(nome.Port.Cells frags, nome.Port.Cells tokens, int prevmark, int mark, int boxes) {
         // The token for the NEXT page, read off the page just laid out:
@@ -874,8 +881,10 @@ public static class Round {
         nome.Port.CellsPush(tokens, capped);
         return 0;
     }
-    public static int RdPageFrags(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir) {
+    public static int RdPageFragsMode(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir, int printed) {
         // One fragment per page, in `pagefrags`. Answers how many pages.
+        // `printed` omits the leading empty records; their count survives
+        // only for spread parity. Sizes, limits and state use printed indices.
         nome.Port.CellsDrop(frags, 0);
         nome.Port.CellsDrop(links, 0);
         nome.Port.CellsDrop(results, 0);
@@ -893,13 +902,12 @@ public static class Round {
         // the page just added -- because a box that finished on this page
         // must read `fr-complete` on the next even though it stopped on an
         // earlier one.
-        // AND THE PAGES §3.3 SUPPRESSES COME FIRST (D722): a break-before
-        // that reached the root puts one or two EMPTY pages in front of the
-        // content, and they are pushed here rather than discovered later
-        // because everything after this counts pages.
+        // THE PREFIX §3.3 SUPPRESSES (D722, D1124): absolute-page callers
+        // keep its empty records; printed rounds omit them before sizes,
+        // limits and state count pages. The prefix survives only for parity.
         int lead = RdLeadBlanks(brk, rootbox, RdProgression(mode, dir));
         int l = 0;
-        while (l < lead) {
+        while ((printed == 0) && (l < lead)) {
             nome.Port.CellsPush(pagefrags, -1);
             l += 1;
         }
@@ -923,6 +931,7 @@ public static class Round {
             nome.Port.CellsDrop(flts, 0);
             RdTokenRoom(tokens, Boxtree.BxCount(boxes), RdPageRoom(sizes, nome.Port.CellsLen(pagefrags), room), capped);
             int p = nome.Port.CellsLen(pagefrags);
+            int nextPhysical = (p + 1) + (printed * lead);
             int frag = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), RdPageRoom(sizes, p, room), -1, Breaks.BkTypePage(), mode, dir);
             nome.Port.CellsPush(pagefrags, frag);
             if (nome.Port.CellsLen(pagefrags) > most) {
@@ -939,7 +948,7 @@ public static class Round {
                 // no fragment -- pushed here, where the token
                 // arena still describes the break that asked for
                 // it.
-                if (RdBlankBefore(boxes, kids, brk, tokens, rootbox, p + 1, RdProgression(mode, dir)) == 1) {
+                if (RdBlankBefore(boxes, kids, brk, tokens, rootbox, nextPhysical, RdProgression(mode, dir)) == 1) {
                     nome.Port.CellsPush(pagefrags, -1);
                     if (nome.Port.CellsLen(pagefrags) > most) {
                         nome.Port.LimitBreach(Limits.LkPages(), nome.Port.CellsLen(pagefrags));
@@ -953,6 +962,12 @@ public static class Round {
             nome.Port.CellsDrop(tokens, Boxtree.BxCount(boxes));
         }
         return nome.Port.CellsLen(pagefrags);
+    }
+    public static int RdPageFrags(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir) {
+        return RdPageFragsMode(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, 0);
+    }
+    public static int RdPrintedFrags(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir) {
+        return RdPageFragsMode(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, 1);
     }
     public static int RdTokenPages(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells pages) {
         // One cell per fragment holding the page it landed on, read off the
@@ -974,13 +989,19 @@ public static class Round {
         }
         return n;
     }
-    public static int RdBreak(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir) {
+    public static int RdBreakMode(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir, int printed) {
         // A round paginated by the token rather than by the fill: the page
         // loop, the page of every fragment, and §2.2.1's state vector.
         // Answers the box count, as `rd-run` does.
-        RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir);
+        RdPageFragsMode(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, printed);
         RdTokenPages(frags, links, pagefrags, pages);
         return Fragment.FrBoxState(frags, pages, Boxtree.BxCount(boxes), state);
+    }
+    public static int RdBreak(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir) {
+        return RdBreakMode(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, 0);
+    }
+    public static int RdPrintedBreak(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir) {
+        return RdBreakMode(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, 1);
     }
     public static int RdFxStride() {
         return 12;

@@ -3213,3 +3213,78 @@ func TestALaterPageUndoesExactlyWhatAnEarlierPageSet(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(tokens, 1), fragment.FrComplete(), "box 1's stale stop is undone, not left at 5")
 	port.AssertEq(t, port.CellsAt(tokens, 2), fragment.FrComplete(), "box 2 stays finished")
 }
+
+func rootPrinted(value int32, dir int32, observed *port.Cells) int32 {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	// THE BREAK IS ON BOX NOUGHT, the root: `build-doc-spread` puts it
+	// on the block whose index it is given, and nought is the root.
+	var root int32 = buildDocSpread(nodes, disp, facts, model, brk, 2, 3200, 0, value)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
+	var printed int32 = round.RdPrintedFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, wm.WmHorizontalTb(), dir)
+	port.CellsPush(observed, printed)
+	port.CellsPush(observed, round.RdPageBlank(pagefrags, 0))
+	return round.RdProjectionProgression(brk, rootbox, wm.WmHorizontalTb(), dir)
+}
+
+func TestRootPageBreakHasOnePrintedPageWithItsPhysicalSide(t *testing.T) {
+	var observed *port.Cells = port.NewCells()
+	var prog int32 = rootPrinted(breaks.BkPage(), wm.WmLtr(), observed)
+	port.AssertEq(t, port.CellsAt(observed, 0), 1, "only one printed page")
+	port.AssertEq(t, port.CellsAt(observed, 1), 0, "its first page has content")
+	port.AssertEq(t, round.RdPageLeft(0, prog), 1, "the suppressed slot preserves a left first page")
+	port.AssertEq(t, round.RdPageRight(1, prog), 1, "the next printed page is right")
+}
+
+func TestRootSpreadBreaksPreserveBothDocumentProgressions(t *testing.T) {
+	var observed *port.Cells = port.NewCells()
+	var ll int32 = rootPrinted(breaks.BkLeft(), wm.WmLtr(), observed)
+	var lr int32 = rootPrinted(breaks.BkLeft(), wm.WmRtl(), observed)
+	var rl int32 = rootPrinted(breaks.BkRight(), wm.WmLtr(), observed)
+	var rr int32 = rootPrinted(breaks.BkRight(), wm.WmRtl(), observed)
+	var i int32 = 0
+	for i < 4 {
+		port.AssertEq(t, port.CellsAt(observed, i*2), 1, "one printed page on either side")
+		port.AssertEq(t, port.CellsAt(observed, (i*2)+1), 0, "it contains the root fragment")
+		i += 1
+	}
+	port.AssertEq(t, round.RdPageLeft(0, ll), 1, "left in ltr")
+	port.AssertEq(t, round.RdPageLeft(0, lr), 1, "left in rtl")
+	port.AssertEq(t, round.RdPageRight(0, rl), 1, "right in ltr")
+	port.AssertEq(t, round.RdPageRight(0, rr), 1, "right in rtl")
+}
+
+func TestADocumentWithNoRootBreakRetainsItsFirstSide(t *testing.T) {
+	var observed *port.Cells = port.NewCells()
+	var ltr int32 = rootPrinted(breaks.BkAuto(), wm.WmLtr(), observed)
+	var rtl int32 = rootPrinted(breaks.BkAuto(), wm.WmRtl(), observed)
+	port.AssertEq(t, port.CellsAt(observed, 0), 1, "normal ltr page count")
+	port.AssertEq(t, port.CellsAt(observed, 2), 1, "normal rtl page count")
+	port.AssertEq(t, ltr, wm.WmLtr(), "no hidden offset in ltr")
+	port.AssertEq(t, rtl, wm.WmRtl(), "no hidden offset in rtl")
+	port.AssertEq(t, round.RdPageRight(0, ltr), 1, "ltr still starts right")
+	port.AssertEq(t, round.RdPageLeft(0, rtl), 1, "rtl still starts left")
+}

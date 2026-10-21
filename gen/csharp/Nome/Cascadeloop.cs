@@ -574,13 +574,12 @@ public static class Cascadeloop {
         int n = nome.Port.CellsLen(toks);
         return Pagectx.PcxUsed(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), ctx, nome.Port.BytesBlob(v), toks, 0, n, 0);
     }
-    public static int CwPageGeometry(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int font, int vw, int vh, int mode, int dir, int inline, int firstRoom, int nextRoom, nome.Port.Cells geo) {
+    public static int CwPageGeometryProgression(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int font, int vw, int vh, int mode, int dir, int inline, int firstRoom, int nextRoom, int prog, nome.Port.Cells geo) {
         // The page geometry rows the projection takes (`pcx-geo-stride`
         // cells each): the first page, a left page, a right page -- each
         // the medium's box unless `@page`'s `size` won, inset by the
         // winning margins; a vertical writing mode the medium's box
         // unchanged. Every host's `pageGeometry`. Answers 3.
-        int prog = Round.RdProgression(mode, dir);
         nome.Port.Cells cand = nome.Port.NewCells();
         int k = 0;
         while (k < 3) {
@@ -647,6 +646,9 @@ public static class Cascadeloop {
             k += 1;
         }
         return 3;
+    }
+    public static int CwPageGeometry(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int font, int vw, int vh, int mode, int dir, int inline, int firstRoom, int nextRoom, nome.Port.Cells geo) {
+        return CwPageGeometryProgression(cpg, cdt, cdx, cdb, font, vw, vh, mode, dir, inline, firstRoom, nextRoom, Round.RdProgression(mode, dir), geo);
     }
     internal static int CwBucketSlot(nome.Port.Cells bt, int size, int kind, int key) {
         // Where (kind, key)'s slot is in the table, or the empty slot it

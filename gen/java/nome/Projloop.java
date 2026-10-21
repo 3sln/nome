@@ -26,6 +26,9 @@ public final class Projloop {
     public static int pjInfoForgot() {
         return 6;
     }
+    public static int pjInfoProgression() {
+        return 7;
+    }
     public static int pjClearText(nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics) {
         // The six arenas a text pass refills, emptied before it does.
         nome.Port.cellsDrop(lines, 0);
@@ -90,6 +93,12 @@ public final class Projloop {
         // `break-before` and a last child's `break-after` are its
         // container's too (css-break-3 3.1.1).
         Round.rdPropagateBreaks(boxes, kids, facts, model, broot, brk);
+        int prog = Round.rdProjectionProgression(brk, broot, mode, dir);
+        nome.Port.cellsDrop(geo, 0);
+        Cascadeloop.cwPageGeometryProgression(cpg, cdt, cdx, cdb, root, vw, vh, mode, dir, inline, firstRoom, nextRoom, prog, geo);
+        inline = nome.Port.cellsAt(geo, Pagectx.pcxGeoAreaWidth());
+        firstRoom = nome.Port.cellsAt(geo, Pagectx.pcxGeoAreaHeight());
+        nextRoom = nome.Port.cellsAt(geo, Pagectx.pcxGeoStride() + Pagectx.pcxGeoAreaHeight());
         // THE PAGE SIZES: one row, page 0's; every page after it falls
         // back to `next-room` (`rd-page-avail`/`rd-page-room`).
         nome.Port.cellsPush(psizes, inline);
@@ -103,7 +112,7 @@ public final class Projloop {
             relem = Boxtree.bxAt(boxes, broot, Boxtree.bfEl());
         }
         if (Pageref.xpBegin(nodes, text, boxes, xsave) > 0) {
-            Margin.mgPageCounters(cpg, cdt, cdx, cdb, 1, Round.rdProgression(mode, dir), xpgc);
+            Margin.mgPageCounters(cpg, cdt, cdx, cdb, 1, Round.rdProjectionProgression(brk, broot, mode, dir), xpgc);
             Pageref.xpApply(boxes, kids, nodes, attrs, text, xsave, nome.Port.newCells(), xpgc, 1, relem, tdirty);
         }
         Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
@@ -135,9 +144,9 @@ public final class Projloop {
         Blocklayout.bmResolveBlocks(model, facts, boxes, kids, broot, firstRoom);
         Round.rdBandsBegin(hist, hix);
         while (going == 1) {
-            // `rd-break`, not `rd-run` (D685): layout with a page's
+            // `rd-printed-break`, not `rd-run` (D685): layout with a page's
             // ROOM, the token it gives back, and again.
-            Round.rdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir);
+            Round.rdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir);
             // EACH PARAGRAPH'S BANDS from this round's placements, read
             // through each placement's window (D1015).
             nome.Port.Cells rplaced = nome.Port.newCells();
@@ -154,7 +163,7 @@ public final class Projloop {
             // the previous round's page assignments (SPEC 2.2.1).
             xchanged = 0;
             if (Pageref.xpCount(xsave) > 0) {
-                Margin.mgPageCounters(cpg, cdt, cdx, cdb, nome.Port.cellsLen(pagefrags), Round.rdProgression(mode, dir), xpgc);
+                Margin.mgPageCounters(cpg, cdt, cdx, cdb, nome.Port.cellsLen(pagefrags), Round.rdProjectionProgression(brk, broot, mode, dir), xpgc);
                 xchanged = Pageref.xpApply(boxes, kids, nodes, attrs, text, xsave, state, xpgc, nome.Port.cellsLen(pagefrags), relem, tdirty);
             }
             if (width == 0) {
@@ -271,7 +280,7 @@ public final class Projloop {
         // THE TAPE RIDES AFTER THE GEOMETRY'S THREE ROWS in `geo`, which
         // every reader of a page's geometry already holds (`ep-page-tape`).
         nome.Port.Cells mtape = nome.Port.newCells();
-        Margin.mgPass(cpg, cdt, cdx, cdb, geo, nome.Port.newCells(), nome.Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.cellsLen(pagefrags), mode, dir, Round.rdProgression(mode, dir), root, vw, vh);
+        Margin.mgPass(cpg, cdt, cdx, cdb, geo, nome.Port.newCells(), nome.Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh);
         nome.Port.cellsDrop(geo, 3 * Pagectx.pcxGeoStride());
         int g = 0;
         while (g < nome.Port.cellsLen(mtape)) {
@@ -297,6 +306,7 @@ public final class Projloop {
         nome.Port.cellsPush(info, nome.Port.cellsAt(tstat, Textpass.tcStatBroken()));
         nome.Port.cellsPush(info, nome.Port.cellsAt(tstat, Textpass.tcStatReplayed()));
         nome.Port.cellsPush(info, nome.Port.cellsAt(tstat, Textpass.tcStatForgot()));
+        nome.Port.cellsPush(info, Round.rdProjectionProgression(brk, broot, mode, dir));
         return nome.Port.cellsLen(pagefrags);
     }
 }

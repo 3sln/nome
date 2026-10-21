@@ -3192,3 +3192,77 @@ fn test_a_later_page_undoes_exactly_what_an_earlier_page_set() {
     crate::port::assert_eq(crate::port::cells_at(tokens, 1), fr_complete(), "box 1's stale stop is undone, not left at 5");
     crate::port::assert_eq(crate::port::cells_at(tokens, 2), fr_complete(), "box 2 stays finished");
 }
+pub(crate) fn root_printed(value: i32, dir: i32, mut observed: &mut crate::port::Cells) -> i32 {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // THE BREAK IS ON BOX NOUGHT, the root: `build-doc-spread` puts it
+    // on the block whose index it is given, and nought is the root.
+    let root: i32 = build_doc_spread(nodes, disp, facts, model, brk, 2, 3200, 0, value);
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
+    let printed: i32 = rd_printed_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 12800, wm_horizontal_tb(), dir);
+    crate::port::cells_push(observed, printed);
+    crate::port::cells_push(observed, rd_page_blank(pagefrags, 0));
+    return rd_projection_progression(brk, rootbox, wm_horizontal_tb(), dir);
+}
+#[test]
+fn test_root_page_break_has_one_printed_page_with_its_physical_side() {
+    let observed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prog: i32 = root_printed(bk_page(), wm_ltr(), observed);
+    crate::port::assert_eq(crate::port::cells_at(observed, 0), 1, "only one printed page");
+    crate::port::assert_eq(crate::port::cells_at(observed, 1), 0, "its first page has content");
+    crate::port::assert_eq(rd_page_left(0, prog), 1, "the suppressed slot preserves a left first page");
+    crate::port::assert_eq(rd_page_right(1, prog), 1, "the next printed page is right");
+}
+#[test]
+fn test_root_spread_breaks_preserve_both_document_progressions() {
+    let observed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ll: i32 = root_printed(bk_left(), wm_ltr(), observed);
+    let lr: i32 = root_printed(bk_left(), wm_rtl(), observed);
+    let rl: i32 = root_printed(bk_right(), wm_ltr(), observed);
+    let rr: i32 = root_printed(bk_right(), wm_rtl(), observed);
+    let mut i: i32 = 0;
+    while i < 4 {
+        crate::port::assert_eq(crate::port::cells_at(observed, i * 2), 1, "one printed page on either side");
+        crate::port::assert_eq(crate::port::cells_at(observed, (i * 2) + 1), 0, "it contains the root fragment");
+        i += 1;
+    }
+    crate::port::assert_eq(rd_page_left(0, ll), 1, "left in ltr");
+    crate::port::assert_eq(rd_page_left(0, lr), 1, "left in rtl");
+    crate::port::assert_eq(rd_page_right(0, rl), 1, "right in ltr");
+    crate::port::assert_eq(rd_page_right(0, rr), 1, "right in rtl");
+}
+#[test]
+fn test_a_document_with_no_root_break_retains_its_first_side() {
+    let observed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ltr: i32 = root_printed(bk_auto(), wm_ltr(), observed);
+    let rtl: i32 = root_printed(bk_auto(), wm_rtl(), observed);
+    crate::port::assert_eq(crate::port::cells_at(observed, 0), 1, "normal ltr page count");
+    crate::port::assert_eq(crate::port::cells_at(observed, 2), 1, "normal rtl page count");
+    crate::port::assert_eq(ltr, wm_ltr(), "no hidden offset in ltr");
+    crate::port::assert_eq(rtl, wm_rtl(), "no hidden offset in rtl");
+    crate::port::assert_eq(rd_page_right(0, ltr), 1, "ltr still starts right");
+    crate::port::assert_eq(rd_page_left(0, rtl), 1, "rtl still starts left");
+}

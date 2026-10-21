@@ -2652,16 +2652,7 @@ public final class Document {
         return c;
     }
 
-    /// The page box and page area `@page` makes of a medium (D959): three rows
-    /// of `pcx-geo-stride` into `geo` -- the first page, a left page and a right
-    /// page. THE MEDIUM IS THE DEFAULT SHEET, so a document with no `@page` gets
-    /// the page it always had; a vertical medium keeps it (parked). The Go
-    /// half's comment is the argument.
-    void pageGeometry(nome.Medium m, nome.Port.Cells geo) {
-        nome.Cascadeloop.cwPageGeometry(cw[8], cdt, cw[3], cw[4],
-            cfg.rootFontSize, cfg.viewportWidth, cfg.viewportHeight, m.mode,
-            m.dir, m.inline, m.firstRoom, m.nextRoom, geo);
-    }
+
 
     /// THE CASCADE: `nome.cascadeloop` (HK.6) over each sheet, then each
     /// `style` attribute -- and what the last cascade made dropped, the

@@ -419,15 +419,9 @@ public final class Engine {
      */
     public nome.Projection project(nome.Document d, nome.Medium given) {
         d.boxTree(this);
-        // THE PAGE `@page` MAKES OF THE MEDIUM (D959), laid out in its AREA: the
-        // first page's width and height, and a left page's room after it.
+        // Kin selects geometry after root break propagation (D1124).
         nome.Port.Cells geo = nome.Port.newCells();
-        d.pageGeometry(given, geo);
-        nome.Medium m = new nome.Medium(
-            nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoAreaWidth()),
-            nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoAreaHeight()),
-            nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoStride() + nome.Pagectx.pcxGeoAreaHeight()),
-            given.mode, given.dir);
+        nome.Medium m = given;
         nome.Port.Cells facts = nome.Port.newCells();
         nome.Port.Cells model = nome.Port.newCells();
         d.layoutFacts(this, facts, model);
@@ -450,8 +444,10 @@ public final class Engine {
             nome.Port.cellsAt(info, nome.Projloop.pjInfoPages()),
             nome.Port.cellsAt(info, nome.Projloop.pjInfoRounds()),
             nome.Port.cellsAt(info, nome.Projloop.pjInfoSettled()) == 1, frags, placed,
-            windows, m.mode, texts, runs, uni, m.inline, m.firstRoom, m.nextRoom, geo,
-            nome.Round.rdProgression(m.mode, m.dir));
+            windows, m.mode, texts, runs, uni, nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoAreaWidth()),
+            nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoAreaHeight()),
+            nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoStride() + nome.Pagectx.pcxGeoAreaHeight()), geo,
+            nome.Port.cellsAt(info, nome.Projloop.pjInfoProgression()));
     }
 
     /**

@@ -406,14 +406,17 @@ pub fn rd_page_first(page: i32, suppressed: i32) -> i32 {
 pub fn rd_page_right(page: i32, progression: i32) -> i32 {
     // Is this a RIGHT page? §3.3: the first page is a right page when the
     // progression is left-to-right, and the sides alternate from there.
+    // Low bit is the direction; higher bits count suppressed leading
+    // slots. Printed page zero therefore retains its physical side.
     // 
     // A PAGE BEFORE THE FIRST IS NEITHER, which is what -1 asks and is
     // not the same question as `is page nought a left page`.
     if page < 0 {
         return 0;
     }
-    let even: i32 = page - (2 * (page / 2));
-    if progression == wm_ltr() {
+    let absolute: i32 = page + (progression / 2);
+    let even: i32 = absolute % 2;
+    if (progression % 2) == wm_ltr() {
         if even == 0 {
             return 1;
         }
@@ -532,13 +535,13 @@ pub fn rd_wants_side(value: i32, progression: i32) -> i32 {
         return 1;
     }
     if value == bk_recto() {
-        if progression == wm_ltr() {
+        if (progression % 2) == wm_ltr() {
             return 1;
         }
         return 0;
     }
     if value == bk_verso() {
-        if progression == wm_ltr() {
+        if (progression % 2) == wm_ltr() {
             return 0;
         }
         return 1;
@@ -712,15 +715,10 @@ pub fn rd_propagate_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::por
         if p >= 0 {
             pp = crate::port::cells_at(pos, p);
         }
-        // THE ROOT TAKES NO PAGE BREAK FROM BELOW. css-page-3 §3.3
-        // answers one that reaches it with a SUPPRESSED empty page
-        // (D722) -- and no host suppresses one yet: `rd-printed`,
-        // `rd-page-printed` and `:first` on the printed page are laws
-        // only, so every book whose first heading breaks before it
-        // would print a blank first page. So the page is the root's
-        // context here: a page value stops below it (`pr-stops`),
-        // at the document's start, where no break is taken -- what
-        // browsers do. The root's OWN value is untouched.
+        // THE ROOT IS THE MATCHING PAGE FRAGMENTATION CONTEXT:
+        // css-break-3 3.1.1 stops propagation below it (`pr-stops`).
+        // Its OWN value is untouched; `rd-printed-break` suppresses
+        // that break's empty prefix without generating page records.
         if b == root {
             ctx = bk_type_page();
         }
@@ -783,6 +781,15 @@ pub fn rd_lead_blanks(brk: &mut crate::port::Cells, rootbox: i32, progression: i
         return 1;
     }
     return 2;
+}
+pub fn rd_projection_progression(brk: &mut crate::port::Cells, rootbox: i32, mode: i32, dir: i32) -> i32 {
+    // Low bit is the document progression; higher bits count suppressed
+    // leading slots. Printed page zero retains its physical left/right side.
+    let prog: i32 = rd_progression(mode, dir);
+    if rootbox < 0 {
+        return prog;
+    }
+    return prog + (2 * rd_lead_blanks(brk, rootbox, prog));
 }
 pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, prevmark: i32, mark: i32, boxes: i32) -> i32 {
     // The token for the NEXT page, read off the page just laid out:
@@ -895,8 +902,10 @@ pub(crate) fn rd_token_room(mut tokens: &mut crate::port::Cells, boxes: i32, roo
     crate::port::cells_push(tokens, capped);
     return 0;
 }
-pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+pub fn rd_page_frags_mode(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32, printed: i32) -> i32 {
     // One fragment per page, in `pagefrags`. Answers how many pages.
+    // `printed` omits the leading empty records; their count survives
+    // only for spread parity. Sizes, limits and state use printed indices.
     crate::port::cells_drop(frags, 0);
     crate::port::cells_drop(links, 0);
     crate::port::cells_drop(results, 0);
@@ -914,13 +923,12 @@ pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::
     // the page just added -- because a box that finished on this page
     // must read `fr-complete` on the next even though it stopped on an
     // earlier one.
-    // AND THE PAGES §3.3 SUPPRESSES COME FIRST (D722): a break-before
-    // that reached the root puts one or two EMPTY pages in front of the
-    // content, and they are pushed here rather than discovered later
-    // because everything after this counts pages.
+    // THE PREFIX §3.3 SUPPRESSES (D722, D1124): absolute-page callers
+    // keep its empty records; printed rounds omit them before sizes,
+    // limits and state count pages. The prefix survives only for parity.
     let lead: i32 = rd_lead_blanks(brk, rootbox, rd_progression(mode, dir));
     let mut l: i32 = 0;
-    while l < lead {
+    while (printed == 0) && (l < lead) {
         crate::port::cells_push(pagefrags, -1);
         l += 1;
     }
@@ -944,6 +952,7 @@ pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::
         crate::port::cells_drop(flts, 0);
         rd_token_room(tokens, bx_count(boxes), rd_page_room(sizes, crate::port::cells_len(pagefrags), room), capped);
         let p: i32 = crate::port::cells_len(pagefrags);
+        let next_physical: i32 = (p + 1) + (printed * lead);
         let frag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rd_page_avail(sizes, p, avail), rd_page_room(sizes, p, room), -1, bk_type_page(), mode, dir);
         crate::port::cells_push(pagefrags, frag);
         if crate::port::cells_len(pagefrags) > most {
@@ -960,7 +969,7 @@ pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::
             // no fragment -- pushed here, where the token
             // arena still describes the break that asked for
             // it.
-            if rd_blank_before(boxes, kids, brk, tokens, rootbox, p + 1, rd_progression(mode, dir)) == 1 {
+            if rd_blank_before(boxes, kids, brk, tokens, rootbox, next_physical, rd_progression(mode, dir)) == 1 {
                 crate::port::cells_push(pagefrags, -1);
                 if crate::port::cells_len(pagefrags) > most {
                     crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));
@@ -974,6 +983,12 @@ pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::
         crate::port::cells_drop(tokens, bx_count(boxes));
     }
     return crate::port::cells_len(pagefrags);
+}
+pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+    return rd_page_frags_mode(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, 0);
+}
+pub fn rd_printed_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+    return rd_page_frags_mode(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, 1);
 }
 pub fn rd_token_pages(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells) -> i32 {
     // One cell per fragment holding the page it landed on, read off the
@@ -995,13 +1010,19 @@ pub fn rd_token_pages(frags: &mut crate::port::Cells, links: &mut crate::port::C
     }
     return n;
 }
-pub fn rd_break(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+pub fn rd_break_mode(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32, printed: i32) -> i32 {
     // A round paginated by the token rather than by the fill: the page
     // loop, the page of every fragment, and §2.2.1's state vector.
     // Answers the box count, as `rd-run` does.
-    rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir);
+    rd_page_frags_mode(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, printed);
     rd_token_pages(frags, links, pagefrags, pages);
     return fr_box_state(frags, pages, bx_count(boxes), state);
+}
+pub fn rd_break(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+    return rd_break_mode(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, 0);
+}
+pub fn rd_printed_break(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+    return rd_break_mode(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, 1);
 }
 pub fn rd_fx_stride() -> i32 {
     return 12;

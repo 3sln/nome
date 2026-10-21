@@ -556,15 +556,9 @@ public sealed class Engine {
     /// floats' shapes -- and reads the arenas a `Projection` keeps.
     public nome.Projection Project(nome.Document d, nome.Medium given) {
         d.BoxTree(this);
-        // THE PAGE `@page` MAKES OF THE MEDIUM (D959), laid out in its AREA: the
-        // first page's width and height, and a left page's room after it.
+        // Kin selects geometry after root break propagation (D1124).
         nome.Port.Cells geo = nome.Port.NewCells();
-        d.PageGeometry(given, geo);
-        nome.Medium m = new nome.Medium(
-            nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoAreaWidth()),
-            nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoAreaHeight()),
-            nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoStride() + nome.Pagectx.PcxGeoAreaHeight()),
-            given.Mode, given.Dir);
+        nome.Medium m = given;
         nome.Port.Cells facts = nome.Port.NewCells();
         nome.Port.Cells model = nome.Port.NewCells();
         d.LayoutFacts(this, facts, model);
@@ -587,8 +581,10 @@ public sealed class Engine {
             nome.Port.CellsAt(info, nome.Projloop.PjInfoPages()),
             nome.Port.CellsAt(info, nome.Projloop.PjInfoRounds()),
             nome.Port.CellsAt(info, nome.Projloop.PjInfoSettled()) == 1, frags, placed,
-            windows, m.Mode, texts, runs, uni, m.Inline, m.FirstRoom, m.NextRoom, geo,
-            nome.Round.RdProgression(m.Mode, m.Dir));
+            windows, m.Mode, texts, runs, uni, nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoAreaWidth()),
+            nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoAreaHeight()),
+            nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoStride() + nome.Pagectx.PcxGeoAreaHeight()), geo,
+            nome.Port.CellsAt(info, nome.Projloop.PjInfoProgression()));
     }
 
     /// <summary>SPEC 8's `emit(projection) -> bytes`: a projection as a PDF

@@ -1,0 +1,20 @@
+#!/bin/sh
+# The computed-text table at NODES (HK.0). Measure the production su-fill,
+# including sharing/index arenas; /usr/bin/time reports transient peak RSS.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+# Refuse to begin a large allocation run below the implementer disk bound.
+free_kb=$(df -k . | awk 'NR==2 {print $4}')
+[ "$free_kb" -ge 10485760 ] || { echo 'STOP: less than 10 GiB free'; exit 1; }
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-benchtable.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+"$repo/kin/scripts/emit" > /dev/null
+for m in $(ls gen/go); do mkdir -p "$work/$m"; cp "gen/go/$m/$m.go" "$work/$m/"; done
+mkdir -p "$work/port"
+cp host/go/port/*.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp bench/usedtable.go "$work/main.go"
+(cd "$work" && "$repo/kin/scripts/cap" 900 go build -o table .)
+go version
+"$repo/kin/scripts/cap" 900 /usr/bin/time -l "$work/table"

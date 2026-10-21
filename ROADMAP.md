@@ -13238,7 +13238,7 @@ which is then recorded, not smoothed over. A property a slice moves must
 appear in `test/driver/render/doc.html` so `bb driver --stage=render`
 compares it.
 
-- [~] **HK.0 — The enablers.**
+- [x] **HK.0 — The enablers.**
   - [x] **The decision and the rule** (D1033): SPEC §5.6, this track.
   - [x] **Keyword tables** (L1, D1034): the `nome.lang/keywords` data
     emitter turns a list of words into a flat table at generate time, and
@@ -13268,10 +13268,15 @@ compares it.
     every face's descriptor text and a `Cells` span per face -- no upem or
     kind, which the sfnt and the resolve phase already say; the `faceSet`
     memo maps are one dense memo arena (`nome.textfaces`).
-  - [ ] **Measure the table** with `bb bench` at the `NODES` limit. If
-    memory fails, fill slots per pass rather than per cascade, or fall back
-    to a narrow `StyleSource` port (S2) -- which is a callback and needs its
-    own decision against §6.
+  - [x] **Measure the table** (D1124), `bb bench table`: the production
+    `su-fill` over 1,000,000 nodes, 121 slots, 363,000,000 cells; 1.452 GB
+    raw rows, 1.806 GB incremental live heap, 5.359 GB peak RSS and 6.407 GB
+    peak memory footprint on the 32 GiB Go reference (Go 1.21.3, 2.2 s,
+    no swaps). Initial values only, two resolved classes, 293 interned bytes;
+    authored text and the pipeline add memory. The fill completes at the
+    bound; its substantial transient growth is recorded, not hidden by a
+    pre-reserved benchmark arena. SPEC §5.6 keeps the callback fallback only
+    for a failed measurement.
 - [x] **HK.1 — Used-style decoding** (~1.3k Go lines, ~4.7k across four).
   The highest payoff: every later item goes through it. Done (D1045).
   - [x] **Inline keywords** (D1034): `white-space`, `text-align` with
@@ -13339,7 +13344,7 @@ compares it.
   - [x] `TextPass` itself (D1055, `tp-text-pass`): each host's is a
     fifteen-line call over the face table; SPEC §5.2's bidi paragraph has
     lost its last host clause.
-- [~] **HK.4 — Projection and emission orchestration** (~630 Go, ~2.2k
+- [x] **HK.4 — Projection and emission orchestration** (~630 Go, ~2.2k
   across four): `Project`, `Emit`, `DisplayList`, `Render`. Needs HK.2,
   HK.3, `Blobs` for image bytes and a Cells-keyed dedupe for `seenRow`.
   - [x] **`Project`'s loop as one kin function** (`pj-project`,
@@ -13350,15 +13355,16 @@ compares it.
     P6b.3, so the rule lands in a loop four hosts already agree on. Done
     (D1070, `nome.projloop`): the text and shrink passes, the rounds, the
     pins, the settle check, the chase and every placement after the loop;
-    the host keeps `pageGeometry`, `breakValues` and `floatShapes` (cascade
-    reads, HK.6) and SPEC §5.6 lists what it hands in.
-    - [ ] **Found (D1068's gap, recorded D1070):** a forced page break on the
-      ROOT (`<html style="break-before:page">`) prints a blank first page --
-      the suppressed page is a -1 in `pagefrags` that `rd-placements` skips,
-      but the page is still counted and emitted. css-page-3 §3.3 says no page
-      is generated for it; hiding it renumbers every page after it, so it is
-      a slice of its own (the bench books do not hit it: D1068 stops a
-      propagated value below the root).
+    SPEC §5.6 lists the inputs. Geometry preparation also moves into the
+    projection in D1124; hosts bind the remaining break/shape input arenas.
+    - [x] **Root forced-break suppression** (D1124, found D1070):
+      `rd-printed-break` omits the leading empty records before sizes, limits
+      and state count pages; an opaque physical progression preserves their
+      side parity. `:first`, counters and destinations use printed page zero;
+      interior spread blanks remain. `pj-project` now selects geometry after
+      propagation, so `:first:left` and `:first:right` read the first printed
+      side. All four hosts lose their geometry preparation and use kin's
+      page-row reader. css-break-3 §3.1.1 and css-page-3 §3.3.
   - [x] `Emit`, `DisplayList`, `Render` (D1123). The page walk is kin's
     (D1074, `nome.emitloop`); `nome.emitfile` now owns picture resource keys,
     codec rows and stream deduplication, the font embedding loop and `NomeN`
@@ -15695,3 +15701,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1122 | A PROFILE NOW HAS METADATA, A COLOUR INTENT AND NAMED WRITER REFUSALS | P6.7 and SPEC 2.3. New nome.pdfprofile collects HTML title, author, language and optional authored calendar-valid UTC dates; XMP and Info share their values, absent dates remain absent, and no clock is read. PDF/A-2/3 b/u/a and PDF/UA-1 identifiers, their combined extension schema, deterministic file IDs, DisplayDocTitle and structure tab order are emitted in kin. PDF/A embeds the unmodified 3024-byte ICC sRGB2014 v2 profile, with source, unrestricted embedding/redistribution terms and SHA256 recorded under test/icc; unsupported DeviceCMYK is refused. Required Unicode mappings, language, UA title and Figure alternatives are checked; existing font emission embeds every program and writes no encryption, external streams, LZW, JavaScript or optional content. PDF/A-1 transparency is refused; opaque Part 1 is also refused until the required CIDSet inventory writer exists (PDF Association TechNote 0010 A016 distinguishes the optional Part 2/3 entry). This implements the finite rule set, not full certification. The native panic statement needed for named refusals is a separate kin-repo commit aadbca9, with full bb test and three assertion-RED mutations. The independent qpdf/JSON checker now validates XMP/Info/catalogue agreement, OutputIntent/ICC header/tag bounds, font programs/maps, profile restrictions and the full existing structure/paint/link graph; eight data corruptions are rejected. Invoice/report PDF/A-2/3 b/u/a, PDF/UA and combined 2a+UA variants agree in four hosts, as do named CIDSet/language refusals. The 433-page book agrees in all four hosts in unprofiled, tagged, 2a and 2b modes; qpdf and complete checks retain 51,851 elements, 34,584 MCIDs, 11,177 artifacts and 1,392 OBJRs. Its caption-only Figures now carry authored caption alternatives without changing visible text or plain bytes. All 570 unprofiled corpus/render/book/small cases match D1120 exactly. Final tagged book 5,109,425 bytes; 200 small PDFs 5,522,828; PDF/A-2a 5,116,110 / 6,106,636 bytes. Interleaved CPU min/medians, both requested direct benchmark scripts in all three modes and their size totals are recorded in path-to-10x section 11; no measured default regression, tagged median CPU +17.7% book/+10.6% small against current plain. Engine 1185 -> 1228; unit 813 -> 818 laws in three targets. Three writer mutations assertion RED: wrong UA identifier, Info creation date taken from modification, PDF/A-1 transparency allowed. Restored, emitted, final engine/unit rerun. Bookmark row packing moves into kin; hosts shrink eight lines, two each. C# driver refusal handling returns a named error without a process abort. Small-document benchmark cleanup handles Chrome target close before reply, and reports below-resolution CPU instead of division by zero. veraPDF CLI is available via brew but its separate profile licensing remains unresolved; no restricted assets fetched. Gates: engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables, roles, conform, settings, paint, link, embedders, hosts, boxtree, driverboxtree, pdffont, pdfwrite, pdfimage, icc, pdfpage; drift after commit. Remaining: CIDSet/PDF/A-1, the rest of the standard rules, external certification and human accessibility review. |
 
 | [x] | D1123 | EMISSION'S RESOURCE AND WRITER LOOPS ARE KIN'S | HK.4: new `nome.emitfile` owns picture resource keys, JPEG/PNG rows and collision-checked stream deduplication, the face loop and NomeN names, URI resolution and first-box ID indexing, bookmark values/labels and `pd-document-body`. Hosts bind immutable picture kind/byte pairs at kin-requested keys and pass SPEC 5.6's existing tables; three bookmark slots extend the computed-text table from 118 to 121. Link trimming follows Go's Unicode White_Space, and bookmark levels use the shared CSS integer decoder. Six laws take unit 818 to 824 in Go/Rust/C#; engine remains 1228/1228. Three mutations assertion RED: JPEG stream offset, ignored URL base, last duplicate ID replacing the first. All restored and emitted; unit/engine rerun on the final tree. Go unit failure reporting now shows failing assertions instead of only the first 40 passing tests. All 568 plain corpus/render/book/small cases match pre-change 536ea781 in all four hosts. Invoice/report/tagged fixtures and the 48-chapter book match that driver across PDF/UA, PDF/A-2/3 b/u/a and combined 2a+UA (32 successful profile comparisons); the driver also checks named refusals and independent PDF structure/profile validation. Direct `bb bench-doc 48 3` and `smalldocs.sh 200` complete. Seven alternating CPU samples after warm-up: book before/after min 2.4758/2.4927 s, median 2.5938/2.6005 s (+0.3%); small before/after min 2.4399/2.6717 s, median 3.0274/3.2037 s (+5.8%, broad overlapping ranges). Method and limits in host-to-kin.md. Main hosts shrink 723 lines (Go 283, Rust 344, Java 47, C# 49), now 16800; including Engine/Projection wrappers, 1193 net host lines removed. Stale host-owned-loop comments are removed. Gates (51): engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables, roles, conform, settings, paint, link, embedders, hosts, boxtree, driverboxtree, pdffont, pdfwrite, pdfimage, icc, pdfpage, pngread, jpeg, bidi, shape, script, absolute, floats, fragmentainer, pagecol, multicol, exclusion, pagebox, running, background, border, marker, contentlist, counters, counterstyle, quotes, xref, stringset, props; drift after commit. Root forced-break suppression, the resolve state machine, table measurement and inline-style sheets remain separate slices. |
+
+| [x] | D1124 | THE FIRST PRINTED ROOT PAGE HAS NO EMPTY PREFIX, AND THE TABLE IS MEASURED AT NODES | HK.4 completed; HK.0 completed. CSS Break 3 3.1.1 and Paged Media 3 3.3 govern: `rd-printed-break` suppresses leading empty root pages before numbering, while an opaque progression preserves their physical side for first-page geometry and later spread breaks. Kin chooses geometry after propagation; hosts pass the raw medium. The old two-page root engine row is demonstrated before fixing and now expects one. Engine 1228 -> 1245, unit 824 -> 827 laws in three targets; page counters, first contexts, links, bookmarks, interior blanks and both progressions pinned. Three mutations assertion RED: absolute prefix restored, prefix side discarded, first geometry ignores prefix. Restored and emitted; final engine/unit rerun. All 568 unaffected corpus/render/book/small documents match pre-change D1122 in all four hosts, as do 32 successful invoice/report/tagged/book profile comparisons. All 81 root-value/profile combinations agree across hosts; only forced roots differ from baseline. New root fixture passes independent plain/tagged/archival driver checks. `bb bench table` fills production SuFill at one million nodes, 121 slots, stride 3: 1.452 GB raw rows, 1.793 GB capacity, 1.806 GB added live heap, 5.359 GB max RSS, 6.407 GB peak footprint, 9.048 GB allocated, no swaps on 32 GiB; 2.50 s wall / 2.41 s CPU. This is the table with no authored declarations, not a whole layout; transient memory is material. Default `bb bench` remains green. Method and limits in host-to-kin.md and SPEC 5.6. Four main hosts shrink 83 lines (Go 37, Rust 28, Java 9, C# 9), now 16717; all host wrappers shrink 105 net. Gates (59): engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables, roles, conform, settings, paint, link, embedders, hosts, boxtree, driverboxtree, pdffont, pdfwrite, pdfimage, icc, pdfpage, pngread, jpeg, bidi, shape, script, absolute, floats, fragmentainer, pagecol, multicol, exclusion, pagebox, running, background, border, marker, contentlist, counters, counterstyle, quotes, xref, stringset, props, breakprop, earlybreak, pagesel, pagesize, namedpage, pagefloat, tablepage, footnote; drift after commit. Remaining HK: style-attribute sheets and resolve. |

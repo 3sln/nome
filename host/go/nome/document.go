@@ -44,7 +44,6 @@ import (
 	"nome/propname"
 	"nome/registry"
 	"nome/resources"
-	"nome/round"
 	"nome/selectors"
 	"nome/sheet"
 	"nome/shorthand"
@@ -3167,23 +3166,6 @@ func (d *Document) faceTable() ([][]byte, []byte, *port.Cells) {
 	return faces, fdesc, fspan
 }
 
-// pageGeometry is the page box and page area `@page` makes of a medium (D959),
-// three rows of `pcx-geo-stride` into `geo`: the first page, a left page and a
-// right page -- css-page-3 §4.2's three selectors that a page NUMBER decides.
-//
-// THE MEDIUM IS THE DEFAULT SHEET, which is what makes this a no-op for a
-// document with no `@page`: §7.1's `auto` is `a size chosen by the UA`, and the
-// UA's choice is the caller's `Inline` by `FirstRoom` (or `NextRoom` after the
-// first page), with margins nought -- exactly the page every caller had before.
-//
-// A VERTICAL MEDIUM KEEPS THAT DEFAULT. Its inline size is the page's HEIGHT,
-// and mapping a physical `size` onto it is a step of its own (parked).
-func (d *Document) pageGeometry(m Medium, geo *port.Cells) {
-	cascadeloop.CwPageGeometry(d.cw[8], d.cdt, d.cw[3], d.cw[4],
-		d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight, m.Mode,
-		m.Dir, m.Inline, m.FirstRoom, m.NextRoom, geo)
-}
-
 // breakValues fills `nome.blocklayout`'s `brk` arena, six cells a box in box order
 // (D887): `break-before`, `break-after` and `break-inside` as `bk-value-of` codes,
 // the LEGACY `page-break-*` reaching them as the shorthands css-break-3 §3.4 makes
@@ -3874,7 +3856,7 @@ type Projection struct {
 	inline    int32
 	firstRoom int32
 	nextRoom  int32
-	// AND THE PAGE BOX AROUND THAT AREA (D959): `pageGeometry`'s three rows,
+	// AND THE PAGE BOX AROUND THAT AREA: kin's selected geometry rows,
 	// and the progression that says which row a page number reads.
 	geo  *port.Cells
 	prog int32
@@ -3883,14 +3865,7 @@ type Projection struct {
 // pageGeo is one cell of the geometry row a page reads: the first page's, else
 // a left or a right page's by §3.3's parity.
 func (p *Projection) pageGeo(page, field int32) int32 {
-	row := int32(0)
-	if page > 0 {
-		row = 2
-		if round.RdPageLeft(page, p.prog) == 1 {
-			row = 1
-		}
-	}
-	return port.CellsAt(p.geo, row*pagectx.PcxGeoStride()+field)
+	return emitloop.EpPageGeo(p.geo, p.prog, page, field)
 }
 
 // BoxWidth and BoxHeight are a page's page box -- its `/MediaBox` -- and
@@ -3907,12 +3882,6 @@ func (p *Projection) AreaLeft(page int32) int32 {
 }
 func (p *Projection) AreaTop(page int32) int32 {
 	return p.pageGeo(page, pagectx.PcxGeoAreaTop())
-}
-
-// flip is the height a page's y is flipped against: the box's, less the top
-// margin -- so `flip - y` is the file's y of a point `y` down the AREA.
-func (p *Projection) flip(page int32) int32 {
-	return p.BoxHeight(page) - p.AreaTop(page)
 }
 
 // PageWidth is a page's inline size in LayoutUnits, which for a horizontal medium
@@ -4068,14 +4037,8 @@ func (e *Engine) Render(source string, m Medium) []byte {
 // reading the arenas a `Projection` keeps.
 func (e *Engine) Project(d *Document, m Medium) *Projection {
 	d.BoxTree(e)
-	// THE PAGE `@page` MAKES OF THE MEDIUM (D959), and the projection is laid
-	// out in its AREA: the first page's width is every page's inline size, the
-	// first page's height its room, and a left page's the room after it.
+	// Kin selects page geometry after root break propagation (D1124).
 	geo := port.NewCells()
-	d.pageGeometry(m, geo)
-	m.Inline = port.CellsAt(geo, pagectx.PcxGeoAreaWidth())
-	m.FirstRoom = port.CellsAt(geo, pagectx.PcxGeoAreaHeight())
-	m.NextRoom = port.CellsAt(geo, pagectx.PcxGeoStride()+pagectx.PcxGeoAreaHeight())
 	facts, model := port.NewCells(), port.NewCells()
 	d.LayoutFacts(e, facts, model)
 	rootBox := d.BoxTree(e)
@@ -4109,11 +4072,11 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		texts:     texts,
 		runs:      runs,
 		uni:       uni,
-		inline:    m.Inline,
-		firstRoom: m.FirstRoom,
-		nextRoom:  m.NextRoom,
+		inline:    port.CellsAt(geo, pagectx.PcxGeoAreaWidth()),
+		firstRoom: port.CellsAt(geo, pagectx.PcxGeoAreaHeight()),
+		nextRoom:  port.CellsAt(geo, pagectx.PcxGeoStride()+pagectx.PcxGeoAreaHeight()),
 		geo:       geo,
-		prog:      round.RdProgression(m.Mode, m.Dir),
+		prog:      port.CellsAt(info, projloop.PjInfoProgression()),
 		pages:     port.CellsAt(info, projloop.PjInfoPages()),
 		rounds:    port.CellsAt(info, projloop.PjInfoRounds()),
 		settled:   port.CellsAt(info, projloop.PjInfoSettled()) == 1,

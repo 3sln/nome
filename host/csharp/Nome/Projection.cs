@@ -68,11 +68,7 @@ public sealed class Projection {
     /// One cell of a page's geometry row: the first page's, else a left or a
     /// right page's by §3.3's parity.
     private int PageGeo(int page, int field) {
-        int row = 0;
-        if (page > 0) {
-            row = nome.Round.RdPageLeft(page, prog) == 1 ? 1 : 2;
-        }
-        return nome.Port.CellsAt(geo, row * nome.Pagectx.PcxGeoStride() + field);
+        return nome.Emitloop.EpPageGeo(geo, prog, page, field);
     }
 
     /// <summary>A page's page box -- its `/MediaBox` -- and where its area sits
@@ -81,9 +77,6 @@ public sealed class Projection {
     public int BoxHeight(int page) { return PageGeo(page, nome.Pagectx.PcxGeoBoxHeight()); }
     public int AreaLeft(int page) { return PageGeo(page, nome.Pagectx.PcxGeoAreaLeft()); }
     public int AreaTop(int page) { return PageGeo(page, nome.Pagectx.PcxGeoAreaTop()); }
-
-    /// The height a page's y is flipped against: the box's less the top margin.
-    internal int Flip(int page) { return BoxHeight(page) - AreaTop(page); }
 
     /// <summary>A page's inline size in LayoutUnits. ONE NUMBER FOR EVERY PAGE,
     /// because a medium has one available inline size.</summary>

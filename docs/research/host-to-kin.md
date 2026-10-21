@@ -55,8 +55,8 @@ Every primitive is **data handed in** by the host; kin still never calls out.
   writing-mode table** (D1050), **the resolve-state table** (D1052).
 - **Scratch arenas are kin's own** (D1054): `new-cells` is engine vocabulary.
 - **`Bytes`** (D1106): an owned growable byte buffer viewable as a `Blob`.
-- Still to build: the **memory measurement of the computed-text table** at
-  the `NODES` limit.
+- The computed-text table is measured at `NODES` by `bb bench table`
+  (D1124); its full row and transient allocation costs are recorded below.
 
 ## Order and progress
 
@@ -67,11 +67,11 @@ unchanged.
 
 | Item | What | State |
 |---|---|---|
-| HK.0 | the enablers above | done but the table measurement (`Bytes`: D1106) |
+| HK.0 | the enablers above | done (measurement D1124; `Bytes` D1106) |
 | HK.1 | used-style decoding: keywords, lengths, colours, layer lists, radii | done (D1034-D1045) |
 | HK.2 | layout and paint arena builders | done (D1047-D1052; `pageGeometry` D1107, through HK.6's loop) |
 | HK.3 | the text pass | done (D1054, D1055: `tp-text-pass`) |
-| HK.4 | `Project`, `Emit`, `DisplayList`, `Render` and the projection loop | `Project` done (D1070: `pj-project`); the page walk done (D1074: `nome.emitloop`); emission finished (D1123, `nome.emitfile`); root forced-break suppression left |
+| HK.4 | `Project`, `Emit`, `DisplayList`, `Render` and the projection loop | `Project` done (D1070: `pj-project`); the page walk done (D1074: `nome.emitloop`); done (emission D1123, root forced-break suppression D1124) |
 | HK.5 | generated content and markers | done (D1114–D1116) |
 | HK.6 | substitution and the computed value: `Value`, `cascadeAs`, `pseudo*` | the cascade's loop (D1104: `nome.cascadeloop`, each sheet handed in by one call), and substitution, `Value`/`pseudo*` and the computed-text table's fill (D1106: `nome.substitute`, the declarations' texts kept at hand-in) done; `pageGeometry`'s `@page` cascade too (D1107); the `style` attributes' sheets left |
 | HK.7 | the resolve phase as a kin state machine | open |
@@ -86,8 +86,9 @@ to the harnesses) (and Java's and C#'s `Engine` files, which held their loops, l
 ### What remains
 
 - **HK.4**: emission finished (D1123): kind/byte pairs in a `Blobs`,
-  collision-checked stream deduplication and ID indexing in `Cells`. The root
-  forced-break suppression bug remains a separate slice.
+  collision-checked stream deduplication and ID indexing in `Cells`. Root forced-break
+  suppression is done (D1124), with printed numbering and physical parity
+  kept separate.
 - **HK.5**: `Generated`, `generate*`, `markerString`, `listItemValue`,
   `contentNode`, `imageNode`, `ChildTextOf`. Needs `Bytes`.
 - **HK.6**: substitution and the cascade itself. The cascade's loop is kin's
@@ -144,3 +145,46 @@ The table grows from 118 to 121 slots for the three bookmark properties.
 Both direct entrypoints (`bb bench-doc 48 3` and `smalldocs.sh 200`) also
 complete. The root-break suppression fix and the resolve state machine remain separate
 slices.
+
+
+## D1124 — printed root pages and the table at NODES
+
+CSS Break 3 §3.1.1 propagates breaks only until the matching fragmentation
+context. CSS Paged Media 3 §3.3 suppresses the empty pages before the root's
+first content, while retaining their physical side when choosing the first
+printed page. A baseline engine row confirmed the old two-page result; the
+same row now expects one. `rd-printed-break` omits that leading prefix before
+numbering fragments. Its opaque progression carries direction in the low bit
+and suppressed physical pages above it, so `:first:left/right`, interior
+spread blanks, links, bookmarks and page counters all agree on printed page
+zero. Kin selects first-page geometry after break propagation; the four
+host preselection wrappers are removed.
+
+Seventeen engine assertions take the suite to 1,245; three round laws take
+unit to 827 in Go/Rust/C#. Three mutations fail assertions: restoring the
+absolute page prefix, discarding its side, and ignoring it when selecting
+first-page geometry. The restored tree passes all 59 precommit gates.
+All 568 unaffected corpus/render/book/small documents match the frozen D1122
+driver in all four hosts. The 81 root-value/profile combinations agree across
+all four hosts: auto/column/avoid/avoid-page remain byte-identical, and only
+forced roots change. Invoice/report/tagged/book profile comparisons also
+remain identical. The new root fixture passes the independent driver checks
+in plain, tagged and archival modes.
+
+`bb bench table` measures the production computed-text fill at NODES =
+1,000,000, with 121 slots and stride 3, against a real wide parent/sibling
+DOM, no authored declarations, and natural arena growth. On Go 1.21.3,
+darwin/arm64, 32 GiB RAM: 363,000,000 cells = 1,452,000,000 raw row bytes;
+capacity 1,792,958,464 bytes; added live heap 1,805,749,568 bytes;
+total allocated 9,047,791,104 bytes; max RSS 5,359,206,400 bytes;
+peak footprint 6,406,992,896 bytes; zero swaps. Fill CPU/wall timing is
+1.28 user + 1.13 system / 2.50 real seconds (inner elapsed 2.206 seconds).
+Only 293 interned text bytes are needed by this fixture. It measures the
+table, not a full million-node layout: authored values and other pipeline
+arenas add memory. The fill succeeds without a callback fallback, but the
+transient cost is material. `bb bench` still runs its default comparators.
+
+Main hosts shrink another 83 lines (Go 37, Rust 28, Java 9, C# 9), from
+16,800 to 16,717. Including Engine/Projection wrappers, the net reduction is
+105 lines. HK.0 and HK.4 are complete; HK.6's style-attribute sheets and HK.7's
+resolve state machine remain.

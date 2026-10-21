@@ -432,7 +432,7 @@ compare "--stage=faces " assert
 keepdoc=$doc keeproot=$root
 for doc in "$repo/test/driver/render/doc.html" "$repo/test/woff/woff1.html" \
            "$repo/test/driver/render/invoice.html" \
-           "$repo/test/driver/render/report.html"; do
+           "$repo/test/driver/render/report.html" "$repo/test/driver/render/root-break.html"; do
   root="$repo/test"
   label="--stage=render $(basename "$doc")"
   run --stage=render
@@ -444,7 +444,7 @@ done
 # existing configuration port. Compare the actual PDF across all four hosts.
 export NOME_SETTING_PROFILE_UA=1
 for doc in "$repo/test/driver/render/invoice.html" "$repo/test/driver/render/report.html" \
-           "$repo/test/driver/render/tagged.html"; do
+           "$repo/test/driver/render/tagged.html" "$repo/test/driver/render/root-break.html"; do
   root="$repo/test"
   label="--stage=render tagged $(basename "$doc")"
   run --stage=render
@@ -468,7 +468,7 @@ for profile in 2b 2u 2a 3b 3u 3a 2a-ua; do
     *) export NOME_SETTING_PROFILE_LEVEL=2 ;;
   esac
   [ "$profile" != 2a-ua ] || export NOME_SETTING_PROFILE_UA=1
-  for doc in "$repo/test/driver/render/invoice.html" "$repo/test/driver/render/report.html"; do
+  for doc in "$repo/test/driver/render/invoice.html" "$repo/test/driver/render/report.html" "$repo/test/driver/render/root-break.html"; do
     root="$repo/test"
     label="--stage=render PDF/A-$profile $(basename "$doc")"
     run --stage=render

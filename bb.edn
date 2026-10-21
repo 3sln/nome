@@ -197,8 +197,8 @@
            :task (shell "kin/scripts/shaping")}
   throwcost {:doc "What does `^:throws` cost in Go? P2.2's missing number."
              :task (shell "kin/scripts/throwcost")}
-  bench {:doc "Does going through kin cost anything? SPEC 10's third rule."
-         :task (shell "kin/scripts/bench")}
+  bench {:doc "Core benchmarks; table measures computed text at NODES (HK.0)."
+         :task (apply shell "kin/scripts/bench" *command-line-args*)}
   boxtree {:doc "Does nome build the box tree CSS Display 3 describes?"
            :task (apply shell "kin/scripts/boxtree" (concat *command-line-args* ["" ""]))}
   ua {:doc "Does HTML's user-agent sheet reach the cascade, and how much of it parses?"

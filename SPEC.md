@@ -1726,12 +1726,19 @@ writing-mode, image and face tables, the layout facts and box model
 (`lo-layout-facts`), `brk` (each box's break values, decoded from the computed
 text -- the host's until its integer parse is kin's), `shapes` (each float's
 `shape-outside` record, read from the computed VALUE's tokens, HK.6's), the grid
-line-name arenas, and the medium's five numbers after `@page`'s geometry
-(`cw-page-geometry`, kin's since D1107: the page candidates collected as each
-sheet is handed in, the winners read from the kept declaration texts). It answers into the arenas a `Projection`
-keeps -- fragments, placements, line windows, text rows, glyph runs, ToUnicode
-pairs, the winner's state -- and four numbers in `info`; the link rows and the
-`auto` flags the text pass writes are the document's, handed in to fill. **And
+line-name arenas, and the medium's five numbers before `@page`'s geometry.
+Since D1124, `pj-project` selects that geometry after break propagation, from
+`cpg` and the kept declaration texts (`cw-page-geometry-progression`); hosts
+supply the uncascaded medium and read the selected geometry. It answers into
+the arenas a `Projection` keeps -- fragments, placements, line windows, text
+rows, glyph runs, ToUnicode pairs, the winner's state -- and `info`'s page and
+round counts, settled flag, state width, three text-cache statistics and
+physical progression. The progression's low bit is direction; higher bits
+count suppressed leading physical slots. Hosts pass this opaque number back
+to kin's geometry reader; printed indices, limits, counters, links and
+bookmarks start at zero without allocating the suppressed page records
+(`rd-printed-break`). Interior spread blanks remain printed. The link rows
+and `auto` flags the text pass writes are the document's, handed in to fill. **And
 the page-margin boxes' inputs (D1110)** are three arenas the cascade already
 keeps -- `cpg`, the `@page` candidates collected as each sheet is handed in,
 now for the sixteen margin contexts beside the page's own (`cw-margin-code`),
@@ -1749,7 +1756,14 @@ out. Hosts pass it between paint preparation, the page walk and the writer.
 
 **A callback port into the host (`StyleSource`) is not one of them.** It
 would hold a closure the core calls, which §6 forbids; it stays the fallback
-only if the table's measured memory fails at the `NODES` limit.
+only if the table's measured memory fails at the `NODES` limit. D1124's
+`bb bench table` measures the production fill at 1,000,000 nodes and 121 slots:
+1,452,000,000 raw row bytes, 1,805,749,568 additional live heap bytes,
+5,359,206,400 peak RSS and 6,406,992,896 peak memory footprint on the 32 GiB
+Go reference machine (Go 1.21.3, 2.2 seconds, no swaps). The fixture has only
+initial values (293 interned text bytes, two resolved classes); authored
+values and the rest of the pipeline are additional memory. This establishes
+the table's cost at the bound, not a whole-pipeline memory guarantee.
 
 **And the generated content (HK.5, D1114)** is `gn-generate`'s: the element
 list, the three pseudo-element arenas (`::before`, `::after`, `::marker`), the
