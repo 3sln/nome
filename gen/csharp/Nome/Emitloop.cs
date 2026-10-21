@@ -15,7 +15,29 @@ public static class Emitloop {
                 row = 1;
             }
         }
-        return nome.Port.CellsAt(geo, (row * Pagectx.PcxGeoStride()) + field);
+        int fallback = nome.Port.CellsAt(geo, (row * Pagectx.PcxGeoStride()) + field);
+        return Footpayload.FpdPageGeo(geo, page, field, fallback);
+    }
+    public static int EpPageInline(nome.Port.Cells geo, int prog, int page, int mode, int fallback) {
+        if (Footpayload.FpdPageName(geo, page) < 0) {
+            return fallback;
+        }
+        if (mode == Wm.WmHorizontalTb()) {
+            return EpPageGeo(geo, prog, page, Pagectx.PcxGeoAreaWidth());
+        }
+        return EpPageGeo(geo, prog, page, Pagectx.PcxGeoAreaHeight());
+    }
+    public static int EpPageRoom(nome.Port.Cells geo, int prog, int page, int mode, int first, int next) {
+        if (Footpayload.FpdPageName(geo, page) < 0) {
+            if (page == 0) {
+                return first;
+            }
+            return next;
+        }
+        if (mode == Wm.WmHorizontalTb()) {
+            return EpPageGeo(geo, prog, page, Pagectx.PcxGeoAreaHeight());
+        }
+        return EpPageGeo(geo, prog, page, Pagectx.PcxGeoAreaWidth());
     }
     public static int EpFlip(nome.Port.Cells geo, int prog, int page) {
         // The height a page's y is flipped against: its box's, less the top
@@ -109,22 +131,58 @@ public static class Emitloop {
         }
         return wrote;
     }
+    internal static int EpBodyArea(nome.Port.Cells main, nome.Port.Cells geo, int before, int page, nome.Port.Cells tape) {
+        int at = 0;
+        int inserted = 0;
+        int wrote = 0;
+        int tagged = Tagged.StEnabled();
+        while (at < nome.Port.CellsLen(main)) {
+            int op = Displaylist.DlOp(main, at);
+            int end = Displaylist.DlNext(main, at);
+            if ((inserted == 0) && (op == Displaylist.DlOwner())) {
+                if (Footpayload.FpdBody(geo, Displaylist.DlArg(main, at, 0)) == 1) {
+                    wrote = EpAppendPageTape(geo, before, page, tape);
+                    inserted = 1;
+                }
+            }
+            if ((op != Displaylist.DlOwner()) || (tagged == 1)) {
+                int i = at;
+                while (i < end) {
+                    nome.Port.CellsPush(tape, nome.Port.CellsAt(main, i));
+                    i += 1;
+                }
+            }
+            at = end;
+        }
+        if (inserted == 0) {
+            wrote = EpAppendPageTape(geo, before, page, tape);
+        }
+        return wrote;
+    }
     public static int EpTaggedPageTape(nome.Port.Cells steps, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells index, nome.Port.Cells geo, nome.Port.Cells tags) {
         int @base = 3 * Pagectx.PcxGeoStride();
         int wrote = 0;
         if ((nome.Port.CellsLen(geo) > @base) && (nome.Port.CellsAt(geo, @base) == Pagectx.PcxFootnoteTapeMarker())) {
             nome.Port.Cells main = nome.Port.NewCells();
+            nome.Port.Cells ownedIndex = nome.Port.NewCells();
             int before = @base + 2;
             int after = before + nome.Port.CellsAt(geo, @base + 1);
-            wrote = Dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index);
-            nome.Port.CellsDrop(tape, 0);
-            if (Footpayload.FpdAfter(geo) == 1) {
-                EpCopy(main, tape);
+            int shared = Footpayload.FpdAfter(geo);
+            if (shared == 0) {
+                EpCopy(index, ownedIndex);
+                nome.Port.CellsPush(ownedIndex, Dlbuild.DbOwnedMarker());
+                wrote = Dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, ownedIndex);
+            } else {
+                wrote = Dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index);
             }
-            int prefix = EpAppendPageTape(geo, before, page, tape);
-            wrote += prefix;
-            if (Footpayload.FpdAfter(geo) == 0) {
+            nome.Port.CellsDrop(tape, 0);
+            if (shared == 1) {
                 EpCopy(main, tape);
+                int prefix = EpAppendPageTape(geo, before, page, tape);
+                wrote += prefix;
+            } else {
+                int prefix = EpBodyArea(main, geo, before, page, tape);
+                wrote += prefix;
             }
             int suffix = EpAppendPageTape(geo, after, page, tape);
             wrote += suffix;

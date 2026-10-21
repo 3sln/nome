@@ -1572,7 +1572,7 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               # the counter properties and `quotes` for every element.
               "counter-set", "quotes", "bookmark-level", "bookmark-state", "bookmark-label",
               "border-collapse", "border-spacing", "table-layout", "empty-cells",
-              "footnote-display", "footnote-policy"]
+              "footnote-display", "footnote-policy", "page"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

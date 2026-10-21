@@ -14,6 +14,7 @@ use crate::nome::pdfwrite::*;
 use crate::nome::round::*;
 use crate::nome::tablepaint::*;
 use crate::nome::tagged::*;
+use crate::nome::wm::*;
 
 pub fn ep_page_geo(geo: &mut crate::port::Cells, prog: i32, page: i32, field: i32) -> i32 {
     // One cell of the geometry row a page reads: the first page's, else
@@ -25,7 +26,29 @@ pub fn ep_page_geo(geo: &mut crate::port::Cells, prog: i32, page: i32, field: i3
             row = 1;
         }
     }
-    return crate::port::cells_at(geo, (row * pcx_geo_stride()) + field);
+    let fallback: i32 = crate::port::cells_at(geo, (row * pcx_geo_stride()) + field);
+    return fpd_page_geo(geo, page, field, fallback);
+}
+pub fn ep_page_inline(geo: &mut crate::port::Cells, prog: i32, page: i32, mode: i32, fallback: i32) -> i32 {
+    if fpd_page_name(geo, page) < 0 {
+        return fallback;
+    }
+    if mode == wm_horizontal_tb() {
+        return ep_page_geo(geo, prog, page, pcx_geo_area_width());
+    }
+    return ep_page_geo(geo, prog, page, pcx_geo_area_height());
+}
+pub fn ep_page_room(geo: &mut crate::port::Cells, prog: i32, page: i32, mode: i32, first: i32, next: i32) -> i32 {
+    if fpd_page_name(geo, page) < 0 {
+        if page == 0 {
+            return first;
+        }
+        return next;
+    }
+    if mode == wm_horizontal_tb() {
+        return ep_page_geo(geo, prog, page, pcx_geo_area_height());
+    }
+    return ep_page_geo(geo, prog, page, pcx_geo_area_width());
 }
 pub fn ep_flip(geo: &mut crate::port::Cells, prog: i32, page: i32) -> i32 {
     // The height a page's y is flipped against: its box's, less the top
@@ -119,22 +142,58 @@ pub(crate) fn ep_append_page_tape(geo: &mut crate::port::Cells, base: i32, page:
     }
     return wrote;
 }
+pub(crate) fn ep_body_area(main: &mut crate::port::Cells, geo: &mut crate::port::Cells, before: i32, page: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    let mut at: i32 = 0;
+    let mut inserted: i32 = 0;
+    let mut wrote: i32 = 0;
+    let tagged: i32 = st_enabled();
+    while at < crate::port::cells_len(main) {
+        let op: i32 = dl_op(main, at);
+        let end: i32 = dl_next(main, at);
+        if (inserted == 0) && (op == dl_owner()) {
+            if fpd_body(geo, dl_arg(main, at, 0)) == 1 {
+                wrote = ep_append_page_tape(geo, before, page, tape);
+                inserted = 1;
+            }
+        }
+        if (op != dl_owner()) || (tagged == 1) {
+            let mut i: i32 = at;
+            while i < end {
+                crate::port::cells_push(tape, crate::port::cells_at(main, i));
+                i += 1;
+            }
+        }
+        at = end;
+    }
+    if inserted == 0 {
+        wrote = ep_append_page_tape(geo, before, page, tape);
+    }
+    return wrote;
+}
 pub fn ep_tagged_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, index: &mut crate::port::Cells, geo: &mut crate::port::Cells, tags: &mut crate::port::Cells) -> i32 {
     let base: i32 = 3 * pcx_geo_stride();
     let mut wrote: i32 = 0;
     if (crate::port::cells_len(geo) > base) && (crate::port::cells_at(geo, base) == pcx_footnote_tape_marker()) {
         let main: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let owned_index: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let before: i32 = base + 2;
         let after: i32 = before + crate::port::cells_at(geo, base + 1);
-        wrote = db_page_ix(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index);
-        crate::port::cells_drop(tape, 0);
-        if fpd_after(geo) == 1 {
-            ep_copy(main, tape);
+        let shared: i32 = fpd_after(geo);
+        if shared == 0 {
+            ep_copy(index, owned_index);
+            crate::port::cells_push(owned_index, db_owned_marker());
+            wrote = db_page_ix(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, owned_index);
+        } else {
+            wrote = db_page_ix(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index);
         }
-        let prefix: i32 = ep_append_page_tape(geo, before, page, tape);
-        wrote += prefix;
-        if fpd_after(geo) == 0 {
+        crate::port::cells_drop(tape, 0);
+        if shared == 1 {
             ep_copy(main, tape);
+            let prefix: i32 = ep_append_page_tape(geo, before, page, tape);
+            wrote += prefix;
+        } else {
+            let prefix: i32 = ep_body_area(main, geo, before, page, tape);
+            wrote += prefix;
         }
         let suffix: i32 = ep_append_page_tape(geo, after, page, tape);
         wrote += suffix;

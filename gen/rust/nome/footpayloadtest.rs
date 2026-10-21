@@ -115,3 +115,40 @@ fn test_shared_footer_paint_is_after_the_document_canvas() {
     crate::port::cells_push(geo, 1);
     crate::port::assert_eq(fpd_after(geo), 1, "shared source tape follows main canvas and precedes margin boxes");
 }
+#[test]
+fn test_accepted_page_frames_keep_their_own_name_and_geometry() {
+    let geo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frames: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mask: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let view: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    fixture(geo, 1);
+    crate::port::cells_push(geo, 0);
+    while i < (2 * fpd_frame_stride()) {
+        crate::port::cells_push(frames, 100 + i);
+        i += 1;
+    }
+    crate::port::cells_push(mask, 0);
+    crate::port::cells_push(mask, 1);
+    fpd_frames(geo, frames, mask);
+    crate::port::assert_eq(fpd_page_name(geo, 0), 100, "the accepted first page retains its own type");
+    crate::port::assert_eq(fpd_page_name(geo, 1), 100 + fpd_frame_stride(), "a later name cannot reuse the first");
+    crate::port::assert_eq(fpd_page_geo(geo, 1, 2, 99), 103 + fpd_frame_stride(), "geometry is indexed by physical page and field");
+    crate::port::assert_eq(fpd_page_geo(geo, 2, 2, 99), 99, "a missing frame keeps legacy geometry");
+    crate::port::assert_eq(fpd_page_name(geo, -1), -1, "negative pages are absent");
+    crate::port::assert_eq(fpd_body(geo, 0), 0, "the source mask distinguishes main flow");
+    crate::port::assert_eq(fpd_body(geo, 1), 1, "the source mask identifies a footer body");
+    crate::port::assert_eq(fpd_body(geo, 2), 0, "past the source mask is not a footer body");
+    crate::port::assert_eq(fpd_frame_view(geo, frames, view), 1, "an immutable view exposes accepted frames before paint");
+    crate::port::assert_eq(fpd_page_geo(view, 1, 2, 99), 103 + fpd_frame_stride(), "temporary views retain the same physical geometry");
+    crate::port::assert_eq(fpd_after(view), 0, "a geometry view is not a shared paint tape");
+}
+#[test]
+fn test_legacy_tapes_do_not_invent_accepted_page_frames() {
+    let geo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(fpd_page_name(geo, 0), -1, "ordinary empty geometry has no named frame");
+    fixture(geo, 0);
+    crate::port::assert_eq(fpd_page_name(geo, 0), -1, "an old footer tape has no frame payload");
+    crate::port::assert_eq(fpd_page_geo(geo, 0, 0, 73), 73, "an old footer uses its existing physical geometry");
+    crate::port::assert_eq(fpd_body(geo, 0), 0, "old source links cannot alias a body mask");
+}

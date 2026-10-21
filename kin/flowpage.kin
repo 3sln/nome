@@ -1,0 +1,354 @@
+;; The footnote pagination path's named and physical page constraints. Ordinary
+;; documents retain their established projection path and byte contract.
+(ns nome.flowpage
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push bytes-drop]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-u8]]
+            [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-inner bf-outer]]
+            [nome.dom :refer [node-at nf-kind nk-element]]
+            [nome.display :refer [ot-block it-flow it-flow-root]]
+            [nome.adjoin :refer [af-at af-flow]]
+            [nome.textfaces :refer [tf-box-parents]]
+            [nome.substitute :refer [su-text]]
+            [nome.props :refer [prop-page]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.pagesel :refer [pm-compile pm-name-start pm-name-end pm-flags pm-never]]
+            [nome.namedpage :refer [np-resolve np-used np-applies np-from np-to np-start np-forced]]
+            [nome.pagenames :refer [pn-count pn-find pn-context]]
+            [nome.cascadeloop :refer [cw-page-geometry-progression]]
+            [nome.pagectx :refer [pcx-geo-stride pcx-geo-area-width pcx-geo-area-height]]
+            [nome.round :refer [rd-page-left rd-fp-count rd-fp-at rd-fp-box rd-fp-frag rd-fp-page rd-fp-block
+                                rd-lw-at rd-lw-from rd-lw-to rd-lw-shift rd-lw-rules
+                                rd-lw-rule-x rd-lw-rule-step rd-lw-stride rd-lw-width
+                                rd-line-windows rd-para-bands]]
+            [nome.blocklayout :refer [bl-break-at bl-before bl-stride bl-line-count bl-line-first bl-lines-span
+                                      bl-content-inline bm-at bm-edges-inline-start bm-edges-block-start bm-stride bm-edge-pct bm-margin-block-start bm-inline-size bm-inline-pct bm-inline-pct-add bm-min-inline-size bm-max-inline-size
+                                      bm-bound-pct bm-border-box bm-block-size bm-block-pct bm-block-pct-add
+                                      bm-min-block bm-max-block bm-block-bound-pct bm-resolve-blocks
+                                      bm-edges-inline-end bm-edges-block-end
+                                      bl-decoration]]
+            [nome.sizing :refer [sz-auto]]
+            [nome.fragment :refer [fr-at ff-inline-size]]
+            [nome.floats :refer [fl-side-frame-end]]
+            [nome.breaks :refer [bk-page bk-forces bk-type-page bk-clone]]
+            [nome.para :refer [pa-context]]
+            [nome.footarea :refer [fa-style]]
+            [nome.footpayload :refer [fpd-frame-stride]]
+            [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and or quot bit-and]]))
+
+(defn ^I32 fg-flow [^I32 inner]
+  (if (or (== inner (it-flow)) (== inner (it-flow-root))) (return 1))
+  (return 0))
+
+(defn ^I32 fg-specified [^Cells nodes ^Cells style ^Cells index ^Cells cnames ^Cells ctext
+                           ^Bytes cdt ^Cells cdx ^Cells cdb ^I32 el ^:mut ^Bytes names]
+  (if (< el 0) (return -1))
+  (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return -1))
+  (let [^Bytes v (new-bytes) ^Cells toks (new-cells) ^Cells sels (new-cells)]
+    (su-text style index nodes cnames ctext cdt cdx cdb el (prop-page) v)
+    (css-tokenize toks (bytes-blob v))
+    (let [^I32 count (pm-compile (bytes-blob v) toks 0 (cells-len toks) sels)]
+      (if (!= count 1) (return -1)))
+    (if (< (pm-name-start sels 0) 0) (return -1))
+    (if (!= (bit-and (pm-flags sels 0) (pm-never)) 0) (return -1))
+    (let [^:mut ^I32 at (pm-name-start sels 0) ^I32 end (pm-name-end sels 0)
+          ^I32 from (bytes-len names)]
+      (while (< at end)
+        (do (bytes-push names (blob-u8 (bytes-blob v) at)) (set at (+ at 1))))
+      (return from))))
+
+;; NP's three cells are applies/name-start/name-end. The source property is
+;; resolved only for active footnote documents; no used-text slot is added.
+(defn ^:pub ^I32 fg-init [^Cells boxes ^Cells kids ^Cells nodes ^Cells facts
+                           ^Cells style ^Cells index ^Cells cnames ^Cells ctext
+                           ^Bytes cdt ^Cells cdx ^Cells cdb ^:mut ^Bytes names
+                           ^:mut ^Cells pages ^:mut ^Cells used]
+  (cells-drop pages 0) (bytes-drop names 0)
+  (let [^Cells up (new-cells) ^:mut ^I32 b 0]
+    (tf-box-parents boxes kids up)
+    (while (< b (bx-count boxes))
+      (do (let [^I32 el (bx-at boxes b (bf-el)) ^I32 parent (cells-at up b)
+                ^:mut ^I32 applies 0
+                ^I32 from (fg-specified nodes style index cnames ctext cdt cdx cdb el names)]
+            (if (and (== (bx-at boxes b (bf-outer)) (ot-block))
+                     (== (af-at facts b (af-flow)) 1))
+              (if (< parent 0) (set applies 1)
+                (if (== (fg-flow (bx-at boxes parent (bf-inner))) 1) (set applies 1))))
+            (cells-push pages applies) (cells-push pages from)
+            (if (< from 0) (cells-push pages -1) (cells-push pages (bytes-len names))))
+          (set b (+ b 1))))
+    (return (np-resolve boxes kids pages used))))
+
+(defn ^:pub ^I32 fg-breaks [^Cells boxes ^Cells kids ^Blob names ^Cells pages
+                             ^Cells used ^:mut ^Cells brk]
+  (let [^:mut ^I32 b 0 ^:mut ^I32 count 0]
+    (while (< b (bx-count boxes))
+      (do (if (== (fg-flow (bx-at boxes b (bf-inner))) 1)
+            (let [^:mut ^I32 k 0 ^:mut ^I32 prev -1]
+              (while (< k (bx-at boxes b (bf-count)))
+                (do (let [^I32 child (bx-kid boxes kids b k)]
+                      (if (== (np-applies pages child) 1)
+                        (do (if (>= prev 0)
+                              (if (== (np-forced names boxes kids pages used prev child) 1)
+                                (if (== (bk-forces (bl-break-at brk child (bl-before)) (bk-type-page)) 0)
+                                  (do (cells-set brk (+ (* child (bl-stride)) (bl-before)) (bk-page))
+                                      (set count (+ count 1))))))
+                            (set prev child))))
+                    (set k (+ k 1))))))
+          (set b (+ b 1))))
+    (return count)))
+
+(defn ^:pub ^I32 fg-name [^Cells cpg ^Blob names ^Cells pages ^Cells used ^I32 box]
+  (let [^I32 source (np-used used box)]
+    (if (< source 0) (return 0))
+    (return (pn-find cpg names (np-from pages source) (np-to pages source)))))
+
+(defn ^:pub ^I32 fg-first [^Cells cpg ^Cells boxes ^Cells kids ^Blob names
+                            ^Cells pages ^Cells used ^I32 root]
+  (let [^I32 source (np-start boxes kids pages used root)]
+    (if (< source 0) (return 0))
+    (return (pn-find cpg names (np-from pages source) (np-to pages source)))))
+
+;; A paragraph token is a line index, while a flow container token is a child
+;; index. Follow only the latter; held main tokens keep their pending name.
+(defn ^:pub ^I32 fg-pending [^Cells cpg ^Cells boxes ^Cells kids ^Blob names
+                              ^Cells pages ^Cells used ^Cells lines ^Cells tokens ^I32 root]
+  (let [^:mut ^I32 at root]
+    (while (>= at 0)
+      (do (if (> (bl-line-count lines at) 0) (return (fg-name cpg names pages used at)))
+          (if (== (fg-flow (bx-at boxes at (bf-inner))) 0)
+            (return (fg-name cpg names pages used at)))
+          (let [^:mut ^I32 k 0 ^:mut ^I32 child -1]
+            (if (< at (cells-len tokens)) (set k (cells-at tokens at)))
+            (if (< k 0) (set k 0))
+            (while (< k (bx-at boxes at (bf-count)))
+              (do (let [^I32 candidate (bx-kid boxes kids at k)]
+                    (if (and (< child 0) (== (np-applies pages candidate) 1))
+                      (set child candidate)))
+                  (set k (+ k 1))))
+            (if (< child 0) (return (fg-name cpg names pages used at)))
+            (set at child))))
+    (return 0)))
+
+(defn ^:pub ^I32 fg-cache [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                            ^I32 font ^I32 vw ^I32 vh ^I32 mode ^I32 dir
+                            ^I32 inline ^I32 first ^I32 next ^I32 prog ^:mut ^Cells cache]
+  (cells-drop cache 0)
+  (let [^Cells normalized (new-cells) ^Cells geo (new-cells)
+        ^:mut ^I32 id 0 ^I32 count (pn-count cpg)]
+    (while (<= id count)
+      (do (pn-context cpg id normalized) (cells-drop geo 0)
+          (cw-page-geometry-progression normalized cdt cdx cdb font vw vh mode dir inline first next prog geo)
+          (let [^:mut ^I32 i 0]
+            (while (< i (cells-len geo))
+              (do (cells-push cache (cells-at geo i)) (set i (+ i 1)))))
+          (set id (+ id 1))))
+    (return (+ count 1))))
+
+(defn ^:pub ^I32 fg-cell [^Cells cache ^I32 id ^I32 page ^I32 prog ^I32 field]
+  (let [^:mut ^I32 row 0]
+    (if (> page 0)
+      (do (set row 2) (if (== (rd-page-left page prog) 1) (set row 1))))
+    (return (cells-at cache (+ (* (+ (* id 3) row) (pcx-geo-stride)) field)))))
+
+(defn ^:pub ^I32 fg-root-geo [^Cells cache ^I32 id ^:mut ^Cells geo]
+  (cells-drop geo 0)
+  (let [^:mut ^I32 i 0 ^I32 base (* (* id 3) (pcx-geo-stride))]
+    (while (< i (* 3 (pcx-geo-stride)))
+      (do (cells-push geo (cells-at cache (+ base i))) (set i (+ i 1)))))
+  (return 0))
+
+;; Only page types that can own main content contribute to the text width.
+;; An unused named stylesheet must not change shrink-to-fit constraints.
+;; Result: maximum main width, needs per-width footer layout, common first width.
+(defn ^:pub ^I32 fg-metrics [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells cache
+                              ^Cells boxes ^Cells kids ^Cells facts ^Cells nodes
+                              ^Blob names ^Cells pages ^Cells used ^Blob t ^Cells rows
+                              ^I32 first-name ^I32 rel ^I32 prog ^I32 font ^I32 vw ^I32 vh
+                              ^:mut ^Cells info]
+  (cells-drop info 0)
+  (let [^Cells needed (new-cells) ^Cells normalized (new-cells) ^Cells area (new-cells)
+        ^:mut ^I32 i 0 ^I32 n (+ (pn-count cpg) 1)
+        ^:mut ^I32 max-width 1 ^:mut ^I32 common -1 ^:mut ^I32 varies 0]
+    (while (< i n) (do (cells-push needed 0) (set i (+ i 1))))
+    (cells-set needed first-name 1) (set i 0)
+    (while (< i (bx-count boxes))
+      (do (if (== (np-applies pages i) 1)
+            (if (or (== (pa-context boxes kids facts i) 1)
+                    (== (bx-at boxes i (bf-count)) 0)
+                    (== (fg-flow (bx-at boxes i (bf-inner))) 0))
+              (let [^I32 id (fg-name cpg names pages used i)] (cells-set needed id 1))))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i n)
+      (do (if (== (cells-at needed i) 1)
+            (let [^:mut ^I32 p 0]
+              (pn-context cpg i normalized)
+              (while (< p 3)
+                (do (let [^I32 w (fg-cell cache i p prog (pcx-geo-area-width))
+                          ^I32 h (fg-cell cache i p prog (pcx-geo-area-height))]
+                      (if (> w max-width) (set max-width w))
+                      (fa-style normalized cdt cdx cdb t rows rel p prog w h font vw vh area)
+                      (if (< common 0) (set common (cells-at area 0)))
+                      (if (!= common (cells-at area 0)) (set varies 1)))
+                    (set p (+ p 1))))))
+          (set i (+ i 1))))
+    (cells-push info max-width) (cells-push info varies) (cells-push info common)
+    (return 0)))
+
+(defn ^:pub ^I32 fg-frame [^Cells cache ^I32 id ^I32 page ^I32 prog ^:mut ^Cells frames]
+  (cells-push frames id)
+  (let [^:mut ^I32 i 0]
+    (while (< i (pcx-geo-stride))
+      (do (let [^I32 cell (fg-cell cache id page prog i)] (cells-push frames cell))
+          (set i (+ i 1)))))
+  (return 0))
+
+
+(defn ^I32 fg-copy [^Cells source ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len source))
+      (do (cells-push out (cells-at source i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 fg-content [^:mut ^Cells model ^Cells boxes ^Cells kids ^I32 root
+                         ^I32 width ^I32 dir ^:mut ^Cells widths]
+  (cells-drop widths 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (bx-count boxes)) (do (cells-push widths 0) (set i (+ i 1)))))
+  (bl-content-inline model boxes kids root width dir widths)
+  (return 0))
+
+(defn ^:pub ^I32 fg-raw [^Cells source ^:mut ^Cells out]
+  (return (fg-copy source out)))
+
+(defn ^I32 fg-style-cell [^Cells raw ^I32 b ^I32 field ^:mut ^Cells out]
+  (let [^I32 v (bm-at raw b field)] (cells-set out (+ (* b (bm-stride)) field) v))
+  (return 0))
+
+;; Explicit style sizes re-resolve. An auto size assigned by an intrinsic
+;; formatting algorithm keeps that assignment as a border-box constraint.
+(defn ^I32 fg-style-size [^Cells raw ^Cells source ^I32 b ^I32 field ^I32 pct
+                            ^I32 before ^I32 after ^:mut ^Cells out]
+  (let [^:mut ^I32 v (bm-at raw b field)]
+    (if (and (== v (sz-auto)) (== (bm-at raw b pct) (sz-auto)))
+      (if (!= (bm-at source b field) (sz-auto))
+        (set v (+ (+ (bm-at source b field) (bm-at source b before)) (bm-at source b after)))))
+    (cells-set out (+ (* b (bm-stride)) field) v))
+  (return 0))
+
+;; Restore consumed style inputs before resolving each physical frame. Model
+;; metadata and intrinsic/grid/table results remain the text pass's; temporary
+;; facts prevent this candidate from mutating the source facts.
+(defn ^:pub ^I32 fg-rewidth [^Cells raw ^Cells source ^Cells boxes ^Cells kids ^Cells facts
+                              ^I32 root ^I32 width ^I32 height ^I32 dir ^:mut ^Cells out]
+  (fg-copy source out)
+  (let [^:mut ^I32 b 0 ^Cells widths (new-cells) ^Cells local-facts (new-cells)]
+    (fg-copy facts local-facts)
+    (while (< b (bx-count boxes))
+      (do (let [^:mut ^I32 k 0 ^I32 row (* b (bm-stride))
+                ^I32 flags (bm-at raw b (bm-border-box))]
+            (while (< k 8)
+              (do (cells-set out (+ row k) (cells-at raw (+ row k)))
+                  (cells-set out (+ (+ row (bm-edge-pct)) k)
+                                  (cells-at raw (+ (+ row (bm-edge-pct)) k)))
+                  (set k (+ k 1))))
+            (if (== (bit-and flags 1) 1)
+              (do (fg-style-size raw source b (bm-inline-size) (bm-inline-pct)
+                                  (bm-edges-inline-start) (bm-edges-inline-end) out)
+                  (fg-style-cell raw b (bm-inline-pct) out)
+                  (fg-style-cell raw b (bm-inline-pct-add) out)))
+            (if (== (bit-and flags 2) 2)
+              (fg-style-size raw source b (bm-block-size) (bm-block-pct)
+                             (bm-edges-block-start) (bm-edges-block-end) out))
+            (if (or (== (bit-and flags 2) 2) (!= (bm-at raw b (bm-block-pct)) (sz-auto)))
+              (do (fg-style-cell raw b (bm-block-pct) out)
+                  (fg-style-cell raw b (bm-block-pct-add) out)))
+            (set k 0)
+            (while (< k 2)
+              (do (if (or (== (bit-and flags 1) 1)
+                          (!= (bm-at raw b (+ (bm-bound-pct) k)) (sz-auto)))
+                    (do (fg-style-cell raw b (+ (bm-min-inline-size) k) out)
+                        (fg-style-cell raw b (+ (bm-bound-pct) k) out)))
+                  (if (or (== (bit-and flags 2) 2)
+                          (!= (bm-at raw b (+ (bm-block-bound-pct) k)) (sz-auto)))
+                    (do (fg-style-cell raw b (+ (bm-min-block) k) out)
+                        (fg-style-cell raw b (+ (bm-block-bound-pct) k) out)))
+                  (set k (+ k 1))))
+            (cells-set out (+ row (bm-border-box)) flags))
+          (set b (+ b 1))))
+    (fg-content out boxes kids root width dir widths)
+    (bm-resolve-blocks out local-facts boxes kids root height))
+  (return 0))
+
+;; Text was shaped with nominal edges. Each actual placement translates that
+;; origin, while its window remains in the original logical line coordinates.
+(defn ^I32 fg-adjust [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^Cells base ^Cells frames
+                        ^Cells placed ^Cells lines ^Cells brk ^I32 root ^I32 dir
+                        ^:mut ^Cells windows]
+  (let [^Cells actual (new-cells) ^Cells widths (new-cells)
+        ^:mut ^I32 page 0 ^:mut ^I32 p 0
+        ^I32 pages (quot (cells-len frames) (fpd-frame-stride))]
+    (while (< page pages)
+      (do (let [^I32 width (cells-at frames (+ (+ (* page (fpd-frame-stride)) 1) (pcx-geo-area-width)))]
+            (let [^I32 height (cells-at frames (+ (+ (* page (fpd-frame-stride)) 1) (pcx-geo-area-height)))]
+              (fg-rewidth raw base boxes kids facts root width height dir actual))
+            (fg-content actual boxes kids root width dir widths))
+          (set p 0)
+          (while (< p (rd-fp-count placed))
+            (do (let [^I32 b (rd-fp-at placed p (rd-fp-box))
+                      ^I32 rules (rd-lw-at windows p (rd-lw-rules))]
+                  (if (and (== (rd-fp-at placed p (rd-fp-page)) page) (> (bl-line-count lines b) 0))
+                    (if (or (== rules 0) (== rules -1))
+                      (let [^I32 row (* p (rd-lw-stride))
+                            ^I32 dx (- (bm-at actual b (bm-edges-inline-start)) (bm-at base b (bm-edges-inline-start)))
+                            ^:mut ^I32 dy 0]
+                        (if (or (== (rd-lw-at windows p (rd-lw-from)) 0)
+                                (== (bl-break-at brk b (bl-decoration)) (bk-clone)))
+                          (set dy (- (bm-at actual b (bm-edges-block-start)) (bm-at base b (bm-edges-block-start)))))
+                        (cells-set windows (+ row (rd-lw-rule-x)) dx)
+                        (cells-set windows (+ row (rd-lw-rule-step)) (+ (cells-at widths b) 1))
+                        (let [^I32 shift (+ (rd-lw-at windows p (rd-lw-shift)) dy)]
+                          (cells-set windows (+ row (rd-lw-shift)) shift))))))
+                (set p (+ p 1))))
+          (set page (+ page 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 fg-windows [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^Cells model ^Cells frames
+                              ^Cells placed ^Cells frags ^Cells lines ^Cells heights ^Cells brk
+                              ^I32 root ^I32 width ^I32 dir ^:mut ^Cells windows]
+  (let [^Cells base (new-cells) ^Cells widths (new-cells)]
+    (fg-copy model base) (fg-content base boxes kids root width dir widths)
+    (rd-line-windows frags placed lines heights base brk (new-cells) windows)
+    (fg-adjust boxes kids facts raw base frames placed lines brk root dir windows))
+  (return 0))
+
+(defn ^:pub ^I32 fg-bands [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^Cells model ^Cells frames ^Cells budget
+                            ^Cells placed ^Cells frags ^Cells lines ^Cells heights ^Cells brk ^Cells shapes
+                            ^I32 root ^I32 width ^I32 dir ^:mut ^Cells windows ^:mut ^Cells bands]
+  (let [^Cells base (new-cells) ^Cells widths (new-cells) ^:mut ^I32 p 0]
+    (fg-copy model base) (fg-content base boxes kids root width dir widths)
+    (rd-line-windows frags placed lines heights base brk (new-cells) windows)
+    (fg-adjust boxes kids facts raw base frames placed lines brk root dir windows)
+    (rd-para-bands frags placed boxes kids facts base lines windows shapes bands)
+    (while (< p (rd-fp-count placed))
+      (do (let [^I32 b (rd-fp-at placed p (rd-fp-box))
+                ^I32 full (cells-at widths b)
+                ^I32 actual (rd-lw-width windows p full)
+                ^I32 count (bl-line-count lines b)]
+            (if (and (> count 0) (< actual full))
+              (let [^I32 first (bl-line-first lines b) ^I32 from (rd-lw-at windows p (rd-lw-from))
+                    ^:mut ^I32 to (rd-lw-at windows p (rd-lw-to))]
+                (if (< to 0) (set to count))
+                (let [^I32 bs (bl-lines-span heights first 0 from)
+                      ^I32 page (rd-fp-at placed p (rd-fp-page))
+                      ^I32 py (+ (+ (rd-fp-at placed p (rd-fp-block))
+                                      (bm-at base b (bm-edges-block-start)))
+                                   (rd-lw-at windows p (rd-lw-shift)))
+                      ^I32 be (- (cells-at budget page) py)]
+                  (if (> be bs)
+                    (do (cells-push bands b) (cells-push bands (fl-side-frame-end))
+                        (cells-push bands actual) (cells-push bands full)
+                        (cells-push bands bs) (cells-push bands be)))))))
+          (set p (+ p 1))))
+    (return 0)))

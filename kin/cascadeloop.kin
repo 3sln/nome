@@ -95,6 +95,7 @@
                                     sel-key-class]]
             [nome.values :refer [decl-wide]]
             [nome.csstokens :refer [css-tokenize]]
+            [nome.pagenames :refer [pn-sheet pn-count pn-name pn-span pn-selectors]]
             [nome.imageset :refer [is-find]]
             [nome.usedtext :refer [ut-writing-mode-of ut-direction-of]]
             [nome.props :refer [prop-writing-mode prop-direction prop-margin-top
@@ -543,7 +544,7 @@
 ;; only from a sheet that HAS an at-rule inside an `@page` rule, which is
 ;; nearly no sheet: a document with no margin box pays one walk a sheet.
 
-(defn ^:pub ^I32 cw-page-contexts [] (return 4))
+(defn ^:pub ^I32 cw-page-contexts [] (return (pn-selectors)))
 
 (defn ^:pub ^I32 cw-margin-code [^I32 k ^I32 box]
   (comment "The context cell a margin box's candidate carries in `cpg`.")
@@ -582,9 +583,9 @@
         (set i (+ i 1))))
     (return (cand-count cand))))
 
-(defn ^:pub ^I32 cw-page-sheet [^:mut ^Cells cpg ^Cells rules ^Cells decls
+(defn ^I32 cw-page-named-sheet [^:mut ^Cells cpg ^Cells rules ^Cells decls
                           ^Cells owner ^Cells ord ^Cells applies ^Blob b
-                          ^Cells toks ^I32 which ^I32 origin]
+                          ^Cells toks ^I32 which ^I32 origin ^Blob pb ^I32 pfrom ^I32 pto ^I32 offset]
   (comment "One sheet's `@page` candidates for each context, as the hosts'")
   (comment "loop collected them: `pcx-collect`, then `pcx-only-size` over")
   (comment "this sheet's rows. Answers how many.")
@@ -602,28 +603,44 @@
         (if (== k 3) (set right 1))
         (cells-drop cand 0)
         (pcx-collect cand rules decls (new-cells) owner ord applies b toks
-                     (bytes-blob (new-bytes)) 0 0 first 0 left right which
+                     pb pfrom pto first 0 left right which
                      origin)
         (pcx-only-size cand decls b toks 0)
-        (set added (+ added (cw-page-push cpg cand k)))
+        (set added (+ added (cw-page-push cpg cand (+ offset k))))
         (if (== (bit-and margins 1) 1)
           (let [^:mut ^I32 box 0]
             (while (< box (pcx-boxes))
               (do (cells-drop cand 0)
                   (pcx-collect-in cand rules decls (new-cells) owner ord
-                                  applies b toks (bytes-blob (new-bytes)) 0 0
+                                  applies b toks pb pfrom pto
                                   first 0 left right which origin box)
                   (set added (+ added (cw-page-push cpg cand
-                                                    (cw-margin-code k box))))
+                                                    (+ offset (cw-margin-code k box)))))
                   (set box (+ box 1))))))
         (if (== (bit-and margins 2) 2)
           (do (cells-drop cand 0)
               (pcx-collect-in cand rules decls (new-cells) owner ord applies
-                              b toks (bytes-blob (new-bytes)) 0 0 first 0 left
+                              b toks pb pfrom pto first 0 left
                               right which origin (pcx-footnote-box))
               (set added (+ added (cw-page-push cpg cand
-                                    (cw-margin-code k (pcx-footnote-box)))))))
+                                    (+ offset (cw-margin-code k (pcx-footnote-box))))))))
         (set k (+ k 1))))
+    (return added)))
+
+
+(defn ^:pub ^I32 cw-page-sheet [^:mut ^Cells cpg ^Cells rules ^Cells decls
+                                ^Cells owner ^Cells ord ^Cells applies ^Blob b
+                                ^Cells toks ^I32 which ^I32 origin]
+  (if (== (pn-sheet cpg rules applies b toks) 0) (return 0))
+  (let [^Bytes name (new-bytes) ^I32 names (pn-count cpg) ^:mut ^I32 id 0
+        ^:mut ^I32 added 0]
+    (while (<= id names)
+      (do (pn-name cpg id name)
+          (let [^I32 n (bytes-len name)]
+            (set added (+ added (cw-page-named-sheet cpg rules decls owner ord applies b toks
+                                                    which origin (bytes-blob name) 0 n
+                                                    (* id (pn-span))))))
+          (set id (+ id 1))))
     (return added)))
 
 (defn ^I32 cw-page-value [^Cells cand ^Bytes cdt ^Cells cdx ^Cells cdb

@@ -275,12 +275,11 @@
   :accessors {^I32 bk-word-count [^I32 ignored]
               ^I32 bk-word-at [^I32 ignored ^I32 k ^I32 field]})
 
-(defn ^:pub ^I32 bk-value-of [^Blob b]
+(defn ^:pub ^I32 bk-value-span [^Blob b ^I32 from ^I32 to]
   (comment "The break value spelled by `b`, ASCII case-insensitively and")
   (comment "with space around it, or `bk-auto` for anything else.")
-  (let [^I32 n (blob-len b)
-        ^:mut ^I32 lo 0
-        ^:mut ^I32 hi n
+  (let [^:mut ^I32 lo from
+        ^:mut ^I32 hi to
         ^:mut ^I32 k 0]
     (while (and (< lo hi) (== (blob-u8 b lo) 32))
       (set lo (+ lo 1)))
@@ -299,3 +298,7 @@
                   (return (bk-word-at 0 k 2))))))
           (set k (+ k 1))))
     (return (bk-auto))))
+
+
+(defn ^:pub ^I32 bk-value-of [^Blob b]
+  (return (bk-value-span b 0 (blob-len b))))

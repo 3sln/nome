@@ -894,9 +894,8 @@ impl Projection {
     /// Whether it ended by settling rather than cycling. A cycling loop has an
     /// answer too; the difference is that the document is AMBIGUOUS, not runaway.
     pub fn settled(&self) -> bool { self.settled }
-    /// A page's inline size in LayoutUnits. ONE NUMBER FOR EVERY PAGE, because a
-    /// medium has one available inline size -- the FIRST page's area (D959).
-    pub fn page_width(&self, _page: i32) -> i32 { self.inline }
+    /// An accepted page's logical inline size in LayoutUnits.
+    pub fn page_width(&mut self, page: i32) -> i32 { emitloop::ep_page_inline(&mut self.geo,self.prog,page,self.mode,self.inline) }
 
     /// The TEXT stage's glyph-and-character pairs, as a copy the caller owns.
     pub fn uni_pairs(&mut self) -> port::Cells {
@@ -909,10 +908,9 @@ impl Projection {
         out
     }
 
-    /// A page's block room. THE FIRST PAGE MAY DIFFER FROM THE REST, which is the
-    /// same asymmetry `rd_break` takes.
-    pub fn page_height(&self, page: i32) -> i32 {
-        if page == 0 { self.first_room } else { self.next_room }
+    /// An accepted page's logical block room in LayoutUnits.
+    pub fn page_height(&mut self, page: i32) -> i32 {
+        emitloop::ep_page_room(&mut self.geo,self.prog,page,self.mode,self.first_room,self.next_room)
     }
 
     /// One page's backgrounds as `nome.displaylist`'s tape, in paint order, and
@@ -1705,7 +1703,6 @@ impl Engine {
         d.used();
         let (mut boxes, mut kids, _) = d.boxes.take().unwrap();
         let mut brk = port::Cells::new();
-        d.break_values(&mut boxes, &mut kids, &mut brk);
         let mut frags = port::Cells::new();
         let mut placed = port::Cells::new();
         let mut windows = port::Cells::new();
@@ -1723,7 +1720,7 @@ impl Engine {
             &mut d.auto_block, &mut d.link_rows, &mut frags, &mut placed,
             &mut windows, &mut texts, &mut runs, &mut uni, &mut out, &mut info, cpg,
             &mut d.cdt, cw_dx, cw_db, d.pgen.as_mut().unwrap(), &mut d.pimg,
-            &mut d.gcx, &mut geo, root_box, m.inline, m.first_room, m.next_room, m.mode, m.dir,
+            &mut d.gcx, &mut d.style, &mut d.style_index, &mut d.cnames, &mut d.ctext, &mut geo, root_box, m.inline, m.first_room, m.next_room, m.mode, m.dir,
             d.cfg.root_font_size, d.cfg.viewport_width, d.cfg.viewport_height);
         drop(fb);
         d.boxes = Some((boxes, kids, root_box));
@@ -2382,26 +2379,6 @@ impl Engine {
 /// for a medium and D561's for a writing mode.
 fn pseudo_code(name: &str) -> i32 {
     selectors::pseudo_name(name.trim().to_ascii_lowercase().as_bytes())
-}
-
-/// The slice of the computed-text table one (node, slot) answer is, or an
-/// empty slice for a node the host filled no row for.
-fn text_at<'a>(t: &'a [u8], rows: &mut port::Cells, el: i32, slot: i32) -> &'a [u8] {
-    let i = usedtext::ut_at(rows, el, slot);
-    if i < 0 {
-        return &[];
-    }
-    let at = port::cells_at(rows, i) as usize;
-    let len = port::cells_at(rows, i + 1) as usize;
-    &t[at..at + len]
-}
-
-/// `orphans`/`widows` from the table: a positive integer, or 2.
-fn count_at(t: &[u8], rows: &mut port::Cells, el: i32, slot: i32) -> i32 {
-    let v = text_at(t, rows, el, slot);
-    let s = std::str::from_utf8(v).unwrap_or("").trim();
-    let n: i32 = s.parse().unwrap_or(2);
-    if n < 1 { 2 } else { n }
 }
 
 impl Document {
@@ -3280,65 +3257,6 @@ impl Document {
         substitute::su_decl_text(&mut self.cdt, cw_dx,
                                  cw_db, which, decl, &mut out);
         String::from_utf8_lossy(&out).into_owned()
-    }
-
-    /// `nome.blocklayout`'s `brk` arena, six cells a box (D887); see the Go
-    /// host's `BreakValues`. `boxes` is passed because the projection holds it.
-    fn break_values(&mut self, boxes: &mut port::Cells, kids: &mut port::Cells,
-                    out: &mut port::Cells) {
-        port::cells_drop(out, 0);
-        self.used();
-        let n = boxtree::bx_count(boxes);
-        let mut parent = vec![-1i32; n.max(0) as usize];
-        for p in 0..n {
-            for k in 0..boxtree::bx_at(boxes, p, boxtree::bf_count()) {
-                let kid = boxtree::bx_kid(boxes, kids, p, k);
-                if kid >= 0 && kid < n {
-                    parent[kid as usize] = p;
-                }
-            }
-        }
-        for b in 0..n {
-            let el = boxtree::bx_at(boxes, b, boxtree::bf_el());
-            if el < 0 || dom::node_at(&mut self.nodes, el, dom::nf_kind()) != dom::nk_element() {
-                // BUT `orphans` AND `widows` ARE INHERITED (D1016): an
-                // anonymous block's are its nearest styled ancestor's.
-                let mut ow = [2, 2];
-                if el < 0 {
-                    let mut a = b;
-                    while a >= 0 && boxtree::bx_at(boxes, a, boxtree::bf_el()) < 0 {
-                        a = parent[a as usize];
-                    }
-                    if a >= 0 {
-                        let ae = boxtree::bx_at(boxes, a, boxtree::bf_el());
-                        if dom::node_at(&mut self.nodes, ae, dom::nf_kind()) == dom::nk_element() {
-                            for (i, slot) in [usedtext::us_orphans(), usedtext::us_widows()]
-                                    .iter().enumerate() {
-                                let k = count_at(&self.ut_text, &mut self.ut_rows, ae, *slot);
-                                ow[i] = k;
-                            }
-                        }
-                    }
-                }
-                for v in [breaks::bk_auto(), breaks::bk_auto(), breaks::bk_auto(), ow[0], ow[1],
-                          breaks::bk_slice()] {
-                    port::cells_push(out, v);
-                }
-                continue;
-            }
-            // THE LEGACY `page-break-*` ARE EXPANDED INTO THESE (D937).
-            for slot in [usedtext::us_break_before(), usedtext::us_break_after(),
-                         usedtext::us_break_inside()] {
-                let v = breaks::bk_value_of(text_at(&self.ut_text, &mut self.ut_rows, el, slot));
-                port::cells_push(out, v);
-            }
-            for slot in [usedtext::us_orphans(), usedtext::us_widows()] {
-                let k = count_at(&self.ut_text, &mut self.ut_rows, el, slot);
-                port::cells_push(out, k);
-            }
-            port::cells_push(out, usedtext::ut_box_decoration_break(&self.ut_text,
-                &mut self.ut_rows, el));
-        }
     }
 
     pub fn value(&mut self, el: i32, property: &str) -> String {

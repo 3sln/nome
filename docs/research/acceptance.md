@@ -597,3 +597,28 @@ The optimized final D1143 tree repeats all 49 sequential gates, engine
 acceptance remain 24/24. All 595 ordinary PDFs match the pre-change driver;
 only the two intended footnote reports change out of 597 inputs. The private
 cursor-entry optimization changes no acceptance result or allowance.
+
+
+## D1144 named physical page frames
+
+Self acceptance and stored verification both remain **24/24**. The independent
+fixed footnote report retains MAE **0.00538246**, ink **0.258169**, exact text and
+one page. There is no further improvement to that input, so the tightened
+**0.0065 / 0.28** allowances remain unchanged. No acceptance HTML, stored Chrome
+corpus, independent manual reference or comparator allowance changed.
+
+The fixed manual reference cannot validate named page selection, first/later
+width reflow, queued continuation, percentage edges, RTL page boundaries or
+legacy block-area canvas/opacity layering. D1144 covers these with independent
+spec/font-derived engine geometry and typed laws. The heavy ordinary/tagged
+four-host report now changes from 420px to 480px named pages, with a named area
+style and limit. Chrome's GCPM fallback remains diagnostic; the oracle-gap label
+stays explicit. Per-page footnote counter resets and the excluded call contexts
+remain outside the bounded production plan.
+
+
+The final D1144 tree passes all52 sequential gates, engine1425/1425 and899 laws
+in each native test host. Self/stored acceptance remain24/24 and all595 ordinary
+PDFs remain byte-identical to the initial driver. The final width controls also
+cover percentage border-box dimensions, clamps, fixed-height visible overflow
+and oversized-word progress; none is inferred from the fixed manual report.

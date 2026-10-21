@@ -18,6 +18,7 @@ import (
 	"nome/dlbuild"
 	"nome/dom"
 	"nome/emitloop"
+	"nome/footpayload"
 	"nome/fragment"
 	"nome/generated"
 	"nome/intrinsic"
@@ -25,6 +26,7 @@ import (
 	"nome/lu"
 	"nome/pagebox"
 	"nome/pagectx"
+	"nome/pagenames"
 	"nome/paintfill"
 	"nome/port"
 	"nome/propname"
@@ -75,6 +77,16 @@ func MgCands(cpg *port.Cells, code int32, cand *port.Cells) int32 {
 		i += 1
 	}
 	return cascade.CandCount(cand)
+}
+
+func mgFrameCands(cpg *port.Cells, geo *port.Cells, page int32, code int32, out *port.Cells) int32 {
+	var name int32 = footpayload.FpdPageName(geo, page)
+	if name < 0 {
+		return MgCands(cpg, code, out)
+	}
+	var normalized *port.Cells = port.NewCells()
+	pagenames.PnContext(cpg, name, normalized)
+	return MgCands(normalized, code, out)
 }
 
 func MgText(cand *port.Cells, prop int32, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, out *port.Bytes) int32 {
@@ -697,7 +709,7 @@ func MgPageAmount(b []byte, toks *port.Cells, dflt int32, out *port.Cells) int32
 	return port.CellsAt(out, 0)
 }
 
-func MgPageCounters(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pages int32, prog int32, out *port.Cells) int32 {
+func mgPageCountersCore(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pages int32, prog int32, out *port.Cells, geo *port.Cells) int32 {
 	// `nome.counters`' page arena (`ct-pg-stride` cells a page): each
 	// page context's `counter-reset` and `counter-increment` of the
 	// `page` counter, css-page-3 6.1. Answers the pages.
@@ -708,7 +720,7 @@ func MgPageCounters(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 	var got *port.Cells = port.NewCells()
 	var p int32 = 0
 	for p < pages {
-		MgCands(cpg, MgContext(p, prog), cand)
+		mgFrameCands(cpg, geo, p, MgContext(p, prog), cand)
 		if MgText(cand, props.PropCounterReset(), cdt, cdx, cdb, v) == 1 {
 			port.CellsDrop(toks, 0)
 			csstokens.CssTokenize(toks, port.BytesBlob(v))
@@ -732,6 +744,14 @@ func MgPageCounters(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 		p += 1
 	}
 	return pages
+}
+
+func MgPageCounters(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pages int32, prog int32, out *port.Cells) int32 {
+	return mgPageCountersCore(cpg, cdt, cdx, cdb, pages, prog, out, port.NewCells())
+}
+
+func MgPageCountersFrames(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, pages int32, prog int32, out *port.Cells) int32 {
+	return mgPageCountersCore(cpg, cdt, cdx, cdb, pages, prog, out, geo)
 }
 
 func MgRunStride() int32 {
@@ -2369,6 +2389,24 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	return n
 }
 
+func mgFrameHasAny(cpg *port.Cells, geo *port.Cells) int32 {
+	if footpayload.FpdPageName(geo, 0) < 0 {
+		return MgHasAny(cpg)
+	}
+	var at int32 = 0
+	for at < port.CellsLen(cpg) {
+		var raw int32 = port.CellsAt(cpg, at)
+		if raw >= 0 {
+			var code int32 = raw % pagenames.PnSpan()
+			if (code >= 4) && (code < 68) {
+				return 1
+			}
+		}
+		at += 7
+	}
+	return 0
+}
+
 func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32) int32 {
 	// Every page's margin boxes, laid out and painted into `mtape`; the
 	// ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
@@ -2378,7 +2416,7 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	// state and resolved lengths are for its running elements (D1111).
 	// Answers how many margin boxes it drew.
 	port.CellsDrop(mtape, 0)
-	if MgHasAny(cpg) == 0 {
+	if mgFrameHasAny(cpg, geo) == 0 {
 		return 0
 	}
 	if wm.WmVertical(mode) == 1 {
@@ -2411,7 +2449,7 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	var pictures *port.Cells = port.NewCells()
 	var p int32 = 0
 	generated.GnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures)
-	MgPageCounters(cpg, cdt, cdx, cdb, pages, prog, pgc)
+	MgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc)
 	MgRunningTable(dboxes, dnodes, t, rows, state, pages, run, rnames)
 	MgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, str, snames, svals)
 	// THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
@@ -2427,9 +2465,9 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	for p < pages {
 		var k int32 = MgContext(p, prog)
 		var which int32 = 0
-		MgCands(cpg, k, pcand)
+		mgFrameCands(cpg, geo, p, k, pcand)
 		for which < 16 {
-			MgCands(cpg, cascadeloop.CwMarginCode(k, which), bcand)
+			mgFrameCands(cpg, geo, p, cascadeloop.CwMarginCode(k, which), bcand)
 			if MgText(bcand, props.PropContent(), cdt, cdx, cdb, v) == 1 {
 				if MgContent(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps) == 1 {
 					var el int32 = dom.NewElement(nodes, 0, 0, -1, 0)

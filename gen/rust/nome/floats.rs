@@ -7,6 +7,12 @@ pub fn fl_side_start() -> i32 {
 pub fn fl_side_end() -> i32 {
     return 1;
 }
+pub fn fl_side_frame_start() -> i32 {
+    return 3;
+}
+pub fn fl_side_frame_end() -> i32 {
+    return 4;
+}
 pub fn fl_n(floats: &mut crate::port::Cells) -> i32 {
     // How many floats. NOT `fl-count`, which `nome.fragment` already
     // uses for how many LINKS -- two honest `fl-` prefixes, one for
@@ -17,6 +23,13 @@ pub fn fl_n(floats: &mut crate::port::Cells) -> i32 {
 }
 pub fn fl_side(floats: &mut crate::port::Cells, i: i32) -> i32 {
     return crate::port::cells_at(floats, i * 5);
+}
+pub(crate) fn fl_band_side(floats: &mut crate::port::Cells, i: i32) -> i32 {
+    let side: i32 = fl_side(floats, i);
+    if side >= fl_side_frame_start() {
+        return side - fl_side_frame_start();
+    }
+    return side;
 }
 pub fn fl_inline_start(floats: &mut crate::port::Cells, i: i32) -> i32 {
     return crate::port::cells_at(floats, (i * 5) + 1);
@@ -57,7 +70,7 @@ pub fn fl_band_start(floats: &mut crate::port::Cells, from: i32, to: i32) -> i32
     let mut edge: i32 = 0;
     let mut i: i32 = 0;
     while i < n {
-        if fl_side(floats, i) == fl_side_start() {
+        if fl_band_side(floats, i) == fl_side_start() {
             if fl_overlaps(floats, i, from, to) == 1 {
                 if fl_inline_end(floats, i) > edge {
                     edge = fl_inline_end(floats, i);
@@ -75,7 +88,7 @@ pub fn fl_band_end(floats: &mut crate::port::Cells, from: i32, to: i32, avail: i
     let mut edge: i32 = avail;
     let mut i: i32 = 0;
     while i < n {
-        if fl_side(floats, i) == fl_side_end() {
+        if fl_band_side(floats, i) == fl_side_end() {
             if fl_overlaps(floats, i, from, to) == 1 {
                 if fl_inline_start(floats, i) < edge {
                     edge = fl_inline_start(floats, i);
@@ -204,7 +217,7 @@ pub fn fl_next_bottom(floats: &mut crate::port::Cells, after: i32) -> i32 {
     let mut i: i32 = 0;
     while i < n {
         let b: i32 = fl_block_end(floats, i);
-        if b > after {
+        if (fl_side(floats, i) < fl_side_frame_start()) && (b > after) {
             if best < 0 {
                 best = b;
             } else if b < best {

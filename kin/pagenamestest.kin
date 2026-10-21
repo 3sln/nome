@@ -1,0 +1,46 @@
+(ns nome.pagenamestest
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-at cells-len cells-push]]
+            [nome.pagenames :refer [pn-intern pn-find pn-count pn-context pn-span pn-row]]
+            [kin.lang :refer [defn return let set while if do + * <]]))
+
+(deftest test-page-types-share-decoded-escapes-but-preserve-case
+  (let [^Cells cpg (new-cells) ^Blob a (text-blob "narrow")
+        ^Blob escaped (text-blob "\\6e arrow") ^Blob upper (text-blob "Narrow")]
+    (assert-eq (pn-intern cpg a 0 6) 1 "the first page type gets a stable identity")
+    (assert-eq (pn-intern cpg escaped 0 9) 1 "an escaped spelling names the same page type")
+    (assert-eq (pn-intern cpg upper 0 6) 2 "page type names are case sensitive")
+    (assert-eq (pn-count cpg) 2 "equivalent identifiers do not allocate another type")
+    (assert-eq (pn-find cpg escaped 0 9) 1 "later stylesheets can find an earlier decoded type")
+    (assert-eq (pn-find cpg (text-blob "absent") 0 6) 0 "an unmatched name reads unqualified page defaults")))
+
+(defn ^I32 candidate [^:mut ^Cells out ^I32 code ^I32 value]
+  (cells-push out code)
+  (let [^:mut ^I32 i 1]
+    (while (< i (pn-row))
+      (do (cells-push out (+ value i)) (set i (+ i 1)))))
+  (return 0))
+
+(deftest test-named-contexts-include-unqualified-rules-and-only-their-own-bank
+  (let [^Cells cpg (new-cells) ^Cells named (new-cells) ^Cells ordinary (new-cells)]
+    (pn-intern cpg (text-blob "a") 0 1)
+    (candidate cpg 0 10) (candidate cpg (pn-span) 20)
+    (candidate cpg (* 2 (pn-span)) 30)
+    (assert-eq (pn-context cpg 1 named) 2 "a named page reads unqualified defaults and its named winners")
+    (assert-eq (cells-at named 0) 0 "the unqualified physical context remains unchanged")
+    (assert-eq (cells-at named (pn-row)) 0 "the named bank maps to the same physical context")
+    (assert-eq (cells-at named 1) 11 "unqualified declaration facts survive")
+    (assert-eq (cells-at named (+ (pn-row) 1)) 21 "named declaration facts retain origin, layer and specificity")
+    (assert-eq (pn-context cpg 0 ordinary) 1 "ordinary pages never see a named bank")
+    (assert-eq (cells-len ordinary) (pn-row) "negative registry rows are not candidates")))
+
+(deftest test-footnote-and-margin-context-banks-do-not-alias
+  (assert-eq (pn-span) 72 "four physical selectors times page plus sixteen margins plus footnote")
+  (let [^Cells cpg (new-cells) ^Cells out (new-cells)]
+    (candidate cpg 67 10) (candidate cpg 68 20)
+    (candidate cpg (+ (pn-span) 71) 30)
+    (pn-context cpg 1 out)
+    (assert-eq (cells-at out 0) 67 "the last base margin selector keeps its identity")
+    (assert-eq (cells-at out (pn-row)) 68 "the first base footnote selector is separate")
+    (assert-eq (cells-at out (* 2 (pn-row))) 71 "the named last footnote selector remains a footnote context")))

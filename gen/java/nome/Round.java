@@ -1160,6 +1160,23 @@ public final class Round {
         }
         return nome.Port.cellsAt(windows, at);
     }
+    public static int rdLwInline(nome.Port.Cells windows, int p) {
+        int rules = rdLwAt(windows, p, rdLwRules());
+        if ((rules == 0) || (rules == -1)) {
+            return rdLwAt(windows, p, rdLwRuleX());
+        }
+        return 0;
+    }
+    public static int rdLwWidth(nome.Port.Cells windows, int p, int fallback) {
+        int rules = rdLwAt(windows, p, rdLwRules());
+        int encoded = rdLwAt(windows, p, rdLwRuleStep());
+        if ((rules == 0) || (rules == -1)) {
+            if (encoded > 0) {
+                return encoded - 1;
+            }
+        }
+        return fallback;
+    }
     public static int rdLwHolds(nome.Port.Cells windows, int p, int at, int size) {
         // Whether placement `p` draws a thing at block offset `at`, `size`
         // tall, in the WHOLE box: always without a window, and with one
@@ -2405,7 +2422,7 @@ public final class Round {
                     if (rdFpAt(placed, p, rdFpBox()) == owner) {
                         if (rdLwHolds(windows, p, nome.Port.cellsAt(atomics, at + 3), nome.Port.cellsAt(atomics, at + 5)) == 1) {
                             int page = rdFpAt(placed, p, rdFpPage());
-                            int x = rdFpAt(placed, p, rdFpInline()) + nome.Port.cellsAt(atomics, at + 2);
+                            int x = (rdFpAt(placed, p, rdFpInline()) + nome.Port.cellsAt(atomics, at + 2)) + rdLwInline(windows, p);
                             int y = (rdFpAt(placed, p, rdFpBlock()) + nome.Port.cellsAt(atomics, at + 3)) + rdLwAt(windows, p, rdLwShift());
                             rdPlaceDescend(frags, links, f, page, x, y, -1, -1, placed);
                             got += 1;
@@ -2453,7 +2470,7 @@ public final class Round {
                     if (rdLwHolds(windows, p, nome.Port.cellsAt(atomics, at + 3), nome.Port.cellsAt(atomics, at + 5)) == 1) {
                         int f = Fragment.frPush(frags, box, nome.Port.cellsAt(atomics, at + 4), nome.Port.cellsAt(atomics, at + 5), Wm.wmHorizontalTb(), 0, 0, Fragment.frNoBaseline(), Fragment.frNoBaseline(), Fragment.frComplete());
                         int page = rdFpAt(placed, p, rdFpPage());
-                        int x = rdFpAt(placed, p, rdFpInline()) + nome.Port.cellsAt(atomics, at + 2);
+                        int x = (rdFpAt(placed, p, rdFpInline()) + nome.Port.cellsAt(atomics, at + 2)) + rdLwInline(windows, p);
                         int y = (rdFpAt(placed, p, rdFpBlock()) + nome.Port.cellsAt(atomics, at + 3)) + rdLwAt(windows, p, rdLwShift());
                         nome.Port.cellsPush(placed, page);
                         nome.Port.cellsPush(placed, box);
@@ -3015,9 +3032,9 @@ public final class Round {
         int pbx = rdFpAt(placed, pp, rdFpInline());
         int pby = rdFpAt(placed, pp, rdFpBlock());
         int eb = Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart());
-        int pcx = pbx + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart());
+        int pcx = (pbx + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart())) + rdLwInline(windows, pp);
         int pcy = (pby + rdLwAt(windows, pp, rdLwShift())) + eb;
-        int pwidth = Fragment.frAt(frags, pfrag, Fragment.ffInlineSize()) - (Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineEnd()));
+        int pwidth = rdLwWidth(windows, pp, Fragment.frAt(frags, pfrag, Fragment.ffInlineSize()) - (Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineEnd())));
         int windowed = rdLwAt(windows, pp, rdLwTo());
         int pheight = Fragment.frAt(frags, pfrag, Fragment.ffBlockSize()) - (eb + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockEnd()));
         int fhi = rdBixFloatsHi(ix, ppage);
@@ -3178,6 +3195,12 @@ public final class Round {
         }
         return rdBandsCount(out);
     }
+    public static int rdMirrorBandSide(int side) {
+        if (side >= 3) {
+            return 7 - side;
+        }
+        return 1 - side;
+    }
     public static int rdParaFlts(nome.Port.Cells bands, int box, int rtl, int avail, nome.Port.Cells scratch) {
         // One paragraph's float arena, filtered out of `rd-para-bands`'
         // rows by box id -- `nome.floats`' own five cells per row, ready
@@ -3205,7 +3228,7 @@ public final class Round {
                     nome.Port.cellsPush(scratch, rdBandsAt(bands, i, rdBandsInlineStart()));
                     nome.Port.cellsPush(scratch, rdBandsAt(bands, i, rdBandsInlineEnd()));
                 } else {
-                    nome.Port.cellsPush(scratch, 1 - rdBandsAt(bands, i, rdBandsSide()));
+                    nome.Port.cellsPush(scratch, rdMirrorBandSide(rdBandsAt(bands, i, rdBandsSide())));
                     nome.Port.cellsPush(scratch, avail - rdBandsAt(bands, i, rdBandsInlineEnd()));
                     nome.Port.cellsPush(scratch, avail - rdBandsAt(bands, i, rdBandsInlineStart()));
                 }
@@ -3609,7 +3632,7 @@ public final class Round {
                     if ((rdLwRepeated(windows, p) == 0) && (rdLwHolds(windows, p, nome.Port.cellsAt(links, at + 3), nome.Port.cellsAt(links, at + 5)) == 1)) {
                         nome.Port.cellsPush(out, rdFpAt(placed, p, rdFpPage()));
                         nome.Port.cellsPush(out, nome.Port.cellsAt(links, at));
-                        nome.Port.cellsPush(out, rdFpAt(placed, p, rdFpInline()) + nome.Port.cellsAt(links, at + 2));
+                        nome.Port.cellsPush(out, (rdFpAt(placed, p, rdFpInline()) + nome.Port.cellsAt(links, at + 2)) + rdLwInline(windows, p));
                         nome.Port.cellsPush(out, (rdFpAt(placed, p, rdFpBlock()) + nome.Port.cellsAt(links, at + 3)) + rdLwAt(windows, p, rdLwShift()));
                         nome.Port.cellsPush(out, nome.Port.cellsAt(links, at + 4));
                         nome.Port.cellsPush(out, nome.Port.cellsAt(links, at + 5));

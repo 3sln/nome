@@ -14,10 +14,12 @@ import (
 	"nome/dom"
 	"nome/emitloop"
 	"nome/footnote"
+	"nome/footpayload"
 	"nome/layoutfill"
 	"nome/lu"
 	"nome/margin"
 	"nome/pagectx"
+	"nome/pagenames"
 	"nome/port"
 	"nome/props"
 	"nome/round"
@@ -120,7 +122,14 @@ func FaLimit(info *port.Cells, height int32, body int32) int32 {
 	return lu.LuMax(0, port.CellsAt(info, 7)+FaOverhead(info))
 }
 
-func FaTape(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, rel int32, rects *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, tape *port.Cells) int32 {
+func faPageBox(cpg *port.Cells, frames *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, drows *port.Cells, rel int32, page int32, prog int32, width int32, height int32, root int32, vw int32, vh int32, nodes *port.Cells, mt *port.Bytes, rows *port.Cells, sizes *port.Cells, lens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells) int32 {
+	var normalized *port.Cells = port.NewCells()
+	var name int32 = port.CellsAt(frames, page*footpayload.FpdFrameStride())
+	pagenames.PnContext(cpg, name, normalized)
+	return faBox(normalized, cdt, cdx, cdb, t, drows, rel, page, prog, width, height, root, vw, vh, nodes, mt, rows, sizes, lens, boxes, kids, facts, model)
+}
+
+func FaTape(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, rel int32, rects *port.Cells, frames *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, tape *port.Cells) int32 {
 	port.CellsDrop(tape, 0)
 	if port.CellsLen(rects) == 0 {
 		return 0
@@ -149,7 +158,7 @@ func FaTape(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 				var kids *port.Cells = port.NewCells()
 				var facts *port.Cells = port.NewCells()
 				var model *port.Cells = port.NewCells()
-				var b int32 = faBox(cpg, cdt, cdx, cdb, t, rows, rel, pg, prog, pw, ph, root, vw, vh, ns, mt, ar, sizes, lens, boxes, kids, facts, model)
+				var b int32 = faPageBox(cpg, frames, cdt, cdx, cdb, t, rows, rel, pg, prog, pw, ph, root, vw, vh, ns, mt, ar, sizes, lens, boxes, kids, facts, model)
 				blocklayout.BmResolveEdges(model, b, pw)
 				var edges int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineEnd())
 				var bw int32 = blocklayout.BlInlineSize(model, b, pw, dir)

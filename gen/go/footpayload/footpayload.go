@@ -106,3 +106,111 @@ func FpdAfter(geo *port.Cells) int32 {
 	}
 	return 0
 }
+
+func FpdFrameStride() int32 {
+	return 1 + pagectx.PcxGeoStride()
+}
+
+func fpdFrameMarker() int32 {
+	return -1144
+}
+
+func fpdFrameHead(geo *port.Cells) int32 {
+	var meta int32 = FpdMeta(geo)
+	if meta < 0 {
+		return -1
+	}
+	var anchors int32 = (meta + 2) + port.CellsAt(geo, meta+1)
+	var head int32 = 0
+	head = (anchors + 2) + port.CellsAt(geo, anchors)
+	if (head + 1) >= port.CellsLen(geo) {
+		return -1
+	}
+	if port.CellsAt(geo, head) != fpdFrameMarker() {
+		return -1
+	}
+	return head
+}
+
+func FpdPageName(geo *port.Cells, page int32) int32 {
+	if page < 0 {
+		return -1
+	}
+	var head int32 = fpdFrameHead(geo)
+	if head < 0 {
+		return -1
+	}
+	if (page * FpdFrameStride()) >= port.CellsAt(geo, head+1) {
+		return -1
+	}
+	return port.CellsAt(geo, (head+2)+(page*FpdFrameStride()))
+}
+
+func FpdPageGeo(geo *port.Cells, page int32, field int32, fallback int32) int32 {
+	if page < 0 {
+		return fallback
+	}
+	var head int32 = fpdFrameHead(geo)
+	if head < 0 {
+		return fallback
+	}
+	if (page * FpdFrameStride()) >= port.CellsAt(geo, head+1) {
+		return fallback
+	}
+	return port.CellsAt(geo, ((head+3)+(page*FpdFrameStride()))+field)
+}
+
+func FpdBody(geo *port.Cells, box int32) int32 {
+	if box < 0 {
+		return 0
+	}
+	var head int32 = fpdFrameHead(geo)
+	if head < 0 {
+		return 0
+	}
+	var mask int32 = (head + 2) + port.CellsAt(geo, head+1)
+	if mask >= port.CellsLen(geo) {
+		return 0
+	}
+	if box >= port.CellsAt(geo, mask) {
+		return 0
+	}
+	return port.CellsAt(geo, (mask+1)+box)
+}
+
+func FpdFrames(geo *port.Cells, frames *port.Cells, mask *port.Cells) int32 {
+	port.CellsPush(geo, fpdFrameMarker())
+	port.CellsPush(geo, port.CellsLen(frames))
+	var i int32 = 0
+	for i < port.CellsLen(frames) {
+		port.CellsPush(geo, port.CellsAt(frames, i))
+		i += 1
+	}
+	port.CellsPush(geo, port.CellsLen(mask))
+	i = 0
+	for i < port.CellsLen(mask) {
+		port.CellsPush(geo, port.CellsAt(mask, i))
+		i += 1
+	}
+	return 0
+}
+
+func FpdFrameView(geo *port.Cells, frames *port.Cells, out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	var i int32 = 0
+	for i < (3 * pagectx.PcxGeoStride()) {
+		port.CellsPush(out, port.CellsAt(geo, i))
+		i += 1
+	}
+	if port.CellsLen(frames) == 0 {
+		return 0
+	}
+	port.CellsPush(out, pagectx.PcxFootnoteTapeMarker())
+	port.CellsPush(out, 0)
+	port.CellsPush(out, FpdMarker())
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	FpdFrames(out, frames, port.NewCells())
+	return 1
+}

@@ -29,21 +29,22 @@
             [nome.paint :refer [pa-count pa-order pa-group-marks]]
             [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders
                                     pf-radii pf-images pf-lattices]]
-            [nome.footpayload :refer [fpd-after]]
-            [nome.dlbuild :refer [bg-opacity db-index db-page-ix]]
+            [nome.footpayload :refer [fpd-after fpd-page-geo fpd-page-name fpd-body]]
+            [nome.dlbuild :refer [bg-opacity db-index db-page-ix db-owned-marker]]
             [nome.displaylist :refer [dl-op dl-next dl-fill dl-fill-colour
                                       dl-group dl-group-alpha dl-glyphs
                                       dl-glyph-colour dl-glyph-font
                                       dl-glyph-count dl-glyph-id dl-owner dl-arg]]
             [nome.pdfdl :refer [pd-tagged-ops pd-shift pd-alpha pd-width-span pd-annot-stride]]
             [nome.pdffont :refer [pf-width]]
-            [nome.tagged :refer [st-build st-owner st-annotation]]
+            [nome.tagged :refer [st-build st-owner st-annotation st-enabled]]
             [nome.para :refer [pa-uni-face]]
             [nome.pdfwrite :refer [pw-int]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-box-width
                                   pcx-geo-box-height pcx-geo-area-left
-                                  pcx-geo-area-top pcx-footnote-tape-marker]]
+                                  pcx-geo-area-top pcx-geo-area-width pcx-geo-area-height pcx-footnote-tape-marker]]
             [nome.round :refer [rd-page-left]]
+            [nome.wm :refer [wm-horizontal-tb]]
             [kin.lang :refer [defn return let set while if do comment rem quot
                               + - * < > <= >= == != and or]]))
 
@@ -55,7 +56,19 @@
       (do (set row 2)
           (if (== (rd-page-left page prog) 1)
             (set row 1))))
-    (return (cells-at geo (+ (* row (pcx-geo-stride)) field)))))
+    (let [^I32 fallback (cells-at geo (+ (* row (pcx-geo-stride)) field))]
+      (return (fpd-page-geo geo page field fallback)))))
+
+(defn ^:pub ^I32 ep-page-inline [^Cells geo ^I32 prog ^I32 page ^I32 mode ^I32 fallback]
+  (if (< (fpd-page-name geo page) 0) (return fallback))
+  (if (== mode (wm-horizontal-tb)) (return (ep-page-geo geo prog page (pcx-geo-area-width))))
+  (return (ep-page-geo geo prog page (pcx-geo-area-height))))
+
+(defn ^:pub ^I32 ep-page-room [^Cells geo ^I32 prog ^I32 page ^I32 mode ^I32 first ^I32 next]
+  (if (< (fpd-page-name geo page) 0)
+    (do (if (== page 0) (return first)) (return next)))
+  (if (== mode (wm-horizontal-tb)) (return (ep-page-geo geo prog page (pcx-geo-area-height))))
+  (return (ep-page-geo geo prog page (pcx-geo-area-width))))
 
 (defn ^:pub ^I32 ep-flip [^Cells geo ^I32 prog ^I32 page]
   (comment "The height a page's y is flipped against: its box's, less the top")
@@ -172,6 +185,25 @@
               (do (set wrote (+ wrote 1)) (set c (dl-next tape c))))))))
     (return wrote)))
 
+;; Legacy block bodies live in the main placement tape. Their area must
+;; follow the document canvas and precede the body's own opacity group.
+;; Temporary box owners identify this boundary without changing normal paint.
+(defn ^I32 ep-body-area [^Cells main ^Cells geo ^I32 before ^I32 page ^:mut ^Cells tape]
+  (let [^:mut ^I32 at 0 ^:mut ^I32 inserted 0 ^:mut ^I32 wrote 0
+        ^I32 tagged (st-enabled)]
+    (while (< at (cells-len main))
+      (do (let [^I32 op (dl-op main at) ^I32 end (dl-next main at)]
+            (if (and (== inserted 0) (== op (dl-owner)))
+              (if (== (fpd-body geo (dl-arg main at 0)) 1)
+                (do (set wrote (ep-append-page-tape geo before page tape)) (set inserted 1))))
+            (if (or (!= op (dl-owner)) (== tagged 1))
+              (let [^:mut ^I32 i at]
+                (while (< i end)
+                  (do (cells-push tape (cells-at main i)) (set i (+ i 1))))))
+            (set at end))))
+    (if (== inserted 0) (set wrote (ep-append-page-tape geo before page tape)))
+    (return wrote)))
+
 (defn ^:pub ^I32 ep-tagged-page-tape [^Cells steps ^Cells placed ^Cells windows
                                ^Cells frags ^Cells colours ^Cells borders
                                ^Cells radii ^Cells texts ^Cells runs
@@ -183,15 +215,20 @@
   (let [^I32 base (* 3 (pcx-geo-stride)) ^:mut ^I32 wrote 0]
     (if (and (> (cells-len geo) base)
              (== (cells-at geo base) (pcx-footnote-tape-marker)))
-      (let [^Cells main (new-cells) ^I32 before (+ base 2)
-            ^I32 after (+ before (cells-at geo (+ base 1)))]
-        (set wrote (db-page-ix steps placed windows frags colours borders radii
-                              texts runs images lattice page mode path quad main index))
+      (let [^Cells main (new-cells) ^Cells owned-index (new-cells)
+            ^I32 before (+ base 2) ^I32 after (+ before (cells-at geo (+ base 1)))
+            ^I32 shared (fpd-after geo)]
+        (if (== shared 0)
+          (do (ep-copy index owned-index) (cells-push owned-index (db-owned-marker))
+              (set wrote (db-page-ix steps placed windows frags colours borders radii
+                                    texts runs images lattice page mode path quad main owned-index)))
+          (set wrote (db-page-ix steps placed windows frags colours borders radii
+                                texts runs images lattice page mode path quad main index)))
         (cells-drop tape 0)
-        (if (== (fpd-after geo) 1) (ep-copy main tape))
-        (let [^I32 prefix (ep-append-page-tape geo before page tape)]
-          (set wrote (+ wrote prefix)))
-        (if (== (fpd-after geo) 0) (ep-copy main tape))
+        (if (== shared 1)
+          (do (ep-copy main tape)
+              (let [^I32 prefix (ep-append-page-tape geo before page tape)] (set wrote (+ wrote prefix))))
+          (let [^I32 prefix (ep-body-area main geo before page tape)] (set wrote (+ wrote prefix))))
         (let [^I32 suffix (ep-append-page-tape geo after page tape)]
           (set wrote (+ wrote suffix))))
       (do (set wrote (db-page-ix steps placed windows frags colours borders

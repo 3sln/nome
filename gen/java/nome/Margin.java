@@ -37,6 +37,15 @@ public final class Margin {
         }
         return Cascade.candCount(cand);
     }
+    public static int mgFrameCands(nome.Port.Cells cpg, nome.Port.Cells geo, int page, int code, nome.Port.Cells out) {
+        int name = Footpayload.fpdPageName(geo, page);
+        if (name < 0) {
+            return mgCands(cpg, code, out);
+        }
+        nome.Port.Cells normalized = nome.Port.newCells();
+        Pagenames.pnContext(cpg, name, normalized);
+        return mgCands(normalized, code, out);
+    }
     public static int mgText(nome.Port.Cells cand, int prop, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Bytes out) {
         // The winning declaration of `prop` among `cand`, its kept text in
         // `out`: 1, or 0 when nothing declared it.
@@ -646,7 +655,7 @@ public final class Margin {
         }
         return nome.Port.cellsAt(out, 0);
     }
-    public static int mgPageCounters(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int pages, int prog, nome.Port.Cells out) {
+    public static int mgPageCountersCore(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int pages, int prog, nome.Port.Cells out, nome.Port.Cells geo) {
         // `nome.counters`' page arena (`ct-pg-stride` cells a page): each
         // page context's `counter-reset` and `counter-increment` of the
         // `page` counter, css-page-3 6.1. Answers the pages.
@@ -657,7 +666,7 @@ public final class Margin {
         nome.Port.Cells got = nome.Port.newCells();
         int p = 0;
         while (p < pages) {
-            mgCands(cpg, mgContext(p, prog), cand);
+            mgFrameCands(cpg, geo, p, mgContext(p, prog), cand);
             if (mgText(cand, Props.propCounterReset(), cdt, cdx, cdb, v) == 1) {
                 nome.Port.cellsDrop(toks, 0);
                 Csstokens.cssTokenize(toks, nome.Port.bytesBlob(v));
@@ -681,6 +690,12 @@ public final class Margin {
             p += 1;
         }
         return pages;
+    }
+    public static int mgPageCounters(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int pages, int prog, nome.Port.Cells out) {
+        return mgPageCountersCore(cpg, cdt, cdx, cdb, pages, prog, out, nome.Port.newCells());
+    }
+    public static int mgPageCountersFrames(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, int pages, int prog, nome.Port.Cells out) {
+        return mgPageCountersCore(cpg, cdt, cdx, cdb, pages, prog, out, geo);
     }
     public static int mgRunStride() {
         return 5;
@@ -2256,6 +2271,23 @@ public final class Margin {
         }
         return n;
     }
+    public static int mgFrameHasAny(nome.Port.Cells cpg, nome.Port.Cells geo) {
+        if (Footpayload.fpdPageName(geo, 0) < 0) {
+            return mgHasAny(cpg);
+        }
+        int at = 0;
+        while (at < nome.Port.cellsLen(cpg)) {
+            int raw = nome.Port.cellsAt(cpg, at);
+            if (raw >= 0) {
+                int code = raw % Pagenames.pnSpan();
+                if ((code >= 4) && (code < 68)) {
+                    return 1;
+                }
+            }
+            at += 7;
+        }
+        return 0;
+    }
     public static int mgPass(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, nome.Port.Cells mboxes, nome.Port.Cells mkids, nome.Port.Cells dboxes, nome.Port.Cells dkids, nome.Port.Cells dnodes, nome.Port.Cells attrs, nome.Port.Cells dtext, nome.Port.Cells dpgen, nome.Port.Cells dpimg, nome.Port.Cells dimgs, nome.Port.Cells gcx, nome.Port.Cells state, nome.Port.Cells dsizes, nome.Port.Cells dlens, byte[] t, nome.Port.Cells rows, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh) {
         // Every page's margin boxes, laid out and painted into `mtape`; the
         // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
@@ -2265,7 +2297,7 @@ public final class Margin {
         // state and resolved lengths are for its running elements (D1111).
         // Answers how many margin boxes it drew.
         nome.Port.cellsDrop(mtape, 0);
-        if (mgHasAny(cpg) == 0) {
+        if (mgFrameHasAny(cpg, geo) == 0) {
             return 0;
         }
         if (Wm.wmVertical(mode) == 1) {
@@ -2298,7 +2330,7 @@ public final class Margin {
         nome.Port.Cells pictures = nome.Port.newCells();
         int p = 0;
         Generated.gnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
-        mgPageCounters(cpg, cdt, cdx, cdb, pages, prog, pgc);
+        mgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc);
         mgRunningTable(dboxes, dnodes, t, rows, state, pages, run, rnames);
         mgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, str, snames, svals);
         // THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
@@ -2314,9 +2346,9 @@ public final class Margin {
         while (p < pages) {
             int k = mgContext(p, prog);
             int which = 0;
-            mgCands(cpg, k, pcand);
+            mgFrameCands(cpg, geo, p, k, pcand);
             while (which < 16) {
-                mgCands(cpg, Cascadeloop.cwMarginCode(k, which), bcand);
+                mgFrameCands(cpg, geo, p, Cascadeloop.cwMarginCode(k, which), bcand);
                 if (mgText(bcand, Props.propContent(), cdt, cdx, cdb, v) == 1) {
                     if (mgContent(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps) == 1) {
                         int el = Dom.newElement(nodes, 0, 0, -1, 0);

@@ -15,6 +15,7 @@ use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
 use crate::nome::dom::*;
 use crate::nome::emitloop::*;
+use crate::nome::footpayload::*;
 use crate::nome::fragment::*;
 use crate::nome::generated::*;
 use crate::nome::intrinsic::*;
@@ -22,6 +23,7 @@ use crate::nome::layoutfill::*;
 use crate::nome::lu::*;
 use crate::nome::pagebox::*;
 use crate::nome::pagectx::*;
+use crate::nome::pagenames::*;
 use crate::nome::paintfill::*;
 use crate::nome::propname::*;
 use crate::nome::props::*;
@@ -69,6 +71,15 @@ pub fn mg_cands(cpg: &mut crate::port::Cells, code: i32, mut cand: &mut crate::p
         i += 1;
     }
     return cand_count(cand);
+}
+pub(crate) fn mg_frame_cands(cpg: &mut crate::port::Cells, geo: &mut crate::port::Cells, page: i32, code: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let name: i32 = fpd_page_name(geo, page);
+    if name < 0 {
+        return mg_cands(cpg, code, out);
+    }
+    let normalized: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pn_context(cpg, name, normalized);
+    return mg_cands(normalized, code, out);
 }
 pub fn mg_text(cand: &mut crate::port::Cells, prop: i32, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
     // The winning declaration of `prop` among `cand`, its kept text in
@@ -679,7 +690,7 @@ pub fn mg_page_amount(b: &[u8], toks: &mut crate::port::Cells, dflt: i32, mut ou
     }
     return crate::port::cells_at(out, 0);
 }
-pub fn mg_page_counters(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pages: i32, prog: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn mg_page_counters_core(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pages: i32, prog: i32, mut out: &mut crate::port::Cells, geo: &mut crate::port::Cells) -> i32 {
     // `nome.counters`' page arena (`ct-pg-stride` cells a page): each
     // page context's `counter-reset` and `counter-increment` of the
     // `page` counter, css-page-3 6.1. Answers the pages.
@@ -690,7 +701,7 @@ pub fn mg_page_counters(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &m
     let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut p: i32 = 0;
     while p < pages {
-        mg_cands(cpg, mg_context(p, prog), cand);
+        mg_frame_cands(cpg, geo, p, mg_context(p, prog), cand);
         if mg_text(cand, prop_counter_reset(), cdt, cdx, cdb, v) == 1 {
             crate::port::cells_drop(toks, 0);
             css_tokenize(toks, &(v)[..]);
@@ -714,6 +725,12 @@ pub fn mg_page_counters(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &m
         p += 1;
     }
     return pages;
+}
+pub fn mg_page_counters(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pages: i32, prog: i32, mut out: &mut crate::port::Cells) -> i32 {
+    return mg_page_counters_core(cpg, cdt, cdx, cdb, pages, prog, out, &mut crate::port::Cells::new());
+}
+pub fn mg_page_counters_frames(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, pages: i32, prog: i32, mut out: &mut crate::port::Cells) -> i32 {
+    return mg_page_counters_core(cpg, cdt, cdx, cdb, pages, prog, out, geo);
 }
 pub fn mg_run_stride() -> i32 {
     return 5;
@@ -2289,6 +2306,23 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
     }
     return n;
 }
+pub(crate) fn mg_frame_has_any(cpg: &mut crate::port::Cells, geo: &mut crate::port::Cells) -> i32 {
+    if fpd_page_name(geo, 0) < 0 {
+        return mg_has_any(cpg);
+    }
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(cpg) {
+        let raw: i32 = crate::port::cells_at(cpg, at);
+        if raw >= 0 {
+            let code: i32 = raw % pn_span();
+            if (code >= 4) && (code < 68) {
+                return 1;
+            }
+        }
+        at += 7;
+    }
+    return 0;
+}
 pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32) -> i32 {
     // Every page's margin boxes, laid out and painted into `mtape`; the
     // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
@@ -2298,7 +2332,7 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
     // state and resolved lengths are for its running elements (D1111).
     // Answers how many margin boxes it drew.
     crate::port::cells_drop(mtape, 0);
-    if mg_has_any(cpg) == 0 {
+    if mg_frame_has_any(cpg, geo) == 0 {
         return 0;
     }
     if wm_vertical(mode) == 1 {
@@ -2331,7 +2365,7 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
     let pictures: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut p: i32 = 0;
     gn_picture_list(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
-    mg_page_counters(cpg, cdt, cdx, cdb, pages, prog, pgc);
+    mg_page_counters_frames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc);
     mg_running_table(dboxes, dnodes, t, rows, state, pages, run, rnames);
     mg_string_table(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, str, snames, svals);
     // THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
@@ -2347,9 +2381,9 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
     while p < pages {
         let k: i32 = mg_context(p, prog);
         let mut which: i32 = 0;
-        mg_cands(cpg, k, pcand);
+        mg_frame_cands(cpg, geo, p, k, pcand);
         while which < 16 {
-            mg_cands(cpg, cw_margin_code(k, which), bcand);
+            mg_frame_cands(cpg, geo, p, cw_margin_code(k, which), bcand);
             if mg_text(bcand, prop_content(), cdt, cdx, cdb, v) == 1 {
                 if mg_content(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps) == 1 {
                     let el: i32 = new_element(nodes, 0, 0, -1, 0);

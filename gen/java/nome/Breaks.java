@@ -321,12 +321,11 @@ public final class Breaks {
         78, 6, 3,
         84, 3, 3
     };
-    public static int bkValueOf(byte[] b) {
+    public static int bkValueSpan(byte[] b, int from, int to) {
         // The break value spelled by `b`, ASCII case-insensitively and
         // with space around it, or `bk-auto` for anything else.
-        int n = nome.Port.blobLen(b);
-        int lo = 0;
-        int hi = n;
+        int lo = from;
+        int hi = to;
         int k = 0;
         while ((lo < hi) && (nome.Port.blobU8(b, lo) == 32)) {
             lo += 1;
@@ -349,5 +348,8 @@ public final class Breaks {
             k += 1;
         }
         return bkAuto();
+    }
+    public static int bkValueOf(byte[] b) {
+        return bkValueSpan(b, 0, nome.Port.blobLen(b));
     }
 }

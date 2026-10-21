@@ -1169,3 +1169,4 @@
 (defn ^:pub ^I32 prop-empty-cells [] (return 171))
 (defn ^:pub ^I32 prop-footnote-display [] (return 215))
 (defn ^:pub ^I32 prop-footnote-policy [] (return 216))
+(defn ^:pub ^I32 prop-page [] (return 354))

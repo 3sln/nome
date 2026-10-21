@@ -10,6 +10,12 @@ public static class Floats {
     public static int FlSideEnd() {
         return 1;
     }
+    public static int FlSideFrameStart() {
+        return 3;
+    }
+    public static int FlSideFrameEnd() {
+        return 4;
+    }
     public static int FlN(nome.Port.Cells floats) {
         // How many floats. NOT `fl-count`, which `nome.fragment` already
         // uses for how many LINKS -- two honest `fl-` prefixes, one for
@@ -20,6 +26,13 @@ public static class Floats {
     }
     public static int FlSide(nome.Port.Cells floats, int i) {
         return nome.Port.CellsAt(floats, i * 5);
+    }
+    internal static int FlBandSide(nome.Port.Cells floats, int i) {
+        int side = FlSide(floats, i);
+        if (side >= FlSideFrameStart()) {
+            return side - FlSideFrameStart();
+        }
+        return side;
     }
     public static int FlInlineStart(nome.Port.Cells floats, int i) {
         return nome.Port.CellsAt(floats, (i * 5) + 1);
@@ -60,7 +73,7 @@ public static class Floats {
         int edge = 0;
         int i = 0;
         while (i < n) {
-            if (FlSide(floats, i) == FlSideStart()) {
+            if (FlBandSide(floats, i) == FlSideStart()) {
                 if (FlOverlaps(floats, i, from, to) == 1) {
                     if (FlInlineEnd(floats, i) > edge) {
                         edge = FlInlineEnd(floats, i);
@@ -78,7 +91,7 @@ public static class Floats {
         int edge = avail;
         int i = 0;
         while (i < n) {
-            if (FlSide(floats, i) == FlSideEnd()) {
+            if (FlBandSide(floats, i) == FlSideEnd()) {
                 if (FlOverlaps(floats, i, from, to) == 1) {
                     if (FlInlineStart(floats, i) < edge) {
                         edge = FlInlineStart(floats, i);
@@ -207,7 +220,7 @@ public static class Floats {
         int i = 0;
         while (i < n) {
             int b = FlBlockEnd(floats, i);
-            if (b > after) {
+            if ((FlSide(floats, i) < FlSideFrameStart()) && (b > after)) {
                 if (best < 0) {
                     best = b;
                 } else if (b < best) {

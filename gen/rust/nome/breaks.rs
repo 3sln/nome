@@ -318,12 +318,11 @@ pub(crate) static BK_WORD_SLOTS: [i32; 42] = [
     78, 6, 3,
     84, 3, 3
 ];
-pub fn bk_value_of(b: &[u8]) -> i32 {
+pub fn bk_value_span(b: &[u8], from: i32, to: i32) -> i32 {
     // The break value spelled by `b`, ASCII case-insensitively and
     // with space around it, or `bk-auto` for anything else.
-    let n: i32 = crate::port::blob_len(b);
-    let mut lo: i32 = 0;
-    let mut hi: i32 = n;
+    let mut lo: i32 = from;
+    let mut hi: i32 = to;
     let mut k: i32 = 0;
     while (lo < hi) && (crate::port::blob_u8(b, lo) == 32) {
         lo += 1;
@@ -346,4 +345,7 @@ pub fn bk_value_of(b: &[u8]) -> i32 {
         k += 1;
     }
     return bk_auto();
+}
+pub fn bk_value_of(b: &[u8]) -> i32 {
+    return bk_value_span(b, 0, crate::port::blob_len(b));
 }

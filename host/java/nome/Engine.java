@@ -428,7 +428,6 @@ public final class Engine {
         nome.Port.Cells shapes = d.floatShapes(this, model);
         d.boxTree(this);
         nome.Port.Cells brk = nome.Port.newCells();
-        d.breakValues(brk);
         nome.Port.Cells frags = nome.Port.newCells();
         nome.Port.Cells placed = nome.Port.newCells();
         nome.Port.Cells windows = nome.Port.newCells();

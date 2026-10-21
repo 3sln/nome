@@ -453,3 +453,130 @@ regression is reproduced after the direct-entry change. Disk stayed at
 15–16GiB. Post-commit drift precedes pushing the slice. Named physical page
 widths remain the next D1138 integration slice; page-counter resets and the
 previously excluded call contexts remain explicit limits.
+
+
+## D1144: named physical widths and main-text feedback
+
+The horizontal footnote projection now resolves `page` values through the flow
+tree and forces the boundaries required by CSS Page 3 §8.1. Names are decoded,
+case-sensitive CSS identifiers, including escaped spellings. Existing seven-cell
+page candidates retain their origin/layer/condition/specificity facts in separate
+72-context banks (four physical selectors times page, sixteen margins and
+footnote). The accepted physical frame carries its name and six geometry cells.
+Named/first/later page sizes, area styling, page margins and page-counter contexts
+read that accepted frame. Note-only middle pages follow the pending main type;
+final note-only pages keep the last accepted type.
+
+Each actual area width is a footer measurement key. Block continuation also
+uses the source-character path when widths vary, retaining the original display
+mode. For 24 `NNNN ` groups in the vendored font, N advances 462LU and a space
+178LU: a 100px area fits three groups, a 200px area six. A first-page 20px cap
+accepts six groups in two lines; the remaining eighteen groups take three wider
+lines on the note-only page. A queued note crossing a named boundary consumes
+two narrow, two wide, then one final wide line, with all 96 N glyphs exactly once.
+
+Main paragraphs rebreak through hard page-width bands. A page boundary is not a
+float: an unbreakable word cannot escape it by dropping below its bottom. The
+band covers available main room rather than only the current occupied prefix.
+The latter initially settled at four narrow plus two wide lines because widow
+protection left a usable line empty; the expected five narrow plus two wide
+lines now passes without changing the fixture. Percentage edges retain their
+unresolved source values and resolve once at each physical width. A 10% padding
+therefore starts at 640LU on the 100px page and 1280LU on the 200px page; the
+shaped baseline moves from 1501 to 2141LU. RTL bands mirror their hard-boundary
+identity and retain each page's actual right edge. Line-window stride is unchanged.
+
+Kin now fills all six break values, removing the hosts' duplicate decoding loops.
+All four hosts shrink; their only additions bind the existing style arenas.
+The heavy ordinary/tagged driver report changes from 420px to 480px named pages
+for its second half and exercises a different named area style and limit.
+
+Eighteen independent spec/font-derived engine rows pass only 2/18 against the
+frozen D1143 driver. Their authorities are GCPM3 §2, CSS Page3 §8.1, CSS Break3,
+CSS2.1 percentage-edge arithmetic and WeasyPrint's documented footnote semantics;
+Chrome's GCPM fallback supplies no expectations. The report's separate fixed
+manual reference cannot validate named-page reflow, variable widths, policy or
+continuation. No licensed renderer is installed. This milestone does not claim
+varying-width multicolumn/table track sizing, page-scoped footnote counter resets
+or collection in nested/atomic/positioned/running call contexts.
+
+
+Three additional assertions cover the legacy block-area paint boundary. A
+full-height white body previously produced `area canvas note`, allowing the
+canvas to cover the area; it now produces `canvas area note`. The area remains
+at full opacity outside a note's own 50% opacity group, while its blue source
+body remains at y=80px. A box-ancestry membership mask excludes the detached
+main-flow call even though its originating DOM node is the note. Temporary paint
+owners locate the boundary and disappear from ordinary untagged output. Two
+additional control rows confirm that a deferred block source destination already
+points to its actual second page; no destination behavior was changed.
+
+
+The independent behavior cross-check is also stated in the
+[WeasyPrint maintainers' footnote examples](https://www.courtbouillon.org/blog/00020-footnotes/):
+auto can defer a body, line/block policies move its source line/paragraph, and
+block/inline display differ. Compact remains unsupported there; nome's inline
+choice follows GCPM's UA discretion. The numeric width/edge expectations above
+are hand-derived, not borrowed from a Chrome fallback or claimed as a live
+WeasyPrint comparison.
+
+
+A final targeted control found another consumed-style dependency: a paragraph
+with `width:100%; height:60px; box-sizing:border-box; padding:10%` retained its
+nominal 200px-page dimensions on the first 100px page. Its green box was
+180×40px instead of 100×60px. Private frame models now restore the authored
+box-sizing dimensions, percentages and clamps before resolving their edges.
+The same box is 200×60px on the second page. Block-axis resolution uses copied
+facts so a candidate cannot alter the source model/facts. Two laws independently
+check actual content sizes, both percentage clamp axes and source immutability.
+
+Three supplemental width controls pass 20/21 together with the initial width
+rows before this correction; only the border-box geometry is RED. Definite
+20px note bodies retain all 96 glyphs through visible overflow at varying widths,
+and a 96-character unbreakable main word overflows at its original baseline
+without clearing the physical boundary. These two already-correct behaviors
+remain explicit controls.
+
+
+D1144's final restored/emitted runtime passes **1425/1425 engine assertions**
+(26 additional rows) and **899 typed laws** on Go, Rust and C# (14 added laws).
+All **52** required/affected gates pass sequentially, with full engine/unit first
+after the last mutation restoration. Nine compiled mutations fail assertions:
+pending name ignored, nominal page width reused, hard boundary cleared as a
+float, consumed percentage edge reused, area before canvas, source membership
+omitted, and stale border-box width, height or percentage clamp. No compile
+failure or panic is counted. All four hosts agree on the ordinary/tagged report;
+this slice removes a net **324 host lines** across the four arms.
+
+
+Final D1144 acceptance self and stored verification each pass **24/24**. The
+report remains exact in pages/text with MAE **0.00538246**, ink
+**0.258169** and unchanged tightened **0.0065 / 0.28**
+allowances. Its fixed reference cannot check general reflow/policy/continuation;
+the oracle-gap label is retained. All **595** ordinary PDFs match the pre-change
+`ea50a377` driver across the corpus, render/acceptance documents, seven books and
+200 small documents. Only the two intended footnote reports change out of 597.
+
+Seven alternating/interleaved CPU pairs on the final runtime give:
+
+| Workload | Before min / median CPU-s | D1144 min / median CPU-s |
+| --- | ---: | ---: |
+| 200 small documents, Go | 2.4129 / 2.5576 | 2.3991 / 2.5697 |
+| 48-chapter book, Go | 4.2360 / 4.4108 | 4.2193 / 4.3499 |
+| 200 small documents, Rust thread CPU | 1.0744 / 1.1243 | 1.0846 / 1.1211 |
+
+The Rust pair uses independently compiled pre-change `ea50a377` sources and the
+final driver sources with identical release flags; every run retains 211 pages
+and 4,412,487 PDF bytes. Requested wrappers also complete: `bb bench-doc 48 3`
+best total **3939.0ms** (3941.8ms initial baseline), small200 Rust **1.1972 CPU-s**,
+Go **2.1389 wall-s / 2.350 CPU-s**. Historical absolute times are load-sensitive;
+the paired measurements above control for that drift. Disk checks remained
+12–16GiB, with obsolete Nome driver build caches pruned before long runs.
+Post-commit drift precedes pushing this slice.
+
+
+The final paired medians change by +0.5% (Go small), -1.4% (Go book) and -0.3%
+(Rust small), with overlapping sample ranges. No measurable ordinary-document
+regression is reproduced. The small-document wrapper ran at load averages
+19.30→38.24; its historical absolute timing difference is retained above rather
+than presented as an isolated implementation regression.

@@ -9,6 +9,9 @@
                                   pg-footnote-node pg-footnote-call pg-footnote-marker]]
             [nome.usedtext :refer [ut-footnote]]
             [nome.textfaces :refer [tf-box-parents]]
+            [nome.flowpage :refer [fg-pending fg-cell fg-frame fg-rewidth]]
+            [nome.pagenames :refer [pn-context]]
+            [nome.pagectx :refer [pcx-geo-area-width pcx-geo-area-height]]
             [nome.footarea :refer [fa-style fa-overhead fa-limit]]
             [nome.footpara :refer [fp-layout fp-costs]]
             [nome.display :refer [ot-block]]
@@ -65,6 +68,22 @@
                     (af-set facts b (af-bfc) 1)))))
           (set b (+ b 1))))
     (return (fn-record-count records))))
+
+(defn ^:pub ^I32 fl-body-mask [^Cells boxes ^Cells kids ^Cells records ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^Cells parents (new-cells) ^:mut ^I32 b 0]
+    (tf-box-parents boxes kids parents)
+    (while (< b (bx-count boxes))
+      (do (let [^:mut ^I32 at b ^:mut ^I32 belongs 0]
+            (while (>= at 0)
+              (do (let [^:mut ^I32 n 0]
+                    (while (< n (fn-record-count records))
+                      (do (if (== at (fn-record-at records n 3)) (set belongs 1))
+                          (set n (+ n 1)))))
+                  (set at (cells-at parents at))))
+            (cells-push out belongs))
+          (set b (+ b 1))))
+    (return (cells-len out))))
 
 (defn ^:pub ^I32 fl-widths [^Cells records ^I32 width ^:mut ^Cells model]
   (let [^:mut ^I32 i 0]
@@ -313,18 +332,21 @@
                          ^:mut ^Cells pagefrags ^:mut ^Cells pages
                          ^:mut ^Cells state ^Cells boxes ^Cells kids
                          ^Cells nodes ^Cells facts ^Cells model ^Cells brk
-                         ^Cells lines ^Cells intr ^Cells heights ^Cells sizes
+                         ^Cells lines ^Cells intr ^Cells heights ^:mut ^Cells sizes
                          ^Cells texts ^Cells runs ^:mut ^Cells records
                          ^:mut ^Cells noteout ^:mut ^Cells arects
                          ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                          ^Blob t ^Cells rows ^Cells attrs ^Cells text ^Cells wmd ^Cells imgs
                          ^Cells pgen ^Cells pimg ^Blobs faces ^Blob fdesc ^Cells fspan
                          ^:mut ^Cells footer ^:mut ^Cells flinks ^:mut ^Cells fanchors ^:mut ^Cells funi
+                         ^Cells raw ^Cells pcache ^Blob ptext ^Cells pnames ^Cells pused
+                         ^:mut ^Cells pframes ^:mut ^Cells pbudget ^I32 first-name ^I32 force-reflow
                          ^I32 rel ^I32 font ^I32 vw ^I32 vh
                          ^I32 prog ^I32 root ^I32 width ^I32 room
                          ^I32 mode ^I32 dir]
   (cells-drop frags 0) (cells-drop links 0) (cells-drop pagefrags 0)
   (cells-drop noteout 0) (cells-drop arects 0)
+  (cells-drop sizes 0) (cells-drop pframes 0) (cells-drop pbudget 0)
   (cells-drop footer 0) (cells-drop flinks 0) (cells-drop fanchors 0) (cells-drop funi 0)
   (fl-bind boxes kids nodes texts runs lines records)
   (let [^Cells called (new-cells) ^Cells tokens (new-cells)
@@ -333,7 +355,8 @@
         ^Cells cursor (new-cells) ^Cells fstate (new-cells)
         ^Cells nc (new-cells) ^Cells ns (new-cells) ^Cells fstatus (new-cells)
         ^Cells finfo (new-cells) ^Cells ft (new-cells) ^Cells fl (new-cells)
-        ^Cells fa (new-cells) ^Cells fu (new-cells) ^:mut ^I32 shared 0
+        ^Cells fa (new-cells) ^Cells fu (new-cells) ^:mut ^I32 shared force-reflow
+        ^:mut ^I32 last-name first-name
         ^Cells placed (new-cells) ^Cells windows (new-cells)
         ^Cells units (new-cells) ^Cells trialpages (new-cells)
         ^:mut ^I32 i 0 ^:mut ^I32 from 0 ^:mut ^I32 done 0
@@ -347,37 +370,44 @@
     (while (< i (node-count nodes))
       (do (cells-push cursor 0) (cells-push fstate 0) (set i (+ i 1))))
     (while (or (== done 0) (< from n))
-      (let [^I32 page (cells-len pagefrags)
-            ^I32 pw (rd-page-avail sizes page width)
-            ^I32 ph (rd-page-room sizes page room)
-            ^I32 styled (fa-style cpg cdt cdx cdb t rows rel page prog pw ph
+      (let [^I32 page (cells-len pagefrags) ^:mut ^I32 name last-name
+            ^Cells page-cpg (new-cells) ^Cells main-model (new-cells)]
+        (if (== done 0)
+          (set name (fg-pending cpg boxes kids ptext pnames pused lines tokens root)))
+        (pn-context cpg name page-cpg)
+        (let [^I32 pw (fg-cell pcache name page prog (pcx-geo-area-width))
+            ^I32 ph (fg-cell pcache name page prog (pcx-geo-area-height))
+            ^I32 styled (fa-style page-cpg cdt cdx cdb t rows rel page prog pw ph
                                   font vw vh ainfo)
             ^I32 overhead (fa-overhead ainfo)
             ^I32 aw (cells-at ainfo 0)
             ^:mut ^I32 limit (lu-min ph (fa-limit ainfo ph (- 1 done)))
             ^:mut ^I32 count 0 ^:mut ^I32 area 0
             ^:mut ^I32 rootfrag -1 ^:mut ^I32 mainroom ph]
+        (fg-rewidth raw model boxes kids facts root pw ph dir main-model)
+        (cells-push sizes pw) (cells-push sizes ph)
+        (fg-frame pcache name page prog pframes)
         (if (== shared 1)
           (fp-costs boxes nodes attrs text t rows wmd imgs pgen pimg faces fdesc fspan
-                    cpg cdt cdx cdb records from cursor fstate rel page prog aw
+                    page-cpg cdt cdx cdb records from cursor fstate rel page prog aw
                     (lu-max 1 (- limit overhead)) (cells-at ainfo 1)
                     (- ph (cells-at ainfo 3)) mode dir font vw vh costs complete)
           (fl-costs boxes kids facts model brk lines intr heights ntokens
                   records aw (lu-max 1 (- limit overhead)) mode dir costs complete))
         (if (== done 0)
           (let [^I32 fm (cells-len frags) ^I32 lm (cells-len links)
-                ^I32 trial (fl-layout frags links boxes kids facts model brk
+                ^I32 trial (fl-layout frags links boxes kids facts main-model brk
                                       lines intr heights tokens root pw ph mode dir)]
             (fl-copy pagefrags trialpages) (cells-push trialpages trial)
             (rd-placements frags links trialpages sizes width room placed)
-            (rd-line-windows frags placed lines heights model brk (new-cells) windows)
-            (fl-units frags placed windows lines heights model records called
+            (rd-line-windows frags placed lines heights main-model brk (new-cells) windows)
+            (fl-units frags placed windows lines heights main-model records called
                       from page units)
             (let [^I32 k (fn-take units costs from overhead ph limit)
                   ^I32 want (fn-calls-through units k)]
               (set count (fn-place costs from want overhead limit)))
             (set mainroom (fl-policy-room records called from count placed
-                                          windows lines heights model brk page ph))
+                                          windows lines heights main-model brk page ph))
             (cells-drop frags fm) (cells-drop links lm))
           (do (set i from)
               (while (< i n)
@@ -395,24 +425,24 @@
               (if (== mainroom 0)
                 (set retry 0)
                 (let [^I32 fm (cells-len frags) ^I32 lm (cells-len links)
-                    ^I32 frag (fl-layout frags links boxes kids facts model brk
+                    ^I32 frag (fl-layout frags links boxes kids facts main-model brk
                                          lines intr heights tokens root pw
                                          (lu-max 1 (lu-min mainroom (- ph area))) mode dir)
                     ^:mut ^I32 keep count]
                 (fl-copy pagefrags trialpages) (cells-push trialpages frag)
                 (rd-placements frags links trialpages sizes width room placed)
-                (rd-line-windows frags placed lines heights model brk (new-cells) windows)
+                (rd-line-windows frags placed lines heights main-model brk (new-cells) windows)
                 (set i 0)
                 (while (< i count)
                   (do (let [^I32 note (+ from i)]
                         (if (< (cells-at called note) 0)
                           (if (< (fl-call-end records note placed windows lines
-                                               heights model page) 0)
+                                               heights main-model page) 0)
                             (if (> keep i) (set keep i)))))
                       (set i (+ i 1))))
                 (let [^I32 retreat (fl-policy-room records called from count
                                                    placed windows lines heights
-                                                   model brk page mainroom)]
+                                                   main-model brk page mainroom)]
                   (if (< retreat mainroom)
                     (do (cells-drop frags fm) (cells-drop links lm)
                         (set mainroom retreat))
@@ -422,7 +452,7 @@
                           (set i from)
                           (while (< i n)
                             (do (if (>= (fl-call-end records i placed windows lines
-                                                     heights model page) 0)
+                                                     heights main-model page) 0)
                                   (cells-set called i page))
                                 (set i (+ i 1))))
                           (let [^I32 mark (quot fm (fr-stride))]
@@ -440,7 +470,7 @@
           (do (set limit ph)
               (if (== shared 1)
           (fp-costs boxes nodes attrs text t rows wmd imgs pgen pimg faces fdesc fspan
-                    cpg cdt cdx cdb records from cursor fstate rel page prog aw
+                    page-cpg cdt cdx cdb records from cursor fstate rel page prog aw
                     (lu-max 1 (- limit overhead)) (cells-at ainfo 1)
                     (- ph (cells-at ainfo 3)) mode dir font vw vh costs complete)
           (fl-costs boxes kids facts model brk lines intr heights ntokens
@@ -450,6 +480,8 @@
               (set count (fl-through-partial complete from count))
               (set area (fn-area-height overhead (fn-placed-height costs from count) count))))
         (cells-push pagefrags rootfrag)
+        (cells-push pbudget (lu-max 0 (lu-min mainroom (- ph area))))
+        (if (>= rootfrag 0) (set last-name name))
         (if (and (> count 0) (== styled 1))
           (do (cells-push arects page) (cells-push arects pw)
               (cells-push arects ph)
@@ -457,7 +489,7 @@
         (if (== shared 1)
           (if (> count 0)
             (do (fp-layout boxes nodes attrs text t rows wmd imgs pgen pimg faces fdesc fspan
-                           cpg cdt cdx cdb records from count cursor fstate rel page prog
+                           page-cpg cdt cdx cdb records from count cursor fstate rel page prog
                            aw (lu-max 1 (- limit overhead)) (cells-at ainfo 1)
                            (- ph (cells-at ainfo 3)) mode dir font vw vh
                            finfo nc ns fstatus ft fl fa fu)
@@ -498,7 +530,12 @@
           (let [^I32 lead (rd-lead-blanks brk root (rd-progression mode dir))]
             (if (== (rd-table-blank-before boxes kids brk tokens model root
                                           (+ (+ page 1) lead) (rd-progression mode dir)) 1)
-              (cells-push pagefrags -1))))))
+              (let [^I32 blank (cells-len pagefrags)
+                    ^I32 next-name (fg-pending cpg boxes kids ptext pnames pused lines tokens root)
+                    ^I32 bw (fg-cell pcache next-name blank prog (pcx-geo-area-width))
+                    ^I32 bh (fg-cell pcache next-name blank prog (pcx-geo-area-height))]
+                (cells-push pagefrags -1) (cells-push pbudget 0) (cells-push sizes bw) (cells-push sizes bh)
+                (fg-frame pcache next-name blank prog pframes))))))))
     (rd-token-pages frags links pagefrags pages)
     (rd-out-pages frags links noteout pages)
     (let [^I32 state-count (fr-box-state frags pages (bx-count boxes) state)

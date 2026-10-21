@@ -239,4 +239,29 @@ public static class Footflowtest {
         nome.Port.AssertEq(Footflow.FlCalledPrefix(called, 1), 1, "a queue resumes at its current source");
         nome.Port.AssertEq(Footflow.FlCalledPrefix(called, 2), 0, "a completed queue stays empty");
     }
+    [Xunit.Fact]
+    public static void TestFootnotePaintMembershipFollowsBoxAncestryNotDomOwnership() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells records = nome.Port.NewCells();
+        nome.Port.Cells mask = nome.Port.NewCells();
+        int i = 0;
+        while (i < 4) {
+            TestBox(boxes, i);
+            i += 1;
+        }
+        nome.Port.CellsSet(boxes, Boxtree.BfFirst(), 0);
+        nome.Port.CellsSet(boxes, Boxtree.BfCount(), 2);
+        nome.Port.CellsSet(boxes, Boxtree.BoxStride() + Boxtree.BfFirst(), 2);
+        nome.Port.CellsSet(boxes, Boxtree.BoxStride() + Boxtree.BfCount(), 1);
+        nome.Port.CellsPush(kids, 1);
+        nome.Port.CellsPush(kids, 3);
+        nome.Port.CellsPush(kids, 2);
+        Footnote.FnRecord(records, 1, 3, 1, 0, 0);
+        nome.Port.AssertEq(Footflow.FlBodyMask(boxes, kids, records, mask), 4, "the source tree supplies one membership cell per box");
+        nome.Port.AssertEq(nome.Port.CellsAt(mask, 0), 0, "the main canvas is outside the footnote flow");
+        nome.Port.AssertEq(nome.Port.CellsAt(mask, 1), 1, "the source body belongs to the footnote area");
+        nome.Port.AssertEq(nome.Port.CellsAt(mask, 2), 1, "a body descendant follows its source root");
+        nome.Port.AssertEq(nome.Port.CellsAt(mask, 3), 0, "the detached call stays in main flow despite its originating note");
+    }
 }

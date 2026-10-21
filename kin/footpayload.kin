@@ -1,6 +1,6 @@
 ;; Source geometry alongside the indexed footnote and margin display tapes.
 (ns nome.footpayload
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop]]
             [nome.pagectx :refer [pcx-geo-stride pcx-footnote-tape-marker]]
             [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and or]]))
@@ -68,3 +68,63 @@
       (set tail (+ (+ head 1) (cells-at geo head)))
       (if (< tail (cells-len geo)) (return (cells-at geo tail)))
       (return 0))))
+
+;; Physical accepted-page frames: [type-id, the six page-geometry cells].
+(defn ^:pub ^I32 fpd-frame-stride [] (return (+ 1 (pcx-geo-stride))))
+(defn ^I32 fpd-frame-marker [] (return -1144))
+
+(defn ^I32 fpd-frame-head [^Cells geo]
+  (let [^I32 meta (fpd-meta geo)]
+    (if (< meta 0) (return -1))
+    (let [^I32 anchors (+ (+ meta 2) (cells-at geo (+ meta 1)))
+          ^:mut ^I32 head 0]
+      (set head (+ (+ anchors 2) (cells-at geo anchors)))
+      (if (>= (+ head 1) (cells-len geo)) (return -1))
+      (if (!= (cells-at geo head) (fpd-frame-marker)) (return -1))
+      (return head))))
+
+(defn ^:pub ^I32 fpd-page-name [^Cells geo ^I32 page]
+  (if (< page 0) (return -1))
+  (let [^I32 head (fpd-frame-head geo)]
+    (if (< head 0) (return -1))
+    (if (>= (* page (fpd-frame-stride)) (cells-at geo (+ head 1))) (return -1))
+    (return (cells-at geo (+ (+ head 2) (* page (fpd-frame-stride)))))))
+
+(defn ^:pub ^I32 fpd-page-geo [^Cells geo ^I32 page ^I32 field ^I32 fallback]
+  (if (< page 0) (return fallback))
+  (let [^I32 head (fpd-frame-head geo)]
+    (if (< head 0) (return fallback))
+    (if (>= (* page (fpd-frame-stride)) (cells-at geo (+ head 1))) (return fallback))
+    (return (cells-at geo (+ (+ (+ head 3) (* page (fpd-frame-stride))) field)))))
+
+(defn ^:pub ^I32 fpd-body [^Cells geo ^I32 box]
+  (if (< box 0) (return 0))
+  (let [^I32 head (fpd-frame-head geo)]
+    (if (< head 0) (return 0))
+    (let [^I32 mask (+ (+ head 2) (cells-at geo (+ head 1)))]
+      (if (>= mask (cells-len geo)) (return 0))
+      (if (>= box (cells-at geo mask)) (return 0))
+      (return (cells-at geo (+ (+ mask 1) box))))))
+
+(defn ^:pub ^I32 fpd-frames [^:mut ^Cells geo ^Cells frames ^Cells mask]
+  (cells-push geo (fpd-frame-marker)) (cells-push geo (cells-len frames))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len frames))
+      (do (cells-push geo (cells-at frames i)) (set i (+ i 1))))
+    (cells-push geo (cells-len mask)) (set i 0)
+    (while (< i (cells-len mask))
+      (do (cells-push geo (cells-at mask i)) (set i (+ i 1)))))
+  (return 0))
+
+;; Margin geometry and page references read the winner's frames before its
+;; final display tapes exist. No mutable projection state is shared with them.
+(defn ^:pub ^I32 fpd-frame-view [^Cells geo ^Cells frames ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (* 3 (pcx-geo-stride)))
+      (do (cells-push out (cells-at geo i)) (set i (+ i 1)))))
+  (if (== (cells-len frames) 0) (return 0))
+  (cells-push out (pcx-footnote-tape-marker)) (cells-push out 0)
+  (cells-push out (fpd-marker)) (cells-push out 0) (cells-push out 0) (cells-push out 0)
+  (fpd-frames out frames (new-cells))
+  (return 1))

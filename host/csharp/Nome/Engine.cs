@@ -565,7 +565,6 @@ public sealed class Engine {
         nome.Port.Cells shapes = d.FloatShapes(this, model);
         d.BoxTree(this);
         nome.Port.Cells brk = nome.Port.NewCells();
-        d.BreakValues(brk);
         nome.Port.Cells frags = nome.Port.NewCells();
         nome.Port.Cells placed = nome.Port.NewCells();
         nome.Port.Cells windows = nome.Port.NewCells();

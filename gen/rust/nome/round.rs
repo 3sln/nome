@@ -1183,6 +1183,23 @@ pub fn rd_lw_at(windows: &mut crate::port::Cells, p: i32, field: i32) -> i32 {
     }
     return crate::port::cells_at(windows, at);
 }
+pub fn rd_lw_inline(windows: &mut crate::port::Cells, p: i32) -> i32 {
+    let rules: i32 = rd_lw_at(windows, p, rd_lw_rules());
+    if (rules == 0) || (rules == -1) {
+        return rd_lw_at(windows, p, rd_lw_rule_x());
+    }
+    return 0;
+}
+pub fn rd_lw_width(windows: &mut crate::port::Cells, p: i32, fallback: i32) -> i32 {
+    let rules: i32 = rd_lw_at(windows, p, rd_lw_rules());
+    let encoded: i32 = rd_lw_at(windows, p, rd_lw_rule_step());
+    if (rules == 0) || (rules == -1) {
+        if encoded > 0 {
+            return encoded - 1;
+        }
+    }
+    return fallback;
+}
 pub fn rd_lw_holds(windows: &mut crate::port::Cells, p: i32, at: i32, size: i32) -> i32 {
     // Whether placement `p` draws a thing at block offset `at`, `size`
     // tall, in the WHOLE box: always without a window, and with one
@@ -2428,7 +2445,7 @@ pub fn rd_inline_blocks(mut frags: &mut crate::port::Cells, mut links: &mut crat
                 if rd_fp_at(placed, p, rd_fp_box()) == owner {
                     if rd_lw_holds(windows, p, crate::port::cells_at(atomics, at + 3), crate::port::cells_at(atomics, at + 5)) == 1 {
                         let page: i32 = rd_fp_at(placed, p, rd_fp_page());
-                        let x: i32 = rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(atomics, at + 2);
+                        let x: i32 = (rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(atomics, at + 2)) + rd_lw_inline(windows, p);
                         let y: i32 = (rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(atomics, at + 3)) + rd_lw_at(windows, p, rd_lw_shift());
                         rd_place_descend(frags, links, f, page, x, y, -1, -1, placed);
                         got += 1;
@@ -2476,7 +2493,7 @@ pub fn rd_place_atomics(mut frags: &mut crate::port::Cells, mut placed: &mut cra
                 if rd_lw_holds(windows, p, crate::port::cells_at(atomics, at + 3), crate::port::cells_at(atomics, at + 5)) == 1 {
                     let f: i32 = fr_push(frags, r#box, crate::port::cells_at(atomics, at + 4), crate::port::cells_at(atomics, at + 5), wm_horizontal_tb(), 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
                     let page: i32 = rd_fp_at(placed, p, rd_fp_page());
-                    let x: i32 = rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(atomics, at + 2);
+                    let x: i32 = (rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(atomics, at + 2)) + rd_lw_inline(windows, p);
                     let y: i32 = (rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(atomics, at + 3)) + rd_lw_at(windows, p, rd_lw_shift());
                     crate::port::cells_push(placed, page);
                     crate::port::cells_push(placed, r#box);
@@ -3038,9 +3055,9 @@ pub(crate) fn rd_para_bands_at(frags: &mut crate::port::Cells, placed: &mut crat
     let pbx: i32 = rd_fp_at(placed, pp, rd_fp_inline());
     let pby: i32 = rd_fp_at(placed, pp, rd_fp_block());
     let eb: i32 = bm_at(model, para, bm_edges_block_start());
-    let pcx: i32 = pbx + bm_at(model, para, bm_edges_inline_start());
+    let pcx: i32 = (pbx + bm_at(model, para, bm_edges_inline_start())) + rd_lw_inline(windows, pp);
     let pcy: i32 = (pby + rd_lw_at(windows, pp, rd_lw_shift())) + eb;
-    let pwidth: i32 = fr_at(frags, pfrag, ff_inline_size()) - (bm_at(model, para, bm_edges_inline_start()) + bm_at(model, para, bm_edges_inline_end()));
+    let pwidth: i32 = rd_lw_width(windows, pp, fr_at(frags, pfrag, ff_inline_size()) - (bm_at(model, para, bm_edges_inline_start()) + bm_at(model, para, bm_edges_inline_end())));
     let windowed: i32 = rd_lw_at(windows, pp, rd_lw_to());
     let pheight: i32 = fr_at(frags, pfrag, ff_block_size()) - (eb + bm_at(model, para, bm_edges_block_end()));
     let fhi: i32 = rd_bix_floats_hi(ix, ppage);
@@ -3201,6 +3218,12 @@ pub fn rd_para_bands(frags: &mut crate::port::Cells, placed: &mut crate::port::C
     }
     return rd_bands_count(out);
 }
+pub(crate) fn rd_mirror_band_side(side: i32) -> i32 {
+    if side >= 3 {
+        return 7 - side;
+    }
+    return 1 - side;
+}
 pub fn rd_para_flts(bands: &mut crate::port::Cells, r#box: i32, rtl: i32, avail: i32, mut scratch: &mut crate::port::Cells) -> i32 {
     // One paragraph's float arena, filtered out of `rd-para-bands`'
     // rows by box id -- `nome.floats`' own five cells per row, ready
@@ -3228,7 +3251,7 @@ pub fn rd_para_flts(bands: &mut crate::port::Cells, r#box: i32, rtl: i32, avail:
                 crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_inline_start()));
                 crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_inline_end()));
             } else {
-                crate::port::cells_push(scratch, 1 - rd_bands_at(bands, i, rd_bands_side()));
+                crate::port::cells_push(scratch, rd_mirror_band_side(rd_bands_at(bands, i, rd_bands_side())));
                 crate::port::cells_push(scratch, avail - rd_bands_at(bands, i, rd_bands_inline_end()));
                 crate::port::cells_push(scratch, avail - rd_bands_at(bands, i, rd_bands_inline_start()));
             }
@@ -3632,7 +3655,7 @@ pub fn rd_place_links(placed: &mut crate::port::Cells, windows: &mut crate::port
                 if (rd_lw_repeated(windows, p) == 0) && (rd_lw_holds(windows, p, crate::port::cells_at(links, at + 3), crate::port::cells_at(links, at + 5)) == 1) {
                     crate::port::cells_push(out, rd_fp_at(placed, p, rd_fp_page()));
                     crate::port::cells_push(out, crate::port::cells_at(links, at));
-                    crate::port::cells_push(out, rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(links, at + 2));
+                    crate::port::cells_push(out, (rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(links, at + 2)) + rd_lw_inline(windows, p));
                     crate::port::cells_push(out, (rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(links, at + 3)) + rd_lw_at(windows, p, rd_lw_shift()));
                     crate::port::cells_push(out, crate::port::cells_at(links, at + 4));
                     crate::port::cells_push(out, crate::port::cells_at(links, at + 5));

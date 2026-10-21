@@ -2195,4 +2195,7 @@ public final class Props {
     public static int propFootnotePolicy() {
         return 216;
     }
+    public static int propPage() {
+        return 354;
+    }
 }

@@ -1,0 +1,91 @@
+;; Named page candidates share CPG's seven-cell rows. Negative registry rows
+;; retain the original CSS identifier bytes; comparisons decode escapes and
+;; preserve case. Each name owns a complete page/margin/footnote context bank.
+(ns nome.pagenames
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push bytes-drop]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop blob-u8]]
+            [nome.pagectx :refer [pcx-boxes]]
+            [nome.pagesel :refer [pm-same-name pm-compile pm-count pm-name-start pm-name-end]]
+            [nome.sheet :refer [rule-count rule-at rf-kind rf-first-kid rf-name
+                                rf-prelude rf-prelude-end rk-at at-is-page next-in-tree]]
+            [nome.conds :refer [cd-applies]]
+            [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and quot]]))
+
+(defn ^:pub ^I32 pn-row [] (return 7))
+(defn ^:pub ^I32 pn-selectors [] (return 4))
+(defn ^:pub ^I32 pn-span [] (return (* (pn-selectors) (+ (pcx-boxes) 2))))
+(defn ^I32 pn-marker [] (return -1144))
+
+(defn ^:pub ^I32 pn-count [^Cells cpg]
+  (let [^:mut ^I32 at 0 ^:mut ^I32 n 0]
+    (while (< at (cells-len cpg))
+      (do (if (== (cells-at cpg at) (pn-marker))
+            (if (> (cells-at cpg (+ at 1)) n) (set n (cells-at cpg (+ at 1)))))
+          (set at (+ at (pn-row)))))
+    (return n)))
+
+(defn ^:pub ^I32 pn-name [^Cells cpg ^I32 id ^:mut ^Bytes name]
+  (bytes-drop name 0)
+  (let [^:mut ^I32 at 0]
+    (while (< at (cells-len cpg))
+      (do (if (and (== (cells-at cpg at) (pn-marker)) (== (cells-at cpg (+ at 1)) id))
+            (bytes-push name (cells-at cpg (+ at 4))))
+          (set at (+ at (pn-row))))))
+  (return (bytes-len name)))
+
+(defn ^:pub ^I32 pn-find [^Cells cpg ^Blob b ^I32 from ^I32 to]
+  (let [^Bytes name (new-bytes) ^I32 n (pn-count cpg) ^:mut ^I32 id 1]
+    (while (<= id n)
+      (do (pn-name cpg id name)
+          (if (== (pm-same-name (bytes-blob name) 0 (bytes-len name) b from to) 1)
+            (return id))
+          (set id (+ id 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pn-intern [^:mut ^Cells cpg ^Blob b ^I32 from ^I32 to]
+  (let [^I32 old (pn-find cpg b from to)]
+    (if (> old 0) (return old)))
+  (let [^I32 id (+ (pn-count cpg) 1) ^:mut ^I32 at from]
+    (while (< at to)
+      (do (cells-push cpg (pn-marker)) (cells-push cpg id)
+          (cells-push cpg (- at from)) (cells-push cpg (- to from))
+          (cells-push cpg (blob-u8 b at)) (cells-push cpg 0) (cells-push cpg 0)
+          (set at (+ at 1))))
+    (return id)))
+
+(defn ^:pub ^I32 pn-sheet [^:mut ^Cells cpg ^Cells rules ^Cells applies ^Blob b ^Cells toks]
+  (if (== (rule-count rules) 0) (return 0))
+  (let [^Cells sels (new-cells) ^:mut ^I32 r (rule-at rules 0 (rf-first-kid))
+        ^:mut ^I32 pages 0]
+    (while (>= r 0)
+      (do (if (== (cd-applies applies r) 1)
+            (if (== (rule-at rules r (rf-kind)) (rk-at))
+              (if (== (at-is-page b toks (rule-at rules r (rf-name))) 1)
+                (let [^I32 count (pm-compile b toks (rule-at rules r (rf-prelude))
+                                            (rule-at rules r (rf-prelude-end)) sels)
+                      ^:mut ^I32 i 0]
+                  (set pages (+ pages 1))
+                  (while (< i count)
+                    (do (if (>= (pm-name-start sels i) 0)
+                          (pn-intern cpg b (pm-name-start sels i) (pm-name-end sels i)))
+                        (set i (+ i 1))))))))
+            (set r (next-in-tree rules r))))
+    (return pages)))
+
+;; A named page also reads every matching unqualified rule, including sheets
+;; seen before its type was registered. Specificity/origin/layer remain intact.
+(defn ^:pub ^I32 pn-context [^Cells cpg ^I32 id ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^I32 offset (* id (pn-span)) ^:mut ^I32 at 0]
+    (while (< at (cells-len cpg))
+      (do (let [^I32 code (cells-at cpg at) ^:mut ^I32 normalized -1]
+            (if (and (>= code 0) (< code (pn-span))) (set normalized code))
+            (if (and (>= code offset) (< code (+ offset (pn-span))))
+              (set normalized (- code offset)))
+            (if (>= normalized 0)
+              (let [^:mut ^I32 f 1]
+                (cells-push out normalized)
+                (while (< f (pn-row))
+                  (do (cells-push out (cells-at cpg (+ at f))) (set f (+ f 1)))))))
+          (set at (+ at (pn-row))))))
+  (return (quot (cells-len out) (pn-row))))

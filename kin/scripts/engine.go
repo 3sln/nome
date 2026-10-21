@@ -1399,20 +1399,29 @@ func main() {
 		digits := map[int32]int{}
 		imageCount:=0
 		var blueWidths []string
+		var boxWidths []string
+        var areaWidths,areaHeights []string
 		var onePages []string
 		var threePages []string
 		var paintOrder []string
+        var areaAlphas []string
 		var noteGlyphs [][4]int32
 		nLineYs:=map[int32]map[int32]bool{}
 		for page:=int32(0);page<pr.Pages();page++ {
+            boxWidths=append(boxWidths,fmt.Sprint(pr.BoxWidth(page)))
+            areaWidths=append(areaWidths,fmt.Sprint(pr.PageWidth(page)));areaHeights=append(areaHeights,fmt.Sprint(pr.PageHeight(page)))
 			tape:=port.NewCells();pr.DisplayList(g,d,page,tape)
+            alphas:=[]int32{255}
 			for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at) {
-				if displaylist.DlOp(tape,at)==displaylist.DlImage() {imageCount++}
+				if displaylist.DlOp(tape,at)==displaylist.DlGroup() {alphas=append(alphas,alphas[len(alphas)-1]*displaylist.DlGroupAlpha(tape,at)/255)}
+                if displaylist.DlOp(tape,at)==displaylist.DlUngroup() {alphas=alphas[:len(alphas)-1]}
+                if displaylist.DlOp(tape,at)==displaylist.DlImage() {imageCount++}
 				if displaylist.DlOp(tape,at)==displaylist.DlFill() {
 					pa:=displaylist.DlFillPathAt(tape,at);x:=port.CellsAt(tape,pa+2);y:=port.CellsAt(tape,pa+3)
 					col:=displaylist.DlFillColour(tape,at)
 					if col==-16776961 {blueWidths=append(blueWidths,fmt.Sprint(port.CellsAt(tape,pa+6)-x))}
-					if col == -1 {paintOrder=append(paintOrder,"canvas")}; if col == -16711936 {paintOrder=append(paintOrder,"area")}; if col == -16776961 {paintOrder=append(paintOrder,"note")}
+					if col == -16711936 {areaAlphas=append(areaAlphas,fmt.Sprint(alphas[len(alphas)-1]))}
+                    if col == -1 {paintOrder=append(paintOrder,"canvas")}; if col == -16711936 {paintOrder=append(paintOrder,"area")}; if col == -16776961 {paintOrder=append(paintOrder,"note")}
 					fills[col]=append(fills[col],fmt.Sprintf("%d:%d,%d,%d,%d",page,x,y,port.CellsAt(tape,pa+6)-x,port.CellsAt(tape,pa+7)-y))
 				}
 				if displaylist.DlOp(tape,at)==displaylist.DlGlyphs() {
@@ -1422,8 +1431,10 @@ func main() {
 		}
 		linkCount:=0; uri:=false; gotoPage:=-1; if strings.Contains(body,"href=") {pdf:=string(g.Emit(pr,d));linkCount=strings.Count(pdf,"/Subtype /Link");uri=strings.Contains(pdf,"/URI (https://example.org/f/source)");dest:=regexp.MustCompile(`/Dest \[([0-9]+) 0 R /XYZ`).FindStringSubmatch(pdf);pageObjs:=regexp.MustCompile(`([0-9]+) 0 obj\s*<</Type /Page `).FindAllStringSubmatch(pdf,-1);if dest!=nil {for k,p:=range pageObjs {if p[1]==dest[1] {gotoPage=k}}}}
 		var nLines []string; for pg:=int32(0);pg<pr.Pages();pg++ {if len(nLineYs[pg])>0 {nLines=append(nLines,fmt.Sprintf("%d:%d",pg,len(nLineYs[pg])))}}
-		shared:=len(noteGlyphs)>=2 && noteGlyphs[0][0]==noteGlyphs[1][0] && noteGlyphs[0][2]==noteGlyphs[1][2] && noteGlyphs[0][1]<noteGlyphs[1][1]
-		return map[string]string{"blue-widths":strings.Join(blueWidths," "),"goto-page":fmt.Sprint(gotoPage),"link-count":fmt.Sprint(linkCount),"source-uri":fmt.Sprint(uri),"images":fmt.Sprint(imageCount),"n-lines":strings.Join(nLines," "),"inline-shared":fmt.Sprint(shared),"n-count":fmt.Sprint(digits[49]),"m-count":fmt.Sprint(digits[48]),"paint-order":strings.Join(paintOrder," "),"pages":fmt.Sprint(pr.Pages()),"area":strings.Join(fills[-16711936]," "),"separator-count":fmt.Sprint(len(fills[-16777216])),"one-pages":strings.Join(onePages," "),"three-pages":strings.Join(threePages," "),"notes":strings.Join(fills[-16776961]," "),"tail":strings.Join(fills[-65536]," "),"ones":fmt.Sprint(digits[20]),"twos":fmt.Sprint(digits[21]),"fives":fmt.Sprint(digits[24]),"sevens":fmt.Sprint(digits[26])}
+		var nMinXs,nMinYs,nMaxRs []string
+        for pg:=int32(0);pg<pr.Pages();pg++ {mx,my,mr:=int32(1<<30),int32(1<<30),int32(-1);for _,g:=range noteGlyphs {if g[0]==pg&&g[3]==49 {if g[1]<mx {mx=g[1]};if g[2]<my {my=g[2]};if g[1]+462>mr {mr=g[1]+462}}};if mr>=0 {nMinXs=append(nMinXs,fmt.Sprintf("%d:%d",pg,mx));nMinYs=append(nMinYs,fmt.Sprintf("%d:%d",pg,my));nMaxRs=append(nMaxRs,fmt.Sprintf("%d:%d",pg,mr))}}
+        shared:=len(noteGlyphs)>=2 && noteGlyphs[0][0]==noteGlyphs[1][0] && noteGlyphs[0][2]==noteGlyphs[1][2] && noteGlyphs[0][1]<noteGlyphs[1][1]
+		return map[string]string{"area-alphas":strings.Join(areaAlphas," "),"n-min-xs":strings.Join(nMinXs," "),"n-min-ys":strings.Join(nMinYs," "),"n-max-rs":strings.Join(nMaxRs," "),"area-widths":strings.Join(areaWidths," "),"area-heights":strings.Join(areaHeights," "),"box-widths":strings.Join(boxWidths," "),"blue-widths":strings.Join(blueWidths," "),"goto-page":fmt.Sprint(gotoPage),"link-count":fmt.Sprint(linkCount),"source-uri":fmt.Sprint(uri),"images":fmt.Sprint(imageCount),"n-lines":strings.Join(nLines," "),"inline-shared":fmt.Sprint(shared),"n-count":fmt.Sprint(digits[49]),"m-count":fmt.Sprint(digits[48]),"paint-order":strings.Join(paintOrder," "),"pages":fmt.Sprint(pr.Pages()),"area":strings.Join(fills[-16711936]," "),"separator-count":fmt.Sprint(len(fills[-16777216])),"one-pages":strings.Join(onePages," "),"three-pages":strings.Join(threePages," "),"notes":strings.Join(fills[-16776961]," "),"tail":strings.Join(fills[-65536]," "),"ones":fmt.Sprint(digits[20]),"twos":fmt.Sprint(digits[21]),"fives":fmt.Sprint(digits[24]),"sevens":fmt.Sprint(digits[26])}
 	}
 	footBasic := footGeometry(``, `<p>A<span class=note>N</span>B</p><div class=tail></div>`,6400,6400)
 	check("production footnotes: body at page-area foot",footBasic["notes"],"0:0,5120,12800,1280")
@@ -1565,6 +1576,66 @@ func main() {
 
 	footInlineCanvas := footGeometry(inlineCSS+`body{height:100px;background:white}`,inlineBody,6400,6400)
 	check("production inline footnotes: document canvas paints before the footer",footInlineCanvas["paint-order"],"canvas note note")
+
+    // Break3 5.1/GCPM3 2.4: actual fragmentainer width is a measurement key.
+    // N=462LU, space=178LU. A 100px area fits 3 NNNN groups per line,
+    // 200px fits 6. First cap20 consumes6 groups; note-only remainder18
+    // takes three wide lines. The first/later physical pages remain distinct.
+    physicalFootCSS:=`@page{size:200px 100px;@footnote{font:10px A;line-height:10px;max-height:20px}}@page:first{size:100px 100px}.note{height:auto;orphans:1;widows:1}.note::footnote-marker{content:none}`
+    physicalFootBody:=`<p>a<span class=note>`+strings.Repeat("NNNN ",24)+`</span></p>`
+    physicalInline:=footGeometry(physicalFootCSS+`.note{footnote-display:inline}`,physicalFootBody,6400,6400)
+    check("production footnote widths: first and later physical page boxes",physicalInline["box-widths"],"6400 12800")
+    check("production footnote widths: inline continuation rebreaks at the later physical width",physicalInline["n-lines"],"0:2 1:3")
+    physicalBlock:=footGeometry(physicalFootCSS,physicalFootBody,6400,6400)
+    check("production footnote widths: block continuation rebreaks at the later physical width",physicalBlock["n-lines"],"0:2 1:3")
+    check("production footnote widths: block fragments fill their own page areas",physicalBlock["notes"],"0:0,5120,6400,1280 1:0,4480,12800,1920")
+    // Main line-height20: five narrow lines consume15 groups on page0;
+    // the remaining9 groups need two wide lines on page1, then a20px tail.
+    physicalMain:=footGeometry(physicalFootCSS,`<p>`+strings.Repeat("NNNN ",24)+`<span class=note>M</span></p><div class=tail></div>`,6400,6400)
+    check("production footnote widths: main lines also use their actual physical width",physicalMain["n-lines"],"0:5 1:2")
+    check("production footnote widths: main reflow retains the call and following block",physicalMain["tail"],"1:0,2560,12800,1280")
+    // Page3 8.1: differing page values force a page boundary; their type
+    // selectors use the physical widths each page names, not an empty name.
+    namedFootCSS:=`@page narrow{size:100px 100px}@page wide{size:200px 100px}.narrow{page:narrow}.wide{page:wide}`
+    namedSimple:=footGeometry(namedFootCSS,`<div class=narrow><p>a<span class=note>N</span></p></div><div class=wide><p>b<span class=note>M</span></p><div class=tail></div></div>`,6400,6400)
+    check("production footnote widths: named page boundaries select their physical boxes",namedSimple["box-widths"],"6400 12800")
+    check("production footnote widths: named body placements use their own page widths",namedSimple["notes"],"0:0,5120,6400,1280 1:0,5120,12800,1280")
+    check("production footnote widths: named main flow resumes after the boundary",namedSimple["tail"],"1:0,1280,12800,1280")
+
+    check("production footnote widths: public area dimensions follow accepted pages",physicalInline["area-widths"]+" / "+physicalInline["area-heights"],"6400 12800 / 6400 6400")
+    physicalPad:=footGeometry(physicalFootCSS+`p{padding:10%}p+p{break-before:page}`,`<p>NNNN<span class=note>M</span></p><p>NNNN<span class=note>M</span></p>`,6400,6400)
+    check("production footnote widths: percentage inline edges use the containing physical width",physicalPad["n-min-xs"],"0:640 1:1280")
+    check("production footnote widths: percentage block edges translate the shaped baseline",physicalPad["n-min-ys"],"0:1501 1:2141")
+    physicalRTL:=footGeometry(physicalFootCSS+`p{direction:rtl}`,`<p>`+strings.Repeat("NNNN ",24)+`<span class=note>M</span></p>`,6400,6400)
+    check("production footnote widths: RTL paragraphs rebreak through mirrored page boundaries",physicalRTL["n-lines"],"0:5 1:2")
+    check("production footnote widths: RTL lines remain at their actual page's right edge",physicalRTL["n-max-rs"],"0:6400 1:12800")
+    namedContinuation:=footGeometry(physicalFootCSS+namedFootCSS,`<div class=narrow><p>a<span class=note>`+strings.Repeat("NNNN ",24)+`</span></p></div><div class=wide><p>b<span class=note>M</span></p><div class=tail></div></div>`,6400,6400)
+    check("production footnote widths: a queued note rebreaks at the pending named main page",namedContinuation["n-lines"],"0:2 1:2 2:1")
+    check("production footnote widths: named continuation keeps every source character once",namedContinuation["n-count"],"96")
+    check("production footnote widths: named continuation retains physical frame identity",namedContinuation["box-widths"],"6400 12800 12800")
+
+    // A named 200px area with a20px body and5px top padding reserves25px:
+    // its green border box begins at100-25=75px, independent of the margin boxes.
+    namedArea:=footGeometry(namedFootCSS+`@page wide{@footnote{background:#00ff00;padding-top:5px;max-height:30px}@bottom-center{content:"Wide";font:10px A}}`,`<div class=narrow><p>a<span class=note>N</span></p></div><div class=wide><p>b<span class=note>M</span></p></div>`,6400,6400)
+    check("production footnote widths: named area styles use a separate context from page margins",namedArea["area"],"1:0,4800,12800,1600")
+
+    blockCanvas:=footGeometry(`@page{@footnote{background:#00ff00;max-height:none}}body{height:100px;background:white}.note{opacity:.5}`,`<p>A<span class=note>N</span></p>`,6400,6400)
+    check("production footnote canvas: legacy block area follows the main canvas",blockCanvas["paint-order"],"canvas area note")
+    check("production footnote canvas: area remains outside the note opacity group",blockCanvas["area-alphas"],"255")
+    check("production footnote canvas: source body stays at the physical foot",blockCanvas["notes"],"0:0,5120,12800,1280")
+
+    blockDestination:=footGeometry(`@page{@footnote{max-height:10px}}.note{height:10px}`,`<p>a<span class=note>N</span>b<span class=note id=target>M</span><a href="#target">jump</a></p>`,6400,6400)
+    check("production footnote destinations: a deferred block body owns its actual destination page",blockDestination["goto-page"],"1")
+    check("production footnote destinations: the block continuation target retains its source body",blockDestination["notes"],"0:0,5760,12800,640 1:0,5760,12800,640")
+
+    // Box Sizing3: a100% border box keeps the physical containing width;
+    // its60px height includes10% paddings at each distinct width.
+    physicalBorderBox:=footGeometry(physicalFootCSS+`p{width:100%;box-sizing:border-box;padding:10%;height:60px;background:#00ff00}p+p{break-before:page}`,`<p>NNNN<span class=note>M</span></p><p>NNNN<span class=note>M</span></p>`,6400,6400)
+    check("production footnote widths: border-box dimensions resolve before each physical frame",physicalBorderBox["area"],"0:0,0,6400,3840 1:0,0,12800,3840")
+    physicalFixedOverflow:=footGeometry(physicalFootCSS+`.note{height:20px}`,physicalFootBody,6400,6400)
+    check("production footnote widths: definite bodies retain their visible overflow at a variable width",physicalFixedOverflow["n-count"]+" / "+physicalFixedOverflow["notes"],"96 / 0:0,5120,6400,1280")
+    physicalUnbreakable:=footGeometry(physicalFootCSS,`<p>`+strings.Repeat("N",96)+`<span class=note>M</span></p>`,6400,6400)
+    check("production footnote widths: an oversized word overflows without clearing the page boundary",physicalUnbreakable["n-count"]+" / "+physicalUnbreakable["n-min-ys"]+" / "+physicalUnbreakable["pages"],"96 / 0:861 / 1")
 
 	// CSS Lists 3 3.5: outside markers do not consume the principal line.
 	// Liberation at 12px: decimal plus suffix = 427+213+213=853 LU;

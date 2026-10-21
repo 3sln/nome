@@ -11,10 +11,12 @@ use crate::nome::dlbuild::*;
 use crate::nome::dom::*;
 use crate::nome::emitloop::*;
 use crate::nome::footnote::*;
+use crate::nome::footpayload::*;
 use crate::nome::layoutfill::*;
 use crate::nome::lu::*;
 use crate::nome::margin::*;
 use crate::nome::pagectx::*;
+use crate::nome::pagenames::*;
 use crate::nome::props::*;
 use crate::nome::round::*;
 use crate::nome::sizing::*;
@@ -111,7 +113,13 @@ pub fn fa_limit(info: &mut crate::port::Cells, height: i32, body: i32) -> i32 {
     }
     return lu_max(0, crate::port::cells_at(info, 7) + fa_overhead(info));
 }
-pub fn fa_tape(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, rel: i32, rects: &mut crate::port::Cells, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fa_page_box(cpg: &mut crate::port::Cells, frames: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], drows: &mut crate::port::Cells, rel: i32, page: i32, prog: i32, width: i32, height: i32, root: i32, vw: i32, vh: i32, mut nodes: &mut crate::port::Cells, mut mt: &mut Vec<u8>, mut rows: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+    let normalized: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let name: i32 = crate::port::cells_at(frames, page * fpd_frame_stride());
+    pn_context(cpg, name, normalized);
+    return fa_box(normalized, cdt, cdx, cdb, t, drows, rel, page, prog, width, height, root, vw, vh, nodes, mt, rows, sizes, lens, boxes, kids, facts, model);
+}
+pub fn fa_tape(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, rel: i32, rects: &mut crate::port::Cells, frames: &mut crate::port::Cells, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, mut tape: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(tape, 0);
     if crate::port::cells_len(rects) == 0 {
         return 0;
@@ -140,7 +148,7 @@ pub fn fa_tape(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
                 let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                let b: i32 = fa_box(cpg, cdt, cdx, cdb, t, rows, rel, pg, prog, pw, ph, root, vw, vh, ns, mt, ar, sizes, lens, boxes, kids, facts, model);
+                let b: i32 = fa_page_box(cpg, frames, cdt, cdx, cdb, t, rows, rel, pg, prog, pw, ph, root, vw, vh, ns, mt, ar, sizes, lens, boxes, kids, facts, model);
                 bm_resolve_edges(model, b, pw);
                 let edges: i32 = bm_at(model, b, bm_edges_inline_start()) + bm_at(model, b, bm_edges_inline_end());
                 let bw: i32 = bl_inline_size(model, b, pw, dir);

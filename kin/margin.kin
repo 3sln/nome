@@ -34,6 +34,8 @@
   (:require [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes
                               bytes-len bytes-at bytes-push bytes-drop
                               bytes-blob]]
+            [nome.pagenames :refer [pn-context pn-span]]
+            [nome.footpayload :refer [fpd-page-name]]
             [nome.tagged :refer [st-enabled]]
             [nome.displaylist :refer [dl-op dl-next dl-owner dl-arg]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
@@ -140,6 +142,13 @@
                   (set f (+ f 1))))))
           (set i (+ i 1))))
     (return (cand-count cand))))
+
+(defn ^I32 mg-frame-cands [^Cells cpg ^Cells geo ^I32 page ^I32 code ^:mut ^Cells out]
+  (let [^I32 name (fpd-page-name geo page)]
+    (if (< name 0) (return (mg-cands cpg code out)))
+    (let [^Cells normalized (new-cells)]
+      (pn-context cpg name normalized)
+      (return (mg-cands normalized code out)))))
 
 (defn ^:pub ^I32 mg-text [^Cells cand ^I32 prop ^Bytes cdt ^Cells cdx
                           ^Cells cdb ^:mut ^Bytes out]
@@ -480,9 +489,9 @@
           (set j (mg-skip toks (+ j 3) n))))
     (return (cells-at out 0))))
 
-(defn ^:pub ^I32 mg-page-counters [^Cells cpg ^Bytes cdt ^Cells cdx
+(defn ^I32 mg-page-counters-core [^Cells cpg ^Bytes cdt ^Cells cdx
                                    ^Cells cdb ^I32 pages ^I32 prog
-                                   ^:mut ^Cells out]
+                                   ^:mut ^Cells out ^Cells geo]
   (comment "`nome.counters`' page arena (`ct-pg-stride` cells a page): each")
   (comment "page context's `counter-reset` and `counter-increment` of the")
   (comment "`page` counter, css-page-3 6.1. Answers the pages.")
@@ -493,7 +502,7 @@
         ^Cells got (new-cells)
         ^:mut ^I32 p 0]
     (while (< p pages)
-      (do (mg-cands cpg (mg-context p prog) cand)
+      (do (mg-frame-cands cpg geo p (mg-context p prog) cand)
           (if (== (mg-text cand (prop-counter-reset) cdt cdx cdb v) 1)
             (do (cells-drop toks 0)
                 (css-tokenize toks (bytes-blob v))
@@ -512,6 +521,15 @@
                 (cells-push out 0)))
           (set p (+ p 1))))
     (return pages)))
+
+
+(defn ^:pub ^I32 mg-page-counters [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                                   ^I32 pages ^I32 prog ^:mut ^Cells out]
+  (return (mg-page-counters-core cpg cdt cdx cdb pages prog out (new-cells))))
+
+(defn ^:pub ^I32 mg-page-counters-frames [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                                          ^Cells geo ^I32 pages ^I32 prog ^:mut ^Cells out]
+  (return (mg-page-counters-core cpg cdt cdx cdb pages prog out geo)))
 
 
 ;; ---------------------------------------------------- the running elements
@@ -1929,6 +1947,17 @@
 
 ;; ---------------------------------------------------------------- the pass
 
+(defn ^I32 mg-frame-has-any [^Cells cpg ^Cells geo]
+  (if (< (fpd-page-name geo 0) 0) (return (mg-has-any cpg)))
+  (let [^:mut ^I32 at 0]
+    (while (< at (cells-len cpg))
+      (do (let [^I32 raw (cells-at cpg at)]
+            (if (>= raw 0)
+              (let [^I32 code (rem raw (pn-span))]
+                (if (and (>= code 4) (< code 68)) (return 1)))))
+          (set at (+ at 7)))))
+  (return 0))
+
 (defn ^:pub ^I32 mg-pass [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                           ^Cells geo ^Cells mboxes ^Cells mkids
                           ^Cells dboxes ^Cells dkids ^Cells dnodes ^Cells attrs
@@ -1948,7 +1977,7 @@
   (comment "state and resolved lengths are for its running elements (D1111).")
   (comment "Answers how many margin boxes it drew.")
   (cells-drop mtape 0)
-  (if (== (mg-has-any cpg) 0)
+  (if (== (mg-frame-has-any cpg geo) 0)
     (return 0))
   (if (== (wm-vertical mode) 1)
     (return 0))
@@ -1976,7 +2005,7 @@
         ^Cells imgs (new-cells) ^Cells pictures (new-cells)
         ^:mut ^I32 p 0]
     (gn-picture-list dboxes dnodes t rows dimgs dpgen pictures)
-    (mg-page-counters cpg cdt cdx cdb pages prog pgc)
+    (mg-page-counters-frames cpg cdt cdx cdb geo pages prog pgc)
     (mg-running-table dboxes dnodes t rows state pages run rnames)
     (mg-string-table dboxes dkids dnodes attrs dtext gcx t rows state pages str
                      snames svals)
@@ -1992,9 +2021,9 @@
     (while (< p pages)
       (let [^I32 k (mg-context p prog)
             ^:mut ^I32 which 0]
-        (mg-cands cpg k pcand)
+        (mg-frame-cands cpg geo p k pcand)
         (while (< which 16)
-          (do (mg-cands cpg (cw-margin-code k which) bcand)
+          (do (mg-frame-cands cpg geo p (cw-margin-code k which) bcand)
               (if (== (mg-text bcand (prop-content) cdt cdx cdb v) 1)
                 (if (== (mg-content v p pages pgc run rnames str snames svals elems
                                 cps) 1)

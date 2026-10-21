@@ -450,7 +450,7 @@ public static class Cascadeloop {
         return 5;
     }
     public static int CwPageContexts() {
-        return 4;
+        return Pagenames.PnSelectors();
     }
     public static int CwMarginCode(int k, int box) {
         // The context cell a margin box's candidate carries in `cpg`.
@@ -498,7 +498,7 @@ public static class Cascadeloop {
         }
         return Cascade.CandCount(cand);
     }
-    public static int CwPageSheet(nome.Port.Cells cpg, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, byte[] b, nome.Port.Cells toks, int which, int origin) {
+    internal static int CwPageNamedSheet(nome.Port.Cells cpg, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, byte[] b, nome.Port.Cells toks, int which, int origin, byte[] pb, int pfrom, int pto, int offset) {
         // One sheet's `@page` candidates for each context, as the hosts'
         // loop collected them: `pcx-collect`, then `pcx-only-size` over
         // this sheet's rows. Answers how many.
@@ -525,24 +525,40 @@ public static class Cascadeloop {
                 right = 1;
             }
             nome.Port.CellsDrop(cand, 0);
-            Pagectx.PcxCollect(cand, rules, decls, nome.Port.NewCells(), owner, ord, applies, b, toks, nome.Port.BytesBlob(nome.Port.NewBytes()), 0, 0, first, 0, left, right, which, origin);
+            Pagectx.PcxCollect(cand, rules, decls, nome.Port.NewCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin);
             Pagectx.PcxOnlySize(cand, decls, b, toks, 0);
-            added += CwPagePush(cpg, cand, k);
+            added += CwPagePush(cpg, cand, offset + k);
             if ((margins & 1) == 1) {
                 int box = 0;
                 while (box < Pagectx.PcxBoxes()) {
                     nome.Port.CellsDrop(cand, 0);
-                    Pagectx.PcxCollectIn(cand, rules, decls, nome.Port.NewCells(), owner, ord, applies, b, toks, nome.Port.BytesBlob(nome.Port.NewBytes()), 0, 0, first, 0, left, right, which, origin, box);
-                    added += CwPagePush(cpg, cand, CwMarginCode(k, box));
+                    Pagectx.PcxCollectIn(cand, rules, decls, nome.Port.NewCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, box);
+                    added += CwPagePush(cpg, cand, offset + CwMarginCode(k, box));
                     box += 1;
                 }
             }
             if ((margins & 2) == 2) {
                 nome.Port.CellsDrop(cand, 0);
-                Pagectx.PcxCollectIn(cand, rules, decls, nome.Port.NewCells(), owner, ord, applies, b, toks, nome.Port.BytesBlob(nome.Port.NewBytes()), 0, 0, first, 0, left, right, which, origin, Pagectx.PcxFootnoteBox());
-                added += CwPagePush(cpg, cand, CwMarginCode(k, Pagectx.PcxFootnoteBox()));
+                Pagectx.PcxCollectIn(cand, rules, decls, nome.Port.NewCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, Pagectx.PcxFootnoteBox());
+                added += CwPagePush(cpg, cand, offset + CwMarginCode(k, Pagectx.PcxFootnoteBox()));
             }
             k += 1;
+        }
+        return added;
+    }
+    public static int CwPageSheet(nome.Port.Cells cpg, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, byte[] b, nome.Port.Cells toks, int which, int origin) {
+        if (Pagenames.PnSheet(cpg, rules, applies, b, toks) == 0) {
+            return 0;
+        }
+        nome.Port.Bytes name = nome.Port.NewBytes();
+        int names = Pagenames.PnCount(cpg);
+        int id = 0;
+        int added = 0;
+        while (id <= names) {
+            Pagenames.PnName(cpg, id, name);
+            int n = nome.Port.BytesLen(name);
+            added += CwPageNamedSheet(cpg, rules, decls, owner, ord, applies, b, toks, which, origin, nome.Port.BytesBlob(name), 0, n, id * Pagenames.PnSpan());
+            id += 1;
         }
         return added;
     }

@@ -35,7 +35,7 @@
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box
                                 rd-fp-frag rd-fp-inline rd-fp-block
                                 rd-lw-at rd-lw-holds rd-lw-from rd-lw-to
-                                rd-lw-shift rd-lw-rules rd-lw-repeated rd-lw-rule-x
+                                rd-lw-shift rd-lw-inline rd-lw-rules rd-lw-repeated rd-lw-rule-x
                                 rd-lw-rule-step rd-lw-rule-y rd-lw-rule-h]]
             [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode]]
             [nome.geom :refer [gm-width gm-height]]
@@ -637,8 +637,9 @@
     (return wrote)))
 
 (defn ^I32 db-glyphs [^Cells texts ^Cells runs ^Cells windows ^I32 p
-                      ^I32 box ^I32 x ^I32 y0
+                      ^I32 box ^:mut ^I32 x ^I32 y0
                       ^:mut ^Cells quad ^:mut ^Cells tape]
+  (set x (+ x (rd-lw-inline windows p)))
   (comment "One box's text, as one glyph run per line. Answers how many")
   (comment "commands it wrote.")
   (comment "")
@@ -1607,6 +1608,8 @@
             (db-ix-pairs ix order placed texts marks 1 cursors out))))))
   (return 0))
 
+(defn ^:pub ^I32 db-owned-marker [] (return -1144))
+
 (defn ^:pub ^I32 db-page-ix [^Cells order ^Cells placed ^Cells windows
                              ^Cells frags
                              ^Cells colours ^Cells borders ^Cells radii
@@ -1640,10 +1643,12 @@
   (comment "")
   (comment "THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps")
   (comment "a page skips are not visited at all.")
-  (let [^I32 tagged (st-enabled)
+  (let [^:mut ^I32 tagged (st-enabled)
         ^I32 shi (db-ix-hi ix page)
         ^:mut ^I32 si (db-ix-lo ix page)
         ^:mut ^I32 wrote 0]
+    (if (> (cells-len ix) 0)
+      (if (== (cells-at ix (- (cells-len ix) 1)) (db-owned-marker)) (set tagged 1)))
     (while (< si shi)
       (do (let [^I32 i (db-ix-step ix si)
                 ^I32 box (pa-box-at order i)

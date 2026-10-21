@@ -11,6 +11,7 @@ use crate::nome::dom::*;
 use crate::nome::imageset::*;
 use crate::nome::logical::*;
 use crate::nome::pagectx::*;
+use crate::nome::pagenames::*;
 use crate::nome::props::*;
 use crate::nome::round::*;
 use crate::nome::selectors::*;
@@ -464,7 +465,7 @@ pub fn cw_decl_stride() -> i32 {
     return 5;
 }
 pub fn cw_page_contexts() -> i32 {
-    return 4;
+    return pn_selectors();
 }
 pub fn cw_margin_code(k: i32, r#box: i32) -> i32 {
     // The context cell a margin box's candidate carries in `cpg`.
@@ -512,7 +513,7 @@ pub(crate) fn cw_page_push(mut cpg: &mut crate::port::Cells, cand: &mut crate::p
     }
     return cand_count(cand);
 }
-pub fn cw_page_sheet(mut cpg: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, which: i32, origin: i32) -> i32 {
+pub(crate) fn cw_page_named_sheet(mut cpg: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, which: i32, origin: i32, pb: &[u8], pfrom: i32, pto: i32, offset: i32) -> i32 {
     // One sheet's `@page` candidates for each context, as the hosts'
     // loop collected them: `pcx-collect`, then `pcx-only-size` over
     // this sheet's rows. Answers how many.
@@ -539,24 +540,40 @@ pub fn cw_page_sheet(mut cpg: &mut crate::port::Cells, rules: &mut crate::port::
             right = 1;
         }
         crate::port::cells_drop(cand, 0);
-        pcx_collect(cand, rules, decls, &mut crate::port::Cells::new(), owner, ord, applies, b, toks, &(&mut Vec::<u8>::new())[..], 0, 0, first, 0, left, right, which, origin);
+        pcx_collect(cand, rules, decls, &mut crate::port::Cells::new(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin);
         pcx_only_size(cand, decls, b, toks, 0);
-        added += cw_page_push(cpg, cand, k);
+        added += cw_page_push(cpg, cand, offset + k);
         if (margins & 1) == 1 {
             let mut r#box: i32 = 0;
             while r#box < pcx_boxes() {
                 crate::port::cells_drop(cand, 0);
-                pcx_collect_in(cand, rules, decls, &mut crate::port::Cells::new(), owner, ord, applies, b, toks, &(&mut Vec::<u8>::new())[..], 0, 0, first, 0, left, right, which, origin, r#box);
-                added += cw_page_push(cpg, cand, cw_margin_code(k, r#box));
+                pcx_collect_in(cand, rules, decls, &mut crate::port::Cells::new(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, r#box);
+                added += cw_page_push(cpg, cand, offset + cw_margin_code(k, r#box));
                 r#box += 1;
             }
         }
         if (margins & 2) == 2 {
             crate::port::cells_drop(cand, 0);
-            pcx_collect_in(cand, rules, decls, &mut crate::port::Cells::new(), owner, ord, applies, b, toks, &(&mut Vec::<u8>::new())[..], 0, 0, first, 0, left, right, which, origin, pcx_footnote_box());
-            added += cw_page_push(cpg, cand, cw_margin_code(k, pcx_footnote_box()));
+            pcx_collect_in(cand, rules, decls, &mut crate::port::Cells::new(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, pcx_footnote_box());
+            added += cw_page_push(cpg, cand, offset + cw_margin_code(k, pcx_footnote_box()));
         }
         k += 1;
+    }
+    return added;
+}
+pub fn cw_page_sheet(mut cpg: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, which: i32, origin: i32) -> i32 {
+    if pn_sheet(cpg, rules, applies, b, toks) == 0 {
+        return 0;
+    }
+    let name: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let names: i32 = pn_count(cpg);
+    let mut id: i32 = 0;
+    let mut added: i32 = 0;
+    while id <= names {
+        pn_name(cpg, id, name);
+        let n: i32 = (name).len() as i32;
+        added += cw_page_named_sheet(cpg, rules, decls, owner, ord, applies, b, toks, which, origin, &(name)[..], 0, n, id * pn_span());
+        id += 1;
     }
     return added;
 }

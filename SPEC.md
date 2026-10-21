@@ -977,8 +977,8 @@ projection and pagination path.
 This milestone integrates block display and auto policy at a definite area
 width, including a different first-page height. D1141 adds the policies below;
 D1143 adds inline/compact display below.
-D1142 adds the area styles and explicit limits below. Named-page width
-variation remains a later slice. Nested notes and notes inside atomic inline, positioned or running
+D1142 adds the area styles and explicit limits below. D1144 adds named-page
+and physical first/later width variation below. Nested notes and notes inside atomic inline, positioned or running
 subtrees retain visible fallback content; collection is inactive there until
 those contexts can supply a page-owned call anchor.
 
@@ -1014,8 +1014,9 @@ with already-called queued bodies, a note-only middle page can advance that
 queue while preserving the main token. All note-only pages, including an empty
 first main fragment, ignore the author/UA cap and use the physical page bound.
 This is a one-way page-plan change, not an expanding main-flow retry. No body
-can precede its call. Named physical page widths and general subtree effects outside the supported
-area styles remain later work. D1143 adds page-local area widths below.
+can precede its call. D1144 adds named physical page widths below. General
+subtree effects outside the supported area styles remain later work.
+D1143 adds page-local area widths below.
 
 **Shared footer paragraphs (D1143).** Inline bodies share an ordinary area
 paragraph; a block body interrupts it. Compact uses inline formatting, with
@@ -1037,6 +1038,40 @@ document canvas and before page-margin boxes. Exact first accepted source
 anchors supply destinations and page-reference overrides; detached generated
 nodes cannot stand in for a source target by numeric node order. The ordinary
 text-pass entry points and documents without footnotes retain their path.
+
+**Footnote page frames (D1144).** In the horizontal production footnote path,
+`page` values resolve through ordinary flow ancestors. Different start/end
+page names force class-A boundaries while preserving stricter authored breaks.
+Names use decoded, case-sensitive CSS identifiers. Each accepted physical page
+retains its type and six geometry cells; first/left/right selectors, named
+`@footnote` styles, margin boxes and page-counter contexts read that frame.
+A note-only middle page uses the pending main flow's name, while final note-only
+pages retain the last accepted type.
+
+Body measurement uses each actual area content width. A width change rebreaks
+the unaccepted source-character suffix, including block bodies, rather than
+resuming a line index measured at another width. Main paragraphs use physical
+width constraints in text feedback. These boundaries cannot be cleared like
+floats; oversized words still overflow and make progress. The constraint covers
+the accepted main-area budget, including unused room left by widow protection.
+Percentage main-flow edges, border-box dimensions and percentage clamps resolve
+from private unresolved style inputs for each physical frame. Height resolution
+uses temporary facts; candidate layout cannot mutate the source facts. Text and
+links retain the corresponding inline/baseline translation.
+Main line-window records retain their existing size.
+
+Legacy block-body area paint also follows the main canvas, immediately before
+the source body and its own opacity group. A private source-box membership mask
+and temporary paint owners locate that boundary; ordinary untagged output drops
+the temporary owner commands. Shared footer tapes keep their existing order.
+
+Named page candidates retain the seven-cell cascade schema in separate banks
+of 72 page/margin/footnote contexts. Accepted frames ride the private projection
+geometry tail; hosts read Kin's geometry and logical area dimensions. Ordinary
+projections retain their existing geometry and output path. This milestone
+covers horizontal ordinary-flow paragraph reflow; varying-width multicolumn
+or table track sizing, page-scoped footnote counter resets and the excluded
+call contexts are not inferred from these assertions.
 
 * **Fragmentation** — the part a browser treats as an afterthought and a
   document engine cannot: page breaks, `break-before` / `-after` / `-inside`,
@@ -1896,13 +1931,16 @@ The norm is to hoist a scratch arena to the top of the loop it serves and
 more arenas the cascade fills, and nothing else: `pj-project` takes the box
 tree and the DOM, the computed-text table with `nome.usedlen`'s arenas, the
 writing-mode, image and face tables, the layout facts and box model
-(`lo-layout-facts`), `brk` (each box's break values, decoded from the computed
-text -- the host's until its integer parse is kin's), `shapes` (each float's
+(`lo-layout-facts`), `brk` (each box's break values, decoded from computed text
+by `nome.layoutbreak` since D1144), `shapes` (each float's
 `shape-outside` record, read from the computed VALUE's tokens, HK.6's), the grid
 line-name arenas, and the medium's five numbers before `@page`'s geometry.
 Since D1124, `pj-project` selects that geometry after break propagation, from
 `cpg` and the kept declaration texts (`cw-page-geometry-progression`); hosts
-supply the uncascaded medium and read the selected geometry. It answers into
+supply the uncascaded medium and read the selected geometry. D1144 additionally
+passes existing style/index/custom-name/custom-text arenas for Kin's `page`
+property substitution. It allocates no host-side page-name logic. The computed
+text schema stays unchanged. It answers into
 the arenas a `Projection` keeps -- fragments, placements, line windows, text
 rows, glyph runs, ToUnicode pairs, the winner's state -- and `info`'s page and
 round counts, settled flag, state width, three text-cache statistics and

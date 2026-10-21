@@ -1562,3 +1562,6 @@ pub fn prop_footnote_display() -> i32 {
 pub fn prop_footnote_policy() -> i32 {
     return 216;
 }
+pub fn prop_page() -> i32 {
+    return 354;
+}

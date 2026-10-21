@@ -5,6 +5,8 @@
             [nome.dom :refer [new-element append-child]]
             [nome.margin :refer [mg-cands mg-context mg-text mg-root-rows mg-box-rows]]
             [nome.cascadeloop :refer [cw-margin-code]]
+            [nome.pagenames :refer [pn-context]]
+            [nome.footpayload :refer [fpd-frame-stride]]
             [nome.props :refer [prop-max-height]]
             [nome.pagectx :refer [pcx-footnote-box]]
             [nome.usedlen :refer [ul-fill]]
@@ -113,8 +115,19 @@
 ;; A versioned projection tail carries this decoration tape BEFORE the main
 ;; page tape. Margin-box tapes keep their existing AFTER-main position.
 
+(defn ^I32 fa-page-box [^Cells cpg ^Cells frames ^Bytes cdt ^Cells cdx ^Cells cdb
+                         ^Blob t ^Cells drows ^I32 rel ^I32 page ^I32 prog
+                         ^I32 width ^I32 height ^I32 root ^I32 vw ^I32 vh
+                         ^:mut ^Cells nodes ^:mut ^Bytes mt ^:mut ^Cells rows
+                         ^:mut ^Cells sizes ^:mut ^Cells lens ^:mut ^Cells boxes
+                         ^:mut ^Cells kids ^:mut ^Cells facts ^:mut ^Cells model]
+  (let [^Cells normalized (new-cells) ^I32 name (cells-at frames (* page (fpd-frame-stride)))]
+    (pn-context cpg name normalized)
+    (return (fa-box normalized cdt cdx cdb t drows rel page prog width height root vw vh
+                    nodes mt rows sizes lens boxes kids facts model))))
+
 (defn ^:pub ^I32 fa-tape [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
-                          ^Blob t ^Cells rows ^I32 rel ^Cells rects
+                          ^Blob t ^Cells rows ^I32 rel ^Cells rects ^Cells frames
                           ^I32 pages ^I32 mode ^I32 dir ^I32 prog
                           ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells tape]
   (cells-drop tape 0)
@@ -135,7 +148,7 @@
                     ^Cells lens (new-cells) ^Cells boxes (new-cells)
                     ^Cells kids (new-cells) ^Cells facts (new-cells)
                     ^Cells model (new-cells)
-                    ^I32 b (fa-box cpg cdt cdx cdb t rows rel pg prog pw ph
+                    ^I32 b (fa-page-box cpg frames cdt cdx cdb t rows rel pg prog pw ph
                                   root vw vh ns mt ar sizes lens boxes kids facts model)]
                 (bm-resolve-edges model b pw)
                 (let [^I32 edges (+ (bm-at model b (bm-edges-inline-start))

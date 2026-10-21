@@ -121,3 +121,40 @@ func TestSharedFooterPaintIsAfterTheDocumentCanvas(t *testing.T) {
 	port.CellsPush(geo, 1)
 	port.AssertEq(t, footpayload.FpdAfter(geo), 1, "shared source tape follows main canvas and precedes margin boxes")
 }
+
+func TestAcceptedPageFramesKeepTheirOwnNameAndGeometry(t *testing.T) {
+	var geo *port.Cells = port.NewCells()
+	var frames *port.Cells = port.NewCells()
+	var mask *port.Cells = port.NewCells()
+	var view *port.Cells = port.NewCells()
+	var i int32 = 0
+	fixture(geo, 1)
+	port.CellsPush(geo, 0)
+	for i < (2 * footpayload.FpdFrameStride()) {
+		port.CellsPush(frames, 100+i)
+		i += 1
+	}
+	port.CellsPush(mask, 0)
+	port.CellsPush(mask, 1)
+	footpayload.FpdFrames(geo, frames, mask)
+	port.AssertEq(t, footpayload.FpdPageName(geo, 0), 100, "the accepted first page retains its own type")
+	port.AssertEq(t, footpayload.FpdPageName(geo, 1), 100+footpayload.FpdFrameStride(), "a later name cannot reuse the first")
+	port.AssertEq(t, footpayload.FpdPageGeo(geo, 1, 2, 99), 103+footpayload.FpdFrameStride(), "geometry is indexed by physical page and field")
+	port.AssertEq(t, footpayload.FpdPageGeo(geo, 2, 2, 99), 99, "a missing frame keeps legacy geometry")
+	port.AssertEq(t, footpayload.FpdPageName(geo, -1), -1, "negative pages are absent")
+	port.AssertEq(t, footpayload.FpdBody(geo, 0), 0, "the source mask distinguishes main flow")
+	port.AssertEq(t, footpayload.FpdBody(geo, 1), 1, "the source mask identifies a footer body")
+	port.AssertEq(t, footpayload.FpdBody(geo, 2), 0, "past the source mask is not a footer body")
+	port.AssertEq(t, footpayload.FpdFrameView(geo, frames, view), 1, "an immutable view exposes accepted frames before paint")
+	port.AssertEq(t, footpayload.FpdPageGeo(view, 1, 2, 99), 103+footpayload.FpdFrameStride(), "temporary views retain the same physical geometry")
+	port.AssertEq(t, footpayload.FpdAfter(view), 0, "a geometry view is not a shared paint tape")
+}
+
+func TestLegacyTapesDoNotInventAcceptedPageFrames(t *testing.T) {
+	var geo *port.Cells = port.NewCells()
+	port.AssertEq(t, footpayload.FpdPageName(geo, 0), -1, "ordinary empty geometry has no named frame")
+	fixture(geo, 0)
+	port.AssertEq(t, footpayload.FpdPageName(geo, 0), -1, "an old footer tape has no frame payload")
+	port.AssertEq(t, footpayload.FpdPageGeo(geo, 0, 0, 73), 73, "an old footer uses its existing physical geometry")
+	port.AssertEq(t, footpayload.FpdBody(geo, 0), 0, "old source links cannot alias a body mask")
+}

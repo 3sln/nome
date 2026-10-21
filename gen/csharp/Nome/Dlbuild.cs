@@ -534,6 +534,7 @@ public static class Dlbuild {
         return wrote;
     }
     internal static int DbGlyphs(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y0, nome.Port.Cells quad, nome.Port.Cells tape) {
+        x += Round.RdLwInline(windows, p);
         // One box's text, as one glyph run per line. Answers how many
         // commands it wrote.
         // 
@@ -1540,6 +1541,9 @@ public static class Dlbuild {
         DbIxPairs(ix, order, placed, texts, marks, 1, cursors, @out);
         return 0;
     }
+    public static int DbOwnedMarker() {
+        return -1144;
+    }
     public static int DbPageIx(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
@@ -1570,6 +1574,11 @@ public static class Dlbuild {
         int shi = DbIxHi(ix, page);
         int si = DbIxLo(ix, page);
         int wrote = 0;
+        if (nome.Port.CellsLen(ix) > 0) {
+            if (nome.Port.CellsAt(ix, nome.Port.CellsLen(ix) - 1) == DbOwnedMarker()) {
+                tagged = 1;
+            }
+        }
         while (si < shi) {
             int i = DbIxStep(ix, si);
             int box = Paint.PaBoxAt(order, i);

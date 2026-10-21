@@ -1520,6 +1520,22 @@
       (return absent))
     (return (cells-at windows at))))
 
+;; With zero column rules (also the repeated-table encoding -1), their
+;; unused x/step cells hold paragraph inline translation and content width+1.
+;; Ordinary windows keep both cells zero and retain their exact record size.
+(defn ^:pub ^I32 rd-lw-inline [^Cells windows ^I32 p]
+  (let [^I32 rules (rd-lw-at windows p (rd-lw-rules))]
+    (if (or (== rules 0) (== rules -1))
+      (return (rd-lw-at windows p (rd-lw-rule-x)))))
+  (return 0))
+
+(defn ^:pub ^I32 rd-lw-width [^Cells windows ^I32 p ^I32 fallback]
+  (let [^I32 rules (rd-lw-at windows p (rd-lw-rules))
+        ^I32 encoded (rd-lw-at windows p (rd-lw-rule-step))]
+    (if (or (== rules 0) (== rules -1))
+      (if (> encoded 0) (return (- encoded 1)))))
+  (return fallback))
+
 (defn ^:pub ^I32 rd-lw-holds [^Cells windows ^I32 p ^I32 at ^I32 size]
   (comment "Whether placement `p` draws a thing at block offset `at`, `size`")
   (comment "tall, in the WHOLE box: always without a window, and with one")
@@ -2687,8 +2703,8 @@
                     (if (== (rd-lw-holds windows p (cells-at atomics (+ at 3))
                                          (cells-at atomics (+ at 5))) 1)
                     (let [^I32 page (rd-fp-at placed p (rd-fp-page))
-                          ^I32 x (+ (rd-fp-at placed p (rd-fp-inline))
-                                    (cells-at atomics (+ at 2)))
+                          ^I32 x (+ (+ (rd-fp-at placed p (rd-fp-inline))
+                                       (cells-at atomics (+ at 2))) (rd-lw-inline windows p))
                           ^I32 y (+ (+ (rd-fp-at placed p (rd-fp-block))
                                        (cells-at atomics (+ at 3)))
                                     (rd-lw-at windows p (rd-lw-shift)))]
@@ -2738,8 +2754,8 @@
                                       0 0 (fr-no-baseline) (fr-no-baseline)
                                       (fr-complete))
                       ^I32 page (rd-fp-at placed p (rd-fp-page))
-                      ^I32 x (+ (rd-fp-at placed p (rd-fp-inline))
-                                (cells-at atomics (+ at 2)))
+                      ^I32 x (+ (+ (rd-fp-at placed p (rd-fp-inline))
+                                   (cells-at atomics (+ at 2))) (rd-lw-inline windows p))
                       ^I32 y (+ (+ (rd-fp-at placed p (rd-fp-block))
                                    (cells-at atomics (+ at 3)))
                                 (rd-lw-at windows p (rd-lw-shift)))]
@@ -3260,11 +3276,13 @@
         ^I32 pbx (rd-fp-at placed pp (rd-fp-inline))
         ^I32 pby (rd-fp-at placed pp (rd-fp-block))
         ^I32 eb (bm-at model para (bm-edges-block-start))
-        ^I32 pcx (+ pbx (bm-at model para (bm-edges-inline-start)))
+        ^I32 pcx (+ (+ pbx (bm-at model para (bm-edges-inline-start)))
+                      (rd-lw-inline windows pp))
         ^I32 pcy (+ (+ pby (rd-lw-at windows pp (rd-lw-shift))) eb)
-        ^I32 pwidth (- (fr-at frags pfrag (ff-inline-size))
-                       (+ (bm-at model para (bm-edges-inline-start))
-                          (bm-at model para (bm-edges-inline-end))))
+        ^I32 pwidth (rd-lw-width windows pp
+                     (- (fr-at frags pfrag (ff-inline-size))
+                        (+ (bm-at model para (bm-edges-inline-start))
+                           (bm-at model para (bm-edges-inline-end)))))
         ^I32 windowed (rd-lw-at windows pp (rd-lw-to))
         ^I32 pheight (- (fr-at frags pfrag (ff-block-size))
                         (+ eb (bm-at model para (bm-edges-block-end))))
@@ -3416,6 +3434,10 @@
           (set p (+ p 1))))
     (return (rd-bands-count out))))
 
+(defn ^I32 rd-mirror-band-side [^I32 side]
+  (if (>= side 3) (return (- 7 side)))
+  (return (- 1 side)))
+
 (defn ^:pub ^I32 rd-para-flts [^Cells bands ^I32 box ^I32 rtl ^I32 avail
                                ^:mut ^Cells scratch]
   (comment "One paragraph's float arena, filtered out of `rd-para-bands`'")
@@ -3446,7 +3468,7 @@
                       (cells-push scratch
                                   (rd-bands-at bands i (rd-bands-inline-end))))
                   (do (cells-push scratch
-                                  (- 1 (rd-bands-at bands i (rd-bands-side))))
+                                  (rd-mirror-band-side (rd-bands-at bands i (rd-bands-side))))
                       (cells-push scratch
                                   (- avail (rd-bands-at bands i
                                                         (rd-bands-inline-end))))
@@ -3835,8 +3857,8 @@
                                          (cells-at links (+ at 5))) 1))
                 (do (cells-push out (rd-fp-at placed p (rd-fp-page)))
                     (cells-push out (cells-at links at))
-                    (cells-push out (+ (rd-fp-at placed p (rd-fp-inline))
-                                       (cells-at links (+ at 2))))
+                    (cells-push out (+ (+ (rd-fp-at placed p (rd-fp-inline))
+                                          (cells-at links (+ at 2))) (rd-lw-inline windows p)))
                     (cells-push out (+ (+ (rd-fp-at placed p (rd-fp-block))
                                           (cells-at links (+ at 3)))
                                        (rd-lw-at windows p (rd-lw-shift))))

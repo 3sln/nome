@@ -245,3 +245,28 @@ fn test_footnote_policy_can_hold_main_flow_while_called_bodies_advance() {
     crate::port::assert_eq(fl_called_prefix(called, 1), 1, "a queue resumes at its current source");
     crate::port::assert_eq(fl_called_prefix(called, 2), 0, "a completed queue stays empty");
 }
+#[test]
+fn test_footnote_paint_membership_follows_box_ancestry_not_dom_ownership() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let records: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mask: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < 4 {
+        test_box(boxes, i);
+        i += 1;
+    }
+    crate::port::cells_set(boxes, bf_first(), 0);
+    crate::port::cells_set(boxes, bf_count(), 2);
+    crate::port::cells_set(boxes, box_stride() + bf_first(), 2);
+    crate::port::cells_set(boxes, box_stride() + bf_count(), 1);
+    crate::port::cells_push(kids, 1);
+    crate::port::cells_push(kids, 3);
+    crate::port::cells_push(kids, 2);
+    fn_record(records, 1, 3, 1, 0, 0);
+    crate::port::assert_eq(fl_body_mask(boxes, kids, records, mask), 4, "the source tree supplies one membership cell per box");
+    crate::port::assert_eq(crate::port::cells_at(mask, 0), 0, "the main canvas is outside the footnote flow");
+    crate::port::assert_eq(crate::port::cells_at(mask, 1), 1, "the source body belongs to the footnote area");
+    crate::port::assert_eq(crate::port::cells_at(mask, 2), 1, "a body descendant follows its source root");
+    crate::port::assert_eq(crate::port::cells_at(mask, 3), 0, "the detached call stays in main flow despite its originating note");
+}

@@ -78,9 +78,8 @@ public sealed class Projection {
     public int AreaLeft(int page) { return PageGeo(page, nome.Pagectx.PcxGeoAreaLeft()); }
     public int AreaTop(int page) { return PageGeo(page, nome.Pagectx.PcxGeoAreaTop()); }
 
-    /// <summary>A page's inline size in LayoutUnits. ONE NUMBER FOR EVERY PAGE,
-    /// because a medium has one available inline size.</summary>
-    public int PageWidth(int page) { return inlineSize; }
+    /// <summary>An accepted page's logical inline size in LayoutUnits.</summary>
+    public int PageWidth(int page) { return nome.Emitloop.EpPageInline(geo,prog,page,mode,inlineSize); }
 
     /// <summary>The TEXT stage's glyph-and-character pairs.</summary>
     public nome.Port.Cells UniPairs() { return uni; }
@@ -90,7 +89,7 @@ public sealed class Projection {
     /// <summary>A page's block room. THE FIRST PAGE MAY DIFFER FROM THE
     /// REST.</summary>
     public int PageHeight(int page) {
-        return page == 0 ? firstRoom : nextRoom;
+        return nome.Emitloop.EpPageRoom(geo,prog,page,mode,firstRoom,nextRoom);
     }
 
     public int Boxes() { return boxes; }

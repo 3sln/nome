@@ -1,0 +1,50 @@
+;; The six break values a host used to decode for every box. Anonymous boxes
+;; inherit widow/orphan counts from their styled ancestor; text boxes have the
+;; default counts and anonymous decoration is always sliced.
+(ns nome.layoutbreak
+  (:require [nome.lang :refer [I32 I64 Blob Cells new-cells i32 i64]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop blob-u8]]
+            [nome.dom :refer [node-at nf-kind nk-element]]
+            [nome.boxtree :refer [bx-count bx-at bf-el]]
+            [nome.textfaces :refer [tf-box-parents tf-ancestor-el]]
+            [nome.usedtext :refer [ut-at ut-integer ut-box-decoration-break us-break-before
+                                   us-break-after us-break-inside us-orphans us-widows]]
+            [nome.breaks :refer [bk-auto bk-slice bk-value-span]]
+            [kin.lang :refer [defn return let set while if do + < > >= == and or]]))
+
+(defn ^I32 lb-count [^Blob t ^Cells rows ^I32 el ^I32 slot]
+  (let [^I64 n (ut-integer t rows el slot)]
+    (if (or (< n (i64 1)) (> n (i64 2147483647))) (return 2))
+    (return (i32 n))))
+
+(defn ^I32 lb-value [^Blob t ^Cells rows ^I32 el ^I32 slot]
+  (let [^I32 row (ut-at rows el slot)]
+    (if (< row 0) (return (bk-auto)))
+    (return (bk-value-span t (cells-at rows row)
+                            (+ (cells-at rows row) (cells-at rows (+ row 1)))))))
+
+(defn ^:pub ^I32 lb-fill [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows
+                           ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^Cells parents (new-cells) ^:mut ^I32 b 0]
+    (tf-box-parents boxes kids parents)
+    (while (< b (bx-count boxes))
+      (do (let [^I32 el (bx-at boxes b (bf-el))]
+            (if (and (>= el 0) (== (node-at nodes el (nf-kind)) (nk-element)))
+              (do (cells-push out (lb-value t rows el (us-break-before)))
+                  (cells-push out (lb-value t rows el (us-break-after)))
+                  (cells-push out (lb-value t rows el (us-break-inside)))
+                  (cells-push out (lb-count t rows el (us-orphans)))
+                  (cells-push out (lb-count t rows el (us-widows)))
+                  (cells-push out (ut-box-decoration-break t rows el)))
+              (let [^:mut ^I32 orphans 2 ^:mut ^I32 widows 2]
+                (if (< el 0)
+                  (let [^I32 ancestor (tf-ancestor-el boxes parents b)]
+                    (if (>= ancestor 0)
+                      (if (== (node-at nodes ancestor (nf-kind)) (nk-element))
+                        (do (set orphans (lb-count t rows ancestor (us-orphans)))
+                            (set widows (lb-count t rows ancestor (us-widows))))))))
+                (cells-push out (bk-auto)) (cells-push out (bk-auto)) (cells-push out (bk-auto))
+                (cells-push out orphans) (cells-push out widows) (cells-push out (bk-slice)))))
+          (set b (+ b 1))))
+    (return (bx-count boxes))))

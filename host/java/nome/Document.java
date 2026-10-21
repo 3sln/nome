@@ -688,7 +688,7 @@ public final class Document {
         nome.Projloop.pjProject(boxes, boxKids, nodes, attrs, text, utText, utRows,
             utSizes, utLens, wmTable(), imageTable(), faceBlobs(), fdesc, fspan, facts,
             model, brk, shapes, gridNames, gridText, autoBlock, linkRows, frags, placed,
-            windows, texts, runs, uni, out, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, geo, boxRoot, m.inline, m.firstRoom,
+            windows, texts, runs, uni, out, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, style, styleIndex, cnames, ctext, geo, boxRoot, m.inline, m.firstRoom,
             m.nextRoom, m.mode, m.dir, cfg.rootFontSize, cfg.viewportWidth,
             cfg.viewportHeight);
     }
@@ -706,85 +706,6 @@ public final class Document {
 
     /** The box arena, for `Engine.project` -- package-private on purpose. */
     nome.Port.Cells boxesArena() { return boxes; }
-
-    /** `nome.blocklayout`'s `brk` arena, six cells a box (D887); see the Go host. */
-    void breakValues(nome.Port.Cells out) {
-        nome.Port.cellsDrop(out, 0);
-        used();
-        int n = nome.Boxtree.bxCount(boxes);
-        int[] parent = new int[Math.max(n, 0)];
-        java.util.Arrays.fill(parent, -1);
-        for (int p = 0; p < n; p++) {
-            int pc = nome.Boxtree.bxAt(boxes, p, nome.Boxtree.bfCount());
-            for (int k = 0; k < pc; k++) {
-                int kid = nome.Boxtree.bxKid(boxes, boxKids, p, k);
-                if (kid >= 0 && kid < n) {
-                    parent[kid] = p;
-                }
-            }
-        }
-        for (int b = 0; b < n; b++) {
-            int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
-            if (el < 0 || nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) != nome.Dom.nkElement()) {
-                // BUT `orphans` AND `widows` ARE INHERITED (D1016): an
-                // anonymous block's are its nearest styled ancestor's.
-                int[] ow = {2, 2};
-                if (el < 0) {
-                    int a = b;
-                    while (a >= 0 && nome.Boxtree.bxAt(boxes, a, nome.Boxtree.bfEl()) < 0) {
-                        a = parent[a];
-                    }
-                    if (a >= 0) {
-                        int ae = nome.Boxtree.bxAt(boxes, a, nome.Boxtree.bfEl());
-                        if (nome.Dom.nodeAt(nodes, ae, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
-                            int[] ip = {nome.Usedtext.usOrphans(), nome.Usedtext.usWidows()};
-                            for (int i = 0; i < 2; i++) {
-                                ow[i] = countAt(ae, ip[i]);
-                            }
-                        }
-                    }
-                }
-                int[] row = {nome.Breaks.bkAuto(), nome.Breaks.bkAuto(), nome.Breaks.bkAuto(),
-                    ow[0], ow[1], nome.Breaks.bkSlice()};
-                for (int v : row) nome.Port.cellsPush(out, v);
-                continue;
-            }
-            // THE LEGACY `page-break-*` ARE EXPANDED INTO THESE (D937).
-            int[] slots = {nome.Usedtext.usBreakBefore(), nome.Usedtext.usBreakAfter(),
-                nome.Usedtext.usBreakInside()};
-            for (int slot : slots) {
-                int v = nome.Breaks.bkValueOf(utTextAt(el, slot));
-                nome.Port.cellsPush(out, v);
-            }
-            nome.Port.cellsPush(out, countAt(el, nome.Usedtext.usOrphans()));
-            nome.Port.cellsPush(out, countAt(el, nome.Usedtext.usWidows()));
-            nome.Port.cellsPush(out,
-                nome.Usedtext.utBoxDecorationBreak(utText, utRows, el));
-        }
-    }
-
-    /** The slice of the computed-text table one (node, slot) answer is. */
-    private byte[] utTextAt(int el, int slot) {
-        int i = nome.Usedtext.utAt(utRows, el, slot);
-        if (i < 0) {
-            return new byte[0];
-        }
-        int at = nome.Port.cellsAt(utRows, i);
-        int len = nome.Port.cellsAt(utRows, i + 1);
-        return java.util.Arrays.copyOfRange(utText, at, at + len);
-    }
-
-    /** `orphans`/`widows` from the table: a positive integer, or 2. */
-    private int countAt(int el, int slot) {
-        int k = 2;
-        try {
-            k = Integer.parseInt(new String(utTextAt(el, slot),
-                java.nio.charset.StandardCharsets.UTF_8).trim());
-        } catch (NumberFormatException x) {
-            k = 2;
-        }
-        return k < 1 ? 2 : k;
-    }
 
     /** And the kid arena beside it. */
     nome.Port.Cells boxKidsArena() { return boxKids; }

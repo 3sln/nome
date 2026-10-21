@@ -8,7 +8,6 @@ import (
 	"nome/annot"
 	"nome/blocklayout"
 	"nome/boxtree"
-	"nome/breaks"
 	"nome/bundle"
 	"nome/cascade"
 	"nome/cascadeloop"
@@ -46,7 +45,6 @@ import (
 	"nome/shorthand"
 	"nome/slots"
 	"nome/srcset"
-	"nome/textfaces"
 	"nome/textpass"
 	"nome/tree"
 	"nome/url"
@@ -1954,70 +1952,6 @@ func (d *Document) faceTable() ([][]byte, []byte, *port.Cells) {
 	return faces, fdesc, fspan
 }
 
-// breakValues fills `nome.blocklayout`'s `brk` arena, six cells a box in box order
-// (D887): `break-before`, `break-after` and `break-inside` as `bk-value-of` codes,
-// the LEGACY `page-break-*` reaching them as the shorthands css-break-3 §3.4 makes
-// them, expanded by the cascade so that the later of the two wins (D937) -- then
-// `orphans`, `widows` and `box-decoration-break`.
-// textAt is the bytes the computed-text table holds for `el`'s `slot`, a
-// sub-slice of the SAME interned blob every decoder in this file reads --
-// no copy, the way `kw-index`'s every other caller hands bytes in.
-func (d *Document) textAt(t []byte, r *port.Cells, el, slot int32) []byte {
-	i := usedtext.UtAt(r, el, slot)
-	if i < 0 {
-		return nil
-	}
-	at := port.CellsAt(r, i)
-	return t[at : at+port.CellsAt(r, i+1)]
-}
-
-func (d *Document) breakValues(out *port.Cells) {
-	port.CellsDrop(out, 0)
-	t, r := d.used()
-	value := func(el, slot int32) int32 {
-		return breaks.BkValueOf(d.textAt(t, r, el, slot))
-	}
-	count := func(el, slot int32) int32 {
-		n, err := strconv.Atoi(strings.TrimSpace(string(d.textAt(t, r, el, slot))))
-		if err != nil || n < 1 {
-			return 2
-		}
-		return int32(n)
-	}
-	n := boxtree.BxCount(d.boxes)
-	parent := port.NewCells()
-	textfaces.TfBoxParents(d.boxes, d.boxKids, parent)
-	for b := int32(0); b < n; b++ {
-		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		if el < 0 || dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
-			port.CellsPush(out, breaks.BkAuto())
-			port.CellsPush(out, breaks.BkAuto())
-			port.CellsPush(out, breaks.BkAuto())
-			// BUT `orphans` AND `widows` ARE INHERITED (D1016): an anonymous
-			// block's are its nearest styled ancestor's (§9.2.1.1, as the
-			// text pass reads its inherited properties, D1006).
-			orphans, widows := int32(2), int32(2)
-			if el < 0 {
-				if a := textfaces.TfAncestorEl(d.boxes, parent, b); a >= 0 &&
-					dom.NodeAt(d.Nodes, a, dom.NfKind()) == dom.NkElement() {
-					orphans = count(a, usedtext.UsOrphans())
-					widows = count(a, usedtext.UsWidows())
-				}
-			}
-			port.CellsPush(out, orphans)
-			port.CellsPush(out, widows)
-			port.CellsPush(out, breaks.BkSlice())
-			continue
-		}
-		port.CellsPush(out, value(el, usedtext.UsBreakBefore()))
-		port.CellsPush(out, value(el, usedtext.UsBreakAfter()))
-		port.CellsPush(out, value(el, usedtext.UsBreakInside()))
-		port.CellsPush(out, count(el, usedtext.UsOrphans()))
-		port.CellsPush(out, count(el, usedtext.UsWidows()))
-		port.CellsPush(out, usedtext.UtBoxDecorationBreak(t, r, el))
-	}
-}
-
 // Marshal writes the document as SPEC §9.1's bundle: one self-contained
 // value that four targets can be handed and compared on.
 func (d *Document) Marshal() string {
@@ -2644,20 +2578,9 @@ func (p *Projection) AreaTop(page int32) int32 {
 	return p.pageGeo(page, pagectx.PcxGeoAreaTop())
 }
 
-// PageWidth is a page's inline size in LayoutUnits, which for a horizontal medium
-// is its width. ONE NUMBER FOR EVERY PAGE, because a medium has one available
-// inline size -- the FIRST page's area (D959).
-func (p *Projection) PageWidth(page int32) int32 { return p.inline }
-
-// PageHeight is a page's block room. THE FIRST PAGE MAY DIFFER FROM THE REST,
-// which is the same asymmetry `rd-break` takes and the `sizes` arena carries: page
-// 0 gets its own room and every page after it the fallback.
-func (p *Projection) PageHeight(page int32) int32 {
-	if page == 0 {
-		return p.firstRoom
-	}
-	return p.nextRoom
-}
+// PageWidth and PageHeight read each accepted page's logical area dimensions.
+func (p *Projection) PageWidth(page int32) int32 { return emitloop.EpPageInline(p.geo,p.prog,page,p.mode,p.inline) }
+func (p *Projection) PageHeight(page int32) int32 { return emitloop.EpPageRoom(p.geo,p.prog,page,p.mode,p.firstRoom,p.nextRoom) }
 
 // Boxes is how many boxes the state covers.
 func (p *Projection) Boxes() int32 { return p.boxes }
@@ -2798,7 +2721,6 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	d.LayoutFacts(e, facts, model)
 	rootBox := d.BoxTree(e)
 	brk := port.NewCells()
-	d.breakValues(brk)
 	if d.linkRows == nil {
 		d.linkRows = port.NewCells()
 	}
@@ -2815,7 +2737,7 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		d.wmTable(), d.imageTable(), faces, fdesc, fspan, facts, model, brk,
 		d.floatShapes(model), names, gtext, d.autoBlock, d.linkRows, frags,
 		placed, windows, texts, runs, uni, out, info, d.cw[8], d.cdt, d.cw[3],
-		d.cw[4], d.pgen, d.pimg, d.gcx, geo, rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize,
+		d.cw[4], d.pgen, d.pimg, d.gcx, d.style, d.styleIndex, d.cnames, d.ctext, geo, rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize,
 		d.cfg.ViewportWidth, d.cfg.ViewportHeight)
 	return &Projection{
 		state:     out,

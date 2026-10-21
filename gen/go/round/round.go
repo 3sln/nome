@@ -1274,6 +1274,25 @@ func RdLwAt(windows *port.Cells, p int32, field int32) int32 {
 	return port.CellsAt(windows, at)
 }
 
+func RdLwInline(windows *port.Cells, p int32) int32 {
+	var rules int32 = RdLwAt(windows, p, RdLwRules())
+	if (rules == 0) || (rules == -1) {
+		return RdLwAt(windows, p, RdLwRuleX())
+	}
+	return 0
+}
+
+func RdLwWidth(windows *port.Cells, p int32, fallback int32) int32 {
+	var rules int32 = RdLwAt(windows, p, RdLwRules())
+	var encoded int32 = RdLwAt(windows, p, RdLwRuleStep())
+	if (rules == 0) || (rules == -1) {
+		if encoded > 0 {
+			return encoded - 1
+		}
+	}
+	return fallback
+}
+
 func RdLwHolds(windows *port.Cells, p int32, at int32, size int32) int32 {
 	// Whether placement `p` draws a thing at block offset `at`, `size`
 	// tall, in the WHOLE box: always without a window, and with one
@@ -2544,7 +2563,7 @@ func RdInlineBlocks(frags *port.Cells, links *port.Cells, results *port.Cells, s
 				if RdFpAt(placed, p, RdFpBox()) == owner {
 					if RdLwHolds(windows, p, port.CellsAt(atomics, at+3), port.CellsAt(atomics, at+5)) == 1 {
 						var page int32 = RdFpAt(placed, p, RdFpPage())
-						var x int32 = RdFpAt(placed, p, RdFpInline()) + port.CellsAt(atomics, at+2)
+						var x int32 = (RdFpAt(placed, p, RdFpInline()) + port.CellsAt(atomics, at+2)) + RdLwInline(windows, p)
 						var y int32 = (RdFpAt(placed, p, RdFpBlock()) + port.CellsAt(atomics, at+3)) + RdLwAt(windows, p, RdLwShift())
 						rdPlaceDescend(frags, links, f, page, x, y, -1, -1, placed)
 						got += 1
@@ -2593,7 +2612,7 @@ func RdPlaceAtomics(frags *port.Cells, placed *port.Cells, atomics *port.Cells, 
 				if RdLwHolds(windows, p, port.CellsAt(atomics, at+3), port.CellsAt(atomics, at+5)) == 1 {
 					var f int32 = fragment.FrPush(frags, box, port.CellsAt(atomics, at+4), port.CellsAt(atomics, at+5), wm.WmHorizontalTb(), 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
 					var page int32 = RdFpAt(placed, p, RdFpPage())
-					var x int32 = RdFpAt(placed, p, RdFpInline()) + port.CellsAt(atomics, at+2)
+					var x int32 = (RdFpAt(placed, p, RdFpInline()) + port.CellsAt(atomics, at+2)) + RdLwInline(windows, p)
 					var y int32 = (RdFpAt(placed, p, RdFpBlock()) + port.CellsAt(atomics, at+3)) + RdLwAt(windows, p, RdLwShift())
 					port.CellsPush(placed, page)
 					port.CellsPush(placed, box)
@@ -3185,9 +3204,9 @@ func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 	var pbx int32 = RdFpAt(placed, pp, RdFpInline())
 	var pby int32 = RdFpAt(placed, pp, RdFpBlock())
 	var eb int32 = blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart())
-	var pcx int32 = pbx + blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart())
+	var pcx int32 = (pbx + blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart())) + RdLwInline(windows, pp)
 	var pcy int32 = (pby + RdLwAt(windows, pp, RdLwShift())) + eb
-	var pwidth int32 = fragment.FrAt(frags, pfrag, fragment.FfInlineSize()) - (blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineEnd()))
+	var pwidth int32 = RdLwWidth(windows, pp, fragment.FrAt(frags, pfrag, fragment.FfInlineSize())-(blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart())+blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineEnd())))
 	var windowed int32 = RdLwAt(windows, pp, RdLwTo())
 	var pheight int32 = fragment.FrAt(frags, pfrag, fragment.FfBlockSize()) - (eb + blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockEnd()))
 	var fhi int32 = RdBixFloatsHi(ix, ppage)
@@ -3351,6 +3370,13 @@ func RdParaBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids 
 	return RdBandsCount(out)
 }
 
+func rdMirrorBandSide(side int32) int32 {
+	if side >= 3 {
+		return 7 - side
+	}
+	return 1 - side
+}
+
 func RdParaFlts(bands *port.Cells, box int32, rtl int32, avail int32, scratch *port.Cells) int32 {
 	// One paragraph's float arena, filtered out of `rd-para-bands`'
 	// rows by box id -- `nome.floats`' own five cells per row, ready
@@ -3378,7 +3404,7 @@ func RdParaFlts(bands *port.Cells, box int32, rtl int32, avail int32, scratch *p
 				port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsInlineStart()))
 				port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsInlineEnd()))
 			} else {
-				port.CellsPush(scratch, 1-RdBandsAt(bands, i, RdBandsSide()))
+				port.CellsPush(scratch, rdMirrorBandSide(RdBandsAt(bands, i, RdBandsSide())))
 				port.CellsPush(scratch, avail-RdBandsAt(bands, i, RdBandsInlineEnd()))
 				port.CellsPush(scratch, avail-RdBandsAt(bands, i, RdBandsInlineStart()))
 			}
@@ -3800,7 +3826,7 @@ func RdPlaceLinks(placed *port.Cells, windows *port.Cells, links *port.Cells, ou
 				if (RdLwRepeated(windows, p) == 0) && (RdLwHolds(windows, p, port.CellsAt(links, at+3), port.CellsAt(links, at+5)) == 1) {
 					port.CellsPush(out, RdFpAt(placed, p, RdFpPage()))
 					port.CellsPush(out, port.CellsAt(links, at))
-					port.CellsPush(out, RdFpAt(placed, p, RdFpInline())+port.CellsAt(links, at+2))
+					port.CellsPush(out, (RdFpAt(placed, p, RdFpInline())+port.CellsAt(links, at+2))+RdLwInline(windows, p))
 					port.CellsPush(out, (RdFpAt(placed, p, RdFpBlock())+port.CellsAt(links, at+3))+RdLwAt(windows, p, RdLwShift()))
 					port.CellsPush(out, port.CellsAt(links, at+4))
 					port.CellsPush(out, port.CellsAt(links, at+5))

@@ -251,3 +251,28 @@ func TestFootnotePolicyCanHoldMainFlowWhileCalledBodiesAdvance(t *testing.T) {
 	port.AssertEq(t, footflow.FlCalledPrefix(called, 1), 1, "a queue resumes at its current source")
 	port.AssertEq(t, footflow.FlCalledPrefix(called, 2), 0, "a completed queue stays empty")
 }
+
+func TestFootnotePaintMembershipFollowsBoxAncestryNotDomOwnership(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var records *port.Cells = port.NewCells()
+	var mask *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < 4 {
+		testBox(boxes, i)
+		i += 1
+	}
+	port.CellsSet(boxes, boxtree.BfFirst(), 0)
+	port.CellsSet(boxes, boxtree.BfCount(), 2)
+	port.CellsSet(boxes, boxtree.BoxStride()+boxtree.BfFirst(), 2)
+	port.CellsSet(boxes, boxtree.BoxStride()+boxtree.BfCount(), 1)
+	port.CellsPush(kids, 1)
+	port.CellsPush(kids, 3)
+	port.CellsPush(kids, 2)
+	footnote.FnRecord(records, 1, 3, 1, 0, 0)
+	port.AssertEq(t, footflow.FlBodyMask(boxes, kids, records, mask), 4, "the source tree supplies one membership cell per box")
+	port.AssertEq(t, port.CellsAt(mask, 0), 0, "the main canvas is outside the footnote flow")
+	port.AssertEq(t, port.CellsAt(mask, 1), 1, "the source body belongs to the footnote area")
+	port.AssertEq(t, port.CellsAt(mask, 2), 1, "a body descendant follows its source root")
+	port.AssertEq(t, port.CellsAt(mask, 3), 0, "the detached call stays in main flow despite its originating note")
+}

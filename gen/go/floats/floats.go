@@ -15,6 +15,14 @@ func FlSideEnd() int32 {
 	return 1
 }
 
+func FlSideFrameStart() int32 {
+	return 3
+}
+
+func FlSideFrameEnd() int32 {
+	return 4
+}
+
 func FlN(floats *port.Cells) int32 {
 	// How many floats. NOT `fl-count`, which `nome.fragment` already
 	// uses for how many LINKS -- two honest `fl-` prefixes, one for
@@ -26,6 +34,14 @@ func FlN(floats *port.Cells) int32 {
 
 func FlSide(floats *port.Cells, i int32) int32 {
 	return port.CellsAt(floats, i*5)
+}
+
+func flBandSide(floats *port.Cells, i int32) int32 {
+	var side int32 = FlSide(floats, i)
+	if side >= FlSideFrameStart() {
+		return side - FlSideFrameStart()
+	}
+	return side
 }
 
 func FlInlineStart(floats *port.Cells, i int32) int32 {
@@ -72,7 +88,7 @@ func FlBandStart(floats *port.Cells, from int32, to int32) int32 {
 	var edge int32 = 0
 	var i int32 = 0
 	for i < n {
-		if FlSide(floats, i) == FlSideStart() {
+		if flBandSide(floats, i) == FlSideStart() {
 			if FlOverlaps(floats, i, from, to) == 1 {
 				if FlInlineEnd(floats, i) > edge {
 					edge = FlInlineEnd(floats, i)
@@ -91,7 +107,7 @@ func FlBandEnd(floats *port.Cells, from int32, to int32, avail int32) int32 {
 	var edge int32 = avail
 	var i int32 = 0
 	for i < n {
-		if FlSide(floats, i) == FlSideEnd() {
+		if flBandSide(floats, i) == FlSideEnd() {
 			if FlOverlaps(floats, i, from, to) == 1 {
 				if FlInlineStart(floats, i) < edge {
 					edge = FlInlineStart(floats, i)
@@ -226,7 +242,7 @@ func FlNextBottom(floats *port.Cells, after int32) int32 {
 	var i int32 = 0
 	for i < n {
 		var b int32 = FlBlockEnd(floats, i)
-		if b > after {
+		if (FlSide(floats, i) < FlSideFrameStart()) && (b > after) {
 			if best < 0 {
 				best = b
 			} else if b < best {

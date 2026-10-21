@@ -869,7 +869,7 @@ public sealed class Document {
         nome.Projloop.PjProject(boxes, boxKids, Nodes, Attrs, Text, utText, utRows,
             utSizes, utLens, WmTable(), ImageTable(), FaceBlobs(), fdesc, fspan, facts,
             model, brk, shapes, gridNames, gridText, AutoBlock, LinkRows, frags, placed,
-            windows, texts, runs, uni, outp, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, geo, boxRoot, m.Inline, m.FirstRoom,
+            windows, texts, runs, uni, outp, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, Style, StyleIndex, Cnames, Ctext, geo, boxRoot, m.Inline, m.FirstRoom,
             m.NextRoom, m.Mode, m.Dir, Cfg.RootFontSize, Cfg.ViewportWidth,
             Cfg.ViewportHeight);
     }
@@ -888,87 +888,6 @@ public sealed class Document {
 
     /// <summary>The box arena, for `Engine.Project`.</summary>
     internal nome.Port.Cells BoxesArena() { return boxes; }
-
-    /// <summary>`nome.blocklayout`'s `brk` arena, six cells a box (D887); see the
-    /// Go host.</summary>
-    internal void BreakValues(nome.Port.Cells outc) {
-        nome.Port.CellsDrop(outc, 0);
-        Used();
-        int n = nome.Boxtree.BxCount(boxes);
-        int[] parent = new int[System.Math.Max(n, 0)];
-        for (int p = 0; p < parent.Length; p++) parent[p] = -1;
-        for (int p = 0; p < n; p++) {
-            int pc = nome.Boxtree.BxAt(boxes, p, nome.Boxtree.BfCount());
-            for (int k = 0; k < pc; k++) {
-                int kid = nome.Boxtree.BxKid(boxes, boxKids, p, k);
-                if (kid >= 0 && kid < n) {
-                    parent[kid] = p;
-                }
-            }
-        }
-        for (int b = 0; b < n; b++) {
-            int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
-            if (el < 0 || nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()) {
-                // BUT `orphans` AND `widows` ARE INHERITED (D1016): an
-                // anonymous block's are its nearest styled ancestor's.
-                int[] ow = {2, 2};
-                if (el < 0) {
-                    int a = b;
-                    while (a >= 0 && nome.Boxtree.BxAt(boxes, a, nome.Boxtree.BfEl()) < 0) {
-                        a = parent[a];
-                    }
-                    if (a >= 0) {
-                        int ae = nome.Boxtree.BxAt(boxes, a, nome.Boxtree.BfEl());
-                        if (nome.Dom.NodeAt(Nodes, ae, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
-                            int[] ip = {nome.Usedtext.UsOrphans(), nome.Usedtext.UsWidows()};
-                            for (int i = 0; i < 2; i++) {
-                                ow[i] = CountAt(ae, ip[i]);
-                            }
-                        }
-                    }
-                }
-                int[] row = {nome.Breaks.BkAuto(), nome.Breaks.BkAuto(), nome.Breaks.BkAuto(),
-                    ow[0], ow[1], nome.Breaks.BkSlice()};
-                foreach (int v in row) nome.Port.CellsPush(outc, v);
-                continue;
-            }
-            // THE LEGACY `page-break-*` ARE EXPANDED INTO THESE (D937).
-            int[] slots = {nome.Usedtext.UsBreakBefore(), nome.Usedtext.UsBreakAfter(),
-                nome.Usedtext.UsBreakInside()};
-            foreach (int slot in slots) {
-                int v = nome.Breaks.BkValueOf(UtTextAt(el, slot));
-                nome.Port.CellsPush(outc, v);
-            }
-            nome.Port.CellsPush(outc, CountAt(el, nome.Usedtext.UsOrphans()));
-            nome.Port.CellsPush(outc, CountAt(el, nome.Usedtext.UsWidows()));
-            nome.Port.CellsPush(outc,
-                nome.Usedtext.UtBoxDecorationBreak(utText, utRows, el));
-        }
-    }
-
-    /// <summary>The slice of the computed-text table one (node, slot) answer
-    /// is -- <c>UtTextAt</c> and not <c>TextAt</c>, which is the DOCUMENT
-    /// text arena's.</summary>
-    private byte[] UtTextAt(int el, int slot) {
-        int i = nome.Usedtext.UtAt(utRows, el, slot);
-        if (i < 0) {
-            return new byte[0];
-        }
-        int at = nome.Port.CellsAt(utRows, i);
-        int len = nome.Port.CellsAt(utRows, i + 1);
-        byte[] b = new byte[len];
-        System.Array.Copy(utText, at, b, 0, len);
-        return b;
-    }
-
-    /// <summary>`orphans`/`widows` from the table: a positive integer, or
-    /// 2.</summary>
-    private int CountAt(int el, int slot) {
-        int k;
-        string s = System.Text.Encoding.UTF8.GetString(UtTextAt(el, slot)).Trim();
-        if (!int.TryParse(s, out k) || k < 1) k = 2;
-        return k;
-    }
 
     /// <summary>And the kid arena beside it.</summary>
     internal nome.Port.Cells BoxKidsArena() { return boxKids; }

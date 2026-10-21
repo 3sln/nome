@@ -116,4 +116,41 @@ public static class Footpayloadtest {
         nome.Port.CellsPush(geo, 1);
         nome.Port.AssertEq(Footpayload.FpdAfter(geo), 1, "shared source tape follows main canvas and precedes margin boxes");
     }
+    [Xunit.Fact]
+    public static void TestAcceptedPageFramesKeepTheirOwnNameAndGeometry() {
+        nome.Port.Cells geo = nome.Port.NewCells();
+        nome.Port.Cells frames = nome.Port.NewCells();
+        nome.Port.Cells mask = nome.Port.NewCells();
+        nome.Port.Cells view = nome.Port.NewCells();
+        int i = 0;
+        Fixture(geo, 1);
+        nome.Port.CellsPush(geo, 0);
+        while (i < (2 * Footpayload.FpdFrameStride())) {
+            nome.Port.CellsPush(frames, 100 + i);
+            i += 1;
+        }
+        nome.Port.CellsPush(mask, 0);
+        nome.Port.CellsPush(mask, 1);
+        Footpayload.FpdFrames(geo, frames, mask);
+        nome.Port.AssertEq(Footpayload.FpdPageName(geo, 0), 100, "the accepted first page retains its own type");
+        nome.Port.AssertEq(Footpayload.FpdPageName(geo, 1), 100 + Footpayload.FpdFrameStride(), "a later name cannot reuse the first");
+        nome.Port.AssertEq(Footpayload.FpdPageGeo(geo, 1, 2, 99), 103 + Footpayload.FpdFrameStride(), "geometry is indexed by physical page and field");
+        nome.Port.AssertEq(Footpayload.FpdPageGeo(geo, 2, 2, 99), 99, "a missing frame keeps legacy geometry");
+        nome.Port.AssertEq(Footpayload.FpdPageName(geo, -1), -1, "negative pages are absent");
+        nome.Port.AssertEq(Footpayload.FpdBody(geo, 0), 0, "the source mask distinguishes main flow");
+        nome.Port.AssertEq(Footpayload.FpdBody(geo, 1), 1, "the source mask identifies a footer body");
+        nome.Port.AssertEq(Footpayload.FpdBody(geo, 2), 0, "past the source mask is not a footer body");
+        nome.Port.AssertEq(Footpayload.FpdFrameView(geo, frames, view), 1, "an immutable view exposes accepted frames before paint");
+        nome.Port.AssertEq(Footpayload.FpdPageGeo(view, 1, 2, 99), 103 + Footpayload.FpdFrameStride(), "temporary views retain the same physical geometry");
+        nome.Port.AssertEq(Footpayload.FpdAfter(view), 0, "a geometry view is not a shared paint tape");
+    }
+    [Xunit.Fact]
+    public static void TestLegacyTapesDoNotInventAcceptedPageFrames() {
+        nome.Port.Cells geo = nome.Port.NewCells();
+        nome.Port.AssertEq(Footpayload.FpdPageName(geo, 0), -1, "ordinary empty geometry has no named frame");
+        Fixture(geo, 0);
+        nome.Port.AssertEq(Footpayload.FpdPageName(geo, 0), -1, "an old footer tape has no frame payload");
+        nome.Port.AssertEq(Footpayload.FpdPageGeo(geo, 0, 0, 73), 73, "an old footer uses its existing physical geometry");
+        nome.Port.AssertEq(Footpayload.FpdBody(geo, 0), 0, "old source links cannot alias a body mask");
+    }
 }

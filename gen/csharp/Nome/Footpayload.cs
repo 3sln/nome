@@ -98,4 +98,104 @@ public static class Footpayload {
         }
         return 0;
     }
+    public static int FpdFrameStride() {
+        return 1 + Pagectx.PcxGeoStride();
+    }
+    internal static int FpdFrameMarker() {
+        return -1144;
+    }
+    internal static int FpdFrameHead(nome.Port.Cells geo) {
+        int meta = FpdMeta(geo);
+        if (meta < 0) {
+            return -1;
+        }
+        int anchors = (meta + 2) + nome.Port.CellsAt(geo, meta + 1);
+        int head = 0;
+        head = (anchors + 2) + nome.Port.CellsAt(geo, anchors);
+        if ((head + 1) >= nome.Port.CellsLen(geo)) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(geo, head) != FpdFrameMarker()) {
+            return -1;
+        }
+        return head;
+    }
+    public static int FpdPageName(nome.Port.Cells geo, int page) {
+        if (page < 0) {
+            return -1;
+        }
+        int head = FpdFrameHead(geo);
+        if (head < 0) {
+            return -1;
+        }
+        if ((page * FpdFrameStride()) >= nome.Port.CellsAt(geo, head + 1)) {
+            return -1;
+        }
+        return nome.Port.CellsAt(geo, (head + 2) + (page * FpdFrameStride()));
+    }
+    public static int FpdPageGeo(nome.Port.Cells geo, int page, int field, int fallback) {
+        if (page < 0) {
+            return fallback;
+        }
+        int head = FpdFrameHead(geo);
+        if (head < 0) {
+            return fallback;
+        }
+        if ((page * FpdFrameStride()) >= nome.Port.CellsAt(geo, head + 1)) {
+            return fallback;
+        }
+        return nome.Port.CellsAt(geo, ((head + 3) + (page * FpdFrameStride())) + field);
+    }
+    public static int FpdBody(nome.Port.Cells geo, int box) {
+        if (box < 0) {
+            return 0;
+        }
+        int head = FpdFrameHead(geo);
+        if (head < 0) {
+            return 0;
+        }
+        int mask = (head + 2) + nome.Port.CellsAt(geo, head + 1);
+        if (mask >= nome.Port.CellsLen(geo)) {
+            return 0;
+        }
+        if (box >= nome.Port.CellsAt(geo, mask)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(geo, (mask + 1) + box);
+    }
+    public static int FpdFrames(nome.Port.Cells geo, nome.Port.Cells frames, nome.Port.Cells mask) {
+        nome.Port.CellsPush(geo, FpdFrameMarker());
+        nome.Port.CellsPush(geo, nome.Port.CellsLen(frames));
+        int i = 0;
+        while (i < nome.Port.CellsLen(frames)) {
+            nome.Port.CellsPush(geo, nome.Port.CellsAt(frames, i));
+            i += 1;
+        }
+        nome.Port.CellsPush(geo, nome.Port.CellsLen(mask));
+        i = 0;
+        while (i < nome.Port.CellsLen(mask)) {
+            nome.Port.CellsPush(geo, nome.Port.CellsAt(mask, i));
+            i += 1;
+        }
+        return 0;
+    }
+    public static int FpdFrameView(nome.Port.Cells geo, nome.Port.Cells frames, nome.Port.Cells @out) {
+        nome.Port.CellsDrop(@out, 0);
+        int i = 0;
+        while (i < (3 * Pagectx.PcxGeoStride())) {
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(geo, i));
+            i += 1;
+        }
+        if (nome.Port.CellsLen(frames) == 0) {
+            return 0;
+        }
+        nome.Port.CellsPush(@out, Pagectx.PcxFootnoteTapeMarker());
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, FpdMarker());
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 0);
+        FpdFrames(@out, frames, nome.Port.NewCells());
+        return 1;
+    }
 }

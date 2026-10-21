@@ -39,7 +39,7 @@ public final class Projloop {
         nome.Port.cellsDrop(atomics, 0);
         return 0;
     }
-    public static int pjProject(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh) {
+    public static int pjProject(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
         // the text, the shrink passes, then rounds until `nome.settle`
         // says the state settled or cycled, then every placement the
@@ -85,11 +85,23 @@ public final class Projloop {
         nome.Port.Cells notes = nome.Port.newCells();
         nome.Port.Cells noteout = nome.Port.newCells();
         nome.Port.Cells arects = nome.Port.newCells();
-        nome.Port.Cells ainfo = nome.Port.newCells();
         nome.Port.Cells footer = nome.Port.newCells();
         nome.Port.Cells flinks = nome.Port.newCells();
         nome.Port.Cells fanchors = nome.Port.newCells();
         nome.Port.Cells funi = nome.Port.newCells();
+        nome.Port.Bytes ptext = nome.Port.newBytes();
+        nome.Port.Cells pnames = nome.Port.newCells();
+        nome.Port.Cells pused = nome.Port.newCells();
+        nome.Port.Cells pcache = nome.Port.newCells();
+        nome.Port.Cells pmetrics = nome.Port.newCells();
+        nome.Port.Cells pframes = nome.Port.newCells();
+        nome.Port.Cells pbudget = nome.Port.newCells();
+        nome.Port.Cells praw = nome.Port.newCells();
+        nome.Port.Cells pmask = nome.Port.newCells();
+        nome.Port.Cells pview = nome.Port.newCells();
+        int pfirst = 0;
+        int pvary = 0;
+        int pwidth = 0;
         int tables = 0;
         int xchanged = 0;
         int relem = -1;
@@ -101,11 +113,27 @@ public final class Projloop {
         // AND CARRIED TO WHERE THEY CAN HAPPEN (D1068): a first child's
         // `break-before` and a last child's `break-after` are its
         // container's too (css-break-3 3.1.1).
+        Layoutbreak.lbFill(boxes, kids, nodes, t, rows, brk);
         Footflow.flInit(boxes, nodes, text, pgen, t, rows, facts, notes);
+        if (broot >= 0) {
+            relem = Boxtree.bxAt(boxes, broot, Boxtree.bfEl());
+        }
+        if (Footnote.fnRecordCount(notes) > 0) {
+            Flowpage.fgInit(boxes, kids, nodes, facts, style, sindex, cnames, ctext, cdt, cdx, cdb, ptext, pnames, pused);
+            Flowpage.fgBreaks(boxes, kids, nome.Port.bytesBlob(ptext), pnames, pused, brk);
+        }
         Round.rdPropagateBreaks(boxes, kids, facts, model, broot, brk);
         int prog = Round.rdProjectionProgression(brk, broot, mode, dir);
         nome.Port.cellsDrop(geo, 0);
         Cascadeloop.cwPageGeometryProgression(cpg, cdt, cdx, cdb, root, vw, vh, mode, dir, inline, firstRoom, nextRoom, prog, geo);
+        if (Footnote.fnRecordCount(notes) > 0) {
+            Flowpage.fgCache(cpg, cdt, cdx, cdb, root, vw, vh, mode, dir, inline, firstRoom, nextRoom, prog, pcache);
+            pfirst = Flowpage.fgFirst(cpg, boxes, kids, nome.Port.bytesBlob(ptext), pnames, pused, broot);
+            Flowpage.fgRootGeo(pcache, pfirst, geo);
+            Flowpage.fgMetrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, nome.Port.bytesBlob(ptext), pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, pmetrics);
+            pvary = nome.Port.cellsAt(pmetrics, 1);
+            pwidth = nome.Port.cellsAt(pmetrics, 0);
+        }
         inline = nome.Port.cellsAt(geo, Pagectx.pcxGeoAreaWidth());
         firstRoom = nome.Port.cellsAt(geo, Pagectx.pcxGeoAreaHeight());
         nextRoom = nome.Port.cellsAt(geo, Pagectx.pcxGeoStride() + Pagectx.pcxGeoAreaHeight());
@@ -113,17 +141,19 @@ public final class Projloop {
         // back to `next-room` (`rd-page-avail`/`rd-page-room`).
         nome.Port.cellsPush(psizes, inline);
         nome.Port.cellsPush(psizes, firstRoom);
+        if (Footnote.fnRecordCount(notes) > 0) {
+            inline = pwidth;
+        }
         // STAGE TWO OF THE FIVE, round 0's text against NO bands (P3.13
         // S4), and nothing left over from an earlier projection.
         nome.Port.cellsDrop(auto, 0);
         // AND THE PAGE REFERENCES' TEXT (D1113), round 0's from no pages:
         // every target on the first (SPEC 13, question 9).
-        if (broot >= 0) {
-            relem = Boxtree.bxAt(boxes, broot, Boxtree.bfEl());
+        if (Footnote.fnRecordCount(notes) > 0) {
+            Flowpage.fgRaw(model, praw);
         }
         if (Footnote.fnRecordCount(notes) > 0) {
-            Footarea.faStyle(cpg, cdt, cdx, cdb, t, rows, relem, 0, Round.rdProjectionProgression(brk, broot, mode, dir), inline, firstRoom, root, vw, vh, ainfo);
-            Footflow.flWidths(notes, nome.Port.cellsAt(ainfo, 0), model);
+            Footflow.flWidths(notes, nome.Port.cellsAt(pmetrics, 2), model);
         }
         if (Pageref.xpBegin(nodes, text, boxes, xsave) > 0) {
             Margin.mgPageCounters(cpg, cdt, cdx, cdb, 1, Round.rdProjectionProgression(brk, broot, mode, dir), xpgc);
@@ -167,7 +197,7 @@ public final class Projloop {
             // ROOM, the token it gives back, and again.
             if (Footnote.fnRecordCount(notes) > 0) {
                 int noteProg = Round.rdProjectionProgression(brk, broot, mode, dir);
-                Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir);
+                Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, nome.Port.bytesBlob(ptext), pnames, pused, pframes, pbudget, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir);
             } else {
                 Round.rdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir);
             }
@@ -176,8 +206,12 @@ public final class Projloop {
             nome.Port.Cells rplaced = nome.Port.newCells();
             nome.Port.Cells rwindows = nome.Port.newCells();
             Round.rdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, rplaced);
-            Round.rdLineWindows(frags, rplaced, lines, heights, model, brk, nome.Port.newCells(), rwindows);
-            Round.rdParaBands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands);
+            if (Footnote.fnRecordCount(notes) > 0) {
+                Flowpage.fgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, broot, inline, dir, rwindows, bands);
+            } else {
+                Round.rdLineWindows(frags, rplaced, lines, heights, model, brk, nome.Port.newCells(), rwindows);
+                Round.rdParaBands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands);
+            }
             // THE BANDS THE NEXT ROUND READS (D1069), with every pin;
             // the state's digest is of these.
             Round.rdBandsNext(bands, hist, hix, pins, next);
@@ -187,7 +221,8 @@ public final class Projloop {
             // the previous round's page assignments (SPEC 2.2.1).
             xchanged = 0;
             if (Pageref.xpCount(xsave) > 0) {
-                Margin.mgPageCounters(cpg, cdt, cdx, cdb, nome.Port.cellsLen(pagefrags), Round.rdProjectionProgression(brk, broot, mode, dir), xpgc);
+                Footpayload.fpdFrameView(geo, pframes, pview);
+                Margin.mgPageCountersFrames(cpg, cdt, cdx, cdb, pview, nome.Port.cellsLen(pagefrags), Round.rdProjectionProgression(brk, broot, mode, dir), xpgc);
                 xchanged = Pageref.xpApplyAnchors(boxes, kids, nodes, attrs, text, xsave, state, xpgc, nome.Port.cellsLen(pagefrags), relem, tdirty, fanchors);
             }
             if (width == 0) {
@@ -266,7 +301,11 @@ public final class Projloop {
         nome.Port.cellsDrop(windows, 0);
         Round.rdPlacements(frags, links, pagefrags, psizes, inline, nextRoom, placed);
         Round.rdPlaceOut(frags, links, noteout, placed);
-        Round.rdLineWindows(frags, placed, lines, heights, model, brk, nome.Port.newCells(), windows);
+        if (Footnote.fnRecordCount(notes) > 0) {
+            Flowpage.fgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, broot, inline, dir, windows);
+        } else {
+            Round.rdLineWindows(frags, placed, lines, heights, model, brk, nome.Port.newCells(), windows);
+        }
         Round.rdColumnRules(frags, links, facts, model, brk, placed, windows);
         Round.rdPlaceAtomics(frags, placed, atomics, boxes, model, windows);
         Round.rdInlineBlocks(frags, links, results, struts, kidbuf, cands, nome.Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir);
@@ -313,13 +352,14 @@ public final class Projloop {
         // THE TAPE RIDES AFTER THE GEOMETRY'S THREE ROWS in `geo`, which
         // every reader of a page's geometry already holds (`ep-page-tape`).
         nome.Port.Cells mtape = nome.Port.newCells();
-        Margin.mgPass(cpg, cdt, cdx, cdb, geo, nome.Port.newCells(), nome.Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh);
+        Footpayload.fpdFrameView(geo, pframes, pview);
+        Margin.mgPass(cpg, cdt, cdx, cdb, pview, nome.Port.newCells(), nome.Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh);
         nome.Port.cellsDrop(geo, 3 * Pagectx.pcxGeoStride());
-        if ((nome.Port.cellsLen(arects) > 0) || (nome.Port.cellsLen(footer) > 0)) {
+        if (Footnote.fnRecordCount(notes) > 0) {
             nome.Port.Cells atape = nome.Port.newCells();
             nome.Port.Cells combined = nome.Port.newCells();
             int a = 0;
-            Footarea.faTape(cpg, cdt, cdx, cdb, t, rows, relem, arects, nome.Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, atape);
+            Footarea.faTape(cpg, cdt, cdx, cdb, t, rows, relem, arects, pframes, nome.Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, atape);
             Footpara.fpTapes(atape, footer, nome.Port.cellsLen(pagefrags), combined);
             nome.Port.cellsPush(geo, Pagectx.pcxFootnoteTapeMarker());
             nome.Port.cellsPush(geo, nome.Port.cellsLen(combined));
@@ -333,7 +373,7 @@ public final class Projloop {
             nome.Port.cellsPush(geo, nome.Port.cellsAt(mtape, g));
             g += 1;
         }
-        if (nome.Port.cellsLen(footer) > 0) {
+        if (Footnote.fnRecordCount(notes) > 0) {
             int m = 0;
             nome.Port.cellsPush(geo, Footpayload.fpdMarker());
             nome.Port.cellsPush(geo, nome.Port.cellsLen(flinks));
@@ -347,7 +387,13 @@ public final class Projloop {
                 nome.Port.cellsPush(geo, nome.Port.cellsAt(fanchors, m));
                 m += 1;
             }
-            nome.Port.cellsPush(geo, 1);
+            if (nome.Port.cellsLen(footer) > 0) {
+                nome.Port.cellsPush(geo, 1);
+            } else {
+                nome.Port.cellsPush(geo, 0);
+            }
+            Footflow.flBodyMask(boxes, kids, notes, pmask);
+            Footpayload.fpdFrames(geo, pframes, pmask);
         }
         // AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).
         Pageref.xpEnd(nodes, text, xsave);

@@ -96,3 +96,103 @@ pub fn fpd_after(geo: &mut crate::port::Cells) -> i32 {
     }
     return 0;
 }
+pub fn fpd_frame_stride() -> i32 {
+    return 1 + pcx_geo_stride();
+}
+pub(crate) fn fpd_frame_marker() -> i32 {
+    return -1144;
+}
+pub(crate) fn fpd_frame_head(geo: &mut crate::port::Cells) -> i32 {
+    let meta: i32 = fpd_meta(geo);
+    if meta < 0 {
+        return -1;
+    }
+    let anchors: i32 = (meta + 2) + crate::port::cells_at(geo, meta + 1);
+    let mut head: i32 = 0;
+    head = (anchors + 2) + crate::port::cells_at(geo, anchors);
+    if (head + 1) >= crate::port::cells_len(geo) {
+        return -1;
+    }
+    if crate::port::cells_at(geo, head) != fpd_frame_marker() {
+        return -1;
+    }
+    return head;
+}
+pub fn fpd_page_name(geo: &mut crate::port::Cells, page: i32) -> i32 {
+    if page < 0 {
+        return -1;
+    }
+    let head: i32 = fpd_frame_head(geo);
+    if head < 0 {
+        return -1;
+    }
+    if (page * fpd_frame_stride()) >= crate::port::cells_at(geo, head + 1) {
+        return -1;
+    }
+    return crate::port::cells_at(geo, (head + 2) + (page * fpd_frame_stride()));
+}
+pub fn fpd_page_geo(geo: &mut crate::port::Cells, page: i32, field: i32, fallback: i32) -> i32 {
+    if page < 0 {
+        return fallback;
+    }
+    let head: i32 = fpd_frame_head(geo);
+    if head < 0 {
+        return fallback;
+    }
+    if (page * fpd_frame_stride()) >= crate::port::cells_at(geo, head + 1) {
+        return fallback;
+    }
+    return crate::port::cells_at(geo, ((head + 3) + (page * fpd_frame_stride())) + field);
+}
+pub fn fpd_body(geo: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if r#box < 0 {
+        return 0;
+    }
+    let head: i32 = fpd_frame_head(geo);
+    if head < 0 {
+        return 0;
+    }
+    let mask: i32 = (head + 2) + crate::port::cells_at(geo, head + 1);
+    if mask >= crate::port::cells_len(geo) {
+        return 0;
+    }
+    if r#box >= crate::port::cells_at(geo, mask) {
+        return 0;
+    }
+    return crate::port::cells_at(geo, (mask + 1) + r#box);
+}
+pub fn fpd_frames(mut geo: &mut crate::port::Cells, frames: &mut crate::port::Cells, mask: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(geo, fpd_frame_marker());
+    crate::port::cells_push(geo, crate::port::cells_len(frames));
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(frames) {
+        crate::port::cells_push(geo, crate::port::cells_at(frames, i));
+        i += 1;
+    }
+    crate::port::cells_push(geo, crate::port::cells_len(mask));
+    i = 0;
+    while i < crate::port::cells_len(mask) {
+        crate::port::cells_push(geo, crate::port::cells_at(mask, i));
+        i += 1;
+    }
+    return 0;
+}
+pub fn fpd_frame_view(geo: &mut crate::port::Cells, frames: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    let mut i: i32 = 0;
+    while i < (3 * pcx_geo_stride()) {
+        crate::port::cells_push(out, crate::port::cells_at(geo, i));
+        i += 1;
+    }
+    if crate::port::cells_len(frames) == 0 {
+        return 0;
+    }
+    crate::port::cells_push(out, pcx_footnote_tape_marker());
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, fpd_marker());
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
+    fpd_frames(out, frames, &mut crate::port::Cells::new());
+    return 1;
+}

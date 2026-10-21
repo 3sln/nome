@@ -96,7 +96,13 @@ public static class Footarea {
         }
         return Lu.LuMax(0, nome.Port.CellsAt(info, 7) + FaOverhead(info));
     }
-    public static int FaTape(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells rows, int rel, nome.Port.Cells rects, int pages, int mode, int dir, int prog, int root, int vw, int vh, nome.Port.Cells tape) {
+    internal static int FaPageBox(nome.Port.Cells cpg, nome.Port.Cells frames, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells drows, int rel, int page, int prog, int width, int height, int root, int vw, int vh, nome.Port.Cells nodes, nome.Port.Bytes mt, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model) {
+        nome.Port.Cells normalized = nome.Port.NewCells();
+        int name = nome.Port.CellsAt(frames, page * Footpayload.FpdFrameStride());
+        Pagenames.PnContext(cpg, name, normalized);
+        return FaBox(normalized, cdt, cdx, cdb, t, drows, rel, page, prog, width, height, root, vw, vh, nodes, mt, rows, sizes, lens, boxes, kids, facts, model);
+    }
+    public static int FaTape(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells rows, int rel, nome.Port.Cells rects, nome.Port.Cells frames, int pages, int mode, int dir, int prog, int root, int vw, int vh, nome.Port.Cells tape) {
         nome.Port.CellsDrop(tape, 0);
         if (nome.Port.CellsLen(rects) == 0) {
             return 0;
@@ -125,7 +131,7 @@ public static class Footarea {
                     nome.Port.Cells kids = nome.Port.NewCells();
                     nome.Port.Cells facts = nome.Port.NewCells();
                     nome.Port.Cells model = nome.Port.NewCells();
-                    int b = FaBox(cpg, cdt, cdx, cdb, t, rows, rel, pg, prog, pw, ph, root, vw, vh, ns, mt, ar, sizes, lens, boxes, kids, facts, model);
+                    int b = FaPageBox(cpg, frames, cdt, cdx, cdb, t, rows, rel, pg, prog, pw, ph, root, vw, vh, ns, mt, ar, sizes, lens, boxes, kids, facts, model);
                     Blocklayout.BmResolveEdges(model, b, pw);
                     int edges = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineEnd());
                     int bw = Blocklayout.BlInlineSize(model, b, pw, dir);

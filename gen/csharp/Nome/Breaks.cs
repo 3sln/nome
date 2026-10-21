@@ -321,12 +321,11 @@ public static class Breaks {
         78, 6, 3,
         84, 3, 3
     };
-    public static int BkValueOf(byte[] b) {
+    public static int BkValueSpan(byte[] b, int from, int to) {
         // The break value spelled by `b`, ASCII case-insensitively and
         // with space around it, or `bk-auto` for anything else.
-        int n = nome.Port.BlobLen(b);
-        int lo = 0;
-        int hi = n;
+        int lo = from;
+        int hi = to;
         int k = 0;
         while ((lo < hi) && (nome.Port.BlobU8(b, lo) == 32)) {
             lo += 1;
@@ -349,5 +348,8 @@ public static class Breaks {
             k += 1;
         }
         return BkAuto();
+    }
+    public static int BkValueOf(byte[] b) {
+        return BkValueSpan(b, 0, nome.Port.BlobLen(b));
     }
 }

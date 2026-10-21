@@ -11,12 +11,15 @@ import (
 	"nome/display"
 	"nome/dlbuild"
 	"nome/dom"
+	"nome/flowpage"
 	"nome/footarea"
 	"nome/footnote"
 	"nome/footpara"
 	"nome/fragment"
 	"nome/limits"
 	"nome/lu"
+	"nome/pagectx"
+	"nome/pagenames"
 	"nome/port"
 	"nome/round"
 	"nome/sizing"
@@ -48,6 +51,30 @@ func FlInit(boxes *port.Cells, nodes *port.Cells, text *port.Cells, pgen *port.C
 		b += 1
 	}
 	return footnote.FnRecordCount(records)
+}
+
+func FlBodyMask(boxes *port.Cells, kids *port.Cells, records *port.Cells, out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	var parents *port.Cells = port.NewCells()
+	var b int32 = 0
+	textfaces.TfBoxParents(boxes, kids, parents)
+	for b < boxtree.BxCount(boxes) {
+		var at int32 = b
+		var belongs int32 = 0
+		for at >= 0 {
+			var n int32 = 0
+			for n < footnote.FnRecordCount(records) {
+				if at == footnote.FnRecordAt(records, n, 3) {
+					belongs = 1
+				}
+				n += 1
+			}
+			at = port.CellsAt(parents, at)
+		}
+		port.CellsPush(out, belongs)
+		b += 1
+	}
+	return port.CellsLen(out)
 }
 
 func FlWidths(records *port.Cells, width int32, model *port.Cells) int32 {
@@ -326,12 +353,15 @@ func FlThroughPartial(complete *port.Cells, from int32, count int32) int32 {
 	return count
 }
 
-func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32) int32 {
+func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pframes *port.Cells, pbudget *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32) int32 {
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
 	port.CellsDrop(pagefrags, 0)
 	port.CellsDrop(noteout, 0)
 	port.CellsDrop(arects, 0)
+	port.CellsDrop(sizes, 0)
+	port.CellsDrop(pframes, 0)
+	port.CellsDrop(pbudget, 0)
 	port.CellsDrop(footer, 0)
 	port.CellsDrop(flinks, 0)
 	port.CellsDrop(fanchors, 0)
@@ -353,7 +383,8 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var fl *port.Cells = port.NewCells()
 	var fa *port.Cells = port.NewCells()
 	var fu *port.Cells = port.NewCells()
-	var shared int32 = 0
+	var shared int32 = forceReflow
+	var lastName int32 = firstName
 	var placed *port.Cells = port.NewCells()
 	var windows *port.Cells = port.NewCells()
 	var units *port.Cells = port.NewCells()
@@ -379,9 +410,16 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	}
 	for (done == 0) || (from < n) {
 		var page int32 = port.CellsLen(pagefrags)
-		var pw int32 = round.RdPageAvail(sizes, page, width)
-		var ph int32 = round.RdPageRoom(sizes, page, room)
-		var styled int32 = footarea.FaStyle(cpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo)
+		var name int32 = lastName
+		var pageCpg *port.Cells = port.NewCells()
+		var mainModel *port.Cells = port.NewCells()
+		if done == 0 {
+			name = flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root)
+		}
+		pagenames.PnContext(cpg, name, pageCpg)
+		var pw int32 = flowpage.FgCell(pcache, name, page, prog, pagectx.PcxGeoAreaWidth())
+		var ph int32 = flowpage.FgCell(pcache, name, page, prog, pagectx.PcxGeoAreaHeight())
+		var styled int32 = footarea.FaStyle(pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo)
 		var overhead int32 = footarea.FaOverhead(ainfo)
 		var aw int32 = port.CellsAt(ainfo, 0)
 		var limit int32 = lu.LuMin(ph, footarea.FaLimit(ainfo, ph, 1-done))
@@ -389,24 +427,28 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		var area int32 = 0
 		var rootfrag int32 = -1
 		var mainroom int32 = ph
+		flowpage.FgRewidth(raw, model, boxes, kids, facts, root, pw, ph, dir, mainModel)
+		port.CellsPush(sizes, pw)
+		port.CellsPush(sizes, ph)
+		flowpage.FgFrame(pcache, name, page, prog, pframes)
 		if shared == 1 {
-			footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, cursor, fstate, rel, page, prog, aw, lu.LuMax(1, limit-overhead), port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete)
+			footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, cursor, fstate, rel, page, prog, aw, lu.LuMax(1, limit-overhead), port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete)
 		} else {
 			flCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, aw, lu.LuMax(1, limit-overhead), mode, dir, costs, complete)
 		}
 		if done == 0 {
 			var fm int32 = port.CellsLen(frags)
 			var lm int32 = port.CellsLen(links)
-			var trial int32 = flLayout(frags, links, boxes, kids, facts, model, brk, lines, intr, heights, tokens, root, pw, ph, mode, dir)
+			var trial int32 = flLayout(frags, links, boxes, kids, facts, mainModel, brk, lines, intr, heights, tokens, root, pw, ph, mode, dir)
 			flCopy(pagefrags, trialpages)
 			port.CellsPush(trialpages, trial)
 			round.RdPlacements(frags, links, trialpages, sizes, width, room, placed)
-			round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
-			flUnits(frags, placed, windows, lines, heights, model, records, called, from, page, units)
+			round.RdLineWindows(frags, placed, lines, heights, mainModel, brk, port.NewCells(), windows)
+			flUnits(frags, placed, windows, lines, heights, mainModel, records, called, from, page, units)
 			var k int32 = footnote.FnTake(units, costs, from, overhead, ph, limit)
 			var want int32 = footnote.FnCallsThrough(units, k)
 			count = footnote.FnPlace(costs, from, want, overhead, limit)
-			mainroom = FlPolicyRoom(records, called, from, count, placed, windows, lines, heights, model, brk, page, ph)
+			mainroom = FlPolicyRoom(records, called, from, count, placed, windows, lines, heights, mainModel, brk, page, ph)
 			port.CellsDrop(frags, fm)
 			port.CellsDrop(links, lm)
 		} else {
@@ -429,17 +471,17 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				} else {
 					var fm int32 = port.CellsLen(frags)
 					var lm int32 = port.CellsLen(links)
-					var frag int32 = flLayout(frags, links, boxes, kids, facts, model, brk, lines, intr, heights, tokens, root, pw, lu.LuMax(1, lu.LuMin(mainroom, ph-area)), mode, dir)
+					var frag int32 = flLayout(frags, links, boxes, kids, facts, mainModel, brk, lines, intr, heights, tokens, root, pw, lu.LuMax(1, lu.LuMin(mainroom, ph-area)), mode, dir)
 					var keep int32 = count
 					flCopy(pagefrags, trialpages)
 					port.CellsPush(trialpages, frag)
 					round.RdPlacements(frags, links, trialpages, sizes, width, room, placed)
-					round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
+					round.RdLineWindows(frags, placed, lines, heights, mainModel, brk, port.NewCells(), windows)
 					i = 0
 					for i < count {
 						var note int32 = from + i
 						if port.CellsAt(called, note) < 0 {
-							if FlCallEnd(records, note, placed, windows, lines, heights, model, page) < 0 {
+							if FlCallEnd(records, note, placed, windows, lines, heights, mainModel, page) < 0 {
 								if keep > i {
 									keep = i
 								}
@@ -447,7 +489,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 						}
 						i += 1
 					}
-					var retreat int32 = FlPolicyRoom(records, called, from, count, placed, windows, lines, heights, model, brk, page, mainroom)
+					var retreat int32 = FlPolicyRoom(records, called, from, count, placed, windows, lines, heights, mainModel, brk, page, mainroom)
 					if retreat < mainroom {
 						port.CellsDrop(frags, fm)
 						port.CellsDrop(links, lm)
@@ -458,7 +500,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 						done = fragment.FrIsComplete(frags, frag)
 						i = from
 						for i < n {
-							if FlCallEnd(records, i, placed, windows, lines, heights, model, page) >= 0 {
+							if FlCallEnd(records, i, placed, windows, lines, heights, mainModel, page) >= 0 {
 								port.CellsSet(called, i, page)
 							}
 							i += 1
@@ -478,7 +520,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		if (mainroom == 0) || ((rootfrag >= 0) && (fragment.FrAt(frags, rootfrag, fragment.FfBlockSize()) == 0)) {
 			limit = ph
 			if shared == 1 {
-				footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, cursor, fstate, rel, page, prog, aw, lu.LuMax(1, limit-overhead), port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete)
+				footpara.FpCosts(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, cursor, fstate, rel, page, prog, aw, lu.LuMax(1, limit-overhead), port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, costs, complete)
 			} else {
 				flCosts(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, aw, lu.LuMax(1, limit-overhead), mode, dir, costs, complete)
 			}
@@ -488,6 +530,10 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 			area = footnote.FnAreaHeight(overhead, footnote.FnPlacedHeight(costs, from, count), count)
 		}
 		port.CellsPush(pagefrags, rootfrag)
+		port.CellsPush(pbudget, lu.LuMax(0, lu.LuMin(mainroom, ph-area)))
+		if rootfrag >= 0 {
+			lastName = name
+		}
 		if (count > 0) && (styled == 1) {
 			port.CellsPush(arects, page)
 			port.CellsPush(arects, pw)
@@ -496,7 +542,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		}
 		if shared == 1 {
 			if count > 0 {
-				footpara.FpLayout(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, count, cursor, fstate, rel, page, prog, aw, lu.LuMax(1, limit-overhead), port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, finfo, nc, ns, fstatus, ft, fl, fa, fu)
+				footpara.FpLayout(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, pageCpg, cdt, cdx, cdb, records, from, count, cursor, fstate, rel, page, prog, aw, lu.LuMax(1, limit-overhead), port.CellsAt(ainfo, 1), ph-port.CellsAt(ainfo, 3), mode, dir, font, vw, vh, finfo, nc, ns, fstatus, ft, fl, fa, fu)
 				port.CellsPush(footer, page)
 				port.CellsPush(footer, port.CellsLen(ft))
 				i = 0
@@ -549,7 +595,15 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		if done == 0 {
 			var lead int32 = round.RdLeadBlanks(brk, root, round.RdProgression(mode, dir))
 			if round.RdTableBlankBefore(boxes, kids, brk, tokens, model, root, (page+1)+lead, round.RdProgression(mode, dir)) == 1 {
+				var blank int32 = port.CellsLen(pagefrags)
+				var nextName int32 = flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root)
+				var bw int32 = flowpage.FgCell(pcache, nextName, blank, prog, pagectx.PcxGeoAreaWidth())
+				var bh int32 = flowpage.FgCell(pcache, nextName, blank, prog, pagectx.PcxGeoAreaHeight())
 				port.CellsPush(pagefrags, -1)
+				port.CellsPush(pbudget, 0)
+				port.CellsPush(sizes, bw)
+				port.CellsPush(sizes, bh)
+				flowpage.FgFrame(pcache, nextName, blank, prog, pframes)
 			}
 		}
 	}

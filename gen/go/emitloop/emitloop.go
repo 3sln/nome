@@ -18,6 +18,7 @@ import (
 	"nome/round"
 	"nome/tablepaint"
 	"nome/tagged"
+	"nome/wm"
 )
 
 func EpPageGeo(geo *port.Cells, prog int32, page int32, field int32) int32 {
@@ -30,7 +31,31 @@ func EpPageGeo(geo *port.Cells, prog int32, page int32, field int32) int32 {
 			row = 1
 		}
 	}
-	return port.CellsAt(geo, (row*pagectx.PcxGeoStride())+field)
+	var fallback int32 = port.CellsAt(geo, (row*pagectx.PcxGeoStride())+field)
+	return footpayload.FpdPageGeo(geo, page, field, fallback)
+}
+
+func EpPageInline(geo *port.Cells, prog int32, page int32, mode int32, fallback int32) int32 {
+	if footpayload.FpdPageName(geo, page) < 0 {
+		return fallback
+	}
+	if mode == wm.WmHorizontalTb() {
+		return EpPageGeo(geo, prog, page, pagectx.PcxGeoAreaWidth())
+	}
+	return EpPageGeo(geo, prog, page, pagectx.PcxGeoAreaHeight())
+}
+
+func EpPageRoom(geo *port.Cells, prog int32, page int32, mode int32, first int32, next int32) int32 {
+	if footpayload.FpdPageName(geo, page) < 0 {
+		if page == 0 {
+			return first
+		}
+		return next
+	}
+	if mode == wm.WmHorizontalTb() {
+		return EpPageGeo(geo, prog, page, pagectx.PcxGeoAreaHeight())
+	}
+	return EpPageGeo(geo, prog, page, pagectx.PcxGeoAreaWidth())
 }
 
 func EpFlip(geo *port.Cells, prog int32, page int32) int32 {
@@ -132,22 +157,59 @@ func epAppendPageTape(geo *port.Cells, base int32, page int32, tape *port.Cells)
 	return wrote
 }
 
+func epBodyArea(main *port.Cells, geo *port.Cells, before int32, page int32, tape *port.Cells) int32 {
+	var at int32 = 0
+	var inserted int32 = 0
+	var wrote int32 = 0
+	var tagged int32 = tagged.StEnabled()
+	for at < port.CellsLen(main) {
+		var op int32 = displaylist.DlOp(main, at)
+		var end int32 = displaylist.DlNext(main, at)
+		if (inserted == 0) && (op == displaylist.DlOwner()) {
+			if footpayload.FpdBody(geo, displaylist.DlArg(main, at, 0)) == 1 {
+				wrote = epAppendPageTape(geo, before, page, tape)
+				inserted = 1
+			}
+		}
+		if (op != displaylist.DlOwner()) || (tagged == 1) {
+			var i int32 = at
+			for i < end {
+				port.CellsPush(tape, port.CellsAt(main, i))
+				i += 1
+			}
+		}
+		at = end
+	}
+	if inserted == 0 {
+		wrote = epAppendPageTape(geo, before, page, tape)
+	}
+	return wrote
+}
+
 func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, index *port.Cells, geo *port.Cells, tags *port.Cells) int32 {
 	var base int32 = 3 * pagectx.PcxGeoStride()
 	var wrote int32 = 0
 	if (port.CellsLen(geo) > base) && (port.CellsAt(geo, base) == pagectx.PcxFootnoteTapeMarker()) {
 		var main *port.Cells = port.NewCells()
+		var ownedIndex *port.Cells = port.NewCells()
 		var before int32 = base + 2
 		var after int32 = before + port.CellsAt(geo, base+1)
-		wrote = dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index)
-		port.CellsDrop(tape, 0)
-		if footpayload.FpdAfter(geo) == 1 {
-			EpCopy(main, tape)
+		var shared int32 = footpayload.FpdAfter(geo)
+		if shared == 0 {
+			EpCopy(index, ownedIndex)
+			port.CellsPush(ownedIndex, dlbuild.DbOwnedMarker())
+			wrote = dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, ownedIndex)
+		} else {
+			wrote = dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index)
 		}
-		var prefix int32 = epAppendPageTape(geo, before, page, tape)
-		wrote += prefix
-		if footpayload.FpdAfter(geo) == 0 {
+		port.CellsDrop(tape, 0)
+		if shared == 1 {
 			EpCopy(main, tape)
+			var prefix int32 = epAppendPageTape(geo, before, page, tape)
+			wrote += prefix
+		} else {
+			var prefix int32 = epBodyArea(main, geo, before, page, tape)
+			wrote += prefix
 		}
 		var suffix int32 = epAppendPageTape(geo, after, page, tape)
 		wrote += suffix

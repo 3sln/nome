@@ -14,6 +14,7 @@ import (
 	"nome/imageset"
 	"nome/logical"
 	"nome/pagectx"
+	"nome/pagenames"
 	"nome/port"
 	"nome/props"
 	"nome/round"
@@ -498,7 +499,7 @@ func CwDeclStride() int32 {
 }
 
 func CwPageContexts() int32 {
-	return 4
+	return pagenames.PnSelectors()
 }
 
 func CwMarginCode(k int32, box int32) int32 {
@@ -550,7 +551,7 @@ func cwPagePush(cpg *port.Cells, cand *port.Cells, code int32) int32 {
 	return cascade.CandCount(cand)
 }
 
-func CwPageSheet(cpg *port.Cells, rules *port.Cells, decls *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, b []byte, toks *port.Cells, which int32, origin int32) int32 {
+func cwPageNamedSheet(cpg *port.Cells, rules *port.Cells, decls *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, b []byte, toks *port.Cells, which int32, origin int32, pb []byte, pfrom int32, pto int32, offset int32) int32 {
 	// One sheet's `@page` candidates for each context, as the hosts'
 	// loop collected them: `pcx-collect`, then `pcx-only-size` over
 	// this sheet's rows. Answers how many.
@@ -577,24 +578,41 @@ func CwPageSheet(cpg *port.Cells, rules *port.Cells, decls *port.Cells, owner *p
 			right = 1
 		}
 		port.CellsDrop(cand, 0)
-		pagectx.PcxCollect(cand, rules, decls, port.NewCells(), owner, ord, applies, b, toks, port.BytesBlob(port.NewBytes()), 0, 0, first, 0, left, right, which, origin)
+		pagectx.PcxCollect(cand, rules, decls, port.NewCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin)
 		pagectx.PcxOnlySize(cand, decls, b, toks, 0)
-		added += cwPagePush(cpg, cand, k)
+		added += cwPagePush(cpg, cand, offset+k)
 		if (margins & 1) == 1 {
 			var box int32 = 0
 			for box < pagectx.PcxBoxes() {
 				port.CellsDrop(cand, 0)
-				pagectx.PcxCollectIn(cand, rules, decls, port.NewCells(), owner, ord, applies, b, toks, port.BytesBlob(port.NewBytes()), 0, 0, first, 0, left, right, which, origin, box)
-				added += cwPagePush(cpg, cand, CwMarginCode(k, box))
+				pagectx.PcxCollectIn(cand, rules, decls, port.NewCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, box)
+				added += cwPagePush(cpg, cand, offset+CwMarginCode(k, box))
 				box += 1
 			}
 		}
 		if (margins & 2) == 2 {
 			port.CellsDrop(cand, 0)
-			pagectx.PcxCollectIn(cand, rules, decls, port.NewCells(), owner, ord, applies, b, toks, port.BytesBlob(port.NewBytes()), 0, 0, first, 0, left, right, which, origin, pagectx.PcxFootnoteBox())
-			added += cwPagePush(cpg, cand, CwMarginCode(k, pagectx.PcxFootnoteBox()))
+			pagectx.PcxCollectIn(cand, rules, decls, port.NewCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, pagectx.PcxFootnoteBox())
+			added += cwPagePush(cpg, cand, offset+CwMarginCode(k, pagectx.PcxFootnoteBox()))
 		}
 		k += 1
+	}
+	return added
+}
+
+func CwPageSheet(cpg *port.Cells, rules *port.Cells, decls *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, b []byte, toks *port.Cells, which int32, origin int32) int32 {
+	if pagenames.PnSheet(cpg, rules, applies, b, toks) == 0 {
+		return 0
+	}
+	var name *port.Bytes = port.NewBytes()
+	var names int32 = pagenames.PnCount(cpg)
+	var id int32 = 0
+	var added int32 = 0
+	for id <= names {
+		pagenames.PnName(cpg, id, name)
+		var n int32 = port.BytesLen(name)
+		added += cwPageNamedSheet(cpg, rules, decls, owner, ord, applies, b, toks, which, origin, port.BytesBlob(name), 0, n, id*pagenames.PnSpan())
+		id += 1
 	}
 	return added
 }

@@ -23,10 +23,14 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot and]]))
 
 (defn ^:pub ^I32 fl-side-start [] (return 0))
 (defn ^:pub ^I32 fl-side-end [] (return 1))
+;; Width constraints use the band algebra but are not floats a line can clear.
+;; 2 remains the deferred-float sentinel; 3/4 are hard start/end boundaries.
+(defn ^:pub ^I32 fl-side-frame-start [] (return 3))
+(defn ^:pub ^I32 fl-side-frame-end [] (return 4))
 
 ;; A row is FIVE CELLS: the side, the inline start and end, and the block
 ;; start and end. All four coordinates are OUTER edges -- the margin box --
@@ -43,6 +47,11 @@
 
 (defn ^:pub ^I32 fl-side [^Cells floats ^I32 i]
   (return (cells-at floats (* i 5))))
+
+(defn ^I32 fl-band-side [^Cells floats ^I32 i]
+  (let [^I32 side (fl-side floats i)]
+    (if (>= side (fl-side-frame-start)) (return (- side (fl-side-frame-start))))
+    (return side)))
 
 (defn ^:pub ^I32 fl-inline-start [^Cells floats ^I32 i]
   (return (cells-at floats (+ (* i 5) 1))))
@@ -80,7 +89,7 @@
         ^:mut ^I32 edge 0
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (if (== (fl-side floats i) (fl-side-start))
+      (do (if (== (fl-band-side floats i) (fl-side-start))
             (if (== (fl-overlaps floats i from to) 1)
               (if (> (fl-inline-end floats i) edge)
                 (set edge (fl-inline-end floats i)))))
@@ -94,7 +103,7 @@
         ^:mut ^I32 edge avail
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (if (== (fl-side floats i) (fl-side-end))
+      (do (if (== (fl-band-side floats i) (fl-side-end))
             (if (== (fl-overlaps floats i from to) 1)
               (if (< (fl-inline-start floats i) edge)
                 (set edge (fl-inline-start floats i)))))
@@ -213,7 +222,7 @@
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (let [^I32 b (fl-block-end floats i)]
-            (if (> b after)
+            (if (and (< (fl-side floats i) (fl-side-frame-start)) (> b after))
               (if (< best 0)
                 (set best b)
                 (if (< b best)

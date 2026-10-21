@@ -1,0 +1,103 @@
+(ns nome.flowpagetest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-push cells-at cells-set]]
+            [nome.flowpage :refer [fg-cell fg-frame fg-raw fg-rewidth]]
+            [nome.footpayload :refer [fpd-frame-stride]]
+            [nome.blocklayout :refer [bm-push bm-set-edge-pct bm-set-pct bm-set-border-box bm-set-bound-pct bm-set-block-bound-pct
+                                      bm-used-inline bm-block-size bm-max-inline-size bm-min-block bm-border-box bm-resolve-blocks bm-at bm-edges-block-start bm-edges-inline-start bl-content-inline]]
+            [nome.boxtree :refer [box-stride bf-outer bf-inner]]
+            [nome.display :refer [ot-block it-flow]]
+            [nome.sizing :refer [sz-auto]]
+            [nome.adjoin :refer [af-push af-at af-min-height-zero]]
+            [nome.pagectx :refer [pcx-geo-stride]]
+            [nome.floats :refer [fl-side-frame-start fl-side-frame-end fl-band-start fl-band-end fl-next-bottom]]
+            [nome.round :refer [rd-para-flts rd-lw-inline rd-lw-width rd-lw-stride]]
+            [kin.lang :refer [defn return let set while if do + * <]]))
+
+(deftest test-page-geometry-cache-distinguishes-name-first-and-parity
+  (let [^Cells cache (new-cells) ^Cells frames (new-cells) ^:mut ^I32 i 0]
+    (while (< i (* 6 (pcx-geo-stride)))
+      (do (cells-push cache i) (set i (+ i 1))))
+    (assert-eq (fg-cell cache 0 0 0 0) 0 "physical first page selects the first row")
+    (assert-eq (fg-cell cache 1 0 0 0) (* 3 (pcx-geo-stride)) "a named first page has its own first row")
+    (assert-eq (fg-cell cache 1 1 0 0) (* 4 (pcx-geo-stride)) "the second physical page selects the named left row")
+    (assert-eq (fg-cell cache 1 2 0 0) (* 5 (pcx-geo-stride)) "the third physical page selects the named right row")
+    (fg-frame cache 1 1 0 frames)
+    (assert-eq (cells-at frames 0) 1 "the accepted frame keeps the name")
+    (assert-eq (cells-at frames 1) (* 4 (pcx-geo-stride)) "the accepted frame copies its actual physical geometry")))
+
+(deftest test-page-width-bands-cannot-be-cleared-like-floats
+  (let [^Cells bands (new-cells)]
+    (cells-push bands (fl-side-frame-end)) (cells-push bands 100)
+    (cells-push bands 200) (cells-push bands 0) (cells-push bands 50)
+    (assert-eq (fl-band-end bands 0 20 200) 100 "a hard page boundary reduces the available line width")
+    (assert-eq (fl-next-bottom bands 0) -1 "an oversized word cannot escape its page width by dropping below a fictitious float")
+    (cells-push bands 0) (cells-push bands 0) (cells-push bands 25)
+    (cells-push bands 0) (cells-push bands 30)
+    (assert-eq (fl-next-bottom bands 0) 30 "real float bottoms remain clearable")
+    (assert-eq (fl-band-start bands 0 20) 25 "real floats and page constraints share the band algebra")))
+
+(deftest test-ordinary-line-windows-retain-their-default-origin-and-width
+  (let [^Cells windows (new-cells) ^:mut ^I32 i 0]
+    (assert-eq (rd-lw-inline windows 0) 0 "an absent window has no translation")
+    (assert-eq (rd-lw-width windows 0 200) 200 "an absent width retains the nominal width")
+    (while (< i (rd-lw-stride)) (do (cells-push windows 0) (set i (+ i 1))))
+    (assert-eq (rd-lw-width windows 0 200) 200 "legacy zero padding cannot mean a zero-width paragraph")))
+
+(deftest test-percentage-edges-resolve-once-for-each-physical-width
+  (let [^Cells raw (new-cells) ^Cells resolved (new-cells) ^Cells actual (new-cells)
+        ^Cells widths (new-cells) ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i (box-stride)) (do (cells-push boxes 0) (set i (+ i 1))))
+    (cells-set boxes (bf-outer) (ot-block)) (cells-set boxes (bf-inner) (it-flow))
+    (bm-push raw 0 0 0 0 5 0 7 0 0 (sz-auto))
+    (bm-set-edge-pct raw 0 4 640) (bm-set-edge-pct raw 0 6 640)
+    (fg-raw raw resolved) (cells-push widths 0)
+    (bl-content-inline resolved boxes kids 0 200 0 widths)
+    (assert-eq (bm-at resolved 0 (bm-edges-block-start)) 25 "nominal width consumes its own percentage once")
+    (fg-rewidth raw resolved boxes kids (new-cells) 0 100 100 0 actual)
+    (assert-eq (bm-at actual 0 (bm-edges-block-start)) 15 "physical block padding uses 10 percent of 100 plus its original base")
+    (assert-eq (bm-at actual 0 (bm-edges-inline-start)) 17 "physical inline padding retains its own base")
+    (assert-eq (bm-at resolved 0 (bm-edges-block-start)) 25 "a narrower page cannot mutate the text model")
+    (assert-eq (bm-at raw 0 (bm-edges-block-start)) 5 "the unresolved template remains immutable")))
+
+(deftest test-border-box-style-dimensions-remeasure-at-the-physical-width
+  (let [^Cells raw (new-cells) ^Cells nominal (new-cells) ^Cells actual (new-cells)
+        ^Cells widths (new-cells) ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^:mut ^I32 i 0]
+    (while (< i (box-stride)) (do (cells-push boxes 0) (set i (+ i 1))))
+    (cells-set boxes (bf-outer) (ot-block)) (cells-set boxes (bf-inner) (it-flow))
+    (af-push facts 1 1 0 0 0 0 0 1 0 0 1 0)
+    (bm-push raw 0 0 0 0 0 0 0 0 60 (sz-auto))
+    (bm-set-pct raw 0 6400) (bm-set-border-box raw 0)
+    (set i 4)
+    (while (< i 8) (do (bm-set-edge-pct raw 0 i 640) (set i (+ i 1))))
+    (fg-raw raw nominal) (cells-push widths 0)
+    (bl-content-inline nominal boxes kids 0 200 0 widths)
+    (bm-resolve-blocks nominal facts boxes kids 0 100)
+    (assert-eq (bm-used-inline nominal 0 200) 160 "nominal content width excludes forty units of padding")
+    (assert-eq (bm-at nominal 0 (bm-block-size)) 20 "nominal content height excludes the same edges")
+    (fg-rewidth raw nominal boxes kids facts 0 100 100 0 actual)
+    (assert-eq (bm-used-inline actual 0 100) 80 "the narrower physical border box still fills its hundred-unit containing block")
+    (assert-eq (bm-at actual 0 (bm-block-size)) 40 "a sixty-unit authored height excludes only its actual twenty-unit edges")
+    (assert-eq (bm-at nominal 0 (bm-block-size)) 20 "physical resolution leaves nominal metrics intact")
+    (assert-eq (bm-at raw 0 (bm-border-box)) 3 "the unresolved style retains both pending box-sizing axes")))
+
+(deftest test-percentage-clamps-use-physical-axes-without-mutating-source-facts
+  (let [^Cells raw (new-cells) ^Cells nominal (new-cells) ^Cells actual (new-cells)
+        ^Cells widths (new-cells) ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells nfacts (new-cells) ^:mut ^I32 i 0]
+    (while (< i (box-stride)) (do (cells-push boxes 0) (set i (+ i 1))))
+    (cells-set boxes (bf-outer) (ot-block)) (cells-set boxes (bf-inner) (it-flow))
+    (af-push facts 1 1 0 0 0 1 0 1 0 0 1 0) (fg-raw facts nfacts)
+    (bm-push raw 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+    (bm-set-bound-pct raw 0 1 3200) (bm-set-block-bound-pct raw 0 0 3200)
+    (fg-raw raw nominal) (cells-push widths 0)
+    (bl-content-inline nominal boxes kids 0 200 0 widths)
+    (bm-resolve-blocks nominal nfacts boxes kids 0 100)
+    (assert-eq (bm-at nominal 0 (bm-max-inline-size)) 100 "the nominal maximum is half its containing width")
+    (fg-rewidth raw nominal boxes kids facts 0 100 200 0 actual)
+    (assert-eq (bm-at actual 0 (bm-max-inline-size)) 50 "the physical width resolves the original maximum percentage")
+    (assert-eq (bm-at actual 0 (bm-min-block)) 100 "the physical height resolves the original minimum percentage")
+    (assert-eq (af-at facts 0 (af-min-height-zero)) 1 "temporary height facts cannot mutate the projection's source facts")))

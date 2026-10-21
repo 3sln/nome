@@ -96,7 +96,13 @@ public final class Footarea {
         }
         return Lu.luMax(0, nome.Port.cellsAt(info, 7) + faOverhead(info));
     }
-    public static int faTape(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells rows, int rel, nome.Port.Cells rects, int pages, int mode, int dir, int prog, int root, int vw, int vh, nome.Port.Cells tape) {
+    public static int faPageBox(nome.Port.Cells cpg, nome.Port.Cells frames, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells drows, int rel, int page, int prog, int width, int height, int root, int vw, int vh, nome.Port.Cells nodes, nome.Port.Bytes mt, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model) {
+        nome.Port.Cells normalized = nome.Port.newCells();
+        int name = nome.Port.cellsAt(frames, page * Footpayload.fpdFrameStride());
+        Pagenames.pnContext(cpg, name, normalized);
+        return faBox(normalized, cdt, cdx, cdb, t, drows, rel, page, prog, width, height, root, vw, vh, nodes, mt, rows, sizes, lens, boxes, kids, facts, model);
+    }
+    public static int faTape(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells rows, int rel, nome.Port.Cells rects, nome.Port.Cells frames, int pages, int mode, int dir, int prog, int root, int vw, int vh, nome.Port.Cells tape) {
         nome.Port.cellsDrop(tape, 0);
         if (nome.Port.cellsLen(rects) == 0) {
             return 0;
@@ -125,7 +131,7 @@ public final class Footarea {
                     nome.Port.Cells kids = nome.Port.newCells();
                     nome.Port.Cells facts = nome.Port.newCells();
                     nome.Port.Cells model = nome.Port.newCells();
-                    int b = faBox(cpg, cdt, cdx, cdb, t, rows, rel, pg, prog, pw, ph, root, vw, vh, ns, mt, ar, sizes, lens, boxes, kids, facts, model);
+                    int b = faPageBox(cpg, frames, cdt, cdx, cdb, t, rows, rel, pg, prog, pw, ph, root, vw, vh, ns, mt, ar, sizes, lens, boxes, kids, facts, model);
                     Blocklayout.bmResolveEdges(model, b, pw);
                     int edges = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineEnd());
                     int bw = Blocklayout.blInlineSize(model, b, pw, dir);

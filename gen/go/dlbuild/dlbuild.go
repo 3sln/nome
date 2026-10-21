@@ -604,6 +604,7 @@ func dbStrokes(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32
 }
 
 func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y0 int32, quad *port.Cells, tape *port.Cells) int32 {
+	x += round.RdLwInline(windows, p)
 	// One box's text, as one glyph run per line. Answers how many
 	// commands it wrote.
 	//
@@ -1645,6 +1646,10 @@ func DbIndex(order *port.Cells, placed *port.Cells, texts *port.Cells, ix *port.
 	return 0
 }
 
+func DbOwnedMarker() int32 {
+	return -1144
+}
+
 func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells) int32 {
 	// One page's display list, in PAINT ORDER. Answers how many
 	// commands it wrote.
@@ -1675,6 +1680,11 @@ func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags 
 	var shi int32 = DbIxHi(ix, page)
 	var si int32 = DbIxLo(ix, page)
 	var wrote int32 = 0
+	if port.CellsLen(ix) > 0 {
+		if port.CellsAt(ix, port.CellsLen(ix)-1) == DbOwnedMarker() {
+			tagged = 1
+		}
+	}
 	for si < shi {
 		var i int32 = DbIxStep(ix, si)
 		var box int32 = paint.PaBoxAt(order, i)

@@ -354,12 +354,11 @@ var bkWordSlots [42]int32 = [42]int32{
 	84, 3, 3,
 }
 
-func BkValueOf(b []byte) int32 {
+func BkValueSpan(b []byte, from int32, to int32) int32 {
 	// The break value spelled by `b`, ASCII case-insensitively and
 	// with space around it, or `bk-auto` for anything else.
-	var n int32 = port.BlobLen(b)
-	var lo int32 = 0
-	var hi int32 = n
+	var lo int32 = from
+	var hi int32 = to
 	var k int32 = 0
 	for (lo < hi) && (port.BlobU8(b, lo) == 32) {
 		lo += 1
@@ -382,4 +381,8 @@ func BkValueOf(b []byte) int32 {
 		k += 1
 	}
 	return BkAuto()
+}
+
+func BkValueOf(b []byte) int32 {
+	return BkValueSpan(b, 0, port.BlobLen(b))
 }

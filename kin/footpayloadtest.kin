@@ -3,7 +3,7 @@
             [nome.test :refer [deftest assert-eq new-cells]]
             [nome.port :refer [cells-at cells-push cells-len]]
             [nome.pagectx :refer [pcx-geo-stride pcx-footnote-tape-marker]]
-            [nome.footpayload :refer [fpd-marker fpd-meta fpd-links fpd-anchor fpd-source-page fpd-after]]
+            [nome.footpayload :refer [fpd-marker fpd-meta fpd-links fpd-anchor fpd-source-page fpd-after fpd-frames fpd-frame-view fpd-page-name fpd-page-geo fpd-body fpd-frame-stride]]
             [kin.lang :refer [defn return let set while if do + * < ==]]))
 
 (defn ^I32 fixture [^:mut ^Cells geo ^I32 margin]
@@ -75,3 +75,31 @@
     (assert-eq (fpd-after geo) 0 "legacy block areas precede their source placements")
     (cells-push geo 1)
     (assert-eq (fpd-after geo) 1 "shared source tape follows main canvas and precedes margin boxes")))
+
+(deftest test-accepted-page-frames-keep-their-own-name-and-geometry
+  (let [^Cells geo (new-cells) ^Cells frames (new-cells) ^Cells mask (new-cells)
+        ^Cells view (new-cells) ^:mut ^I32 i 0]
+    (fixture geo 1) (cells-push geo 0)
+    (while (< i (* 2 (fpd-frame-stride)))
+      (do (cells-push frames (+ 100 i)) (set i (+ i 1))))
+    (cells-push mask 0) (cells-push mask 1)
+    (fpd-frames geo frames mask)
+    (assert-eq (fpd-page-name geo 0) 100 "the accepted first page retains its own type")
+    (assert-eq (fpd-page-name geo 1) (+ 100 (fpd-frame-stride)) "a later name cannot reuse the first")
+    (assert-eq (fpd-page-geo geo 1 2 99) (+ 103 (fpd-frame-stride)) "geometry is indexed by physical page and field")
+    (assert-eq (fpd-page-geo geo 2 2 99) 99 "a missing frame keeps legacy geometry")
+    (assert-eq (fpd-page-name geo -1) -1 "negative pages are absent")
+    (assert-eq (fpd-body geo 0) 0 "the source mask distinguishes main flow")
+    (assert-eq (fpd-body geo 1) 1 "the source mask identifies a footer body")
+    (assert-eq (fpd-body geo 2) 0 "past the source mask is not a footer body")
+    (assert-eq (fpd-frame-view geo frames view) 1 "an immutable view exposes accepted frames before paint")
+    (assert-eq (fpd-page-geo view 1 2 99) (+ 103 (fpd-frame-stride)) "temporary views retain the same physical geometry")
+    (assert-eq (fpd-after view) 0 "a geometry view is not a shared paint tape")))
+
+(deftest test-legacy-tapes-do-not-invent-accepted-page-frames
+  (let [^Cells geo (new-cells)]
+    (assert-eq (fpd-page-name geo 0) -1 "ordinary empty geometry has no named frame")
+    (fixture geo 0)
+    (assert-eq (fpd-page-name geo 0) -1 "an old footer tape has no frame payload")
+    (assert-eq (fpd-page-geo geo 0 0 73) 73 "an old footer uses its existing physical geometry")
+    (assert-eq (fpd-body geo 0) 0 "old source links cannot alias a body mask")))

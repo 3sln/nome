@@ -1710,3 +1710,7 @@ func PropFootnoteDisplay() int32 {
 func PropFootnotePolicy() int32 {
 	return 216
 }
+
+func PropPage() int32 {
+	return 354
+}

@@ -1,0 +1,60 @@
+(ns nome.layoutbreaktest
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set]]
+            [nome.dom :refer [new-element new-node nk-text append-child]]
+            [nome.boxtree :refer [box-stride bf-el bf-first bf-count]]
+            [nome.usedtext :refer [ut-at ut-slot-count us-orphans us-widows
+                                   us-break-before us-break-inside us-box-decoration-break]]
+            [nome.blocklayout :refer [bl-break-at bl-before bl-inside bl-orphans bl-widows bl-decoration]]
+            [nome.layoutbreak :refer [lb-fill]]
+            [nome.breaks :refer [bk-auto bk-page bk-avoid bk-slice bk-clone bk-value-span bk-value-of]]
+            [kin.lang :refer [defn return let set while if do + * <]]))
+
+(defn ^I32 zeros [^:mut ^Cells out ^I32 count]
+  (let [^:mut ^I32 i 0]
+    (while (< i count) (do (cells-push out 0) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 value [^:mut ^Cells rows ^I32 el ^I32 slot ^I32 from ^I32 span]
+  (let [^I32 at (ut-at rows el slot)]
+    (cells-set rows at from) (cells-set rows (+ at 1) span) (cells-set rows (+ at 2) el))
+  (return 0))
+
+(deftest test-anonymous-break-boxes-inherit-counts-without-inheriting-decoration
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells nodes (new-cells)
+        ^Cells rows (new-cells) ^Cells out (new-cells)
+        ^Blob source (text-blob "34clonepageavoid99") ^:mut ^I32 i 0]
+    (new-element nodes 0 0 -1 0) (new-node nodes (nk-text) 0 0)
+    (new-element nodes 0 0 -1 0) (append-child nodes 0 1) (append-child nodes 0 2)
+    (zeros boxes (* 4 (box-stride)))
+    (cells-set boxes (bf-el) 0) (cells-set boxes (bf-first) 0) (cells-set boxes (bf-count) 2)
+    (cells-set boxes (+ (box-stride) (bf-el)) -1)
+    (cells-set boxes (+ (box-stride) (bf-first)) 2) (cells-set boxes (+ (box-stride) (bf-count)) 1)
+    (cells-set boxes (+ (* 2 (box-stride)) (bf-el)) 1)
+    (cells-set boxes (+ (* 3 (box-stride)) (bf-el)) 2)
+    (cells-push kids 1) (cells-push kids 3) (cells-push kids 2)
+    (while (< i (* 3 (ut-slot-count)))
+      (do (cells-push rows 0) (cells-push rows 0) (cells-push rows -1) (set i (+ i 1))))
+    (value rows 0 (us-orphans) 0 1) (value rows 0 (us-widows) 1 1)
+    (value rows 0 (us-box-decoration-break) 2 5)
+    (value rows 0 (us-break-before) 7 4) (value rows 0 (us-break-inside) 11 5)
+    (value rows 1 (us-orphans) 16 1) (value rows 1 (us-widows) 17 1)
+    (value rows 1 (us-box-decoration-break) 2 5)
+    (assert-eq (lb-fill boxes kids nodes source rows out) 4 "every box gets one break row")
+    (assert-eq (bl-break-at out 0 (bl-before)) (bk-page) "element break values use their exact text spans")
+    (assert-eq (bl-break-at out 0 (bl-inside)) (bk-avoid) "element avoidance is retained")
+    (assert-eq (bl-break-at out 0 (bl-decoration)) (bk-clone) "authored element decoration is retained")
+    (assert-eq (bl-break-at out 1 (bl-orphans)) 3 "anonymous blocks inherit their styled ancestor's orphans")
+    (assert-eq (bl-break-at out 1 (bl-widows)) 4 "anonymous blocks inherit their styled ancestor's widows")
+    (assert-eq (bl-break-at out 1 (bl-decoration)) (bk-slice) "anonymous decoration is sliced")
+    (assert-eq (bl-break-at out 2 (bl-orphans)) 2 "a text box does not own inherited break counts")
+    (assert-eq (bl-break-at out 2 (bl-widows)) 2 "a text box keeps default widow counts")
+    (assert-eq (bl-break-at out 2 (bl-decoration)) (bk-slice) "text boxes have no authored decoration")
+    (assert-eq (bl-break-at out 3 (bl-orphans)) 2 "an absent count takes its CSS default")))
+
+(deftest test-break-decoding-reads-only-the-requested-computed-span
+  (let [^Blob source (text-blob "xx PaGe yy")]
+    (assert-eq (bk-value-span source 3 7) (bk-page) "the computed property slice is case insensitive")
+    (assert-eq (bk-value-of source) (bk-auto) "unrelated surrounding bytes are not a break value")
+    (assert-eq (bk-value-span source 2 8) (bk-page) "the span decoder retains surrounding-space handling")))

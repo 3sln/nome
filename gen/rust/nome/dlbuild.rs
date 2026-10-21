@@ -545,7 +545,8 @@ pub(crate) fn db_strokes(texts: &mut crate::port::Cells, runs: &mut crate::port:
     }
     return wrote;
 }
-pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y0: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, mut x: i32, y0: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    x += rd_lw_inline(windows, p);
     // One box's text, as one glyph run per line. Answers how many
     // commands it wrote.
     // 
@@ -1552,6 +1553,9 @@ pub fn db_index(order: &mut crate::port::Cells, placed: &mut crate::port::Cells,
     db_ix_pairs(ix, order, placed, texts, marks, 1, cursors, out);
     return 0;
 }
+pub fn db_owned_marker() -> i32 {
+    return -1144;
+}
 pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, ix: &mut crate::port::Cells) -> i32 {
     // One page's display list, in PAINT ORDER. Answers how many
     // commands it wrote.
@@ -1578,10 +1582,15 @@ pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cell
     // 
     // THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps
     // a page skips are not visited at all.
-    let tagged: i32 = st_enabled();
+    let mut tagged: i32 = st_enabled();
     let shi: i32 = db_ix_hi(ix, page);
     let mut si: i32 = db_ix_lo(ix, page);
     let mut wrote: i32 = 0;
+    if crate::port::cells_len(ix) > 0 {
+        if crate::port::cells_at(ix, crate::port::cells_len(ix) - 1) == db_owned_marker() {
+            tagged = 1;
+        }
+    }
     while si < shi {
         let i: i32 = db_ix_step(ix, si);
         let r#box: i32 = pa_box_at(order, i);
