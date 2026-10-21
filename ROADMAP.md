@@ -11756,6 +11756,13 @@ have it.
   available page height, so they feed back into P3.14. `kin/footnote.kin`,
   `bb footnote` — css-gcpm-3 §2, vendored at `test/running/css-gcpm-3.html`.
   D674.
+  - [ ] **Production integration (D1138 plan).** The arithmetic module has
+    no production collector, call/marker generator, page reservation or body
+    paint caller. Follow [the integration plan](docs/research/footnotes.md)
+    in kin; hosts may only shrink. A real block/auto-policy vertical slice
+    must include calls, separate body layout, fitting and painting together,
+    with an independently authored manual reference. Chrome's inline fallback
+    cannot validate footnotes. Keep each unsupported policy/style explicit.
   - [x] **How much of a page is left, and that it is a SCAN rather than a
     loop.** The section ends with the issue `We need an algorithm for laying
     out footnotes`, so this is a decision — but a decision with a property:
@@ -13095,7 +13102,9 @@ have it.
     Chrome 155 lacks these features too, so parity cannot establish support.
     Add a manually placed nome reference and assertions when integrating the
     production footnote caller; the current self gate asserts render/content
-    stability, not footnote correctness.
+    stability, not footnote correctness. D1138 records a scoped
+    [integration plan](docs/research/footnotes.md); no production support is
+    claimed and this item remains open.
 - [x] **P8.4 — Determinism gates**: serial vs parallel, run vs run. **Both
   halves are done** — `bb repeat`, FIVE passes over the cascade corpus in all four
   hosts: forward, forward again in the same process, reversed, in a second
@@ -15796,3 +15805,6 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 
 
 | [x] | D1137 | FORCED BOUNDARIES RETAIN FRESH LEADING MARGINS THROUGH CONTINUED ANCESTORS | CSS Break 3 5.2: truncate the preceding margin, retain the following margin at a forced boundary, truncate at ordinary overflow. Kin blocklayout prevents a fresh child's margin escaping through a continued ancestor only along a forced-boundary path. Recover the preceding in-flow sibling for break-after from the resume tokens; retain a margin only for a fresh child, never repeat a continued ancestor's original margin. Ten production rows cross-check Chrome PDF geometry: section/direct break-before, break-after, nested ancestors, trailing-margin truncation, continuations, explicit margins, a second forced break, unforced overflow and first-page collapse. Six initial rows were RED before fixing. At 32px/40px, the 1990-LU baseline gains 16*64=1024 LU only on the forced entry page. Engine 1315 -> 1325, zero historical expectation changes; unit 855 laws x3. Three final mutants assertion RED: escaping on a forced continuation, lost boundary recovery, and continued child treated fresh (the tenth row catches a repeated 16px at the second forced break). Restored, emitted and full engine/unit rerun. Gates (35) green sequentially: engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, lines, positioned, tables, fragmentainer, breakprop, earlybreak, floats, exclusion, pagecol, multicol, pagebox, pagesel, pagesize, namedpage, running, leader, marker, bidi, shape, script, embedders, hosts, acceptance-check; post-commit drift. Self 24/24; stored verify 23 PASS/1 FAIL -> 24 PASS/0 FAIL. TOC body/footer origins <=0.14pt x /0.41pt y; Chrome lacks leaders/target counters, so permit exactly two full indexed navigation edits plus measured ink <=0.51, retaining default MAE/size/pages and raw text diagnostics. The old heading shift still fails; an additional missing body word still fails. Intended byte changes: retained forced-heading margins and following flow in report-toc and test/driver/render/doc.html only, 2/595; all other 593, seven books and 200 small documents exact. Source HTML and Chrome references unchanged, no hosts, disk approximately 17 GiB. |
+
+
+| [x] | D1138 | FOOTNOTE PRODUCTION INTEGRATION HAS A CONCRETE PLAN AND SUPPORT STAYS OPEN | User-authorized plan option: GCPM footnotes are not a contained placement patch. Source audit finds the existing kin footnote arithmetic has no production collector, call/marker generation, page reservation or body paint caller; Chrome 155 also leaves acceptance note bodies inline and supplies no oracle. docs/research/footnotes.md specifies stable document indices and call anchors, independent body measurement, monotone fitting with progress/policies, area painting/tagged ownership, page-context styling and independently authored manual references. First production milestone is a complete block/auto-policy vertical slice; keep collection inactive until every collected body can be placed and painted, including oversized-note progress. All runtime work stays in kin; hosts may only shrink. P6.3/P8.3 production items remain OPEN, no new engine row or passing Chrome fallback claims support, and no partial runtime activation. Three existing-kernel mutants assertion RED: off-by-one numbering, separator on empty area, zero cap on note-only final page. These prove helper tests, not production layout. Restored/emitted; engine 1325/1325, unit 855 laws x3, footnote 25628/25628. Twelve sequential gates green: engine, unit, limits, identity, driver, check, harnesses, footnote, values, selectors, pagebox, acceptance-check; post-commit drift. Self 24/24; stored verify remains 24 PASS/0 FAIL, every score/limit/raw edit identical to D1137. All 595 corpus/render/book/small PDFs byte-identical to the saved pre-group driver; ZERO intended output changes. Docs-only commit; no kin/generated/host/input/reference/allowance changes; disk approximately 17 GiB. |

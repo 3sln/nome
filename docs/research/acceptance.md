@@ -217,9 +217,13 @@ it does not establish general navigation parity.
 footnote area. Chrome also leaves them inline. Therefore matching text would
 not establish footnote support; D1134 resolves the marker placement and bounds the residual raster; a
 passing differential still does not establish footnote support.
-ROADMAP requests production integration plus a manually placed reference and
-footnote-specific geometry assertions. This document deliberately surfaces the
-gap rather than claiming its successful render means supported footnotes.
+D1138 records the [production integration plan](footnotes.md): collection and
+call/marker generation, independent body measurement, page reservation and
+policy, area painting, then an independently authored manual reference. The
+source audit finds no production caller of the existing arithmetic module.
+This is not a contained placement fix, and no partial runtime activation is
+made. ROADMAP keeps production support open; matching Chrome's inline fallback
+still does not establish footnote support.
 
 **X — Expected Chrome limitations, not nome bugs.** Chrome 155 does not support
 `leader()`/`target-counter()` in `report-toc`, nor GCPM footnotes. Nome does
@@ -495,5 +499,32 @@ multicol, pagebox, pagesel, pagesize, namedpage, running, leader, marker,
 bidi, shape, script, embedders, hosts and acceptance-check. Self **24/24**;
 stored Chrome verification **23 PASS / 1 FAIL → 24 PASS / 0 FAIL**. The old
 TOC still fails the new raster allowance; removing `volunteers` from the
-fixed TOC still fails the exact-edit allowance. Post-commit drift is required.
+fixed TOC still fails the exact-edit allowance. Post-commit drift is green.
 Disk remained above the 10 GiB stop threshold, approximately 17 GiB free.
+
+
+## D1138 footnote plan validation
+
+Production integration remains open under P6.3 and P8.3; this group records
+the permitted plan because collection, generated content, independent layout,
+page fitting and painting have no production connection. No new engine row
+claims footnote support. The plan requires before-fix production geometry
+rows and an independently authored manual reference for the eventual caller.
+
+Three mutations of the existing arithmetic kernel are assertion RED: remove
+the one-based numbering offset, retain a separator on a page with no calls,
+and cap a note-only final page at zero. These prove the existing helper tests,
+not production placement. Sources were restored, all targets re-emitted,
+and full engine **1325/1325**, unit **855 laws × three targets**, and footnote
+**25628/25628** passed. The committed change contains no Kin, generated-code,
+host, acceptance input, reference or allowance change.
+
+Twelve sequential gates are green: engine, unit, limits, identity, driver,
+check, harnesses, footnote, values, selectors, pagebox and acceptance-check.
+Self **24/24**; stored Chrome verification remains **24 PASS / 0 FAIL**, with
+all per-document scores, limits and raw edits identical to D1137. Disk remained
+above the 10 GiB stop threshold, approximately 17 GiB free.
+
+Against the saved pre-group driver, **595/595 PDFs are byte-identical** across
+the corpus, render fixtures, seven benchmark books and 200 small documents.
+There are no intended output changes. Post-commit drift is required.
