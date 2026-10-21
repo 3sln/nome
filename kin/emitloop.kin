@@ -25,6 +25,7 @@
                               blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-len blob-u8]]
+            [nome.tablepaint :refer [tp-paint-inputs]]
             [nome.paint :refer [pa-count pa-order pa-group-marks]]
             [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders
                                     pf-radii pf-images pf-lattices]]
@@ -114,6 +115,20 @@
     (if (> (cells-len text) 0) (st-build boxes kids nodes attrs text tags))
     (db-index steps placed texts index)
     (return (cells-len steps))))
+
+(defn ^:pub ^I32 ep-table-paint-inputs [^Cells boxes ^Cells kids ^Cells nodes
+                                  ^Blob t ^Cells rows ^Cells sizes ^Cells lens ^Cells imgs
+                                  ^Cells bgx ^Cells bgl ^Cells placed ^Cells texts
+                                  ^:mut ^Cells steps ^:mut ^Cells colours ^:mut ^Cells borders
+                                  ^:mut ^Cells radii ^:mut ^Cells images ^:mut ^Cells lattice
+                                  ^:mut ^Cells index ^I32 root ^I32 vw ^I32 vh
+                                  ^Cells attrs ^Cells text ^:mut ^Cells tags ^Cells frags]
+  (ep-tagged-paint-inputs boxes kids nodes t rows sizes lens imgs bgx bgl placed texts
+                         steps colours borders radii images lattice index root vw vh attrs text tags)
+  (if (> (tp-paint-inputs boxes kids nodes attrs text t rows sizes lens placed frags imgs
+                         root vw vh steps colours borders) 0)
+    (db-index steps placed texts index))
+  (return (cells-len steps)))
 
 (defn ^:pub ^I32 ep-paint-inputs [^Cells boxes ^Cells kids ^Cells nodes
                                   ^Blob t ^Cells rows ^Cells sizes

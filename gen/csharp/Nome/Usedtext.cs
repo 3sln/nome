@@ -368,8 +368,20 @@ public static class Usedtext {
     public static int UsBookmarkLabel() {
         return 120;
     }
-    public static int UtSlotCount() {
+    public static int UsBorderCollapse() {
         return 121;
+    }
+    public static int UsBorderSpacing() {
+        return 122;
+    }
+    public static int UsTableLayout() {
+        return 123;
+    }
+    public static int UsEmptyCells() {
+        return 124;
+    }
+    public static int UtSlotCount() {
+        return 125;
     }
     public static int UtStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -737,6 +749,18 @@ public static class Usedtext {
         }
         if (slot == UsBookmarkLabel()) {
             return Props.PropBookmarkLabel();
+        }
+        if (slot == UsBorderCollapse()) {
+            return Props.PropBorderCollapse();
+        }
+        if (slot == UsBorderSpacing()) {
+            return Props.PropBorderSpacing();
+        }
+        if (slot == UsTableLayout()) {
+            return Props.PropTableLayout();
+        }
+        if (slot == UsEmptyCells()) {
+            return Props.PropEmptyCells();
         }
         return Props.PropCaptionSide();
     }

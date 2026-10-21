@@ -820,6 +820,68 @@ func main() {
 		check("a vertical-rl page puts its second block to the left of its first",
 			strings.Join(spots, " "), "5120,0 3200,0")
 	}
+	// CSS 17.5.2.1 and 17.6.1: 200 - 3*4 = 188px of columns.
+	// 40 + 60px consume 100px; the 88px surplus is 44px each.
+	tableGeometry := func(css, body string) string {
+		tape, _ := dl(`<html><head><style>body{margin:0;display:contents}table{margin:0}`+css+
+			`</style></head><body>`+body+`</body></html>`, 0)
+		var out []string
+		for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+			if displaylist.DlOp(tape, at) != 1 {
+				continue
+			}
+			colour := displaylist.DlFillColour(tape, at)
+			if colour != -65536 && colour != -16776961 && colour != -16711936 {
+				continue
+			}
+			p := displaylist.DlFillPathAt(tape, at)
+			x, y := port.CellsAt(tape, p+2), port.CellsAt(tape, p+3)
+			xmax, ymax := x, y
+			for k := int32(1); k < 4; k++ {
+				px, py := port.CellsAt(tape, p+2+k*2), port.CellsAt(tape, p+3+k*2)
+				if px < x {
+					x = px
+				}
+				if py < y {
+					y = py
+				}
+				if px > xmax {
+					xmax = px
+				}
+				if py > ymax {
+					ymax = py
+				}
+			}
+			out = append(out, fmt.Sprintf("%d:%d,%d,%d,%d", colour, x, y, xmax-x, ymax-y))
+		}
+		return strings.Join(out, " ")
+	}
+	check("production tables: fixed columns include separate spacing and caption height",
+		tableGeometry(`table{table-layout:fixed;width:200px;border-spacing:4px 6px}caption{height:10px}td{padding:3px;border:1px solid black}#a{height:20px;background:red}#b{height:30px;background:blue}`,
+			`<table><caption>caption</caption><colgroup><col style="width:40px"><col style="width:60px"></colgroup><tr><td id=a></td><td id=b></td></tr></table>`),
+		"-65536:256,1024,5376,2432 -16776961:5888,1024,6656,2432")
+	check("production tables: rowspan deficit is shared across the rows it spans",
+		tableGeometry(`table{table-layout:fixed;width:200px;border-spacing:0}td{padding:0;height:20px}#a{height:60px;background:red}#b{background:blue}#c{height:30px;background:lime}`,
+			`<table><tr><td id=a rowspan=2></td><td id=b></td></tr><tr><td id=c></td></tr></table>`),
+		"-65536:0,0,6400,3840 -16776961:6400,0,6400,1600 -16711936:6400,1600,6400,2240")
+	check("production tables: colspan occupies both fixed columns",
+		tableGeometry(`table{table-layout:fixed;width:200px;border-spacing:0}td{padding:0;height:20px}#a{background:red}#b{background:blue}`,
+			`<table><tr><td id=a colspan=2></td></tr><tr><td id=b></td><td></td></tr></table>`),
+		"-65536:0,0,12800,1280 -16776961:0,1280,6400,1280")
+	check("production tables: anonymous rows use the same production grid",
+		tableGeometry(`.t{display:table;table-layout:fixed;width:200px;border-spacing:0}.c{display:table-cell;width:50px;height:20px}#a{background:red}#b{background:blue}`,
+			`<div class=t><div class=c id=a></div><div class=c id=b></div></div>`),
+		"-65536:0,0,6400,1280 -16776961:6400,0,6400,1280")
+	check("production tables: collapsed shared edge is the wider candidate, painted once",
+		tableGeometry(`table{table-layout:fixed;width:200px;border-collapse:collapse}td{width:50%;height:20px;padding:3px;border:1px solid black}#a{border-right:5px solid lime}#b{border-left:3px double blue}`,
+			`<table><tr><td id=a></td><td id=b></td></tr></table>`),
+		"-16711936:6240,32,320,1728")
+	check("production tables: hidden suppresses every competing collapsed edge",
+		tableGeometry(`table{table-layout:fixed;width:200px;border-collapse:collapse}td{height:20px;padding:3px;border:0}#a{border-right:9px solid lime}#b{border-left:1px hidden}`,
+			`<table><tr><td id=a></td><td id=b></td></tr></table>`), "")
+	check("production tables: empty-cells hide suppresses an empty separate cell",
+		tableGeometry(`table{table-layout:fixed;width:200px;border-spacing:0}td{height:20px;padding:0;background:lime;empty-cells:hide}`,
+			`<table><tr><td> </td></tr></table>`), "")
 	bgHTML := `<html><head><style>body{margin:0;display:contents}` +
 		`p{height:100px;width:200px;margin:0;background-color:#ff0000}` +
 		`</style></head><body><p>a</p></body></html>`
@@ -1113,6 +1175,45 @@ func main() {
 		fmt.Printf("  FAIL the vendored font is unreadable: %v\n", fErr)
 		fail++
 	}
+	// Production table survey: these two fills are the first two cells in
+	// the realistic invoice fixture, through the embedder's real projection.
+	// Before integration both were 536px wide and stacked vertically (10
+	// pages). Column widths now follow 8%/48% of the 535px inner grid;
+	// the row is 2*16px + 2*5px padding + two half 1px borders = 43px.
+	{
+		source, err := os.ReadFile(filepath.Join(os.Args[1], "..", "driver", "render", "table-invoice.html"))
+		if err != nil {
+			panic(err)
+		}
+		html := strings.Replace(string(source), "<td>1</td><td>", `<td style="background:#ff0000">1</td><td style="background:#0000ff">`, 1)
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/f/"
+		cfg.Resolver("https", func(u string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: realFont} })
+		g := nomeapi.New(cfg)
+		doc := g.Expand(html)
+		doc.Resolve(g)
+		pr := g.Project(doc, nomeapi.Medium{Inline: 38400, FirstRoom: 48640, NextRoom: 48640, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+		var rects []string
+		for page := int32(0); page < pr.Pages(); page++ {
+			tape := port.NewCells()
+			pr.DisplayList(g, doc, page, tape)
+			for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+				if displaylist.DlOp(tape, at) != 1 {
+					continue
+				}
+				color := displaylist.DlFillColour(tape, at)
+				if color != -65536 && color != -16776961 {
+					continue
+				}
+				pa := displaylist.DlFillPathAt(tape, at)
+				x, y := port.CellsAt(tape, pa+2), port.CellsAt(tape, pa+3)
+				w, h := port.CellsAt(tape, pa+6)-x, port.CellsAt(tape, pa+7)-y
+				rects = append(rects, fmt.Sprintf("%d:%d,%d,%d,%d", page, x, y, w, h))
+			}
+		}
+		check("production tables: invoice first two cells grid geometry", strings.Join(rects, " "), "1:32,1760,2739,2752 1:2771,1760,16436,2752")
+		check("production tables: invoice activation pages", fmt.Sprint(pr.Pages()), "3")
+	}
 	// `lc` answers the line count of every box that is a paragraph, in box order.
 	lc := func(html string) []int32 {
 		cfg := nomeapi.NewConfig()
@@ -1328,6 +1429,24 @@ func main() {
 		tape := port.NewCells()
 		pr.DisplayList(g, doc, page, tape)
 		return tape
+	}
+	// Cell vertical-align consumes the row's extra height, not an inline
+	// font's x-height: (60 - 20) / 2 = 20px below the top-aligned peer.
+	{
+		tape := dlText(`<html><head><style>`+fontCSS+`body{margin:0;display:contents}table{width:200px;table-layout:fixed;border-spacing:0}td{font:16px A;line-height:20px;padding:0;vertical-align:top}#a{height:20px;vertical-align:middle;color:red}#b{height:60px;color:blue}</style></head><body><table><tr><td id=a>a</td><td id=b>b</td></tr></table></body></html>`, 0)
+		ya, yb := int32(-9999), int32(-9999)
+		for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+			if displaylist.DlOp(tape, at) != displaylist.DlGlyphs() {
+				continue
+			}
+			if displaylist.DlGlyphColour(tape, at) == -65536 {
+				ya = displaylist.DlGlyphY(tape, at, 0)
+			}
+			if displaylist.DlGlyphColour(tape, at) == -16776961 {
+				yb = displaylist.DlGlyphY(tape, at, 0)
+			}
+		}
+		check("production tables: middle shifts a cell's own paragraph", fmt.Sprint(ya-yb), "1280")
 	}
 	tapeTxt := dlText(`<html><head><style>`+fontCSS+
 		`body{margin:0;display:contents}`+

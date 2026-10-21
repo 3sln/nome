@@ -8,6 +8,7 @@ import (
 	"nome/boxtree"
 	"nome/cmap"
 	"nome/csstokens"
+	"nome/display"
 	"nome/dom"
 	"nome/fontmatch"
 	"nome/fontpick"
@@ -498,6 +499,27 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []b
 				port.CellsSet(em, (el*7)+5, shift)
 				port.CellsSet(em, (el*7)+6, xh)
 			}
+		}
+		// A cell's vertical-align aligns the cell in its row (17.5.3),
+		// not its own inline text against the line's strut (10.8.1).
+		var cellContext int32 = 0
+		var originalEl int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTableCell() {
+			cellContext = 1
+		}
+		if originalEl >= 0 {
+			if dom.NodeAt(nodes, originalEl, dom.NfKind()) == dom.NkText() {
+				var parentBox int32 = port.CellsAt(up, b)
+				if parentBox >= 0 {
+					if boxtree.BxAt(boxes, parentBox, boxtree.BfInner()) == display.ItTableCell() {
+						cellContext = 1
+					}
+				}
+			}
+		}
+		if cellContext == 1 {
+			align = linebox.LbBaseline()
+			shift = 0
 		}
 		if el >= 0 {
 			if para.PaAtomicBox(boxes, b) == 1 {

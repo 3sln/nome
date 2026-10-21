@@ -15,6 +15,7 @@ import (
 	"nome/pdfwrite"
 	"nome/port"
 	"nome/round"
+	"nome/tablepaint"
 	"nome/tagged"
 )
 
@@ -78,6 +79,14 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 		tagged.StBuild(boxes, kids, nodes, attrs, text, tags)
 	}
 	dlbuild.DbIndex(steps, placed, texts, index)
+	return port.CellsLen(steps)
+}
+
+func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, bgl *port.Cells, placed *port.Cells, texts *port.Cells, steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, root int32, vw int32, vh int32, attrs *port.Cells, text *port.Cells, tags *port.Cells, frags *port.Cells) int32 {
+	EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags)
+	if tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders) > 0 {
+		dlbuild.DbIndex(steps, placed, texts, index)
+	}
 	return port.CellsLen(steps)
 }
 

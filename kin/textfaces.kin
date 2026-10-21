@@ -42,7 +42,8 @@
                                new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set]]
-            [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count]]
+            [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-inner]]
+            [nome.display :refer [it-table-cell]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nk-text
                               nk-element]]
             [nome.usedtext :refer [ut-at us-font-family us-font-weight
@@ -489,6 +490,17 @@
                     (cells-set em (+ (* el 7) 4) align)
                     (cells-set em (+ (* el 7) 5) shift)
                     (cells-set em (+ (* el 7) 6) xh))))
+            (comment "A cell's vertical-align aligns the cell in its row (17.5.3),")
+            (comment "not its own inline text against the line's strut (10.8.1).")
+            (let [^:mut ^I32 cell-context 0 ^I32 original-el (bx-at boxes b (bf-el))]
+              (if (== (bx-at boxes b (bf-inner)) (it-table-cell)) (set cell-context 1))
+              (if (>= original-el 0)
+                (if (== (node-at nodes original-el (nf-kind)) (nk-text))
+                  (let [^I32 parent-box (cells-at up b)]
+                    (if (>= parent-box 0)
+                      (if (== (bx-at boxes parent-box (bf-inner)) (it-table-cell))
+                        (set cell-context 1))))))
+              (if (== cell-context 1) (do (set align (lb-baseline)) (set shift 0))))
             (if (>= el 0)
               (if (== (pa-atomic-box boxes b) 1)
                 (if (== (bm-at model b (bm-float)) 0)

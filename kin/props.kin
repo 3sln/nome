@@ -1163,3 +1163,7 @@
 (defn ^:pub ^I32 prop-bookmark-level [] (return 38))
 (defn ^:pub ^I32 prop-bookmark-state [] (return 39))
 (defn ^:pub ^I32 prop-bookmark-label [] (return 37))
+(defn ^:pub ^I32 prop-border-collapse [] (return 59))
+(defn ^:pub ^I32 prop-border-spacing [] (return 91))
+(defn ^:pub ^I32 prop-table-layout [] (return 430))
+(defn ^:pub ^I32 prop-empty-cells [] (return 171))

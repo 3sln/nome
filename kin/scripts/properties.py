@@ -1570,7 +1570,8 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               "string-set",
               # AND THE GENERATED CONTENT'S (HK.5): `nome.generated` reads
               # the counter properties and `quotes` for every element.
-              "counter-set", "quotes", "bookmark-level", "bookmark-state", "bookmark-label"]
+              "counter-set", "quotes", "bookmark-level", "bookmark-state", "bookmark-label",
+              "border-collapse", "border-spacing", "table-layout", "empty-cells"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

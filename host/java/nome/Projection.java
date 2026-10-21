@@ -135,7 +135,7 @@ public final class Projection {
         in.borders = nome.Port.newCells(); in.radii = nome.Port.newCells();
         in.images = nome.Port.newCells(); in.lattice = nome.Port.newCells();
         in.index = nome.Port.newCells(); in.tags = nome.Port.newCells();
-        d.paintInputs(e, placed, texts, in.steps, in.colours, in.borders, in.radii,
+        d.paintInputs(e, frags, placed, texts, in.steps, in.colours, in.borders, in.radii,
             in.images, in.lattice, in.index, in.tags);
         return in;
     }

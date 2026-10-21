@@ -868,6 +868,22 @@ This stage owns:
   is what makes the IR, the determinism and the fork/join decomposition of §6
   the same fact rather than three. `ALGORITHMS.md` §0.
 
+  **Tables have their own grid layout (D1127).** The repaired box tree supplies
+  the wrapper, captions and anonymous table objects (CSS 2.1 §17.2.1 and
+  CSS Tables 3's box model). Captions take their `caption-side`; the wrapper's
+  width is the grid's border-box width and its margins surround both.
+  Production column sizing calls the fixed and automatic algorithms of
+  §17.5.2 (D322/D323), from intrinsic cell widths, spans and column widths.
+  Percentage columns use the assignable inner width after border spacing;
+  integer remainders follow those modules. Row minima, rowspans and cell
+  top/middle/bottom/baseline alignment follow §17.5.3. Separate borders retain
+  spacing at both ends; collapsed edges share §17.6.2.1's winning width,
+  style and colour, including hidden suppression and direction ties. Painting
+  orders table, column groups, columns, row groups, rows, cells, then borders
+  (§17.5.1); row/column backgrounds are clipped to cells. Empty separate cells
+  honour `empty-cells`. Visibility collapse and vertical table painting remain
+  open; `docs/research/tables.md` records bounds and comparisons.
+
   **The break token is both an argument and a field of the answer**, which is
   how this stays a function rather than a coroutine: a fragment carries the
   *outgoing* token, and producing the next fragment of the same node means
@@ -1794,13 +1810,16 @@ out. Hosts pass it between paint preparation, the page walk and the writer.
 **A callback port into the host (`StyleSource`) is not one of them.** It
 would hold a closure the core calls, which §6 forbids; it stays the fallback
 only if the table's measured memory fails at the `NODES` limit. D1124's
-`bb bench table` measures the production fill at 1,000,000 nodes and 121 slots:
+`bb bench table` measured the then-production fill at 1,000,000 nodes and 121 slots:
 1,452,000,000 raw row bytes, 1,805,749,568 additional live heap bytes,
 5,359,206,400 peak RSS and 6,406,992,896 peak memory footprint on the 32 GiB
 Go reference machine (Go 1.21.3, 2.2 seconds, no swaps). The fixture has only
 initial values (293 interned text bytes, two resolved classes); authored
 values and the rest of the pipeline are additional memory. This establishes
-the table's cost at the bound, not a whole-pipeline memory guarantee.
+the table's cost at the bound, not a whole-pipeline memory guarantee. D1127's
+four table properties extend the current table to 125 slots (1,500,000,000
+raw row bytes at that node bound); the historical live/peak figures above
+were measured at 121 slots and are not a new 125-slot measurement.
 
 **And the generated content (HK.5, D1114)** is `gn-generate`'s: the element
 list, the three pseudo-element arenas (`::before`, `::after`, `::marker`), the

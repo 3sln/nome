@@ -952,13 +952,13 @@ impl Projection {
             images: port::Cells::new(), lattice: port::Cells::new(),
             index: port::Cells::new(), tags: port::Cells::new(),
         };
-        emitloop::ep_tagged_paint_inputs(&mut boxes, &mut kids, &mut d.nodes, &d.ut_text,
+        emitloop::ep_table_paint_inputs(&mut boxes, &mut kids, &mut d.nodes, &d.ut_text,
             &mut d.ut_rows, &mut d.ut_sizes, &mut d.ut_lens, &mut imgs, &mut bgx,
             &mut bgl, &mut self.placed, &mut self.texts, &mut paint.steps,
             &mut paint.colours, &mut paint.borders, &mut paint.radii,
             &mut paint.images, &mut paint.lattice, &mut paint.index,
             d.cfg.root_font_size, d.cfg.viewport_width, d.cfg.viewport_height,
-            &mut d.attrs, &mut d.text, &mut paint.tags);
+            &mut d.attrs, &mut d.text, &mut paint.tags, &mut self.frags);
         d.boxes = Some((boxes, kids, root));
         paint
     }

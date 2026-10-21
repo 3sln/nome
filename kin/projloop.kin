@@ -28,6 +28,7 @@
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.intrinsic :refer [in-fill]]
             [nome.blocklayout :refer [bm-resolve-blocks]]
+            [nome.tablelayout :refer [tl-prepare tl-widths]]
             [nome.layoutfill :refer [lo-positioned-rows lo-grid-columns]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-check-cap se-winner se-holds
@@ -135,6 +136,7 @@
         ^Cells twc (new-cells)
         ^Cells xsave (new-cells)
         ^Cells xpgc (new-cells)
+        ^:mut ^I32 tables 0
         ^:mut ^I32 xchanged 0
         ^:mut ^I32 relem -1
         ^:mut ^I32 width 0
@@ -168,6 +170,7 @@
       (do (mg-page-counters cpg cdt cdx cdb 1 (rd-projection-progression brk broot mode dir) xpgc)
           (xp-apply boxes kids nodes attrs text xsave (new-cells) xpgc 1 relem
                     tdirty)))
+    (set tables (tl-prepare boxes kids nodes attrs text t rows sizes lens root vw vh facts model))
     (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens wmd imgs
                       faces fdesc fspan facts model lines heights texts runs uni
                       atomics intr tbands auto tlinks tc tdata tdirty tsnap
@@ -200,7 +203,9 @@
               ^I32 shrunk (rd-shrink-inline-blocks model boxes kids intr
                                                    (new-cells) broot inline
                                                    dir)]
-          (set moved (+ (+ shrunk flexed) gridded)))
+          (let [^:mut ^I32 tabled 0]
+            (if (> tables 0) (set tabled (tl-widths boxes kids facts intr broot inline dir model)))
+            (set moved (+ (+ (+ shrunk flexed) gridded) tabled))))
         (while (and (> moved 0) (< pass 4))
           (do (pj-clear-text lines heights texts runs uni atomics)
               (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens

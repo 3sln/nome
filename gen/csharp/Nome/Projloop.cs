@@ -82,6 +82,7 @@ public static class Projloop {
         nome.Port.Cells twc = nome.Port.NewCells();
         nome.Port.Cells xsave = nome.Port.NewCells();
         nome.Port.Cells xpgc = nome.Port.NewCells();
+        int tables = 0;
         int xchanged = 0;
         int relem = -1;
         int width = 0;
@@ -115,6 +116,7 @@ public static class Projloop {
             Margin.MgPageCounters(cpg, cdt, cdx, cdb, 1, Round.RdProjectionProgression(brk, broot, mode, dir), xpgc);
             Pageref.XpApply(boxes, kids, nodes, attrs, text, xsave, nome.Port.NewCells(), xpgc, 1, relem, tdirty);
         }
+        tables = Tablelayout.TlPrepare(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, root, vw, vh, facts, model);
         Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
         if (broot >= 0) {
             nome.Port.Cells gridcols = nome.Port.NewCells();
@@ -130,7 +132,11 @@ public static class Projloop {
             int flexed = Round.RdFlexWidths(model, boxes, kids, facts, intr, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), broot, inline, dir);
             int gridded = Round.RdGridWidths(model, boxes, kids, facts, intr, gridcols, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), broot, inline, dir);
             int shrunk = Round.RdShrinkInlineBlocks(model, boxes, kids, intr, nome.Port.NewCells(), broot, inline, dir);
-            moved = (shrunk + flexed) + gridded;
+            int tabled = 0;
+            if (tables > 0) {
+                tabled = Tablelayout.TlWidths(boxes, kids, facts, intr, broot, inline, dir, model);
+            }
+            moved = ((shrunk + flexed) + gridded) + tabled;
             while ((moved > 0) && (pass < 4)) {
                 PjClearText(lines, heights, texts, runs, uni, atomics);
                 Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);

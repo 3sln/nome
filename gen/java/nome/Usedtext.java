@@ -368,8 +368,20 @@ public final class Usedtext {
     public static int usBookmarkLabel() {
         return 120;
     }
-    public static int utSlotCount() {
+    public static int usBorderCollapse() {
         return 121;
+    }
+    public static int usBorderSpacing() {
+        return 122;
+    }
+    public static int usTableLayout() {
+        return 123;
+    }
+    public static int usEmptyCells() {
+        return 124;
+    }
+    public static int utSlotCount() {
+        return 125;
     }
     public static int utStride() {
         // Cells per (node, slot): the answer's start, its length, and the
@@ -737,6 +749,18 @@ public final class Usedtext {
         }
         if (slot == usBookmarkLabel()) {
             return Props.propBookmarkLabel();
+        }
+        if (slot == usBorderCollapse()) {
+            return Props.propBorderCollapse();
+        }
+        if (slot == usBorderSpacing()) {
+            return Props.propBorderSpacing();
+        }
+        if (slot == usTableLayout()) {
+            return Props.propTableLayout();
+        }
+        if (slot == usEmptyCells()) {
+            return Props.propEmptyCells();
         }
         return Props.propCaptionSide();
     }

@@ -461,6 +461,27 @@ public static class Textfaces {
                     nome.Port.CellsSet(em, (el * 7) + 6, xh);
                 }
             }
+            // A cell's vertical-align aligns the cell in its row (17.5.3),
+            // not its own inline text against the line's strut (10.8.1).
+            int cellContext = 0;
+            int originalEl = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTableCell()) {
+                cellContext = 1;
+            }
+            if (originalEl >= 0) {
+                if (Dom.NodeAt(nodes, originalEl, Dom.NfKind()) == Dom.NkText()) {
+                    int parentBox = nome.Port.CellsAt(up, b);
+                    if (parentBox >= 0) {
+                        if (Boxtree.BxAt(boxes, parentBox, Boxtree.BfInner()) == Display.ItTableCell()) {
+                            cellContext = 1;
+                        }
+                    }
+                }
+            }
+            if (cellContext == 1) {
+                align = Linebox.LbBaseline();
+                shift = 0;
+            }
             if (el >= 0) {
                 if (Para.PaAtomicBox(boxes, b) == 1) {
                     if (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) == 0) {

@@ -1180,6 +1180,9 @@ public static class Round {
                     int edge = Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()));
                     int end = total;
                     from = nome.Port.CellsAt(next, box);
+                    if (Tabledata.TdBase(model, box) >= 0) {
+                        from = 0;
+                    }
                     if (@out >= 0) {
                         end = @out;
                     }
@@ -1198,6 +1201,17 @@ public static class Round {
                     }
                     if (end < total) {
                         to = end;
+                    }
+                }
+            }
+            if (total > 0) {
+                if (Tabledata.TdBase(model, box) >= 0) {
+                    int @base = Blocklayout.BmAt(model, box, Blocklayout.BmBaseFirst());
+                    int used = Fragment.FrAt(frags, f, Fragment.FfBaselineFirst());
+                    if (Fragment.FrHasBaseline(@base) == 1) {
+                        if (Fragment.FrHasBaseline(used) == 1) {
+                            shift = used - (@base + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()));
+                        }
                     }
                 }
             }

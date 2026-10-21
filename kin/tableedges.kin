@@ -1,0 +1,106 @@
+;; CSS 2.1 17.6.2.1. Candidates retain their source box/side so the paint
+;; pass can use the very same winner's colour as the layout pass's width.
+(ns nome.tableedges
+ (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+           [nome.boxtree :refer [bx-count bx-at bf-inner bf-el]]
+           [nome.display :refer [it-table it-table-cell it-table-row
+                                 it-table-column it-table-column-group]]
+           [nome.tablegrid :refer [tg-group]]
+           [nome.tabledata :refer [td-at td-base td-set td-grid td-row td-col
+                                   td-rs td-cs td-nrows td-ncols td-collapse
+                                   td-edges td-nedges]]
+           [nome.usedtext :refer [ut-border-style us-border-top-style]]
+           [nome.usedlen :refer [ul-line-width ul-border-width]]
+           [nome.tableborder :refer [bc-resolve bc-used-width]]
+           [kin.lang :refer [defn return let set while if do comment
+                             + - * < > <= >= == != and or]]))
+(defn ^:pub ^I32 te-rank [^I32 style]
+  (if (== style 0) (return 0)) (if (== style 1) (return 9))
+  (if (== style 2) (return 5)) (if (== style 3) (return 6))
+  (if (== style 4) (return 7)) (if (== style 5) (return 8))
+  (if (== style 6) (return 2)) (if (== style 7) (return 4))
+  (if (== style 8) (return 1)) (return 3))
+(defn ^:pub ^I32 te-style [^I32 rank]
+  (if (== rank 0) (return 0)) (if (== rank 9) (return 1))
+  (if (== rank 5) (return 2)) (if (== rank 6) (return 3))
+  (if (== rank 7) (return 4)) (if (== rank 8) (return 5))
+  (if (== rank 2) (return 6)) (if (== rank 4) (return 7))
+  (if (== rank 1) (return 8)) (return 9))
+(defn ^:pub ^I32 te-edge [^Cells boxes ^Blob t ^Cells rows ^Cells lens
+                           ^Cells model ^I32 grid ^I32 axis ^I32 r ^I32 c
+                           ^I32 ltr ^:mut ^Cells out]
+  (let [^Cells candidates (new-cells) ^Cells sources (new-cells)
+        ^I32 nr (td-at model grid (td-nrows)) ^I32 nc (td-at model grid (td-ncols))
+        ^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 covered 0]
+    (cells-drop out 0)
+    (while (< b n)
+      (do (if (>= (td-base model b) 0)
+            (if (== (td-at model b (td-grid)) grid)
+              (let [^I32 kind (bx-at boxes b (bf-inner))
+                    ^:mut ^I32 rr (td-at model b (td-row))
+                    ^:mut ^I32 cc (td-at model b (td-col))
+                    ^:mut ^I32 rs (td-at model b (td-rs))
+                    ^:mut ^I32 cs (td-at model b (td-cs))
+                    ^:mut ^I32 origin 5 ^:mut ^I32 side -1]
+                (if (== kind (it-table))
+                  (do (set rr 0) (set cc 0) (set rs nr) (set cs nc) (set origin 0)))
+                (if (== (tg-group kind) 1) (do (set cc 0) (set cs nc) (set origin 3)))
+                (if (== kind (it-table-row)) (do (set cc 0) (set cs nc) (set origin 4)))
+                (if (or (== kind (it-table-column)) (== kind (it-table-column-group)))
+                  (do (set rr 0) (set rs nr) (set origin 2)
+                      (if (== kind (it-table-column-group)) (set origin 1))))
+                (if (== axis 0)
+                  (if (and (>= c cc) (< c (+ cc cs)))
+                    (do (if (== r rr) (set side 0))
+                        (if (== r (+ rr rs)) (set side 2))
+                        (if (and (== kind (it-table-cell)) (and (> r rr) (< r (+ rr rs))))
+                          (set covered 1))))
+                  (if (and (>= r rr) (< r (+ rr rs)))
+                    (do (if (== c cc) (set side 3))
+                        (if (== c (+ cc cs)) (set side 1))
+                        (if (and (== kind (it-table-cell)) (and (> c cc) (< c (+ cc cs))))
+                          (set covered 1)))))
+                (if (>= side 0)
+                  (let [^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 physical side]
+                    (if (and (== axis 1) (== ltr 0)) (set physical (- 4 side)))
+                    (let [^I32 style (ut-border-style t rows el (+ (us-border-top-style) physical))
+                          ^I32 w (ul-line-width t rows lens el (+ (ul-border-width) physical)
+                                               (+ (us-border-top-style) physical))]
+                      (cells-push candidates (te-rank style)) (cells-push candidates w)
+                      (cells-push candidates origin) (cells-push candidates rr) (cells-push candidates cc)
+                      (cells-push sources b) (cells-push sources physical)))))))
+          (set b (+ b 1))))
+    (let [^I32 win (bc-resolve candidates ltr) ^:mut ^I32 width 0 ^:mut ^I32 winning-style 0
+          ^:mut ^I32 box -1 ^:mut ^I32 winning-side 0]
+      (if (and (>= win 0) (== covered 0))
+        (do (set width (bc-used-width candidates ltr))
+            (set winning-style (te-style (cells-at candidates (* win 5))))
+            (set box (cells-at sources (* win 2))) (set winning-side (cells-at sources (+ (* win 2) 1)))))
+      (comment "17.6.2: inset/outset behave as ridge/groove when collapsed.")
+      (if (== winning-style 8) (set winning-style 7))
+      (if (== winning-style 9) (set winning-style 6))
+      (cells-push out axis) (cells-push out r) (cells-push out c)
+      (cells-push out width) (cells-push out winning-style) (cells-push out box) (cells-push out winning-side)))
+  (return 0))
+(defn ^:pub ^I32 te-build [^Cells boxes ^Blob t ^Cells rows ^Cells lens
+                            ^I32 grid ^I32 ltr ^:mut ^Cells model]
+  (let [^I32 nr (td-at model grid (td-nrows)) ^I32 nc (td-at model grid (td-ncols))
+        ^Cells edge (new-cells) ^Cells all (new-cells) ^:mut ^I32 axis 0]
+    (while (< axis 2)
+      (do (let [^:mut ^I32 r 0 ^:mut ^I32 rend nr ^:mut ^I32 cend nc]
+            (if (== axis 0) (set rend (+ rend 1)) (set cend (+ cend 1)))
+            (while (< r rend)
+              (do (let [^:mut ^I32 c 0]
+                    (while (< c cend)
+                      (do (te-edge boxes t rows lens model grid axis r c ltr edge)
+                          (let [^:mut ^I32 q 0]
+                            (while (< q 7) (do (cells-push all (cells-at edge q)) (set q (+ q 1)))))
+                          (set c (+ c 1)))))
+                  (set r (+ r 1)))))
+          (set axis (+ axis 1))))
+    (let [^I32 edgebase (cells-len model)] (td-set model grid (td-edges) edgebase))
+    (td-set model grid (td-nedges) (cells-len all))
+    (let [^:mut ^I32 copy-index 0]
+      (while (< copy-index (cells-len all)) (do (cells-push model (cells-at all copy-index)) (set copy-index (+ copy-index 1)))))
+    (return (cells-len all))))

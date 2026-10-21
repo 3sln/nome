@@ -1,0 +1,250 @@
+;; Production callers for the fixed/automatic column solvers. The sparse
+;; records retain authored widths; used widths belong to the box model.
+(ns nome.tablelayout
+ (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+           [nome.boxtree :refer [bx-at bx-kid bx-count bf-inner bf-count bf-el]]
+           [nome.display :refer [it-table it-table-cell it-table-row
+                                 it-table-column it-table-column-group it-table-caption]]
+           [nome.tablegrid :refer [tg-build tg-group]]
+           [nome.tableedges :refer [te-build]]
+           [nome.tabledata :refer [td-at td-base td-grid td-row td-col td-rs td-cs
+                                   td-group td-collapse td-sx td-sy td-fixed td-nrows td-ncols
+                                   td-rows td-cols td-want td-pct td-wrapper td-edges td-nedges]]
+           [nome.tableborder :refer [bc-half-start bc-half-end]]
+           [nome.tableauto :refer [ta-layout ta-auto]]
+           [nome.tablefix :refer [tf-layout]]
+           [nome.adjoin :refer [af-at af-set af-bfc af-block af-height-auto af-dir]]
+           [nome.blocklayout :refer [bm-at bm-stride bm-inline-size bm-inline-pct bm-block-size
+                                     bm-margin-inline-start bm-margin-inline-end
+                                     bm-edges-inline-start bm-edges-inline-end bm-grid-x bm-grid-w
+                                     bm-edges-block-start bm-edges-block-end
+                                     bm-border-block-start bm-border-block-end
+                                     bm-border-inline-start bm-border-inline-end
+                                     bm-float bm-used-inline bl-content-inline
+                                     bl-in-at bl-in-min bl-in-max]]
+           [nome.sizing :refer [sz-auto sz-is-auto]]
+           [nome.lu :refer [lu-scale]]
+           [kin.lang :refer [defn return let set while if do comment
+                             + - * < > <= >= == != and or]]))
+(defn ^I32 tl-set [^:mut ^Cells model ^I32 b ^I32 f ^I32 v]
+  (cells-set model (+ (* b (bm-stride)) f) v) (return v))
+(defn ^I32 tl-border [^:mut ^Cells model ^I32 b ^I32 side ^I32 w]
+  (let [^:mut ^I32 edge (bm-edges-block-start) ^:mut ^I32 border (bm-border-block-start)]
+    (if (== side 1) (do (set edge (bm-edges-inline-end)) (set border (bm-border-inline-end))))
+    (if (== side 2) (do (set edge (bm-edges-block-end)) (set border (bm-border-block-end))))
+    (if (== side 3) (do (set edge (bm-edges-inline-start)) (set border (bm-border-inline-start))))
+    (let [^I32 pad (- (bm-at model b edge) (bm-at model b border))]
+      (tl-set model b edge (+ pad w)) (tl-set model b border w)))
+  (return w))
+(defn ^I32 tl-cell-borders [^Cells model ^I32 grid ^I32 b ^I32 side]
+  (let [^I32 start (td-at model grid (td-edges)) ^I32 end (+ start (td-at model grid (td-nedges)))
+        ^I32 r (td-at model b (td-row)) ^I32 c (td-at model b (td-col))
+        ^I32 re (+ r (td-at model b (td-rs))) ^I32 ce (+ c (td-at model b (td-cs)))
+        ^:mut ^I32 at start ^:mut ^I32 w 0]
+    (while (< at end)
+      (do (let [^I32 axis (cells-at model at) ^I32 er (cells-at model (+ at 1))
+                ^I32 ec (cells-at model (+ at 2)) ^:mut ^I32 take 0]
+            (if (and (== axis 0) (and (>= ec c) (< ec ce)))
+              (if (or (and (== side 0) (== er r)) (and (== side 2) (== er re))) (set take 1)))
+            (if (and (== axis 1) (and (>= er r) (< er re)))
+              (if (or (and (== side 3) (== ec c)) (and (== side 1) (== ec ce))) (set take 1)))
+            (if (and (== b grid) (== axis 1))
+              (if (!= er 0) (set take 0)))
+            (if (== take 1)
+              (let [^I32 ew (cells-at model (+ at 3))] (if (> ew w) (set w ew)))))
+          (set at (+ at 7))))
+    (if (or (== side 0) (== side 3)) (return (bc-half-end w)))
+    (return (bc-half-start w))))
+(defn ^:pub ^I32 tl-prepare [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
+                              ^Cells text ^Blob t ^Cells rows ^Cells sizes ^Cells lens
+                              ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells facts ^:mut ^Cells model]
+  (let [^I32 count (tg-build boxes kids nodes attrs text t rows sizes root vw vh model)
+        ^I32 n (bx-count boxes) ^:mut ^I32 b 0]
+    (if (== count 0) (return 0))
+    (while (< b n)
+      (do (if (== (bx-at boxes b (bf-inner)) (it-table))
+            (if (== (td-at model b (td-collapse)) 1)
+              (let [^:mut ^I32 ltr 1]
+                (if (!= (af-at facts b (af-dir)) 0) (set ltr 0))
+                (te-build boxes t rows lens b ltr model))))
+          (set b (+ b 1))))
+    (set b 0)
+    (while (< b n)
+      (do
+        (if (>= (td-base model b) 0)
+          (let [^I32 grid (td-at model b (td-grid))
+                ^I32 kind (bx-at boxes b (bf-inner))
+                ^I32 collapse (td-at model grid (td-collapse))
+                ^:mut ^I32 k 0]
+            (if (== kind (it-table))
+              (let [^I32 wrap (td-at model b (td-wrapper))]
+                (if (>= wrap 0)
+                  (do
+                    (while (< k 4)
+                      (do (let [^I32 margin (bm-at model b k)]
+                            (tl-set model wrap k margin) (tl-set model b k 0))
+                          (set k (+ k 1))))
+                    (let [^I32 fl (bm-at model b (bm-float))]
+                      (tl-set model wrap (bm-float) fl) (tl-set model b (bm-float) 0))))
+                (if (== collapse 1)
+                  (do (set k 0)
+                      (while (< k 4)
+                        (do (let [^I32 w (tl-cell-borders model grid b k)]
+                              (tl-border model b k w)
+                              (let [^:mut ^I32 edge (bm-edges-block-start)]
+                                (if (== k 1) (set edge (bm-edges-inline-end)))
+                                (if (== k 2) (set edge (bm-edges-block-end)))
+                                (if (== k 3) (set edge (bm-edges-inline-start)))
+                                (tl-set model b edge w)))
+                            (set k (+ k 1))))))))
+            (if (!= kind (it-table))
+              (do
+                (while (< k 4) (do (tl-set model b k 0) (set k (+ k 1))))
+                (af-set facts b (af-bfc) 1)
+                (if (== kind (it-table-cell))
+                  (if (== collapse 1)
+                    (do (set k 0)
+                        (while (< k 4)
+                          (do (let [^I32 w (tl-cell-borders model grid b k)] (tl-border model b k w))
+                              (set k (+ k 1))))))
+                  (do (set k 4)
+                      (while (< k 8) (do (tl-set model b k 0) (set k (+ k 1))))))))))
+        (set b (+ b 1))))
+    (return count)))
+(defn ^I32 tl-want [^Cells model ^I32 b ^I32 basis ^I32 edges]
+  (let [^I32 want (td-at model b (td-want)) ^I32 pct (td-at model b (td-pct))]
+    (if (== (sz-is-auto pct) 0) (return (lu-scale basis pct 6400)))
+    (if (== (sz-is-auto want) 1) (return (ta-auto)))
+    (return (+ want edges))))
+(defn ^I32 tl-columns [^Cells model ^I32 grid ^I32 basis ^:mut ^Cells out]
+  (let [^I32 n (td-at model grid (td-ncols))
+        ^I32 base (td-at model grid (td-cols)) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do
+        (let [^I32 col (cells-at model (+ base i)) ^:mut ^I32 w -1]
+          (if (>= col 0)
+            (do (set w (tl-want model col basis 0))
+                (if (< w 0)
+                  (let [^I32 group (td-at model col (td-group))]
+                    (if (>= group 0) (set w (tl-want model group basis 0)))))))
+          (cells-push out w))
+        (set i (+ i 1)))))
+  (return 0))
+(defn ^I32 tl-constraints [^Cells boxes ^Cells kids ^Cells model ^Cells intr
+                             ^I32 grid ^I32 basis ^:mut ^Cells out ^:mut ^Cells first]
+  (let [^I32 nr (td-at model grid (td-nrows))
+        ^I32 rp (td-at model grid (td-rows)) ^:mut ^I32 r 0]
+    (while (< r nr)
+      (do
+        (let [^I32 rb (cells-at model (+ rp r)) ^:mut ^I32 q 0
+              ^I32 nn (bx-at boxes rb (bf-count))]
+          (while (< q nn)
+            (do
+              (let [^I32 cell (bx-kid boxes kids rb q)
+                    ^I32 c (td-at model cell (td-col)) ^I32 cs (td-at model cell (td-cs))
+                    ^I32 edges (+ (bm-at model cell (bm-edges-inline-start))
+                                  (bm-at model cell (bm-edges-inline-end)))
+                    ^I32 lo (+ edges (bl-in-at intr cell (bl-in-min)))
+                    ^I32 hi (+ edges (bl-in-at intr cell (bl-in-max)))
+                    ^I32 w (tl-want model cell basis edges)]
+                (cells-push out c) (cells-push out cs) (cells-push out lo)
+                (cells-push out hi) (cells-push out w)
+                (if (== r 0)
+                  (do (cells-push first c) (cells-push first cs) (cells-push first w))))
+              (set q (+ q 1)))))
+        (set r (+ r 1)))))
+  (return 0))
+(defn ^I32 tl-place-cell [^Cells result ^I32 cell ^I32 sx ^:mut ^Cells model]
+  (let [^I32 col (td-at model cell (td-col))
+        ^I32 span (td-at model cell (td-cs)) ^:mut ^I32 j 0
+        ^:mut ^I32 x sx ^:mut ^I32 w (* sx (- span 1))]
+    (while (< j (+ col span))
+      (do (if (< j col)
+            (set x (+ x (+ (cells-at result j) sx)))
+            (set w (+ w (cells-at result j))))
+          (set j (+ j 1))))
+    (let [^:mut ^I32 content (- w (+ (bm-at model cell (bm-edges-inline-start))
+                                    (bm-at model cell (bm-edges-inline-end))))]
+      (if (< content 0) (set content 0))
+      (tl-set model cell (bm-inline-size) content))
+    (tl-set model cell (bm-inline-pct) (sz-auto))
+    (tl-set model cell (bm-grid-x) x) (tl-set model cell (bm-grid-w) w))
+  (return 0))
+(defn ^I32 tl-place-widths [^Cells boxes ^Cells kids ^Cells result ^I32 grid
+                             ^I32 used ^:mut ^Cells model]
+  (let [^I32 nr (td-at model grid (td-nrows)) ^I32 rp (td-at model grid (td-rows))
+        ^I32 sx (td-at model grid (td-sx)) ^:mut ^I32 r 0]
+    (while (< r nr)
+      (do
+        (let [^I32 rb (cells-at model (+ rp r)) ^:mut ^I32 q 0
+              ^I32 nn (bx-at boxes rb (bf-count))]
+          (tl-set model rb (bm-inline-size) used)
+          (while (< q nn)
+            (do (let [^I32 cell (bx-kid boxes kids rb q)]
+                  (tl-place-cell result cell sx model))
+                (set q (+ q 1)))))
+        (set r (+ r 1)))))
+  (return 0))
+(defn ^I32 tl-one-width [^Cells boxes ^Cells kids ^Cells intr ^I32 grid
+                           ^I32 cb ^:mut ^Cells model]
+  (let [^:mut ^I32 want (tl-want model grid cb 0)
+        ^I32 outer-edges (+ (bm-at model grid (bm-edges-inline-start))
+                            (bm-at model grid (bm-edges-inline-end)))
+        ^I32 inner-room (- cb outer-edges) ^I32 sx (td-at model grid (td-sx))
+        ^I32 wrap (td-at model grid (td-wrapper))
+        ^:mut ^I32 basis inner-room ^:mut ^I32 capmin 0 ^:mut ^I32 fixed 0
+        ^:mut ^I32 used 0 ^Cells cols (new-cells) ^Cells cells (new-cells)
+        ^Cells first (new-cells) ^Cells result (new-cells)]
+    (if (>= want 0) (do (set want (- want outer-edges)) (set basis want)))
+    (if (and (== (td-at model grid (td-fixed)) 1) (>= want 0)) (set fixed 1))
+    (if (>= wrap 0)
+      (let [^:mut ^I32 q 0 ^I32 kn (bx-at boxes wrap (bf-count))]
+        (while (< q kn)
+          (do
+            (let [^I32 caption (bx-kid boxes kids wrap q)]
+              (if (== (bx-at boxes caption (bf-inner)) (it-table-caption))
+                (let [^I32 cm (bl-in-at intr caption (bl-in-min))]
+                  (if (> cm capmin) (set capmin cm)))))
+            (set q (+ q 1))))))
+    (let [^:mut ^I32 assignable (- basis (* sx (+ (td-at model grid (td-ncols)) 1)))]
+      (if (< assignable 0) (set assignable 0))
+      (tl-columns model grid assignable cols))
+    (tl-constraints boxes kids model intr grid basis cells first)
+    (if (== fixed 1)
+      (set used (tf-layout cols first want sx result))
+      (set used (ta-layout cols cells sx want capmin inner-room (new-cells) (new-cells) result)))
+    (tl-set model grid (bm-inline-size) used)
+    (tl-set model grid (bm-inline-pct) (sz-auto))
+    (if (>= wrap 0)
+      (let [^I32 outer (+ used (+ (bm-at model grid (bm-edges-inline-start))
+                                  (bm-at model grid (bm-edges-inline-end))))]
+        (tl-set model wrap (bm-inline-size) outer)
+        (tl-set model wrap (bm-inline-pct) (sz-auto))))
+    (tl-place-widths boxes kids result grid used model)
+    (let [^:mut ^I32 b 0 ^I32 n (bx-count boxes)]
+      (while (< b n)
+        (do (if (>= (td-base model b) 0)
+              (if (== (td-at model b (td-grid)) grid)
+                (if (or (== (bx-at boxes b (bf-inner)) (it-table-column))
+                        (== (bx-at boxes b (bf-inner)) (it-table-column-group)))
+                  (tl-place-cell result b sx model))))
+            (set b (+ b 1))))))
+  (return 0))
+(defn ^:pub ^I32 tl-widths [^Cells boxes ^Cells kids ^Cells facts ^Cells intr
+                             ^I32 rootbox ^I32 avail ^I32 dir ^:mut ^Cells model]
+  (let [^I32 n (bx-count boxes) ^Cells widths (new-cells)
+        ^:mut ^I32 b 0 ^:mut ^I32 changed 0]
+    (while (< b n) (do (cells-push widths 0) (set b (+ b 1))))
+    (bl-content-inline model boxes kids rootbox avail dir widths)
+    (set b 0)
+    (while (< b n)
+      (do (if (== (bx-at boxes b (bf-inner)) (it-table))
+            (let [^I32 wrap (td-at model b (td-wrapper))
+                  ^:mut ^I32 cb (cells-at widths b)]
+              (if (>= wrap 0) (set cb (cells-at widths wrap)))
+              (tl-one-width boxes kids intr b cb model)
+              (set changed (+ changed 1))
+              (bl-content-inline model boxes kids rootbox avail dir widths)))
+          (set b (+ b 1))))
+    (return changed)))

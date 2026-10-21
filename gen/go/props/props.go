@@ -1686,3 +1686,19 @@ func PropBookmarkState() int32 {
 func PropBookmarkLabel() int32 {
 	return 37
 }
+
+func PropBorderCollapse() int32 {
+	return 59
+}
+
+func PropBorderSpacing() int32 {
+	return 91
+}
+
+func PropTableLayout() int32 {
+	return 430
+}
+
+func PropEmptyCells() int32 {
+	return 171
+}

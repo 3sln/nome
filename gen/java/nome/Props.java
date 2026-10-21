@@ -2177,4 +2177,16 @@ public final class Props {
     public static int propBookmarkLabel() {
         return 37;
     }
+    public static int propBorderCollapse() {
+        return 59;
+    }
+    public static int propBorderSpacing() {
+        return 91;
+    }
+    public static int propTableLayout() {
+        return 430;
+    }
+    public static int propEmptyCells() {
+        return 171;
+    }
 }

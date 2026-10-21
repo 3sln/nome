@@ -133,7 +133,7 @@ public sealed class Projection {
             Images = nome.Port.NewCells(), Lattice = nome.Port.NewCells(),
             Index = nome.Port.NewCells(), Tags = nome.Port.NewCells(),
         };
-        d.PaintInputs(e, placed, texts, pin.Steps, pin.Colours, pin.Borders,
+        d.PaintInputs(e, frags, placed, texts, pin.Steps, pin.Colours, pin.Borders,
             pin.Radii, pin.Images, pin.Lattice, pin.Index, pin.Tags);
         return pin;
     }

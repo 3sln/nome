@@ -9784,8 +9784,10 @@ is worth looking at.
     up across every gutter. The item row also grew to the five cells
     `nome.gridtrack` now takes, and spans are clamped to the subgrid's own
     grid. See D349.
-- [~] **P4.5 — Tables**: fixed and auto sizing with spanning cells are done
-  in modules; production layout integration remains open.
+- [~] **P4.5 — Tables**: fixed and auto sizing, wrappers/captions, spans,
+  row heights/alignment and separate/collapsed painting reach production
+  (D1127). Pagination/repetition is tracked separately under P4.7;
+  visibility collapse and vertical table painting remain open.
   - [x] **P4.5a — Fixed table layout.** `kin/tablefix.kin`, `bb tablefix` —
     **60 of 60** over 15 tables, twelve mutations, none surviving. CSS 2.1
     §17.5.2.1: three sources in order — a column element, then a cell in the
@@ -9803,11 +9805,14 @@ is worth looking at.
     extra shared in proportion to how much room each column still wants. The
     remainder is one unit each rather than all of it to the first column, and
     that is a bound rather than a preference. See D323.
-  - [ ] **Production table sizing caller.** `nome.tablefix` and
-    `nome.tableauto` have no callers in the production kin layout or hosts
-    at D1125. Connect column/cell inputs and used widths to layout; box-tree
-    table fixup alone does not wire either sizing algorithm.
-- [~] **P4.6 — `border-collapse` conflict resolution.** `kin/tableborder.kin`,
+  - [x] **Production table sizing caller (D1127).** `nome.tablelayout`
+    calls both solvers from real column/cell/span/intrinsic inputs and feeds
+    used widths back into text layout. `nome.blocklayout` dispatches to the
+    grid; the existing box-tree repair supplies anonymous objects.
+  - [ ] **Remaining table leaves:** visibility collapse, vertical table
+    painting, cyclic percentages, spanning/hidden-cell background coverage
+    and an indexed large-table edge collector.
+- [x] **P4.6 — `border-collapse` conflict resolution.** `kin/tableborder.kin`,
   `bb tableborder` — **128 of 128** over 25 edges, sixteen mutations, six
   surviving the first pass and all six the gate's fault rather than the
   module's. CSS 2.1 §17.6.2.1's four rules are ONE COMPARISON once the
@@ -9817,9 +9822,11 @@ is worth looking at.
   makes the answer depend on arrival order, so both fall through when the two
   sides are the same kind and `bc-beats` is a total order. See D324.
   - [x] **Conflict algorithm in module**, as gated above.
-  - [ ] **Production collapsed-border caller.** `nome.tableborder` has no
-    production layout/paint caller at D1125; gather candidates, resolve shared
-    edges and paint the winning borders.
+  - [x] **Production collapsed-border caller (D1127).** `nome.tableedges`
+    gathers table/column-group/column/row-group/row/cell candidates, calls the
+    existing resolver, and retains each winning source for layout and paint.
+    `nome.tablepaint` supplies one segment per shared edge, after all six
+    background layers.
 - [~] **P4.7 — Repeating table headers and footers across pages.**
   `kin/tablepage.kin`, `bb tablepage` — **112 of 112** over 14 tables. CSS 2.1
   says only that a print user agent MAY repeat them, twice, with no
@@ -15693,3 +15700,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1125 | RESOLVE IS A KIN STATE MACHINE AND FETCHING IS AN I/O PRIMITIVE | HK.7 complete. New resolveloop rs-next/rs-apply owns stylesheet/import closure and parsed-cache rebasing, re-cascade, IMG/picture/srcset/sizes and CSS/pseudo image-set plans, object settlement, ordered font sources/fallbacks, URL-handle dedupe, counts and deferral. Resolveplan/resolvefont own URL bases, escaped references, supported MIME/format choice, intrinsic density and codec selection; resolvesheet rb-build owns tokenization before lexicon append, registration before pruning, custom keying, shorthand expansion, condition marking and layer scanning. Native wrappers bind arenas, execute requested fetch/storage/Task operations and attach results; no callback from kin. Resourcepolicy owns byte-limit arithmetic/checks and registry cache eligibility, separately from planners/codecs; standalone resource harness dependency lists now include it. The next I64 total is stored before the total check to preserve accounting on a breach. SPEC 5.6 records every binding and row schema. Repeat caught and fixed null imported-source arrays in Java/C#; the old empty-array representation is restored. Initial small-document CPU +10.1% exposed an unnecessary raw-sfnt copy. Kin now directs storage to reuse fetched raw programs, while WOFF supplies decoded output; a law and assertion-RED mutation prevent that copy. Fourteen laws take unit 827 to 841 in three targets; engine remains 1245/1245. Six distinct mutations assertion RED, including raw ownership, with deferral rechecked after policy extraction; all restored and emitted, final engine/unit rerun. All 569 cases match frozen D1124 in render AND bundle in all four hosts, plus 32 successful invoice/report/tagged/book profile cases. Repeat has one 180-case dump -1382438887 across every host, order, process and Task runner. Both direct benchmark entrypoints complete. Seven alternating CPU samples after warm-up: book before/after min 2.299612/2.250847 s, median 2.323652/2.332160 s (+0.4%); 200 small before/after min 2.009571/2.028645 s, median 2.137670/2.078982 s (-2.7%, overlapping ranges). Method and limits in host-to-kin.md. Main hosts shrink 5416 lines (Go 1223, Rust 1475, Java 1358, C# 1360), now 11301; all host files shrink 5470 net. Gates (71): engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables, roles, conform, settings, paint, link, embedders, hosts, boxtree, driverboxtree, pdffont, pdfwrite, pdfimage, icc, pdfpage, pngread, jpeg, bidi, shape, script, absolute, floats, fragmentainer, pagecol, multicol, exclusion, pagebox, running, background, border, marker, contentlist, counters, counterstyle, quotes, xref, stringset, props, breakprop, earlybreak, pagesel, pagesize, namedpage, pagefloat, tablepage, footnote, resources, woff, srcset, imageset, fontface, media, dataurl, supports, selectors, csstokens, repeat, taskport; drift after commit. Remaining HK: style-attribute sheets in HK.6. |
 
 | [x] | D1126 | DOCUMENTATION MATCHES THE CODE (SPEC, ROADMAP) | Documentation-only audit through D1125. SPEC's brief status reflects the working four-target engine and section 8 assigns generated/display arena filling to kin, consistent with section 5.6. ROADMAP's frontier and phase summaries now describe performance work, the 11,301-line host remainder, margin/running/reference/generated content and tagged/profiled PDF; obsolete caller blockers are closed or narrowed to the actual remaining geometry work. PNG/GIF pixel decoders and JPEG/JP2 pass-through readers are distinguished from production PNG/JPEG resolution/emission; GIF/JP2 callers remain open. Table sizing, collapsed borders and table pagination are complete in modules but unintegrated: no production callers found in kin/hosts. P3.9f tracks CSS font-feature-settings/font-variant controls: grammar and default OpenType shaping exist, per-run CSS controls do not. SPEC also reconciles the image-storage/codec and computed-value boundaries with the completed HK migration. No code changes. Gate: harnesses (exit 0, no FAIL). |
+
+| [x] | D1127 | PRODUCTION TABLES HAVE COLUMNS, ROWS AND ONE SHARED BORDER | CSS 2.1 17.2/17.4/17.5/17.6. The survey is reproduced before fixing: a 36-row invoice with caption, five percentage columns, spans and totals takes ten pages and its first two cells are each 536px wide, stacked vertically. Passing pre-change engine assertions and inspected PDF record that geometry. New tablegrid/tabledata records reuse the existing model tail; tablelayout calls the existing fixed/automatic solvers and refreshes text widths. Blocklayout lays out rows/cells, rowspans, minima and baseline/top/middle/bottom alignment; wrapper margins surround captions and grid. A new engine row exposed cell vertical-align also shifting its inline strut; textfaces now leaves that strut on its baseline. Tableedges calls the existing collapsed-border resolver for all six candidate origins and retains source colours; tablepaint orders the six background layers and paints winning segments once. Separate spacing and empty-cell suppression are wired. Engine 1245 -> 1255; unit 841 -> 845 laws in all three targets. Three source mutations assertion RED: percentage basis, shared-edge width, middle offset. Restored, emitted, engine/unit rerun on the exact kin tree. Both new invoice/report fixtures agree as plain and tagged PDFs in all four hosts, with independent qpdf graph/stream checks. 423 actual non-table documents (corpus, render, books and small letters) match frozen 07f2509c byte for byte in all four hosts; 146 table-containing cases are intentionally excluded. Direct 200-small-document pre-change benchmark and method in docs/research/tables.md; final after measurement follows pagination. Host bindings only: Go shrinks five lines; Rust/Java/C# do not grow. Check and positioned harness dependency lists gain tabledata. Gates (47): engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables, tablefix, tableauto, tableborder, tablepage, roles, paint, background, border, fragmentainer, floats, exclusion, pagecol, multicol, pagebox, running, leader, marker, boxtree, driverboxtree, embedders, hosts, pdffont, pdfwrite, pdfimage, bidi, shape, script, absolute, breakprop, earlybreak, pagesel, pagesize, namedpage; drift after commit. This is the grid slice: pagination/repeating groups and span-origin/hidden-cell background coverage follow; visibility collapse, vertical table painting, cyclic percentages and indexed large-table collection remain separate leaves. |

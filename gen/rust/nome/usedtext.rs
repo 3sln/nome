@@ -380,8 +380,20 @@ pub fn us_bookmark_state() -> i32 {
 pub fn us_bookmark_label() -> i32 {
     return 120;
 }
-pub fn ut_slot_count() -> i32 {
+pub fn us_border_collapse() -> i32 {
     return 121;
+}
+pub fn us_border_spacing() -> i32 {
+    return 122;
+}
+pub fn us_table_layout() -> i32 {
+    return 123;
+}
+pub fn us_empty_cells() -> i32 {
+    return 124;
+}
+pub fn ut_slot_count() -> i32 {
+    return 125;
 }
 pub fn ut_stride() -> i32 {
     // Cells per (node, slot): the answer's start, its length, and the
@@ -749,6 +761,18 @@ pub fn ut_slot_row(slot: i32) -> i32 {
     }
     if slot == us_bookmark_label() {
         return prop_bookmark_label();
+    }
+    if slot == us_border_collapse() {
+        return prop_border_collapse();
+    }
+    if slot == us_border_spacing() {
+        return prop_border_spacing();
+    }
+    if slot == us_table_layout() {
+        return prop_table_layout();
+    }
+    if slot == us_empty_cells() {
+        return prop_empty_cells();
     }
     return prop_caption_side();
 }

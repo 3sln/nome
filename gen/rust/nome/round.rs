@@ -24,6 +24,7 @@ use crate::nome::lu::*;
 use crate::nome::multicol::*;
 use crate::nome::positioned::*;
 use crate::nome::sizing::*;
+use crate::nome::tabledata::*;
 use crate::nome::wm::*;
 
 pub fn rd_blocks(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, rootfrag: i32, brk: &mut crate::port::Cells, mut blocks: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
@@ -1201,6 +1202,9 @@ pub fn rd_line_windows(frags: &mut crate::port::Cells, placed: &mut crate::port:
                 let edge: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_start()));
                 let mut end: i32 = total;
                 from = crate::port::cells_at(next, r#box);
+                if td_base(model, r#box) >= 0 {
+                    from = 0;
+                }
                 if out >= 0 {
                     end = out;
                 }
@@ -1219,6 +1223,17 @@ pub fn rd_line_windows(frags: &mut crate::port::Cells, placed: &mut crate::port:
                 }
                 if end < total {
                     to = end;
+                }
+            }
+        }
+        if total > 0 {
+            if td_base(model, r#box) >= 0 {
+                let base: i32 = bm_at(model, r#box, bm_base_first());
+                let used: i32 = fr_at(frags, f, ff_baseline_first());
+                if fr_has_baseline(base) == 1 {
+                    if fr_has_baseline(used) == 1 {
+                        shift = used - (base + bm_at(model, r#box, bm_edges_block_start()));
+                    }
                 }
             }
         }

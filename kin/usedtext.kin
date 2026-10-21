@@ -29,7 +29,8 @@
 (ns nome.usedtext
   (:require [nome.lang :refer [I32 I64 Blob Cells i64]]
             [nome.port :refer [cells-at cells-len cells-drop blob-u8]]
-            [nome.props :refer [prop-white-space-collapse prop-text-wrap-mode
+            [nome.props :refer [prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
+                                prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
                                 prop-text-transform prop-unicode-bidi
                                 prop-float prop-position prop-display
@@ -299,7 +300,11 @@
 (defn ^:pub ^I32 us-bookmark-state [] (return 119))
 (defn ^:pub ^I32 us-bookmark-label [] (return 120))
 
-(defn ^:pub ^I32 ut-slot-count [] (return 121))
+(defn ^:pub ^I32 us-border-collapse [] (return 121))
+(defn ^:pub ^I32 us-border-spacing [] (return 122))
+(defn ^:pub ^I32 us-table-layout [] (return 123))
+(defn ^:pub ^I32 us-empty-cells [] (return 124))
+(defn ^:pub ^I32 ut-slot-count [] (return 125))
 
 (defn ^:pub ^I32 ut-stride []
   (comment "Cells per (node, slot): the answer's start, its length, and the")
@@ -438,6 +443,10 @@
   (if (== slot (us-bookmark-level)) (return (prop-bookmark-level)))
   (if (== slot (us-bookmark-state)) (return (prop-bookmark-state)))
   (if (== slot (us-bookmark-label)) (return (prop-bookmark-label)))
+  (if (== slot (us-border-collapse)) (return (prop-border-collapse)))
+  (if (== slot (us-border-spacing)) (return (prop-border-spacing)))
+  (if (== slot (us-table-layout)) (return (prop-table-layout)))
+  (if (== slot (us-empty-cells)) (return (prop-empty-cells)))
   (return (prop-caption-side)))
 
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]

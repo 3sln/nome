@@ -5,6 +5,7 @@ use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::cmap::*;
 use crate::nome::csstokens::*;
+use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::fontmatch::*;
 use crate::nome::fontpick::*;
@@ -473,6 +474,27 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                 crate::port::cells_set(em, (el * 7) + 5, shift);
                 crate::port::cells_set(em, (el * 7) + 6, xh);
             }
+        }
+        // A cell's vertical-align aligns the cell in its row (17.5.3),
+        // not its own inline text against the line's strut (10.8.1).
+        let mut cell_context: i32 = 0;
+        let original_el: i32 = bx_at(boxes, b, bf_el());
+        if bx_at(boxes, b, bf_inner()) == it_table_cell() {
+            cell_context = 1;
+        }
+        if original_el >= 0 {
+            if node_at(nodes, original_el, nf_kind()) == nk_text() {
+                let parent_box: i32 = crate::port::cells_at(up, b);
+                if parent_box >= 0 {
+                    if bx_at(boxes, parent_box, bf_inner()) == it_table_cell() {
+                        cell_context = 1;
+                    }
+                }
+            }
+        }
+        if cell_context == 1 {
+            align = lb_baseline();
+            shift = 0;
         }
         if el >= 0 {
             if pa_atomic_box(boxes, b) == 1 {

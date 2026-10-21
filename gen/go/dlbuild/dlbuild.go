@@ -1307,6 +1307,81 @@ func dbBands(borders *port.Cells, radii *port.Cells, box int32, x int32, y int32
 	return wrote
 }
 
+func dbTableBackground(colours *port.Cells, borders *port.Cells, radii *port.Cells, lattice *port.Cells, box int32, page int32, phase int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	var ref int32 = -1 - BgClipOf(colours, box)
+	var i int32 = 0
+	var wrote int32 = 0
+	for i < port.CellsAt(colours, ref) {
+		var at int32 = (ref + 1) + (i * 5)
+		if port.CellsAt(colours, at) == page {
+			var cx int32 = port.CellsAt(colours, at+1)
+			var cy int32 = port.CellsAt(colours, at+2)
+			var cw int32 = port.CellsAt(colours, at+3)
+			var ch int32 = port.CellsAt(colours, at+4)
+			dbRect(path, cx, cy, cw, ch)
+			if phase == paint.PaBgColor() {
+				if BgSpace(colours, box) != BgNone() {
+					displaylist.DlPutFill(tape, raster.RaNonzero(), BgSpace(colours, box), BgColour(colours, box), path)
+					wrote += 1
+				}
+			} else {
+				displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+				wrote += 2 + dbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape)
+				displaylist.DlPutUnclip(tape)
+			}
+		}
+		i += 1
+	}
+	return wrote
+}
+
+func dbTableBorders(borders *port.Cells, box int32, page int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	var ref int32 = BsWidth(borders, box, BsRule())
+	var wrote int32 = 0
+	if ref >= 0 {
+		return 0
+	}
+	var start int32 = (0 - ref) - 1
+	var i int32 = 0
+	var edge *port.Cells = port.NewCells()
+	for i < port.CellsAt(borders, start) {
+		var at int32 = (start + 1) + (i * 9)
+		if port.CellsAt(borders, at) == page {
+			var x int32 = port.CellsAt(borders, at+1)
+			var y int32 = port.CellsAt(borders, at+2)
+			var w int32 = port.CellsAt(borders, at+3)
+			var h int32 = port.CellsAt(borders, at+4)
+			var side int32 = port.CellsAt(borders, at+5)
+			var style int32 = port.CellsAt(borders, at+6)
+			var space int32 = port.CellsAt(borders, at+7)
+			var colour int32 = port.CellsAt(borders, at+8)
+			var q int32 = 0
+			var width int32 = h
+			if side == 3 {
+				width = w
+			}
+			port.CellsDrop(edge, 0)
+			for q < 5 {
+				if q == side {
+					port.CellsPush(edge, width)
+					port.CellsPush(edge, style)
+					port.CellsPush(edge, space)
+					port.CellsPush(edge, colour)
+				} else {
+					port.CellsPush(edge, 0)
+					port.CellsPush(edge, border.BdNone())
+					port.CellsPush(edge, BgNone())
+					port.CellsPush(edge, 0)
+				}
+				q += 1
+			}
+			wrote += dbBands(edge, port.NewCells(), 0, x, y, w, h, path, quad, tape)
+		}
+		i += 1
+	}
+	return wrote
+}
+
 func dbRules(borders *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, path *port.Cells, tape *port.Cells) int32 {
 	// Placement `p`'s column rules, one solid fill each, centred on
 	// the middles its window row holds. Answers how many it wrote.
@@ -1591,23 +1666,31 @@ func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags 
 					displaylist.DlPutOwner(tape, box)
 				}
 				if phase == paint.PaBgColor() {
-					var space int32 = BgSpace(colours, box)
-					if space != BgNone() {
-						var clip int32 = BgClipOf(colours, box)
-						dbOutline(radii, colours, borders, box, clip, x, y, w, h, path, quad)
-						var colour int32 = BgColour(colours, box)
-						displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, path)
-						wrote += 1
+					if BgClipOf(colours, box) < 0 {
+						wrote += dbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, path, quad, tape)
+					} else {
+						var space int32 = BgSpace(colours, box)
+						if space != BgNone() {
+							var clip int32 = BgClipOf(colours, box)
+							dbOutline(radii, colours, borders, box, clip, x, y, w, h, path, quad)
+							displaylist.DlPutFill(tape, raster.RaNonzero(), space, BgColour(colours, box), path)
+							wrote += 1
+						}
 					}
 				}
 				if phase == paint.PaBorder() {
 					var n int32 = dbBands(borders, radii, box, x, y, w, h, path, quad, tape)
+					var nt int32 = dbTableBorders(borders, box, page, path, quad, tape)
 					var nr int32 = dbRules(borders, windows, p, box, x, y, path, tape)
-					wrote = (wrote + n) + nr
+					wrote = ((wrote + n) + nt) + nr
 				}
 				if phase == paint.PaBgImage() {
-					var t int32 = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape)
-					wrote += t
+					if BgClipOf(colours, box) < 0 {
+						wrote += dbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, path, quad, tape)
+					} else {
+						var t int32 = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape)
+						wrote += t
+					}
 				}
 				// A GROUP'S TWO ENDS (D918), at the box's opacity.
 				// Both ask the SAME box's placement, so on a page

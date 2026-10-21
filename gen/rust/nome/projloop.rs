@@ -11,6 +11,7 @@ use crate::nome::pagectx::*;
 use crate::nome::pageref::*;
 use crate::nome::round::*;
 use crate::nome::settle::*;
+use crate::nome::tablelayout::*;
 use crate::nome::textpass::*;
 
 pub fn pj_info_pages() -> i32 {
@@ -90,6 +91,7 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     let twc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let xsave: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let xpgc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut tables: i32 = 0;
     let mut xchanged: i32 = 0;
     let mut relem: i32 = -1;
     let mut width: i32 = 0;
@@ -123,6 +125,7 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
         mg_page_counters(cpg, cdt, cdx, cdb, 1, rd_projection_progression(brk, broot, mode, dir), xpgc);
         xp_apply(boxes, kids, nodes, attrs, text, xsave, &mut crate::port::Cells::new(), xpgc, 1, relem, tdirty);
     }
+    tables = tl_prepare(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, root, vw, vh, facts, model);
     tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
     if broot >= 0 {
         let gridcols: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -138,7 +141,11 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
         let flexed: i32 = rd_flex_widths(model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, inline, dir);
         let gridded: i32 = rd_grid_widths(model, boxes, kids, facts, intr, gridcols, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, inline, dir);
         let shrunk: i32 = rd_shrink_inline_blocks(model, boxes, kids, intr, &mut crate::port::Cells::new(), broot, inline, dir);
-        moved = (shrunk + flexed) + gridded;
+        let mut tabled: i32 = 0;
+        if tables > 0 {
+            tabled = tl_widths(boxes, kids, facts, intr, broot, inline, dir, model);
+        }
+        moved = ((shrunk + flexed) + gridded) + tabled;
         while (moved > 0) && (pass < 4) {
             pj_clear_text(lines, heights, texts, runs, uni, atomics);
             tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);

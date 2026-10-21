@@ -15,6 +15,7 @@ import (
 	"nome/port"
 	"nome/round"
 	"nome/settle"
+	"nome/tablelayout"
 	"nome/textpass"
 )
 
@@ -104,6 +105,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	var twc *port.Cells = port.NewCells()
 	var xsave *port.Cells = port.NewCells()
 	var xpgc *port.Cells = port.NewCells()
+	var tables int32 = 0
 	var xchanged int32 = 0
 	var relem int32 = -1
 	var width int32 = 0
@@ -137,6 +139,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		margin.MgPageCounters(cpg, cdt, cdx, cdb, 1, round.RdProjectionProgression(brk, broot, mode, dir), xpgc)
 		pageref.XpApply(boxes, kids, nodes, attrs, text, xsave, port.NewCells(), xpgc, 1, relem, tdirty)
 	}
+	tables = tablelayout.TlPrepare(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, root, vw, vh, facts, model)
 	textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)
 	if broot >= 0 {
 		var gridcols *port.Cells = port.NewCells()
@@ -152,7 +155,11 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		var flexed int32 = round.RdFlexWidths(model, boxes, kids, facts, intr, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, inline, dir)
 		var gridded int32 = round.RdGridWidths(model, boxes, kids, facts, intr, gridcols, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, inline, dir)
 		var shrunk int32 = round.RdShrinkInlineBlocks(model, boxes, kids, intr, port.NewCells(), broot, inline, dir)
-		moved = (shrunk + flexed) + gridded
+		var tabled int32 = 0
+		if tables > 0 {
+			tabled = tablelayout.TlWidths(boxes, kids, facts, intr, broot, inline, dir, model)
+		}
+		moved = ((shrunk + flexed) + gridded) + tabled
 		for (moved > 0) && (pass < 4) {
 			pjClearText(lines, heights, texts, runs, uni, atomics)
 			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)

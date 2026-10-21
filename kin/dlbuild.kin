@@ -1310,6 +1310,58 @@
 ;; yet (parked), the safe direction for a rule that would otherwise be drawn
 ;; as something it is not.
 
+;; The table caller stores already resolved edge segments after the ordinary
+;; border rows. A negative column-rule width names that table's segment list;
+;; a table grid cannot also be a multicol container.
+(defn ^I32 db-table-background [^Cells colours ^Cells borders ^Cells radii ^Cells lattice
+                                 ^I32 box ^I32 page ^I32 phase ^I32 x ^I32 y ^I32 w ^I32 h
+                                 ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+  (let [^I32 ref (- -1 (bg-clip-of colours box)) ^:mut ^I32 i 0 ^:mut ^I32 wrote 0]
+    (while (< i (cells-at colours ref))
+      (do
+        (let [^I32 at (+ (+ ref 1) (* i 5))]
+          (if (== (cells-at colours at) page)
+            (let [^I32 cx (cells-at colours (+ at 1)) ^I32 cy (cells-at colours (+ at 2))
+                  ^I32 cw (cells-at colours (+ at 3)) ^I32 ch (cells-at colours (+ at 4))]
+              (db-rect path cx cy cw ch)
+              (if (== phase (pa-bg-color))
+                (if (!= (bg-space colours box) (bg-none))
+                  (do (dl-put-fill tape (ra-nonzero) (bg-space colours box) (bg-colour colours box) path)
+                      (set wrote (+ wrote 1))))
+                (do (dl-put-clip tape (ra-nonzero) path)
+                    (set wrote (+ wrote (+ 2 (db-lattice lattice colours borders radii box x y w h path quad tape))))
+                    (dl-put-unclip tape))))))
+        (set i (+ i 1))))
+    (return wrote)))
+
+(defn ^I32 db-table-borders [^Cells borders ^I32 box ^I32 page
+                              ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+  (let [^I32 ref (bs-width borders box (bs-rule)) ^:mut ^I32 wrote 0]
+    (if (>= ref 0) (return 0))
+    (let [^I32 start (- (- 0 ref) 1) ^:mut ^I32 i 0
+          ^Cells edge (new-cells)]
+      (while (< i (cells-at borders start))
+        (do
+          (let [^I32 at (+ (+ start 1) (* i 9))]
+            (if (== (cells-at borders at) page)
+              (let [^I32 x (cells-at borders (+ at 1)) ^I32 y (cells-at borders (+ at 2))
+                    ^I32 w (cells-at borders (+ at 3)) ^I32 h (cells-at borders (+ at 4))
+                    ^I32 side (cells-at borders (+ at 5)) ^I32 style (cells-at borders (+ at 6))
+                    ^I32 space (cells-at borders (+ at 7)) ^I32 colour (cells-at borders (+ at 8))
+                    ^:mut ^I32 q 0 ^:mut ^I32 width h]
+                (if (== side 3) (set width w))
+                (cells-drop edge 0)
+                (while (< q 5)
+                  (do (if (== q side)
+                        (do (cells-push edge width) (cells-push edge style)
+                            (cells-push edge space) (cells-push edge colour))
+                        (do (cells-push edge 0) (cells-push edge (bd-none))
+                            (cells-push edge (bg-none)) (cells-push edge 0)))
+                      (set q (+ q 1))))
+                (set wrote (+ wrote (db-bands edge (new-cells) 0 x y w h path quad tape))))))
+          (set i (+ i 1)))))
+    (return wrote)))
+
 (defn ^I32 db-rules [^Cells borders ^Cells windows ^I32 p ^I32 box ^I32 x
                      ^I32 y ^:mut ^Cells path ^:mut ^Cells tape]
   (comment "Placement `p`'s column rules, one solid fill each, centred on")
@@ -1592,25 +1644,28 @@
                         ^I32 h (gm-height isize bsize fmode)]
                     (if (== tagged 1) (dl-put-owner tape box))
                     (if (== phase (pa-bg-color))
-                      (let [^I32 space (bg-space colours box)]
-                        (if (!= space (bg-none))
-                          (do (let [^I32 clip (bg-clip-of colours box)]
-                                (db-outline radii colours borders box clip x y
-                                            w h path quad))
-                              (let [^I32 colour (bg-colour colours box)]
-                                (dl-put-fill tape (ra-nonzero) space colour
-                                             path))
-                              (set wrote (+ wrote 1))))))
+                      (if (< (bg-clip-of colours box) 0)
+                        (set wrote (+ wrote (db-table-background colours borders radii lattice box page phase
+                                                                 x y w h path quad tape)))
+                        (let [^I32 space (bg-space colours box)]
+                          (if (!= space (bg-none))
+                            (do (let [^I32 clip (bg-clip-of colours box)]
+                                  (db-outline radii colours borders box clip x y w h path quad))
+                                (dl-put-fill tape (ra-nonzero) space (bg-colour colours box) path)
+                                (set wrote (+ wrote 1)))))))
                     (if (== phase (pa-border))
                       (let [^I32 n (db-bands borders radii box x y w h path
                                              quad tape)
+                            ^I32 nt (db-table-borders borders box page path quad tape)
                             ^I32 nr (db-rules borders windows p box x y path
                                               tape)]
-                        (set wrote (+ (+ wrote n) nr))))
+                        (set wrote (+ (+ (+ wrote n) nt) nr))))
                     (if (== phase (pa-bg-image))
-                      (let [^I32 t (db-lattice lattice colours borders radii
-                                               box x y w h path quad tape)]
-                        (set wrote (+ wrote t))))
+                      (if (< (bg-clip-of colours box) 0)
+                        (set wrote (+ wrote (db-table-background colours borders radii lattice box page phase
+                                                                 x y w h path quad tape)))
+                        (let [^I32 t (db-lattice lattice colours borders radii box x y w h path quad tape)]
+                          (set wrote (+ wrote t)))))
                     (comment "A GROUP'S TWO ENDS (D918), at the box's opacity.")
                     (comment "Both ask the SAME box's placement, so on a page")
                     (comment "the group lands on they pair, and on one it")

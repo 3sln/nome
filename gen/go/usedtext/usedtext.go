@@ -506,8 +506,24 @@ func UsBookmarkLabel() int32 {
 	return 120
 }
 
-func UtSlotCount() int32 {
+func UsBorderCollapse() int32 {
 	return 121
+}
+
+func UsBorderSpacing() int32 {
+	return 122
+}
+
+func UsTableLayout() int32 {
+	return 123
+}
+
+func UsEmptyCells() int32 {
+	return 124
+}
+
+func UtSlotCount() int32 {
+	return 125
 }
 
 func UtStride() int32 {
@@ -877,6 +893,18 @@ func UtSlotRow(slot int32) int32 {
 	}
 	if slot == UsBookmarkLabel() {
 		return props.PropBookmarkLabel()
+	}
+	if slot == UsBorderCollapse() {
+		return props.PropBorderCollapse()
+	}
+	if slot == UsBorderSpacing() {
+		return props.PropBorderSpacing()
+	}
+	if slot == UsTableLayout() {
+		return props.PropTableLayout()
+	}
+	if slot == UsEmptyCells() {
+		return props.PropEmptyCells()
 	}
 	return props.PropCaptionSide()
 }

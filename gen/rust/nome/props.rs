@@ -1544,3 +1544,15 @@ pub fn prop_bookmark_state() -> i32 {
 pub fn prop_bookmark_label() -> i32 {
     return 37;
 }
+pub fn prop_border_collapse() -> i32 {
+    return 59;
+}
+pub fn prop_border_spacing() -> i32 {
+    return 91;
+}
+pub fn prop_table_layout() -> i32 {
+    return 430;
+}
+pub fn prop_empty_cells() -> i32 {
+    return 171;
+}

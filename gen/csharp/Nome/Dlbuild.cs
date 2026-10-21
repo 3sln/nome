@@ -1216,6 +1216,79 @@ public static class Dlbuild {
         }
         return wrote;
     }
+    internal static int DbTableBackground(nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells lattice, int box, int page, int phase, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        int @ref = -1 - BgClipOf(colours, box);
+        int i = 0;
+        int wrote = 0;
+        while (i < nome.Port.CellsAt(colours, @ref)) {
+            int at = (@ref + 1) + (i * 5);
+            if (nome.Port.CellsAt(colours, at) == page) {
+                int cx = nome.Port.CellsAt(colours, at + 1);
+                int cy = nome.Port.CellsAt(colours, at + 2);
+                int cw = nome.Port.CellsAt(colours, at + 3);
+                int ch = nome.Port.CellsAt(colours, at + 4);
+                DbRect(path, cx, cy, cw, ch);
+                if (phase == Paint.PaBgColor()) {
+                    if (BgSpace(colours, box) != BgNone()) {
+                        Displaylist.DlPutFill(tape, Raster.RaNonzero(), BgSpace(colours, box), BgColour(colours, box), path);
+                        wrote += 1;
+                    }
+                } else {
+                    Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
+                    wrote += 2 + DbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape);
+                    Displaylist.DlPutUnclip(tape);
+                }
+            }
+            i += 1;
+        }
+        return wrote;
+    }
+    internal static int DbTableBorders(nome.Port.Cells borders, int box, int page, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        int @ref = BsWidth(borders, box, BsRule());
+        int wrote = 0;
+        if (@ref >= 0) {
+            return 0;
+        }
+        int start = (0 - @ref) - 1;
+        int i = 0;
+        nome.Port.Cells edge = nome.Port.NewCells();
+        while (i < nome.Port.CellsAt(borders, start)) {
+            int at = (start + 1) + (i * 9);
+            if (nome.Port.CellsAt(borders, at) == page) {
+                int x = nome.Port.CellsAt(borders, at + 1);
+                int y = nome.Port.CellsAt(borders, at + 2);
+                int w = nome.Port.CellsAt(borders, at + 3);
+                int h = nome.Port.CellsAt(borders, at + 4);
+                int side = nome.Port.CellsAt(borders, at + 5);
+                int style = nome.Port.CellsAt(borders, at + 6);
+                int space = nome.Port.CellsAt(borders, at + 7);
+                int colour = nome.Port.CellsAt(borders, at + 8);
+                int q = 0;
+                int width = h;
+                if (side == 3) {
+                    width = w;
+                }
+                nome.Port.CellsDrop(edge, 0);
+                while (q < 5) {
+                    if (q == side) {
+                        nome.Port.CellsPush(edge, width);
+                        nome.Port.CellsPush(edge, style);
+                        nome.Port.CellsPush(edge, space);
+                        nome.Port.CellsPush(edge, colour);
+                    } else {
+                        nome.Port.CellsPush(edge, 0);
+                        nome.Port.CellsPush(edge, Border.BdNone());
+                        nome.Port.CellsPush(edge, BgNone());
+                        nome.Port.CellsPush(edge, 0);
+                    }
+                    q += 1;
+                }
+                wrote += DbBands(edge, nome.Port.NewCells(), 0, x, y, w, h, path, quad, tape);
+            }
+            i += 1;
+        }
+        return wrote;
+    }
     internal static int DbRules(nome.Port.Cells borders, nome.Port.Cells windows, int p, int box, int x, int y, nome.Port.Cells path, nome.Port.Cells tape) {
         // Placement `p`'s column rules, one solid fill each, centred on
         // the middles its window row holds. Answers how many it wrote.
@@ -1488,23 +1561,31 @@ public static class Dlbuild {
                         Displaylist.DlPutOwner(tape, box);
                     }
                     if (phase == Paint.PaBgColor()) {
-                        int space = BgSpace(colours, box);
-                        if (space != BgNone()) {
-                            int clip = BgClipOf(colours, box);
-                            DbOutline(radii, colours, borders, box, clip, x, y, w, h, path, quad);
-                            int colour = BgColour(colours, box);
-                            Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, path);
-                            wrote += 1;
+                        if (BgClipOf(colours, box) < 0) {
+                            wrote += DbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, path, quad, tape);
+                        } else {
+                            int space = BgSpace(colours, box);
+                            if (space != BgNone()) {
+                                int clip = BgClipOf(colours, box);
+                                DbOutline(radii, colours, borders, box, clip, x, y, w, h, path, quad);
+                                Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, BgColour(colours, box), path);
+                                wrote += 1;
+                            }
                         }
                     }
                     if (phase == Paint.PaBorder()) {
                         int n = DbBands(borders, radii, box, x, y, w, h, path, quad, tape);
+                        int nt = DbTableBorders(borders, box, page, path, quad, tape);
                         int nr = DbRules(borders, windows, p, box, x, y, path, tape);
-                        wrote = (wrote + n) + nr;
+                        wrote = ((wrote + n) + nt) + nr;
                     }
                     if (phase == Paint.PaBgImage()) {
-                        int t = DbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape);
-                        wrote += t;
+                        if (BgClipOf(colours, box) < 0) {
+                            wrote += DbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, path, quad, tape);
+                        } else {
+                            int t = DbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape);
+                            wrote += t;
+                        }
                     }
                     // A GROUP'S TWO ENDS (D918), at the box's opacity.
                     // Both ask the SAME box's placement, so on a page

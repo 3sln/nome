@@ -461,6 +461,27 @@ public final class Textfaces {
                     nome.Port.cellsSet(em, (el * 7) + 6, xh);
                 }
             }
+            // A cell's vertical-align aligns the cell in its row (17.5.3),
+            // not its own inline text against the line's strut (10.8.1).
+            int cellContext = 0;
+            int originalEl = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTableCell()) {
+                cellContext = 1;
+            }
+            if (originalEl >= 0) {
+                if (Dom.nodeAt(nodes, originalEl, Dom.nfKind()) == Dom.nkText()) {
+                    int parentBox = nome.Port.cellsAt(up, b);
+                    if (parentBox >= 0) {
+                        if (Boxtree.bxAt(boxes, parentBox, Boxtree.bfInner()) == Display.itTableCell()) {
+                            cellContext = 1;
+                        }
+                    }
+                }
+            }
+            if (cellContext == 1) {
+                align = Linebox.lbBaseline();
+                shift = 0;
+            }
             if (el >= 0) {
                 if (Para.paAtomicBox(boxes, b) == 1) {
                     if (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) == 0) {

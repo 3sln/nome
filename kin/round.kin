@@ -39,7 +39,7 @@
             [nome.dom :refer [node-count node-at nf-parent]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer bf-el bf-inner]]
-            [nome.display :refer [ot-inline it-flow it-flex it-grid]]
+            [nome.display :refer [it-table-cell ot-inline it-flow it-flex it-grid]]
             [nome.gridtemplate :refer [tg-place tg-record tg-lines
                                        tg-area-span tg-auto-repeat
                                        tg-repeats tg-expand]]
@@ -51,7 +51,8 @@
                                  af-dir]]
             [nome.flexline :refer [fx-resolve fx-collect fx-count fx-hypothetical
                                    fx-extra fx-single-line fx-multi-line]]
-            [nome.blocklayout :refer [bl-layout bl-break-at bl-before bl-stride
+            [nome.tabledata :refer [td-base]]
+            [nome.blocklayout :refer [bm-base-first bl-layout bl-break-at bl-before bl-stride
                                       bl-token-at
                                       bm-at bm-inline-of bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
@@ -90,9 +91,9 @@
                                      po-cb-block po-auto]]
             [nome.wm :refer [wm-ltr wm-rtl wm-vertical wm-vertical-lr
                              wm-sideways-lr wm-horizontal-tb]]
-            [nome.fragment :refer [fr-at fr-count fr-child fr-box-state
+            [nome.fragment :refer [fr-has-baseline fr-at fr-count fr-child fr-box-state
                                    fr-first-of fr-child-inline fr-child-block
-                                   ff-box ff-block-size ff-count ff-break
+                                   ff-baseline-first ff-box ff-block-size ff-count ff-break
                                    ff-inline-size
                                    fr-complete fr-is-complete fr-resume-at
                                    fr-deferred
@@ -1543,6 +1544,7 @@
                   ^I32 edge (lu-clamp (bm-at model box (bm-edges-block-start)))
                   ^:mut ^I32 end total]
               (set from (cells-at next box))
+              (if (>= (td-base model box) 0) (set from 0))
               (if (>= out 0)
                 (set end out))
               (cells-set next box end)
@@ -1557,6 +1559,13 @@
                 (set to end))
               (if (< end total)
                 (set to end)))))
+        (if (> total 0)
+          (if (>= (td-base model box) 0)
+            (let [^I32 base (bm-at model box (bm-base-first))
+                  ^I32 used (fr-at frags f (ff-baseline-first))]
+              (if (== (fr-has-baseline base) 1)
+                (if (== (fr-has-baseline used) 1)
+                  (set shift (- used (+ base (bm-at model box (bm-edges-block-start))))))))))
         (cells-push windows from)
         (cells-push windows to)
         (cells-push windows low)

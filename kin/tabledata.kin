@@ -1,0 +1,60 @@
+;; Sparse production table records. Slot 57 is otherwise a grid container's
+;; row-track pointer; the negative record tag distinguishes the two tails.
+(ns nome.tabledata
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set]]
+            [kin.lang :refer [defn return let while set if do + - * < >= ==]]))
+(defn ^:pub ^I32 td-model-stride [] (return 64))
+(defn ^:pub ^I32 td-slot [] (return 57))
+(defn ^:pub ^I32 td-stride [] (return 24))
+(defn ^:pub ^I32 td-grid [] (return 0))
+(defn ^:pub ^I32 td-row [] (return 1))
+(defn ^:pub ^I32 td-col [] (return 2))
+(defn ^:pub ^I32 td-rs [] (return 3))
+(defn ^:pub ^I32 td-cs [] (return 4))
+(defn ^:pub ^I32 td-group [] (return 5))
+(defn ^:pub ^I32 td-align [] (return 6))
+(defn ^:pub ^I32 td-collapse [] (return 7))
+(defn ^:pub ^I32 td-sx [] (return 8))
+(defn ^:pub ^I32 td-sy [] (return 9))
+(defn ^:pub ^I32 td-fixed [] (return 10))
+(defn ^:pub ^I32 td-hide [] (return 11))
+(defn ^:pub ^I32 td-nrows [] (return 12))
+(defn ^:pub ^I32 td-ncols [] (return 13))
+(defn ^:pub ^I32 td-rows [] (return 14))
+(defn ^:pub ^I32 td-cols [] (return 15))
+(defn ^:pub ^I32 td-want [] (return 16))
+(defn ^:pub ^I32 td-pct [] (return 17))
+(defn ^:pub ^I32 td-wrapper [] (return 18))
+(defn ^:pub ^I32 td-edges [] (return 19))
+(defn ^:pub ^I32 td-nedges [] (return 20))
+(defn ^:pub ^I32 td-edge-stride [] (return 7))
+(defn ^:pub ^I32 td-base [^Cells model ^I32 box]
+  (if (< box 0) (return -1))
+  (let [^I32 slot (+ (* box (td-model-stride)) (td-slot))]
+    (if (>= slot (cells-len model)) (return -1))
+    (let [^I32 p (cells-at model slot)]
+      (if (< p 0) (return -1))
+      (if (>= (+ p (td-stride)) (cells-len model)) (return -1))
+      (if (== (cells-at model p) -17021) (return (+ p 1)))))
+  (return -1))
+(defn ^:pub ^I32 td-at [^Cells model ^I32 box ^I32 f]
+  (let [^I32 p (td-base model box)]
+    (if (< p 0) (return 0))
+    (return (cells-at model (+ p f)))))
+(defn ^:pub ^I32 td-set [^:mut ^Cells model ^I32 box ^I32 f ^I32 v]
+  (let [^I32 p (td-base model box)]
+    (if (>= p 0) (cells-set model (+ p f) v)))
+  (return v))
+(defn ^:pub ^I32 td-new [^:mut ^Cells model ^I32 box ^I32 grid]
+  (let [^I32 p (cells-len model) ^:mut ^I32 i 0]
+    (cells-set model (+ (* box (td-model-stride)) (td-slot)) p)
+    (cells-push model -17021)
+    (while (< i (td-stride))
+      (do (cells-push model 0) (set i (+ i 1))))
+    (td-set model box (td-grid) grid)
+    (td-set model box (td-rs) 1)
+    (td-set model box (td-cs) 1)
+    (td-set model box (td-group) -1)
+    (td-set model box (td-wrapper) -1)
+    (return p)))

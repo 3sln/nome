@@ -1228,6 +1228,79 @@ pub(crate) fn db_bands(borders: &mut crate::port::Cells, radii: &mut crate::port
     }
     return wrote;
 }
+pub(crate) fn db_table_background(colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, lattice: &mut crate::port::Cells, r#box: i32, page: i32, phase: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    let r#ref: i32 = -1 - bg_clip_of(colours, r#box);
+    let mut i: i32 = 0;
+    let mut wrote: i32 = 0;
+    while i < crate::port::cells_at(colours, r#ref) {
+        let at: i32 = (r#ref + 1) + (i * 5);
+        if crate::port::cells_at(colours, at) == page {
+            let cx: i32 = crate::port::cells_at(colours, at + 1);
+            let cy: i32 = crate::port::cells_at(colours, at + 2);
+            let cw: i32 = crate::port::cells_at(colours, at + 3);
+            let ch: i32 = crate::port::cells_at(colours, at + 4);
+            db_rect(path, cx, cy, cw, ch);
+            if phase == pa_bg_color() {
+                if bg_space(colours, r#box) != bg_none() {
+                    dl_put_fill(tape, ra_nonzero(), bg_space(colours, r#box), bg_colour(colours, r#box), path);
+                    wrote += 1;
+                }
+            } else {
+                dl_put_clip(tape, ra_nonzero(), path);
+                wrote += 2 + db_lattice(lattice, colours, borders, radii, r#box, x, y, w, h, path, quad, tape);
+                dl_put_unclip(tape);
+            }
+        }
+        i += 1;
+    }
+    return wrote;
+}
+pub(crate) fn db_table_borders(borders: &mut crate::port::Cells, r#box: i32, page: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    let r#ref: i32 = bs_width(borders, r#box, bs_rule());
+    let mut wrote: i32 = 0;
+    if r#ref >= 0 {
+        return 0;
+    }
+    let start: i32 = (0 - r#ref) - 1;
+    let mut i: i32 = 0;
+    let edge: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    while i < crate::port::cells_at(borders, start) {
+        let at: i32 = (start + 1) + (i * 9);
+        if crate::port::cells_at(borders, at) == page {
+            let x: i32 = crate::port::cells_at(borders, at + 1);
+            let y: i32 = crate::port::cells_at(borders, at + 2);
+            let w: i32 = crate::port::cells_at(borders, at + 3);
+            let h: i32 = crate::port::cells_at(borders, at + 4);
+            let side: i32 = crate::port::cells_at(borders, at + 5);
+            let style: i32 = crate::port::cells_at(borders, at + 6);
+            let space: i32 = crate::port::cells_at(borders, at + 7);
+            let colour: i32 = crate::port::cells_at(borders, at + 8);
+            let mut q: i32 = 0;
+            let mut width: i32 = h;
+            if side == 3 {
+                width = w;
+            }
+            crate::port::cells_drop(edge, 0);
+            while q < 5 {
+                if q == side {
+                    crate::port::cells_push(edge, width);
+                    crate::port::cells_push(edge, style);
+                    crate::port::cells_push(edge, space);
+                    crate::port::cells_push(edge, colour);
+                } else {
+                    crate::port::cells_push(edge, 0);
+                    crate::port::cells_push(edge, bd_none());
+                    crate::port::cells_push(edge, bg_none());
+                    crate::port::cells_push(edge, 0);
+                }
+                q += 1;
+            }
+            wrote += db_bands(edge, &mut crate::port::Cells::new(), 0, x, y, w, h, path, quad, tape);
+        }
+        i += 1;
+    }
+    return wrote;
+}
 pub(crate) fn db_rules(borders: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, mut path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // Placement `p`'s column rules, one solid fill each, centred on
     // the middles its window row holds. Answers how many it wrote.
@@ -1500,23 +1573,31 @@ pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cell
                     dl_put_owner(tape, r#box);
                 }
                 if phase == pa_bg_color() {
-                    let space: i32 = bg_space(colours, r#box);
-                    if space != bg_none() {
-                        let clip: i32 = bg_clip_of(colours, r#box);
-                        db_outline(radii, colours, borders, r#box, clip, x, y, w, h, path, quad);
-                        let colour: i32 = bg_colour(colours, r#box);
-                        dl_put_fill(tape, ra_nonzero(), space, colour, path);
-                        wrote += 1;
+                    if bg_clip_of(colours, r#box) < 0 {
+                        wrote += db_table_background(colours, borders, radii, lattice, r#box, page, phase, x, y, w, h, path, quad, tape);
+                    } else {
+                        let space: i32 = bg_space(colours, r#box);
+                        if space != bg_none() {
+                            let clip: i32 = bg_clip_of(colours, r#box);
+                            db_outline(radii, colours, borders, r#box, clip, x, y, w, h, path, quad);
+                            dl_put_fill(tape, ra_nonzero(), space, bg_colour(colours, r#box), path);
+                            wrote += 1;
+                        }
                     }
                 }
                 if phase == pa_border() {
                     let n: i32 = db_bands(borders, radii, r#box, x, y, w, h, path, quad, tape);
+                    let nt: i32 = db_table_borders(borders, r#box, page, path, quad, tape);
                     let nr: i32 = db_rules(borders, windows, p, r#box, x, y, path, tape);
-                    wrote = (wrote + n) + nr;
+                    wrote = ((wrote + n) + nt) + nr;
                 }
                 if phase == pa_bg_image() {
-                    let t: i32 = db_lattice(lattice, colours, borders, radii, r#box, x, y, w, h, path, quad, tape);
-                    wrote += t;
+                    if bg_clip_of(colours, r#box) < 0 {
+                        wrote += db_table_background(colours, borders, radii, lattice, r#box, page, phase, x, y, w, h, path, quad, tape);
+                    } else {
+                        let t: i32 = db_lattice(lattice, colours, borders, radii, r#box, x, y, w, h, path, quad, tape);
+                        wrote += t;
+                    }
                 }
                 // A GROUP'S TWO ENDS (D918), at the box's opacity.
                 // Both ask the SAME box's placement, so on a page

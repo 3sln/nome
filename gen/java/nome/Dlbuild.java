@@ -1216,6 +1216,79 @@ public final class Dlbuild {
         }
         return wrote;
     }
+    public static int dbTableBackground(nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells lattice, int box, int page, int phase, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        int ref = -1 - bgClipOf(colours, box);
+        int i = 0;
+        int wrote = 0;
+        while (i < nome.Port.cellsAt(colours, ref)) {
+            int at = (ref + 1) + (i * 5);
+            if (nome.Port.cellsAt(colours, at) == page) {
+                int cx = nome.Port.cellsAt(colours, at + 1);
+                int cy = nome.Port.cellsAt(colours, at + 2);
+                int cw = nome.Port.cellsAt(colours, at + 3);
+                int ch = nome.Port.cellsAt(colours, at + 4);
+                dbRect(path, cx, cy, cw, ch);
+                if (phase == Paint.paBgColor()) {
+                    if (bgSpace(colours, box) != bgNone()) {
+                        Displaylist.dlPutFill(tape, Raster.raNonzero(), bgSpace(colours, box), bgColour(colours, box), path);
+                        wrote += 1;
+                    }
+                } else {
+                    Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
+                    wrote += 2 + dbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape);
+                    Displaylist.dlPutUnclip(tape);
+                }
+            }
+            i += 1;
+        }
+        return wrote;
+    }
+    public static int dbTableBorders(nome.Port.Cells borders, int box, int page, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        int ref = bsWidth(borders, box, bsRule());
+        int wrote = 0;
+        if (ref >= 0) {
+            return 0;
+        }
+        int start = (0 - ref) - 1;
+        int i = 0;
+        nome.Port.Cells edge = nome.Port.newCells();
+        while (i < nome.Port.cellsAt(borders, start)) {
+            int at = (start + 1) + (i * 9);
+            if (nome.Port.cellsAt(borders, at) == page) {
+                int x = nome.Port.cellsAt(borders, at + 1);
+                int y = nome.Port.cellsAt(borders, at + 2);
+                int w = nome.Port.cellsAt(borders, at + 3);
+                int h = nome.Port.cellsAt(borders, at + 4);
+                int side = nome.Port.cellsAt(borders, at + 5);
+                int style = nome.Port.cellsAt(borders, at + 6);
+                int space = nome.Port.cellsAt(borders, at + 7);
+                int colour = nome.Port.cellsAt(borders, at + 8);
+                int q = 0;
+                int width = h;
+                if (side == 3) {
+                    width = w;
+                }
+                nome.Port.cellsDrop(edge, 0);
+                while (q < 5) {
+                    if (q == side) {
+                        nome.Port.cellsPush(edge, width);
+                        nome.Port.cellsPush(edge, style);
+                        nome.Port.cellsPush(edge, space);
+                        nome.Port.cellsPush(edge, colour);
+                    } else {
+                        nome.Port.cellsPush(edge, 0);
+                        nome.Port.cellsPush(edge, Border.bdNone());
+                        nome.Port.cellsPush(edge, bgNone());
+                        nome.Port.cellsPush(edge, 0);
+                    }
+                    q += 1;
+                }
+                wrote += dbBands(edge, nome.Port.newCells(), 0, x, y, w, h, path, quad, tape);
+            }
+            i += 1;
+        }
+        return wrote;
+    }
     public static int dbRules(nome.Port.Cells borders, nome.Port.Cells windows, int p, int box, int x, int y, nome.Port.Cells path, nome.Port.Cells tape) {
         // Placement `p`'s column rules, one solid fill each, centred on
         // the middles its window row holds. Answers how many it wrote.
@@ -1488,23 +1561,31 @@ public final class Dlbuild {
                         Displaylist.dlPutOwner(tape, box);
                     }
                     if (phase == Paint.paBgColor()) {
-                        int space = bgSpace(colours, box);
-                        if (space != bgNone()) {
-                            int clip = bgClipOf(colours, box);
-                            dbOutline(radii, colours, borders, box, clip, x, y, w, h, path, quad);
-                            int colour = bgColour(colours, box);
-                            Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, path);
-                            wrote += 1;
+                        if (bgClipOf(colours, box) < 0) {
+                            wrote += dbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, path, quad, tape);
+                        } else {
+                            int space = bgSpace(colours, box);
+                            if (space != bgNone()) {
+                                int clip = bgClipOf(colours, box);
+                                dbOutline(radii, colours, borders, box, clip, x, y, w, h, path, quad);
+                                Displaylist.dlPutFill(tape, Raster.raNonzero(), space, bgColour(colours, box), path);
+                                wrote += 1;
+                            }
                         }
                     }
                     if (phase == Paint.paBorder()) {
                         int n = dbBands(borders, radii, box, x, y, w, h, path, quad, tape);
+                        int nt = dbTableBorders(borders, box, page, path, quad, tape);
                         int nr = dbRules(borders, windows, p, box, x, y, path, tape);
-                        wrote = (wrote + n) + nr;
+                        wrote = ((wrote + n) + nt) + nr;
                     }
                     if (phase == Paint.paBgImage()) {
-                        int t = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape);
-                        wrote += t;
+                        if (bgClipOf(colours, box) < 0) {
+                            wrote += dbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, path, quad, tape);
+                        } else {
+                            int t = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape);
+                            wrote += t;
+                        }
                     }
                     // A GROUP'S TWO ENDS (D918), at the box's opacity.
                     // Both ask the SAME box's placement, so on a page

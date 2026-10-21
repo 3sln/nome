@@ -1042,17 +1042,17 @@ public sealed class Document {
     /// <summary>The paint inputs every page reads, `EpPaintInputs` (HK.4):
     /// the order with its opacity groups and the paint arenas, over this
     /// document's tables and a projection's placements and text rows.</summary>
-    internal void PaintInputs(nome.Engine e, nome.Port.Cells placed,
+    internal void PaintInputs(nome.Engine e, nome.Port.Cells frags, nome.Port.Cells placed,
             nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours,
             nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images,
             nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells tags) {
         BoxTree(e);
         Used();
         nome.Port.Cells[] lt = LayerTables();
-        nome.Emitloop.EpTaggedPaintInputs(boxes, boxKids, Nodes, utText, utRows, utSizes,
+        nome.Emitloop.EpTablePaintInputs(boxes, boxKids, Nodes, utText, utRows, utSizes,
             utLens, ImageTable(), lt[0], lt[1], placed, texts, steps, colours,
             borders, radii, images, lattice, index, Cfg.RootFontSize,
-            Cfg.ViewportWidth, Cfg.ViewportHeight, Attrs, Text, tags);
+            Cfg.ViewportWidth, Cfg.ViewportHeight, Attrs, Text, tags, frags);
     }
 
     /// <summary>`nome.paint`'s box arena: `PfPaintBoxes` (HK.2).</summary>

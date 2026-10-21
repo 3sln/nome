@@ -1180,6 +1180,9 @@ public final class Round {
                     int edge = Lu.luClamp(Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()));
                     int end = total;
                     from = nome.Port.cellsAt(next, box);
+                    if (Tabledata.tdBase(model, box) >= 0) {
+                        from = 0;
+                    }
                     if (out >= 0) {
                         end = out;
                     }
@@ -1198,6 +1201,17 @@ public final class Round {
                     }
                     if (end < total) {
                         to = end;
+                    }
+                }
+            }
+            if (total > 0) {
+                if (Tabledata.tdBase(model, box) >= 0) {
+                    int base = Blocklayout.bmAt(model, box, Blocklayout.bmBaseFirst());
+                    int used = Fragment.frAt(frags, f, Fragment.ffBaselineFirst());
+                    if (Fragment.frHasBaseline(base) == 1) {
+                        if (Fragment.frHasBaseline(used) == 1) {
+                            shift = used - (base + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()));
+                        }
                     }
                 }
             }

@@ -1,0 +1,95 @@
+(ns nome.tablelayouttest
+ (:require [nome.lang :refer [I32 Cells Blob]]
+           [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
+           [nome.port :refer [cells-push cells-at cells-set cells-len]]
+           [nome.boxtree :refer [bx-at bf-count]]
+           [nome.display :refer [it-table it-table-row it-table-cell]]
+           [nome.adjoin :refer [af-push]]
+           [nome.blocklayout :refer [bm-push bm-stride bm-at bm-inline-size bm-grid-x bm-grid-w
+                                     bl-layout]]
+           [nome.tablelayout :refer [tl-prepare tl-widths]]
+           [nome.tabledata :refer [td-new td-base td-at td-set td-grid td-nrows td-ncols
+                                   td-row td-col td-rs td-cs td-align td-rows td-slot]]
+           [nome.tableedges :refer [te-rank te-style]]
+           [nome.fragment :refer [fr-at fr-child fr-child-inline fr-child-block
+                                  ff-block-size ff-inline-size ff-count]]
+           [nome.lu :refer [lu-none]]
+           [nome.breaks :refer [bk-type-page]]
+           [nome.sizing :refer [sz-auto]]
+           [kin.lang :refer [defn return let set while if do + - * < > >= == !=]]))
+(defn ^I32 tt-box [^:mut ^Cells boxes ^I32 kind ^I32 first ^I32 count]
+  (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes kind)
+  (cells-push boxes 0) (cells-push boxes first) (cells-push boxes count)
+  (cells-push boxes -1) (return 0))
+(defn ^I32 tt-fixture [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells facts ^:mut ^Cells model]
+  (tt-box boxes (it-table) 0 2)
+  (tt-box boxes (it-table-row) 2 2) (tt-box boxes (it-table-row) 4 2)
+  (tt-box boxes (it-table-cell) 6 0) (tt-box boxes (it-table-cell) 6 0)
+  (tt-box boxes (it-table-cell) 6 0) (tt-box boxes (it-table-cell) 6 0)
+  (let [^:mut ^I32 i 1]
+    (while (< i 7) (do (cells-push kids i) (set i (+ i 1)))))
+  (let [^:mut ^I32 b 0]
+    (while (< b 7)
+      (do (let [^:mut ^I32 w (sz-auto) ^:mut ^I32 h (sz-auto)]
+            (if (== b 0) (set w 19200))
+            (if (== b 3) (do (set w 6400) (set h 1280)))
+            (if (== b 4) (set h 1920))
+            (if (== b 5) (set h 2560))
+            (if (== b 6) (set h 640))
+            (bm-push model 0 0 0 0 0 0 0 0 h w)
+            (af-push facts 1 1 1 0 0 0 0 1 0 0 0 0))
+          (set b (+ b 1)))))
+  (return 0))
+(deftest test-table-records-are-sparse-and-distinct-from-grid-track-tails
+  (let [^Cells model (new-cells)]
+    (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+    (assert-eq (td-base model 0) -1 "ordinary boxes have no table record")
+    (td-new model 0 0)
+    (td-set model 0 (td-cs) 3)
+    (assert-eq (td-at model 0 (td-cs)) 3 "a table span survives the sparse pointer")
+    (assert-eq (td-at model 0 (td-rs)) 1 "rowspan defaults to one")
+    (assert-eq (td-base model -1) -1 "anonymous parents cannot alias a table")
+    (assert-eq (td-base model 999) -1 "nor can out-of-arena boxes")))
+(deftest test-collapsed-border-ranks-follow-the-css-conflict-order
+  (assert-eq (te-rank 1) 9 "hidden dominates every other style")
+  (assert-eq (te-rank 5) 8 "double follows hidden")
+  (assert-eq (te-rank 4) 7 "solid follows double")
+  (let [^:mut ^I32 style 0]
+    (while (< style 10)
+      (do (assert-eq (te-style (te-rank style)) style "paint retains the winning style")
+          (set style (+ style 1))))))
+(deftest test-production-grid-assigns-rows-and-shares-the-specified-auto-table-width
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells facts (new-cells)
+        ^Cells model (new-cells) ^Blob empty (text-blob "")]
+    (tt-fixture boxes kids facts model)
+    (assert-eq (tl-prepare boxes kids (new-cells) (new-cells) (new-cells) empty
+                           (new-cells) (new-cells) (new-cells) 1024 38400 48640 facts model)
+               1 "the repaired table has one production grid")
+    (assert-eq (td-at model 0 (td-nrows)) 2 "two rows")
+    (assert-eq (td-at model 0 (td-ncols)) 2 "two columns")
+    (assert-eq (td-at model 6 (td-row)) 1 "last cell is in the second row")
+    (assert-eq (td-at model 6 (td-col)) 1 "and second column")
+    (tl-widths boxes kids facts (new-cells) 0 19200 0 model)
+    (assert-eq (bm-at model 3 (bm-grid-w)) 12800 "100px floor + half the 200px surplus")
+    (assert-eq (bm-at model 4 (bm-grid-x)) 12800 "the next cell follows that column")
+    (assert-eq (+ (bm-at model 3 (bm-grid-w)) (bm-at model 4 (bm-grid-w))) 19200
+               "column widths conserve the 300px table")))
+(deftest test-production-rows-use-the-largest-single-cell-height
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells facts (new-cells)
+        ^Cells model (new-cells) ^Blob empty (text-blob "") ^Cells frags (new-cells) ^Cells links (new-cells)]
+    (tt-fixture boxes kids facts model)
+    (tl-prepare boxes kids (new-cells) (new-cells) (new-cells) empty
+                (new-cells) (new-cells) (new-cells) 1024 38400 48640 facts model)
+    (tl-widths boxes kids facts (new-cells) 0 19200 0 model)
+    (td-set model 3 (td-align) 4)
+    (let [^I32 f (bl-layout frags links (new-cells) (new-cells) (new-cells)
+                            boxes kids facts (new-cells) model (new-cells) (new-cells)
+                            (new-cells) (new-cells) (new-cells) (new-cells)
+                            0 19200 (lu-none) -1 (bk-type-page) 0 0)
+          ^I32 first (fr-child frags links f 0) ^I32 second (fr-child frags links f 1)
+          ^I32 cell (fr-child frags links first 0)]
+      (assert-eq (fr-at frags f (ff-block-size)) 4480 "30px + 40px, CSS 17.5.3")
+      (assert-eq (fr-at frags first (ff-block-size)) 1920 "20px and 30px share a 30px row")
+      (assert-eq (fr-child-block frags links f 1) 1920 "the next row follows it")
+      (assert-eq (fr-at frags second (ff-block-size)) 2560 "40px dominates the second row")
+      (assert-eq (fr-at frags cell (ff-block-size)) 1920 "cell background stretches to its row"))))

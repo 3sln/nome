@@ -860,17 +860,17 @@ public final class Document {
     /** The paint inputs every page reads, {@code epPaintInputs} (HK.4): the
      * order with its opacity groups and the paint arenas, over this
      * document's tables and a projection's placements and text rows. */
-    void paintInputs(nome.Engine e, nome.Port.Cells placed, nome.Port.Cells texts,
+    void paintInputs(nome.Engine e, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells texts,
             nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders,
             nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice,
             nome.Port.Cells index, nome.Port.Cells tags) {
         boxTree(e);
         used();
         nome.Port.Cells[] lt = layerTables();
-        nome.Emitloop.epTaggedPaintInputs(boxes, boxKids, nodes, utText, utRows, utSizes,
+        nome.Emitloop.epTablePaintInputs(boxes, boxKids, nodes, utText, utRows, utSizes,
             utLens, imageTable(), lt[0], lt[1], placed, texts, steps, colours,
             borders, radii, images, lattice, index, cfg.rootFontSize,
-            cfg.viewportWidth, cfg.viewportHeight, attrs, text, tags);
+            cfg.viewportWidth, cfg.viewportHeight, attrs, text, tags, frags);
     }
 
     /** {@code nome.paint}'s box arena: {@code pfPaintBoxes} (HK.2). */

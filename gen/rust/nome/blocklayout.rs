@@ -17,10 +17,11 @@ use crate::nome::multicol::*;
 use crate::nome::pagecol::*;
 use crate::nome::sizing::*;
 use crate::nome::strut::*;
+use crate::nome::tabledata::*;
 use crate::nome::wm::*;
 
 pub fn bm_stride() -> i32 {
-    return 64;
+    return td_model_stride();
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -167,7 +168,7 @@ pub fn bm_float() -> i32 {
     return 56;
 }
 pub fn bm_grid_rowtab() -> i32 {
-    return 57;
+    return td_slot();
 }
 pub fn bm_anchor_line() -> i32 {
     return 58;
@@ -4034,7 +4035,224 @@ pub(crate) fn bl_cut_keeps(struts: &mut crate::port::Cells, inner: i32, brk: &mu
     }
     return 0;
 }
+pub(crate) fn bl_table_span(rh: &mut crate::port::Cells, r: i32, span: i32, sy: i32) -> i32 {
+    let mut q: i32 = 0;
+    let mut h: i32 = sy * (span - 1);
+    while q < span {
+        h += crate::port::cells_at(rh, r + q);
+        q += 1;
+    }
+    return h;
+}
+pub(crate) fn bl_table_shift(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, f: i32, delta: i32) -> i32 {
+    let n: i32 = fr_at(frags, f, ff_count());
+    let first: i32 = fr_at(frags, f, ff_first());
+    let mut k: i32 = 0;
+    while k < n {
+        let at: i32 = ((first + k) * fl_stride()) + fl_block_offset();
+        let had: i32 = crate::port::cells_at(links, at);
+        crate::port::cells_set(links, at, had + delta);
+        k += 1;
+    }
+    let firstbase: i32 = fr_at(frags, f, ff_baseline_first());
+    let lastbase: i32 = fr_at(frags, f, ff_baseline_last());
+    if fr_has_baseline(firstbase) == 1 {
+        crate::port::cells_set(frags, (f * fr_stride()) + ff_baseline_first(), firstbase + delta);
+    }
+    if fr_has_baseline(lastbase) == 1 {
+        crate::port::cells_set(frags, (f * fr_stride()) + ff_baseline_last(), lastbase + delta);
+    }
+    return 0;
+}
+pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+    let nr: i32 = td_at(model, r#box, td_nrows());
+    let rp: i32 = td_at(model, r#box, td_rows());
+    let sy: i32 = td_at(model, r#box, td_sy());
+    let isize: i32 = bl_inline_size(model, r#box, avail, dir);
+    let eis: i32 = bm_at(model, r#box, bm_edges_inline_start());
+    let ebs: i32 = bm_at(model, r#box, bm_edges_block_start());
+    let ebe: i32 = bm_at(model, r#box, bm_edges_block_end());
+    let rh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rbases: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rdesc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cellboxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cellfrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rowfrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rowtops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut r: i32 = 0;
+    let mut cursor: i32 = ebs + sy;
+    while r < nr {
+        let rb: i32 = crate::port::cells_at(model, rp + r);
+        let mut minimum: i32 = bm_at(model, rb, bm_block_size());
+        let mut q: i32 = 0;
+        let nc: i32 = bx_at(boxes, rb, bf_count());
+        let mut base: i32 = 0;
+        let mut desc: i32 = 0;
+        if sz_is_auto(minimum) == 1 {
+            minimum = 0;
+        }
+        while q < nc {
+            let cell: i32 = bx_kid(boxes, kids, rb, q);
+            let cw: i32 = bm_at(model, cell, bm_grid_w());
+            let f: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cell, cw, lu_none(), -1, bk_type_page(), mode, dir);
+            let h: i32 = fr_at(frags, f, ff_block_size());
+            let mut baseline: i32 = fr_at(frags, f, ff_baseline_first());
+            crate::port::cells_push(cellboxes, cell);
+            crate::port::cells_push(cellfrags, f);
+            if td_at(model, cell, td_rs()) == 1 {
+                if h > minimum {
+                    minimum = h;
+                }
+                if td_at(model, cell, td_align()) == 0 {
+                    if fr_has_baseline(baseline) == 0 {
+                        baseline = h - bm_at(model, cell, bm_edges_block_end());
+                    }
+                    if baseline > base {
+                        base = baseline;
+                    }
+                    if (h - baseline) > desc {
+                        desc = h - baseline;
+                    }
+                }
+            }
+            q += 1;
+        }
+        if (base + desc) > minimum {
+            minimum = base + desc;
+        }
+        crate::port::cells_push(rh, minimum);
+        crate::port::cells_push(rbases, base);
+        crate::port::cells_push(rdesc, desc);
+        r += 1;
+    }
+    let span_count: i32 = crate::port::cells_len(cellboxes);
+    let mut span_cell: i32 = 0;
+    while span_cell < span_count {
+        let cell: i32 = crate::port::cells_at(cellboxes, span_cell);
+        let f: i32 = crate::port::cells_at(cellfrags, span_cell);
+        let start: i32 = td_at(model, cell, td_row());
+        let rs: i32 = td_at(model, cell, td_rs());
+        let need: i32 = fr_at(frags, f, ff_block_size());
+        let have: i32 = bl_table_span(rh, start, rs, sy);
+        if need > have {
+            let share: i32 = (need - have) / rs;
+            let rest: i32 = (need - have) - (share * rs);
+            let mut j: i32 = 0;
+            while j < rs {
+                let had: i32 = crate::port::cells_at(rh, start + j);
+                let mut add: i32 = share;
+                if j < rest {
+                    add += 1;
+                }
+                crate::port::cells_set(rh, start + j, had + add);
+                j += 1;
+            }
+        }
+        span_cell += 1;
+    }
+    r = 0;
+    while r < nr {
+        let rb: i32 = crate::port::cells_at(model, rp + r);
+        let rheight: i32 = crate::port::cells_at(rh, r);
+        let mark: i32 = crate::port::cells_len(kidbuf);
+        let mut ncell: i32 = 0;
+        let mut ci: i32 = 0;
+        let cn: i32 = crate::port::cells_len(cellboxes);
+        crate::port::cells_push(rowtops, cursor);
+        while ci < cn {
+            let cell: i32 = crate::port::cells_at(cellboxes, ci);
+            let f: i32 = crate::port::cells_at(cellfrags, ci);
+            if td_at(model, cell, td_row()) == r {
+                let full: i32 = bl_table_span(rh, r, td_at(model, cell, td_rs()), sy);
+                let natural: i32 = fr_at(frags, f, ff_block_size());
+                let align: i32 = td_at(model, cell, td_align());
+                let mut delta: i32 = 0;
+                let mut baseline: i32 = fr_at(frags, f, ff_baseline_first());
+                if align == 4 {
+                    delta = (full - natural) / 2;
+                }
+                if align == 7 {
+                    delta = full - natural;
+                }
+                if align == 0 {
+                    if fr_has_baseline(baseline) == 0 {
+                        baseline = natural - bm_at(model, cell, bm_edges_block_end());
+                    }
+                    delta = crate::port::cells_at(rbases, r) - baseline;
+                }
+                if delta < 0 {
+                    delta = 0;
+                }
+                bl_table_shift(frags, links, f, delta);
+                crate::port::cells_set(frags, (f * fr_stride()) + ff_block_size(), full);
+                bl_buffer(kidbuf, f, bm_at(model, cell, bm_grid_x()), 0);
+                ncell += 1;
+            }
+            ci += 1;
+        }
+        let span: i32 = bl_flush(links, kidbuf, mark, frags, facts, rb, isize);
+        let rf: i32 = fr_push(frags, rb, isize, rheight, mode, span, ncell, crate::port::cells_at(rbases, r), crate::port::cells_at(rbases, r), fr_complete());
+        br_set(results, rf, 0, 0, 0);
+        crate::port::cells_push(rowfrags, rf);
+        cursor += rheight + sy;
+        r += 1;
+    }
+    let grid_mark: i32 = crate::port::cells_len(kidbuf);
+    let mut attached: i32 = 0;
+    let mut ri: i32 = 0;
+    while ri < nr {
+        let rb: i32 = crate::port::cells_at(model, rp + ri);
+        let group: i32 = td_at(model, rb, td_group());
+        let rf: i32 = crate::port::cells_at(rowfrags, ri);
+        let top: i32 = crate::port::cells_at(rowtops, ri);
+        if group < 0 {
+            bl_buffer(kidbuf, rf, eis, top);
+            attached += 1;
+        } else if td_at(model, group, td_row()) == ri {
+            let ng: i32 = td_at(model, group, td_rs());
+            let first: i32 = fl_count(links);
+            let gh: i32 = bl_table_span(rh, ri, ng, sy);
+            let mut j: i32 = 0;
+            while j < ng {
+                let gf: i32 = crate::port::cells_at(rowfrags, ri + j);
+                let gy: i32 = crate::port::cells_at(rowtops, ri + j) - top;
+                fr_attach(links, gf, 0, gy);
+                j += 1;
+            }
+            let g: i32 = fr_push(frags, group, isize, gh, mode, first, ng, fr_no_baseline(), fr_no_baseline(), fr_complete());
+            br_set(results, g, 0, 0, 0);
+            bl_buffer(kidbuf, g, eis, top);
+            attached += 1;
+        }
+        ri += 1;
+    }
+    let mut cb: i32 = 0;
+    let bn: i32 = bx_count(boxes);
+    while cb < bn {
+        if td_base(model, cb) >= 0 {
+            if td_at(model, cb, td_grid()) == r#box {
+                if (bx_at(boxes, cb, bf_inner()) == it_table_column()) || (bx_at(boxes, cb, bf_inner()) == it_table_column_group()) {
+                    let cw: i32 = bm_at(model, cb, bm_grid_w());
+                    let cf: i32 = fr_push(frags, cb, cw, cursor - (ebs + (sy * 2)), mode, fl_count(links), 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+                    br_set(results, cf, 0, 0, 0);
+                    bl_buffer(kidbuf, cf, eis + bm_at(model, cb, bm_grid_x()), ebs + sy);
+                    attached += 1;
+                }
+            }
+        }
+        cb += 1;
+    }
+    let table_span: i32 = bl_flush(links, kidbuf, grid_mark, frags, facts, r#box, isize);
+    let table_fragment: i32 = fr_push(frags, r#box, isize, cursor + ebe, mode, table_span, attached, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    br_set(results, table_fragment, 0, 0, 0);
+    return table_fragment;
+}
 pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, upto: i32, kind: i32, mode: i32, dir: i32) -> i32 {
+    if bx_at(boxes, r#box, bf_inner()) == it_table() {
+        if td_base(model, r#box) >= 0 {
+            return bl_table(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, mode, dir);
+        }
+    }
     // A FLEX ROW IS ITS OWN ALGORITHM (D946).
     // AND A GRID IS ITS OWN ALGORITHM TOO (D951).
     if bx_at(boxes, r#box, bf_inner()) == it_grid() {

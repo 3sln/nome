@@ -2701,11 +2701,6 @@ func (p *Projection) Settled() bool { return p.settled }
 // what is painted first, and the cascade says what colour -- which no kin module
 // may ask (D208), so the host brings it.
 //
-// IT IS BACKGROUNDS AND NOT YET EVERYTHING, which `nome.dlbuild` states rather
-// than hides: borders are P5.8's, glyph runs need the shaped buffer the TEXT
-// stage holds, and images need the resource ids. A law in `kin/dlbuildtest.kin`
-// asserts a `pa-border` step writes NOTHING, so landing borders fails that law
-// rather than needing a paragraph read.
 func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 	tape *port.Cells) int32 {
 	return p.displayListWith(p.paintInputs(e, d), page, tape)
@@ -2726,10 +2721,10 @@ func (p *Projection) paintInputs(e *Engine, d *Document) *paintInputs {
 	bgx, bgl, _ := d.layerTables()
 	in := &paintInputs{port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()}
-	emitloop.EpTaggedPaintInputs(d.boxes, d.boxKids, d.Nodes, t, r, sz, l,
+	emitloop.EpTablePaintInputs(d.boxes, d.boxKids, d.Nodes, t, r, sz, l,
 		d.imageTable(), bgx, bgl, p.placed, p.texts, in.steps, in.colours,
 		in.borders, in.radii, in.images, in.lattice, in.index,
-		d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.Attrs, d.Text, in.tags)
+		d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.Attrs, d.Text, in.tags, p.frags)
 	return in
 }
 
