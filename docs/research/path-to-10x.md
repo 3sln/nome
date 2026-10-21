@@ -626,3 +626,55 @@ artifacts and 1,392 OBJRs. Four small documents also pass complete checks.
 veraPDF is unavailable; no validation profiles were fetched under the
 licensing restriction recorded in P6.7. This does not certify full PDF/UA:
 XMP/OutputIntent and the remaining metadata/profile enforcement stay open.
+
+
+## 10. Compressed tagged structure storage (D1121)
+
+The D1120 433-page book has 51,851 StructElem objects. Their indirect-object
+wrappers and dictionaries occupy **9,697,158 bytes**, including **3,855,916
+bytes** of ActualText hexadecimal payload. Page painting already uses Flate;
+per-line BDC/EMC spelling is not the main cause of the 381% expansion.
+
+Kin now preserves those object numbers and packs the structure root,
+ParentTree and elements into Flate-compressed ObjStm batches of at most 200,
+then writes a compressed cross-reference stream with type-2 entries. There
+are no shared mutable dictionaries or host decisions. Untagged output takes
+its original table/trailer path. Adopting object streams for untagged output
+is a separate proposal, not part of this change.
+
+| Workload | Untagged bytes | D1120 tagged bytes | Packed tagged bytes |
+| --- | ---: | ---: | ---: |
+| 48 chapters, 433 pages | 2,964,711 | 14,267,396 | 5,103,150 |
+| 200 small documents, 394 pages | 4,654,925 | 7,597,416 | 5,319,498 |
+
+Book tagging overhead falls from 381.2% to **72.1%**; small-document overhead
+falls from 63.2% to **14.3%**. Tagged files shrink **64.2% / 30.0%**.
+
+Five rotating, interleaved samples after a warm-up round, measured with
+`getrusage(RUSAGE_CHILDREN)` around the native Go API benchmark executables
+(no integer PDF serialization, no CPU profiler). Each small-document sample
+renders 200 distinct inputs in one process. Old and new binaries use the
+same source inputs and font resolver. CPU seconds, minimum / median:
+
+| Workload | D1120 tagged | Current untagged | Packed tagged |
+| --- | ---: | ---: | ---: |
+| 48 chapters | 2.4640 / 2.4926 | 2.3663 / 2.4291 | 2.7303 / 2.7709 |
+| 200 small documents | 2.3541 / 2.4869 | 2.3502 / 2.4173 | 2.4339 / 2.4795 |
+
+Compression trades book CPU for disk space: **+11.2% median CPU against the
+old tagged writer**, +14.1% against current untagged. Small-document CPU is
+−0.3% against the old tagged writer, +2.6% against current untagged. The
+packing pass currently copies the uncompressed structure suffix into a
+scratch arena before replacing it; a future direct batched writer can avoid
+that transient memory. It is not a claim of a CPU speedup.
+
+The full book passes qpdf `--check` and the independent decoded graph/paint
+checker with the same 51,851 elements, 34,584 MCIDs, 11,177 artifacts and
+1,392 annotation OBJRs. Invoice, report and the semantic fixture agree in all
+four hosts. No host source changed.
+
+All **568 untagged PDFs** match the pre-change D1120 driver byte for byte.
+Direct `bb bench-doc 48 3` runs produced 2,964,711 / 5,103,150 bytes; best
+total/emit wall times were 6157.0/949.9 ms plain and 2496.7/927.3 ms tagged.
+Load changed substantially, so the interleaved CPU table above is the
+performance evidence, not these script wall-clock times.

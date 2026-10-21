@@ -2424,6 +2424,130 @@ func pdOutlines(out *port.Cells, xref *port.Cells, marks *port.Cells, mbytes *po
 	return oroot
 }
 
+func PdPack(out *port.Cells, xref *port.Cells, first int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+	var last int32 = pdfwrite.PwObjects(xref)
+	var start int32 = pdfwrite.PwOffset(xref, first)
+	var end int32 = port.CellsLen(out)
+	var source *port.Cells = port.NewCells()
+	var body *port.Cells = port.NewCells()
+	var header *port.Cells = port.NewCells()
+	var pos int32 = start
+	var obj int32 = first
+	for pos < end {
+		port.CellsPush(source, port.CellsAt(out, pos))
+		pos += 1
+	}
+	port.CellsDrop(out, start)
+	for obj < last {
+		var stream int32 = pdfwrite.PwObjects(xref)
+		var count int32 = 0
+		port.CellsDrop(body, 0)
+		port.CellsDrop(header, 0)
+		for (obj < last) && (count < 200) {
+			var at int32 = (pdfwrite.PwOffset(xref, obj) - start) + (pdfwrite.PwDigits(obj) + 7)
+			var until int32 = end - start
+			if (obj + 1) < last {
+				until = pdfwrite.PwOffset(xref, obj+1) - start
+			}
+			until -= 8
+			pdfwrite.PwInt(header, obj)
+			pdfwrite.PwSpace(header)
+			pdfwrite.PwInt(header, port.CellsLen(body))
+			pdfwrite.PwSpace(header)
+			pos = at
+			for pos < until {
+				port.CellsPush(body, port.CellsAt(source, pos))
+				pos += 1
+			}
+			pdfwrite.PwLine(body)
+			port.CellsSet(xref, obj*2, stream+2)
+			port.CellsSet(xref, (obj*2)+1, count)
+			obj += 1
+			count += 1
+		}
+		var firstByte int32 = port.CellsLen(header)
+		pos = 0
+		for pos < port.CellsLen(body) {
+			port.CellsPush(header, port.CellsAt(body, pos))
+			pos += 1
+		}
+		deflate.DzZlib(header, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+		pdfwrite.PwOpen(out, xref)
+		pdWord(out, 60, 60, 32, 47, 84, 121, 112, 101)
+		pdWord(out, 32, 47, 79, 98, 106, 83, 116, 109)
+		pdWord(out, 32, 47, 78, 32, 0, 0, 0, 0)
+		pdfwrite.PwInt(out, count)
+		pdWord(out, 32, 47, 70, 105, 114, 115, 116, 32)
+		pdfwrite.PwInt(out, firstByte)
+		pdWord(out, 32, 47, 76, 101, 110, 103, 116, 104)
+		pdWord(out, 32, 0, 0, 0, 0, 0, 0, 0)
+		pdfwrite.PwInt(out, port.CellsLen(zout))
+		pdWord(out, 32, 47, 70, 105, 108, 116, 101, 114)
+		pdWord(out, 32, 47, 70, 108, 97, 116, 101, 68)
+		pdWord(out, 101, 99, 111, 100, 101, 32, 62, 62)
+		pdWord(out, 10, 0, 0, 0, 0, 0, 0, 0)
+		pdfwrite.PwStream(out, zout)
+		pdfwrite.PwClose(out)
+	}
+	return pdfwrite.PwObjects(xref) - last
+}
+
+func pdBigEndian(out *port.Cells, value int32) int32 {
+	port.CellsPush(out, value/16777216)
+	port.CellsPush(out, (value/65536)%256)
+	port.CellsPush(out, (value/256)%256)
+	port.CellsPush(out, value%256)
+	return 0
+}
+
+func pdXrefStream(out *port.Cells, xref *port.Cells, root int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+	var offset int32 = port.CellsLen(out)
+	var xrefObject int32 = pdfwrite.PwOpen(out, xref)
+	var size int32 = pdfwrite.PwObjects(xref)
+	var entries *port.Cells = port.NewCells()
+	var obj int32 = 0
+	for obj < size {
+		var kind int32 = port.CellsAt(xref, obj*2)
+		var value int32 = pdfwrite.PwOffset(xref, obj)
+		if obj == 0 {
+			port.CellsPush(entries, 0)
+			pdBigEndian(entries, 0)
+			pdBigEndian(entries, 65535)
+		} else if kind == 1 {
+			port.CellsPush(entries, 1)
+			pdBigEndian(entries, value)
+			pdBigEndian(entries, 0)
+		} else {
+			port.CellsPush(entries, 2)
+			pdBigEndian(entries, kind-2)
+			pdBigEndian(entries, value)
+		}
+		obj += 1
+	}
+	deflate.DzZlib(entries, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	pdWord(out, 60, 60, 32, 47, 84, 121, 112, 101)
+	pdWord(out, 32, 47, 88, 82, 101, 102, 32, 47)
+	pdWord(out, 87, 32, 91, 49, 32, 52, 32, 52)
+	pdWord(out, 93, 32, 47, 83, 105, 122, 101, 32)
+	pdfwrite.PwInt(out, size)
+	pdWord(out, 32, 47, 82, 111, 111, 116, 32, 0)
+	pdfwrite.PwRef(out, root)
+	pdWord(out, 32, 47, 76, 101, 110, 103, 116, 104)
+	pdWord(out, 32, 0, 0, 0, 0, 0, 0, 0)
+	pdfwrite.PwInt(out, port.CellsLen(zout))
+	pdWord(out, 32, 47, 70, 105, 108, 116, 101, 114)
+	pdWord(out, 32, 47, 70, 108, 97, 116, 101, 68)
+	pdWord(out, 101, 99, 111, 100, 101, 32, 62, 62)
+	pdWord(out, 10, 0, 0, 0, 0, 0, 0, 0)
+	pdfwrite.PwStream(out, zout)
+	pdfwrite.PwClose(out)
+	pdWord(out, 115, 116, 97, 114, 116, 120, 114, 101)
+	pdWord(out, 102, 10, 0, 0, 0, 0, 0, 0)
+	pdfwrite.PwInt(out, offset)
+	pdWord(out, 10, 37, 37, 69, 79, 70, 10, 0)
+	return xrefObject
+}
+
 func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells) int32 {
 	// The content streams, the page tree and the catalog: what
 	// `pd-body` writes once everything a page names is written.
@@ -2581,6 +2705,9 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	// catalog that names it -- every reference in it is to a page or
 	// to another of its own objects, all numbered by then.
 	var sroot int32 = tagged.StWrite(out, xref, tags, n, tree, ffirst, port.CellsLen(forms)/PdFormStride(), firstStream+n)
+	if sroot >= 0 {
+		PdPack(out, xref, sroot, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	}
 	var oroot int32 = pdOutlines(out, xref, marks, mbytes, zout, zst, ztmp, zhead, tree)
 	// 2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two
 	// REQUIRED entries, and `/Outlines` is written when there is one.
@@ -2621,8 +2748,12 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	// because C# refuses a local that shadows one in an enclosing
 	// scope and the stream loop above has an `at`. Three languages
 	// allow it; the fourth is the one that decides the name.
-	var tableAt int32 = pdfwrite.PwXref(out, xref)
-	pdfwrite.PwTrailer(out, xref, root, tableAt)
+	if sroot >= 0 {
+		pdXrefStream(out, xref, root, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	} else {
+		var tableAt int32 = pdfwrite.PwXref(out, xref)
+		pdfwrite.PwTrailer(out, xref, root, tableAt)
+	}
 	return root
 }
 

@@ -64,7 +64,7 @@
                                    pw-close pw-ref pw-dict-open pw-dict-close
                                    pw-array-open pw-array-close pw-space
                                    pw-line pw-stream pw-xref pw-trailer
-                                   pw-string pw-hex-string]]
+                                   pw-string pw-hex-string pw-objects pw-offset pw-digits]]
             [nome.link :refer [lk-tagged-annot lk-tagged-annot-goto lk-goto lk-number]]
             [nome.bookmark :refer [bo-tree bo-cells bo-none bo-root-count]]
             [nome.raster :refer [ra-evenodd]]
@@ -2238,6 +2238,107 @@
               (set j (+ j 1)))))
       (return oroot))))
 
+;; ISO 32000-1 7.5.7/7.5.8: preserve object numbers while packing only
+;; the just-written structure dictionaries. Ordinary files retain their bytes.
+(defn ^:pub ^I32 pd-pack [^:mut ^Cells out ^:mut ^Cells xref ^I32 first
+                         ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
+                         ^:mut ^Cells zhead ^:mut ^Cells zprev
+                         ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+  (let [^I32 last (pw-objects xref) ^I32 start (pw-offset xref first)
+        ^I32 end (cells-len out) ^Cells source (new-cells)
+        ^Cells body (new-cells) ^Cells header (new-cells)
+        ^:mut ^I32 pos start ^:mut ^I32 obj first]
+    (while (< pos end)
+      (do (cells-push source (cells-at out pos)) (set pos (+ pos 1))))
+    (cells-drop out start)
+    (while (< obj last)
+      (do (let [^I32 stream (pw-objects xref) ^:mut ^I32 count 0]
+            (cells-drop body 0) (cells-drop header 0)
+            (while (and (< obj last) (< count 200))
+              (do (let [^I32 at (+ (- (pw-offset xref obj) start) (+ (pw-digits obj) 7))
+                        ^:mut ^I32 until (- end start)]
+                    (if (< (+ obj 1) last)
+                      (set until (- (pw-offset xref (+ obj 1)) start)))
+                    (set until (- until 8))
+                    (pw-int header obj) (pw-space header)
+                    (pw-int header (cells-len body)) (pw-space header)
+                    (set pos at)
+                    (while (< pos until)
+                      (do (cells-push body (cells-at source pos)) (set pos (+ pos 1))))
+                    (pw-line body))
+                  (cells-set xref (* obj 2) (+ stream 2))
+                  (cells-set xref (+ (* obj 2) 1) count)
+                  (set obj (+ obj 1)) (set count (+ count 1))))
+            (let [^I32 first-byte (cells-len header)]
+              (set pos 0)
+              (while (< pos (cells-len body))
+                (do (cells-push header (cells-at body pos)) (set pos (+ pos 1))))
+              (dz-zlib header zout ztmp zst zhead zprev zbest ztoks)
+              (pw-open out xref)
+  (pd-word out 60 60 32 47 84 121 112 101)
+  (pd-word out 32 47 79 98 106 83 116 109)
+  (pd-word out 32 47 78 32 0 0 0 0)
+              (pw-int out count)
+  (pd-word out 32 47 70 105 114 115 116 32)
+              (pw-int out first-byte)
+  (pd-word out 32 47 76 101 110 103 116 104)
+  (pd-word out 32 0 0 0 0 0 0 0)
+              (pw-int out (cells-len zout))
+  (pd-word out 32 47 70 105 108 116 101 114)
+  (pd-word out 32 47 70 108 97 116 101 68)
+  (pd-word out 101 99 111 100 101 32 62 62)
+  (pd-word out 10 0 0 0 0 0 0 0)
+              (pw-stream out zout) (pw-close out)))))
+    (return (- (pw-objects xref) last))))
+
+(defn ^I32 pd-big-endian [^:mut ^Cells out ^I32 value]
+  (cells-push out (quot value 16777216))
+  (cells-push out (rem (quot value 65536) 256))
+  (cells-push out (rem (quot value 256) 256))
+  (cells-push out (rem value 256))
+  (return 0))
+
+(defn ^I32 pd-xref-stream [^:mut ^Cells out ^:mut ^Cells xref ^I32 root
+                          ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
+                          ^:mut ^Cells zhead ^:mut ^Cells zprev
+                          ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+  (let [^I32 offset (cells-len out) ^I32 xref-object (pw-open out xref)
+        ^I32 size (pw-objects xref) ^Cells entries (new-cells)
+        ^:mut ^I32 obj 0]
+    (while (< obj size)
+      (do (let [^I32 kind (cells-at xref (* obj 2))
+                ^I32 value (pw-offset xref obj)]
+            (if (== obj 0)
+              (do (cells-push entries 0) (pd-big-endian entries 0)
+                  (pd-big-endian entries 65535))
+              (if (== kind 1)
+                (do (cells-push entries 1) (pd-big-endian entries value)
+                    (pd-big-endian entries 0))
+                (do (cells-push entries 2) (pd-big-endian entries (- kind 2))
+                    (pd-big-endian entries value)))))
+          (set obj (+ obj 1))))
+    (dz-zlib entries zout ztmp zst zhead zprev zbest ztoks)
+  (pd-word out 60 60 32 47 84 121 112 101)
+  (pd-word out 32 47 88 82 101 102 32 47)
+  (pd-word out 87 32 91 49 32 52 32 52)
+  (pd-word out 93 32 47 83 105 122 101 32)
+    (pw-int out size)
+  (pd-word out 32 47 82 111 111 116 32 0)
+    (pw-ref out root)
+  (pd-word out 32 47 76 101 110 103 116 104)
+  (pd-word out 32 0 0 0 0 0 0 0)
+    (pw-int out (cells-len zout))
+  (pd-word out 32 47 70 105 108 116 101 114)
+  (pd-word out 32 47 70 108 97 116 101 68)
+  (pd-word out 101 99 111 100 101 32 62 62)
+  (pd-word out 10 0 0 0 0 0 0 0)
+    (pw-stream out zout) (pw-close out)
+  (pd-word out 115 116 97 114 116 120 114 101)
+  (pd-word out 102 10 0 0 0 0 0 0)
+    (pw-int out offset)
+  (pd-word out 10 37 37 69 79 70 10 0)
+    (return xref-object)))
+
 (defn ^I32 pd-pages-of [^Cells streams ^Cells index ^Cells sizes
                         ^Cells fonts ^Cells alphas ^Cells xobjects
                         ^:mut ^Cells buf ^:mut ^Cells out ^:mut ^Cells xref
@@ -2389,8 +2490,10 @@
       (comment "catalog that names it -- every reference in it is to a page or")
       (comment "to another of its own objects, all numbered by then.")
       (let [^I32 sroot (st-write out xref tags n tree ffirst
-                                      (quot (cells-len forms) (pd-form-stride)) (+ first-stream n))
-            ^I32 oroot (pd-outlines out xref marks mbytes zout zst ztmp zhead
+                                      (quot (cells-len forms) (pd-form-stride)) (+ first-stream n))]
+        (if (>= sroot 0)
+          (pd-pack out xref sroot zout ztmp zst zhead zprev zbest ztoks))
+      (let [^I32 oroot (pd-outlines out xref marks mbytes zout zst ztmp zhead
                                     tree)]
       (comment "2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two")
       (comment "REQUIRED entries, and `/Outlines` is written when there is one.")
@@ -2425,9 +2528,11 @@
         (comment "because C# refuses a local that shadows one in an enclosing")
         (comment "scope and the stream loop above has an `at`. Three languages")
         (comment "allow it; the fourth is the one that decides the name.")
-        (let [^I32 table-at (pw-xref out xref)]
-          (pw-trailer out xref root table-at))
-        (return root)))))))
+        (if (>= sroot 0)
+          (pd-xref-stream out xref root zout ztmp zst zhead zprev zbest ztoks)
+          (let [^I32 table-at (pw-xref out xref)]
+            (pw-trailer out xref root table-at)))
+        (return root))))))))
 
 (defn ^:pub ^I32 pd-tagged-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes

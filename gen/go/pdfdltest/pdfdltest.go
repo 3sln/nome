@@ -1891,3 +1891,28 @@ func TestOneSpanIsOnePicture(t *testing.T) {
 	port.AssertEq(t, pdfdl.PdSamePicture(images, 1), -1, "and the first answers nothing, the undrawable row not counting")
 	port.AssertEq(t, pdfdl.PdSamePicture(images, 3), -1, "and different bytes are a different picture")
 }
+
+func TestStructureObjectStreamIndices(t *testing.T) {
+	var out *port.Cells = port.NewCells()
+	var xref *port.Cells = port.NewCells()
+	var i int32 = 0
+	pdfwrite.PwBegin(out, xref)
+	for i < 201 {
+		pdfwrite.PwOpen(out, xref)
+		port.CellsPush(out, 60)
+		port.CellsPush(out, 60)
+		port.CellsPush(out, 62)
+		port.CellsPush(out, 62)
+		pdfwrite.PwClose(out)
+		i += 1
+	}
+	port.AssertEq(t, pdfdl.PdPack(out, xref, 1, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), 2, "201 objects need two batches")
+	port.AssertEq(t, pdfwrite.PwObjects(xref), 204, "zero, 201 dictionaries, two streams")
+	port.AssertEq(t, port.CellsAt(xref, 2), 204, "first object in stream 202, encoded +2")
+	port.AssertEq(t, pdfwrite.PwOffset(xref, 1), 0, "first index")
+	port.AssertEq(t, pdfwrite.PwOffset(xref, 200), 199, "last index in the first batch")
+	port.AssertEq(t, port.CellsAt(xref, 402), 205, "next batch is stream 203")
+	port.AssertEq(t, pdfwrite.PwOffset(xref, 201), 0, "indices restart in each batch")
+	port.AssertEq(t, port.CellsAt(xref, 404), 1, "the stream is an ordinary indirect object")
+	port.AssertEq(t, pdfwrite.PwOffset(xref, 202), 15, "first stream replaces dictionaries after the header")
+}

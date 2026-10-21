@@ -2316,6 +2316,127 @@ pub(crate) fn pd_outlines(mut out: &mut crate::port::Cells, mut xref: &mut crate
     }
     return oroot;
 }
+pub fn pd_pack(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, first: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+    let last: i32 = pw_objects(xref);
+    let start: i32 = pw_offset(xref, first);
+    let end: i32 = crate::port::cells_len(out);
+    let source: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let body: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let header: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut pos: i32 = start;
+    let mut obj: i32 = first;
+    while pos < end {
+        crate::port::cells_push(source, crate::port::cells_at(out, pos));
+        pos += 1;
+    }
+    crate::port::cells_drop(out, start);
+    while obj < last {
+        let stream: i32 = pw_objects(xref);
+        let mut count: i32 = 0;
+        crate::port::cells_drop(body, 0);
+        crate::port::cells_drop(header, 0);
+        while (obj < last) && (count < 200) {
+            let at: i32 = (pw_offset(xref, obj) - start) + (pw_digits(obj) + 7);
+            let mut until: i32 = end - start;
+            if (obj + 1) < last {
+                until = pw_offset(xref, obj + 1) - start;
+            }
+            until -= 8;
+            pw_int(header, obj);
+            pw_space(header);
+            pw_int(header, crate::port::cells_len(body));
+            pw_space(header);
+            pos = at;
+            while pos < until {
+                crate::port::cells_push(body, crate::port::cells_at(source, pos));
+                pos += 1;
+            }
+            pw_line(body);
+            crate::port::cells_set(xref, obj * 2, stream + 2);
+            crate::port::cells_set(xref, (obj * 2) + 1, count);
+            obj += 1;
+            count += 1;
+        }
+        let first_byte: i32 = crate::port::cells_len(header);
+        pos = 0;
+        while pos < crate::port::cells_len(body) {
+            crate::port::cells_push(header, crate::port::cells_at(body, pos));
+            pos += 1;
+        }
+        dz_zlib(header, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        pw_open(out, xref);
+        pd_word(out, 60, 60, 32, 47, 84, 121, 112, 101);
+        pd_word(out, 32, 47, 79, 98, 106, 83, 116, 109);
+        pd_word(out, 32, 47, 78, 32, 0, 0, 0, 0);
+        pw_int(out, count);
+        pd_word(out, 32, 47, 70, 105, 114, 115, 116, 32);
+        pw_int(out, first_byte);
+        pd_word(out, 32, 47, 76, 101, 110, 103, 116, 104);
+        pd_word(out, 32, 0, 0, 0, 0, 0, 0, 0);
+        pw_int(out, crate::port::cells_len(zout));
+        pd_word(out, 32, 47, 70, 105, 108, 116, 101, 114);
+        pd_word(out, 32, 47, 70, 108, 97, 116, 101, 68);
+        pd_word(out, 101, 99, 111, 100, 101, 32, 62, 62);
+        pd_word(out, 10, 0, 0, 0, 0, 0, 0, 0);
+        pw_stream(out, zout);
+        pw_close(out);
+    }
+    return pw_objects(xref) - last;
+}
+pub(crate) fn pd_big_endian(mut out: &mut crate::port::Cells, value: i32) -> i32 {
+    crate::port::cells_push(out, value / 16777216);
+    crate::port::cells_push(out, (value / 65536) % 256);
+    crate::port::cells_push(out, (value / 256) % 256);
+    crate::port::cells_push(out, value % 256);
+    return 0;
+}
+pub(crate) fn pd_xref_stream(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, root: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+    let offset: i32 = crate::port::cells_len(out);
+    let xref_object: i32 = pw_open(out, xref);
+    let size: i32 = pw_objects(xref);
+    let entries: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut obj: i32 = 0;
+    while obj < size {
+        let kind: i32 = crate::port::cells_at(xref, obj * 2);
+        let value: i32 = pw_offset(xref, obj);
+        if obj == 0 {
+            crate::port::cells_push(entries, 0);
+            pd_big_endian(entries, 0);
+            pd_big_endian(entries, 65535);
+        } else if kind == 1 {
+            crate::port::cells_push(entries, 1);
+            pd_big_endian(entries, value);
+            pd_big_endian(entries, 0);
+        } else {
+            crate::port::cells_push(entries, 2);
+            pd_big_endian(entries, kind - 2);
+            pd_big_endian(entries, value);
+        }
+        obj += 1;
+    }
+    dz_zlib(entries, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    pd_word(out, 60, 60, 32, 47, 84, 121, 112, 101);
+    pd_word(out, 32, 47, 88, 82, 101, 102, 32, 47);
+    pd_word(out, 87, 32, 91, 49, 32, 52, 32, 52);
+    pd_word(out, 93, 32, 47, 83, 105, 122, 101, 32);
+    pw_int(out, size);
+    pd_word(out, 32, 47, 82, 111, 111, 116, 32, 0);
+    pw_ref(out, root);
+    pd_word(out, 32, 47, 76, 101, 110, 103, 116, 104);
+    pd_word(out, 32, 0, 0, 0, 0, 0, 0, 0);
+    pw_int(out, crate::port::cells_len(zout));
+    pd_word(out, 32, 47, 70, 105, 108, 116, 101, 114);
+    pd_word(out, 32, 47, 70, 108, 97, 116, 101, 68);
+    pd_word(out, 101, 99, 111, 100, 101, 32, 62, 62);
+    pd_word(out, 10, 0, 0, 0, 0, 0, 0, 0);
+    pw_stream(out, zout);
+    pw_close(out);
+    pd_word(out, 115, 116, 97, 114, 116, 120, 114, 101);
+    pd_word(out, 102, 10, 0, 0, 0, 0, 0, 0);
+    pw_int(out, offset);
+    pd_word(out, 10, 37, 37, 69, 79, 70, 10, 0);
+    return xref_object;
+}
 pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, ffirst: i32, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells, marks: &mut crate::port::Cells, mbytes: &mut crate::port::Cells, tags: &mut crate::port::Cells) -> i32 {
     // The content streams, the page tree and the catalog: what
     // `pd-body` writes once everything a page names is written.
@@ -2473,6 +2594,9 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
     // catalog that names it -- every reference in it is to a page or
     // to another of its own objects, all numbered by then.
     let sroot: i32 = st_write(out, xref, tags, n, tree, ffirst, crate::port::cells_len(forms) / pd_form_stride(), first_stream + n);
+    if sroot >= 0 {
+        pd_pack(out, xref, sroot, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    }
     let oroot: i32 = pd_outlines(out, xref, marks, mbytes, zout, zst, ztmp, zhead, tree);
     // 2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two
     // REQUIRED entries, and `/Outlines` is written when there is one.
@@ -2513,8 +2637,12 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
     // because C# refuses a local that shadows one in an enclosing
     // scope and the stream loop above has an `at`. Three languages
     // allow it; the fourth is the one that decides the name.
-    let table_at: i32 = pw_xref(out, xref);
-    pw_trailer(out, xref, root, table_at);
+    if sroot >= 0 {
+        pd_xref_stream(out, xref, root, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    } else {
+        let table_at: i32 = pw_xref(out, xref);
+        pw_trailer(out, xref, root, table_at);
+    }
     return root;
 }
 pub fn pd_tagged_body(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, gbytes: &mut crate::port::Cells, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells, marks: &mut crate::port::Cells, mbytes: &mut crate::port::Cells, tags: &mut crate::port::Cells) -> i32 {

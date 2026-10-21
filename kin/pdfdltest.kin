@@ -12,7 +12,7 @@
                               text-blob]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set
                                blob-len blob-u8]]
-            [nome.pdfdl :refer [pd-ops pd-byte-shift pd-file pd-pages pd-alpha
+            [nome.pdfdl :refer [pd-pack pd-ops pd-byte-shift pd-file pd-pages pd-alpha
                                 pd-image-stride pd-drawable pd-kind-jpeg
                                 pd-same-picture
                                 pd-kind-samples pd-png-passes
@@ -20,7 +20,7 @@
                                 pd-keep-flags pd-pattern-stride
                                 pd-body pd-form-stride pd-form-page
                                 pd-form-alpha pd-form-at pd-form-len]]
-            [nome.pdfwrite :refer [pw-objects pw-begin]]
+            [nome.pdfwrite :refer [pw-objects pw-begin pw-open pw-close pw-offset]]
             [nome.displaylist :refer [dl-fill dl-glyphs dl-image dl-tile
                                       dl-put-fill dl-put-glyphs dl-put-image
                                       dl-put-tile dl-count dl-put-clip
@@ -1508,3 +1508,25 @@
     (assert-eq (pd-same-picture images 2) 1 "the second showing answers the first")
     (assert-eq (pd-same-picture images 1) -1 "and the first answers nothing, the undrawable row not counting")
     (assert-eq (pd-same-picture images 3) -1 "and different bytes are a different picture")))
+
+;; 201 dictionaries cross the 200-object batch boundary. Object numbers and
+;; indices are PDF 7.5.8 facts, independently of the compressed byte spelling.
+(deftest test-structure-object-stream-indices
+  (let [^Cells out (new-cells) ^Cells xref (new-cells) ^:mut ^I32 i 0]
+    (pw-begin out xref)
+    (while (< i 201)
+      (do (pw-open out xref)
+          (cells-push out 60) (cells-push out 60)
+          (cells-push out 62) (cells-push out 62)
+          (pw-close out) (set i (+ i 1))))
+    (assert-eq (pd-pack out xref 1 (new-cells) (new-cells) (new-cells)
+                        (new-cells) (new-cells) (new-cells) (new-cells)) 2
+               "201 objects need two batches")
+    (assert-eq (pw-objects xref) 204 "zero, 201 dictionaries, two streams")
+    (assert-eq (cells-at xref 2) 204 "first object in stream 202, encoded +2")
+    (assert-eq (pw-offset xref 1) 0 "first index")
+    (assert-eq (pw-offset xref 200) 199 "last index in the first batch")
+    (assert-eq (cells-at xref 402) 205 "next batch is stream 203")
+    (assert-eq (pw-offset xref 201) 0 "indices restart in each batch")
+    (assert-eq (cells-at xref 404) 1 "the stream is an ordinary indirect object")
+    (assert-eq (pw-offset xref 202) 15 "first stream replaces dictionaries after the header")))

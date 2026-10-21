@@ -2025,6 +2025,9 @@ func main() {
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
 		g := nomeapi.New(cfg)
+		packedRaw := g.Render(`<html lang="en"><head><style>`+fontCSS+`</style></head><body><p>Pack this structure</p></body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})
+		check("tagged storage: compressed object stream", fmt.Sprint(bytes.Contains(packedRaw, []byte("/Type /ObjStm /N "))), "true")
+		check("tagged storage: cross-reference stream", fmt.Sprint(bytes.Contains(packedRaw, []byte("/Type /XRef /W [1 4 4]"))), "true")
 		tagged := string(inflated(g.Render(`<html lang="en"><head><style>`+fontCSS+
 			`body{margin:0}p,h1{font:16px A;line-height:20px;color:#000} .ghost{display:none}</style></head><body>`+
 			`<h1>Title</h1><p lang="es">uno <span>dos</span></p>`+
@@ -9640,8 +9643,22 @@ func inflated(pdf []byte) []byte {
 		body = body[:lm[0]] + "/Length " + strconv.Itoa(len(plain)) + body[lm[1]:]
 		body = strings.Replace(body, "/Filter /FlateDecode ", "", 1)
 		out.Write(pdf[at:m[0]])
-		out.WriteString("<<" + body + ">>\nstream\n")
-		out.Write(plain)
+		if strings.Contains(body, "/Type /ObjStm") {
+			firstMatch := regexp.MustCompile(`/First (\d+)`).FindStringSubmatch(body)
+			first, _ := strconv.Atoi(firstMatch[1])
+			pairs := strings.Fields(string(plain[:first]))
+			for i := 0; i < len(pairs); i += 2 {
+				start, _ := strconv.Atoi(pairs[i+1])
+				end := len(plain) - first
+				if i+3 < len(pairs) {
+					end, _ = strconv.Atoi(pairs[i+3])
+				}
+				fmt.Fprintf(&out, "%s 0 obj\n%s\nendobj\n", pairs[i], plain[first+start:first+end])
+			}
+		} else {
+			out.WriteString("<<" + body + ">>\nstream\n")
+			out.Write(plain)
+		}
 		at = m[1] + n
 	}
 	out.Write(pdf[at:])

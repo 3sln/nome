@@ -2305,6 +2305,127 @@ public final class Pdfdl {
         }
         return oroot;
     }
+    public static int pdPack(nome.Port.Cells out, nome.Port.Cells xref, int first, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+        int last = Pdfwrite.pwObjects(xref);
+        int start = Pdfwrite.pwOffset(xref, first);
+        int end = nome.Port.cellsLen(out);
+        nome.Port.Cells source = nome.Port.newCells();
+        nome.Port.Cells body = nome.Port.newCells();
+        nome.Port.Cells header = nome.Port.newCells();
+        int pos = start;
+        int obj = first;
+        while (pos < end) {
+            nome.Port.cellsPush(source, nome.Port.cellsAt(out, pos));
+            pos += 1;
+        }
+        nome.Port.cellsDrop(out, start);
+        while (obj < last) {
+            int stream = Pdfwrite.pwObjects(xref);
+            int count = 0;
+            nome.Port.cellsDrop(body, 0);
+            nome.Port.cellsDrop(header, 0);
+            while ((obj < last) && (count < 200)) {
+                int at = (Pdfwrite.pwOffset(xref, obj) - start) + (Pdfwrite.pwDigits(obj) + 7);
+                int until = end - start;
+                if ((obj + 1) < last) {
+                    until = Pdfwrite.pwOffset(xref, obj + 1) - start;
+                }
+                until -= 8;
+                Pdfwrite.pwInt(header, obj);
+                Pdfwrite.pwSpace(header);
+                Pdfwrite.pwInt(header, nome.Port.cellsLen(body));
+                Pdfwrite.pwSpace(header);
+                pos = at;
+                while (pos < until) {
+                    nome.Port.cellsPush(body, nome.Port.cellsAt(source, pos));
+                    pos += 1;
+                }
+                Pdfwrite.pwLine(body);
+                nome.Port.cellsSet(xref, obj * 2, stream + 2);
+                nome.Port.cellsSet(xref, (obj * 2) + 1, count);
+                obj += 1;
+                count += 1;
+            }
+            int firstByte = nome.Port.cellsLen(header);
+            pos = 0;
+            while (pos < nome.Port.cellsLen(body)) {
+                nome.Port.cellsPush(header, nome.Port.cellsAt(body, pos));
+                pos += 1;
+            }
+            Deflate.dzZlib(header, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            Pdfwrite.pwOpen(out, xref);
+            pdWord(out, 60, 60, 32, 47, 84, 121, 112, 101);
+            pdWord(out, 32, 47, 79, 98, 106, 83, 116, 109);
+            pdWord(out, 32, 47, 78, 32, 0, 0, 0, 0);
+            Pdfwrite.pwInt(out, count);
+            pdWord(out, 32, 47, 70, 105, 114, 115, 116, 32);
+            Pdfwrite.pwInt(out, firstByte);
+            pdWord(out, 32, 47, 76, 101, 110, 103, 116, 104);
+            pdWord(out, 32, 0, 0, 0, 0, 0, 0, 0);
+            Pdfwrite.pwInt(out, nome.Port.cellsLen(zout));
+            pdWord(out, 32, 47, 70, 105, 108, 116, 101, 114);
+            pdWord(out, 32, 47, 70, 108, 97, 116, 101, 68);
+            pdWord(out, 101, 99, 111, 100, 101, 32, 62, 62);
+            pdWord(out, 10, 0, 0, 0, 0, 0, 0, 0);
+            Pdfwrite.pwStream(out, zout);
+            Pdfwrite.pwClose(out);
+        }
+        return Pdfwrite.pwObjects(xref) - last;
+    }
+    public static int pdBigEndian(nome.Port.Cells out, int value) {
+        nome.Port.cellsPush(out, value / 16777216);
+        nome.Port.cellsPush(out, (value / 65536) % 256);
+        nome.Port.cellsPush(out, (value / 256) % 256);
+        nome.Port.cellsPush(out, value % 256);
+        return 0;
+    }
+    public static int pdXrefStream(nome.Port.Cells out, nome.Port.Cells xref, int root, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+        int offset = nome.Port.cellsLen(out);
+        int xrefObject = Pdfwrite.pwOpen(out, xref);
+        int size = Pdfwrite.pwObjects(xref);
+        nome.Port.Cells entries = nome.Port.newCells();
+        int obj = 0;
+        while (obj < size) {
+            int kind = nome.Port.cellsAt(xref, obj * 2);
+            int value = Pdfwrite.pwOffset(xref, obj);
+            if (obj == 0) {
+                nome.Port.cellsPush(entries, 0);
+                pdBigEndian(entries, 0);
+                pdBigEndian(entries, 65535);
+            } else if (kind == 1) {
+                nome.Port.cellsPush(entries, 1);
+                pdBigEndian(entries, value);
+                pdBigEndian(entries, 0);
+            } else {
+                nome.Port.cellsPush(entries, 2);
+                pdBigEndian(entries, kind - 2);
+                pdBigEndian(entries, value);
+            }
+            obj += 1;
+        }
+        Deflate.dzZlib(entries, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        pdWord(out, 60, 60, 32, 47, 84, 121, 112, 101);
+        pdWord(out, 32, 47, 88, 82, 101, 102, 32, 47);
+        pdWord(out, 87, 32, 91, 49, 32, 52, 32, 52);
+        pdWord(out, 93, 32, 47, 83, 105, 122, 101, 32);
+        Pdfwrite.pwInt(out, size);
+        pdWord(out, 32, 47, 82, 111, 111, 116, 32, 0);
+        Pdfwrite.pwRef(out, root);
+        pdWord(out, 32, 47, 76, 101, 110, 103, 116, 104);
+        pdWord(out, 32, 0, 0, 0, 0, 0, 0, 0);
+        Pdfwrite.pwInt(out, nome.Port.cellsLen(zout));
+        pdWord(out, 32, 47, 70, 105, 108, 116, 101, 114);
+        pdWord(out, 32, 47, 70, 108, 97, 116, 101, 68);
+        pdWord(out, 101, 99, 111, 100, 101, 32, 62, 62);
+        pdWord(out, 10, 0, 0, 0, 0, 0, 0, 0);
+        Pdfwrite.pwStream(out, zout);
+        Pdfwrite.pwClose(out);
+        pdWord(out, 115, 116, 97, 114, 116, 120, 114, 101);
+        pdWord(out, 102, 10, 0, 0, 0, 0, 0, 0);
+        Pdfwrite.pwInt(out, offset);
+        pdWord(out, 10, 37, 37, 69, 79, 70, 10, 0);
+        return xrefObject;
+    }
     public static int pdPagesOf(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags) {
         // The content streams, the page tree and the catalog: what
         // `pd-body` writes once everything a page names is written.
@@ -2462,6 +2583,9 @@ public final class Pdfdl {
         // catalog that names it -- every reference in it is to a page or
         // to another of its own objects, all numbered by then.
         int sroot = Tagged.stWrite(out, xref, tags, n, tree, ffirst, nome.Port.cellsLen(forms) / pdFormStride(), firstStream + n);
+        if (sroot >= 0) {
+            pdPack(out, xref, sroot, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        }
         int oroot = pdOutlines(out, xref, marks, mbytes, zout, zst, ztmp, zhead, tree);
         // 2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two
         // REQUIRED entries, and `/Outlines` is written when there is one.
@@ -2502,8 +2626,12 @@ public final class Pdfdl {
         // because C# refuses a local that shadows one in an enclosing
         // scope and the stream loop above has an `at`. Three languages
         // allow it; the fourth is the one that decides the name.
-        int tableAt = Pdfwrite.pwXref(out, xref);
-        Pdfwrite.pwTrailer(out, xref, root, tableAt);
+        if (sroot >= 0) {
+            pdXrefStream(out, xref, root, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        } else {
+            int tableAt = Pdfwrite.pwXref(out, xref);
+            Pdfwrite.pwTrailer(out, xref, root, tableAt);
+        }
         return root;
     }
     public static int pdTaggedBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags) {

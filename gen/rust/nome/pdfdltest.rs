@@ -1877,3 +1877,28 @@ fn test_one_span_is_one_picture() {
     crate::port::assert_eq(pd_same_picture(images, 1), -1, "and the first answers nothing, the undrawable row not counting");
     crate::port::assert_eq(pd_same_picture(images, 3), -1, "and different bytes are a different picture");
 }
+#[test]
+fn test_structure_object_stream_indices() {
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xref: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    pw_begin(out, xref);
+    while i < 201 {
+        pw_open(out, xref);
+        crate::port::cells_push(out, 60);
+        crate::port::cells_push(out, 60);
+        crate::port::cells_push(out, 62);
+        crate::port::cells_push(out, 62);
+        pw_close(out);
+        i += 1;
+    }
+    crate::port::assert_eq(pd_pack(out, xref, 1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new()), 2, "201 objects need two batches");
+    crate::port::assert_eq(pw_objects(xref), 204, "zero, 201 dictionaries, two streams");
+    crate::port::assert_eq(crate::port::cells_at(xref, 2), 204, "first object in stream 202, encoded +2");
+    crate::port::assert_eq(pw_offset(xref, 1), 0, "first index");
+    crate::port::assert_eq(pw_offset(xref, 200), 199, "last index in the first batch");
+    crate::port::assert_eq(crate::port::cells_at(xref, 402), 205, "next batch is stream 203");
+    crate::port::assert_eq(pw_offset(xref, 201), 0, "indices restart in each batch");
+    crate::port::assert_eq(crate::port::cells_at(xref, 404), 1, "the stream is an ordinary indirect object");
+    crate::port::assert_eq(pw_offset(xref, 202), 15, "first stream replaces dictionaries after the header");
+}

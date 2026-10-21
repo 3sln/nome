@@ -1190,7 +1190,12 @@ are additions rather than rewrites.
   anonymous boxes, `display: contents` and split inline boxes. Each content
   run has a logical owner and a per-page MCID; opacity forms have their own
   ParentTree scopes and MCR `/Stm` references. TJ segmentation stays inside
-  each owner's marked-content sequence. Document and element `lang` become
+  each owner's marked-content sequence. Tagged output packs the structure
+  dictionaries into deterministic Flate-compressed PDF 1.5 object streams,
+  at most 200 dictionaries per stream, and uses a cross-reference stream.
+  Object numbers and logical references are preserved. This storage choice
+  does not change the default untagged output.
+  Document and element `lang` become
   `/Lang`, and standard roles need no custom `/RoleMap` dictionary.
   Page-margin boxes, running elements and page numbers are pagination
   artifacts, with Header/Footer subtypes for top/bottom contexts. Backgrounds,

@@ -1876,4 +1876,29 @@ public static class Pdfdltest {
         nome.Port.AssertEq(Pdfdl.PdSamePicture(images, 1), -1, "and the first answers nothing, the undrawable row not counting");
         nome.Port.AssertEq(Pdfdl.PdSamePicture(images, 3), -1, "and different bytes are a different picture");
     }
+    [Xunit.Fact]
+    public static void TestStructureObjectStreamIndices() {
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells xref = nome.Port.NewCells();
+        int i = 0;
+        Pdfwrite.PwBegin(@out, xref);
+        while (i < 201) {
+            Pdfwrite.PwOpen(@out, xref);
+            nome.Port.CellsPush(@out, 60);
+            nome.Port.CellsPush(@out, 60);
+            nome.Port.CellsPush(@out, 62);
+            nome.Port.CellsPush(@out, 62);
+            Pdfwrite.PwClose(@out);
+            i += 1;
+        }
+        nome.Port.AssertEq(Pdfdl.PdPack(@out, xref, 1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells()), 2, "201 objects need two batches");
+        nome.Port.AssertEq(Pdfwrite.PwObjects(xref), 204, "zero, 201 dictionaries, two streams");
+        nome.Port.AssertEq(nome.Port.CellsAt(xref, 2), 204, "first object in stream 202, encoded +2");
+        nome.Port.AssertEq(Pdfwrite.PwOffset(xref, 1), 0, "first index");
+        nome.Port.AssertEq(Pdfwrite.PwOffset(xref, 200), 199, "last index in the first batch");
+        nome.Port.AssertEq(nome.Port.CellsAt(xref, 402), 205, "next batch is stream 203");
+        nome.Port.AssertEq(Pdfwrite.PwOffset(xref, 201), 0, "indices restart in each batch");
+        nome.Port.AssertEq(nome.Port.CellsAt(xref, 404), 1, "the stream is an ordinary indirect object");
+        nome.Port.AssertEq(Pdfwrite.PwOffset(xref, 202), 15, "first stream replaces dictionaries after the header");
+    }
 }
