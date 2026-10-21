@@ -1098,9 +1098,8 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     // into the model where it is `auto`, its baselines, its atomics'
     // and floats' places, its intrinsic sizes, its glyph runs. Answers
     // 1 when it was measured, 0 when it is not a paragraph, has no
-    // font, no `line-height` that is a length (`normal` wants
-    // per-box metrics this does not build, a boundary and not a
-    // default), or no line that counts.
+    // font, no usable line metrics, or no line that counts. `normal`
+    // uses the per-box face metrics already measured by textfaces.
     if pa_context(boxes, kids, facts, b) != 1 {
         return 0;
     }
@@ -1117,9 +1116,12 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     if el < 0 {
         return 0;
     }
-    let lh: i32 = ul_used_line_height(t, rows, lens, sizes, el, root);
+    let mut lh: i32 = ul_used_line_height(t, rows, lens, sizes, el, root);
     let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if lh <= 0 {
+        lh = pa_metric_at(lmetrics, b, 2);
+    }
     if lh <= 0 {
         return 0;
     }

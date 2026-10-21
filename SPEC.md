@@ -799,7 +799,11 @@ This stage owns:
   `writing-mode`, which is a computed value.
 * **Text** — normalization (UAX #15), segmentation, bidi resolution (UAX #9),
   line breaking (UAX #14), script and font itemization, shaping (GSUB/GPOS),
-  and line layout.
+  and line layout. `line-height: normal` uses the selected face's measured
+  ascent plus descent, scaled to the element's font size; the paragraph pass
+  consumes the per-box line metrics already built by `textfaces` (D1130).
+  This also applies to generated page-margin text after a `font` shorthand
+  resets its line height. No usable face metrics still means no measured text.
 
   **Shaping is per PARAGRAPH, not per line.** A line breaker that reshaped
   each candidate line would shape the same text once per break it tried, which

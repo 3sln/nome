@@ -1072,9 +1072,8 @@ public final class Textpass {
         // into the model where it is `auto`, its baselines, its atomics'
         // and floats' places, its intrinsic sizes, its glyph runs. Answers
         // 1 when it was measured, 0 when it is not a paragraph, has no
-        // font, no `line-height` that is a length (`normal` wants
-        // per-box metrics this does not build, a boundary and not a
-        // default), or no line that counts.
+        // font, no usable line metrics, or no line that counts. `normal`
+        // uses the per-box face metrics already measured by textfaces.
         if (Para.paContext(boxes, kids, facts, b) != 1) {
             return 0;
         }
@@ -1094,6 +1093,9 @@ public final class Textpass {
         int lh = Usedlen.ulUsedLineHeight(t, rows, lens, sizes, el, root);
         nome.Port.Cells cps = nome.Port.newCells();
         nome.Port.Cells owner = nome.Port.newCells();
+        if (lh <= 0) {
+            lh = Para.paMetricAt(lmetrics, b, 2);
+        }
         if (lh <= 0) {
             return 0;
         }

@@ -1494,15 +1494,14 @@ func main() {
 			`p{line-height:20px;width:60px}</style></head><body>`+
 			`<p>one two three four five six seven eight</p></body></html>`))),
 		"0")
-	// AND `line-height: normal` IS NOT MEASURED EITHER, which is the other stated
-	// boundary: CSS 10.8.1 makes `normal` a factor of the font's own metrics, and
-	// that wants the per-box metrics arena `pa-line-boxes` takes and this does not
-	// build. A guessed factor would be a number nobody could point at a rule for.
-	check("and a paragraph whose line-height is normal is not measured",
+	// D1130 closes D829's former normal-line-height boundary: textfaces now
+	// supplies the per-box metrics before tp-paragraph runs (CSS 2.1 10.8.1).
+	// This counts measured paragraphs, not lines; the body has one paragraph.
+	check("and a paragraph whose line-height is normal uses its face metrics",
 		fmt.Sprint(len(lc(`<html><head><style>`+fontCSS+
 			`p{font:16px A;width:60px}</style></head><body>`+
 			`<p>one two three four five six seven eight</p></body></html>`))),
-		"0")
+		"1")
 
 	// AND GLYPH RUNS, which is the third phase the producer answers and the only
 	// one whose operands cannot be derived from geometry: a fill comes out of a
@@ -9418,6 +9417,20 @@ func main() {
 		check("margin: @bottom-center sits in the bottom margin",
 			mpage(`@page{@bottom-center{content:"ab"}}`, 1, 0),
 			"68@8405,13120 69@9544,13120")
+		// Acceptance invoice-single: font shorthand must inherit its family and
+		// size through the page and through a margin context (CSS Page 3 5.1).
+		check("margin: font shorthand in the page keeps generated text",
+			mpage(`@page{font:32px A;@bottom-center{content:"ab"}}`, 1, 0),
+			"68@8405,13120 69@9544,13120")
+		check("margin: font shorthand in a margin box keeps generated text",
+			mpage(`@page{@bottom-center{font:32px A;content:"ab"}}`, 1, 0),
+			"68@8405,13120 69@9544,13120")
+		// Liberation's hhea ascent+descent is 1854+434 font units. At
+		// 32px/2048 UPEM each font unit is one LayoutUnit; removing the
+		// 40px line's (2560-2288)/2=136 leading raises the body's baseline.
+		check("margin: normal body line height uses measured face metrics",
+			mpage(`p{line-height:normal}@page{@bottom-center{content:"ab"}}`, 1, 0),
+			"68@8405,13256 69@9544,13256")
 		// A SIDE BOX'S FIXED DIMENSION IS ITS WIDTH, the left margin's 3200,
 		// and 6.2 centres its text in it: (3200 - 2390) / 2 = 405, so
 		// -3200 + 405. Down the side it is B, centred in the area's height:
