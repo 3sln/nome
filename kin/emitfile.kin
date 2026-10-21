@@ -24,6 +24,7 @@
             [nome.link :refer [lk-flip lk-goto lk-uri]]
             [nome.url :refer [clean parse field serialize uf-valid]]
             [nome.emitloop :refer [ep-pages ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
+            [nome.footpayload :refer [fpd-links fpd-anchor]]
             [nome.pagectx :refer [pcx-geo-area-left]]
             [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
 
@@ -231,6 +232,7 @@
   (let [^Cells pl (new-cells) ^Cells ids (new-cells) ^Cells anchors (new-cells)
         ^:mut ^I32 indexed 0 ^:mut ^I32 i 0]
     (rd-place-links placed windows links pl)
+    (fpd-links geo pl)
     (while (< i (cells-len pl))
       (do (let [^I32 pg (cells-at pl i) ^I32 el (cells-at pl (+ i 1))
                 ^I32 a (href-of nodes attrs text el)
@@ -249,11 +251,18 @@
                             (rd-anchor-places boxes nodes placed anchors) (set indexed 1)))
                       (let [^I32 target (ef-anchor ids nodes attrs text (+ from 1) (- (- to from) 1))]
                         (if (>= target 0)
-                          (let [^I32 q (cells-at anchors target)]
-                            (if (>= q 0)
-                              (let [^I32 tp (rd-fp-at placed q (rd-fp-page))
-                                    ^I32 top (- (ep-flip geo prog tp) (rd-fp-at placed q (rd-fp-block)))]
-                                (ep-link-row pg (lk-goto) rect tp top el annots tags)))))))
+                          (let [^I32 q (cells-at anchors target) ^Cells foot (new-cells)]
+                            ;; A body's accepted source geometry takes precedence
+                            ;; over an ancestor of its call's original location.
+                            (if (== (fpd-anchor geo target foot) 1)
+                              (let [^I32 fp (cells-at foot 0)
+                                    ^I32 ft (- (ep-flip geo prog (cells-at foot 0))
+                                               (cells-at foot 2))]
+                                (ep-link-row pg (lk-goto) rect fp ft el annots tags))
+                              (if (>= q 0)
+                                (let [^I32 tp (rd-fp-at placed q (rd-fp-page))
+                                      ^I32 top (- (ep-flip geo prog tp) (rd-fp-at placed q (rd-fp-block)))]
+                                  (ep-link-row pg (lk-goto) rect tp top el annots tags))))))))
                   (let [^Bytes ref (new-bytes) ^Cells u (new-cells) ^:mut ^I32 c from]
                     (while (< c to) (do (ef-utf8 ref (cells-at text c)) (set c (+ c 1))))
                     (let [^Blob rb (bytes-blob ref) ^I32 n (ef-resolve-url base rb u)]

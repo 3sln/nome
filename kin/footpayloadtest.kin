@@ -1,0 +1,77 @@
+(ns nome.footpayloadtest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-at cells-push cells-len]]
+            [nome.pagectx :refer [pcx-geo-stride pcx-footnote-tape-marker]]
+            [nome.footpayload :refer [fpd-marker fpd-meta fpd-links fpd-anchor fpd-source-page fpd-after]]
+            [kin.lang :refer [defn return let set while if do + * < ==]]))
+
+(defn ^I32 fixture [^:mut ^Cells geo ^I32 margin]
+  (let [^:mut ^I32 i 0]
+    (while (< i (* 3 (pcx-geo-stride)))
+      (do (cells-push geo 0) (set i (+ i 1)))))
+  (cells-push geo (pcx-footnote-tape-marker)) (cells-push geo 3)
+  (cells-push geo 1) (cells-push geo 3) (cells-push geo 3)
+  (if (== margin 1)
+    (do (cells-push geo 2) (cells-push geo 4)
+        (cells-push geo 4) (cells-push geo 4)))
+  (cells-push geo (fpd-marker)) (cells-push geo 6)
+  (cells-push geo 2) (cells-push geo 42) (cells-push geo 10)
+  (cells-push geo 20) (cells-push geo 30) (cells-push geo 40)
+  (cells-push geo 8)
+  (cells-push geo 42) (cells-push geo 2) (cells-push geo 10) (cells-push geo 20)
+  (cells-push geo 42) (cells-push geo 3) (cells-push geo 30) (cells-push geo 40)
+  (return 0))
+
+(deftest test-footer-source-geometry-is-after-either-tape-layout
+  (let [^Cells a (new-cells) ^Cells b (new-cells) ^Cells links (new-cells)]
+    (fixture a 0) (fixture b 1)
+    (assert-eq (fpd-meta a) (+ (* 3 (pcx-geo-stride)) 5)
+               "a footer with no margin tape has a direct metadata tail")
+    (assert-eq (fpd-meta b) (+ (* 3 (pcx-geo-stride)) 9)
+               "a margin tape's final offset locates the following metadata")
+    (cells-push links 99)
+    (assert-eq (fpd-links b links) 6 "six source-link cells append verbatim")
+    (assert-eq (cells-len links) 7 "ordinary links before the footer are retained")
+    (assert-eq (cells-at links 0) 99 "the ordinary prefix is untouched")
+    (assert-eq (cells-at links 1) 2 "the source link follows its accepted physical page")
+    (assert-eq (cells-at links 2) 42 "the source owner is retained")
+    (assert-eq (cells-at links 6) 40 "the accepted source rectangle is retained")))
+
+(deftest test-the-first-accepted-source-anchor-survives-continuation
+  (let [^Cells geo (new-cells) ^Cells out (new-cells)]
+    (fixture geo 1)
+    (assert-eq (fpd-anchor geo 42 out) 1 "the source anchor exists")
+    (assert-eq (cells-at out 0) 2 "continuation cannot move the first source page")
+    (assert-eq (cells-at out 1) 10 "the first physical inline coordinate wins")
+    (assert-eq (cells-at out 2) 20 "the first physical block coordinate wins")
+    (assert-eq (fpd-anchor geo 43 out) 0 "a missing source anchor is absent")
+    (assert-eq (cells-len out) 0 "a miss cannot reuse a previous destination")))
+
+(deftest test-ordinary-page-geometry-has-no-footer-metadata
+  (let [^Cells geo (new-cells) ^Cells out (new-cells) ^:mut ^I32 i 0]
+    (assert-eq (fpd-meta geo) -1 "empty geometry has no source tail")
+    (while (< i (* 3 (pcx-geo-stride)))
+      (do (cells-push geo 0) (set i (+ i 1))))
+    (cells-push geo 1) (cells-push geo 3) (cells-push geo 3)
+    (cells-push out 71)
+    (assert-eq (fpd-meta geo) -1 "the legacy margin header is not a footnote marker")
+    (assert-eq (fpd-links geo out) 0 "ordinary documents append no footer links")
+    (assert-eq (cells-len out) 1 "ordinary annotation data is unchanged")))
+
+(deftest test-source-page-overrides-use-identity-and-the-first-accepted-fragment
+  (let [^Cells a (new-cells)]
+    (cells-push a 39) (cells-push a 0) (cells-push a 10) (cells-push a 20)
+    (cells-push a 34) (cells-push a 1) (cells-push a 30) (cells-push a 40)
+    (cells-push a 34) (cells-push a 2) (cells-push a 50) (cells-push a 60)
+    (assert-eq (fpd-source-page a 34) 1 "a larger detached node number cannot stand in for a source target")
+    (assert-eq (fpd-source-page a 39) 0 "physical page zero is an assigned page")
+    (assert-eq (fpd-source-page a 35) -1 "an absent source override retains the ordinary resolver")))
+
+(deftest test-shared-footer-paint-is-after-the-document-canvas
+  (let [^Cells geo (new-cells)]
+    (assert-eq (fpd-after geo) 0 "ordinary paint has no footer layer")
+    (fixture geo 1)
+    (assert-eq (fpd-after geo) 0 "legacy block areas precede their source placements")
+    (cells-push geo 1)
+    (assert-eq (fpd-after geo) 1 "shared source tape follows main canvas and precedes margin boxes")))

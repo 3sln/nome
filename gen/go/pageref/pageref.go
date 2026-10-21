@@ -10,6 +10,7 @@ import (
 	"nome/counterstyle"
 	"nome/csstokens"
 	"nome/dom"
+	"nome/footpayload"
 	"nome/margin"
 	"nome/port"
 	"nome/stringset"
@@ -210,7 +211,7 @@ func xpIdentIs(b []byte, toks *port.Cells, t int32, w int32) int32 {
 	return 1
 }
 
-func XpItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, root int32, v *port.Bytes, item int32, el int32, out *port.Cells) int32 {
+func XpItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, root int32, v *port.Bytes, item int32, el int32, out *port.Cells, anchors *port.Cells) int32 {
 	// What item `item` of content value `v`, generated for element
 	// `el`, writes on this round: its code points in `out`. `state` is
 	// the previous round's page of every box (empty for round 0).
@@ -280,6 +281,10 @@ func XpItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.
 		return 0
 	}
 	margin.MgAssigned(boxes, nodes, state, pages, target, pl)
+	var footPage int32 = footpayload.FpdSourcePage(anchors, target)
+	if footPage >= 0 {
+		port.CellsSet(pl, 0, footPage)
+	}
 	if (fnk == xref.XrFnCounter()) || (fnk == xref.XrFnCounters()) {
 		var c int32 = xref.XrArgAt(toks, t, n, 1)
 		var st int32 = xref.XrStyleAt(toks, t, n, fnk)
@@ -338,7 +343,7 @@ func XpItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.
 	return 0
 }
 
-func XpApply(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, xsave *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, root int32, tdirty *port.Cells) int32 {
+func XpApplyAnchors(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, xsave *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, root int32, tdirty *port.Cells, anchors *port.Cells) int32 {
 	// Every placeholder's text for this round, from the previous
 	// round's `state`. A node whose text CHANGED is pointed at its new
 	// characters, appended to `text`, and its paragraph tainted in
@@ -381,7 +386,7 @@ func XpApply(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 		}
 		port.CellsDrop(cps, 0)
 		if el >= 0 {
-			XpItem(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, port.CellsAt(text, pat+1), el, cps)
+			XpItem(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, port.CellsAt(text, pat+1), el, cps, anchors)
 		}
 		// UNCHANGED IS THE SAME CHARACTERS, the placeholder's own
 		// never being a page reference's text.
@@ -420,4 +425,8 @@ func XpApply(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 		i += 1
 	}
 	return changed
+}
+
+func XpApply(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, xsave *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, root int32, tdirty *port.Cells) int32 {
+	return XpApplyAnchors(boxes, kids, nodes, attrs, text, xsave, state, pgc, pages, root, tdirty, port.NewCells())
 }

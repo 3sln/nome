@@ -1469,7 +1469,7 @@ public final class Margin {
                 }
             }
             if (done == 0) {
-                if (s == Usedtext.usTextAlign()) {
+                if ((box < Pagectx.pcxBoxes()) && (s == Usedtext.usTextAlign())) {
                     mgWordRow(rows, mt, mgUaAlign(box), node);
                     done = 1;
                 }

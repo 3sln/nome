@@ -10,6 +10,8 @@ import (
 	"nome/footarea"
 	"nome/footflow"
 	"nome/footnote"
+	"nome/footpara"
+	"nome/footpayload"
 	"nome/intrinsic"
 	"nome/layoutfill"
 	"nome/margin"
@@ -112,6 +114,10 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	var noteout *port.Cells = port.NewCells()
 	var arects *port.Cells = port.NewCells()
 	var ainfo *port.Cells = port.NewCells()
+	var footer *port.Cells = port.NewCells()
+	var flinks *port.Cells = port.NewCells()
+	var fanchors *port.Cells = port.NewCells()
+	var funi *port.Cells = port.NewCells()
 	var tables int32 = 0
 	var xchanged int32 = 0
 	var relem int32 = -1
@@ -189,7 +195,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		// ROOM, the token it gives back, and again.
 		if footnote.FnRecordCount(notes) > 0 {
 			var noteProg int32 = round.RdProjectionProgression(brk, broot, mode, dir)
-			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir)
+			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir)
 		} else {
 			round.RdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir)
 		}
@@ -210,7 +216,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		xchanged = 0
 		if pageref.XpCount(xsave) > 0 {
 			margin.MgPageCounters(cpg, cdt, cdx, cdb, port.CellsLen(pagefrags), round.RdProjectionProgression(brk, broot, mode, dir), xpgc)
-			xchanged = pageref.XpApply(boxes, kids, nodes, attrs, text, xsave, state, xpgc, port.CellsLen(pagefrags), relem, tdirty)
+			xchanged = pageref.XpApplyAnchors(boxes, kids, nodes, attrs, text, xsave, state, xpgc, port.CellsLen(pagefrags), relem, tdirty, fanchors)
 		}
 		if width == 0 {
 			width = port.CellsLen(state)
@@ -321,6 +327,11 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	if tables > 0 {
 		round.RdTableRepeatWindows(boxes, kids, model, frags, placed, windows)
 	}
+	var u int32 = 0
+	for u < port.CellsLen(funi) {
+		port.CellsPush(uni, port.CellsAt(funi, u))
+		u += 1
+	}
 	// AND THE PAGE-MARGIN BOXES (D1110), once the pages are known:
 	// nothing they hold can move a box of the page area, so they are
 	// laid out after the loop, on arenas of their own, into a tape a
@@ -332,14 +343,16 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	var mtape *port.Cells = port.NewCells()
 	margin.MgPass(cpg, cdt, cdx, cdb, geo, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh)
 	port.CellsDrop(geo, 3*pagectx.PcxGeoStride())
-	if port.CellsLen(arects) > 0 {
+	if (port.CellsLen(arects) > 0) || (port.CellsLen(footer) > 0) {
 		var atape *port.Cells = port.NewCells()
+		var combined *port.Cells = port.NewCells()
 		var a int32 = 0
 		footarea.FaTape(cpg, cdt, cdx, cdb, t, rows, relem, arects, port.CellsLen(pagefrags), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, atape)
+		footpara.FpTapes(atape, footer, port.CellsLen(pagefrags), combined)
 		port.CellsPush(geo, pagectx.PcxFootnoteTapeMarker())
-		port.CellsPush(geo, port.CellsLen(atape))
-		for a < port.CellsLen(atape) {
-			port.CellsPush(geo, port.CellsAt(atape, a))
+		port.CellsPush(geo, port.CellsLen(combined))
+		for a < port.CellsLen(combined) {
+			port.CellsPush(geo, port.CellsAt(combined, a))
 			a += 1
 		}
 	}
@@ -347,6 +360,22 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	for g < port.CellsLen(mtape) {
 		port.CellsPush(geo, port.CellsAt(mtape, g))
 		g += 1
+	}
+	if port.CellsLen(footer) > 0 {
+		var m int32 = 0
+		port.CellsPush(geo, footpayload.FpdMarker())
+		port.CellsPush(geo, port.CellsLen(flinks))
+		for m < port.CellsLen(flinks) {
+			port.CellsPush(geo, port.CellsAt(flinks, m))
+			m += 1
+		}
+		port.CellsPush(geo, port.CellsLen(fanchors))
+		m = 0
+		for m < port.CellsLen(fanchors) {
+			port.CellsPush(geo, port.CellsAt(fanchors, m))
+			m += 1
+		}
+		port.CellsPush(geo, 1)
 	}
 	// AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).
 	pageref.XpEnd(nodes, text, xsave)

@@ -86,6 +86,10 @@ public final class Projloop {
         nome.Port.Cells noteout = nome.Port.newCells();
         nome.Port.Cells arects = nome.Port.newCells();
         nome.Port.Cells ainfo = nome.Port.newCells();
+        nome.Port.Cells footer = nome.Port.newCells();
+        nome.Port.Cells flinks = nome.Port.newCells();
+        nome.Port.Cells fanchors = nome.Port.newCells();
+        nome.Port.Cells funi = nome.Port.newCells();
         int tables = 0;
         int xchanged = 0;
         int relem = -1;
@@ -163,7 +167,7 @@ public final class Projloop {
             // ROOM, the token it gives back, and again.
             if (Footnote.fnRecordCount(notes) > 0) {
                 int noteProg = Round.rdProjectionProgression(brk, broot, mode, dir);
-                Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir);
+                Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir);
             } else {
                 Round.rdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir);
             }
@@ -184,7 +188,7 @@ public final class Projloop {
             xchanged = 0;
             if (Pageref.xpCount(xsave) > 0) {
                 Margin.mgPageCounters(cpg, cdt, cdx, cdb, nome.Port.cellsLen(pagefrags), Round.rdProjectionProgression(brk, broot, mode, dir), xpgc);
-                xchanged = Pageref.xpApply(boxes, kids, nodes, attrs, text, xsave, state, xpgc, nome.Port.cellsLen(pagefrags), relem, tdirty);
+                xchanged = Pageref.xpApplyAnchors(boxes, kids, nodes, attrs, text, xsave, state, xpgc, nome.Port.cellsLen(pagefrags), relem, tdirty, fanchors);
             }
             if (width == 0) {
                 width = nome.Port.cellsLen(state);
@@ -295,6 +299,11 @@ public final class Projloop {
         if (tables > 0) {
             Round.rdTableRepeatWindows(boxes, kids, model, frags, placed, windows);
         }
+        int u = 0;
+        while (u < nome.Port.cellsLen(funi)) {
+            nome.Port.cellsPush(uni, nome.Port.cellsAt(funi, u));
+            u += 1;
+        }
         // AND THE PAGE-MARGIN BOXES (D1110), once the pages are known:
         // nothing they hold can move a box of the page area, so they are
         // laid out after the loop, on arenas of their own, into a tape a
@@ -306,14 +315,16 @@ public final class Projloop {
         nome.Port.Cells mtape = nome.Port.newCells();
         Margin.mgPass(cpg, cdt, cdx, cdb, geo, nome.Port.newCells(), nome.Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh);
         nome.Port.cellsDrop(geo, 3 * Pagectx.pcxGeoStride());
-        if (nome.Port.cellsLen(arects) > 0) {
+        if ((nome.Port.cellsLen(arects) > 0) || (nome.Port.cellsLen(footer) > 0)) {
             nome.Port.Cells atape = nome.Port.newCells();
+            nome.Port.Cells combined = nome.Port.newCells();
             int a = 0;
             Footarea.faTape(cpg, cdt, cdx, cdb, t, rows, relem, arects, nome.Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, atape);
+            Footpara.fpTapes(atape, footer, nome.Port.cellsLen(pagefrags), combined);
             nome.Port.cellsPush(geo, Pagectx.pcxFootnoteTapeMarker());
-            nome.Port.cellsPush(geo, nome.Port.cellsLen(atape));
-            while (a < nome.Port.cellsLen(atape)) {
-                nome.Port.cellsPush(geo, nome.Port.cellsAt(atape, a));
+            nome.Port.cellsPush(geo, nome.Port.cellsLen(combined));
+            while (a < nome.Port.cellsLen(combined)) {
+                nome.Port.cellsPush(geo, nome.Port.cellsAt(combined, a));
                 a += 1;
             }
         }
@@ -321,6 +332,22 @@ public final class Projloop {
         while (g < nome.Port.cellsLen(mtape)) {
             nome.Port.cellsPush(geo, nome.Port.cellsAt(mtape, g));
             g += 1;
+        }
+        if (nome.Port.cellsLen(footer) > 0) {
+            int m = 0;
+            nome.Port.cellsPush(geo, Footpayload.fpdMarker());
+            nome.Port.cellsPush(geo, nome.Port.cellsLen(flinks));
+            while (m < nome.Port.cellsLen(flinks)) {
+                nome.Port.cellsPush(geo, nome.Port.cellsAt(flinks, m));
+                m += 1;
+            }
+            nome.Port.cellsPush(geo, nome.Port.cellsLen(fanchors));
+            m = 0;
+            while (m < nome.Port.cellsLen(fanchors)) {
+                nome.Port.cellsPush(geo, nome.Port.cellsAt(fanchors, m));
+                m += 1;
+            }
+            nome.Port.cellsPush(geo, 1);
         }
         // AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).
         Pageref.xpEnd(nodes, text, xsave);

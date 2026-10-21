@@ -44,6 +44,7 @@
             [nome.dom :refer [node-at node-put node-count nf-kind nf-start
                               nf-span nf-attrs nk-text attr-at af-name
                               af-name-span af-value af-value-span af-next]]
+            [nome.footpayload :refer [fpd-source-page]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.csstokens :refer [css-tokenize ct-ident ct-string ct-url
                                     ct-function ct-rparen name-cp name-next]]
@@ -205,7 +206,7 @@
 (defn ^:pub ^I32 xp-item [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
                           ^:mut ^Cells text ^Cells state ^Cells pgc
                           ^I32 pages ^I32 root ^Bytes v ^I32 item ^I32 el
-                          ^:mut ^Cells out]
+                          ^:mut ^Cells out ^Cells anchors]
   (comment "What item `item` of content value `v`, generated for element")
   (comment "`el`, writes on this round: its code points in `out`. `state` is")
   (comment "the previous round's page of every box (empty for round 0).")
@@ -264,6 +265,10 @@
       (if (< target 0)
         (return 0))
       (mg-assigned boxes nodes state pages target pl)
+      ;; Detached generated spans have later node numbers than ordinary
+      ;; source elements. Their order cannot locate a moved footnote body.
+      (let [^I32 foot-page (fpd-source-page anchors target)]
+        (if (>= foot-page 0) (cells-set pl 0 foot-page)))
       (if (or (== fnk (xr-fn-counter)) (== fnk (xr-fn-counters)))
         (let [^I32 c (xr-arg-at toks t n 1)
               ^I32 st (xr-style-at toks t n fnk)
@@ -308,10 +313,10 @@
           (return (cells-len out))))
       (return 0))))
 
-(defn ^:pub ^I32 xp-apply [^Cells boxes ^Cells kids ^:mut ^Cells nodes
+(defn ^:pub ^I32 xp-apply-anchors [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                            ^Cells attrs ^:mut ^Cells text ^Cells xsave
                            ^Cells state ^Cells pgc ^I32 pages ^I32 root
-                           ^:mut ^Cells tdirty]
+                           ^:mut ^Cells tdirty ^Cells anchors]
   (comment "Every placeholder's text for this round, from the previous")
   (comment "round's `state`. A node whose text CHANGED is pointed at its new")
   (comment "characters, appended to `text`, and its paragraph tainted in")
@@ -349,7 +354,7 @@
         (cells-drop cps 0)
         (if (>= el 0)
           (xp-item boxes kids nodes attrs text state pgc pages root v
-                   (cells-at text (+ pat 1)) el cps))
+                   (cells-at text (+ pat 1)) el cps anchors))
         (comment "UNCHANGED IS THE SAME CHARACTERS, the placeholder's own")
         (comment "never being a page reference's text.")
         (let [^I32 cat (node-at nodes node (nf-start))
@@ -378,3 +383,10 @@
               (set changed (+ changed 1)))))
         (set i (+ i 1))))
     (return changed)))
+
+(defn ^:pub ^I32 xp-apply [^Cells boxes ^Cells kids ^:mut ^Cells nodes
+                           ^Cells attrs ^:mut ^Cells text ^Cells xsave
+                           ^Cells state ^Cells pgc ^I32 pages ^I32 root
+                           ^:mut ^Cells tdirty]
+  (return (xp-apply-anchors boxes kids nodes attrs text xsave state pgc pages root
+                            tdirty (new-cells))))

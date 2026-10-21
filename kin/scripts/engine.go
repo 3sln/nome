@@ -1386,7 +1386,10 @@ func main() {
 	footGeometry := func(css, body string, first, next int32) map[string]string {
 		cfg := nomeapi.NewConfig()
 		cfg.BaseURL = "https://example.org/f/"
-		cfg.Resolver("https", func(u string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: realFont} })
+		cfg.Resolver("https", func(u string) resources.Outcome {
+            if strings.HasSuffix(u,"/note.png") {b,err:=os.ReadFile(filepath.Join(os.Args[1],"..","acceptance","assets","logo.png"));if err!=nil {panic(err)};return resources.Outcome{Kind:resources.Found,Bytes:b}}
+            return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+        })
 		g := nomeapi.New(cfg)
 		d := g.Expand(`<style>`+fontCSS+`html{font:10px A;line-height:20px}body,p,div{margin:0}.note{float:footnote;font:10px A;line-height:10px;background:blue;height:20px}.tail{height:20px;background:red}.note::footnote-call{content:counter(footnote);vertical-align:baseline}.note::footnote-marker{content:counter(footnote) ". "}`+css+`</style>`+body)
 		d.Resolve(g)
@@ -1394,24 +1397,33 @@ func main() {
 		pr := g.Project(d, nomeapi.Medium{Inline:12800, FirstRoom:first, NextRoom:next, Mode:wm.WmHorizontalTb(), Dir:wm.WmLtr()})
 		fills := map[int32][]string{}
 		digits := map[int32]int{}
+		imageCount:=0
+		var blueWidths []string
 		var onePages []string
 		var threePages []string
 		var paintOrder []string
+		var noteGlyphs [][4]int32
+		nLineYs:=map[int32]map[int32]bool{}
 		for page:=int32(0);page<pr.Pages();page++ {
 			tape:=port.NewCells();pr.DisplayList(g,d,page,tape)
 			for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at) {
+				if displaylist.DlOp(tape,at)==displaylist.DlImage() {imageCount++}
 				if displaylist.DlOp(tape,at)==displaylist.DlFill() {
 					pa:=displaylist.DlFillPathAt(tape,at);x:=port.CellsAt(tape,pa+2);y:=port.CellsAt(tape,pa+3)
 					col:=displaylist.DlFillColour(tape,at)
-					if col == -16711936 {paintOrder=append(paintOrder,"area")}; if col == -16776961 {paintOrder=append(paintOrder,"note")}
+					if col==-16776961 {blueWidths=append(blueWidths,fmt.Sprint(port.CellsAt(tape,pa+6)-x))}
+					if col == -1 {paintOrder=append(paintOrder,"canvas")}; if col == -16711936 {paintOrder=append(paintOrder,"area")}; if col == -16776961 {paintOrder=append(paintOrder,"note")}
 					fills[col]=append(fills[col],fmt.Sprintf("%d:%d,%d,%d,%d",page,x,y,port.CellsAt(tape,pa+6)-x,port.CellsAt(tape,pa+7)-y))
 				}
 				if displaylist.DlOp(tape,at)==displaylist.DlGlyphs() {
-					for k:=int32(0);k<displaylist.DlGlyphCount(tape,at);k++ { digits[displaylist.DlGlyphId(tape,at,k)]++; if displaylist.DlGlyphId(tape,at,k)==22 {threePages=append(threePages,fmt.Sprint(page))}; if displaylist.DlGlyphId(tape,at,k)==20 {onePages=append(onePages,fmt.Sprint(page))} }
+					for k:=int32(0);k<displaylist.DlGlyphCount(tape,at);k++ { gid:=displaylist.DlGlyphId(tape,at,k); digits[gid]++; if gid==49 {if nLineYs[page]==nil {nLineYs[page]=map[int32]bool{}};nLineYs[page][displaylist.DlGlyphY(tape,at,k)]=true}; if gid==49 || gid==48 {noteGlyphs=append(noteGlyphs,[4]int32{page,displaylist.DlGlyphX(tape,at,k),displaylist.DlGlyphY(tape,at,k),gid})}; if displaylist.DlGlyphId(tape,at,k)==22 {threePages=append(threePages,fmt.Sprint(page))}; if displaylist.DlGlyphId(tape,at,k)==20 {onePages=append(onePages,fmt.Sprint(page))} }
 				}
 			}
 		}
-		return map[string]string{"paint-order":strings.Join(paintOrder," "),"pages":fmt.Sprint(pr.Pages()),"area":strings.Join(fills[-16711936]," "),"separator-count":fmt.Sprint(len(fills[-16777216])),"one-pages":strings.Join(onePages," "),"three-pages":strings.Join(threePages," "),"notes":strings.Join(fills[-16776961]," "),"tail":strings.Join(fills[-65536]," "),"ones":fmt.Sprint(digits[20]),"twos":fmt.Sprint(digits[21]),"fives":fmt.Sprint(digits[24]),"sevens":fmt.Sprint(digits[26])}
+		linkCount:=0; uri:=false; gotoPage:=-1; if strings.Contains(body,"href=") {pdf:=string(g.Emit(pr,d));linkCount=strings.Count(pdf,"/Subtype /Link");uri=strings.Contains(pdf,"/URI (https://example.org/f/source)");dest:=regexp.MustCompile(`/Dest \[([0-9]+) 0 R /XYZ`).FindStringSubmatch(pdf);pageObjs:=regexp.MustCompile(`([0-9]+) 0 obj\s*<</Type /Page `).FindAllStringSubmatch(pdf,-1);if dest!=nil {for k,p:=range pageObjs {if p[1]==dest[1] {gotoPage=k}}}}
+		var nLines []string; for pg:=int32(0);pg<pr.Pages();pg++ {if len(nLineYs[pg])>0 {nLines=append(nLines,fmt.Sprintf("%d:%d",pg,len(nLineYs[pg])))}}
+		shared:=len(noteGlyphs)>=2 && noteGlyphs[0][0]==noteGlyphs[1][0] && noteGlyphs[0][2]==noteGlyphs[1][2] && noteGlyphs[0][1]<noteGlyphs[1][1]
+		return map[string]string{"blue-widths":strings.Join(blueWidths," "),"goto-page":fmt.Sprint(gotoPage),"link-count":fmt.Sprint(linkCount),"source-uri":fmt.Sprint(uri),"images":fmt.Sprint(imageCount),"n-lines":strings.Join(nLines," "),"inline-shared":fmt.Sprint(shared),"n-count":fmt.Sprint(digits[49]),"m-count":fmt.Sprint(digits[48]),"paint-order":strings.Join(paintOrder," "),"pages":fmt.Sprint(pr.Pages()),"area":strings.Join(fills[-16711936]," "),"separator-count":fmt.Sprint(len(fills[-16777216])),"one-pages":strings.Join(onePages," "),"three-pages":strings.Join(threePages," "),"notes":strings.Join(fills[-16776961]," "),"tail":strings.Join(fills[-65536]," "),"ones":fmt.Sprint(digits[20]),"twos":fmt.Sprint(digits[21]),"fives":fmt.Sprint(digits[24]),"sevens":fmt.Sprint(digits[26])}
 	}
 	footBasic := footGeometry(``, `<p>A<span class=note>N</span>B</p><div class=tail></div>`,6400,6400)
 	check("production footnotes: body at page-area foot",footBasic["notes"],"0:0,5120,12800,1280")
@@ -1509,6 +1521,51 @@ func main() {
 	check("production footnote area: an initially note-only page also ignores the cap",areaOnly["notes"],"0:0,0,12800,6400 1:0,5120,12800,1280")
 	areaFirstStyle := footGeometry(`@page{@footnote{max-height:60px}}@page:first{@footnote{max-height:20px}}.later{break-before:page}`,`<p>a<span class=note>N</span>b<span class=note>M</span></p><p class=later>c<span class=note>N</span>d<span class=note>M</span></p>`,6400,6400)
 	check("production footnote area: first-page and later-page contexts cascade independently",areaFirstStyle["notes"],"0:0,5120,12800,1280 1:0,2560,12800,1280 1:0,3840,12800,1280 1:0,5120,12800,1280")
+	// GCPM3 2.3: inline bodies share an ordinary footer paragraph. The area
+	// strut is explicitly 10px; the 100px page therefore reserves one 10px
+	// line for these two short bodies. Compact may choose this inline layout.
+	inlineCSS := `@page{@footnote{font:10px A;line-height:10px}}.note{height:auto;footnote-display:inline}`
+	inlineBody := `<p>a<span class=note>N</span>b<span class=note>M</span></p>`
+	footInline := footGeometry(inlineCSS,inlineBody,6400,6400)
+	check("production inline footnotes: two bodies share a footer baseline",footInline["inline-shared"],"true")
+	check("production inline footnotes: both source bodies paint once",footInline["n-count"]+" "+footInline["m-count"],"1 1")
+	check("production inline footnotes: calls and markers keep their shared numbers",footInline["ones"]+" "+footInline["twos"],"2 2")
+	footCompact := footGeometry(inlineCSS+`.note{footnote-display:compact}`,inlineBody,6400,6400)
+	check("production inline footnotes: compact places fitting bodies inline",footCompact["inline-shared"],"true")
+	footInlineRoom := footGeometry(inlineCSS,`<div style="height:50px"></div>`+inlineBody+`<div class=tail></div>`,6400,6400)
+	check("production inline footnotes: shared line height frees main-flow room",footInlineRoom["tail"],"0:0,4480,12800,1280")
+	footInlineLong := footGeometry(inlineCSS+`@page{@footnote{max-height:20px}}.note{orphans:1;widows:1}`,`<p>a<span class=note>N<br>N<br>N<br>N<br>N<br>N<br>N<br>N<br>N<br>N<br>N<br>N</span>b<span class=note>M</span></p>`,6400,6400)
+	check("production inline footnotes: following body shares a continuing body's last line",footInlineLong["pages"],"2")
+	check("production inline footnotes: continuation neither drops nor repeats source characters",footInlineLong["n-count"]+" "+footInlineLong["m-count"],"12 1")
+	check("production inline footnotes: continuation never repeats the first marker",footInlineLong["ones"]+" "+footInlineLong["twos"],"2 2")
+	check("production inline footnotes: continuation preserves every forced line break",footInlineLong["n-lines"],"0:2 1:10")
+
+	footInlineImage := footGeometry(inlineCSS,`<p>a<span class=note>N<img src="note.png" width=10 height=8></span>b<span class=note>M</span></p>`,6400,6400)
+	check("production inline footnotes: an inline body retains its resolved picture",footInlineImage["images"],"1")
+	footInlineLink := footGeometry(inlineCSS,`<p>a<span class=note><a href="source">N</a></span>b<span class=note>M</span></p>`,6400,6400)
+	check("production inline footnotes: a source link retains its page annotation",footInlineLink["link-count"],"1")
+	check("production inline footnotes: source links retain their resolved URI",footInlineLink["source-uri"],"true")
+	check("production inline footnotes: the body's authored background remains visible",fmt.Sprint(footInline["notes"]!=""),"true")
+
+	// Font-table arithmetic: N=462LU and space=178LU at 10px. Three
+	// four-N words fit 100px (5900LU), six fit 200px (11978LU).
+	footInlineWidth := footGeometry(inlineCSS+`@page{@footnote{width:200px;max-height:20px}}@page:first{@footnote{width:100px}}.note{orphans:1;widows:1}.note::footnote-marker{content:none}`,`<p>a<span class=note>`+strings.TrimSpace(strings.Repeat("NNNN ",24))+`</span></p>`,6400,6400)
+	check("production inline footnotes: continuation reflows in the actual later area width",footInlineWidth["n-lines"],"0:2 1:3")
+	check("production inline footnotes: width reflow keeps every source character",footInlineWidth["n-count"],"96")
+
+	// hmtx at 10px: digit=356LU, dot/space=178LU, N=462LU, M=533LU.
+	check("production inline footnotes: backgrounds follow each inline content width",footInline["blue-widths"],"1174 1245")
+	sharedPolicyBody := `<p>a<span class=note>NNNNNNNN </span>b<span class=note>MMMM </span></p><p>c<span class="note strict">P</span></p><div class=tail></div>`
+	sharedPolicy := footGeometry(inlineCSS+`@page{@footnote{width:100px;max-height:10px}}.strict{footnote-policy:line}.note::footnote-marker{content:none}`,sharedPolicyBody,6400,6400)
+	check("production inline footnotes: policy uses the shared prefix's actual cost",sharedPolicy["three-pages"],"1")
+	check("production inline footnotes: a held strict paragraph retains its following main content",sharedPolicy["tail"],"1:0,1280,12800,1280")
+	footInlineTarget := footGeometry(inlineCSS+`@page{@footnote{max-height:20px}}.note{orphans:1;widows:1}a::after{content:target-counter(url(#fn),page)}`,`<p><a href="#fn">a</a><span class=note>N<br>N<br>N<br>N<br>N<br>N<br>N<br>N<br>N<br>N<br>N<br>N</span>b<span class=note id=fn>M</span></p>`,6400,6400)
+	check("production inline footnotes: a source destination follows the deferred body",footInlineTarget["goto-page"],"1")
+	check("production inline footnotes: page references read the accepted body page",footInlineTarget["twos"],"3")
+
+	footInlineCanvas := footGeometry(inlineCSS+`body{height:100px;background:white}`,inlineBody,6400,6400)
+	check("production inline footnotes: document canvas paints before the footer",footInlineCanvas["paint-order"],"canvas note note")
+
 	// CSS Lists 3 3.5: outside markers do not consume the principal line.
 	// Liberation at 12px: decimal plus suffix = 427+213+213=853 LU;
 	// a bullet plus suffix = 269+213=482 LU. List content starts at 24px.

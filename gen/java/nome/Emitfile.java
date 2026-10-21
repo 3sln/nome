@@ -301,6 +301,7 @@ public final class Emitfile {
         int indexed = 0;
         int i = 0;
         Round.rdPlaceLinks(placed, windows, links, pl);
+        Footpayload.fpdLinks(geo, pl);
         while (i < nome.Port.cellsLen(pl)) {
             int pg = nome.Port.cellsAt(pl, i);
             int el = nome.Port.cellsAt(pl, i + 1);
@@ -325,7 +326,12 @@ public final class Emitfile {
                     int target = efAnchor(ids, nodes, attrs, text, from + 1, (to - from) - 1);
                     if (target >= 0) {
                         int q = nome.Port.cellsAt(anchors, target);
-                        if (q >= 0) {
+                        nome.Port.Cells foot = nome.Port.newCells();
+                        if (Footpayload.fpdAnchor(geo, target, foot) == 1) {
+                            int fp = nome.Port.cellsAt(foot, 0);
+                            int ft = Emitloop.epFlip(geo, prog, nome.Port.cellsAt(foot, 0)) - nome.Port.cellsAt(foot, 2);
+                            Emitloop.epLinkRow(pg, Link.lkGoto(), rect, fp, ft, el, annots, tags);
+                        } else if (q >= 0) {
                             int tp = Round.rdFpAt(placed, q, Round.rdFpPage());
                             int top = Emitloop.epFlip(geo, prog, tp) - Round.rdFpAt(placed, q, Round.rdFpBlock());
                             Emitloop.epLinkRow(pg, Link.lkGoto(), rect, tp, top, el, annots, tags);

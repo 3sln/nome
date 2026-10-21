@@ -1543,7 +1543,7 @@ func MgBoxRows(rows *port.Cells, mt *port.Bytes, icache *port.Cells, bcand *port
 			}
 		}
 		if done == 0 {
-			if s == usedtext.UsTextAlign() {
+			if (box < pagectx.PcxBoxes()) && (s == usedtext.UsTextAlign()) {
 				mgWordRow(rows, mt, MgUaAlign(box), node)
 				done = 1
 			}

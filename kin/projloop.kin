@@ -29,6 +29,8 @@
             [nome.intrinsic :refer [in-fill]]
             [nome.footflow :refer [fl-init fl-widths fl-run]]
             [nome.footarea :refer [fa-style fa-tape]]
+            [nome.footpara :refer [fp-tapes]]
+            [nome.footpayload :refer [fpd-marker]]
             [nome.footnote :refer [fn-record-count]]
             [nome.blocklayout :refer [bm-resolve-blocks]]
             [nome.tablelayout :refer [tl-prepare tl-widths]]
@@ -46,7 +48,7 @@
                                 rd-place-out rd-absolute rd-rel-percent
                                 rd-place-shift rd-progression rd-projection-progression]]
             [nome.margin :refer [mg-pass mg-page-counters]]
-            [nome.pageref :refer [xp-begin xp-count xp-apply xp-end]]
+            [nome.pageref :refer [xp-begin xp-count xp-apply xp-apply-anchors xp-end]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-area-width pcx-geo-area-height
                                   pcx-footnote-tape-marker]]
             [nome.cascadeloop :refer [cw-page-geometry-progression]]
@@ -143,6 +145,8 @@
         ^Cells notes (new-cells)
         ^Cells noteout (new-cells)
         ^Cells arects (new-cells) ^Cells ainfo (new-cells)
+        ^Cells footer (new-cells) ^Cells flinks (new-cells)
+        ^Cells fanchors (new-cells) ^Cells funi (new-cells)
         ^:mut ^I32 tables 0
         ^:mut ^I32 xchanged 0
         ^:mut ^I32 relem -1
@@ -243,7 +247,8 @@
             (let [^I32 note-prog (rd-projection-progression brk broot mode dir)]
               (fl-run frags links pagefrags pages state boxes kids nodes facts
                       model brk lines intr heights psizes texts runs notes noteout arects
-                      cpg cdt cdx cdb t rows relem root vw vh
+                      cpg cdt cdx cdb t rows attrs text wmd imgs pgen pimg faces fdesc fspan
+                      footer flinks fanchors funi relem root vw vh
                       note-prog broot inline next-room mode dir))
           (rd-printed-break frags links results struts kidbuf pagefrags cands tokens
                     intr heights pages state boxes kids facts model flts brk
@@ -269,9 +274,9 @@
           (if (> (xp-count xsave) 0)
             (do (mg-page-counters cpg cdt cdx cdb (cells-len pagefrags)
                                   (rd-projection-progression brk broot mode dir) xpgc)
-                (set xchanged (xp-apply boxes kids nodes attrs text xsave state
+                (set xchanged (xp-apply-anchors boxes kids nodes attrs text xsave state
                                         xpgc (cells-len pagefrags) relem
-                                        tdirty))))
+                                        tdirty fanchors))))
           (if (== width 0)
             (set width (cells-len state)))
           (set rounds (+ rounds 1))
@@ -372,6 +377,9 @@
       (rd-rel-percent rel relpct boxes kids frags model placed (new-cells))
       (rd-place-shift boxes kids rel (new-cells) placed))
     (if (> tables 0) (rd-table-repeat-windows boxes kids model frags placed windows))
+    (let [^:mut ^I32 u 0]
+      (while (< u (cells-len funi))
+        (do (cells-push uni (cells-at funi u)) (set u (+ u 1)))))
     (comment "AND THE PAGE-MARGIN BOXES (D1110), once the pages are known:")
     (comment "nothing they hold can move a box of the page area, so they are")
     (comment "laid out after the loop, on arenas of their own, into a tape a")
@@ -386,19 +394,29 @@
                fspan uni mtape relem (cells-len pagefrags) mode dir
                (rd-projection-progression brk broot mode dir) root vw vh)
       (cells-drop geo (* 3 (pcx-geo-stride)))
-      (if (> (cells-len arects) 0)
-        (let [^Cells atape (new-cells) ^:mut ^I32 a 0]
+      (if (or (> (cells-len arects) 0) (> (cells-len footer) 0))
+        (let [^Cells atape (new-cells) ^Cells combined (new-cells) ^:mut ^I32 a 0]
           (fa-tape cpg cdt cdx cdb t rows relem arects (cells-len pagefrags)
                    mode dir (rd-projection-progression brk broot mode dir)
                    root vw vh atape)
+          (fp-tapes atape footer (cells-len pagefrags) combined)
           (cells-push geo (pcx-footnote-tape-marker))
-          (cells-push geo (cells-len atape))
-          (while (< a (cells-len atape))
-            (do (cells-push geo (cells-at atape a)) (set a (+ a 1))))))
+          (cells-push geo (cells-len combined))
+          (while (< a (cells-len combined))
+            (do (cells-push geo (cells-at combined a)) (set a (+ a 1))))))
       (let [^:mut ^I32 g 0]
         (while (< g (cells-len mtape))
           (do (cells-push geo (cells-at mtape g))
               (set g (+ g 1))))))
+    (if (> (cells-len footer) 0)
+      (let [^:mut ^I32 m 0]
+        (cells-push geo (fpd-marker)) (cells-push geo (cells-len flinks))
+        (while (< m (cells-len flinks))
+          (do (cells-push geo (cells-at flinks m)) (set m (+ m 1))))
+        (cells-push geo (cells-len fanchors)) (set m 0)
+        (while (< m (cells-len fanchors))
+          (do (cells-push geo (cells-at fanchors m)) (set m (+ m 1))))
+        (cells-push geo 1)))
     (comment "AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).")
     (xp-end nodes text xsave)
     (cells-drop info 0)

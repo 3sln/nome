@@ -9,6 +9,7 @@ import (
 	"nome/docurl"
 	"nome/dom"
 	"nome/emitloop"
+	"nome/footpayload"
 	"nome/generated"
 	"nome/jpeg"
 	"nome/kwtable"
@@ -334,6 +335,7 @@ func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 	var indexed int32 = 0
 	var i int32 = 0
 	round.RdPlaceLinks(placed, windows, links, pl)
+	footpayload.FpdLinks(geo, pl)
 	for i < port.CellsLen(pl) {
 		var pg int32 = port.CellsAt(pl, i)
 		var el int32 = port.CellsAt(pl, i+1)
@@ -358,7 +360,12 @@ func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				var target int32 = EfAnchor(ids, nodes, attrs, text, from+1, (to-from)-1)
 				if target >= 0 {
 					var q int32 = port.CellsAt(anchors, target)
-					if q >= 0 {
+					var foot *port.Cells = port.NewCells()
+					if footpayload.FpdAnchor(geo, target, foot) == 1 {
+						var fp int32 = port.CellsAt(foot, 0)
+						var ft int32 = emitloop.EpFlip(geo, prog, port.CellsAt(foot, 0)) - port.CellsAt(foot, 2)
+						emitloop.EpLinkRow(pg, link.LkGoto(), rect, fp, ft, el, annots, tags)
+					} else if q >= 0 {
 						var tp int32 = round.RdFpAt(placed, q, round.RdFpPage())
 						var top int32 = emitloop.EpFlip(geo, prog, tp) - round.RdFpAt(placed, q, round.RdFpBlock())
 						emitloop.EpLinkRow(pg, link.LkGoto(), rect, tp, top, el, annots, tags)

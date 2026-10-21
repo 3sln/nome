@@ -226,8 +226,8 @@ production/manual renders and all four hosts. See [the plan](footnotes.md).
 This manual reference validates this report's geometry and content. It cannot
 validate the general fitting algorithm, policies, continuations, note-only
 pages, page-context styling or named-page variation. Spec-derived engine rows
-cover the integrated block/auto cases; P6.3 keeps the later slices and context
-limits open. The GCPM oracle-gap label remains.
+cover block/auto, policies, styled areas and inline/compact continuation;
+P6.3 keeps the remaining named-width and context limits open. The GCPM oracle-gap label remains.
 
 **X — Expected Chrome limitations, not nome bugs.** Chrome 155 does not support
 `leader()`/`target-counter()` in `report-toc`, nor GCPM footnotes. Nome does
@@ -577,3 +577,23 @@ engine/spec coverage or open work, as recorded in [the plan](footnotes.md).
 The four-host heavy driver now exercises a styled capped area and queued
 bodies. All 595 ordinary PDFs remain identical to the pre-change driver;
 only the two footnote reports differ out of 597 inputs.
+
+
+## D1143 inline/compact footer flow
+
+Self acceptance and stored verification remain **24/24**. The fixed report
+keeps MAE **0.00538246**, ink **0.258169**, exact text and one page. There is
+no additional improvement to that block-only report, so its tightened
+**0.0065 / 0.28** allowances remain unchanged. Its independent manual reference
+cannot check inline/compact fitting, width-dependent source continuation,
+strict policy with shared line costs, or deferred source destinations. Those
+have separately derived engine rows and source-identity laws; Chrome's GCPM
+fallback remains diagnostic. The heavy four-host driver now mixes all three
+display modes with pictures, links and policies. No acceptance source, stored
+Chrome reference, manual reference or tolerance changed in this slice.
+
+The optimized final D1143 tree repeats all 49 sequential gates, engine
+1399/1399 and 885 laws in three native test hosts. Stored verification and self
+acceptance remain 24/24. All 595 ordinary PDFs match the pre-change driver;
+only the two intended footnote reports change out of 597 inputs. The private
+cursor-entry optimization changes no acceptance result or allowance.

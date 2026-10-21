@@ -89,7 +89,7 @@
             [nome.fragment :refer [fr-at ff-block-size]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
             [nome.pagebox :refer [pb-resolve pb-position pb-fixed pb-auto]]
-            [nome.pagectx :refer [pcx-geo-box-width pcx-geo-box-height
+            [nome.pagectx :refer [pcx-boxes pcx-geo-box-width pcx-geo-box-height
                                   pcx-geo-area-left pcx-geo-area-top
                                   pcx-geo-area-width pcx-geo-area-height]]
             [nome.round :refer [rd-page-left rd-place-out rd-place-atomics]]
@@ -1203,7 +1203,7 @@
                     (mg-row-initial rows mt icache s node))))
               (set done 1))))
         (if (== done 0)
-          (if (== s (us-text-align))
+          (if (and (< box (pcx-boxes)) (== s (us-text-align)))
             (do (mg-word-row rows mt (mg-ua-align box) node)
                 (set done 1))))
         (if (== done 0)

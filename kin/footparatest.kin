@@ -1,0 +1,54 @@
+(ns nome.footparatest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-push cells-at cells-set]]
+            [nome.boxtree :refer [box-stride bf-el bf-outer bf-inner bf-first bf-count]]
+            [nome.dom :refer [new-element new-node nk-text]]
+            [nome.display :refer [ot-inline ot-block it-flow]]
+            [nome.fragment :refer [fr-push fr-no-baseline]]
+            [nome.footpara :refer [fp-states fp-copy]]
+            [kin.lang :refer [defn return let set while do + * <]]))
+
+(defn ^I32 zeros [^:mut ^Cells out ^I32 n]
+  (let [^:mut ^I32 i 0]
+    (while (< i n) (do (cells-push out 0) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 put-box [^:mut ^Cells b ^I32 box ^I32 el ^I32 outer ^I32 first ^I32 count]
+  (cells-set b (+ (* box (box-stride)) (bf-el)) el)
+  (cells-set b (+ (* box (box-stride)) (bf-outer)) outer)
+  (cells-set b (+ (* box (box-stride)) (bf-inner)) (it-flow))
+  (cells-set b (+ (* box (box-stride)) (bf-first)) first)
+  (cells-set b (+ (* box (box-stride)) (bf-count)) count)
+  (return 0))
+
+(deftest test-an-unconsumed-break-node-keeps-the-source-body-incomplete
+  (let [^Cells b (new-cells) ^Cells k (new-cells) ^Cells nodes (new-cells)
+        ^Cells f (new-cells) ^Cells p (new-cells) ^Cells trace (new-cells)
+        ^Cells cursor (new-cells) ^Cells state (new-cells)
+        ^Cells nc (new-cells) ^Cells ns (new-cells)]
+    (new-element nodes 0 0 -1 0) (new-element nodes 0 0 -1 0)
+    (new-node nodes (nk-text) 0 1) (new-element nodes 0 0 -1 0)
+    (new-node nodes (nk-text) 0 1) (new-element nodes 0 0 -1 0)
+    (zeros b (* 5 (box-stride)))
+    (put-box b 0 5 (ot-block) 3 1) (put-box b 1 1 (ot-inline) 0 3)
+    (put-box b 2 2 (ot-inline) 0 0) (put-box b 3 3 (ot-inline) 0 0)
+    (put-box b 4 4 (ot-inline) 0 0)
+    (cells-push k 2) (cells-push k 3) (cells-push k 4) (cells-push k 1)
+    (fr-push f 0 200 10 0 0 0 (fr-no-baseline) (fr-no-baseline) 1)
+    (cells-push p 0) (cells-push p 0) (cells-push p 0)
+    (cells-push p 0) (cells-push p 90)
+    (zeros cursor 5) (zeros state 5) (zeros nc 5) (cells-set nc 2 1)
+    (cells-push trace 0) (cells-push trace 0) (cells-push trace 2) (cells-push trace 1)
+    (cells-push trace 0) (cells-push trace 1) (cells-push trace 3) (cells-push trace 1)
+    (cells-push trace 0) (cells-push trace 2) (cells-push trace 4) (cells-push trace 1)
+    (fp-states b k nodes f p trace cursor state nc ns)
+    (assert-eq (cells-at ns 1) 1 "a source body with pending break/text continues")
+    (assert-eq (cells-at ns 2) 2 "accepted source text can be removed next time")
+    (assert-eq (cells-at ns 3) 0 "an empty break element still owns an unconsumed character")
+    (assert-eq (cells-at ns 4) 0 "later unpainted text is not marked complete")
+    (fp-copy ns state) (cells-set nc 3 1) (cells-set nc 4 1)
+    (fp-states b k nodes f p trace cursor state nc ns)
+    (assert-eq (cells-at ns 1) 2 "the body completes only after its remaining source is consumed")
+    (assert-eq (cells-at ns 3) 2 "an accepted break can then disappear")
+    (assert-eq (cells-at ns 4) 2 "the final source text completes once")))

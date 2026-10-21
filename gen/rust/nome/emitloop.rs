@@ -3,6 +3,7 @@
 
 use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
+use crate::nome::footpayload::*;
 use crate::nome::pagectx::*;
 use crate::nome::paint::*;
 use crate::nome::paintfill::*;
@@ -127,9 +128,14 @@ pub fn ep_tagged_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::p
         let after: i32 = before + crate::port::cells_at(geo, base + 1);
         wrote = db_page_ix(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index);
         crate::port::cells_drop(tape, 0);
+        if fpd_after(geo) == 1 {
+            ep_copy(main, tape);
+        }
         let prefix: i32 = ep_append_page_tape(geo, before, page, tape);
         wrote += prefix;
-        ep_copy(main, tape);
+        if fpd_after(geo) == 0 {
+            ep_copy(main, tape);
+        }
         let suffix: i32 = ep_append_page_tape(geo, after, page, tape);
         wrote += suffix;
     } else {

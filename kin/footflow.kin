@@ -1,15 +1,16 @@
 ;; GCPM 3 2: a parallel footnote flow. Candidate reservations are local to a
 ;; page; stable source records are never collected again during a retry.
 (ns nome.footflow
-  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells]]
+  (:require [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set cells-drop
                                limit-of limit-breach]]
-            [nome.dom :refer [node-at nf-start nf-parent nf-kind nk-element]]
+            [nome.dom :refer [node-count node-at nf-start nf-parent nf-kind nk-element]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-count bf-outer
                                   pg-footnote-node pg-footnote-call pg-footnote-marker]]
             [nome.usedtext :refer [ut-footnote]]
             [nome.textfaces :refer [tf-box-parents]]
             [nome.footarea :refer [fa-style fa-overhead fa-limit]]
+            [nome.footpara :refer [fp-layout fp-costs]]
             [nome.display :refer [ot-block]]
             [nome.adjoin :refer [af-set af-at af-flow af-bfc af-height-auto]]
             [nome.blocklayout :refer [bm-at bm-stride bm-inline-size bm-inline-pct
@@ -316,21 +317,35 @@
                          ^Cells texts ^Cells runs ^:mut ^Cells records
                          ^:mut ^Cells noteout ^:mut ^Cells arects
                          ^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
-                         ^Blob t ^Cells rows ^I32 rel ^I32 font ^I32 vw ^I32 vh
+                         ^Blob t ^Cells rows ^Cells attrs ^Cells text ^Cells wmd ^Cells imgs
+                         ^Cells pgen ^Cells pimg ^Blobs faces ^Blob fdesc ^Cells fspan
+                         ^:mut ^Cells footer ^:mut ^Cells flinks ^:mut ^Cells fanchors ^:mut ^Cells funi
+                         ^I32 rel ^I32 font ^I32 vw ^I32 vh
                          ^I32 prog ^I32 root ^I32 width ^I32 room
                          ^I32 mode ^I32 dir]
   (cells-drop frags 0) (cells-drop links 0) (cells-drop pagefrags 0)
   (cells-drop noteout 0) (cells-drop arects 0)
+  (cells-drop footer 0) (cells-drop flinks 0) (cells-drop fanchors 0) (cells-drop funi 0)
   (fl-bind boxes kids nodes texts runs lines records)
   (let [^Cells called (new-cells) ^Cells tokens (new-cells)
         ^Cells ntokens (new-cells) ^Cells costs (new-cells)
         ^Cells complete (new-cells) ^Cells ainfo (new-cells)
+        ^Cells cursor (new-cells) ^Cells fstate (new-cells)
+        ^Cells nc (new-cells) ^Cells ns (new-cells) ^Cells fstatus (new-cells)
+        ^Cells finfo (new-cells) ^Cells ft (new-cells) ^Cells fl (new-cells)
+        ^Cells fa (new-cells) ^Cells fu (new-cells) ^:mut ^I32 shared 0
         ^Cells placed (new-cells) ^Cells windows (new-cells)
         ^Cells units (new-cells) ^Cells trialpages (new-cells)
         ^:mut ^I32 i 0 ^:mut ^I32 from 0 ^:mut ^I32 done 0
         ^:mut ^I32 prevmark 0 ^:mut ^I32 nprev 0
         ^I32 n (fn-record-count records)]
-    (while (< i n) (do (cells-push called -1) (set i (+ i 1))))
+    (while (< i n)
+      (do (cells-push called -1)
+          (if (> (fn-record-at records i 5) 0) (set shared 1))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (node-count nodes))
+      (do (cells-push cursor 0) (cells-push fstate 0) (set i (+ i 1))))
     (while (or (== done 0) (< from n))
       (let [^I32 page (cells-len pagefrags)
             ^I32 pw (rd-page-avail sizes page width)
@@ -342,8 +357,13 @@
             ^:mut ^I32 limit (lu-min ph (fa-limit ainfo ph (- 1 done)))
             ^:mut ^I32 count 0 ^:mut ^I32 area 0
             ^:mut ^I32 rootfrag -1 ^:mut ^I32 mainroom ph]
-        (fl-costs boxes kids facts model brk lines intr heights ntokens
-                  records aw (lu-max 1 (- limit overhead)) mode dir costs complete)
+        (if (== shared 1)
+          (fp-costs boxes nodes attrs text t rows wmd imgs pgen pimg faces fdesc fspan
+                    cpg cdt cdx cdb records from cursor fstate rel page prog aw
+                    (lu-max 1 (- limit overhead)) (cells-at ainfo 1)
+                    (- ph (cells-at ainfo 3)) mode dir font vw vh costs complete)
+          (fl-costs boxes kids facts model brk lines intr heights ntokens
+                  records aw (lu-max 1 (- limit overhead)) mode dir costs complete))
         (if (== done 0)
           (let [^I32 fm (cells-len frags) ^I32 lm (cells-len links)
                 ^I32 trial (fl-layout frags links boxes kids facts model brk
@@ -418,8 +438,13 @@
         (if (or (== mainroom 0)
                 (and (>= rootfrag 0) (== (fr-at frags rootfrag (ff-block-size)) 0)))
           (do (set limit ph)
-              (fl-costs boxes kids facts model brk lines intr heights ntokens
-                        records aw (lu-max 1 (- limit overhead)) mode dir costs complete)
+              (if (== shared 1)
+          (fp-costs boxes nodes attrs text t rows wmd imgs pgen pimg faces fdesc fspan
+                    cpg cdt cdx cdb records from cursor fstate rel page prog aw
+                    (lu-max 1 (- limit overhead)) (cells-at ainfo 1)
+                    (- ph (cells-at ainfo 3)) mode dir font vw vh costs complete)
+          (fl-costs boxes kids facts model brk lines intr heights ntokens
+                        records aw (lu-max 1 (- limit overhead)) mode dir costs complete))
               (let [^I32 pending (fl-called-prefix called from)]
                 (set count (fn-place costs from pending overhead ph)))
               (set count (fl-through-partial complete from count))
@@ -429,6 +454,28 @@
           (do (cells-push arects page) (cells-push arects pw)
               (cells-push arects ph)
               (cells-push arects (fn-placed-height costs from count))))
+        (if (== shared 1)
+          (if (> count 0)
+            (do (fp-layout boxes nodes attrs text t rows wmd imgs pgen pimg faces fdesc fspan
+                           cpg cdt cdx cdb records from count cursor fstate rel page prog
+                           aw (lu-max 1 (- limit overhead)) (cells-at ainfo 1)
+                           (- ph (cells-at ainfo 3)) mode dir font vw vh
+                           finfo nc ns fstatus ft fl fa fu)
+                (cells-push footer page) (cells-push footer (cells-len ft))
+                (set i 0)
+                (while (< i (cells-len ft))
+                  (do (cells-push footer (cells-at ft i)) (set i (+ i 1))))
+                (set i 0)
+                (while (< i (cells-len fl))
+                  (do (cells-push flinks (cells-at fl i)) (set i (+ i 1))))
+                (set i 0)
+                (while (< i (cells-len fa))
+                  (do (cells-push fanchors (cells-at fa i)) (set i (+ i 1))))
+                (set i 0)
+                (while (< i (cells-len fu))
+                  (do (cells-push funi (cells-at fu i)) (set i (+ i 1))))
+                (fl-copy nc cursor) (fl-copy ns fstate)
+                (set from (+ from (cells-at finfo 1)))))
         (let [^:mut ^I32 y (+ (- ph area) (cells-at ainfo 2)) ^:mut ^I32 remaining count
               ^:mut ^I32 partial 0]
           (while (and (> remaining 0) (== partial 0))
@@ -444,7 +491,7 @@
               (set nprev mark)
               (if (== (fr-is-complete frags f) 1)
                 (set from (+ from 1)) (set partial 1))
-              (set remaining (- remaining 1)))))
+              (set remaining (- remaining 1))))))
         (if (> (cells-len pagefrags) (limit-of (lk-pages)))
           (limit-breach (lk-pages) (cells-len pagefrags)))
         (if (== done 0)
@@ -454,4 +501,16 @@
               (cells-push pagefrags -1))))))
     (rd-token-pages frags links pagefrags pages)
     (rd-out-pages frags links noteout pages)
-    (return (fr-box-state frags pages (bx-count boxes) state))))
+    (let [^I32 state-count (fr-box-state frags pages (bx-count boxes) state)
+          ^Cells footseen (new-cells) ^:mut ^I32 sb 0 ^:mut ^I32 at 0]
+      (while (< sb (bx-count boxes))
+        (do (cells-push footseen 0) (set sb (+ sb 1))))
+      (while (< at (cells-len fanchors))
+        (do (let [^I32 el (cells-at fanchors at) ^:mut ^I32 b 0]
+              (while (< b (bx-count boxes))
+                (do (if (and (== (bx-at boxes b (bf-el)) el) (== (cells-at footseen b) 0))
+                      (do (cells-set state b (cells-at fanchors (+ at 1)))
+                          (cells-set footseen b 1)))
+                    (set b (+ b 1)))))
+            (set at (+ at 4))))
+      (return state-count))))

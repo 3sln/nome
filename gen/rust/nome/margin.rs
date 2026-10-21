@@ -1502,7 +1502,7 @@ pub fn mg_box_rows(mut rows: &mut crate::port::Cells, mut mt: &mut Vec<u8>, mut 
             }
         }
         if done == 0 {
-            if s == us_text_align() {
+            if (r#box < pcx_boxes()) && (s == us_text_align()) {
                 mg_word_row(rows, mt, mg_ua_align(r#box), node);
                 done = 1;
             }

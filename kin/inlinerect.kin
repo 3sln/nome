@@ -1,0 +1,103 @@
+;; Inline visual pieces for independently reflowed footer painting. Geometry
+;; comes from shaped advances and the bidi visual order, never glyph decoding.
+(ns nome.inlinerect
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+            [nome.boxtree :refer [bx-count bx-at bf-el bf-outer]]
+            [nome.dom :refer [node-at nf-kind nk-element]]
+            [nome.display :refer [ot-inline]]
+            [nome.para :refer [pa-atomic-box pa-visual-glyphs pa-run-pieces-v
+                               pa-line-offset pa-line-stretch pa-line-top-of
+                               pa-box-baseline-of pa-metric-at]]
+            [nome.lines :refer [ln-line-count]]
+            [nome.blocklayout :refer [bm-at bm-edges-block-start bm-edges-block-end]]
+            [nome.fragment :refer [fr-push fr-complete fr-no-baseline]]
+            [nome.round :refer [rd-fp-count rd-fp-at rd-fp-box rd-fp-page
+                                rd-fp-inline rd-fp-block rd-lw-at rd-lw-from
+                                rd-lw-to rd-lw-shift]]
+            [kin.lang :refer [defn return let set while if do + - * < > >= == != and or]]))
+
+(defn ^I32 ir-under [^Cells up ^I32 box ^I32 ancestor]
+  (let [^:mut ^I32 b box]
+    (while (>= b 0)
+      (do (if (== b ancestor) (return 1))
+          (set b (cells-at up b)))))
+  (return 0))
+
+;; [inline box, paragraph, logical line, x, y, width, height]. One row per
+;; contiguous visual piece; adjacent descendants share a piece automatically.
+(defn ^:pub ^I32 ir-build [^Cells boxes ^Cells nodes ^Cells model ^Cells up
+                             ^Cells cps ^Cells owner ^Cells buf ^Cells out
+                             ^Cells levels ^Cells metrics ^:mut ^Cells lbs
+                             ^Cells bstart ^Cells bavail ^Cells cum
+                             ^I32 paragraph ^I32 align ^I32 rtl ^I32 indent
+                             ^I32 x0 ^I32 y0 ^:mut ^Cells rects]
+  (let [^:mut ^I32 b 0 ^Cells mapped (new-cells) ^Cells vis (new-cells)
+        ^Cells glevels (new-cells) ^Cells pieces (new-cells)]
+    (while (< b (bx-count boxes))
+      (do (let [^I32 el (bx-at boxes b (bf-el))]
+            (if (and (>= el 0) (== (bx-at boxes b (bf-outer)) (ot-inline)))
+              (if (and (== (node-at nodes el (nf-kind)) (nk-element))
+                       (== (pa-atomic-box boxes b) 0))
+                (let [^:mut ^I32 j 0 ^:mut ^I32 line 0
+                      ^I32 asc (pa-metric-at metrics b 0)
+                      ^I32 desc (pa-metric-at metrics b 1)
+                      ^I32 before (bm-at model b (bm-edges-block-start))
+                      ^I32 after (bm-at model b (bm-edges-block-end))]
+                  ;; Each paragraph can contain only part of a split inline.
+                  (while (< j (cells-len owner))
+                    (do (if (== (ir-under up (cells-at owner j) b) 1)
+                          (cells-push mapped b) (cells-push mapped -1))
+                        (set j (+ j 1))))
+                  (while (< line (ln-line-count out))
+                    (do (pa-visual-glyphs buf cps out line levels glevels vis)
+                        (let [^I32 avail (cells-at bavail line)
+                              ^I32 lx (+ (+ x0 (cells-at bstart line))
+                                         (pa-line-offset cps out line align rtl avail indent))
+                              ^I32 stretch (pa-line-stretch cps out line align avail indent)
+                              ^I32 count (pa-run-pieces-v cps buf out mapped b line lx stretch vis pieces)
+                              ^I32 top (pa-line-top-of out owner metrics paragraph lbs line)
+                              ^I32 base (pa-box-baseline-of out owner metrics paragraph line b lbs)
+                              ^I32 y (- (- (+ (+ (+ y0 top) base) (cells-at cum line)) asc) before)
+                              ^I32 h (+ (+ (+ asc desc) before) after)
+                              ^:mut ^I32 p 0]
+                          (while (< p count)
+                            (do (let [^I32 lo (cells-at pieces (* p 2))
+                                      ^I32 hi (cells-at pieces (+ (* p 2) 1))]
+                                  (if (and (> hi lo) (> h 0))
+                                    (do (cells-push rects b) (cells-push rects paragraph)
+                                        (cells-push rects line) (cells-push rects lo)
+                                        (cells-push rects y) (cells-push rects (- hi lo))
+                                        (cells-push rects h))))
+                                (set p (+ p 1)))))
+                        (set line (+ line 1))))
+                  ;; Reuse the mapping storage for the next inline box.
+                  (cells-drop mapped 0)))))
+          (set b (+ b 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 ir-place [^Cells rects ^:mut ^Cells frags ^:mut ^Cells placed
+                             ^Cells windows ^I32 mode]
+  (let [^I32 n (rd-fp-count placed) ^:mut ^I32 at 0]
+    (while (< at (cells-len rects))
+      (do (let [^I32 box (cells-at rects at) ^I32 paragraph (cells-at rects (+ at 1))
+                ^I32 line (cells-at rects (+ at 2)) ^:mut ^I32 p 0]
+            (while (< p n)
+              (do (if (== (rd-fp-at placed p (rd-fp-box)) paragraph)
+                    (if (and (>= line (rd-lw-at windows p (rd-lw-from)))
+                             (or (< (rd-lw-at windows p (rd-lw-to)) 0)
+                                 (< line (rd-lw-at windows p (rd-lw-to)))))
+                      (let [^I32 f (fr-push frags box (cells-at rects (+ at 5))
+                                            (cells-at rects (+ at 6)) mode 0 0
+                                            (fr-no-baseline) (fr-no-baseline) (fr-complete))
+                            ^I32 pg (rd-fp-at placed p (rd-fp-page))
+                            ^I32 x (+ (rd-fp-at placed p (rd-fp-inline))
+                                      (cells-at rects (+ at 3)))
+                            ^I32 y (+ (+ (rd-fp-at placed p (rd-fp-block))
+                                         (cells-at rects (+ at 4)))
+                                      (rd-lw-at windows p (rd-lw-shift)))]
+                        (cells-push placed pg) (cells-push placed box) (cells-push placed f)
+                        (cells-push placed x) (cells-push placed y))))
+                  (set p (+ p 1)))))
+          (set at (+ at 7))))
+    (return (rd-fp-count placed))))

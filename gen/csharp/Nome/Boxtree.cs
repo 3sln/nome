@@ -1493,6 +1493,7 @@ public static class Boxtree {
                         // pseudo-elements belong to the ELEMENT and
                         // not to a fragment, and the first fragment
                         // is where the child list starts.
+                        PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgFootnoteMarker());
                         PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgBefore());
                         KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
                         PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, c, PgAfter());

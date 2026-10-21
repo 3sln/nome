@@ -1,0 +1,47 @@
+(ns nome.inlinerecttest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-at cells-push]]
+            [nome.inlinerect :refer [ir-place]]
+            [nome.fragment :refer [fr-push fr-at ff-inline-size ff-block-size fr-no-baseline fr-complete]]
+            [nome.round :refer [rd-fp-at rd-fp-count rd-fp-box rd-fp-inline rd-fp-block rd-fp-page]]
+            [nome.lu :refer [lu-none]]
+            [kin.lang :refer [defn return let]]))
+
+(defn ^I32 parent-placement [^:mut ^Cells frags ^:mut ^Cells placed]
+  (fr-push frags 7 100 100 0 0 0 (fr-no-baseline) (fr-no-baseline) (fr-complete))
+  (cells-push placed 2) (cells-push placed 7) (cells-push placed 0)
+  (cells-push placed 100) (cells-push placed 1000)
+  (return 0))
+
+(defn ^I32 piece [^:mut ^Cells rects ^I32 line ^I32 x ^I32 y ^I32 w ^I32 h]
+  (cells-push rects 11) (cells-push rects 7) (cells-push rects line)
+  (cells-push rects x) (cells-push rects y) (cells-push rects w) (cells-push rects h)
+  (return 0))
+
+(deftest test-only-accepted-inline-lines-get-paint-fragments
+  (let [^Cells f (new-cells) ^Cells p (new-cells) ^Cells w (new-cells)
+        ^Cells r (new-cells)]
+    (parent-placement f p)
+    (cells-push w 1) (cells-push w 3) (cells-push w (lu-none))
+    (cells-push w (lu-none)) (cells-push w -200)
+    (piece r 0 5 10 30 40) (piece r 1 10 30 50 60) (piece r 3 20 40 70 80)
+    (ir-place r f p w 0)
+    (assert-eq (rd-fp-count p) 2 "rejected earlier and later lines do not paint")
+    (assert-eq (rd-fp-at p 1 (rd-fp-page)) 2 "the accepted fragment retains its physical page")
+    (assert-eq (rd-fp-at p 1 (rd-fp-box)) 11 "the source inline owner is retained")
+    (assert-eq (rd-fp-at p 1 (rd-fp-inline)) 110 "inline coordinates translate with the paragraph")
+    (assert-eq (rd-fp-at p 1 (rd-fp-block)) 830 "the continuation shift is applied once")
+    (assert-eq (fr-at f 1 (ff-inline-size)) 50 "only the accepted piece's width is painted")
+    (assert-eq (fr-at f 1 (ff-block-size)) 60 "the source font-content height is retained")
+    (assert-eq (rd-fp-at p 0 (rd-fp-block)) 1000 "the parent placement is unchanged")))
+
+(deftest test-bidi-pieces-do-not-fill-the-unrelated-visual-gap
+  (let [^Cells f (new-cells) ^Cells p (new-cells) ^Cells r (new-cells)]
+    (parent-placement f p) (piece r 0 0 0 20 10) (piece r 0 50 0 20 10)
+    (ir-place r f p (new-cells) 0)
+    (assert-eq (rd-fp-count p) 3 "two separated visual runs stay separate")
+    (assert-eq (rd-fp-at p 1 (rd-fp-inline)) 100 "the first source run starts at its own pen")
+    (assert-eq (rd-fp-at p 2 (rd-fp-inline)) 150 "the second source run starts beyond the gap")
+    (assert-eq (fr-at f 1 (ff-inline-size)) 20 "the first background stops before unrelated content")
+    (assert-eq (fr-at f 2 (ff-inline-size)) 20 "the second background does not bridge the gap")))

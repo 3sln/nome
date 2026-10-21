@@ -1,0 +1,119 @@
+;; The continuation contract is about logical processed characters, not glyphs.
+(ns nome.textcursortest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set]]
+            [nome.boxtree :refer [box-stride bf-el]]
+            [nome.textcursor :refer [tcx-filter tcx-trace tcx-advance tcx-state-begin
+                                      tcx-state-load tcx-state-finish tcx-state-read]]
+            [kin.lang :refer [defn return let set while do + * <]]))
+
+(defn ^I32 zeros [^:mut ^Cells out ^I32 n]
+  (let [^:mut ^I32 i 0]
+    (while (< i n) (do (cells-push out 0) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 boxes [^:mut ^Cells out]
+  (zeros out (* 2 (box-stride)))
+  (cells-set out (bf-el) 4)
+  (cells-set out (+ (box-stride) (bf-el)) 7)
+  (return 0))
+
+(deftest test-source-node-cursors-retain-full-paragraph-bidi-levels
+  (let [^Cells b (new-cells) ^Cells c (new-cells) ^Cells cp (new-cells)
+        ^Cells own (new-cells) ^Cells lv (new-cells)]
+    (boxes b) (zeros c 8) (cells-set c 4 1) (cells-set c 7 1)
+    (cells-push cp 97) (cells-push cp 98) (cells-push cp 99) (cells-push cp 100)
+    (cells-push own 0) (cells-push own 1) (cells-push own 0) (cells-push own 1)
+    (cells-push lv 0) (cells-push lv 1) (cells-push lv 2) (cells-push lv 3)
+    (tcx-filter b c cp own lv)
+    (assert-eq (cells-len cp) 2 "one accepted character per source node leaves two") (assert-eq (cells-at cp 0) 99 "the first node retains its logical suffix")
+    (assert-eq (cells-at cp 1) 100 "the second node retains its logical suffix") (assert-eq (cells-at lv 0) 2 "the first retained bidi level is unchanged")
+    (assert-eq (cells-at lv 1) 3 "the second retained bidi level is unchanged") (assert-eq (cells-at own 0) 0 "local owner identity remains local")
+    (assert-eq (cells-at c 4) 1 "candidate filtering cannot advance the first source") (assert-eq (cells-at c 7) 1 "candidate filtering cannot advance the second source")))
+
+(deftest test-local-box-renumbering-cannot-change-a-source-continuation
+  (let [^Cells b (new-cells) ^Cells c (new-cells) ^Cells cp (new-cells)
+        ^Cells own (new-cells) ^Cells lv (new-cells)]
+    (boxes b) (cells-set b (bf-el) 7)
+    (cells-set b (+ (box-stride) (bf-el)) 4)
+    (zeros c 8) (cells-set c 4 2)
+    (cells-push cp 65) (cells-push cp 66) (cells-push cp 67)
+    (cells-push own 1) (cells-push own 0) (cells-push own 1)
+    (cells-push lv 0) (cells-push lv 1) (cells-push lv 2)
+    (tcx-filter b c cp own lv)
+    (assert-eq (cells-len cp) 1 "renumbered local boxes still remove both accepted source characters") (assert-eq (cells-at cp 0) 66 "the other source node survives local renumbering")
+    (assert-eq (cells-at lv 0) 1 "retained text keeps its original bidi level") (assert-eq (cells-at own 0) 0 "the retained source uses its new local owner")))
+
+(deftest test-an-accepted-line-consumes-discarded-break-whitespace-once
+  (let [^Cells b (new-cells) ^Cells c (new-cells) ^Cells own (new-cells)
+        ^Cells lines (new-cells) ^Cells trace (new-cells)]
+    (boxes b) (zeros c 8) (cells-set c 4 2)
+    (cells-push own 0) (cells-push own 1) (cells-push own 0)
+    (cells-push own 1) (cells-push own 0)
+    ;; The first visible range ends at 2, the next starts at 3: one discarded cp.
+    (cells-push lines 0) (cells-push lines 2) (cells-push lines 100)
+    (cells-push lines 3) (cells-push lines 5) (cells-push lines 100)
+    (tcx-trace b c own lines 9 trace)
+    ;; Measuring a candidate never advances accepted source state.
+    (assert-eq (cells-at c 4) 2 "measuring a candidate leaves accepted progress unchanged") (assert-eq (cells-at c 7) 0 "measuring cannot begin another source")
+    (assert-eq (tcx-advance trace 9 1 c) 1 "accepting a new line advances progress")
+    (assert-eq (cells-at c 4) 4 "accepted source counts include discarded break whitespace") (assert-eq (cells-at c 7) 1 "other owners advance only their accepted characters")
+    (assert-eq (tcx-advance trace 9 1 c) 0 "accepting the same line twice is idempotent")
+    (assert-eq (tcx-advance trace 8 2 c) 0 "another paragraph cannot advance this cursor")
+    (assert-eq (tcx-advance trace 9 2 c) 1 "accepting the remaining line advances its source")
+    (assert-eq (cells-at c 4) 5 "the first source reaches its absolute processed count") (assert-eq (cells-at c 7) 2 "the second source reaches its absolute processed count")))
+
+(deftest test-an-empty-cursor-leaves-ordinary-text-and-levels-alone
+  (let [^Cells b (new-cells) ^Cells c (new-cells) ^Cells cp (new-cells)
+        ^Cells own (new-cells) ^Cells lv (new-cells) ^Cells tr (new-cells)]
+    (boxes b) (cells-push cp 10) (cells-push own 0) (cells-push lv 1)
+    (assert-eq (tcx-filter b c cp own lv) 0 "an ordinary pass has no cursor filtering")
+    (assert-eq (cells-len cp) 1 "ordinary text length is unchanged") (assert-eq (cells-at cp 0) 10 "ordinary text content is unchanged")
+    (assert-eq (cells-at lv 0) 1 "ordinary bidi levels are unchanged")
+    (assert-eq (tcx-trace b c own (new-cells) 0 tr) 0 "an ordinary pass creates no continuation trace")
+    (assert-eq (cells-len tr) 0 "an empty cursor retains an empty trace")))
+
+(deftest test-a-left-to-right-cursor-preserves-the-empty-level-fast-path
+  (let [^Cells b (new-cells) ^Cells c (new-cells) ^Cells cp (new-cells)
+        ^Cells own (new-cells) ^Cells lv (new-cells)]
+    (boxes b) (zeros c 8) (cells-set c 4 1)
+    (cells-push cp 97) (cells-push cp 98)
+    (cells-push own 0) (cells-push own 0)
+    (tcx-filter b c cp own lv)
+    (assert-eq (cells-len cp) 1 "one already accepted character is removed")
+    (assert-eq (cells-at cp 0) 98 "the logical suffix survives")
+    (assert-eq (cells-len lv) 0 "empty means every retained level is zero")))
+
+(deftest test-ordinary-cache-statistics-carry-no-cursor
+  (let [^Cells s (new-cells) ^Cells c (new-cells)]
+    (cells-push s 7) (cells-push s 8) (cells-push s 9) (cells-push s 10)
+    (cells-push c 99)
+    (assert-eq (tcx-state-load s c) 0 "ordinary statistics do not activate source tracing")
+    (assert-eq (cells-len c) 0 "no stale cursor survives an ordinary load")
+    (assert-eq (cells-len s) 4 "ordinary cache statistics keep their exact shape")
+    (assert-eq (cells-at s 3) 10 "ordinary cache counters are untouched")
+    (cells-push s 33) (cells-push s 44)
+    (assert-eq (tcx-state-load s c) 0 "a longer ordinary record cannot imitate the cursor marker")
+    (assert-eq (cells-len s) 6 "unknown ordinary statistic tails are untouched")))
+
+(deftest test-cursor-only-state-roundtrips-with-distinct-trace-and-rectangle-spans
+  (let [^Cells s (new-cells) ^Cells c (new-cells) ^Cells loaded (new-cells)
+        ^Cells tr (new-cells) ^Cells r (new-cells) ^Cells ot (new-cells) ^Cells op (new-cells)]
+    (cells-push s 7) (cells-push s 8) (cells-push s 9) (cells-push s 10)
+    (cells-push c 2) (cells-push c 5)
+    (tcx-state-begin c s)
+    (assert-eq (tcx-state-load s loaded) 1 "only a cursor caller activates the private state")
+    (assert-eq (cells-len loaded) 2 "the source span has its own length")
+    (assert-eq (cells-at loaded 1) 5 "accepted source counts survive the entry point")
+    (cells-push tr 21) (cells-push tr 22) (cells-push r 31)
+    (tcx-state-finish s tr r) (tcx-state-read s ot op)
+    (assert-eq (cells-len ot) 2 "logical trace is independent of paint rectangles")
+    (assert-eq (cells-at ot 1) 22 "the complete source trace returns")
+    (assert-eq (cells-len op) 1 "the rectangle span has its own length")
+    (assert-eq (cells-at op 0) 31 "the complete visual geometry returns")
+    (assert-eq (cells-at s 0) 7 "cache statistics keep their prefix")
+    (tcx-state-begin c s) (tcx-state-finish s (new-cells) (new-cells))
+    (tcx-state-read s ot op)
+    (assert-eq (cells-len ot) 0 "a later empty trace cannot replay old lines")
+    (assert-eq (cells-len op) 0 "a later empty geometry cannot replay old paint")))

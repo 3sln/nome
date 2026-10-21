@@ -1,0 +1,126 @@
+;; Processed logical character cursors for independently reflowed continuations.
+;; A cursor is indexed by stable source NODE, never a shaped line or glyph ID.
+(ns nome.textcursor
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+            [nome.boxtree :refer [bx-at bf-el]]
+            [nome.lines :refer [ln-line-count ln-line-start]]
+            [kin.lang :refer [defn return let set while if do + - * < > >= == != and]]))
+
+(defn ^I32 tcx-copy [^Cells src ^:mut ^Cells dst]
+  (cells-drop dst 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len src))
+      (do (cells-push dst (cells-at src i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 tcx-key [^Cells boxes ^Cells owner ^I32 at]
+  (let [^I32 b (cells-at owner at)]
+    (if (< b 0) (return -1))
+    (return (bx-at boxes b (bf-el)))))
+
+(defn ^:pub ^I32 tcx-filter [^Cells boxes ^Cells consumed
+                              ^:mut ^Cells cps ^:mut ^Cells owner
+                              ^:mut ^Cells levels]
+  ;; Whitespace/case processing and full-paragraph bidi have already run.
+  ;; Keep the suffix's original levels, including context before the page cut.
+  (if (== (cells-len consumed) 0) (return 0))
+  (let [^Cells counts (new-cells) ^Cells cp (new-cells)
+        ^Cells ow (new-cells) ^Cells lv (new-cells) ^:mut ^I32 i 0]
+    (while (< i (cells-len consumed))
+      (do (cells-push counts 0) (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len cps))
+      (do (let [^I32 key (tcx-key boxes owner i) ^:mut ^I32 keep 1]
+            (if (and (>= key 0) (< key (cells-len consumed)))
+              (do (cells-set counts key (+ (cells-at counts key) 1))
+                  (if (> (cells-at consumed key) (- (cells-at counts key) 1))
+                    (set keep 0))))
+            (if (== keep 1)
+              (do (cells-push cp (cells-at cps i))
+                  (cells-push ow (cells-at owner i))
+                  (if (> (cells-len levels) 0)
+                    (cells-push lv (cells-at levels i))))))
+          (set i (+ i 1))))
+    (tcx-copy cp cps) (tcx-copy ow owner) (tcx-copy lv levels)
+    (return 1)))
+
+;; [paragraph, logical line, stable node, absolute processed-character count].
+;; Consuming the next line's start also consumes discarded break whitespace.
+(defn ^:pub ^I32 tcx-trace [^Cells boxes ^Cells consumed ^Cells owner
+                             ^Cells out ^I32 para ^:mut ^Cells trace]
+  (if (== (cells-len consumed) 0) (return 0))
+  (let [^Cells counts (new-cells) ^:mut ^I32 line 0 ^:mut ^I32 at 0]
+    (tcx-copy consumed counts)
+    (while (< line (ln-line-count out))
+      (do (let [^:mut ^I32 end (cells-len owner)]
+            (if (< (+ line 1) (ln-line-count out))
+              (set end (ln-line-start out (+ line 1))))
+            (while (< at end)
+              (do (let [^I32 key (tcx-key boxes owner at)]
+                    (if (and (>= key 0) (< key (cells-len counts)))
+                      (do (cells-set counts key (+ (cells-at counts key) 1))
+                          (cells-push trace para) (cells-push trace line)
+                          (cells-push trace key) (cells-push trace (cells-at counts key)))))
+                  (set at (+ at 1)))))
+          (set line (+ line 1))))
+    (return line)))
+
+(defn ^:pub ^I32 tcx-advance [^Cells trace ^I32 para ^I32 to
+                               ^:mut ^Cells consumed]
+  (let [^:mut ^I32 at 0 ^:mut ^I32 changed 0]
+    (while (< at (cells-len trace))
+      (do (if (and (== (cells-at trace at) para) (< (cells-at trace (+ at 1)) to))
+            (let [^I32 key (cells-at trace (+ at 2))
+                  ^I32 count (cells-at trace (+ at 3))]
+              (if (> count (cells-at consumed key))
+                (do (cells-set consumed key count) (set changed 1)))))
+          (set at (+ at 4))))
+    (return changed)))
+
+;; Cursor-only calls carry their optional state after the four cache statistics.
+;; Ordinary calls keep their direct entry point and never construct a wrapper
+;; frame carrying the text pass's large argument list.
+(defn ^I32 tcx-state-marker [] (return -1143))
+
+(defn ^:pub ^I32 tcx-state-begin [^Cells consumed ^:mut ^Cells stats]
+  (while (< (cells-len stats) 4) (cells-push stats 0))
+  (cells-drop stats 4)
+  (cells-push stats (tcx-state-marker))
+  (cells-push stats (cells-len consumed))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len consumed))
+      (do (cells-push stats (cells-at consumed i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 tcx-state-load [^Cells stats ^:mut ^Cells consumed]
+  (cells-drop consumed 0)
+  (if (< (cells-len stats) 6) (return 0))
+  (if (!= (cells-at stats 4) (tcx-state-marker)) (return 0))
+  (let [^I32 end (+ 6 (cells-at stats 5)) ^:mut ^I32 i 6]
+    (while (< i end)
+      (do (cells-push consumed (cells-at stats i)) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 tcx-state-finish [^:mut ^Cells stats ^Cells trace ^Cells rects]
+  (let [^I32 end (+ 6 (cells-at stats 5)) ^:mut ^I32 i 0]
+    (cells-drop stats end)
+    (cells-push stats (cells-len trace))
+    (while (< i (cells-len trace))
+      (do (cells-push stats (cells-at trace i)) (set i (+ i 1))))
+    (cells-push stats (cells-len rects)) (set i 0)
+    (while (< i (cells-len rects))
+      (do (cells-push stats (cells-at rects i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 tcx-state-read [^Cells stats ^:mut ^Cells trace ^:mut ^Cells rects]
+  (cells-drop trace 0) (cells-drop rects 0)
+  (let [^I32 head (+ 6 (cells-at stats 5))
+        ^:mut ^I32 at 0 ^:mut ^I32 end 0]
+    (set at (+ head 1)) (set end (+ at (cells-at stats head)))
+    (while (< at end)
+      (do (cells-push trace (cells-at stats at)) (set at (+ at 1))))
+    (set end (+ (+ at 1) (cells-at stats at))) (set at (+ at 1))
+    (while (< at end)
+      (do (cells-push rects (cells-at stats at)) (set at (+ at 1)))))
+  (return 0))

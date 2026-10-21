@@ -976,7 +976,7 @@ projection and pagination path.
 
 This milestone integrates block display and auto policy at a definite area
 width, including a different first-page height. D1141 adds the policies below;
-inline/compact display remains a later production slice.
+D1143 adds inline/compact display below.
 D1142 adds the area styles and explicit limits below. Named-page width
 variation remains a later slice. Nested notes and notes inside atomic inline, positioned or running
 subtrees retain visible fallback content; collection is inactive there until
@@ -1014,8 +1014,29 @@ with already-called queued bodies, a note-only middle page can advance that
 queue while preserving the main token. All note-only pages, including an empty
 first main fragment, ignore the author/UA cap and use the physical page bound.
 This is a one-way page-plan change, not an expanding main-flow retry. No body
-can precede its call. Named/page-varying widths, inline/compact flow and general
-subtree effects outside the supported area styles remain later work.
+can precede its call. Named physical page widths and general subtree effects outside the supported
+area styles remain later work. D1143 adds page-local area widths below.
+
+**Shared footer paragraphs (D1143).** Inline bodies share an ordinary area
+paragraph; a block body interrupts it. Compact uses inline formatting, with
+ordinary line breaking supplying the UA's fitting choice. Prefix costs come
+from the combined paragraph rather than summing independent body heights.
+Each candidate uses its actual page-local `@footnote` content width.
+
+Continuation carries accepted processed-character counts by stable source
+node, after whitespace/case processing and bidi classification; a later width
+rebreaks the logical suffix. Candidate measurements never advance the cursor.
+Discarded break whitespace and childless forced-break objects advance only
+with accepted lines. Begin/complete source flags retain sliced box edges.
+These are pagination-local values, rebuilt in each projection round.
+
+Source inline backgrounds and borders follow shaped visual pieces. Accepted
+footer tapes retain original tagged owners, resolved images and link geometry;
+area decoration remains an artifact. The shared footer paints after the main
+document canvas and before page-margin boxes. Exact first accepted source
+anchors supply destinations and page-reference overrides; detached generated
+nodes cannot stand in for a source target by numeric node order. The ordinary
+text-pass entry points and documents without footnotes retain their path.
 
 * **Fragmentation** — the part a browser treats as an afterthought and a
   document engine cannot: page breaks, `break-before` / `-after` / `-inside`,

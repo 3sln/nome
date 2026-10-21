@@ -348,3 +348,108 @@ reports 3983.2ms best total (3941.8ms baseline); small200 reports Rust 1.0738
 CPU-s (1.0746 baseline), Go 1.9926 wall-s / 2.170 CPU-s (1.9922 / 2.170).
 There is no reproducible ordinary-document regression. Disk stayed at 17GiB.
 Post-commit drift is required before pushing this slice.
+
+## D1143: shared inline/compact footer paragraphs
+
+Inline footnotes now participate in one ordinary footer paragraph. Block notes
+in a mixed area interrupt that paragraph; compact uses the same inline choice
+and ordinary line breaking decides which bodies fit together. Prefix costs are
+H(k)-H(k-1) from that shared formatting context, so two short 10px bodies reserve
+one 10px line rather than two. Strict policies use those actual combined costs.
+The compact choice is UA-defined by GCPM3 §2.3; WeasyPrint documents inline
+footnotes but does not implement compact.
+
+Continuation stores accepted processed-character counts by stable source-node
+identity, after whitespace/case processing and full-paragraph bidi resolution.
+The next width filters those accepted characters and rebreaks the remaining
+logical suffix; it never reconstructs source from painted glyphs or reuses a
+line number at a different width. Candidate measurements cannot advance the
+cursor. Discarded break whitespace advances with its accepted line. Empty bidi
+levels keep the LTR fast path. Source-node begin/complete flags retain box-edge
+slicing and consume a forced-break element only when its own character is
+accepted, including childless `br`/`wbr` objects.
+
+Ordinary shaped visual pieces supply inline backgrounds/borders, including
+bidi-separated pieces. Accepted footer tapes keep source owners; synthetic
+area decoration remains an artifact. Images, link rectangles and resolved URLs
+survive local formatting-tree renumbering. Exact first accepted source anchors
+override the ordinary node-order page lookup for destinations and page
+references: detached generated spans must never stand in for a source target.
+The shared area and its text paint after the main document canvas, then page
+margin boxes follow. A full-height body background cannot cover the footer.
+
+The engine adds 21 spec-derived assertions. The complete set is 11/21 against
+the immutable D1142 driver; the original eight were 4/8 before implementation.
+With a 10px area strut, short N/M notes share a baseline. Font advances derive
+1174/1245 LU inline backgrounds (digits 356, dot/space 178, N 462, M 533).
+Twelve forced 10px lines under a 20px cap split 2+10 onto a note-only page,
+where the next body shares the last line. A 100px first-area width and 200px
+later width rebreak 24 groups of `NNNN ` as 2+3 lines, preserving 96 N glyphs.
+Other rows check compact flow, recovered main room, policy, image/link/target
+ownership and canvas layering. These are independently derived from GCPM3,
+Break3 and the vendored font's metrics, consistent with documented WeasyPrint
+inline/policy behavior. No licensed software was installed.
+
+The ordinary text pass keeps its direct public entry point. Cursor-only calls
+carry input/output in a marked private tail after its four cache statistics;
+ordinary statistics cannot activate this path. This removes an extra argument-
+forwarding stack frame introduced by the first implementation, while keeping
+host APIs unchanged. Two additional unit laws check inactive ordinary tails
+and cursor/trace/rectangle round trips without aliasing.
+
+The fixed manual report remains unchanged and cannot check inline/compact,
+width-dependent continuation, policy or arbitrary area styling. The Chrome
+footnote fallback remains diagnostic. Exact report text/pages, MAE 0.00538246
+and ink 0.258169 retain the existing 0.0065/0.28 allowances; this slice does not
+improve that block-only report further. The twelve-note four-host
+report now mixes block/inline/compact with policies, images, source links and
+styled capped areas. Physical named-page width selection remains the next
+production slice; page-local @footnote width changes are exercised here.
+
+
+D1143 validation: the optimized restored/emitted sources pass engine
+**1399/1399** and **885 unit laws** in each native test host (15 added laws).
+All **49** required/affected gates pass sequentially, including the driver,
+harness audit, generated-content/layout/page gates, paint, PDF writing,
+links, destinations, roles, cross-references and acceptance-check. Self
+acceptance and stored verification each remain **24/24**. All **595** ordinary
+PDFs again match the pre-change `ea50a377` driver byte for byte across the
+corpus, render/acceptance inputs, seven books and 200 small docs. Only the two
+intended footnote reports differ out of 597 inputs. The mixed report agrees in
+all four hosts, including tagged output. No host source changed.
+
+Ten compiled mutations fail targeted assertions: compact rendered as blocks,
+repeated accepted text, premature completion of forced breaks, missing inline
+paint, missing footer link rows, wrong candidate width, missing inline markers,
+local box IDs used as source keys, erased cursor payload, and footer paint
+before the canvas. The two source/cursor mutations fail their typed unit laws;
+the other eight fail rendered engine rows. An initial metadata mutation broke
+the private protocol and panicked before assertions, so it is not counted.
+The unit mutants were repeated with the default page limit to remove an
+unrelated low-limit failure from their logs. All sources were restored,
+re-emitted and passed full engine/unit again after those runs.
+
+The first implementation's seven-pair small-doc median increased 3.2%, and an
+eleven-pair repeat still increased 2.1%. Profiles over 2,000 documents showed
+additional stack-growth work. The extra ordinary argument-forwarding wrapper
+was removed; optional cursor data now travels through the marked private
+statistics tail, leaving the ordinary public entry point direct. Nine
+interleaved three-way runs give min/median CPU-s: original baseline
+2.0968/2.1382, D1142 2.0982/2.1816, optimized D1143 2.1063/2.1344.
+
+The final seven alternating/interleaved CPU pairs on the fully validated
+sources give:
+
+| Workload | Before min / median CPU-s | D1143 min / median CPU-s |
+| --- | ---: | ---: |
+| 200 small documents, Go | 2.1685 / 2.1919 | 2.1760 / 2.1936 |
+| 48-chapter book, Go | 4.0071 / 4.2379 | 4.1898 / 4.2472 |
+
+Medians are flat within measurement variation. The requested wrappers also
+completed: `bb bench-doc 48 3` best total **3804.6ms** (3941.8ms baseline);
+`bench/path10x/smalldocs.sh 200` Rust **1.0695 CPU-s** (1.0746 baseline), Go
+**2.0080 wall-s / 2.170 CPU-s** (1.9922 / 2.170 baseline). No ordinary-document
+regression is reproduced after the direct-entry change. Disk stayed at
+15–16GiB. Post-commit drift precedes pushing the slice. Named physical page
+widths remain the next D1138 integration slice; page-counter resets and the
+previously excluded call contexts remain explicit limits.

@@ -188,7 +188,7 @@ public final class Pageref {
         }
         return 1;
     }
-    public static int xpItem(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells state, nome.Port.Cells pgc, int pages, int root, nome.Port.Bytes v, int item, int el, nome.Port.Cells out) {
+    public static int xpItem(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells state, nome.Port.Cells pgc, int pages, int root, nome.Port.Bytes v, int item, int el, nome.Port.Cells out, nome.Port.Cells anchors) {
         // What item `item` of content value `v`, generated for element
         // `el`, writes on this round: its code points in `out`. `state` is
         // the previous round's page of every box (empty for round 0).
@@ -258,6 +258,10 @@ public final class Pageref {
             return 0;
         }
         Margin.mgAssigned(boxes, nodes, state, pages, target, pl);
+        int footPage = Footpayload.fpdSourcePage(anchors, target);
+        if (footPage >= 0) {
+            nome.Port.cellsSet(pl, 0, footPage);
+        }
         if ((fnk == Xref.xrFnCounter()) || (fnk == Xref.xrFnCounters())) {
             int c = Xref.xrArgAt(toks, t, n, 1);
             int st = Xref.xrStyleAt(toks, t, n, fnk);
@@ -315,7 +319,7 @@ public final class Pageref {
         }
         return 0;
     }
-    public static int xpApply(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xsave, nome.Port.Cells state, nome.Port.Cells pgc, int pages, int root, nome.Port.Cells tdirty) {
+    public static int xpApplyAnchors(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xsave, nome.Port.Cells state, nome.Port.Cells pgc, int pages, int root, nome.Port.Cells tdirty, nome.Port.Cells anchors) {
         // Every placeholder's text for this round, from the previous
         // round's `state`. A node whose text CHANGED is pointed at its new
         // characters, appended to `text`, and its paragraph tainted in
@@ -358,7 +362,7 @@ public final class Pageref {
             }
             nome.Port.cellsDrop(cps, 0);
             if (el >= 0) {
-                xpItem(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, nome.Port.cellsAt(text, pat + 1), el, cps);
+                xpItem(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, nome.Port.cellsAt(text, pat + 1), el, cps, anchors);
             }
             // UNCHANGED IS THE SAME CHARACTERS, the placeholder's own
             // never being a page reference's text.
@@ -397,5 +401,8 @@ public final class Pageref {
             i += 1;
         }
         return changed;
+    }
+    public static int xpApply(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xsave, nome.Port.Cells state, nome.Port.Cells pgc, int pages, int root, nome.Port.Cells tdirty) {
+        return xpApplyAnchors(boxes, kids, nodes, attrs, text, xsave, state, pgc, pages, root, tdirty, nome.Port.newCells());
     }
 }

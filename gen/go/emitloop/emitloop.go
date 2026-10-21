@@ -6,6 +6,7 @@ package emitloop
 import (
 	"nome/displaylist"
 	"nome/dlbuild"
+	"nome/footpayload"
 	"nome/pagectx"
 	"nome/paint"
 	"nome/paintfill"
@@ -140,9 +141,14 @@ func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells
 		var after int32 = before + port.CellsAt(geo, base+1)
 		wrote = dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index)
 		port.CellsDrop(tape, 0)
+		if footpayload.FpdAfter(geo) == 1 {
+			EpCopy(main, tape)
+		}
 		var prefix int32 = epAppendPageTape(geo, before, page, tape)
 		wrote += prefix
-		EpCopy(main, tape)
+		if footpayload.FpdAfter(geo) == 0 {
+			EpCopy(main, tape)
+		}
 		var suffix int32 = epAppendPageTape(geo, after, page, tape)
 		wrote += suffix
 	} else {

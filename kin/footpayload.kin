@@ -1,0 +1,70 @@
+;; Source geometry alongside the indexed footnote and margin display tapes.
+(ns nome.footpayload
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+            [nome.pagectx :refer [pcx-geo-stride pcx-footnote-tape-marker]]
+            [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and or]]))
+
+(defn ^:pub ^I32 fpd-marker [] (return -1143))
+
+(defn ^:pub ^I32 fpd-meta [^Cells geo]
+  (let [^I32 base (* 3 (pcx-geo-stride))]
+    (if (<= (cells-len geo) (+ base 1)) (return -1))
+    (if (!= (cells-at geo base) (pcx-footnote-tape-marker)) (return -1))
+    (let [^:mut ^I32 at (+ (+ base 2) (cells-at geo (+ base 1)))]
+      (if (>= at (cells-len geo)) (return -1))
+      (if (== (cells-at geo at) (fpd-marker)) (return at))
+      ;; A margin tape may intervene. Its last offset is its exact length.
+      (let [^I32 pages (cells-at geo at)]
+        (if (< pages 0) (return -1))
+        (if (>= (+ (+ at pages) 1) (cells-len geo)) (return -1))
+        (set at (+ at (cells-at geo (+ (+ at pages) 1)))))
+      (if (>= at (cells-len geo)) (return -1))
+      (if (== (cells-at geo at) (fpd-marker)) (return at))
+      (return -1))))
+
+;; Append absolute [page,source-element,x,y,width,height] link rows.
+(defn ^:pub ^I32 fpd-links [^Cells geo ^:mut ^Cells links]
+  (let [^I32 meta (fpd-meta geo)]
+    (if (< meta 0) (return 0))
+    (let [^:mut ^I32 i (+ meta 2) ^I32 n (cells-at geo (+ meta 1))
+          ^I32 end (+ (+ meta 2) (cells-at geo (+ meta 1)))]
+      (while (< i end)
+        (do (cells-push links (cells-at geo i)) (set i (+ i 1))))
+      (return n))))
+
+;; The first accepted source anchor wins through body continuation/deferral.
+;; Anchor rows are [source-element,page,x,y].
+(defn ^:pub ^I32 fpd-anchor [^Cells geo ^I32 node ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^I32 meta (fpd-meta geo)]
+    (if (< meta 0) (return 0))
+    (let [^I32 head (+ (+ meta 2) (cells-at geo (+ meta 1)))
+          ^:mut ^I32 at 0 ^:mut ^I32 end 0]
+      (set at (+ head 1)) (set end (+ at (cells-at geo head)))
+      (while (< at end)
+        (do (if (== (cells-at geo at) node)
+              (do (cells-push out (cells-at geo (+ at 1)))
+                  (cells-push out (cells-at geo (+ at 2)))
+                  (cells-push out (cells-at geo (+ at 3))) (return 1)))
+            (set at (+ at 4))))
+      (return 0))))
+
+(defn ^:pub ^I32 fpd-source-page [^Cells anchors ^I32 node]
+  (let [^:mut ^I32 at 0]
+    (while (< at (cells-len anchors))
+      (do (if (== (cells-at anchors at) node)
+            (return (cells-at anchors (+ at 1))))
+          (set at (+ at 4)))))
+  (return -1))
+
+;; Shared footer source paint follows the main canvas. Legacy block bodies
+;; already live in the main placement tape and keep their before-body area.
+(defn ^:pub ^I32 fpd-after [^Cells geo]
+  (let [^I32 meta (fpd-meta geo)]
+    (if (< meta 0) (return 0))
+    (let [^I32 head (+ (+ meta 2) (cells-at geo (+ meta 1)))
+          ^:mut ^I32 tail 0]
+      (set tail (+ (+ head 1) (cells-at geo head)))
+      (if (< tail (cells-len geo)) (return (cells-at geo tail)))
+      (return 0))))

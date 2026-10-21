@@ -7,6 +7,7 @@ use crate::nome::counters::*;
 use crate::nome::counterstyle::*;
 use crate::nome::csstokens::*;
 use crate::nome::dom::*;
+use crate::nome::footpayload::*;
 use crate::nome::margin::*;
 use crate::nome::stringset::*;
 use crate::nome::textfaces::*;
@@ -197,7 +198,7 @@ pub(crate) fn xp_ident_is(b: &[u8], toks: &mut crate::port::Cells, t: i32, w: i3
     }
     return 1;
 }
-pub fn xp_item(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, state: &mut crate::port::Cells, pgc: &mut crate::port::Cells, pages: i32, root: i32, v: &mut Vec<u8>, item: i32, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn xp_item(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, state: &mut crate::port::Cells, pgc: &mut crate::port::Cells, pages: i32, root: i32, v: &mut Vec<u8>, item: i32, el: i32, mut out: &mut crate::port::Cells, anchors: &mut crate::port::Cells) -> i32 {
     // What item `item` of content value `v`, generated for element
     // `el`, writes on this round: its code points in `out`. `state` is
     // the previous round's page of every box (empty for round 0).
@@ -267,6 +268,10 @@ pub fn xp_item(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, no
         return 0;
     }
     mg_assigned(boxes, nodes, state, pages, target, pl);
+    let foot_page: i32 = fpd_source_page(anchors, target);
+    if foot_page >= 0 {
+        crate::port::cells_set(pl, 0, foot_page);
+    }
     if (fnk == xr_fn_counter()) || (fnk == xr_fn_counters()) {
         let c: i32 = xr_arg_at(toks, t, n, 1);
         let st: i32 = xr_style_at(toks, t, n, fnk);
@@ -324,7 +329,7 @@ pub fn xp_item(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, no
     }
     return 0;
 }
-pub fn xp_apply(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, xsave: &mut crate::port::Cells, state: &mut crate::port::Cells, pgc: &mut crate::port::Cells, pages: i32, root: i32, mut tdirty: &mut crate::port::Cells) -> i32 {
+pub fn xp_apply_anchors(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, xsave: &mut crate::port::Cells, state: &mut crate::port::Cells, pgc: &mut crate::port::Cells, pages: i32, root: i32, mut tdirty: &mut crate::port::Cells, anchors: &mut crate::port::Cells) -> i32 {
     // Every placeholder's text for this round, from the previous
     // round's `state`. A node whose text CHANGED is pointed at its new
     // characters, appended to `text`, and its paragraph tainted in
@@ -367,7 +372,7 @@ pub fn xp_apply(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, m
         }
         crate::port::cells_drop(cps, 0);
         if el >= 0 {
-            xp_item(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, crate::port::cells_at(text, pat + 1), el, cps);
+            xp_item(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, crate::port::cells_at(text, pat + 1), el, cps, anchors);
         }
         // UNCHANGED IS THE SAME CHARACTERS, the placeholder's own
         // never being a page reference's text.
@@ -406,4 +411,7 @@ pub fn xp_apply(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, m
         i += 1;
     }
     return changed;
+}
+pub fn xp_apply(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, xsave: &mut crate::port::Cells, state: &mut crate::port::Cells, pgc: &mut crate::port::Cells, pages: i32, root: i32, mut tdirty: &mut crate::port::Cells) -> i32 {
+    return xp_apply_anchors(boxes, kids, nodes, attrs, text, xsave, state, pgc, pages, root, tdirty, &mut crate::port::Cells::new());
 }

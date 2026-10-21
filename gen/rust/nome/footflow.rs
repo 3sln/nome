@@ -10,6 +10,7 @@ use crate::nome::dlbuild::*;
 use crate::nome::dom::*;
 use crate::nome::footarea::*;
 use crate::nome::footnote::*;
+use crate::nome::footpara::*;
 use crate::nome::fragment::*;
 use crate::nome::limits::*;
 use crate::nome::lu::*;
@@ -306,12 +307,16 @@ pub fn fl_through_partial(complete: &mut crate::port::Cells, from: i32, count: i
     }
     return count;
 }
-pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, sizes: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut noteout: &mut crate::port::Cells, mut arects: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, rel: i32, font: i32, vw: i32, vh: i32, prog: i32, root: i32, width: i32, room: i32, mode: i32, dir: i32) -> i32 {
+pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, sizes: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut noteout: &mut crate::port::Cells, mut arects: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut footer: &mut crate::port::Cells, mut flinks: &mut crate::port::Cells, mut fanchors: &mut crate::port::Cells, mut funi: &mut crate::port::Cells, rel: i32, font: i32, vw: i32, vh: i32, prog: i32, root: i32, width: i32, room: i32, mode: i32, dir: i32) -> i32 {
     crate::port::cells_drop(frags, 0);
     crate::port::cells_drop(links, 0);
     crate::port::cells_drop(pagefrags, 0);
     crate::port::cells_drop(noteout, 0);
     crate::port::cells_drop(arects, 0);
+    crate::port::cells_drop(footer, 0);
+    crate::port::cells_drop(flinks, 0);
+    crate::port::cells_drop(fanchors, 0);
+    crate::port::cells_drop(funi, 0);
     fl_bind(boxes, kids, nodes, texts, runs, lines, records);
     let called: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -319,6 +324,17 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     let costs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let complete: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ainfo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cursor: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstate: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ns: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstatus: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let finfo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ft: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fa: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fu: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut shared: i32 = 0;
     let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let windows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let units: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -331,6 +347,15 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     let n: i32 = fn_record_count(records);
     while i < n {
         crate::port::cells_push(called, -1);
+        if fn_record_at(records, i, 5) > 0 {
+            shared = 1;
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < node_count(nodes) {
+        crate::port::cells_push(cursor, 0);
+        crate::port::cells_push(fstate, 0);
         i += 1;
     }
     while (done == 0) || (from < n) {
@@ -345,7 +370,11 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
         let mut area: i32 = 0;
         let mut rootfrag: i32 = -1;
         let mut mainroom: i32 = ph;
-        fl_costs(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, aw, lu_max(1, limit - overhead), mode, dir, costs, complete);
+        if shared == 1 {
+            fp_costs(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, cursor, fstate, rel, page, prog, aw, lu_max(1, limit - overhead), crate::port::cells_at(ainfo, 1), ph - crate::port::cells_at(ainfo, 3), mode, dir, font, vw, vh, costs, complete);
+        } else {
+            fl_costs(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, aw, lu_max(1, limit - overhead), mode, dir, costs, complete);
+        }
         if done == 0 {
             let fm: i32 = crate::port::cells_len(frags);
             let lm: i32 = crate::port::cells_len(links);
@@ -429,7 +458,11 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
         }
         if (mainroom == 0) || ((rootfrag >= 0) && (fr_at(frags, rootfrag, ff_block_size()) == 0)) {
             limit = ph;
-            fl_costs(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, aw, lu_max(1, limit - overhead), mode, dir, costs, complete);
+            if shared == 1 {
+                fp_costs(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, cursor, fstate, rel, page, prog, aw, lu_max(1, limit - overhead), crate::port::cells_at(ainfo, 1), ph - crate::port::cells_at(ainfo, 3), mode, dir, font, vw, vh, costs, complete);
+            } else {
+                fl_costs(boxes, kids, facts, model, brk, lines, intr, heights, ntokens, records, aw, lu_max(1, limit - overhead), mode, dir, costs, complete);
+            }
             let pending: i32 = fl_called_prefix(called, from);
             count = fn_place(costs, from, pending, overhead, ph);
             count = fl_through_partial(complete, from, count);
@@ -442,23 +475,54 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
             crate::port::cells_push(arects, ph);
             crate::port::cells_push(arects, fn_placed_height(costs, from, count));
         }
-        let mut y: i32 = (ph - area) + crate::port::cells_at(ainfo, 2);
-        let mut remaining: i32 = count;
-        let mut partial: i32 = 0;
-        while (remaining > 0) && (partial == 0) {
-            let b: i32 = fn_record_at(records, from, 3);
-            let mark: i32 = fr_count(frags);
-            let f: i32 = fl_layout(frags, links, boxes, kids, facts, model, brk, lines, intr, heights, ntokens, b, aw, lu_max(1, limit - overhead), mode, dir);
-            fl_out(noteout, page, b, f, crate::port::cells_at(ainfo, 1) + bl_inline_offset(model, b, aw, dir), y + bm_at(model, b, bm_margin_block_start()));
-            y += crate::port::cells_at(costs, from);
-            rd_tokens(frags, ntokens, nprev, mark, bx_count(boxes));
-            nprev = mark;
-            if fr_is_complete(frags, f) == 1 {
-                from += 1;
-            } else {
-                partial = 1;
+        if shared == 1 {
+            if count > 0 {
+                fp_layout(boxes, nodes, attrs, text, t, rows, wmd, imgs, pgen, pimg, faces, fdesc, fspan, cpg, cdt, cdx, cdb, records, from, count, cursor, fstate, rel, page, prog, aw, lu_max(1, limit - overhead), crate::port::cells_at(ainfo, 1), ph - crate::port::cells_at(ainfo, 3), mode, dir, font, vw, vh, finfo, nc, ns, fstatus, ft, fl, fa, fu);
+                crate::port::cells_push(footer, page);
+                crate::port::cells_push(footer, crate::port::cells_len(ft));
+                i = 0;
+                while i < crate::port::cells_len(ft) {
+                    crate::port::cells_push(footer, crate::port::cells_at(ft, i));
+                    i += 1;
+                }
+                i = 0;
+                while i < crate::port::cells_len(fl) {
+                    crate::port::cells_push(flinks, crate::port::cells_at(fl, i));
+                    i += 1;
+                }
+                i = 0;
+                while i < crate::port::cells_len(fa) {
+                    crate::port::cells_push(fanchors, crate::port::cells_at(fa, i));
+                    i += 1;
+                }
+                i = 0;
+                while i < crate::port::cells_len(fu) {
+                    crate::port::cells_push(funi, crate::port::cells_at(fu, i));
+                    i += 1;
+                }
+                fl_copy(nc, cursor);
+                fl_copy(ns, fstate);
+                from += crate::port::cells_at(finfo, 1);
             }
-            remaining -= 1;
+        } else {
+            let mut y: i32 = (ph - area) + crate::port::cells_at(ainfo, 2);
+            let mut remaining: i32 = count;
+            let mut partial: i32 = 0;
+            while (remaining > 0) && (partial == 0) {
+                let b: i32 = fn_record_at(records, from, 3);
+                let mark: i32 = fr_count(frags);
+                let f: i32 = fl_layout(frags, links, boxes, kids, facts, model, brk, lines, intr, heights, ntokens, b, aw, lu_max(1, limit - overhead), mode, dir);
+                fl_out(noteout, page, b, f, crate::port::cells_at(ainfo, 1) + bl_inline_offset(model, b, aw, dir), y + bm_at(model, b, bm_margin_block_start()));
+                y += crate::port::cells_at(costs, from);
+                rd_tokens(frags, ntokens, nprev, mark, bx_count(boxes));
+                nprev = mark;
+                if fr_is_complete(frags, f) == 1 {
+                    from += 1;
+                } else {
+                    partial = 1;
+                }
+                remaining -= 1;
+            }
         }
         if crate::port::cells_len(pagefrags) > crate::port::limit_of(lk_pages()) {
             crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));
@@ -472,5 +536,25 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     }
     rd_token_pages(frags, links, pagefrags, pages);
     rd_out_pages(frags, links, noteout, pages);
-    return fr_box_state(frags, pages, bx_count(boxes), state);
+    let state_count: i32 = fr_box_state(frags, pages, bx_count(boxes), state);
+    let footseen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut sb: i32 = 0;
+    let mut at: i32 = 0;
+    while sb < bx_count(boxes) {
+        crate::port::cells_push(footseen, 0);
+        sb += 1;
+    }
+    while at < crate::port::cells_len(fanchors) {
+        let el: i32 = crate::port::cells_at(fanchors, at);
+        let mut b: i32 = 0;
+        while b < bx_count(boxes) {
+            if (bx_at(boxes, b, bf_el()) == el) && (crate::port::cells_at(footseen, b) == 0) {
+                crate::port::cells_set(state, b, crate::port::cells_at(fanchors, at + 1));
+                crate::port::cells_set(footseen, b, 1);
+            }
+            b += 1;
+        }
+        at += 4;
+    }
+    return state_count;
 }

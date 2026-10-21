@@ -118,9 +118,14 @@ public final class Emitloop {
             int after = before + nome.Port.cellsAt(geo, base + 1);
             wrote = Dlbuild.dbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index);
             nome.Port.cellsDrop(tape, 0);
+            if (Footpayload.fpdAfter(geo) == 1) {
+                epCopy(main, tape);
+            }
             int prefix = epAppendPageTape(geo, before, page, tape);
             wrote += prefix;
-            epCopy(main, tape);
+            if (Footpayload.fpdAfter(geo) == 0) {
+                epCopy(main, tape);
+            }
             int suffix = epAppendPageTape(geo, after, page, tape);
             wrote += suffix;
         } else {

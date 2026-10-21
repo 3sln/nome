@@ -7,6 +7,8 @@ use crate::nome::cascadeloop::*;
 use crate::nome::footarea::*;
 use crate::nome::footflow::*;
 use crate::nome::footnote::*;
+use crate::nome::footpara::*;
+use crate::nome::footpayload::*;
 use crate::nome::intrinsic::*;
 use crate::nome::layoutfill::*;
 use crate::nome::margin::*;
@@ -98,6 +100,10 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     let noteout: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let arects: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ainfo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let footer: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flinks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fanchors: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let funi: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut tables: i32 = 0;
     let mut xchanged: i32 = 0;
     let mut relem: i32 = -1;
@@ -175,7 +181,7 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
         // ROOM, the token it gives back, and again.
         if fn_record_count(notes) > 0 {
             let note_prog: i32 = rd_projection_progression(brk, broot, mode, dir);
-            fl_run(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, relem, root, vw, vh, note_prog, broot, inline, next_room, mode, dir);
+            fl_run(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, relem, root, vw, vh, note_prog, broot, inline, next_room, mode, dir);
         } else {
             rd_printed_break(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, next_room, mode, dir);
         }
@@ -196,7 +202,7 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
         xchanged = 0;
         if xp_count(xsave) > 0 {
             mg_page_counters(cpg, cdt, cdx, cdb, crate::port::cells_len(pagefrags), rd_projection_progression(brk, broot, mode, dir), xpgc);
-            xchanged = xp_apply(boxes, kids, nodes, attrs, text, xsave, state, xpgc, crate::port::cells_len(pagefrags), relem, tdirty);
+            xchanged = xp_apply_anchors(boxes, kids, nodes, attrs, text, xsave, state, xpgc, crate::port::cells_len(pagefrags), relem, tdirty, fanchors);
         }
         if width == 0 {
             width = crate::port::cells_len(state);
@@ -307,6 +313,11 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     if tables > 0 {
         rd_table_repeat_windows(boxes, kids, model, frags, placed, windows);
     }
+    let mut u: i32 = 0;
+    while u < crate::port::cells_len(funi) {
+        crate::port::cells_push(uni, crate::port::cells_at(funi, u));
+        u += 1;
+    }
     // AND THE PAGE-MARGIN BOXES (D1110), once the pages are known:
     // nothing they hold can move a box of the page area, so they are
     // laid out after the loop, on arenas of their own, into a tape a
@@ -318,14 +329,16 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     let mtape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     mg_pass(cpg, cdt, cdx, cdb, geo, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, crate::port::cells_len(pagefrags), mode, dir, rd_projection_progression(brk, broot, mode, dir), root, vw, vh);
     crate::port::cells_drop(geo, 3 * pcx_geo_stride());
-    if crate::port::cells_len(arects) > 0 {
+    if (crate::port::cells_len(arects) > 0) || (crate::port::cells_len(footer) > 0) {
         let atape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let combined: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut a: i32 = 0;
         fa_tape(cpg, cdt, cdx, cdb, t, rows, relem, arects, crate::port::cells_len(pagefrags), mode, dir, rd_projection_progression(brk, broot, mode, dir), root, vw, vh, atape);
+        fp_tapes(atape, footer, crate::port::cells_len(pagefrags), combined);
         crate::port::cells_push(geo, pcx_footnote_tape_marker());
-        crate::port::cells_push(geo, crate::port::cells_len(atape));
-        while a < crate::port::cells_len(atape) {
-            crate::port::cells_push(geo, crate::port::cells_at(atape, a));
+        crate::port::cells_push(geo, crate::port::cells_len(combined));
+        while a < crate::port::cells_len(combined) {
+            crate::port::cells_push(geo, crate::port::cells_at(combined, a));
             a += 1;
         }
     }
@@ -333,6 +346,22 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     while g < crate::port::cells_len(mtape) {
         crate::port::cells_push(geo, crate::port::cells_at(mtape, g));
         g += 1;
+    }
+    if crate::port::cells_len(footer) > 0 {
+        let mut m: i32 = 0;
+        crate::port::cells_push(geo, fpd_marker());
+        crate::port::cells_push(geo, crate::port::cells_len(flinks));
+        while m < crate::port::cells_len(flinks) {
+            crate::port::cells_push(geo, crate::port::cells_at(flinks, m));
+            m += 1;
+        }
+        crate::port::cells_push(geo, crate::port::cells_len(fanchors));
+        m = 0;
+        while m < crate::port::cells_len(fanchors) {
+            crate::port::cells_push(geo, crate::port::cells_at(fanchors, m));
+            m += 1;
+        }
+        crate::port::cells_push(geo, 1);
     }
     // AND THE DOCUMENT'S TEXT AS THE PROJECTION FOUND IT (D1113).
     xp_end(nodes, text, xsave);

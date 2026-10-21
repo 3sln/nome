@@ -29,6 +29,7 @@
             [nome.paint :refer [pa-count pa-order pa-group-marks]]
             [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders
                                     pf-radii pf-images pf-lattices]]
+            [nome.footpayload :refer [fpd-after]]
             [nome.dlbuild :refer [bg-opacity db-index db-page-ix]]
             [nome.displaylist :refer [dl-op dl-next dl-fill dl-fill-colour
                                       dl-group dl-group-alpha dl-glyphs
@@ -187,9 +188,10 @@
         (set wrote (db-page-ix steps placed windows frags colours borders radii
                               texts runs images lattice page mode path quad main index))
         (cells-drop tape 0)
+        (if (== (fpd-after geo) 1) (ep-copy main tape))
         (let [^I32 prefix (ep-append-page-tape geo before page tape)]
           (set wrote (+ wrote prefix)))
-        (ep-copy main tape)
+        (if (== (fpd-after geo) 0) (ep-copy main tape))
         (let [^I32 suffix (ep-append-page-tape geo after page tape)]
           (set wrote (+ wrote suffix))))
       (do (set wrote (db-page-ix steps placed windows frags colours borders

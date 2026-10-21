@@ -301,6 +301,7 @@ public static class Emitfile {
         int indexed = 0;
         int i = 0;
         Round.RdPlaceLinks(placed, windows, links, pl);
+        Footpayload.FpdLinks(geo, pl);
         while (i < nome.Port.CellsLen(pl)) {
             int pg = nome.Port.CellsAt(pl, i);
             int el = nome.Port.CellsAt(pl, i + 1);
@@ -325,7 +326,12 @@ public static class Emitfile {
                     int target = EfAnchor(ids, nodes, attrs, text, from + 1, (to - from) - 1);
                     if (target >= 0) {
                         int q = nome.Port.CellsAt(anchors, target);
-                        if (q >= 0) {
+                        nome.Port.Cells foot = nome.Port.NewCells();
+                        if (Footpayload.FpdAnchor(geo, target, foot) == 1) {
+                            int fp = nome.Port.CellsAt(foot, 0);
+                            int ft = Emitloop.EpFlip(geo, prog, nome.Port.CellsAt(foot, 0)) - nome.Port.CellsAt(foot, 2);
+                            Emitloop.EpLinkRow(pg, Link.LkGoto(), rect, fp, ft, el, annots, tags);
+                        } else if (q >= 0) {
                             int tp = Round.RdFpAt(placed, q, Round.RdFpPage());
                             int top = Emitloop.EpFlip(geo, prog, tp) - Round.RdFpAt(placed, q, Round.RdFpBlock());
                             Emitloop.EpLinkRow(pg, Link.LkGoto(), rect, tp, top, el, annots, tags);

@@ -21,7 +21,10 @@
 ;; paragraphs' heights the pass itself wrote) and `links` (the rectangles a
 ;; link's text covers, which emission places).
 (ns nome.textpass
-  (:require [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at
+  (:require [nome.inlinerect :refer [ir-build]]
+            [nome.textcursor :refer [tcx-filter tcx-trace tcx-state-begin tcx-state-load
+                                     tcx-state-finish tcx-state-read]]
+            [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at
                                new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-u8]]
@@ -1151,7 +1154,7 @@
                                ^:mut ^Cells bface ^:mut ^Cells seen
                                ^:mut ^Cells owidths ^:mut ^Cells wrote
                                ^I32 b ^I32 root ^:mut ^Cells pd
-                               ^:mut ^Cells wc]
+                               ^:mut ^Cells wc ^Cells consumed ^:mut ^Cells trace ^:mut ^Cells rects]
   (comment "Paragraph `b`: its lines into `lines` and `heights`, its height")
   (comment "into the model where it is `auto`, its baselines, its atomics'")
   (comment "and floats' places, its intrinsic sizes, its glyph runs. Answers")
@@ -1190,6 +1193,9 @@
             ^I32 pface (tf-face-of t rows nodes ff fnm ftx memo el)]
         (tp-para-levels boxes nodes t rows bparents ubidi cps owner b el
                         levels)
+        (if (> (cells-len consumed) 0)
+          (do (tcx-filter boxes consumed cps owner levels)
+              (if (== (cells-len cps) 0) (return 0))))
         (comment "EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer.")
         (tp-script-runs cps scripts)
         (let [^I32 psize (tp-para-faces boxes nodes t rows sizes faces ff fnm
@@ -1333,13 +1339,15 @@
                             (set width (+ width hyw))))
                         (cells-set out (+ (* paint-line 3) 2) width))
                       (set paint-line (+ paint-line 1)))))
+              (if (> (cells-len consumed) 0)
+                (tcx-trace boxes consumed owner out b trace))
               (return (tp-para-lines boxes nodes attrs text t rows sizes lens
                                      faces memo facts model lns heights texts
                                      runs uni atomics auto links lmetrics lbs
                                      last-base seen bface cps owner buf out
                                      levels letters flts spots b el root avail
                                      indent banded lh count hflags hglyph hyw
-                                     pface wrote)))))))))
+                                     pface wrote up (cells-len consumed) rects)))))))))
 
 (defn ^:pub ^I32 tp-para-lines [^Cells boxes ^Cells nodes ^Cells attrs
                                 ^Cells text ^Blob t ^Cells rows
@@ -1357,7 +1365,8 @@
                                 ^Cells spots ^I32 b ^I32 el ^I32 root
                                 ^I32 avail ^I32 indent ^I32 banded ^I32 lh
                                 ^I32 count ^Cells hflags ^I32 hglyph
-                                ^I32 hyw ^I32 pface ^:mut ^Cells wrote]
+                                ^I32 hyw ^I32 pface ^:mut ^Cells wrote
+                                ^Cells up ^I32 traced ^:mut ^Cells rects]
   (comment "What a broken paragraph's lines move. EACH BANDED LINE'S DROP")
   (comment "past a float, added to its height and every baseline after it,")
   (comment "and its own room and start; no letter spacing at a line's end")
@@ -1427,6 +1436,11 @@
               (== (cells-at auto b) 1))
         (do (cells-set auto b 1)
             (cells-set model (+ (* b (bm-stride)) (bm-block-size)) total))))
+    (if (> traced 0)
+      (let [^I32 irx (bm-at model b (bm-edges-inline-start))
+            ^I32 iry (bm-at model b (bm-edges-block-start))]
+        (ir-build boxes nodes model up cps owner buf out levels lmetrics lbs bstart bavail cum
+                   b (ut-text-align t rows el) (ut-rtl t rows el) indent irx iry rects)))
     (comment "WHAT EACH GLYPH STANDS FOR (9.10.3's ToUnicode), the last point")
     (comment "where a glyph and its character are one array read apart.")
     (pa-unicode-faced cps buf uni)
@@ -1921,7 +1935,7 @@
                               ^:mut ^Cells tc ^:mut ^Cells tdata
                               ^:mut ^Cells tdirty ^:mut ^Cells tstat
                               ^Cells bix ^Cells blist ^I32 b ^I32 root
-                              ^:mut ^Cells pd ^:mut ^Cells wc]
+                              ^:mut ^Cells pd ^:mut ^Cells wc ^Cells consumed ^:mut ^Cells trace ^:mut ^Cells rects]
   (comment "Paragraph `b` broken afresh, its record kept, and every box")
   (comment "above it tainted: what it wrote may be what one of them reads.")
   (let [^I32 h0 (cells-len heights)
@@ -1935,7 +1949,7 @@
                                  lns heights texts runs uni atomics intr bands
                                  auto links widths lmetrics lbs last-base up
                                  bparents ubidi bface seen owidths wrote b
-                                 root pd wc)]
+                                 root pd wc consumed trace rects)]
       (tc-record tc tdata tstat b got bands bix blist heights h0 runs r0 uni u0
                  atomics a0 links l0 texts wrote lns intr last-base)
       (cells-set tdirty b 0)
@@ -2011,6 +2025,8 @@
         ^Cells wrote (new-cells)
         ^Cells bix (new-cells)
         ^Cells blist (new-cells)
+        ^Cells consumed (new-cells) ^Cells trace (new-cells) ^Cells rects (new-cells)
+        ^I32 cursor-active (tcx-state-load tstat consumed)
         ^I32 nnodes (node-count nodes)
         ^:mut ^I32 keep reuse
         ^:mut ^I32 measured 0
@@ -2105,7 +2121,7 @@
                                              bands auto links widths lmetrics
                                              lbs last-base up bparents ubidi
                                              bface seen owidths wrote b root
-                                             pd wc)))
+                                             pd wc consumed trace rects)))
               (if (== (pa-context boxes kids facts b) 1)
                 (if (== (tc-at tc b (tc-valid)) 1)
                   (if (== (cells-at tdirty b) 0)
@@ -2126,7 +2142,7 @@
                                                  last-base up bparents ubidi
                                                  bface seen owidths wrote tc
                                                  tdata tdirty tstat bix blist
-                                                 b root pd wc))))
+                                                 b root pd wc consumed trace rects))))
                     (set measured
                          (+ measured
                             (tp-paragraph-kept boxes kids nodes attrs text t rows
@@ -2138,7 +2154,7 @@
                                                bparents ubidi bface seen
                                                owidths wrote tc tdata tdirty
                                                tstat bix blist b root pd
-                                               wc))))
+                                               wc consumed trace rects))))
                   (set measured
                        (+ measured
                           (tp-paragraph-kept boxes kids nodes attrs text t rows
@@ -2149,9 +2165,38 @@
                                              last-base up bparents ubidi bface
                                              seen owidths wrote tc tdata tdirty
                                              tstat bix blist b root pd
-                                             wc)))))))
+                                             wc consumed trace rects)))))))
           (set b (- b 1))))
     (if (>= keep 0)
       (do (tc-snap tsnap model facts auto)
           (tc-compact tc tdata tstat n)))
+    (if (== cursor-active 1) (tcx-state-finish tstat trace rects))
+    (return measured)))
+
+(defn ^:pub ^I32 tp-text-pass-cursor [^Cells boxes ^Cells kids ^Cells nodes
+                                   ^Cells attrs ^Cells text ^Blob t
+                                   ^Cells rows ^Cells sizes ^Cells lens
+                                   ^Cells wmd ^Cells imgs ^Blobs faces
+                                   ^Blob fdesc ^Cells fspan
+                                   ^:mut ^Cells facts ^:mut ^Cells model
+                                   ^:mut ^Cells lns ^:mut ^Cells heights
+                                   ^:mut ^Cells texts ^:mut ^Cells runs
+                                   ^:mut ^Cells uni ^:mut ^Cells atomics
+                                   ^:mut ^Cells intr ^Cells bands
+                                   ^:mut ^Cells auto ^:mut ^Cells links
+                                   ^:mut ^Cells tc ^:mut ^Cells tdata
+                                   ^:mut ^Cells tdirty ^:mut ^Cells tsnap
+                                   ^:mut ^Cells tstat ^:mut ^Cells ff
+                                   ^:mut ^Cells fnm ^:mut ^Cells ftx
+                                   ^:mut ^Cells cover ^:mut ^Cells ranges
+                                   ^:mut ^Cells memo ^:mut ^Cells pd
+                                   ^:mut ^Cells wc ^I32 broot ^I32 inline ^I32 dir ^I32 root
+                                   ^I32 reuse ^Cells consumed ^:mut ^Cells trace ^:mut ^Cells rects]
+  (tcx-state-begin consumed tstat)
+  (let [^I32 measured (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens
+                                        wmd imgs faces fdesc fspan facts model lns heights
+                                        texts runs uni atomics intr bands auto links tc tdata
+                                        tdirty tsnap tstat ff fnm ftx cover ranges memo pd wc
+                                        broot inline dir root -1)]
+    (tcx-state-read tstat trace rects)
     (return measured)))

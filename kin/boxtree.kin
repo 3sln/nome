@@ -1666,6 +1666,8 @@
                           (comment "not to a fragment, and the first fragment")
                           (comment "is where the child list starts.")
                           (pseudo-child boxes kids scratch fkids fstack pgen nodes slotof
+                                        text disp c (pg-footnote-marker))
+                          (pseudo-child boxes kids scratch fkids fstack pgen nodes slotof
                                         text disp c (pg-before))
                           (kids-of boxes kids scratch fkids fstack nodes
                                    slotof text disp pgen c)

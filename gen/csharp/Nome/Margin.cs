@@ -1469,7 +1469,7 @@ public static class Margin {
                 }
             }
             if (done == 0) {
-                if (s == Usedtext.UsTextAlign()) {
+                if ((box < Pagectx.PcxBoxes()) && (s == Usedtext.UsTextAlign())) {
                     MgWordRow(rows, mt, MgUaAlign(box), node);
                     done = 1;
                 }

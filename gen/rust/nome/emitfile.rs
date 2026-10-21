@@ -6,6 +6,7 @@ use crate::nome::boxtree::*;
 use crate::nome::docurl::*;
 use crate::nome::dom::*;
 use crate::nome::emitloop::*;
+use crate::nome::footpayload::*;
 use crate::nome::generated::*;
 use crate::nome::jpeg::*;
 use crate::nome::kwtable::*;
@@ -317,6 +318,7 @@ pub fn ef_links(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     let mut indexed: i32 = 0;
     let mut i: i32 = 0;
     rd_place_links(placed, windows, links, pl);
+    fpd_links(geo, pl);
     while i < crate::port::cells_len(pl) {
         let pg: i32 = crate::port::cells_at(pl, i);
         let el: i32 = crate::port::cells_at(pl, i + 1);
@@ -341,7 +343,12 @@ pub fn ef_links(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                 let target: i32 = ef_anchor(ids, nodes, attrs, text, from + 1, (to - from) - 1);
                 if target >= 0 {
                     let q: i32 = crate::port::cells_at(anchors, target);
-                    if q >= 0 {
+                    let foot: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    if fpd_anchor(geo, target, foot) == 1 {
+                        let fp: i32 = crate::port::cells_at(foot, 0);
+                        let ft: i32 = ep_flip(geo, prog, crate::port::cells_at(foot, 0)) - crate::port::cells_at(foot, 2);
+                        ep_link_row(pg, lk_goto(), rect, fp, ft, el, annots, tags);
+                    } else if q >= 0 {
                         let tp: i32 = rd_fp_at(placed, q, rd_fp_page());
                         let top: i32 = ep_flip(geo, prog, tp) - rd_fp_at(placed, q, rd_fp_block());
                         ep_link_row(pg, lk_goto(), rect, tp, top, el, annots, tags);
