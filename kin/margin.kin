@@ -1119,7 +1119,7 @@
   (if (== box 13) (return 9))
   (return 7))
 
-(defn ^I32 mg-root-rows [^:mut ^Cells rows ^:mut ^Bytes mt
+(defn ^:pub ^I32 mg-root-rows [^:mut ^Cells rows ^:mut ^Bytes mt
                          ^:mut ^Cells icache ^Blob t ^Cells mrows ^I32 rel]
   (comment "Node nought, the ROOT's clone: every inherited slot the main")
   (comment "root's computed text (css-page-3 5.1: the page context inherits")
@@ -1147,7 +1147,7 @@
           (set s (+ s 1))))
     (return 0)))
 
-(defn ^I32 mg-box-rows [^:mut ^Cells rows ^:mut ^Bytes mt
+(defn ^:pub ^I32 mg-box-rows [^:mut ^Cells rows ^:mut ^Bytes mt
                         ^:mut ^Cells icache ^Cells bcand ^Cells pcand
                         ^Bytes cdt ^Cells cdx ^Cells cdb ^I32 node
                         ^I32 parent ^I32 box]

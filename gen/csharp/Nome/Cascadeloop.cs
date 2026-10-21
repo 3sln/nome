@@ -456,9 +456,9 @@ public static class Cascadeloop {
         // The context cell a margin box's candidate carries in `cpg`.
         return k + (CwPageContexts() * (box + 1));
     }
-    internal static int CwHasMarginRules(nome.Port.Cells rules, byte[] b, nome.Port.Cells toks) {
-        // Whether any `@page` rule of this sheet has an at-rule child.
+    internal static int CwPageChildMask(nome.Port.Cells rules, byte[] b, nome.Port.Cells toks) {
         int n = Sheet.RuleCount(rules);
+        int mask = 0;
         if (n <= 0) {
             return 0;
         }
@@ -469,7 +469,11 @@ public static class Cascadeloop {
                     int k = Sheet.RuleAt(rules, r, Sheet.RfFirstKid());
                     while (k >= 0) {
                         if (Sheet.RuleAt(rules, k, Sheet.RfKind()) == Sheet.RkAt()) {
-                            return 1;
+                            if (Pagectx.PcxBox(b, toks, Sheet.RuleAt(rules, k, Sheet.RfName())) == Pagectx.PcxFootnoteBox()) {
+                                mask |= 2;
+                            } else {
+                                mask |= 1;
+                            }
                         }
                         k = Sheet.RuleAt(rules, k, Sheet.RfNext());
                     }
@@ -477,7 +481,7 @@ public static class Cascadeloop {
             }
             r = Sheet.NextInTree(rules, r);
         }
-        return 0;
+        return mask;
     }
     internal static int CwPagePush(nome.Port.Cells cpg, nome.Port.Cells cand, int code) {
         // A candidate arena's rows onto `cpg`, each led by `code`.
@@ -499,7 +503,7 @@ public static class Cascadeloop {
         // loop collected them: `pcx-collect`, then `pcx-only-size` over
         // this sheet's rows. Answers how many.
         nome.Port.Cells cand = nome.Port.NewCells();
-        int margins = CwHasMarginRules(rules, b, toks);
+        int margins = CwPageChildMask(rules, b, toks);
         int k = 0;
         int added = 0;
         while (k < CwPageContexts()) {
@@ -524,7 +528,7 @@ public static class Cascadeloop {
             Pagectx.PcxCollect(cand, rules, decls, nome.Port.NewCells(), owner, ord, applies, b, toks, nome.Port.BytesBlob(nome.Port.NewBytes()), 0, 0, first, 0, left, right, which, origin);
             Pagectx.PcxOnlySize(cand, decls, b, toks, 0);
             added += CwPagePush(cpg, cand, k);
-            if (margins == 1) {
+            if ((margins & 1) == 1) {
                 int box = 0;
                 while (box < Pagectx.PcxBoxes()) {
                     nome.Port.CellsDrop(cand, 0);
@@ -532,6 +536,11 @@ public static class Cascadeloop {
                     added += CwPagePush(cpg, cand, CwMarginCode(k, box));
                     box += 1;
                 }
+            }
+            if ((margins & 2) == 2) {
+                nome.Port.CellsDrop(cand, 0);
+                Pagectx.PcxCollectIn(cand, rules, decls, nome.Port.NewCells(), owner, ord, applies, b, toks, nome.Port.BytesBlob(nome.Port.NewBytes()), 0, 0, first, 0, left, right, which, origin, Pagectx.PcxFootnoteBox());
+                added += CwPagePush(cpg, cand, CwMarginCode(k, Pagectx.PcxFootnoteBox()));
             }
             k += 1;
         }

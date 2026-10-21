@@ -419,7 +419,7 @@ public static class Blocklayout {
         nome.Port.CellsSet(model, (box * BmStride()) + (BmBoundPct() + which), pct);
         return 0;
     }
-    internal static int BmResolveEdges(nome.Port.Cells model, int box, int avail) {
+    public static int BmResolveEdges(nome.Port.Cells model, int box, int avail) {
         // Box `box`'s percentage margins and paddings as lengths, against
         // a containing block `avail` wide, each ADDED to its cell: a margin's
         // holds what a `calc()` adds to the percentage (D907), nought for a

@@ -84,6 +84,8 @@ public static class Projloop {
         nome.Port.Cells xpgc = nome.Port.NewCells();
         nome.Port.Cells notes = nome.Port.NewCells();
         nome.Port.Cells noteout = nome.Port.NewCells();
+        nome.Port.Cells arects = nome.Port.NewCells();
+        nome.Port.Cells ainfo = nome.Port.NewCells();
         int tables = 0;
         int xchanged = 0;
         int relem = -1;
@@ -101,7 +103,6 @@ public static class Projloop {
         nome.Port.CellsDrop(geo, 0);
         Cascadeloop.CwPageGeometryProgression(cpg, cdt, cdx, cdb, root, vw, vh, mode, dir, inline, firstRoom, nextRoom, prog, geo);
         inline = nome.Port.CellsAt(geo, Pagectx.PcxGeoAreaWidth());
-        Footflow.FlWidths(notes, inline, model);
         firstRoom = nome.Port.CellsAt(geo, Pagectx.PcxGeoAreaHeight());
         nextRoom = nome.Port.CellsAt(geo, Pagectx.PcxGeoStride() + Pagectx.PcxGeoAreaHeight());
         // THE PAGE SIZES: one row, page 0's; every page after it falls
@@ -115,6 +116,10 @@ public static class Projloop {
         // every target on the first (SPEC 13, question 9).
         if (broot >= 0) {
             relem = Boxtree.BxAt(boxes, broot, Boxtree.BfEl());
+        }
+        if (Footnote.FnRecordCount(notes) > 0) {
+            Footarea.FaStyle(cpg, cdt, cdx, cdb, t, rows, relem, 0, Round.RdProjectionProgression(brk, broot, mode, dir), inline, firstRoom, root, vw, vh, ainfo);
+            Footflow.FlWidths(notes, nome.Port.CellsAt(ainfo, 0), model);
         }
         if (Pageref.XpBegin(nodes, text, boxes, xsave) > 0) {
             Margin.MgPageCounters(cpg, cdt, cdx, cdb, 1, Round.RdProjectionProgression(brk, broot, mode, dir), xpgc);
@@ -157,7 +162,8 @@ public static class Projloop {
             // `rd-printed-break`, not `rd-run` (D685): layout with a page's
             // ROOM, the token it gives back, and again.
             if (Footnote.FnRecordCount(notes) > 0) {
-                Footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, broot, inline, nextRoom, mode, dir);
+                int noteProg = Round.RdProjectionProgression(brk, broot, mode, dir);
+                Footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir);
             } else {
                 Round.RdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir);
             }
@@ -300,6 +306,17 @@ public static class Projloop {
         nome.Port.Cells mtape = nome.Port.NewCells();
         Margin.MgPass(cpg, cdt, cdx, cdb, geo, nome.Port.NewCells(), nome.Port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, @out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, nome.Port.CellsLen(pagefrags), mode, dir, Round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh);
         nome.Port.CellsDrop(geo, 3 * Pagectx.PcxGeoStride());
+        if (nome.Port.CellsLen(arects) > 0) {
+            nome.Port.Cells atape = nome.Port.NewCells();
+            int a = 0;
+            Footarea.FaTape(cpg, cdt, cdx, cdb, t, rows, relem, arects, nome.Port.CellsLen(pagefrags), mode, dir, Round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, atape);
+            nome.Port.CellsPush(geo, Pagectx.PcxFootnoteTapeMarker());
+            nome.Port.CellsPush(geo, nome.Port.CellsLen(atape));
+            while (a < nome.Port.CellsLen(atape)) {
+                nome.Port.CellsPush(geo, nome.Port.CellsAt(atape, a));
+                a += 1;
+            }
+        }
         int g = 0;
         while (g < nome.Port.CellsLen(mtape)) {
             nome.Port.CellsPush(geo, nome.Port.CellsAt(mtape, g));

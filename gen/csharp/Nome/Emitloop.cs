@@ -89,15 +89,8 @@ public static class Emitloop {
         }
         return 0;
     }
-    public static int EpTaggedPageTape(nome.Port.Cells steps, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells index, nome.Port.Cells geo, nome.Port.Cells tags) {
-        // One page's display list: the page area's (`db-page-ix`), then
-        // its page-margin boxes' (`nome.margin`, D1110) -- css-page-3 3.1
-        // paints them after the document's contents. Their tape follows the
-        // three geometry rows in `geo`: the page count, then where each
-        // page's commands start and the last ends, from the tape's start.
-        // Answers how many commands it wrote, as `db-page-ix` does.
-        int @base = 3 * Pagectx.PcxGeoStride();
-        int wrote = Dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index);
+    internal static int EpAppendPageTape(nome.Port.Cells geo, int @base, int page, nome.Port.Cells tape) {
+        int wrote = 0;
         if (nome.Port.CellsLen(geo) > @base) {
             if (page < nome.Port.CellsAt(geo, @base)) {
                 int at = @base + nome.Port.CellsAt(geo, (@base + page) + 1);
@@ -113,6 +106,27 @@ public static class Emitloop {
                     c = Displaylist.DlNext(tape, c);
                 }
             }
+        }
+        return wrote;
+    }
+    public static int EpTaggedPageTape(nome.Port.Cells steps, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells index, nome.Port.Cells geo, nome.Port.Cells tags) {
+        int @base = 3 * Pagectx.PcxGeoStride();
+        int wrote = 0;
+        if ((nome.Port.CellsLen(geo) > @base) && (nome.Port.CellsAt(geo, @base) == Pagectx.PcxFootnoteTapeMarker())) {
+            nome.Port.Cells main = nome.Port.NewCells();
+            int before = @base + 2;
+            int after = before + nome.Port.CellsAt(geo, @base + 1);
+            wrote = Dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index);
+            nome.Port.CellsDrop(tape, 0);
+            int prefix = EpAppendPageTape(geo, before, page, tape);
+            wrote += prefix;
+            EpCopy(main, tape);
+            int suffix = EpAppendPageTape(geo, after, page, tape);
+            wrote += suffix;
+        } else {
+            wrote = Dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index);
+            int margin = EpAppendPageTape(geo, @base, page, tape);
+            wrote += margin;
         }
         if (nome.Port.CellsLen(tags) > 0) {
             EpStructureOwners(tags, tape);

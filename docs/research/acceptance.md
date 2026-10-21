@@ -564,3 +564,16 @@ D1141 production policy integration retains self24/24 and stored verify24/24;
 the report's independent-reference scores and tightened allowances are
 unchanged. The repeated pre-change sweep again retains 595 identical PDFs
 without footnotes; only the two footnote reports differ out of 597 inputs.
+
+## D1142 styled footnote areas
+
+Self acceptance and stored verification remain **24/24**. The manual footnote
+report result remains MAE **0.00538246**, ink **0.258169**, with exact text and
+page count. Its tightened 0.0065 MAE / 0.28 ink allowances remain unchanged
+because this slice does not improve that report further. The reference checks
+fixed report geometry; it cannot check arbitrary area styling, max-height,
+policy/continuation combinations or named-width reflow. Those remain explicit
+engine/spec coverage or open work, as recorded in [the plan](footnotes.md).
+The four-host heavy driver now exercises a styled capped area and queued
+bodies. All 595 ordinary PDFs remain identical to the pre-change driver;
+only the two footnote reports differ out of 597 inputs.

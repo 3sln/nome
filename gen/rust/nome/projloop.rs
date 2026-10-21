@@ -4,6 +4,7 @@
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::cascadeloop::*;
+use crate::nome::footarea::*;
 use crate::nome::footflow::*;
 use crate::nome::footnote::*;
 use crate::nome::intrinsic::*;
@@ -95,6 +96,8 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     let xpgc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let notes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let noteout: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let arects: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ainfo: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut tables: i32 = 0;
     let mut xchanged: i32 = 0;
     let mut relem: i32 = -1;
@@ -112,7 +115,6 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     crate::port::cells_drop(geo, 0);
     cw_page_geometry_progression(cpg, cdt, cdx, cdb, root, vw, vh, mode, dir, inline, first_room, next_room, prog, geo);
     inline = crate::port::cells_at(geo, pcx_geo_area_width());
-    fl_widths(notes, inline, model);
     first_room = crate::port::cells_at(geo, pcx_geo_area_height());
     next_room = crate::port::cells_at(geo, pcx_geo_stride() + pcx_geo_area_height());
     // THE PAGE SIZES: one row, page 0's; every page after it falls
@@ -126,6 +128,10 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     // every target on the first (SPEC 13, question 9).
     if broot >= 0 {
         relem = bx_at(boxes, broot, bf_el());
+    }
+    if fn_record_count(notes) > 0 {
+        fa_style(cpg, cdt, cdx, cdb, t, rows, relem, 0, rd_projection_progression(brk, broot, mode, dir), inline, first_room, root, vw, vh, ainfo);
+        fl_widths(notes, crate::port::cells_at(ainfo, 0), model);
     }
     if xp_begin(nodes, text, boxes, xsave) > 0 {
         mg_page_counters(cpg, cdt, cdx, cdb, 1, rd_projection_progression(brk, broot, mode, dir), xpgc);
@@ -168,7 +174,8 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
         // `rd-printed-break`, not `rd-run` (D685): layout with a page's
         // ROOM, the token it gives back, and again.
         if fn_record_count(notes) > 0 {
-            fl_run(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, broot, inline, next_room, mode, dir);
+            let note_prog: i32 = rd_projection_progression(brk, broot, mode, dir);
+            fl_run(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, relem, root, vw, vh, note_prog, broot, inline, next_room, mode, dir);
         } else {
             rd_printed_break(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, next_room, mode, dir);
         }
@@ -311,6 +318,17 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     let mtape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     mg_pass(cpg, cdt, cdx, cdb, geo, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, crate::port::cells_len(pagefrags), mode, dir, rd_projection_progression(brk, broot, mode, dir), root, vw, vh);
     crate::port::cells_drop(geo, 3 * pcx_geo_stride());
+    if crate::port::cells_len(arects) > 0 {
+        let atape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut a: i32 = 0;
+        fa_tape(cpg, cdt, cdx, cdb, t, rows, relem, arects, crate::port::cells_len(pagefrags), mode, dir, rd_projection_progression(brk, broot, mode, dir), root, vw, vh, atape);
+        crate::port::cells_push(geo, pcx_footnote_tape_marker());
+        crate::port::cells_push(geo, crate::port::cells_len(atape));
+        while a < crate::port::cells_len(atape) {
+            crate::port::cells_push(geo, crate::port::cells_at(atape, a));
+            a += 1;
+        }
+    }
     let mut g: i32 = 0;
     while g < crate::port::cells_len(mtape) {
         crate::port::cells_push(geo, crate::port::cells_at(mtape, g));

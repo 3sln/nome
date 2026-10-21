@@ -1398,7 +1398,7 @@ pub fn mg_ua_valign(r#box: i32) -> i32 {
     }
     return 7;
 }
-pub(crate) fn mg_root_rows(mut rows: &mut crate::port::Cells, mut mt: &mut Vec<u8>, mut icache: &mut crate::port::Cells, t: &[u8], mrows: &mut crate::port::Cells, rel: i32) -> i32 {
+pub fn mg_root_rows(mut rows: &mut crate::port::Cells, mut mt: &mut Vec<u8>, mut icache: &mut crate::port::Cells, t: &[u8], mrows: &mut crate::port::Cells, rel: i32) -> i32 {
     // Node nought, the ROOT's clone: every inherited slot the main
     // root's computed text (css-page-3 5.1: the page context inherits
     // from the root element), every other its initial value and
@@ -1432,7 +1432,7 @@ pub(crate) fn mg_root_rows(mut rows: &mut crate::port::Cells, mut mt: &mut Vec<u
     }
     return 0;
 }
-pub(crate) fn mg_box_rows(mut rows: &mut crate::port::Cells, mut mt: &mut Vec<u8>, mut icache: &mut crate::port::Cells, bcand: &mut crate::port::Cells, pcand: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, node: i32, parent: i32, r#box: i32) -> i32 {
+pub fn mg_box_rows(mut rows: &mut crate::port::Cells, mut mt: &mut Vec<u8>, mut icache: &mut crate::port::Cells, bcand: &mut crate::port::Cells, pcand: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, node: i32, parent: i32, r#box: i32) -> i32 {
     // A margin box's element: each slot the margin context's winner,
     // else the UA's `text-align`/`vertical-align` (6.2), else -- for
     // an inherited property -- the page context's winner, else the

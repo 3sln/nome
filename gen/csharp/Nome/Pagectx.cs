@@ -228,6 +228,30 @@ public static class Pagectx {
             }
             return 101;
         }
+        if (which == 11) {
+            if (k == 0) {
+                return 102;
+            }
+            if (k == 1) {
+                return 111;
+            }
+            if (k == 2) {
+                return 111;
+            }
+            if (k == 3) {
+                return 116;
+            }
+            if (k == 4) {
+                return 110;
+            }
+            if (k == 5) {
+                return 111;
+            }
+            if (k == 6) {
+                return 116;
+            }
+            return 101;
+        }
         if (which == 10) {
             if (k == 0) {
                 return 115;
@@ -252,6 +276,9 @@ public static class Pagectx {
         return 111;
     }
     internal static int PcxWordSize(int which) {
+        if (which == 11) {
+            return 8;
+        }
         if (which == 0) {
             return 3;
         }
@@ -410,6 +437,12 @@ public static class Pagectx {
         }
         return -1;
     }
+    public static int PcxFootnoteBox() {
+        return 16;
+    }
+    public static int PcxFootnoteTapeMarker() {
+        return -1142;
+    }
     public static int PcxBoxes() {
         return 16;
     }
@@ -424,6 +457,9 @@ public static class Pagectx {
         int end = nome.Port.CellsAt(toks, i + 1) + nome.Port.CellsAt(toks, i + 2);
         if (at >= end) {
             return -1;
+        }
+        if (PcxWordIs(b, at, end, 11) == 1) {
+            return PcxFootnoteBox();
         }
         int e1 = PcxWordEnd(b, at, end);
         int w1 = PcxWord(b, at, e1);

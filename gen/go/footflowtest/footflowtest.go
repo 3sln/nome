@@ -12,6 +12,7 @@ import (
 	"nome/footflow"
 	"nome/footnote"
 	"nome/port"
+	"nome/sizing"
 	"nome/usedtext"
 	"testing"
 )
@@ -153,4 +154,100 @@ func TestFootnotePolicyRetreatsOnlyUnacceptedVisibleCalls(t *testing.T) {
 	port.AssertEq(t, footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 1, 100), 100, "another page's call cannot constrain this page")
 	port.CellsSet(placed, 4, 0)
 	port.AssertEq(t, footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 100, "an impossible empty-page retreat relaxes for progress")
+}
+
+func TestFootnoteBodyWidthIsAnIndependentCssBlockContext(t *testing.T) {
+	var records *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	footnote.FnRecord(records, 0, 0, 0, 0, 0)
+	footnote.FnRecord(records, 1, 1, 1, 0, 0)
+	blocklayout.BmPush(model, 0, 0, 10, 8, 0, 0, 5, 7, 20, sizing.SzAuto())
+	blocklayout.BmPush(model, 0, 0, 10, 0, 0, 0, 0, 0, 20, 50)
+	footflow.FlWidths(records, 200, model)
+	port.AssertEq(t, blocklayout.BmAt(model, 0, blocklayout.BmInlineSize()), 170, "auto content width is 200 minus 18 margins and 12 edges")
+	port.AssertEq(t, blocklayout.BmAt(model, 1, blocklayout.BmInlineSize()), 50, "an authored body width remains its own width")
+	port.AssertEq(t, blocklayout.BlInlineOffset(model, 1, 200, 0), 10, "the body's margin positions it inside its area")
+}
+
+func TestFootnoteReservationPrefixStopsAtTheFirstContinuingBody(t *testing.T) {
+	var complete *port.Cells = port.NewCells()
+	port.CellsPush(complete, 1)
+	port.CellsPush(complete, 0)
+	port.CellsPush(complete, 1)
+	port.CellsPush(complete, 1)
+	port.AssertEq(t, footflow.FlThroughPartial(complete, 0, 4), 2, "a later body cannot reserve space before a continuation ends")
+	port.AssertEq(t, footflow.FlThroughPartial(complete, 1, 3), 1, "a continuing first body is itself still accepted")
+	port.AssertEq(t, footflow.FlThroughPartial(complete, 2, 2), 2, "complete bodies retain their prefix")
+	port.AssertEq(t, footflow.FlThroughPartial(complete, 2, 0), 0, "empty candidate stays empty")
+}
+
+func TestFootnoteCallAboveTheAreaIsOwnedNotAbsent(t *testing.T) {
+	var records *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var windows *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var i int32 = 0
+	footnote.FnRecord(records, 0, 1, 2, 0, 0)
+	footnote.FnBindLine(records, 0, 0, 0)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, -40)
+	for i < 10 {
+		port.CellsPush(windows, 0)
+		i += 1
+	}
+	port.CellsSet(windows, 1, -1)
+	port.CellsPush(lines, 1)
+	port.CellsPush(lines, 0)
+	port.CellsPush(heights, 20)
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 20, 200)
+	port.AssertEq(t, footflow.FlCallEnd(records, 0, placed, windows, lines, heights, model, 0), 0, "a located negative end is clamped to the candidate start")
+	port.AssertEq(t, footflow.FlCallEnd(records, 0, placed, windows, lines, heights, model, 1), -1, "an absent page placement remains absent")
+	port.CellsSet(windows, 1, 0)
+	port.AssertEq(t, footflow.FlCallEnd(records, 0, placed, windows, lines, heights, model, 0), -1, "a line outside the actual window stays absent")
+}
+
+func TestFootnotePolicyCanHoldMainFlowWhileCalledBodiesAdvance(t *testing.T) {
+	var notes *port.Cells = port.NewCells()
+	var called *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var windows *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var i int32 = 0
+	footnote.FnRecord(notes, 1, 1, 1, 0, 0)
+	footnote.FnRecord(notes, 2, 2, 2, 1, 0)
+	footnote.FnBindLine(notes, 1, 0, 0)
+	port.CellsPush(called, 0)
+	port.CellsPush(called, -1)
+	port.CellsPush(placed, 1)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 0)
+	for i < 10 {
+		port.CellsPush(windows, 0)
+		i += 1
+	}
+	port.CellsSet(windows, 1, -1)
+	port.CellsPush(lines, 1)
+	port.CellsPush(lines, 0)
+	port.CellsPush(heights, 20)
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 20, 200)
+	port.AssertEq(t, footflow.FlCalledPrefix(called, 0), 1, "the body queue stops before an uncalled source")
+	port.AssertEq(t, footflow.FlPolicyRoom(notes, called, 0, 1, placed, windows, lines, heights, model, port.NewCells(), 1, 100), 0, "a previously called selected body allows a note-only middle page")
+	port.AssertEq(t, footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, port.NewCells(), 1, 100), 100, "without a selected body an empty main page cannot progress")
+	port.CellsSet(called, 0, -1)
+	port.AssertEq(t, footflow.FlCalledPrefix(called, 0), 0, "no body can precede its uncalled source")
+	port.AssertEq(t, footflow.FlPolicyRoom(notes, called, 0, 1, placed, windows, lines, heights, model, port.NewCells(), 1, 100), 100, "a body whose call would also be held cannot justify the empty page")
+	port.CellsSet(called, 0, 0)
+	port.CellsSet(called, 1, 1)
+	port.AssertEq(t, footflow.FlCalledPrefix(called, 0), 2, "both accepted calls allow the full queue")
+	port.AssertEq(t, footflow.FlCalledPrefix(called, 1), 1, "a queue resumes at its current source")
+	port.AssertEq(t, footflow.FlCalledPrefix(called, 2), 0, "a completed queue stays empty")
 }

@@ -1,0 +1,70 @@
+(ns nome.footareatest
+  (:require [nome.lang :refer [I32 Cells new-bytes]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-at cells-push cells-set cells-drop]]
+            [nome.footarea :refer [fa-style fa-overhead fa-limit]]
+            [nome.pagectx :refer [pcx-box pcx-boxes pcx-footnote-box
+                                  pcx-footnote-tape-marker]]
+            [nome.cascadeloop :refer [cw-margin-code]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.sizing :refer [sz-no-max]]
+            [kin.lang :refer [defn return let set while if do + < ==]]))
+
+(deftest test-footnote-area-default-and-authored-limits
+  (let [^Cells info (new-cells)]
+    (assert-eq (fa-style (new-cells) (new-bytes) (new-cells) (new-cells)
+                         (text-blob "") (new-cells) -1 0 0 200 100 1024 800 600 info)
+               0 "no footnote rule avoids building a synthetic styled box")
+    (assert-eq (cells-at info 0) 200 "default body context has full area width")
+    (assert-eq (fa-overhead info) 0 "no implicit separator or padding")
+    (assert-eq (fa-limit info 100 1) 50 "UA default is half the physical page")
+    (cells-set info 2 12) (cells-set info 3 5)
+    (cells-set info 7 40) (cells-set info 8 1)
+    (assert-eq (fa-overhead info) 17 "each area edge and margin is charged once")
+    (assert-eq (fa-limit info 100 1) 57 "a content-box cap excludes its outer edges")
+    (cells-set info 7 (sz-no-max))
+    (assert-eq (fa-limit info 100 1) 100 "authored none removes the UA cap")
+    (cells-set info 7 1)
+    (assert-eq (fa-limit info 100 0) 100 "note-only pages ignore authored caps")))
+
+(deftest test-footnote-context-never-aliases-a-page-margin-box
+  (assert-eq (pcx-boxes) 16 "the sixteen margin contexts stay sixteen")
+  (assert-eq (pcx-footnote-box) 16 "footnote has a distinct page-child identity")
+  (let [^:mut ^I32 reserved 0]
+    (if (< (pcx-footnote-tape-marker) 0) (set reserved 1))
+    (assert-eq reserved 1
+               "the prefix protocol cannot alias a nonnegative margin page count"))
+  (let [^:mut ^I32 c 0]
+    (while (< c 4)
+      (do (let [^:mut ^I32 other 0]
+            (while (< other 4)
+              (do (let [^:mut ^I32 box 0]
+                    (while (< box (pcx-boxes))
+                      (do (let [^:mut ^I32 aliases 0]
+                            (if (== (cw-margin-code c (pcx-footnote-box))
+                                    (cw-margin-code other box)) (set aliases 1))
+                            (assert-eq aliases 0
+                              "footnote context is separate across every page selector"))
+                          (set box (+ box 1)))))
+                  (set other (+ other 1)))))
+          (set c (+ c 1))))))
+
+(deftest test-footnote-page-context-name-is-exact-folded-and-decoded
+  (let [^Cells toks (new-cells)]
+    (cells-drop toks 0)
+    (css-tokenize toks (text-blob "@FOOTNOTE"))
+    (assert-eq (pcx-box (text-blob "@FOOTNOTE") toks 0) (pcx-footnote-box)
+               "page-child name is ASCII case insensitive")
+    (cells-drop toks 0)
+    (css-tokenize toks (text-blob "@f\\6f otnote"))
+    (assert-eq (pcx-box (text-blob "@f\\6f otnote") toks 0) (pcx-footnote-box)
+               "page-child name decodes CSS escapes")
+    (cells-drop toks 0)
+    (css-tokenize toks (text-blob "@footnotes"))
+    (assert-eq (pcx-box (text-blob "@footnotes") toks 0) -1 "no prefix match")
+    (cells-drop toks 0)
+    (css-tokenize toks (text-blob "@footnote-call"))
+    (assert-eq (pcx-box (text-blob "@footnote-call") toks 0) -1 "not a pseudo name")
+    (cells-drop toks 0)
+    (css-tokenize toks (text-blob "@left-top"))
+    (assert-eq (pcx-box (text-blob "@left-top") toks 0) 15 "last margin box unchanged")))

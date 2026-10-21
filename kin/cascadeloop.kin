@@ -103,7 +103,7 @@
             [nome.pagectx :refer [pcx-collect pcx-collect-in pcx-only-size
                                   pcx-size pcx-size-invalid pcx-used
                                   pcx-page-box pcx-page-area pcx-geo-stride
-                                  pcx-boxes]]
+                                  pcx-boxes pcx-box pcx-footnote-box]]
             [nome.round :refer [rd-progression rd-page-right]]
             [nome.wm :refer [wm-vertical]]
             [nome.cssvalues :refer [ctx-fill cx-basis cx-basis-ok]]
@@ -111,7 +111,7 @@
             [nome.logical :refer [lg-of-row lg-physical-row]]
             [kin.lang :refer [defn return let set while if do
                               comment quot rem + - * < > <= >= == != and
-                              or bit-xor]]))
+                              or bit-xor bit-or bit-and]]))
 
 ;; ------------------------------------------------------------ the elements
 
@@ -549,11 +549,11 @@
   (comment "The context cell a margin box's candidate carries in `cpg`.")
   (return (+ k (* (cw-page-contexts) (+ box 1)))))
 
-(defn ^I32 cw-has-margin-rules [^Cells rules ^Blob b ^Cells toks]
-  (comment "Whether any `@page` rule of this sheet has an at-rule child.")
-  (let [^I32 n (rule-count rules)]
-    (if (<= n 0)
-      (return 0))
+(defn ^I32 cw-page-child-mask [^Cells rules ^Blob b ^Cells toks]
+  ;; One walk a sheet: bit 0 margin/unknown page children, bit 1 footnote.
+  ;; A document with only margin boxes does not collect an empty footnote area.
+  (let [^I32 n (rule-count rules) ^:mut ^I32 mask 0]
+    (if (<= n 0) (return 0))
     (let [^:mut ^I32 r (rule-at rules 0 (rf-first-kid))]
       (while (>= r 0)
         (do (if (== (rule-at rules r (rf-kind)) (rk-at))
@@ -561,10 +561,13 @@
                 (let [^:mut ^I32 k (rule-at rules r (rf-first-kid))]
                   (while (>= k 0)
                     (do (if (== (rule-at rules k (rf-kind)) (rk-at))
-                          (return 1))
+                          (if (== (pcx-box b toks (rule-at rules k (rf-name)))
+                                  (pcx-footnote-box))
+                            (set mask (bit-or mask 2))
+                            (set mask (bit-or mask 1))))
                         (set k (rule-at rules k (rf-next))))))))
             (set r (next-in-tree rules r))))
-      (return 0))))
+      (return mask))))
 
 (defn ^I32 cw-page-push [^:mut ^Cells cpg ^Cells cand ^I32 code]
   (comment "A candidate arena's rows onto `cpg`, each led by `code`.")
@@ -586,7 +589,7 @@
   (comment "loop collected them: `pcx-collect`, then `pcx-only-size` over")
   (comment "this sheet's rows. Answers how many.")
   (let [^Cells cand (new-cells)
-        ^I32 margins (cw-has-margin-rules rules b toks)
+        ^I32 margins (cw-page-child-mask rules b toks)
         ^:mut ^I32 k 0
         ^:mut ^I32 added 0]
     (while (< k (cw-page-contexts))
@@ -603,7 +606,7 @@
                      origin)
         (pcx-only-size cand decls b toks 0)
         (set added (+ added (cw-page-push cpg cand k)))
-        (if (== margins 1)
+        (if (== (bit-and margins 1) 1)
           (let [^:mut ^I32 box 0]
             (while (< box (pcx-boxes))
               (do (cells-drop cand 0)
@@ -613,6 +616,13 @@
                   (set added (+ added (cw-page-push cpg cand
                                                     (cw-margin-code k box))))
                   (set box (+ box 1))))))
+        (if (== (bit-and margins 2) 2)
+          (do (cells-drop cand 0)
+              (pcx-collect-in cand rules decls (new-cells) owner ord applies
+                              b toks (bytes-blob (new-bytes)) 0 0 first 0 left
+                              right which origin (pcx-footnote-box))
+              (set added (+ added (cw-page-push cpg cand
+                                    (cw-margin-code k (pcx-footnote-box)))))))
         (set k (+ k 1))))
     (return added)))
 

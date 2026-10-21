@@ -977,8 +977,8 @@ projection and pagination path.
 This milestone integrates block display and auto policy at a definite area
 width, including a different first-page height. D1141 adds the policies below;
 inline/compact display remains a later production slice.
-`@footnote` styling/explicit limits and named-page width variation remain later
-slices. Nested notes and notes inside atomic inline, positioned or running
+D1142 adds the area styles and explicit limits below. Named-page width
+variation remains a later slice. Nested notes and notes inside atomic inline, positioned or running
 subtrees retain visible fallback content; collection is inactive there until
 those contexts can supply a page-owned call anchor.
 
@@ -996,6 +996,26 @@ backtracking removed its call cannot subsequently restore that call without
 the body. Policy never expands an earlier cut. An impossible retreat before
 all content on an empty page relaxes for progress; oversized content remains
 visible under the fragmentation overflow rules.
+
+**Footnote area context (D1142).** `@footnote` is a direct child of `@page`,
+with its own identity and physical page-selector cascade; it does not consume
+one of the sixteen margin-box slots. The horizontal production scope supports
+a definite uniform width, margins, padding, borders, background colour and
+`max-height` (including percentage/calc, none and border-box sizing). Its bottom
+margin edge touches the page-area foot. The area's edges are charged once,
+only when bodies are selected, and source bodies retain their own CSS widths
+and margins. Area decoration precedes source painting and is a tagged artifact;
+margin boxes still follow source painting. No selected body generates no area.
+
+A continuing body ends the accepted reservation prefix. An anchor located
+above the area still belongs to its physical page; it is distinct from an
+absent anchor. When a pending strict paragraph cannot share the current cap
+with already-called queued bodies, a note-only middle page can advance that
+queue while preserving the main token. All note-only pages, including an empty
+first main fragment, ignore the author/UA cap and use the physical page bound.
+This is a one-way page-plan change, not an expanding main-flow retry. No body
+can precede its call. Named/page-varying widths, inline/compact flow and general
+subtree effects outside the supported area styles remain later work.
 
 * **Fragmentation** — the part a browser treats as an afterthought and a
   document engine cannot: page breaks, `break-before` / `-after` / `-inside`,

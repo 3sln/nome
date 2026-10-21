@@ -1,0 +1,186 @@
+;; GCPM 3 2.4: a styled, independently sized page footnote area.
+(ns nome.footarea
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-blob]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set cells-drop]]
+            [nome.dom :refer [new-element append-child]]
+            [nome.margin :refer [mg-cands mg-context mg-text mg-root-rows mg-box-rows]]
+            [nome.cascadeloop :refer [cw-margin-code]]
+            [nome.props :refer [prop-max-height]]
+            [nome.pagectx :refer [pcx-footnote-box]]
+            [nome.usedlen :refer [ul-fill]]
+            [nome.boxtree :refer [bt-build bx-count bx-at bf-el]]
+            [nome.layoutfill :refer [lo-display lo-layout-facts]]
+            [nome.adjoin :refer [af-set af-height-auto af-bfc]]
+            [nome.blocklayout :refer [bm-at bm-stride bm-block-size bm-inline-size
+                                      bm-edges-block-start bm-edges-block-end
+                                      bm-edges-inline-start bm-edges-inline-end
+                                      bm-margin-block-start bm-margin-block-end
+                                      bm-max-block bm-min-block bm-resolve-blocks bm-resolve-edges
+                                      bl-inline-size bl-inline-offset bl-margin bl-layout]]
+            [nome.sizing :refer [sz-no-max]]
+            [nome.footnote :refer [fn-default-max-height]]
+            [nome.lu :refer [lu-none lu-max]]
+            [nome.breaks :refer [bk-type-page]]
+            [nome.round :refer [rd-place-out]]
+            [nome.emitloop :refer [ep-paint-inputs]]
+            [nome.dlbuild :refer [db-page-ix]]
+            [nome.displaylist :refer [dl-op dl-owner dl-next]]
+            [kin.lang :refer [defn return let set while if do + - * < > <= == !=]]))
+
+;; A temporary ordinary styled box, inheriting page/root values. No source
+;; body or generated counter is cloned/modified by area styling.
+(defn ^I32 fa-box [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                    ^Blob t ^Cells drows ^I32 rel ^I32 page ^I32 prog
+                    ^I32 width ^I32 height ^I32 root ^I32 vw ^I32 vh
+                    ^:mut ^Cells nodes ^:mut ^Bytes mt ^:mut ^Cells rows
+                    ^:mut ^Cells sizes ^:mut ^Cells lens ^:mut ^Cells boxes
+                    ^:mut ^Cells kids ^:mut ^Cells facts ^:mut ^Cells model]
+  (let [^Cells pcand (new-cells) ^Cells bcand (new-cells)
+        ^Cells cache (new-cells) ^Cells disp (new-cells)
+        ^I32 ctx (mg-context page prog)
+        ^:mut ^I32 b 0]
+    (new-element nodes 0 0 -1 0)
+    (new-element nodes 0 0 -1 0)
+    (append-child nodes 0 1)
+    (mg-root-rows rows mt cache t drows rel)
+    (mg-cands cpg ctx pcand)
+    (mg-cands cpg (cw-margin-code ctx (pcx-footnote-box)) bcand)
+    (mg-box-rows rows mt cache bcand pcand cdt cdx cdb 1 0 16)
+    (let [^Blob at (bytes-blob mt)]
+      (ul-fill at rows nodes sizes lens (new-cells) (new-cells) (new-cells)
+               (new-cells) (new-cells) (new-cells) (new-cells) root vw vh)
+      (lo-display nodes (new-cells) (new-cells) at rows (new-cells) 1 0
+                  (new-cells) (new-cells) (new-cells) disp)
+      (let [^I32 br (bt-build boxes kids (new-cells) (new-cells) (new-cells)
+                             nodes (new-cells) (new-cells) disp (new-cells) 0)]
+        (lo-layout-facts boxes nodes at rows sizes lens (new-cells)
+                         (new-cells) (new-cells) (new-cells) (new-cells)
+                         br root facts model)
+        (cells-set model (+ (* br (bm-stride)) (bm-block-size)) height)
+        (af-set facts br (af-height-auto) 0)
+        (bm-resolve-edges model br width)
+        (bm-resolve-blocks model facts boxes kids br height)))
+    (while (< b (bx-count boxes))
+      (do (if (== (bx-at boxes b (bf-el)) 1)
+            (do (af-set facts b (af-bfc) 1) (return b)))
+          (set b (+ b 1))))
+    (return -1)))
+
+;; content width, content x, block-before, block-after, top margin,
+;; bottom margin, border width, authored max-content-height, has author max.
+(defn ^:pub ^I32 fa-style [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                           ^Blob t ^Cells rows ^I32 rel ^I32 page ^I32 prog
+                           ^I32 width ^I32 height ^I32 root ^I32 vw ^I32 vh
+                           ^:mut ^Cells info]
+  (cells-drop info 0)
+  (let [^Cells cand (new-cells) ^Bytes v (new-bytes)]
+    (mg-cands cpg (cw-margin-code (mg-context page prog) (pcx-footnote-box)) cand)
+    (if (== (cells-len cand) 0)
+      (do (cells-push info width) (cells-push info 0) (cells-push info 0)
+          (cells-push info 0) (cells-push info 0) (cells-push info 0)
+          (cells-push info width) (cells-push info (sz-no-max))
+          (cells-push info 0) (return 0)))
+    (let [^Cells ns (new-cells) ^Bytes mt (new-bytes) ^Cells ar (new-cells)
+          ^Cells sz (new-cells) ^Cells lens (new-cells) ^Cells boxes (new-cells)
+          ^Cells kids (new-cells) ^Cells facts (new-cells) ^Cells model (new-cells)
+          ^I32 b (fa-box cpg cdt cdx cdb t rows rel page prog width height
+                        root vw vh ns mt ar sz lens boxes kids facts model)]
+      (bm-resolve-edges model b width)
+      (let [^I32 eis (bm-at model b (bm-edges-inline-start))
+            ^I32 eie (bm-at model b (bm-edges-inline-end))
+            ^I32 border-width (bl-inline-size model b width 0)
+            ^I32 mbs (bl-margin (bm-at model b (bm-margin-block-start)))
+            ^I32 mbe (bl-margin (bm-at model b (bm-margin-block-end)))]
+        (cells-push info (lu-max 0 (- (- border-width eis) eie)))
+        (cells-push info (+ (bl-inline-offset model b width 0) eis))
+        (cells-push info (+ mbs (bm-at model b (bm-edges-block-start))))
+        (cells-push info (+ mbe (bm-at model b (bm-edges-block-end))))
+        (cells-push info mbs) (cells-push info mbe)
+        (cells-push info border-width)
+        (cells-push info (bm-at model b (bm-max-block)))
+        (cells-push info (mg-text cand (prop-max-height) cdt cdx cdb v))))
+    (return 1)))
+
+(defn ^:pub ^I32 fa-overhead [^Cells info]
+  (return (+ (cells-at info 2) (cells-at info 3))))
+
+(defn ^:pub ^I32 fa-limit [^Cells info ^I32 height ^I32 body]
+  (if (== body 0) (return height))
+  (if (== (cells-at info 8) 0) (return (fn-default-max-height height)))
+  (if (== (cells-at info 7) (sz-no-max)) (return height))
+  (return (lu-max 0 (+ (cells-at info 7) (fa-overhead info)))))
+
+;; A versioned projection tail carries this decoration tape BEFORE the main
+;; page tape. Margin-box tapes keep their existing AFTER-main position.
+
+(defn ^:pub ^I32 fa-tape [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                          ^Blob t ^Cells rows ^I32 rel ^Cells rects
+                          ^I32 pages ^I32 mode ^I32 dir ^I32 prog
+                          ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells tape]
+  (cells-drop tape 0)
+  (if (== (cells-len rects) 0) (return 0))
+  (let [^:mut ^I32 pg 0 ^:mut ^I32 r 0 ^:mut ^I32 j 0]
+    (cells-push tape pages)
+    (while (<= j pages)
+      (do (cells-push tape 0) (set j (+ j 1))))
+    (while (< pg pages)
+      (do (cells-set tape (+ pg 1) (cells-len tape))
+          (if (< r (cells-len rects))
+            (if (== (cells-at rects r) pg)
+              (let [^I32 pw (cells-at rects (+ r 1))
+                    ^I32 ph (cells-at rects (+ r 2))
+                    ^I32 ch (cells-at rects (+ r 3))
+                    ^Cells ns (new-cells) ^Bytes mt (new-bytes)
+                    ^Cells ar (new-cells) ^Cells sizes (new-cells)
+                    ^Cells lens (new-cells) ^Cells boxes (new-cells)
+                    ^Cells kids (new-cells) ^Cells facts (new-cells)
+                    ^Cells model (new-cells)
+                    ^I32 b (fa-box cpg cdt cdx cdb t rows rel pg prog pw ph
+                                  root vw vh ns mt ar sizes lens boxes kids facts model)]
+                (bm-resolve-edges model b pw)
+                (let [^I32 edges (+ (bm-at model b (bm-edges-inline-start))
+                                    (bm-at model b (bm-edges-inline-end)))
+                      ^I32 bw (bl-inline-size model b pw dir)
+                      ^I32 x (bl-inline-offset model b pw dir)
+                      ^I32 bottom (bl-margin (bm-at model b (bm-margin-block-end)))
+                      ^I32 y (- (- (- ph ch) bottom)
+                                (+ (bm-at model b (bm-edges-block-start))
+                                   (bm-at model b (bm-edges-block-end))))
+                      ^Cells frags (new-cells) ^Cells links (new-cells)
+                      ^Cells out (new-cells) ^Cells placed (new-cells)
+                      ^Cells steps (new-cells) ^Cells colours (new-cells)
+                      ^Cells borders (new-cells) ^Cells radii (new-cells)
+                      ^Cells images (new-cells) ^Cells lattice (new-cells)
+                      ^Cells index (new-cells) ^Cells ops (new-cells)]
+                  (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) (- bw edges))
+                  (cells-set model (+ (* b (bm-stride)) (bm-block-size)) ch)
+                  (cells-set model (+ (* b (bm-stride)) (bm-min-block)) 0)
+                  (cells-set model (+ (* b (bm-stride)) (bm-max-block)) (sz-no-max))
+                  (af-set facts b (af-height-auto) 0)
+                  (let [^I32 f (bl-layout frags links (new-cells) (new-cells)
+                                          (new-cells) boxes kids facts (new-cells)
+                                          model (new-cells) (new-cells) (new-cells)
+                                          (new-cells) (new-cells) (new-cells)
+                                          b pw (lu-none) -1 (bk-type-page) mode dir)]
+                    (cells-push out pg) (cells-push out b) (cells-push out f)
+                    (cells-push out x) (cells-push out y))
+                  (rd-place-out frags links out placed)
+                  (ep-paint-inputs boxes kids ns (bytes-blob mt) ar sizes lens
+                                   (new-cells) (new-cells) (new-cells) placed
+                                   (new-cells) steps colours borders radii images
+                                   lattice index root vw vh)
+                  (db-page-ix steps placed (new-cells) frags colours borders
+                              radii (new-cells) (new-cells) images lattice pg mode
+                              (new-cells) (new-cells) ops index)
+                  (let [^:mut ^I32 at 0]
+                    (while (< at (cells-len ops))
+                      (do (if (== (dl-op ops at) (dl-owner))
+                            (cells-set ops (+ at 2) -1))
+                          (set at (dl-next ops at)))))
+                  (set j 0)
+                  (while (< j (cells-len ops))
+                    (do (cells-push tape (cells-at ops j)) (set j (+ j 1)))))
+                (set r (+ r 4)))))
+          (set pg (+ pg 1))))
+    (cells-set tape (+ pages 1) (cells-len tape))
+    (return pages)))

@@ -1365,7 +1365,7 @@ public static class Margin {
         }
         return 7;
     }
-    internal static int MgRootRows(nome.Port.Cells rows, nome.Port.Bytes mt, nome.Port.Cells icache, byte[] t, nome.Port.Cells mrows, int rel) {
+    public static int MgRootRows(nome.Port.Cells rows, nome.Port.Bytes mt, nome.Port.Cells icache, byte[] t, nome.Port.Cells mrows, int rel) {
         // Node nought, the ROOT's clone: every inherited slot the main
         // root's computed text (css-page-3 5.1: the page context inherits
         // from the root element), every other its initial value and
@@ -1399,7 +1399,7 @@ public static class Margin {
         }
         return 0;
     }
-    internal static int MgBoxRows(nome.Port.Cells rows, nome.Port.Bytes mt, nome.Port.Cells icache, nome.Port.Cells bcand, nome.Port.Cells pcand, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int node, int parent, int box) {
+    public static int MgBoxRows(nome.Port.Cells rows, nome.Port.Bytes mt, nome.Port.Cells icache, nome.Port.Cells bcand, nome.Port.Cells pcand, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int node, int parent, int box) {
         // A margin box's element: each slot the margin context's winner,
         // else the UA's `text-align`/`vertical-align` (6.2), else -- for
         // an inherited property -- the page context's winner, else the

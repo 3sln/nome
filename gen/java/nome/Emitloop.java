@@ -89,15 +89,8 @@ public final class Emitloop {
         }
         return 0;
     }
-    public static int epTaggedPageTape(nome.Port.Cells steps, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells index, nome.Port.Cells geo, nome.Port.Cells tags) {
-        // One page's display list: the page area's (`db-page-ix`), then
-        // its page-margin boxes' (`nome.margin`, D1110) -- css-page-3 3.1
-        // paints them after the document's contents. Their tape follows the
-        // three geometry rows in `geo`: the page count, then where each
-        // page's commands start and the last ends, from the tape's start.
-        // Answers how many commands it wrote, as `db-page-ix` does.
-        int base = 3 * Pagectx.pcxGeoStride();
-        int wrote = Dlbuild.dbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index);
+    public static int epAppendPageTape(nome.Port.Cells geo, int base, int page, nome.Port.Cells tape) {
+        int wrote = 0;
         if (nome.Port.cellsLen(geo) > base) {
             if (page < nome.Port.cellsAt(geo, base)) {
                 int at = base + nome.Port.cellsAt(geo, (base + page) + 1);
@@ -113,6 +106,27 @@ public final class Emitloop {
                     c = Displaylist.dlNext(tape, c);
                 }
             }
+        }
+        return wrote;
+    }
+    public static int epTaggedPageTape(nome.Port.Cells steps, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells index, nome.Port.Cells geo, nome.Port.Cells tags) {
+        int base = 3 * Pagectx.pcxGeoStride();
+        int wrote = 0;
+        if ((nome.Port.cellsLen(geo) > base) && (nome.Port.cellsAt(geo, base) == Pagectx.pcxFootnoteTapeMarker())) {
+            nome.Port.Cells main = nome.Port.newCells();
+            int before = base + 2;
+            int after = before + nome.Port.cellsAt(geo, base + 1);
+            wrote = Dlbuild.dbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index);
+            nome.Port.cellsDrop(tape, 0);
+            int prefix = epAppendPageTape(geo, before, page, tape);
+            wrote += prefix;
+            epCopy(main, tape);
+            int suffix = epAppendPageTape(geo, after, page, tape);
+            wrote += suffix;
+        } else {
+            wrote = Dlbuild.dbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index);
+            int margin = epAppendPageTape(geo, base, page, tape);
+            wrote += margin;
         }
         if (nome.Port.cellsLen(tags) > 0) {
             epStructureOwners(tags, tape);

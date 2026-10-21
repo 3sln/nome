@@ -41,7 +41,7 @@
             [nome.pdfwrite :refer [pw-int]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-box-width
                                   pcx-geo-box-height pcx-geo-area-left
-                                  pcx-geo-area-top]]
+                                  pcx-geo-area-top pcx-footnote-tape-marker]]
             [nome.round :refer [rd-page-left]]
             [kin.lang :refer [defn return let set while if do comment rem quot
                               + - * < > <= >= == != and or]]))
@@ -156,34 +156,47 @@
           (set at (dl-next tape at)))))
   (return 0))
 
-(defn ^:pub ^I32 ep-tagged-page-tape [^Cells steps ^Cells placed ^Cells windows
-                               ^Cells frags ^Cells colours ^Cells borders
-                               ^Cells radii ^Cells texts ^Cells runs
-                               ^Cells images ^Cells lattice ^I32 page
-                               ^I32 mode ^:mut ^Cells path ^:mut ^Cells quad
-                               ^:mut ^Cells tape ^Cells index ^Cells geo ^Cells tags]
-  (comment "One page's display list: the page area's (`db-page-ix`), then")
-  (comment "its page-margin boxes' (`nome.margin`, D1110) -- css-page-3 3.1")
-  (comment "paints them after the document's contents. Their tape follows the")
-  (comment "three geometry rows in `geo`: the page count, then where each")
-  (comment "page's commands start and the last ends, from the tape's start.")
-  (comment "Answers how many commands it wrote, as `db-page-ix` does.")
-  (let [^I32 base (* 3 (pcx-geo-stride))
-        ^:mut ^I32 wrote (db-page-ix steps placed windows frags colours
-                                     borders radii texts runs images lattice
-                                     page mode path quad tape index)]
+(defn ^I32 ep-append-page-tape [^Cells geo ^I32 base ^I32 page
+                                ^:mut ^Cells tape]
+  (let [^:mut ^I32 wrote 0]
     (if (> (cells-len geo) base)
       (if (< page (cells-at geo base))
         (let [^:mut ^I32 at (+ base (cells-at geo (+ (+ base page) 1)))
               ^I32 end (+ base (cells-at geo (+ (+ base page) 2)))
               ^I32 from (cells-len tape)]
           (while (< at end)
-            (do (cells-push tape (cells-at geo at))
-                (set at (+ at 1))))
+            (do (cells-push tape (cells-at geo at)) (set at (+ at 1))))
           (let [^:mut ^I32 c from]
             (while (< c (cells-len tape))
-              (do (set wrote (+ wrote 1))
-                  (set c (dl-next tape c))))))))
+              (do (set wrote (+ wrote 1)) (set c (dl-next tape c))))))))
+    (return wrote)))
+
+(defn ^:pub ^I32 ep-tagged-page-tape [^Cells steps ^Cells placed ^Cells windows
+                               ^Cells frags ^Cells colours ^Cells borders
+                               ^Cells radii ^Cells texts ^Cells runs
+                               ^Cells images ^Cells lattice ^I32 page
+                               ^I32 mode ^:mut ^Cells path ^:mut ^Cells quad
+                               ^:mut ^Cells tape ^Cells index ^Cells geo ^Cells tags]
+  ;; Footnote decoration precedes content. Margin boxes still follow it.
+  ;; An ordinary document retains the original direct-to-tape path.
+  (let [^I32 base (* 3 (pcx-geo-stride)) ^:mut ^I32 wrote 0]
+    (if (and (> (cells-len geo) base)
+             (== (cells-at geo base) (pcx-footnote-tape-marker)))
+      (let [^Cells main (new-cells) ^I32 before (+ base 2)
+            ^I32 after (+ before (cells-at geo (+ base 1)))]
+        (set wrote (db-page-ix steps placed windows frags colours borders radii
+                              texts runs images lattice page mode path quad main index))
+        (cells-drop tape 0)
+        (let [^I32 prefix (ep-append-page-tape geo before page tape)]
+          (set wrote (+ wrote prefix)))
+        (ep-copy main tape)
+        (let [^I32 suffix (ep-append-page-tape geo after page tape)]
+          (set wrote (+ wrote suffix))))
+      (do (set wrote (db-page-ix steps placed windows frags colours borders
+                                radii texts runs images lattice page mode path
+                                quad tape index))
+          (let [^I32 margin (ep-append-page-tape geo base page tape)]
+            (set wrote (+ wrote margin)))))
     (if (> (cells-len tags) 0) (ep-structure-owners tags tape))
     (return wrote)))
 

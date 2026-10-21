@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Field review with production footnotes</title><meta name="author" content="Nome fixtures"><style>
 @font-face{font-family:L;src:url(fonts/LiberationSansBold.ttf)}
-@page{size:420px 320px;margin:28px 32px;@bottom-center{content:"Page " counter(page) " of " counter(pages);font:9px L}}
+@page{size:420px 320px;margin:28px 32px;@footnote{max-height:25%;margin-top:6px;border-top:1px solid #8aa0ac;padding-top:4px;background:#f9fbfc}@bottom-center{content:"Page " counter(page) " of " counter(pages);font:9px L}}
 html{font:12px L;line-height:16px;color:#182634}body{margin:0}h1{font:20px L;line-height:24px;margin:0 0 12px}p{margin:0 0 8px}
 .note{float:footnote;font:10px L;line-height:14px;background:#edf2f5}.note::footnote-call{content:counter(footnote)}.note::footnote-marker{content:counter(footnote) ". "}
 #note5{footnote-policy:line}#note9{footnote-policy:block}

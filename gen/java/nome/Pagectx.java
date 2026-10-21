@@ -228,6 +228,30 @@ public final class Pagectx {
             }
             return 101;
         }
+        if (which == 11) {
+            if (k == 0) {
+                return 102;
+            }
+            if (k == 1) {
+                return 111;
+            }
+            if (k == 2) {
+                return 111;
+            }
+            if (k == 3) {
+                return 116;
+            }
+            if (k == 4) {
+                return 110;
+            }
+            if (k == 5) {
+                return 111;
+            }
+            if (k == 6) {
+                return 116;
+            }
+            return 101;
+        }
         if (which == 10) {
             if (k == 0) {
                 return 115;
@@ -252,6 +276,9 @@ public final class Pagectx {
         return 111;
     }
     public static int pcxWordSize(int which) {
+        if (which == 11) {
+            return 8;
+        }
         if (which == 0) {
             return 3;
         }
@@ -410,6 +437,12 @@ public final class Pagectx {
         }
         return -1;
     }
+    public static int pcxFootnoteBox() {
+        return 16;
+    }
+    public static int pcxFootnoteTapeMarker() {
+        return -1142;
+    }
     public static int pcxBoxes() {
         return 16;
     }
@@ -424,6 +457,9 @@ public final class Pagectx {
         int end = nome.Port.cellsAt(toks, i + 1) + nome.Port.cellsAt(toks, i + 2);
         if (at >= end) {
             return -1;
+        }
+        if (pcxWordIs(b, at, end, 11) == 1) {
+            return pcxFootnoteBox();
         }
         int e1 = pcxWordEnd(b, at, end);
         int w1 = pcxWord(b, at, e1);

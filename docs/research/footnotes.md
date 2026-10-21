@@ -250,3 +250,101 @@ Disk checks stayed at 16–17GiB. The final optimized tree again passes all 43
 gates, acceptance self24/24, stored verify24/24 and the 595-input ordinary
 PDF byte comparison. The report's independent reference and allowances remain
 unchanged; arbitrary area styling and named-width reflow are still outside it.
+
+## D1142: styled page areas and note-only page budgets
+
+`@footnote` is a direct page-child context with identity 16. The margin-box
+count remains sixteen (identities 0–15); the four physical page selectors give
+the area codes 68–71, separate from page/margin codes 0–67. Names are exact,
+case folded and escape decoded. Origin, layers, conditions and page-selector
+specificity use the existing page cascade. A sheet without this child does not
+collect empty footnote contexts.
+
+A tiny ordinary styled box supplies the area's used dimensions and decoration.
+The supported production scope is horizontal, definite, uniform area width:
+width, margins, borders, padding, background colour and explicit `max-height`,
+including percentages, `calc()`, `none` and `box-sizing`. Relative units use
+the normal page/root inheritance and length machinery. The body retains its
+own authored width and margins inside that context. Source bodies keep the
+existing image, link and tagged-owner path. Area decoration is an artifact
+painted before the source content; page-margin tapes retain their after-content
+position. An explicit projection-tail marker separates these tapes. Ordinary
+documents retain the direct paint path, with no area or separator.
+
+For a 100px page, a 20px body, area margin-top 7px, top border 2px, padding-top
+3px and padding-bottom 5px, the reservation is 37px. The margin box begins at
+63px, its border box at 70px and the body at 75px; the border box is 30px high.
+These costs are charged once, not once per note. A 40px content-box cap permits
+40px of bodies plus its edges; a 40px border-box cap subtracts those edges
+before fitting. The existing half-page default is replaced by authored none.
+No selected notes means no area, even when its declarations include decoration.
+
+The first sixteen assertions were 1/16 before wiring. They also caught two
+independent defects: a negative-position call was confused with an absent
+anchor and could queue forever; a continuing first body could reserve ghost
+space for a later body that could not yet start. Located negative anchors now
+belong at the candidate start, while absent placements remain -1. Reservations
+end at the first continuing body. The 80px-cap fixture takes seven 10px lines
+before a two-line widow and defers a later 10px note: the first body begins at
+30px, not at 20px with a phantom reservation below it.
+
+Five additional assertions were 16/21 before their fixes. Two auto bodies are
+called together under a one-body cap, followed by a strict third call. The
+second queued body can advance on a note-only middle page while the main token
+waits; the third call and its body then appear together on page 2. Both line
+and block policy obey this constraint. Long queued bodies use the full physical
+area on those middle pages, and an initially empty main fragment receives the
+same max-height exception. The one-way note-only planning mode never re-enters
+main fitting on the same physical page. It can only place the already-called
+prefix; canonical numbers and DOM state do not change.
+
+The independent authority is GCPM3 §2.4.1/§2.4.2/§2.8, CSS2.1 box arithmetic
+and CSS Break3. The report's separately authored Chrome/nome reference remains
+unchanged. It cannot validate arbitrary area styling, policy combinations or
+width-dependent reflow. Inline/compact flow, named/page-varying widths,
+per-page footnote counter resets and the previously excluded call contexts
+remain explicit later work. General area effects outside the supported list,
+such as opacity/transform of the whole footnote subtree and URL backgrounds,
+are not claimed by this milestone.
+
+Two more assertions independently check first/later page-context cascades and
+the area/background paint order before source note content (23 area checks
+in total). Seven new unit laws cover area limits and identity, exact escaped
+context names, body width, partial reservation prefixes, negative anchors and
+queued-body policy progress. The heavy four-host report now uses a 25% area
+cap, separator, padding and background, exercising pending bodies and strict
+calls under the same accepted-area path.
+
+D1142 validation: the exact restored/emitted sources pass engine 1378/1378
+and 870 unit laws in each of Go, Rust and C#. All 45 required/affected gates
+pass sequentially, including paint, PDF writing and acceptance-check. Stored
+verification and self acceptance each remain 24/24. Five targeted mutations
+fail rendered assertions: ignoring authored caps, omitting area edge costs,
+painting decoration after content, reserving beyond a partial body and keeping
+the regular cap on note-only pages. The first mutation draft used an operator
+not imported by its module and did not compile; that attempt is not counted.
+The replacement compiles and fails twelve area assertions.
+
+The pre-change driver again produces byte-identical PDFs for all 595 ordinary
+inputs (corpus, render and acceptance documents, seven books and 200 small
+documents). Only the two footnote reports differ out of 597. The fixed manual
+report reference, original Chrome corpus and production acceptance input are
+unchanged. Its MAE 0.00538246 and ink 0.258169 are unchanged, so the existing
+0.0065/0.28 allowances are retained. No additional reference coverage is
+inferred for the new area features. No host source changes in this slice.
+
+Seven alternating/interleaved CPU pairs give min/median seconds:
+
+| Workload | Before | D1142 |
+| --- | ---: | ---: |
+| 200 small documents, Go | 2.1252 / 2.1598 | 2.1825 / 2.1898 |
+| 48-chapter book, Go | 4.2006 / 4.2424 | 4.2037 / 4.2294 |
+
+The first small-document median increased 1.4%, so an additional eleven
+interleaved pairs were measured before committing. Their min/median values
+are 2.1186 / 2.1630 before and 2.1529 / 2.1624 after: the increase is not
+reproduced, and the requested wrapper is likewise flat. `bb bench-doc 48 3`
+reports 3983.2ms best total (3941.8ms baseline); small200 reports Rust 1.0738
+CPU-s (1.0746 baseline), Go 1.9926 wall-s / 2.170 CPU-s (1.9922 / 2.170).
+There is no reproducible ordinary-document regression. Disk stayed at 17GiB.
+Post-commit drift is required before pushing this slice.

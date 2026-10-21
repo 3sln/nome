@@ -8,6 +8,7 @@ use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::footflow::*;
 use crate::nome::footnote::*;
+use crate::nome::sizing::*;
 use crate::nome::usedtext::*;
 
 pub(crate) fn test_box(mut boxes: &mut crate::port::Cells, el: i32) -> i32 {
@@ -147,4 +148,100 @@ fn test_footnote_policy_retreats_only_unaccepted_visible_calls() {
     crate::port::assert_eq(fl_policy_room(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 1, 100), 100, "another page's call cannot constrain this page");
     crate::port::cells_set(placed, 4, 0);
     crate::port::assert_eq(fl_policy_room(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 100, "an impossible empty-page retreat relaxes for progress");
+}
+#[test]
+fn test_footnote_body_width_is_an_independent_css_block_context() {
+    let records: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fn_record(records, 0, 0, 0, 0, 0);
+    fn_record(records, 1, 1, 1, 0, 0);
+    bm_push(model, 0, 0, 10, 8, 0, 0, 5, 7, 20, sz_auto());
+    bm_push(model, 0, 0, 10, 0, 0, 0, 0, 0, 20, 50);
+    fl_widths(records, 200, model);
+    crate::port::assert_eq(bm_at(model, 0, bm_inline_size()), 170, "auto content width is 200 minus 18 margins and 12 edges");
+    crate::port::assert_eq(bm_at(model, 1, bm_inline_size()), 50, "an authored body width remains its own width");
+    crate::port::assert_eq(bl_inline_offset(model, 1, 200, 0), 10, "the body's margin positions it inside its area");
+}
+#[test]
+fn test_footnote_reservation_prefix_stops_at_the_first_continuing_body() {
+    let complete: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(complete, 1);
+    crate::port::cells_push(complete, 0);
+    crate::port::cells_push(complete, 1);
+    crate::port::cells_push(complete, 1);
+    crate::port::assert_eq(fl_through_partial(complete, 0, 4), 2, "a later body cannot reserve space before a continuation ends");
+    crate::port::assert_eq(fl_through_partial(complete, 1, 3), 1, "a continuing first body is itself still accepted");
+    crate::port::assert_eq(fl_through_partial(complete, 2, 2), 2, "complete bodies retain their prefix");
+    crate::port::assert_eq(fl_through_partial(complete, 2, 0), 0, "empty candidate stays empty");
+}
+#[test]
+fn test_footnote_call_above_the_area_is_owned_not_absent() {
+    let records: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let windows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    fn_record(records, 0, 1, 2, 0, 0);
+    fn_bind_line(records, 0, 0, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, -40);
+    while i < 10 {
+        crate::port::cells_push(windows, 0);
+        i += 1;
+    }
+    crate::port::cells_set(windows, 1, -1);
+    crate::port::cells_push(lines, 1);
+    crate::port::cells_push(lines, 0);
+    crate::port::cells_push(heights, 20);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 20, 200);
+    crate::port::assert_eq(fl_call_end(records, 0, placed, windows, lines, heights, model, 0), 0, "a located negative end is clamped to the candidate start");
+    crate::port::assert_eq(fl_call_end(records, 0, placed, windows, lines, heights, model, 1), -1, "an absent page placement remains absent");
+    crate::port::cells_set(windows, 1, 0);
+    crate::port::assert_eq(fl_call_end(records, 0, placed, windows, lines, heights, model, 0), -1, "a line outside the actual window stays absent");
+}
+#[test]
+fn test_footnote_policy_can_hold_main_flow_while_called_bodies_advance() {
+    let notes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let called: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let windows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    fn_record(notes, 1, 1, 1, 0, 0);
+    fn_record(notes, 2, 2, 2, 1, 0);
+    fn_bind_line(notes, 1, 0, 0);
+    crate::port::cells_push(called, 0);
+    crate::port::cells_push(called, -1);
+    crate::port::cells_push(placed, 1);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    while i < 10 {
+        crate::port::cells_push(windows, 0);
+        i += 1;
+    }
+    crate::port::cells_set(windows, 1, -1);
+    crate::port::cells_push(lines, 1);
+    crate::port::cells_push(lines, 0);
+    crate::port::cells_push(heights, 20);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 20, 200);
+    crate::port::assert_eq(fl_called_prefix(called, 0), 1, "the body queue stops before an uncalled source");
+    crate::port::assert_eq(fl_policy_room(notes, called, 0, 1, placed, windows, lines, heights, model, &mut crate::port::Cells::new(), 1, 100), 0, "a previously called selected body allows a note-only middle page");
+    crate::port::assert_eq(fl_policy_room(notes, called, 0, 0, placed, windows, lines, heights, model, &mut crate::port::Cells::new(), 1, 100), 100, "without a selected body an empty main page cannot progress");
+    crate::port::cells_set(called, 0, -1);
+    crate::port::assert_eq(fl_called_prefix(called, 0), 0, "no body can precede its uncalled source");
+    crate::port::assert_eq(fl_policy_room(notes, called, 0, 1, placed, windows, lines, heights, model, &mut crate::port::Cells::new(), 1, 100), 100, "a body whose call would also be held cannot justify the empty page");
+    crate::port::cells_set(called, 0, 0);
+    crate::port::cells_set(called, 1, 1);
+    crate::port::assert_eq(fl_called_prefix(called, 0), 2, "both accepted calls allow the full queue");
+    crate::port::assert_eq(fl_called_prefix(called, 1), 1, "a queue resumes at its current source");
+    crate::port::assert_eq(fl_called_prefix(called, 2), 0, "a completed queue stays empty");
 }

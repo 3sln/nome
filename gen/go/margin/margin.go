@@ -1438,7 +1438,7 @@ func MgUaValign(box int32) int32 {
 	return 7
 }
 
-func mgRootRows(rows *port.Cells, mt *port.Bytes, icache *port.Cells, t []byte, mrows *port.Cells, rel int32) int32 {
+func MgRootRows(rows *port.Cells, mt *port.Bytes, icache *port.Cells, t []byte, mrows *port.Cells, rel int32) int32 {
 	// Node nought, the ROOT's clone: every inherited slot the main
 	// root's computed text (css-page-3 5.1: the page context inherits
 	// from the root element), every other its initial value and
@@ -1473,7 +1473,7 @@ func mgRootRows(rows *port.Cells, mt *port.Bytes, icache *port.Cells, t []byte, 
 	return 0
 }
 
-func mgBoxRows(rows *port.Cells, mt *port.Bytes, icache *port.Cells, bcand *port.Cells, pcand *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, node int32, parent int32, box int32) int32 {
+func MgBoxRows(rows *port.Cells, mt *port.Bytes, icache *port.Cells, bcand *port.Cells, pcand *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, node int32, parent int32, box int32) int32 {
 	// A margin box's element: each slot the margin context's winner,
 	// else the UA's `text-align`/`vertical-align` (6.2), else -- for
 	// an inherited property -- the page context's winner, else the
@@ -2423,7 +2423,7 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	}
 	// NODE NOUGHT IS THE ROOT'S CLONE, the margin boxes' parent.
 	dom.NewElement(nodes, 0, 0, -1, 0)
-	mgRootRows(mrows, mt, icache, t, rows, rel)
+	MgRootRows(mrows, mt, icache, t, rows, rel)
 	for p < pages {
 		var k int32 = MgContext(p, prog)
 		var which int32 = 0
@@ -2434,7 +2434,7 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 				if MgContent(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps) == 1 {
 					var el int32 = dom.NewElement(nodes, 0, 0, -1, 0)
 					dom.AppendChild(nodes, 0, el)
-					var va int32 = mgBoxRows(mrows, mt, icache, bcand, pcand, cdt, cdx, cdb, el, 0, which)
+					var va int32 = MgBoxRows(mrows, mt, icache, bcand, pcand, cdt, cdx, cdb, el, 0, which)
 					port.CellsPush(inst, p)
 					port.CellsPush(inst, which)
 					port.CellsPush(inst, el)

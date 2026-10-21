@@ -435,7 +435,7 @@ pub fn bm_set_bound_pct(mut model: &mut crate::port::Cells, r#box: i32, which: i
     crate::port::cells_set(model, (r#box * bm_stride()) + (bm_bound_pct() + which), pct);
     return 0;
 }
-pub(crate) fn bm_resolve_edges(mut model: &mut crate::port::Cells, r#box: i32, avail: i32) -> i32 {
+pub fn bm_resolve_edges(mut model: &mut crate::port::Cells, r#box: i32, avail: i32) -> i32 {
     // Box `box`'s percentage margins and paddings as lengths, against
     // a containing block `avail` wide, each ADDED to its cell: a margin's
     // holds what a `calc()` adds to the percentage (D907), nought for a

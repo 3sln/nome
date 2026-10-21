@@ -506,9 +506,9 @@ func CwMarginCode(k int32, box int32) int32 {
 	return k + (CwPageContexts() * (box + 1))
 }
 
-func cwHasMarginRules(rules *port.Cells, b []byte, toks *port.Cells) int32 {
-	// Whether any `@page` rule of this sheet has an at-rule child.
+func cwPageChildMask(rules *port.Cells, b []byte, toks *port.Cells) int32 {
 	var n int32 = sheet.RuleCount(rules)
+	var mask int32 = 0
 	if n <= 0 {
 		return 0
 	}
@@ -519,7 +519,11 @@ func cwHasMarginRules(rules *port.Cells, b []byte, toks *port.Cells) int32 {
 				var k int32 = sheet.RuleAt(rules, r, sheet.RfFirstKid())
 				for k >= 0 {
 					if sheet.RuleAt(rules, k, sheet.RfKind()) == sheet.RkAt() {
-						return 1
+						if pagectx.PcxBox(b, toks, sheet.RuleAt(rules, k, sheet.RfName())) == pagectx.PcxFootnoteBox() {
+							mask |= 2
+						} else {
+							mask |= 1
+						}
 					}
 					k = sheet.RuleAt(rules, k, sheet.RfNext())
 				}
@@ -527,7 +531,7 @@ func cwHasMarginRules(rules *port.Cells, b []byte, toks *port.Cells) int32 {
 		}
 		r = sheet.NextInTree(rules, r)
 	}
-	return 0
+	return mask
 }
 
 func cwPagePush(cpg *port.Cells, cand *port.Cells, code int32) int32 {
@@ -551,7 +555,7 @@ func CwPageSheet(cpg *port.Cells, rules *port.Cells, decls *port.Cells, owner *p
 	// loop collected them: `pcx-collect`, then `pcx-only-size` over
 	// this sheet's rows. Answers how many.
 	var cand *port.Cells = port.NewCells()
-	var margins int32 = cwHasMarginRules(rules, b, toks)
+	var margins int32 = cwPageChildMask(rules, b, toks)
 	var k int32 = 0
 	var added int32 = 0
 	for k < CwPageContexts() {
@@ -576,7 +580,7 @@ func CwPageSheet(cpg *port.Cells, rules *port.Cells, decls *port.Cells, owner *p
 		pagectx.PcxCollect(cand, rules, decls, port.NewCells(), owner, ord, applies, b, toks, port.BytesBlob(port.NewBytes()), 0, 0, first, 0, left, right, which, origin)
 		pagectx.PcxOnlySize(cand, decls, b, toks, 0)
 		added += cwPagePush(cpg, cand, k)
-		if margins == 1 {
+		if (margins & 1) == 1 {
 			var box int32 = 0
 			for box < pagectx.PcxBoxes() {
 				port.CellsDrop(cand, 0)
@@ -584,6 +588,11 @@ func CwPageSheet(cpg *port.Cells, rules *port.Cells, decls *port.Cells, owner *p
 				added += cwPagePush(cpg, cand, CwMarginCode(k, box))
 				box += 1
 			}
+		}
+		if (margins & 2) == 2 {
+			port.CellsDrop(cand, 0)
+			pagectx.PcxCollectIn(cand, rules, decls, port.NewCells(), owner, ord, applies, b, toks, port.BytesBlob(port.NewBytes()), 0, 0, first, 0, left, right, which, origin, pagectx.PcxFootnoteBox())
+			added += cwPagePush(cpg, cand, CwMarginCode(k, pagectx.PcxFootnoteBox()))
 		}
 		k += 1
 	}

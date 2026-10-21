@@ -143,4 +143,100 @@ public static class Footflowtest {
         nome.Port.CellsSet(placed, 4, 0);
         nome.Port.AssertEq(Footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 100, "an impossible empty-page retreat relaxes for progress");
     }
+    [Xunit.Fact]
+    public static void TestFootnoteBodyWidthIsAnIndependentCssBlockContext() {
+        nome.Port.Cells records = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        Footnote.FnRecord(records, 0, 0, 0, 0, 0);
+        Footnote.FnRecord(records, 1, 1, 1, 0, 0);
+        Blocklayout.BmPush(model, 0, 0, 10, 8, 0, 0, 5, 7, 20, Sizing.SzAuto());
+        Blocklayout.BmPush(model, 0, 0, 10, 0, 0, 0, 0, 0, 20, 50);
+        Footflow.FlWidths(records, 200, model);
+        nome.Port.AssertEq(Blocklayout.BmAt(model, 0, Blocklayout.BmInlineSize()), 170, "auto content width is 200 minus 18 margins and 12 edges");
+        nome.Port.AssertEq(Blocklayout.BmAt(model, 1, Blocklayout.BmInlineSize()), 50, "an authored body width remains its own width");
+        nome.Port.AssertEq(Blocklayout.BlInlineOffset(model, 1, 200, 0), 10, "the body's margin positions it inside its area");
+    }
+    [Xunit.Fact]
+    public static void TestFootnoteReservationPrefixStopsAtTheFirstContinuingBody() {
+        nome.Port.Cells complete = nome.Port.NewCells();
+        nome.Port.CellsPush(complete, 1);
+        nome.Port.CellsPush(complete, 0);
+        nome.Port.CellsPush(complete, 1);
+        nome.Port.CellsPush(complete, 1);
+        nome.Port.AssertEq(Footflow.FlThroughPartial(complete, 0, 4), 2, "a later body cannot reserve space before a continuation ends");
+        nome.Port.AssertEq(Footflow.FlThroughPartial(complete, 1, 3), 1, "a continuing first body is itself still accepted");
+        nome.Port.AssertEq(Footflow.FlThroughPartial(complete, 2, 2), 2, "complete bodies retain their prefix");
+        nome.Port.AssertEq(Footflow.FlThroughPartial(complete, 2, 0), 0, "empty candidate stays empty");
+    }
+    [Xunit.Fact]
+    public static void TestFootnoteCallAboveTheAreaIsOwnedNotAbsent() {
+        nome.Port.Cells records = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells windows = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        int i = 0;
+        Footnote.FnRecord(records, 0, 1, 2, 0, 0);
+        Footnote.FnBindLine(records, 0, 0, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, -40);
+        while (i < 10) {
+            nome.Port.CellsPush(windows, 0);
+            i += 1;
+        }
+        nome.Port.CellsSet(windows, 1, -1);
+        nome.Port.CellsPush(lines, 1);
+        nome.Port.CellsPush(lines, 0);
+        nome.Port.CellsPush(heights, 20);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 20, 200);
+        nome.Port.AssertEq(Footflow.FlCallEnd(records, 0, placed, windows, lines, heights, model, 0), 0, "a located negative end is clamped to the candidate start");
+        nome.Port.AssertEq(Footflow.FlCallEnd(records, 0, placed, windows, lines, heights, model, 1), -1, "an absent page placement remains absent");
+        nome.Port.CellsSet(windows, 1, 0);
+        nome.Port.AssertEq(Footflow.FlCallEnd(records, 0, placed, windows, lines, heights, model, 0), -1, "a line outside the actual window stays absent");
+    }
+    [Xunit.Fact]
+    public static void TestFootnotePolicyCanHoldMainFlowWhileCalledBodiesAdvance() {
+        nome.Port.Cells notes = nome.Port.NewCells();
+        nome.Port.Cells called = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells windows = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        int i = 0;
+        Footnote.FnRecord(notes, 1, 1, 1, 0, 0);
+        Footnote.FnRecord(notes, 2, 2, 2, 1, 0);
+        Footnote.FnBindLine(notes, 1, 0, 0);
+        nome.Port.CellsPush(called, 0);
+        nome.Port.CellsPush(called, -1);
+        nome.Port.CellsPush(placed, 1);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        while (i < 10) {
+            nome.Port.CellsPush(windows, 0);
+            i += 1;
+        }
+        nome.Port.CellsSet(windows, 1, -1);
+        nome.Port.CellsPush(lines, 1);
+        nome.Port.CellsPush(lines, 0);
+        nome.Port.CellsPush(heights, 20);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 20, 200);
+        nome.Port.AssertEq(Footflow.FlCalledPrefix(called, 0), 1, "the body queue stops before an uncalled source");
+        nome.Port.AssertEq(Footflow.FlPolicyRoom(notes, called, 0, 1, placed, windows, lines, heights, model, nome.Port.NewCells(), 1, 100), 0, "a previously called selected body allows a note-only middle page");
+        nome.Port.AssertEq(Footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, nome.Port.NewCells(), 1, 100), 100, "without a selected body an empty main page cannot progress");
+        nome.Port.CellsSet(called, 0, -1);
+        nome.Port.AssertEq(Footflow.FlCalledPrefix(called, 0), 0, "no body can precede its uncalled source");
+        nome.Port.AssertEq(Footflow.FlPolicyRoom(notes, called, 0, 1, placed, windows, lines, heights, model, nome.Port.NewCells(), 1, 100), 100, "a body whose call would also be held cannot justify the empty page");
+        nome.Port.CellsSet(called, 0, 0);
+        nome.Port.CellsSet(called, 1, 1);
+        nome.Port.AssertEq(Footflow.FlCalledPrefix(called, 0), 2, "both accepted calls allow the full queue");
+        nome.Port.AssertEq(Footflow.FlCalledPrefix(called, 1), 1, "a queue resumes at its current source");
+        nome.Port.AssertEq(Footflow.FlCalledPrefix(called, 2), 0, "a completed queue stays empty");
+    }
 }

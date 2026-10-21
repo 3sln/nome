@@ -110,15 +110,8 @@ func epStructureOwners(tags *port.Cells, tape *port.Cells) int32 {
 	return 0
 }
 
-func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, index *port.Cells, geo *port.Cells, tags *port.Cells) int32 {
-	// One page's display list: the page area's (`db-page-ix`), then
-	// its page-margin boxes' (`nome.margin`, D1110) -- css-page-3 3.1
-	// paints them after the document's contents. Their tape follows the
-	// three geometry rows in `geo`: the page count, then where each
-	// page's commands start and the last ends, from the tape's start.
-	// Answers how many commands it wrote, as `db-page-ix` does.
-	var base int32 = 3 * pagectx.PcxGeoStride()
-	var wrote int32 = dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index)
+func epAppendPageTape(geo *port.Cells, base int32, page int32, tape *port.Cells) int32 {
+	var wrote int32 = 0
 	if port.CellsLen(geo) > base {
 		if page < port.CellsAt(geo, base) {
 			var at int32 = base + port.CellsAt(geo, (base+page)+1)
@@ -134,6 +127,28 @@ func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells
 				c = displaylist.DlNext(tape, c)
 			}
 		}
+	}
+	return wrote
+}
+
+func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, index *port.Cells, geo *port.Cells, tags *port.Cells) int32 {
+	var base int32 = 3 * pagectx.PcxGeoStride()
+	var wrote int32 = 0
+	if (port.CellsLen(geo) > base) && (port.CellsAt(geo, base) == pagectx.PcxFootnoteTapeMarker()) {
+		var main *port.Cells = port.NewCells()
+		var before int32 = base + 2
+		var after int32 = before + port.CellsAt(geo, base+1)
+		wrote = dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index)
+		port.CellsDrop(tape, 0)
+		var prefix int32 = epAppendPageTape(geo, before, page, tape)
+		wrote += prefix
+		EpCopy(main, tape)
+		var suffix int32 = epAppendPageTape(geo, after, page, tape)
+		wrote += suffix
+	} else {
+		wrote = dlbuild.DbPageIx(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index)
+		var margin int32 = epAppendPageTape(geo, base, page, tape)
+		wrote += margin
 	}
 	if port.CellsLen(tags) > 0 {
 		epStructureOwners(tags, tape)

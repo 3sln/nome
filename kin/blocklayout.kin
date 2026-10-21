@@ -548,7 +548,7 @@
   (cells-set model (+ (* box (bm-stride)) (+ (bm-bound-pct) which)) pct)
   (return 0))
 
-(defn ^I32 bm-resolve-edges [^:mut ^Cells model ^I32 box ^I32 avail]
+(defn ^:pub ^I32 bm-resolve-edges [^:mut ^Cells model ^I32 box ^I32 avail]
   (comment "Box `box`'s percentage margins and paddings as lengths, against")
   (comment "a containing block `avail` wide, each ADDED to its cell: a margin's")
   (comment "holds what a `calc()` adds to the percentage (D907), nought for a")

@@ -241,6 +241,30 @@ func pcxWordByte(which int32, k int32) int32 {
 		}
 		return 101
 	}
+	if which == 11 {
+		if k == 0 {
+			return 102
+		}
+		if k == 1 {
+			return 111
+		}
+		if k == 2 {
+			return 111
+		}
+		if k == 3 {
+			return 116
+		}
+		if k == 4 {
+			return 110
+		}
+		if k == 5 {
+			return 111
+		}
+		if k == 6 {
+			return 116
+		}
+		return 101
+	}
 	if which == 10 {
 		if k == 0 {
 			return 115
@@ -266,6 +290,9 @@ func pcxWordByte(which int32, k int32) int32 {
 }
 
 func pcxWordSize(which int32) int32 {
+	if which == 11 {
+		return 8
+	}
 	if which == 0 {
 		return 3
 	}
@@ -430,6 +457,14 @@ func pcxCorner(a int32, c int32) int32 {
 	return -1
 }
 
+func PcxFootnoteBox() int32 {
+	return 16
+}
+
+func PcxFootnoteTapeMarker() int32 {
+	return -1142
+}
+
 func PcxBoxes() int32 {
 	return 16
 }
@@ -445,6 +480,9 @@ func PcxBox(b []byte, toks *port.Cells, i int32) int32 {
 	var end int32 = port.CellsAt(toks, i+1) + port.CellsAt(toks, i+2)
 	if at >= end {
 		return -1
+	}
+	if pcxWordIs(b, at, end, 11) == 1 {
+		return PcxFootnoteBox()
 	}
 	var e1 int32 = pcxWordEnd(b, at, end)
 	var w1 int32 = pcxWord(b, at, e1)

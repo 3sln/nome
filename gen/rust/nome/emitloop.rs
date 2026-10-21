@@ -98,15 +98,8 @@ pub(crate) fn ep_structure_owners(tags: &mut crate::port::Cells, mut tape: &mut 
     }
     return 0;
 }
-pub fn ep_tagged_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, index: &mut crate::port::Cells, geo: &mut crate::port::Cells, tags: &mut crate::port::Cells) -> i32 {
-    // One page's display list: the page area's (`db-page-ix`), then
-    // its page-margin boxes' (`nome.margin`, D1110) -- css-page-3 3.1
-    // paints them after the document's contents. Their tape follows the
-    // three geometry rows in `geo`: the page count, then where each
-    // page's commands start and the last ends, from the tape's start.
-    // Answers how many commands it wrote, as `db-page-ix` does.
-    let base: i32 = 3 * pcx_geo_stride();
-    let mut wrote: i32 = db_page_ix(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index);
+pub(crate) fn ep_append_page_tape(geo: &mut crate::port::Cells, base: i32, page: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    let mut wrote: i32 = 0;
     if crate::port::cells_len(geo) > base {
         if page < crate::port::cells_at(geo, base) {
             let mut at: i32 = base + crate::port::cells_at(geo, (base + page) + 1);
@@ -122,6 +115,27 @@ pub fn ep_tagged_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::p
                 c = dl_next(tape, c);
             }
         }
+    }
+    return wrote;
+}
+pub fn ep_tagged_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, index: &mut crate::port::Cells, geo: &mut crate::port::Cells, tags: &mut crate::port::Cells) -> i32 {
+    let base: i32 = 3 * pcx_geo_stride();
+    let mut wrote: i32 = 0;
+    if (crate::port::cells_len(geo) > base) && (crate::port::cells_at(geo, base) == pcx_footnote_tape_marker()) {
+        let main: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let before: i32 = base + 2;
+        let after: i32 = before + crate::port::cells_at(geo, base + 1);
+        wrote = db_page_ix(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, main, index);
+        crate::port::cells_drop(tape, 0);
+        let prefix: i32 = ep_append_page_tape(geo, before, page, tape);
+        wrote += prefix;
+        ep_copy(main, tape);
+        let suffix: i32 = ep_append_page_tape(geo, after, page, tape);
+        wrote += suffix;
+    } else {
+        wrote = db_page_ix(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index);
+        let margin: i32 = ep_append_page_tape(geo, base, page, tape);
+        wrote += margin;
     }
     if crate::port::cells_len(tags) > 0 {
         ep_structure_owners(tags, tape);

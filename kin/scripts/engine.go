@@ -1395,20 +1395,23 @@ func main() {
 		fills := map[int32][]string{}
 		digits := map[int32]int{}
 		var onePages []string
+		var threePages []string
+		var paintOrder []string
 		for page:=int32(0);page<pr.Pages();page++ {
 			tape:=port.NewCells();pr.DisplayList(g,d,page,tape)
 			for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at) {
 				if displaylist.DlOp(tape,at)==displaylist.DlFill() {
 					pa:=displaylist.DlFillPathAt(tape,at);x:=port.CellsAt(tape,pa+2);y:=port.CellsAt(tape,pa+3)
 					col:=displaylist.DlFillColour(tape,at)
+					if col == -16711936 {paintOrder=append(paintOrder,"area")}; if col == -16776961 {paintOrder=append(paintOrder,"note")}
 					fills[col]=append(fills[col],fmt.Sprintf("%d:%d,%d,%d,%d",page,x,y,port.CellsAt(tape,pa+6)-x,port.CellsAt(tape,pa+7)-y))
 				}
 				if displaylist.DlOp(tape,at)==displaylist.DlGlyphs() {
-					for k:=int32(0);k<displaylist.DlGlyphCount(tape,at);k++ { digits[displaylist.DlGlyphId(tape,at,k)]++; if displaylist.DlGlyphId(tape,at,k)==20 {onePages=append(onePages,fmt.Sprint(page))} }
+					for k:=int32(0);k<displaylist.DlGlyphCount(tape,at);k++ { digits[displaylist.DlGlyphId(tape,at,k)]++; if displaylist.DlGlyphId(tape,at,k)==22 {threePages=append(threePages,fmt.Sprint(page))}; if displaylist.DlGlyphId(tape,at,k)==20 {onePages=append(onePages,fmt.Sprint(page))} }
 				}
 			}
 		}
-		return map[string]string{"pages":fmt.Sprint(pr.Pages()),"one-pages":strings.Join(onePages," "),"notes":strings.Join(fills[-16776961]," "),"tail":strings.Join(fills[-65536]," "),"ones":fmt.Sprint(digits[20]),"twos":fmt.Sprint(digits[21]),"fives":fmt.Sprint(digits[24]),"sevens":fmt.Sprint(digits[26])}
+		return map[string]string{"paint-order":strings.Join(paintOrder," "),"pages":fmt.Sprint(pr.Pages()),"area":strings.Join(fills[-16711936]," "),"separator-count":fmt.Sprint(len(fills[-16777216])),"one-pages":strings.Join(onePages," "),"three-pages":strings.Join(threePages," "),"notes":strings.Join(fills[-16776961]," "),"tail":strings.Join(fills[-65536]," "),"ones":fmt.Sprint(digits[20]),"twos":fmt.Sprint(digits[21]),"fives":fmt.Sprint(digits[24]),"sevens":fmt.Sprint(digits[26])}
 	}
 	footBasic := footGeometry(``, `<p>A<span class=note>N</span>B</p><div class=tail></div>`,6400,6400)
 	check("production footnotes: body at page-area foot",footBasic["notes"],"0:0,5120,12800,1280")
@@ -1454,6 +1457,58 @@ func main() {
 	check("production footnote policy: orphan retry cannot bring the unreserved call back",footRetryPolicy["one-pages"]+";"+footRetryPolicy["tail"],"1 1;2:0,0,12800,1280")
 	footFitsPolicy := footGeometry(`.note{footnote-policy:block}`,`<p>a<span class=note>N</span></p><div class=tail></div>`,6400,6400)
 	check("production footnote policy: a fitting note forces no break",footFitsPolicy["tail"],"0:0,1280,12800,1280")
+	// GCPM3 2.4 / CSS2.1 box arithmetic: the footnote area's margin
+	// box ends at y=100. Its own edges are charged once, outside body costs.
+	areaTwoBody := `<p>a<span class=note>N</span></p><p>b<span class=note>M</span></p>`
+	areaTall := footGeometry(`@page{@footnote{max-height:80px}}.note{height:30px}`,areaTwoBody,6400,6400)
+	check("production footnote area: authored cap allows a taller body prefix",areaTall["notes"],"0:0,2560,12800,1920 0:0,4480,12800,1920")
+	areaPercent := footGeometry(`@page{@footnote{max-height:25%}}`,areaTwoBody,6400,6400)
+	check("production footnote area: percentage cap uses the definite page area",areaPercent["notes"],"0:0,5120,12800,1280 1:0,5120,12800,1280")
+	areaNone := footGeometry(`@page{@footnote{max-height:none}}.note{height:30px}`,areaTwoBody,6400,6400)
+	check("production footnote area: authored none overrides the UA half-page cap",areaNone["notes"],"0:0,2560,12800,1920 0:0,4480,12800,1920")
+	areaEdges := footGeometry(`@page{@footnote{border-top:2px solid black;padding-top:3px;padding-bottom:5px;margin-top:7px;background:lime}}`,`<p>a<span class=note>N</span></p><p>b</p><p>c</p><div class=tail></div>`,6400,6400)
+	check("production footnote area: margin border and padding position the body",areaEdges["notes"],"0:0,4800,12800,1280")
+	check("production footnote area: background covers its own border box",areaEdges["area"],"0:0,4480,12800,1920")
+	check("production footnote area: decoration precedes the note content",areaEdges["paint-order"],"area note")
+	check("production footnote area: separator paints through the ordinary border path",fmt.Sprint(areaEdges["separator-count"]!="0"),"true")
+	check("production footnote area: all area edges reserve main-flow room once",areaEdges["tail"],"1:0,0,12800,1280")
+	areaLong := footGeometry(`@page{@footnote{max-height:20px}}.note{height:auto;orphans:1;widows:1}`,`<p>a<span class=note>a<br>b<br>c<br>d<br>e<br>f<br>g<br>h<br>i<br>j<br>k<br>l</span></p>`,6400,6400)
+	check("production footnote area: note-only continuation ignores the authored cap",areaLong["notes"],"0:0,5120,12800,1280 1:0,0,12800,6400")
+	areaContentBox := footGeometry(`@page{@footnote{max-height:40px;border-top:2px solid black;padding-top:3px;padding-bottom:5px}}`,areaTwoBody,6400,6400)
+	check("production footnote area: content-box cap excludes the area edges",areaContentBox["notes"],"0:0,3520,12800,1280 0:0,4800,12800,1280")
+	areaBorderBox := footGeometry(`@page{@footnote{box-sizing:border-box;max-height:40px;border-top:2px solid black;padding-top:3px;padding-bottom:5px}}`,areaTwoBody,6400,6400)
+	check("production footnote area: border-box cap includes the area edges",areaBorderBox["notes"],"0:0,4800,12800,1280 1:0,4800,12800,1280")
+	areaCalc := footGeometry(`@page{@footnote{max-height:calc(50% + 10px)}}.note{height:30px}`,areaTwoBody,6400,6400)
+	check("production footnote area: calculated cap preserves its percentage basis",areaCalc["notes"],"0:0,2560,12800,1920 0:0,4480,12800,1920")
+	areaNarrow := footGeometry(`@page{@footnote{width:100px;padding-left:6px;padding-right:10px}}`,`<p>a<span class=note>N</span></p>`,6400,6400)
+	check("production footnote area: content width and inline padding define the body context",areaNarrow["notes"],"0:384,5120,6400,1280")
+	areaBodyWidth := footGeometry(`.note{width:50px;margin-left:10px}`,`<p>a<span class=note>N</span></p>`,6400,6400)
+	check("production footnote area: a body retains its authored width and margin",areaBodyWidth["notes"],"0:640,5120,3200,1280")
+	areaAbsent := footGeometry(`@page{@footnote{background:lime;border-top:2px solid black;padding:20px;max-height:1px}}`,`<p>a</p><div class=tail></div>`,6400,6400)
+	check("production footnote area: no note means no area or separator",areaAbsent["area"]+areaAbsent["separator-count"]+";"+areaAbsent["tail"],"0;0:0,1280,12800,1280")
+	areaPartial := footGeometry(`@page{@footnote{max-height:80px}}.note{height:auto;orphans:1;widows:2}.short{height:10px;widows:1}`,`<p>a<span class=note>a<br>b<br>c<br>d<br>e<br>f<br>g<br>h<br>i</span>b<span class="note short">M</span></p>`,6400,6400)
+	check("production footnote area: a continuing body ends the accepted reservation prefix",areaPartial["notes"],"0:0,1920,12800,4480 1:0,4480,12800,1280 1:0,5760,12800,640")
+	areaNegative := func() (answer map[string]string) {
+		priorPages, hadPages := os.LookupEnv("NOME_LIMIT_PAGES")
+		os.Setenv("NOME_LIMIT_PAGES","32")
+		defer func(){if hadPages {os.Setenv("NOME_LIMIT_PAGES",priorPages)} else {os.Unsetenv("NOME_LIMIT_PAGES")};if e:=recover();e!=nil {answer=map[string]string{"notes":fmt.Sprint("panic: ",e)}}}()
+		return footGeometry(`p{margin-top:-40px}`,`<p>a<span class=note>N</span></p>`,6400,6400)
+	}()
+	check("production footnote area: a negative-position call still owns a body and makes progress",areaNegative["notes"],"0:0,5120,12800,1280")
+	// Queued auto bodies can advance on intermediate note-only pages while
+	// strict policy holds the pending paragraph. Those pages ignore the cap.
+	areaQueuedBody := `<p>a<span class=note>N</span>b<span class=note>M</span></p><p>c<span class="note strict">P</span></p><div class=tail></div>`
+	areaQueuedLine := footGeometry(`@page{@footnote{max-height:20px}}.strict{footnote-policy:line}`,areaQueuedBody,6400,6400)
+	check("production footnote area: queued bodies hold a strict line on a note-only middle page",areaQueuedLine["three-pages"],"2 2")
+	check("production footnote area: a note-only middle page does not consume the pending main paragraph",areaQueuedLine["tail"],"2:0,1280,12800,1280")
+	areaQueuedBlock := footGeometry(`@page{@footnote{max-height:20px}}.strict{footnote-policy:block}`,areaQueuedBody,6400,6400)
+	check("production footnote area: queued bodies also hold block policy",areaQueuedBlock["three-pages"],"2 2")
+	areaQueuedLong := footGeometry(`@page{@footnote{max-height:20px}}.strict{footnote-policy:line}.long{height:auto;orphans:1;widows:1}`,`<p>a<span class=note>N</span>b<span class="note long">a<br>b<br>c<br>d<br>e<br>f<br>g<br>h<br>i<br>j<br>k<br>l</span></p><p>c<span class="note strict">P</span></p><div class=tail></div>`,6400,6400)
+	check("production footnote area: note-only middle pages use the physical area for continuations",areaQueuedLong["notes"],"0:0,5120,12800,1280 1:0,0,12800,6400 2:0,5120,12800,1280 3:0,5120,12800,1280")
+	areaOnly := footGeometry(`@page{@footnote{max-height:20px}}.note{height:auto;orphans:1;widows:1}.note::footnote-call{content:none}`,`<p><span class=note>a<br>b<br>c<br>d<br>e<br>f<br>g<br>h<br>i<br>j<br>k<br>l</span></p>`,6400,6400)
+	check("production footnote area: an initially note-only page also ignores the cap",areaOnly["notes"],"0:0,0,12800,6400 1:0,5120,12800,1280")
+	areaFirstStyle := footGeometry(`@page{@footnote{max-height:60px}}@page:first{@footnote{max-height:20px}}.later{break-before:page}`,`<p>a<span class=note>N</span>b<span class=note>M</span></p><p class=later>c<span class=note>N</span>d<span class=note>M</span></p>`,6400,6400)
+	check("production footnote area: first-page and later-page contexts cascade independently",areaFirstStyle["notes"],"0:0,5120,12800,1280 1:0,2560,12800,1280 1:0,3840,12800,1280 1:0,5120,12800,1280")
 	// CSS Lists 3 3.5: outside markers do not consume the principal line.
 	// Liberation at 12px: decimal plus suffix = 427+213+213=853 LU;
 	// a bullet plus suffix = 269+213=482 LU. List content starts at 24px.

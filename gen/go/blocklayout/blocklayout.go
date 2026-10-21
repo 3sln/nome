@@ -515,7 +515,7 @@ func BmSetBoundPct(model *port.Cells, box int32, which int32, pct int32) int32 {
 	return 0
 }
 
-func bmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
+func BmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 	// Box `box`'s percentage margins and paddings as lengths, against
 	// a containing block `avail` wide, each ADDED to its cell: a margin's
 	// holds what a `calc()` adds to the percentage (D907), nought for a
@@ -957,7 +957,7 @@ func BlContentInline(model *port.Cells, boxes *port.Cells, kids *port.Cells, box
 	// AND IT RESOLVES EACH BOX'S PERCENTAGE MARGINS AND PADDINGS
 	// FIRST (D881), against the same `avail` -- the containing block's
 	// content width -- which is why the resolution lives in this walk.
-	bmResolveEdges(model, box, avail)
+	BmResolveEdges(model, box, avail)
 	// AN ATOMIC INLINE IS SIZED LIKE A BLOCK (D944): an inline-block's
 	// contents break to ITS width, not to the paragraph's it sits in --
 	// only a plain inline box, whose inner display is `flow`, passes the

@@ -198,6 +198,11 @@
         (if (== k 6) (return 97))
         (if (== k 7) (return 112))
         (return 101)))
+  (if (== which 11)
+    (do (if (== k 0) (return 102)) (if (== k 1) (return 111))
+        (if (== k 2) (return 111)) (if (== k 3) (return 116))
+        (if (== k 4) (return 110)) (if (== k 5) (return 111))
+        (if (== k 6) (return 116)) (return 101)))
   (if (== which 10)
     (do (if (== k 0) (return 115))
         (if (== k 1) (return 105))
@@ -209,6 +214,7 @@
   (return 111))
 
 (defn ^I32 pcx-word-size [^I32 which]
+  (if (== which 11) (return 8))
   (if (== which 0) (return 3))
   (if (== which 1) (return 6))
   (if (== which 2) (return 4))
@@ -303,6 +309,9 @@
         (return -1)))
   (return -1))
 
+;; The footnote area is a page child context, not a seventeenth margin box.
+(defn ^:pub ^I32 pcx-footnote-box [] (return 16))
+(defn ^:pub ^I32 pcx-footnote-tape-marker [] (return -1142))
 (defn ^:pub ^I32 pcx-boxes [] (return 16))
 
 (defn ^:pub ^I32 pcx-box [^Blob b ^Cells toks ^I32 i]
@@ -315,6 +324,7 @@
         ^I32 end (+ (cells-at toks (+ i 1)) (cells-at toks (+ i 2)))]
     (if (>= at end)
       (return -1))
+    (if (== (pcx-word-is b at end 11) 1) (return (pcx-footnote-box)))
     (let [^I32 e1 (pcx-word-end b at end)
           ^I32 w1 (pcx-word b at e1)]
       (if (< w1 0)

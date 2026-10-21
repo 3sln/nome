@@ -233,6 +233,30 @@ pub(crate) fn pcx_word_byte(which: i32, k: i32) -> i32 {
         }
         return 101;
     }
+    if which == 11 {
+        if k == 0 {
+            return 102;
+        }
+        if k == 1 {
+            return 111;
+        }
+        if k == 2 {
+            return 111;
+        }
+        if k == 3 {
+            return 116;
+        }
+        if k == 4 {
+            return 110;
+        }
+        if k == 5 {
+            return 111;
+        }
+        if k == 6 {
+            return 116;
+        }
+        return 101;
+    }
     if which == 10 {
         if k == 0 {
             return 115;
@@ -257,6 +281,9 @@ pub(crate) fn pcx_word_byte(which: i32, k: i32) -> i32 {
     return 111;
 }
 pub(crate) fn pcx_word_size(which: i32) -> i32 {
+    if which == 11 {
+        return 8;
+    }
     if which == 0 {
         return 3;
     }
@@ -415,6 +442,12 @@ pub(crate) fn pcx_corner(a: i32, c: i32) -> i32 {
     }
     return -1;
 }
+pub fn pcx_footnote_box() -> i32 {
+    return 16;
+}
+pub fn pcx_footnote_tape_marker() -> i32 {
+    return -1142;
+}
 pub fn pcx_boxes() -> i32 {
     return 16;
 }
@@ -429,6 +462,9 @@ pub fn pcx_box(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     let end: i32 = crate::port::cells_at(toks, i + 1) + crate::port::cells_at(toks, i + 2);
     if at >= end {
         return -1;
+    }
+    if pcx_word_is(b, at, end, 11) == 1 {
+        return pcx_footnote_box();
     }
     let e1: i32 = pcx_word_end(b, at, end);
     let w1: i32 = pcx_word(b, at, e1);

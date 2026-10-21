@@ -11770,8 +11770,14 @@ have it.
       paragraph retreats, widows/orphans and reservation retries cooperate;
       page-local policy cuts only decrease and impossible empty-page cuts
       relax for progress. Auto remains allowed to defer the body.
+    - [x] **Production page areas and explicit limits (D1142).** A separate
+      `@footnote` context resolves a uniform definite width, margins, padding,
+      borders, background colour and max-height, including percentage/calc,
+      none and border-box bounds. Note-only pages, including middle and empty
+      first pages, ignore the cap; pending strict calls retain their main token.
+      Variable widths and other area effects remain outside this milestone.
     - [ ] **Remaining production slices.** Inline/compact display,
-      page-context styles and explicit limits, page counter resets,
+      page counter resets,
       named-page width variation, and calls inside nested/atomic/positioned/
       running contexts remain explicit work; they are not advertised as integrated.
   - [x] **Source records and pseudo-element cascade preparation (D1139).**
@@ -11808,10 +11814,11 @@ have it.
     css-gcpm-3 adds, and the property set was mdn/data's alone, so neither
     existed and every declaration of one was dropped as an unknown property).
     `bb values` has a row for each.
-  - [ ] **`@footnote` in the page context**, whose grammar the section itself
-    does not have: §2.4 asks `How would one describe this in the grammar of
-    CSS3-Page?`. `nome.pagesel` and `nome.pagebox` would need a slot that is
-    not one of the sixteen margin boxes.
+  - [x] **`@footnote` in the page context (D1142).** The chosen direct-child
+    grammar uses its own identity 16 and page codes 68–71; the sixteen margin
+    boxes remain separate. Supported styles/limits are integrated above.
+    GCPM3 §2.4's grammar question remains an upstream issue, not an alias to a
+    margin box. Named/page-varying width reflow remains a later production slice.
   - [x] **The two pseudo-elements (D1139–D1140).** Distinct selector cascades,
     a superscripted numeric call and an inside marker, with authored content
     and text styling, generated once and retained through deferral. The source
@@ -11821,9 +11828,10 @@ have it.
     should be placed inline`. `fn-inlines` takes that answer as an argument
     because producing it needs line layout inside the area, which is the
     fragmentainer's.
-  - [ ] **Taking the break.** `fn-break-at` says which line a forced break
-    goes before; inserting one is P3.14's early-break machinery, and the
-    backtracking is already there for `break-inside: avoid`.
+  - [x] **Taking the break (D1141–D1142).** Actual shaped windows drive
+    line/block retreats with widows/orphans; decreasing policy room and
+    reservation prefixes prevent retries from restoring an unreserved call.
+    Queued bodies can advance on note-only middle pages while main tokens wait.
 - [x] **P6.4 — Cross-references**: `target-counter()`, `target-text()`. Drives
   P3.18.
   - [x] **WHERE a reference points**, which is the half that is neither a
@@ -15830,3 +15838,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1140 | REAL BLOCK FOOTNOTES RESERVE AND PAINT A PARALLEL PAGE FLOW | D1138 plan slices 1/2/4/5 form the bounded block/auto milestone: kin collects element bodies once, generates distinct styled calls/markers and shared counters, binds actual shaped lines, independently measures and tokenizes bodies, fits page-local reservations and paints accepted fragments through the ordinary display-list path. Original owners remain for pictures, links and tagged structure; hosts shrink in every arm. Oversized auto-height notes continue, deferred bodies make note-only final pages, first-page heights and forced breaks retain their own areas. Sixteen spec-derived engine rows (initial eight: 1/8 before wiring); three unit laws added. Four mutants assertion RED: retain the body in main flow, omit the area charge, move the area foot by 1px, double the implicit increment. Restored/emitted, engine1347/1347 and unit862 laws x3 on exact final sources. Forty-three sequential gates green (all required plus affected selectors/cascade/generated-content/layout/page gates), acceptance self24/24 and stored verify24/24; post-commit drift required. Independent literal-number/fixed-box report reference rendered by Chrome and nome, kept separately from the unchanged original Chrome corpus: exact text/pages, MAE0.00538246, ink0.258169; ink allowance tightened0.35→0.28, MAE capped0.0065. Original Chrome inline fallback retained as diagnostics; the reference cannot check policies, continuations, named widths or arbitrary area styles. All595 non-footnote PDFs byte-identical to pre-change ea50a377 across corpus/render/acceptance, seven books and200 small documents; only the two footnote reports change out of597 inputs. Four-host ordinary/tagged driver includes a twelve-note report. Seven interleaved CPU pairs before/after (min/median seconds): small200 2.1378/2.1538→2.1125/2.1248, book48 4.2158/4.2780→4.2327/4.2692; no measurable regression. Requested wrappers: bench-doc48 best3 total3977.8ms (baseline3941.8), small200 Rust1.0672 CPU-s (1.0746 before), Go1.9794 wall-s/2.150 CPU-s (1.9922/2.170 before). Disk17GiB throughout. Remaining production policies, inline/compact display, page-context styling/limits and named-width variation remain open, not inferred from arithmetic-only support. |
 
 | [x] | D1141 | FOOTNOTE POLICY RETREATS NEVER RESTORE AN UNRESERVED CALL | GCPM3 2.8 and Break3: line retreats before the actual shaped call line, earlier for widows/orphans; block retreats before the paragraph; fitting notes force nothing and auto may defer the body. Both page-local reservation count and policy room only decrease. An eighth before-fix row caught orphan backtracking dropping a reservation then restoring its call without the body; the retry now rechecks policy before accepting. Eight engine rows (initial seven2/7, retry row7/8 before its fix), one pure unit law; restored optimized tree engine1355/1355 and unit863 laws x3. Five policy mutants assertion RED: ignored policy, block treated as line, ignored widow/orphan helper limits (unit), expanding retry (engine). Widow-only helper mutation can leave rendering green because native paragraph layout also enforces widows; the direct law fails it. A sixth activation-answer mutant fails13/16 production rows. Ordinary generation reuses its existing active-note answer, avoiding a redundant source scan and unused pseudo arenas; an initial small-doc median increase was investigated before this optimization. All43 required/affected gates sequentially green on exact restored sources, self24/24, stored verify24/24, report metrics/allowances unchanged; post-commit drift required. Four hosts agree on the mixed-policy twelve-note report, ordinary and tagged. Pre-change sweep595 identical non-footnote PDFs, only two footnote reports changed out of597. Final seven alternating CPU pairs before/after min/median seconds: small200 2.1128/2.1777→2.1125/2.1684, book48 4.2140/4.2559→4.1955/4.2445; preceding11-pair small follow-up2.1038/2.1804→2.1125/2.1783. Requested wrappers: bench-doc48 best3 total3941.3ms (baseline3941.8), small200 Rust1.0797 CPU-s/Go1.9652 wall-s and2.120 CPU-s; flat within measurement variance. No host source changed. Disk16–17GiB. Area styles/explicit limits, inline/compact display and named widths remain later slices. |
+
+| [x] | D1142 | A STYLED FOOTNOTE AREA RESERVES ITS EDGES ONCE AND NOTE-ONLY PAGES KEEP THE MAIN TOKEN | GCPM3 2.4/2.8, CSS2.1 box arithmetic and Break3: direct-child @footnote context16 has codes68–71, separate from sixteen margin boxes. Origin/layers/conditions/page selectors reuse normal cascade; names are exact/folded/escape-decoded. Uniform horizontal area width, margins, borders, padding, background colour and max-height (%/calc/none/border-box) are integrated. Source body width/margins survive; ordinary paint supplies artifact area decoration before source content. Area edges are charged once, absent notes produce no area. Reservations stop at first continuing body; negative located calls clamp to candidate start rather than becoming absent. Note-only middle/empty-first pages use physical room and hold pending strict main tokens; only previously called bodies can advance. Twenty-three additional engine assertions (first16:1/16 before wiring; queued-body extension16/21 before fixes), seven unit laws. Five compiled mutants assertion RED: ignore authored caps, omit edges, paint decoration last, reserve after partial, retain regular cap on note-only pages; one initial unimported-operator mutation did not compile and is not counted. Restored/emitted exact tree engine1378/1378, unit870 laws x3; all45 required/affected gates sequentially green, self24/24 and stored verify24/24; post-commit drift required. All595 ordinary PDFs byte-identical to ea50a377, only two footnote reports differ out of597. Heavy ordinary/tagged four-host report now exercises styled 25%-capped areas and queued bodies. Manual report reference, original Chrome corpus and acceptance input unchanged; MAE0.00538246/ink0.258169 and tightened0.0065/0.28 allowances retained, with explicit limits on what that fixed reference proves. Seven interleaved CPU pairs min/median before→after: small200 2.1252/2.1598→2.1825/2.1898, book48 4.2006/4.2424→4.2037/4.2294. Initial small median+1.4% prompted eleven-pair repeat2.1186/2.1630→2.1529/2.1624: no reproduced regression. Requested wrappers: bench48 best3 total3983.2ms (baseline3941.8), small200 Rust1.0738 CPU-s/Go1.9926 wall-s and2.170 CPU-s (baseline1.0746/1.9922/2.170). No host source changes. Disk17GiB. Inline/compact, page counter resets, named/page-varying width reflow and general area subtree effects remain explicit later work. |
