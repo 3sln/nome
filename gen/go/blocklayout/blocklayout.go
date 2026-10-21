@@ -3749,6 +3749,21 @@ func blMcForced(boxes *port.Cells, kids *port.Cells, facts *port.Cells, brk *por
 	return 0
 }
 
+func blLeadingForced(boxes *port.Cells, kids *port.Cells, facts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, box int32, kind int32) int32 {
+	// D1137: only a fresh child starts at the forced boundary. A
+	// continued child must not repeat its original leading margin.
+	var slot int32 = BlTokenAt(tokens, box)
+	if slot >= 0 {
+		if slot < boxtree.BxAt(boxes, box, boxtree.BfCount()) {
+			var first int32 = boxtree.BxKid(boxes, kids, box, slot)
+			if BlTokenAt(tokens, first) < 0 {
+				return blMcForced(boxes, kids, facts, brk, lines, tokens, box, kind)
+			}
+		}
+	}
+	return 0
+}
+
 func blMcPath(boxes *port.Cells, kids *port.Cells, lines *port.Cells, tokens *port.Cells, box int32, out *port.Cells, at int32) int32 {
 	// The overlay's stop as a path, box and cell a level, from `box`
 	// down to the deepest: pushed onto `out` where `at` is negative,
@@ -4696,6 +4711,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	var attached int32 = 0
 	var floated int32 = 0
 	var escaping int32 = adjoin.AjParentFirst(boxes, kids, facts, box)
+	var entryForced int32 = blLeadingForced(boxes, kids, facts, brk, lines, tokens, box, kind)
 	var lastborder int32 = -1
 	var lastbottom int32 = -1
 	var kidclear int32 = 0
@@ -4718,6 +4734,11 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	var cut int32 = 0
 	var kidcut int32 = 0
 	var k int32 = BlResume(tokens, box)
+	if resumed == 1 {
+		if blMcForced(boxes, kids, facts, brk, lines, tokens, box, kind) == 1 {
+			escaping = 0
+		}
+	}
 	strut.StAppend(struts, ostart, ownStart)
 	strut.StAppend(struts, oend, ownEnd)
 	if k > 0 {
@@ -4794,10 +4815,10 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 				var qmark int32 = port.CellsLen(flts)
 				var illegal int32 = 0
 				var qin int32 = blKidInline(model, kid, innerAvail, BlFlip(facts, box, kid))
-				var qtop int32 = BlNotAbove(blTopOf(struts, inner, content, escaping, 0, BlAfterBreak(BlMargin(BmAt(model, kid, BmMarginBlockStart())), resumed, attached, BlForced(brk, box, prev, kid, kind))), resumed)
+				var qtop int32 = BlNotAbove(blTopOf(struts, inner, content, escaping, 0, BlAfterBreak(BlMargin(BmAt(model, kid, BmMarginBlockStart())), resumed, attached, entryForced)), resumed)
 				var kcap int32 = BlKidCap(facts, kid, capbase, content)
 				var kidfrag int32 = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop)
-				var kstart int32 = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind))
+				var kstart int32 = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
 				var kend int32 = BrAt(results, kidfrag, BrMarginEnd())
 				var kthrough int32 = BrAt(results, kidfrag, BrThrough())
 				var ksize int32 = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
@@ -4835,7 +4856,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 						port.CellsDrop(kidbuf, bmark)
 						port.CellsDrop(flts, qmark)
 						kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, band, lu.LuNone(), -1, kind, mode, dir, qin, qtop)
-						kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind))
+						kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
 						kend = BrAt(results, kidfrag, BrMarginEnd())
 						kthrough = BrAt(results, kidfrag, BrThrough())
 						ksize = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
@@ -4863,7 +4884,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 							qtop = qreal
 							kcap = BlKidCap(facts, kid, capbase, content)
 							kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop)
-							kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind))
+							kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
 							kend = BrAt(results, kidfrag, BrMarginEnd())
 							kthrough = BrAt(results, kidfrag, BrThrough())
 							ksize = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
@@ -4881,7 +4902,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 							port.CellsDrop(kidbuf, bmark)
 							port.CellsDrop(flts, qmark)
 							kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), -1, kind, mode, dir, qin, qtop)
-							kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind))
+							kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
 							kend = BrAt(results, kidfrag, BrMarginEnd())
 							kthrough = BrAt(results, kidfrag, BrThrough())
 							ksize = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
@@ -4919,7 +4940,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 						port.CellsDrop(kidbuf, bmark)
 						port.CellsDrop(flts, qmark)
 						kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, left, -1, kind, mode, dir, qin, qtop)
-						kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind))
+						kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
 						kend = BrAt(results, kidfrag, BrMarginEnd())
 						kthrough = BrAt(results, kidfrag, BrThrough())
 						ksize = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())

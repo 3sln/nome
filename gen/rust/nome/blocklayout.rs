@@ -3529,6 +3529,20 @@ pub(crate) fn bl_mc_forced(boxes: &mut crate::port::Cells, kids: &mut crate::por
     }
     return 0;
 }
+pub(crate) fn bl_leading_forced(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, kind: i32) -> i32 {
+    // D1137: only a fresh child starts at the forced boundary. A
+    // continued child must not repeat its original leading margin.
+    let slot: i32 = bl_token_at(tokens, r#box);
+    if slot >= 0 {
+        if slot < bx_at(boxes, r#box, bf_count()) {
+            let first: i32 = bx_kid(boxes, kids, r#box, slot);
+            if bl_token_at(tokens, first) < 0 {
+                return bl_mc_forced(boxes, kids, facts, brk, lines, tokens, r#box, kind);
+            }
+        }
+    }
+    return 0;
+}
 pub(crate) fn bl_mc_path(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, mut out: &mut crate::port::Cells, at: i32) -> i32 {
     // The overlay's stop as a path, box and cell a level, from `box`
     // down to the deepest: pushed onto `out` where `at` is negative,
@@ -4451,6 +4465,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     let mut attached: i32 = 0;
     let mut floated: i32 = 0;
     let mut escaping: i32 = aj_parent_first(boxes, kids, facts, r#box);
+    let entry_forced: i32 = bl_leading_forced(boxes, kids, facts, brk, lines, tokens, r#box, kind);
     let mut lastborder: i32 = -1;
     let mut lastbottom: i32 = -1;
     let mut kidclear: i32 = 0;
@@ -4473,6 +4488,11 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     let mut cut: i32 = 0;
     let mut kidcut: i32 = 0;
     let mut k: i32 = bl_resume(tokens, r#box);
+    if resumed == 1 {
+        if bl_mc_forced(boxes, kids, facts, brk, lines, tokens, r#box, kind) == 1 {
+            escaping = 0;
+        }
+    }
     st_append(struts, ostart, own_start);
     st_append(struts, oend, own_end);
     if k > 0 {
@@ -4549,10 +4569,10 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                 let qmark: i32 = crate::port::cells_len(flts);
                 let mut illegal: i32 = 0;
                 let qin: i32 = bl_kid_inline(model, kid, inner_avail, bl_flip(facts, r#box, kid));
-                let mut qtop: i32 = bl_not_above(bl_top_of(struts, inner, content, escaping, 0, bl_after_break(bl_margin(bm_at(model, kid, bm_margin_block_start())), resumed, attached, bl_forced(brk, r#box, prev, kid, kind))), resumed);
+                let mut qtop: i32 = bl_not_above(bl_top_of(struts, inner, content, escaping, 0, bl_after_break(bl_margin(bm_at(model, kid, bm_margin_block_start())), resumed, attached, entry_forced)), resumed);
                 let mut kcap: i32 = bl_kid_cap(facts, kid, capbase, content);
                 let mut kidfrag: i32 = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, lu_none(), bl_cap_upto(kcap), kind, mode, dir, qin, qtop);
-                let mut kstart: i32 = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, bl_forced(brk, r#box, prev, kid, kind));
+                let mut kstart: i32 = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, entry_forced);
                 let mut kend: i32 = br_at(results, kidfrag, br_margin_end());
                 let mut kthrough: i32 = br_at(results, kidfrag, br_through());
                 let mut ksize: i32 = fr_at(frags, kidfrag, ff_block_size());
@@ -4590,7 +4610,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                         crate::port::cells_drop(kidbuf, bmark);
                         crate::port::cells_drop(flts, qmark);
                         kidfrag = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, band, lu_none(), -1, kind, mode, dir, qin, qtop);
-                        kstart = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, bl_forced(brk, r#box, prev, kid, kind));
+                        kstart = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, entry_forced);
                         kend = br_at(results, kidfrag, br_margin_end());
                         kthrough = br_at(results, kidfrag, br_through());
                         ksize = fr_at(frags, kidfrag, ff_block_size());
@@ -4618,7 +4638,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                             qtop = qreal;
                             kcap = bl_kid_cap(facts, kid, capbase, content);
                             kidfrag = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, lu_none(), bl_cap_upto(kcap), kind, mode, dir, qin, qtop);
-                            kstart = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, bl_forced(brk, r#box, prev, kid, kind));
+                            kstart = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, entry_forced);
                             kend = br_at(results, kidfrag, br_margin_end());
                             kthrough = br_at(results, kidfrag, br_through());
                             ksize = fr_at(frags, kidfrag, ff_block_size());
@@ -4636,7 +4656,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                             crate::port::cells_drop(kidbuf, bmark);
                             crate::port::cells_drop(flts, qmark);
                             kidfrag = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, lu_none(), -1, kind, mode, dir, qin, qtop);
-                            kstart = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, bl_forced(brk, r#box, prev, kid, kind));
+                            kstart = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, entry_forced);
                             kend = br_at(results, kidfrag, br_margin_end());
                             kthrough = br_at(results, kidfrag, br_through());
                             ksize = fr_at(frags, kidfrag, ff_block_size());
@@ -4674,7 +4694,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                         crate::port::cells_drop(kidbuf, bmark);
                         crate::port::cells_drop(flts, qmark);
                         kidfrag = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, left, -1, kind, mode, dir, qin, qtop);
-                        kstart = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, bl_forced(brk, r#box, prev, kid, kind));
+                        kstart = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, entry_forced);
                         kend = br_at(results, kidfrag, br_margin_end());
                         kthrough = br_at(results, kidfrag, br_through());
                         ksize = fr_at(frags, kidfrag, ff_block_size());

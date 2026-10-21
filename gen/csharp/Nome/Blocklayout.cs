@@ -3513,6 +3513,20 @@ public static class Blocklayout {
         }
         return 0;
     }
+    internal static int BlLeadingForced(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, int box, int kind) {
+        // D1137: only a fresh child starts at the forced boundary. A
+        // continued child must not repeat its original leading margin.
+        int slot = BlTokenAt(tokens, box);
+        if (slot >= 0) {
+            if (slot < Boxtree.BxAt(boxes, box, Boxtree.BfCount())) {
+                int first = Boxtree.BxKid(boxes, kids, box, slot);
+                if (BlTokenAt(tokens, first) < 0) {
+                    return BlMcForced(boxes, kids, facts, brk, lines, tokens, box, kind);
+                }
+            }
+        }
+        return 0;
+    }
     internal static int BlMcPath(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells lines, nome.Port.Cells tokens, int box, nome.Port.Cells @out, int at) {
         // The overlay's stop as a path, box and cell a level, from `box`
         // down to the deepest: pushed onto `out` where `at` is negative,
@@ -4435,6 +4449,7 @@ public static class Blocklayout {
         int attached = 0;
         int floated = 0;
         int escaping = Adjoin.AjParentFirst(boxes, kids, facts, box);
+        int entryForced = BlLeadingForced(boxes, kids, facts, brk, lines, tokens, box, kind);
         int lastborder = -1;
         int lastbottom = -1;
         int kidclear = 0;
@@ -4457,6 +4472,11 @@ public static class Blocklayout {
         int cut = 0;
         int kidcut = 0;
         int k = BlResume(tokens, box);
+        if (resumed == 1) {
+            if (BlMcForced(boxes, kids, facts, brk, lines, tokens, box, kind) == 1) {
+                escaping = 0;
+            }
+        }
         Strut.StAppend(struts, ostart, ownStart);
         Strut.StAppend(struts, oend, ownEnd);
         if (k > 0) {
@@ -4533,10 +4553,10 @@ public static class Blocklayout {
                     int qmark = nome.Port.CellsLen(flts);
                     int illegal = 0;
                     int qin = BlKidInline(model, kid, innerAvail, BlFlip(facts, box, kid));
-                    int qtop = BlNotAbove(BlTopOf(struts, inner, content, escaping, 0, BlAfterBreak(BlMargin(BmAt(model, kid, BmMarginBlockStart())), resumed, attached, BlForced(brk, box, prev, kid, kind))), resumed);
+                    int qtop = BlNotAbove(BlTopOf(struts, inner, content, escaping, 0, BlAfterBreak(BlMargin(BmAt(model, kid, BmMarginBlockStart())), resumed, attached, entryForced)), resumed);
                     int kcap = BlKidCap(facts, kid, capbase, content);
                     int kidfrag = BlKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, Lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop);
-                    int kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind));
+                    int kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced);
                     int kend = BrAt(results, kidfrag, BrMarginEnd());
                     int kthrough = BrAt(results, kidfrag, BrThrough());
                     int ksize = Fragment.FrAt(frags, kidfrag, Fragment.FfBlockSize());
@@ -4574,7 +4594,7 @@ public static class Blocklayout {
                             nome.Port.CellsDrop(kidbuf, bmark);
                             nome.Port.CellsDrop(flts, qmark);
                             kidfrag = BlKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, band, Lu.LuNone(), -1, kind, mode, dir, qin, qtop);
-                            kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind));
+                            kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced);
                             kend = BrAt(results, kidfrag, BrMarginEnd());
                             kthrough = BrAt(results, kidfrag, BrThrough());
                             ksize = Fragment.FrAt(frags, kidfrag, Fragment.FfBlockSize());
@@ -4602,7 +4622,7 @@ public static class Blocklayout {
                                 qtop = qreal;
                                 kcap = BlKidCap(facts, kid, capbase, content);
                                 kidfrag = BlKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, Lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop);
-                                kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind));
+                                kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced);
                                 kend = BrAt(results, kidfrag, BrMarginEnd());
                                 kthrough = BrAt(results, kidfrag, BrThrough());
                                 ksize = Fragment.FrAt(frags, kidfrag, Fragment.FfBlockSize());
@@ -4620,7 +4640,7 @@ public static class Blocklayout {
                                 nome.Port.CellsDrop(kidbuf, bmark);
                                 nome.Port.CellsDrop(flts, qmark);
                                 kidfrag = BlKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, Lu.LuNone(), -1, kind, mode, dir, qin, qtop);
-                                kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind));
+                                kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced);
                                 kend = BrAt(results, kidfrag, BrMarginEnd());
                                 kthrough = BrAt(results, kidfrag, BrThrough());
                                 ksize = Fragment.FrAt(frags, kidfrag, Fragment.FfBlockSize());
@@ -4658,7 +4678,7 @@ public static class Blocklayout {
                             nome.Port.CellsDrop(kidbuf, bmark);
                             nome.Port.CellsDrop(flts, qmark);
                             kidfrag = BlKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, left, -1, kind, mode, dir, qin, qtop);
-                            kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind));
+                            kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced);
                             kend = BrAt(results, kidfrag, BrMarginEnd());
                             kthrough = BrAt(results, kidfrag, BrThrough());
                             ksize = Fragment.FrAt(frags, kidfrag, Fragment.FfBlockSize());

@@ -4028,6 +4028,18 @@
                         (return 1)))))))))))
     (return 0)))
 
+(defn ^I32 bl-leading-forced [^Cells boxes ^Cells kids ^Cells facts ^Cells brk
+                              ^Cells lines ^Cells tokens ^I32 box ^I32 kind]
+  (comment "D1137: only a fresh child starts at the forced boundary. A")
+  (comment "continued child must not repeat its original leading margin.")
+  (let [^I32 slot (bl-token-at tokens box)]
+    (if (>= slot 0)
+      (if (< slot (bx-at boxes box (bf-count)))
+        (let [^I32 first (bx-kid boxes kids box slot)]
+          (if (< (bl-token-at tokens first) 0)
+            (return (bl-mc-forced boxes kids facts brk lines tokens box kind)))))))
+  (return 0))
+
 (defn ^I32 bl-mc-path [^Cells boxes ^Cells kids ^Cells lines ^Cells tokens
                        ^I32 box ^:mut ^Cells out ^I32 at]
   (comment "The overlay's stop as a path, box and cell a level, from `box`")
@@ -4867,6 +4879,8 @@
         ^:mut ^I32 attached 0
         ^:mut ^I32 floated 0
         ^:mut ^I32 escaping (aj-parent-first boxes kids facts box)
+        ^I32 entry-forced (bl-leading-forced boxes kids facts brk lines tokens
+                                             box kind)
         ^:mut ^I32 lastborder -1
         ^:mut ^I32 lastbottom -1
         ;; §8.3.1 AND CLEARANCE, two consequences this walk is the only one
@@ -4918,6 +4932,11 @@
         ^:mut ^I32 cut 0
         ^:mut ^I32 kidcut 0
         ^:mut ^I32 k (bl-resume tokens box)]
+    ;; CSS Break 3 section 5.2: a continued ancestor cannot carry a fresh
+    ;; child's retained margin out through its already consumed top edge.
+    (if (== resumed 1)
+      (if (== (bl-mc-forced boxes kids facts brk lines tokens box kind) 1)
+        (set escaping 0)))
     ;; A BOX THAT COLLAPSES THROUGH HAS ONE MARGIN AND NO SIZE. 8.3.1: its
     ;; own two margins and every descendant's are adjoining, so they are one
     ;; collapsed margin, and the box contributes nothing to its parent's
@@ -5071,8 +5090,7 @@
                                                          (bm-at model kid
                                                                 (bm-margin-block-start)))
                                                        resumed attached
-                                                       (bl-forced brk box prev
-                                                                  kid kind)))
+                                                       entry-forced))
                                           resumed)
                         ^:mut ^I32 kcap (bl-kid-cap facts kid capbase content)
                         ^:mut ^I32 kidfrag (bl-kid frags links results
@@ -5086,7 +5104,7 @@
                                          (br-at results kidfrag
                                                 (br-margin-start))
                                          resumed attached
-                                         (bl-forced brk box prev kid kind))
+                                         entry-forced)
                           ^:mut ^I32 kend (br-at results kidfrag
                                                  (br-margin-end))
                           ^:mut ^I32 kthrough (br-at results kidfrag
@@ -5215,8 +5233,7 @@
                                                 (br-at results kidfrag
                                                        (br-margin-start))
                                                 resumed attached
-                                                (bl-forced brk box prev kid
-                                                           kind)))
+                                                entry-forced))
                                   (set kend (br-at results kidfrag
                                                    (br-margin-end)))
                                   (set kthrough (br-at results kidfrag
@@ -5313,8 +5330,7 @@
                                                 (br-at results kidfrag
                                                        (br-margin-start))
                                                 resumed attached
-                                                (bl-forced brk box prev kid
-                                                           kind)))
+                                                entry-forced))
                                   (set kend (br-at results kidfrag
                                                    (br-margin-end)))
                                   (set kthrough (br-at results kidfrag
@@ -5345,8 +5361,7 @@
                                               (br-at results kidfrag
                                                      (br-margin-start))
                                               resumed attached
-                                              (bl-forced brk box prev kid
-                                                         kind)))
+                                              entry-forced))
                                 (set kend (br-at results kidfrag
                                                  (br-margin-end)))
                                 (set kthrough (br-at results kidfrag
@@ -5396,8 +5411,7 @@
                                               (br-at results kidfrag
                                                      (br-margin-start))
                                               resumed attached
-                                              (bl-forced brk box prev kid
-                                                         kind)))
+                                              entry-forced))
                                 (set kend (br-at results kidfrag
                                                  (br-margin-end)))
                                 (set kthrough (br-at results kidfrag

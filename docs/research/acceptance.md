@@ -1,7 +1,7 @@
 # Real document acceptance results
 
 Measured 2026-10-21 on macOS. The baseline is D1129 plus D1130; the
-current results include D1132–D1136. Google Chrome **155.0.8059.85**,
+current results include D1132–D1137. Google Chrome **155.0.8059.85**,
 Node 24.6.0, the repository's
 `LiberationSansBold.ttf`, and Poppler for both arms. No document network access.
 The same HTML, resource bytes, print media and authored page sizes reach both
@@ -10,9 +10,9 @@ Chrome's browser profile is temporary; no existing browser process is touched.
 
 There are **24 documents / 36 pages per engine**. All page counts match.
 The initial differential had **7 passes and 17 failures**. After the fixes below it has
-**23 passes and 1 failure**, with every remaining failure kept red and associated
-with the observations below. Twenty-one passes have narrowly documented raster
-allowances; two pass the default limits. This is a test net, not a
+**24 passes and 0 failures**. Twenty-two passes have narrowly documented raster
+allowances; two pass the default limits. Resume and TOC permit only complete,
+indexed extraction edits for the independently verified differences below. This is a test net, not a
 claim of Chrome parity. `bb acceptance-check` separately checks render/content
 contracts, repeat determinism and eight representative PDFs across four hosts.
 
@@ -39,7 +39,7 @@ across the document. Page-size mismatches beyond one 96-dpi pixel fail too.
 | `letter-window` | 1/1 | 0.00590 | 0.2784 | 0.0000 | PASS | R |
 | `letter-multipage` | 2/2 | 0.01709 | 0.3062 | 0.0000 | PASS | R (D1133) |
 | `report-quarterly` | 1/1 | 0.01052 | 0.2162 | 0.0000 | PASS | R (D1135) |
-| `report-toc` | 4/4 | 0.00884 | 1.7347 | 0.0327 | FAIL | F, X |
+| `report-toc` | 4/4 | 0.00415 | 0.4850 | 0.0327 | PASS | F, X, R (D1137) |
 | `report-footnotes` | 1/1 | 0.00666 | 0.3210 | 0.0000 | PASS | G, X, R (D1134) |
 | `report-audit` | 5/5 | 0.00737 | 0.1790 | 0.0000 | PASS | R |
 | `shipping-label` | 1/1 | 0.00564 | 0.1481 | 0.0000 | PASS | — |
@@ -91,7 +91,8 @@ priorities and proportional excess distribution permitted by CSS 2.1
 three failed before the fix. All twelve previously affected documents now
 have matching table word origins within 0.2pt horizontally. Nine pass with
 the measured residual raster allowances below. `quote`, `report-quarterly`
-and `packing-list` retain their independent list/image failures. The
+and `packing-list` retained independent list/image failures at that stage,
+resolved in D1134–D1135. The
 historical D323 solver is still independently gated; production calls the
 new browser distribution. See `tables.md` for arithmetic and the changed
 constrained-column unit expectation.
@@ -150,8 +151,8 @@ RED before fixing. At 12px Liberation, the decimal plus suffix measures
 content starts at `24*64=1536` for outside, not 2389 or 2018.
 
 All five affected documents now have matched word origins within 0.16pt
-horizontally. Four pass the measured allowances below; quarterly retains
-only the independent 30pt image-height discrepancy. Footnotes remain a
+horizontally. Four pass the measured allowances below; quarterly retained
+the independent 30pt image-height discrepancy until D1135. Footnotes remain a
 production gap despite their document now matching Chrome's inline fallback.
 
 **E — Flex item margins: resolved in D1136.**
@@ -173,10 +174,43 @@ margins. No other acceptance score changes. The isolated 20px child measures
 5/7px add to 54px. Ordinary parent/child margins still collapse: 20px leading,
 20px content and 30px trailing give 70px, not 92px.
 
-**F — Forced-page leading margins: nome investigation.** `report-toc` has four
-pages in both engines, but the later section headings are about 11.6pt earlier
-in nome. Retained/adjoining margins at forced breaks need an isolated engine
-fixture; the unrelated generated-navigation difference does not excuse this.
+**F — Forced-page leading margins: resolved in D1137.**
+[CSS Break 3 §5.2](https://www.w3.org/TR/css-break-3/#break-margins)
+truncates adjoining margins at an unforced break; at a forced break it
+truncates the preceding margin and retains the following margin. A continued
+ancestor at a forced boundary now keeps a fresh child's margin inside its fragment instead of
+letting it escape through the ancestor's already consumed top edge. The
+resume path recovers the previous in-flow sibling for `break-after`, and
+only a fresh child can retain a forced-boundary margin. A continued child's
+original margin is not repeated.
+
+Ten production engine rows cover direct/section `break-before`, sibling
+`break-after`, nested continued ancestors, a preceding 30px trailing margin,
+continued content, explicit section margins, a second forced break inside a
+continued section, ordinary overflow and first-page collapse. The six initial failing cases were assertion RED before fixing.
+Chrome PDF geometry independently agrees for all ten: the 16px margin adds
+1024 LayoutUnits to the 1990-LU baseline at 32px/40px; page three has the
+original 1990-LU baseline. The old first-page collapse and overflow controls
+remain exact. No historical engine expectation changes.
+
+The complete TOC retains four pages and now has matched body/footer word
+origins within **0.14pt x / 0.41pt y**, including the formerly displaced
+headings. Only the already named Chrome generated-navigation gap remains.
+The manifest permits exactly two full indexed text edits: replace the two
+leader/target-bearing Overview and Participation tokens at `(4,4)` with
+Chrome's plain words, and delete the exact dotted-leader-plus-4 token at
+`(7,7)`. The literal tokens and dot counts are committed in the manifest;
+raw difference **0.0327** and edits remain visible. Nome's authored self
+contracts separately require dotted leaders and target pages **2/3/4**.
+Changing any body word, edit position or navigation token fails.
+
+The contents page's extra leader ink measures **0.48505**; the three body
+pages measure at most **0.28558**, from residual font raster quantization.
+A bounded ink limit **0.51** retains default MAE **0.012**, equal page counts
+and one-pixel physical-size checks. Measured maximum MAE is **0.004154**.
+The old 11.6pt heading displacement still fails (ink **1.7347**). No other
+acceptance score changes. This allowance records Chrome's missing feature;
+it does not establish general navigation parity.
 
 **G — Footnotes: nome production gap without a Chrome oracle.**
 `report-footnotes` leaves both notes inline without calls, markers or a
@@ -226,7 +260,7 @@ These are subpixel/subpoint font, centering and physical-unit rounding
 allowances at 96 dpi, not permissions to displace a paragraph or table column.
 The exception records retain the measured bounds and link this decision.
 The 12px, 16px, 20px, 24px, 28px and 32px Liberation text in these documents
-has different PDF glyph-coordinate/ink rounding between engines. No threshold
+has different PDF glyph-coordinate/ink rounding between engines. At the initial D1131 baseline, no threshold
 was raised for any of the seventeen remaining failing documents.
 
 ### D1132 allowances after table geometry converged
@@ -263,7 +297,7 @@ failures receive allowances in D1132.
 that changes the raster height by one pixel. The comparison pads only the far
 page edges with white, with a strict one-pixel size bound; it never translates,
 content-aligns or rescales pages. This removes a false size mismatch, while
-that receipt still fails on its genuinely different table columns (A).
+that receipt still failed on different table columns until D1132 (A).
 
 ## Running and evidence
 
@@ -435,3 +469,31 @@ The 595-document comparison has **594 exact bytes** and one intended change,
 `product-card.html`, whose item child margins now remain inside the flex
 formatting context. Every other tracked HTML file, every driver render PDF,
 all seven books and all 200 small documents are exact. No tolerance changed.
+
+
+## D1137 validation and compatibility
+
+Engine **1315 → 1325**; unit **855 laws × three targets**. Ten engine rows
+agree with Chrome PDF geometry. Three source mutants are assertion RED:
+allow margin escape on a forced continuation, lose forced-boundary recovery,
+and treat a continued child as fresh. The last repeats 16px at the second
+forced break inside the same section, caught by the tenth row. Restore,
+re-emit and rerun full engine/unit before committing. No historical engine
+expectation changes and no host changes.
+
+Reset margin escape only on the continuation path containing a forced
+boundary. Against the saved pre-D1137 driver, **593/595 PDFs are byte-identical**.
+Only `test/acceptance/report-toc.html` and `test/driver/render/doc.html` change:
+retained leading heading margins and their following flow. All seven books,
+all 200 small documents, the compositing specimen and every other render
+fixture are exact. Ordinary page overflow receives no incidental change.
+
+All 35 sequential gates are green: engine, unit, limits, identity, driver,
+check, harnesses, values, ua, cascade, computed, linebox, lines, positioned,
+tables, fragmentainer, breakprop, earlybreak, floats, exclusion, pagecol,
+multicol, pagebox, pagesel, pagesize, namedpage, running, leader, marker,
+bidi, shape, script, embedders, hosts and acceptance-check. Self **24/24**;
+stored Chrome verification **23 PASS / 1 FAIL → 24 PASS / 0 FAIL**. The old
+TOC still fails the new raster allowance; removing `volunteers` from the
+fixed TOC still fails the exact-edit allowance. Post-commit drift is required.
+Disk remained above the 10 GiB stop threshold, approximately 17 GiB free.

@@ -337,7 +337,38 @@
         "Overview\\.+2",
         "Participation\\.+3",
         "Outlook\\s*\\.+4"
-      ]
+      ],
+      "exception": {
+        "reason": "D1137: after forced-break margin retention, matched body/footer word origins agree within 0.14pt x / 0.41pt y. Chrome 155 omits leader()/target-counter(); permit only the two complete indexed generated-navigation edits below. Nome separately asserts dotted leaders and target pages 2/3/4. Per-page residual ink is 0.4851 on the contents page (additional leader ink), at most 0.2856 on body pages; max MAE 0.00416. Ink bound 0.51 retains default MAE/size/pages and rejects the original 11.6pt heading shift (ink 1.7347). Raw text difference and edits stay visible. See docs/research/acceptance.md.",
+        "issue": "ROADMAP D1137",
+        "raster": {
+          "max_ink_diff": 0.51
+        },
+        "permitted_text_edits": [
+          {
+            "kind": "replace",
+            "nome_at": 4,
+            "chrome_at": 4,
+            "nome": [
+              "Overview...............................................................................................................................................2",
+              "Participation.........................................................................................................................................3"
+            ],
+            "chrome": [
+              "Overview",
+              "Participation"
+            ]
+          },
+          {
+            "kind": "delete",
+            "nome_at": 7,
+            "chrome_at": 7,
+            "nome": [
+              ".................................................................................................................................................4"
+            ],
+            "chrome": []
+          }
+        ]
+      }
     },
     {
       "id": "report-footnotes",

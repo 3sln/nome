@@ -1393,6 +1393,47 @@ func main() {
 	check("list placement: suppression keeps the same content origin",markerSpots(`li{list-style-type:none}`,`<ol><li>a</li></ol>`),"68@1536,778")
 	check("list placement: an RTL marker hangs at inline start",markerSpots(`ol{direction:rtl;padding:0 24px 0 0}`,`<ol><li>a</li></ol>`),"20@37290,778 68@36437,778")
 	check("list placement: RTL decimal digits retain their internal order",markerSpots(`ol{direction:rtl;padding:0 24px 0 0}`,`<ol start=12><li>a</li></ol>`),"20@37290,778 68@36437,778")
+	// D1137: CSS Break 3 5.2; Chrome PDF confirms a 16px leading margin
+	// survives forced breaks, is truncated at overflow and is not cloned.
+	// At 32px/40px the measured baseline is 1990 LU; 16px adds 1024 LU.
+	forcedMargins := func(body string) string {
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/f/"
+		cfg.Resolver("https", func(u string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: realFont} })
+		g := nomeapi.New(cfg)
+		d := g.Expand(`<style>` + fontCSS + `html{font:32px A;line-height:40px}body,p,section,div{margin:0}.heading{margin-top:16px}</style>` + body)
+		d.Resolve(g)
+		pr := g.Project(d, nomeapi.Medium{Inline: 12800, FirstRoom: 6400, NextRoom: 6400, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+		spots := []string{fmt.Sprint(pr.Pages())}
+		for page := int32(0); page < pr.Pages(); page++ {
+			tape := port.NewCells()
+			pr.DisplayList(g, d, page, tape)
+			for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+				if displaylist.DlOp(tape, at) != displaylist.DlGlyphs() {
+					continue
+				}
+				for k := int32(0); k < displaylist.DlGlyphCount(tape, at); k++ {
+					id := displaylist.DlGlyphId(tape, at, k)
+					if id >= 68 && id <= 72 {
+						spots = append(spots, fmt.Sprintf("%d:%d@%d", page, id, displaylist.DlGlyphY(tape, at, k)))
+					}
+				}
+			}
+		}
+		return strings.Join(spots, " ")
+	}
+	const forcedHeading = `<p class=heading>b</p><p>c</p>`
+	const forcedResult = "2 0:68@1990 1:69@3014 1:70@5574"
+	check("forced margins: collapsed heading margin survives section break before", forcedMargins(`<p>a</p><section style="break-before:page">`+forcedHeading+`</section>`), forcedResult)
+	check("forced margins: a direct paragraph retains its leading margin", forcedMargins(`<p>a</p><p class=heading style="break-before:page">b</p><p>c</p>`), forcedResult)
+	check("forced margins: break after preserves the following leading margin", forcedMargins(`<p style="break-after:page">a</p><section>`+forcedHeading+`</section>`), forcedResult)
+	check("forced margins: nested continued ancestors retain the margin once", forcedMargins(`<div><p>a</p><div><section style="break-before:page">`+forcedHeading+`</section></div></div>`), forcedResult)
+	check("forced margins: the preceding trailing margin is truncated", forcedMargins(`<p style="margin-bottom:30px;break-after:page">a</p><section>`+forcedHeading+`</section>`), forcedResult)
+	check("forced margins: continuation of the forced section does not clone its margin", forcedMargins(`<p>a</p><section style="break-before:page">`+forcedHeading+`<p>d</p><p>e</p></section>`), "3 0:68@1990 1:69@3014 1:70@5574 2:71@1990 2:72@4550")
+	check("forced margins: explicit section margin is retained once", forcedMargins(`<p>a</p><section style="break-before:page;margin-top:16px"><p>b</p><p>c</p><p>d</p><p>e</p></section>`), "3 0:68@1990 1:69@3014 1:70@5574 2:71@1990 2:72@4550")
+	check("forced margins: a second forced break does not repeat the ancestor margin", forcedMargins(`<p>a</p><section style="break-before:page;margin-top:16px"><p>b</p><p>c</p><p style="break-before:page">d</p><p>e</p></section>`), "3 0:68@1990 1:69@3014 1:70@5574 2:71@1990 2:72@4550")
+	check("forced margins: unforced overflow truncates the leading margin", forcedMargins(`<p style="height:80px">a</p><section><p class=heading>b</p></section>`), "2 0:68@1990 1:69@1990")
+	check("forced margins: ordinary first page margins still collapse", forcedMargins(`<section style="margin-top:24px"><p class=heading>b</p></section>`), "1 0:69@3526")
 	// D1133, CSS Text 3 5: accumulated advance rounding must not make an
 	// overflowing word fit. hb-shape at UPEM: 91494*12/2048=536.09765625px;
 	// per-glyph LU rounding incorrectly made it 535.921875px. Chrome: 2 lines.
