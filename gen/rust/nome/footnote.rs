@@ -55,6 +55,34 @@ pub fn fn_number(index: i32, base: i32) -> i32 {
     }
     return (index - base) + 1;
 }
+pub fn fn_record_stride() -> i32 {
+    return 9;
+}
+pub fn fn_record_count(records: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_len(records) / fn_record_stride();
+}
+pub fn fn_record_at(records: &mut crate::port::Cells, i: i32, field: i32) -> i32 {
+    return crate::port::cells_at(records, (i * fn_record_stride()) + field);
+}
+pub fn fn_record(mut records: &mut crate::port::Cells, owner: i32, anchor: i32, body: i32, policy: i32, display: i32) -> i32 {
+    let index: i32 = fn_record_count(records);
+    crate::port::cells_push(records, index);
+    crate::port::cells_push(records, owner);
+    crate::port::cells_push(records, anchor);
+    crate::port::cells_push(records, body);
+    crate::port::cells_push(records, policy);
+    crate::port::cells_push(records, display);
+    crate::port::cells_push(records, fn_number(index, 0));
+    crate::port::cells_push(records, -1);
+    crate::port::cells_push(records, -1);
+    return index;
+}
+pub fn fn_bind_line(mut records: &mut crate::port::Cells, i: i32, paragraph: i32, line: i32) -> i32 {
+    let at: i32 = i * fn_record_stride();
+    crate::port::cells_set(records, at + 7, paragraph);
+    crate::port::cells_set(records, at + 8, line);
+    return line;
+}
 pub fn fn_default_max_height(page: i32) -> i32 {
     // §2.4.2: `since it is undesirable for a page to consist only of
     // footnotes, user agents may set a default max-height value on the

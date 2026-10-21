@@ -58,6 +58,20 @@ func main() {
 		}
 	}
 
+	// GCPM 3 2.6/2.7: distinct generated pseudos, with originating-element
+	// selectors and inheritance. Parsing/cascade is preparation, not placement.
+	{
+		fe := nomeapi.New(nil)
+		fd := fe.Expand(`<style>.note{float:footnote;color:green}.note::footnote-call{content:counter(footnote);vertical-align:super;color:red}.note::footnote-marker{content:counter(footnote) ". ";color:blue}#n::footnote-call{color:purple}</style><p><span class=note id=n>Note</span></p>`)
+		fn := byID(fd, "n")
+		check("footnote cascade: call content", fd.PseudoWinner(fe, fn, "footnote-call", "content"), "counter(footnote)")
+		check("footnote cascade: marker content", fd.PseudoWinner(fe, fn, "footnote-marker", "content"), `counter(footnote) ". "`)
+		check("footnote cascade: specificity", fd.PseudoValue(fe, fn, "footnote-call", "color"), "purple")
+		check("footnote cascade: marker distinct from call", fd.PseudoValue(fe, fn, "footnote-marker", "color"), "blue")
+		check("footnote cascade: originating style unchanged", fd.Value(fn, "color"), "green")
+		check("footnote cascade: call vertical align", fd.PseudoValue(fe, fn, "footnote-call", "vertical-align"), "super")
+	}
+
 	// --- the shape SPEC 8 names
 	eng := nomeapi.New(nil)
 	d := eng.Expand(`<html><head><style>p{color:red}</style></head>` +

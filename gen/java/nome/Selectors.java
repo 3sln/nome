@@ -182,6 +182,12 @@ public final class Selectors {
     public static int psHeading() {
         return 35;
     }
+    public static int psFootnoteCall() {
+        return 36;
+    }
+    public static int psFootnoteMarker() {
+        return 37;
+    }
     public static int opWidth(nome.Port.Cells prog, int at) {
         // How many cells the instruction at `at` occupies.
         int op = nome.Port.cellsAt(prog, at);
@@ -229,6 +235,12 @@ public final class Selectors {
     public static int isElementPseudo(int code) {
         // A pseudo-ELEMENT counts as a type for specificity, a pseudo-
         // class as a class -- and only an element may end a compound.
+        if (code == psFootnoteCall()) {
+            return 1;
+        }
+        if (code == psFootnoteMarker()) {
+            return 1;
+        }
         if (code < psBefore()) {
             return 0;
         }
@@ -692,6 +704,53 @@ public final class Selectors {
         }
         return 0;
     }
+    public static int footnoteElementCode(byte[] b, nome.Port.Cells toks, int i) {
+        if (nameIs(b, toks, i, 13, 102, 111, 111, 116, 110, 111, 116, 101) == 1) {
+            int at = nome.Port.cellsAt(toks, i + 1);
+            if (lower(nome.Port.blobU8(b, at + 8)) != 45) {
+                return 0;
+            }
+            if (lower(nome.Port.blobU8(b, at + 9)) != 99) {
+                return 0;
+            }
+            if (lower(nome.Port.blobU8(b, at + 10)) != 97) {
+                return 0;
+            }
+            if (lower(nome.Port.blobU8(b, at + 11)) != 108) {
+                return 0;
+            }
+            if (lower(nome.Port.blobU8(b, at + 12)) != 108) {
+                return 0;
+            }
+            return psFootnoteCall();
+        }
+        if (nameIs(b, toks, i, 15, 102, 111, 111, 116, 110, 111, 116, 101) == 1) {
+            int at2 = nome.Port.cellsAt(toks, i + 1);
+            if (lower(nome.Port.blobU8(b, at2 + 8)) != 45) {
+                return 0;
+            }
+            if (lower(nome.Port.blobU8(b, at2 + 9)) != 109) {
+                return 0;
+            }
+            if (lower(nome.Port.blobU8(b, at2 + 10)) != 97) {
+                return 0;
+            }
+            if (lower(nome.Port.blobU8(b, at2 + 11)) != 114) {
+                return 0;
+            }
+            if (lower(nome.Port.blobU8(b, at2 + 12)) != 107) {
+                return 0;
+            }
+            if (lower(nome.Port.blobU8(b, at2 + 13)) != 101) {
+                return 0;
+            }
+            if (lower(nome.Port.blobU8(b, at2 + 14)) != 114) {
+                return 0;
+            }
+            return psFootnoteMarker();
+        }
+        return 0;
+    }
     public static int elementCode(byte[] b, nome.Port.Cells toks, int i) {
         // A pseudo-ELEMENT at `i`, or 0. The four CSS2 ones may be written
         // with one colon or two; everything else needs two, and anything
@@ -717,7 +776,7 @@ public final class Selectors {
         if (nameIs(b, toks, i, 6, 109, 97, 114, 107, 101, 114, -1, -1) == 1) {
             return psMarker();
         }
-        return 0;
+        return footnoteElementCode(b, toks, i);
     }
     public static int legacyElement(int code) {
         // Which pseudo-elements MAY BE WRITTEN WITH ONE COLON. Selectors 4:
@@ -4006,5 +4065,28 @@ public final class Selectors {
     }
     public static int subTypes(nome.Port.Cells prog, int i) {
         return subBest(prog, i) % 1024;
+    }
+    public static int pseudoName(byte[] b) {
+        nome.Port.Cells toks = nome.Port.newCells();
+        Csstokens.cssTokenize(toks, b);
+        if (nome.Port.cellsLen(toks) != 3) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(toks, 0) != Csstokens.ctIdent()) {
+            return -1;
+        }
+        if (nome.Port.cellsLen(toks) > 0) {
+            int code = elementCode(b, toks, 0);
+            if (code == psSlotted()) {
+                return -1;
+            }
+            if (code == psPart()) {
+                return -1;
+            }
+            if (code > 0) {
+                return code;
+            }
+        }
+        return -1;
     }
 }

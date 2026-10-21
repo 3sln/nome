@@ -1460,19 +1460,7 @@ func (e *Engine) cascade(d *Document) {
 // for a medium and D561's for a writing mode: a number typed here would drift
 // the moment the table was reordered, and a name does not.
 func pseudoCode(name string) int32 {
-	switch strings.TrimSpace(strings.ToLower(name)) {
-	case "before":
-		return selectors.PsBefore()
-	case "after":
-		return selectors.PsAfter()
-	case "first-line":
-		return selectors.PsFirstLine()
-	case "first-letter":
-		return selectors.PsFirstLetter()
-	case "marker":
-		return selectors.PsMarker()
-	}
-	return -1
+	return selectors.PseudoName([]byte(strings.TrimSpace(strings.ToLower(name))))
 }
 
 // pseudoStyle is the cascade's answer for one of an element's

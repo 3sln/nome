@@ -1376,15 +1376,7 @@ public sealed class Document {
     // for a medium and D561's for a writing mode: a number typed here would drift
     // the moment the table was reordered, and a name does not.
     private static int PseudoCode(string name) {
-        switch (name.Trim().ToLower(
-                    System.Globalization.CultureInfo.InvariantCulture)) {
-            case "before": return nome.Selectors.PsBefore();
-            case "after": return nome.Selectors.PsAfter();
-            case "first-line": return nome.Selectors.PsFirstLine();
-            case "first-letter": return nome.Selectors.PsFirstLetter();
-            case "marker": return nome.Selectors.PsMarker();
-            default: return -1;
-        }
+        return nome.Selectors.PseudoName(System.Text.Encoding.UTF8.GetBytes(name.Trim().ToLowerInvariant()));
     }
 
     // The cascade's answer for one of an element's pseudo-elements, cascaded ON

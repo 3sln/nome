@@ -502,7 +502,7 @@ public static class Cascade {
         return CcRank(OrAuthor(), important, 0, 1, Layers.LyUnlayered());
     }
     public static int CcWantSlots() {
-        return 6;
+        return 8;
     }
     public static int CcWantSlot(int want) {
         // The slot a pass's `want` keeps its specificity in: 0 the
@@ -514,6 +514,12 @@ public static class Cascade {
         }
         if (want == Selectors.PsMarker()) {
             return 5;
+        }
+        if (want == Selectors.PsFootnoteCall()) {
+            return 6;
+        }
+        if (want == Selectors.PsFootnoteMarker()) {
+            return 7;
         }
         if ((want >= Selectors.PsBefore()) && (want <= Selectors.PsFirstLetter())) {
             return (want - Selectors.PsBefore()) + 1;
@@ -527,6 +533,12 @@ public static class Cascade {
         }
         if (slot == 5) {
             return Selectors.PsMarker();
+        }
+        if (slot == 6) {
+            return Selectors.PsFootnoteCall();
+        }
+        if (slot == 7) {
+            return Selectors.PsFootnoteMarker();
         }
         return Selectors.PsBefore() + (slot - 1);
     }

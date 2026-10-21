@@ -65,3 +65,29 @@ verification against the stored Chrome corpus, and a pre-change byte sweep.
 Do not remove the acceptance oracle-gap label until a real independent
 footnote-specific reference exists; matching Chrome's inline fallback proves
 nothing about footnote placement.
+
+## D1139: source records and selector preparation
+
+`nome.footnote` now exposes a nine-cell record: source index, owner, call
+anchor, body root, policy, display, number, shaped paragraph and shaped line.
+The last two begin at -1. Rebinding those two fields leaves source identity,
+numbering and collection count unchanged. Production collection stays inactive.
+
+The call and marker selectors now have distinct kin cascade slots. Six
+embedder rows derive from GCPM §2.6/§2.7 and selector specificity: each keeps
+its own content and colour, the ID call rule beats its class rule, the source
+colour remains green, and the call can specify superscript alignment. Five
+rows were assertion-RED before the implementation. Four unit laws cover
+record identity, retry rebinding, cascade-slot round trips and exact names.
+This validates preparation, not generated or painted footnotes.
+
+The independent authorities for subsequent geometry assertions are
+[CSS GCPM 3 §2](https://www.w3.org/TR/css-gcpm-3/#footnotes),
+[CSS Break 3](https://www.w3.org/TR/css-break-3/), and
+[WeasyPrint's documented GCPM support](https://doc.courtbouillon.org/weasyprint/stable/api_reference.html#css-generated-content-for-paged-media-module).
+The latter documents block/inline footnotes and auto/line/block policy;
+compact is not supported there. A separately authored manual reference must
+use ordinary positioned boxes and literal call/marker numbers. Chrome can
+validate that reference's geometry, but its rendering of `float:footnote`
+cannot validate production footnotes, policies, deferral or counter semantics.
+No licensed renderer is installed or used.

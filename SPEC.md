@@ -941,6 +941,16 @@ This stage owns:
   exists — which means a fragment's fields can all be final at the moment it
   is made, and no part of the engine needs to reach back into one. It is a
   property of the evaluation order, not a discipline imposed on top of it.
+**Footnote preparation (D1139).** GCPM 3 §2.6–2.7's
+`::footnote-call` and `::footnote-marker` have distinct selector identities,
+cascade slots and originating-element inheritance. A kin footnote record holds
+the source index, source owner, call anchor, body root, policy, display mode,
+generated number and the paragraph/line assigned after shaping. Rebinding a
+line during a pagination retry cannot allocate or renumber a record. These
+records and selector cascades prepare production integration; they do not yet
+remove a body from flow. Collection must stay inactive until separate body
+layout, reservation and painting are connected together (D1138).
+
 * **Fragmentation** — the part a browser treats as an afterthought and a
   document engine cannot: page breaks, `break-before` / `-after` / `-inside`,
   orphans and widows, repeated table headers, `@page` and its margin boxes,

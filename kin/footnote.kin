@@ -45,7 +45,7 @@
 ;; no footnotes has its whole page area, not its page area less a rule.
 (ns nome.footnote
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set]]
             [nome.lu :refer [lu-add lu-sub lu-div lu-none]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
@@ -92,6 +92,34 @@
   (if (< index base)
     (return 0))
   (return (+ (- index base) 1)))
+
+;; Stable collection records. Candidate-page retries never append to this arena.
+;; document index, source owner, call node, body root, policy, display, number,
+;; shaped paragraph, shaped line. -1 means not bound by the text pass yet.
+(defn ^:pub ^I32 fn-record-stride [] (return 9))
+(defn ^:pub ^I32 fn-record-count [^Cells records]
+  (return (quot (cells-len records) (fn-record-stride))))
+(defn ^:pub ^I32 fn-record-at [^Cells records ^I32 i ^I32 field]
+  (return (cells-at records (+ (* i (fn-record-stride)) field))))
+(defn ^:pub ^I32 fn-record [^:mut ^Cells records ^I32 owner ^I32 anchor
+                            ^I32 body ^I32 policy ^I32 display]
+  (let [^I32 index (fn-record-count records)]
+    (cells-push records index)
+    (cells-push records owner)
+    (cells-push records anchor)
+    (cells-push records body)
+    (cells-push records policy)
+    (cells-push records display)
+    (cells-push records (fn-number index 0))
+    (cells-push records -1)
+    (cells-push records -1)
+    (return index)))
+(defn ^:pub ^I32 fn-bind-line [^:mut ^Cells records ^I32 i ^I32 paragraph
+                               ^I32 line]
+  (let [^I32 at (* i (fn-record-stride))]
+    (cells-set records (+ at 7) paragraph)
+    (cells-set records (+ at 8) line)
+    (return line)))
 
 ;; -------------------------------------------------------------- the area
 

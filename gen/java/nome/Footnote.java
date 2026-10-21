@@ -57,6 +57,34 @@ public final class Footnote {
         }
         return (index - base) + 1;
     }
+    public static int fnRecordStride() {
+        return 9;
+    }
+    public static int fnRecordCount(nome.Port.Cells records) {
+        return nome.Port.cellsLen(records) / fnRecordStride();
+    }
+    public static int fnRecordAt(nome.Port.Cells records, int i, int field) {
+        return nome.Port.cellsAt(records, (i * fnRecordStride()) + field);
+    }
+    public static int fnRecord(nome.Port.Cells records, int owner, int anchor, int body, int policy, int display) {
+        int index = fnRecordCount(records);
+        nome.Port.cellsPush(records, index);
+        nome.Port.cellsPush(records, owner);
+        nome.Port.cellsPush(records, anchor);
+        nome.Port.cellsPush(records, body);
+        nome.Port.cellsPush(records, policy);
+        nome.Port.cellsPush(records, display);
+        nome.Port.cellsPush(records, fnNumber(index, 0));
+        nome.Port.cellsPush(records, -1);
+        nome.Port.cellsPush(records, -1);
+        return index;
+    }
+    public static int fnBindLine(nome.Port.Cells records, int i, int paragraph, int line) {
+        int at = i * fnRecordStride();
+        nome.Port.cellsSet(records, at + 7, paragraph);
+        nome.Port.cellsSet(records, at + 8, line);
+        return line;
+    }
     public static int fnDefaultMaxHeight(int page) {
         // §2.4.2: `since it is undesirable for a page to consist only of
         // footnotes, user agents may set a default max-height value on the

@@ -1725,14 +1725,7 @@ public final class Document {
     /// division for a medium and D561's for a writing mode: a number typed here
     /// would drift the moment the table was reordered, and a name does not.
     private static int pseudoCode(String name) {
-        switch (name.trim().toLowerCase(java.util.Locale.ROOT)) {
-            case "before": return nome.Selectors.psBefore();
-            case "after": return nome.Selectors.psAfter();
-            case "first-line": return nome.Selectors.psFirstLine();
-            case "first-letter": return nome.Selectors.psFirstLetter();
-            case "marker": return nome.Selectors.psMarker();
-            default: return -1;
-        }
+        return nome.Selectors.pseudoName(utf8(name.trim().toLowerCase(java.util.Locale.ROOT)));
     }
 
     /// The cascade's answer for one of an element's pseudo-elements, cascaded ON

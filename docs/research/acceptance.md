@@ -528,3 +528,23 @@ above the 10 GiB stop threshold, approximately 17 GiB free.
 Against the saved pre-group driver, **595/595 PDFs are byte-identical** across
 the corpus, render fixtures, seven benchmark books and 200 small documents.
 There are no intended output changes. Post-commit drift is required.
+
+## D1139 footnote preparation validation
+
+Both footnote pseudo-elements now parse and cascade, and kin has stable source
+records with line rebinding. Production extraction remains inactive, so this
+slice does not claim generated calls, markers, reservation or placement.
+The report's GCPM oracle-gap label and its allowance remain unchanged.
+
+Six production cascade assertions (five RED on the original tree) and four
+new unit laws pass: engine **1331/1331**, unit **859 laws × three targets**.
+Three mutations are assertion-RED: misroute the call cascade, misroute the
+marker cascade, and advance a source record's number twice. The restored tree
+was emitted and passed full engine/unit again, then 29 other sequential gates.
+Acceptance self and stored verification remain **24/24**; every result metric,
+limit and raw text edit is identical to D1138. The independent production
+reference requirements remain in [the plan](footnotes.md).
+
+All **595/595** corpus/render/acceptance/book/small PDFs are byte-identical to
+the saved pre-change driver, including seven bench books and 200 small docs.
+No inputs, Chrome references, tolerances or allowances changed.

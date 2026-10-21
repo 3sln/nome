@@ -544,7 +544,7 @@ func CcInlineRank(important int32) int32 {
 }
 
 func CcWantSlots() int32 {
-	return 6
+	return 8
 }
 
 func CcWantSlot(want int32) int32 {
@@ -557,6 +557,12 @@ func CcWantSlot(want int32) int32 {
 	}
 	if want == selectors.PsMarker() {
 		return 5
+	}
+	if want == selectors.PsFootnoteCall() {
+		return 6
+	}
+	if want == selectors.PsFootnoteMarker() {
+		return 7
 	}
 	if (want >= selectors.PsBefore()) && (want <= selectors.PsFirstLetter()) {
 		return (want - selectors.PsBefore()) + 1
@@ -571,6 +577,12 @@ func CcSlotWant(slot int32) int32 {
 	}
 	if slot == 5 {
 		return selectors.PsMarker()
+	}
+	if slot == 6 {
+		return selectors.PsFootnoteCall()
+	}
+	if slot == 7 {
+		return selectors.PsFootnoteMarker()
 	}
 	return selectors.PsBefore() + (slot - 1)
 }

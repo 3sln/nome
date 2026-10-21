@@ -2381,14 +2381,7 @@ impl Engine {
 /// THE HOST SPELLS THE KEYWORD AND kin OWNS THE CODE, which is D518's division
 /// for a medium and D561's for a writing mode.
 fn pseudo_code(name: &str) -> i32 {
-    match name.trim().to_ascii_lowercase().as_str() {
-        "before" => selectors::ps_before(),
-        "after" => selectors::ps_after(),
-        "first-line" => selectors::ps_first_line(),
-        "first-letter" => selectors::ps_first_letter(),
-        "marker" => selectors::ps_marker(),
-        _ => -1,
-    }
+    selectors::pseudo_name(name.trim().to_ascii_lowercase().as_bytes())
 }
 
 /// The slice of the computed-text table one (node, slot) answer is, or an

@@ -504,7 +504,7 @@ pub fn cc_inline_rank(important: i32) -> i32 {
     return cc_rank(or_author(), important, 0, 1, ly_unlayered());
 }
 pub fn cc_want_slots() -> i32 {
-    return 6;
+    return 8;
 }
 pub fn cc_want_slot(want: i32) -> i32 {
     // The slot a pass's `want` keeps its specificity in: 0 the
@@ -516,6 +516,12 @@ pub fn cc_want_slot(want: i32) -> i32 {
     }
     if want == ps_marker() {
         return 5;
+    }
+    if want == ps_footnote_call() {
+        return 6;
+    }
+    if want == ps_footnote_marker() {
+        return 7;
     }
     if (want >= ps_before()) && (want <= ps_first_letter()) {
         return (want - ps_before()) + 1;
@@ -529,6 +535,12 @@ pub fn cc_slot_want(slot: i32) -> i32 {
     }
     if slot == 5 {
         return ps_marker();
+    }
+    if slot == 6 {
+        return ps_footnote_call();
+    }
+    if slot == 7 {
+        return ps_footnote_marker();
     }
     return ps_before() + (slot - 1);
 }

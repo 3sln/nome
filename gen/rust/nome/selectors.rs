@@ -184,6 +184,12 @@ pub fn ps_defined() -> i32 {
 pub fn ps_heading() -> i32 {
     return 35;
 }
+pub fn ps_footnote_call() -> i32 {
+    return 36;
+}
+pub fn ps_footnote_marker() -> i32 {
+    return 37;
+}
 pub(crate) fn op_width(prog: &mut crate::port::Cells, at: i32) -> i32 {
     // How many cells the instruction at `at` occupies.
     let op: i32 = crate::port::cells_at(prog, at);
@@ -231,6 +237,12 @@ pub(crate) fn op_width(prog: &mut crate::port::Cells, at: i32) -> i32 {
 pub fn is_element_pseudo(code: i32) -> i32 {
     // A pseudo-ELEMENT counts as a type for specificity, a pseudo-
     // class as a class -- and only an element may end a compound.
+    if code == ps_footnote_call() {
+        return 1;
+    }
+    if code == ps_footnote_marker() {
+        return 1;
+    }
     if code < ps_before() {
         return 0;
     }
@@ -694,6 +706,53 @@ pub fn pseudo_code(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     }
     return 0;
 }
+pub(crate) fn footnote_element_code(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    if name_is(b, toks, i, 13, 102, 111, 111, 116, 110, 111, 116, 101) == 1 {
+        let at: i32 = crate::port::cells_at(toks, i + 1);
+        if lower(crate::port::blob_u8(b, at + 8)) != 45 {
+            return 0;
+        }
+        if lower(crate::port::blob_u8(b, at + 9)) != 99 {
+            return 0;
+        }
+        if lower(crate::port::blob_u8(b, at + 10)) != 97 {
+            return 0;
+        }
+        if lower(crate::port::blob_u8(b, at + 11)) != 108 {
+            return 0;
+        }
+        if lower(crate::port::blob_u8(b, at + 12)) != 108 {
+            return 0;
+        }
+        return ps_footnote_call();
+    }
+    if name_is(b, toks, i, 15, 102, 111, 111, 116, 110, 111, 116, 101) == 1 {
+        let at2: i32 = crate::port::cells_at(toks, i + 1);
+        if lower(crate::port::blob_u8(b, at2 + 8)) != 45 {
+            return 0;
+        }
+        if lower(crate::port::blob_u8(b, at2 + 9)) != 109 {
+            return 0;
+        }
+        if lower(crate::port::blob_u8(b, at2 + 10)) != 97 {
+            return 0;
+        }
+        if lower(crate::port::blob_u8(b, at2 + 11)) != 114 {
+            return 0;
+        }
+        if lower(crate::port::blob_u8(b, at2 + 12)) != 107 {
+            return 0;
+        }
+        if lower(crate::port::blob_u8(b, at2 + 13)) != 101 {
+            return 0;
+        }
+        if lower(crate::port::blob_u8(b, at2 + 14)) != 114 {
+            return 0;
+        }
+        return ps_footnote_marker();
+    }
+    return 0;
+}
 pub(crate) fn element_code(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // A pseudo-ELEMENT at `i`, or 0. The four CSS2 ones may be written
     // with one colon or two; everything else needs two, and anything
@@ -719,7 +778,7 @@ pub(crate) fn element_code(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i
     if name_is(b, toks, i, 6, 109, 97, 114, 107, 101, 114, -1, -1) == 1 {
         return ps_marker();
     }
-    return 0;
+    return footnote_element_code(b, toks, i);
 }
 pub(crate) fn legacy_element(code: i32) -> i32 {
     // Which pseudo-elements MAY BE WRITTEN WITH ONE COLON. Selectors 4:
@@ -4008,4 +4067,27 @@ pub(crate) fn sub_classes(prog: &mut crate::port::Cells, i: i32) -> i32 {
 }
 pub(crate) fn sub_types(prog: &mut crate::port::Cells, i: i32) -> i32 {
     return sub_best(prog, i) % 1024;
+}
+pub fn pseudo_name(b: &[u8]) -> i32 {
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize(toks, b);
+    if crate::port::cells_len(toks) != 3 {
+        return -1;
+    }
+    if crate::port::cells_at(toks, 0) != ct_ident() {
+        return -1;
+    }
+    if crate::port::cells_len(toks) > 0 {
+        let code: i32 = element_code(b, toks, 0);
+        if code == ps_slotted() {
+            return -1;
+        }
+        if code == ps_part() {
+            return -1;
+        }
+        if code > 0 {
+            return code;
+        }
+    }
+    return -1;
 }

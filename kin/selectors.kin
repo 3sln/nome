@@ -11,7 +11,7 @@
 ;; two token ranges at parse time is work not repeated a million times at
 ;; match time.
 (ns nome.selectors
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [blob-u8 cells-len cells-at cells-push
                                cells-drop cells-set]]
             [nome.dom :refer [nk-element nf-kind nf-start nf-span nf-parent
@@ -26,7 +26,7 @@
                                tag-h5 tag-h6 heading-attr-id ha-offset
                                ha-reset]]
             [nome.registry :refer [defined]]
-            [nome.csstokens :refer [name-cp name-next
+            [nome.csstokens :refer [css-tokenize name-cp name-next
                                     ct-ident ct-function ct-hash ct-string
                                     ct-delim ct-number ct-dimension
                                     ct-whitespace ct-colon ct-comma
@@ -241,6 +241,10 @@
 ;; `ps-defined`, because `is-element-pseudo` is a RANGE and a pseudo-class
 ;; added inside it would start counting as a type.
 (defn ^:pub ^I32 ps-heading [] (return 35))
+;; Kept outside the historical range so existing selector codes stay stable.
+(defn ^:pub ^I32 ps-footnote-call [] (return 36))
+(defn ^:pub ^I32 ps-footnote-marker [] (return 37))
+
 
 (defn ^I32 op-width [^Cells prog ^I32 at]
   (comment "How many cells the instruction at `at` occupies.")
@@ -263,6 +267,8 @@
 (defn ^:pub ^I32 is-element-pseudo [^I32 code]
   (comment "A pseudo-ELEMENT counts as a type for specificity, a pseudo-")
   (comment "class as a class -- and only an element may end a compound.")
+  (if (== code (ps-footnote-call)) (return 1))
+  (if (== code (ps-footnote-marker)) (return 1))
   (if (< code (ps-before))
     (return 0))
   (if (> code (ps-marker))
@@ -571,6 +577,27 @@
     (if (== (name-is b toks i 7 104 101 97 100 105 110 103 -1) 1) (return (ps-heading)))
     (return 0)))
 
+(defn ^I32 footnote-element-code [^Blob b ^Cells toks ^I32 i]
+  (if (== (name-is b toks i 13 102 111 111 116 110 111 116 101) 1)
+    (let [^I32 at (cells-at toks (+ i 1))]
+      (if (!= (lower (blob-u8 b (+ at 8))) 45) (return 0))
+      (if (!= (lower (blob-u8 b (+ at 9))) 99) (return 0))
+      (if (!= (lower (blob-u8 b (+ at 10))) 97) (return 0))
+      (if (!= (lower (blob-u8 b (+ at 11))) 108) (return 0))
+      (if (!= (lower (blob-u8 b (+ at 12))) 108) (return 0))
+      (return (ps-footnote-call))))
+  (if (== (name-is b toks i 15 102 111 111 116 110 111 116 101) 1)
+    (let [^I32 at2 (cells-at toks (+ i 1))]
+      (if (!= (lower (blob-u8 b (+ at2 8))) 45) (return 0))
+      (if (!= (lower (blob-u8 b (+ at2 9))) 109) (return 0))
+      (if (!= (lower (blob-u8 b (+ at2 10))) 97) (return 0))
+      (if (!= (lower (blob-u8 b (+ at2 11))) 114) (return 0))
+      (if (!= (lower (blob-u8 b (+ at2 12))) 107) (return 0))
+      (if (!= (lower (blob-u8 b (+ at2 13))) 101) (return 0))
+      (if (!= (lower (blob-u8 b (+ at2 14))) 114) (return 0))
+      (return (ps-footnote-marker))))
+  (return 0))
+
 (defn ^I32 element-code [^Blob b ^Cells toks ^I32 i]
   (comment "A pseudo-ELEMENT at `i`, or 0. The four CSS2 ones may be written")
   (comment "with one colon or two; everything else needs two, and anything")
@@ -582,7 +609,7 @@
   (if (== (name-is b toks i 7 115 108 111 116 116 101 100 -1) 1) (return (ps-slotted)))
   (if (== (name-is b toks i 4 112 97 114 116 -1 -1 -1 -1) 1) (return (ps-part)))
   (if (== (name-is b toks i 6 109 97 114 107 101 114 -1 -1) 1) (return (ps-marker)))
-  (return 0))
+  (return (footnote-element-code b toks i)))
 
 (defn ^I32 legacy-element [^I32 code]
   (comment "Which pseudo-elements MAY BE WRITTEN WITH ONE COLON. Selectors 4:")
@@ -3535,3 +3562,16 @@
 
 (defn ^I32 sub-types [^Cells prog ^I32 i]
   (return (rem (sub-best prog i) 1024)))
+
+;; Host API names use the same parser as selectors. No second keyword switch.
+(defn ^:pub ^I32 pseudo-name [^Blob b]
+  (let [^Cells toks (new-cells)]
+    (css-tokenize toks b)
+    (if (!= (cells-len toks) 3) (return -1))
+    (if (!= (cells-at toks 0) (ct-ident)) (return -1))
+    (if (> (cells-len toks) 0)
+      (let [^I32 code (element-code b toks 0)]
+        (if (== code (ps-slotted)) (return -1))
+        (if (== code (ps-part)) (return -1))
+        (if (> code 0) (return code))))
+    (return -1)))

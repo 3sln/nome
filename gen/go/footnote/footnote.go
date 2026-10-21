@@ -68,6 +68,39 @@ func FnNumber(index int32, base int32) int32 {
 	return (index - base) + 1
 }
 
+func FnRecordStride() int32 {
+	return 9
+}
+
+func FnRecordCount(records *port.Cells) int32 {
+	return port.CellsLen(records) / FnRecordStride()
+}
+
+func FnRecordAt(records *port.Cells, i int32, field int32) int32 {
+	return port.CellsAt(records, (i*FnRecordStride())+field)
+}
+
+func FnRecord(records *port.Cells, owner int32, anchor int32, body int32, policy int32, display int32) int32 {
+	var index int32 = FnRecordCount(records)
+	port.CellsPush(records, index)
+	port.CellsPush(records, owner)
+	port.CellsPush(records, anchor)
+	port.CellsPush(records, body)
+	port.CellsPush(records, policy)
+	port.CellsPush(records, display)
+	port.CellsPush(records, FnNumber(index, 0))
+	port.CellsPush(records, -1)
+	port.CellsPush(records, -1)
+	return index
+}
+
+func FnBindLine(records *port.Cells, i int32, paragraph int32, line int32) int32 {
+	var at int32 = i * FnRecordStride()
+	port.CellsSet(records, at+7, paragraph)
+	port.CellsSet(records, at+8, line)
+	return line
+}
+
 func FnDefaultMaxHeight(page int32) int32 {
 	// §2.4.2: `since it is undesirable for a page to consist only of
 	// footnotes, user agents may set a default max-height value on the

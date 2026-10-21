@@ -248,6 +248,14 @@ func PsHeading() int32 {
 	return 35
 }
 
+func PsFootnoteCall() int32 {
+	return 36
+}
+
+func PsFootnoteMarker() int32 {
+	return 37
+}
+
 func opWidth(prog *port.Cells, at int32) int32 {
 	// How many cells the instruction at `at` occupies.
 	var op int32 = port.CellsAt(prog, at)
@@ -296,6 +304,12 @@ func opWidth(prog *port.Cells, at int32) int32 {
 func IsElementPseudo(code int32) int32 {
 	// A pseudo-ELEMENT counts as a type for specificity, a pseudo-
 	// class as a class -- and only an element may end a compound.
+	if code == PsFootnoteCall() {
+		return 1
+	}
+	if code == PsFootnoteMarker() {
+		return 1
+	}
 	if code < PsBefore() {
 		return 0
 	}
@@ -782,6 +796,54 @@ func PseudoCode(b []byte, toks *port.Cells, i int32) int32 {
 	return 0
 }
 
+func footnoteElementCode(b []byte, toks *port.Cells, i int32) int32 {
+	if nameIs(b, toks, i, 13, 102, 111, 111, 116, 110, 111, 116, 101) == 1 {
+		var at int32 = port.CellsAt(toks, i+1)
+		if lower(port.BlobU8(b, at+8)) != 45 {
+			return 0
+		}
+		if lower(port.BlobU8(b, at+9)) != 99 {
+			return 0
+		}
+		if lower(port.BlobU8(b, at+10)) != 97 {
+			return 0
+		}
+		if lower(port.BlobU8(b, at+11)) != 108 {
+			return 0
+		}
+		if lower(port.BlobU8(b, at+12)) != 108 {
+			return 0
+		}
+		return PsFootnoteCall()
+	}
+	if nameIs(b, toks, i, 15, 102, 111, 111, 116, 110, 111, 116, 101) == 1 {
+		var at2 int32 = port.CellsAt(toks, i+1)
+		if lower(port.BlobU8(b, at2+8)) != 45 {
+			return 0
+		}
+		if lower(port.BlobU8(b, at2+9)) != 109 {
+			return 0
+		}
+		if lower(port.BlobU8(b, at2+10)) != 97 {
+			return 0
+		}
+		if lower(port.BlobU8(b, at2+11)) != 114 {
+			return 0
+		}
+		if lower(port.BlobU8(b, at2+12)) != 107 {
+			return 0
+		}
+		if lower(port.BlobU8(b, at2+13)) != 101 {
+			return 0
+		}
+		if lower(port.BlobU8(b, at2+14)) != 114 {
+			return 0
+		}
+		return PsFootnoteMarker()
+	}
+	return 0
+}
+
 func elementCode(b []byte, toks *port.Cells, i int32) int32 {
 	// A pseudo-ELEMENT at `i`, or 0. The four CSS2 ones may be written
 	// with one colon or two; everything else needs two, and anything
@@ -807,7 +869,7 @@ func elementCode(b []byte, toks *port.Cells, i int32) int32 {
 	if nameIs(b, toks, i, 6, 109, 97, 114, 107, 101, 114, -1, -1) == 1 {
 		return PsMarker()
 	}
-	return 0
+	return footnoteElementCode(b, toks, i)
 }
 
 func legacyElement(code int32) int32 {
@@ -4248,4 +4310,28 @@ func subClasses(prog *port.Cells, i int32) int32 {
 
 func subTypes(prog *port.Cells, i int32) int32 {
 	return subBest(prog, i) % 1024
+}
+
+func PseudoName(b []byte) int32 {
+	var toks *port.Cells = port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	if port.CellsLen(toks) != 3 {
+		return -1
+	}
+	if port.CellsAt(toks, 0) != csstokens.CtIdent() {
+		return -1
+	}
+	if port.CellsLen(toks) > 0 {
+		var code int32 = elementCode(b, toks, 0)
+		if code == PsSlotted() {
+			return -1
+		}
+		if code == PsPart() {
+			return -1
+		}
+		if code > 0 {
+			return code
+		}
+	}
+	return -1
 }

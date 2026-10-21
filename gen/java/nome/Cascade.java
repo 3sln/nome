@@ -502,7 +502,7 @@ public final class Cascade {
         return ccRank(orAuthor(), important, 0, 1, Layers.lyUnlayered());
     }
     public static int ccWantSlots() {
-        return 6;
+        return 8;
     }
     public static int ccWantSlot(int want) {
         // The slot a pass's `want` keeps its specificity in: 0 the
@@ -514,6 +514,12 @@ public final class Cascade {
         }
         if (want == Selectors.psMarker()) {
             return 5;
+        }
+        if (want == Selectors.psFootnoteCall()) {
+            return 6;
+        }
+        if (want == Selectors.psFootnoteMarker()) {
+            return 7;
         }
         if ((want >= Selectors.psBefore()) && (want <= Selectors.psFirstLetter())) {
             return (want - Selectors.psBefore()) + 1;
@@ -527,6 +533,12 @@ public final class Cascade {
         }
         if (slot == 5) {
             return Selectors.psMarker();
+        }
+        if (slot == 6) {
+            return Selectors.psFootnoteCall();
+        }
+        if (slot == 7) {
+            return Selectors.psFootnoteMarker();
         }
         return Selectors.psBefore() + (slot - 1);
     }
