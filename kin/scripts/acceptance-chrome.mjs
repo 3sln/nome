@@ -1,6 +1,8 @@
-// Local CDP only; the rendered document may load file/data resources, never HTTP.
+// CDP controls one shared browser; fixture requests are restricted to one origin.
 import {writeFileSync} from 'node:fs';
 const [endpoint, url, output] = process.argv.slice(2);
+const origin=new URL(url).origin;
+if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Expected isolated fixture origin');
 const timer = setTimeout(() => { console.error('Chrome document timeout'); process.exit(1); }, 60000);
 const info = await (await fetch(`${endpoint}/json/new?about:blank`, {method:'PUT'})).json();
 const ws = new WebSocket(info.webSocketDebuggerUrl);
@@ -10,6 +12,13 @@ const pending=new Map();
 ws.addEventListener('message', event => {
   const message=JSON.parse(event.data), p=pending.get(message.id);
   if (p) { pending.delete(message.id); message.error ? p.reject(new Error(JSON.stringify(message.error))) : p.resolve(message.result); }
+  if(message.method==='Fetch.requestPaused') {
+    const request=message.params;
+    const parsed=new URL(request.request.url);
+    const allowed=parsed.origin===origin || parsed.protocol==='data:';
+    call(allowed?'Fetch.continueRequest':'Fetch.failRequest',allowed?{requestId:request.requestId}:{requestId:request.requestId,errorReason:'BlockedByClient'})
+      .catch(error=>{console.error(error);process.exit(1);});
+  }
 });
 function call(method, params={}) {
   return new Promise((resolve,reject) => { const id=++next; pending.set(id,{resolve,reject}); ws.send(JSON.stringify({id,method,params})); });
@@ -17,7 +26,8 @@ function call(method, params={}) {
 try {
   await call('Page.enable');
   await call('Network.enable');
-  await call('Network.setBlockedURLs',{urls:['http://*','https://*','ws://*','wss://*','ftp://*']});
+  await call('Network.setBlockedURLs',{urls:['ws://*','wss://*','ftp://*','file://*']});
+  await call('Fetch.enable',{patterns:[{urlPattern:'*'}]});
   await call('Emulation.setEmulatedMedia',{media:'print'});
   await call('Emulation.setTimezoneOverride',{timezoneId:'UTC'});
   await call('Emulation.setLocaleOverride',{locale:'en-US'});

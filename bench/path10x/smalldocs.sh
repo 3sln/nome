@@ -131,7 +131,7 @@ else
   command -v node > /dev/null 2>&1 || { echo "  SKIP node not on PATH (needs it for the CDP arm)"; exit 0; }
   port=$((9400 + ($$ % 300)))
   udata=$(mktemp -d "$work/udata.XXXXXX")
-  "$CHROME" --headless --disable-gpu --no-sandbox --remote-debugging-port="$port" \
+  "$CHROME" --disable-features=MacAppCodeSignClone --headless --disable-gpu --no-sandbox --remote-debugging-port="$port" \
     --user-data-dir="$udata" about:blank > "$work/chrome.log" 2>&1 &
   cdppid=$!
   tries=0

@@ -10,6 +10,10 @@ import copy
 from collections import Counter
 import difflib
 import hashlib
+from html.parser import HTMLParser
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+import threading
+import urllib.parse
 import json
 import os
 from pathlib import Path
@@ -26,6 +30,7 @@ REPO = Path(__file__).resolve().parents[2]
 CORPUS = REPO / 'test/acceptance'
 REFERENCE = CORPUS / 'chrome-reference.json'
 MANUAL_REFERENCE = CORPUS / 'manual-reference.json'
+BASE_URL = 'https://acceptance.invalid'
 
 
 def run(args, **kwargs):
@@ -43,29 +48,93 @@ def disk_check():
 
 
 def fingerprint():
-    paths = sorted(CORPUS.glob('*.html')) + sorted((CORPUS/'assets').glob('*')) + [CORPUS/'fonts/LiberationSansBold.ttf']
+    manifest=json.loads((CORPUS/'manifest.json').read_text())
+    paths = sorted(CORPUS.glob('*.html')) + sorted(p for p in (CORPUS/'assets').rglob('*') if p.is_file())
+    paths += [CORPUS/f['path'] for f in manifest['fonts']]
     return {str(p.relative_to(CORPUS)): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
+
+
+class Resources(HTMLParser):
+    def __init__(self):
+        super().__init__(); self.urls=[]
+    def handle_starttag(self, tag, attrs):
+        for key,value in attrs:
+            # Namespace bindings identify vocabularies, never fetched resources.
+            if value and key in ('src','href','xlink:href','poster'):
+                self.urls.append(value)
+
+
+def resource_closure(source, seen=None, depth=0):
+    assert depth<32, 'resource recursion limit'
+    seen=set() if seen is None else seen
+    path=source.resolve()
+    assert path.is_relative_to((REPO/'test').resolve()) and path.is_file(), 'nonlocal or missing resource '+str(source)
+    if path in seen:return seen
+    seen.add(path)
+    if path.suffix.lower() not in ('.html','.svg','.css'):return seen
+    text=path.read_text(); parser=Resources();parser.feed(text)
+    assert not re.search(r'<script\b|\bon\w+\s*=',text,re.I), 'script-free inputs only'
+    urls=parser.urls+re.findall(r'url\(\s*[\'\"]?([^\s\)\'\"]+)',text)
+    for value in urls:
+        url=urllib.parse.urlsplit(value)
+        if url.scheme=='data':
+            assert re.match(r'data:(?:image/|font/)',value), 'unexpected data URL'
+            continue
+        assert not url.scheme and not url.netloc, 'network URL in corpus: '+value
+        if not url.path:continue  # fragment-only references stay in this document
+        assert not url.query, 'fixture queries need explicit byte identity'
+        resource_closure(path.parent/urllib.parse.unquote(url.path),seen,depth+1)
+    return seen
 
 
 def lint(manifest):
     ids = [d['id'] for d in manifest['documents']]
-    assert len(ids) == len(set(ids)) and 20 <= len(ids) <= 30, 'corpus needs 20–30 unique documents'
+    assert len(ids) == len(set(ids)) and len(ids)>=24, 'corpus needs unique documents'
     assert set(ids) == {p.stem for p in CORPUS.glob('*.html')}, 'manifest must name every HTML file'
     used_gaps={d['oracle_gap'] for d in manifest['documents'] if 'oracle_gap' in d}
     assert used_gaps==set(manifest['oracle_gaps']), 'unknown or unused oracle gap'
+    allowed={f['family'] for f in manifest['fonts']}
+    assert len(allowed)==len(manifest['fonts']), 'duplicate pinned family'
+    for font in manifest['fonts']:
+        path=CORPUS/font['path']
+        assert path.resolve().is_relative_to(REPO/'test/fonts'), 'font outside bundled directory'
+        assert hashlib.sha256(path.read_bytes()).hexdigest()==font['sha256'], 'pinned font changed'
+    pinned_paths={f['path'] for f in manifest['fonts']}
     for d in manifest['documents']:
         html = (CORPUS/(d['id']+'.html')).read_text()
-        assert '<script' not in html.lower(), 'script-free inputs only'
         assert '@page' in html and '@font-face' in html and 'fonts/LiberationSansBold.ttf' in html
-        assert re.findall(r'font-family\s*:\s*([^;}]+)', html) == ['Acceptance'], 'unbundled font family'
+        for family in re.findall(r'font-family\s*[:=]\s*[\'\"]?([^;}\'\"<>]+)',html):
+            assert family.strip() in allowed, 'unbundled font family '+family
         for font in re.findall(r'(?<![-\w])font\s*:\s*([^;}]+)',html):
-            assert re.search(r'\bAcceptance\s*$',font), 'unbundled font shorthand'
-        for url in re.findall(r'(?:url\(\s*[\'\"]?|src=[\'\"])([^\s\)\'\"]+)', html):
-            path = (CORPUS/url).resolve()
-            assert path.is_relative_to(REPO/'test') and path.is_file(), f'nonlocal or missing resource {url}'
-        assert not re.search(r'(?:https?:)?//', html), 'network URL in corpus'
+            assert font.split()[-1] in allowed, 'unbundled font shorthand'
+        for face in re.findall(r'@font-face\s*\{([^}]+)\}',html):
+            sources=re.findall(r'url\(\s*[\'\"]?([^\s\)\'\"]+)',face)
+            assert sources and all(url in pinned_paths for url in sources), 'unbundled font source'
+        resource_closure(CORPUS/(d['id']+'.html'))
         if 'exception' in d:
             assert d['exception']['reason'] and d['exception']['issue'], 'document exceptions need evidence'
+        for region in d.get('regions',[]):
+            assert region['dpi']>=288 and region['page']>0, 'graphic regions need high resolution'
+            assert min(region[k] for k in ('x','y','width','height'))>=0 and region['width']*region['height']>0
+
+
+class FixtureServer:
+    def __init__(self):
+        # Serve exactly this corpus and its pinned font link. No arbitrary files.
+        inventory=set(fingerprint())
+        inventory.update(d['manual_reference'] for d in json.loads((CORPUS/'manifest.json').read_text())['documents'] if 'manual_reference' in d)
+        class Handler(SimpleHTTPRequestHandler):
+            def __init__(self,*args,**kwargs):super().__init__(*args,directory=str(CORPUS),**kwargs)
+            def log_message(self,*args):pass
+            def do_GET(self):
+                path=urllib.parse.unquote(urllib.parse.urlsplit(self.path).path).lstrip('/')
+                if path not in inventory:self.send_error(404);return
+                super().do_GET()
+        self.http=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+        self.origin='http://127.0.0.1:'+str(self.http.server_port)
+        self.thread=threading.Thread(target=self.http.serve_forever,daemon=True);self.thread.start()
+    def close(self):
+        self.http.shutdown();self.http.server_close();self.thread.join()
 
 
 def build_drivers(all_hosts):
@@ -81,7 +150,7 @@ def nome_pdf(drivers, d, dest, host='go'):
     binary = drivers/('render-java' if host == 'java' else 'driver-'+host)
     if not binary.is_file():
         raise RuntimeError(f'Missing {host} driver; four-host gate never skips an arm')
-    stream = run([binary, '--stage=render', '--base=https://acceptance.invalid/',
+    stream = run([binary, '--stage=render', '--base='+BASE_URL+'/',
                   '--root='+str(CORPUS), CORPUS/(d['id']+'.html')])
     cells = stream.split()
     size = int(cells[0])
@@ -140,6 +209,38 @@ def raster(pdf, target, settings):
     if len(result) != page_count(pdf):
         raise RuntimeError('Missing raster pages')
     return result
+
+
+def regions(pdf, target, document):
+    result=[]
+    for i,region in enumerate(document.get('regions',[])):
+        scale=region['dpi']/96
+        output=target.parent/(target.name+'-region-'+str(i))
+        run(['pdftoppm','-r',region['dpi'],'-f',region['page'],'-l',region['page'],
+             '-x',round(region['x']*scale),'-y',round(region['y']*scale),
+             '-W',round(region['width']*scale),'-H',round(region['height']*scale),'-singlefile',pdf,output])
+        path=output.with_suffix('.ppm');data=path.read_bytes();path.unlink()
+        m=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\r?\n',data)
+        assert m, 'unexpected RGB raster'
+        w,h=map(int,m.groups());pixels=data[m.end():]
+        assert len(pixels)==w*h*3 and w==round(region['width']*scale) and h==round(region['height']*scale), 'truncated region'
+        result.append({'width':w,'height':h,'rgb':base64.b64encode(zlib.compress(pixels)).decode()})
+    return result
+
+
+def compare_regions(actual,expected,document):
+    scores=[];failures=[]
+    specs=document.get('regions',[])
+    if len(actual)!=len(specs) or len(expected)!=len(specs):return ['region inventory'],scores
+    for a,b,spec in zip(actual,expected,specs):
+        aa=zlib.decompress(base64.b64decode(a['rgb']));bb=zlib.decompress(base64.b64decode(b['rgb']))
+        assert len(aa)==a['width']*a['height']*3 and len(bb)==b['width']*b['height']*3, 'malformed region'
+        if (a['width'],a['height'])!=(b['width'],b['height']):failures.append('region size');continue
+        delta=sum(abs(x-y) for x,y in zip(aa,bb));mae=delta/(255*len(aa))
+        ink=delta/max(1,sum(255-x for x in aa),sum(255-x for x in bb))
+        scores.append({'mae':mae,'ink_diff':ink})
+        if mae>spec['max_mae'] or ink>spec['max_ink_diff']:failures.append('region colour/ink')
+    return sorted(set(failures)),scores
 
 
 def compare(actual,expected,settings,text_limit,permitted_edits=None):
@@ -201,22 +302,38 @@ def comparator_controls(manifest):
     assert not compare(represented,source,settings,0,permitted)['failures'], 'exact permitted representation rejected'
     represented['words'].pop()
     assert 'text' in compare(represented,source,settings,0,permitted)['failures'], 'text allowance hid a missing body word'
+    def patch(rgb):
+        return [{'width':8,'height':8,'rgb':base64.b64encode(zlib.compress(rgb)).decode()}]
+    spec={'regions':[{'max_mae':0.025,'max_ink_diff':0.2}]}
+    bars=bytes([0,0,0]+[255,255,255]*7)*8
+    assert not compare_regions(patch(bars),patch(bars),spec)[0], 'identical RGB rejected'
+    assert compare_regions(patch(bytes([255])*192),patch(bars),spec)[0], 'thin bars disappeared'
+    assert compare_regions(patch(bytes([255,0,0])*64),patch(bytes([0,130,0])*64),spec)[0], 'equal-luminance colour damage hidden'
+    broken_pin=copy.deepcopy(manifest);broken_pin['fonts'][0]['sha256']='0'*64
+    try:lint(broken_pin)
+    except AssertionError:pass
+    else:raise AssertionError('changed pinned font accepted')
+    # Recursive bytes must enter the fingerprint, namespace declarations must not fetch.
+    assert 'assets/svg/logo.svg' in fingerprint(), 'nested SVG missing from fingerprint'
     print('  PASS comparator: identity, four damaged references and exact-edit allowance controls',flush=True)
 
 
 class Chrome:
-    def __init__(self,work):
+    def __init__(self,work,origin=None):
+        self.server=FixtureServer() if origin is None else None
+        self.origin=self.server.origin if self.server else origin
         candidates=[os.environ.get('NOME_CHROME',''),'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
                     '/Applications/Chromium.app/Contents/MacOS/Chromium','chromium','chromium-browser','google-chrome','chrome-headless-shell']
         binary=next((shutil.which(p) for p in candidates if p and shutil.which(p)),None)
         if not binary: raise RuntimeError('Chrome missing; set NOME_CHROME, or use --verify/--self')
         if not shutil.which('node'): raise RuntimeError('Node with built-in WebSocket required')
         self.version=run([binary,'--version']).decode().strip()
+        (work/'chrome-profile/DevToolsActivePort').unlink(missing_ok=True)
         self.log=(work/'chrome.log').open('wb')
-        self.process=subprocess.Popen([binary,'--headless=new','--disable-gpu','--no-sandbox',
+        self.process=subprocess.Popen([binary,'--disable-features=MacAppCodeSignClone','--headless=new','--disable-gpu','--no-sandbox',
             '--disable-background-networking','--disable-component-update','--no-first-run',
             '--no-default-browser-check','--disable-sync','--disable-extensions',
-            '--host-resolver-rules=MAP * ~NOTFOUND','--force-device-scale-factor=1',
+            '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--force-device-scale-factor=1',
             '--disable-lcd-text','--window-size=1280,960','--remote-debugging-port=0',
             '--user-data-dir='+str(work/'chrome-profile'),'about:blank'],stdout=self.log,stderr=self.log)
         try:
@@ -229,12 +346,13 @@ class Chrome:
         except BaseException:
             self.close();raise
     def render(self,d,pdf):
-        run(['node','kin/scripts/acceptance-chrome.mjs',self.endpoint,(CORPUS/(d['id']+'.html')).as_uri(),pdf])
+        run(['node','kin/scripts/acceptance-chrome.mjs',self.endpoint,self.origin+'/'+d['id']+'.html',pdf])
     def close(self):
         self.process.terminate()
         try:self.process.wait(timeout=10)
         except subprocess.TimeoutExpired:self.process.kill();self.process.wait()
         self.log.close()
+        if self.server:self.server.close()
 
 
 def main():
@@ -248,6 +366,7 @@ def main():
     parser.add_argument('--drivers',type=Path,help='reuse an explicitly built driver directory')
     parser.add_argument('--doc',action='append',help='select an id; repeatable; cannot regenerate a partial reference')
     args=parser.parse_args()
+    global BASE_URL
     os.chdir(REPO);disk_check()
     manifest=json.loads((CORPUS/'manifest.json').read_text());lint(manifest)
     if args.self or args.test_comparator:comparator_controls(manifest)
@@ -284,10 +403,11 @@ def main():
     temp=tempfile.TemporaryDirectory(prefix='nome-acceptance-') if not args.output else None
     work=Path(temp.name) if temp else args.output.resolve()
     work.mkdir(parents=True,exist_ok=True)
+    server=FixtureServer();BASE_URL=server.origin
     chrome=None;results=[];errors=0
     try:
         if not args.self and not args.verify:
-            chrome=Chrome(work)
+            chrome=Chrome(work,BASE_URL)
             assert chrome.version==manifest['chrome'], 'Chrome version differs from manifest pin; review pin and regenerate'
             references['chrome']=chrome.version
         print('document                         nome/chrome  max MAE  max ink  text diff  result',flush=True)
@@ -324,11 +444,11 @@ def main():
                         checks += ['manual '+f for f in compare(actual,manual,manifest['raster'],0)['failures']]
                     result={'id':name,'nome_pages':pages,'failures':checks}
                 else:
-                    actual={'pages':pages,'words':words,'rasters':raster(pdf,folder/'nome',manifest['raster'])}
+                    actual={'pages':pages,'words':words,'rasters':raster(pdf,folder/'nome',manifest['raster']),'regions':regions(pdf,folder/'nome',d)}
                     if chrome:
                         chrome_pdf=folder/'chrome.pdf';chrome.render(d,chrome_pdf)
                         expected={'pages':page_count(chrome_pdf),'words':pdf_words(chrome_pdf),
-                                  'rasters':raster(chrome_pdf,folder/'chrome',manifest['raster'])}
+                                  'rasters':raster(chrome_pdf,folder/'chrome',manifest['raster']),'regions':regions(chrome_pdf,folder/'chrome',d)}
                         references['documents'][name]=expected
                     else:expected=references['documents'][name]
                     settings=dict(manifest['raster']);settings.update(d.get('exception',{}).get('raster',{}))
@@ -339,6 +459,8 @@ def main():
                     result={'id':name,'oracle_gap':d.get('oracle_gap'),'nome_pages':pages,'chrome_pages':expected['pages'],
                             'limits':settings,**compare(actual,expected,settings,d.get('exception',{}).get('max_text_diff',manifest['max_text_diff']),
                               d.get('exception',{}).get('permitted_text_edits'))}
+                    region_failures,region_scores=compare_regions(actual.get('regions',[]),expected.get('regions',[]),d)
+                    result['failures']+=region_failures;result['regions']=region_scores
                     if fallback is not None:
                         result['reference']=d['manual_reference'];result['chrome_inline_fallback']=fallback
                     result['failures']+=checks
@@ -364,6 +486,7 @@ def main():
         return int(errors>0)
     finally:
         if chrome:chrome.close()
+        server.close()
         if temp:temp.cleanup()
 
 

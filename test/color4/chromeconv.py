@@ -123,7 +123,7 @@ pre.textContent = out.join("\\n"); document.body.appendChild(pre);
     with open(path, "w") as f:
         f.write(html)
     dom = subprocess.run(
-        [CHROME, "--headless", "--disable-gpu", "--virtual-time-budget=4000",
+        [CHROME, "--headless", "--disable-features=MacAppCodeSignClone", "--disable-gpu", "--virtual-time-budget=4000",
          "--dump-dom", "file://" + path],
         capture_output=True, text=True).stdout
     m = re.search(r'<pre id="out">(.*?)</pre>', dom, re.S)

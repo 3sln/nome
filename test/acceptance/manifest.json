@@ -719,6 +719,330 @@
           "max_ink_diff": 0.24
         }
       }
+    },
+    {
+      "id": "invoice-svg-logo",
+      "title": "External SVG logo",
+      "category": "svg",
+      "features": [
+        "SVG vector input"
+      ],
+      "required_text": [
+        "External SVG logo"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": false,
+      "pending_slice": 2,
+      "regions": [
+        {
+          "page": 1,
+          "x": 32,
+          "y": 96,
+          "width": 576,
+          "height": 220,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ]
+    },
+    {
+      "id": "invoice-svg-sprites",
+      "title": "Same-origin external sprite",
+      "category": "svg",
+      "features": [
+        "SVG vector input"
+      ],
+      "required_text": [
+        "Same-origin external sprite"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": false,
+      "pending_slice": 3,
+      "regions": [
+        {
+          "page": 1,
+          "x": 32,
+          "y": 96,
+          "width": 576,
+          "height": 220,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ]
+    },
+    {
+      "id": "invoice-inline-svg",
+      "title": "Inline SVG invoice",
+      "category": "svg",
+      "features": [
+        "SVG vector input"
+      ],
+      "required_text": [
+        "Inline SVG invoice"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": false,
+      "pending_slice": 4,
+      "regions": [
+        {
+          "page": 1,
+          "x": 32,
+          "y": 96,
+          "width": 576,
+          "height": 220,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ]
+    },
+    {
+      "id": "svg-image-contexts",
+      "title": "SVG image consumers",
+      "category": "svg",
+      "features": [
+        "SVG vector input"
+      ],
+      "required_text": [
+        "SVG image consumers"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": false,
+      "pending_slice": 5,
+      "regions": [
+        {
+          "page": 1,
+          "x": 32,
+          "y": 96,
+          "width": 576,
+          "height": 220,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ]
+    },
+    {
+      "id": "shipping-svg-code",
+      "title": "Shipment NQ-1042 barcode",
+      "category": "svg",
+      "features": [
+        "SVG vector input"
+      ],
+      "required_text": [
+        "Shipment NQ-1042 barcode"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": false,
+      "pending_slice": 5,
+      "regions": [
+        {
+          "page": 1,
+          "x": 32,
+          "y": 96,
+          "width": 576,
+          "height": 220,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ]
+    },
+    {
+      "id": "report-svg-gradients",
+      "title": "Survey gradient report",
+      "category": "svg",
+      "features": [
+        "SVG vector input"
+      ],
+      "required_text": [
+        "Survey gradient report"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": false,
+      "pending_slice": 6,
+      "regions": [
+        {
+          "page": 1,
+          "x": 32,
+          "y": 96,
+          "width": 576,
+          "height": 220,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ]
+    },
+    {
+      "id": "svg-compositing-tagged",
+      "title": "Survey group composition",
+      "category": "svg",
+      "features": [
+        "SVG vector input"
+      ],
+      "required_text": [
+        "Survey group composition"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": false,
+      "pending_slice": 7,
+      "regions": [
+        {
+          "page": 1,
+          "x": 32,
+          "y": 96,
+          "width": 576,
+          "height": 220,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ]
+    },
+    {
+      "id": "report-svg-chart",
+      "title": "Quarterly vector chart",
+      "category": "svg",
+      "features": [
+        "SVG vector input"
+      ],
+      "required_text": [
+        "Quarterly vector chart"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": false,
+      "pending_slice": 8,
+      "regions": [
+        {
+          "page": 1,
+          "x": 32,
+          "y": 96,
+          "width": 576,
+          "height": 220,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ]
+    },
+    {
+      "id": "svg-patterns-diagram",
+      "title": "Warehouse routing diagram",
+      "category": "svg",
+      "features": [
+        "SVG vector input"
+      ],
+      "required_text": [
+        "Warehouse routing diagram"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": false,
+      "pending_slice": 9,
+      "regions": [
+        {
+          "page": 1,
+          "x": 32,
+          "y": 96,
+          "width": 576,
+          "height": 220,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ]
+    },
+    {
+      "id": "report-math-inline",
+      "title": "Inline mathematical report",
+      "category": "math",
+      "features": [
+        "MathML MATH font"
+      ],
+      "required_text": [
+        "Inline mathematical report"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": false,
+      "pending_slice": 10,
+      "regions": [
+        {
+          "page": 1,
+          "x": 32,
+          "y": 96,
+          "width": 576,
+          "height": 220,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ]
+    },
+    {
+      "id": "report-math-formulas",
+      "title": "Formula research report",
+      "category": "math",
+      "features": [
+        "MathML MATH font"
+      ],
+      "required_text": [
+        "Formula research report"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": false,
+      "pending_slice": 11,
+      "regions": [
+        {
+          "page": 1,
+          "x": 32,
+          "y": 96,
+          "width": 576,
+          "height": 220,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ]
+    },
+    {
+      "id": "report-math-matrices",
+      "title": "Matrix research report",
+      "category": "math",
+      "features": [
+        "MathML MATH font"
+      ],
+      "required_text": [
+        "Matrix research report"
+      ],
+      "identity": false,
+      "nome_pages": 1,
+      "page_footer": false,
+      "pending_slice": 12,
+      "regions": [
+        {
+          "page": 1,
+          "x": 32,
+          "y": 96,
+          "width": 576,
+          "height": 220,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ]
     }
   ],
   "oracle_gaps": {
@@ -731,5 +1055,17 @@
       "spec": "test/running/css-gcpm-3.html"
     }
   },
-  "chrome": "Google Chrome 155.0.8059.85"
+  "chrome": "Google Chrome 155.0.8059.85",
+  "fonts": [
+    {
+      "family": "Acceptance",
+      "path": "fonts/LiberationSansBold.ttf",
+      "sha256": "e8e7047c5217563154dc59667124a9735a17680aafdf4762ee5b3f2b5099bfed"
+    },
+    {
+      "family": "AcceptanceMath",
+      "path": "fonts/STIXTwoMath-Regular.ttf",
+      "sha256": "49b22767985171bce579307b21d98f4d35012fa39e316acc4ffcab8644dfb69b"
+    }
+  ]
 }

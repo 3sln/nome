@@ -142,3 +142,67 @@ For every slice: establish failing production assertions, run core and affected 
 Path-heavy graphics, repeated symbols, and nested references can dominate CPU or expand exponentially. Index IDs/dependencies once, retain instance graphs, bound expansion/segments/resources, and reuse forms. Measure cold and warm batches of small documents, PDF size, and peak memory; keep SVG-free documents on the existing fast path.
 
 Preserve SPEC’s integer-only geometry: LU at boundaries, documented finer fixed-point precision for local paths, checked I64 intermediates, and half-away-from-zero rounding. Existing trig precision must be revalidated under extreme SVG transforms. Quantize late, bound approximation explicitly, and test overflow independently—identical overflow across four targets is still a bug.
+
+
+## Slice 0 evidence (D1146)
+
+The corpus now registers 36 documents. All original 24 Chrome references are
+byte-for-byte equal as JSON values (page sizes, grayscale grids, words); the
+new HTTP origin does not alter their print results. The twelve new documents
+remain expected production failures, without comparator exceptions. The
+self gate checks authored text/page contracts and determinism, not supported
+SVG painting. `pending_slice` is tracking metadata, never an exclusion.
+
+| Document | Nome/Chrome pages | Whole-page MAE | Ink difference | Failures |
+|---|---:|---:|---:|---|
+| `invoice-svg-logo` | 1/1 | 0.22710 | 0.9711 | raster, region colour/ink |
+| `invoice-svg-sprites` | 1/1 | 0.13155 | 0.9395 | raster, region colour/ink |
+| `invoice-inline-svg` | 1/1 | 0.22707 | 0.9718 | raster, region colour/ink |
+| `svg-image-contexts` | 1/1 | 0.16577 | 0.9557 | raster, text, region colour/ink |
+| `shipping-svg-code` | 1/1 | 0.14559 | 0.9428 | raster, region colour/ink |
+| `report-svg-gradients` | 1/1 | 0.20730 | 0.9648 | raster, region colour/ink |
+| `svg-compositing-tagged` | 1/1 | 0.08630 | 0.9120 | raster, region colour/ink |
+| `report-svg-chart` | 1/1 | 0.01290 | 0.6792 | raster, text, region colour/ink |
+| `svg-patterns-diagram` | 1/1 | 0.14474 | 0.9425 | raster, region colour/ink |
+| `report-math-inline` | 1/1 | 0.00794 | 0.5074 | raster, text, region colour/ink |
+| `report-math-formulas` | 1/1 | 0.01773 | 0.7674 | raster, text, region colour/ink |
+| `report-math-matrices` | 1/1 | 0.01318 | 0.6403 | raster, text, region colour/ink |
+
+Each new document also fails the 288-dpi RGB graphic-region comparison.
+The fixtures are original authored shapes, not imported third-party test
+fixtures. STIX Two Math 2.13 is pinned by source revision and SHA-256, unmodified,
+with OFL/authors/trademark notices retained in `test/fonts`. The allowlist
+checks font-family declarations, font sources and exact bytes. Nested SVG
+assets are recursively fingerprinted. Namespace declarations are not fetches;
+resource attributes and CSS URLs are checked as a local dependency closure,
+with fragment stripping and embedded data-image support.
+
+The live oracle uses one browser for the whole run and a fresh loopback HTTP
+server exposing only inventoried files, including pinned fonts. CDP request
+interception allows only that exact origin and data URLs. Nome receives the
+same base origin and original bytes through the production driver's local
+resolver. No rendering/resource logic was added to native engine hosts.
+
+### Chrome clone investigation and mitigation
+
+Acceptance already reused one browser. `chromebench` has both long-lived CDP
+and intentionally cold per-document modes; `bench/path10x/smalldocs.sh` uses
+CDP. The visual corpus scripts also directly launch the app binary. All those
+launches now pass `--disable-features=MacAppCodeSignClone`. Chromium's
+[CodeSignCloneManager implementation](https://chromium.googlesource.com/chromium/src/+/refs/tags/135.0.7049.7/chrome/browser/mac/code_sign_clone_manager.mm)
+checks this feature before scheduling a copy-on-write app-bundle clone used
+to preserve signatures across auto-updates. Direct binary execution alone
+does not suppress it. This avoids creating a clone in the first place,
+including the cold benchmark arm whose process model must remain intact.
+
+After the full 36-document run, the current user's
+`X/com.google.Chrome.code_sign_clone` container had **zero child directories**.
+No existing clone directories or other sessions' processes were removed.
+An empty container directory is harmless and is not a cloned app bundle.
+The harness also removes its own stale DevToolsActivePort file before launch,
+so an explicitly reused output directory cannot attach to yesterday's port.
+
+Three restored comparator mutations turn assertions RED: suppressing RGB
+comparison loses thin bars; replacing recursive fingerprinting with a shallow
+glob loses the nested SVG; disabling checksum validation accepts a damaged
+font pin. Original whole-page/page-count/text negative controls remain.

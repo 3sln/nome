@@ -122,7 +122,7 @@ def main(argv):
             pdf = os.path.join(work, tag + ".pdf")
             with open(src, "w") as fh:
                 fh.write(html_for(colour))
-            subprocess.run([chrome, "--headless", "--disable-gpu",
+            subprocess.run([chrome, "--headless", "--disable-features=MacAppCodeSignClone", "--disable-gpu",
                             "--no-pdf-header-footer", "--print-to-pdf=" + pdf,
                             "file://" + src], check=True,
                            stdout=subprocess.DEVNULL,

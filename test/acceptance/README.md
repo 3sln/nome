@@ -1,10 +1,10 @@
 # Real document acceptance corpus
 
-Twenty-four authored, script-free English documents exercise SPEC §1.3's small
+Thirty-six authored, script-free English documents exercise SPEC §1.3's small
 and medium print jobs. Every HTML file contains its CSS and an explicit `@page`
-size. The only resources are the two small original geometric studio logos in
-`assets/` and `fonts`, a repository symlink to `test/fonts`. Both engines receive
-the identical HTML and font bytes. No system font or network resource is used.
+size. Resources are original geometric raster/SVG assets in `assets/` and pinned
+fonts via `fonts`, a repository symlink to `test/fonts`. Both engines receive
+the identical HTML and font bytes. No system font or remote resource is used.
 The example names, addresses and transactions are fictional.
 
 `manifest.json` inventories the workload and feature coverage. Invoices include
@@ -42,8 +42,7 @@ below 10 GiB. Default artifact directories are temporary and removed on exit.
 
 The committed `chrome-reference.json` holds the Chrome version, input/resource
 SHA-256 hashes, raster settings, page dimensions, extracted word sequences and
-zlib-compressed 4×4-pixel ink averages. It is about a hundred KiB, rather than
-megabytes of PNGs. `--verify` refuses stale inputs/settings. `--regenerate` is
+zlib-compressed 4×4-pixel ink averages. Graphic regions additionally retain compressed RGB samples. `--verify` refuses stale inputs/settings. `--regenerate` is
 explicit and full-corpus only, never a side effect of verification. Regeneration
 can exit nonzero: saving Chrome's answer does not make nome's failures pass.
 
@@ -80,3 +79,31 @@ reference without touching `chrome-reference.json`. The self gate also renders
 the manual input in nome. This proves the report's geometry/content, not a
 browser implementation of GCPM or every footnote pagination case. The GCPM
 oracle-gap label remains; algorithmic cases have separate engine assertions.
+
+D1146 extends the inventory to 36 documents: the original 24 stay passing and
+12 SVG/MathML production gaps stay visible. `pending_slice` labels future work;
+it never changes the comparator verdict. The self gate checks deterministic
+output and authored text/page contracts, so unsupported graphics do not make
+that gate falsely claim SVG support.
+
+The font allowlist pins family, path and SHA-256. STIX Two Math 2.13 is an
+unmodified OFL fixture with upstream revision and notices in `test/fonts`.
+All nested assets enter the fingerprint. Namespace declarations identify
+vocabularies; only resource attributes/CSS URLs enter the resource closure.
+Fragments are separated from file paths; data image URLs remain embedded.
+A fresh loopback server exposes only inventoried fixtures and pinned fonts.
+Chrome's CDP interception permits exactly that origin and data resources;
+nome receives the same origin/base and maps it to identical local bytes.
+External `<use>` is therefore tested under ordinary same-origin HTTP rules.
+
+Each new graphic also has a fixed 288-dpi RGB region, with no averaging,
+alignment or rescaling. RGB MAE and ink-normalized differences catch damaged
+thin bars and equal-luminance colour substitutions. The reference stores
+compressed region pixels alongside the original whole-page gray ink grids.
+
+All repo Chrome launches disable `MacAppCodeSignClone` to prevent macOS
+update-preservation bundle clones. Acceptance and warm benchmark modes reuse
+one browser per run; the cold-process benchmark intentionally measures fresh
+processes and also disables cloning. Existing clone directories are never
+removed: they may belong to another session. See the research note for the
+upstream mechanism and observed check.

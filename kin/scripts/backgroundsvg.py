@@ -264,7 +264,7 @@ def main(argv):
         with open(src, "w") as f:
             f.write(html_for(data, size, repeat, pos))
         shot = os.path.join(work, name + ".png")
-        subprocess.run([chrome, "--headless", "--disable-gpu", "--no-sandbox",
+        subprocess.run([chrome, "--headless", "--disable-features=MacAppCodeSignClone", "--disable-gpu", "--no-sandbox",
                         "--hide-scrollbars", "--force-device-scale-factor=1",
                         "--window-size=%d,%d" % (WIN_W, WIN_H),
                         "--screenshot=" + shot, src], capture_output=True)

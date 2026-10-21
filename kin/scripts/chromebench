@@ -317,7 +317,7 @@ interleave_main() {
 
   port=$((9300 + ($$ % 300)))
   udata=$(mktemp -d "$work/udata-il.XXXXXX")
-  "$CHROME" --headless --disable-gpu --no-sandbox --remote-debugging-port="$port" \
+  "$CHROME" --disable-features=MacAppCodeSignClone --headless --disable-gpu --no-sandbox --remote-debugging-port="$port" \
     --user-data-dir="$udata" about:blank > "$work/il-chrome.log" 2>&1 &
   cdppid=$!
   trap 'kill '"$cdppid"' 2>/dev/null; chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
@@ -456,7 +456,7 @@ run_proc_once() {
   url=$1; out=$2
   udata=$(mktemp -d "$work/udata.XXXXXX")
   tlog=$(mktemp "$work/time.XXXXXX")
-  /usr/bin/time -l "$CHROME" --headless --disable-gpu --no-sandbox \
+  /usr/bin/time -l "$CHROME" --disable-features=MacAppCodeSignClone --headless --disable-gpu --no-sandbox \
     --user-data-dir="$udata" --print-to-pdf="$out" --no-pdf-header-footer \
     "$url" > /dev/null 2>"$tlog" || true
   awk '
@@ -532,7 +532,7 @@ if ! command -v node > /dev/null 2>&1; then
 else
   port=$((9200 + ($$ % 300)))
   udata=$(mktemp -d "$work/udata-cdp.XXXXXX")
-  "$CHROME" --headless --disable-gpu --no-sandbox --remote-debugging-port="$port" \
+  "$CHROME" --disable-features=MacAppCodeSignClone --headless --disable-gpu --no-sandbox --remote-debugging-port="$port" \
     --user-data-dir="$udata" about:blank > "$work/cdp-chrome.log" 2>&1 &
   cdppid=$!
   trap 'kill '"$cdppid"' 2>/dev/null; chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT

@@ -274,7 +274,7 @@ def main(argv):
         with open(src, "w") as f:
             f.write(html_for(case))
         pdf = os.path.join(work, name + ".pdf")
-        subprocess.run([chrome, "--headless", "--disable-gpu", "--no-sandbox",
+        subprocess.run([chrome, "--headless", "--disable-features=MacAppCodeSignClone", "--disable-gpu", "--no-sandbox",
                         "--print-to-pdf=" + pdf, "--no-pdf-header-footer",
                         src], capture_output=True)
         if not os.path.exists(pdf):
@@ -317,7 +317,7 @@ def main(argv):
         with open(src, "w") as f:
             f.write(radial_html(case))
         pdf = os.path.join(work, name + ".pdf")
-        subprocess.run([chrome, "--headless", "--disable-gpu", "--no-sandbox",
+        subprocess.run([chrome, "--headless", "--disable-features=MacAppCodeSignClone", "--disable-gpu", "--no-sandbox",
                         "--print-to-pdf=" + pdf, "--no-pdf-header-footer",
                         src], capture_output=True)
         if not os.path.exists(pdf):
