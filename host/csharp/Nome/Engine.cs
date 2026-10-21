@@ -699,10 +699,7 @@ public sealed class Engine {
                         nome.Port.CellsAt(placedLinks, at + 4), nome.Port.CellsAt(placedLinks, at + 5), p.Flip(pg));
                     int tp = nome.Round.RdFpAt(p.PlacedArena(), q, nome.Round.RdFpPage());
                     int top = p.Flip(tp) - nome.Round.RdFpAt(p.PlacedArena(), q, nome.Round.RdFpBlock());
-                    foreach (int v in new int[] {pg, nome.Link.LkGoto(), nome.Port.CellsAt(drect, 0), nome.Port.CellsAt(drect, 1),
-                            nome.Port.CellsAt(drect, 2), nome.Port.CellsAt(drect, 3), tp, top}) {
-                        nome.Port.CellsPush(annots, v);
-                    }
+                    nome.Emitloop.EpLinkRow(pg, nome.Link.LkGoto(), drect, tp, top, nome.Port.CellsAt(placedLinks, at + 1), annots, paint.Tags);
                 }
                 continue;
             }
@@ -715,10 +712,7 @@ public sealed class Engine {
             nome.Link.LkFlip(rect, nome.Port.CellsAt(placedLinks, at + 2) + p.AreaLeft(pg), nome.Port.CellsAt(placedLinks, at + 3),
                 nome.Port.CellsAt(placedLinks, at + 4), nome.Port.CellsAt(placedLinks, at + 5), p.Flip(pg));
             byte[] ub = System.Text.Encoding.UTF8.GetBytes(u);
-            foreach (int v in new int[] {pg, nome.Link.LkUri(), nome.Port.CellsAt(rect, 0), nome.Port.CellsAt(rect, 1),
-                    nome.Port.CellsAt(rect, 2), nome.Port.CellsAt(rect, 3), nome.Port.CellsLen(abytes), ub.Length}) {
-                nome.Port.CellsPush(annots, v);
-            }
+            nome.Emitloop.EpLinkRow(pg, nome.Link.LkUri(), rect, nome.Port.CellsLen(abytes), ub.Length, nome.Port.CellsAt(placedLinks, at + 1), annots, paint.Tags);
             foreach (byte ch in ub) {
                 nome.Port.CellsPush(abytes, ch & 0xff);
             }

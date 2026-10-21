@@ -3,7 +3,8 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-set]]
-            [nome.tagged :refer [st-stride st-at st-owner st-mark st-string st-logical-order]]
+            [nome.tagged :refer [st-stride st-at st-owner st-mark st-string st-logical-order st-annotation st-annotation-owner]]
+            [nome.roles :refer [ro-link ro-p]]
             [nome.margin :refer [mg-pagination-kind]]
             [nome.dom :refer [new-node new-element append-child nk-document]]
             [kin.lang :refer [defn return let set while if do + * < ==]]))
@@ -79,3 +80,18 @@
     (assert-eq headers 5 "three top boxes and two top corners")
     (assert-eq footers 5 "three bottom boxes and two bottom corners")
     (assert-eq sides 6 "the six side boxes are pagination without a subtype")))
+
+(deftest test-annotation-references-belong-to-links-and-do-not-consume-mcids
+  (let [^Cells tree (new-cells)]
+    (sg-tree tree)
+    (cells-set tree 6 (ro-link))
+    (assert-eq (st-mark tree 0 0 -1) 0 "first content mark")
+    (assert-eq (st-annotation tree 0 0 3) 1 "annotation attaches to Link")
+    (assert-eq (st-annotation tree 0 1 4) 1 "same Link on another page")
+    (assert-eq (st-annotation-owner tree 3) 0 "first annotation finds its Link")
+    (assert-eq (st-annotation-owner tree 4) 0 "second annotation shares that Link")
+    (assert-eq (st-annotation-owner tree 2) -1 "unregistered annotations have no owner")
+    (assert-eq (cells-at tree (+ 14 (st-stride))) -1 "OBJR has no MCID")
+    (cells-set tree 6 (ro-p))
+    (assert-eq (st-annotation tree 0 0 5) 0 "a paragraph cannot own an OBJR")
+    (assert-eq (st-annotation (new-cells) 0 0 0) 0 "untagged appends no data")))

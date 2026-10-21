@@ -306,4 +306,18 @@ public static class Emitloop {
         Para.PaUniFace(uni, f, funi);
         return n;
     }
+    public static int EpLinkRow(int page, int kind, nome.Port.Cells rect, int at, int span, int owner, nome.Port.Cells annots, nome.Port.Cells tags) {
+        int row = nome.Port.CellsLen(annots) / Pdfdl.PdAnnotStride();
+        int i = 0;
+        nome.Port.CellsPush(annots, page);
+        nome.Port.CellsPush(annots, kind);
+        while (i < 4) {
+            nome.Port.CellsPush(annots, nome.Port.CellsAt(rect, i));
+            i += 1;
+        }
+        nome.Port.CellsPush(annots, at);
+        nome.Port.CellsPush(annots, span);
+        Tagged.StAnnotation(tags, owner, page, row);
+        return row;
+    }
 }

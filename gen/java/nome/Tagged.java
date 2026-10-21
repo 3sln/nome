@@ -395,6 +395,26 @@ public final class Tagged {
         stChild(tree, item, parent, Roles.roLi());
         return item;
     }
+    public static int stContainerWhitespace(nome.Port.Cells nodes, nome.Port.Cells text, int el, int role) {
+        // Formatting white space between list items or table rows/cells
+        // is not a structural child of those grouping elements.
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkText()) {
+            return 0;
+        }
+        if ((role != Roles.roL()) && (role != Roles.roTable()) && (role != Roles.roTr()) && (role != Roles.roThead()) && (role != Roles.roTbody()) && (role != Roles.roTfoot())) {
+            return 0;
+        }
+        int at = Dom.nodeAt(nodes, el, Dom.nfStart());
+        int span = Dom.nodeAt(nodes, el, Dom.nfSpan());
+        int i = 0;
+        while (i < span) {
+            if (Kwtable.kwSpace(nome.Port.cellsAt(text, at + i)) == 0) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
     public static int stEnsure(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int fallback, nome.Port.Cells tree) {
         int doc = nome.Port.cellsAt(tree, 0) - 1;
         if (el < 0) {
@@ -417,6 +437,16 @@ public final class Tagged {
             role = Roles.roOf(Dom.nodeAt(nodes, el, Dom.nfTag()));
             if (role < 0) {
                 role = Roles.roNamed(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()));
+            }
+        }
+        if (kind == Dom.nkElement()) {
+            if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagA()) {
+                int href = stAttribute(nodes, attrs, text, el, 2);
+                if (href >= 0) {
+                    if (Dom.attrAt(attrs, href, Dom.afValueSpan()) > 0) {
+                        role = Roles.roLink();
+                    }
+                }
             }
         }
         if (kind == Dom.nkText()) {
@@ -442,6 +472,9 @@ public final class Tagged {
             return doc;
         }
         if (role < 0) {
+            return parent;
+        }
+        if (stContainerWhitespace(nodes, text, el, stAt(tree, parent, 1)) == 1) {
             return parent;
         }
         if (kind == Dom.nkElement()) {
@@ -606,6 +639,11 @@ public final class Tagged {
                     owner = stEnsure(nodes, attrs, text, el, owner, tree);
                 }
             }
+            if (el >= 0) {
+                if (stContainerWhitespace(nodes, text, el, stAt(tree, owner, 1)) == 1) {
+                    decorative = 1;
+                }
+            }
             if (el == Boxtree.bxMarker()) {
                 int label = (Dom.nodeCount(nodes) * 2) + box;
                 int body = stAt(tree, owner, 14);
@@ -720,6 +758,48 @@ public final class Tagged {
         stSet(tree, owner, 13, at);
         return mcid;
     }
+    public static int stAnnotation(nome.Port.Cells tree, int el, int page, int row) {
+        if (nome.Port.cellsLen(tree) == 0) {
+            return 0;
+        }
+        if ((el < 0) || (el >= nome.Port.cellsAt(tree, 0))) {
+            return 0;
+        }
+        if (stAt(tree, el, 1) != Roles.roLink()) {
+            return 0;
+        }
+        int at = nome.Port.cellsLen(tree);
+        int last = stAt(tree, el, 13);
+        nome.Port.cellsPush(tree, el);
+        nome.Port.cellsPush(tree, page);
+        nome.Port.cellsPush(tree, -1);
+        nome.Port.cellsPush(tree, row);
+        nome.Port.cellsPush(tree, -1);
+        if (last < 0) {
+            stSet(tree, el, 12, at);
+        } else {
+            nome.Port.cellsSet(tree, last + 4, at);
+        }
+        stSet(tree, el, 13, at);
+        return 1;
+    }
+    public static int stAnnotationOwner(nome.Port.Cells tree, int row) {
+        if (nome.Port.cellsLen(tree) == 0) {
+            return -1;
+        }
+        int at = nome.Port.cellsLen(tree) - 5;
+        int base = nome.Port.cellsAt(tree, 4);
+        while (at >= base) {
+            if (nome.Port.cellsAt(tree, at + 2) >= 0) {
+                return -1;
+            }
+            if (nome.Port.cellsAt(tree, at + 3) == row) {
+                return nome.Port.cellsAt(tree, at);
+            }
+            at -= 5;
+        }
+        return -1;
+    }
     public static int stBegin(nome.Port.Cells tree, nome.Port.Cells out, int owner, int page, int form) {
         if (owner < 0) {
             return 0;
@@ -760,12 +840,32 @@ public final class Tagged {
         nome.Port.cellsPush(out, 32);
         return 0;
     }
+    public static int stObjrDict(nome.Port.Cells out) {
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 84);
+        nome.Port.cellsPush(out, 121);
+        nome.Port.cellsPush(out, 112);
+        nome.Port.cellsPush(out, 101);
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 79);
+        nome.Port.cellsPush(out, 66);
+        nome.Port.cellsPush(out, 74);
+        nome.Port.cellsPush(out, 82);
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 79);
+        nome.Port.cellsPush(out, 98);
+        nome.Port.cellsPush(out, 106);
+        nome.Port.cellsPush(out, 32);
+        return 0;
+    }
     public static int stRef(nome.Port.Cells out, nome.Port.Cells tree, int el, int base) {
         Pdfwrite.pwRef(out, base + stAt(tree, el, 5));
         nome.Port.cellsPush(out, 32);
         return 0;
     }
-    public static int stWrite(nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells tree, int pages, int pagetree, int ffirst, int forms) {
+    public static int stWrite(nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells tree, int pages, int pagetree, int ffirst, int forms, int afirst) {
         if (nome.Port.cellsLen(tree) == 0) {
             return -1;
         }
@@ -805,7 +905,7 @@ public final class Tagged {
                 if (fm >= 0) {
                     scope = pages + fm;
                 }
-                if (scope == key) {
+                if ((id >= 0) && (scope == key)) {
                     while ((prev + 1) < id) {
                         nome.Port.cellsPush(out, 110);
                         nome.Port.cellsPush(out, 117);
@@ -823,6 +923,17 @@ public final class Tagged {
             nome.Port.cellsPush(out, 93);
             nome.Port.cellsPush(out, 32);
             key += 1;
+        }
+        int ar = nome.Port.cellsAt(tree, 4);
+        while (ar < nome.Port.cellsLen(tree)) {
+            if (nome.Port.cellsAt(tree, ar + 2) < 0) {
+                int owner = nome.Port.cellsAt(tree, ar);
+                int annotationKey = (pages + forms) + nome.Port.cellsAt(tree, ar + 3);
+                Pdfwrite.pwInt(out, annotationKey);
+                nome.Port.cellsPush(out, 32);
+                stRef(out, tree, owner, base);
+            }
+            ar += 5;
         }
         nome.Port.cellsPush(out, 93);
         nome.Port.cellsPush(out, 62);
@@ -875,15 +986,26 @@ public final class Tagged {
                 while (mark >= 0) {
                     nome.Port.cellsPush(out, 60);
                     nome.Port.cellsPush(out, 60);
-                    stMcrDict(out);
-                    Pdfwrite.pwRef(out, (pagetree + 1) + nome.Port.cellsAt(tree, mark + 1));
-                    nome.Port.cellsPush(out, 32);
-                    stMcidKey(out);
-                    Pdfwrite.pwInt(out, nome.Port.cellsAt(tree, mark + 2));
-                    if (nome.Port.cellsAt(tree, mark + 3) >= 0) {
+                    if (nome.Port.cellsAt(tree, mark + 2) >= 0) {
+                        stMcrDict(out);
+                        Pdfwrite.pwRef(out, (pagetree + 1) + nome.Port.cellsAt(tree, mark + 1));
                         nome.Port.cellsPush(out, 32);
-                        stStreamKey(out);
-                        Pdfwrite.pwRef(out, ffirst + nome.Port.cellsAt(tree, mark + 3));
+                        stMcidKey(out);
+                        Pdfwrite.pwInt(out, nome.Port.cellsAt(tree, mark + 2));
+                        if (nome.Port.cellsAt(tree, mark + 3) >= 0) {
+                            nome.Port.cellsPush(out, 32);
+                            stStreamKey(out);
+                            Pdfwrite.pwRef(out, ffirst + nome.Port.cellsAt(tree, mark + 3));
+                        }
+                    } else {
+                        stObjrDict(out);
+                        Pdfwrite.pwRef(out, afirst + nome.Port.cellsAt(tree, mark + 3));
+                        nome.Port.cellsPush(out, 32);
+                        nome.Port.cellsPush(out, 47);
+                        nome.Port.cellsPush(out, 80);
+                        nome.Port.cellsPush(out, 103);
+                        nome.Port.cellsPush(out, 32);
+                        Pdfwrite.pwRef(out, (pagetree + 1) + nome.Port.cellsAt(tree, mark + 1));
                     }
                     nome.Port.cellsPush(out, 62);
                     nome.Port.cellsPush(out, 62);

@@ -306,4 +306,18 @@ public final class Emitloop {
         Para.paUniFace(uni, f, funi);
         return n;
     }
+    public static int epLinkRow(int page, int kind, nome.Port.Cells rect, int at, int span, int owner, nome.Port.Cells annots, nome.Port.Cells tags) {
+        int row = nome.Port.cellsLen(annots) / Pdfdl.pdAnnotStride();
+        int i = 0;
+        nome.Port.cellsPush(annots, page);
+        nome.Port.cellsPush(annots, kind);
+        while (i < 4) {
+            nome.Port.cellsPush(annots, nome.Port.cellsAt(rect, i));
+            i += 1;
+        }
+        nome.Port.cellsPush(annots, at);
+        nome.Port.cellsPush(annots, span);
+        Tagged.stAnnotation(tags, owner, page, row);
+        return row;
+    }
 }

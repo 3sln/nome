@@ -8,9 +8,10 @@
                               nf-span nf-attrs nk-element nk-text attr-at af-name
                               af-name-span af-value af-value-span af-next first-child nf-last nf-prev nf-next nf-shadow]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bx-marker]]
-            [nome.roles :refer [ro-of ro-named ro-span ro-document ro-li ro-lbl ro-lbody ro-l ro-name ro-div ro-figure]]
+            [nome.roles :refer [ro-of ro-named ro-span ro-document ro-li ro-lbl ro-lbody ro-l ro-name ro-div ro-figure ro-link ro-table ro-tr ro-thead ro-tbody ro-tfoot]]
+            [nome.kwtable :refer [kw-space]]
             [nome.genalt :refer [ga-image ga-alt-at ga-alt-span]]
-            [nome.tags :refer [tag-img tag-dt tag-dd]]
+            [nome.tags :refer [tag-img tag-dt tag-dd tag-a]]
             [nome.settings :refer [sk-claim]]
             [nome.leader :refer [ld-node-tag]]
             [nome.conform :refer [cn-requires cn-req-structure]]
@@ -348,6 +349,20 @@
     (let [^I32 item (+ (node-count nodes) el)]
       (st-child tree item parent (ro-li)) (return item))))
 
+(defn ^I32 st-container-whitespace [^Cells nodes ^Cells text ^I32 el ^I32 role]
+  (comment "Formatting white space between list items or table rows/cells")
+  (comment "is not a structural child of those grouping elements.")
+  (if (!= (node-at nodes el (nf-kind)) (nk-text)) (return 0))
+  (if (and (!= role (ro-l)) (!= role (ro-table)) (!= role (ro-tr))
+           (!= role (ro-thead)) (!= role (ro-tbody)) (!= role (ro-tfoot)))
+    (return 0))
+  (let [^I32 at (node-at nodes el (nf-start))
+        ^I32 span (node-at nodes el (nf-span)) ^:mut ^I32 i 0]
+    (while (< i span)
+      (do (if (== (kw-space (cells-at text (+ at i))) 0) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
 (declarefn st-ensure)
 (defn ^I32 st-ensure [^Cells nodes ^Cells attrs ^Cells text ^I32 el
                       ^I32 fallback ^:mut ^Cells tree]
@@ -365,6 +380,11 @@
             (if (< role 0)
               (set role (ro-named text (node-at nodes el (nf-start))
                                       (node-at nodes el (nf-span)))))))
+      (if (== kind (nk-element))
+        (if (== (node-at nodes el (nf-tag)) (tag-a))
+          (let [^I32 href (st-attribute nodes attrs text el 2)]
+            (if (>= href 0)
+              (if (> (attr-at attrs href (af-value-span)) 0) (set role (ro-link)))))))
       (if (== kind (nk-text)) (set role (ro-span)))
       (if (== (ga-image nodes text el) 1)
         (do (set role (ro-figure))
@@ -377,6 +397,8 @@
               (st-set tree doc 6 at) (st-set tree doc 7 span))
             (return doc)))
       (if (< role 0) (return parent))
+      (if (== (st-container-whitespace nodes text el (st-at tree parent 1)) 1)
+        (return parent))
       (if (== kind (nk-element))
         (set parent (st-definition-parent nodes el parent tree)))
       (st-child tree el parent role)
@@ -479,6 +501,9 @@
           (if (== (st-decorative nodes attrs text el) 1) (set decorative 1)))
         (if (== decorative 0)
           (if (>= el 0) (set owner (st-ensure nodes attrs text el owner tree))))
+        (if (>= el 0)
+          (if (== (st-container-whitespace nodes text el (st-at tree owner 1)) 1)
+            (set decorative 1)))
         (if (== el (bx-marker))
           (let [^I32 label (+ (* (node-count nodes) 2) box)
                 ^I32 body (st-at tree owner 14)]
@@ -533,7 +558,9 @@
     (cells-set tree 4 (cells-len tree))
     (return (cells-at tree 2))))
 
-;; Marks: owner, page, MCID, form (-1 for page), next for this owner.
+;; References: owner, page, MCID, form (-1 for page), next for this owner.
+;; An OBJR uses MCID -1 and an annotation row instead of a form.
+;; Painting finishes before annotation references are appended.
 (defn ^:pub ^I32 st-mark [^:mut ^Cells tree ^I32 owner ^I32 page ^I32 form]
   (let [^I32 at (cells-len tree) ^I32 base (cells-at tree 4)
         ^:mut ^I32 mcid 0]
@@ -546,6 +573,26 @@
       (if (< last 0) (st-set tree owner 12 at) (cells-set tree (+ last 4) at)))
     (st-set tree owner 13 at)
     (return mcid)))
+
+(defn ^:pub ^I32 st-annotation [^:mut ^Cells tree ^I32 el ^I32 page ^I32 row]
+  (if (== (cells-len tree) 0) (return 0))
+  (if (or (< el 0) (>= el (cells-at tree 0))) (return 0))
+  (if (!= (st-at tree el 1) (ro-link)) (return 0))
+  (let [^I32 at (cells-len tree) ^I32 last (st-at tree el 13)]
+    (cells-push tree el) (cells-push tree page) (cells-push tree -1)
+    (cells-push tree row) (cells-push tree -1)
+    (if (< last 0) (st-set tree el 12 at) (cells-set tree (+ last 4) at))
+    (st-set tree el 13 at))
+  (return 1))
+
+(defn ^:pub ^I32 st-annotation-owner [^Cells tree ^I32 row]
+  (if (== (cells-len tree) 0) (return -1))
+  (let [^:mut ^I32 at (- (cells-len tree) 5) ^I32 base (cells-at tree 4)]
+    (while (>= at base)
+      (do (if (>= (cells-at tree (+ at 2)) 0) (return -1))
+          (if (== (cells-at tree (+ at 3)) row) (return (cells-at tree at)))
+          (set at (- at 5)))))
+  (return -1))
 
 (defn ^:pub ^I32 st-begin [^:mut ^Cells tree ^:mut ^Cells out ^I32 owner
                             ^I32 page ^I32 form]
@@ -581,13 +628,33 @@
   (cells-push out 32)
   (return 0))
 
+(defn ^I32 st-objr-dict [^:mut ^Cells out]
+  (cells-push out 47)
+  (cells-push out 84)
+  (cells-push out 121)
+  (cells-push out 112)
+  (cells-push out 101)
+  (cells-push out 32)
+  (cells-push out 47)
+  (cells-push out 79)
+  (cells-push out 66)
+  (cells-push out 74)
+  (cells-push out 82)
+  (cells-push out 32)
+  (cells-push out 47)
+  (cells-push out 79)
+  (cells-push out 98)
+  (cells-push out 106)
+  (cells-push out 32)
+  (return 0))
+
 (defn ^I32 st-ref [^:mut ^Cells out ^Cells tree ^I32 el ^I32 base]
   (pw-ref out (+ base (st-at tree el 5)))
   (cells-push out 32)
   (return 0))
 
 (defn ^:pub ^I32 st-write [^:mut ^Cells out ^:mut ^Cells xref ^Cells tree
-                            ^I32 pages ^I32 pagetree ^I32 ffirst ^I32 forms]
+                            ^I32 pages ^I32 pagetree ^I32 ffirst ^I32 forms ^I32 afirst]
   (if (== (cells-len tree) 0) (return -1))
   (let [^I32 root (pw-open out xref) ^I32 parents (+ root 1)
         ^I32 base (+ root 2) ^I32 nn (cells-at tree 0)
@@ -608,7 +675,7 @@
                           ^I32 id (cells-at tree (+ m 2))
                           ^:mut ^I32 scope pg]
                       (if (>= fm 0) (set scope (+ pages fm)))
-                      (if (== scope key)
+                      (if (and (>= id 0) (== scope key))
                         (do (while (< (+ prev 1) id)
                               (do (cells-push out 110) (cells-push out 117)
                                   (cells-push out 108) (cells-push out 108)
@@ -617,6 +684,13 @@
                             (set prev id))))
                     (set m (+ m 5)))))
             (cells-push out 93) (cells-push out 32) (set key (+ key 1)))))
+    (let [^:mut ^I32 ar (cells-at tree 4)]
+      (while (< ar (cells-len tree))
+        (do (if (< (cells-at tree (+ ar 2)) 0)
+              (let [^I32 owner (cells-at tree ar)
+                    ^I32 annotation-key (+ (+ pages forms) (cells-at tree (+ ar 3)))]
+                (pw-int out annotation-key) (cells-push out 32) (st-ref out tree owner base)))
+            (set ar (+ ar 5)))))
     (cells-push out 93) (cells-push out 62) (cells-push out 62)
     (pw-close out)
     (while (< el nn)
@@ -648,13 +722,20 @@
                         (set child (st-at tree child 4)))))
                 (let [^:mut ^I32 mark (st-at tree el 12)]
                   (while (>= mark 0)
-                    (do (cells-push out 60) (cells-push out 60) (st-mcr-dict out)
-                        (pw-ref out (+ (+ pagetree 1) (cells-at tree (+ mark 1))))
-                        (cells-push out 32) (st-mcid-key out)
-                        (pw-int out (cells-at tree (+ mark 2)))
-                        (if (>= (cells-at tree (+ mark 3)) 0)
-                          (do (cells-push out 32) (st-stream-key out)
-                              (pw-ref out (+ ffirst (cells-at tree (+ mark 3))))))
+                    (do (cells-push out 60) (cells-push out 60)
+                        (if (>= (cells-at tree (+ mark 2)) 0)
+                          (do (st-mcr-dict out)
+                              (pw-ref out (+ (+ pagetree 1) (cells-at tree (+ mark 1))))
+                              (cells-push out 32) (st-mcid-key out)
+                              (pw-int out (cells-at tree (+ mark 2)))
+                              (if (>= (cells-at tree (+ mark 3)) 0)
+                                (do (cells-push out 32) (st-stream-key out)
+                                    (pw-ref out (+ ffirst (cells-at tree (+ mark 3)))))))
+                          (do (st-objr-dict out)
+                              (pw-ref out (+ afirst (cells-at tree (+ mark 3))))
+                              (cells-push out 32) (cells-push out 47)
+                              (cells-push out 80) (cells-push out 103) (cells-push out 32)
+                              (pw-ref out (+ (+ pagetree 1) (cells-at tree (+ mark 1))))))
                         (cells-push out 62) (cells-push out 62) (cells-push out 32)
                         (set mark (cells-at tree (+ mark 4))))))
                 (cells-push out 93) (cells-push out 62) (cells-push out 62)

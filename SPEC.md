@@ -1204,6 +1204,12 @@ are additions rather than rewrites.
   ligatures and supplementary characters independently of visual TJ order.
   Definition lists group terms and definitions into `LI` elements containing
   `Lbl` and `LBody`, including multiple terms or definitions in a group.
+  Formatting whitespace between list items and table groups, rows or cells
+  creates no semantic child; any such paint is an artifact.
+  URI and internal links have `/Link` structure elements; every painted
+  annotation rectangle has an `/OBJR` in that element, a source `/Pg`, and
+  an annotation `/StructParent` whose ParentTree entry points back to it.
+  Wrapped and multi-page annotations share the link's logical owner.
 * **Conformance profiles**: PDF/A-{1,2,3}, PDF/UA. These constrain what the
   writer may emit and are selected on the medium, not patched on afterwards.
 

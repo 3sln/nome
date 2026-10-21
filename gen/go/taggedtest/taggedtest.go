@@ -7,6 +7,7 @@ import (
 	"nome/dom"
 	"nome/margin"
 	"nome/port"
+	"nome/roles"
 	"nome/tagged"
 	"testing"
 )
@@ -112,4 +113,20 @@ func TestPaginationHasFiveTopFiveBottomAndSixSideContexts(t *testing.T) {
 	port.AssertEq(t, headers, 5, "three top boxes and two top corners")
 	port.AssertEq(t, footers, 5, "three bottom boxes and two bottom corners")
 	port.AssertEq(t, sides, 6, "the six side boxes are pagination without a subtype")
+}
+
+func TestAnnotationReferencesBelongToLinksAndDoNotConsumeMcids(t *testing.T) {
+	var tree *port.Cells = port.NewCells()
+	sgTree(tree)
+	port.CellsSet(tree, 6, roles.RoLink())
+	port.AssertEq(t, tagged.StMark(tree, 0, 0, -1), 0, "first content mark")
+	port.AssertEq(t, tagged.StAnnotation(tree, 0, 0, 3), 1, "annotation attaches to Link")
+	port.AssertEq(t, tagged.StAnnotation(tree, 0, 1, 4), 1, "same Link on another page")
+	port.AssertEq(t, tagged.StAnnotationOwner(tree, 3), 0, "first annotation finds its Link")
+	port.AssertEq(t, tagged.StAnnotationOwner(tree, 4), 0, "second annotation shares that Link")
+	port.AssertEq(t, tagged.StAnnotationOwner(tree, 2), -1, "unregistered annotations have no owner")
+	port.AssertEq(t, port.CellsAt(tree, 14+tagged.StStride()), -1, "OBJR has no MCID")
+	port.CellsSet(tree, 6, roles.RoP())
+	port.AssertEq(t, tagged.StAnnotation(tree, 0, 0, 5), 0, "a paragraph cannot own an OBJR")
+	port.AssertEq(t, tagged.StAnnotation(port.NewCells(), 0, 0, 0), 0, "untagged appends no data")
 }

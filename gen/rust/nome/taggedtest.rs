@@ -3,6 +3,7 @@
 
 use crate::nome::dom::*;
 use crate::nome::margin::*;
+use crate::nome::roles::*;
 use crate::nome::tagged::*;
 
 pub(crate) fn sg_tree(mut tree: &mut crate::port::Cells) -> i32 {
@@ -106,4 +107,20 @@ fn test_pagination_has_five_top_five_bottom_and_six_side_contexts() {
     crate::port::assert_eq(headers, 5, "three top boxes and two top corners");
     crate::port::assert_eq(footers, 5, "three bottom boxes and two bottom corners");
     crate::port::assert_eq(sides, 6, "the six side boxes are pagination without a subtype");
+}
+#[test]
+fn test_annotation_references_belong_to_links_and_do_not_consume_mcids() {
+    let tree: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    sg_tree(tree);
+    crate::port::cells_set(tree, 6, ro_link());
+    crate::port::assert_eq(st_mark(tree, 0, 0, -1), 0, "first content mark");
+    crate::port::assert_eq(st_annotation(tree, 0, 0, 3), 1, "annotation attaches to Link");
+    crate::port::assert_eq(st_annotation(tree, 0, 1, 4), 1, "same Link on another page");
+    crate::port::assert_eq(st_annotation_owner(tree, 3), 0, "first annotation finds its Link");
+    crate::port::assert_eq(st_annotation_owner(tree, 4), 0, "second annotation shares that Link");
+    crate::port::assert_eq(st_annotation_owner(tree, 2), -1, "unregistered annotations have no owner");
+    crate::port::assert_eq(crate::port::cells_at(tree, 14 + st_stride()), -1, "OBJR has no MCID");
+    crate::port::cells_set(tree, 6, ro_p());
+    crate::port::assert_eq(st_annotation(tree, 0, 0, 5), 0, "a paragraph cannot own an OBJR");
+    crate::port::assert_eq(st_annotation(&mut crate::port::Cells::new(), 0, 0, 0), 0, "untagged appends no data");
 }

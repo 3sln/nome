@@ -561,3 +561,68 @@ chapters; 12.1 small documents per CPU-second. In the D1091 sitting (load
 and 12.3 small documents per CPU-second (`smalldocs.sh 200`). Rows that say "before / after" were measured
 in one interleaved sitting, the before binary rebuilt from the previous
 commit; compare across rows with care.
+
+
+## 9. Tagged PDF correctness workload (D1117–D1120)
+
+Measured 2026-10-20 against a preserved pre-change `28d0c465` driver and Go
+API harness. Default output remains untagged; `pdf-ua: yes` (port environment
+`NOME_SETTING_PROFILE_UA=1`) or PDF/A level `a` requests structure. Tagging
+keeps D1099's line-level TJ segments: owner BDC/EMC surrounds the existing
+runs, with page MCIDs and separate opacity-form stream scopes.
+
+The primary comparison below is **whole-process user+system CPU**, measured
+with `getrusage(RUSAGE_CHILDREN)`, not the driver's integer printing. Five
+samples per mode follow one warm-up round, in rotating before/plain/tagged
+order. The book is `benchbook.py 48` (433 pages); small documents are 200
+invoices/letters from `smalldoc.py`, back to back in one Go process (394 pages).
+Both current modes use the same final binary; only the profile environment
+changes. Min/median, seconds:
+
+| workload / mode | CPU min / median | wall min / median |
+|---|---:|---:|
+| 48 chapters, before `28d0c465` | 2.3832 / 2.3876 | 2.3278 / 2.3423 |
+| 48 chapters, current untagged | 2.3642 / 2.3910 | 2.3069 / 2.3316 |
+| 48 chapters, current tagged | 2.4501 / 2.4900 | 2.3932 / 2.4339 |
+| 200 small documents, before `28d0c465` | 2.3997 / 2.4874 | 2.1568 / 2.2093 |
+| 200 small documents, current untagged | 2.2754 / 2.3138 | 2.0296 / 2.0630 |
+| 200 small documents, current tagged | 2.2759 / 2.3291 | 2.0577 / 2.0675 |
+
+Untagged book CPU is +0.1% at the median and −0.8% at the minimum: noise,
+with no measurable regression. Untagged small-document median CPU is −7.0%.
+Tagging costs **4.1% book CPU** and **0.7% small-document CPU** at the median.
+Book PDF size is 2,964,711 → 14,267,396 bytes (+381.2%); the 200 small PDFs
+sum to 4,654,925 → 7,597,416 bytes (+63.2%). The uncompressed logical tree,
+MCR/OBJR dictionaries and UTF-16 ActualText are part of that space cost.
+
+The requested scripts were also run directly in both modes:
+
+- `bb bench-doc 48 3`: best total/emit wall time was 7114.7/1300.2 ms
+  untagged and 2239.9/657.3 ms tagged. The load fell sharply between these
+  runs, so these wall times are recorded, not used to infer a speedup.
+  CPU profiles sampled 6.55/6.40 CPU seconds over the three renders.
+- `bench/path10x/smalldocs.sh 200`: Rust one-process CPU 1.1626/1.1659 s;
+  Go whole-process CPU 2.240/2.480 s, untagged/tagged. Chrome's full-job CPU
+  was 15.760/16.270 s (80 ms median in both). Load averages moved from
+  151.79 at the first per-document arm to 14.45 at the last. Per-process
+  nome times have 10 ms resolution and often round below one tick,
+  particularly Rust; use the one-process and interleaved CPU measurements.
+
+Compatibility is exact, not a timing inference: **568 untagged PDFs**
+(all tracked HTML/render fixtures, books 3/6/12/24/48/96/192 and 200 small
+documents) match the pre-change driver byte for byte. Tagged invoice,
+report and semantic fixtures agree in Go, Rust, Java and C#.
+
+Validation uses qpdf 12.4.2 `--check` and `kin/scripts/tagged.py`, an
+independent qpdf-JSON graph/decoded-stream checker. It checks parent links,
+standard roles and list/table child types, page/form ParentTree↔MCID
+inverses, complete painting coverage, artifact pagination subtypes, and
+OBJR/StructParent/source-page consistency for every link annotation.
+`--complete` additionally checks author language and Figure alternatives;
+`--structure` checks all structural/paint obligations on the unchanged
+benchmark book, whose caption-only figures have no authored alternatives.
+The 48-chapter book passes with 51,851 elements, 34,584 MCIDs, 11,177
+artifacts and 1,392 OBJRs. Four small documents also pass complete checks.
+veraPDF is unavailable; no validation profiles were fetched under the
+licensing restriction recorded in P6.7. This does not certify full PDF/UA:
+XMP/OutputIntent and the remaining metadata/profile enforcement stay open.

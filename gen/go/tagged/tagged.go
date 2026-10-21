@@ -8,6 +8,7 @@ import (
 	"nome/conform"
 	"nome/dom"
 	"nome/genalt"
+	"nome/kwtable"
 	"nome/leader"
 	"nome/pdfwrite"
 	"nome/port"
@@ -432,6 +433,27 @@ func stDefinitionParent(nodes *port.Cells, el int32, parent int32, tree *port.Ce
 	return item
 }
 
+func stContainerWhitespace(nodes *port.Cells, text *port.Cells, el int32, role int32) int32 {
+	// Formatting white space between list items or table rows/cells
+	// is not a structural child of those grouping elements.
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkText() {
+		return 0
+	}
+	if (role != roles.RoL()) && (role != roles.RoTable()) && (role != roles.RoTr()) && (role != roles.RoThead()) && (role != roles.RoTbody()) && (role != roles.RoTfoot()) {
+		return 0
+	}
+	var at int32 = dom.NodeAt(nodes, el, dom.NfStart())
+	var span int32 = dom.NodeAt(nodes, el, dom.NfSpan())
+	var i int32 = 0
+	for i < span {
+		if kwtable.KwSpace(port.CellsAt(text, at+i)) == 0 {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
 func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, fallback int32, tree *port.Cells) int32 {
 	var doc int32 = port.CellsAt(tree, 0) - 1
 	if el < 0 {
@@ -454,6 +476,16 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, 
 		role = roles.RoOf(dom.NodeAt(nodes, el, dom.NfTag()))
 		if role < 0 {
 			role = roles.RoNamed(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()))
+		}
+	}
+	if kind == dom.NkElement() {
+		if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagA() {
+			var href int32 = StAttribute(nodes, attrs, text, el, 2)
+			if href >= 0 {
+				if dom.AttrAt(attrs, href, dom.AfValueSpan()) > 0 {
+					role = roles.RoLink()
+				}
+			}
 		}
 	}
 	if kind == dom.NkText() {
@@ -479,6 +511,9 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, 
 		return doc
 	}
 	if role < 0 {
+		return parent
+	}
+	if stContainerWhitespace(nodes, text, el, StAt(tree, parent, 1)) == 1 {
 		return parent
 	}
 	if kind == dom.NkElement() {
@@ -646,6 +681,11 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 				owner = stEnsure(nodes, attrs, text, el, owner, tree)
 			}
 		}
+		if el >= 0 {
+			if stContainerWhitespace(nodes, text, el, StAt(tree, owner, 1)) == 1 {
+				decorative = 1
+			}
+		}
 		if el == boxtree.BxMarker() {
 			var label int32 = (dom.NodeCount(nodes) * 2) + box
 			var body int32 = StAt(tree, owner, 14)
@@ -762,6 +802,50 @@ func StMark(tree *port.Cells, owner int32, page int32, form int32) int32 {
 	return mcid
 }
 
+func StAnnotation(tree *port.Cells, el int32, page int32, row int32) int32 {
+	if port.CellsLen(tree) == 0 {
+		return 0
+	}
+	if (el < 0) || (el >= port.CellsAt(tree, 0)) {
+		return 0
+	}
+	if StAt(tree, el, 1) != roles.RoLink() {
+		return 0
+	}
+	var at int32 = port.CellsLen(tree)
+	var last int32 = StAt(tree, el, 13)
+	port.CellsPush(tree, el)
+	port.CellsPush(tree, page)
+	port.CellsPush(tree, -1)
+	port.CellsPush(tree, row)
+	port.CellsPush(tree, -1)
+	if last < 0 {
+		stSet(tree, el, 12, at)
+	} else {
+		port.CellsSet(tree, last+4, at)
+	}
+	stSet(tree, el, 13, at)
+	return 1
+}
+
+func StAnnotationOwner(tree *port.Cells, row int32) int32 {
+	if port.CellsLen(tree) == 0 {
+		return -1
+	}
+	var at int32 = port.CellsLen(tree) - 5
+	var base int32 = port.CellsAt(tree, 4)
+	for at >= base {
+		if port.CellsAt(tree, at+2) >= 0 {
+			return -1
+		}
+		if port.CellsAt(tree, at+3) == row {
+			return port.CellsAt(tree, at)
+		}
+		at -= 5
+	}
+	return -1
+}
+
 func StBegin(tree *port.Cells, out *port.Cells, owner int32, page int32, form int32) int32 {
 	if owner < 0 {
 		return 0
@@ -805,13 +889,34 @@ func stActualKey(out *port.Cells) int32 {
 	return 0
 }
 
+func stObjrDict(out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 84)
+	port.CellsPush(out, 121)
+	port.CellsPush(out, 112)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 79)
+	port.CellsPush(out, 66)
+	port.CellsPush(out, 74)
+	port.CellsPush(out, 82)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 79)
+	port.CellsPush(out, 98)
+	port.CellsPush(out, 106)
+	port.CellsPush(out, 32)
+	return 0
+}
+
 func stRef(out *port.Cells, tree *port.Cells, el int32, base int32) int32 {
 	pdfwrite.PwRef(out, base+StAt(tree, el, 5))
 	port.CellsPush(out, 32)
 	return 0
 }
 
-func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, pagetree int32, ffirst int32, forms int32) int32 {
+func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, pagetree int32, ffirst int32, forms int32, afirst int32) int32 {
 	if port.CellsLen(tree) == 0 {
 		return -1
 	}
@@ -851,7 +956,7 @@ func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, p
 			if fm >= 0 {
 				scope = pages + fm
 			}
-			if scope == key {
+			if (id >= 0) && (scope == key) {
 				for (prev + 1) < id {
 					port.CellsPush(out, 110)
 					port.CellsPush(out, 117)
@@ -869,6 +974,17 @@ func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, p
 		port.CellsPush(out, 93)
 		port.CellsPush(out, 32)
 		key += 1
+	}
+	var ar int32 = port.CellsAt(tree, 4)
+	for ar < port.CellsLen(tree) {
+		if port.CellsAt(tree, ar+2) < 0 {
+			var owner int32 = port.CellsAt(tree, ar)
+			var annotationKey int32 = (pages + forms) + port.CellsAt(tree, ar+3)
+			pdfwrite.PwInt(out, annotationKey)
+			port.CellsPush(out, 32)
+			stRef(out, tree, owner, base)
+		}
+		ar += 5
 	}
 	port.CellsPush(out, 93)
 	port.CellsPush(out, 62)
@@ -921,15 +1037,26 @@ func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, p
 			for mark >= 0 {
 				port.CellsPush(out, 60)
 				port.CellsPush(out, 60)
-				StMcrDict(out)
-				pdfwrite.PwRef(out, (pagetree+1)+port.CellsAt(tree, mark+1))
-				port.CellsPush(out, 32)
-				StMcidKey(out)
-				pdfwrite.PwInt(out, port.CellsAt(tree, mark+2))
-				if port.CellsAt(tree, mark+3) >= 0 {
+				if port.CellsAt(tree, mark+2) >= 0 {
+					StMcrDict(out)
+					pdfwrite.PwRef(out, (pagetree+1)+port.CellsAt(tree, mark+1))
 					port.CellsPush(out, 32)
-					StStreamKey(out)
-					pdfwrite.PwRef(out, ffirst+port.CellsAt(tree, mark+3))
+					StMcidKey(out)
+					pdfwrite.PwInt(out, port.CellsAt(tree, mark+2))
+					if port.CellsAt(tree, mark+3) >= 0 {
+						port.CellsPush(out, 32)
+						StStreamKey(out)
+						pdfwrite.PwRef(out, ffirst+port.CellsAt(tree, mark+3))
+					}
+				} else {
+					stObjrDict(out)
+					pdfwrite.PwRef(out, afirst+port.CellsAt(tree, mark+3))
+					port.CellsPush(out, 32)
+					port.CellsPush(out, 47)
+					port.CellsPush(out, 80)
+					port.CellsPush(out, 103)
+					port.CellsPush(out, 32)
+					pdfwrite.PwRef(out, (pagetree+1)+port.CellsAt(tree, mark+1))
 				}
 				port.CellsPush(out, 62)
 				port.CellsPush(out, 62)

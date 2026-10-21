@@ -314,3 +314,17 @@ pub fn ep_font_inputs(face: &[u8], keeps: &mut crate::port::Cells, kspan: &mut c
     pa_uni_face(uni, f, funi);
     return n;
 }
+pub fn ep_link_row(page: i32, kind: i32, rect: &mut crate::port::Cells, at: i32, span: i32, owner: i32, mut annots: &mut crate::port::Cells, mut tags: &mut crate::port::Cells) -> i32 {
+    let row: i32 = crate::port::cells_len(annots) / pd_annot_stride();
+    let mut i: i32 = 0;
+    crate::port::cells_push(annots, page);
+    crate::port::cells_push(annots, kind);
+    while i < 4 {
+        crate::port::cells_push(annots, crate::port::cells_at(rect, i));
+        i += 1;
+    }
+    crate::port::cells_push(annots, at);
+    crate::port::cells_push(annots, span);
+    st_annotation(tags, owner, page, row);
+    return row;
+}

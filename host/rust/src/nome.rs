@@ -1994,11 +1994,7 @@ impl Engine {
                         let tp = round::rd_fp_at(&mut p.placed, q, round::rd_fp_page());
                         let ty = round::rd_fp_at(&mut p.placed, q, round::rd_fp_block());
                         let top = p.flip(tp) - ty;
-                        for v in [pg, link::lk_goto(), port::cells_at(&rect, 0),
-                                  port::cells_at(&rect, 1), port::cells_at(&rect, 2),
-                                  port::cells_at(&rect, 3), tp, top] {
-                            port::cells_push(&mut annots, v);
-                        }
+                        emitloop::ep_link_row(pg, link::lk_goto(), &mut rect, tp, top, a, &mut annots, &mut paint.tags);
                     }
                     continue;
                 }
@@ -2006,11 +2002,7 @@ impl Engine {
                     Some((u, _)) => u,
                     None => continue,
                 };
-                for v in [pg, link::lk_uri(), port::cells_at(&rect, 0), port::cells_at(&rect, 1),
-                          port::cells_at(&rect, 2), port::cells_at(&rect, 3),
-                          port::cells_len(&abytes), u.len() as i32] {
-                    port::cells_push(&mut annots, v);
-                }
+                emitloop::ep_link_row(pg, link::lk_uri(), &mut rect, port::cells_len(&abytes), u.len() as i32, a, &mut annots, &mut paint.tags);
                 for c in u.bytes() {
                     port::cells_push(&mut abytes, c as i32);
                 }

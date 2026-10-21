@@ -3,6 +3,8 @@
 
 Accept a PDF or bb driver's integer row. ISO 32000-1 14.7/14.8:
 parent links, standard roles, ParentTree inverses, stream scopes, MCID coverage.
+--structure also requires drawing coverage and annotation ownership;
+--complete additionally requires author-supplied language and Figure alternatives.
 This is structural validation, not a claim of full PDF/UA certification.
 """
 import base64
@@ -16,7 +18,7 @@ from pathlib import Path
 ROLES = set('Document Part Art Sect Div BlockQuote Caption TOC TOCI Index NonStruct Private P H H1 H2 H3 H4 H5 H6 L LI Lbl LBody Table TR TH TD THead TBody TFoot Span Quote Note Reference BibEntry Code Link Annot Ruby RB RT RP Warichu WT WP Figure Formula Form'.split())
 
 
-def validate(path, complete=False, fixture=False):
+def validate(path, complete=False, fixture=False, structure=False):
     raw = Path(path).read_bytes()
     with tempfile.TemporaryDirectory(prefix='nome-tagged-') as tmp:
         pdf = Path(tmp) / 'document.pdf'
@@ -64,7 +66,9 @@ def validate(path, complete=False, fixture=False):
                 assert key not in refs, 'duplicate MCR'
                 refs[key] = (ref, el['/S'], kid['/Pg'])
             elif kid['/Type'] == '/OBJR':
+                assert el['/S'] == '/Link', 'OBJR parent must be Link'
                 ar = kid['/Obj']
+                assert ar in obj(kid['/Pg']).get('/Annots', []), 'OBJR source page'
                 assert ar not in annotations
                 annotations[ar] = ref
             else:
@@ -76,17 +80,24 @@ def validate(path, complete=False, fixture=False):
         table = next(e for e in elements if e['/S'] == '/Table')
         kinds = [obj(k)['/S'] for k in table['/K'] if isinstance(k, str)]
         assert kinds.index('/Caption') < kinds.index('/TBody'), 'caption source order'
-        for li in (e for e in elements if e['/S'] == '/LI'):
-            assert all(obj(k)['/S'] in ('/Lbl','/LBody') for k in li['/K'] if isinstance(k, str)), 'list item children'
+    if complete or structure:
+        group_children = {
+            '/L': {'/LI', '/Caption'}, '/LI': {'/Lbl', '/LBody'},
+            '/Table': {'/TR', '/THead', '/TBody', '/TFoot', '/Caption'},
+            '/THead': {'/TR'}, '/TBody': {'/TR'}, '/TFoot': {'/TR'},
+            '/TR': {'/TH', '/TD'},
+        }
+        for el in elements:
+            allowed = group_children.get(el['/S'])
+            if allowed is not None:
+                assert all(isinstance(k, str) and obj(k)['/S'] in allowed
+                           for k in el['/K']), 'invalid grouping child: ' + el['/S']
     if complete:
         assert catalog.get('/Lang', '') not in ('', 'u:'), 'document language'
         for e in elements:
             if e['/S'] == '/Figure':
                 assert len(e.get('/Alt', 'u:')[2:]) > 0 or len(e.get('/ActualText', 'u:')[2:]) > 0, 'figure without alternative'
     if fixture:
-        for e in elements:
-            if e['/S'] == '/L':
-                assert all(obj(k)['/S'] in ('/LI', '/Caption') for k in e['/K'] if isinstance(k,str)), 'list membership'
         text = ''.join(e.get('/ActualText', 'u:')[2:] for e in elements)
         assert 'Uno שלום dos, office.' in text, 'logical bidi reading order'
         assert 'Running brand' not in text, 'running head entered the tree'
@@ -142,7 +153,7 @@ def validate(path, complete=False, fixture=False):
             elif token[0] == 'EMC':
                 assert stack, 'unmatched EMC'
                 stack.pop()
-            elif complete:
+            elif complete or structure:
                 # Opacity Form invocations lead to independently checked streams.
                 if token[0] == 'Do' and re.search(r'/Fm\d+\s*$', content[:token.start()]):
                     continue
@@ -152,16 +163,21 @@ def validate(path, complete=False, fixture=False):
         for i, ref in enumerate(parents[scope]):
             assert ref is None or i in used, 'ParentTree entry without content'
     assert marks == set(refs), 'MCR without content'
+    if complete or structure:
+        all_links = {ar for page in data['pages'] for ar in obj(page['object']).get('/Annots', [])
+                     if obj(ar).get('/Subtype') == '/Link'}
+        assert all_links == set(annotations), 'each link annotation must have one OBJR'
     for ar, owner in annotations.items():
         annotation = obj(ar)
         assert annotation['/Subtype'] == '/Link'
-        assert parents[annotation['/StructParent']] == owner
+        assert parents[annotation['/StructParent']] == owner, 'annotation ParentTree inverse'
     print(f'  ok tagged: {len(seen)} elements, {len(marks)} MCIDs, {artifacts} artifacts, {len(annotations)} OBJRs: {path}')
 
 
 if __name__ == '__main__':
     complete = '--complete' in sys.argv
     fixture = '--fixture' in sys.argv
+    structure = '--structure' in sys.argv
     for path in sys.argv[1:]:
         if not path.startswith('--'):
-            validate(path, complete, fixture)
+            validate(path, complete, fixture, structure)

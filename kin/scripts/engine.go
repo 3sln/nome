@@ -2091,6 +2091,61 @@ func main() {
 		}
 		check("tagged alternatives: decorative image paints as an artifact",
 			fmt.Sprint(regexp.MustCompile(`(?s)/Artifact BMC.*?/Im[0-9]+ Do.*?EMC`).MatchString(alternative)), "true")
+		g = nomeapi.New(cfg)
+		linked := string(inflated(g.Render(`<html lang="en"><head><style>`+fontCSS+
+			`html{font:16px A;line-height:20px;color:#000}body{margin:0}p{width:100px;margin:0}`+
+			`@page{size:200px 160px;margin:24px}</style></head><body>`+
+			`<p><a href="https://example.org/">one two three four five six seven eight nine ten eleven twelve</a></p>`+
+			`<p><a href="#destination">Go to the next page</a></p>`+
+			`<p id="destination" style="break-before:page">Destination</p>`+
+			"<ul>\n <li>One</li>\n <li>Two<ul>\n <li>Nested</li>\n </ul></li>\n</ul>"+
+			"<dl>\n <dt>A</dt>\n <dt>B</dt>\n <dd>One</dd>\n <dd>Two</dd>\n <dt>C</dt>\n <dd>Three</dd>\n</dl></body></html>",
+			nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})))
+		objects := map[string]string{}
+		for _, m := range regexp.MustCompile(`(?s)(\d+) 0 obj\n(.*?)\nendobj`).FindAllStringSubmatch(linked, -1) {
+			objects[m[1]] = m[2]
+		}
+		objrs := regexp.MustCompile(`/Type /OBJR /Obj (\d+) 0 R /Pg (\d+) 0 R`).FindAllStringSubmatch(linked, -1)
+		annotations := strings.Count(linked, "/Subtype /Link ")
+		parents := regexp.MustCompile(`/StructParent \d+`).FindAllString(linked, -1)
+		check("tagged links: a wrapped link has multiple annotation rectangles", fmt.Sprint(annotations > 3), "true")
+		check("tagged links: every annotation has one OBJR", fmt.Sprint(len(objrs)), fmt.Sprint(annotations))
+		check("tagged links: every annotation has a StructParent", fmt.Sprint(len(parents)), fmt.Sprint(annotations))
+		targets, pages := true, true
+		for _, m := range objrs {
+			targets = targets && strings.Contains(objects[m[1]], "/Subtype /Link ")
+			pages = pages && strings.Contains(objects[m[2]], "/Type /Page ")
+		}
+		check("tagged links: OBJRs reference actual link annotation objects", fmt.Sprint(targets && len(objrs) > 0), "true")
+		check("tagged links: each OBJR names its source page", fmt.Sprint(pages && len(objrs) > 0), "true")
+		check("tagged links: URI and internal anchors both have Link structure", fmt.Sprint(strings.Count(linked, "/S /Link ")), "2")
+		listChildren, listCount := true, 0
+		for _, o := range objects {
+			allowed := []string{}
+			if strings.Contains(o, "/S /L ") {
+				allowed = []string{"/S /LI ", "/S /Caption "}
+				listCount++
+			}
+			if strings.Contains(o, "/S /LI ") {
+				allowed = []string{"/S /Lbl ", "/S /LBody "}
+			}
+			if len(allowed) == 0 {
+				continue
+			}
+			k := regexp.MustCompile(`/K \[([^]]*)\]`).FindStringSubmatch(o)
+			if len(k) == 0 {
+				listChildren = false
+				continue
+			}
+			for _, c := range regexp.MustCompile(`(\d+) 0 R`).FindAllStringSubmatch(k[1], -1) {
+				valid := false
+				for _, role := range allowed {
+					valid = valid || strings.Contains(objects[c[1]], role)
+				}
+				listChildren = listChildren && valid
+			}
+		}
+		check("tagged lists: formatting whitespace is not a list child, including nested and multi-term lists", fmt.Sprint(listChildren && listCount == 3), "true")
 		// Restore this process's port before the following untagged engine rows.
 		port.InstallSetting(3, 0, false)
 	}

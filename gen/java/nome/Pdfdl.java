@@ -2350,7 +2350,12 @@ public final class Pdfdl {
             int at = r * pdAnnotStride();
             int tstart = nome.Port.cellsAt(annots, at + 6);
             int tlen = nome.Port.cellsAt(annots, at + 7);
+            int owner = Tagged.stAnnotationOwner(tags, r);
+            int structureParent = -1;
             int c = 0;
+            if (owner >= 0) {
+                structureParent = (n + (nome.Port.cellsLen(forms) / pdFormStride())) + r;
+            }
             nome.Port.cellsDrop(buf, 0);
             while (c < 4) {
                 nome.Port.cellsPush(buf, nome.Port.cellsAt(annots, (at + 2) + c));
@@ -2370,9 +2375,9 @@ public final class Pdfdl {
             // is `tree + 1 + page` -- the tree being the next object
             // after these.
             if (nome.Port.cellsAt(annots, at + 1) == Link.lkGoto()) {
-                Link.lkAnnotGoto(out, buf, ((firstStream + n) + an) + (1 + tstart), tlen);
+                Link.lkTaggedAnnotGoto(out, buf, ((firstStream + n) + an) + (1 + tstart), tlen, structureParent);
             } else {
-                Link.lkAnnot(out, buf, nome.Port.cellsAt(annots, at + 1), ztmp);
+                Link.lkTaggedAnnot(out, buf, nome.Port.cellsAt(annots, at + 1), ztmp, structureParent);
             }
             Pdfwrite.pwClose(out);
             r += 1;
@@ -2456,7 +2461,7 @@ public final class Pdfdl {
         // AND THE OUTLINE (D958), after the pages and before the
         // catalog that names it -- every reference in it is to a page or
         // to another of its own objects, all numbered by then.
-        int sroot = Tagged.stWrite(out, xref, tags, n, tree, ffirst, nome.Port.cellsLen(forms) / pdFormStride());
+        int sroot = Tagged.stWrite(out, xref, tags, n, tree, ffirst, nome.Port.cellsLen(forms) / pdFormStride(), firstStream + n);
         int oroot = pdOutlines(out, xref, marks, mbytes, zout, zst, ztmp, zhead, tree);
         // 2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two
         // REQUIRED entries, and `/Outlines` is written when there is one.

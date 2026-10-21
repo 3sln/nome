@@ -4270,10 +4270,7 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 				if q := d.placementOfID(p.placed, href[1:]); q >= 0 {
 					tp := round.RdFpAt(p.placed, q, round.RdFpPage())
 					top := p.flip(tp) - round.RdFpAt(p.placed, q, round.RdFpBlock())
-					for _, v := range []int32{pg, link.LkGoto(), port.CellsAt(rect, 0), port.CellsAt(rect, 1),
-						port.CellsAt(rect, 2), port.CellsAt(rect, 3), tp, top} {
-						port.CellsPush(annots, v)
-					}
+					emitloop.EpLinkRow(pg, link.LkGoto(), rect, tp, top, port.CellsAt(placedLinks, at+1), annots, paint.tags)
 				}
 				continue
 			}
@@ -4281,10 +4278,7 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 			if !ok {
 				continue
 			}
-			for _, v := range []int32{pg, link.LkUri(), port.CellsAt(rect, 0), port.CellsAt(rect, 1),
-				port.CellsAt(rect, 2), port.CellsAt(rect, 3), port.CellsLen(abytes), int32(len(u))} {
-				port.CellsPush(annots, v)
-			}
+			emitloop.EpLinkRow(pg, link.LkUri(), rect, port.CellsLen(abytes), int32(len(u)), port.CellsAt(placedLinks, at+1), annots, paint.tags)
 			for _, c := range []byte(u) {
 				port.CellsPush(abytes, int32(c))
 			}

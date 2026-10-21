@@ -2361,7 +2361,12 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
         let at: i32 = r * pd_annot_stride();
         let tstart: i32 = crate::port::cells_at(annots, at + 6);
         let tlen: i32 = crate::port::cells_at(annots, at + 7);
+        let owner: i32 = st_annotation_owner(tags, r);
+        let mut structure_parent: i32 = -1;
         let mut c: i32 = 0;
+        if owner >= 0 {
+            structure_parent = (n + (crate::port::cells_len(forms) / pd_form_stride())) + r;
+        }
         crate::port::cells_drop(buf, 0);
         while c < 4 {
             crate::port::cells_push(buf, crate::port::cells_at(annots, (at + 2) + c));
@@ -2381,9 +2386,9 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
         // is `tree + 1 + page` -- the tree being the next object
         // after these.
         if crate::port::cells_at(annots, at + 1) == lk_goto() {
-            lk_annot_goto(out, buf, ((first_stream + n) + an) + (1 + tstart), tlen);
+            lk_tagged_annot_goto(out, buf, ((first_stream + n) + an) + (1 + tstart), tlen, structure_parent);
         } else {
-            lk_annot(out, buf, crate::port::cells_at(annots, at + 1), ztmp);
+            lk_tagged_annot(out, buf, crate::port::cells_at(annots, at + 1), ztmp, structure_parent);
         }
         pw_close(out);
         r += 1;
@@ -2467,7 +2472,7 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
     // AND THE OUTLINE (D958), after the pages and before the
     // catalog that names it -- every reference in it is to a page or
     // to another of its own objects, all numbered by then.
-    let sroot: i32 = st_write(out, xref, tags, n, tree, ffirst, crate::port::cells_len(forms) / pd_form_stride());
+    let sroot: i32 = st_write(out, xref, tags, n, tree, ffirst, crate::port::cells_len(forms) / pd_form_stride(), first_stream + n);
     let oroot: i32 = pd_outlines(out, xref, marks, mbytes, zout, zst, ztmp, zhead, tree);
     // 2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two
     // REQUIRED entries, and `/Outlines` is written when there is one.

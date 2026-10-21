@@ -46,7 +46,7 @@
                                       dl-group-alpha dl-put-group
                                       dl-put-ungroup dl-owner dl-arg]]
             [nome.tagged :refer [st-begin st-artifact st-emc st-write st-root-key st-mark-info
-                                 st-parents-key st-lang-key st-string st-at]]
+                                 st-parents-key st-lang-key st-string st-at st-annotation-owner]]
             [nome.pdffont :refer [pf-embed pf-compact pf-cmap]]
             [nome.fontsubset :refer [sb-keep-none sb-ask sb-close sb-ready
                                      sb-subset sb-ok sb-table-len]]
@@ -65,7 +65,7 @@
                                    pw-array-open pw-array-close pw-space
                                    pw-line pw-stream pw-xref pw-trailer
                                    pw-string pw-hex-string]]
-            [nome.link :refer [lk-annot lk-annot-goto lk-goto lk-number]]
+            [nome.link :refer [lk-tagged-annot lk-tagged-annot-goto lk-goto lk-number]]
             [nome.bookmark :refer [bo-tree bo-cells bo-none bo-root-count]]
             [nome.raster :refer [ra-evenodd]]
             [kin.lang :refer [defn declarefn return let set while if comment
@@ -2288,7 +2288,11 @@
               (let [^I32 at (* r (pd-annot-stride))
                     ^I32 tstart (cells-at annots (+ at 6))
                     ^I32 tlen (cells-at annots (+ at 7))
+                    ^I32 owner (st-annotation-owner tags r)
+                    ^:mut ^I32 structure-parent -1
                     ^:mut ^I32 c 0]
+                (if (>= owner 0)
+                  (set structure-parent (+ (+ n (quot (cells-len forms) (pd-form-stride))) r)))
                 (cells-drop buf 0)
                 (while (< c 4)
                   (do (cells-push buf (cells-at annots (+ (+ at 2) c)))
@@ -2305,9 +2309,9 @@
                 (comment "is `tree + 1 + page` -- the tree being the next object")
                 (comment "after these.")
                 (if (== (cells-at annots (+ at 1)) (lk-goto))
-                  (lk-annot-goto out buf (+ (+ (+ first-stream n) an) (+ 1 tstart))
-                                 tlen)
-                  (lk-annot out buf (cells-at annots (+ at 1)) ztmp)))
+                  (lk-tagged-annot-goto out buf (+ (+ (+ first-stream n) an) (+ 1 tstart))
+                                 tlen structure-parent)
+                  (lk-tagged-annot out buf (cells-at annots (+ at 1)) ztmp structure-parent)))
               (pw-close out)
               (set r (+ r 1)))))
       (comment "n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only")
@@ -2385,7 +2389,7 @@
       (comment "catalog that names it -- every reference in it is to a page or")
       (comment "to another of its own objects, all numbered by then.")
       (let [^I32 sroot (st-write out xref tags n tree ffirst
-                                      (quot (cells-len forms) (pd-form-stride)))
+                                      (quot (cells-len forms) (pd-form-stride)) (+ first-stream n))
             ^I32 oroot (pd-outlines out xref marks mbytes zout zst ztmp zhead
                                     tree)]
       (comment "2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two")

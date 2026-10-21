@@ -5,6 +5,7 @@ use crate::nome::boxtree::*;
 use crate::nome::conform::*;
 use crate::nome::dom::*;
 use crate::nome::genalt::*;
+use crate::nome::kwtable::*;
 use crate::nome::leader::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::roles::*;
@@ -401,6 +402,26 @@ pub(crate) fn st_definition_parent(nodes: &mut crate::port::Cells, el: i32, pare
     st_child(tree, item, parent, ro_li());
     return item;
 }
+pub(crate) fn st_container_whitespace(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, role: i32) -> i32 {
+    // Formatting white space between list items or table rows/cells
+    // is not a structural child of those grouping elements.
+    if node_at(nodes, el, nf_kind()) != nk_text() {
+        return 0;
+    }
+    if (role != ro_l()) && (role != ro_table()) && (role != ro_tr()) && (role != ro_thead()) && (role != ro_tbody()) && (role != ro_tfoot()) {
+        return 0;
+    }
+    let at: i32 = node_at(nodes, el, nf_start());
+    let span: i32 = node_at(nodes, el, nf_span());
+    let mut i: i32 = 0;
+    while i < span {
+        if kw_space(crate::port::cells_at(text, at + i)) == 0 {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
 pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, fallback: i32, mut tree: &mut crate::port::Cells) -> i32 {
     let doc: i32 = crate::port::cells_at(tree, 0) - 1;
     if el < 0 {
@@ -423,6 +444,16 @@ pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
         role = ro_of(node_at(nodes, el, nf_tag()));
         if role < 0 {
             role = ro_named(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()));
+        }
+    }
+    if kind == nk_element() {
+        if node_at(nodes, el, nf_tag()) == tag_a() {
+            let href: i32 = st_attribute(nodes, attrs, text, el, 2);
+            if href >= 0 {
+                if attr_at(attrs, href, af_value_span()) > 0 {
+                    role = ro_link();
+                }
+            }
         }
     }
     if kind == nk_text() {
@@ -448,6 +479,9 @@ pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
         return doc;
     }
     if role < 0 {
+        return parent;
+    }
+    if st_container_whitespace(nodes, text, el, st_at(tree, parent, 1)) == 1 {
         return parent;
     }
     if kind == nk_element() {
@@ -612,6 +646,11 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
                 owner = st_ensure(nodes, attrs, text, el, owner, tree);
             }
         }
+        if el >= 0 {
+            if st_container_whitespace(nodes, text, el, st_at(tree, owner, 1)) == 1 {
+                decorative = 1;
+            }
+        }
         if el == bx_marker() {
             let label: i32 = (node_count(nodes) * 2) + r#box;
             let body: i32 = st_at(tree, owner, 14);
@@ -726,6 +765,48 @@ pub fn st_mark(mut tree: &mut crate::port::Cells, owner: i32, page: i32, form: i
     st_set(tree, owner, 13, at);
     return mcid;
 }
+pub fn st_annotation(mut tree: &mut crate::port::Cells, el: i32, page: i32, row: i32) -> i32 {
+    if crate::port::cells_len(tree) == 0 {
+        return 0;
+    }
+    if (el < 0) || (el >= crate::port::cells_at(tree, 0)) {
+        return 0;
+    }
+    if st_at(tree, el, 1) != ro_link() {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_len(tree);
+    let last: i32 = st_at(tree, el, 13);
+    crate::port::cells_push(tree, el);
+    crate::port::cells_push(tree, page);
+    crate::port::cells_push(tree, -1);
+    crate::port::cells_push(tree, row);
+    crate::port::cells_push(tree, -1);
+    if last < 0 {
+        st_set(tree, el, 12, at);
+    } else {
+        crate::port::cells_set(tree, last + 4, at);
+    }
+    st_set(tree, el, 13, at);
+    return 1;
+}
+pub fn st_annotation_owner(tree: &mut crate::port::Cells, row: i32) -> i32 {
+    if crate::port::cells_len(tree) == 0 {
+        return -1;
+    }
+    let mut at: i32 = crate::port::cells_len(tree) - 5;
+    let base: i32 = crate::port::cells_at(tree, 4);
+    while at >= base {
+        if crate::port::cells_at(tree, at + 2) >= 0 {
+            return -1;
+        }
+        if crate::port::cells_at(tree, at + 3) == row {
+            return crate::port::cells_at(tree, at);
+        }
+        at -= 5;
+    }
+    return -1;
+}
 pub fn st_begin(mut tree: &mut crate::port::Cells, mut out: &mut crate::port::Cells, owner: i32, page: i32, form: i32) -> i32 {
     if owner < 0 {
         return 0;
@@ -766,12 +847,32 @@ pub(crate) fn st_actual_key(mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(out, 32);
     return 0;
 }
+pub(crate) fn st_objr_dict(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 84);
+    crate::port::cells_push(out, 121);
+    crate::port::cells_push(out, 112);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 79);
+    crate::port::cells_push(out, 66);
+    crate::port::cells_push(out, 74);
+    crate::port::cells_push(out, 82);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 79);
+    crate::port::cells_push(out, 98);
+    crate::port::cells_push(out, 106);
+    crate::port::cells_push(out, 32);
+    return 0;
+}
 pub(crate) fn st_ref(mut out: &mut crate::port::Cells, tree: &mut crate::port::Cells, el: i32, base: i32) -> i32 {
     pw_ref(out, base + st_at(tree, el, 5));
     crate::port::cells_push(out, 32);
     return 0;
 }
-pub fn st_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, tree: &mut crate::port::Cells, pages: i32, pagetree: i32, ffirst: i32, forms: i32) -> i32 {
+pub fn st_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, tree: &mut crate::port::Cells, pages: i32, pagetree: i32, ffirst: i32, forms: i32, afirst: i32) -> i32 {
     if crate::port::cells_len(tree) == 0 {
         return -1;
     }
@@ -811,7 +912,7 @@ pub fn st_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Ce
             if fm >= 0 {
                 scope = pages + fm;
             }
-            if scope == key {
+            if (id >= 0) && (scope == key) {
                 while (prev + 1) < id {
                     crate::port::cells_push(out, 110);
                     crate::port::cells_push(out, 117);
@@ -829,6 +930,17 @@ pub fn st_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Ce
         crate::port::cells_push(out, 93);
         crate::port::cells_push(out, 32);
         key += 1;
+    }
+    let mut ar: i32 = crate::port::cells_at(tree, 4);
+    while ar < crate::port::cells_len(tree) {
+        if crate::port::cells_at(tree, ar + 2) < 0 {
+            let owner: i32 = crate::port::cells_at(tree, ar);
+            let annotation_key: i32 = (pages + forms) + crate::port::cells_at(tree, ar + 3);
+            pw_int(out, annotation_key);
+            crate::port::cells_push(out, 32);
+            st_ref(out, tree, owner, base);
+        }
+        ar += 5;
     }
     crate::port::cells_push(out, 93);
     crate::port::cells_push(out, 62);
@@ -881,15 +993,26 @@ pub fn st_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Ce
             while mark >= 0 {
                 crate::port::cells_push(out, 60);
                 crate::port::cells_push(out, 60);
-                st_mcr_dict(out);
-                pw_ref(out, (pagetree + 1) + crate::port::cells_at(tree, mark + 1));
-                crate::port::cells_push(out, 32);
-                st_mcid_key(out);
-                pw_int(out, crate::port::cells_at(tree, mark + 2));
-                if crate::port::cells_at(tree, mark + 3) >= 0 {
+                if crate::port::cells_at(tree, mark + 2) >= 0 {
+                    st_mcr_dict(out);
+                    pw_ref(out, (pagetree + 1) + crate::port::cells_at(tree, mark + 1));
                     crate::port::cells_push(out, 32);
-                    st_stream_key(out);
-                    pw_ref(out, ffirst + crate::port::cells_at(tree, mark + 3));
+                    st_mcid_key(out);
+                    pw_int(out, crate::port::cells_at(tree, mark + 2));
+                    if crate::port::cells_at(tree, mark + 3) >= 0 {
+                        crate::port::cells_push(out, 32);
+                        st_stream_key(out);
+                        pw_ref(out, ffirst + crate::port::cells_at(tree, mark + 3));
+                    }
+                } else {
+                    st_objr_dict(out);
+                    pw_ref(out, afirst + crate::port::cells_at(tree, mark + 3));
+                    crate::port::cells_push(out, 32);
+                    crate::port::cells_push(out, 47);
+                    crate::port::cells_push(out, 80);
+                    crate::port::cells_push(out, 103);
+                    crate::port::cells_push(out, 32);
+                    pw_ref(out, (pagetree + 1) + crate::port::cells_at(tree, mark + 1));
                 }
                 crate::port::cells_push(out, 62);
                 crate::port::cells_push(out, 62);

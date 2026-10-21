@@ -2469,7 +2469,12 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 		var at int32 = r * PdAnnotStride()
 		var tstart int32 = port.CellsAt(annots, at+6)
 		var tlen int32 = port.CellsAt(annots, at+7)
+		var owner int32 = tagged.StAnnotationOwner(tags, r)
+		var structureParent int32 = -1
 		var c int32 = 0
+		if owner >= 0 {
+			structureParent = (n + (port.CellsLen(forms) / PdFormStride())) + r
+		}
 		port.CellsDrop(buf, 0)
 		for c < 4 {
 			port.CellsPush(buf, port.CellsAt(annots, (at+2)+c))
@@ -2489,9 +2494,9 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 		// is `tree + 1 + page` -- the tree being the next object
 		// after these.
 		if port.CellsAt(annots, at+1) == link.LkGoto() {
-			link.LkAnnotGoto(out, buf, ((firstStream+n)+an)+(1+tstart), tlen)
+			link.LkTaggedAnnotGoto(out, buf, ((firstStream+n)+an)+(1+tstart), tlen, structureParent)
 		} else {
-			link.LkAnnot(out, buf, port.CellsAt(annots, at+1), ztmp)
+			link.LkTaggedAnnot(out, buf, port.CellsAt(annots, at+1), ztmp, structureParent)
 		}
 		pdfwrite.PwClose(out)
 		r += 1
@@ -2575,7 +2580,7 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	// AND THE OUTLINE (D958), after the pages and before the
 	// catalog that names it -- every reference in it is to a page or
 	// to another of its own objects, all numbered by then.
-	var sroot int32 = tagged.StWrite(out, xref, tags, n, tree, ffirst, port.CellsLen(forms)/PdFormStride())
+	var sroot int32 = tagged.StWrite(out, xref, tags, n, tree, ffirst, port.CellsLen(forms)/PdFormStride(), firstStream+n)
 	var oroot int32 = pdOutlines(out, xref, marks, mbytes, zout, zst, ztmp, zhead, tree)
 	// 2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two
 	// REQUIRED entries, and `/Outlines` is written when there is one.

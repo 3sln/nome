@@ -193,7 +193,30 @@ func lkRun(out *port.Cells, at int32, n int32) int32 {
 	return 0
 }
 
-func LkAnnot(out *port.Cells, rect *port.Cells, kind int32, target *port.Cells) int32 {
+func lkStructureParent(out *port.Cells, parent int32) int32 {
+	if parent >= 0 {
+		port.CellsPush(out, 32)
+		port.CellsPush(out, 47)
+		port.CellsPush(out, 83)
+		port.CellsPush(out, 116)
+		port.CellsPush(out, 114)
+		port.CellsPush(out, 117)
+		port.CellsPush(out, 99)
+		port.CellsPush(out, 116)
+		port.CellsPush(out, 80)
+		port.CellsPush(out, 97)
+		port.CellsPush(out, 114)
+		port.CellsPush(out, 101)
+		port.CellsPush(out, 110)
+		port.CellsPush(out, 116)
+		port.CellsPush(out, 32)
+		pdfwrite.PwInt(out, parent)
+		port.CellsPush(out, 32)
+	}
+	return 0
+}
+
+func LkTaggedAnnot(out *port.Cells, rect *port.Cells, kind int32, target *port.Cells, parent int32) int32 {
 	// One link annotation's dictionary. `kind` is `lk-uri` or
 	// `lk-dest` and `target` is the URI's bytes or the destination
 	// name's -- a STRING for one and a NAME for the other, which is
@@ -214,6 +237,7 @@ func LkAnnot(out *port.Cells, rect *port.Cells, kind int32, target *port.Cells) 
 	pdfwrite.PwDictOpen(out)
 	lkRun(out, LkRunHead(), LkRunHeadLen())
 	LkRect(out, rect)
+	lkStructureParent(out, parent)
 	lkRun(out, LkRunBorder(), LkRunBorderLen())
 	if kind == LkDest() {
 		lkRun(out, LkRunDest(), LkRunDestLen())
@@ -228,6 +252,10 @@ func LkAnnot(out *port.Cells, rect *port.Cells, kind int32, target *port.Cells) 
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwDictClose(out)
 	return 0
+}
+
+func LkAnnot(out *port.Cells, rect *port.Cells, kind int32, target *port.Cells) int32 {
+	return LkTaggedAnnot(out, rect, kind, target, -1)
 }
 
 func lkBytes(out *port.Cells, a int32, b int32, c int32, d int32, e int32) int32 {
@@ -255,7 +283,7 @@ func lkBytes(out *port.Cells, a int32, b int32, c int32, d int32, e int32) int32
 	return 5
 }
 
-func LkAnnotGoto(out *port.Cells, rect *port.Cells, page int32, top int32) int32 {
+func LkTaggedAnnotGoto(out *port.Cells, rect *port.Cells, page int32, top int32, parent int32) int32 {
 	// A link to a place in THIS file (D957): the same dictionary with
 	// `/Dest` an explicit destination -- ISO 32000-1 §12.3.2.2's
 	// `[page /XYZ left top zoom]`, `null` keeping the reader's left and
@@ -265,6 +293,7 @@ func LkAnnotGoto(out *port.Cells, rect *port.Cells, page int32, top int32) int32
 	pdfwrite.PwDictOpen(out)
 	lkRun(out, LkRunHead(), LkRunHeadLen())
 	LkRect(out, rect)
+	lkStructureParent(out, parent)
 	lkRun(out, LkRunBorder(), LkRunBorderLen())
 	lkRun(out, LkRunDest(), LkRunDestLen())
 	pdfwrite.PwArrayOpen(out)
@@ -277,6 +306,10 @@ func LkAnnotGoto(out *port.Cells, rect *port.Cells, page int32, top int32) int32
 	pdfwrite.PwArrayClose(out)
 	pdfwrite.PwDictClose(out)
 	return 0
+}
+
+func LkAnnotGoto(out *port.Cells, rect *port.Cells, page int32, top int32) int32 {
+	return LkTaggedAnnotGoto(out, rect, page, top, -1)
 }
 
 func Probe(out *port.Cells, frags *port.Cells, buf *port.Cells) int32 {

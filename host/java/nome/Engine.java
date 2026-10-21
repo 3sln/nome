@@ -563,10 +563,7 @@ public final class Engine {
                         nome.Port.cellsAt(placedLinks, at + 4), nome.Port.cellsAt(placedLinks, at + 5), p.flip(pg));
                     int tp = nome.Round.rdFpAt(p.placedArena(), q, nome.Round.rdFpPage());
                     int top = p.flip(tp) - nome.Round.rdFpAt(p.placedArena(), q, nome.Round.rdFpBlock());
-                    for (int v : new int[] {pg, nome.Link.lkGoto(), nome.Port.cellsAt(drect, 0), nome.Port.cellsAt(drect, 1),
-                            nome.Port.cellsAt(drect, 2), nome.Port.cellsAt(drect, 3), tp, top}) {
-                        nome.Port.cellsPush(annots, v);
-                    }
+                    nome.Emitloop.epLinkRow(pg, nome.Link.lkGoto(), drect, tp, top, nome.Port.cellsAt(placedLinks, at + 1), annots, paint.tags);
                 }
                 continue;
             }
@@ -579,10 +576,7 @@ public final class Engine {
             nome.Link.lkFlip(rect, nome.Port.cellsAt(placedLinks, at + 2) + p.areaLeft(pg), nome.Port.cellsAt(placedLinks, at + 3),
                 nome.Port.cellsAt(placedLinks, at + 4), nome.Port.cellsAt(placedLinks, at + 5), p.flip(pg));
             byte[] ub = u.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            for (int v : new int[] {pg, nome.Link.lkUri(), nome.Port.cellsAt(rect, 0), nome.Port.cellsAt(rect, 1),
-                    nome.Port.cellsAt(rect, 2), nome.Port.cellsAt(rect, 3), nome.Port.cellsLen(abytes), ub.length}) {
-                nome.Port.cellsPush(annots, v);
-            }
+            nome.Emitloop.epLinkRow(pg, nome.Link.lkUri(), rect, nome.Port.cellsLen(abytes), ub.length, nome.Port.cellsAt(placedLinks, at + 1), annots, paint.tags);
             for (byte ch : ub) {
                 nome.Port.cellsPush(abytes, ch & 0xff);
             }

@@ -33,9 +33,9 @@
                                       dl-group dl-group-alpha dl-glyphs
                                       dl-glyph-colour dl-glyph-font
                                       dl-glyph-count dl-glyph-id dl-owner dl-arg]]
-            [nome.pdfdl :refer [pd-tagged-ops pd-shift pd-alpha pd-width-span]]
+            [nome.pdfdl :refer [pd-tagged-ops pd-shift pd-alpha pd-width-span pd-annot-stride]]
             [nome.pdffont :refer [pf-width]]
-            [nome.tagged :refer [st-build st-owner]]
+            [nome.tagged :refer [st-build st-owner st-annotation]]
             [nome.para :refer [pa-uni-face]]
             [nome.pdfwrite :refer [pw-int]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-box-width
@@ -361,3 +361,13 @@
     (if (> f 0) (pw-int name f))
     (pa-uni-face uni f funi)
     (return n)))
+
+(defn ^:pub ^I32 ep-link-row [^I32 page ^I32 kind ^Cells rect ^I32 at ^I32 span
+                               ^I32 owner ^:mut ^Cells annots ^:mut ^Cells tags]
+  (let [^I32 row (quot (cells-len annots) (pd-annot-stride)) ^:mut ^I32 i 0]
+    (cells-push annots page) (cells-push annots kind)
+    (while (< i 4)
+      (do (cells-push annots (cells-at rect i)) (set i (+ i 1))))
+    (cells-push annots at) (cells-push annots span)
+    (st-annotation tags owner page row)
+    (return row)))

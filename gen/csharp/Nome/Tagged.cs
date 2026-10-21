@@ -395,6 +395,26 @@ public static class Tagged {
         StChild(tree, item, parent, Roles.RoLi());
         return item;
     }
+    internal static int StContainerWhitespace(nome.Port.Cells nodes, nome.Port.Cells text, int el, int role) {
+        // Formatting white space between list items or table rows/cells
+        // is not a structural child of those grouping elements.
+        if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkText()) {
+            return 0;
+        }
+        if ((role != Roles.RoL()) && (role != Roles.RoTable()) && (role != Roles.RoTr()) && (role != Roles.RoThead()) && (role != Roles.RoTbody()) && (role != Roles.RoTfoot())) {
+            return 0;
+        }
+        int at = Dom.NodeAt(nodes, el, Dom.NfStart());
+        int span = Dom.NodeAt(nodes, el, Dom.NfSpan());
+        int i = 0;
+        while (i < span) {
+            if (Kwtable.KwSpace(nome.Port.CellsAt(text, at + i)) == 0) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
     internal static int StEnsure(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int fallback, nome.Port.Cells tree) {
         int doc = nome.Port.CellsAt(tree, 0) - 1;
         if (el < 0) {
@@ -417,6 +437,16 @@ public static class Tagged {
             role = Roles.RoOf(Dom.NodeAt(nodes, el, Dom.NfTag()));
             if (role < 0) {
                 role = Roles.RoNamed(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()));
+            }
+        }
+        if (kind == Dom.NkElement()) {
+            if (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagA()) {
+                int href = StAttribute(nodes, attrs, text, el, 2);
+                if (href >= 0) {
+                    if (Dom.AttrAt(attrs, href, Dom.AfValueSpan()) > 0) {
+                        role = Roles.RoLink();
+                    }
+                }
             }
         }
         if (kind == Dom.NkText()) {
@@ -442,6 +472,9 @@ public static class Tagged {
             return doc;
         }
         if (role < 0) {
+            return parent;
+        }
+        if (StContainerWhitespace(nodes, text, el, StAt(tree, parent, 1)) == 1) {
             return parent;
         }
         if (kind == Dom.NkElement()) {
@@ -606,6 +639,11 @@ public static class Tagged {
                     owner = StEnsure(nodes, attrs, text, el, owner, tree);
                 }
             }
+            if (el >= 0) {
+                if (StContainerWhitespace(nodes, text, el, StAt(tree, owner, 1)) == 1) {
+                    decorative = 1;
+                }
+            }
             if (el == Boxtree.BxMarker()) {
                 int label = (Dom.NodeCount(nodes) * 2) + box;
                 int body = StAt(tree, owner, 14);
@@ -720,6 +758,48 @@ public static class Tagged {
         StSet(tree, owner, 13, at);
         return mcid;
     }
+    public static int StAnnotation(nome.Port.Cells tree, int el, int page, int row) {
+        if (nome.Port.CellsLen(tree) == 0) {
+            return 0;
+        }
+        if ((el < 0) || (el >= nome.Port.CellsAt(tree, 0))) {
+            return 0;
+        }
+        if (StAt(tree, el, 1) != Roles.RoLink()) {
+            return 0;
+        }
+        int at = nome.Port.CellsLen(tree);
+        int last = StAt(tree, el, 13);
+        nome.Port.CellsPush(tree, el);
+        nome.Port.CellsPush(tree, page);
+        nome.Port.CellsPush(tree, -1);
+        nome.Port.CellsPush(tree, row);
+        nome.Port.CellsPush(tree, -1);
+        if (last < 0) {
+            StSet(tree, el, 12, at);
+        } else {
+            nome.Port.CellsSet(tree, last + 4, at);
+        }
+        StSet(tree, el, 13, at);
+        return 1;
+    }
+    public static int StAnnotationOwner(nome.Port.Cells tree, int row) {
+        if (nome.Port.CellsLen(tree) == 0) {
+            return -1;
+        }
+        int at = nome.Port.CellsLen(tree) - 5;
+        int @base = nome.Port.CellsAt(tree, 4);
+        while (at >= @base) {
+            if (nome.Port.CellsAt(tree, at + 2) >= 0) {
+                return -1;
+            }
+            if (nome.Port.CellsAt(tree, at + 3) == row) {
+                return nome.Port.CellsAt(tree, at);
+            }
+            at -= 5;
+        }
+        return -1;
+    }
     public static int StBegin(nome.Port.Cells tree, nome.Port.Cells @out, int owner, int page, int form) {
         if (owner < 0) {
             return 0;
@@ -760,12 +840,32 @@ public static class Tagged {
         nome.Port.CellsPush(@out, 32);
         return 0;
     }
+    internal static int StObjrDict(nome.Port.Cells @out) {
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 84);
+        nome.Port.CellsPush(@out, 121);
+        nome.Port.CellsPush(@out, 112);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 79);
+        nome.Port.CellsPush(@out, 66);
+        nome.Port.CellsPush(@out, 74);
+        nome.Port.CellsPush(@out, 82);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 79);
+        nome.Port.CellsPush(@out, 98);
+        nome.Port.CellsPush(@out, 106);
+        nome.Port.CellsPush(@out, 32);
+        return 0;
+    }
     internal static int StRef(nome.Port.Cells @out, nome.Port.Cells tree, int el, int @base) {
         Pdfwrite.PwRef(@out, @base + StAt(tree, el, 5));
         nome.Port.CellsPush(@out, 32);
         return 0;
     }
-    public static int StWrite(nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells tree, int pages, int pagetree, int ffirst, int forms) {
+    public static int StWrite(nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells tree, int pages, int pagetree, int ffirst, int forms, int afirst) {
         if (nome.Port.CellsLen(tree) == 0) {
             return -1;
         }
@@ -805,7 +905,7 @@ public static class Tagged {
                 if (fm >= 0) {
                     scope = pages + fm;
                 }
-                if (scope == key) {
+                if ((id >= 0) && (scope == key)) {
                     while ((prev + 1) < id) {
                         nome.Port.CellsPush(@out, 110);
                         nome.Port.CellsPush(@out, 117);
@@ -823,6 +923,17 @@ public static class Tagged {
             nome.Port.CellsPush(@out, 93);
             nome.Port.CellsPush(@out, 32);
             key += 1;
+        }
+        int ar = nome.Port.CellsAt(tree, 4);
+        while (ar < nome.Port.CellsLen(tree)) {
+            if (nome.Port.CellsAt(tree, ar + 2) < 0) {
+                int owner = nome.Port.CellsAt(tree, ar);
+                int annotationKey = (pages + forms) + nome.Port.CellsAt(tree, ar + 3);
+                Pdfwrite.PwInt(@out, annotationKey);
+                nome.Port.CellsPush(@out, 32);
+                StRef(@out, tree, owner, @base);
+            }
+            ar += 5;
         }
         nome.Port.CellsPush(@out, 93);
         nome.Port.CellsPush(@out, 62);
@@ -875,15 +986,26 @@ public static class Tagged {
                 while (mark >= 0) {
                     nome.Port.CellsPush(@out, 60);
                     nome.Port.CellsPush(@out, 60);
-                    StMcrDict(@out);
-                    Pdfwrite.PwRef(@out, (pagetree + 1) + nome.Port.CellsAt(tree, mark + 1));
-                    nome.Port.CellsPush(@out, 32);
-                    StMcidKey(@out);
-                    Pdfwrite.PwInt(@out, nome.Port.CellsAt(tree, mark + 2));
-                    if (nome.Port.CellsAt(tree, mark + 3) >= 0) {
+                    if (nome.Port.CellsAt(tree, mark + 2) >= 0) {
+                        StMcrDict(@out);
+                        Pdfwrite.PwRef(@out, (pagetree + 1) + nome.Port.CellsAt(tree, mark + 1));
                         nome.Port.CellsPush(@out, 32);
-                        StStreamKey(@out);
-                        Pdfwrite.PwRef(@out, ffirst + nome.Port.CellsAt(tree, mark + 3));
+                        StMcidKey(@out);
+                        Pdfwrite.PwInt(@out, nome.Port.CellsAt(tree, mark + 2));
+                        if (nome.Port.CellsAt(tree, mark + 3) >= 0) {
+                            nome.Port.CellsPush(@out, 32);
+                            StStreamKey(@out);
+                            Pdfwrite.PwRef(@out, ffirst + nome.Port.CellsAt(tree, mark + 3));
+                        }
+                    } else {
+                        StObjrDict(@out);
+                        Pdfwrite.PwRef(@out, afirst + nome.Port.CellsAt(tree, mark + 3));
+                        nome.Port.CellsPush(@out, 32);
+                        nome.Port.CellsPush(@out, 47);
+                        nome.Port.CellsPush(@out, 80);
+                        nome.Port.CellsPush(@out, 103);
+                        nome.Port.CellsPush(@out, 32);
+                        Pdfwrite.PwRef(@out, (pagetree + 1) + nome.Port.CellsAt(tree, mark + 1));
                     }
                     nome.Port.CellsPush(@out, 62);
                     nome.Port.CellsPush(@out, 62);

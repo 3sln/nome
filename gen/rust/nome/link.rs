@@ -168,7 +168,29 @@ pub(crate) fn lk_run(mut out: &mut crate::port::Cells, at: i32, n: i32) -> i32 {
     }
     return 0;
 }
-pub fn lk_annot(mut out: &mut crate::port::Cells, rect: &mut crate::port::Cells, kind: i32, target: &mut crate::port::Cells) -> i32 {
+pub(crate) fn lk_structure_parent(mut out: &mut crate::port::Cells, parent: i32) -> i32 {
+    if parent >= 0 {
+        crate::port::cells_push(out, 32);
+        crate::port::cells_push(out, 47);
+        crate::port::cells_push(out, 83);
+        crate::port::cells_push(out, 116);
+        crate::port::cells_push(out, 114);
+        crate::port::cells_push(out, 117);
+        crate::port::cells_push(out, 99);
+        crate::port::cells_push(out, 116);
+        crate::port::cells_push(out, 80);
+        crate::port::cells_push(out, 97);
+        crate::port::cells_push(out, 114);
+        crate::port::cells_push(out, 101);
+        crate::port::cells_push(out, 110);
+        crate::port::cells_push(out, 116);
+        crate::port::cells_push(out, 32);
+        pw_int(out, parent);
+        crate::port::cells_push(out, 32);
+    }
+    return 0;
+}
+pub fn lk_tagged_annot(mut out: &mut crate::port::Cells, rect: &mut crate::port::Cells, kind: i32, target: &mut crate::port::Cells, parent: i32) -> i32 {
     // One link annotation's dictionary. `kind` is `lk-uri` or
     // `lk-dest` and `target` is the URI's bytes or the destination
     // name's -- a STRING for one and a NAME for the other, which is
@@ -189,6 +211,7 @@ pub fn lk_annot(mut out: &mut crate::port::Cells, rect: &mut crate::port::Cells,
     pw_dict_open(out);
     lk_run(out, lk_run_head(), lk_run_head_len());
     lk_rect(out, rect);
+    lk_structure_parent(out, parent);
     lk_run(out, lk_run_border(), lk_run_border_len());
     if kind == lk_dest() {
         lk_run(out, lk_run_dest(), lk_run_dest_len());
@@ -203,6 +226,9 @@ pub fn lk_annot(mut out: &mut crate::port::Cells, rect: &mut crate::port::Cells,
     pw_dict_close(out);
     pw_dict_close(out);
     return 0;
+}
+pub fn lk_annot(mut out: &mut crate::port::Cells, rect: &mut crate::port::Cells, kind: i32, target: &mut crate::port::Cells) -> i32 {
+    return lk_tagged_annot(out, rect, kind, target, -1);
 }
 pub(crate) fn lk_bytes(mut out: &mut crate::port::Cells, a: i32, b: i32, c: i32, d: i32, e: i32) -> i32 {
     // Up to five literal bytes; a nought ends the run.
@@ -228,7 +254,7 @@ pub(crate) fn lk_bytes(mut out: &mut crate::port::Cells, a: i32, b: i32, c: i32,
     crate::port::cells_push(out, e);
     return 5;
 }
-pub fn lk_annot_goto(mut out: &mut crate::port::Cells, rect: &mut crate::port::Cells, page: i32, top: i32) -> i32 {
+pub fn lk_tagged_annot_goto(mut out: &mut crate::port::Cells, rect: &mut crate::port::Cells, page: i32, top: i32, parent: i32) -> i32 {
     // A link to a place in THIS file (D957): the same dictionary with
     // `/Dest` an explicit destination -- ISO 32000-1 §12.3.2.2's
     // `[page /XYZ left top zoom]`, `null` keeping the reader's left and
@@ -238,6 +264,7 @@ pub fn lk_annot_goto(mut out: &mut crate::port::Cells, rect: &mut crate::port::C
     pw_dict_open(out);
     lk_run(out, lk_run_head(), lk_run_head_len());
     lk_rect(out, rect);
+    lk_structure_parent(out, parent);
     lk_run(out, lk_run_border(), lk_run_border_len());
     lk_run(out, lk_run_dest(), lk_run_dest_len());
     pw_array_open(out);
@@ -250,6 +277,9 @@ pub fn lk_annot_goto(mut out: &mut crate::port::Cells, rect: &mut crate::port::C
     pw_array_close(out);
     pw_dict_close(out);
     return 0;
+}
+pub fn lk_annot_goto(mut out: &mut crate::port::Cells, rect: &mut crate::port::Cells, page: i32, top: i32) -> i32 {
+    return lk_tagged_annot_goto(out, rect, page, top, -1);
 }
 pub fn probe(mut out: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut buf: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: rectangles on the page and off

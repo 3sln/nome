@@ -332,3 +332,18 @@ func EpFontInputs(face []byte, keeps *port.Cells, kspan *port.Cells, uni *port.C
 	para.PaUniFace(uni, f, funi)
 	return n
 }
+
+func EpLinkRow(page int32, kind int32, rect *port.Cells, at int32, span int32, owner int32, annots *port.Cells, tags *port.Cells) int32 {
+	var row int32 = port.CellsLen(annots) / pdfdl.PdAnnotStride()
+	var i int32 = 0
+	port.CellsPush(annots, page)
+	port.CellsPush(annots, kind)
+	for i < 4 {
+		port.CellsPush(annots, port.CellsAt(rect, i))
+		i += 1
+	}
+	port.CellsPush(annots, at)
+	port.CellsPush(annots, span)
+	tagged.StAnnotation(tags, owner, page, row)
+	return row
+}

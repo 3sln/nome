@@ -24,7 +24,7 @@
             [nome.lu :refer [lu-add lu-sub lu-min lu-max]]
             [nome.pdfwrite :refer [pw-lu pw-array-open pw-array-close
                                    pw-dict-open pw-dict-close pw-space
-                                   pw-name pw-string pw-ref]]
+                                   pw-name pw-string pw-ref pw-int]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem defdata]]))
 
@@ -202,8 +202,29 @@
           (set i (+ i 1)))))
   (return 0))
 
-(defn ^:pub ^I32 lk-annot [^:mut ^Cells out ^Cells rect ^I32 kind
-                           ^Cells target]
+(defn ^I32 lk-structure-parent [^:mut ^Cells out ^I32 parent]
+  (if (>= parent 0)
+    (do
+      (cells-push out 32)
+      (cells-push out 47)
+      (cells-push out 83)
+      (cells-push out 116)
+      (cells-push out 114)
+      (cells-push out 117)
+      (cells-push out 99)
+      (cells-push out 116)
+      (cells-push out 80)
+      (cells-push out 97)
+      (cells-push out 114)
+      (cells-push out 101)
+      (cells-push out 110)
+      (cells-push out 116)
+      (cells-push out 32)
+      (pw-int out parent) (cells-push out 32)))
+  (return 0))
+
+(defn ^:pub ^I32 lk-tagged-annot [^:mut ^Cells out ^Cells rect ^I32 kind
+                           ^Cells target ^I32 parent]
   (comment "One link annotation's dictionary. `kind` is `lk-uri` or")
   (comment "`lk-dest` and `target` is the URI's bytes or the destination")
   (comment "name's -- a STRING for one and a NAME for the other, which is")
@@ -224,6 +245,7 @@
   (pw-dict-open out)
   (lk-run out (lk-run-head) (lk-run-head-len))
   (lk-rect out rect)
+  (lk-structure-parent out parent)
   (lk-run out (lk-run-border) (lk-run-border-len))
   (if (== kind (lk-dest))
     (do (lk-run out (lk-run-dest) (lk-run-dest-len))
@@ -237,6 +259,9 @@
   (pw-dict-close out)
   (pw-dict-close out)
   (return 0))
+
+(defn ^:pub ^I32 lk-annot [^:mut ^Cells out ^Cells rect ^I32 kind ^Cells target]
+  (return (lk-tagged-annot out rect kind target -1)))
 
 (defn ^I32 lk-bytes [^:mut ^Cells out ^I32 a ^I32 b ^I32 c ^I32 d ^I32 e]
   (comment "Up to five literal bytes; a nought ends the run.")
@@ -252,7 +277,7 @@
   (cells-push out e)
   (return 5))
 
-(defn ^:pub ^I32 lk-annot-goto [^:mut ^Cells out ^Cells rect ^I32 page ^I32 top]
+(defn ^:pub ^I32 lk-tagged-annot-goto [^:mut ^Cells out ^Cells rect ^I32 page ^I32 top ^I32 parent]
   (comment "A link to a place in THIS file (D957): the same dictionary with")
   (comment "`/Dest` an explicit destination -- ISO 32000-1 §12.3.2.2's")
   (comment "`[page /XYZ left top zoom]`, `null` keeping the reader's left and")
@@ -262,6 +287,7 @@
   (pw-dict-open out)
   (lk-run out (lk-run-head) (lk-run-head-len))
   (lk-rect out rect)
+  (lk-structure-parent out parent)
   (lk-run out (lk-run-border) (lk-run-border-len))
   (lk-run out (lk-run-dest) (lk-run-dest-len))
   (pw-array-open out)
@@ -274,6 +300,9 @@
   (pw-array-close out)
   (pw-dict-close out)
   (return 0))
+
+(defn ^:pub ^I32 lk-annot-goto [^:mut ^Cells out ^Cells rect ^I32 page ^I32 top]
+  (return (lk-tagged-annot-goto out rect page top -1)))
 
 (defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells frags
                         ^:mut ^Cells buf]

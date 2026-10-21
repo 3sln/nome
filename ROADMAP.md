@@ -11206,7 +11206,7 @@ is worth looking at.
     dictionary and its items after the pages, the catalog names it, a
     non-ASCII title is UTF-16BE, and nome's UA sheet gives `h1`–`h6` their
     levels (SPEC §2.3 amended to say so).
-- [~] **P5.13 — Tagged PDF** from the structure tree. ISO 32000-1 §14.8.4
+- [x] **P5.13 — Tagged PDF** from the structure tree. ISO 32000-1 §14.8.4
   extracted into `test/pdf/iso32000-extract.txt`.
   - [x] **The role map.** `kin/roles.kin`, `bb roles` — **18 of 18**,
     sixteen mutations, and **21 of 44 elements agreeing with Chrome with
@@ -11231,6 +11231,10 @@ is worth looking at.
     clones are pagination artifacts, with Header/Footer subtypes at the top
     and bottom; side boxes have Pagination without a subtype. Backgrounds,
     rules, borders, text decorations and leaders are artifacts with no MCIDs.
+  - [x] **Link annotation ownership** (D1120): URI and internal links have
+    `/Link` structure elements with OBJRs for every annotation rectangle,
+    annotation StructParent keys and ParentTree inverses. Wrapped and
+    multi-page links retain one logical owner and source-page references.
   - [x] **Elements the parser does not intern**, ANSWERED BY NAME
     rather than by widening the table. `nome.tags` means `what tree
     construction names` and a consumer that widened it would leave the
@@ -11989,6 +11993,9 @@ have it.
     generated-content `/Alt`, and logical `/ActualText`. The validator requires
     a language and a nonempty alternative for each Figure in complete mode.
     Profile selection still does not certify the other unmet PDF/UA obligations.
+  - [x] **Link annotations belong to the structure** (D1120), including
+    OBJRs, annotation StructParent and inverse ParentTree entries. Structural
+    validation checks every link annotation has exactly one owning Link.
   - [x] **Selecting the profile on the medium**, which arrived as P7.7:
     `sk-claim` assembles `cn-claim` out of three settings read through the
     port, so the configuration's profile IS this module's claim and not a
@@ -12033,9 +12040,8 @@ have it.
     they cannot disagree.
   - [ ] **The parse.** `@-nome-pdf`'s block, the two inset properties' lengths
     and `-nome-pdf-role`'s name all still have to be read by
-    `nome.cssparse`/`nome.cssvalues`, and `-nome-pdf-role` needs the 49
-    structure-type NAMES, which belong in `nome.roles` and are not there yet
-    because nothing writes a structure tree.
+    `nome.cssparse`/`nome.cssvalues`. The 49 structure-type names are now
+    written by `nome.roles` (D1119); parsing the property remains open.
   - [x] **The flag itself**, which arrived as P7.7 — raised by this item and
     P6.6 and P6.7 wanting the same thing, and written the same day.
     `sk-extensions-on` is SPEC §12.2's flag, off by default, and `bb settings`
@@ -15659,3 +15665,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1118 | PAGINATION AND DECORATION ARE ARTIFACTS AND NEVER MCIDS | ISO 32000-1 14.8.2. Margin-tree box owners are resolved to pagination classes while the margin context still exists, so running clones never alias main-document box ids. Top contexts and corners are Header, bottom contexts and corners Footer, side contexts Pagination without a subtype. Each painted background, rule, border, text decoration and unlabelled leader is an Artifact; semantic glyph/image runs retain their MCIDs. Each mark closes before an opacity group can cut a form. The untagged tape receives no owner commands, and the owner-resolution pass is skipped without a structure arena. No host changes. Engine 1159 -> 1163; unit 808 -> 809 laws. MUTATIONS 3/3 assertion RED: footer classified as header, layout artifacts classified as pagination, semantic body runs classified as artifacts. All restored and final engine/unit re-emitted and rerun. The independent qpdf graph/stream validator now requires every drawing to be marked, validates pagination subtype against placement, and checks all page/form MCID inverses. Tagged invoice/report/semantic fixtures remain byte-identical across four hosts. Gates: engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables, roles, conform, settings, paint, link, embedders, hosts, boxtree, driverboxtree, pdffont, pdfwrite, pdfimage, pagebox, running, background, border, marker, leader; drift after commit. |
 
 | [x] | D1119 | ALTERNATIVES LABEL THE CONTENT AND ACTUALTEXT RETAINS ITS LOGICAL CHARACTERS | ISO 32000-1 14.8 and css-content-3 1.2. `nome.genalt` carries generated alternatives independently of visible text and image resource keys; the whole resolved string/image list gets one Span/Figure wrapper and one UTF-16BE Alt. Strings, attr() and resolved counters supply that alternative. Image/figure aria-label takes precedence over alt, empty image alternatives become artifacts, and logical source text supplies ActualText across visual bidi/TJ runs and ligatures. Non-BMP characters use the tested surrogate encoder. Text-node union cells and image metadata retain the alternative without widening DOM nodes, generated slots or host state. Running clones copy that metadata but remain pagination artifacts. The old generated-content unit expected the entire text arena to contain only its visible character; css-content-3 separates the alternative from the visible content, so it now checks the unchanged one-character visible span and the separate three-character alternative. Definition-list terms and definitions gain the required LI grouping; language survives elements without an ordinary structure role. The standard PDF role-name writer moves into nome.roles and its 49 names are checked against the independently extracted ISO vocabulary (roles 84/84). Engine 1163 -> 1176; unit 809 -> 811 laws. MUTATIONS 3/3 assertion RED: truncated generated image alternative, alt incorrectly outranking aria-label, ActualText emitted as Alt. All restored, emitted and engine/unit rerun. Tagged invoice/report/semantic fixture agree in four hosts, with independent qpdf graph/stream validation requiring language and Figure alternatives. 568 untagged corpus/render/book/small-document PDFs are byte-identical to the pre-change 28d0c465 driver. No host changes. Gates: engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables, roles, conform, settings, paint, link, embedders, hosts, boxtree, driverboxtree, pdffont, pdfwrite, pdfimage, pagebox, running, background, border, marker, leader, contentlist, counters, counterstyle, quotes, xref, stringset, bidi, shape, script; drift after commit. |
+
+| [x] | D1120 | LINK ANNOTATIONS ARE STRUCTURE CHILDREN AND FORMATTING WHITESPACE IS NOT A LIST ITEM | ISO 32000-1 14.7/14.8 and 12.5. Nonempty href anchors become Link elements. Kin packs existing annotation rows and appends an OBJR for each URI/internal/wrapped/multi-page rectangle; each annotation has StructParent, the ParentTree inverts it, and OBJR names its source page and actual annotation object. Annotations append after paint and consume no MCIDs; legacy wrappers and the empty structure arena preserve every untagged byte. The new engine case first found nine annotations with zero OBJRs or StructParents. A further indented/nested/multi-term list case exposed formatting whitespace as Span children of L even after the initial gate sweep: it now creates no list/table grouping child and any such paint is an artifact. The fixture and independent validator enforce list/table child types. The compiler gate also needed kwtable added to its four manual dependency lists. Engine 1176 -> 1183; unit 811 -> 812 laws in three targets. MUTATIONS 4/4 assertion RED: StructParent typo, OBJR object offset, neighboring logical owner, formatting whitespace reinstated as list content. All restored, emitted and engine/unit rerun on the final tree. Tagged invoice/report/semantic fixtures agree in all four hosts; qpdf --check and the independent graph/stream checker validate all painting, page/form MCID scopes, role/grouping validity and annotation inverses. A 433-page tagged book passes with 51,851 elements, 34,584 MCIDs, 11,177 artifacts and 1,392 OBJRs; four small documents pass complete author-language/alternative checks. veraPDF is unavailable; no unlicensed profiles fetched. 568 untagged corpus/render/book/small-document PDFs match pre-change 28d0c465 exactly. Bench-doc 48 and smalldocs.sh 200 run in both modes; five rotating interleaved CPU samples after warm-up show no measurable untagged regression (book median +0.1%, lower minimum; small median -7.0%). Tagged median CPU overhead is 4.1%/0.7%; PDF space overhead 381.2%/63.2%. Methods and min/median tables are in docs/research/path-to-10x.md section 9. Hosts shrink another 26 lines (Go/Java/C# six each, Rust eight), 77 total across D1117-D1120. P5.13 and P3.19 alternative destination are closed; P6.7 metadata, profile enforcement and external certification remain open. Gates: engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables, roles, conform, settings, paint, link, embedders, hosts, boxtree, driverboxtree, pdffont, pdfwrite, pdfimage, pagebox, running, background, border, marker, leader, contentlist, counters, counterstyle, quotes, xref, stringset, bidi, shape, script, absolute, floats, fragmentainer, pagecol, multicol, exclusion; drift after commit. |

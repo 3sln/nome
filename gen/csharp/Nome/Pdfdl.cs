@@ -2350,7 +2350,12 @@ public static class Pdfdl {
             int at = r * PdAnnotStride();
             int tstart = nome.Port.CellsAt(annots, at + 6);
             int tlen = nome.Port.CellsAt(annots, at + 7);
+            int owner = Tagged.StAnnotationOwner(tags, r);
+            int structureParent = -1;
             int c = 0;
+            if (owner >= 0) {
+                structureParent = (n + (nome.Port.CellsLen(forms) / PdFormStride())) + r;
+            }
             nome.Port.CellsDrop(buf, 0);
             while (c < 4) {
                 nome.Port.CellsPush(buf, nome.Port.CellsAt(annots, (at + 2) + c));
@@ -2370,9 +2375,9 @@ public static class Pdfdl {
             // is `tree + 1 + page` -- the tree being the next object
             // after these.
             if (nome.Port.CellsAt(annots, at + 1) == Link.LkGoto()) {
-                Link.LkAnnotGoto(@out, buf, ((firstStream + n) + an) + (1 + tstart), tlen);
+                Link.LkTaggedAnnotGoto(@out, buf, ((firstStream + n) + an) + (1 + tstart), tlen, structureParent);
             } else {
-                Link.LkAnnot(@out, buf, nome.Port.CellsAt(annots, at + 1), ztmp);
+                Link.LkTaggedAnnot(@out, buf, nome.Port.CellsAt(annots, at + 1), ztmp, structureParent);
             }
             Pdfwrite.PwClose(@out);
             r += 1;
@@ -2456,7 +2461,7 @@ public static class Pdfdl {
         // AND THE OUTLINE (D958), after the pages and before the
         // catalog that names it -- every reference in it is to a page or
         // to another of its own objects, all numbered by then.
-        int sroot = Tagged.StWrite(@out, xref, tags, n, tree, ffirst, nome.Port.CellsLen(forms) / PdFormStride());
+        int sroot = Tagged.StWrite(@out, xref, tags, n, tree, ffirst, nome.Port.CellsLen(forms) / PdFormStride(), firstStream + n);
         int oroot = PdOutlines(@out, xref, marks, mbytes, zout, zst, ztmp, zhead, tree);
         // 2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two
         // REQUIRED entries, and `/Outlines` is written when there is one.

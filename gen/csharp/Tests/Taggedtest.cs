@@ -107,4 +107,20 @@ public static class Taggedtest {
         nome.Port.AssertEq(footers, 5, "three bottom boxes and two bottom corners");
         nome.Port.AssertEq(sides, 6, "the six side boxes are pagination without a subtype");
     }
+    [Xunit.Fact]
+    public static void TestAnnotationReferencesBelongToLinksAndDoNotConsumeMcids() {
+        nome.Port.Cells tree = nome.Port.NewCells();
+        SgTree(tree);
+        nome.Port.CellsSet(tree, 6, Roles.RoLink());
+        nome.Port.AssertEq(Tagged.StMark(tree, 0, 0, -1), 0, "first content mark");
+        nome.Port.AssertEq(Tagged.StAnnotation(tree, 0, 0, 3), 1, "annotation attaches to Link");
+        nome.Port.AssertEq(Tagged.StAnnotation(tree, 0, 1, 4), 1, "same Link on another page");
+        nome.Port.AssertEq(Tagged.StAnnotationOwner(tree, 3), 0, "first annotation finds its Link");
+        nome.Port.AssertEq(Tagged.StAnnotationOwner(tree, 4), 0, "second annotation shares that Link");
+        nome.Port.AssertEq(Tagged.StAnnotationOwner(tree, 2), -1, "unregistered annotations have no owner");
+        nome.Port.AssertEq(nome.Port.CellsAt(tree, 14 + Tagged.StStride()), -1, "OBJR has no MCID");
+        nome.Port.CellsSet(tree, 6, Roles.RoP());
+        nome.Port.AssertEq(Tagged.StAnnotation(tree, 0, 0, 5), 0, "a paragraph cannot own an OBJR");
+        nome.Port.AssertEq(Tagged.StAnnotation(nome.Port.NewCells(), 0, 0, 0), 0, "untagged appends no data");
+    }
 }
