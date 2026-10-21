@@ -11255,8 +11255,8 @@ is worth looking at.
     D666.
 - [x] **P5.14 — Display list** as an explicit artefact between paint and the
   writers (SPEC §2.3). CLOSED at D932 to the edge of what exists: its one open
-  leaf, an image with a ratio and no natural size, is parked on an SVG image
-  reader nome does not have. Done *before* the PDF writer, which is what the
+  leaf, an image with a ratio and no natural size, is promoted to P5.17 Slice 2
+  (SVG input, D1145). Done *before* the PDF writer, which is what the
   instruction asked. `kin/displaylist.kin`, and its laws are
   `kin/displaylisttest.kin` on three arms — **19 assertions**, fifteen
   mutations with a mutually-masking pair, moved out of the Go harness at
@@ -11478,7 +11478,7 @@ is worth looking at.
         - [ ] **An image with a ratio and no natural size** (css-images-3
           §4.3.1's later branches, gated by `bb background` since D399). The
           arena carries the ratio in cells of its own for exactly this, and the
-          host writes the natural size into both. PARKED (D929): the only images
+          host writes the natural size into both. PROMOTED to P5.17 Slice 2 (D1145); formerly PARKED (D929): the only images
           production resolution accepts are PNG and JPEG, both with a size.
           The case is an SVG with a `viewBox` and no `width`, and nome decodes no SVG
           image. It lands with whatever reads one; see the parking lot.
@@ -11604,6 +11604,25 @@ is worth looking at.
     tape-to-surface walker exists, which is a backend and not a leaf of this
     item. See D919 and the parking lot.
 - [ ] **P5.15 — SVG backend.** One SVG per page over the display list.
+- [ ] **P5.17 — SVG input + MathML (D1145).** Production vector input and
+  mathematical layout in kin; separate from P5.15 SVG output. See
+  [research/design](docs/research/svg-mathml.md) for dependencies, risks,
+  bounds and licence requirements. Estimates are engineer-weeks.
+  - [ ] **Slice 0.** Oracle/resource/font harness; register new corpus and record current failures (0.5–1 weeks).
+  - [ ] **Slice 1.** Curve/stroke display contract, complete path grammar/arcs and PDF operators; geometry reference sheet (1.5–3 weeks).
+  - [ ] **Slice 2.** XML SVG, basic styles/viewports, independent intrinsic dimensions/ratio, external `<img>` Form; `invoice-svg-logo` (2–3 weeks).
+  - [ ] **Slice 3.** Minimal inline root, external/local `<use>`, symbols and cache; `invoice-svg-sprites` (2–3 weeks).
+  - [ ] **Slice 4.** Full inline cascade, namespace selectors and nested SVG; `invoice-inline-svg` (1.5–3 weeks).
+  - [ ] **Slice 5.** Background/list/generated-image consumers and nested images; `svg-image-contexts`, `shipping-svg-code` (1–2 weeks).
+  - [ ] **Slice 6.** Gradient pad, repeat/reflect and stop alpha; `report-svg-gradients` (2–4 weeks).
+  - [ ] **Slice 7.** Group opacity, complete clipping, Figure ownership/profile checks; `svg-compositing-tagged` (1.5–3 weeks).
+  - [ ] **Slice 8.** SVG text/tspan positioning and font closure; `report-svg-chart` (2–4 weeks).
+  - [ ] **Slice 9.** Patterns and markers; `svg-patterns-diagram` (2–4 weeks).
+  - [ ] **Slice 10.** MATH reader/pinned font, operators, tokens/rows/baseline; `report-math-inline` (2–3 weeks).
+  - [ ] **Slice 11.** Fractions, roots, scripts, limits/accents; `report-math-formulas` (3–5 weeks).
+  - [ ] **Slice 12.** Stretch assemblies, matrices, remaining Core/tagging; `report-math-matrices` (4–7 weeks).
+  - [ ] **Later.** Alpha/luminance masks and advanced text/vector effects; `svg-masks` (2–5 weeks).
+
 - [x] **P5.16 — Slides as pages.** `@page` at 16:9, verified end to end: no new
   backend, just a corpus test proving the claim. Done in D959: three sections
   with `break-after: page` under `@page { size: 1280px 720px }` are three
@@ -15209,13 +15228,6 @@ issues if nome ever needs them.
   page, which covers the common case; a float taller than a page still
   overflows it whole.
 
-- **No SVG image is read, so no image has a ratio without a size.**
-  css-images-3 §4.3.1's later branches -- a picture with a natural ratio and no
-  natural width or height -- are answered by `nome.objectfit` and
-  `nome.background` and carried by the image arenas' ratio cells, and nothing
-  can reach them: production PNG/JPEG resources always have both dimensions.
-  An SVG image reader (its `viewBox`, `width` and `height` at the least) is
-  what would. D929.
 - **A percentage padding is not in the background areas.** D925 builds the
   positioning and painting areas from the border widths and the hosts' USED
   paddings, and a host cannot resolve `padding: 10%` -- the percentage is
@@ -15854,3 +15866,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 
 
 | [x] | D1144 | FOOTNOTES AND MAIN PARAGRAPHS MEASURE THEIR ACCEPTED NAMED PAGE FRAMES | D1138's horizontal-flow plan is integrated: decoded case-sensitive page names force eligible class-A boundaries, accepted first/left/right frames select physical sizes, named areas, margins and page-counter contexts. Width-specific block/inline source-character continuation retains every glyph; note-only pages follow the pending or last accepted type. Main hard width bands cover usable room without becoming clearable floats; RTL, percentage edges, border-box dimensions and clamps resolve per frame from immutable style inputs with copied facts. Legacy block-area paint follows the canvas before the source body's own opacity group, using box-ancestry membership and temporary owners stripped from untagged output. Twenty-six additional engine rows (initial widths2/18 before wiring, later border-box20/21 before correction, canvas2/3 before correction; deferred-block destination controls already green), fourteen laws; nine compiled mutations assertion RED. Restored/emitted final engine1425/1425, unit899 laws x3; all52 gates green sequentially, self24/24 and stored verify24/24; post-commit drift required. All595 ordinary PDFs byte-identical to ea50a377; only two intended footnote reports change out of597. All four hosts agree on ordinary/tagged heavy report spanning420/480px named pages; hosts shrink324 net lines. Fixed manual report exact pages/text, MAE0.00538246/ink0.258169; tightened0.0065/0.28 allowances unchanged, oracle bounds explicit and no licensed renderer. Seven CPU pairs min/median before→after: Go small200 2.4129 / 2.5576→2.3991 / 2.5697, book48 4.2360 / 4.4108→4.2193 / 4.3499; Rust small200 1.0744 / 1.1243→1.0846 / 1.1211 from identically compiled initial/final sources. Wrappers bench48 best3 3939.0ms (3941.8 initial), small200 Rust1.1972CPU-s/Go2.1389wall-s and2.350CPU-s. Disk12–16GiB. Page-scoped footnote resets, excluded call contexts, varying-width multicolumn/table tracks and general area effects remain explicit further coverage rather than inferred support. |
+
+| [x] | D1145 | SVG INPUT AND MATHML HAVE A PROMOTED IMPLEMENTATION TRACK | Documentation-only: preserve the complete SVG/MathML design in docs/research/svg-mathml.md, including ordered slices, estimates, integer geometry constraints, risks and fixture/font licence requirements. P5.17 is separate from P5.15 SVG output; the ratio-only natural-image case moves out of the parking lot into Slice 2. External logos and same-origin sprite use are early production milestones; MathML shares fonts/shaping/PDF but has its own layout subsystem. Runtime implementation and acceptance claims remain open. Gate: harnesses (exit 0, no FAIL). |
