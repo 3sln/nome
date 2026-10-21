@@ -3,6 +3,7 @@
 
 namespace nome;
 
+
 public static class Tableauto {
     public static int TaAuto() {
         return -1;
@@ -373,6 +374,176 @@ public static class Tableauto {
         int maximum = TaSum(maxs, n) + gaps;
         int used = TaUsed(minimum, maximum, want, capmin, cb);
         TaGive(mins, maxs, n, used - gaps, @out);
+        return used;
+    }
+    internal static int TaBrowserShare(nome.Port.Cells weights, int from, int span, int amount, nome.Port.Cells @out) {
+        int end = from + span;
+        int total = 0;
+        int i = from;
+        while (i < end) {
+            total += nome.Port.CellsAt(weights, i);
+            i += 1;
+        }
+        int cumulative = 0;
+        int given = 0;
+        int j = from;
+        while (j < end) {
+            if (total > 0) {
+                cumulative += nome.Port.CellsAt(weights, j);
+            } else {
+                cumulative += 1;
+            }
+            int denominator = total;
+            if (total == 0) {
+                denominator = span;
+            }
+            int target = Lu.LuScale(amount, cumulative, denominator);
+            int had = nome.Port.CellsAt(@out, j);
+            nome.Port.CellsSet(@out, j, had + (target - given));
+            given = target;
+            j += 1;
+        }
+        return 0;
+    }
+    internal static int TaBrowserSpans(nome.Port.Cells cells, int spacing, int n, nome.Port.Cells mins, nome.Port.Cells maxs) {
+        int span = 2;
+        int count = TaCellCount(cells);
+        while (span <= n) {
+            int c = 0;
+            while (c < count) {
+                if (TaCellSpan(cells, c) == span) {
+                    int from = TaCellColumn(cells, c);
+                    if ((from >= 0) && ((from + span) <= n)) {
+                        int gaps = spacing * (span - 1);
+                        int lo = TaCellMin(TaCellMcw(cells, c), TaCellWidth(cells, c)) - gaps;
+                        int hi = TaCellMax(TaCellMcw(cells, c), TaCellMaxw(cells, c), TaCellWidth(cells, c)) - gaps;
+                        int low = TaReach(mins, from, span, n);
+                        int high = TaReach(maxs, from, span, n);
+                        if (lo > low) {
+                            TaBrowserShare(maxs, from, span, lo - low, mins);
+                        }
+                        if (hi > high) {
+                            nome.Port.Cells weights = nome.Port.NewCells();
+                            int w = 0;
+                            while (w < n) {
+                                nome.Port.CellsPush(weights, nome.Port.CellsAt(maxs, w));
+                                w += 1;
+                            }
+                            TaBrowserShare(weights, from, span, hi - high, maxs);
+                        }
+                        int k = from;
+                        while (k < (from + span)) {
+                            int a = nome.Port.CellsAt(mins, k);
+                            int b = nome.Port.CellsAt(maxs, k);
+                            if (a > b) {
+                                nome.Port.CellsSet(maxs, k, a);
+                            }
+                            k += 1;
+                        }
+                    }
+                }
+                c += 1;
+            }
+            span += 1;
+        }
+        return 0;
+    }
+    public static int TaBrowser(nome.Port.Cells cols, nome.Port.Cells cells, nome.Port.Cells pcts, nome.Port.Cells kinds, int spacing, int want, int capmin, int cb, nome.Port.Cells @out) {
+        nome.Port.Cells mins = nome.Port.NewCells();
+        nome.Port.Cells maxs = nome.Port.NewCells();
+        int n = TaColumns(cols, cells, mins, maxs);
+        int gaps = spacing * (n + 1);
+        TaBrowserSpans(cells, spacing, n, mins, maxs);
+        int used = TaUsed(TaSum(mins, n) + gaps, TaSum(maxs, n) + gaps, want, capmin, cb);
+        int room = used - gaps;
+        nome.Port.Cells low = nome.Port.NewCells();
+        nome.Port.Cells high = nome.Port.NewCells();
+        int i = 0;
+        int stage = 1;
+        nome.Port.CellsDrop(@out, 0);
+        while (i < n) {
+            nome.Port.CellsPush(low, nome.Port.CellsAt(mins, i));
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(mins, i));
+            i += 1;
+        }
+        while (stage <= 3) {
+            nome.Port.CellsDrop(high, 0);
+            i = 0;
+            while (i < n) {
+                int pct = nome.Port.CellsAt(pcts, i);
+                int v = nome.Port.CellsAt(mins, i);
+                if (pct > 0) {
+                    v = Lu.LuMax(v, Lu.LuScale(room, pct, 6400));
+                } else if ((stage == 3) || ((stage == 2) && (nome.Port.CellsAt(kinds, i) == 1))) {
+                    v = nome.Port.CellsAt(maxs, i);
+                }
+                nome.Port.CellsPush(high, v);
+                i += 1;
+            }
+            int lo = TaSum(low, n);
+            int hi = TaSum(high, n);
+            if ((room >= lo) && (room <= hi)) {
+                int j = 0;
+                int cumulative = 0;
+                int given = 0;
+                while (j < n) {
+                    cumulative += nome.Port.CellsAt(high, j) - nome.Port.CellsAt(low, j);
+                    int target = Lu.LuScale(room - lo, cumulative, hi - lo);
+                    nome.Port.CellsSet(@out, j, nome.Port.CellsAt(low, j) + (target - given));
+                    given = target;
+                    j += 1;
+                }
+                return used;
+            }
+            i = 0;
+            while (i < n) {
+                nome.Port.CellsSet(low, i, nome.Port.CellsAt(high, i));
+                i += 1;
+            }
+            stage += 1;
+        }
+        nome.Port.Cells weights = nome.Port.NewCells();
+        int rule = 0;
+        int found = 0;
+        while ((rule < 5) && (found == 0)) {
+            nome.Port.CellsDrop(weights, 0);
+            i = 0;
+            while (i < n) {
+                int pct = nome.Port.CellsAt(pcts, i);
+                int kind = nome.Port.CellsAt(kinds, i);
+                int maxc = nome.Port.CellsAt(maxs, i);
+                int weight = 0;
+                if ((pct == 0) && (kind == 0)) {
+                    if (rule == 0) {
+                        weight = maxc;
+                    }
+                    if (rule == 1) {
+                        weight = 1;
+                    }
+                }
+                if ((rule == 2) && ((pct == 0) && (kind == 1))) {
+                    weight = maxc;
+                }
+                if (rule == 3) {
+                    weight = pct;
+                }
+                if (rule == 4) {
+                    weight = 1;
+                }
+                if (weight > 0) {
+                    found = 1;
+                }
+                nome.Port.CellsPush(weights, weight);
+                i += 1;
+            }
+            rule += 1;
+        }
+        i = 0;
+        while (i < n) {
+            nome.Port.CellsSet(@out, i, nome.Port.CellsAt(high, i));
+            i += 1;
+        }
+        TaBrowserShare(weights, 0, n, room - TaSum(high, n), @out);
         return used;
     }
     public static int Probe(nome.Port.Cells cols, nome.Port.Cells cells, nome.Port.Cells mins, nome.Port.Cells maxs, nome.Port.Cells @out) {

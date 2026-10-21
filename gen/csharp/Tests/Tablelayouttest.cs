@@ -91,8 +91,8 @@ public static class Tablelayouttest {
         nome.Port.AssertEq(Tabledata.TdAt(model, 6, Tabledata.TdRow()), 1, "last cell is in the second row");
         nome.Port.AssertEq(Tabledata.TdAt(model, 6, Tabledata.TdCol()), 1, "and second column");
         Tablelayout.TlWidths(boxes, kids, facts, nome.Port.NewCells(), 0, 19200, 0, model);
-        nome.Port.AssertEq(Blocklayout.BmAt(model, 3, Blocklayout.BmGridW()), 12800, "100px floor + half the 200px surplus");
-        nome.Port.AssertEq(Blocklayout.BmAt(model, 4, Blocklayout.BmGridX()), 12800, "the next cell follows that column");
+        nome.Port.AssertEq(Blocklayout.BmAt(model, 3, Blocklayout.BmGridW()), 6400, "css-tables-3 3.9.3.2: constrained column stays at 100px");
+        nome.Port.AssertEq(Blocklayout.BmAt(model, 4, Blocklayout.BmGridX()), 6400, "the next cell follows that column; its auto column takes the 200px surplus");
         nome.Port.AssertEq(Blocklayout.BmAt(model, 3, Blocklayout.BmGridW()) + Blocklayout.BmAt(model, 4, Blocklayout.BmGridW()), 19200, "column widths conserve the 300px table");
     }
     [Xunit.Fact]

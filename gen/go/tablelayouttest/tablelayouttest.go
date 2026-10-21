@@ -106,8 +106,8 @@ func TestProductionGridAssignsRowsAndSharesTheSpecifiedAutoTableWidth(t *testing
 	port.AssertEq(t, tabledata.TdAt(model, 6, tabledata.TdRow()), 1, "last cell is in the second row")
 	port.AssertEq(t, tabledata.TdAt(model, 6, tabledata.TdCol()), 1, "and second column")
 	tablelayout.TlWidths(boxes, kids, facts, port.NewCells(), 0, 19200, 0, model)
-	port.AssertEq(t, blocklayout.BmAt(model, 3, blocklayout.BmGridW()), 12800, "100px floor + half the 200px surplus")
-	port.AssertEq(t, blocklayout.BmAt(model, 4, blocklayout.BmGridX()), 12800, "the next cell follows that column")
+	port.AssertEq(t, blocklayout.BmAt(model, 3, blocklayout.BmGridW()), 6400, "css-tables-3 3.9.3.2: constrained column stays at 100px")
+	port.AssertEq(t, blocklayout.BmAt(model, 4, blocklayout.BmGridX()), 6400, "the next cell follows that column; its auto column takes the 200px surplus")
 	port.AssertEq(t, blocklayout.BmAt(model, 3, blocklayout.BmGridW())+blocklayout.BmAt(model, 4, blocklayout.BmGridW()), 19200, "column widths conserve the 300px table")
 }
 

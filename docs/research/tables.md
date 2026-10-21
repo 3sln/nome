@@ -27,8 +27,9 @@ validator.
 
 Normative sources: [CSS 2.1 chapter 17](https://www.w3.org/TR/CSS21/tables.html),
 vendored as `test/tables/css2-tables.html`, and the existing CSS Tables 3 box
-repair decisions in `boxtree.kin`. The automatic width allocation remains
-D323's documented algorithm, rather than a new approximation of Chrome.
+repair decisions in `boxtree.kin`. D1132 replaces production automatic width distribution with the sizing
+guesses and excess priorities in css-tables-3 §3.9.3, permitted by CSS 2.1
+§17.5.2.2. The historical D323 solver remains an independently gated module.
 
 `tablegrid` assigns slots to the repaired box tree. The first header and
 footer are ordered around ordinary rows; additional header/footer groups
@@ -38,9 +39,11 @@ supply their widths. Sparse records share the box model's existing grid-tail
 pointer slot, with a distinct tag; documents without tables allocate no new
 records and the fixed box-model stride does not grow.
 
-`tablelayout` calls `tf-layout` or `ta-layout`, using intrinsic cell minima
+`tablelayout` calls `tf-layout` or `ta-browser`, using intrinsic cell minima
 and maxima, spans, caption minimum width and the containing block. Percentage
-columns resolve against the available inner grid width. Fixed layout is used
+columns retain their sizing class and resolve against the assignable width;
+they do not become absolute min-content floors. Constrained length columns
+and automatic columns retain their distinct growth priorities. Fixed layout is used
 only with a definite table width and reads only its first row. Wrapper
 margins surround captions and grid; its width is the table border-box width.
 The grid's used cell widths feed a fresh text pass, so numeric text alignment
@@ -235,3 +238,29 @@ bounds are about 0.120pt lower; row and column alignment and page breaks
 match in these fixtures. This comparison
 does not replace the documented automatic sizing decisions or establish
 complete browser parity for cyclic percentages or pathological sparse grids.
+
+## Browser automatic width distribution (D1132)
+
+[CSS Tables 3 §3.9.3](https://drafts.csswg.org/css-tables-3/#width-distribution)
+provides four monotone sizing guesses: minima, preferred percentages,
+preferred constrained lengths, and max-content. The production solver
+interpolates adjacent guesses and gives excess first to unconstrained columns,
+proportionally to max-content; zero-width columns, constrained columns and
+percent columns follow the section's priority order. Cumulative proportional
+boundaries conserve every LayoutUnit without multiplying full widths in i32.
+Spanning content expands column measures in increasing span order.
+
+Four production engine rows were cross-checked with Chrome 155. With a
+200px table and content minima/maxima of 20/60px, columns are 50/150px.
+With a constrained 40px column and a 20px automatic column they are 40/160px.
+A 25% column with 20px content beside 60px content is 50/150px. Adding a
+160px spanning cell over the 20/60px columns still gives 50/150px. The old
+solver failed the first three rows before the fix. Its old unit assertion
+that a constrained 100px column received half of a 200px surplus changes to
+100/200px, because the automatic column takes that surplus (§3.9.3.2).
+
+After the change, matched word origins in all twelve A acceptance documents
+are within 0.2pt horizontally except for their separately tracked list markers.
+The nine documents without another layout gap have explicit residual raster
+allowances documented in `acceptance.md`; the other three remain red for the
+list/image groups. Chrome references and authored acceptance inputs are intact.

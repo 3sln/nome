@@ -190,7 +190,7 @@ public static class Tablelayout {
         }
         return 0;
     }
-    internal static int TlConstraints(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells intr, int grid, int basis, nome.Port.Cells @out, nome.Port.Cells first) {
+    internal static int TlConstraints(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells intr, int grid, int basis, int @fixed, nome.Port.Cells @out, nome.Port.Cells first) {
         int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
         int rp = Tabledata.TdAt(model, grid, Tabledata.TdRows());
         int r = 0;
@@ -206,6 +206,9 @@ public static class Tablelayout {
                 int lo = edges + Blocklayout.BlInAt(intr, cell, Blocklayout.BlInMin());
                 int hi = edges + Blocklayout.BlInAt(intr, cell, Blocklayout.BlInMax());
                 int w = TlWant(model, cell, basis, edges);
+                if ((@fixed == 0) && (Sizing.SzIsAuto(Tabledata.TdAt(model, cell, Tabledata.TdPct())) == 0)) {
+                    w = Tableauto.TaAuto();
+                }
                 nome.Port.CellsPush(@out, c);
                 nome.Port.CellsPush(@out, cs);
                 nome.Port.CellsPush(@out, lo);
@@ -265,6 +268,70 @@ public static class Tablelayout {
         }
         return 0;
     }
+    internal static int TlAutoHints(nome.Port.Cells boxes, nome.Port.Cells model, int grid, nome.Port.Cells cols, nome.Port.Cells pcts, nome.Port.Cells kinds) {
+        int n = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(pcts, 0);
+            nome.Port.CellsPush(kinds, 0);
+            i += 1;
+        }
+        int b = 0;
+        int count = Boxtree.BxCount(boxes);
+        while (b < count) {
+            if (Tabledata.TdBase(model, b) >= 0) {
+                if (Tabledata.TdAt(model, b, Tabledata.TdGrid()) == grid) {
+                    if ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTableCell()) && (Tabledata.TdAt(model, b, Tabledata.TdCs()) == 1)) {
+                        int column = Tabledata.TdAt(model, b, Tabledata.TdCol());
+                        int pct = Tabledata.TdAt(model, b, Tabledata.TdPct());
+                        int want = Tabledata.TdAt(model, b, Tabledata.TdWant());
+                        if ((column >= 0) && (column < n)) {
+                            if (Sizing.SzIsAuto(pct) == 0) {
+                                int had = nome.Port.CellsAt(pcts, column);
+                                if (pct > had) {
+                                    nome.Port.CellsSet(pcts, column, pct);
+                                }
+                            } else if (Sizing.SzIsAuto(want) == 0) {
+                                nome.Port.CellsSet(kinds, column, 1);
+                            }
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+        int c = 0;
+        int left = 6400;
+        while (c < n) {
+            int @base = Tabledata.TdAt(model, grid, Tabledata.TdCols());
+            int col = nome.Port.CellsAt(model, @base + c);
+            int pct = nome.Port.CellsAt(pcts, c);
+            if (col >= 0) {
+                int group = Tabledata.TdAt(model, col, Tabledata.TdGroup());
+                int pc = Tabledata.TdAt(model, col, Tabledata.TdPct());
+                int wc = Tabledata.TdAt(model, col, Tabledata.TdWant());
+                if ((Sizing.SzIsAuto(pc) == 1) && ((Sizing.SzIsAuto(wc) == 1) && (group >= 0))) {
+                    pc = Tabledata.TdAt(model, group, Tabledata.TdPct());
+                    wc = Tabledata.TdAt(model, group, Tabledata.TdWant());
+                }
+                if (Sizing.SzIsAuto(pc) == 0) {
+                    if (pc > pct) {
+                        pct = pc;
+                    }
+                    nome.Port.CellsSet(cols, c, Tableauto.TaAuto());
+                } else if (Sizing.SzIsAuto(wc) == 0) {
+                    nome.Port.CellsSet(kinds, c, 1);
+                }
+            }
+            if (pct > left) {
+                pct = left;
+            }
+            nome.Port.CellsSet(pcts, c, pct);
+            left -= pct;
+            c += 1;
+        }
+        return 0;
+    }
     internal static int TlOneWidth(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, int grid, int cb, nome.Port.Cells model) {
         int want = TlWant(model, grid, cb, 0);
         int outerEdges = Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineEnd());
@@ -305,11 +372,14 @@ public static class Tablelayout {
             assignable = 0;
         }
         TlColumns(model, grid, assignable, cols);
-        TlConstraints(boxes, kids, model, intr, grid, basis, cells, first);
+        TlConstraints(boxes, kids, model, intr, grid, basis, @fixed, cells, first);
         if (@fixed == 1) {
             used = Tablefix.TfLayout(cols, first, want, sx, result);
         } else {
-            used = Tableauto.TaLayout(cols, cells, sx, want, capmin, innerRoom, nome.Port.NewCells(), nome.Port.NewCells(), result);
+            nome.Port.Cells pcts = nome.Port.NewCells();
+            nome.Port.Cells kinds = nome.Port.NewCells();
+            TlAutoHints(boxes, model, grid, cols, pcts, kinds);
+            used = Tableauto.TaBrowser(cols, cells, pcts, kinds, sx, want, capmin, innerRoom, result);
         }
         TlSet(model, grid, Blocklayout.BmInlineSize(), used);
         TlSet(model, grid, Blocklayout.BmInlinePct(), Sizing.SzAuto());

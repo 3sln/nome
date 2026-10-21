@@ -34,7 +34,14 @@
           "count": 1
         }
       ],
-      "page_footer": true
+      "page_footer": true,
+      "exception": {
+        "reason": "D1132: after browser auto-column sizing, every matched word origin differs by at most 0.07pt x / 0.41pt y, with exact page/text contracts. Residual font and collapsed-border raster quantization; measured per-page scores and bounds in docs/research/acceptance.md.",
+        "issue": "ROADMAP D1132",
+        "raster": {
+          "max_ink_diff": 0.22
+        }
+      }
     },
     {
       "id": "invoice-services",
@@ -60,7 +67,14 @@
           "count": 1
         }
       ],
-      "page_footer": true
+      "page_footer": true,
+      "exception": {
+        "reason": "D1132: after browser auto-column sizing, every matched word origin differs by at most 0.07pt x / 0.41pt y, with exact page/text contracts. Residual font and collapsed-border raster quantization; measured per-page scores and bounds in docs/research/acceptance.md.",
+        "issue": "ROADMAP D1132",
+        "raster": {
+          "max_ink_diff": 0.21
+        }
+      }
     },
     {
       "id": "invoice-multipage",
@@ -95,7 +109,14 @@
           "count": 3
         }
       ],
-      "page_footer": true
+      "page_footer": true,
+      "exception": {
+        "reason": "D1132: after browser auto-column sizing, every matched word origin differs by at most 0.09pt x / 0.41pt y, with exact page/text contracts. Residual font and collapsed-border raster quantization; measured per-page scores and bounds in docs/research/acceptance.md.",
+        "issue": "ROADMAP D1132",
+        "raster": {
+          "max_ink_diff": 0.21
+        }
+      }
     },
     {
       "id": "invoice-spans",
@@ -121,7 +142,14 @@
           "count": 1
         }
       ],
-      "page_footer": true
+      "page_footer": true,
+      "exception": {
+        "reason": "D1132: after browser auto-column sizing, every matched word origin differs by at most 0.08pt x / 0.41pt y, with exact page/text contracts. Residual font and collapsed-border raster quantization; measured per-page scores and bounds in docs/research/acceptance.md.",
+        "issue": "ROADMAP D1132",
+        "raster": {
+          "max_ink_diff": 0.19
+        }
+      }
     },
     {
       "id": "quote",
@@ -151,7 +179,14 @@
       ],
       "identity": false,
       "nome_pages": 1,
-      "page_footer": false
+      "page_footer": false,
+      "exception": {
+        "reason": "D1132: after browser auto-column sizing, every matched word origin differs by at most 0.19pt x / 0.36pt y, with exact page/text contracts. Residual font and collapsed-border raster quantization; measured per-page scores and bounds in docs/research/acceptance.md.",
+        "issue": "ROADMAP D1132",
+        "raster": {
+          "max_ink_diff": 0.31
+        }
+      }
     },
     {
       "id": "receipt-return",
@@ -166,7 +201,14 @@
       ],
       "identity": false,
       "nome_pages": 1,
-      "page_footer": true
+      "page_footer": true,
+      "exception": {
+        "reason": "D1132: after browser auto-column sizing, every matched word origin differs by at most 0.06pt x / 0.41pt y, with exact page/text contracts. Residual font and collapsed-border raster quantization; measured per-page scores and bounds in docs/research/acceptance.md.",
+        "issue": "ROADMAP D1132",
+        "raster": {
+          "max_ink_diff": 0.22
+        }
+      }
     },
     {
       "id": "letter-business",
@@ -353,7 +395,14 @@
       ],
       "identity": false,
       "nome_pages": 1,
-      "page_footer": false
+      "page_footer": false,
+      "exception": {
+        "reason": "D1132: after browser auto-column sizing, every matched word origin differs by at most 0.08pt x / 0.18pt y, with exact page/text contracts. Residual font and collapsed-border raster quantization; measured per-page scores and bounds in docs/research/acceptance.md.",
+        "issue": "ROADMAP D1132",
+        "raster": {
+          "max_ink_diff": 0.26
+        }
+      }
     },
     {
       "id": "product-grid",
@@ -461,7 +510,15 @@
           "count": 1
         }
       ],
-      "page_footer": true
+      "page_footer": true,
+      "exception": {
+        "reason": "D1132: after browser auto-column sizing, every matched word origin differs by at most 0.12pt x / 0.41pt y, with exact page/text contracts. Residual font and collapsed-border raster quantization; measured per-page scores and bounds in docs/research/acceptance.md.",
+        "issue": "ROADMAP D1132",
+        "raster": {
+          "max_ink_diff": 0.31,
+          "max_mae": 0.014
+        }
+      }
     },
     {
       "id": "statement-account",
@@ -482,7 +539,14 @@
           "count": 1
         }
       ],
-      "page_footer": true
+      "page_footer": true,
+      "exception": {
+        "reason": "D1132: after browser auto-column sizing, every matched word origin differs by at most 0.10pt x / 0.41pt y, with exact page/text contracts. Residual font and collapsed-border raster quantization; measured per-page scores and bounds in docs/research/acceptance.md.",
+        "issue": "ROADMAP D1132",
+        "raster": {
+          "max_ink_diff": 0.22
+        }
+      }
     },
     {
       "id": "resume",

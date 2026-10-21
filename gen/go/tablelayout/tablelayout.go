@@ -210,7 +210,7 @@ func tlColumns(model *port.Cells, grid int32, basis int32, out *port.Cells) int3
 	return 0
 }
 
-func tlConstraints(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr *port.Cells, grid int32, basis int32, out *port.Cells, first *port.Cells) int32 {
+func tlConstraints(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr *port.Cells, grid int32, basis int32, fixed int32, out *port.Cells, first *port.Cells) int32 {
 	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
 	var rp int32 = tabledata.TdAt(model, grid, tabledata.TdRows())
 	var r int32 = 0
@@ -226,6 +226,9 @@ func tlConstraints(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr 
 			var lo int32 = edges + blocklayout.BlInAt(intr, cell, blocklayout.BlInMin())
 			var hi int32 = edges + blocklayout.BlInAt(intr, cell, blocklayout.BlInMax())
 			var w int32 = tlWant(model, cell, basis, edges)
+			if (fixed == 0) && (sizing.SzIsAuto(tabledata.TdAt(model, cell, tabledata.TdPct())) == 0) {
+				w = tableauto.TaAuto()
+			}
 			port.CellsPush(out, c)
 			port.CellsPush(out, cs)
 			port.CellsPush(out, lo)
@@ -288,6 +291,71 @@ func tlPlaceWidths(boxes *port.Cells, kids *port.Cells, result *port.Cells, grid
 	return 0
 }
 
+func tlAutoHints(boxes *port.Cells, model *port.Cells, grid int32, cols *port.Cells, pcts *port.Cells, kinds *port.Cells) int32 {
+	var n int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(pcts, 0)
+		port.CellsPush(kinds, 0)
+		i += 1
+	}
+	var b int32 = 0
+	var count int32 = boxtree.BxCount(boxes)
+	for b < count {
+		if tabledata.TdBase(model, b) >= 0 {
+			if tabledata.TdAt(model, b, tabledata.TdGrid()) == grid {
+				if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTableCell()) && (tabledata.TdAt(model, b, tabledata.TdCs()) == 1) {
+					var column int32 = tabledata.TdAt(model, b, tabledata.TdCol())
+					var pct int32 = tabledata.TdAt(model, b, tabledata.TdPct())
+					var want int32 = tabledata.TdAt(model, b, tabledata.TdWant())
+					if (column >= 0) && (column < n) {
+						if sizing.SzIsAuto(pct) == 0 {
+							var had int32 = port.CellsAt(pcts, column)
+							if pct > had {
+								port.CellsSet(pcts, column, pct)
+							}
+						} else if sizing.SzIsAuto(want) == 0 {
+							port.CellsSet(kinds, column, 1)
+						}
+					}
+				}
+			}
+		}
+		b += 1
+	}
+	var c int32 = 0
+	var left int32 = 6400
+	for c < n {
+		var base int32 = tabledata.TdAt(model, grid, tabledata.TdCols())
+		var col int32 = port.CellsAt(model, base+c)
+		var pct int32 = port.CellsAt(pcts, c)
+		if col >= 0 {
+			var group int32 = tabledata.TdAt(model, col, tabledata.TdGroup())
+			var pc int32 = tabledata.TdAt(model, col, tabledata.TdPct())
+			var wc int32 = tabledata.TdAt(model, col, tabledata.TdWant())
+			if (sizing.SzIsAuto(pc) == 1) && ((sizing.SzIsAuto(wc) == 1) && (group >= 0)) {
+				pc = tabledata.TdAt(model, group, tabledata.TdPct())
+				wc = tabledata.TdAt(model, group, tabledata.TdWant())
+			}
+			if sizing.SzIsAuto(pc) == 0 {
+				if pc > pct {
+					pct = pc
+				}
+				port.CellsSet(cols, c, tableauto.TaAuto())
+			} else if sizing.SzIsAuto(wc) == 0 {
+				port.CellsSet(kinds, c, 1)
+			}
+		}
+		if pct > left {
+			pct = left
+		}
+		port.CellsSet(pcts, c, pct)
+		left -= pct
+		c += 1
+	}
+	return 0
+}
+
 func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, grid int32, cb int32, model *port.Cells) int32 {
 	var want int32 = tlWant(model, grid, cb, 0)
 	var outerEdges int32 = blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineEnd())
@@ -328,11 +396,14 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, grid int3
 		assignable = 0
 	}
 	tlColumns(model, grid, assignable, cols)
-	tlConstraints(boxes, kids, model, intr, grid, basis, cells, first)
+	tlConstraints(boxes, kids, model, intr, grid, basis, fixed, cells, first)
 	if fixed == 1 {
 		used = tablefix.TfLayout(cols, first, want, sx, result)
 	} else {
-		used = tableauto.TaLayout(cols, cells, sx, want, capmin, innerRoom, port.NewCells(), port.NewCells(), result)
+		var pcts *port.Cells = port.NewCells()
+		var kinds *port.Cells = port.NewCells()
+		tlAutoHints(boxes, model, grid, cols, pcts, kinds)
+		used = tableauto.TaBrowser(cols, cells, pcts, kinds, sx, want, capmin, innerRoom, result)
 	}
 	tlSet(model, grid, blocklayout.BmInlineSize(), used)
 	tlSet(model, grid, blocklayout.BmInlinePct(), sizing.SzAuto())

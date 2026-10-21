@@ -4,6 +4,7 @@
 package tableauto
 
 import (
+	"nome/lu"
 	"nome/port"
 )
 
@@ -393,6 +394,179 @@ func TaLayout(cols *port.Cells, cells *port.Cells, spacing int32, want int32, ca
 	var maximum int32 = taSum(maxs, n) + gaps
 	var used int32 = TaUsed(minimum, maximum, want, capmin, cb)
 	TaGive(mins, maxs, n, used-gaps, out)
+	return used
+}
+
+func taBrowserShare(weights *port.Cells, from int32, span int32, amount int32, out *port.Cells) int32 {
+	var end int32 = from + span
+	var total int32 = 0
+	var i int32 = from
+	for i < end {
+		total += port.CellsAt(weights, i)
+		i += 1
+	}
+	var cumulative int32 = 0
+	var given int32 = 0
+	var j int32 = from
+	for j < end {
+		if total > 0 {
+			cumulative += port.CellsAt(weights, j)
+		} else {
+			cumulative += 1
+		}
+		var denominator int32 = total
+		if total == 0 {
+			denominator = span
+		}
+		var target int32 = lu.LuScale(amount, cumulative, denominator)
+		var had int32 = port.CellsAt(out, j)
+		port.CellsSet(out, j, had+(target-given))
+		given = target
+		j += 1
+	}
+	return 0
+}
+
+func taBrowserSpans(cells *port.Cells, spacing int32, n int32, mins *port.Cells, maxs *port.Cells) int32 {
+	var span int32 = 2
+	var count int32 = TaCellCount(cells)
+	for span <= n {
+		var c int32 = 0
+		for c < count {
+			if TaCellSpan(cells, c) == span {
+				var from int32 = TaCellColumn(cells, c)
+				if (from >= 0) && ((from + span) <= n) {
+					var gaps int32 = spacing * (span - 1)
+					var lo int32 = TaCellMin(TaCellMcw(cells, c), TaCellWidth(cells, c)) - gaps
+					var hi int32 = TaCellMax(TaCellMcw(cells, c), TaCellMaxw(cells, c), TaCellWidth(cells, c)) - gaps
+					var low int32 = taReach(mins, from, span, n)
+					var high int32 = taReach(maxs, from, span, n)
+					if lo > low {
+						taBrowserShare(maxs, from, span, lo-low, mins)
+					}
+					if hi > high {
+						var weights *port.Cells = port.NewCells()
+						var w int32 = 0
+						for w < n {
+							port.CellsPush(weights, port.CellsAt(maxs, w))
+							w += 1
+						}
+						taBrowserShare(weights, from, span, hi-high, maxs)
+					}
+					var k int32 = from
+					for k < (from + span) {
+						var a int32 = port.CellsAt(mins, k)
+						var b int32 = port.CellsAt(maxs, k)
+						if a > b {
+							port.CellsSet(maxs, k, a)
+						}
+						k += 1
+					}
+				}
+			}
+			c += 1
+		}
+		span += 1
+	}
+	return 0
+}
+
+func TaBrowser(cols *port.Cells, cells *port.Cells, pcts *port.Cells, kinds *port.Cells, spacing int32, want int32, capmin int32, cb int32, out *port.Cells) int32 {
+	var mins *port.Cells = port.NewCells()
+	var maxs *port.Cells = port.NewCells()
+	var n int32 = TaColumns(cols, cells, mins, maxs)
+	var gaps int32 = spacing * (n + 1)
+	taBrowserSpans(cells, spacing, n, mins, maxs)
+	var used int32 = TaUsed(taSum(mins, n)+gaps, taSum(maxs, n)+gaps, want, capmin, cb)
+	var room int32 = used - gaps
+	var low *port.Cells = port.NewCells()
+	var high *port.Cells = port.NewCells()
+	var i int32 = 0
+	var stage int32 = 1
+	port.CellsDrop(out, 0)
+	for i < n {
+		port.CellsPush(low, port.CellsAt(mins, i))
+		port.CellsPush(out, port.CellsAt(mins, i))
+		i += 1
+	}
+	for stage <= 3 {
+		port.CellsDrop(high, 0)
+		i = 0
+		for i < n {
+			var pct int32 = port.CellsAt(pcts, i)
+			var v int32 = port.CellsAt(mins, i)
+			if pct > 0 {
+				v = lu.LuMax(v, lu.LuScale(room, pct, 6400))
+			} else if (stage == 3) || ((stage == 2) && (port.CellsAt(kinds, i) == 1)) {
+				v = port.CellsAt(maxs, i)
+			}
+			port.CellsPush(high, v)
+			i += 1
+		}
+		var lo int32 = taSum(low, n)
+		var hi int32 = taSum(high, n)
+		if (room >= lo) && (room <= hi) {
+			var j int32 = 0
+			var cumulative int32 = 0
+			var given int32 = 0
+			for j < n {
+				cumulative += port.CellsAt(high, j) - port.CellsAt(low, j)
+				var target int32 = lu.LuScale(room-lo, cumulative, hi-lo)
+				port.CellsSet(out, j, port.CellsAt(low, j)+(target-given))
+				given = target
+				j += 1
+			}
+			return used
+		}
+		i = 0
+		for i < n {
+			port.CellsSet(low, i, port.CellsAt(high, i))
+			i += 1
+		}
+		stage += 1
+	}
+	var weights *port.Cells = port.NewCells()
+	var rule int32 = 0
+	var found int32 = 0
+	for (rule < 5) && (found == 0) {
+		port.CellsDrop(weights, 0)
+		i = 0
+		for i < n {
+			var pct int32 = port.CellsAt(pcts, i)
+			var kind int32 = port.CellsAt(kinds, i)
+			var maxc int32 = port.CellsAt(maxs, i)
+			var weight int32 = 0
+			if (pct == 0) && (kind == 0) {
+				if rule == 0 {
+					weight = maxc
+				}
+				if rule == 1 {
+					weight = 1
+				}
+			}
+			if (rule == 2) && ((pct == 0) && (kind == 1)) {
+				weight = maxc
+			}
+			if rule == 3 {
+				weight = pct
+			}
+			if rule == 4 {
+				weight = 1
+			}
+			if weight > 0 {
+				found = 1
+			}
+			port.CellsPush(weights, weight)
+			i += 1
+		}
+		rule += 1
+	}
+	i = 0
+	for i < n {
+		port.CellsSet(out, i, port.CellsAt(high, i))
+		i += 1
+	}
+	taBrowserShare(weights, 0, n, room-taSum(high, n), out)
 	return used
 }
 

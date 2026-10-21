@@ -856,6 +856,25 @@ func main() {
 		}
 		return strings.Join(out, " ")
 	}
+	// css-tables-3 3.9.3/3.9.3.2: excess follows max-content,
+	// auto columns grow before constrained columns, percentages are a sizing
+	// guess rather than an absolute min-content floor. Chrome 155 checked.
+	check("production auto tables: excess follows max-content proportions",
+		tableGeometry(`table{width:200px;border-spacing:0}td{padding:0;height:20px}#a{background:red}#b{background:blue}`,
+			`<table><tr><td id=a><div style="width:20px"></div></td><td id=b><div style="width:60px"></div></td></tr></table>`),
+		"-65536:0,0,3200,1280 -16776961:3200,0,9600,1280")
+	check("production auto tables: unconstrained columns receive excess first",
+		tableGeometry(`table{width:200px;border-spacing:0}td{padding:0;height:20px}#a{width:40px;background:red}#b{background:blue}`,
+			`<table><tr><td id=a></td><td id=b><div style="width:20px"></div></td></tr></table>`),
+		"-65536:0,0,2560,1280 -16776961:2560,0,10240,1280")
+	check("production auto tables: percentage columns retain their preferred share",
+		tableGeometry(`table{width:200px;border-spacing:0}td{padding:0;height:20px}#a{width:25%;background:red}#b{background:blue}`,
+			`<table><tr><td id=a><div style="width:20px"></div></td><td id=b><div style="width:60px"></div></td></tr></table>`),
+		"-65536:0,0,3200,1280 -16776961:3200,0,9600,1280")
+	check("production auto tables: spanning content grows columns proportionally",
+		tableGeometry(`table{width:200px;border-spacing:0}td{padding:0;height:20px}#a{background:red}#b{background:blue}`,
+			`<table><tr><td id=a><div style="width:20px"></div></td><td id=b><div style="width:60px"></div></td></tr><tr><td colspan=2><div style="width:160px"></div></td></tr></table>`),
+		"-65536:0,0,3200,1280 -16776961:3200,0,9600,1280")
 	check("production tables: fixed columns include separate spacing and caption height",
 		tableGeometry(`table{table-layout:fixed;width:200px;border-spacing:4px 6px}caption{height:10px}td{padding:3px;border:1px solid black}#a{height:20px;background:red}#b{height:30px;background:blue}`,
 			`<table><caption>caption</caption><colgroup><col style="width:40px"><col style="width:60px"></colgroup><tr><td id=a></td><td id=b></td></tr></table>`),

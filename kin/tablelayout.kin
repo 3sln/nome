@@ -12,7 +12,7 @@
                                    td-group td-collapse td-sx td-sy td-fixed td-nrows td-ncols
                                    td-rows td-cols td-want td-pct td-wrapper td-edges td-nedges]]
            [nome.tableborder :refer [bc-half-start bc-half-end]]
-           [nome.tableauto :refer [ta-layout ta-auto]]
+           [nome.tableauto :refer [ta-browser ta-auto]]
            [nome.tablefix :refer [tf-layout]]
            [nome.adjoin :refer [af-at af-set af-bfc af-block af-height-auto af-dir]]
            [nome.blocklayout :refer [bm-at bm-stride bm-inline-size bm-inline-pct bm-block-size
@@ -132,7 +132,7 @@
         (set i (+ i 1)))))
   (return 0))
 (defn ^I32 tl-constraints [^Cells boxes ^Cells kids ^Cells model ^Cells intr
-                             ^I32 grid ^I32 basis ^:mut ^Cells out ^:mut ^Cells first]
+                             ^I32 grid ^I32 basis ^I32 fixed ^:mut ^Cells out ^:mut ^Cells first]
   (let [^I32 nr (td-at model grid (td-nrows))
         ^I32 rp (td-at model grid (td-rows)) ^:mut ^I32 r 0]
     (while (< r nr)
@@ -147,7 +147,9 @@
                                   (bm-at model cell (bm-edges-inline-end)))
                     ^I32 lo (+ edges (bl-in-at intr cell (bl-in-min)))
                     ^I32 hi (+ edges (bl-in-at intr cell (bl-in-max)))
-                    ^I32 w (tl-want model cell basis edges)]
+                    ^:mut ^I32 w (tl-want model cell basis edges)]
+                (if (and (== fixed 0) (== (sz-is-auto (td-at model cell (td-pct))) 0))
+                  (set w (ta-auto)))
                 (cells-push out c) (cells-push out cs) (cells-push out lo)
                 (cells-push out hi) (cells-push out w)
                 (if (== r 0)
@@ -186,6 +188,50 @@
                 (set q (+ q 1)))))
         (set r (+ r 1)))))
   (return 0))
+;; Preserve column sizing classes instead of turning percentages into fixed
+;; min-content floors. Fixed layout keeps its resolved first-row constraints.
+(defn ^I32 tl-auto-hints [^Cells boxes ^Cells model ^I32 grid
+                            ^:mut ^Cells cols
+                            ^:mut ^Cells pcts ^:mut ^Cells kinds]
+  (let [^I32 n (td-at model grid (td-ncols)) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push pcts 0) (cells-push kinds 0) (set i (+ i 1))))
+    (let [^:mut ^I32 b 0 ^I32 count (bx-count boxes)]
+      (while (< b count)
+        (do (if (>= (td-base model b) 0)
+              (if (== (td-at model b (td-grid)) grid)
+                (if (and (== (bx-at boxes b (bf-inner)) (it-table-cell))
+                         (== (td-at model b (td-cs)) 1))
+                  (let [^I32 column (td-at model b (td-col))
+                        ^I32 pct (td-at model b (td-pct))
+                        ^I32 want (td-at model b (td-want))]
+                    (if (and (>= column 0) (< column n))
+                      (if (== (sz-is-auto pct) 0)
+                        (let [^I32 had (cells-at pcts column)]
+                          (if (> pct had) (cells-set pcts column pct)))
+                        (if (== (sz-is-auto want) 0) (cells-set kinds column 1))))))))
+            (set b (+ b 1)))))
+    ;; Column/group constraints apply to each represented column, including
+    ;; a group spanning several columns. Percent totals cap in column order.
+    (let [^:mut ^I32 c 0 ^:mut ^I32 left 6400]
+      (while (< c n)
+        (do (let [^I32 base (td-at model grid (td-cols))
+                  ^I32 col (cells-at model (+ base c))
+                  ^:mut ^I32 pct (cells-at pcts c)]
+              (if (>= col 0)
+                (let [^I32 group (td-at model col (td-group))
+                      ^:mut ^I32 pc (td-at model col (td-pct))
+                      ^:mut ^I32 wc (td-at model col (td-want))]
+                  (if (and (== (sz-is-auto pc) 1) (and (== (sz-is-auto wc) 1) (>= group 0)))
+                    (do (set pc (td-at model group (td-pct)))
+                        (set wc (td-at model group (td-want)))))
+                  (if (== (sz-is-auto pc) 0)
+                    (do (if (> pc pct) (set pct pc)) (cells-set cols c (ta-auto)))
+                    (if (== (sz-is-auto wc) 0) (cells-set kinds c 1)))))
+              (if (> pct left) (set pct left))
+              (cells-set pcts c pct) (set left (- left pct)))
+            (set c (+ c 1))))))
+  (return 0))
 (defn ^I32 tl-one-width [^Cells boxes ^Cells kids ^Cells intr ^I32 grid
                            ^I32 cb ^:mut ^Cells model]
   (let [^:mut ^I32 want (tl-want model grid cb 0)
@@ -210,10 +256,12 @@
     (let [^:mut ^I32 assignable (- basis (* sx (+ (td-at model grid (td-ncols)) 1)))]
       (if (< assignable 0) (set assignable 0))
       (tl-columns model grid assignable cols))
-    (tl-constraints boxes kids model intr grid basis cells first)
+    (tl-constraints boxes kids model intr grid basis fixed cells first)
     (if (== fixed 1)
       (set used (tf-layout cols first want sx result))
-      (set used (ta-layout cols cells sx want capmin inner-room (new-cells) (new-cells) result)))
+      (let [^Cells pcts (new-cells) ^Cells kinds (new-cells)]
+        (tl-auto-hints boxes model grid cols pcts kinds)
+        (set used (ta-browser cols cells pcts kinds sx want capmin inner-room result))))
     (tl-set model grid (bm-inline-size) used)
     (tl-set model grid (bm-inline-pct) (sz-auto))
     (if (>= wrap 0)

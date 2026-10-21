@@ -99,8 +99,8 @@ fn test_production_grid_assigns_rows_and_shares_the_specified_auto_table_width()
     crate::port::assert_eq(td_at(model, 6, td_row()), 1, "last cell is in the second row");
     crate::port::assert_eq(td_at(model, 6, td_col()), 1, "and second column");
     tl_widths(boxes, kids, facts, &mut crate::port::Cells::new(), 0, 19200, 0, model);
-    crate::port::assert_eq(bm_at(model, 3, bm_grid_w()), 12800, "100px floor + half the 200px surplus");
-    crate::port::assert_eq(bm_at(model, 4, bm_grid_x()), 12800, "the next cell follows that column");
+    crate::port::assert_eq(bm_at(model, 3, bm_grid_w()), 6400, "css-tables-3 3.9.3.2: constrained column stays at 100px");
+    crate::port::assert_eq(bm_at(model, 4, bm_grid_x()), 6400, "the next cell follows that column; its auto column takes the 200px surplus");
     crate::port::assert_eq(bm_at(model, 3, bm_grid_w()) + bm_at(model, 4, bm_grid_w()), 19200, "column widths conserve the 300px table");
 }
 #[test]

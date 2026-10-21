@@ -1,16 +1,17 @@
 # Real document acceptance results
 
-Measured 2026-10-21 on macOS, Go driver from D1129 plus the D1130 text-pass
-fix; Google Chrome **155.0.8059.85**, Node 24.6.0, the repository's
+Measured 2026-10-21 on macOS; initial Go driver D1129 plus D1130, updated
+for D1132 automatic table widths; Google Chrome **155.0.8059.85**, Node 24.6.0, the repository's
 `LiberationSansBold.ttf`, and Poppler for both arms. No document network access.
 The same HTML, resource bytes, print media and authored page sizes reach both
 engines. CDP waits for the bundled fonts and image decoding before printing.
 Chrome's browser profile is temporary; no existing browser process is touched.
 
 There are **24 documents / 36 pages per engine**. All page counts match.
-The differential has **7 passes and 17 failures**, with every failure kept red
-and associated with the observations below. Six passes have narrowly documented
-raster allowances; one passes the default limits. This is a test net, not a
+The initial differential had **7 passes and 17 failures**. After D1132 it has
+**16 passes and 8 failures**, with every remaining failure kept red and associated
+with the observations below. Fifteen passes have narrowly documented raster
+allowances; one passes the default limits. This is a test net, not a
 claim of Chrome parity. `bb acceptance-check` separately checks render/content
 contracts, repeat determinism and eight representative PDFs across four hosts.
 
@@ -26,30 +27,30 @@ across the document. Page-size mismatches beyond one 96-dpi pixel fail too.
 
 | Document (`test/acceptance/*.html`) | Pages | Max MAE | Max ink | Text diff | Verdict | Triage |
 | --- | --- | --- | --- | --- | --- | --- |
-| `invoice-single` | 1/1 | 0.00968 | 0.3139 | 0.0000 | FAIL | A |
-| `invoice-services` | 1/1 | 0.00831 | 0.3029 | 0.0000 | FAIL | A |
-| `invoice-multipage` | 3/3 | 0.02855 | 0.4758 | 0.0000 | FAIL | A |
-| `invoice-spans` | 1/1 | 0.00543 | 0.2680 | 0.0000 | FAIL | A |
-| `quote` | 1/1 | 0.01018 | 0.3344 | 0.0000 | FAIL | A, D |
-| `receipt-thermal` | 1/1 | 0.00920 | 0.4166 | 0.0000 | FAIL | A, Q |
-| `receipt-return` | 1/1 | 0.00473 | 0.2486 | 0.0000 | FAIL | A |
+| `invoice-single` | 1/1 | 0.00638 | 0.2070 | 0.0000 | PASS | R (D1132) |
+| `invoice-services` | 1/1 | 0.00526 | 0.1916 | 0.0000 | PASS | R (D1132) |
+| `invoice-multipage` | 3/3 | 0.01158 | 0.1930 | 0.0000 | PASS | R (D1132) |
+| `invoice-spans` | 1/1 | 0.00354 | 0.1746 | 0.0000 | PASS | R (D1132) |
+| `quote` | 1/1 | 0.00754 | 0.2475 | 0.0000 | FAIL | D |
+| `receipt-thermal` | 1/1 | 0.00649 | 0.2938 | 0.0000 | PASS | Q |
+| `receipt-return` | 1/1 | 0.00379 | 0.1993 | 0.0000 | PASS | R (D1132) |
 | `letter-business` | 1/1 | 0.00959 | 0.2980 | 0.0000 | PASS | R |
 | `letter-window` | 1/1 | 0.00590 | 0.2784 | 0.0000 | PASS | R |
 | `letter-multipage` | 2/2 | 0.05544 | 0.9919 | 0.0000 | FAIL | B |
-| `report-quarterly` | 1/1 | 0.03209 | 0.6629 | 0.0000 | FAIL | A, C, D |
+| `report-quarterly` | 1/1 | 0.03001 | 0.6198 | 0.0000 | FAIL | C, D |
 | `report-toc` | 4/4 | 0.00884 | 1.7347 | 0.0327 | FAIL | F, X |
 | `report-footnotes` | 1/1 | 0.00788 | 0.3800 | 0.0000 | FAIL | D, G, X |
 | `report-audit` | 5/5 | 0.00737 | 0.1790 | 0.0000 | PASS | R |
 | `shipping-label` | 1/1 | 0.00564 | 0.1481 | 0.0000 | PASS | — |
-| `shipping-customs` | 1/1 | 0.00998 | 0.3015 | 0.0000 | FAIL | A |
+| `shipping-customs` | 1/1 | 0.00795 | 0.2400 | 0.0000 | PASS | R (D1132) |
 | `product-grid` | 1/1 | 0.00480 | 0.2874 | 0.0000 | PASS | R |
 | `product-card` | 1/1 | 0.01727 | 0.9426 | 0.0000 | FAIL | E |
 | `certificate` | 1/1 | 0.00306 | 0.2319 | 0.0000 | PASS | R |
 | `certificate-landscape` | 1/1 | 0.00406 | 0.2464 | 0.0000 | PASS | R |
-| `statement-bank` | 3/3 | 0.02920 | 0.4899 | 0.0000 | FAIL | A |
-| `statement-account` | 1/1 | 0.02002 | 0.4018 | 0.0000 | FAIL | A |
+| `statement-bank` | 3/3 | 0.01328 | 0.2846 | 0.0000 | PASS | R (D1132) |
+| `statement-account` | 1/1 | 0.00999 | 0.2006 | 0.0000 | PASS | R (D1132) |
 | `resume` | 1/1 | 0.01115 | 0.3660 | 0.0222 | FAIL | D, T |
-| `packing-list` | 1/1 | 0.00927 | 0.3705 | 0.0000 | FAIL | A, D |
+| `packing-list` | 1/1 | 0.00651 | 0.2603 | 0.0000 | FAIL | D |
 
 ## Engine bug fixed: D1130
 
@@ -82,17 +83,17 @@ sequences. The other two extraction differences are described as X and T.
 
 ## Failure triage
 
-**A — Automatic table widths: permitted algorithm difference, still a parity
-failure.** The twelve documents marked A use automatic table layout. Nome's
-D323 width distribution differs from Chrome's; fixed `report-audit` columns
-agree within 0.05pt. Examples from matched word bounds: the Hours column in
-`invoice-single` is 39.5pt left of Chrome, the Q2 column in `report-quarterly`
-75.7pt left, and Transaction in `statement-bank` 13.1pt right. Row placement,
-row count, repeated headers/footers, totals, body-item multiplicity and complete
-word sequences agree. CSS 2.1 §17.5.2.2 leaves automatic sizing implementation
-dependent, so these are not evidence of a specification violation. They remain
-red because that degree of visible difference needs a deliberate parity policy,
-not a font tolerance. ROADMAP P8.3 records every affected fixture.
+**A — Automatic table widths: resolved in D1132.** Production automatic
+layout now uses the CSS Tables 3 sizing guesses, percentage/length/auto
+priorities and proportional excess distribution permitted by CSS 2.1
+§17.5.2.2. Four engine rows cross-check exact widths against Chrome 155;
+three failed before the fix. All twelve previously affected documents now
+have matching table word origins within 0.2pt horizontally. Nine pass with
+the measured residual raster allowances below. `quote`, `report-quarterly`
+and `packing-list` retain their independent list/image failures. The
+historical D323 solver is still independently gated; production calls the
+new browser distribution. See `tables.md` for arithmetic and the changed
+constrained-column unit expectation.
 
 **B — Line wrapping: nome investigation.** `letter-multipage` puts
 `November.` on the preceding line, shifting subsequent paragraphs 12pt upward.
@@ -168,6 +169,35 @@ The 12px, 16px, 20px, 24px, 28px and 32px Liberation text in these documents
 has different PDF glyph-coordinate/ink rounding between engines. No threshold
 was raised for any of the seventeen remaining failing documents.
 
+### D1132 allowances after table geometry converged
+
+Every matched word token in the nine table-only documents was checked with
+Poppler `-bbox-layout` against the original live Chrome PDFs. No content
+alignment or coordinate translation was used. The bounds include page margin
+text. Full word sequences and page counts are exact. The remaining differences
+are subpixel font coordinates and raster quantization of collapsed borders;
+the original displaced-column tolerance was not retained. These allowances
+apply only after the new geometry is in place; the old driver still fails
+every one of the nine documents under the new thresholds.
+
+| Document | Max absolute x/y word-origin difference (pt) | Ink limit | MAE limit |
+| --- | --- | --- | --- |
+| invoice-single | 0.07 / 0.41 | 0.22 | 0.012 |
+| invoice-services | 0.07 / 0.41 | 0.21 | 0.012 |
+| invoice-multipage | 0.09 / 0.41 | 0.21 | 0.012 |
+| invoice-spans | 0.08 / 0.41 | 0.19 | 0.012 |
+| receipt-thermal | 0.19 / 0.36 | 0.31 | 0.012 |
+| receipt-return | 0.06 / 0.41 | 0.22 | 0.012 |
+| shipping-customs | 0.08 / 0.18 | 0.26 | 0.012 |
+| statement-bank | 0.12 / 0.41 | 0.31 | 0.014 |
+| statement-account | 0.10 / 0.41 | 0.22 | 0.012 |
+
+`statement-bank` has dense repeated ruled rows; its residual per-page MAE
+reaches 0.01328 despite matching word positions within 0.12pt horizontally
+and 0.41pt vertically. Its bounded 0.014 allowance records that raster
+quantization explicitly. Neither list displacements nor wrapping/image
+failures receive allowances in D1132.
+
 **Q — Chrome physical-size quantization.** For `receipt-thermal`, nome's
 80×160mm MediaBox is 226.770×453.539pt; Chrome's is 227.040×454.080pt. At 96 dpi,
 that changes the raster height by one pixel. The comparison pads only the far
@@ -210,3 +240,33 @@ per-document metrics and word edits (7 pass / 17 intentionally red). The first i
 `LC_ALL=en_US.UTF-8` passed. No host or test expectation was altered for that
 environment issue. Free disk was checked before and throughout long runs
 (19 GiB initially, at least 18 GiB during validation).
+
+## D1132 validation and compatibility
+
+Engine **1282 → 1286**; unit **855 laws in each of Go/Rust/C#**. Three
+targeted mutations were assertion RED: equal excess instead of max-content
+proportions, growth ignoring constrained columns, and percentage resolution
+at half its preferred share. Restored, emitted, and reran full engine/unit.
+The four engine geometry examples also match Chrome's CSS-pixel widths.
+
+Sequential gates green: engine, unit, limits, identity, driver, check,
+harnesses, values, ua, cascade, computed, linebox, positioned, tables,
+tableauto, tablefix, tableborder, tablepage, pagebox, fragmentainer, embedders,
+hosts and acceptance-check. The self gate is 24/24; stored-reference verify is
+**16 PASS / 8 FAIL**, preserving every remaining failure. Post-commit drift
+is required too. A C# local-name conflict in the first unit run was corrected;
+no host changed. Disk remained at least 18 GiB free.
+
+Compared **595** documents with the frozen pre-change Go driver: **471 exact
+bytes, 124 intended changes**. Every `test/driver/render` document is exact.
+The intended differences are automatic column widths, consequent cell text
+alignment/wrapping, and their table geometry in the twelve A acceptance
+fixtures; the actual tables in `test/counters/css-lists-3-ed.html`,
+`test/counters/css-lists-3.html`, `test/flex/css-flexbox-1.html`,
+`test/floats/css2-visuren.html`, `test/grid/css-grid-2.html`; books with
+3/6/12/24/48/96/192 chapters; and the 100 invoice small documents with even
+seeds 0 through 198. The 100 odd-seed letters are exact. The first 100 tracked
+HTML files, including all seventeen changed tracked files, were also compared
+in all four new hosts with no disagreement; driver/identity/acceptance-check
+provide the regular cross-host checks. Chrome snapshot/resource bytes and
+all authored acceptance HTML remain unchanged.

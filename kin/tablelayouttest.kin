@@ -71,8 +71,8 @@
     (assert-eq (td-at model 6 (td-row)) 1 "last cell is in the second row")
     (assert-eq (td-at model 6 (td-col)) 1 "and second column")
     (tl-widths boxes kids facts (new-cells) 0 19200 0 model)
-    (assert-eq (bm-at model 3 (bm-grid-w)) 12800 "100px floor + half the 200px surplus")
-    (assert-eq (bm-at model 4 (bm-grid-x)) 12800 "the next cell follows that column")
+    (assert-eq (bm-at model 3 (bm-grid-w)) 6400 "css-tables-3 3.9.3.2: constrained column stays at 100px")
+    (assert-eq (bm-at model 4 (bm-grid-x)) 6400 "the next cell follows that column; its auto column takes the 200px surplus")
     (assert-eq (+ (bm-at model 3 (bm-grid-w)) (bm-at model 4 (bm-grid-w))) 19200
                "column widths conserve the 300px table")))
 (deftest test-production-rows-use-the-largest-single-cell-height

@@ -190,7 +190,7 @@ public final class Tablelayout {
         }
         return 0;
     }
-    public static int tlConstraints(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells intr, int grid, int basis, nome.Port.Cells out, nome.Port.Cells first) {
+    public static int tlConstraints(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells intr, int grid, int basis, int fixed, nome.Port.Cells out, nome.Port.Cells first) {
         int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
         int rp = Tabledata.tdAt(model, grid, Tabledata.tdRows());
         int r = 0;
@@ -206,6 +206,9 @@ public final class Tablelayout {
                 int lo = edges + Blocklayout.blInAt(intr, cell, Blocklayout.blInMin());
                 int hi = edges + Blocklayout.blInAt(intr, cell, Blocklayout.blInMax());
                 int w = tlWant(model, cell, basis, edges);
+                if ((fixed == 0) && (Sizing.szIsAuto(Tabledata.tdAt(model, cell, Tabledata.tdPct())) == 0)) {
+                    w = Tableauto.taAuto();
+                }
                 nome.Port.cellsPush(out, c);
                 nome.Port.cellsPush(out, cs);
                 nome.Port.cellsPush(out, lo);
@@ -265,6 +268,70 @@ public final class Tablelayout {
         }
         return 0;
     }
+    public static int tlAutoHints(nome.Port.Cells boxes, nome.Port.Cells model, int grid, nome.Port.Cells cols, nome.Port.Cells pcts, nome.Port.Cells kinds) {
+        int n = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(pcts, 0);
+            nome.Port.cellsPush(kinds, 0);
+            i += 1;
+        }
+        int b = 0;
+        int count = Boxtree.bxCount(boxes);
+        while (b < count) {
+            if (Tabledata.tdBase(model, b) >= 0) {
+                if (Tabledata.tdAt(model, b, Tabledata.tdGrid()) == grid) {
+                    if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTableCell()) && (Tabledata.tdAt(model, b, Tabledata.tdCs()) == 1)) {
+                        int column = Tabledata.tdAt(model, b, Tabledata.tdCol());
+                        int pct = Tabledata.tdAt(model, b, Tabledata.tdPct());
+                        int want = Tabledata.tdAt(model, b, Tabledata.tdWant());
+                        if ((column >= 0) && (column < n)) {
+                            if (Sizing.szIsAuto(pct) == 0) {
+                                int had = nome.Port.cellsAt(pcts, column);
+                                if (pct > had) {
+                                    nome.Port.cellsSet(pcts, column, pct);
+                                }
+                            } else if (Sizing.szIsAuto(want) == 0) {
+                                nome.Port.cellsSet(kinds, column, 1);
+                            }
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+        int c = 0;
+        int left = 6400;
+        while (c < n) {
+            int base = Tabledata.tdAt(model, grid, Tabledata.tdCols());
+            int col = nome.Port.cellsAt(model, base + c);
+            int pct = nome.Port.cellsAt(pcts, c);
+            if (col >= 0) {
+                int group = Tabledata.tdAt(model, col, Tabledata.tdGroup());
+                int pc = Tabledata.tdAt(model, col, Tabledata.tdPct());
+                int wc = Tabledata.tdAt(model, col, Tabledata.tdWant());
+                if ((Sizing.szIsAuto(pc) == 1) && ((Sizing.szIsAuto(wc) == 1) && (group >= 0))) {
+                    pc = Tabledata.tdAt(model, group, Tabledata.tdPct());
+                    wc = Tabledata.tdAt(model, group, Tabledata.tdWant());
+                }
+                if (Sizing.szIsAuto(pc) == 0) {
+                    if (pc > pct) {
+                        pct = pc;
+                    }
+                    nome.Port.cellsSet(cols, c, Tableauto.taAuto());
+                } else if (Sizing.szIsAuto(wc) == 0) {
+                    nome.Port.cellsSet(kinds, c, 1);
+                }
+            }
+            if (pct > left) {
+                pct = left;
+            }
+            nome.Port.cellsSet(pcts, c, pct);
+            left -= pct;
+            c += 1;
+        }
+        return 0;
+    }
     public static int tlOneWidth(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, int grid, int cb, nome.Port.Cells model) {
         int want = tlWant(model, grid, cb, 0);
         int outerEdges = Blocklayout.bmAt(model, grid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, grid, Blocklayout.bmEdgesInlineEnd());
@@ -305,11 +372,14 @@ public final class Tablelayout {
             assignable = 0;
         }
         tlColumns(model, grid, assignable, cols);
-        tlConstraints(boxes, kids, model, intr, grid, basis, cells, first);
+        tlConstraints(boxes, kids, model, intr, grid, basis, fixed, cells, first);
         if (fixed == 1) {
             used = Tablefix.tfLayout(cols, first, want, sx, result);
         } else {
-            used = Tableauto.taLayout(cols, cells, sx, want, capmin, innerRoom, nome.Port.newCells(), nome.Port.newCells(), result);
+            nome.Port.Cells pcts = nome.Port.newCells();
+            nome.Port.Cells kinds = nome.Port.newCells();
+            tlAutoHints(boxes, model, grid, cols, pcts, kinds);
+            used = Tableauto.taBrowser(cols, cells, pcts, kinds, sx, want, capmin, innerRoom, result);
         }
         tlSet(model, grid, Blocklayout.bmInlineSize(), used);
         tlSet(model, grid, Blocklayout.bmInlinePct(), Sizing.szAuto());
