@@ -9,55 +9,33 @@ Steps, ideas and decisions get added here as work happens.
 
 ---
 
-## Current milestones
+## Current frontier
 
-The next five pieces of work, in the order they should be taken. Each is
-also filed under its phase; this block exists so the ORDER survives, since
-the items themselves are scattered across three phases and a parking lot.
-Set by D565's review. Cross off here and in the phase item both.
+**Projection, layout and PDF emission work in all four targets.** D1056–D1125
+replaced the old “write the projection loop” frontier with measured performance
+work (track CP) and the host-to-kin migration (track HK). `pj-project` owns
+projection, cycle handling and incremental text replay; kin also owns cascade,
+computed values, generated content, emission and the resolve state machine.
+The four main host files total **11,301 lines at D1125**, down from about 42k
+at D1033. HK.0–HK.5 and HK.7 are complete; HK.6's `style` attribute sheet
+construction remains. See `docs/research/host-to-kin.md`.
 
-1. [x] **Cache `emit` on a hash of its sources.** Measured here:
-   **63s → 0.4s** on a hit, `bb cascade` **86s → 19s**, `bb drift`
-   188s → 109s, `bb harnesses` 213s → 119s. D566.
-2. [x] **Repair `host/rust/src/nome.rs`; `bb identity` compiles again.**
-   The gate is still red and now says something true: Go writes 41
-   bundle sections, Rust 29. D567.
-3. [x] **`bb embedders`** — builds every host tree's embedder API and
-   runs none of it, asks whether each host source is TEXT, and
-   **compares the two APIs' public surfaces against each other**. Every
-   failure mode that hid D567 and D602 is caught by name. D568, D603.
-4. [x] **`cascade/cc-inline` is wired**, so the `style` attribute
-   applies. Five rows through `Document.Value`. D569 — and on the Rust
-   side in D575, with the identity fixture carrying one so the gate
-   compares it.
-5. [x] **Then the testing architecture** — P2.25, staged. **ALL FIVE
-   STAGES ARE DONE**, each as far as anything not blocked allows. The
-   driver is on main and its build is cached (0, 1); the row corpora run
-   in three arms, byte-identical (2); `bb unit` is **210 laws in three
-   arms** over every law gate there is (3); the document driver asks
-   everything `bb identity` asks (4); and **seventeen gates plus nine
-   law harnesses are deleted** (5). `bb harnesses` **128 → 105**.
-   What is left in each stage is blocked and says why: Java has no JDK
-   here, `absolute` waits for P3's `project`, and `bb normalize` and
-   `bb linebreak` keep a whole-code-space table sweep that is not a
-   corpus. D565–D644.
+D1110–D1116 connected the sixteen page-margin boxes, running elements and
+images, named strings, `target-counter()`/`target-counters()`/`target-text()`,
+generated counters/quotes/`attr()`, anonymous marker styles and leaders.
+D1117–D1122 added tagged PDF, artifacts, alternatives, logical text, structured
+links, compact structure storage, and deterministic PDF/A-2/3 and PDF/UA-1
+metadata with enforcement of the implemented writer rules. Full certification,
+the remaining profile rules and PDF/A-1 CIDSet emission remain open (P6.7).
+SPEC §1.3 and `docs/research/path-to-10x.md` carry the workload and throughput
+goals; this is a working engine with named limits, not a completed platform.
 
----
-
-**PHASE 2 HAS NO UNBLOCKED WORK LEFT.** Walked item by item at D649:
-every remaining `[ ]` in it was a stated deferral or a phase dependency
-reading as available work, and all twenty-four are `[!]` now with the
-reason they already carried. What is unblocked next is **Phase 3**, which
-is where the open frontier actually is.
-
-**THE FIVE ABOVE ARE DONE AND THIS BLOCK IS NOW EMPTY OF WORK.** It was
-set by D565's review and every item it named has landed; leaving it as the
-top of the file is how four iterations of this session were sent to
-re-derive a decision the tracker had already made (D632, D635, D636). The
-next work is taken from the phase items below in phase order — the earliest
-incomplete one with an unblocked sub-item — and the first of those is
-**P2.23's `mix`**, which was written four times in four languages and is
-now `kin/splitmix.kin`. D645, D646.
+**Next work is in the open leaves and tracks below.** Table sizing, collapsed
+borders and repeated-header pagination are done in their modules but have no
+production callers at D1125 (P4.5–P4.7). Other integration gaps include GIF/JP2
+images (P5.6), CSS font feature controls (P3.9f), page-dependent geometry,
+footnotes and subgrid. The D565 milestone list and D649/D652 blocker surveys
+are historical checkpoints; they no longer describe the frontier.
 
 ---
 
@@ -5880,17 +5858,13 @@ live with it.
 
 ## Phase 3 — Projection: text, block, fragmentation
 
-> **DONE TO THE EDGE OF WHAT EXISTS.** P3.11 coined that phrase for itself and
-> D652 measured it for the phase: all 58 open items across Phases 3 and 4 name
-> a blocker in their own text — a caller that does not exist, a layout to
-> restart, a font this checkout cannot obtain, a spec section that calls itself
-> a rough draft, or a later phase. **Nothing here waits on itself.** They are
-> left `[ ]` rather than `[!]` deliberately: marking 58 leaves from a pattern
-> match would be guessing where reading each one is the actual check, and the
-> phase-level statement is the honest unit. And what comes next is named
-> here rather than guessed at: **P3.18's projection loop**,
-> `project(document) -> document`, which every piece in Phases 3 and 4 feeds
-> and which its own entry calls "the last thing to write, not the first".
+> **Working projection, with remaining limits tracked below.** `pj-project`
+> has run the loop in kin since D1070; D1056–D1109 made the main paths linear,
+> added cycle-band handling, text/style caches and measured throughput work.
+> D1110–D1116 connected margin boxes, running content, references and generated
+> content; D1124 suppresses leading empty root pages while retaining parity.
+> Open leaves name remaining integration or algorithm work. D652's blanket
+> caller/phase blockers no longer apply; see the current frontier and track CP.
 
 
 The core of the engine, and the part that must be right before anything visual
@@ -7093,23 +7067,10 @@ is worth looking at.
     pass the paragraph level in rather than have it inferred. DONE at S3
     (the paragraph's `direction` and `unicode-bidi`, D1022) and S4 (an
     inline's `unicode-bidi` as virtual explicit controls, D1023).
-    - **TRIAGED 2026-10-07, NOT S/M.** `bd-resolve` already takes an
-      explicit `para` level — the mechanism this item wants exists at the
-      module boundary. What is missing is the caller: `nome.bidi` has NO
-      caller anywhere in `kin/boxtree.kin`, `kin/round.kin` or
-      `kin/blocklayout.kin`, and none of the four hosts call it either
-      (grep for `bd-resolve`/`BdResolve`/etc. outside `bidi.kin` and its
-      own generated bindings finds nothing). Today, CSS `direction` only
-      reaches BLOCK-level placement — float side, box placement, the
-      static-position ladder, `af-dir` — never character-level bidi
-      reordering; there is no L2 visual-reorder integration in the engine
-      at all. Making this item's own example rows true (visual
-      positions/run order reflecting a paragraph's level) requires
-      building that integration from nothing — wiring `nome.bidi` into
-      text shaping/line breaking across the engine and four hosts — which
-      is a foundational feature, not a one-line "read `direction` instead
-      of auto-detecting". Left for its own item/phase; moved on to the
-      next Phase 3 item per this pass's instructions.
+    - **The missing caller found on 2026-10-07 is connected** (D1020–D1025).
+      `nome.para` calls `bd-resolve` and reorders visual glyph walks; the
+      production text pass consumes those helpers, including CSS `direction`
+      and `unicode-bidi`. HK.3 moved the hosts' text pass into kin (D1055).
     - **THE WIRING, IN FIVE SLICES** (plan 2026-10-07). Levels are resolved
       once per paragraph before shaping and breaking; lines break in logical
       order; each line's drawn glyph slice is reordered at draw time with
@@ -7159,11 +7120,11 @@ is worth looking at.
     code points that cannot end a run, so long stretches of one script skip
     the set arithmetic. Blink's own comment says it cannot change an answer.
     Worth revisiting with a benchmark, not before.
-  - [~] **Script runs reaching a shaper** (plan 2026-10-07). `sc-runs` has no
-    caller anywhere: there is no ICU-number -> OpenType-tag map, and both the
-    Go and Rust hosts hard-code the Latin tag for every run regardless of
-    script, so P3.9d's Arabic shaper only ever draws isolated forms -- a run
-    never actually reaches it as Arabic. THE WIRING, IN UP TO FOUR SLICES:
+  - [~] **Script runs reaching a shaper.** Production script itemization
+    and ICU-number → OpenType-tag mapping are connected (D1026–D1029), now
+    through `nome.textpass`/`nome.para` since HK.3 (D1055). Only the optional
+    author-language → LangSys mapping remains parked below; the old
+    hard-coded-Latin/no-caller blocker is closed. The landed slices:
     - [x] **S1 — script -> OT tag table and paragraph script runs, kin
       only, dormant** (D1026). `kin/scripts/scripts.py` grows a fifth
       table, `sc-iso-tag`, each ICU number's own ISO 15924 short name out of
@@ -7334,7 +7295,7 @@ is worth looking at.
       reordering on top of masks and stages -- a bigger piece than Arabic and
       the one that decides whether Devanagari, Bengali, Tamil, Khmer and Thai
       set at all.
-  - [~] **P3.9e — paragraph-level caching.** Shape once, slice per line. SPEC
+  - [x] **P3.9e — paragraph-level caching.** Shape once, slice per line. SPEC
     §2's text bullet now says so — it did not before, and the roadmap cited §7,
     which is about determinism and says nothing about lines (D303).
     - [x] **The unsafe-to-break flag**, which is what makes a slice legal: a
@@ -7347,10 +7308,18 @@ is worth looking at.
       `sh-slice-last`, `sh-slice-width`. **785 safe cuts are taken** — both
       halves shaped and compared with the slice — against 1164 the flag held
       back. `bb shape` — **1,116,734 of 1,116,734**.
-    - [ ] **The cache itself**: a shaped paragraph held across lines, keyed by
-      (text, font, features, script, language). The pieces above are what it
-      would store and slice; the storage wants the `Projection` caching unit
-      (SPEC §13.6) rather than a shaper-local map, so it waits for P3.18.
+    - [x] **The cache itself.** `nome.textpass` shapes each paragraph
+      before slicing lines; its `tc-*` cache replays unchanged paragraph
+      output across projection rounds (D1071). `nome.wordcache` shares shaped
+      words within the projection by face, script, language, direction,
+      features and text (D1097). CSS feature controls remain P3.9f below.
+  - [ ] **P3.9f — CSS font feature controls.** The property/value grammar
+    accepts `font-feature-settings` and `font-variant-*`; OpenType GSUB/GPOS
+    shaping and feature-tag plans exist in `nome.shape`. Production
+    `nome.textpass` calls `sh-default-features` (including kerning and common
+    ligatures) without reading these CSS controls; no `nome.usedtext` slots
+    carry them. Add per-run feature selection/values and CSS precedence,
+    including variant controls, and include them in shaping/cache boundaries.
 - [x] **P3.10a — Line breaking** (UAX #14) — `kin/linebreak.kin`,
   `kin/lbtable.kin`, `bb linebreak` — **1,133,464 of 1,133,464**: the table
   against the UCD for every one of the 1114112 code points, all 19346 cases of
@@ -8226,8 +8195,8 @@ is worth looking at.
     geometry (every page is asked with an empty name); left and right pages of
     DIFFERENT widths (the first page's width is every page's inline size) and
     of different heights past page two (`NextRoom` is a left page's); a
-    vertical medium (it keeps the default); and painting the sixteen margin
-    boxes.
+    vertical medium (it keeps the default). Margin boxes are integrated below
+    (D1110–D1116); leading root blanks are suppressed in production (D1124).
     - [x] **P3.15c — and the sixteen margin boxes are DRAWN (D1110).** `@top-center
       { content: "x" }` rendered nothing until now. `kin/margin.kin`
       (`nome.margin`): every margin box generated on a page (5.2: `content`
@@ -8248,10 +8217,12 @@ is worth looking at.
       (`cw-margin-code`). `bb engine` **1052 → 1073**, `bb unit` **786 →
       792 laws**, and `test/driver/render/invoice.html` -- a fifteen-row
       invoice with a header, `Page X of Y` and a roman folio -- in `bb
-      driver`'s render loop for all four hosts. Still open, each named in
-      the module: `string()` and `element()` (P6.1, P6.2), the in-document
-      counters of 6.1's last clause, `var()` in a margin declaration, a
-      vertical page, `:blank`, images in a margin box.
+      driver`'s render loop for all four hosts. `string()` and `element()`
+      are integrated (D1111–D1112), including generated content and images in
+      running subtrees (D1116). Still open: in-document counters in ordinary
+      margin content, direct margin-box image URLs, `var()` in a margin
+      declaration, vertical pages, `:blank` selection and backgrounds on
+      running clones.
   - [x] **P3.15a — the margin box sizing algorithm.** `kin/pagebox.kin`,
     `bb pagebox` — **65 of 65** over 13 page edges, ten mutations, none
     surviving. css-page-3 §5.3.2 vendored at
@@ -9098,13 +9069,13 @@ is worth looking at.
             sentence, because a blank page in the middle IS printed (§4.2.3's
             example writes on one). `bb unit` — **327 → 331 laws**, twelve
             mutations, none surviving.
-        - [ ] **And then the loop**, which is the caller's: for each page of the
-          previous round, its facts (D720) and its name (`rd-page-start` then
-          `np-used`), the `@page` rules that match (`pcx-collect`), their winning
-          `size` (`pcx-size`), the page box that makes (`pz-resolve`), and the
-          sizes arena for the next round (D719). Every piece exists and the loop
-          over SHEETS is what keeps it out of kin (D208) — so this is P7's, and
-          it is the projection.
+        - [ ] **Per-page named geometry in the projection loop.** D1107
+          moved the page cascade into kin and D1124 selects geometry after
+          root break propagation. Production still computes first/left/right
+          contexts with an empty page name, not each previous round's page
+          name and size. Connect `rd-page-start`/`np-used` and per-page sizes
+          to `pj-project`; the old missing-sheet primitive blocker is gone.
+          See P3.15b for the current width/height limits.
   - [x] **The round carries the page-dependent content (D1113).** A
     `target-counter(url, page)` is written by each round's text stage from the
     previous round's page assignments (`nome.pageref`), its paragraph tainted
@@ -9119,9 +9090,10 @@ is worth looking at.
   - [ ] **What actually oscillates.** The suspects P1.2 named are footnotes
     and running headers — and D719 adds a third that is neither: a document
     whose LAST page is `:left` on one round and `:right` on the next, when the
-    two are different sizes. Until the projection exists there is nothing to
-    watch, and a real oscillation found in a real document is worth a case
-    here. RUNNING HEADERS CANNOT (D1110): a margin box cannot move the page
+    two are different sizes. Projection exists: D1066–D1069 found and handled
+    real paragraph float-band cycles. Further cases involving footnotes or
+    per-page named geometry await their integration above. RUNNING HEADERS
+    CANNOT (D1110): a margin box cannot move the page
     area. A PAGE REFERENCE CAN in principle -- a number that wraps its line at
     two digits moves its target a page -- and the cases gated so far settle.
 
@@ -9145,10 +9117,10 @@ is worth looking at.
     because the value layer has already said the declaration is valid, so
     naming the six gradients would be a list that grows with css-images and
     says nothing.
-  - [~] **The pseudo-element's STYLE** (D731, D732) — which pseudo-element a
-    selector is about, and a cascade that collects for it. What remains is the
-    BOXES below: there is a winning `content` declaration for `(p, ::before)`
-    now and nothing that reads it.
+  - [x] **The pseudo-element's STYLE** (D731, D732, D1104, D1114–D1115) —
+    selectors, cascade and inherited computed values feed `gn-generate`;
+    the generated boxes and their resolved counters/quotes/attributes are
+    integrated below. The old missing-reader blocker is closed.
     - [x] **AND A HOST ASKS FOR IT NOW** (found at D772, closed at D773).
       `cc-collect-as` had one caller — a gate harness — and no host had a
       `value(el, pseudo, property)`, so the driver, which reads the corpus's own
@@ -9264,8 +9236,8 @@ is worth looking at.
       have been in the element's own place. THE ARENA SAYS IT WITH -1, which no
       node and no empty arena can be — the node cell has three readings:
       nothing, `node + 1`, and `whatever this element's children would have
-      been`. ONCE PER ELEMENT IS THE HOST'S, because which slot claimed them is
-      a cascade question (D208): the order is element, `::before`, `::after`,
+      been`. ONCE PER ELEMENT IS KIN'S since `gn-generate` (D1114): the order
+      is element, `::before`, `::after`,
       and a pseudo-element that may not have them treats `contents` the way it
       treats a counter — an item that contributes nothing and stops nothing.
       AND THE OPEN QUESTION IS ANSWERED. The margin asks
@@ -9312,11 +9284,12 @@ is worth looking at.
       `normal`, which css-content-3 computes to `none` on these two
       pseudo-elements; two string items are ONE box's text; an escape is
       decoded, because CSS Syntax decodes one when it tokenises; the alt text
-      after the solidus is not the content; the display is the
-      pseudo-element's own with `inline` where nothing said; and an item this
-      build cannot resolve yet — a counter, a quote, an `attr()`, a
-      `leader()`, an image — CONTRIBUTES NOTHING AND STOPS NOTHING, which is
-      what a browser does with a counter it cannot number. RESOLVED ON DEMAND,
+      after the solidus is not visible content; the display is the
+      pseudo-element's own with `inline` where nothing said. The items D774
+      left unresolved are connected now: images (D777–D779, attachment fixed
+      D1116), counters/quotes/`attr()` (D1115), leaders (D1116), and tagged
+      alternatives (D1119). The walk itself is kin's since D1114.
+      RESOLVED ON DEMAND,
       so a document nobody asks for a box tree grows no text nodes and its
       bundle is the same bytes. `bb engine` **163 → 173 of 173**, eleven
       mutations, ten red and the survivor the cache.
@@ -9417,9 +9390,12 @@ is worth looking at.
 
 ## Phase 4 — Projection: the other formatting contexts
 
-> **DONE TO THE EDGE OF WHAT EXISTS**, on the same measurement as Phase 3 —
-> see the note there. Every open leaf below is blocked on a caller, on a
-> layout to restart, or on two axes being sized separately first. D652.
+> **Flex, grid and multicol have production layout paths.** Their remaining
+> algorithm and fragmentation limits are listed below. Table sizing,
+> collapsed-border resolution and table pagination are tested modules without
+> production callers at D1125; P4.5–P4.7 distinguish those two states. Subgrid
+> and page floats still need integration. D652's phase-wide blocker summary is
+> historical, not a claim that all remaining work is blocked.
 
 
 - [~] **P4.1 — Flexbox**, including `min-*: auto` automatic minimum size.
@@ -9808,7 +9784,8 @@ is worth looking at.
     up across every gutter. The item row also grew to the five cells
     `nome.gridtrack` now takes, and spans are clamped to the subgrid's own
     grid. See D349.
-- [x] **P4.5 — Tables**: fixed and auto layout, spanning cells.
+- [~] **P4.5 — Tables**: fixed and auto sizing with spanning cells are done
+  in modules; production layout integration remains open.
   - [x] **P4.5a — Fixed table layout.** `kin/tablefix.kin`, `bb tablefix` —
     **60 of 60** over 15 tables, twelve mutations, none surviving. CSS 2.1
     §17.5.2.1: three sources in order — a column element, then a cell in the
@@ -9826,7 +9803,11 @@ is worth looking at.
     extra shared in proportion to how much room each column still wants. The
     remainder is one unit each rather than all of it to the first column, and
     that is a bound rather than a preference. See D323.
-- [x] **P4.6 — `border-collapse` conflict resolution.** `kin/tableborder.kin`,
+  - [ ] **Production table sizing caller.** `nome.tablefix` and
+    `nome.tableauto` have no callers in the production kin layout or hosts
+    at D1125. Connect column/cell inputs and used widths to layout; box-tree
+    table fixup alone does not wire either sizing algorithm.
+- [~] **P4.6 — `border-collapse` conflict resolution.** `kin/tableborder.kin`,
   `bb tableborder` — **128 of 128** over 25 edges, sixteen mutations, six
   surviving the first pass and all six the gate's fault rather than the
   module's. CSS 2.1 §17.6.2.1's four rules are ONE COMPARISON once the
@@ -9835,7 +9816,11 @@ is worth looking at.
   stop the comparison, which leaves two `hidden` candidates incomparable and
   makes the answer depend on arrival order, so both fall through when the two
   sides are the same kind and `bc-beats` is a total order. See D324.
-- [x] **P4.7 — Repeating table headers and footers across pages.**
+  - [x] **Conflict algorithm in module**, as gated above.
+  - [ ] **Production collapsed-border caller.** `nome.tableborder` has no
+    production layout/paint caller at D1125; gather candidates, resolve shared
+    edges and paint the winning borders.
+- [~] **P4.7 — Repeating table headers and footers across pages.**
   `kin/tablepage.kin`, `bb tablepage` — **112 of 112** over 14 tables. CSS 2.1
   says only that a print user agent MAY repeat them, twice, with no
   algorithm, so this is a written decision per SPEC §13.3: the frame comes off
@@ -9844,6 +9829,11 @@ is worth looking at.
   fragment. Twelve mutations, none surviving — and the twelfth could not be
   run the usual way, because removing the progress guarantee makes
   `tp-fragments` allocate without bound rather than merely spin. See D325.
+  - [x] **Table pagination algorithm in module**, as gated above.
+  - [ ] **Production table pagination caller.** `nome.tablepage` has no
+    production caller at D1125. Connect row fragments and repeated
+    headers/footers to projection; `nome.fragmentainer`'s other consumers
+    do not integrate the table-specific frame.
 - [x] **P4.8 — Multi-column.** `kin/multicol.kin`, `bb multicol` — **62 of
   62** over 10 containers and 8 balanced flows. css-multicol-1 §3.4 is
   eleven numbered lines and is transcribed; §7's balancing is a `should` and
@@ -9963,28 +9953,12 @@ is worth looking at.
 
 ## Phase 5 — Emission
 
-> **DONE TO THE EDGE OF WHAT EXISTS**, on the same walk Phases 3 and 4 got
-> (D649, D652) and with the same finding. **51 open leaves, read one at a
-> time**, and every one of them is either blocked on something that does not
-> exist yet or a refusal with its reason written in it:
->
-> * **Twenty wait for the display list's PRODUCER** — P5.14's, which needs
->   the projection's geometry. They are the callers: what decides *which*
->   glyph, *which* picture, *where* on the page, and the four leaves that say
->   `which is the display list's business` outright.
-> * **The rest are stated limits**, and they name themselves: a function
->   evaluator this engine does not have (`/TR`), a format nothing asks for
->   (the other image decoders), a table this ImageMagick will not write (a
->   four-channel JP2), a document nome deliberately does not interpret (a
->   profile's rendering intent, D394), an interpreter rather than a reader
->   (hinting), a field nothing writes (`tEXt`, D660), and two refusals
->   `nome.cffsubset` makes by name (D662).
->
-> WHAT CAME OUT OF THE WALK WAS NOT NOTHING, which is why the note is here
-> rather than at the top: reading the leaves one at a time closed three of
-> them. Two were stale -- a PNG reader that exists (D390) and a C# warning
-> whose fix the leaf itself described -- and one was answerable the moment
-> the question was asked properly (D666).
+> **The display-list producer and PDF writer are integrated.** D1074 and
+> D1123 moved the emission page walk and resource/writer loops into kin;
+> D1117–D1122 added tagged and profiled output. Open leaves below describe
+> specific remaining features, formats or integration gaps. D666's count of
+> 51 blocked leaves and its missing-producer summary are historical.
+
 
 - [~] **P5.1 — Paint order.** Stacking contexts, `z-index`, CSS 2.1 Appendix E,
   now vendored at `test/paint/css2-zindex.html`. `kin/paint.kin`, `bb paint`
@@ -10533,8 +10507,10 @@ is worth looking at.
       - [ ] **A caller that sets text vertically**, which is the same
         caller the horizontal side waits for: what decides the writing
         mode is the projection, and `nome.wm` already answers it.
-- [~] **P5.6 — Images.** JPEG and JPEG 2000 pass through unre-encoded; everything
-  else decoded and re-encoded.
+- [~] **P5.6 — Images.** Production resolution/emission accepts PNG and JPEG
+  (`rp-image`, `ef-image-row`). PNG and GIF have pixel decoders; JPEG and
+  packaged JPEG 2000 have header readers for pass-through. GIF and JPEG 2000
+  emission are tested in modules/harnesses, not connected to document runtime.
   - [x] **The JPEG reader.** `kin/jpeg.kin`, `bb jpeg` — 10 images,
     **166 of 166**, twenty-nine mutations and none surviving. Passing a
     JPEG through means never decoding it, so what nome needs is four
@@ -10586,8 +10562,9 @@ is worth looking at.
         pixels, **222 of 222**, eight mutations and none surviving; and
         the picture goes into a PDF through the palette path D659 built,
         with §23's transparent INDEX as an `/SMask` -- `bb pdfimage`
-        **730 → 791**, fifteen pages at RMSE zero. A GIF IS INDEXED AND
-        THAT IS WHY IT NEEDED NO NEW ROUTE. Two oracles, both somebody
+        **730 → 791**, fifteen harness pages at RMSE zero. This is module
+        coverage; the production GIF caller remains open below. A GIF IS
+        INDEXED AND THAT IS WHY IT NEEDED NO NEW ROUTE. Two oracles, both somebody
         else's: Go's `image/gif` hands back a PALETTED image, so the
         comparison is index for index rather than through a rendering,
         and ImageMagick is asked again through the colour table. THEY
@@ -10609,8 +10586,9 @@ is worth looking at.
         PNG interleaves it and PDF keeps it in a separate `/SMask`; a
         `tRNS` chunk is not a channel, so the colour data is untouched
         and only the mask is built. See D391.
-        - [ ] **A caller.** This writes an XObject; what decides which
-          picture and where it goes is the projection.
+        - [x] **Production PNG caller.** Projection and emission place PNG
+          images (D840, D849–D850); `rp-image` selects PNG and
+          `ef-image-row` builds its PDF row in kin (D1123–D1125).
         - [x] **Interlaced PNGs**, which go in RE-ENCODED and were
           already going in: `pr-read` lays the seven passes out
           (D392) and the re-encode route carries whatever cannot pass
@@ -10629,6 +10607,7 @@ is worth looking at.
           cause dropped from the route name (one). D657.
     - [x] **JPEG 2000** (`JPXDecode`), which passes through the same way
       and needed a reader for the PACKAGING and not for the picture.
+      Production recognition/emission is still open below.
       `kin/jp2.kin`, `bb jp2` — seven files, **125 of 125**, seven
       mutations and none surviving. §7.4.9 says why: the packagings
       `contain all the information needed to properly interpret the
@@ -10663,8 +10642,15 @@ is worth looking at.
       for both kinds of image, because the colour space is one report,
       and `bb check`'s probe writes both so all four arms agree on the
       bytes. `bb pdfimage` **677 → 687**. D658.
-    - [ ] **A caller.** This writes an XObject; what decides WHICH image
-      and where it goes on the page is the projection.
+    - [x] **Production JPEG/PNG caller.** Replaced, generated/running and
+      background image placement feeds `ef-picture-keys`/`ef-image-rows`
+      (D1116, D1123); the writer consumes those rows.
+    - [ ] **Production GIF and JPEG 2000 callers.** `nome.gif` decodes palette
+      indices and transparency (no animation compositing); `nome.jp2` reads
+      packaged JP2 headers for pass-through. Both work in `bb pdfimage`, but
+      `rp-image` recognizes only PNG/JPEG and `ef-image-row` emits only those
+      kinds. Connect both resource recognition and PDF resource rows before
+      claiming GIF/JP2 support in document rendering.
 - [~] **P5.7 — Colour**: device and ICC spaces, transparency groups, blend modes.
   - [x] **The sixteen blend modes.** `kin/blend.kin`, `bb blend` — 6,912
     cells over sixteen modes, **76 of 76**, thirty mutations with one
@@ -11475,8 +11461,8 @@ is worth looking at.
           §4.3.1's later branches, gated by `bb background` since D399). The
           arena carries the ratio in cells of its own for exactly this, and the
           host writes the natural size into both. PARKED (D929): the only images
-          nome reads are PNG and JPEG, and both always have a size -- the case
-          is an SVG with a `viewBox` and no `width`, and nome decodes no SVG
+          production resolution accepts are PNG and JPEG, both with a size.
+          The case is an SVG with a `viewBox` and no `width`, and nome decodes no SVG
           image. It lands with whatever reads one; see the parking lot.
         - [x] **One resource id per FILE and not per element.** Two elements
           given one image get two ids, so a writer would embed it twice.
@@ -11613,20 +11599,14 @@ is worth looking at.
 The part where borrowing from Chromium stops helping, because Chromium does not
 have it.
 
-> **DONE TO THE EDGE OF WHAT EXISTS**, on the same measurement Phases 3, 4 and
-> 5 got. All eight items are `[~]`: each one's unblocked half is written and
-> gated, and every leaf left under them names what it waits on — the
-> display-list producer and the page-tree writer it feeds (P5.14's consumer,
-> which nothing has written), the value layer's parses (`running()`,
-> `string()`, `leader()`, `target-*()`, `footnote-*`, and the `@footnote` block
-> whose grammar css-gcpm-3 §2.4 asks for and does not have), the projection
-> loop that resolves a page reference (P3.18), and **the config surface three
-> of these items now want** — P6.6's job settings, P6.7's profile selection and
-> P6.8's `extensions` flag are all "on the config", and the config carries
-> none of them. That last one was the only blocker in the list not waiting on a
-> layer above it, so it became an item of its own — **P7.7** — and was written
-> the same day: the config now carries seven settings, and the three leaves that
-> wanted it are `[x]`. See D667–D678.
+> **Running elements, named strings and cross-references reach pages.**
+> D1110–D1116 connected their layout and generated-content paths, including
+> leaders at the paragraph width. Tagged PDF and PDF/A-2/3/PDF/UA-1 writer
+> metadata/rules are integrated (D1117–D1122). Footnote layout, leader float
+> bands/multiple leaders, remaining sheeting/profile rules and certification
+> are still open. The old missing-projection/writer/config blockers no longer
+> describe this phase; the limits are in the individual leaves.
+
 
 - [x] **P6.1 — Running elements**: `position: running()`, `content: element()`.
   - [x] **WHICH value a page gets**, which is the half that needs neither a
@@ -13229,6 +13209,11 @@ in Rust, 113 in Java, 147 in C#), trims it, switches on keywords or hands its
 bytes to a kin parser, and pushes the answer into a kin arena. SPEC §5.1
 already says that work is kin's; the copies are drift. SPEC §5.6 has the
 rule this track works to, and which primitives each item needs.
+
+**Current state (D1125):** the four main hosts total 11,301 lines. HK.0–HK.5
+and HK.7 are complete; only HK.6's `style` attribute sheet construction remains.
+The cascade, computed-text fill, projection, generated content, emission and
+resolve ordering are kin's. The 42k survey above is the starting measurement.
 
 Each item is a series of one-commit slices, all four hosts in the same
 commit, green on `engine`, `unit`, `limits`, `identity`, `driver`, `check`,
@@ -15106,8 +15091,9 @@ issues if nome ever needs them.
   css-images-3 §4.3.1's later branches -- a picture with a natural ratio and no
   natural width or height -- are answered by `nome.objectfit` and
   `nome.background` and carried by the image arenas' ratio cells, and nothing
-  can reach them: PNG and JPEG always have both dimensions. An SVG image reader
-  (its `viewBox`, `width` and `height` at the least) is what would. D929.
+  can reach them: production PNG/JPEG resources always have both dimensions.
+  An SVG image reader (its `viewBox`, `width` and `height` at the least) is
+  what would. D929.
 - **A percentage padding is not in the background areas.** D925 builds the
   positioning and painting areas from the border widths and the hosts' USED
   paddings, and a host cannot resolve `padding: 10%` -- the percentage is
@@ -15705,3 +15691,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1124 | THE FIRST PRINTED ROOT PAGE HAS NO EMPTY PREFIX, AND THE TABLE IS MEASURED AT NODES | HK.4 completed; HK.0 completed. CSS Break 3 3.1.1 and Paged Media 3 3.3 govern: `rd-printed-break` suppresses leading empty root pages before numbering, while an opaque progression preserves their physical side for first-page geometry and later spread breaks. Kin chooses geometry after propagation; hosts pass the raw medium. The old two-page root engine row is demonstrated before fixing and now expects one. Engine 1228 -> 1245, unit 824 -> 827 laws in three targets; page counters, first contexts, links, bookmarks, interior blanks and both progressions pinned. Three mutations assertion RED: absolute prefix restored, prefix side discarded, first geometry ignores prefix. Restored and emitted; final engine/unit rerun. All 568 unaffected corpus/render/book/small documents match pre-change D1122 in all four hosts, as do 32 successful invoice/report/tagged/book profile comparisons. All 81 root-value/profile combinations agree across hosts; only forced roots differ from baseline. New root fixture passes independent plain/tagged/archival driver checks. `bb bench table` fills production SuFill at one million nodes, 121 slots, stride 3: 1.452 GB raw rows, 1.793 GB capacity, 1.806 GB added live heap, 5.359 GB max RSS, 6.407 GB peak footprint, 9.048 GB allocated, no swaps on 32 GiB; 2.50 s wall / 2.41 s CPU. This is the table with no authored declarations, not a whole layout; transient memory is material. Default `bb bench` remains green. Method and limits in host-to-kin.md and SPEC 5.6. Four main hosts shrink 83 lines (Go 37, Rust 28, Java 9, C# 9), now 16717; all host wrappers shrink 105 net. Gates (59): engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables, roles, conform, settings, paint, link, embedders, hosts, boxtree, driverboxtree, pdffont, pdfwrite, pdfimage, icc, pdfpage, pngread, jpeg, bidi, shape, script, absolute, floats, fragmentainer, pagecol, multicol, exclusion, pagebox, running, background, border, marker, contentlist, counters, counterstyle, quotes, xref, stringset, props, breakprop, earlybreak, pagesel, pagesize, namedpage, pagefloat, tablepage, footnote; drift after commit. Remaining HK: style-attribute sheets and resolve. |
 
 | [x] | D1125 | RESOLVE IS A KIN STATE MACHINE AND FETCHING IS AN I/O PRIMITIVE | HK.7 complete. New resolveloop rs-next/rs-apply owns stylesheet/import closure and parsed-cache rebasing, re-cascade, IMG/picture/srcset/sizes and CSS/pseudo image-set plans, object settlement, ordered font sources/fallbacks, URL-handle dedupe, counts and deferral. Resolveplan/resolvefont own URL bases, escaped references, supported MIME/format choice, intrinsic density and codec selection; resolvesheet rb-build owns tokenization before lexicon append, registration before pruning, custom keying, shorthand expansion, condition marking and layer scanning. Native wrappers bind arenas, execute requested fetch/storage/Task operations and attach results; no callback from kin. Resourcepolicy owns byte-limit arithmetic/checks and registry cache eligibility, separately from planners/codecs; standalone resource harness dependency lists now include it. The next I64 total is stored before the total check to preserve accounting on a breach. SPEC 5.6 records every binding and row schema. Repeat caught and fixed null imported-source arrays in Java/C#; the old empty-array representation is restored. Initial small-document CPU +10.1% exposed an unnecessary raw-sfnt copy. Kin now directs storage to reuse fetched raw programs, while WOFF supplies decoded output; a law and assertion-RED mutation prevent that copy. Fourteen laws take unit 827 to 841 in three targets; engine remains 1245/1245. Six distinct mutations assertion RED, including raw ownership, with deferral rechecked after policy extraction; all restored and emitted, final engine/unit rerun. All 569 cases match frozen D1124 in render AND bundle in all four hosts, plus 32 successful invoice/report/tagged/book profile cases. Repeat has one 180-case dump -1382438887 across every host, order, process and Task runner. Both direct benchmark entrypoints complete. Seven alternating CPU samples after warm-up: book before/after min 2.299612/2.250847 s, median 2.323652/2.332160 s (+0.4%); 200 small before/after min 2.009571/2.028645 s, median 2.137670/2.078982 s (-2.7%, overlapping ranges). Method and limits in host-to-kin.md. Main hosts shrink 5416 lines (Go 1223, Rust 1475, Java 1358, C# 1360), now 11301; all host files shrink 5470 net. Gates (71): engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade, computed, linebox, positioned, tables, roles, conform, settings, paint, link, embedders, hosts, boxtree, driverboxtree, pdffont, pdfwrite, pdfimage, icc, pdfpage, pngread, jpeg, bidi, shape, script, absolute, floats, fragmentainer, pagecol, multicol, exclusion, pagebox, running, background, border, marker, contentlist, counters, counterstyle, quotes, xref, stringset, props, breakprop, earlybreak, pagesel, pagesize, namedpage, pagefloat, tablepage, footnote, resources, woff, srcset, imageset, fontface, media, dataurl, supports, selectors, csstokens, repeat, taskport; drift after commit. Remaining HK: style-attribute sheets in HK.6. |
+
+| [x] | D1126 | DOCUMENTATION MATCHES THE CODE (SPEC, ROADMAP) | Documentation-only audit through D1125. SPEC's brief status reflects the working four-target engine and section 8 assigns generated/display arena filling to kin, consistent with section 5.6. ROADMAP's frontier and phase summaries now describe performance work, the 11,301-line host remainder, margin/running/reference/generated content and tagged/profiled PDF; obsolete caller blockers are closed or narrowed to the actual remaining geometry work. PNG/GIF pixel decoders and JPEG/JP2 pass-through readers are distinguished from production PNG/JPEG resolution/emission; GIF/JP2 callers remain open. Table sizing, collapsed borders and table pagination are complete in modules but unintegrated: no production callers found in kin/hosts. P3.9f tracks CSS font-feature-settings/font-variant controls: grammar and default OpenType shaping exist, per-run CSS controls do not. SPEC also reconciles the image-storage/codec and computed-value boundaries with the completed HK migration. No code changes. Gate: harnesses (exit 0, no FAIL). |

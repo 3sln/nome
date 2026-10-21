@@ -3,9 +3,9 @@
 An HTML/CSS document engine that produces PDFs, written once and compiled into
 four languages. No browser, no JavaScript engine, no headless anything.
 
-Status: **specification**. Nothing is implemented. `ROADMAP.md` is the live
-tracker; this file is the thing the roadmap is derived from, and it changes
-only when a decision changes.
+Status: **working engine in all four targets**, with projection, pagination
+and PDF emission; §1.3 states the measured goals. This file is normative.
+`ROADMAP.md` tracks implementation and remaining work.
 
 ---
 
@@ -678,11 +678,12 @@ draws:
   the document and is read back without touching `FontSource` — which is what
   makes a serialized `Document` render identically on a machine that does not
   have the font installed.
-* **A decoded image surface is not.** Image decoding is a host port (§5.2), so a
-  surface is host-native. What serializes is the **encoded bytes and the
-  intrinsic metadata** — which is all layout needs, and usually all emission
-  needs too, since JPEG and JPEG 2000 pass through unre-encoded (§2.3). A surface
-  is re-derived on the rare path that wants pixels.
+* **Native image handles do not travel.** What serializes is the **encoded
+  bytes and intrinsic metadata**; hosts rebuild their storage and attachments
+  from those bytes. The implemented pixel decoders are kin's (§2.3, §5.1),
+  and their scratch pixel/palette arenas are re-derived when needed. JPEG
+  pass-through needs no pixel surface; packaged JPEG 2000 has the same
+  module-level route but is not integrated into document rendering (§2.3).
 
 The rule generalises and is worth stating once: **what kin owns travels with the
 document; what a host port owns is re-derived from what does.** Any resolved
@@ -1170,9 +1171,16 @@ are additions rather than rewrites.
   alpha is a *channel* is taken apart, because PDF keeps the alpha in a
   separate `/SMask` image and PNG interleaves it with the colour; a PNG
   whose transparency is a `tRNS` chunk still passes through, with the mask
-  written beside it. Everything else is decoded and re-encoded as
-  `FlateDecode`. A re-encoded JPEG is both slower and worse-looking, and a
-  document engine that does it will be noticed.
+  written beside it. Other supported raster formats are decoded and
+  re-encoded as `FlateDecode`. A re-encoded JPEG is both slower and
+  worse-looking, and a document engine that does it will be noticed.
+  Current integration: PNG and JPEG reach pages through resource resolution
+  and emission (`rp-image`, `ef-image-row`). PNG and GIF have pixel decoders
+  (`nome.pngread`, `nome.gif`); JPEG and packaged JPEG 2000 have header readers
+  for pass-through (`nome.jpeg`, `nome.jp2`). GIF palette/alpha emission and
+  JPEG 2000 pass-through are tested in the image harness, but neither format
+  is connected to the production resolver/emitter. GIF animation is not
+  composited. BMP, TIFF, WebP and SVG image decoding remain unimplemented.
 * **Colour**: device and ICC-based spaces, transparency groups, blend modes,
   soft masks.
 * **Structure**: link annotations from `<a href>`, outlines from headings,
@@ -1448,30 +1456,29 @@ nome. They are not author-supplied and are not a scripting environment.
 
 The rule: **kin code never names a library type.**
 
-Where a target's ecosystem already has a good answer — image codecs,
-compression, system font enumeration, threads — nome does not port it. It wraps
-it in an in-project abstraction, gives that abstraction a kin tag, and lets each
-target implement it over whatever it likes. `Image` is a nome type in all four
-languages; `image` the Rust crate, `ImageSharp`, `javax.imageio` and
-`golang.org/x/image` appear only inside the hand-written layer and are invisible
-to every kin source.
+Native services — Brotli decompression, system font enumeration, threads —
+are wrapped in in-project abstractions with kin tags. Each target implements
+them over its own libraries, whose types remain invisible to every kin
+source. Image resource storage is native; the implemented format readers,
+pixel decoders and PDF image encoding are shared kin logic (§2.3, §5.6).
 
 **And the second rule, which decides what the hand-written layer may hold
 at all (D1033): the host owns only what kin cannot express by construction.**
-That is four things, each with its reason:
+That is three things, each with its reason:
 
 1. **The stack.** The expansion loop, the expander callbacks, `Provider`
    and the resolve phase's fetches are the host's, because whoever holds
    the loop holds the stack, and a host that can block must never see a
    continuation (§2.0.3, D190, D801). kin keeps the ORDER, as a state
    machine the host steps (`xd-next`/`xd-apply`).
-2. **Library types.** Codecs, brotli, system fonts, threads (`Task`),
+2. **Library types.** Native resource handles, Brotli, system fonts, threads (`Task`),
    clocks and entropy -- the ports in §5.2, for the first rule's reason.
 3. **The embedder's surface.** The public API, `Config`, host strings in
    and out, and the wasm/C/pod bindings (§8).
-4. **For now, the computed value itself.** `var()` substitution and the
-   cascade's winner text are the host's until the migration reaches them
-   (ROADMAP HK.6); then they move too.
+
+`var()` substitution, winner text and computed-text filling moved to kin
+in D1106. The remaining HK.6 work is constructing `style` attribute sheets;
+§5.6 records the current boundary.
 
 Everything else is §5.1's -- reading a computed value and deciding what it
 means, the font-size chain, building layout and paint arenas, the text pass,
@@ -1484,7 +1491,8 @@ the primitives that let it move.
 Font file parsing (`sfnt`, `glyf`, `CFF`, `CFF2`, `GSUB`, `GPOS`, `cmap`,
 `kern`, variable-font axes), shaping, Unicode property tables, segmentation,
 bidi, line breaking, all of CSS parsing and cascade, all of layout, the whole
-box model IR, paint-order resolution, and the PDF object model and writer.
+box model IR, paint-order resolution, PNG/GIF pixel decoding, JPEG/JP2
+header reading, PDF image encoding, and the PDF object model and writer.
 
 Text shaping is on this list deliberately and it is the expensive choice. The
 alternative — each target shaping with its own library — means the same document
@@ -1498,7 +1506,7 @@ ports.
 | --- | --- | --- |
 | `Blob` | immutable bytes, slices of them | every language's byte buffer differs |
 | `Resource` | URL → `Blob`, dispatched by scheme (§5.3) | I/O, and the policy is the embedder's |
-| `Image` | encoded bytes → intrinsic size, colour model, decoded surface | four mature codec stacks already exist |
+| `Image` | encoded resource handles and attachment storage | native ownership and lifetimes; implemented codecs and format decisions are kin's |
 | `FontSource` | system font enumeration and matching → font file `Blob` | fontconfig / DirectWrite / CoreText are the platform |
 | `Compression` | **Brotli decode for WOFF2 only** | brotli is everywhere and is not worth beating |
 | `Task` | fork / join (§6) | four unrelated concurrency models |
@@ -1533,10 +1541,11 @@ and a pair that disagreed would be worse than either alone.
 Brotli stays a port: nome needs to *decode* it for WOFF2 and never to encode
 it, so the ambiguity above does not arise.
 
-`Image` is deliberately thin. Layout needs only intrinsic dimensions and an
-aspect ratio; emission usually needs the *original encoded bytes*. Full decoding
-is required only for re-encoding, colour conversion or resampling, so the port
-exposes size separately from pixels and the common path never decodes at all.
+`Image` is deliberately thin. Hosts retain encoded bytes and attach resource
+handles at kin-requested keys. Kin reads intrinsic dimensions and density for
+layout, passes JPEG bytes through, and decodes PNG only when its PDF route
+requires pixels. The GIF decoder and JP2 reader are also kin's, with their
+production callers still open (§2.3). No host codec decides these routes.
 
 ### 5.3 Resource resolution is scheme-dispatched
 
@@ -1872,8 +1881,8 @@ emission, intrinsic sizing of independent formatting contexts, ~~image
 decoding~~, font parsing and subsetting.
 
 **And "image decoding" is struck off that list by measurement**, not deleted, so
-nobody reads the list and tries it again. nome does not decompress pixels; it
-reads an intrinsic size, and `pr_find` reaches IHDR on the FIRST chunk, so the
+nobody reads the list and tries it again. The resolve task does not decompress
+pixels; it reads an intrinsic size, and `pr_find` reaches IHDR on the FIRST chunk, so the
 work per image is O(1) in the file's size. `bb bench-tasks` over 4,096 distinct
 images makes the parallel runner twice as slow (364 ms against 744 ms), and it is
 slower at every scale down to eight units. Enlarging the images does not help and
@@ -2089,10 +2098,12 @@ name and not a flag on the first, and the gap between them is the one sentence
 **AND THE TWO ARENAS ARE A `Document`'s AND NOT A `Projection`'s.** A box tree
 needs every node's computed `display` and every `content` value resolved into
 nodes, and neither needs a medium: both are cascade answers. They are arenas
-rather than accessors because the box tree is kin's and a kin module cannot hold
-a collection of arenas (D208) — so the walk over elements is the host's, which
-is also why filling them is a host layer's job in each language rather than a
-module's. `generated` covers the two generated pseudo-elements, the element's
+rather than accessors because the box tree consumes tables (§5.6). Kin fills
+both: `nome.generated/gn-generate` walks the element list and pseudo-element
+arenas; `nome.layoutfill/lo-display` reads the computed-text and resolve-state
+tables. Hosts bind those inputs, attach fetched image records to generated
+nodes using kin's keys, and retain the resulting arenas on the `Document`.
+`generated` covers the two generated pseudo-elements, the element's
 own `content`, and the `::marker`'s first two conditions (css-lists §3.2).
 
 **AND THE FIRST ARENA CARRIES MORE THAN `display`, WHICH THIS SENTENCE DID NOT
@@ -2100,10 +2111,10 @@ SAY.** It holds every PER-NODE FACT the box tree cannot derive for itself, and
 only one of them is the `display` value: the outer and inner types and the
 `list-item` flag are parsed from it, and beside them sits the UNUSUAL-ELEMENT
 answer, which comes from `nome.tags` and from what the element represents (HTML
-§15.4) rather than from any declaration. That one is host-filled for the reason
-the paragraph above gives — the walk is the host's — and not because it is
-a cascade answer, because it is not one. The rule is therefore about WHAT THE BOX
-TREE NEEDS PER NODE, not about which property the fact came from, and a reader
+§15.4) rather than from any declaration. Kin derives it from the DOM and the
+resolve-state table; hosts supply the native image/object attachment facts
+that table records (§5.6). It is not a cascade answer. The rule is therefore
+about WHAT THE BOX TREE NEEDS PER NODE, not about which property the fact came from, and a reader
 deciding whether something belongs here should ask that question rather than the
 narrower one this sentence used to ask.
 
