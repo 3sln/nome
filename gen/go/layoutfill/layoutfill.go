@@ -517,7 +517,22 @@ func loSide(w int32, used int32) int32 {
 	return 0
 }
 
-func loFactsRow(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, b int32, el int32, isroot int32, root int32, facts *port.Cells, model *port.Cells) int32 {
+func loItemParent(nodes *port.Cells, present *port.Cells, el int32) int32 {
+	// Nearest ancestor with a generated box; display:contents must not
+	// hide an item's flex/grid container. The public host API is unchanged.
+	var p int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	for p >= 0 {
+		if dom.NodeAt(nodes, p, dom.NfKind()) == dom.NkElement() {
+			if port.CellsAt(present, p) == 1 {
+				return p
+			}
+		}
+		p = dom.NodeAt(nodes, p, dom.NfParent())
+	}
+	return -1
+}
+
+func loFactsRow(boxes *port.Cells, nodes *port.Cells, present *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, b int32, el int32, isroot int32, root int32, facts *port.Cells, model *port.Cells) int32 {
 	// One element's (or text node's) facts and model row; see
 	// `lo-layout-facts`.
 	var mode int32 = LoMode(wmd, el)
@@ -737,6 +752,12 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells
 		clear = 3
 	}
 	var bfc int32 = adjoin.AjNewBfc(plain, floated, scrolls, 1-flow)
+	var itemParent int32 = loItemParent(nodes, present, el)
+	if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && ((flow == 1) && (itemParent >= 0)) {
+		if usedtext.UtWord(t, rows, itemParent, usedtext.UsDisplay(), kwtable.KwtFlexOrGrid()) >= 0 {
+			bfc = 1
+		}
+	}
 	if multicol == 1 {
 		bfc = 1
 	}
@@ -763,7 +784,22 @@ func LoLayoutFacts(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 	// its direction for `rd-statics`. `names`/`text` are the
 	// document's interned grid line names. Answers how many boxes.
 	var n int32 = boxtree.BxCount(boxes)
+	var nn int32 = dom.NodeCount(nodes)
+	var present *port.Cells = port.NewCells()
+	var d int32 = 0
 	var b int32 = 0
+	for d < nn {
+		port.CellsPush(present, 0)
+		d += 1
+	}
+	for b < n {
+		var mappedEl int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if (mappedEl >= 0) && (mappedEl < nn) {
+			port.CellsSet(present, mappedEl, 1)
+		}
+		b += 1
+	}
+	b = 0
 	for b < n {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var isroot int32 = 0
@@ -774,7 +810,7 @@ func LoLayoutFacts(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 			blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
 			adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, isroot, 0)
 		} else {
-			loFactsRow(boxes, nodes, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model)
+			loFactsRow(boxes, nodes, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model)
 		}
 		b += 1
 	}

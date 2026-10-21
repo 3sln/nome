@@ -856,6 +856,16 @@ func main() {
 		}
 		return strings.Join(out, " ")
 	}
+	// Flexbox 4 / Grid 6: item contents establish independent formatting
+	// contexts. Child margins12+20px height+10=42px remain inside the item.
+	const itemMargins = `.f{display:flex}.item{flex:1}#a,.a{height:20px;margin:12px 0 10px;background:red}#b{height:10px;background:blue}`
+	const marginItem = `<div class=item><div id=a></div></div>`
+	check("item margins: flex row retains child leading and trailing margins",tableGeometry(itemMargins,`<div class=f>`+marginItem+`</div><div id=b></div>`),"-65536:0,768,12800,1280 -16776961:0,2688,12800,640")
+	check("item margins: column items do not leak adjoining child margins",tableGeometry(itemMargins+`.f{flex-direction:column}`,`<div class=f>`+marginItem+marginItem+`</div><div id=b></div>`),"-65536:0,768,12800,1280 -65536:0,3456,12800,1280 -16776961:0,5376,12800,640")
+	check("item margins: grid items retain the same independent context",tableGeometry(itemMargins+`.f{display:grid}`,`<div class=f>`+marginItem+`</div><div id=b></div>`),"-65536:0,768,12800,1280 -16776961:0,2688,12800,640")
+	check("item margins: outer item margins are additional to contained margins",tableGeometry(itemMargins+`.item{margin:5px 0 7px}`,`<div class=f>`+marginItem+`</div><div id=b></div>`),"-65536:0,1088,12800,1280 -16776961:0,3456,12800,640")
+	check("item margins: display contents does not hide the flex item parent",tableGeometry(itemMargins,`<div class=f><div style="display:contents">`+marginItem+`</div></div><div id=b></div>`),"-65536:0,768,12800,1280 -16776961:0,2688,12800,640")
+	check("item margins: ordinary block margins still collapse with their children",tableGeometry(itemMargins+`.item{margin:20px 0 30px}`,marginItem+`<div id=b></div>`),"-65536:0,1280,12800,1280 -16776961:0,4480,12800,640")
 	// css-tables-3 3.9.3/3.9.3.2: excess follows max-content,
 	// auto columns grow before constrained columns, percentages are a sizing
 	// guess rather than an absolute min-content floor. Chrome 155 checked.

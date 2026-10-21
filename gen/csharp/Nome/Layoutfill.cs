@@ -473,7 +473,21 @@ public static class Layoutfill {
         }
         return 0;
     }
-    internal static int LoFactsRow(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int b, int el, int isroot, int root, nome.Port.Cells facts, nome.Port.Cells model) {
+    internal static int LoItemParent(nome.Port.Cells nodes, nome.Port.Cells present, int el) {
+        // Nearest ancestor with a generated box; display:contents must not
+        // hide an item's flex/grid container. The public host API is unchanged.
+        int p = Dom.NodeAt(nodes, el, Dom.NfParent());
+        while (p >= 0) {
+            if (Dom.NodeAt(nodes, p, Dom.NfKind()) == Dom.NkElement()) {
+                if (nome.Port.CellsAt(present, p) == 1) {
+                    return p;
+                }
+            }
+            p = Dom.NodeAt(nodes, p, Dom.NfParent());
+        }
+        return -1;
+    }
+    internal static int LoFactsRow(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells present, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int b, int el, int isroot, int root, nome.Port.Cells facts, nome.Port.Cells model) {
         // One element's (or text node's) facts and model row; see
         // `lo-layout-facts`.
         int mode = LoMode(wmd, el);
@@ -693,6 +707,12 @@ public static class Layoutfill {
             clear = 3;
         }
         int bfc = Adjoin.AjNewBfc(plain, floated, scrolls, 1 - flow);
+        int itemParent = LoItemParent(nodes, present, el);
+        if ((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && ((flow == 1) && (itemParent >= 0))) {
+            if (Usedtext.UtWord(t, rows, itemParent, Usedtext.UsDisplay(), Kwtable.KwtFlexOrGrid()) >= 0) {
+                bfc = 1;
+            }
+        }
         if (multicol == 1) {
             bfc = 1;
         }
@@ -718,7 +738,22 @@ public static class Layoutfill {
         // its direction for `rd-statics`. `names`/`text` are the
         // document's interned grid line names. Answers how many boxes.
         int n = Boxtree.BxCount(boxes);
+        int nn = Dom.NodeCount(nodes);
+        nome.Port.Cells present = nome.Port.NewCells();
+        int d = 0;
         int b = 0;
+        while (d < nn) {
+            nome.Port.CellsPush(present, 0);
+            d += 1;
+        }
+        while (b < n) {
+            int mappedEl = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if ((mappedEl >= 0) && (mappedEl < nn)) {
+                nome.Port.CellsSet(present, mappedEl, 1);
+            }
+            b += 1;
+        }
+        b = 0;
         while (b < n) {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             int isroot = 0;
@@ -729,7 +764,7 @@ public static class Layoutfill {
                 Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
                 Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, isroot, 0);
             } else {
-                LoFactsRow(boxes, nodes, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
+                LoFactsRow(boxes, nodes, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
             }
             b += 1;
         }

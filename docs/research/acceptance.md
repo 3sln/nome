@@ -1,17 +1,18 @@
 # Real document acceptance results
 
-Measured 2026-10-21 on macOS; initial Go driver D1129 plus D1130, updated
-for D1132 automatic table widths, D1133 wrapping, D1134 list markers and D1135 image hints; Google Chrome **155.0.8059.85**, Node 24.6.0, the repository's
+Measured 2026-10-21 on macOS. The baseline is D1129 plus D1130; the
+current results include D1132–D1136. Google Chrome **155.0.8059.85**,
+Node 24.6.0, the repository's
 `LiberationSansBold.ttf`, and Poppler for both arms. No document network access.
 The same HTML, resource bytes, print media and authored page sizes reach both
 engines. CDP waits for the bundled fonts and image decoding before printing.
 Chrome's browser profile is temporary; no existing browser process is touched.
 
 There are **24 documents / 36 pages per engine**. All page counts match.
-The initial differential had **7 passes and 17 failures**. After D1132 it has
-**22 passes and 2 failures**, with every remaining failure kept red and associated
+The initial differential had **7 passes and 17 failures**. After the fixes below it has
+**23 passes and 1 failure**, with every remaining failure kept red and associated
 with the observations below. Twenty-one passes have narrowly documented raster
-allowances; one passes the default limits. This is a test net, not a
+allowances; two pass the default limits. This is a test net, not a
 claim of Chrome parity. `bb acceptance-check` separately checks render/content
 contracts, repeat determinism and eight representative PDFs across four hosts.
 
@@ -44,7 +45,7 @@ across the document. Page-size mismatches beyond one 96-dpi pixel fail too.
 | `shipping-label` | 1/1 | 0.00564 | 0.1481 | 0.0000 | PASS | — |
 | `shipping-customs` | 1/1 | 0.00795 | 0.2400 | 0.0000 | PASS | R (D1132) |
 | `product-grid` | 1/1 | 0.00480 | 0.2874 | 0.0000 | PASS | R |
-| `product-card` | 1/1 | 0.01727 | 0.9426 | 0.0000 | FAIL | E |
+| `product-card` | 1/1 | 0.00255 | 0.1390 | 0.0000 | PASS | — (D1136) |
 | `certificate` | 1/1 | 0.00306 | 0.2319 | 0.0000 | PASS | R |
 | `certificate-landscape` | 1/1 | 0.00406 | 0.2464 | 0.0000 | PASS | R |
 | `statement-bank` | 3/3 | 0.01328 | 0.2846 | 0.0000 | PASS | R (D1132) |
@@ -153,10 +154,24 @@ horizontally. Four pass the measured allowances below; quarterly retains
 only the independent 30pt image-height discrepancy. Footnotes remain a
 production gap despite their document now matching Chrome's inline fallback.
 
-**E — Flex formatting-context margins: nome investigation.** `product-card`
-starts Cleaning/Storage about 8.8pt above Chrome and the following Made line
-16.5pt above. Horizontal origins agree within 0.43pt. Margin collapse across
-flex item boundaries is a candidate cause, not an established diagnosis.
+**E — Flex item margins: resolved in D1136.**
+[Flexbox §4](https://www.w3.org/TR/css-flexbox-1/#flex-items) and
+[Grid §6](https://www.w3.org/TR/css-grid-1/#grid-items) give items independent
+formatting contexts. The kin fact caller now marks those contexts so first
+and last child margins remain inside the item. A map of represented DOM
+ancestors skips `display:contents` without changing any host interface.
+Six production rows cover row/column/grid items, outer item margins,
+`display:contents` and ordinary block collapse; five were assertion RED
+before fixing and all six match Chrome's DOM geometry.
+
+`product-card` now passes the **default limits**, without an exception:
+MAE **0.00255**, ink **0.1390**, exact words/page count. Its matched word
+origins are within **0.43pt x / 0.26pt y**. The earlier headings and following
+Made line are corrected by retaining 12px leading plus 10px trailing child
+margins. No other acceptance score changes. The isolated 20px child measures
+`12+20+10=42px` in its item; two column items measure 84px. Outer item margins
+5/7px add to 54px. Ordinary parent/child margins still collapse: 20px leading,
+20px content and 30px trailing give 70px, not 92px.
 
 **F — Forced-page leading margins: nome investigation.** `report-toc` has four
 pages in both engines, but the later section headings are about 11.6pt earlier
@@ -400,3 +415,23 @@ five intended image-dimension/reflow changes: quarterly,
 `test/flex/css-flexbox-1.html`, `test/wm/css-writing-modes-4.html`.
 All seven books, all 200 small documents and every other tracked HTML output
 are exact. Original Chrome references and authored acceptance HTML are intact.
+
+## D1136 validation and compatibility
+
+Engine **1309 → 1315**, no historical expectation changes; unit **855 laws ×3**.
+Three source mutations are assertion RED: omit independent item contexts,
+use the direct DOM parent, and omit grid items. The second is caught only by
+the `display:contents` fixture. Restored, emitted, full engine/unit rerun.
+
+All 34 sequential gates are green: engine, unit, limits, identity, driver,
+check, harnesses, values, ua, cascade, computed, linebox, positioned, tables,
+flexline, flexcross, flexmain, automin, gridplace, gridtrack, fragmentainer,
+floats, exclusion, pagecol, multicol, pagebox, bidi, shape, script, marker,
+leader, embedders, hosts and acceptance-check. Self **24/24**; stored Chrome
+**23 PASS / 1 FAIL**. Post-commit drift is required too. No host interfaces or
+host sources changed; disk stayed above 17 GiB during this slice.
+
+The 595-document comparison has **594 exact bytes** and one intended change,
+`product-card.html`, whose item child margins now remain inside the flex
+formatting context. Every other tracked HTML file, every driver render PDF,
+all seven books and all 200 small documents are exact. No tolerance changed.

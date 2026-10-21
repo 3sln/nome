@@ -9,7 +9,7 @@
 ;; kin's (SPEC §5, second rule). As in `nome.paintfill`, the host hands in
 ;; the arenas and the scratch kin cannot allocate.
 (ns nome.layoutfill
-  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-u8]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-inner bf-outer
@@ -25,7 +25,7 @@
             [nome.paintfill :refer [pf-image-width pf-image-height]]
             [nome.lu :refer [lu-from-px]]
             [nome.geom :refer [gm-block-size gm-inline-size]]
-            [nome.adjoin :refer [af-push af-set af-dir aj-new-bfc]]
+            [nome.adjoin :refer [af-push af-set af-dir af-bfc aj-new-bfc]]
             [nome.usedtext :refer [ut-word ut-from ut-to ut-blank ut-has-byte
                                    ut-integer ut-writer ut-flex-align
                                    us-flex-grow us-flex-shrink us-flex-basis
@@ -516,7 +516,17 @@
     (if (== used (wm-rtl)) (return 1) (return 2)))
   (return 0))
 
-(defn ^I32 lo-facts-row [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
+(defn ^I32 lo-item-parent [^Cells nodes ^Cells present ^I32 el]
+  (comment "Nearest ancestor with a generated box; display:contents must not")
+  (comment "hide an item's flex/grid container. The public host API is unchanged.")
+  (let [^:mut ^I32 p (node-at nodes el (nf-parent))]
+    (while (>= p 0)
+      (do (if (== (node-at nodes p (nf-kind)) (nk-element))
+            (if (== (cells-at present p) 1) (return p)))
+          (set p (node-at nodes p (nf-parent))))))
+  (return -1))
+
+(defn ^I32 lo-facts-row [^Cells boxes ^Cells nodes ^Cells present ^Blob t ^Cells rows
                          ^Cells sizes ^Cells lens ^Cells imgs ^Cells wmd
                          ^:mut ^Cells names ^:mut ^Cells text
                          ^:mut ^Cells toks ^I32 b ^I32 el ^I32 isroot
@@ -709,7 +719,14 @@
           (if (== cw 2) (set clear 1))
           (if (== cw 3) (set clear 2))
           (if (== cw 4) (set clear 3))
-          (let [^:mut ^I32 bfc (aj-new-bfc plain floated scrolls (- 1 flow))]
+          (let [^:mut ^I32 bfc (aj-new-bfc plain floated scrolls (- 1 flow))
+                ^I32 item-parent (lo-item-parent nodes present el)]
+            ;; Flexbox 4 / Grid 6: an item establishes an independent
+            ;; formatting context, so its child margins cannot escape.
+            (if (and (== (node-at nodes el (nf-kind)) (nk-element))
+                     (and (== flow 1) (>= item-parent 0)))
+              (if (>= (ut-word t rows item-parent (us-display) (kwt-flex-or-grid)) 0)
+                (set bfc 1)))
             (if (== multicol 1)
               (set bfc 1))
             (let [^I32 frow (af-push facts flow block bfc top-edge bottom-edge
@@ -739,8 +756,15 @@
   (comment "block formatting context; `clear` by its own used direction; and")
   (comment "its direction for `rd-statics`. `names`/`text` are the")
   (comment "document's interned grid line names. Answers how many boxes.")
-  (let [^I32 n (bx-count boxes)
-        ^:mut ^I32 b 0]
+  (let [^I32 n (bx-count boxes) ^I32 nn (node-count nodes)
+        ^Cells present (new-cells) ^:mut ^I32 d 0 ^:mut ^I32 b 0]
+    (while (< d nn) (do (cells-push present 0) (set d (+ d 1))))
+    (while (< b n)
+      (do (let [^I32 mapped-el (bx-at boxes b (bf-el))]
+            (if (and (>= mapped-el 0) (< mapped-el nn))
+              (cells-set present mapped-el 1)))
+          (set b (+ b 1))))
+    (set b 0)
     (while (< b n)
       (do (let [^I32 el (bx-at boxes b (bf-el))
                 ^:mut ^I32 isroot 0]
@@ -749,7 +773,7 @@
             (if (< el 0)
               (do (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
                   (af-push facts 1 1 0 0 0 1 0 1 0 0 isroot 0))
-              (lo-facts-row boxes nodes t rows sizes lens imgs wmd names text
+              (lo-facts-row boxes nodes present t rows sizes lens imgs wmd names text
                             toks b el isroot root facts model)))
           (set b (+ b 1))))
     (return n)))

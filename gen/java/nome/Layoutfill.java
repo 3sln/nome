@@ -473,7 +473,21 @@ public final class Layoutfill {
         }
         return 0;
     }
-    public static int loFactsRow(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int b, int el, int isroot, int root, nome.Port.Cells facts, nome.Port.Cells model) {
+    public static int loItemParent(nome.Port.Cells nodes, nome.Port.Cells present, int el) {
+        // Nearest ancestor with a generated box; display:contents must not
+        // hide an item's flex/grid container. The public host API is unchanged.
+        int p = Dom.nodeAt(nodes, el, Dom.nfParent());
+        while (p >= 0) {
+            if (Dom.nodeAt(nodes, p, Dom.nfKind()) == Dom.nkElement()) {
+                if (nome.Port.cellsAt(present, p) == 1) {
+                    return p;
+                }
+            }
+            p = Dom.nodeAt(nodes, p, Dom.nfParent());
+        }
+        return -1;
+    }
+    public static int loFactsRow(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells present, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int b, int el, int isroot, int root, nome.Port.Cells facts, nome.Port.Cells model) {
         // One element's (or text node's) facts and model row; see
         // `lo-layout-facts`.
         int mode = loMode(wmd, el);
@@ -693,6 +707,12 @@ public final class Layoutfill {
             clear = 3;
         }
         int bfc = Adjoin.ajNewBfc(plain, floated, scrolls, 1 - flow);
+        int itemParent = loItemParent(nodes, present, el);
+        if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && ((flow == 1) && (itemParent >= 0))) {
+            if (Usedtext.utWord(t, rows, itemParent, Usedtext.usDisplay(), Kwtable.kwtFlexOrGrid()) >= 0) {
+                bfc = 1;
+            }
+        }
         if (multicol == 1) {
             bfc = 1;
         }
@@ -718,7 +738,22 @@ public final class Layoutfill {
         // its direction for `rd-statics`. `names`/`text` are the
         // document's interned grid line names. Answers how many boxes.
         int n = Boxtree.bxCount(boxes);
+        int nn = Dom.nodeCount(nodes);
+        nome.Port.Cells present = nome.Port.newCells();
+        int d = 0;
         int b = 0;
+        while (d < nn) {
+            nome.Port.cellsPush(present, 0);
+            d += 1;
+        }
+        while (b < n) {
+            int mappedEl = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            if ((mappedEl >= 0) && (mappedEl < nn)) {
+                nome.Port.cellsSet(present, mappedEl, 1);
+            }
+            b += 1;
+        }
+        b = 0;
         while (b < n) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int isroot = 0;
@@ -729,7 +764,7 @@ public final class Layoutfill {
                 Blocklayout.bmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.szAuto(), Sizing.szAuto());
                 Adjoin.afPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, isroot, 0);
             } else {
-                loFactsRow(boxes, nodes, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
+                loFactsRow(boxes, nodes, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
             }
             b += 1;
         }

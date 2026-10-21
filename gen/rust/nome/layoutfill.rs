@@ -493,7 +493,21 @@ pub(crate) fn lo_side(w: i32, used: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, b: i32, el: i32, isroot: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+pub(crate) fn lo_item_parent(nodes: &mut crate::port::Cells, present: &mut crate::port::Cells, el: i32) -> i32 {
+    // Nearest ancestor with a generated box; display:contents must not
+    // hide an item's flex/grid container. The public host API is unchanged.
+    let mut p: i32 = node_at(nodes, el, nf_parent());
+    while p >= 0 {
+        if node_at(nodes, p, nf_kind()) == nk_element() {
+            if crate::port::cells_at(present, p) == 1 {
+                return p;
+            }
+        }
+        p = node_at(nodes, p, nf_parent());
+    }
+    return -1;
+}
+pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, present: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, b: i32, el: i32, isroot: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     // One element's (or text node's) facts and model row; see
     // `lo-layout-facts`.
     let mode: i32 = lo_mode(wmd, el);
@@ -713,6 +727,12 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
         clear = 3;
     }
     let mut bfc: i32 = aj_new_bfc(plain, floated, scrolls, 1 - flow);
+    let item_parent: i32 = lo_item_parent(nodes, present, el);
+    if (node_at(nodes, el, nf_kind()) == nk_element()) && ((flow == 1) && (item_parent >= 0)) {
+        if ut_word(t, rows, item_parent, us_display(), kwt_flex_or_grid()) >= 0 {
+            bfc = 1;
+        }
+    }
     if multicol == 1 {
         bfc = 1;
     }
@@ -738,7 +758,22 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     // its direction for `rd-statics`. `names`/`text` are the
     // document's interned grid line names. Answers how many boxes.
     let n: i32 = bx_count(boxes);
+    let nn: i32 = node_count(nodes);
+    let present: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut d: i32 = 0;
     let mut b: i32 = 0;
+    while d < nn {
+        crate::port::cells_push(present, 0);
+        d += 1;
+    }
+    while b < n {
+        let mapped_el: i32 = bx_at(boxes, b, bf_el());
+        if (mapped_el >= 0) && (mapped_el < nn) {
+            crate::port::cells_set(present, mapped_el, 1);
+        }
+        b += 1;
+    }
+    b = 0;
     while b < n {
         let el: i32 = bx_at(boxes, b, bf_el());
         let mut isroot: i32 = 0;
@@ -749,7 +784,7 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
             bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
             af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, isroot, 0);
         } else {
-            lo_facts_row(boxes, nodes, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
+            lo_facts_row(boxes, nodes, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
         }
         b += 1;
     }
