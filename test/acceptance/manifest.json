@@ -307,7 +307,14 @@
       ],
       "identity": false,
       "nome_pages": 1,
-      "page_footer": true
+      "page_footer": true,
+      "exception": {
+        "reason": "D1135: image attribute dimensions now match Chrome at 240x80px. All matched word origins differ by at most 0.16pt x / 0.41pt y, with exact pages/text; residual font/raster quantization has ink 0.2162. The previous 30pt caption displacement still fails this bound. See docs/research/acceptance.md.",
+        "issue": "ROADMAP D1135",
+        "raster": {
+          "max_ink_diff": 0.24
+        }
+      }
     },
     {
       "id": "report-toc",

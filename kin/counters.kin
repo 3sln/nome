@@ -20,7 +20,7 @@
 ;; keeps the arena flat, and it is why `same name` never appears below -- it
 ;; is true by construction.
 (ns nome.counters
-  (:require [nome.lang :refer [I32 Cells Blob]]
+  (:require [nome.lang :refer [I32 Cells Blob new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set blob-u8]]
             [nome.csstokens :refer [ct-ident ct-number ct-whitespace
@@ -28,9 +28,9 @@
             [nome.dom :refer [node-at node-count nf-kind nf-ns nf-tag
                               nf-attrs nk-element ns-html attr-at af-name
                               af-name-span af-value af-value-span af-next]]
-            [nome.tags :refer [tag-ol tag-li]]
+            [nome.tags :refer [tag-ol tag-li tag-img]]
             [kin.lang :refer [defn defdata return let set while if
-                              comment do + - * < > <= >= == != quot
+                              comment do and + - * < > <= >= == != quot
                               bit-or]]))
 
 ;; An element row is NINE CELLS: its parent and its preceding sibling (-1 for
@@ -692,21 +692,20 @@
 
 (defdata lh-frag-bytes
   :emitter kin.lang/flat-array
-  :data [58 119 104 101 114 101 40 111 108 58 110 111 116 40 91 114 101
-         118 101 114 115 101 100 93 41 91 115 116 97 114 116 61 34 34 93
-         41 123 99 111 117 110 116 101 114 45 114 101 115 101 116 58 108
-         105 115 116 45 105 116 101 109 32 125 10 58 119 104 101 114 101
-         40 108 105 91 118 97 108 117 101 61 34 34 93 41 123 99 111 117
-         110 116 101 114 45 115 101 116 58 108 105 115 116 45 105 116 101
-         109 32 115 116 97 114 116 118 97 108 117 101 114 101 118 101 114
-         115 101 100 58 119 104 101 114 101 40 111 108 91 114 101 118 101
-         114 115 101 100 93 41 123 99 111 117 110 116 101 114 45 114 101
-         115 101 116 58 114 101 118 101 114 115 101 100 40 108 105 115
-         116 45 105 116 101 109 41 125 10 58 119 104 101 114 101 40 111
-         108 91 114 101 118 101 114 115 101 100 93 91 115 116 97 114 116
-         61 34 34 93 41 123 99 111 117 110 116 101 114 45 114 101 115 101
-         116 58 114 101 118 101 114 115 101 100 40 108 105 115 116 45 105
-         116 101 109 41 32]
+  :data [58 119 104 101 114 101 40 111 108 58 110 111 116 40 91 114 101 118 101 114 115 101 100 93
+         41 91 115 116 97 114 116 61 34 34 93 41 123 99 111 117 110 116 101 114 45 114 101 115
+         101 116 58 108 105 115 116 45 105 116 101 109 32 125 10 58 119 104 101 114 101 40 108 105
+         91 118 97 108 117 101 61 34 34 93 41 123 99 111 117 110 116 101 114 45 115 101 116 58
+         108 105 115 116 45 105 116 101 109 32 115 116 97 114 116 118 97 108 117 101 114 101 118 101
+         114 115 101 100 58 119 104 101 114 101 40 111 108 91 114 101 118 101 114 115 101 100 93 41
+         123 99 111 117 110 116 101 114 45 114 101 115 101 116 58 114 101 118 101 114 115 101 100 40
+         108 105 115 116 45 105 116 101 109 41 125 10 58 119 104 101 114 101 40 111 108 91 114 101
+         118 101 114 115 101 100 93 91 115 116 97 114 116 61 34 34 93 41 123 99 111 117 110 116
+         101 114 45 114 101 115 101 116 58 114 101 118 101 114 115 101 100 40 108 105 115 116 45 105
+         116 101 109 41 32 119 105 100 116 104 104 101 105 103 104 116 58 119 104 101 114 101 40 105
+         109 103 91 61 34 34 93 41 123 58 112 120 125 10 37 125 10 34 93 91 104 101 105 103
+         104 116 61 34 34 93 41 123 97 115 112 101 99 116 45 114 97 116 105 111 58 97 117 116
+         111 32 32 47 32]
   :accessors {^I32 lh-frag-len [^I32 ignored]
               ^I32 lh-frag-byte [^I32 ignored ^I32 i]})
 
@@ -717,8 +716,8 @@
 (defdata lh-frag-slots
   :emitter kin.lang/flat-array
   :stride 2
-  :data [0 33 33 28 61 2 63 17 80 26 106 5 111 5 116 8 124 56 180 27 207
-         38]
+  :data [0 33 33 28 61 2 63 17 80 26 106 5 111 5 116 8 124 56 180 27 207 38 245 5
+         250 6 256 11 267 2 269 4 273 1 274 4 278 3 281 11 292 22 314 3]
   :accessors {^I32 lh-frag-count [^I32 ignored]
               ^I32 lh-frag-at [^I32 ignored ^I32 k ^I32 field]})
 
@@ -878,9 +877,74 @@
 (defn ^I32 lh-is-li [^Cells nodes ^I32 el]
   (return (lh-is-tag nodes el (tag-li))))
 
+;; HTML 15.4.3: image dimensions use the same author-origin, zero-
+;; specificity hint sheet as list attributes. Dimension parsing follows
+;; HTML 2.3.4.4, not CSS numbers or HTML signed integer parsing.
+;; Fragments 11/12 are width/height; 13..21 are image hint CSS fragments.
+(defn ^I32 ih-digit [^I32 cp]
+  (if (and (>= cp 48) (<= cp 57)) (return 1))
+  (return 0))
+(defn ^I32 ih-dimension [^Cells text ^I32 at ^I32 span ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0]
+    (while (and (< i span) (== (lh-space (cells-at text (+ at i))) 1))
+      (set i (+ i 1)))
+    (if (>= i span) (return 0))
+    (if (== (ih-digit (cells-at text (+ at i))) 0) (return 0))
+    (let [^I32 start i]
+      (while (and (< i span) (== (ih-digit (cells-at text (+ at i))) 1))
+        (set i (+ i 1)))
+      (let [^:mut ^I32 end i ^:mut ^I32 pct 0]
+        (if (< i span)
+          (if (== (cells-at text (+ at i)) 46)
+            (do (set i (+ i 1))
+                (let [^I32 fraction i]
+                  (while (and (< i span) (== (ih-digit (cells-at text (+ at i))) 1))
+                    (set i (+ i 1)))
+                  (if (> i fraction) (set end i))))))
+        (if (< i span) (if (== (cells-at text (+ at i)) 37) (set pct 1)))
+        (cells-push out (+ at start)) (cells-push out (- end start))
+        (cells-push out pct))))
+  (return 1))
+(defn ^I32 ih-selector [^Cells attrs ^Cells text ^I32 a ^I32 name ^:mut ^Cells out]
+  (lh-push-frag out 13) (lh-push-frag out name) (lh-push-frag out 14)
+  (lh-push-string out text (attr-at attrs a (af-value)) (attr-at attrs a (af-value-span)))
+  (return 0))
+(defn ^I32 ih-rule [^Cells attrs ^Cells text ^I32 a ^I32 name ^Cells dim ^:mut ^Cells out]
+  (ih-selector attrs text a name out) (lh-push-frag out 15)
+  (lh-push-frag out name) (lh-push-frag out 16)
+  (lh-push-string out text (cells-at dim 0) (cells-at dim 1))
+  (if (== (cells-at dim 2) 1) (lh-push-frag out 18) (lh-push-frag out 17))
+  (return 1))
+(defn ^I32 ih-append [^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells out]
+  (let [^Cells w (new-cells) ^Cells h (new-cells)
+        ^I32 n (node-count nodes) ^:mut ^I32 el 0 ^:mut ^I32 rules 0]
+    (while (< el n)
+      (do (if (== (lh-is-tag nodes el (tag-img)) 1)
+            (let [^I32 wa (lh-attr nodes attrs text el 11)
+                  ^I32 ha (lh-attr nodes attrs text el 12)]
+              (cells-drop w 0) (cells-drop h 0)
+              (if (>= wa 0)
+                (if (== (ih-dimension text (attr-at attrs wa (af-value)) (attr-at attrs wa (af-value-span)) w) 1)
+                  (set rules (+ rules (ih-rule attrs text wa 11 w out)))))
+              (if (>= ha 0)
+                (if (== (ih-dimension text (attr-at attrs ha (af-value)) (attr-at attrs ha (af-value-span)) h) 1)
+                  (set rules (+ rules (ih-rule attrs text ha 12 h out)))))
+              (if (and (== (cells-len w) 3) (== (cells-len h) 3))
+                (if (and (== (cells-at w 2) 0) (== (cells-at h 2) 0))
+                  (do (ih-selector attrs text wa 11 out) (lh-push-frag out 19)
+                      (lh-push-string out text (attr-at attrs ha (af-value)) (attr-at attrs ha (af-value-span)))
+                      (lh-push-frag out 20)
+                      (lh-push-string out text (cells-at w 0) (cells-at w 1))
+                      (lh-push-frag out 21)
+                      (lh-push-string out text (cells-at h 0) (cells-at h 1))
+                      (lh-push-frag out 2) (set rules (+ rules 1)))))))
+          (set el (+ el 1))))
+    (return rules)))
+
 (defn ^:pub ^I32 lh-sheet [^Cells nodes ^Cells attrs ^Cells text
                            ^:mut ^Cells out]
-  (comment "The list-attribute hints for one document, as UTF-8 bytes of")
+  (comment "The list and image-attribute hints for one document, as UTF-8 bytes of")
   (comment "CSS in `out`. Answers how many rules it wrote.")
   (cells-drop out 0)
   (let [^I32 n (node-count nodes)
@@ -920,4 +984,5 @@
                       (lh-push-frag out 2)
                       (set rules (+ rules 1)))))))
           (set el (+ el 1))))
-    (return rules)))
+    (let [^I32 image-rules (ih-append nodes attrs text out)]
+      (return (+ rules image-rules)))))

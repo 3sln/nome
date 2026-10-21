@@ -683,7 +683,7 @@ func CtPushRow(tree *port.Cells, parent int32, prev int32, boxed int32, hasReset
 	return 0
 }
 
-var lhFragBytes [245]int32 = [245]int32{
+var lhFragBytes [317]int32 = [317]int32{
 	58, 119, 104, 101, 114, 101, 40, 111, 108, 58, 110, 111, 116, 40, 91, 114,
 	101, 118, 101, 114, 115, 101, 100, 93, 41, 91, 115, 116, 97, 114, 116, 61,
 	34, 34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115,
@@ -699,10 +699,14 @@ var lhFragBytes [245]int32 = [245]int32{
 	118, 101, 114, 115, 101, 100, 93, 91, 115, 116, 97, 114, 116, 61, 34, 34,
 	93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115, 101, 116,
 	58, 114, 101, 118, 101, 114, 115, 101, 100, 40, 108, 105, 115, 116, 45, 105,
-	116, 101, 109, 41, 32,
+	116, 101, 109, 41, 32, 119, 105, 100, 116, 104, 104, 101, 105, 103, 104, 116,
+	58, 119, 104, 101, 114, 101, 40, 105, 109, 103, 91, 61, 34, 34, 93, 41,
+	123, 58, 112, 120, 125, 10, 37, 125, 10, 34, 93, 91, 104, 101, 105, 103,
+	104, 116, 61, 34, 34, 93, 41, 123, 97, 115, 112, 101, 99, 116, 45, 114,
+	97, 116, 105, 111, 58, 97, 117, 116, 111, 32, 32, 47, 32,
 }
 
-var lhFragSlots [22]int32 = [22]int32{
+var lhFragSlots [44]int32 = [44]int32{
 	0, 33,
 	33, 28,
 	61, 2,
@@ -714,6 +718,17 @@ var lhFragSlots [22]int32 = [22]int32{
 	124, 56,
 	180, 27,
 	207, 38,
+	245, 5,
+	250, 6,
+	256, 11,
+	267, 2,
+	269, 4,
+	273, 1,
+	274, 4,
+	278, 3,
+	281, 11,
+	292, 22,
+	314, 3,
 }
 
 func lhPushFrag(out *port.Cells, k int32) int32 {
@@ -934,8 +949,119 @@ func lhIsLi(nodes *port.Cells, el int32) int32 {
 	return lhIsTag(nodes, el, tags.TagLi())
 }
 
+func ihDigit(cp int32) int32 {
+	if (cp >= 48) && (cp <= 57) {
+		return 1
+	}
+	return 0
+}
+
+func ihDimension(text *port.Cells, at int32, span int32, out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	var i int32 = 0
+	for (i < span) && (lhSpace(port.CellsAt(text, at+i)) == 1) {
+		i += 1
+	}
+	if i >= span {
+		return 0
+	}
+	if ihDigit(port.CellsAt(text, at+i)) == 0 {
+		return 0
+	}
+	var start int32 = i
+	for (i < span) && (ihDigit(port.CellsAt(text, at+i)) == 1) {
+		i += 1
+	}
+	var end int32 = i
+	var pct int32 = 0
+	if i < span {
+		if port.CellsAt(text, at+i) == 46 {
+			i += 1
+			var fraction int32 = i
+			for (i < span) && (ihDigit(port.CellsAt(text, at+i)) == 1) {
+				i += 1
+			}
+			if i > fraction {
+				end = i
+			}
+		}
+	}
+	if i < span {
+		if port.CellsAt(text, at+i) == 37 {
+			pct = 1
+		}
+	}
+	port.CellsPush(out, at+start)
+	port.CellsPush(out, end-start)
+	port.CellsPush(out, pct)
+	return 1
+}
+
+func ihSelector(attrs *port.Cells, text *port.Cells, a int32, name int32, out *port.Cells) int32 {
+	lhPushFrag(out, 13)
+	lhPushFrag(out, name)
+	lhPushFrag(out, 14)
+	lhPushString(out, text, dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()))
+	return 0
+}
+
+func ihRule(attrs *port.Cells, text *port.Cells, a int32, name int32, dim *port.Cells, out *port.Cells) int32 {
+	ihSelector(attrs, text, a, name, out)
+	lhPushFrag(out, 15)
+	lhPushFrag(out, name)
+	lhPushFrag(out, 16)
+	lhPushString(out, text, port.CellsAt(dim, 0), port.CellsAt(dim, 1))
+	if port.CellsAt(dim, 2) == 1 {
+		lhPushFrag(out, 18)
+	} else {
+		lhPushFrag(out, 17)
+	}
+	return 1
+}
+
+func ihAppend(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.Cells) int32 {
+	var w *port.Cells = port.NewCells()
+	var h *port.Cells = port.NewCells()
+	var n int32 = dom.NodeCount(nodes)
+	var el int32 = 0
+	var rules int32 = 0
+	for el < n {
+		if lhIsTag(nodes, el, tags.TagImg()) == 1 {
+			var wa int32 = lhAttr(nodes, attrs, text, el, 11)
+			var ha int32 = lhAttr(nodes, attrs, text, el, 12)
+			port.CellsDrop(w, 0)
+			port.CellsDrop(h, 0)
+			if wa >= 0 {
+				if ihDimension(text, dom.AttrAt(attrs, wa, dom.AfValue()), dom.AttrAt(attrs, wa, dom.AfValueSpan()), w) == 1 {
+					rules += ihRule(attrs, text, wa, 11, w, out)
+				}
+			}
+			if ha >= 0 {
+				if ihDimension(text, dom.AttrAt(attrs, ha, dom.AfValue()), dom.AttrAt(attrs, ha, dom.AfValueSpan()), h) == 1 {
+					rules += ihRule(attrs, text, ha, 12, h, out)
+				}
+			}
+			if (port.CellsLen(w) == 3) && (port.CellsLen(h) == 3) {
+				if (port.CellsAt(w, 2) == 0) && (port.CellsAt(h, 2) == 0) {
+					ihSelector(attrs, text, wa, 11, out)
+					lhPushFrag(out, 19)
+					lhPushString(out, text, dom.AttrAt(attrs, ha, dom.AfValue()), dom.AttrAt(attrs, ha, dom.AfValueSpan()))
+					lhPushFrag(out, 20)
+					lhPushString(out, text, port.CellsAt(w, 0), port.CellsAt(w, 1))
+					lhPushFrag(out, 21)
+					lhPushString(out, text, port.CellsAt(h, 0), port.CellsAt(h, 1))
+					lhPushFrag(out, 2)
+					rules += 1
+				}
+			}
+		}
+		el += 1
+	}
+	return rules
+}
+
 func LhSheet(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.Cells) int32 {
-	// The list-attribute hints for one document, as UTF-8 bytes of
+	// The list and image-attribute hints for one document, as UTF-8 bytes of
 	// CSS in `out`. Answers how many rules it wrote.
 	port.CellsDrop(out, 0)
 	var n int32 = dom.NodeCount(nodes)
@@ -986,5 +1112,6 @@ func LhSheet(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.C
 		}
 		el += 1
 	}
-	return rules
+	var imageRules int32 = ihAppend(nodes, attrs, text, out)
+	return rules + imageRules
 }

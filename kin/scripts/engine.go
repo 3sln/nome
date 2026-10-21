@@ -1980,6 +1980,28 @@ func main() {
 		return dlImg(`<html><head><style>body{margin:0;display:contents}`+
 			`img{display:block;`+css+`}</style></head><body><img src="p.png"></body></html>`, 0)
 	}
+	// HTML 15.4.3 and 2.3.4.4: dimension hints use the author-origin hint
+	// sheet; loaded natural dimensions remain the ratio for auto sizing.
+	imageHint := func(attrs, css string) string {
+		tape := dlImg(`<style>body{margin:0;display:contents}img{display:block}`+css+`</style><img src="p.png" `+attrs+`>`,0)
+		for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at) { if displaylist.DlOp(tape,at)==displaylist.DlImage(){return fmt.Sprint(displaylist.DlImageW(tape,at)," ",displaylist.DlImageH(tape,at))} }
+		return "none"
+	}
+	check("image hints: both HTML dimensions size the decoded image",imageHint(`width="80" height="40"`,``),"5120 2560")
+	check("image hints: width alone retains the natural ratio",imageHint(`width="80"`,``),"5120 2560")
+	check("image hints: height alone retains the natural ratio",imageHint(`height="40"`,``),"5120 2560")
+	check("image hints: author auto overrides hints and keeps natural dimensions",imageHint(`width="80" height="40"`,`:where(img){width:auto;height:auto}`),"2560 1280")
+	check("image hints: auto height prefers the decoded ratio over attribute ratio",imageHint(`width="80" height="80"`,`img{height:auto}`),"5120 2560")
+	check("image hints: dimension parsing preserves decimals and ignores trailing junk",imageHint(`width=" 80.5px" height="40.5"`,``),"5152 2592")
+	check("image hints: percentages remain percentages",imageHint(`width="50%" height="30"`,``),"12800 1920")
+	check("image hints: invalid signed dimensions leave natural dimensions",imageHint(`width="+80" height="-40"`,``),"2560 1280")
+	{
+		g:=nomeapi.New(nomeapi.NewConfig())
+		d:=g.Expand(`<img id=t width="80" height="40">`)
+		check("image hints: dimension pairs map to auto aspect ratio",d.Value(byID(d,"t"),"aspect-ratio"),"auto 80 / 40")
+		d=g.Expand(`<img id=t width="50%" height="40">`)
+		check("image hints: percent dimensions do not supply an aspect ratio",d.Value(byID(d,"t"),"aspect-ratio"),"auto")
+	}
 	tallImg := imgOnly(`height:40px`)
 	check("an image given a height is its used width",
 		fmt.Sprint(displaylist.DlImageW(tallImg, 0), displaylist.DlImageH(tallImg, 0)), "5120 2560")

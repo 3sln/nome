@@ -650,7 +650,11 @@ public final class Counters {
         118, 101, 114, 115, 101, 100, 93, 91, 115, 116, 97, 114, 116, 61, 34, 34,
         93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115, 101, 116,
         58, 114, 101, 118, 101, 114, 115, 101, 100, 40, 108, 105, 115, 116, 45, 105,
-        116, 101, 109, 41, 32
+        116, 101, 109, 41, 32, 119, 105, 100, 116, 104, 104, 101, 105, 103, 104, 116,
+        58, 119, 104, 101, 114, 101, 40, 105, 109, 103, 91, 61, 34, 34, 93, 41,
+        123, 58, 112, 120, 125, 10, 37, 125, 10, 34, 93, 91, 104, 101, 105, 103,
+        104, 116, 61, 34, 34, 93, 41, 123, 97, 115, 112, 101, 99, 116, 45, 114,
+        97, 116, 105, 111, 58, 97, 117, 116, 111, 32, 32, 47, 32
     };
     public static final int[] LH_FRAG_SLOTS = {
         0, 33,
@@ -663,7 +667,18 @@ public final class Counters {
         116, 8,
         124, 56,
         180, 27,
-        207, 38
+        207, 38,
+        245, 5,
+        250, 6,
+        256, 11,
+        267, 2,
+        269, 4,
+        273, 1,
+        274, 4,
+        278, 3,
+        281, 11,
+        292, 22,
+        314, 3
     };
     public static int lhPushFrag(nome.Port.Cells out, int k) {
         int at = LH_FRAG_SLOTS[k * 2 + 0];
@@ -871,8 +886,114 @@ public final class Counters {
     public static int lhIsLi(nome.Port.Cells nodes, int el) {
         return lhIsTag(nodes, el, Tags.tagLi());
     }
+    public static int ihDigit(int cp) {
+        if ((cp >= 48) && (cp <= 57)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int ihDimension(nome.Port.Cells text, int at, int span, nome.Port.Cells out) {
+        nome.Port.cellsDrop(out, 0);
+        int i = 0;
+        while ((i < span) && (lhSpace(nome.Port.cellsAt(text, at + i)) == 1)) {
+            i += 1;
+        }
+        if (i >= span) {
+            return 0;
+        }
+        if (ihDigit(nome.Port.cellsAt(text, at + i)) == 0) {
+            return 0;
+        }
+        int start = i;
+        while ((i < span) && (ihDigit(nome.Port.cellsAt(text, at + i)) == 1)) {
+            i += 1;
+        }
+        int end = i;
+        int pct = 0;
+        if (i < span) {
+            if (nome.Port.cellsAt(text, at + i) == 46) {
+                i += 1;
+                int fraction = i;
+                while ((i < span) && (ihDigit(nome.Port.cellsAt(text, at + i)) == 1)) {
+                    i += 1;
+                }
+                if (i > fraction) {
+                    end = i;
+                }
+            }
+        }
+        if (i < span) {
+            if (nome.Port.cellsAt(text, at + i) == 37) {
+                pct = 1;
+            }
+        }
+        nome.Port.cellsPush(out, at + start);
+        nome.Port.cellsPush(out, end - start);
+        nome.Port.cellsPush(out, pct);
+        return 1;
+    }
+    public static int ihSelector(nome.Port.Cells attrs, nome.Port.Cells text, int a, int name, nome.Port.Cells out) {
+        lhPushFrag(out, 13);
+        lhPushFrag(out, name);
+        lhPushFrag(out, 14);
+        lhPushString(out, text, Dom.attrAt(attrs, a, Dom.afValue()), Dom.attrAt(attrs, a, Dom.afValueSpan()));
+        return 0;
+    }
+    public static int ihRule(nome.Port.Cells attrs, nome.Port.Cells text, int a, int name, nome.Port.Cells dim, nome.Port.Cells out) {
+        ihSelector(attrs, text, a, name, out);
+        lhPushFrag(out, 15);
+        lhPushFrag(out, name);
+        lhPushFrag(out, 16);
+        lhPushString(out, text, nome.Port.cellsAt(dim, 0), nome.Port.cellsAt(dim, 1));
+        if (nome.Port.cellsAt(dim, 2) == 1) {
+            lhPushFrag(out, 18);
+        } else {
+            lhPushFrag(out, 17);
+        }
+        return 1;
+    }
+    public static int ihAppend(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells out) {
+        nome.Port.Cells w = nome.Port.newCells();
+        nome.Port.Cells h = nome.Port.newCells();
+        int n = Dom.nodeCount(nodes);
+        int el = 0;
+        int rules = 0;
+        while (el < n) {
+            if (lhIsTag(nodes, el, Tags.tagImg()) == 1) {
+                int wa = lhAttr(nodes, attrs, text, el, 11);
+                int ha = lhAttr(nodes, attrs, text, el, 12);
+                nome.Port.cellsDrop(w, 0);
+                nome.Port.cellsDrop(h, 0);
+                if (wa >= 0) {
+                    if (ihDimension(text, Dom.attrAt(attrs, wa, Dom.afValue()), Dom.attrAt(attrs, wa, Dom.afValueSpan()), w) == 1) {
+                        rules += ihRule(attrs, text, wa, 11, w, out);
+                    }
+                }
+                if (ha >= 0) {
+                    if (ihDimension(text, Dom.attrAt(attrs, ha, Dom.afValue()), Dom.attrAt(attrs, ha, Dom.afValueSpan()), h) == 1) {
+                        rules += ihRule(attrs, text, ha, 12, h, out);
+                    }
+                }
+                if ((nome.Port.cellsLen(w) == 3) && (nome.Port.cellsLen(h) == 3)) {
+                    if ((nome.Port.cellsAt(w, 2) == 0) && (nome.Port.cellsAt(h, 2) == 0)) {
+                        ihSelector(attrs, text, wa, 11, out);
+                        lhPushFrag(out, 19);
+                        lhPushString(out, text, Dom.attrAt(attrs, ha, Dom.afValue()), Dom.attrAt(attrs, ha, Dom.afValueSpan()));
+                        lhPushFrag(out, 20);
+                        lhPushString(out, text, nome.Port.cellsAt(w, 0), nome.Port.cellsAt(w, 1));
+                        lhPushFrag(out, 21);
+                        lhPushString(out, text, nome.Port.cellsAt(h, 0), nome.Port.cellsAt(h, 1));
+                        lhPushFrag(out, 2);
+                        rules += 1;
+                    }
+                }
+            }
+            el += 1;
+        }
+        return rules;
+    }
     public static int lhSheet(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells out) {
-        // The list-attribute hints for one document, as UTF-8 bytes of
+        // The list and image-attribute hints for one document, as UTF-8 bytes of
         // CSS in `out`. Answers how many rules it wrote.
         nome.Port.cellsDrop(out, 0);
         int n = Dom.nodeCount(nodes);
@@ -923,6 +1044,7 @@ public final class Counters {
             }
             el += 1;
         }
-        return rules;
+        int imageRules = ihAppend(nodes, attrs, text, out);
+        return rules + imageRules;
     }
 }

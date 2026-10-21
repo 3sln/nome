@@ -650,7 +650,11 @@ public static class Counters {
         118, 101, 114, 115, 101, 100, 93, 91, 115, 116, 97, 114, 116, 61, 34, 34,
         93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115, 101, 116,
         58, 114, 101, 118, 101, 114, 115, 101, 100, 40, 108, 105, 115, 116, 45, 105,
-        116, 101, 109, 41, 32
+        116, 101, 109, 41, 32, 119, 105, 100, 116, 104, 104, 101, 105, 103, 104, 116,
+        58, 119, 104, 101, 114, 101, 40, 105, 109, 103, 91, 61, 34, 34, 93, 41,
+        123, 58, 112, 120, 125, 10, 37, 125, 10, 34, 93, 91, 104, 101, 105, 103,
+        104, 116, 61, 34, 34, 93, 41, 123, 97, 115, 112, 101, 99, 116, 45, 114,
+        97, 116, 105, 111, 58, 97, 117, 116, 111, 32, 32, 47, 32
     };
     internal static readonly int[] LhFragSlots = new int[] {
         0, 33,
@@ -663,7 +667,18 @@ public static class Counters {
         116, 8,
         124, 56,
         180, 27,
-        207, 38
+        207, 38,
+        245, 5,
+        250, 6,
+        256, 11,
+        267, 2,
+        269, 4,
+        273, 1,
+        274, 4,
+        278, 3,
+        281, 11,
+        292, 22,
+        314, 3
     };
     internal static int LhPushFrag(nome.Port.Cells @out, int k) {
         int at = LhFragSlots[k * 2 + 0];
@@ -871,8 +886,114 @@ public static class Counters {
     internal static int LhIsLi(nome.Port.Cells nodes, int el) {
         return LhIsTag(nodes, el, Tags.TagLi());
     }
+    internal static int IhDigit(int cp) {
+        if ((cp >= 48) && (cp <= 57)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int IhDimension(nome.Port.Cells text, int at, int span, nome.Port.Cells @out) {
+        nome.Port.CellsDrop(@out, 0);
+        int i = 0;
+        while ((i < span) && (LhSpace(nome.Port.CellsAt(text, at + i)) == 1)) {
+            i += 1;
+        }
+        if (i >= span) {
+            return 0;
+        }
+        if (IhDigit(nome.Port.CellsAt(text, at + i)) == 0) {
+            return 0;
+        }
+        int start = i;
+        while ((i < span) && (IhDigit(nome.Port.CellsAt(text, at + i)) == 1)) {
+            i += 1;
+        }
+        int end = i;
+        int pct = 0;
+        if (i < span) {
+            if (nome.Port.CellsAt(text, at + i) == 46) {
+                i += 1;
+                int fraction = i;
+                while ((i < span) && (IhDigit(nome.Port.CellsAt(text, at + i)) == 1)) {
+                    i += 1;
+                }
+                if (i > fraction) {
+                    end = i;
+                }
+            }
+        }
+        if (i < span) {
+            if (nome.Port.CellsAt(text, at + i) == 37) {
+                pct = 1;
+            }
+        }
+        nome.Port.CellsPush(@out, at + start);
+        nome.Port.CellsPush(@out, end - start);
+        nome.Port.CellsPush(@out, pct);
+        return 1;
+    }
+    internal static int IhSelector(nome.Port.Cells attrs, nome.Port.Cells text, int a, int name, nome.Port.Cells @out) {
+        LhPushFrag(@out, 13);
+        LhPushFrag(@out, name);
+        LhPushFrag(@out, 14);
+        LhPushString(@out, text, Dom.AttrAt(attrs, a, Dom.AfValue()), Dom.AttrAt(attrs, a, Dom.AfValueSpan()));
+        return 0;
+    }
+    internal static int IhRule(nome.Port.Cells attrs, nome.Port.Cells text, int a, int name, nome.Port.Cells dim, nome.Port.Cells @out) {
+        IhSelector(attrs, text, a, name, @out);
+        LhPushFrag(@out, 15);
+        LhPushFrag(@out, name);
+        LhPushFrag(@out, 16);
+        LhPushString(@out, text, nome.Port.CellsAt(dim, 0), nome.Port.CellsAt(dim, 1));
+        if (nome.Port.CellsAt(dim, 2) == 1) {
+            LhPushFrag(@out, 18);
+        } else {
+            LhPushFrag(@out, 17);
+        }
+        return 1;
+    }
+    internal static int IhAppend(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells @out) {
+        nome.Port.Cells w = nome.Port.NewCells();
+        nome.Port.Cells h = nome.Port.NewCells();
+        int n = Dom.NodeCount(nodes);
+        int el = 0;
+        int rules = 0;
+        while (el < n) {
+            if (LhIsTag(nodes, el, Tags.TagImg()) == 1) {
+                int wa = LhAttr(nodes, attrs, text, el, 11);
+                int ha = LhAttr(nodes, attrs, text, el, 12);
+                nome.Port.CellsDrop(w, 0);
+                nome.Port.CellsDrop(h, 0);
+                if (wa >= 0) {
+                    if (IhDimension(text, Dom.AttrAt(attrs, wa, Dom.AfValue()), Dom.AttrAt(attrs, wa, Dom.AfValueSpan()), w) == 1) {
+                        rules += IhRule(attrs, text, wa, 11, w, @out);
+                    }
+                }
+                if (ha >= 0) {
+                    if (IhDimension(text, Dom.AttrAt(attrs, ha, Dom.AfValue()), Dom.AttrAt(attrs, ha, Dom.AfValueSpan()), h) == 1) {
+                        rules += IhRule(attrs, text, ha, 12, h, @out);
+                    }
+                }
+                if ((nome.Port.CellsLen(w) == 3) && (nome.Port.CellsLen(h) == 3)) {
+                    if ((nome.Port.CellsAt(w, 2) == 0) && (nome.Port.CellsAt(h, 2) == 0)) {
+                        IhSelector(attrs, text, wa, 11, @out);
+                        LhPushFrag(@out, 19);
+                        LhPushString(@out, text, Dom.AttrAt(attrs, ha, Dom.AfValue()), Dom.AttrAt(attrs, ha, Dom.AfValueSpan()));
+                        LhPushFrag(@out, 20);
+                        LhPushString(@out, text, nome.Port.CellsAt(w, 0), nome.Port.CellsAt(w, 1));
+                        LhPushFrag(@out, 21);
+                        LhPushString(@out, text, nome.Port.CellsAt(h, 0), nome.Port.CellsAt(h, 1));
+                        LhPushFrag(@out, 2);
+                        rules += 1;
+                    }
+                }
+            }
+            el += 1;
+        }
+        return rules;
+    }
     public static int LhSheet(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells @out) {
-        // The list-attribute hints for one document, as UTF-8 bytes of
+        // The list and image-attribute hints for one document, as UTF-8 bytes of
         // CSS in `out`. Answers how many rules it wrote.
         nome.Port.CellsDrop(@out, 0);
         int n = Dom.NodeCount(nodes);
@@ -923,6 +1044,7 @@ public static class Counters {
             }
             el += 1;
         }
-        return rules;
+        int imageRules = IhAppend(nodes, attrs, text, @out);
+        return rules + imageRules;
     }
 }

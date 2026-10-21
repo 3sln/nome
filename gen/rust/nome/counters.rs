@@ -634,7 +634,7 @@ pub fn ct_push_row(mut tree: &mut crate::port::Cells, parent: i32, prev: i32, bo
     crate::port::cells_push(tree, list_item);
     return 0;
 }
-pub(crate) static LH_FRAG_BYTES: [i32; 245] = [
+pub(crate) static LH_FRAG_BYTES: [i32; 317] = [
     58, 119, 104, 101, 114, 101, 40, 111, 108, 58, 110, 111, 116, 40, 91, 114,
     101, 118, 101, 114, 115, 101, 100, 93, 41, 91, 115, 116, 97, 114, 116, 61,
     34, 34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115,
@@ -650,9 +650,13 @@ pub(crate) static LH_FRAG_BYTES: [i32; 245] = [
     118, 101, 114, 115, 101, 100, 93, 91, 115, 116, 97, 114, 116, 61, 34, 34,
     93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115, 101, 116,
     58, 114, 101, 118, 101, 114, 115, 101, 100, 40, 108, 105, 115, 116, 45, 105,
-    116, 101, 109, 41, 32
+    116, 101, 109, 41, 32, 119, 105, 100, 116, 104, 104, 101, 105, 103, 104, 116,
+    58, 119, 104, 101, 114, 101, 40, 105, 109, 103, 91, 61, 34, 34, 93, 41,
+    123, 58, 112, 120, 125, 10, 37, 125, 10, 34, 93, 91, 104, 101, 105, 103,
+    104, 116, 61, 34, 34, 93, 41, 123, 97, 115, 112, 101, 99, 116, 45, 114,
+    97, 116, 105, 111, 58, 97, 117, 116, 111, 32, 32, 47, 32
 ];
-pub(crate) static LH_FRAG_SLOTS: [i32; 22] = [
+pub(crate) static LH_FRAG_SLOTS: [i32; 44] = [
     0, 33,
     33, 28,
     61, 2,
@@ -663,7 +667,18 @@ pub(crate) static LH_FRAG_SLOTS: [i32; 22] = [
     116, 8,
     124, 56,
     180, 27,
-    207, 38
+    207, 38,
+    245, 5,
+    250, 6,
+    256, 11,
+    267, 2,
+    269, 4,
+    273, 1,
+    274, 4,
+    278, 3,
+    281, 11,
+    292, 22,
+    314, 3
 ];
 pub(crate) fn lh_push_frag(mut out: &mut crate::port::Cells, k: i32) -> i32 {
     let at: i32 = LH_FRAG_SLOTS[(k * 2 + 0) as usize];
@@ -871,8 +886,114 @@ pub(crate) fn lh_is_ol(nodes: &mut crate::port::Cells, el: i32) -> i32 {
 pub(crate) fn lh_is_li(nodes: &mut crate::port::Cells, el: i32) -> i32 {
     return lh_is_tag(nodes, el, tag_li());
 }
+pub(crate) fn ih_digit(cp: i32) -> i32 {
+    if (cp >= 48) && (cp <= 57) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn ih_dimension(text: &mut crate::port::Cells, at: i32, span: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    let mut i: i32 = 0;
+    while (i < span) && (lh_space(crate::port::cells_at(text, at + i)) == 1) {
+        i += 1;
+    }
+    if i >= span {
+        return 0;
+    }
+    if ih_digit(crate::port::cells_at(text, at + i)) == 0 {
+        return 0;
+    }
+    let start: i32 = i;
+    while (i < span) && (ih_digit(crate::port::cells_at(text, at + i)) == 1) {
+        i += 1;
+    }
+    let mut end: i32 = i;
+    let mut pct: i32 = 0;
+    if i < span {
+        if crate::port::cells_at(text, at + i) == 46 {
+            i += 1;
+            let fraction: i32 = i;
+            while (i < span) && (ih_digit(crate::port::cells_at(text, at + i)) == 1) {
+                i += 1;
+            }
+            if i > fraction {
+                end = i;
+            }
+        }
+    }
+    if i < span {
+        if crate::port::cells_at(text, at + i) == 37 {
+            pct = 1;
+        }
+    }
+    crate::port::cells_push(out, at + start);
+    crate::port::cells_push(out, end - start);
+    crate::port::cells_push(out, pct);
+    return 1;
+}
+pub(crate) fn ih_selector(attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, a: i32, name: i32, mut out: &mut crate::port::Cells) -> i32 {
+    lh_push_frag(out, 13);
+    lh_push_frag(out, name);
+    lh_push_frag(out, 14);
+    lh_push_string(out, text, attr_at(attrs, a, af_value()), attr_at(attrs, a, af_value_span()));
+    return 0;
+}
+pub(crate) fn ih_rule(attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, a: i32, name: i32, dim: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    ih_selector(attrs, text, a, name, out);
+    lh_push_frag(out, 15);
+    lh_push_frag(out, name);
+    lh_push_frag(out, 16);
+    lh_push_string(out, text, crate::port::cells_at(dim, 0), crate::port::cells_at(dim, 1));
+    if crate::port::cells_at(dim, 2) == 1 {
+        lh_push_frag(out, 18);
+    } else {
+        lh_push_frag(out, 17);
+    }
+    return 1;
+}
+pub(crate) fn ih_append(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    let w: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let h: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = node_count(nodes);
+    let mut el: i32 = 0;
+    let mut rules: i32 = 0;
+    while el < n {
+        if lh_is_tag(nodes, el, tag_img()) == 1 {
+            let wa: i32 = lh_attr(nodes, attrs, text, el, 11);
+            let ha: i32 = lh_attr(nodes, attrs, text, el, 12);
+            crate::port::cells_drop(w, 0);
+            crate::port::cells_drop(h, 0);
+            if wa >= 0 {
+                if ih_dimension(text, attr_at(attrs, wa, af_value()), attr_at(attrs, wa, af_value_span()), w) == 1 {
+                    rules += ih_rule(attrs, text, wa, 11, w, out);
+                }
+            }
+            if ha >= 0 {
+                if ih_dimension(text, attr_at(attrs, ha, af_value()), attr_at(attrs, ha, af_value_span()), h) == 1 {
+                    rules += ih_rule(attrs, text, ha, 12, h, out);
+                }
+            }
+            if (crate::port::cells_len(w) == 3) && (crate::port::cells_len(h) == 3) {
+                if (crate::port::cells_at(w, 2) == 0) && (crate::port::cells_at(h, 2) == 0) {
+                    ih_selector(attrs, text, wa, 11, out);
+                    lh_push_frag(out, 19);
+                    lh_push_string(out, text, attr_at(attrs, ha, af_value()), attr_at(attrs, ha, af_value_span()));
+                    lh_push_frag(out, 20);
+                    lh_push_string(out, text, crate::port::cells_at(w, 0), crate::port::cells_at(w, 1));
+                    lh_push_frag(out, 21);
+                    lh_push_string(out, text, crate::port::cells_at(h, 0), crate::port::cells_at(h, 1));
+                    lh_push_frag(out, 2);
+                    rules += 1;
+                }
+            }
+        }
+        el += 1;
+    }
+    return rules;
+}
 pub fn lh_sheet(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
-    // The list-attribute hints for one document, as UTF-8 bytes of
+    // The list and image-attribute hints for one document, as UTF-8 bytes of
     // CSS in `out`. Answers how many rules it wrote.
     crate::port::cells_drop(out, 0);
     let n: i32 = node_count(nodes);
@@ -923,5 +1044,6 @@ pub fn lh_sheet(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
         }
         el += 1;
     }
-    return rules;
+    let image_rules: i32 = ih_append(nodes, attrs, text, out);
+    return rules + image_rules;
 }

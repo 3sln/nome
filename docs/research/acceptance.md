@@ -1,7 +1,7 @@
 # Real document acceptance results
 
 Measured 2026-10-21 on macOS; initial Go driver D1129 plus D1130, updated
-for D1132 automatic table widths , D1133 wrapping and D1134 list markers; Google Chrome **155.0.8059.85**, Node 24.6.0, the repository's
+for D1132 automatic table widths, D1133 wrapping, D1134 list markers and D1135 image hints; Google Chrome **155.0.8059.85**, Node 24.6.0, the repository's
 `LiberationSansBold.ttf`, and Poppler for both arms. No document network access.
 The same HTML, resource bytes, print media and authored page sizes reach both
 engines. CDP waits for the bundled fonts and image decoding before printing.
@@ -9,8 +9,8 @@ Chrome's browser profile is temporary; no existing browser process is touched.
 
 There are **24 documents / 36 pages per engine**. All page counts match.
 The initial differential had **7 passes and 17 failures**. After D1132 it has
-**21 passes and 3 failures**, with every remaining failure kept red and associated
-with the observations below. Twenty passes have narrowly documented raster
+**22 passes and 2 failures**, with every remaining failure kept red and associated
+with the observations below. Twenty-one passes have narrowly documented raster
 allowances; one passes the default limits. This is a test net, not a
 claim of Chrome parity. `bb acceptance-check` separately checks render/content
 contracts, repeat determinism and eight representative PDFs across four hosts.
@@ -37,7 +37,7 @@ across the document. Page-size mismatches beyond one 96-dpi pixel fail too.
 | `letter-business` | 1/1 | 0.00959 | 0.2980 | 0.0000 | PASS | R |
 | `letter-window` | 1/1 | 0.00590 | 0.2784 | 0.0000 | PASS | R |
 | `letter-multipage` | 2/2 | 0.01709 | 0.3062 | 0.0000 | PASS | R (D1133) |
-| `report-quarterly` | 1/1 | 0.02889 | 0.5968 | 0.0000 | FAIL | C |
+| `report-quarterly` | 1/1 | 0.01052 | 0.2162 | 0.0000 | PASS | R (D1135) |
 | `report-toc` | 4/4 | 0.00884 | 1.7347 | 0.0327 | FAIL | F, X |
 | `report-footnotes` | 1/1 | 0.00666 | 0.3210 | 0.0000 | PASS | G, X, R (D1134) |
 | `report-audit` | 5/5 | 0.00737 | 0.1790 | 0.0000 | PASS | R |
@@ -114,11 +114,28 @@ and ink difference 0.3062; the manifest permits at most **0.018 / 0.33**.
 That allowance still rejects the original 12pt paragraph displacement
 (MAE 0.05544 / ink 0.9919). Every other acceptance score is unchanged.
 
-**C — HTML image dimensions: nome production gap.** `report-quarterly` declares
-its JPEG `width="240" height="80"`; nome paints the intrinsic 120×40 image,
-while Chrome uses the attributes. The caption/subsequent section move about
-30pt. CSS-sized `.logo` images in the invoices render at their authored sizes.
-This needs presentational-hint integration, not a fixture changed to avoid it.
+**C — HTML image dimensions: resolved in D1135.** The existing kin-generated
+attribute hint sheet now maps HTML `img` width/height through the standard
+[dimension parser](https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-dimension-values) and emits `aspect-ratio: auto W / H` for length pairs.
+The rule remains at author origin with zero specificity before authored CSS;
+author `auto` overrides it. Parsing skips leading ASCII whitespace, requires
+an initial digit, retains fractional digits and an immediately following
+percent sign, and ignores remaining junk. Signed and leading-dot values fail
+as HTML dimension rules require. Percentages do not supply an aspect ratio.
+
+Quarterly now renders its JPEG at **240×80px**, removing the 30pt caption
+and following-section displacement. All matched word origins are within
+**0.16pt x / 0.41pt y**, pages/text are exact, and a bounded ink allowance
+**0.24** covers residual measured ink 0.2162 (MAE 0.01052 keeps the default
+0.012 limit). The original 30pt displacement fails both limits. Every other
+acceptance metric is unchanged.
+
+Ten engine assertions cross-check Chrome 155 for both/single dimensions,
+loaded natural-ratio sizing, zero-specificity author `auto` overrides,
+mismatched attribute ratio with CSS auto height, fractional/trailing-junk
+values, percentages, invalid signed values and the computed auto ratio hint.
+Seven were RED before fixing. Existing decoded-image ratio sizing supplies
+the natural ratio when auto prefers it; no host sizing logic is added.
 
 **D — List marker placement: resolved for the acceptance documents in D1134.**
 Outside marker glyphs keep their Unicode, font, baseline and ink but consume
@@ -359,3 +376,27 @@ Post-commit drift is required too. Hosts are unchanged; disk stayed above
 and **14 intended marker placement/reflow changes**: the five D acceptance
 documents, driver `report.html` and `tagged.html`, and all seven benchmark
 books. All 200 small documents and every other tracked HTML output are exact.
+
+## D1135 validation and compatibility
+
+[HTML 15.4.3](https://html.spec.whatwg.org/multipage/rendering.html#attributes-for-embedded-content-and-images)
+provides both dimension hints and the non-percentage auto aspect-ratio pair.
+Kin extends the already connected dynamic hint sheet, reusing its exact
+attribute selectors and CSS string escaping. Existing list hints retain their
+bytes. Engine **1299 → 1309**, no historical expectations changed; unit
+**855 laws ×3**. Width reading height, height reading width and omitted ratio
+hints are three assertion-RED mutations. Restored, emitted, engine/unit rerun.
+
+All 30 sequential gates are green: engine, unit, limits, identity, driver,
+check, harnesses, values, ua, cascade, computed, linebox, positioned, tables,
+counters, counterstyle, objectfit, pdfimage, pngread, jpeg, srcset, imageset,
+pagebox, fragmentainer, bidi, shape, script, embedders, hosts and
+acceptance-check. Self **24/24**; stored Chrome **22 PASS / 2 FAIL**.
+Post-commit drift is required too. No host changed; disk stayed above 17 GiB.
+
+Compared 595 documents with the pre-change driver: **590 exact bytes** and
+five intended image-dimension/reflow changes: quarterly,
+`test/clip/css-shapes-1.html`, `test/driver/render/doc.html`,
+`test/flex/css-flexbox-1.html`, `test/wm/css-writing-modes-4.html`.
+All seven books, all 200 small documents and every other tracked HTML output
+are exact. Original Chrome references and authored acceptance HTML are intact.
