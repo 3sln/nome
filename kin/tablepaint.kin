@@ -86,33 +86,45 @@
   (return 1))
 (defn ^I32 tp-size [^Cells placed ^Cells frags ^I32 p ^I32 field]
   (let [^I32 f (rd-fp-at placed p (rd-fp-frag))] (return (fr-at frags f field))))
-(defn ^I32 tp-clips [^Cells boxes ^Cells placed ^Cells frags ^Cells model ^I32 donor
-                       ^:mut ^Cells colours]
+(defn ^I32 tp-covers [^Cells boxes ^Cells model ^I32 donor ^I32 cell]
+  (let [^I32 kind (bx-at boxes donor (bf-inner))
+        ^I32 row (td-at model cell (td-row)) ^I32 col (td-at model cell (td-col))
+        ^I32 first-row (td-at model donor (td-row))
+        ^I32 first-col (td-at model donor (td-col))]
+    (if (or (== kind (it-table-row)) (== (tg-group kind) 1))
+      (if (and (>= row first-row) (< row (+ first-row (td-at model donor (td-rs)))))
+        (return 1)))
+    (if (or (== kind (it-table-column)) (== kind (it-table-column-group)))
+      (if (and (>= col first-col) (< col (+ first-col (td-at model donor (td-cs)))))
+        (return 1))))
+  (return 0))
+(defn ^I32 tp-clips [^Cells boxes ^Cells kids ^Cells nodes ^Cells text ^Cells imgs
+                       ^Cells placed ^Cells frags ^Cells model ^I32 donor ^:mut ^Cells colours]
   (let [^I32 ref (cells-len colours) ^I32 n (rd-fp-count placed) ^:mut ^I32 p 0
         ^:mut ^I32 count 0 ^I32 grid (td-at model donor (td-grid))]
     (cells-push colours 0)
     (while (< p n)
       (do
         (if (== (rd-fp-at placed p (rd-fp-box)) donor)
-          (let [^I32 page (rd-fp-at placed p (rd-fp-page))
-                ^I32 x (rd-fp-at placed p (rd-fp-inline)) ^I32 y (rd-fp-at placed p (rd-fp-block))
-                ^I32 right (+ x (tp-size placed frags p (ff-inline-size)))
-                ^I32 bottom (+ y (tp-size placed frags p (ff-block-size))) ^:mut ^I32 q 0]
+          (let [^I32 page (rd-fp-at placed p (rd-fp-page)) ^:mut ^I32 q 0]
             (while (< q n)
               (do
-                (let [^I32 cell (rd-fp-at placed q (rd-fp-box))]
+                (let [^I32 cell (rd-fp-at placed q (rd-fp-box)) ^:mut ^I32 take 0]
                   (if (and (>= (td-base model cell) 0) (== (rd-fp-at placed q (rd-fp-page)) page))
-                    (if (and (== (td-at model cell (td-grid)) grid) (== (bx-at boxes cell (bf-inner)) (it-table-cell)))
-                      (let [^:mut ^I32 left (rd-fp-at placed q (rd-fp-inline))
-                            ^:mut ^I32 top (rd-fp-at placed q (rd-fp-block))
-                            ^:mut ^I32 endx (+ left (tp-size placed frags q (ff-inline-size)))
-                            ^:mut ^I32 endy (+ top (tp-size placed frags q (ff-block-size)))]
-                        (if (< left x) (set left x)) (if (< top y) (set top y))
-                        (if (> endx right) (set endx right)) (if (> endy bottom) (set endy bottom))
-                        (if (and (> endx left) (> endy top))
-                          (do (cells-push colours page) (cells-push colours left) (cells-push colours top)
-                              (cells-push colours (- endx left)) (cells-push colours (- endy top))
-                              (set count (+ count 1))))))))
+                    (if (and (== (td-at model cell (td-grid)) grid)
+                             (== (bx-at boxes cell (bf-inner)) (it-table-cell)))
+                      (set take (tp-covers boxes model donor cell))))
+                  (if (== take 1)
+                    (if (and (== (td-at model grid (td-collapse)) 0) (== (td-at model cell (td-hide)) 1))
+                      (if (== (tp-empty boxes kids nodes text imgs cell) 1) (set take 0))))
+                  (if (== take 1)
+                    (let [^I32 left (rd-fp-at placed q (rd-fp-inline))
+                          ^I32 top (rd-fp-at placed q (rd-fp-block))
+                          ^I32 width (tp-size placed frags q (ff-inline-size))
+                          ^I32 height (tp-size placed frags q (ff-block-size))]
+                      (cells-push colours page) (cells-push colours left) (cells-push colours top)
+                      (cells-push colours width) (cells-push colours height)
+                      (set count (+ count 1)))))
                 (set q (+ q 1))))))
         (set p (+ p 1))))
     (cells-set colours ref count)
@@ -212,7 +224,7 @@
                       (do (cells-push borders (cells-at segments j)) (set j (+ j 1))))
                     (cells-set borders (+ (* b (bs-stride)) (* (bs-rule) (bs-side-stride))) (- -1 ref)))))
               (if (and (!= kind (it-table)) (!= kind (it-table-cell)))
-                (tp-clips boxes placed frags model b colours))
+                (tp-clips boxes kids nodes text imgs placed frags model b colours))
               (let [^:mut ^I32 silence collapse]
                 (if (and (!= kind (it-table)) (!= kind (it-table-cell))) (set silence 1))
                 (if (and (== kind (it-table-cell)) (and (== collapse 0) (== (td-at model b (td-hide)) 1)))

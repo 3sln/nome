@@ -1232,6 +1232,14 @@ pub(crate) fn db_table_background(colours: &mut crate::port::Cells, borders: &mu
     let r#ref: i32 = -1 - bg_clip_of(colours, r#box);
     let mut i: i32 = 0;
     let mut wrote: i32 = 0;
+    let image_commands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut image_count: i32 = 0;
+    if phase == pa_bg_image() {
+        image_count = db_lattice(lattice, colours, borders, radii, r#box, x, y, w, h, path, quad, image_commands);
+        if image_count == 0 {
+            return 0;
+        }
+    }
     while i < crate::port::cells_at(colours, r#ref) {
         let at: i32 = (r#ref + 1) + (i * 5);
         if crate::port::cells_at(colours, at) == page {
@@ -1246,8 +1254,26 @@ pub(crate) fn db_table_background(colours: &mut crate::port::Cells, borders: &mu
                     wrote += 1;
                 }
             } else {
+                let begin: i32 = crate::port::cells_len(tape);
                 dl_put_clip(tape, ra_nonzero(), path);
-                wrote += 2 + db_lattice(lattice, colours, borders, radii, r#box, x, y, w, h, path, quad, tape);
+                let mut image_at: i32 = 0;
+                while image_at < crate::port::cells_len(image_commands) {
+                    crate::port::cells_push(tape, crate::port::cells_at(image_commands, image_at));
+                    image_at += 1;
+                }
+                wrote += 2 + image_count;
+                // The image keeps its donor's positioning area, but 17.5.1
+                // extends its painting area over originating spanning cells.
+                let mut op_at: i32 = begin;
+                while op_at < crate::port::cells_len(tape) {
+                    if dl_op(tape, op_at) == dl_tile() {
+                        crate::port::cells_set(tape, op_at + 3, cx);
+                        crate::port::cells_set(tape, op_at + 4, cy);
+                        crate::port::cells_set(tape, op_at + 5, cw);
+                        crate::port::cells_set(tape, op_at + 6, ch);
+                    }
+                    op_at = dl_next(tape, op_at);
+                }
                 dl_put_unclip(tape);
             }
         }

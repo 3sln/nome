@@ -33,6 +33,7 @@
 ;; resolution, because without floats nothing can force a guess to be wrong.
 (ns nome.blocklayout
   (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.tablepage :refer [tp-fragments tp-rows]]
             [nome.tabledata :refer [td-model-stride td-slot td-at td-base
                                     td-grid td-row td-col td-rs td-cs td-group
                                     td-align td-collapse td-sx td-sy td-nrows td-ncols
@@ -2243,7 +2244,7 @@
       (return (bl-end-token boxes lines box))))
   (return stopped))
 
-(defn ^I32 bl-at-end [^Cells boxes ^Cells lines ^I32 box ^I32 token]
+(defn ^:pub ^I32 bl-at-end [^Cells boxes ^Cells lines ^I32 box ^I32 token]
   (comment "Whether a fragment that stopped stopped only AT ITS END, for a")
   (comment "deferred float: its parent carries on past it.")
   (if (< token 0)
@@ -2253,6 +2254,8 @@
   (comment "grid that broke, not one that ended with a float pending.")
   (if (== (bx-at boxes box (bf-inner)) (it-grid))
     (return 0))
+  (comment "NOR A TABLE: its continuation is a row index too (D1128).")
+  (if (== (bx-at boxes box (bf-inner)) (it-table)) (return 0))
   (comment "NOR A FLEX CONTAINER: a wrapping row's token is a LINE index")
   (comment "(P4.11), which a line count no larger than its item count keeps")
   (comment "below the child count today -- but it is still not a child index.")
@@ -4553,6 +4556,44 @@
     (if (== (fr-has-baseline lastbase) 1)
       (cells-set frags (+ (* f (fr-stride)) (ff-baseline-last)) (+ lastbase delta))))
   (return 0))
+;; D1128: rows are atomic. Spanning cells join every crossed row into one
+;; atomic band, so a continuation never strands the lower half of a cell.
+(defn ^I32 bl-table-band-end [^Cells model ^Cells cellboxes ^I32 start ^I32 nr]
+  (let [^:mut ^I32 end (+ start 1) ^:mut ^I32 changed 1]
+    (while (== changed 1)
+      (do (set changed 0)
+          (let [^:mut ^I32 ci 0 ^I32 cn (cells-len cellboxes)]
+            (while (< ci cn)
+              (do (let [^I32 cell (cells-at cellboxes ci) ^I32 r (td-at model cell (td-row))
+                        ^I32 re (+ r (td-at model cell (td-rs)))]
+                    (if (and (>= r start) (< r end))
+                      (if (> re end) (do (set end re) (set changed 1)))))
+                  (set ci (+ ci 1)))))))
+    (if (> end nr) (set end nr))
+    (return end)))
+(defn ^:pub ^I32 bl-table-window [^Cells boxes ^Cells model ^Cells cellboxes ^Cells rh
+                                   ^Cells brk ^I32 box ^I32 start ^I32 nr ^I32 room ^I32 next-room]
+  (if (== room (lu-none)) (return nr))
+  (if (>= start nr) (return nr))
+  (let [^Cells rows (new-cells) ^Cells ends (new-cells) ^Cells fill (new-cells)
+        ^I32 sy (td-at model box (td-sy)) ^I32 rp (td-at model box (td-rows))
+        ^I32 header (+ (bm-at model box (bm-edges-block-start)) sy)
+        ^I32 footer (bm-at model box (bm-edges-block-end)) ^:mut ^I32 r start]
+    (cells-push ends start)
+    (while (< r nr)
+      (do
+        (let [^I32 end (bl-table-band-end model cellboxes r nr)
+              ^I32 h (+ (bl-table-span rh r (- end r) sy) sy)
+              ^:mut ^I32 forced 0]
+          (if (> r start)
+            (let [^I32 before (cells-at model (+ rp (- r 1)))
+                  ^I32 after (cells-at model (+ rp r))]
+              (if (== (bl-forced brk box before after (bk-type-page)) 1) (set forced 1))))
+          (cells-push rows h) (cells-push rows forced) (cells-push ends end)
+          (set r end))))
+    (tp-fragments rows header footer room next-room fill)
+    (return (cells-at ends (tp-rows fill 0)))))
+
 (defn ^I32 bl-table [^:mut ^Cells frags ^:mut ^Cells links ^:mut ^Cells results
                       ^:mut ^Cells struts ^:mut ^Cells kidbuf ^Cells boxes ^Cells kids
                       ^Cells facts ^:mut ^Cells cands ^Cells model ^:mut ^Cells flts
@@ -4566,6 +4607,8 @@
         ^Cells rh (new-cells) ^Cells rbases (new-cells) ^Cells rdesc (new-cells)
         ^Cells cellboxes (new-cells) ^Cells cellfrags (new-cells)
         ^Cells rowfrags (new-cells) ^Cells rowtops (new-cells)
+        ^I32 from (bl-resume tokens box) ^I32 page-room (bl-page-room tokens boxes)
+        ^:mut ^I32 stop nr
         ^:mut ^I32 r 0 ^:mut ^I32 cursor (+ ebs sy)]
     (while (< r nr)
       (do
@@ -4595,7 +4638,8 @@
                         (if (> (- h baseline) desc) (set desc (- h baseline))))))))
               (set q (+ q 1))))
           (if (> (+ base desc) minimum) (set minimum (+ base desc)))
-          (cells-push rh minimum) (cells-push rbases base) (cells-push rdesc desc))
+          (cells-push rh minimum) (cells-push rbases base) (cells-push rdesc desc)
+          (cells-push rowtops 0) (cells-push rowfrags -1))
         (set r (+ r 1))))
     (let [^I32 span-count (cells-len cellboxes) ^:mut ^I32 span-cell 0]
       (while (< span-cell span-count)
@@ -4613,13 +4657,14 @@
                         (cells-set rh (+ start j) (+ had add)))
                       (set j (+ j 1)))))))
           (set span-cell (+ span-cell 1)))))
-    (set r 0)
-    (while (< r nr)
+    (set stop (bl-table-window boxes model cellboxes rh brk box from nr room page-room))
+    (set r from)
+    (while (< r stop)
       (do
         (let [^I32 rb (cells-at model (+ rp r)) ^I32 rheight (cells-at rh r)
               ^I32 mark (cells-len kidbuf) ^:mut ^I32 ncell 0
               ^:mut ^I32 ci 0 ^I32 cn (cells-len cellboxes)]
-          (cells-push rowtops cursor)
+          (cells-set rowtops r cursor)
           (while (< ci cn)
             (do
               (let [^I32 cell (cells-at cellboxes ci) ^I32 f (cells-at cellfrags ci)]
@@ -4644,19 +4689,22 @@
           (let [^I32 span (bl-flush links kidbuf mark frags facts rb isize)
                 ^I32 rf (fr-push frags rb isize rheight mode span ncell
                                 (cells-at rbases r) (cells-at rbases r) (fr-complete))]
-            (br-set results rf 0 0 0) (cells-push rowfrags rf))
+            (br-set results rf 0 0 0) (cells-set rowfrags r rf))
           (set cursor (+ cursor (+ rheight sy))))
         (set r (+ r 1))))
-    (let [^I32 grid-mark (cells-len kidbuf) ^:mut ^I32 attached 0 ^:mut ^I32 ri 0]
-      (while (< ri nr)
+    (let [^I32 grid-mark (cells-len kidbuf) ^:mut ^I32 attached 0 ^:mut ^I32 ri from]
+      (while (< ri stop)
         (do
           (let [^I32 rb (cells-at model (+ rp ri)) ^I32 group (td-at model rb (td-group))
                 ^I32 rf (cells-at rowfrags ri) ^I32 top (cells-at rowtops ri)]
             (if (< group 0)
               (do (bl-buffer kidbuf rf eis top) (set attached (+ attached 1)))
-              (if (== (td-at model group (td-row)) ri)
-                (let [^I32 ng (td-at model group (td-rs)) ^I32 first (fl-count links)
-                      ^I32 gh (bl-table-span rh ri ng sy) ^:mut ^I32 j 0]
+              (if (or (== (td-at model group (td-row)) ri) (== ri from))
+                (let [^:mut ^I32 ng (- (+ (td-at model group (td-row)) (td-at model group (td-rs))) ri)
+                      ^I32 first (fl-count links)
+                      ^:mut ^I32 gh 0 ^:mut ^I32 j 0]
+                  (if (> ng (- stop ri)) (set ng (- stop ri)))
+                  (set gh (bl-table-span rh ri ng sy))
                   (while (< j ng)
                     (do (let [^I32 gf (cells-at rowfrags (+ ri j))
                               ^I32 gy (- (cells-at rowtops (+ ri j)) top)]
@@ -4681,10 +4729,12 @@
                     (bl-buffer kidbuf cf (+ eis (bm-at model cb (bm-grid-x))) (+ ebs sy))
                     (set attached (+ attached 1))))))
             (set cb (+ cb 1)))))
-      (let [^I32 table-span (bl-flush links kidbuf grid-mark frags facts box isize)
+      (let [^:mut ^I32 outgoing (fr-complete)]
+        (if (< stop nr) (set outgoing stop))
+        (let [^I32 table-span (bl-flush links kidbuf grid-mark frags facts box isize)
             ^I32 table-fragment (fr-push frags box isize (+ cursor ebe) mode table-span attached
-                            (fr-no-baseline) (fr-no-baseline) (fr-complete))]
-        (br-set results table-fragment 0 0 0) (return table-fragment)))))
+                            (fr-no-baseline) (fr-no-baseline) outgoing)]
+        (br-set results table-fragment 0 0 0) (return table-fragment))))))
 
 (defn ^:pub ^I32 bl-layout [^:mut ^Cells frags ^:mut ^Cells links
                             ^:mut ^Cells results ^:mut ^Cells struts

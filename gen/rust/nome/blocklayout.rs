@@ -18,6 +18,7 @@ use crate::nome::pagecol::*;
 use crate::nome::sizing::*;
 use crate::nome::strut::*;
 use crate::nome::tabledata::*;
+use crate::nome::tablepage::*;
 use crate::nome::wm::*;
 
 pub fn bm_stride() -> i32 {
@@ -1852,7 +1853,7 @@ pub(crate) fn bl_final_stop(boxes: &mut crate::port::Cells, lines: &mut crate::p
     }
     return stopped;
 }
-pub(crate) fn bl_at_end(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, r#box: i32, token: i32) -> i32 {
+pub fn bl_at_end(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, r#box: i32, token: i32) -> i32 {
     // Whether a fragment that stopped stopped only AT ITS END, for a
     // deferred float: its parent carries on past it.
     if token < 0 {
@@ -1862,6 +1863,10 @@ pub(crate) fn bl_at_end(boxes: &mut crate::port::Cells, lines: &mut crate::port:
     // at or past its child count -- more rows than items -- is a
     // grid that broke, not one that ended with a float pending.
     if bx_at(boxes, r#box, bf_inner()) == it_grid() {
+        return 0;
+    }
+    // NOR A TABLE: its continuation is a row index too (D1128).
+    if bx_at(boxes, r#box, bf_inner()) == it_table() {
         return 0;
     }
     // NOR A FLEX CONTAINER: a wrapping row's token is a LINE index
@@ -4064,6 +4069,66 @@ pub(crate) fn bl_table_shift(mut frags: &mut crate::port::Cells, mut links: &mut
     }
     return 0;
 }
+pub(crate) fn bl_table_band_end(model: &mut crate::port::Cells, cellboxes: &mut crate::port::Cells, start: i32, nr: i32) -> i32 {
+    let mut end: i32 = start + 1;
+    let mut changed: i32 = 1;
+    while changed == 1 {
+        changed = 0;
+        let mut ci: i32 = 0;
+        let cn: i32 = crate::port::cells_len(cellboxes);
+        while ci < cn {
+            let cell: i32 = crate::port::cells_at(cellboxes, ci);
+            let r: i32 = td_at(model, cell, td_row());
+            let re: i32 = r + td_at(model, cell, td_rs());
+            if (r >= start) && (r < end) {
+                if re > end {
+                    end = re;
+                    changed = 1;
+                }
+            }
+            ci += 1;
+        }
+    }
+    if end > nr {
+        end = nr;
+    }
+    return end;
+}
+pub fn bl_table_window(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, cellboxes: &mut crate::port::Cells, rh: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, start: i32, nr: i32, room: i32, next_room: i32) -> i32 {
+    if room == lu_none() {
+        return nr;
+    }
+    if start >= nr {
+        return nr;
+    }
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ends: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fill: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sy: i32 = td_at(model, r#box, td_sy());
+    let rp: i32 = td_at(model, r#box, td_rows());
+    let header: i32 = bm_at(model, r#box, bm_edges_block_start()) + sy;
+    let footer: i32 = bm_at(model, r#box, bm_edges_block_end());
+    let mut r: i32 = start;
+    crate::port::cells_push(ends, start);
+    while r < nr {
+        let end: i32 = bl_table_band_end(model, cellboxes, r, nr);
+        let h: i32 = bl_table_span(rh, r, end - r, sy) + sy;
+        let mut forced: i32 = 0;
+        if r > start {
+            let before: i32 = crate::port::cells_at(model, rp + (r - 1));
+            let after: i32 = crate::port::cells_at(model, rp + r);
+            if bl_forced(brk, r#box, before, after, bk_type_page()) == 1 {
+                forced = 1;
+            }
+        }
+        crate::port::cells_push(rows, h);
+        crate::port::cells_push(rows, forced);
+        crate::port::cells_push(ends, end);
+        r = end;
+    }
+    tp_fragments(rows, header, footer, room, next_room, fill);
+    return crate::port::cells_at(ends, tp_rows(fill, 0));
+}
 pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     let nr: i32 = td_at(model, r#box, td_nrows());
     let rp: i32 = td_at(model, r#box, td_rows());
@@ -4079,6 +4144,9 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
     let cellfrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rowfrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rowtops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let from: i32 = bl_resume(tokens, r#box);
+    let page_room: i32 = bl_page_room(tokens, boxes);
+    let mut stop: i32 = nr;
     let mut r: i32 = 0;
     let mut cursor: i32 = ebs + sy;
     while r < nr {
@@ -4123,6 +4191,8 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
         crate::port::cells_push(rh, minimum);
         crate::port::cells_push(rbases, base);
         crate::port::cells_push(rdesc, desc);
+        crate::port::cells_push(rowtops, 0);
+        crate::port::cells_push(rowfrags, -1);
         r += 1;
     }
     let span_count: i32 = crate::port::cells_len(cellboxes);
@@ -4150,15 +4220,16 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
         }
         span_cell += 1;
     }
-    r = 0;
-    while r < nr {
+    stop = bl_table_window(boxes, model, cellboxes, rh, brk, r#box, from, nr, room, page_room);
+    r = from;
+    while r < stop {
         let rb: i32 = crate::port::cells_at(model, rp + r);
         let rheight: i32 = crate::port::cells_at(rh, r);
         let mark: i32 = crate::port::cells_len(kidbuf);
         let mut ncell: i32 = 0;
         let mut ci: i32 = 0;
         let cn: i32 = crate::port::cells_len(cellboxes);
-        crate::port::cells_push(rowtops, cursor);
+        crate::port::cells_set(rowtops, r, cursor);
         while ci < cn {
             let cell: i32 = crate::port::cells_at(cellboxes, ci);
             let f: i32 = crate::port::cells_at(cellfrags, ci);
@@ -4193,14 +4264,14 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
         let span: i32 = bl_flush(links, kidbuf, mark, frags, facts, rb, isize);
         let rf: i32 = fr_push(frags, rb, isize, rheight, mode, span, ncell, crate::port::cells_at(rbases, r), crate::port::cells_at(rbases, r), fr_complete());
         br_set(results, rf, 0, 0, 0);
-        crate::port::cells_push(rowfrags, rf);
+        crate::port::cells_set(rowfrags, r, rf);
         cursor += rheight + sy;
         r += 1;
     }
     let grid_mark: i32 = crate::port::cells_len(kidbuf);
     let mut attached: i32 = 0;
-    let mut ri: i32 = 0;
-    while ri < nr {
+    let mut ri: i32 = from;
+    while ri < stop {
         let rb: i32 = crate::port::cells_at(model, rp + ri);
         let group: i32 = td_at(model, rb, td_group());
         let rf: i32 = crate::port::cells_at(rowfrags, ri);
@@ -4208,11 +4279,15 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
         if group < 0 {
             bl_buffer(kidbuf, rf, eis, top);
             attached += 1;
-        } else if td_at(model, group, td_row()) == ri {
-            let ng: i32 = td_at(model, group, td_rs());
+        } else if (td_at(model, group, td_row()) == ri) || (ri == from) {
+            let mut ng: i32 = (td_at(model, group, td_row()) + td_at(model, group, td_rs())) - ri;
             let first: i32 = fl_count(links);
-            let gh: i32 = bl_table_span(rh, ri, ng, sy);
+            let mut gh: i32 = 0;
             let mut j: i32 = 0;
+            if ng > (stop - ri) {
+                ng = stop - ri;
+            }
+            gh = bl_table_span(rh, ri, ng, sy);
             while j < ng {
                 let gf: i32 = crate::port::cells_at(rowfrags, ri + j);
                 let gy: i32 = crate::port::cells_at(rowtops, ri + j) - top;
@@ -4242,8 +4317,12 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
         }
         cb += 1;
     }
+    let mut outgoing: i32 = fr_complete();
+    if stop < nr {
+        outgoing = stop;
+    }
     let table_span: i32 = bl_flush(links, kidbuf, grid_mark, frags, facts, r#box, isize);
-    let table_fragment: i32 = fr_push(frags, r#box, isize, cursor + ebe, mode, table_span, attached, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    let table_fragment: i32 = fr_push(frags, r#box, isize, cursor + ebe, mode, table_span, attached, fr_no_baseline(), fr_no_baseline(), outgoing);
     br_set(results, table_fragment, 0, 0, 0);
     return table_fragment;
 }

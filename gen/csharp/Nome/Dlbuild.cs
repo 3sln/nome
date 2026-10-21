@@ -1220,6 +1220,14 @@ public static class Dlbuild {
         int @ref = -1 - BgClipOf(colours, box);
         int i = 0;
         int wrote = 0;
+        nome.Port.Cells imageCommands = nome.Port.NewCells();
+        int imageCount = 0;
+        if (phase == Paint.PaBgImage()) {
+            imageCount = DbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, imageCommands);
+            if (imageCount == 0) {
+                return 0;
+            }
+        }
         while (i < nome.Port.CellsAt(colours, @ref)) {
             int at = (@ref + 1) + (i * 5);
             if (nome.Port.CellsAt(colours, at) == page) {
@@ -1234,8 +1242,26 @@ public static class Dlbuild {
                         wrote += 1;
                     }
                 } else {
+                    int begin = nome.Port.CellsLen(tape);
                     Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
-                    wrote += 2 + DbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape);
+                    int imageAt = 0;
+                    while (imageAt < nome.Port.CellsLen(imageCommands)) {
+                        nome.Port.CellsPush(tape, nome.Port.CellsAt(imageCommands, imageAt));
+                        imageAt += 1;
+                    }
+                    wrote += 2 + imageCount;
+                    // The image keeps its donor's positioning area, but 17.5.1
+                    // extends its painting area over originating spanning cells.
+                    int opAt = begin;
+                    while (opAt < nome.Port.CellsLen(tape)) {
+                        if (Displaylist.DlOp(tape, opAt) == Displaylist.DlTile()) {
+                            nome.Port.CellsSet(tape, opAt + 3, cx);
+                            nome.Port.CellsSet(tape, opAt + 4, cy);
+                            nome.Port.CellsSet(tape, opAt + 5, cw);
+                            nome.Port.CellsSet(tape, opAt + 6, ch);
+                        }
+                        opAt = Displaylist.DlNext(tape, opAt);
+                    }
                     Displaylist.DlPutUnclip(tape);
                 }
             }

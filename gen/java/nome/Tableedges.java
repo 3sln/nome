@@ -140,11 +140,16 @@ public final class Tableedges {
                         }
                         int style = Usedtext.utBorderStyle(t, rows, el, Usedtext.usBorderTopStyle() + physical);
                         int w = Usedlen.ulLineWidth(t, rows, lens, el, Usedlen.ulBorderWidth() + physical, Usedtext.usBorderTopStyle() + physical);
+                        int orderCol = cc;
+                        // bc-column is physical left-to-right; slots are logical.
+                        if (ltr == 0) {
+                            orderCol = nc - (cc + cs);
+                        }
                         nome.Port.cellsPush(candidates, teRank(style));
                         nome.Port.cellsPush(candidates, w);
                         nome.Port.cellsPush(candidates, origin);
                         nome.Port.cellsPush(candidates, rr);
-                        nome.Port.cellsPush(candidates, cc);
+                        nome.Port.cellsPush(candidates, orderCol);
                         nome.Port.cellsPush(sources, b);
                         nome.Port.cellsPush(sources, physical);
                     }

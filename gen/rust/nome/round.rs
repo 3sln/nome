@@ -562,6 +562,31 @@ pub fn rd_blank_before(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     }
     return 1;
 }
+pub(crate) fn rd_table_blank_before(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, page: i32, progression: i32) -> i32 {
+    let deep: i32 = rd_deepest(boxes, kids, tokens, root);
+    if deep >= 0 {
+        if bx_at(boxes, deep, bf_inner()) == it_table() {
+            if td_base(model, deep) >= 0 {
+                let row: i32 = bl_token_at(tokens, deep);
+                let rp: i32 = td_at(model, deep, td_rows());
+                if row > 0 {
+                    let earlier: i32 = crate::port::cells_at(model, rp + (row - 1));
+                    let later: i32 = crate::port::cells_at(model, rp + row);
+                    let value: i32 = bk_combine(bl_break_at(brk, earlier, bl_after()), bl_break_at(brk, later, bl_before()));
+                    let want: i32 = rd_wants_side(value, progression);
+                    if want < 0 {
+                        return 0;
+                    }
+                    if want == rd_page_right(page, progression) {
+                        return 0;
+                    }
+                    return 1;
+                }
+            }
+        }
+    }
+    return rd_blank_before(boxes, kids, brk, tokens, root, page, progression);
+}
 pub fn rd_page_blank(pagefrags: &mut crate::port::Cells, page: i32) -> i32 {
     // Is this page blank? §4.2.3's own definition -- a page with no
     // content on it -- read off the page's fragment, which a blank page
@@ -970,7 +995,7 @@ pub fn rd_page_frags_mode(mut frags: &mut crate::port::Cells, mut links: &mut cr
             // no fragment -- pushed here, where the token
             // arena still describes the break that asked for
             // it.
-            if rd_blank_before(boxes, kids, brk, tokens, rootbox, next_physical, rd_progression(mode, dir)) == 1 {
+            if rd_table_blank_before(boxes, kids, brk, tokens, model, rootbox, next_physical, rd_progression(mode, dir)) == 1 {
                 crate::port::cells_push(pagefrags, -1);
                 if crate::port::cells_len(pagefrags) > most {
                     crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));

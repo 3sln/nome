@@ -118,4 +118,65 @@ public static class Tablelayouttest {
         nome.Port.AssertEq(Fragment.FrAt(frags, second, Fragment.FfBlockSize()), 2560, "40px dominates the second row");
         nome.Port.AssertEq(Fragment.FrAt(frags, cell, Fragment.FfBlockSize()), 1920, "cell background stretches to its row");
     }
+    internal static int TtWindowFixture(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells cells, nome.Port.Cells rh) {
+        TtFixture(boxes, kids, facts, model);
+        Tablelayout.TlPrepare(boxes, kids, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.TextBlob(""), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1024, 38400, 48640, facts, model);
+        nome.Port.CellsPush(cells, 3);
+        nome.Port.CellsPush(cells, 4);
+        nome.Port.CellsPush(cells, 5);
+        nome.Port.CellsPush(cells, 6);
+        nome.Port.CellsPush(rh, 1920);
+        nome.Port.CellsPush(rh, 2560);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestTableWindowFillsWholeRowsAndAlwaysMakesProgress() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells cells = nome.Port.NewCells();
+        nome.Port.Cells rh = nome.Port.NewCells();
+        TtWindowFixture(boxes, kids, facts, model, cells, rh);
+        nome.Port.AssertEq(Blocklayout.BlTableWindow(boxes, model, cells, rh, nome.Port.NewCells(), 0, 0, 2, 1920, 1920), 1, "a 30px page takes the 30px row");
+        nome.Port.AssertEq(Blocklayout.BlTableWindow(boxes, model, cells, rh, nome.Port.NewCells(), 0, 0, 2, 1280, 1280), 1, "even a 20px page takes one overflowing atomic row");
+        nome.Port.AssertEq(Blocklayout.BlTableWindow(boxes, model, cells, rh, nome.Port.NewCells(), 0, 0, 2, 4480, 4480), 2, "a 70px page takes both rows");
+        nome.Port.AssertEq(Blocklayout.BlTableWindow(boxes, model, cells, rh, nome.Port.NewCells(), 0, 1, 2, 2560, 2560), 2, "a continuation resumes at the second row");
+    }
+    [Xunit.Fact]
+    public static void TestRowspansConnectTheRowsTheyCrossIntoOneAtomicBand() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells cells = nome.Port.NewCells();
+        nome.Port.Cells rh = nome.Port.NewCells();
+        TtWindowFixture(boxes, kids, facts, model, cells, rh);
+        Tabledata.TdSet(model, 3, Tabledata.TdRs(), 2);
+        nome.Port.AssertEq(Blocklayout.BlTableWindow(boxes, model, cells, rh, nome.Port.NewCells(), 0, 0, 2, 1920, 1920), 2, "the complete spanning cell overflows instead of losing its lower row");
+    }
+    [Xunit.Fact]
+    public static void TestForcedRowBoundariesStopEvenWhenBothRowsWouldFit() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells cells = nome.Port.NewCells();
+        nome.Port.Cells rh = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        int i = 0;
+        TtWindowFixture(boxes, kids, facts, model, cells, rh);
+        while (i < (7 * Blocklayout.BlStride())) {
+            nome.Port.CellsPush(brk, 0);
+            i += 1;
+        }
+        nome.Port.CellsSet(brk, (2 * Blocklayout.BlStride()) + Blocklayout.BlBefore(), Breaks.BkPage());
+        nome.Port.AssertEq(Blocklayout.BlTableWindow(boxes, model, cells, rh, brk, 0, 0, 2, 4480, 4480), 1, "the second row's break-before starts a fresh page");
+    }
+    [Xunit.Fact]
+    public static void TestTableTokenIsARowIndexEvenWhenTheTableHasOneChildGroup() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        TtBox(boxes, Display.ItTable(), 0, 1);
+        nome.Port.AssertEq(Blocklayout.BlAtEnd(boxes, nome.Port.NewCells(), 0, 1), 0, "row 1 continues a table whose one child is a row group; it is not a deferred float");
+    }
 }

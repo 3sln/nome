@@ -140,11 +140,16 @@ public static class Tableedges {
                         }
                         int style = Usedtext.UtBorderStyle(t, rows, el, Usedtext.UsBorderTopStyle() + physical);
                         int w = Usedlen.UlLineWidth(t, rows, lens, el, Usedlen.UlBorderWidth() + physical, Usedtext.UsBorderTopStyle() + physical);
+                        int orderCol = cc;
+                        // bc-column is physical left-to-right; slots are logical.
+                        if (ltr == 0) {
+                            orderCol = nc - (cc + cs);
+                        }
                         nome.Port.CellsPush(candidates, TeRank(style));
                         nome.Port.CellsPush(candidates, w);
                         nome.Port.CellsPush(candidates, origin);
                         nome.Port.CellsPush(candidates, rr);
-                        nome.Port.CellsPush(candidates, cc);
+                        nome.Port.CellsPush(candidates, orderCol);
                         nome.Port.CellsPush(sources, b);
                         nome.Port.CellsPush(sources, physical);
                     }

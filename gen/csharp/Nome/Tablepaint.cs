@@ -111,7 +111,25 @@ public static class Tablepaint {
         int f = Round.RdFpAt(placed, p, Round.RdFpFrag());
         return Fragment.FrAt(frags, f, field);
     }
-    internal static int TpClips(nome.Port.Cells boxes, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells model, int donor, nome.Port.Cells colours) {
+    internal static int TpCovers(nome.Port.Cells boxes, nome.Port.Cells model, int donor, int cell) {
+        int kind = Boxtree.BxAt(boxes, donor, Boxtree.BfInner());
+        int row = Tabledata.TdAt(model, cell, Tabledata.TdRow());
+        int col = Tabledata.TdAt(model, cell, Tabledata.TdCol());
+        int firstRow = Tabledata.TdAt(model, donor, Tabledata.TdRow());
+        int firstCol = Tabledata.TdAt(model, donor, Tabledata.TdCol());
+        if ((kind == Display.ItTableRow()) || (Tablegrid.TgGroup(kind) == 1)) {
+            if ((row >= firstRow) && (row < (firstRow + Tabledata.TdAt(model, donor, Tabledata.TdRs())))) {
+                return 1;
+            }
+        }
+        if ((kind == Display.ItTableColumn()) || (kind == Display.ItTableColumnGroup())) {
+            if ((col >= firstCol) && (col < (firstCol + Tabledata.TdAt(model, donor, Tabledata.TdCs())))) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    internal static int TpClips(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells imgs, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells model, int donor, nome.Port.Cells colours) {
         int @ref = nome.Port.CellsLen(colours);
         int n = Round.RdFpCount(placed);
         int p = 0;
@@ -121,40 +139,33 @@ public static class Tablepaint {
         while (p < n) {
             if (Round.RdFpAt(placed, p, Round.RdFpBox()) == donor) {
                 int page = Round.RdFpAt(placed, p, Round.RdFpPage());
-                int x = Round.RdFpAt(placed, p, Round.RdFpInline());
-                int y = Round.RdFpAt(placed, p, Round.RdFpBlock());
-                int right = x + TpSize(placed, frags, p, Fragment.FfInlineSize());
-                int bottom = y + TpSize(placed, frags, p, Fragment.FfBlockSize());
                 int q = 0;
                 while (q < n) {
                     int cell = Round.RdFpAt(placed, q, Round.RdFpBox());
+                    int take = 0;
                     if ((Tabledata.TdBase(model, cell) >= 0) && (Round.RdFpAt(placed, q, Round.RdFpPage()) == page)) {
                         if ((Tabledata.TdAt(model, cell, Tabledata.TdGrid()) == grid) && (Boxtree.BxAt(boxes, cell, Boxtree.BfInner()) == Display.ItTableCell())) {
-                            int left = Round.RdFpAt(placed, q, Round.RdFpInline());
-                            int top = Round.RdFpAt(placed, q, Round.RdFpBlock());
-                            int endx = left + TpSize(placed, frags, q, Fragment.FfInlineSize());
-                            int endy = top + TpSize(placed, frags, q, Fragment.FfBlockSize());
-                            if (left < x) {
-                                left = x;
-                            }
-                            if (top < y) {
-                                top = y;
-                            }
-                            if (endx > right) {
-                                endx = right;
-                            }
-                            if (endy > bottom) {
-                                endy = bottom;
-                            }
-                            if ((endx > left) && (endy > top)) {
-                                nome.Port.CellsPush(colours, page);
-                                nome.Port.CellsPush(colours, left);
-                                nome.Port.CellsPush(colours, top);
-                                nome.Port.CellsPush(colours, endx - left);
-                                nome.Port.CellsPush(colours, endy - top);
-                                count += 1;
+                            take = TpCovers(boxes, model, donor, cell);
+                        }
+                    }
+                    if (take == 1) {
+                        if ((Tabledata.TdAt(model, grid, Tabledata.TdCollapse()) == 0) && (Tabledata.TdAt(model, cell, Tabledata.TdHide()) == 1)) {
+                            if (TpEmpty(boxes, kids, nodes, text, imgs, cell) == 1) {
+                                take = 0;
                             }
                         }
+                    }
+                    if (take == 1) {
+                        int left = Round.RdFpAt(placed, q, Round.RdFpInline());
+                        int top = Round.RdFpAt(placed, q, Round.RdFpBlock());
+                        int width = TpSize(placed, frags, q, Fragment.FfInlineSize());
+                        int height = TpSize(placed, frags, q, Fragment.FfBlockSize());
+                        nome.Port.CellsPush(colours, page);
+                        nome.Port.CellsPush(colours, left);
+                        nome.Port.CellsPush(colours, top);
+                        nome.Port.CellsPush(colours, width);
+                        nome.Port.CellsPush(colours, height);
+                        count += 1;
                     }
                     q += 1;
                 }
@@ -326,7 +337,7 @@ public static class Tablepaint {
                     nome.Port.CellsSet(borders, (b * Dlbuild.BsStride()) + (Dlbuild.BsRule() * Dlbuild.BsSideStride()), -1 - @ref);
                 }
                 if ((kind != Display.ItTable()) && (kind != Display.ItTableCell())) {
-                    TpClips(boxes, placed, frags, model, b, colours);
+                    TpClips(boxes, kids, nodes, text, imgs, placed, frags, model, b, colours);
                 }
                 int silence = collapse;
                 if ((kind != Display.ItTable()) && (kind != Display.ItTableCell())) {

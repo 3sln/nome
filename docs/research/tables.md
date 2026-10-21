@@ -73,18 +73,38 @@ Painting follows table, column groups, columns, row groups, rows, cells,
 then borders. Row/column layers are clipped to cells, so separate-model gaps
 retain the table background; background images keep their original lattice.
 `empty-cells:hide` suppresses empty separate-cell background and borders.
-The initial slice still clips row/column backgrounds by geometric intersection;
-§17.5.1 instead assigns spanning cells to their row/column of origin and makes
-hidden empty cells transparent through all five upper layers. That coverage
-correction is included with the pagination follow-up, with independent engine
-rows, before treating the production table task as complete.
+D1128 corrects the initial slice's geometric-intersection coverage: spanning
+cells belong to their originating row/column/group even beyond the donor's
+rectangle. Hidden empty cells expose the table through all five upper layers.
+Image positioning retains the donor's original area while the tile painting
+area extends across the originating cell. Empty image tapes allocate no clip
+commands. A production RTL engine row also pins the physical-column mapping
+required by the resolver's direction tie-break.
+
 
 ## Pagination and repeating groups
 
-Pending in the initial grid slice. Rows will be atomic, as D325 specifies;
-rowspans must keep their connected rows together. Cell paragraphs are never
-subject to row-level orphans/widows. The table module's frame is reserved on
-every fragment when headers and footers are repeated.
+D1128 connects `bl-table-window` to `tp-fragments`. Each call selects its
+first row range against the actual remaining room and the page's full room;
+the next call resumes with a row index. Rows crossed by a rowspan form an
+atomic band. An oversized band is taken whole, preserving D325's progress
+guarantee. Cell paragraphs are laid out without fragmentation; row-level
+`break-inside:avoid` is therefore inherent, while orphans and widows never
+count rows. Forced row boundaries honour page/spread values.
+
+The five-row engine case has a 30px prefix and 10px caption before 40px rows
+on 100px pages: one row on page one, then two and two. A one-child row-group
+must not make row-index 1 look like a completed table. Its guard's mutation
+initially survived; a domain law now specifically checks that token contract,
+and the mutation is assertion RED. Further engine rows cover forced/spread
+breaks, a 120px spanning band overflowing a 100px page, and rowspan zero
+ending at its row group rather than occupying the footer.
+
+The invoice's first cells now start at page 0, y=7904 (123.5px) rather than
+moving the entire grid to page 1. The 36 body rows fit across three pages.
+Header/footer groups currently participate once in ordinary row order;
+repeating their reserved frame is the next slice.
+
 
 ## Measurements
 

@@ -111,7 +111,25 @@ public final class Tablepaint {
         int f = Round.rdFpAt(placed, p, Round.rdFpFrag());
         return Fragment.frAt(frags, f, field);
     }
-    public static int tpClips(nome.Port.Cells boxes, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells model, int donor, nome.Port.Cells colours) {
+    public static int tpCovers(nome.Port.Cells boxes, nome.Port.Cells model, int donor, int cell) {
+        int kind = Boxtree.bxAt(boxes, donor, Boxtree.bfInner());
+        int row = Tabledata.tdAt(model, cell, Tabledata.tdRow());
+        int col = Tabledata.tdAt(model, cell, Tabledata.tdCol());
+        int firstRow = Tabledata.tdAt(model, donor, Tabledata.tdRow());
+        int firstCol = Tabledata.tdAt(model, donor, Tabledata.tdCol());
+        if ((kind == Display.itTableRow()) || (Tablegrid.tgGroup(kind) == 1)) {
+            if ((row >= firstRow) && (row < (firstRow + Tabledata.tdAt(model, donor, Tabledata.tdRs())))) {
+                return 1;
+            }
+        }
+        if ((kind == Display.itTableColumn()) || (kind == Display.itTableColumnGroup())) {
+            if ((col >= firstCol) && (col < (firstCol + Tabledata.tdAt(model, donor, Tabledata.tdCs())))) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int tpClips(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells imgs, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells model, int donor, nome.Port.Cells colours) {
         int ref = nome.Port.cellsLen(colours);
         int n = Round.rdFpCount(placed);
         int p = 0;
@@ -121,40 +139,33 @@ public final class Tablepaint {
         while (p < n) {
             if (Round.rdFpAt(placed, p, Round.rdFpBox()) == donor) {
                 int page = Round.rdFpAt(placed, p, Round.rdFpPage());
-                int x = Round.rdFpAt(placed, p, Round.rdFpInline());
-                int y = Round.rdFpAt(placed, p, Round.rdFpBlock());
-                int right = x + tpSize(placed, frags, p, Fragment.ffInlineSize());
-                int bottom = y + tpSize(placed, frags, p, Fragment.ffBlockSize());
                 int q = 0;
                 while (q < n) {
                     int cell = Round.rdFpAt(placed, q, Round.rdFpBox());
+                    int take = 0;
                     if ((Tabledata.tdBase(model, cell) >= 0) && (Round.rdFpAt(placed, q, Round.rdFpPage()) == page)) {
                         if ((Tabledata.tdAt(model, cell, Tabledata.tdGrid()) == grid) && (Boxtree.bxAt(boxes, cell, Boxtree.bfInner()) == Display.itTableCell())) {
-                            int left = Round.rdFpAt(placed, q, Round.rdFpInline());
-                            int top = Round.rdFpAt(placed, q, Round.rdFpBlock());
-                            int endx = left + tpSize(placed, frags, q, Fragment.ffInlineSize());
-                            int endy = top + tpSize(placed, frags, q, Fragment.ffBlockSize());
-                            if (left < x) {
-                                left = x;
-                            }
-                            if (top < y) {
-                                top = y;
-                            }
-                            if (endx > right) {
-                                endx = right;
-                            }
-                            if (endy > bottom) {
-                                endy = bottom;
-                            }
-                            if ((endx > left) && (endy > top)) {
-                                nome.Port.cellsPush(colours, page);
-                                nome.Port.cellsPush(colours, left);
-                                nome.Port.cellsPush(colours, top);
-                                nome.Port.cellsPush(colours, endx - left);
-                                nome.Port.cellsPush(colours, endy - top);
-                                count += 1;
+                            take = tpCovers(boxes, model, donor, cell);
+                        }
+                    }
+                    if (take == 1) {
+                        if ((Tabledata.tdAt(model, grid, Tabledata.tdCollapse()) == 0) && (Tabledata.tdAt(model, cell, Tabledata.tdHide()) == 1)) {
+                            if (tpEmpty(boxes, kids, nodes, text, imgs, cell) == 1) {
+                                take = 0;
                             }
                         }
+                    }
+                    if (take == 1) {
+                        int left = Round.rdFpAt(placed, q, Round.rdFpInline());
+                        int top = Round.rdFpAt(placed, q, Round.rdFpBlock());
+                        int width = tpSize(placed, frags, q, Fragment.ffInlineSize());
+                        int height = tpSize(placed, frags, q, Fragment.ffBlockSize());
+                        nome.Port.cellsPush(colours, page);
+                        nome.Port.cellsPush(colours, left);
+                        nome.Port.cellsPush(colours, top);
+                        nome.Port.cellsPush(colours, width);
+                        nome.Port.cellsPush(colours, height);
+                        count += 1;
                     }
                     q += 1;
                 }
@@ -326,7 +337,7 @@ public final class Tablepaint {
                     nome.Port.cellsSet(borders, (b * Dlbuild.bsStride()) + (Dlbuild.bsRule() * Dlbuild.bsSideStride()), -1 - ref);
                 }
                 if ((kind != Display.itTable()) && (kind != Display.itTableCell())) {
-                    tpClips(boxes, placed, frags, model, b, colours);
+                    tpClips(boxes, kids, nodes, text, imgs, placed, frags, model, b, colours);
                 }
                 int silence = collapse;
                 if ((kind != Display.itTable()) && (kind != Display.itTableCell())) {

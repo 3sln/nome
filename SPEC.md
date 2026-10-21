@@ -902,7 +902,12 @@ This stage owns:
   **What a box's cell indexes is the box's own algorithm's**: a block
   container's is a child index (a paragraph's a line index), and a grid's is a
   **row index** — the first row of the next fragment's window — not a child
-  index, since a grid breaks between rows and an item is not a row. A grid may
+  index, since a grid breaks between rows and an item is not a row. A table's
+  is likewise the first row of its next window in header/body/footer grid
+  order (D1128); it is never a child index, since one row group can hold many
+  rows. Table rows are atomic, with rowspans connecting their crossed rows
+  into one atomic band; an oversized band overflows whole while making
+  progress. Row-level orphans/widows do not apply. A grid may
   have more rows than items, so nothing may read a grid's cell as a child
   count (D1000). A wrapping flex row's is a **line index** the same way —
   the first flex line of the next fragment's window (D1002). A **multicol

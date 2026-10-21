@@ -22,6 +22,7 @@ import (
 	"nome/sizing"
 	"nome/strut"
 	"nome/tabledata"
+	"nome/tablepage"
 	"nome/wm"
 )
 
@@ -2030,7 +2031,7 @@ func blFinalStop(boxes *port.Cells, lines *port.Cells, box int32, stopped int32,
 	return stopped
 }
 
-func blAtEnd(boxes *port.Cells, lines *port.Cells, box int32, token int32) int32 {
+func BlAtEnd(boxes *port.Cells, lines *port.Cells, box int32, token int32) int32 {
 	// Whether a fragment that stopped stopped only AT ITS END, for a
 	// deferred float: its parent carries on past it.
 	if token < 0 {
@@ -2040,6 +2041,10 @@ func blAtEnd(boxes *port.Cells, lines *port.Cells, box int32, token int32) int32
 	// at or past its child count -- more rows than items -- is a
 	// grid that broke, not one that ended with a float pending.
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItGrid() {
+		return 0
+	}
+	// NOR A TABLE: its continuation is a row index too (D1128).
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTable() {
 		return 0
 	}
 	// NOR A FLEX CONTAINER: a wrapping row's token is a LINE index
@@ -2058,7 +2063,7 @@ func blPendEdge(boxes *port.Cells, lines *port.Cells, tokens *port.Cells, box in
 	// A fragment resumed PAST ITS END holds only floats an earlier page
 	// deferred: the box's end edge was drawn where its flow ended, so
 	// this one carries none.
-	if blAtEnd(boxes, lines, box, BlTokenAt(tokens, box)) == 1 {
+	if BlAtEnd(boxes, lines, box, BlTokenAt(tokens, box)) == 1 {
 		return 0
 	}
 	return edge
@@ -4303,6 +4308,68 @@ func blTableShift(frags *port.Cells, links *port.Cells, f int32, delta int32) in
 	return 0
 }
 
+func blTableBandEnd(model *port.Cells, cellboxes *port.Cells, start int32, nr int32) int32 {
+	var end int32 = start + 1
+	var changed int32 = 1
+	for changed == 1 {
+		changed = 0
+		var ci int32 = 0
+		var cn int32 = port.CellsLen(cellboxes)
+		for ci < cn {
+			var cell int32 = port.CellsAt(cellboxes, ci)
+			var r int32 = tabledata.TdAt(model, cell, tabledata.TdRow())
+			var re int32 = r + tabledata.TdAt(model, cell, tabledata.TdRs())
+			if (r >= start) && (r < end) {
+				if re > end {
+					end = re
+					changed = 1
+				}
+			}
+			ci += 1
+		}
+	}
+	if end > nr {
+		end = nr
+	}
+	return end
+}
+
+func BlTableWindow(boxes *port.Cells, model *port.Cells, cellboxes *port.Cells, rh *port.Cells, brk *port.Cells, box int32, start int32, nr int32, room int32, nextRoom int32) int32 {
+	if room == lu.LuNone() {
+		return nr
+	}
+	if start >= nr {
+		return nr
+	}
+	var rows *port.Cells = port.NewCells()
+	var ends *port.Cells = port.NewCells()
+	var fill *port.Cells = port.NewCells()
+	var sy int32 = tabledata.TdAt(model, box, tabledata.TdSy())
+	var rp int32 = tabledata.TdAt(model, box, tabledata.TdRows())
+	var header int32 = BmAt(model, box, BmEdgesBlockStart()) + sy
+	var footer int32 = BmAt(model, box, BmEdgesBlockEnd())
+	var r int32 = start
+	port.CellsPush(ends, start)
+	for r < nr {
+		var end int32 = blTableBandEnd(model, cellboxes, r, nr)
+		var h int32 = blTableSpan(rh, r, end-r, sy) + sy
+		var forced int32 = 0
+		if r > start {
+			var before int32 = port.CellsAt(model, rp+(r-1))
+			var after int32 = port.CellsAt(model, rp+r)
+			if BlForced(brk, box, before, after, breaks.BkTypePage()) == 1 {
+				forced = 1
+			}
+		}
+		port.CellsPush(rows, h)
+		port.CellsPush(rows, forced)
+		port.CellsPush(ends, end)
+		r = end
+	}
+	tablepage.TpFragments(rows, header, footer, room, nextRoom, fill)
+	return port.CellsAt(ends, tablepage.TpRows(fill, 0))
+}
+
 func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32) int32 {
 	var nr int32 = tabledata.TdAt(model, box, tabledata.TdNrows())
 	var rp int32 = tabledata.TdAt(model, box, tabledata.TdRows())
@@ -4318,6 +4385,9 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	var cellfrags *port.Cells = port.NewCells()
 	var rowfrags *port.Cells = port.NewCells()
 	var rowtops *port.Cells = port.NewCells()
+	var from int32 = BlResume(tokens, box)
+	var pageRoom int32 = BlPageRoom(tokens, boxes)
+	var stop int32 = nr
 	var r int32 = 0
 	var cursor int32 = ebs + sy
 	for r < nr {
@@ -4362,6 +4432,8 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 		port.CellsPush(rh, minimum)
 		port.CellsPush(rbases, base)
 		port.CellsPush(rdesc, desc)
+		port.CellsPush(rowtops, 0)
+		port.CellsPush(rowfrags, -1)
 		r += 1
 	}
 	var spanCount int32 = port.CellsLen(cellboxes)
@@ -4389,15 +4461,16 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 		}
 		spanCell += 1
 	}
-	r = 0
-	for r < nr {
+	stop = BlTableWindow(boxes, model, cellboxes, rh, brk, box, from, nr, room, pageRoom)
+	r = from
+	for r < stop {
 		var rb int32 = port.CellsAt(model, rp+r)
 		var rheight int32 = port.CellsAt(rh, r)
 		var mark int32 = port.CellsLen(kidbuf)
 		var ncell int32 = 0
 		var ci int32 = 0
 		var cn int32 = port.CellsLen(cellboxes)
-		port.CellsPush(rowtops, cursor)
+		port.CellsSet(rowtops, r, cursor)
 		for ci < cn {
 			var cell int32 = port.CellsAt(cellboxes, ci)
 			var f int32 = port.CellsAt(cellfrags, ci)
@@ -4432,14 +4505,14 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 		var span int32 = blFlush(links, kidbuf, mark, frags, facts, rb, isize)
 		var rf int32 = fragment.FrPush(frags, rb, isize, rheight, mode, span, ncell, port.CellsAt(rbases, r), port.CellsAt(rbases, r), fragment.FrComplete())
 		brSet(results, rf, 0, 0, 0)
-		port.CellsPush(rowfrags, rf)
+		port.CellsSet(rowfrags, r, rf)
 		cursor += rheight + sy
 		r += 1
 	}
 	var gridMark int32 = port.CellsLen(kidbuf)
 	var attached int32 = 0
-	var ri int32 = 0
-	for ri < nr {
+	var ri int32 = from
+	for ri < stop {
 		var rb int32 = port.CellsAt(model, rp+ri)
 		var group int32 = tabledata.TdAt(model, rb, tabledata.TdGroup())
 		var rf int32 = port.CellsAt(rowfrags, ri)
@@ -4447,11 +4520,15 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 		if group < 0 {
 			blBuffer(kidbuf, rf, eis, top)
 			attached += 1
-		} else if tabledata.TdAt(model, group, tabledata.TdRow()) == ri {
-			var ng int32 = tabledata.TdAt(model, group, tabledata.TdRs())
+		} else if (tabledata.TdAt(model, group, tabledata.TdRow()) == ri) || (ri == from) {
+			var ng int32 = (tabledata.TdAt(model, group, tabledata.TdRow()) + tabledata.TdAt(model, group, tabledata.TdRs())) - ri
 			var first int32 = fragment.FlCount(links)
-			var gh int32 = blTableSpan(rh, ri, ng, sy)
+			var gh int32 = 0
 			var j int32 = 0
+			if ng > (stop - ri) {
+				ng = stop - ri
+			}
+			gh = blTableSpan(rh, ri, ng, sy)
 			for j < ng {
 				var gf int32 = port.CellsAt(rowfrags, ri+j)
 				var gy int32 = port.CellsAt(rowtops, ri+j) - top
@@ -4481,8 +4558,12 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 		}
 		cb += 1
 	}
+	var outgoing int32 = fragment.FrComplete()
+	if stop < nr {
+		outgoing = stop
+	}
 	var tableSpan int32 = blFlush(links, kidbuf, gridMark, frags, facts, box, isize)
-	var tableFragment int32 = fragment.FrPush(frags, box, isize, cursor+ebe, mode, tableSpan, attached, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	var tableFragment int32 = fragment.FrPush(frags, box, isize, cursor+ebe, mode, tableSpan, attached, fragment.FrNoBaseline(), fragment.FrNoBaseline(), outgoing)
 	brSet(results, tableFragment, 0, 0, 0)
 	return tableFragment
 }
@@ -4774,7 +4855,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 						// for a deferred float, did not break:
 						// the walk carries on past it.
 						if fragment.FrAt(frags, kidfrag, fragment.FfBreak()) != fragment.FrComplete() {
-							if blAtEnd(boxes, lines, kid, fragment.FrAt(frags, kidfrag, fragment.FfBreak())) == 1 {
+							if BlAtEnd(boxes, lines, kid, fragment.FrAt(frags, kidfrag, fragment.FfBreak())) == 1 {
 								pending = 1
 							} else {
 								broke = 1

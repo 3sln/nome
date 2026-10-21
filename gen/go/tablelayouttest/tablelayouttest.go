@@ -132,3 +132,65 @@ func TestProductionRowsUseTheLargestSingleCellHeight(t *testing.T) {
 	port.AssertEq(t, fragment.FrAt(frags, second, fragment.FfBlockSize()), 2560, "40px dominates the second row")
 	port.AssertEq(t, fragment.FrAt(frags, cell, fragment.FfBlockSize()), 1920, "cell background stretches to its row")
 }
+
+func ttWindowFixture(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, cells *port.Cells, rh *port.Cells) int32 {
+	ttFixture(boxes, kids, facts, model)
+	tablelayout.TlPrepare(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), port.TextBlob(""), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 38400, 48640, facts, model)
+	port.CellsPush(cells, 3)
+	port.CellsPush(cells, 4)
+	port.CellsPush(cells, 5)
+	port.CellsPush(cells, 6)
+	port.CellsPush(rh, 1920)
+	port.CellsPush(rh, 2560)
+	return 0
+}
+
+func TestTableWindowFillsWholeRowsAndAlwaysMakesProgress(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var cells *port.Cells = port.NewCells()
+	var rh *port.Cells = port.NewCells()
+	ttWindowFixture(boxes, kids, facts, model, cells, rh)
+	port.AssertEq(t, blocklayout.BlTableWindow(boxes, model, cells, rh, port.NewCells(), 0, 0, 2, 1920, 1920), 1, "a 30px page takes the 30px row")
+	port.AssertEq(t, blocklayout.BlTableWindow(boxes, model, cells, rh, port.NewCells(), 0, 0, 2, 1280, 1280), 1, "even a 20px page takes one overflowing atomic row")
+	port.AssertEq(t, blocklayout.BlTableWindow(boxes, model, cells, rh, port.NewCells(), 0, 0, 2, 4480, 4480), 2, "a 70px page takes both rows")
+	port.AssertEq(t, blocklayout.BlTableWindow(boxes, model, cells, rh, port.NewCells(), 0, 1, 2, 2560, 2560), 2, "a continuation resumes at the second row")
+}
+
+func TestRowspansConnectTheRowsTheyCrossIntoOneAtomicBand(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var cells *port.Cells = port.NewCells()
+	var rh *port.Cells = port.NewCells()
+	ttWindowFixture(boxes, kids, facts, model, cells, rh)
+	tabledata.TdSet(model, 3, tabledata.TdRs(), 2)
+	port.AssertEq(t, blocklayout.BlTableWindow(boxes, model, cells, rh, port.NewCells(), 0, 0, 2, 1920, 1920), 2, "the complete spanning cell overflows instead of losing its lower row")
+}
+
+func TestForcedRowBoundariesStopEvenWhenBothRowsWouldFit(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var cells *port.Cells = port.NewCells()
+	var rh *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var i int32 = 0
+	ttWindowFixture(boxes, kids, facts, model, cells, rh)
+	for i < (7 * blocklayout.BlStride()) {
+		port.CellsPush(brk, 0)
+		i += 1
+	}
+	port.CellsSet(brk, (2*blocklayout.BlStride())+blocklayout.BlBefore(), breaks.BkPage())
+	port.AssertEq(t, blocklayout.BlTableWindow(boxes, model, cells, rh, brk, 0, 0, 2, 4480, 4480), 1, "the second row's break-before starts a fresh page")
+}
+
+func TestTableTokenIsARowIndexEvenWhenTheTableHasOneChildGroup(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	ttBox(boxes, display.ItTable(), 0, 1)
+	port.AssertEq(t, blocklayout.BlAtEnd(boxes, port.NewCells(), 0, 1), 0, "row 1 continues a table whose one child is a row group; it is not a deferred float")
+}

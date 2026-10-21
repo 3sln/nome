@@ -123,7 +123,25 @@ pub(crate) fn tp_size(placed: &mut crate::port::Cells, frags: &mut crate::port::
     let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
     return fr_at(frags, f, field);
 }
-pub(crate) fn tp_clips(boxes: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, donor: i32, mut colours: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tp_covers(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, donor: i32, cell: i32) -> i32 {
+    let kind: i32 = bx_at(boxes, donor, bf_inner());
+    let row: i32 = td_at(model, cell, td_row());
+    let col: i32 = td_at(model, cell, td_col());
+    let first_row: i32 = td_at(model, donor, td_row());
+    let first_col: i32 = td_at(model, donor, td_col());
+    if (kind == it_table_row()) || (tg_group(kind) == 1) {
+        if (row >= first_row) && (row < (first_row + td_at(model, donor, td_rs()))) {
+            return 1;
+        }
+    }
+    if (kind == it_table_column()) || (kind == it_table_column_group()) {
+        if (col >= first_col) && (col < (first_col + td_at(model, donor, td_cs()))) {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub(crate) fn tp_clips(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, imgs: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, donor: i32, mut colours: &mut crate::port::Cells) -> i32 {
     let r#ref: i32 = crate::port::cells_len(colours);
     let n: i32 = rd_fp_count(placed);
     let mut p: i32 = 0;
@@ -133,40 +151,33 @@ pub(crate) fn tp_clips(boxes: &mut crate::port::Cells, placed: &mut crate::port:
     while p < n {
         if rd_fp_at(placed, p, rd_fp_box()) == donor {
             let page: i32 = rd_fp_at(placed, p, rd_fp_page());
-            let x: i32 = rd_fp_at(placed, p, rd_fp_inline());
-            let y: i32 = rd_fp_at(placed, p, rd_fp_block());
-            let right: i32 = x + tp_size(placed, frags, p, ff_inline_size());
-            let bottom: i32 = y + tp_size(placed, frags, p, ff_block_size());
             let mut q: i32 = 0;
             while q < n {
                 let cell: i32 = rd_fp_at(placed, q, rd_fp_box());
+                let mut take: i32 = 0;
                 if (td_base(model, cell) >= 0) && (rd_fp_at(placed, q, rd_fp_page()) == page) {
                     if (td_at(model, cell, td_grid()) == grid) && (bx_at(boxes, cell, bf_inner()) == it_table_cell()) {
-                        let mut left: i32 = rd_fp_at(placed, q, rd_fp_inline());
-                        let mut top: i32 = rd_fp_at(placed, q, rd_fp_block());
-                        let mut endx: i32 = left + tp_size(placed, frags, q, ff_inline_size());
-                        let mut endy: i32 = top + tp_size(placed, frags, q, ff_block_size());
-                        if left < x {
-                            left = x;
-                        }
-                        if top < y {
-                            top = y;
-                        }
-                        if endx > right {
-                            endx = right;
-                        }
-                        if endy > bottom {
-                            endy = bottom;
-                        }
-                        if (endx > left) && (endy > top) {
-                            crate::port::cells_push(colours, page);
-                            crate::port::cells_push(colours, left);
-                            crate::port::cells_push(colours, top);
-                            crate::port::cells_push(colours, endx - left);
-                            crate::port::cells_push(colours, endy - top);
-                            count += 1;
+                        take = tp_covers(boxes, model, donor, cell);
+                    }
+                }
+                if take == 1 {
+                    if (td_at(model, grid, td_collapse()) == 0) && (td_at(model, cell, td_hide()) == 1) {
+                        if tp_empty(boxes, kids, nodes, text, imgs, cell) == 1 {
+                            take = 0;
                         }
                     }
+                }
+                if take == 1 {
+                    let left: i32 = rd_fp_at(placed, q, rd_fp_inline());
+                    let top: i32 = rd_fp_at(placed, q, rd_fp_block());
+                    let width: i32 = tp_size(placed, frags, q, ff_inline_size());
+                    let height: i32 = tp_size(placed, frags, q, ff_block_size());
+                    crate::port::cells_push(colours, page);
+                    crate::port::cells_push(colours, left);
+                    crate::port::cells_push(colours, top);
+                    crate::port::cells_push(colours, width);
+                    crate::port::cells_push(colours, height);
+                    count += 1;
                 }
                 q += 1;
             }
@@ -338,7 +349,7 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                 crate::port::cells_set(borders, (b * bs_stride()) + (bs_rule() * bs_side_stride()), -1 - r#ref);
             }
             if (kind != it_table()) && (kind != it_table_cell()) {
-                tp_clips(boxes, placed, frags, model, b, colours);
+                tp_clips(boxes, kids, nodes, text, imgs, placed, frags, model, b, colours);
             }
             let mut silence: i32 = collapse;
             if (kind != it_table()) && (kind != it_table_cell()) {

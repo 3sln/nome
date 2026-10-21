@@ -6,7 +6,7 @@
            [nome.display :refer [it-table it-table-row it-table-cell]]
            [nome.adjoin :refer [af-push]]
            [nome.blocklayout :refer [bm-push bm-stride bm-at bm-inline-size bm-grid-x bm-grid-w
-                                     bl-layout]]
+                                     bl-layout bl-table-window bl-stride bl-before bl-at-end]]
            [nome.tablelayout :refer [tl-prepare tl-widths]]
            [nome.tabledata :refer [td-new td-base td-at td-set td-grid td-nrows td-ncols
                                    td-row td-col td-rs td-cs td-align td-rows td-slot]]
@@ -14,7 +14,7 @@
            [nome.fragment :refer [fr-at fr-child fr-child-inline fr-child-block
                                   ff-block-size ff-inline-size ff-count]]
            [nome.lu :refer [lu-none]]
-           [nome.breaks :refer [bk-type-page]]
+           [nome.breaks :refer [bk-type-page bk-page]]
            [nome.sizing :refer [sz-auto]]
            [kin.lang :refer [defn return let set while if do + - * < > >= == !=]]))
 (defn ^I32 tt-box [^:mut ^Cells boxes ^I32 kind ^I32 first ^I32 count]
@@ -93,3 +93,45 @@
       (assert-eq (fr-child-block frags links f 1) 1920 "the next row follows it")
       (assert-eq (fr-at frags second (ff-block-size)) 2560 "40px dominates the second row")
       (assert-eq (fr-at frags cell (ff-block-size)) 1920 "cell background stretches to its row"))))
+(defn ^I32 tt-window-fixture [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells facts
+                               ^:mut ^Cells model ^:mut ^Cells cells ^:mut ^Cells rh]
+  (tt-fixture boxes kids facts model)
+  (tl-prepare boxes kids (new-cells) (new-cells) (new-cells) (text-blob "")
+              (new-cells) (new-cells) (new-cells) 1024 38400 48640 facts model)
+  (cells-push cells 3) (cells-push cells 4) (cells-push cells 5) (cells-push cells 6)
+  (cells-push rh 1920) (cells-push rh 2560)
+  (return 0))
+(deftest test-table-window-fills-whole-rows-and-always-makes-progress
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells facts (new-cells)
+        ^Cells model (new-cells) ^Cells cells (new-cells) ^Cells rh (new-cells)]
+    (tt-window-fixture boxes kids facts model cells rh)
+    (assert-eq (bl-table-window boxes model cells rh (new-cells) 0 0 2 1920 1920) 1
+               "a 30px page takes the 30px row")
+    (assert-eq (bl-table-window boxes model cells rh (new-cells) 0 0 2 1280 1280) 1
+               "even a 20px page takes one overflowing atomic row")
+    (assert-eq (bl-table-window boxes model cells rh (new-cells) 0 0 2 4480 4480) 2
+               "a 70px page takes both rows")
+    (assert-eq (bl-table-window boxes model cells rh (new-cells) 0 1 2 2560 2560) 2
+               "a continuation resumes at the second row")))
+(deftest test-rowspans-connect-the-rows-they-cross-into-one-atomic-band
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells facts (new-cells)
+        ^Cells model (new-cells) ^Cells cells (new-cells) ^Cells rh (new-cells)]
+    (tt-window-fixture boxes kids facts model cells rh)
+    (td-set model 3 (td-rs) 2)
+    (assert-eq (bl-table-window boxes model cells rh (new-cells) 0 0 2 1920 1920) 2
+               "the complete spanning cell overflows instead of losing its lower row")))
+(deftest test-forced-row-boundaries-stop-even-when-both-rows-would-fit
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells facts (new-cells)
+        ^Cells model (new-cells) ^Cells cells (new-cells) ^Cells rh (new-cells)
+        ^Cells brk (new-cells) ^:mut ^I32 i 0]
+    (tt-window-fixture boxes kids facts model cells rh)
+    (while (< i (* 7 (bl-stride))) (do (cells-push brk 0) (set i (+ i 1))))
+    (cells-set brk (+ (* 2 (bl-stride)) (bl-before)) (bk-page))
+    (assert-eq (bl-table-window boxes model cells rh brk 0 0 2 4480 4480) 1
+               "the second row's break-before starts a fresh page")))
+
+(deftest test-table-token-is-a-row-index-even-when-the-table-has-one-child-group
+  (let [^Cells boxes (new-cells)]
+    (tt-box boxes (it-table) 0 1)
+    (assert-eq (bl-at-end boxes (new-cells) 0 1) 0
+               "row 1 continues a table whose one child is a row group; it is not a deferred float")))

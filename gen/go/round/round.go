@@ -596,6 +596,32 @@ func RdBlankBefore(boxes *port.Cells, kids *port.Cells, brk *port.Cells, tokens 
 	return 1
 }
 
+func rdTableBlankBefore(boxes *port.Cells, kids *port.Cells, brk *port.Cells, tokens *port.Cells, model *port.Cells, root int32, page int32, progression int32) int32 {
+	var deep int32 = RdDeepest(boxes, kids, tokens, root)
+	if deep >= 0 {
+		if boxtree.BxAt(boxes, deep, boxtree.BfInner()) == display.ItTable() {
+			if tabledata.TdBase(model, deep) >= 0 {
+				var row int32 = blocklayout.BlTokenAt(tokens, deep)
+				var rp int32 = tabledata.TdAt(model, deep, tabledata.TdRows())
+				if row > 0 {
+					var earlier int32 = port.CellsAt(model, rp+(row-1))
+					var later int32 = port.CellsAt(model, rp+row)
+					var value int32 = breaks.BkCombine(blocklayout.BlBreakAt(brk, earlier, blocklayout.BlAfter()), blocklayout.BlBreakAt(brk, later, blocklayout.BlBefore()))
+					var want int32 = RdWantsSide(value, progression)
+					if want < 0 {
+						return 0
+					}
+					if want == RdPageRight(page, progression) {
+						return 0
+					}
+					return 1
+				}
+			}
+		}
+	}
+	return RdBlankBefore(boxes, kids, brk, tokens, root, page, progression)
+}
+
 func RdPageBlank(pagefrags *port.Cells, page int32) int32 {
 	// Is this page blank? §4.2.3's own definition -- a page with no
 	// content on it -- read off the page's fragment, which a blank page
@@ -1016,7 +1042,7 @@ func RdPageFragsMode(frags *port.Cells, links *port.Cells, results *port.Cells, 
 			// no fragment -- pushed here, where the token
 			// arena still describes the break that asked for
 			// it.
-			if RdBlankBefore(boxes, kids, brk, tokens, rootbox, nextPhysical, RdProgression(mode, dir)) == 1 {
+			if rdTableBlankBefore(boxes, kids, brk, tokens, model, rootbox, nextPhysical, RdProgression(mode, dir)) == 1 {
 				port.CellsPush(pagefrags, -1)
 				if port.CellsLen(pagefrags) > most {
 					port.LimitBreach(limits.LkPages(), port.CellsLen(pagefrags))

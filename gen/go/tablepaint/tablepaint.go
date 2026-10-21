@@ -132,7 +132,26 @@ func tpSize(placed *port.Cells, frags *port.Cells, p int32, field int32) int32 {
 	return fragment.FrAt(frags, f, field)
 }
 
-func tpClips(boxes *port.Cells, placed *port.Cells, frags *port.Cells, model *port.Cells, donor int32, colours *port.Cells) int32 {
+func tpCovers(boxes *port.Cells, model *port.Cells, donor int32, cell int32) int32 {
+	var kind int32 = boxtree.BxAt(boxes, donor, boxtree.BfInner())
+	var row int32 = tabledata.TdAt(model, cell, tabledata.TdRow())
+	var col int32 = tabledata.TdAt(model, cell, tabledata.TdCol())
+	var firstRow int32 = tabledata.TdAt(model, donor, tabledata.TdRow())
+	var firstCol int32 = tabledata.TdAt(model, donor, tabledata.TdCol())
+	if (kind == display.ItTableRow()) || (tablegrid.TgGroup(kind) == 1) {
+		if (row >= firstRow) && (row < (firstRow + tabledata.TdAt(model, donor, tabledata.TdRs()))) {
+			return 1
+		}
+	}
+	if (kind == display.ItTableColumn()) || (kind == display.ItTableColumnGroup()) {
+		if (col >= firstCol) && (col < (firstCol + tabledata.TdAt(model, donor, tabledata.TdCs()))) {
+			return 1
+		}
+	}
+	return 0
+}
+
+func tpClips(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, imgs *port.Cells, placed *port.Cells, frags *port.Cells, model *port.Cells, donor int32, colours *port.Cells) int32 {
 	var ref int32 = port.CellsLen(colours)
 	var n int32 = round.RdFpCount(placed)
 	var p int32 = 0
@@ -142,40 +161,33 @@ func tpClips(boxes *port.Cells, placed *port.Cells, frags *port.Cells, model *po
 	for p < n {
 		if round.RdFpAt(placed, p, round.RdFpBox()) == donor {
 			var page int32 = round.RdFpAt(placed, p, round.RdFpPage())
-			var x int32 = round.RdFpAt(placed, p, round.RdFpInline())
-			var y int32 = round.RdFpAt(placed, p, round.RdFpBlock())
-			var right int32 = x + tpSize(placed, frags, p, fragment.FfInlineSize())
-			var bottom int32 = y + tpSize(placed, frags, p, fragment.FfBlockSize())
 			var q int32 = 0
 			for q < n {
 				var cell int32 = round.RdFpAt(placed, q, round.RdFpBox())
+				var take int32 = 0
 				if (tabledata.TdBase(model, cell) >= 0) && (round.RdFpAt(placed, q, round.RdFpPage()) == page) {
 					if (tabledata.TdAt(model, cell, tabledata.TdGrid()) == grid) && (boxtree.BxAt(boxes, cell, boxtree.BfInner()) == display.ItTableCell()) {
-						var left int32 = round.RdFpAt(placed, q, round.RdFpInline())
-						var top int32 = round.RdFpAt(placed, q, round.RdFpBlock())
-						var endx int32 = left + tpSize(placed, frags, q, fragment.FfInlineSize())
-						var endy int32 = top + tpSize(placed, frags, q, fragment.FfBlockSize())
-						if left < x {
-							left = x
-						}
-						if top < y {
-							top = y
-						}
-						if endx > right {
-							endx = right
-						}
-						if endy > bottom {
-							endy = bottom
-						}
-						if (endx > left) && (endy > top) {
-							port.CellsPush(colours, page)
-							port.CellsPush(colours, left)
-							port.CellsPush(colours, top)
-							port.CellsPush(colours, endx-left)
-							port.CellsPush(colours, endy-top)
-							count += 1
+						take = tpCovers(boxes, model, donor, cell)
+					}
+				}
+				if take == 1 {
+					if (tabledata.TdAt(model, grid, tabledata.TdCollapse()) == 0) && (tabledata.TdAt(model, cell, tabledata.TdHide()) == 1) {
+						if tpEmpty(boxes, kids, nodes, text, imgs, cell) == 1 {
+							take = 0
 						}
 					}
+				}
+				if take == 1 {
+					var left int32 = round.RdFpAt(placed, q, round.RdFpInline())
+					var top int32 = round.RdFpAt(placed, q, round.RdFpBlock())
+					var width int32 = tpSize(placed, frags, q, fragment.FfInlineSize())
+					var height int32 = tpSize(placed, frags, q, fragment.FfBlockSize())
+					port.CellsPush(colours, page)
+					port.CellsPush(colours, left)
+					port.CellsPush(colours, top)
+					port.CellsPush(colours, width)
+					port.CellsPush(colours, height)
+					count += 1
 				}
 				q += 1
 			}
@@ -350,7 +362,7 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 				port.CellsSet(borders, (b*dlbuild.BsStride())+(dlbuild.BsRule()*dlbuild.BsSideStride()), -1-ref)
 			}
 			if (kind != display.ItTable()) && (kind != display.ItTableCell()) {
-				tpClips(boxes, placed, frags, model, b, colours)
+				tpClips(boxes, kids, nodes, text, imgs, placed, frags, model, b, colours)
 			}
 			var silence int32 = collapse
 			if (kind != display.ItTable()) && (kind != display.ItTableCell()) {

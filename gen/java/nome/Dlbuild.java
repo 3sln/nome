@@ -1220,6 +1220,14 @@ public final class Dlbuild {
         int ref = -1 - bgClipOf(colours, box);
         int i = 0;
         int wrote = 0;
+        nome.Port.Cells imageCommands = nome.Port.newCells();
+        int imageCount = 0;
+        if (phase == Paint.paBgImage()) {
+            imageCount = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, imageCommands);
+            if (imageCount == 0) {
+                return 0;
+            }
+        }
         while (i < nome.Port.cellsAt(colours, ref)) {
             int at = (ref + 1) + (i * 5);
             if (nome.Port.cellsAt(colours, at) == page) {
@@ -1234,8 +1242,26 @@ public final class Dlbuild {
                         wrote += 1;
                     }
                 } else {
+                    int begin = nome.Port.cellsLen(tape);
                     Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
-                    wrote += 2 + dbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape);
+                    int imageAt = 0;
+                    while (imageAt < nome.Port.cellsLen(imageCommands)) {
+                        nome.Port.cellsPush(tape, nome.Port.cellsAt(imageCommands, imageAt));
+                        imageAt += 1;
+                    }
+                    wrote += 2 + imageCount;
+                    // The image keeps its donor's positioning area, but 17.5.1
+                    // extends its painting area over originating spanning cells.
+                    int opAt = begin;
+                    while (opAt < nome.Port.cellsLen(tape)) {
+                        if (Displaylist.dlOp(tape, opAt) == Displaylist.dlTile()) {
+                            nome.Port.cellsSet(tape, opAt + 3, cx);
+                            nome.Port.cellsSet(tape, opAt + 4, cy);
+                            nome.Port.cellsSet(tape, opAt + 5, cw);
+                            nome.Port.cellsSet(tape, opAt + 6, ch);
+                        }
+                        opAt = Displaylist.dlNext(tape, opAt);
+                    }
                     Displaylist.dlPutUnclip(tape);
                 }
             }

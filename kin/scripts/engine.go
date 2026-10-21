@@ -882,6 +882,66 @@ func main() {
 	check("production tables: empty-cells hide suppresses an empty separate cell",
 		tableGeometry(`table{table-layout:fixed;width:200px;border-spacing:0}td{height:20px;padding:0;background:lime;empty-cells:hide}`,
 			`<table><tr><td> </td></tr></table>`), "")
+	check("production tables: RTL collapsed ties prefer the physically right cell",
+		tableGeometry(`table{direction:rtl;table-layout:fixed;width:200px;border-collapse:collapse}td{height:20px;padding:0;border:0}#a{border-left:2px solid red}#b{border-right:2px solid blue}`,
+			`<table><tr><td id=a></td><td id=b></td></tr></table>`), "-65536:6336,0,128,1280")
+	check("production tables: rowspan zero ends at its row group before the footer",
+		tableGeometry(`table{table-layout:fixed;width:200px;border-spacing:0}td{height:20px;padding:0}`,
+			`<table><tbody><tr><td rowspan=0 style="height:60px;background:red"></td><td style="background:blue"></td></tr><tr><td style="background:blue"></td></tr></tbody><tfoot><tr><td colspan=2 style="background:lime"></td></tr></tfoot></table>`),
+		"-65536:0,0,6400,3840 -16776961:6400,0,6400,1920 -16776961:6400,1920,6400,1920 -16711936:0,3840,12800,1280")
+	// CSS Break 3 class-A row boundaries, D325's atomic progress rule.
+	pagedTableGeometry := func(css, body string) string {
+		g := nomeapi.New(nomeapi.NewConfig())
+		doc := g.Expand(`<html><head><style>body{margin:0;display:contents}table{margin:0;width:200px;table-layout:fixed;border-spacing:0}td{height:40px;padding:0}tr{break-inside:avoid}` + css + `</style></head><body>` + body + `</body></html>`)
+		pr := g.Project(doc, nomeapi.Medium{Inline: 12800, FirstRoom: 6400, NextRoom: 6400, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+		out := []string{fmt.Sprint(pr.Pages())}
+		for page := int32(0); page < pr.Pages(); page++ {
+			tape := port.NewCells()
+			pr.DisplayList(g, doc, page, tape)
+			for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+				if displaylist.DlOp(tape, at) != 1 {
+					continue
+				}
+				colour := displaylist.DlFillColour(tape, at)
+				if colour != -65536 && colour != -16776961 && colour != -16711936 {
+					continue
+				}
+				pa := displaylist.DlFillPathAt(tape, at)
+				x, y := port.CellsAt(tape, pa+2), port.CellsAt(tape, pa+3)
+				out = append(out, fmt.Sprintf("%d:%d:%d,%d,%d,%d", page, colour, x, y, port.CellsAt(tape, pa+6)-x, port.CellsAt(tape, pa+7)-y))
+			}
+		}
+		return strings.Join(out, " ")
+	}
+	fiveTableRows := `<div style="height:30px"></div><table><caption style="height:10px"></caption><tbody><tr><td style="background:red"></td></tr><tr><td style="background:blue"></td></tr><tr><td style="background:blue"></td></tr><tr><td style="background:blue"></td></tr><tr><td style="background:blue"></td></tr></tbody></table>`
+	check("production tables: a caption and partial first page leave atomic rows for later pages",
+		pagedTableGeometry("", fiveTableRows),
+		"3 0:-65536:0,2560,12800,2560 1:-16776961:0,0,12800,2560 1:-16776961:0,2560,12800,2560 2:-16776961:0,0,12800,2560 2:-16776961:0,2560,12800,2560")
+	check("production tables: orphans and widows never count rows",
+		pagedTableGeometry(`tr{orphans:999;widows:999}`, fiveTableRows), pagedTableGeometry("", fiveTableRows))
+	check("production tables: a forced break between rows starts a page",
+		pagedTableGeometry(`td{height:20px}`, `<table><tbody><tr><td style="background:red"></td></tr><tr style="break-before:page"><td style="background:blue"></td></tr></tbody></table>`),
+		"2 0:-65536:0,0,12800,1280 1:-16776961:0,0,12800,1280")
+	check("production tables: a row's spread break preserves the physical side",
+		pagedTableGeometry(`td{height:20px}`, `<table><tbody><tr><td style="background:red"></td></tr><tr style="break-before:right"><td style="background:blue"></td></tr></tbody></table>`),
+		"3 0:-65536:0,0,12800,1280 2:-16776961:0,0,12800,1280")
+	check("production tables: an oversized rowspan band makes progress without losing its next row",
+		pagedTableGeometry(`td{height:20px}`, `<table><tbody><tr><td rowspan=2 style="height:120px;background:red"></td><td style="background:blue"></td></tr><tr><td style="background:lime"></td></tr><tr><td colspan=2 style="height:40px;background:blue"></td></tr></tbody></table>`),
+		"2 0:-65536:0,0,6400,7680 0:-16776961:6400,0,6400,3840 0:-16711936:6400,3840,6400,3840 1:-16776961:0,0,12800,2560")
+	// CSS 17.5.1 assigns spanning cells to their row/column of origin,
+	// rather than to every donor rectangle their geometry intersects.
+	check("production tables: a column background covers its originating colspan",
+		tableGeometry(`table{table-layout:fixed;width:200px;border-spacing:0}td{height:20px;padding:0}`,
+			`<table><colgroup><col style="background:red"><col style="background:blue"></colgroup><tr><td colspan=2></td></tr><tr><td></td><td></td></tr></table>`),
+		"-65536:0,0,12800,1280 -65536:0,1280,6400,1280 -16776961:6400,1280,6400,1280")
+	check("production tables: a row background covers its originating rowspan",
+		tableGeometry(`table{table-layout:fixed;width:200px;border-spacing:0}td{height:20px;padding:0}`,
+			`<table><tr style="background:red"><td rowspan=2 style="height:40px"></td><td></td></tr><tr style="background:blue"><td></td></tr></table>`),
+		"-65536:0,0,6400,2560 -65536:6400,0,6400,1280 -16776961:6400,1280,6400,1280")
+	check("production tables: empty hidden cells expose the table through all upper layers",
+		tableGeometry(`table{table-layout:fixed;width:200px;border-spacing:0;background:lime}td{height:20px;padding:0;empty-cells:hide}`,
+			`<table><col style="background:red"><tbody style="background:blue"><tr style="background:red"><td> </td></tr></tbody></table>`),
+		"-16711936:0,0,12800,1280")
 	bgHTML := `<html><head><style>body{margin:0;display:contents}` +
 		`p{height:100px;width:200px;margin:0;background-color:#ff0000}` +
 		`</style></head><body><p>a</p></body></html>`
@@ -1211,8 +1271,8 @@ func main() {
 				rects = append(rects, fmt.Sprintf("%d:%d,%d,%d,%d", page, x, y, w, h))
 			}
 		}
-		check("production tables: invoice first two cells grid geometry", strings.Join(rects, " "), "1:32,1760,2739,2752 1:2771,1760,16436,2752")
-		check("production tables: invoice activation pages", fmt.Sprint(pr.Pages()), "3")
+		check("production tables: invoice first two cells grid geometry", strings.Join(rects, " "), "0:32,7904,2739,2752 0:2771,7904,16436,2752")
+		check("production tables: invoice pages", fmt.Sprint(pr.Pages()), "3")
 	}
 	// `lc` answers the line count of every box that is a paragraph, in box order.
 	lc := func(html string) []int32 {

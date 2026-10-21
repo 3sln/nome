@@ -1849,6 +1849,10 @@ public final class Blocklayout {
         if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itGrid()) {
             return 0;
         }
+        // NOR A TABLE: its continuation is a row index too (D1128).
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itTable()) {
+            return 0;
+        }
         // NOR A FLEX CONTAINER: a wrapping row's token is a LINE index
         // (P4.11), which a line count no larger than its item count keeps
         // below the child count today -- but it is still not a child index.
@@ -4049,6 +4053,66 @@ public final class Blocklayout {
         }
         return 0;
     }
+    public static int blTableBandEnd(nome.Port.Cells model, nome.Port.Cells cellboxes, int start, int nr) {
+        int end = start + 1;
+        int changed = 1;
+        while (changed == 1) {
+            changed = 0;
+            int ci = 0;
+            int cn = nome.Port.cellsLen(cellboxes);
+            while (ci < cn) {
+                int cell = nome.Port.cellsAt(cellboxes, ci);
+                int r = Tabledata.tdAt(model, cell, Tabledata.tdRow());
+                int re = r + Tabledata.tdAt(model, cell, Tabledata.tdRs());
+                if ((r >= start) && (r < end)) {
+                    if (re > end) {
+                        end = re;
+                        changed = 1;
+                    }
+                }
+                ci += 1;
+            }
+        }
+        if (end > nr) {
+            end = nr;
+        }
+        return end;
+    }
+    public static int blTableWindow(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells cellboxes, nome.Port.Cells rh, nome.Port.Cells brk, int box, int start, int nr, int room, int nextRoom) {
+        if (room == Lu.luNone()) {
+            return nr;
+        }
+        if (start >= nr) {
+            return nr;
+        }
+        nome.Port.Cells rows = nome.Port.newCells();
+        nome.Port.Cells ends = nome.Port.newCells();
+        nome.Port.Cells fill = nome.Port.newCells();
+        int sy = Tabledata.tdAt(model, box, Tabledata.tdSy());
+        int rp = Tabledata.tdAt(model, box, Tabledata.tdRows());
+        int header = bmAt(model, box, bmEdgesBlockStart()) + sy;
+        int footer = bmAt(model, box, bmEdgesBlockEnd());
+        int r = start;
+        nome.Port.cellsPush(ends, start);
+        while (r < nr) {
+            int end = blTableBandEnd(model, cellboxes, r, nr);
+            int h = blTableSpan(rh, r, end - r, sy) + sy;
+            int forced = 0;
+            if (r > start) {
+                int before = nome.Port.cellsAt(model, rp + (r - 1));
+                int after = nome.Port.cellsAt(model, rp + r);
+                if (blForced(brk, box, before, after, Breaks.bkTypePage()) == 1) {
+                    forced = 1;
+                }
+            }
+            nome.Port.cellsPush(rows, h);
+            nome.Port.cellsPush(rows, forced);
+            nome.Port.cellsPush(ends, end);
+            r = end;
+        }
+        Tablepage.tpFragments(rows, header, footer, room, nextRoom, fill);
+        return nome.Port.cellsAt(ends, Tablepage.tpRows(fill, 0));
+    }
     public static int blTable(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir) {
         int nr = Tabledata.tdAt(model, box, Tabledata.tdNrows());
         int rp = Tabledata.tdAt(model, box, Tabledata.tdRows());
@@ -4064,6 +4128,9 @@ public final class Blocklayout {
         nome.Port.Cells cellfrags = nome.Port.newCells();
         nome.Port.Cells rowfrags = nome.Port.newCells();
         nome.Port.Cells rowtops = nome.Port.newCells();
+        int from = blResume(tokens, box);
+        int pageRoom = blPageRoom(tokens, boxes);
+        int stop = nr;
         int r = 0;
         int cursor = ebs + sy;
         while (r < nr) {
@@ -4108,6 +4175,8 @@ public final class Blocklayout {
             nome.Port.cellsPush(rh, minimum);
             nome.Port.cellsPush(rbases, base);
             nome.Port.cellsPush(rdesc, desc);
+            nome.Port.cellsPush(rowtops, 0);
+            nome.Port.cellsPush(rowfrags, -1);
             r += 1;
         }
         int spanCount = nome.Port.cellsLen(cellboxes);
@@ -4135,15 +4204,16 @@ public final class Blocklayout {
             }
             spanCell += 1;
         }
-        r = 0;
-        while (r < nr) {
+        stop = blTableWindow(boxes, model, cellboxes, rh, brk, box, from, nr, room, pageRoom);
+        r = from;
+        while (r < stop) {
             int rb = nome.Port.cellsAt(model, rp + r);
             int rheight = nome.Port.cellsAt(rh, r);
             int mark = nome.Port.cellsLen(kidbuf);
             int ncell = 0;
             int ci = 0;
             int cn = nome.Port.cellsLen(cellboxes);
-            nome.Port.cellsPush(rowtops, cursor);
+            nome.Port.cellsSet(rowtops, r, cursor);
             while (ci < cn) {
                 int cell = nome.Port.cellsAt(cellboxes, ci);
                 int f = nome.Port.cellsAt(cellfrags, ci);
@@ -4178,14 +4248,14 @@ public final class Blocklayout {
             int span = blFlush(links, kidbuf, mark, frags, facts, rb, isize);
             int rf = Fragment.frPush(frags, rb, isize, rheight, mode, span, ncell, nome.Port.cellsAt(rbases, r), nome.Port.cellsAt(rbases, r), Fragment.frComplete());
             brSet(results, rf, 0, 0, 0);
-            nome.Port.cellsPush(rowfrags, rf);
+            nome.Port.cellsSet(rowfrags, r, rf);
             cursor += rheight + sy;
             r += 1;
         }
         int gridMark = nome.Port.cellsLen(kidbuf);
         int attached = 0;
-        int ri = 0;
-        while (ri < nr) {
+        int ri = from;
+        while (ri < stop) {
             int rb = nome.Port.cellsAt(model, rp + ri);
             int group = Tabledata.tdAt(model, rb, Tabledata.tdGroup());
             int rf = nome.Port.cellsAt(rowfrags, ri);
@@ -4193,11 +4263,15 @@ public final class Blocklayout {
             if (group < 0) {
                 blBuffer(kidbuf, rf, eis, top);
                 attached += 1;
-            } else if (Tabledata.tdAt(model, group, Tabledata.tdRow()) == ri) {
-                int ng = Tabledata.tdAt(model, group, Tabledata.tdRs());
+            } else if ((Tabledata.tdAt(model, group, Tabledata.tdRow()) == ri) || (ri == from)) {
+                int ng = (Tabledata.tdAt(model, group, Tabledata.tdRow()) + Tabledata.tdAt(model, group, Tabledata.tdRs())) - ri;
                 int first = Fragment.flCount(links);
-                int gh = blTableSpan(rh, ri, ng, sy);
+                int gh = 0;
                 int j = 0;
+                if (ng > (stop - ri)) {
+                    ng = stop - ri;
+                }
+                gh = blTableSpan(rh, ri, ng, sy);
                 while (j < ng) {
                     int gf = nome.Port.cellsAt(rowfrags, ri + j);
                     int gy = nome.Port.cellsAt(rowtops, ri + j) - top;
@@ -4227,8 +4301,12 @@ public final class Blocklayout {
             }
             cb += 1;
         }
+        int outgoing = Fragment.frComplete();
+        if (stop < nr) {
+            outgoing = stop;
+        }
         int tableSpan = blFlush(links, kidbuf, gridMark, frags, facts, box, isize);
-        int tableFragment = Fragment.frPush(frags, box, isize, cursor + ebe, mode, tableSpan, attached, Fragment.frNoBaseline(), Fragment.frNoBaseline(), Fragment.frComplete());
+        int tableFragment = Fragment.frPush(frags, box, isize, cursor + ebe, mode, tableSpan, attached, Fragment.frNoBaseline(), Fragment.frNoBaseline(), outgoing);
         brSet(results, tableFragment, 0, 0, 0);
         return tableFragment;
     }

@@ -151,11 +151,16 @@ func TeEdge(boxes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, mod
 					}
 					var style int32 = usedtext.UtBorderStyle(t, rows, el, usedtext.UsBorderTopStyle()+physical)
 					var w int32 = usedlen.UlLineWidth(t, rows, lens, el, usedlen.UlBorderWidth()+physical, usedtext.UsBorderTopStyle()+physical)
+					var orderCol int32 = cc
+					// bc-column is physical left-to-right; slots are logical.
+					if ltr == 0 {
+						orderCol = nc - (cc + cs)
+					}
 					port.CellsPush(candidates, TeRank(style))
 					port.CellsPush(candidates, w)
 					port.CellsPush(candidates, origin)
 					port.CellsPush(candidates, rr)
-					port.CellsPush(candidates, cc)
+					port.CellsPush(candidates, orderCol)
 					port.CellsPush(sources, b)
 					port.CellsPush(sources, physical)
 				}

@@ -1311,6 +1311,14 @@ func dbTableBackground(colours *port.Cells, borders *port.Cells, radii *port.Cel
 	var ref int32 = -1 - BgClipOf(colours, box)
 	var i int32 = 0
 	var wrote int32 = 0
+	var imageCommands *port.Cells = port.NewCells()
+	var imageCount int32 = 0
+	if phase == paint.PaBgImage() {
+		imageCount = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, imageCommands)
+		if imageCount == 0 {
+			return 0
+		}
+	}
 	for i < port.CellsAt(colours, ref) {
 		var at int32 = (ref + 1) + (i * 5)
 		if port.CellsAt(colours, at) == page {
@@ -1325,8 +1333,26 @@ func dbTableBackground(colours *port.Cells, borders *port.Cells, radii *port.Cel
 					wrote += 1
 				}
 			} else {
+				var begin int32 = port.CellsLen(tape)
 				displaylist.DlPutClip(tape, raster.RaNonzero(), path)
-				wrote += 2 + dbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape)
+				var imageAt int32 = 0
+				for imageAt < port.CellsLen(imageCommands) {
+					port.CellsPush(tape, port.CellsAt(imageCommands, imageAt))
+					imageAt += 1
+				}
+				wrote += 2 + imageCount
+				// The image keeps its donor's positioning area, but 17.5.1
+				// extends its painting area over originating spanning cells.
+				var opAt int32 = begin
+				for opAt < port.CellsLen(tape) {
+					if displaylist.DlOp(tape, opAt) == displaylist.DlTile() {
+						port.CellsSet(tape, opAt+3, cx)
+						port.CellsSet(tape, opAt+4, cy)
+						port.CellsSet(tape, opAt+5, cw)
+						port.CellsSet(tape, opAt+6, ch)
+					}
+					opAt = displaylist.DlNext(tape, opAt)
+				}
 				displaylist.DlPutUnclip(tape)
 			}
 		}

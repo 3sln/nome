@@ -24,7 +24,7 @@
   (:require [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [nome.displaylist :refer [dl-put-fill dl-put-glyphs
+            [nome.displaylist :refer [dl-op dl-tile dl-next dl-put-fill dl-put-glyphs
                                       dl-put-image dl-put-tile dl-put-group
                                       dl-put-ungroup dl-put-clip
                                       dl-put-unclip dl-put-owner]]
@@ -1316,7 +1316,11 @@
 (defn ^I32 db-table-background [^Cells colours ^Cells borders ^Cells radii ^Cells lattice
                                  ^I32 box ^I32 page ^I32 phase ^I32 x ^I32 y ^I32 w ^I32 h
                                  ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
-  (let [^I32 ref (- -1 (bg-clip-of colours box)) ^:mut ^I32 i 0 ^:mut ^I32 wrote 0]
+  (let [^I32 ref (- -1 (bg-clip-of colours box)) ^:mut ^I32 i 0 ^:mut ^I32 wrote 0
+        ^Cells image-commands (new-cells) ^:mut ^I32 image-count 0]
+    (if (== phase (pa-bg-image))
+      (do (set image-count (db-lattice lattice colours borders radii box x y w h path quad image-commands))
+          (if (== image-count 0) (return 0))))
     (while (< i (cells-at colours ref))
       (do
         (let [^I32 at (+ (+ ref 1) (* i 5))]
@@ -1328,9 +1332,22 @@
                 (if (!= (bg-space colours box) (bg-none))
                   (do (dl-put-fill tape (ra-nonzero) (bg-space colours box) (bg-colour colours box) path)
                       (set wrote (+ wrote 1))))
-                (do (dl-put-clip tape (ra-nonzero) path)
-                    (set wrote (+ wrote (+ 2 (db-lattice lattice colours borders radii box x y w h path quad tape))))
-                    (dl-put-unclip tape))))))
+                (let [^I32 begin (cells-len tape)]
+                  (dl-put-clip tape (ra-nonzero) path)
+                  (let [^:mut ^I32 image-at 0]
+                    (while (< image-at (cells-len image-commands))
+                      (do (cells-push tape (cells-at image-commands image-at))
+                          (set image-at (+ image-at 1)))))
+                  (set wrote (+ wrote (+ 2 image-count)))
+                  (comment "The image keeps its donor's positioning area, but 17.5.1")
+                  (comment "extends its painting area over originating spanning cells.")
+                  (let [^:mut ^I32 op-at begin]
+                    (while (< op-at (cells-len tape))
+                      (do (if (== (dl-op tape op-at) (dl-tile))
+                            (do (cells-set tape (+ op-at 3) cx) (cells-set tape (+ op-at 4) cy)
+                                (cells-set tape (+ op-at 5) cw) (cells-set tape (+ op-at 6) ch)))
+                          (set op-at (dl-next tape op-at)))))
+                  (dl-put-unclip tape))))))
         (set i (+ i 1))))
     (return wrote)))
 

@@ -144,11 +144,16 @@ pub fn te_edge(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port:
                     }
                     let style: i32 = ut_border_style(t, rows, el, us_border_top_style() + physical);
                     let w: i32 = ul_line_width(t, rows, lens, el, ul_border_width() + physical, us_border_top_style() + physical);
+                    let mut order_col: i32 = cc;
+                    // bc-column is physical left-to-right; slots are logical.
+                    if ltr == 0 {
+                        order_col = nc - (cc + cs);
+                    }
                     crate::port::cells_push(candidates, te_rank(style));
                     crate::port::cells_push(candidates, w);
                     crate::port::cells_push(candidates, origin);
                     crate::port::cells_push(candidates, rr);
-                    crate::port::cells_push(candidates, cc);
+                    crate::port::cells_push(candidates, order_col);
                     crate::port::cells_push(sources, b);
                     crate::port::cells_push(sources, physical);
                 }

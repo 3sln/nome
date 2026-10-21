@@ -540,6 +540,31 @@ public final class Round {
         }
         return 1;
     }
+    public static int rdTableBlankBefore(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells brk, nome.Port.Cells tokens, nome.Port.Cells model, int root, int page, int progression) {
+        int deep = rdDeepest(boxes, kids, tokens, root);
+        if (deep >= 0) {
+            if (Boxtree.bxAt(boxes, deep, Boxtree.bfInner()) == Display.itTable()) {
+                if (Tabledata.tdBase(model, deep) >= 0) {
+                    int row = Blocklayout.blTokenAt(tokens, deep);
+                    int rp = Tabledata.tdAt(model, deep, Tabledata.tdRows());
+                    if (row > 0) {
+                        int earlier = nome.Port.cellsAt(model, rp + (row - 1));
+                        int later = nome.Port.cellsAt(model, rp + row);
+                        int value = Breaks.bkCombine(Blocklayout.blBreakAt(brk, earlier, Blocklayout.blAfter()), Blocklayout.blBreakAt(brk, later, Blocklayout.blBefore()));
+                        int want = rdWantsSide(value, progression);
+                        if (want < 0) {
+                            return 0;
+                        }
+                        if (want == rdPageRight(page, progression)) {
+                            return 0;
+                        }
+                        return 1;
+                    }
+                }
+            }
+        }
+        return rdBlankBefore(boxes, kids, brk, tokens, root, page, progression);
+    }
     public static int rdPageBlank(nome.Port.Cells pagefrags, int page) {
         // Is this page blank? §4.2.3's own definition -- a page with no
         // content on it -- read off the page's fragment, which a blank page
@@ -948,7 +973,7 @@ public final class Round {
                 // no fragment -- pushed here, where the token
                 // arena still describes the break that asked for
                 // it.
-                if (rdBlankBefore(boxes, kids, brk, tokens, rootbox, nextPhysical, rdProgression(mode, dir)) == 1) {
+                if (rdTableBlankBefore(boxes, kids, brk, tokens, model, rootbox, nextPhysical, rdProgression(mode, dir)) == 1) {
                     nome.Port.cellsPush(pagefrags, -1);
                     if (nome.Port.cellsLen(pagefrags) > most) {
                         nome.Port.limitBreach(Limits.lkPages(), nome.Port.cellsLen(pagefrags));

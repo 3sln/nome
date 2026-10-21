@@ -66,9 +66,12 @@
                     (if (and (== axis 1) (== ltr 0)) (set physical (- 4 side)))
                     (let [^I32 style (ut-border-style t rows el (+ (us-border-top-style) physical))
                           ^I32 w (ul-line-width t rows lens el (+ (ul-border-width) physical)
-                                               (+ (us-border-top-style) physical))]
+                                               (+ (us-border-top-style) physical))
+                          ^:mut ^I32 order-col cc]
+                      (comment "bc-column is physical left-to-right; slots are logical.")
+                      (if (== ltr 0) (set order-col (- nc (+ cc cs))))
                       (cells-push candidates (te-rank style)) (cells-push candidates w)
-                      (cells-push candidates origin) (cells-push candidates rr) (cells-push candidates cc)
+                      (cells-push candidates origin) (cells-push candidates rr) (cells-push candidates order-col)
                       (cells-push sources b) (cells-push sources physical)))))))
           (set b (+ b 1))))
     (let [^I32 win (bc-resolve candidates ltr) ^:mut ^I32 width 0 ^:mut ^I32 winning-style 0

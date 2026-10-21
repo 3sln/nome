@@ -125,3 +125,64 @@ fn test_production_rows_use_the_largest_single_cell_height() {
     crate::port::assert_eq(fr_at(frags, second, ff_block_size()), 2560, "40px dominates the second row");
     crate::port::assert_eq(fr_at(frags, cell, ff_block_size()), 1920, "cell background stretches to its row");
 }
+pub(crate) fn tt_window_fixture(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut cells: &mut crate::port::Cells, mut rh: &mut crate::port::Cells) -> i32 {
+    tt_fixture(boxes, kids, facts, model);
+    tl_prepare(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &crate::port::text_blob("")[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 38400, 48640, facts, model);
+    crate::port::cells_push(cells, 3);
+    crate::port::cells_push(cells, 4);
+    crate::port::cells_push(cells, 5);
+    crate::port::cells_push(cells, 6);
+    crate::port::cells_push(rh, 1920);
+    crate::port::cells_push(rh, 2560);
+    return 0;
+}
+#[test]
+fn test_table_window_fills_whole_rows_and_always_makes_progress() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cells: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tt_window_fixture(boxes, kids, facts, model, cells, rh);
+    crate::port::assert_eq(bl_table_window(boxes, model, cells, rh, &mut crate::port::Cells::new(), 0, 0, 2, 1920, 1920), 1, "a 30px page takes the 30px row");
+    crate::port::assert_eq(bl_table_window(boxes, model, cells, rh, &mut crate::port::Cells::new(), 0, 0, 2, 1280, 1280), 1, "even a 20px page takes one overflowing atomic row");
+    crate::port::assert_eq(bl_table_window(boxes, model, cells, rh, &mut crate::port::Cells::new(), 0, 0, 2, 4480, 4480), 2, "a 70px page takes both rows");
+    crate::port::assert_eq(bl_table_window(boxes, model, cells, rh, &mut crate::port::Cells::new(), 0, 1, 2, 2560, 2560), 2, "a continuation resumes at the second row");
+}
+#[test]
+fn test_rowspans_connect_the_rows_they_cross_into_one_atomic_band() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cells: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tt_window_fixture(boxes, kids, facts, model, cells, rh);
+    td_set(model, 3, td_rs(), 2);
+    crate::port::assert_eq(bl_table_window(boxes, model, cells, rh, &mut crate::port::Cells::new(), 0, 0, 2, 1920, 1920), 2, "the complete spanning cell overflows instead of losing its lower row");
+}
+#[test]
+fn test_forced_row_boundaries_stop_even_when_both_rows_would_fit() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cells: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    tt_window_fixture(boxes, kids, facts, model, cells, rh);
+    while i < (7 * bl_stride()) {
+        crate::port::cells_push(brk, 0);
+        i += 1;
+    }
+    crate::port::cells_set(brk, (2 * bl_stride()) + bl_before(), bk_page());
+    crate::port::assert_eq(bl_table_window(boxes, model, cells, rh, brk, 0, 0, 2, 4480, 4480), 1, "the second row's break-before starts a fresh page");
+}
+#[test]
+fn test_table_token_is_a_row_index_even_when_the_table_has_one_child_group() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tt_box(boxes, it_table(), 0, 1);
+    crate::port::assert_eq(bl_at_end(boxes, &mut crate::port::Cells::new(), 0, 1), 0, "row 1 continues a table whose one child is a row group; it is not a deferred float");
+}
