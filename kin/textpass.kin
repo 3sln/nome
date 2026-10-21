@@ -86,6 +86,7 @@
                                 sh-append sh-face-unit sh-buffer-len
                                 sh-cluster-at]]
             [nome.leaderlayout :refer [ly-layout]]
+            [nome.markerlayout :refer [ml-position]]
             [nome.lines :refer [ln-index ln-refine ln-width-x ln-hy-manual ln-hy-auto ln-hyphens
                                 ln-spot-top ln-spot-inline ln-line-end
                                 ln-line-width ln-line-start ln-visible-end
@@ -1258,6 +1259,7 @@
                   (pa-tabs cps buf tabw half indent)))
             (comment "THE LINE INDEX (D1082): every width and opportunity the")
             (comment "three fits below ask, once, now the advances are final.")
+            (ml-position boxes bparents owner b (ut-rtl t rows el) cps levels buf precision)
             (ly-layout boxes nodes cps owner levels letters buf avail indent)
             (ln-index cps buf lx 0)
             (tp-para-intrinsic boxes kids facts model intr cps buf lx owner b)

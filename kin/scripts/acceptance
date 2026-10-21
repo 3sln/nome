@@ -141,7 +141,7 @@ def raster(pdf, target, settings):
     return result
 
 
-def compare(actual,expected,settings,text_limit):
+def compare(actual,expected,settings,text_limit,permitted_edits=None):
     reasons=[]; scores=[]
     if actual['pages'] != expected['pages']:
         reasons.append('pages')
@@ -169,9 +169,9 @@ def compare(actual,expected,settings,text_limit):
             reasons.append('raster')
     matcher=difflib.SequenceMatcher(None,actual['words'],expected['words'],autojunk=False)
     text_diff=1-matcher.ratio()
-    edits=[{'kind':tag,'nome':actual['words'][a:b],'chrome':expected['words'][c:d]}
+    edits=[{'kind':tag,'nome_at':a,'chrome_at':c,'nome':actual['words'][a:b],'chrome':expected['words'][c:d]}
            for tag,a,b,c,d in matcher.get_opcodes() if tag!='equal']
-    if text_diff > text_limit:
+    if text_diff > text_limit and edits != permitted_edits:
         reasons.append('text')
     return {'failures':sorted(set(reasons)), 'per_page':scores,'text_diff':text_diff,'text_edits':edits}
 
@@ -194,7 +194,13 @@ def comparator_controls(manifest):
     wrong_size=copy.deepcopy(source);wrong_size['rasters'][0]['width']+=4
     for broken,reason in [(fewer,'pages'),(missing,'text'),(moved,'raster'),(wrong_size,'size')]:
         assert reason in compare(broken,source,settings,0)['failures'], 'negative control missed '+reason
-    print('  PASS comparator: identity and four damaged-reference controls',flush=True)
+    represented=copy.deepcopy(source);represented['words'].insert(1,'•')
+    permitted=[{'kind':'delete','nome_at':1,'chrome_at':1,'nome':['•'],'chrome':[]}]
+    assert 'text' in compare(represented,source,settings,0)['failures'], 'representation must be visible by default'
+    assert not compare(represented,source,settings,0,permitted)['failures'], 'exact permitted representation rejected'
+    represented['words'].pop()
+    assert 'text' in compare(represented,source,settings,0,permitted)['failures'], 'text allowance hid a missing body word'
+    print('  PASS comparator: identity, four damaged references and exact-edit allowance controls',flush=True)
 
 
 class Chrome:
@@ -311,7 +317,8 @@ def main():
                     else:expected=references['documents'][name]
                     settings=dict(manifest['raster']);settings.update(d.get('exception',{}).get('raster',{}))
                     result={'id':name,'oracle_gap':d.get('oracle_gap'),'nome_pages':pages,'chrome_pages':expected['pages'],
-                            'limits':settings,**compare(actual,expected,settings,d.get('exception',{}).get('max_text_diff',manifest['max_text_diff']))}
+                            'limits':settings,**compare(actual,expected,settings,d.get('exception',{}).get('max_text_diff',manifest['max_text_diff']),
+                              d.get('exception',{}).get('permitted_text_edits'))}
                     result['failures']+=checks
                 results.append(result)
                 failed=bool(result['failures']);errors+=failed

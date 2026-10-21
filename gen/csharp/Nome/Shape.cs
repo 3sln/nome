@@ -972,6 +972,10 @@ public static class Shape {
     public static int ShXOffsetAt(nome.Port.Cells buf, int i) {
         return nome.Port.CellsAt(buf, (i * 12) + 4);
     }
+    public static int ShSetXOffset(nome.Port.Cells buf, int i, int offset) {
+        nome.Port.CellsSet(buf, (i * 12) + 4, offset);
+        return 0;
+    }
     public static int ShYOffsetAt(nome.Port.Cells buf, int i) {
         return nome.Port.CellsAt(buf, (i * 12) + 5);
     }

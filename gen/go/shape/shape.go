@@ -1025,6 +1025,11 @@ func ShXOffsetAt(buf *port.Cells, i int32) int32 {
 	return port.CellsAt(buf, (i*12)+4)
 }
 
+func ShSetXOffset(buf *port.Cells, i int32, offset int32) int32 {
+	port.CellsSet(buf, (i*12)+4, offset)
+	return 0
+}
+
 func ShYOffsetAt(buf *port.Cells, i int32) int32 {
 	return port.CellsAt(buf, (i*12)+5)
 }

@@ -975,6 +975,10 @@ pub fn sh_set_advance(mut buf: &mut crate::port::Cells, i: i32, advance: i32) ->
 pub fn sh_x_offset_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
     return crate::port::cells_at(buf, (i * 12) + 4);
 }
+pub fn sh_set_x_offset(mut buf: &mut crate::port::Cells, i: i32, offset: i32) -> i32 {
+    crate::port::cells_set(buf, (i * 12) + 4, offset);
+    return 0;
+}
 pub fn sh_y_offset_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
     return crate::port::cells_at(buf, (i * 12) + 5);
 }

@@ -630,6 +630,10 @@
 (defn ^:pub ^I32 sh-x-offset-at [^Cells buf ^I32 i]
   (return (cells-at buf (+ (* i 12) 4))))
 
+(defn ^:pub ^I32 sh-set-x-offset [^:mut ^Cells buf ^I32 i ^I32 offset]
+  (cells-set buf (+ (* i 12) 4) offset)
+  (return 0))
+
 (defn ^:pub ^I32 sh-y-offset-at [^Cells buf ^I32 i]
   (return (cells-at buf (+ (* i 12) 5))))
 

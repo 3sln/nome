@@ -1,0 +1,54 @@
+;; CSS Lists 3 3.5: an outside marker hangs beside its principal line.
+;; Its shaped text retains its face, baseline, Unicode and ink; its advance
+;; is removed from the principal line and its glyphs offset into the margin.
+(ns nome.markerlayout
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-set cells-push]]
+            [nome.boxtree :refer [bx-at bx-count bf-el bf-outer bf-marker bx-marker]]
+            [nome.display :refer [ot-inline]]
+            [nome.shape :refer [sh-buffer-len sh-cluster-at sh-advance-at
+                                sh-x-offset-at sh-set-advance sh-set-x-offset]]
+            [nome.para :refer [pa-visual-glyphs]]
+            [kin.lang :refer [defn return let while set if do and + - < >= == !=]]))
+(defn ^I32 ml-owner [^Cells boxes ^Cells parents ^Cells owner ^Cells buf
+                      ^I32 glyph ^I32 paragraph]
+  (let [^I32 c (sh-cluster-at buf glyph) ^I32 n (bx-count boxes)]
+    (if (and (>= c 0) (< c (cells-len owner)))
+      (let [^:mut ^I32 b (cells-at owner c)]
+        (while (and (>= b 0) (and (< b n) (!= b paragraph)))
+          (do (if (and (== (bx-at boxes b (bf-el)) (bx-marker))
+                       (!= (bx-at boxes b (bf-outer)) (ot-inline)))
+                (return b))
+              (set b (- (cells-at parents b) 1)))))))
+  (return -1))
+(defn ^:pub ^I32 ml-position [^Cells boxes ^Cells parents ^Cells owner
+                               ^I32 paragraph ^I32 rtl ^Cells cps ^Cells levels ^:mut ^Cells buf
+                               ^:mut ^Cells precision]
+  (if (== (bx-at boxes paragraph (bf-marker)) 0) (return 0))
+  (let [^I32 n (sh-buffer-len buf) ^:mut ^I32 i 0 ^:mut ^I32 count 0
+        ^Cells line (new-cells) ^Cells vis (new-cells) ^Cells glevels (new-cells)]
+    (cells-push line 0) (cells-push line (cells-len cps)) (cells-push line 0)
+    (pa-visual-glyphs buf cps line 0 levels glevels vis)
+    (while (< i n)
+      (do (let [^I32 marker (ml-owner boxes parents owner buf i paragraph)]
+            (if (>= marker 0)
+              (let [^:mut ^I32 end i ^:mut ^I32 width 0]
+                (while (and (< end n) (== (ml-owner boxes parents owner buf end paragraph) marker))
+                  (do (set width (+ width (sh-advance-at buf end)))
+                      (set end (+ end 1))))
+                ;; Use the marker's visual order, including its suffix space:
+                ;; RTL reverses punctuation around a number, not its digits.
+                (let [^:mut ^I32 v 0 ^:mut ^I32 pen 0 ^:mut ^I32 shift 0]
+                  (if (== rtl 0) (set shift (- 0 width)))
+                  (while (< v (cells-len vis))
+                    (do (let [^I32 k (cells-at vis v)]
+                          (if (and (>= k i) (< k end))
+                            (let [^I32 adv (sh-advance-at buf k) ^I32 x (sh-x-offset-at buf k)]
+                              (sh-set-advance buf k 0)
+                              (sh-set-x-offset buf k (+ x (+ pen shift)))
+                              (if (== (cells-len precision) n) (cells-set precision k 0))
+                              (set pen (+ pen adv)))))
+                        (set v (+ v 1)))))
+                (set count (+ count 1)) (set i end))
+              (set i (+ i 1))))))
+    (return count)))

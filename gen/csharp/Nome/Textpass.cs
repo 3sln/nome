@@ -1190,6 +1190,7 @@ public static class Textpass {
         }
         // THE LINE INDEX (D1082): every width and opportunity the
         // three fits below ask, once, now the advances are final.
+        Markerlayout.MlPosition(boxes, bparents, owner, b, Usedtext.UtRtl(t, rows, el), cps, levels, buf, precision);
         Leaderlayout.LyLayout(boxes, nodes, cps, owner, levels, letters, buf, avail, indent);
         Lines.LnIndex(cps, buf, lx, 0);
         TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);

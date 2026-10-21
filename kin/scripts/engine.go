@@ -1354,6 +1354,35 @@ func main() {
 		return out
 	}
 	const fontCSS = `@font-face{font-family:A;src:url(a.ttf)}`
+	// CSS Lists 3 3.5: outside markers do not consume the principal line.
+	// Liberation at 12px: decimal plus suffix = 427+213+213=853 LU;
+	// a bullet plus suffix = 269+213=482 LU. List content starts at 24px.
+	markerSpots := func(css, body string) string {
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/f/"
+		cfg.Resolver("https", func(u string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: realFont} })
+		g := nomeapi.New(cfg)
+		d := g.Expand(`<style>`+fontCSS+`body{margin:0}ol,ul{margin:0;padding-left:24px}li{font:12px A;line-height:16px;margin:0}`+css+`</style>`+body)
+		d.Resolve(g)
+		pr := g.Project(d, nomeapi.Medium{Inline:38400,FirstRoom:48640,NextRoom:48640,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+		tape := port.NewCells(); pr.DisplayList(g,d,0,tape)
+		var spots, marks []string
+		for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at) {
+			if displaylist.DlOp(tape,at)!=displaylist.DlGlyphs(){continue}
+			for k:=int32(0);k<displaylist.DlGlyphCount(tape,at);k++ {
+				id:=displaylist.DlGlyphId(tape,at,k)
+				if id==68 { spots=append(spots,fmt.Sprint(id,"@",displaylist.DlGlyphX(tape,at,k),",",displaylist.DlGlyphY(tape,at,k))) }; if id==20 { marks=append(marks,fmt.Sprint(id,"@",displaylist.DlGlyphX(tape,at,k),",",displaylist.DlGlyphY(tape,at,k))) }
+			}
+		}
+		return strings.Join(append(marks,spots...)," ")
+	}
+	check("list placement: outside decimal marker hangs before content",markerSpots(`li{list-style-position:outside}`,`<ol><li>a</li></ol>`),"20@683,778 68@1536,778")
+	check("list placement: inside decimal marker takes inline space",markerSpots(`li{list-style-position:inside}`,`<ol><li>a</li></ol>`),"20@1536,778 68@2389,778")
+	check("list placement: outside bullets leave content at the padding edge",markerSpots(`li{list-style-position:outside}`,`<ul><li>a</li></ul>`),"68@1536,778")
+	check("list placement: continuation lines retain the content origin",markerSpots(`li{list-style-position:outside;width:30px}`,`<ol><li>aaaa aaaa</li></ol>`),"20@683,778 68@1536,778 68@1963,778 68@2390,778 68@2817,778 68@1536,1802 68@1963,1802 68@2390,1802 68@2817,1802")
+	check("list placement: suppression keeps the same content origin",markerSpots(`li{list-style-type:none}`,`<ol><li>a</li></ol>`),"68@1536,778")
+	check("list placement: an RTL marker hangs at inline start",markerSpots(`ol{direction:rtl;padding:0 24px 0 0}`,`<ol><li>a</li></ol>`),"20@37290,778 68@36437,778")
+	check("list placement: RTL decimal digits retain their internal order",markerSpots(`ol{direction:rtl;padding:0 24px 0 0}`,`<ol start=12><li>a</li></ol>`),"20@37290,778 68@36437,778")
 	// D1133, CSS Text 3 5: accumulated advance rounding must not make an
 	// overflowing word fit. hb-shape at UPEM: 91494*12/2048=536.09765625px;
 	// per-glyph LU rounding incorrectly made it 535.921875px. Chrome: 2 lines.

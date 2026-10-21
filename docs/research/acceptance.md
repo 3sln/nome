@@ -1,7 +1,7 @@
 # Real document acceptance results
 
 Measured 2026-10-21 on macOS; initial Go driver D1129 plus D1130, updated
-for D1132 automatic table widths and D1133 wrapping; Google Chrome **155.0.8059.85**, Node 24.6.0, the repository's
+for D1132 automatic table widths , D1133 wrapping and D1134 list markers; Google Chrome **155.0.8059.85**, Node 24.6.0, the repository's
 `LiberationSansBold.ttf`, and Poppler for both arms. No document network access.
 The same HTML, resource bytes, print media and authored page sizes reach both
 engines. CDP waits for the bundled fonts and image decoding before printing.
@@ -9,8 +9,8 @@ Chrome's browser profile is temporary; no existing browser process is touched.
 
 There are **24 documents / 36 pages per engine**. All page counts match.
 The initial differential had **7 passes and 17 failures**. After D1132 it has
-**17 passes and 7 failures**, with every remaining failure kept red and associated
-with the observations below. Sixteen passes have narrowly documented raster
+**21 passes and 3 failures**, with every remaining failure kept red and associated
+with the observations below. Twenty passes have narrowly documented raster
 allowances; one passes the default limits. This is a test net, not a
 claim of Chrome parity. `bb acceptance-check` separately checks render/content
 contracts, repeat determinism and eight representative PDFs across four hosts.
@@ -31,15 +31,15 @@ across the document. Page-size mismatches beyond one 96-dpi pixel fail too.
 | `invoice-services` | 1/1 | 0.00526 | 0.1916 | 0.0000 | PASS | R (D1132) |
 | `invoice-multipage` | 3/3 | 0.01158 | 0.1930 | 0.0000 | PASS | R (D1132) |
 | `invoice-spans` | 1/1 | 0.00354 | 0.1746 | 0.0000 | PASS | R (D1132) |
-| `quote` | 1/1 | 0.00754 | 0.2475 | 0.0000 | FAIL | D |
+| `quote` | 1/1 | 0.00604 | 0.1985 | 0.0000 | PASS | R (D1134) |
 | `receipt-thermal` | 1/1 | 0.00649 | 0.2938 | 0.0000 | PASS | Q |
 | `receipt-return` | 1/1 | 0.00379 | 0.1993 | 0.0000 | PASS | R (D1132) |
 | `letter-business` | 1/1 | 0.00959 | 0.2980 | 0.0000 | PASS | R |
 | `letter-window` | 1/1 | 0.00590 | 0.2784 | 0.0000 | PASS | R |
 | `letter-multipage` | 2/2 | 0.01709 | 0.3062 | 0.0000 | PASS | R (D1133) |
-| `report-quarterly` | 1/1 | 0.03001 | 0.6198 | 0.0000 | FAIL | C, D |
+| `report-quarterly` | 1/1 | 0.02889 | 0.5968 | 0.0000 | FAIL | C |
 | `report-toc` | 4/4 | 0.00884 | 1.7347 | 0.0327 | FAIL | F, X |
-| `report-footnotes` | 1/1 | 0.00788 | 0.3800 | 0.0000 | FAIL | D, G, X |
+| `report-footnotes` | 1/1 | 0.00666 | 0.3210 | 0.0000 | PASS | G, X, R (D1134) |
 | `report-audit` | 5/5 | 0.00737 | 0.1790 | 0.0000 | PASS | R |
 | `shipping-label` | 1/1 | 0.00564 | 0.1481 | 0.0000 | PASS | — |
 | `shipping-customs` | 1/1 | 0.00795 | 0.2400 | 0.0000 | PASS | R (D1132) |
@@ -49,8 +49,8 @@ across the document. Page-size mismatches beyond one 96-dpi pixel fail too.
 | `certificate-landscape` | 1/1 | 0.00406 | 0.2464 | 0.0000 | PASS | R |
 | `statement-bank` | 3/3 | 0.01328 | 0.2846 | 0.0000 | PASS | R (D1132) |
 | `statement-account` | 1/1 | 0.00999 | 0.2006 | 0.0000 | PASS | R (D1132) |
-| `resume` | 1/1 | 0.01115 | 0.3660 | 0.0222 | FAIL | D, T |
-| `packing-list` | 1/1 | 0.00651 | 0.2603 | 0.0000 | FAIL | D |
+| `resume` | 1/1 | 0.00914 | 0.2998 | 0.0222 | PASS | T, R (D1134) |
+| `packing-list` | 1/1 | 0.00546 | 0.2183 | 0.0000 | PASS | R (D1134) |
 
 ## Engine bug fixed: D1130
 
@@ -120,12 +120,21 @@ while Chrome uses the attributes. The caption/subsequent section move about
 30pt. CSS-sized `.logo` images in the invoices render at their authored sizes.
 This needs presentational-hint integration, not a fixture changed to avoid it.
 
-**D — List marker placement: nome geometry gap.** In `resume`, bullet item
-content is about 5.65pt too far right. Ordered list markers/content in the
-reports, quote and packing list are about 10pt too far right. For example,
-`report-footnotes` puts “Repeat” at x=52pt versus Chrome x=42pt; its “1.” is
-at 42pt versus 31.99pt. The CSS has `padding-left:24px` and outside markers.
-Record and isolate this before changing the marker/layout caller.
+**D — List marker placement: resolved for the acceptance documents in D1134.**
+Outside marker glyphs keep their Unicode, font, baseline and ink but consume
+no principal-line advance; their visual positions hang into the margin.
+Inside markers retain their inline advance. RTL punctuation is placed in
+visual order without reversing decimal digits. Seven engine rows cover
+outside/inside decimals, bullets, continuation baselines, suppression and
+RTL one/two-digit markers. The first three outside fixtures were assertion
+RED before fixing. At 12px Liberation, the decimal plus suffix measures
+`427+213+213=853` LayoutUnits and the bullet plus suffix `269+213=482`;
+content starts at `24*64=1536` for outside, not 2389 or 2018.
+
+All five affected documents now have matched word origins within 0.16pt
+horizontally. Four pass the measured allowances below; quarterly retains
+only the independent 30pt image-height discrepancy. Footnotes remain a
+production gap despite their document now matching Chrome's inline fallback.
 
 **E — Flex formatting-context margins: nome investigation.** `product-card`
 starts Cleaning/Storage about 8.8pt above Chrome and the following Made line
@@ -140,7 +149,8 @@ fixture; the unrelated generated-navigation difference does not excuse this.
 **G — Footnotes: nome production gap without a Chrome oracle.**
 `report-footnotes` leaves both notes inline without calls, markers or a
 footnote area. Chrome also leaves them inline. Therefore matching text would
-not establish footnote support; the current raster failure comes from D.
+not establish footnote support; D1134 resolves the marker placement and bounds the residual raster; a
+passing differential still does not establish footnote support.
 ROADMAP requests production integration plus a manually placed reference and
 footnote-specific geometry assertions. This document deliberately surfaces the
 gap rather than claiming its successful render means supported footnotes.
@@ -152,11 +162,16 @@ explain its text diff. The manifest names these limitations from a closed
 `oracle_gaps` vocabulary. The tests still run; their other failures are not
 excluded. General reftests for Chrome-only gaps remain open in P8.1.
 
-**T — Expected extraction representation difference.** Nome's five resume
-bullets extract as standalone `•` words; Chrome's markers do not. The harness
-keeps the exact sequence difference visible. This alone is not a ToUnicode
-bug; the independent marker placement discrepancy D still fails the document.
-No blanket text tolerance or punctuation stripping was added.
+**T — Expected extraction representation difference, narrowly allowed in D1134.**
+Nome's five resume bullets extract as standalone `•` words; Chrome's painted
+markers do not. Their geometry is now within 0.12pt horizontally of Chrome.
+The manifest permits exactly five deletion edits, including their nome/Chrome
+word indices: `(41,41)`, `(50,49)`, `(59,57)`, `(75,72)`, `(83,79)`. Raw
+text difference 0.0222 and every edit remain visible. Any changed body word,
+other token, changed edit position or different edit count still fails. The
+comparator has a control proving this allowance rejects a missing body word;
+a mutation broadly accepting text whenever an allowance exists is RED.
+No punctuation stripping or general text threshold was added.
 
 ## Raster allowances and page alignment
 
@@ -308,3 +323,39 @@ HTML document, every driver render fixture and all small letters are exact.
 The changed small-document seeds are: 0,2,4,6,12,14,16,18,22,24,26,28,30,32,34,36,38,40,42,44,46,48,50,52,54,56,60,62,64,66,68,70,72,74,76,78,80,82,84,86,88,90,92,94,96. Glyph paint widths and intrinsic sizing keep their previous integer
 convention; only fitting uses the accumulated fractions. Original references
 and authored acceptance HTML are unchanged. Disk stayed above 17 GiB free.
+
+## D1134 marker raster and extraction evidence
+
+Matched word origins were checked against the original live Chrome PDFs,
+including marker digits where both extract them. Exact pages/text remain
+required, with only resume's five indexed bullet edits allowed:
+
+| Document | Max absolute x/y word-origin difference (pt) | Ink limit | MAE limit |
+| --- | --- | --- | --- |
+| quote | 0.08 / 0.41 | 0.22 | 0.012 |
+| report-footnotes | 0.15 / 0.41 | 0.35 | 0.012 |
+| resume | 0.12 / 0.41 | 0.32 | 0.012 |
+| packing-list | 0.05 / 0.41 | 0.24 | 0.012 |
+
+The old driver still fails these allowances on displaced markers/content.
+Quarterly's list x difference is at most 0.16pt; its image-height failure
+stays red. Chrome's outside content begins at 24px, inside at 37.34375px;
+nome differs by one LayoutUnit of glyph rounding in the inside case. A
+separate RTL Chrome PDF confirms `.1` beside the content, and the two-digit
+engine case preserves the digits' internal order. Body baseline 778 derives
+from scaled hhea ascent 695, descent 163, and half-leading 83 at 12px/16px.
+
+D1134 validation: engine **1292 → 1299**, no historical expectation changes;
+unit **855 laws ×3**. Four mutations assertion RED: outside treated as inside,
+retained marker advance, omitted margin hang, and a broad text allowance.
+Restored, emitted, full engine/unit rerun. All 35 sequential gates are green:
+engine, unit, limits, identity, driver, check, harnesses, values, ua, cascade,
+computed, linebox, lines, positioned, tables, marker, bidi, shape, script,
+wspace, fontpick, fontrun, fontmatch, fragmentainer, floats, exclusion,
+pagecol, multicol, pagebox, leader, roles, paint, embedders, hosts and
+acceptance-check. Self contracts **24/24**; Chrome verify **21 PASS / 3 FAIL**.
+Post-commit drift is required too. Hosts are unchanged; disk stayed above
+17 GiB free. The 595-document comparison has **581 byte-identical** outputs
+and **14 intended marker placement/reflow changes**: the five D acceptance
+documents, driver `report.html` and `tagged.html`, and all seven benchmark
+books. All 200 small documents and every other tracked HTML output are exact.

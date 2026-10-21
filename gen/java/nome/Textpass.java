@@ -1190,6 +1190,7 @@ public final class Textpass {
         }
         // THE LINE INDEX (D1082): every width and opportunity the
         // three fits below ask, once, now the advances are final.
+        Markerlayout.mlPosition(boxes, bparents, owner, b, Usedtext.utRtl(t, rows, el), cps, levels, buf, precision);
         Leaderlayout.lyLayout(boxes, nodes, cps, owner, levels, letters, buf, avail, indent);
         Lines.lnIndex(cps, buf, lx, 0);
         tpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);

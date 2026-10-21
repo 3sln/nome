@@ -21,6 +21,7 @@ import (
 	"nome/linebox"
 	"nome/lines"
 	"nome/lu"
+	"nome/markerlayout"
 	"nome/metrics"
 	"nome/paintfill"
 	"nome/para"
@@ -1249,6 +1250,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	}
 	// THE LINE INDEX (D1082): every width and opportunity the
 	// three fits below ask, once, now the advances are final.
+	markerlayout.MlPosition(boxes, bparents, owner, b, usedtext.UtRtl(t, rows, el), cps, levels, buf, precision)
 	leaderlayout.LyLayout(boxes, nodes, cps, owner, levels, letters, buf, avail, indent)
 	lines.LnIndex(cps, buf, lx, 0)
 	TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b)

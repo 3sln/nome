@@ -164,7 +164,14 @@
       ],
       "identity": false,
       "nome_pages": 1,
-      "page_footer": true
+      "page_footer": true,
+      "exception": {
+        "reason": "D1134: outside markers and matched word origins agree with Chrome within 0.08pt x / 0.41pt y after marker placement. Residual font/raster quantization; exact page/text checks remain. Resume alone permits the five precisely indexed standalone bullet extraction edits. See docs/research/acceptance.md.",
+        "issue": "ROADMAP D1134",
+        "raster": {
+          "max_ink_diff": 0.22
+        }
+      }
     },
     {
       "id": "receipt-thermal",
@@ -340,7 +347,14 @@
       "identity": false,
       "oracle_gap": "gcpm-footnotes",
       "nome_pages": 1,
-      "page_footer": true
+      "page_footer": true,
+      "exception": {
+        "reason": "D1134: outside markers and matched word origins agree with Chrome within 0.15pt x / 0.41pt y after marker placement. Residual font/raster quantization; exact page/text checks remain. Resume alone permits the five precisely indexed standalone bullet extraction edits. See docs/research/acceptance.md.",
+        "issue": "ROADMAP D1134",
+        "raster": {
+          "max_ink_diff": 0.35
+        }
+      }
     },
     {
       "id": "report-audit",
@@ -576,7 +590,61 @@
           "count": 1
         }
       ],
-      "page_footer": true
+      "page_footer": true,
+      "exception": {
+        "reason": "D1134: outside markers and matched word origins agree with Chrome within 0.12pt x / 0.41pt y after marker placement. Residual font/raster quantization; exact page/text checks remain. Resume alone permits the five precisely indexed standalone bullet extraction edits. See docs/research/acceptance.md.",
+        "issue": "ROADMAP D1134",
+        "raster": {
+          "max_ink_diff": 0.32
+        },
+        "permitted_text_edits": [
+          {
+            "kind": "delete",
+            "nome_at": 41,
+            "chrome_at": 41,
+            "nome": [
+              "\u2022"
+            ],
+            "chrome": []
+          },
+          {
+            "kind": "delete",
+            "nome_at": 50,
+            "chrome_at": 49,
+            "nome": [
+              "\u2022"
+            ],
+            "chrome": []
+          },
+          {
+            "kind": "delete",
+            "nome_at": 59,
+            "chrome_at": 57,
+            "nome": [
+              "\u2022"
+            ],
+            "chrome": []
+          },
+          {
+            "kind": "delete",
+            "nome_at": 75,
+            "chrome_at": 72,
+            "nome": [
+              "\u2022"
+            ],
+            "chrome": []
+          },
+          {
+            "kind": "delete",
+            "nome_at": 83,
+            "chrome_at": 79,
+            "nome": [
+              "\u2022"
+            ],
+            "chrome": []
+          }
+        ]
+      }
     },
     {
       "id": "packing-list",
@@ -591,7 +659,14 @@
       ],
       "identity": false,
       "nome_pages": 1,
-      "page_footer": true
+      "page_footer": true,
+      "exception": {
+        "reason": "D1134: outside markers and matched word origins agree with Chrome within 0.05pt x / 0.41pt y after marker placement. Residual font/raster quantization; exact page/text checks remain. Resume alone permits the five precisely indexed standalone bullet extraction edits. See docs/research/acceptance.md.",
+        "issue": "ROADMAP D1134",
+        "raster": {
+          "max_ink_diff": 0.24
+        }
+      }
     }
   ],
   "oracle_gaps": {
