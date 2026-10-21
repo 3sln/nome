@@ -1184,8 +1184,9 @@ are additions rather than rewrites.
   Tagging is opt in through the existing output settings: `pdf-ua: yes`
   (`NOME_SETTING_PROFILE_UA=1` at the port), or a PDF/A level `a`, requests
   the structure required by that profile. The default writes the same
-  untagged bytes. Selecting a profile does not by itself certify conformance;
-  P6.7 tracks the obligations the writer still cannot meet. The structure
+  untagged bytes. Selecting a profile applies the implemented profile checks
+  below; it does not by itself certify full conformance. P6.7 tracks the
+  remaining rules and external validation. The structure
   walks the box tree in document order, retaining semantic ancestors through
   anonymous boxes, `display: contents` and split inline boxes. Each content
   run has a logical owner and a per-page MCID; opacity forms have their own
@@ -1226,6 +1227,37 @@ are additions rather than rewrites.
   reports the offending feature by name, the same discipline §5.5 applies to
   limits. The embedder that would rather have the file than the guarantee can
   drop the claim; nome will not drop it on their behalf.
+
+  The document writer supplies the implemented obligations for PDF/A-2b,
+  2u, 2a, 3b, 3u and 3a, and PDF/UA-1, separately or together. Kin collects
+  the first HTML `title`, the first `meta name="author"`, and `html lang` as
+  `dc:title`, `dc:creator` and `dc:language`. The same values supply Info
+  `/Title` and `/Author` and catalogue `/Lang`. XMP carries `pdfaid:part`
+  and uppercase conformance, and/or `pdfuaid:part`; a combined claim declares
+  the PDF/UA identification extension schema. PDF/UA also writes
+  `DisplayDocTitle true` and structure-based annotation tab order (`/Tabs /S`).
+
+  Optional `meta name="dcterms.created"` and `dcterms.modified` values supply
+  XMP CreateDate/ModifyDate and the corresponding Info CreationDate/ModDate.
+  The accepted form is a calendar-valid UTC `YYYY-MM-DDTHH:mm:ssZ`, with
+  seconds 00–59. An unsupported or invalid supplied date is a named error.
+  Missing dates are omitted in both dictionaries; the writer never reads a
+  clock. File identifiers are deterministic content fingerprints, not random
+  numbers or signatures. The metadata stream is uncompressed XML.
+
+  PDF/A output embeds the unmodified ICC sRGB2014 v2 profile in an
+  OutputIntent; its redistribution terms and hash are recorded under
+  `test/icc/`. DeviceCMYK input cannot be characterized by this RGB intent
+  and is refused. Every emitted font embeds its program. Unicode-requiring
+  profiles refuse a drawn glyph without a scalar-value mapping. The writer
+  has no encryption, external-stream, LZW, JavaScript, optional-content or
+  embedded-file emitter. Missing document language, PDF/UA title or Figure
+  alternative is a named refusal rather than invented author metadata.
+  PDF/A-1 transparency is refused, and even an opaque PDF/A-1 claim currently
+  stops with a named CIDSet-writer error: its subset inventory is not yet
+  implemented. PDF/A-2/3 make that entry optional. A selected profile is
+  checked against this implemented rule set; full certification, the rest of
+  the standard's rules and human accessibility checks remain P6.7 work.
 
   **The part is a capability and the level is an obligation.** PDF/A's parts
   form a chain — Part 1 is bounded by PDF 1.4, Part 2 by ISO 32000-1, Part 3

@@ -1491,7 +1491,11 @@ static class Driver {
             else Die("unknown argument " + a);
         }
         if (stage == "render") {
-            return Render(file, baseUrl, root);
+            try { return Render(file, baseUrl, root); }
+            catch (ArgumentException ex) {
+                Console.Error.WriteLine(ex.Message);
+                return 1;
+            }
         }
         if (stage == "bundle") {
             return Bundle(file, baseUrl, root);

@@ -2025,10 +2025,10 @@ func main() {
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
 		g := nomeapi.New(cfg)
-		packedRaw := g.Render(`<html lang="en"><head><style>`+fontCSS+`</style></head><body><p>Pack this structure</p></body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})
+		packedRaw := g.Render(`<html lang="en"><head><title>Tagged fixture</title><style>`+fontCSS+`</style></head><body><p>Pack this structure</p></body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})
 		check("tagged storage: compressed object stream", fmt.Sprint(bytes.Contains(packedRaw, []byte("/Type /ObjStm /N "))), "true")
 		check("tagged storage: cross-reference stream", fmt.Sprint(bytes.Contains(packedRaw, []byte("/Type /XRef /W [1 4 4]"))), "true")
-		tagged := string(inflated(g.Render(`<html lang="en"><head><style>`+fontCSS+
+		tagged := string(inflated(g.Render(`<html lang="en"><head><title>Tagged fixture</title><style>`+fontCSS+
 			`body{margin:0}p,h1{font:16px A;line-height:20px;color:#000} .ghost{display:none}</style></head><body>`+
 			`<h1>Title</h1><p lang="es">uno <span>dos</span></p>`+
 			`<p style="opacity:.5">group</p><p class="ghost">hidden</p>`+
@@ -2042,7 +2042,7 @@ func main() {
 		check("tagged PDF: marks surround line-level TJ arrays",
 			fmt.Sprint(strings.Contains(tagged, "]TJ") && strings.Count(tagged, "BDC\n") == strings.Count(tagged, "EMC\n")), "true")
 		g = nomeapi.New(cfg)
-		artifact := string(inflated(g.Render(`<html lang="en"><head><style>`+fontCSS+
+		artifact := string(inflated(g.Render(`<html lang="en"><head><title>Tagged fixture</title><style>`+fontCSS+
 			`html{font:12px A;line-height:16px;color:#000}body{margin:0;display:contents}div,p{font:12px A;line-height:16px;color:#000}p{background:#eee;`+
 			`border-bottom:1px solid red;text-decoration:underline}.hd{position:running(hd)}`+
 			`@page{font:12px A;line-height:16px;color:#000;size:200px 160px;margin:24px;@top-left{content:element(hd)}`+
@@ -2070,7 +2070,7 @@ func main() {
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
 		g = nomeapi.New(cfg)
-		alternative := string(inflated(g.Render(`<html lang="en"><head><style>`+fontCSS+
+		alternative := string(inflated(g.Render(`<html lang="en"><head><title>Tagged fixture</title><style>`+fontCSS+
 			`html{font:16px A;line-height:20px;color:#000}body{margin:0}p{margin:0}`+
 			`img{width:20px;height:10px}.gen::before{content:url(x.png)/"Generated café"}`+
 			`.text::before{content:"visible"/"Spoken replacement"}`+
@@ -2095,7 +2095,7 @@ func main() {
 		check("tagged alternatives: decorative image paints as an artifact",
 			fmt.Sprint(regexp.MustCompile(`(?s)/Artifact BMC.*?/Im[0-9]+ Do.*?EMC`).MatchString(alternative)), "true")
 		g = nomeapi.New(cfg)
-		linked := string(inflated(g.Render(`<html lang="en"><head><style>`+fontCSS+
+		linked := string(inflated(g.Render(`<html lang="en"><head><title>Tagged fixture</title><style>`+fontCSS+
 			`html{font:16px A;line-height:20px;color:#000}body{margin:0}p{width:100px;margin:0}`+
 			`@page{size:200px 160px;margin:24px}</style></head><body>`+
 			`<p><a href="https://example.org/">one two three four five six seven eight nine ten eleven twelve</a></p>`+
@@ -2149,8 +2149,71 @@ func main() {
 			}
 		}
 		check("tagged lists: formatting whitespace is not a list child, including nested and multi-term lists", fmt.Sprint(listChildren && listCount == 3), "true")
+		cfg.Setting("conformance", "PDF/A-2a")
+		g = nomeapi.New(cfg)
+		profileRaw := g.Render(`<html lang="en"><head><title>Archive</title><style>`+fontCSS+`</style></head><body><p>Archive</p></body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})
+		check("profile writer: metadata packet", fmt.Sprint(bytes.Contains(profileRaw, []byte("/Type /Metadata"))), "true")
+		check("profile writer: output intent", fmt.Sprint(bytes.Contains(profileRaw, []byte("/Type /OutputIntent"))), "true")
+		cfg.Setting("conformance", "none")
+		port.InstallSetting(1, 0, false)
+		port.InstallSetting(2, 0, false)
 		// Restore this process's port before the following untagged engine rows.
 		port.InstallSetting(3, 0, false)
+	}
+
+	// D1122: profile claims now have writer obligations, not just tags.
+	{
+		renderProfile := func(src, profile string, ua bool) (raw []byte, refusal string) {
+			defer func() {
+				if r := recover(); r != nil {
+					refusal = fmt.Sprint(r)
+				}
+			}()
+			cfg := nomeapi.NewConfig()
+			cfg.BaseURL = "https://example.org/t/"
+			cfg.Resolver("https", func(u string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: realFont} })
+			cfg.Setting("conformance", profile)
+			if ua {
+				cfg.Setting("pdf-ua", "yes")
+			}
+			raw = nomeapi.New(cfg).Render(src, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})
+			return
+		}
+		source := `<html lang="en"><head><title>A &amp; B &lt;שלום&gt; 📘</title><meta name="author" content="Ana &amp; Ben">` +
+			`<meta name="dcterms.created" content="2024-02-29T23:59:58Z"><meta name="dcterms.modified" content="2026-10-20T12:34:56Z">` +
+			`<style>` + fontCSS + `</style></head><body><p>Archive text</p><p><a href="https://example.org/">Link</a></p></body></html>`
+		for _, profile := range []string{"none", "PDF/A-2b", "PDF/A-2u", "PDF/A-2a", "PDF/A-3b", "PDF/A-3u", "PDF/A-3a"} {
+			raw, refusal := renderProfile(source, profile, profile == "none")
+			text := string(inflated(raw))
+			check("profile writer: "+profile+" accepted", fmt.Sprint(refusal == "" && len(raw) > 0), "true")
+			check("profile writer: "+profile+" escaped Dublin Core", fmt.Sprint(strings.Contains(text, `A &#38; B &#60;&#1513;&#1500;&#1493;&#1501;&#62; &#128216;`) && strings.Contains(text, `Ana &#38; Ben`)), "true")
+			check("profile writer: "+profile+" authored XMP dates", fmt.Sprint(strings.Contains(text, `<xmp:CreateDate>2024-02-29T23:59:58Z</xmp:CreateDate>`) && strings.Contains(text, `<xmp:ModifyDate>2026-10-20T12:34:56Z</xmp:ModifyDate>`)), "true")
+			check("profile writer: "+profile+" Info agrees", fmt.Sprint(strings.Contains(text, `/Title `+pdfWideText("A & B <שלום> 📘")) && strings.Contains(text, `/Author `+pdfWideText("Ana & Ben")) && strings.Contains(text, `/CreationDate `+pdfWideText("D:20240229235958Z"))), "true")
+			if profile != "none" {
+				check("profile writer: "+profile+" output intent", fmt.Sprint(strings.Contains(text, `/S /GTS_PDFA1`) && strings.Contains(text, `acsp`)), "true")
+			}
+		}
+		a, why := renderProfile(source, "PDF/A-2a", true)
+		b, _ := renderProfile(source, "PDF/A-2a", true)
+		check("profile writer: combined claim is deterministic", fmt.Sprint(why == "" && bytes.Equal(a, b) && bytes.Contains(a, []byte(`<pdfuaid:part>1</pdfuaid:part>`)) && bytes.Contains(a, []byte(`<pdfaid:part>2</pdfaid:part>`))), "true")
+		plain := `<html lang="en"><head><title>Profile</title><style>` + fontCSS + `</style></head><body><p>Body</p></body></html>`
+		for _, c := range []struct {
+			label, src, profile, want string
+			ua                        bool
+		}{
+			{"language", strings.Replace(plain, `lang="en"`, "", 1), "PDF/A-2a", "document language", false},
+			{"title", strings.Replace(plain, `<title>Profile</title>`, "", 1), "none", "document title", true},
+			{"alternative", strings.Replace(plain, `<p>Body</p>`, `<figure><p>Caption</p></figure>`, 1), "none", "alternative text", true},
+			{"CIDSet", plain, "PDF/A-1b", "CIDSet inventory", false},
+			{"transparency", strings.Replace(plain, `<p>`, `<p style="opacity:.5">`, 1), "PDF/A-1b", "forbids transparency", false},
+			{"date", strings.Replace(plain, `<title>`, `<meta name="dcterms.created" content="2023-02-29T00:00:00Z"><title>`, 1), "PDF/A-2b", "metadata date", false},
+		} {
+			_, refusal := renderProfile(c.src, c.profile, c.ua)
+			check("profile refusal: "+c.label, fmt.Sprint(strings.Contains(refusal, c.want)), "true")
+		}
+		for _, kind := range []int32{1, 2, 3} {
+			port.InstallSetting(kind, 0, false)
+		}
 	}
 
 	textPDF := renderText(`<html><head><style>` + fontCSS +

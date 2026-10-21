@@ -21,6 +21,9 @@
 (ns nome.link
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-push cells-drop cells-at cells-len]]
+            [nome.settings :refer [sk-claim]]
+            [nome.conform :refer [cn-part]]
+            [nome.profilewords :refer [px-write px-print-flag]]
             [nome.lu :refer [lu-add lu-sub lu-min lu-max]]
             [nome.pdfwrite :refer [pw-lu pw-array-open pw-array-close
                                    pw-dict-open pw-dict-close pw-space
@@ -246,6 +249,7 @@
   (lk-run out (lk-run-head) (lk-run-head-len))
   (lk-rect out rect)
   (lk-structure-parent out parent)
+  (if (> (cn-part (sk-claim)) 0) (px-write out (px-print-flag)))
   (lk-run out (lk-run-border) (lk-run-border-len))
   (if (== kind (lk-dest))
     (do (lk-run out (lk-run-dest) (lk-run-dest-len))
@@ -288,6 +292,7 @@
   (lk-run out (lk-run-head) (lk-run-head-len))
   (lk-rect out rect)
   (lk-structure-parent out parent)
+  (if (> (cn-part (sk-claim)) 0) (px-write out (px-print-flag)))
   (lk-run out (lk-run-border) (lk-run-border-len))
   (lk-run out (lk-run-dest) (lk-run-dest-len))
   (pw-array-open out)

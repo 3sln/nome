@@ -1,0 +1,99 @@
+(ns nome.pdfprofiletest
+  (:require [nome.lang :refer [I32 Cells Blob]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
+            [nome.port :refer [cells-push cells-len cells-at cells-set blob-len blob-u8]]
+            [nome.pdfprofile :refer [pm-date pm-issue pm-xmp pm-id pm-unicode]]
+            [nome.roles :refer [ro-document ro-figure]]
+            [nome.tagged :refer [st-stride]]
+            [kin.lang :refer [defn return let set while if do + * < == !=]]))
+
+(defn ^I32 header [^:mut ^Cells meta]
+  (let [^:mut ^I32 i 0]
+    (while (< i 10) (do (cells-push meta 0) (set i (+ i 1)))))
+  (return 0))
+(defn ^I32 field [^:mut ^Cells meta ^I32 key ^Blob value]
+  (let [^I32 at (cells-len meta) ^I32 n (blob-len value) ^:mut ^I32 i 0]
+    (cells-set meta (* key 2) at) (cells-set meta (+ (* key 2) 1) n)
+    (while (< i n) (do (cells-push meta (blob-u8 value i)) (set i (+ i 1)))))
+  (return 0))
+(defn ^I32 includes [^Cells hay ^Blob needle]
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len hay))
+      (do (let [^:mut ^I32 j 0 ^:mut ^I32 good 1]
+            (while (< j (blob-len needle))
+              (do (if (< (+ i j) (cells-len hay))
+                    (if (!= (cells-at hay (+ i j)) (blob-u8 needle j)) (set good 0))
+                    (set good 0))
+                  (set j (+ j 1))))
+            (if (== good 1) (return 1)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(deftest test-profile-dates-are-authored-and-calendar-checked
+  (let [^Cells meta (new-cells)]
+    (header meta)
+    (assert-eq (pm-date meta 3) 1 "missing date is absent, not the clock")
+    (field meta 3 (text-blob "2024-02-29T23:59:59Z"))
+    (assert-eq (pm-date meta 3) 1 "leap day")
+    (field meta 3 (text-blob "2023-02-29T23:59:59Z"))
+    (assert-eq (pm-date meta 3) 0 "not a leap year")
+    (field meta 3 (text-blob "1900-02-29T23:59:59Z"))
+    (assert-eq (pm-date meta 3) 0 "century exception")
+    (field meta 3 (text-blob "2000-02-29T23:59:59Z"))
+    (assert-eq (pm-date meta 3) 1 "four-century exception")
+    (field meta 3 (text-blob "2024-12-31T24:00:00Z"))
+    (assert-eq (pm-date meta 3) 0 "hour range")
+    (field meta 3 (text-blob "2024-12-31T23:59:00+01:00"))
+    (assert-eq (pm-date meta 3) 0 "unsupported date shape is refused")))
+
+(deftest test-profile-refusal-identifies-the-unmet-obligation
+  (let [^Cells meta (new-cells) ^Cells tree (new-cells) ^:mut ^I32 i 0]
+    (header meta) (field meta 0 (text-blob "Title")) (field meta 2 (text-blob "en"))
+    (cells-push tree 1)
+    (while (< i (+ 4 (st-stride))) (do (cells-push tree -1) (set i (+ i 1))))
+    (cells-set tree 6 (ro-document))
+    (assert-eq (pm-issue 1 meta tree 0 0) 12 "PDF/A-1 subsets need a CIDSet writer")
+    (assert-eq (pm-issue 1 meta tree 1 0) 2 "PDF/A-1 transparency")
+    (assert-eq (pm-issue 2 meta tree 1 0) 0 "PDF/A-2 permits it")
+    (assert-eq (pm-issue 2 meta tree 0 1) 3 "sRGB is not a CMYK output intent")
+    (assert-eq (pm-issue 5 meta tree 0 0) 1 "PDF/A-1u does not exist")
+    (assert-eq (pm-issue 16 meta tree 0 0) 0 "PDF/UA inputs answered")
+    (cells-set meta 5 0)
+    (assert-eq (pm-issue 16 meta tree 0 0) 4 "missing language")
+    (cells-set meta 5 2) (cells-set meta 1 0)
+    (assert-eq (pm-issue 16 meta tree 0 0) 5 "missing title")
+    (cells-set meta 1 5) (cells-set tree 6 (ro-figure))
+    (assert-eq (pm-issue 16 meta tree 0 0) 6 "missing Figure alternative")
+    (assert-eq (pm-issue 0 (new-cells) (new-cells) 1 1) 0 "no claim has no profile restrictions")))
+
+(deftest test-xmp-is-escaped-and-identifies-both-claims
+  (let [^Cells meta (new-cells) ^Cells out (new-cells)]
+    (header meta) (field meta 0 (text-blob "A&B <C>")) (field meta 2 (text-blob "en"))
+    (pm-xmp out meta 26)
+    (assert-eq (includes out (text-blob "A&#38;B &#60;C&#62;")) 1 "XML metacharacters are data")
+    (assert-eq (includes out (text-blob "<pdfaid:part>2</pdfaid:part>")) 1 "PDF/A part")
+    (assert-eq (includes out (text-blob "<pdfaid:conformance>A</pdfaid:conformance>")) 1 "uppercase conformance")
+    (assert-eq (includes out (text-blob "<pdfuaid:part>1</pdfuaid:part>")) 1 "orthogonal UA claim")
+    (assert-eq (includes out (text-blob "<xmp:CreateDate>")) 0 "no invented creation date")
+    (assert-eq (includes out (text-blob "<xmp:ModifyDate>")) 0 "no invented modification date")))
+
+(deftest test-file-identifier-is-deterministic-and-content-dependent
+  (let [^Cells source (new-cells) ^Cells first (new-cells) ^Cells second (new-cells)]
+    (cells-push source 65) (cells-push source 66)
+    (pm-id source first) (pm-id source second)
+    (assert-eq (cells-len first) 16 "128-bit file identifier")
+    (let [^:mut ^I32 i 0]
+      (while (< i 16)
+        (do (assert-eq (cells-at first i) (cells-at second i) "same bytes") (set i (+ i 1)))))
+    (cells-set source 1 67) (pm-id source second)
+    (assert-that (!= (cells-at first 3) (cells-at second 3)) "changed content changes the identifier")))
+
+(deftest test-every-drawn-glyph-needs-a-unicode-answer
+  (let [^Cells keep (new-cells) ^Cells uni (new-cells)]
+    (cells-push keep 2) (cells-push keep 7)
+    (cells-push uni 2) (cells-push uni 65)
+    (assert-eq (pm-unicode keep uni) 0 "one missing mapping")
+    (cells-push uni 7) (cells-push uni 128512)
+    (assert-eq (pm-unicode keep uni) 1 "non-BMP Unicode is valid")
+    (cells-set uni 3 55296)
+    (assert-eq (pm-unicode keep uni) 0 "a surrogate is not a scalar value")))

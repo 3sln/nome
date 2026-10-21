@@ -611,14 +611,12 @@ public final class Engine {
             int at = nome.Port.cellsLen(mbytes);
             int n = nome.Bookmark.boLabel(mbytes, d.childText(el).getBytes(java.nio.charset.StandardCharsets.UTF_8),
                                           d.value(el, "bookmark-label").getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            for (int v : new int[] {level, state, tp, top, at, n}) {
-                nome.Port.cellsPush(marks, v);
-            }
+            nome.Emitloop.epBookmarkRow(level, state, tp, top, at, n, marks);
         }
-        if (nome.Pdfdl.pdTaggedBody(streams, index, sizes, fonts, alphas, imgbytes,
+        if (nome.Pdfdl.pdDocumentBody(streams, index, sizes, fonts, alphas, imgbytes,
                 images, xobjects, buf, nome.Port.newCells(), out, xref, 1, zout,
                 ztmp, zst, zhead, zprev, zbest, ztoks, patterns,
-                nome.Port.newCells(), gforms, gbytes, annots, abytes, marks, mbytes, paint.tags) < 0) {
+                nome.Port.newCells(), gforms, gbytes, annots, abytes, marks, mbytes, paint.tags, d.nodes, d.attrs, d.text) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.cellsLen(out)];

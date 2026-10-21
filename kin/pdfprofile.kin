@@ -1,0 +1,319 @@
+;; P6.7 writer metadata and the finite rule set the current writer can break.
+;; Dates are authored UTC ISO 8601 seconds; missing dates remain absent.
+(ns nome.pdfprofile
+  (:require [nome.lang :refer [I32 I64 Cells new-cells i64 i32]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+            [nome.dom :refer [node-count node-at nf-kind nf-tag nf-start nf-span
+                              nf-parent nf-attrs nk-element nk-text attr-at
+                              af-name af-name-span af-value af-value-span af-next]]
+            [nome.tags :refer [tag-html tag-title tag-meta]]
+            [nome.profilewords :refer [px-byte px-start px-size px-write px-match
+                                      px-icc-len px-icc-byte
+                                      px-packet-start px-packet-end
+                                      px-xml-title-start px-xml-title-end
+                                      px-xml-creator-start px-xml-creator-end
+                                      px-xml-language-start px-xml-language-end
+                                      px-xml-created-start px-xml-created-end
+                                      px-xml-modified-start px-xml-modified-end
+                                      px-xml-part-start px-xml-part-end
+                                      px-xml-conformance-start px-xml-conformance-end
+                                      px-xml-ua px-xml-ua-schema px-metadata-dict px-icc-dict px-filter
+                                      px-intent-dict px-dict-end px-info-start
+                                      px-author-key px-created-key px-modified-key
+                                      px-metadata-key px-intent-key px-viewer-title
+                                      px-lang-key px-info-key px-id-key
+                                      px-meta-author px-meta-created px-meta-modified
+                                      px-name-key px-content-key px-lang-attr
+                                      px-numeric-start px-numeric-end px-pdf-date-start
+                                      px-root-trailer px-root-key px-startxref px-eof]]
+            [nome.settings :refer [sk-claim]]
+            [nome.conform :refer [cn-part cn-level cn-ua cn-requires
+                                  cn-req-language cn-req-structure cn-req-alt-text]]
+            [nome.tagged :refer [st-at st-string]]
+            [nome.roles :refer [ro-figure]]
+            [nome.pdfwrite :refer [pw-open pw-close pw-int pw-ref pw-space pw-stream
+                                   pw-hex-string pw-objects pw-xref]]
+            [nome.deflate :refer [dz-zlib]]
+            [kin.lang :refer [defn return let set while if do comment panic
+                              + - * quot rem < > <= >= == != and or]]))
+
+(defn ^:pub ^I32 pm-at [^Cells meta ^I32 field]
+  (return (cells-at meta (* field 2))))
+(defn ^:pub ^I32 pm-len [^Cells meta ^I32 field]
+  (return (cells-at meta (+ (* field 2) 1))))
+
+(defn ^I32 pm-attr [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 key]
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (do (if (== (px-match text (attr-at attrs a (af-name))
+                                 (attr-at attrs a (af-name-span)) key) 1)
+            (return a))
+          (set a (attr-at attrs a (af-next))))))
+  (return -1))
+
+(defn ^I32 pm-value [^Cells attrs ^Cells text ^I32 a ^:mut ^Cells meta]
+  (if (< a 0) (return 0))
+  (let [^I32 at (attr-at attrs a (af-value))
+        ^I32 n (attr-at attrs a (af-value-span)) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push meta (cells-at text (+ at i))) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pm-collect [^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells meta]
+  (cells-drop meta 0)
+  (let [^:mut ^I32 init 0 ^:mut ^I32 field 0]
+    (while (< init 10) (do (cells-push meta 0) (set init (+ init 1))))
+    (while (< field 5)
+      (do (let [^I32 start (cells-len meta) ^:mut ^I32 el 0 ^:mut ^I32 found 0]
+            (cells-set meta (* field 2) start)
+            (while (and (< el (node-count nodes)) (== found 0))
+              (do (if (== (node-at nodes el (nf-kind)) (nk-element))
+                    (let [^I32 tag (node-at nodes el (nf-tag))]
+                      (if (and (== field 0) (== tag (tag-title)))
+                        (do (let [^:mut ^I32 child 0]
+                              (while (< child (node-count nodes))
+                                (do (if (== (node-at nodes child (nf-kind)) (nk-text))
+                                      (let [^:mut ^I32 parent (node-at nodes child (nf-parent))]
+                                        (while (and (>= parent 0) (!= parent el))
+                                          (set parent (node-at nodes parent (nf-parent))))
+                                        (if (== parent el)
+                                          (let [^I32 at (node-at nodes child (nf-start))
+                                                ^I32 n (node-at nodes child (nf-span))
+                                                ^:mut ^I32 i 0]
+                                            (while (< i n)
+                                              (do (cells-push meta (cells-at text (+ at i)))
+                                                  (set i (+ i 1))))))))
+                                    (set child (+ child 1)))))
+                            (set found 1)))
+                      (if (and (== field 2) (== tag (tag-html)))
+                        (do (let [^I32 lang (pm-attr nodes attrs text el (px-lang-attr))]
+                              (pm-value attrs text lang meta))
+                            (set found 1)))
+                      (if (and (or (== field 1) (>= field 3)) (== tag (tag-meta)))
+                        (let [^I32 name (pm-attr nodes attrs text el (px-name-key))
+                              ^:mut ^I32 wanted (px-meta-author)]
+                          (if (== field 3) (set wanted (px-meta-created)))
+                          (if (== field 4) (set wanted (px-meta-modified)))
+                          (if (>= name 0)
+                            (if (== (px-match text (attr-at attrs name (af-value))
+                                                 (attr-at attrs name (af-value-span)) wanted) 1)
+                              (do (let [^I32 content (pm-attr nodes attrs text el (px-content-key))]
+                                    (pm-value attrs text content meta))
+                                  (set found 1))))))))
+                  (set el (+ el 1))))
+            (let [^I32 field-len (- (cells-len meta) start)]
+              (cells-set meta (+ (* field 2) 1) field-len)))
+          (set field (+ field 1)))))
+  (return 0))
+
+(defn ^I32 pm-decimal [^Cells meta ^I32 at ^I32 n]
+  (let [^:mut ^I32 i 0 ^:mut ^I32 v 0]
+    (while (< i n)
+      (do (let [^I32 c (cells-at meta (+ at i))]
+            (if (or (< c 48) (> c 57)) (return -1))
+            (set v (+ (* v 10) (- c 48))))
+          (set i (+ i 1))))
+    (return v)))
+
+(defn ^:pub ^I32 pm-date [^Cells meta ^I32 field]
+  (let [^I32 n (pm-len meta field) ^I32 at (pm-at meta field)]
+    (if (== n 0) (return 1))
+    (if (!= n 20) (return 0))
+    (if (or (!= (cells-at meta (+ at 4)) 45) (!= (cells-at meta (+ at 7)) 45)) (return 0))
+    (if (or (!= (cells-at meta (+ at 10)) 84) (!= (cells-at meta (+ at 13)) 58)) (return 0))
+    (if (or (!= (cells-at meta (+ at 16)) 58) (!= (cells-at meta (+ at 19)) 90)) (return 0))
+    (let [^I32 year (pm-decimal meta at 4) ^I32 month (pm-decimal meta (+ at 5) 2)
+          ^I32 day (pm-decimal meta (+ at 8) 2) ^I32 hour (pm-decimal meta (+ at 11) 2)
+          ^I32 minute (pm-decimal meta (+ at 14) 2) ^I32 second (pm-decimal meta (+ at 17) 2)
+          ^:mut ^I32 days 31]
+      (if (or (< year 1) (or (< month 1) (> month 12))) (return 0))
+      (if (or (== month 4) (or (== month 6) (or (== month 9) (== month 11)))) (set days 30))
+      (if (== month 2)
+        (do (set days 28)
+            (if (and (== (rem year 4) 0) (or (!= (rem year 100) 0) (== (rem year 400) 0)))
+              (set days 29))))
+      (if (or (< day 1) (> day days)) (return 0))
+      (if (or (< hour 0) (> hour 23)) (return 0))
+      (if (or (< minute 0) (> minute 59)) (return 0))
+      (if (or (< second 0) (> second 59)) (return 0))))
+  (return 1))
+
+(defn ^:pub ^I32 pm-issue [^I32 claim ^Cells meta ^Cells tags ^I32 transparency ^I32 cmyk]
+  (if (== claim 0) (return 0))
+  (if (and (== (cn-part claim) 1) (== (cn-level claim) 1)) (return 1))
+  (if (and (== (cn-part claim) 1) (== transparency 1)) (return 2))
+  (comment "PDF/A-1 6.3.5 requires CIDSet for subsets; Parts 2/3 make it optional.")
+  (comment "Do not identify an A-1 file until the font writer supplies it.")
+  (if (== (cn-part claim) 1) (return 12))
+  (if (and (> (cn-part claim) 0) (== cmyk 1)) (return 3))
+  (if (== (cn-requires claim (cn-req-language)) 1)
+    (if (== (pm-len meta 2) 0) (return 4)))
+  (if (== (cn-ua claim) 1)
+    (if (== (pm-len meta 0) 0) (return 5)))
+  (if (== (cn-requires claim (cn-req-structure)) 1)
+    (if (== (cells-len tags) 0) (return 9)))
+  (if (== (cn-requires claim (cn-req-alt-text)) 1)
+    (let [^:mut ^I32 el 0]
+      (while (< el (cells-at tags 0))
+        (do (if (== (st-at tags el 1) (ro-figure))
+              (if (and (<= (st-at tags el 9) 0) (<= (st-at tags el 11) 0)) (return 6)))
+            (set el (+ el 1))))))
+  (if (or (== (pm-date meta 3) 0) (== (pm-date meta 4) 0)) (return 7))
+  (let [^:mut ^I32 i 10]
+    (while (< i (cells-len meta))
+      (do (let [^I32 c (cells-at meta i)]
+            (if (or (and (< c 32) (and (!= c 9) (and (!= c 10) (!= c 13))))
+                    (or (and (>= c 55296) (<= c 57343))
+                        (or (== c 65534) (or (== c 65535) (> c 1114111))))) (return 8)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pm-refuse [^I32 issue]
+  (if (== issue 1) (panic "PDF/A-1 has no Unicode-only conformance level u"))
+  (if (== issue 2) (panic "PDF/A-1 forbids transparency"))
+  (if (== issue 3) (panic "PDF/A sRGB OutputIntent cannot characterize DeviceCMYK"))
+  (if (== issue 4) (panic "PDF profile requires a document language"))
+  (if (== issue 5) (panic "PDF/UA requires a document title"))
+  (if (== issue 6) (panic "PDF/UA Figure requires alternative text"))
+  (if (== issue 7) (panic "PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ"))
+  (if (== issue 8) (panic "PDF metadata contains a character XML 1.0 cannot represent"))
+  (if (== issue 9) (panic "PDF profile requires a structure tree"))
+  (if (== issue 10) (panic "PDF profile requires embedded fonts"))
+  (if (== issue 11) (panic "PDF profile requires a Unicode mapping for every drawn glyph"))
+  (if (== issue 12) (panic "PDF/A-1 writer requires CIDSet inventory for embedded font subsets"))
+  (return 0))
+
+(defn ^I32 pm-xml [^:mut ^Cells out ^Cells meta ^I32 field]
+  (let [^I32 at (pm-at meta field) ^I32 n (pm-len meta field) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 c (cells-at meta (+ at i))]
+            (if (and (>= c 32) (and (< c 127) (and (!= c 38) (and (!= c 60) (and (!= c 62) (!= c 34))))))
+              (cells-push out c)
+              (do (px-write out (px-numeric-start)) (pw-int out c) (px-write out (px-numeric-end)))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pm-xmp [^:mut ^Cells out ^Cells meta ^I32 claim]
+  (cells-drop out 0)
+  (px-write out (px-packet-start))
+  (px-write out (px-xml-title-start)) (pm-xml out meta 0) (px-write out (px-xml-title-end))
+  (px-write out (px-xml-creator-start)) (pm-xml out meta 1) (px-write out (px-xml-creator-end))
+  (px-write out (px-xml-language-start)) (pm-xml out meta 2) (px-write out (px-xml-language-end))
+  (if (> (pm-len meta 3) 0)
+    (do (px-write out (px-xml-created-start)) (pm-xml out meta 3) (px-write out (px-xml-created-end))))
+  (if (> (pm-len meta 4) 0)
+    (do (px-write out (px-xml-modified-start)) (pm-xml out meta 4) (px-write out (px-xml-modified-end))))
+  (if (> (cn-part claim) 0)
+    (do (px-write out (px-xml-part-start)) (pw-int out (cn-part claim)) (px-write out (px-xml-part-end))
+        (px-write out (px-xml-conformance-start))
+        (let [^:mut ^I32 level 66]
+          (if (== (cn-level claim) 1) (set level 85))
+          (if (== (cn-level claim) 2) (set level 65))
+          (cells-push out level))
+        (px-write out (px-xml-conformance-end))))
+  (if (== (cn-ua claim) 1)
+    (do (px-write out (px-xml-ua))
+        (if (> (cn-part claim) 0) (px-write out (px-xml-ua-schema)))))
+  (px-write out (px-packet-end))
+  (return 0))
+
+(defn ^I32 pm-info-string [^:mut ^Cells out ^Cells meta ^I32 field]
+  (let [^I32 at (pm-at meta field) ^I32 n (pm-len meta field)]
+    (st-string out meta at n))
+  (return 0))
+
+(defn ^I32 pm-pdf-date [^:mut ^Cells out ^Cells meta ^I32 field]
+  (let [^Cells date (new-cells) ^I32 at (pm-at meta field) ^:mut ^I32 i 0]
+    (px-write date (px-pdf-date-start))
+    (while (< i 20)
+      (do (let [^I32 c (cells-at meta (+ at i))]
+            (if (or (and (>= c 48) (<= c 57)) (== c 90)) (cells-push date c)))
+          (set i (+ i 1))))
+    (let [^I32 date-len (cells-len date)] (st-string out date 0 date-len)))
+  (return 0))
+
+(defn ^:pub ^I32 pm-write [^:mut ^Cells out ^:mut ^Cells xref ^Cells meta
+                          ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
+                          ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+  (let [^I32 claim (sk-claim) ^Cells packet (new-cells)]
+    (if (== claim 0) (return -1))
+    (if (> (cn-part claim) 0)
+      (let [^Cells icc (new-cells) ^:mut ^I32 i 0]
+        (while (< i (px-icc-len 0))
+          (do (cells-push icc (px-icc-byte 0 i)) (set i (+ i 1))))
+        (dz-zlib icc zout ztmp zst zhead zprev zbest ztoks)
+        (let [^I32 profile (pw-open out xref)]
+          (px-write out (px-icc-dict)) (pw-int out (cells-len zout))
+          (px-write out (px-filter)) (pw-stream out zout) (pw-close out)
+          (pw-open out xref) (px-write out (px-intent-dict)) (pw-ref out profile)
+          (px-write out (px-dict-end)) (pw-close out))))
+    (pw-open out xref)
+    (px-write out (px-info-start)) (pm-info-string out meta 0)
+    (px-write out (px-author-key)) (pm-info-string out meta 1)
+    (if (> (pm-len meta 3) 0) (do (px-write out (px-created-key)) (pm-pdf-date out meta 3)))
+    (if (> (pm-len meta 4) 0) (do (px-write out (px-modified-key)) (pm-pdf-date out meta 4)))
+    (px-write out (px-dict-end)) (pw-close out)
+    (pm-xmp packet meta claim)
+    (let [^I32 metadata (pw-open out xref)]
+      (px-write out (px-metadata-dict)) (pw-int out (cells-len packet))
+      (px-write out (px-dict-end)) (pw-stream out packet) (pw-close out)
+      (return metadata))))
+
+(defn ^:pub ^I32 pm-catalog [^:mut ^Cells out ^I32 metadata ^Cells meta]
+  (if (< metadata 0) (return 0))
+  (px-write out (px-metadata-key)) (pw-ref out metadata)
+  (if (> (cn-part (sk-claim)) 0)
+    (do (px-write out (px-intent-key)) (pw-ref out (- metadata 2)) (cells-push out 93)))
+  (if (== (cn-ua (sk-claim)) 1) (px-write out (px-viewer-title)))
+  (if (> (pm-len meta 2) 0)
+    (do (px-write out (px-lang-key)) (pm-info-string out meta 2)))
+  (pw-space out)
+  (return 0))
+
+;; A deterministic content fingerprint, not a cryptographic signature. PDF's
+;; file identifier needs no random source. Four modular polynomial hashes.
+(defn ^:pub ^I32 pm-id [^Cells source ^:mut ^Cells id]
+  (cells-drop id 0)
+  (let [^:mut ^I32 round 0]
+    (while (< round 4)
+      (do (let [^:mut ^I64 hash (i64 1) ^:mut ^I64 base (i64 31)
+                ^:mut ^I32 i 0]
+            (if (== round 1) (set base (i64 257)))
+            (if (== round 2) (set base (i64 65599)))
+            (if (== round 3) (set base (i64 131071)))
+            (while (< i (cells-len source))
+              (do (set hash (rem (+ (* hash base) (i64 (cells-at source i))) (i64 2147483647)))
+                  (set i (+ i 1))))
+            (cells-push id (i32 (quot hash (i64 16777216))))
+            (cells-push id (i32 (rem (quot hash (i64 65536)) (i64 256))))
+            (cells-push id (i32 (rem (quot hash (i64 256)) (i64 256))))
+            (cells-push id (i32 (rem hash (i64 256)))))
+          (set round (+ round 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pm-trailer-keys [^:mut ^Cells out ^I32 metadata ^Cells id]
+  (if (< metadata 0) (return 0))
+  (px-write out (px-info-key)) (pw-ref out (- metadata 1))
+  (px-write out (px-id-key)) (pw-hex-string out id) (pw-hex-string out id)
+  (cells-push out 93) (pw-space out)
+  (return 0))
+
+(defn ^:pub ^I32 pm-unicode [^Cells keep ^Cells uni]
+  (let [^Cells mapped (new-cells) ^:mut ^I32 max-glyph 0 ^:mut ^I32 i 0]
+    (while (< i (cells-len keep))
+      (do (if (> (cells-at keep i) max-glyph) (set max-glyph (cells-at keep i)))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (<= i max-glyph) (do (cells-push mapped 0) (set i (+ i 1))))
+    (set i 0)
+    (while (< (+ i 1) (cells-len uni))
+      (do (let [^I32 glyph (cells-at uni i) ^I32 cp (cells-at uni (+ i 1))]
+            (if (and (>= glyph 0) (<= glyph max-glyph))
+              (if (and (> cp 0) (and (<= cp 1114111) (or (< cp 55296) (> cp 57343))))
+                (cells-set mapped glyph 1))))
+          (set i (+ i 2))))
+    (set i 0)
+    (while (< i (cells-len keep))
+      (do (if (== (cells-at mapped (cells-at keep i)) 0) (return 0))
+          (set i (+ i 1)))))
+  (return 1))

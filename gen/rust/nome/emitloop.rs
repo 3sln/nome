@@ -328,3 +328,12 @@ pub fn ep_link_row(page: i32, kind: i32, rect: &mut crate::port::Cells, at: i32,
     st_annotation(tags, owner, page, row);
     return row;
 }
+pub fn ep_bookmark_row(level: i32, state: i32, page: i32, top: i32, at: i32, n: i32, mut marks: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(marks, level);
+    crate::port::cells_push(marks, state);
+    crate::port::cells_push(marks, page);
+    crate::port::cells_push(marks, top);
+    crate::port::cells_push(marks, at);
+    crate::port::cells_push(marks, n);
+    return 0;
+}

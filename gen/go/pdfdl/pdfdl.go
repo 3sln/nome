@@ -8,16 +8,19 @@ import (
 	"nome/cff"
 	"nome/cffsubset"
 	"nome/cmap"
+	"nome/conform"
 	"nome/deflate"
 	"nome/displaylist"
 	"nome/fontsubset"
 	"nome/link"
 	"nome/pdffont"
 	"nome/pdfimage"
+	"nome/pdfprofile"
 	"nome/pdfwrite"
 	"nome/pngread"
 	"nome/port"
 	"nome/raster"
+	"nome/settings"
 	"nome/tagged"
 )
 
@@ -2102,6 +2105,11 @@ func PdFont(face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, u
 	//
 	// THE SCRATCH IS EMPTIED FIRST, because a caller embedding a second
 	// face passes the arenas the first one filled.
+	if conform.CnRequires(settings.SkClaim(), conform.CnReqUnicode()) == 1 {
+		if pdfprofile.PmUnicode(keep, uni) == 0 {
+			pdfprofile.PmRefuse(11)
+		}
+	}
 	port.CellsDrop(flags, 0)
 	port.CellsDrop(fbytes, 0)
 	port.CellsDrop(lo, 0)
@@ -2500,7 +2508,7 @@ func pdBigEndian(out *port.Cells, value int32) int32 {
 	return 0
 }
 
-func pdXrefStream(out *port.Cells, xref *port.Cells, root int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+func pdXrefStream(out *port.Cells, xref *port.Cells, root int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, metadata int32, fileId *port.Cells) int32 {
 	var offset int32 = port.CellsLen(out)
 	var xrefObject int32 = pdfwrite.PwOpen(out, xref)
 	var size int32 = pdfwrite.PwObjects(xref)
@@ -2532,6 +2540,7 @@ func pdXrefStream(out *port.Cells, xref *port.Cells, root int32, zout *port.Cell
 	pdfwrite.PwInt(out, size)
 	pdWord(out, 32, 47, 82, 111, 111, 116, 32, 0)
 	pdfwrite.PwRef(out, root)
+	pdfprofile.PmTrailerKeys(out, metadata, fileId)
 	pdWord(out, 32, 47, 76, 101, 110, 103, 116, 104)
 	pdWord(out, 32, 0, 0, 0, 0, 0, 0, 0)
 	pdfwrite.PwInt(out, port.CellsLen(zout))
@@ -2548,7 +2557,7 @@ func pdXrefStream(out *port.Cells, xref *port.Cells, root int32, zout *port.Cell
 	return xrefObject
 }
 
-func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells) int32 {
+func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells) int32 {
 	// The content streams, the page tree and the catalog: what
 	// `pd-body` writes once everything a page names is written.
 	var n int32 = PdPages(index)
@@ -2685,6 +2694,10 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 		pdfwrite.PwSpace(out)
 		pdResources(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst)
 		pdPageAnnots(out, annots, firstStream+n, q)
+		if conform.CnUa(settings.SkClaim()) == 1 {
+			pdWord(out, 47, 84, 97, 98, 115, 32, 47, 83)
+			pdfwrite.PwSpace(out)
+		}
 		if port.CellsLen(tags) > 0 {
 			tagged.StParentsKey(out)
 			pdfwrite.PwInt(out, q)
@@ -2721,13 +2734,14 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwRef(out, tree)
 	pdfwrite.PwSpace(out)
+	pdfprofile.PmCatalog(out, metadata, meta)
 	if sroot >= 0 {
 		tagged.StRootKey(out)
 		pdfwrite.PwRef(out, sroot)
 		pdfwrite.PwSpace(out)
 		tagged.StMarkInfo(out)
 		var doc int32 = port.CellsAt(tags, 0) - 1
-		if tagged.StAt(tags, doc, 7) > 0 {
+		if (metadata < 0) && (tagged.StAt(tags, doc, 7) > 0) {
 			tagged.StLangKey(out)
 			var langAt int32 = port.CellsAt(tags, 3) + tagged.StAt(tags, doc, 6)
 			var langLen int32 = tagged.StAt(tags, doc, 7)
@@ -2748,8 +2762,12 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	// because C# refuses a local that shadows one in an enclosing
 	// scope and the stream loop above has an `at`. Three languages
 	// allow it; the fourth is the one that decides the name.
-	if sroot >= 0 {
-		pdXrefStream(out, xref, root, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	var fileId *port.Cells = port.NewCells()
+	if metadata >= 0 {
+		pdfprofile.PmId(out, fileId)
+	}
+	if (sroot >= 0) || (metadata >= 0) {
+		pdXrefStream(out, xref, root, zout, ztmp, zst, zhead, zprev, zbest, ztoks, metadata, fileId)
 	} else {
 		var tableAt int32 = pdfwrite.PwXref(out, xref)
 		pdfwrite.PwTrailer(out, xref, root, tableAt)
@@ -2757,7 +2775,7 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	return root
 }
 
-func PdTaggedBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells) int32 {
+func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells) int32 {
 	// Everything after the fonts: images, patterns, content streams,
 	// the page tree and the catalog. Answers the catalog's number, or
 	// -1. `fonts` is the object number of each face `pd-font` wrote,
@@ -2836,7 +2854,43 @@ func PdTaggedBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fon
 		}
 		gk += 1
 	}
-	return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags)
+	return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta)
+}
+
+func PdTaggedBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells) int32 {
+	return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, port.NewCells())
+}
+
+func PdDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells) int32 {
+	var meta *port.Cells = port.NewCells()
+	var transparency int32 = 0
+	var cmyk int32 = 0
+	var a int32 = 0
+	var im int32 = 0
+	if settings.SkClaim() > 0 {
+		pdfprofile.PmCollect(nodes, attrs, text, meta)
+		for a < port.CellsLen(alphas) {
+			if port.CellsAt(alphas, a) < 255 {
+				transparency = 1
+			}
+			a += 1
+		}
+		if port.CellsLen(forms) > 0 {
+			transparency = 1
+		}
+		for im < (port.CellsLen(images) / PdImageStride()) {
+			if pdImageCell(images, im, 11) > 0 {
+				transparency = 1
+			}
+			if (pdImageCell(images, im, 6) == PdKindJpeg()) && (pdImageCell(images, im, 4) == 4) {
+				cmyk = 1
+			}
+			im += 1
+		}
+		pdfprofile.PmRefuse(pdfprofile.PmIssue(settings.SkClaim(), meta, tags, transparency, cmyk))
+	}
+	var metadata int32 = pdfprofile.PmWrite(out, xref, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, metadata, meta)
 }
 
 func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells) int32 {

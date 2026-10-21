@@ -213,6 +213,9 @@ public final class Link {
         lkRun(out, lkRunHead(), lkRunHeadLen());
         lkRect(out, rect);
         lkStructureParent(out, parent);
+        if (Conform.cnPart(Settings.skClaim()) > 0) {
+            Profilewords.pxWrite(out, Profilewords.pxPrintFlag());
+        }
         lkRun(out, lkRunBorder(), lkRunBorderLen());
         if (kind == lkDest()) {
             lkRun(out, lkRunDest(), lkRunDestLen());
@@ -266,6 +269,9 @@ public final class Link {
         lkRun(out, lkRunHead(), lkRunHeadLen());
         lkRect(out, rect);
         lkStructureParent(out, parent);
+        if (Conform.cnPart(Settings.skClaim()) > 0) {
+            Profilewords.pxWrite(out, Profilewords.pxPrintFlag());
+        }
         lkRun(out, lkRunBorder(), lkRunBorderLen());
         lkRun(out, lkRunDest(), lkRunDestLen());
         Pdfwrite.pwArrayOpen(out);

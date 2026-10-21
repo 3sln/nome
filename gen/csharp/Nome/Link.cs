@@ -213,6 +213,9 @@ public static class Link {
         LkRun(@out, LkRunHead(), LkRunHeadLen());
         LkRect(@out, rect);
         LkStructureParent(@out, parent);
+        if (Conform.CnPart(Settings.SkClaim()) > 0) {
+            Profilewords.PxWrite(@out, Profilewords.PxPrintFlag());
+        }
         LkRun(@out, LkRunBorder(), LkRunBorderLen());
         if (kind == LkDest()) {
             LkRun(@out, LkRunDest(), LkRunDestLen());
@@ -266,6 +269,9 @@ public static class Link {
         LkRun(@out, LkRunHead(), LkRunHeadLen());
         LkRect(@out, rect);
         LkStructureParent(@out, parent);
+        if (Conform.CnPart(Settings.SkClaim()) > 0) {
+            Profilewords.PxWrite(@out, Profilewords.PxPrintFlag());
+        }
         LkRun(@out, LkRunBorder(), LkRunBorderLen());
         LkRun(@out, LkRunDest(), LkRunDestLen());
         Pdfwrite.PwArrayOpen(@out);

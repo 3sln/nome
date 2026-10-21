@@ -4313,14 +4313,12 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 		top := p.flip(tp) - round.RdFpAt(p.placed, q, round.RdFpBlock())
 		at := port.CellsLen(mbytes)
 		n := bookmark.BoLabel(mbytes, []byte(d.ChildText(el)), []byte(d.Value(el, "bookmark-label")))
-		for _, v := range []int32{int32(level), state, tp, top, at, n} {
-			port.CellsPush(marks, v)
-		}
+		emitloop.EpBookmarkRow(int32(level), state, tp, top, at, n, marks)
 	}
-	if pdfdl.PdTaggedBody(streams, index, sizes, fonts, alphas, imgbytes, images,
+	if pdfdl.PdDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images,
 		xobjects, buf, port.NewCells(), out, xref, 1, zout, ztmp, zst, zhead,
 		zprev, zbest, ztoks, patterns, port.NewCells(), gforms, gbytes, annots,
-		abytes, marks, mbytes, paint.tags) < 0 {
+		abytes, marks, mbytes, paint.tags, d.Nodes, d.Attrs, d.Text) < 0 {
 		return nil
 	}
 	file := make([]byte, port.CellsLen(out))

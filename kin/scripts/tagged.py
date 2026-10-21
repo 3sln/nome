@@ -5,7 +5,8 @@ Accept a PDF or bb driver's integer row. ISO 32000-1 14.7/14.8:
 parent links, standard roles, ParentTree inverses, stream scopes, MCID coverage.
 --structure also requires drawing coverage and annotation ownership;
 --complete additionally requires author-supplied language and Figure alternatives.
-This is structural validation, not a claim of full PDF/UA certification.
+Profile mode also checks metadata, colour, embedded fonts and drawn-CID
+Unicode coverage. These checks do not certify the full PDF/A or PDF/UA rules.
 """
 import base64
 import json
@@ -18,7 +19,153 @@ from pathlib import Path
 ROLES = set('Document Part Art Sect Div BlockQuote Caption TOC TOCI Index NonStruct Private P H H1 H2 H3 H4 H5 H6 L LI Lbl LBody Table TR TH TD THead TBody TFoot Span Quote Note Reference BibEntry Code Link Annot Ruby RB RT RP Warichu WT WP Figure Formula Form'.split())
 
 
-def validate(path, complete=False, fixture=False, structure=False):
+# Inserted into tagged.py after the storage commit.
+def validate_profile(raw, data, catalog, objs, obj, required=False):
+    import datetime
+    import xml.etree.ElementTree as ET
+    metadata = catalog.get('/Metadata')
+    if metadata is None:
+        assert not required, 'profile metadata missing'
+        return
+    stream = objs['obj:' + metadata]['stream']
+    assert stream['dict']['/Type'] == '/Metadata' and stream['dict']['/Subtype'] == '/XML'
+    packet = base64.b64decode(stream['data'])
+    xml = ET.fromstring(packet)
+    ns = {'dc':'http://purl.org/dc/elements/1.1/', 'rdf':'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
+          'xmp':'http://ns.adobe.com/xap/1.0/', 'a':'http://www.aiim.org/pdfa/ns/id/',
+          'ua':'http://www.aiim.org/pdfua/ns/id/', 'schema':'http://www.aiim.org/pdfa/ns/schema#'}
+    def text(path):
+        e = xml.find('.//' + path, ns)
+        return None if e is None else (e.text or '')
+    def string(value):
+        assert value.startswith('u:'), 'metadata must be Unicode text'
+        return value[2:]
+    title = text('dc:title/rdf:Alt/rdf:li')
+    creator = text('dc:creator/rdf:Seq/rdf:li')
+    language = text('dc:language/rdf:Bag/rdf:li')
+    assert title is not None and creator is not None and language is not None, 'Dublin Core metadata'
+    info = obj(objs['trailer']['value']['/Info'])
+    assert string(info['/Title']) == title, 'Info Title disagrees with XMP'
+    assert string(info['/Author']) == creator, 'Info Author disagrees with XMP'
+    for key, path in [('/CreationDate','xmp:CreateDate'),('/ModDate','xmp:ModifyDate')]:
+        date = text(path)
+        assert (date is None) == (key not in info), 'date presence disagrees with Info'
+        if date is not None:
+            parsed = datetime.datetime.strptime(date, '%Y-%m-%dT%H:%M:%SZ')
+            assert string(info[key]) == f'D:{parsed.year:04d}{parsed.month:02d}{parsed.day:02d}{parsed.hour:02d}{parsed.minute:02d}{parsed.second:02d}Z', 'Info date disagrees with XMP'
+    if language:
+        assert string(catalog['/Lang']) == language, 'catalog language disagrees with XMP'
+    part = int(text('a:part') or 0)
+    level = text('a:conformance')
+    ua = int(text('ua:part') or 0)
+    assert part in (0,1,2,3) and ua in (0,1) and (part or ua), 'supported profile claim'
+    if part:
+        assert level in ({'A','B'} if part == 1 else {'A','B','U'}), 'PDF/A conformance level'
+    if ua or level == 'A':
+        assert language and catalog['/MarkInfo']['/Marked'] and '/StructTreeRoot' in catalog
+    if ua and part:
+        assert text('schema:namespaceURI') == ns['ua'], 'PDF/A extension schema for PDF/UA identification'
+    if ua:
+        assert title.strip() and catalog['/ViewerPreferences']['/DisplayDocTitle'] is True
+        for page in data['pages']:
+            assert obj(page['object']).get('/Tabs') == '/S', 'PDF/UA annotation tab order'
+    trailer = objs['trailer']['value']
+    assert '/Encrypt' not in trailer, 'encrypted profile PDF'
+    if part:
+        assert len(trailer['/ID']) == 2, 'PDF/A file identifiers'
+        intents = catalog['/OutputIntents']
+        assert len(intents) == 1
+        intent = obj(intents[0])
+        assert intent['/Type'] == '/OutputIntent' and intent['/S'] == '/GTS_PDFA1'
+        icc = objs['obj:' + intent['/DestOutputProfile']]['stream']
+        profile = base64.b64decode(icc['data'])
+        assert icc['dict']['/N'] == 3 and len(profile) >= 132
+        assert int.from_bytes(profile[:4], 'big') == len(profile), 'ICC declared length'
+        assert profile[36:40] == b'acsp' and profile[16:20] == b'RGB ' and profile[20:24] == b'XYZ ', 'ICC signature/spaces'
+        assert profile[8] == 2 and profile[12:16] == b'mntr', 'ICC v2 display profile'
+        count = int.from_bytes(profile[128:132], 'big')
+        tags = set()
+        for i in range(count):
+            at = 132+12*i
+            tags.add(profile[at:at+4])
+            start = int.from_bytes(profile[at+4:at+8], 'big')
+            size = int.from_bytes(profile[at+8:at+12], 'big')
+            assert 132+count*12 <= start and start+size <= len(profile), 'ICC tag bounds'
+        assert {b'wtpt',b'rXYZ',b'gXYZ',b'bXYZ',b'rTRC',b'gTRC',b'bTRC',b'desc',b'cprt'} <= tags
+    unicode_maps = {}
+    for key, value in objs.items():
+        if key == 'trailer': continue
+        d = value.get('value', value.get('stream', {}).get('dict', {}))
+        if not isinstance(d, dict): continue
+        if part:
+            assert d.get('/S') != '/JavaScript' and '/JavaScript' not in d, 'PDF/A JavaScript'
+            assert d.get('/Interpolate') is not True, 'PDF/A image interpolation'
+            filters = d.get('/Filter', [])
+            if not isinstance(filters, list): filters = [filters]
+            assert '/LZWDecode' not in filters, 'PDF/A LZW'
+            if 'stream' in value: assert '/F' not in d, 'external stream'
+            cs = d.get('/ColorSpace', [])
+            assert cs != '/DeviceCMYK' and '/DeviceCMYK' not in (cs if isinstance(cs, list) else []), 'sRGB intent with CMYK'
+            if d.get('/Type') == '/Annot':
+                flags = d.get('/F', 0)
+                assert flags & 4 and not flags & (1|2|32), 'PDF/A annotation flags'
+            if part == 1:
+                assert raw[:8] in (b'%PDF-1.0',b'%PDF-1.1',b'%PDF-1.2',b'%PDF-1.3',b'%PDF-1.4'), 'PDF/A-1 version'
+                assert d.get('/Type') not in ('/ObjStm','/XRef','/OCG','/EmbeddedFile')
+                assert '/JPXDecode' not in filters
+                assert d.get('/CA',1) == 1 and d.get('/ca',1) == 1 and d.get('/SMask','/None') == '/None', 'PDF/A-1 transparency'
+                assert d.get('/S') != '/Transparency' and d.get('/Group',{}).get('/S') != '/Transparency'
+        if d.get('/Type') == '/Font':
+            descendants = d.get('/DescendantFonts', [])
+            if descendants:
+                if ua or level in ('A','U'):
+                    cmap = objs['obj:' + d['/ToUnicode']]['stream']
+                    decoded = base64.b64decode(cmap['data'])
+                    mapped = set()
+                    for block in re.findall(rb'beginbfchar(.*?)endbfchar', decoded, re.S):
+                        for source, target in re.findall(rb'<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>', block):
+                            text_value = bytes.fromhex(target.decode()).decode('utf-16-be')
+                            assert text_value and all(ord(c) > 0 for c in text_value), 'invalid Unicode mapping'
+                            mapped.add(int(source, 16))
+                    assert mapped, 'font Unicode map'
+                    unicode_maps[key[4:]] = mapped
+            else:
+                descriptor = obj(d['/FontDescriptor'])
+                if part == 1 and d.get('/Subtype') in ('/CIDFontType0','/CIDFontType2'):
+                    assert '/CIDSet' in descriptor, 'PDF/A-1 CIDSet inventory'
+                font = next((descriptor[k] for k in ('/FontFile','/FontFile2','/FontFile3') if k in descriptor), None)
+                assert font and base64.b64decode(objs['obj:' + font]['stream']['data']), 'font not embedded'
+    if ua or level in ('A','U'):
+        def dictionary(value):
+            return obj(value) if isinstance(value, str) else value
+        def check_text(stream_ref, resources):
+            fonts = dictionary(dictionary(resources).get('/Font', {}))
+            content = base64.b64decode(objs['obj:' + stream_ref]['stream']['data'])
+            current = None
+            tokens = re.finditer(rb'/([^\s/<>\[\]()]+)\s+[-0-9.]+\s+Tf\b|(?P<show>\[[^\]]*\]\s*TJ|<[0-9A-Fa-f]+>\s*Tj)', content)
+            for token in tokens:
+                if token.group(1):
+                    current = fonts['/' + token.group(1).decode('ascii')]
+                else:
+                    assert current in unicode_maps, 'drawing without a Unicode font'
+                    for run in re.findall(rb'<([0-9A-Fa-f]+)>', token.group('show')):
+                        assert len(run) % 4 == 0, 'Identity font uses two-byte CIDs'
+                        assert all(int(run[i:i+4], 16) in unicode_maps[current]
+                                   for i in range(0, len(run), 4)), 'drawn glyph without Unicode mapping'
+        for page in data['pages']:
+            page_dict = obj(page['object'])
+            streams = page_dict['/Contents']
+            if not isinstance(streams, list): streams = [streams]
+            for stream_ref in streams:
+                check_text(stream_ref, page_dict['/Resources'])
+        for ref, value in objs.items():
+            stream_dict = value.get('stream', {}).get('dict', {})
+            if stream_dict.get('/Subtype') == '/Form':
+                check_text(ref[4:], stream_dict.get('/Resources', {}))
+    print(f'  ok profile: PDF/A-{part}{level or ""}, PDF/UA-{ua}, XMP/Info/ICC/fonts/rules')
+
+
+def validate(path, complete=False, fixture=False, structure=False, profile=False):
     raw = Path(path).read_bytes()
     with tempfile.TemporaryDirectory(prefix='nome-tagged-') as tmp:
         pdf = Path(tmp) / 'document.pdf'
@@ -36,6 +183,10 @@ def validate(path, complete=False, fixture=False, structure=False):
         return objs['obj:' + ref]['value']
 
     catalog = obj(objs['trailer']['value']['/Root'])
+    validate_profile(raw, data, catalog, objs, obj, profile)
+    if '/StructTreeRoot' not in catalog:
+        assert profile and '/Metadata' in catalog, 'expected structure or profile'
+        return
     assert catalog['/MarkInfo']['/Marked'] is True, 'MarkInfo'
     rootref = catalog['/StructTreeRoot']
     root = obj(rootref)
@@ -180,4 +331,4 @@ if __name__ == '__main__':
     structure = '--structure' in sys.argv
     for path in sys.argv[1:]:
         if not path.startswith('--'):
-            validate(path, complete, fixture, structure)
+            validate(path, complete, fixture, structure, '--profile' in sys.argv)

@@ -451,12 +451,67 @@ for doc in "$repo/test/driver/render/invoice.html" "$repo/test/driver/render/rep
   compare "$label" assert
   others "$label" --stage=render
   if [ "$(basename "$doc")" = tagged.html ]; then
-    python3 kin/scripts/tagged.py --complete --fixture "$out/go.txt"
+    python3 kin/scripts/tagged.py --profile --complete --fixture "$out/go.txt"
   else
-    python3 kin/scripts/tagged.py --complete "$out/go.txt"
+    python3 kin/scripts/tagged.py --profile --complete "$out/go.txt"
   fi
 done
 unset NOME_SETTING_PROFILE_UA
+# Archival levels, plus the orthogonal accessibility claim, use the same
+# real invoice/report documents and compare the actual PDF in all four hosts.
+for profile in 2b 2u 2a 3b 3u 3a 2a-ua; do
+  export NOME_SETTING_PROFILE_PART=${profile%${profile#?}}
+  export NOME_SETTING_PROFILE_UA=0
+  case "$profile" in
+    *b) export NOME_SETTING_PROFILE_LEVEL=0 ;;
+    *u) export NOME_SETTING_PROFILE_LEVEL=1 ;;
+    *) export NOME_SETTING_PROFILE_LEVEL=2 ;;
+  esac
+  [ "$profile" != 2a-ua ] || export NOME_SETTING_PROFILE_UA=1
+  for doc in "$repo/test/driver/render/invoice.html" "$repo/test/driver/render/report.html"; do
+    root="$repo/test"
+    label="--stage=render PDF/A-$profile $(basename "$doc")"
+    run --stage=render
+    compare "$label" assert
+    others "$label" --stage=render
+    case "$profile" in
+      *a*) python3 kin/scripts/tagged.py --profile --complete "$out/go.txt" ;;
+      *) python3 kin/scripts/tagged.py --profile "$out/go.txt" ;;
+    esac
+  done
+done
+# Refusals are named in kin and must reach every public host API.
+for refusal in CIDSet language; do
+  export NOME_SETTING_PROFILE_PART=1 NOME_SETTING_PROFILE_LEVEL=0 NOME_SETTING_PROFILE_UA=0
+  doc="$repo/test/driver/render/invoice.html"
+  expected="CIDSet inventory"
+  if [ "$refusal" = language ]; then
+    export NOME_SETTING_PROFILE_PART=2 NOME_SETTING_PROFILE_LEVEL=2 NOME_SETTING_PROFILE_UA=1
+    sed 's/lang="en"//' "$doc" > "$out/no-language.html"
+    doc="$out/no-language.html"
+    expected="document language"
+  fi
+  for a in go rust csharp java; do
+    case "$arms" in *$a*) ;; *) continue ;; esac
+    bin="$out/driver-$a"; [ "$a" != java ] || bin="$out/render-java"
+    if "$bin" --base="$base" --root="$root" --stage=render "$doc" > "$out/refusal.txt" 2>&1; then
+      echo "  FAIL $a accepted profile refusal $refusal"
+      fails=$((fails+1))
+    else
+      refusal_rc=$?
+      if [ "$refusal_rc" -ge 128 ]; then
+        echo "  FAIL $a crashed on profile refusal: $refusal ($refusal_rc)"
+        fails=$((fails+1))
+      elif grep -q "$expected" "$out/refusal.txt"; then
+        echo "  ok   $a named profile refusal: $refusal"
+      else
+        echo "  FAIL $a lost named profile refusal: $refusal"
+        fails=$((fails+1))
+      fi
+    fi
+  done
+done
+unset NOME_SETTING_PROFILE_PART NOME_SETTING_PROFILE_LEVEL NOME_SETTING_PROFILE_UA
 doc=$keepdoc root=$keeproot
 
 # --- the corpus §9.1 actually names -----------------------------------------

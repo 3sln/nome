@@ -45,6 +45,9 @@
                                       dl-tile-ox dl-tile-oy dl-group dl-ungroup
                                       dl-group-alpha dl-put-group
                                       dl-put-ungroup dl-owner dl-arg]]
+            [nome.pdfprofile :refer [pm-collect pm-write pm-catalog pm-id pm-trailer-keys pm-issue pm-refuse pm-unicode]]
+            [nome.settings :refer [sk-claim]]
+            [nome.conform :refer [cn-part cn-ua cn-requires cn-req-unicode]]
             [nome.tagged :refer [st-begin st-artifact st-emc st-write st-root-key st-mark-info
                                  st-parents-key st-lang-key st-string st-at st-annotation-owner]]
             [nome.pdffont :refer [pf-embed pf-compact pf-cmap]]
@@ -1942,6 +1945,8 @@
   (comment "")
   (comment "THE SCRATCH IS EMPTIED FIRST, because a caller embedding a second")
   (comment "face passes the arenas the first one filled.")
+  (if (== (cn-requires (sk-claim) (cn-req-unicode)) 1)
+    (if (== (pm-unicode keep uni) 0) (pm-refuse 11)))
   (cells-drop flags 0)
   (cells-drop fbytes 0)
   (cells-drop lo 0)
@@ -2301,7 +2306,7 @@
 (defn ^I32 pd-xref-stream [^:mut ^Cells out ^:mut ^Cells xref ^I32 root
                           ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
                           ^:mut ^Cells zhead ^:mut ^Cells zprev
-                          ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+                          ^:mut ^Cells zbest ^:mut ^Cells ztoks ^I32 metadata ^Cells file-id]
   (let [^I32 offset (cells-len out) ^I32 xref-object (pw-open out xref)
         ^I32 size (pw-objects xref) ^Cells entries (new-cells)
         ^:mut ^I32 obj 0]
@@ -2325,6 +2330,7 @@
     (pw-int out size)
   (pd-word out 32 47 82 111 111 116 32 0)
     (pw-ref out root)
+    (pm-trailer-keys out metadata file-id)
   (pd-word out 32 47 76 101 110 103 116 104)
   (pd-word out 32 0 0 0 0 0 0 0)
     (pw-int out (cells-len zout))
@@ -2347,7 +2353,7 @@
                         ^:mut ^Cells zprev ^:mut ^Cells zbest
                         ^:mut ^Cells ztoks ^Cells patterns ^Cells pobjs
                         ^Cells forms ^I32 ffirst ^Cells annots ^Cells abytes
-                        ^Cells marks ^Cells mbytes ^Cells tags]
+                        ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta]
   (comment "The content streams, the page tree and the catalog: what")
   (comment "`pd-body` writes once everything a page names is written.")
   (let [^I32 n (pd-pages index)]
@@ -2474,6 +2480,8 @@
               (pd-resources out fonts alphas xobjects patterns pobjs q forms
                             ffirst)
               (pd-page-annots out annots (+ first-stream n) q)
+              (if (== (cn-ua (sk-claim)) 1)
+                (do (pd-word out 47 84 97 98 115 32 47 83) (pw-space out)))
               (if (> (cells-len tags) 0)
                 (do (st-parents-key out) (pw-int out q) (pw-space out)))
               (pd-n-contents out)
@@ -2507,10 +2515,11 @@
         (pw-space out)
         (pw-ref out tree)
         (pw-space out)
+        (pm-catalog out metadata meta)
         (if (>= sroot 0)
           (do (st-root-key out) (pw-ref out sroot) (pw-space out) (st-mark-info out)
               (let [^I32 doc (- (cells-at tags 0) 1)]
-                (if (> (st-at tags doc 7) 0)
+                (if (and (< metadata 0) (> (st-at tags doc 7) 0))
                   (do (st-lang-key out)
                       (let [^I32 lang-at (+ (cells-at tags 3) (st-at tags doc 6))
                             ^I32 lang-len (st-at tags doc 7)]
@@ -2528,13 +2537,15 @@
         (comment "because C# refuses a local that shadows one in an enclosing")
         (comment "scope and the stream loop above has an `at`. Three languages")
         (comment "allow it; the fourth is the one that decides the name.")
-        (if (>= sroot 0)
-          (pd-xref-stream out xref root zout ztmp zst zhead zprev zbest ztoks)
-          (let [^I32 table-at (pw-xref out xref)]
-            (pw-trailer out xref root table-at)))
+        (let [^Cells file-id (new-cells)]
+          (if (>= metadata 0) (pm-id out file-id))
+          (if (or (>= sroot 0) (>= metadata 0))
+            (pd-xref-stream out xref root zout ztmp zst zhead zprev zbest ztoks metadata file-id)
+            (let [^I32 table-at (pw-xref out xref)]
+              (pw-trailer out xref root table-at))))
         (return root))))))))
 
-(defn ^:pub ^I32 pd-tagged-body [^Cells streams ^Cells index ^Cells sizes
+(defn ^I32 pd-profile-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes
                           ^Cells images ^:mut ^Cells xobjects
                           ^:mut ^Cells buf ^:mut ^Cells pbuf ^:mut ^Cells out
@@ -2544,7 +2555,7 @@
                           ^:mut ^Cells zbest ^:mut ^Cells ztoks
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
-                          ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags]
+                          ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta]
   (comment "Everything after the fonts: images, patterns, content streams,")
   (comment "the page tree and the catalog. Answers the catalog's number, or")
   (comment "-1. `fonts` is the object number of each face `pd-font` wrote,")
@@ -2623,8 +2634,48 @@
       (return (pd-pages-of streams index sizes fonts alphas xobjects buf out
                            xref flate zout ztmp zst zhead zprev zbest ztoks
                            patterns pobjs forms ffirst annots abytes marks
-                           mbytes tags)))))
+                           mbytes tags metadata meta)))))
 
+
+(defn ^:pub ^I32 pd-tagged-body [^Cells streams ^Cells index ^Cells sizes
+                          ^Cells fonts ^Cells alphas ^Cells imgbytes
+                          ^Cells images ^:mut ^Cells xobjects
+                          ^:mut ^Cells buf ^:mut ^Cells pbuf ^:mut ^Cells out
+                          ^:mut ^Cells xref ^I32 flate ^:mut ^Cells zout
+                          ^:mut ^Cells ztmp ^:mut ^Cells zst
+                          ^:mut ^Cells zhead ^:mut ^Cells zprev
+                          ^:mut ^Cells zbest ^:mut ^Cells ztoks
+                          ^Cells patterns ^:mut ^Cells pobjs
+                          ^Cells forms ^Cells gbytes ^Cells annots
+                          ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ]
+  (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags -1 (new-cells))))
+
+(defn ^:pub ^I32 pd-document-body [^Cells streams ^Cells index ^Cells sizes
+                          ^Cells fonts ^Cells alphas ^Cells imgbytes
+                          ^Cells images ^:mut ^Cells xobjects
+                          ^:mut ^Cells buf ^:mut ^Cells pbuf ^:mut ^Cells out
+                          ^:mut ^Cells xref ^I32 flate ^:mut ^Cells zout
+                          ^:mut ^Cells ztmp ^:mut ^Cells zst
+                          ^:mut ^Cells zhead ^:mut ^Cells zprev
+                          ^:mut ^Cells zbest ^:mut ^Cells ztoks
+                          ^Cells patterns ^:mut ^Cells pobjs
+                          ^Cells forms ^Cells gbytes ^Cells annots
+                          ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^Cells nodes ^Cells attrs ^Cells text]
+  (let [^Cells meta (new-cells) ^:mut ^I32 transparency 0 ^:mut ^I32 cmyk 0
+        ^:mut ^I32 a 0 ^:mut ^I32 im 0]
+    (if (> (sk-claim) 0)
+      (do (pm-collect nodes attrs text meta)
+          (while (< a (cells-len alphas))
+            (do (if (< (cells-at alphas a) 255) (set transparency 1)) (set a (+ a 1))))
+          (if (> (cells-len forms) 0) (set transparency 1))
+          (while (< im (quot (cells-len images) (pd-image-stride)))
+            (do (if (> (pd-image-cell images im 11) 0) (set transparency 1))
+                (if (and (== (pd-image-cell images im 6) (pd-kind-jpeg))
+                         (== (pd-image-cell images im 4) 4)) (set cmyk 1))
+                (set im (+ im 1))))
+          (pm-refuse (pm-issue (sk-claim) meta tags transparency cmyk))))
+    (let [^I32 metadata (pm-write out xref meta zout ztmp zst zhead zprev zbest ztoks)]
+      (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags metadata meta)))))
 
 (defn ^:pub ^I32 pd-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes

@@ -41,7 +41,8 @@ find_chrome() {
 CHROME=$(find_chrome)
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-smalldocs.XXXXXX")
-trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
+cdppid=
+trap '[ -z "$cdppid" ] || kill "$cdppid" 2>/dev/null || true; chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
 font="$repo/test/fonts/LiberationSansBold.ttf"
 
 echo "  generating $N documents (smalldoc.py: invoices and letters, mixed)..."
@@ -172,6 +173,8 @@ vals=[float(x) for x in open('$file') if x.strip()]
 if not vals:
     print('  $tag  no data'); raise SystemExit
 tot=sum(vals); med=statistics.median(vals)
+if tot == 0:
+    print('  $tag  CPU below per-process timer resolution'); raise SystemExit
 print(f'  {\"$tag\":14s} n={len(vals):5d}  total_cpu={tot:8.3f}s  median/doc={med*1000:7.2f}ms  docs/cpu-s={len(vals)/tot:8.1f}')
 "
   }

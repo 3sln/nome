@@ -1990,6 +1990,11 @@ public final class Pdfdl {
         // 
         // THE SCRATCH IS EMPTIED FIRST, because a caller embedding a second
         // face passes the arenas the first one filled.
+        if (Conform.cnRequires(Settings.skClaim(), Conform.cnReqUnicode()) == 1) {
+            if (Pdfprofile.pmUnicode(keep, uni) == 0) {
+                Pdfprofile.pmRefuse(11);
+            }
+        }
         nome.Port.cellsDrop(flags, 0);
         nome.Port.cellsDrop(fbytes, 0);
         nome.Port.cellsDrop(lo, 0);
@@ -2379,7 +2384,7 @@ public final class Pdfdl {
         nome.Port.cellsPush(out, value % 256);
         return 0;
     }
-    public static int pdXrefStream(nome.Port.Cells out, nome.Port.Cells xref, int root, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+    public static int pdXrefStream(nome.Port.Cells out, nome.Port.Cells xref, int root, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, int metadata, nome.Port.Cells fileId) {
         int offset = nome.Port.cellsLen(out);
         int xrefObject = Pdfwrite.pwOpen(out, xref);
         int size = Pdfwrite.pwObjects(xref);
@@ -2411,6 +2416,7 @@ public final class Pdfdl {
         Pdfwrite.pwInt(out, size);
         pdWord(out, 32, 47, 82, 111, 111, 116, 32, 0);
         Pdfwrite.pwRef(out, root);
+        Pdfprofile.pmTrailerKeys(out, metadata, fileId);
         pdWord(out, 32, 47, 76, 101, 110, 103, 116, 104);
         pdWord(out, 32, 0, 0, 0, 0, 0, 0, 0);
         Pdfwrite.pwInt(out, nome.Port.cellsLen(zout));
@@ -2426,7 +2432,7 @@ public final class Pdfdl {
         pdWord(out, 10, 37, 37, 69, 79, 70, 10, 0);
         return xrefObject;
     }
-    public static int pdPagesOf(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags) {
+    public static int pdPagesOf(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, int metadata, nome.Port.Cells meta) {
         // The content streams, the page tree and the catalog: what
         // `pd-body` writes once everything a page names is written.
         int n = pdPages(index);
@@ -2563,6 +2569,10 @@ public final class Pdfdl {
             Pdfwrite.pwSpace(out);
             pdResources(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst);
             pdPageAnnots(out, annots, firstStream + n, q);
+            if (Conform.cnUa(Settings.skClaim()) == 1) {
+                pdWord(out, 47, 84, 97, 98, 115, 32, 47, 83);
+                Pdfwrite.pwSpace(out);
+            }
             if (nome.Port.cellsLen(tags) > 0) {
                 Tagged.stParentsKey(out);
                 Pdfwrite.pwInt(out, q);
@@ -2599,13 +2609,14 @@ public final class Pdfdl {
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwRef(out, tree);
         Pdfwrite.pwSpace(out);
+        Pdfprofile.pmCatalog(out, metadata, meta);
         if (sroot >= 0) {
             Tagged.stRootKey(out);
             Pdfwrite.pwRef(out, sroot);
             Pdfwrite.pwSpace(out);
             Tagged.stMarkInfo(out);
             int doc = nome.Port.cellsAt(tags, 0) - 1;
-            if (Tagged.stAt(tags, doc, 7) > 0) {
+            if ((metadata < 0) && (Tagged.stAt(tags, doc, 7) > 0)) {
                 Tagged.stLangKey(out);
                 int langAt = nome.Port.cellsAt(tags, 3) + Tagged.stAt(tags, doc, 6);
                 int langLen = Tagged.stAt(tags, doc, 7);
@@ -2626,15 +2637,19 @@ public final class Pdfdl {
         // because C# refuses a local that shadows one in an enclosing
         // scope and the stream loop above has an `at`. Three languages
         // allow it; the fourth is the one that decides the name.
-        if (sroot >= 0) {
-            pdXrefStream(out, xref, root, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        nome.Port.Cells fileId = nome.Port.newCells();
+        if (metadata >= 0) {
+            Pdfprofile.pmId(out, fileId);
+        }
+        if ((sroot >= 0) || (metadata >= 0)) {
+            pdXrefStream(out, xref, root, zout, ztmp, zst, zhead, zprev, zbest, ztoks, metadata, fileId);
         } else {
             int tableAt = Pdfwrite.pwXref(out, xref);
             Pdfwrite.pwTrailer(out, xref, root, tableAt);
         }
         return root;
     }
-    public static int pdTaggedBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags) {
+    public static int pdProfileBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, int metadata, nome.Port.Cells meta) {
         // Everything after the fonts: images, patterns, content streams,
         // the page tree and the catalog. Answers the catalog's number, or
         // -1. `fonts` is the object number of each face `pd-font` wrote,
@@ -2713,7 +2728,41 @@ public final class Pdfdl {
             }
             gk += 1;
         }
-        return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags);
+        return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta);
+    }
+    public static int pdTaggedBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags) {
+        return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, nome.Port.newCells());
+    }
+    public static int pdDocumentBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text) {
+        nome.Port.Cells meta = nome.Port.newCells();
+        int transparency = 0;
+        int cmyk = 0;
+        int a = 0;
+        int im = 0;
+        if (Settings.skClaim() > 0) {
+            Pdfprofile.pmCollect(nodes, attrs, text, meta);
+            while (a < nome.Port.cellsLen(alphas)) {
+                if (nome.Port.cellsAt(alphas, a) < 255) {
+                    transparency = 1;
+                }
+                a += 1;
+            }
+            if (nome.Port.cellsLen(forms) > 0) {
+                transparency = 1;
+            }
+            while (im < (nome.Port.cellsLen(images) / pdImageStride())) {
+                if (pdImageCell(images, im, 11) > 0) {
+                    transparency = 1;
+                }
+                if ((pdImageCell(images, im, 6) == pdKindJpeg()) && (pdImageCell(images, im, 4) == 4)) {
+                    cmyk = 1;
+                }
+                im += 1;
+            }
+            Pdfprofile.pmRefuse(Pdfprofile.pmIssue(Settings.skClaim(), meta, tags, transparency, cmyk));
+        }
+        int metadata = Pdfprofile.pmWrite(out, xref, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, metadata, meta);
     }
     public static int pdBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes) {
         return pdTaggedBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, nome.Port.newCells());

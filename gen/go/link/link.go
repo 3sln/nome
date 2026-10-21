@@ -4,9 +4,12 @@
 package link
 
 import (
+	"nome/conform"
 	"nome/lu"
 	"nome/pdfwrite"
 	"nome/port"
+	"nome/profilewords"
+	"nome/settings"
 )
 
 func LkUri() int32 {
@@ -238,6 +241,9 @@ func LkTaggedAnnot(out *port.Cells, rect *port.Cells, kind int32, target *port.C
 	lkRun(out, LkRunHead(), LkRunHeadLen())
 	LkRect(out, rect)
 	lkStructureParent(out, parent)
+	if conform.CnPart(settings.SkClaim()) > 0 {
+		profilewords.PxWrite(out, profilewords.PxPrintFlag())
+	}
 	lkRun(out, LkRunBorder(), LkRunBorderLen())
 	if kind == LkDest() {
 		lkRun(out, LkRunDest(), LkRunDestLen())
@@ -294,6 +300,9 @@ func LkTaggedAnnotGoto(out *port.Cells, rect *port.Cells, page int32, top int32,
 	lkRun(out, LkRunHead(), LkRunHeadLen())
 	LkRect(out, rect)
 	lkStructureParent(out, parent)
+	if conform.CnPart(settings.SkClaim()) > 0 {
+		profilewords.PxWrite(out, profilewords.PxPrintFlag())
+	}
 	lkRun(out, LkRunBorder(), LkRunBorderLen())
 	lkRun(out, LkRunDest(), LkRunDestLen())
 	pdfwrite.PwArrayOpen(out)

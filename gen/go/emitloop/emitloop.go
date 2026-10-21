@@ -347,3 +347,13 @@ func EpLinkRow(page int32, kind int32, rect *port.Cells, at int32, span int32, o
 	tagged.StAnnotation(tags, owner, page, row)
 	return row
 }
+
+func EpBookmarkRow(level int32, state int32, page int32, top int32, at int32, n int32, marks *port.Cells) int32 {
+	port.CellsPush(marks, level)
+	port.CellsPush(marks, state)
+	port.CellsPush(marks, page)
+	port.CellsPush(marks, top)
+	port.CellsPush(marks, at)
+	port.CellsPush(marks, n)
+	return 0
+}

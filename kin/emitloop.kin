@@ -371,3 +371,9 @@
     (cells-push annots at) (cells-push annots span)
     (st-annotation tags owner page row)
     (return row)))
+
+(defn ^:pub ^I32 ep-bookmark-row [^I32 level ^I32 state ^I32 page ^I32 top
+                                  ^I32 at ^I32 n ^:mut ^Cells marks]
+  (cells-push marks level) (cells-push marks state) (cells-push marks page)
+  (cells-push marks top) (cells-push marks at) (cells-push marks n)
+  (return 0))

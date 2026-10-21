@@ -2042,12 +2042,10 @@ impl Engine {
                 let label = d.value(el, "bookmark-label");
                 let at = port::cells_len(&mbytes);
                 let n = bookmark::bo_label(&mut mbytes, text.as_bytes(), label.as_bytes());
-                for v in [level, state, tp, top, at, n] {
-                    port::cells_push(&mut marks, v);
-                }
+                emitloop::ep_bookmark_row(level, state, tp, top, at, n, &mut marks);
             }
         }
-        if pdfdl::pd_tagged_body(&mut streams, &mut index, &mut sizes, &mut fonts,
+        if pdfdl::pd_document_body(&mut streams, &mut index, &mut sizes, &mut fonts,
                           &mut alphas, &mut imgbytes, &mut images,
                           &mut xobjects, &mut buf, &mut port::Cells::new(),
                           &mut out, &mut xref, 1, &mut zout, &mut ztmp,
@@ -2055,7 +2053,7 @@ impl Engine {
                           &mut ztoks, &mut patterns,
                           &mut port::Cells::new(), &mut gforms,
                           &mut gbytes, &mut annots, &mut abytes, &mut marks,
-                          &mut mbytes, &mut paint.tags) < 0 {
+                          &mut mbytes, &mut paint.tags, &mut d.nodes, &mut d.attrs, &mut d.text) < 0 {
             return Vec::new();
         }
         let n = port::cells_len(&mut out);

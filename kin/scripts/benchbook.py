@@ -111,7 +111,8 @@ for c in range(CHAPTERS):
             out.append('<table class="data"><tbody>%s</tbody></table>' % "".join(rows))
         else:
             out.append("<blockquote><p>%s</p></blockquote>" % words(30))
-            out.append("<figure><figcaption>%s</figcaption></figure>" % words(8))
+            caption = words(8)
+            out.append('<figure aria-label="%s"><figcaption>%s</figcaption></figure>' % (caption, caption))
         out.append("</section>")
     out.append("</article>")
 out.append('<p id="colophon">%s</p></body></html>' % words(20))

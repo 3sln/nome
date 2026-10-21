@@ -320,4 +320,13 @@ public static class Emitloop {
         Tagged.StAnnotation(tags, owner, page, row);
         return row;
     }
+    public static int EpBookmarkRow(int level, int state, int page, int top, int at, int n, nome.Port.Cells marks) {
+        nome.Port.CellsPush(marks, level);
+        nome.Port.CellsPush(marks, state);
+        nome.Port.CellsPush(marks, page);
+        nome.Port.CellsPush(marks, top);
+        nome.Port.CellsPush(marks, at);
+        nome.Port.CellsPush(marks, n);
+        return 0;
+    }
 }

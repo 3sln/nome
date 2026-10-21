@@ -678,3 +678,96 @@ Direct `bb bench-doc 48 3` runs produced 2,964,711 / 5,103,150 bytes; best
 total/emit wall times were 6157.0/949.9 ms plain and 2496.7/927.3 ms tagged.
 Load changed substantially, so the interleaved CPU table above is the
 performance evidence, not these script wall-clock times.
+
+
+## 11. Profile writer obligations and final tagged overhead (D1122)
+
+The profile writer now supplies XMP/Info agreement, authored dates and a
+licensed sRGB OutputIntent for PDF/A-2/3, plus the PDF/UA identifier, title
+preference and tab order. Missing dates stay absent. The 3024-byte unmodified
+ICC profile and its SHA-256/redistribution terms are under `test/icc/`;
+[ICC profile terms](https://registry.color.org/profile-library/) explicitly
+permit embedding and redistribution.
+
+The benchmark generator now labels each caption-only Figure with its existing
+caption, consuming no additional random words and changing no visible text.
+This allows the unchanged visual book to pass complete profile checks, rather
+than using the old structure-only check. The default PDF still has exactly
+2,964,711 bytes. All **570 compatibility cases** (568 original corpus,
+render/book/small cases plus both current metadata-bearing invoice/report
+inputs) match the D1120 unprofiled driver byte for byte.
+
+Five rotating, interleaved samples after a warm-up round use native Go API
+executables, no integer PDF formatting and no profiler. The baseline is the
+D1121 executable; all modes receive the same labelled book or the same 200
+small documents. CPU is `getrusage(RUSAGE_CHILDREN)` user+system seconds,
+minimum / median. Concurrent machine load varied substantially.
+
+| Mode | Book bytes (433 pages) | Book CPU s min / median | 200 small PDF bytes (394 pages) | Small CPU s min / median |
+| --- | ---: | ---: | ---: | ---: |
+| D1121 unprofiled baseline | 2,964,711 | 2.4583 / 2.5500 | 4,654,925 | 2.7238 / 3.2358 |
+| Current unprofiled | 2,964,711 | 2.3311 / 2.4986 | 4,654,925 | 2.6373 / 3.1320 |
+| PDF/UA-1 tagged | 5,109,425 | 2.8394 / 2.9418 | 5,522,828 | 3.3146 / 3.4637 |
+| PDF/A-2a | 5,116,110 | 2.8319 / 2.9605 | 6,106,636 | 3.2139 / 3.3651 |
+| PDF/A-2b | 2,936,636 | 2.5484 / 2.5826 | 5,418,438 | 2.9222 / 3.3071 |
+
+There is no measured default regression: current unprofiled CPU is lower at
+both minimum and median (median −2.0% book / −3.2% small), consistent with
+load noise. Relative to current unprofiled median CPU, tagged costs
+**17.7% / 10.6%**, PDF/A-2a **18.5% / 7.4%**, PDF/A-2b **3.4% / 5.6%**.
+These are observations on a loaded machine, not a ranking between profiles.
+The final tagged book remains **64.2% smaller** than D1120's 14,267,396-byte
+file; small tagged PDFs are **27.3% smaller** than its 7,597,416-byte total.
+Tagged size overhead against unprofiled is now **72.3% book / 18.6% small**.
+The isolated compression comparison with identical pre-profile inputs remains
+section 10. PDF/A-2b uses a compressed cross-reference stream and is slightly
+smaller on the many-object book despite its metadata/ICC. Unprofiled output
+keeps its original cross-reference table and bytes.
+
+The 48-chapter book is byte-identical across **Go, Rust, Java and C# in all
+four current modes** above. qpdf and the independent checker pass the book's
+51,851 elements, 34,584 MCIDs, 11,177 artifacts and 1,392 OBJRs, now with
+complete language/Figure alternatives. Four small inputs (0, 1, 42, 199)
+pass complete checks in both tagged and PDF/A-2a modes. A supplied year-0001
+creation date also passes XMP/Info agreement, retaining its four-digit year.
+Eight in-memory corruption checks are rejected independently: malformed XML,
+Info mismatch, language mismatch, ICC signature, missing font program,
+encryption, missing OutputIntent and a missing mapping for a drawn CID.
+
+PDF/A-1 remains a named refusal: the existing font subset writer lacks its
+CIDSet inventory. Transparency is independently refused by its existing rule.
+PDF/A-2/3 make CIDSet optional; see
+[PDF Association TechNote 0010, A016](https://pdfa.org/wp-content/uploads/2017/07/TechNote0010.pdf).
+Homebrew now advertises veraPDF CLI 1.30.3 with GPL/MPL application licensing,
+but the separate validation-profile repository still has no clear license;
+only formula metadata was inspected and no validator/profile bundle fetched.
+[Formula](https://formulae.brew.sh/formula/verapdf),
+[profiles](https://github.com/veraPDF/veraPDF-validation-profiles).
+Full certification, remaining standard rules and human accessibility review
+remain open.
+
+The direct small-document script exposed two harness limits while collecting
+these measurements: per-process CPU can round every Rust document to zero,
+and closing a Chrome target through its own WebSocket can lose the reply
+and leave an unresolved await. The script now reports below-resolution CPU,
+closes targets through Chrome's HTTP endpoint after the measured window, and
+cleans up its own browser on exit. The C# driver harness also catches named
+profile argument refusals and returns exit 1 instead of leaving them unhandled.
+
+
+Both requested scripts completed in all three modes (each exit 0):
+`bb bench-doc 48 3` and `bench/path10x/smalldocs.sh 200`. The direct scripts
+are measurements under changing load; the interleaved table above is the
+CPU comparison. Direct script observations:
+
+| Mode | bench-doc best total / Emit wall ms | Small Rust one-process CPU s | Small Go process CPU s | Chrome full-job CPU s |
+| --- | ---: | ---: | ---: | ---: |
+| Unprofiled | 2085.5 / 568.0 | 1.1275 | 2.300 | 16.980 |
+| Tagged PDF/UA-1 | 2794.8 / 1088.2 | 1.2534 | 2.510 | 16.710 |
+| PDF/A-2a | 2893.2 / 1041.4 | 1.3147 | 2.490 | 16.930 |
+
+The scripts report the same PDF byte totals as the table above. Chrome's
+per-document CPU median was 80 ms in every mode. Rust per-process medians
+round to zero at the timer's 10 ms resolution; use its one-process CPU
+measurements. The final book/profile checks and CPU experiments use the same
+restored, emitted source as the committed implementation.

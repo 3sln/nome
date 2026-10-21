@@ -744,14 +744,12 @@ public sealed class Engine {
             int at = nome.Port.CellsLen(mbytes);
             int n = nome.Bookmark.BoLabel(mbytes, System.Text.Encoding.UTF8.GetBytes(d.ChildText(el)),
                                           System.Text.Encoding.UTF8.GetBytes(d.Value(el, "bookmark-label")));
-            foreach (int v in new int[] {level, state, tp, top, at, n}) {
-                nome.Port.CellsPush(marks, v);
-            }
+            nome.Emitloop.EpBookmarkRow(level, state, tp, top, at, n, marks);
         }
-        if (nome.Pdfdl.PdTaggedBody(streams, index, sizes, fonts, alphas, imgbytes,
+        if (nome.Pdfdl.PdDocumentBody(streams, index, sizes, fonts, alphas, imgbytes,
                 images, xobjects, buf, nome.Port.NewCells(), outp, xref, 1, zout,
                 ztmp, zst, zhead, zprev, zbest, ztoks, patterns,
-                nome.Port.NewCells(), gforms, gbytes, annots, abytes, marks, mbytes, paint.Tags) < 0) {
+                nome.Port.NewCells(), gforms, gbytes, annots, abytes, marks, mbytes, paint.Tags, d.Nodes, d.Attrs, d.Text) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.CellsLen(outp)];

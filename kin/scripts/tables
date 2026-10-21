@@ -36,6 +36,7 @@ one() {                         # one <name> <committed> <command...>
   fi
 }
 
+one profilewords kin/profilewords.kin python3 kin/scripts/profilewords.py --stdout
 one entities   kin/entities.kin      kin/scripts/entities.py test/entities/entities.json
 one tags       kin/tags.kin          kin/scripts/tagnames.py test/ua/rendering.html test/boxtree/css-display-3.html
 one colornames kin/colornames.kin    kin/scripts/colornames.py test/css-parse/color3_keywords.json
