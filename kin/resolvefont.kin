@@ -1,0 +1,69 @@
+;; Font source descriptors and their ordered candidate plan (HK.7).
+(ns nome.resolvefont
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-len bytes-push bytes-blob]]
+            [nome.port :refer [cells-at cells-len cells-push]]
+            [nome.resolveplan :refer [rp-copy rp-ref rp-url rp-trim]]
+            [nome.cascadeloop :refer [cw-text-of]]
+            [nome.sheet :refer [rule-count rule-at rf-kind rk-at rf-name rf-first-decl at-is-font-face decl-at df-name df-next df-value df-value-end span-word ds-size ds-src ds-family ds-weight ds-style ds-stretch ds-unicode-range]]
+            [nome.fontface :refer [ff-src src-at sf-ok sf-kind sf-format sf-at sk-url fmt-none fmt-truetype fmt-opentype fmt-woff text-at text-span]]
+            [kin.lang :refer [defn return let set while if do comment + - * < > <= >= == != and or]]))
+
+(defn ^I32 rp-descriptor [^Blob src ^Cells toks ^Cells rules ^Cells decls ^I32 rule ^I32 which]
+  (let [^:mut ^I32 d (rule-at rules rule (rf-first-decl))]
+    (while (>= d 0)
+      (do (let [^I32 t (decl-at decls d (df-name))]
+            (if (>= t 0)
+              (let [^I32 at (cells-at toks (+ t 1)) ^I32 end (+ at (cells-at toks (+ t 2)))]
+                (if (== (span-word src at end (ds-size which) which) 1) (return d)))))
+          (set d (decl-at decls d (df-next))))))
+  (return -1))
+
+(defn ^I32 rp-decl [^Blob src ^Cells toks ^Cells rules ^Cells decls ^I32 r ^I32 which ^:mut ^Bytes out]
+  (let [^I32 d (rp-descriptor src toks rules decls r which)]
+    (if (>= d 0)
+      (let [^Bytes raw (new-bytes) ^I32 at (cw-text-of raw toks src (decl-at decls d (df-value)) (decl-at decls d (df-value-end))) ^Bytes cut (new-bytes)]
+        (rp-copy cut (bytes-blob raw) at (- (bytes-len raw) at)) (rp-trim (bytes-blob cut) out))))
+  (return 0))
+
+;; Nine cells a face candidate: group, family span, descriptor span, URL span,
+;; reserved/reserved. Group is monotonically increasing across sheet feeds.
+(defn ^:pub ^I32 rf-fonts [^Blob src ^Cells toks ^Cells rules ^Cells decls ^Blob base ^:mut ^Cells rows ^:mut ^Bytes text]
+  (let [^:mut ^I32 r 0 ^:mut ^I32 group 0]
+    (if (> (cells-len rows) 0) (set group (+ (cells-at rows (- (cells-len rows) 9)) 1)))
+    (while (< r (rule-count rules))
+      (do (if (== (rule-at rules r (rf-kind)) (rk-at))
+            (if (>= (rule-at rules r (rf-name)) 0)
+              (if (== (at-is-font-face src toks (rule-at rules r (rf-name))) 1)
+                (let [^I32 sd (rp-descriptor src toks rules decls r (ds-src))]
+                  (if (>= sd 0)
+                    (let [^Bytes family (new-bytes) ^Bytes descr (new-bytes) ^Cells list (new-cells) ^:mut ^I32 i 0]
+                      (rp-decl src toks rules decls r (ds-family) family)
+                      (rp-copy descr (bytes-blob family) 0 (bytes-len family))
+                      (while (< i 4)
+                        (do (bytes-push descr 59)
+                            (let [^:mut ^I32 which (ds-weight)]
+                              (if (== i 1) (set which (ds-style))) (if (== i 2) (set which (ds-stretch))) (if (== i 3) (set which (ds-unicode-range)))
+                              (rp-decl src toks rules decls r which descr))
+                            (set i (+ i 1))))
+                      (let [^I32 fa (bytes-len text)]
+                        (rp-copy text (bytes-blob family) 0 (bytes-len family))
+                        (let [^I32 da (bytes-len text) ^I32 count (ff-src list src toks (decl-at decls sd (df-value)) (decl-at decls sd (df-value-end)))]
+                          (rp-copy text (bytes-blob descr) 0 (bytes-len descr))
+                          (set i 0)
+                          (while (< i count)
+                            (do (let [^I32 fmt (src-at list i (sf-format)) ^I32 t (src-at list i (sf-at))]
+                                  (if (and (== (src-at list i (sf-ok)) 1) (== (src-at list i (sf-kind)) (sk-url))
+                                           (or (== fmt (fmt-none)) (== fmt (fmt-truetype)) (== fmt (fmt-opentype)) (== fmt (fmt-woff))) (>= t 0))
+                                    (if (> (text-span toks t) 0)
+                                      (let [^Bytes ref (new-bytes) ^Bytes url (new-bytes)]
+                                        (rp-ref src (text-at toks t) (text-span toks t) ref)
+                                        (if (== (rp-url base (bytes-blob ref) url) 1)
+                                          (do (cells-push rows group) (cells-push rows fa) (cells-push rows (bytes-len family))
+                                              (cells-push rows da) (cells-push rows (bytes-len descr))
+                                              (cells-push rows (bytes-len text)) (cells-push rows (bytes-len url))
+                                              (cells-push rows 0) (cells-push rows 0)
+                                              (rp-copy text (bytes-blob url) 0 (bytes-len url))))))))
+                                (set i (+ i 1))))))
+                      (set group (+ group 1))))))))
+          (set r (+ r 1)))))
+  (return 0))

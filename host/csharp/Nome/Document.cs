@@ -187,8 +187,6 @@ public sealed class Document {
         return false;
     }
 
-
-
     public string Attr(int el, string name) {
         for (int a = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfAttrs()); a >= 0;
              a = nome.Dom.AttrAt(Attrs, a, nome.Dom.AfNext())) {
@@ -258,94 +256,10 @@ public sealed class Document {
         }
     }
 
-    // ------------------------------------------------------------------
-    // P7.2's SLICE 2: the stylesheet walk and the cascade.
-    //
-    // THE WALK IS THE HOST'S AND NOT kin's (D208): a document's sheets are found
-    // by walking it for `<style>`, and a collection of per-sheet arenas is the
-    // one thing kin cannot hold. Everything below is
-    // `host/go/nome/document.go`'s, in C#'s spelling and in the same order.
-    // ------------------------------------------------------------------
-
-    // One sheet's bytes through every pass, in the order they have to run.
-    //
-    // SPLIT OUT FROM `AddSheet` because the resolve phase does it to a
-    // placeholder that is ALREADY in the list -- appending it there would put a
-    // linked sheet after every inline one and lose the order the document wrote.
     internal void BuildSheet(nome.StyleSheet s) {
-        nome.Csstokens.CssTokenize(s.Toks, s.Src);
-        // THE LEXICON, AND IT GOES ON AFTER TOKENIZING. `nome.shorthand` needs
-        // bytes for text a shorthand's longhands require and the sheet may not
-        // contain -- `flex: 1` wants `flex-basis: 0%`. Appending cannot move what
-        // is already there, so every offset the tokenizer just wrote is still the
-        // byte it was, and nothing tokenizes the bytes that arrive afterwards.
-        if (nome.Shorthand.SynBase(s.Src) < 0) {
-            var grown = new byte[s.Src.Length + nome.Shorthand.SynText.Length];
-            System.Array.Copy(s.Src, 0, grown, 0, s.Src.Length);
-            for (int i = 0; i < nome.Shorthand.SynText.Length; i++) {
-                grown[s.Src.Length + i] = (byte) nome.Shorthand.SynText[i];
-            }
-            s.Src = grown;
-        }
-        nome.Sheet.Build(s.Rules, s.Decls, s.Sels, nome.Port.NewCells(),
-                         nome.Port.NewCells(), nome.Port.NewCells(),
-                         s.Src, s.Toks);
-        // `@property` FIRST, BEFORE THE PRUNE, which is the one of these five
-        // that does not want to come after it: a descriptor is not a property, so
-        // the prune drops `syntax`, `initial-value` and `inherits` as unknown
-        // properties -- right for a style rule, and it would leave nothing to
-        // register.
-        nome.Custom.CpRegister(Cnames, Ctext, s.Rules, s.Decls, s.Src, s.Toks);
-        // THE ORDER OF THESE FOUR IS LOAD-BEARING and each one says why in its
-        // own file: prune first so a dropped declaration never gets a custom key
-        // (D214) nor gets spread over four longhands (D175), then key the custom
-        // properties, then expand the shorthands, then mark the conditions.
-        nome.Values.CheckSheet(nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), s.Rules, s.Decls, s.Src, s.Toks);
-        nome.Custom.CpScan(Cnames, Ctext, s.Decls, s.Rules, s.Src, s.Toks);
-        nome.Shorthand.ShExpand(s.Rules, s.Decls, nome.Port.NewCells(), s.Toks,
-            s.Src, nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
-        // THE MEDIUM AND THE LENGTH CONTEXT SIT IN THE MIDDLE of the arena list
-        // -- `mctx` and `vctx` -- which is the one place in this file where an
-        // argument's POSITION carries meaning a reader cannot see from the call.
-        // Four scratch arenas before them, eleven after.
-        nome.Conds.CdMark(s.Applies, s.Rules, s.Src, s.Toks,
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(),
-            Medium(), LengthContext(),
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells());
-        LayerArenas(s.Origin);
-        nome.Layers.LyScan(Lys[s.Origin], LyText[s.Origin], s.Owner,
-                           s.Rules, s.Src, s.Toks, s.Layer);
-        // AN `@import`'s MEDIA LIST IS A MARK AND NOT A PRUNE, which is D216's
-        // rule one level up: the medium is not a property of a SHEET either, so a
-        // sheet whose list does not match is still parsed, still in the list and
-        // still in the cascade's order -- it simply applies nothing.
-        if (s.Media.Length > 0 && !MediaMatches(s.Media)) {
-            for (int i = 0; i < nome.Port.CellsLen(s.Applies); i++) {
-                nome.Port.CellsSet(s.Applies, i, 0);
-            }
-        }
-    }
-
-    // Whether a media query LIST matches this document's medium, which is what
-    // an `@import`'s list is asked.
-    private bool MediaMatches(string list) {
-        byte[] mb = System.Text.Encoding.UTF8.GetBytes(list);
-        var toks = nome.Port.NewCells();
-        nome.Csstokens.CssTokenize(toks, mb);
-        var prog = nome.Port.NewCells();
-        nome.Media.ParseMedia(prog, nome.Port.NewCells(), nome.Port.NewCells(),
-                              mb, toks, 0, nome.Port.CellsLen(toks));
-        return nome.Media.Matches(nome.Port.NewCells(), prog, Medium(),
-                                  LengthContext()) == 1;
+        LayerArenas(s.Origin); var outb=nome.Port.NewBytes();
+        nome.Resolvesheet.RbBuild(s.Src,outb,s.Rules,s.Decls,s.Sels,s.Toks,s.Owner,s.Applies,Cnames,Ctext,Lys[s.Origin],LyText[s.Origin],Medium(),LengthContext(),s.Layer,Utf8(s.Media));
+        s.Src=nome.Port.BytesBlob(outb);
     }
 
     // One sheet's bytes, parsed and kept at an origin.
@@ -566,8 +480,6 @@ public sealed class Document {
         return c;
     }
 
-
-
     // --- THE RESOLVE PHASE (P7.2 slice 3) -----------------------------------
     //
     // SPEC §2.1's stage between expansion and layout: what a document REFERS to,
@@ -580,7 +492,7 @@ public sealed class Document {
     // A STAGE AND NOT AN EDIT, which is why it ends with the cascade: the sheets
     // this brings in are sheets the expansion did not have.
     /// How many resource bytes this document has charged against SPEC 5.5's total.
-    /// 
+    ///
     /// WORTH EXPOSING for two reasons. An embedder reporting progress or accounting for
     /// a budget wants it, and it is the only way a gate can SEE that the total is the
     /// document's: a bound is enforced by a panic, so a test that the total is carried
@@ -611,138 +523,104 @@ public sealed class Document {
     /// would hand the document a fresh budget every round.
     private long resBytes = 0;
 
+    // Native bindings for kin's suspended Resolve program (SPEC 5.6).
     public int Resolve(nome.Engine e) {
-        // PER CALL AND NOT PER DOCUMENT: the point of the count is to tell a
-        // caller whether to come back.
-        deferredCount = 0;
-        var res = new nome.Resources(BaseURL());
-        // THE TOTAL THIS DOCUMENT HAS ALREADY SPENT, carried in -- SPEC 5.5. Every
-        // registry a document builds charges against one budget.
+        nome.Resources res = new nome.Resources(BaseURL());
         res.ChargeFrom(resBytes);
-        for (int i = 0; i < Cfg.ResolverScheme.Count; i++) {
-            res.Resolver(Cfg.ResolverScheme[i], Cfg.ResolverFn[i]);
-        }
-        // THE PARSED FORM, KEYED BY THE RESOLVED URL -- SPEC §5.3 rule 7. A
-        // component vocabulary links its stylesheet from every instance, so a
-        // document with four hundred `<x-card>`s reaches the same sheet four
-        // hundred times; caching only the BYTES would make that four hundred
-        // parses of identical bytes producing four hundred identical arenas.
-        var parsed =
-            new System.Collections.Generic.Dictionary<string, nome.StyleSheet>();
-        int loaded = 0;
-        // A BOUNDED WALK RATHER THAN A RECURSION, because an imported sheet may
-        // import: ONE PASS AND NO ROUNDS, because an import is spliced in FRONT
-        // of the sheet that named it, so the walk has not reached those positions
-        // yet and meets them next.
-        for (int i = 0; i < Sheets.Count; i++) {
-            nome.StyleSheet s = Sheets[i];
-            if (s.Href.Length > 0 && !s.Loaded) {
-                string[] pair = res.ResolveAgainst(HrefBase(s), s.Href);
-                if (pair == null) {
-                    s.Loaded = true;
-                    s.Scanned = true;
-                    continue;
+        for (int j=0;j<Cfg.ResolverScheme.Count;j++) res.Resolver(Cfg.ResolverScheme[j],Cfg.ResolverFn[j]);
+        nome.Port.Cells st=nome.Port.NewCells(), cache=nome.Port.NewCells(), rows=nome.Port.NewCells(), pending=nome.Port.NewCells();
+        nome.Port.Bytes cached=nome.Port.NewBytes(), names=nome.Port.NewBytes(), url=nome.Port.NewBytes();
+        byte[] baseData=Utf8(BaseURL());
+        System.Collections.Generic.List<byte[]> raw=new System.Collections.Generic.List<byte[]>();
+        nome.Image im=null; nome.Face face=null; nome.Resources.Outcome fetched=null;
+        nome.Resolveloop.RsBegin(st); deferredCount=0;
+        try {
+        while (true) {
+            int cmd=nome.Resolveloop.RsNext(st,Sheets.Count,rows,names,pending,url);
+            if (cmd==nome.Resolveloop.RsDone()) break;
+            int i=nome.Resolveloop.RsAt(st), result=0, handle=0;
+            string u=RsString(url,0,nome.Port.BytesLen(url));
+            if (cmd==nome.Resolveloop.RsSheet()) {
+                nome.StyleSheet sh=Sheets[i];
+                nome.Resolveloop.RsPseudos(st,sh.Rules,sh.Sels);
+                nome.Resolveloop.RsSheetInput(st,cache,cached,baseData,Utf8(sh.Href),Utf8(sh.Base),sh.Loaded?1:0,sh.Scanned?1:0,sh.Layer,url);
+                continue;
+            } else if (cmd==nome.Resolveloop.RsFetchSheet() || cmd==nome.Resolveloop.RsFetchImage() || cmd==nome.Resolveloop.RsFetchObject() || cmd==nome.Resolveloop.RsFetchFace()) {
+                fetched=res.Get(u); result=fetched.Kind; handle=raw.Count; raw.Add(fetched.Bytes);
+            } else if (cmd==nome.Resolveloop.RsBuildSheet()) {
+                nome.StyleSheet sh=Sheets[i]; sh.Src=fetched.Bytes; sh.Url=u;
+                BuildSheet(sh); sh.Loaded=true; nome.Resolveloop.RsCacheSheet(st,cache,cached,nome.Port.BytesBlob(url));
+            } else if (cmd==nome.Resolveloop.RsCloneSheet()) {
+                nome.StyleSheet sh=new nome.StyleSheet(Sheets[nome.Resolveloop.RsResult(st)]);
+                sh.Chain.AddRange(Sheets[i].Chain); sh.Scanned=false; sh.Url=u; Sheets[i]=sh;
+            } else if (cmd==nome.Resolveloop.RsMarkSheet()) {
+                Sheets[i].Loaded=true; Sheets[i].Scanned=true;
+            } else if (cmd==nome.Resolveloop.RsImports()) {
+                nome.StyleSheet sh=Sheets[i]; sh.Scanned=true; LayerArenas(sh.Origin);
+                nome.Port.Cells ir=nome.Port.NewCells(); nome.Port.Bytes it=nome.Port.NewBytes();
+                byte[][] chain=new byte[sh.Chain.Count][];
+                for (int j=0;j<chain.Length;j++) chain[j]=Utf8(sh.Chain[j]);
+
+                int n=nome.Resolveplan.RpImports(sh.Src,sh.Toks,sh.Rules,Utf8(sh.Url),baseData,chain,sh.Layer,Lys[sh.Origin],LyText[sh.Origin],ir,it);
+                System.Collections.Generic.List<nome.StyleSheet> made=new System.Collections.Generic.List<nome.StyleSheet>();
+                for(int j=0;j<n;j++) {
+                    int b=j*nome.Resolveplan.RpImportStride(); nome.StyleSheet c=new nome.StyleSheet(new byte[0],sh.Origin,sh.Ctx,false);
+                    c.Tree=sh.Tree; c.Href=RsField(it,ir,b); c.Base=RsField(it,ir,b+2); c.Layer=nome.Port.CellsAt(ir,b+4); c.Media=RsField(it,ir,b+5);
+                    c.Chain.AddRange(sh.Chain); if(nome.Port.CellsAt(ir,b+9)==1) c.Chain.Add(RsField(it,ir,b+7)); made.Add(c);
                 }
-                string u = pair[0];
-                // AND THE PARSED CACHE IS A COST GUARD TOO, for a reason the
-                // count makes precise rather than hides: `resolve` counts
-                // POSITIONS FILLED and not fetches performed, so a cache hit
-                // increments it exactly as a fresh parse does. What the cache buys
-                // is one parse instead of four hundred for a component vocabulary
-                // that links its sheet from every instance -- SPEC §5.3 rule 7 --
-                // and nothing an answer can show.
-                if (parsed.ContainsKey(u)) {
-                    var again = new nome.StyleSheet(parsed[u]);
-                    again.Chain.AddRange(s.Chain);
-                    again.Scanned = false;
-                    again.Url = u;
-                    Sheets[i] = again;
-                    s = again;
-                    loaded++;
-                } else if (s.Layer == -2) {
-                    // A MALFORMED `@import` IS DROPPED, not imported unlayered:
-                    // `layer()` with no name is not a layer, and CSS drops the
-                    // rule rather than guessing at it.
-                    s.Loaded = true;
-                    s.Scanned = true;
-                    continue;
-                } else {
-                    nome.Resources.Outcome outc = res.Get(u);
-                    if (outc.Kind == nome.Resources.FOUND) {
-                        s.Src = outc.Bytes;
-                        s.Url = u;
-                        BuildSheet(s);
-                        s.Loaded = true;
-                        parsed[u] = s;
-                        loaded++;
-                    } else if (outc.Kind == nome.Resources.DEFERRED) {
-                        // NOT YET, so the position is LEFT ALONE -- not loaded,
-                        // not scanned, and counted so the caller knows to come
-                        // back. SPEC 5.3 rule 8: every other outcome is final, and
-                        // this one is a fact about the host.
-                        //
-                        // UNREACHABLE FROM A RESOLVER THIS HOST WOULD WRITE,
-                        // because C# can block. It is here because an embedder MAY
-                        // answer it and the four halves must agree about what
-                        // happens if one does.
-                        deferredCount++;
-                        continue;
-                    } else {
-                        // MARKED LOADED EVEN THOUGH IT IS NOT, so that a fetch
-                        // that failed is not tried again. The placeholder stays
-                        // empty and contributes nothing.
-                        //
-                        // AND A MUTATION THAT DROPS THESE TWO LINES SURVIVES EVEN
-                        // WITH THE COUNT COMPARED, which was worth finding out:
-                        // the walk visits each position ONCE, so the retry they
-                        // prevent cannot happen inside one call -- and a failed
-                        // fetch increments nothing either way. What they protect
-                        // is a SECOND `Resolve`, which nothing in the corpus makes
-                        // and which could only differ if a resolver changed its
-                        // mind. A cost guard, argued rather than demonstrated.
-                        s.Loaded = true;
-                        s.Scanned = true;
-                        continue;
-                    }
-                }
+                Sheets.InsertRange(i,made); nome.Resolveloop.RsImported(st,cache,n); continue;
+            } else if (cmd==nome.Resolveloop.RsCascade()) {
+                Cascade(e);
+            } else if (cmd==nome.Resolveloop.RsPlanImages()) {
+                nome.Resolveloop.RsImagePlan(Nodes,Attrs,Text,RsElements(),Medium(),LengthContext(),Cfg.ViewportWidth,Cfg.DevicePixelRatio,baseData,rows,names);
+            } else if (cmd==nome.Resolveloop.RsLookupImage()) {
+                imgByURL.TryGetValue(u,out im); result=im==null?0:1;
+            } else if (cmd==nome.Resolveloop.RsBatchImages()) {
+                int n=nome.Port.CellsLen(pending)/nome.Resolveloop.RsTaskStride();
+                System.Collections.Generic.IList<object> decoded=nome.Port.TaskRun(n,j=>DecodeImage(raw[nome.Port.CellsAt(pending,j*nome.Resolveloop.RsTaskStride()+2)]));
+                for(int j=0;j<n;j++) { int b=j*nome.Resolveloop.RsTaskStride(); nome.Image picture=(nome.Image)decoded[j]; picture.Bytes=raw[nome.Port.CellsAt(pending,b+2)]; imgByURL[RsField(names,pending,b)]=picture; }
+            } else if (cmd==nome.Resolveloop.RsDecodeImage()) {
+                im=DecodeImage(fetched.Bytes); im.Bytes=fetched.Bytes; imgByURL[u]=im;
+            } else if (cmd==nome.Resolveloop.RsAttachImage()) {
+                int b=i*nome.Resolveloop.RsWantStride(); images[nome.Port.CellsAt(rows,b)]=im; imgDensity[nome.Port.CellsAt(rows,b)]=nome.Port.CellsAt(rows,b+4);
+            } else if (cmd==nome.Resolveloop.RsAttachCss() || cmd==nome.Resolveloop.RsAttachCssDensity()) {
+                int b=i*nome.Resolveloop.RsWantStride(); string k=Key(nome.Port.CellsAt(rows,b),nome.Port.CellsAt(rows,b+1),nome.Port.CellsAt(rows,b+2),nome.Port.CellsAt(rows,b+3));
+                cssImages[k]=im; if(cmd==nome.Resolveloop.RsAttachCssDensity()) cssDensity[k]=nome.Port.CellsAt(rows,b+4);
+            } else if (cmd==nome.Resolveloop.RsPlanCss()) {
+                byte[][] baseDatas=new byte[Sheets.Count][]; for(int j=0;j<baseDatas.Length;j++) baseDatas[j]=Utf8(Sheets[j].Url);
+                int code=nome.Resolveloop.RsCode(st); nome.Port.Cells arena=code==0?Style:PseudoStyleCode(e,code);
+                nome.Resolveloop.RsCssPlan(st,Style,StyleIndex,Nodes,RsElements(),Cnames,Ctext,cdt,cw[3],cw[4],arena,baseDatas,baseData,Cfg.DevicePixelRatio,rows,names);
+            } else if (cmd==nome.Resolveloop.RsPlanObjects()) {
+                nome.Resolveloop.RsObjectPlan(Nodes,Attrs,Text,RsElements(),baseData,rows,names);
+            } else if (cmd==nome.Resolveloop.RsLookupObject()) {
+                bool v; result=objects.TryGetValue(nome.Port.CellsAt(rows,i*nome.Resolveloop.RsWantStride()),out v)?(v?1:0):-1;
+            } else if (cmd==nome.Resolveloop.RsStoreObject()) {
+                objects[nome.Port.CellsAt(rows,i*nome.Resolveloop.RsWantStride())]=nome.Resolveloop.RsResult(st)==1;
+            } else if (cmd==nome.Resolveloop.RsPlanFonts()) {
+                nome.StyleSheet sh=Sheets[i]; nome.Resolveloop.RsFontPlan(st,sh.Loaded?1:0,sh.Src==null?new byte[0]:sh.Src,sh.Toks,sh.Rules,sh.Decls,Utf8(sh.Url),baseData,rows,names);
+            } else if (cmd==nome.Resolveloop.RsLookupFace()) {
+                faceByURL.TryGetValue(u,out face); result=face==null?-1:(face.Kind.Length==0?0:1);
+            } else if (cmd==nome.Resolveloop.RsDecodeFace()) {
+                nome.Port.Bytes sfnt=nome.Port.NewBytes(), kind=nome.Port.NewBytes(); result=nome.Resolveplan.RpFont(fetched.Bytes,sfnt,kind);
+                face=new nome.Face(); face.Sfnt=result==nome.Resolveplan.RpFontRaw()?fetched.Bytes:nome.Port.BytesBlob(sfnt); face.Kind=RsString(kind,0,nome.Port.BytesLen(kind)); face.UnitsPerEm=nome.Resolveplan.RpEm(face.Sfnt,result); faceByURL[u]=face;
+            } else if (cmd==nome.Resolveloop.RsAppendFace()) {
+                int b=i*nome.Resolveloop.RsFaceStride(); nome.Face f=new nome.Face(); f.Sfnt=face.Sfnt; f.Kind=face.Kind; f.UnitsPerEm=face.UnitsPerEm;
+                f.Family=RsField(names,rows,b+1); f.Descr=RsField(names,rows,b+3); faces.Add(f);
             }
-            if (s.Loaded && !s.Scanned) {
-                s.Scanned = true;
-                // AND WHAT IT IMPORTS GOES BEFORE IT. CSS says an `@import`'s
-                // rules act as though written where the `@import` is, so the
-                // imported sheet's rules come before every rule of the sheet that
-                // named it -- which in this model is a position in the list. AND
-                // THE WALK STAYS WHERE IT IS, because what was just put in front
-                // of `i` is what it should look at next.
-                if (SpliceImports(res, i, s) > 0) {
-                    i--;
-                }
-            }
+            nome.Resolveloop.RsApply(st,rows,names,pending,result,handle); deferredCount=nome.Resolveloop.RsDeferred(st);
         }
-        // AND THE CASCADE AT THE END, because a stage ends with the document
-        // consistent. The images and the faces are the slices after this one.
-        if (loaded > 0) {
-            Cascade(e);
-        }
-        loaded += ResolveImages(res);
-        loaded += ResolveCSSImages(e, res);
-        loaded += ResolveObjects(res);
-        loaded += ResolveFonts(res);
-        // AND THE DISPLAY ARENA IS DROPPED, because what an element REPRESENTS is
-        // now part of it and this phase is what settles that. Nothing cleared this
-        // cache before and nothing needed to: `rp-unsaid` was the only answer, so
-        // the arena did not depend on the phase. It does now, and a cache that
-        // outlived the fact it was computed from would make `Display()` before
-        // `Resolve()` permanent.
-        disp = null;
-        // AND THE BOX TREE WITH IT: an `<object>` whose data did not arrive
-        // becomes an ORDINARY element here, whose children ARE visited.
-        boxBuilt = false;
-        resolved = true;
-        // AND WRITTEN BACK, so a later round starts where this one stopped.
-        resBytes = res.Charged();
-        return loaded;
+        deferredCount=nome.Resolveloop.RsDeferred(st); disp=null; boxBuilt=false; resolved=true;
+        return nome.Resolveloop.RsLoaded(st);
+        } finally { resBytes=res.Charged(); }
     }
+
+    private nome.Port.Cells RsElements() {
+        nome.Port.Cells arena=nome.Port.NewCells(); foreach(int el in Elements()) nome.Port.CellsPush(arena,el); return arena;
+    }
+    private static string RsString(nome.Port.Bytes Text,int at,int n) { return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(Text),at,n); }
+    private static string RsField(nome.Port.Bytes Text,nome.Port.Cells rows,int k) { return RsString(Text,nome.Port.CellsAt(rows,k),nome.Port.CellsAt(rows,k+1)); }
+
+    private static byte[] Utf8(string s) { return System.Text.Encoding.UTF8.GetBytes(s); }
 
     // --- THE IMAGES (P7.2 slice 3c) -----------------------------------------
 
@@ -771,398 +649,10 @@ public sealed class Document {
         return el + ":" + prop + ":" + n + ":" + code;
     }
 
-    // Every `<img>`'s picture, fetched -- HTML's `select an image source` for the
-    // reference and this phase for the bytes.
-    /// <summary>Fetches every `&lt;img src&gt;` and reads its header.</summary>
-    ///
-    /// THE FIRST CALLER OF THE `Task` PORT, and it is three steps because SPEC 6's
-    /// first rule demands it: a task is a pure function of IMMUTABLE INPUTS to owned
-    /// output. So the phase splits into what can be a task and what cannot.
-    ///
-    /// 1. FETCH, SERIALLY. A resolver is the EMBEDDER'S code and nome does not know
-    ///    whether it may be called from two threads -- the WASM and pod bindings'
-    ///    resolvers read per-thread tables, and a C one takes a `void *user` nobody
-    ///    promised was shared. So fetching stays on one thread. This is the honest
-    ///    boundary: the parallelisable part of image resolution is the DECODE, not
-    ///    the fetch.
-    /// 2. DECODE, THROUGH THE PORT. `DecodeImage` is a pure function of bytes, which
-    ///    is what rule 1 asks for and what makes it safe to hand to four memory
-    ///    models.
-    /// 3. PAIR EACH RESULT WITH ITS OWN SUBMISSION, which is rule 3 -- and the
-    ///    pairing is the WHOLE of rule 3 here. I first wrote that the intern INDEX
-    ///    was what made the order matter, because rule 7 hands the index out. A
-    ///    mutation said otherwise: fetching in REVERSE mention order renumbers every
-    ///    image and changes nothing, because the bundle's rows renumber again by
-    ///    first reference in element order, on purpose. WHAT IS OBSERVABLE IS WHICH
-    ///    BYTES A DECODED HEADER BELONGS TO.
-    ///
-    /// AND THE ORDER OF EVERY ANSWER IS UNCHANGED FROM THE SERIAL VERSION, which is
-    /// the point: `bb repeat`'s fifth pass runs the corpus under both runners and
-    /// wants one hash.    ///
-    /// AND IT STAYS A CALLER THOUGH THE BENCHMARK SAYS PARALLEL LOSES.
-    /// `bb bench-tasks` makes the parallel runner twice as slow over 4,096 images,
-    /// because `pr_find` reaches IHDR on the first chunk and the work per unit is
-    /// O(1) -- SPEC 6 has image decoding struck off its candidate list now. What this
-    /// caller is FOR is the gate: serial is the default, so `TaskRun` here is a plain
-    /// map and costs nothing, and it is the only thing that makes `bb repeat`'s fifth
-    /// pass ask about real documents.
-    private int ResolveImages(nome.Resources res) {
-        string baseUrl = BaseURL();
-        // STEP 1a: which elements name what, in document order.
-        var plan = new System.Collections.Generic.List<(int El, int Den, string Url)>();
-        foreach (int el in Elements()) {
-            if (TagName(el) != "img") {
-                continue;
-            }
-            string[] pick = PickSource(el);
-            if (pick[0].Length == 0) {
-                continue;
-            }
-            // AN `<img src>` IS WRITTEN IN THE DOCUMENT, so it resolves against
-            // the document's base and not against any stylesheet.
-            string[] pair = res.ResolveAgainst(baseUrl, pick[0]);
-            if (pair == null) {
-                continue;
-            }
-            plan.Add((el, int.Parse(pick[1]), pair[0]));
-        }
-        // STEP 1b: FETCH, serially, the URLs not already interned -- in FIRST-MENTION
-        // order, which is the order the serial version interned them in.
-        var fetched = new System.Collections.Generic.List<string>();
-        var bytes = new System.Collections.Generic.List<byte[]>();
-        foreach (var w in plan) {
-            // AND THE SAME URL TWICE IS FETCHED ONCE -- `fetched.Contains`. A COST
-            // GUARD AND NOT A CORRECTNESS ONE, and a mutation proved which: without
-            // it the bytes are interned twice, the second write wins, and both
-            // elements still share one image. What it costs is a second copy of a
-            // possibly large image and a second decode task, which no gate sees.
-            if (imgByURL.ContainsKey(w.Url) || fetched.Contains(w.Url)) {
-                continue;
-            }
-            nome.Resources.Outcome outc = res.Get(w.Url);
-            // NOT YET (SPEC 5.3 rule 8), so NOTHING IS INTERNED and the deferral is
-            // counted. Interning an absent image would be indistinguishable from an
-            // image that was fetched and is not one, which is a real answer this
-            // document does not have yet.
-            if (outc.Kind == nome.Resources.DEFERRED) {
-                deferredCount++;
-                continue;
-            }
-            if (outc.Kind != nome.Resources.FOUND) {
-                continue;
-            }
-            fetched.Add(w.Url);
-            bytes.Add(outc.Bytes);
-        }
-        // STEP 2: DECODE, through the port.
-        var decoded = nome.Port.TaskRun(bytes.Count, i => (object) DecodeImage(bytes[i]));
-        // STEP 3: INTERN IN SUBMISSION ORDER.
-        for (int i = 0; i < fetched.Count; i++) {
-            var im = (nome.Image) decoded[i];
-            im.Bytes = bytes[i];
-            imgByURL[fetched[i]] = im;
-        }
-        int got = 0;
-        foreach (var w in plan) {
-            if (imgByURL.ContainsKey(w.Url)) {
-                images[w.El] = imgByURL[w.Url];
-                imgDensity[w.El] = w.Den;
-                got++;
-            }
-        }
-        return got;
-    }
-
-    /// <summary>What an image's HEADER says: its kind, its width and its
-    /// height.</summary>
-    ///
-    /// A STATIC METHOD AND A PURE ONE, which is what lets it be a task (SPEC 6
-    /// rule 1): bytes in, owned answer out, nothing captured and nothing shared. Both
-    /// the serial `ImageAt` and the parallel step in `ResolveImages` call it, so the
-    /// two cannot disagree about what a header says.
-    ///
-    /// AND BYTES THAT ARE NOT AN IMAGE ANSWER AN EMPTY KIND rather than null, because
-    /// "fetched and not an image" is a different fact from "not fetched" -- the caller
-    /// interns the first and counts the second as absent.
-    ///
-    /// IT DOES NOT SET `Bytes`, and that is the rule 1 discipline showing through: the
-    /// task's output is OWNED, and handing it the array to keep would make two owners
-    /// of one array. The caller attaches the bytes when it interns.
     private static nome.Image DecodeImage(byte[] b) {
-        var im = new nome.Image();
-        if (nome.Pngread.PrSignature(b) == 1) {
-            im.Kind = "png";
-            im.Width = nome.Pngread.PrWidth(b);
-            im.Height = nome.Pngread.PrHeight(b);
-        } else if (nome.Jpeg.JgStart(b) >= 0) {
-            im.Kind = "jpeg";
-            im.Width = nome.Jpeg.JgWidth(b);
-            im.Height = nome.Jpeg.JgHeight(b);
-        }
-        return im;
+        var info=nome.Port.NewCells(); var kind=nome.Port.NewBytes(); nome.Resolveplan.RpImage(b,info,kind);
+        return new nome.Image { Width=nome.Port.CellsAt(info,0), Height=nome.Port.CellsAt(info,1), Kind=RsString(kind,0,nome.Port.BytesLen(kind)) };
     }
-
-    // HTML's "select an image source" for one `<img>`: which reference to fetch,
-    // and how dense the picture it names is, as `{ref, density}`.
-    private string[] PickSource(int el) {
-        string one = nome.Srcset.SsOne().ToString();
-        string[] set = SourceSetFor(el);
-        string text = set[0];
-        string sizes = set[1];
-        bool fromSource = set[2] == "1";
-        string src = Attr(el, "src").Trim();
-        if (text.Trim().Length == 0) {
-            // AND `fromSource` CANNOT BE TRUE HERE, which a mutation says: a
-            // `<source>` with an empty `srcset` is SKIPPED by the walk above, so a
-            // set that came from one is never empty. The ternary stays because
-            // the branch below -- a set that is non-empty and parses to NOTHING --
-            // is reachable with a source in play, and the two lines should read
-            // the same.
-            return new string[] { fromSource ? "" : src, one };
-        }
-        int size = SourceSize();
-        int v = SizesValue(sizes);
-        if (v > 0) {
-            size = v;
-        }
-        var outc = nome.Port.NewCells();
-        var work = nome.Port.NewCells();
-        byte[] b = System.Text.Encoding.UTF8.GetBytes(text);
-        int n = nome.Srcset.SsParse(outc, work, b, 0, b.Length);
-        // AND THE `src` IS A CANDIDATE TOO, at one times -- but only when the set
-        // has no width descriptor and nothing already at one times, which is
-        // HTML's own rule and is what stops `srcset="a 2x"` quietly preferring
-        // `src` on a one-times device. It is APPENDED AS TEXT because that is the
-        // one spelling `ss-parse` will read it back from, and a `src` with a space
-        // in it has no such spelling -- so one is left out rather than cut in half.
-        if (!fromSource && src.Length > 0
-                && src.Split((char[]) null,
-                       System.StringSplitOptions.RemoveEmptyEntries).Length == 1
-                && !HasOneTimes(outc, n)) {
-            b = System.Text.Encoding.UTF8.GetBytes(text + ", " + src);
-            n = nome.Srcset.SsParse(outc, work, b, 0, b.Length);
-        }
-        if (n == 0) {
-            return new string[] { fromSource ? "" : src, one };
-        }
-        int i = nome.Srcset.SsPick(outc, Cfg.DevicePixelRatio, size);
-        if (i < 0) {
-            return new string[] { "", one };
-        }
-        int at = nome.Srcset.SsAt(outc, i, nome.Srcset.SfUrlAt());
-        int span = nome.Srcset.SsAt(outc, i, nome.Srcset.SfUrlSpan());
-        return new string[] {
-            System.Text.Encoding.UTF8.GetString(b, at, span),
-            nome.Srcset.SsDensityOf(outc, i, size).ToString() };
-    }
-
-    // Whether a parsed source set already offers a one-times candidate, or a
-    // WIDTH descriptor -- either of which means HTML does not add `src`.
-    private static bool HasOneTimes(nome.Port.Cells outc, int n) {
-        for (int i = 0; i < n; i++) {
-            if (nome.Srcset.SsAt(outc, i, nome.Srcset.SfKind())
-                    == nome.Srcset.SsWidth()) {
-                return true;
-            }
-            if (nome.Srcset.SsAt(outc, i, nome.Srcset.SfValue())
-                    == nome.Srcset.SsOne()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    // The source set that applies to this `<img>`, as `{srcset, sizes,
-    // fromSource}` -- its own, or the first `<source>` of a `<picture>` that
-    // offers one and whose `type` and `media` both accept.
-    //
-    // AND THE `sizes` COMES WITH IT. It belongs to whichever element provided the
-    // source set, because the two are one statement: a `<source>` that offers
-    // different pictures offers them at a different width too.
-    private string[] SourceSetFor(int el) {
-        int p = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent());
-        if (p < 0 || TagName(p) != "picture") {
-            return new string[] { Attr(el, "srcset"), Attr(el, "sizes"), "0" };
-        }
-        for (int c = nome.Dom.NodeAt(Nodes, p, nome.Dom.NfFirst());
-             c >= 0 && c != el;
-             c = nome.Dom.NodeAt(Nodes, c, nome.Dom.NfNext())) {
-            if (nome.Dom.NodeAt(Nodes, c, nome.Dom.NfKind())
-                    != nome.Dom.NkElement()) {
-                continue;
-            }
-            if (TagName(c) != "source") {
-                continue;
-            }
-            string ss = Attr(c, "srcset");
-            if (ss.Trim().Length == 0) {
-                continue;
-            }
-            string t = Attr(c, "type");
-            if (t.Trim().Length > 0 && !ReadsType(t)) {
-                continue;
-            }
-            string m = Attr(c, "media");
-            if (m.Trim().Length > 0 && !MediaMatches(m)) {
-                continue;
-            }
-            return new string[] { ss, Attr(c, "sizes"), "1" };
-        }
-        return new string[] { Attr(el, "srcset"), Attr(el, "sizes"), "0" };
-    }
-
-    // The default source size, which is the viewport's width in CSS pixels --
-    // `100vw`, which is what HTML says a missing `sizes` means.
-    private int SourceSize() {
-        int px = Cfg.ViewportWidth / 64;
-        return px <= 0 ? 1 : px;
-    }
-
-    // The first entry of a `sizes` attribute whose condition matches, as a length
-    // in CSS pixels, and -1 for none.
-    private int SizesValue(string text) {
-        if (text.Trim().Length == 0) {
-            return -1;
-        }
-        byte[] b = System.Text.Encoding.UTF8.GetBytes(text);
-        var toks = nome.Port.NewCells();
-        nome.Csstokens.CssTokenize(toks, b);
-        int n = nome.Port.CellsLen(toks);
-        var ctx = LengthContext();
-        var prog = nome.Port.NewCells();
-        var ops = nome.Port.NewCells();
-        var stack = nome.Port.NewCells();
-        int from = 0;
-        int depth = 0;
-        for (int i = 0; i <= n; i += 3) {
-            if (i < n) {
-                int k = nome.Port.CellsAt(toks, i);
-                if (k == nome.Csstokens.CtFunction()
-                        || k == nome.Csstokens.CtLparen()) {
-                    depth++;
-                    continue;
-                }
-                if (k == nome.Csstokens.CtRparen()) {
-                    if (depth > 0) {
-                        depth--;
-                    }
-                    continue;
-                }
-                if (k != nome.Csstokens.CtComma() || depth > 0) {
-                    continue;
-                }
-            }
-            // THE SPLIT IS AT A TOP-LEVEL COMMA, and the depth is why: a
-            // `clamp(1px, 2vw, 3px)` holds two commas that separate nothing.
-            int at = SizeStart(toks, from, i);
-            if (at >= 0 && ConditionMatches(b, toks, from, at)) {
-                if (nome.Cssvalues.AbsLength(prog, ops, stack, ctx, b, toks, at,
-                                             i) == nome.Cssvalues.EvLength()) {
-                    int v = nome.Cssvalues.MathValue(stack) / 64;
-                    if (v > 0) {
-                        return v;
-                    }
-                }
-            }
-            from = i + 3;
-        }
-        return -1;
-    }
-
-    // Where the SIZE starts in one `sizes` entry, or -1 when the entry ends in
-    // something that cannot be one.
-    //
-    // KIND 25 AND UP IS NOT A COMPONENT VALUE but a note the tokenizer left about
-    // the one in FRONT of it -- a dimension's unit, a number's integer flag, a
-    // hash's id flag -- so `400px` is three tokens and only the first is the
-    // value.
-    private static int SizeStart(nome.Port.Cells toks, int from, int to) {
-        int i = to - 3;
-        while (i >= from) {
-            int k = nome.Port.CellsAt(toks, i);
-            if (k != nome.Csstokens.CtWhitespace()
-                    && k != nome.Csstokens.CtComment() && k < 25) {
-                break;
-            }
-            i -= 3;
-        }
-        if (i < from) {
-            return -1;
-        }
-        int kk = nome.Port.CellsAt(toks, i);
-        if (kk == nome.Csstokens.CtDimension()
-                || kk == nome.Csstokens.CtPercentage()) {
-            return i;
-        }
-        if (kk == nome.Csstokens.CtRparen()) {
-            // A `)` IS EITHER A FUNCTION OR A CONDITION, and they are opposite
-            // answers: `calc(…)` is the size and `(max-width: 600px)` is the
-            // condition with no size after it.
-            int depth = 0;
-            for (int j = i; j >= from; j -= 3) {
-                int kj = nome.Port.CellsAt(toks, j);
-                if (kj == nome.Csstokens.CtRparen()) {
-                    depth++;
-                } else if (kj == nome.Csstokens.CtLparen()) {
-                    depth--;
-                    if (depth == 0) {
-                        return -1;
-                    }
-                } else if (kj == nome.Csstokens.CtFunction()) {
-                    depth--;
-                    if (depth == 0) {
-                        return j;
-                    }
-                }
-            }
-            return -1;
-        }
-        if (kk == nome.Csstokens.CtNumber()) {
-            // A BARE NUMBER IS NOT A LENGTH, and `sizes="0"` is the one place CSS
-            // would let it be -- `abs-length` answers `ev-number` for it and the
-            // caller refuses it there, so nothing is decided here.
-            //
-            // AND THAT IS WHY A MUTATION DROPPING THIS BRANCH SURVIVES: answering
-            // -1 skips the entry and answering the number has it refused one line
-            // later, and both end with no size. The branch stays because the two
-            // reach that answer for different reasons and only one of them is
-            // about this function.
-            return i;
-        }
-        return -1;
-    }
-
-    // Whether the media condition in front of a `sizes` entry's length matches.
-    // An entry with no condition matches.
-    private bool ConditionMatches(byte[] b, nome.Port.Cells toks, int from,
-                                 int to) {
-        int start = -1;
-        int end = -1;
-        for (int i = from; i < to; i += 3) {
-            int k = nome.Port.CellsAt(toks, i);
-            if (k == nome.Csstokens.CtWhitespace()
-                    || k == nome.Csstokens.CtComment()) {
-                continue;
-            }
-            if (start < 0) {
-                start = nome.Port.CellsAt(toks, i + 1);
-            }
-            int e = nome.Port.CellsAt(toks, i + 1)
-                  + nome.Port.CellsAt(toks, i + 2);
-            if (e > end) {
-                end = e;
-            }
-        }
-        if (start < 0) {
-            return true;
-        }
-        return MediaMatches(
-            System.Text.Encoding.UTF8.GetString(b, start, end - start));
-    }
-
-
-
-
 
     public int[] ImageOf(int el) {
         if (!images.ContainsKey(el)) {
@@ -1194,16 +684,7 @@ public sealed class Document {
         return object.ReferenceEquals(images[a], images[b]);
     }
 
-    // A length in image pixels as a length in CSS pixels, rounded to nearest. In
-    // sixty-four bits, because a picture's width times a million leaves an i32 at
-    // three thousand pixels across.
-    private static int AtDensity(int px, int den) {
-        if (den <= 0) {
-            return px;
-        }
-        long one = nome.Srcset.SsOne();
-        return (int) (((long) px * one + den / 2) / den);
-    }
+    private static int AtDensity(int px,int den) { return nome.Resolveplan.RpDensity(px,den); }
 
     // The intrinsic size of the nth image a computed value names --
     // `background-image: url(cat.png)` is n = 0 -- and false when there is no nth
@@ -1229,275 +710,6 @@ public sealed class Document {
         int d = cssDensity.ContainsKey(k) && cssDensity[k] > 0
             ? cssDensity[k] : nome.Srcset.SsOne();
         return new int[] { AtDensity(im.Width, d), AtDensity(im.Height, d), 1 };
-    }
-
-    // Every image a computed VALUE names, fetched.
-    //
-    // TWO PASSES AND NOT ONE, and the reason is INHERITANCE: a declaration whose
-    // text holds no `url(` and no `var()` can name no image, whoever inherits it.
-    // So the first pass reads the DECLARATIONS and collects the properties, and
-    // the second asks the resolver for those properties on every element -- which
-    // is what makes an inherited `list-style-image` an answer and not a gap.
-    private int ResolveCSSImages(nome.Engine e, nome.Resources res) {
-        int got = 0;
-        var outv = nome.Port.NewBytes();
-        var info = nome.Port.NewCells();
-        foreach (int prop in UrlProperties()) {
-            foreach (int el in Elements()) {
-                if (nome.Substitute.SuValue(Style, StyleIndex, Nodes, Cnames,
-                        Ctext, cdt, cw[3], cw[4], el, prop, 0, outv, info) == 0
-                        || nome.Port.BytesLen(outv) == 0) {
-                    continue;
-                }
-                // WHICH SHEET IT WAS WRITTEN IN is what the reference resolves
-                // against (css-values §4.2), and the winning row is what says.
-                string b = BaseURL();
-                int row = nome.Port.CellsAt(info, 1);
-                if (row >= 0) {
-                    b = InnerBase(SheetAt(nome.Computed.SvAt(Style, row,
-                                              nome.Computed.VfSheet())));
-                }
-                got += FetchValueImages(res, el, prop, 0,
-                                        nome.Port.BytesBlob(outv), b);
-            }
-        }
-        // AND THE PSEUDO-ELEMENTS THAT GENERATE, which is the other half of the
-        // same phase (D778). `p::before { content: url(pic.png) }` names an image
-        // no element declares and no element inherits, so a walk over the element
-        // arena alone fetched nothing.
-        //
-        // THE THREE THAT CAN HOLD ONE, and the list is not arbitrary: an image
-        // reaches a box through `content` on a `::before` or an `::after`, or
-        // through a `::marker`'s content, and `::first-line` and `::first-letter`
-        // are restricted to properties that take no `<image>`.
-        foreach (string name in new[] {"before", "after", "marker"}) {
-            int code = PseudoCode(name);
-            if (!DeclaresPseudo(code)) {
-                continue;
-            }
-            nome.Port.Cells st = PseudoStyle(e, name);
-            if (st == null) {
-                continue;
-            }
-            foreach (int prop in UrlPropertiesOf(st)) {
-                foreach (int el in Elements()) {
-                    string[] own = PseudoOwn(e, el, name, prop);
-                    if (own == null) {
-                        continue;
-                    }
-                    got += FetchValueImages(res, el, prop, code,
-                        System.Text.Encoding.UTF8.GetBytes(own[0]), own[1]);
-                }
-            }
-        }
-        return got;
-    }
-
-    // Every non-custom property some declaration in the document gives a value
-    // that could name a URL -- a `url()` outright, or a `var()` that might
-    // substitute one.
-    //
-    // A CUSTOM PROPERTY IS NOT ONE OF THEM. `--bg: url(cat.png)` is a URL nothing
-    // has referenced yet; whatever reads it through `var()` is what references it.
-    private System.Collections.Generic.List<int> UrlProperties() {
-        return UrlPropertiesOf(Style);
-    }
-
-    // Whether any stylesheet has a rule about one particular generated
-    // pseudo-element.
-    //
-    // ASKED BEFORE THE ARENA IS BUILT, because building one is a cascade: a
-    // document with no `::before` rule anywhere would otherwise pay for three
-    // cascades to fetch nothing.
-    //
-    // A `style` ATTRIBUTE CANNOT NAME ONE, which is why this reads `Sheets` and
-    // not `SheetAt`: an attribute has no selector.
-    //
-    // AND ONLY ONE OF ITS TWO ANSWERS IS A RULE. Saying NO when a rule names one
-    // loses an image. Saying YES when none does costs a cascade over an arena that
-    // ends up empty and changes no answer, so a mutation that makes this
-    // over-eager SURVIVES -- it guards against work, and the work is invisible.
-    private bool DeclaresPseudo(int code) {
-        var bounds = nome.Port.NewCells();
-        foreach (nome.StyleSheet sh in Sheets) {
-            if (sh == null || sh.Rules == null) {
-                continue;
-            }
-            for (int r = 0; r < nome.Sheet.RuleCount(sh.Rules); r++) {
-                int b = nome.Sheet.RuleAt(sh.Rules, r, nome.Sheet.RfSel());
-                int span = nome.Sheet.RuleAt(sh.Rules, r,
-                                             nome.Sheet.RfSelLen());
-                if (b < 0 || span <= 0) {
-                    continue;
-                }
-                int stop = b + span;
-                int n = nome.Selectors.SelectorCount(sh.Sels, b);
-                for (int k = 0; k < n; k++) {
-                    int at = nome.Selectors.SelectorAt(sh.Sels, b, k);
-                    if (at < 0) {
-                        continue;
-                    }
-                    if (nome.Cascade.CcMemberPseudo(sh.Sels, bounds, at, stop)
-                            == code) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
-    }
-
-    // Every image ONE computed value names, fetched and filed under
-    // (element, property, index, pseudo-element).
-    private int FetchValueImages(nome.Resources res, int el, int prop, int code,
-                                byte[] src, string b) {
-        int got = 0;
-        var toks = nome.Port.NewCells();
-        nome.Csstokens.CssTokenize(toks, src);
-        int end = nome.Port.CellsLen(toks);
-        int n = 0;
-        int i = 0;
-        while (i < end) {
-            // AN `image-set()` IS ONE IMAGE AND CHOOSES ITSELF, which is the whole
-            // reason it exists: the walk steps OVER the whole function rather than
-            // into it, so the urls it did not choose are never fetched.
-            if (nome.Imageset.IsAt(src, toks, i) == 1) {
-                int j = nome.Imageset.IsEnd(toks, i, end);
-                string[] pick = PickImageSet(src, toks, i, end);
-                if (pick != null) {
-                    nome.Image im = ImageAt(res, b, pick[0]);
-                    if (im != null) {
-                        string k = Key(el, prop, n, code);
-                        cssImages[k] = im;
-                        cssDensity[k] = int.Parse(pick[1]);
-                        got++;
-                    }
-                }
-                n++;
-                i = j;
-                continue;
-            }
-            int t = nome.Sheet.UrlHere(src, toks, i, end);
-            if (t < 0) {
-                i += 3;
-                continue;
-            }
-            int at = nome.Sheet.RefAt(src, toks, t);
-            int span = nome.Sheet.RefSpan(src, toks, t);
-            if (span > 0) {
-                nome.Image im = ImageAt(res, b, RefText(src, at, span));
-                if (im != null) {
-                    cssImages[Key(el, prop, n, code)] = im;
-                    got++;
-                }
-            }
-            n++;
-            i = t + 3;
-        }
-        return got;
-    }
-
-    // Which option an `image-set()` chooses, as `{ref, density}`, or null.
-    //
-    // THE `type()` FILTER IS APPLIED BEFORE THE CHOICE, which is what makes it a
-    // filter: an option this build cannot read is not an option.
-    private string[] PickImageSet(byte[] src, nome.Port.Cells toks, int at,
-                                 int end) {
-        var outc = nome.Port.NewCells();
-        var types = nome.Port.NewCells();
-        int n = nome.Imageset.IsParse(outc, types, src, toks, at, end);
-        if (n == 0) {
-            return null;
-        }
-        var keep = new System.Collections.Generic.List<int>();
-        var filtered = nome.Port.NewCells();
-        for (int k = 0; k < n; k++) {
-            int ta = nome.Port.CellsAt(types,
-                k * nome.Imageset.IsStride() + nome.Imageset.IfTypeAt());
-            if (ta >= 0) {
-                int ts = nome.Port.CellsAt(types,
-                    k * nome.Imageset.IsStride() + nome.Imageset.IfTypeSpan());
-                if (!ReadsType(RefText(src, ta, ts))) {
-                    continue;
-                }
-            }
-            for (int f = 0; f < nome.Srcset.SsStride(); f++) {
-                nome.Port.CellsPush(filtered, nome.Srcset.SsAt(outc, k, f));
-            }
-            keep.Add(k);
-        }
-        if (keep.Count == 0) {
-            return null;
-        }
-        // THE SOURCE SIZE MEANS NOTHING HERE: an `image-set()` has no width
-        // descriptors, so no option needs one.
-        int idx = nome.Srcset.SsPick(filtered, Cfg.DevicePixelRatio, 0);
-        if (idx < 0) {
-            return null;
-        }
-        int kk = keep[idx];
-        int u = nome.Srcset.SsAt(outc, kk, nome.Srcset.SfUrlAt());
-        int span = nome.Srcset.SsAt(outc, kk, nome.Srcset.SfUrlSpan());
-        if (span <= 0) {
-            return null;
-        }
-        return new string[] { RefText(src, u, span),
-            nome.Srcset.SsAt(outc, kk, nome.Srcset.SfValue()).ToString() };
-    }
-
-    // Whether this build reads a MIME type an `image-set()` or a `<source>`
-    // names.
-    private static bool ReadsType(string t) {
-        string v = t.Trim().ToLower(System.Globalization.CultureInfo
-                                        .InvariantCulture);
-        int i = v.IndexOf(';');
-        if (i >= 0) {
-            v = v.Substring(0, i).Trim();
-        }
-        return v == "image/png" || v == "image/jpeg";
-    }
-
-    // One reference fetched and read, or null -- and the SAME `Image` for the
-    // same resolved URL, which is SPEC §5.3 rule 7: a document that names one
-    // picture in forty places holds it once.
-    private nome.Image ImageAt(nome.Resources res, string b, string reference) {
-        string[] pair = res.ResolveAgainst(b, reference);
-        if (pair == null) {
-            return null;
-        }
-        string u = pair[0];
-        // AND THE BY-URL CACHE IS A COST GUARD IN THIS ARM, like the sheet cache
-        // one slice up: `Resources` already caches the bytes, and reading the same
-        // header twice answers the same numbers -- so two `Image`s made from them
-        // are indistinguishable through `image_in`. What tells them apart is
-        // `same_image`, which is SPEC §5.3 rule 7 asked DIRECTLY, and that is why
-        // the element images have a case for it and the value images do not.
-        if (imgByURL.ContainsKey(u)) {
-            return imgByURL[u];
-        }
-        nome.Resources.Outcome outc = res.Get(u);
-        // NOT YET (SPEC 5.3 rule 8), so NOTHING IS INTERNED and the deferral is
-        // counted. Interning an absent image would be indistinguishable from an image
-        // that was fetched and is not one, which is a real answer this document does
-        // not have yet.
-        if (outc.Kind == nome.Resources.DEFERRED) {
-            deferredCount++;
-            return null;
-        }
-        if (outc.Kind != nome.Resources.FOUND) {
-            return null;
-        }
-        // THE SAME PURE FUNCTION THE TASK PATH USES, so the two cannot disagree
-        // about what a header says -- which is the only reason one of them being
-        // parallel is safe.
-        nome.Image im = DecodeImage(outc.Bytes);
-        im.Bytes = outc.Bytes;
-        // AND BYTES THAT ARE NOT AN IMAGE ARE STILL AN ENTRY, which is a
-        // different answer from one that was never fetched -- and one more thing
-        // only the COUNT can see, because an entry with an empty kind answers
-        // `image_in` exactly as no entry does.
-        imgByURL[u] = im;
-        return im;
     }
 
         // --- THE FACES (P7.2 slice 3b) ------------------------------------------
@@ -1607,8 +819,6 @@ public sealed class Document {
             Cfg.RootFontSize, facts, model);
     }
 
-
-
     public int TextPass(nome.Engine e, nome.Port.Cells facts,
         nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights,
         nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni,
@@ -1663,15 +873,6 @@ public sealed class Document {
             m.NextRoom, m.Mode, m.Dir, Cfg.RootFontSize, Cfg.ViewportWidth,
             Cfg.ViewportHeight);
     }
-
-
-
-
-
-
-
-
-
 
     /// <summary>`nome.layoutfill`'s `wmd` arena (SPEC 5.6): each node's
     /// writing mode and direction as the cascade folded with them
@@ -1772,8 +973,6 @@ public sealed class Document {
     /// <summary>And the kid arena beside it.</summary>
     internal nome.Port.Cells BoxKidsArena() { return boxKids; }
 
-
-
     /// <summary>`nome.paintfill`'s `imgs` arena (SPEC 5.6): each node's
     /// `ImageOf`, -1 and -1 for none.</summary>
     private nome.Port.Cells ImageTable() {
@@ -1864,7 +1063,6 @@ public sealed class Document {
             utLens, ImageTable(), outp);
     }
 
-
     /// <summary>`nome.dlbuild`'s colour arena: `PfBackgrounds`
     /// (HK.2).</summary>
     public int Backgrounds(nome.Engine e, nome.Port.Cells outp) {
@@ -1875,7 +1073,6 @@ public sealed class Document {
             nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
             nome.Port.NewCells(), outp);
     }
-
 
     /// <summary>`nome.dlbuild`'s image arena: `PfImages` (HK.2).</summary>
     public int Images(nome.Engine e, nome.Port.Cells outp) {
@@ -1906,8 +1103,6 @@ public sealed class Document {
         }
         return images[el].Bytes;
     }
-
-
 
     /// <summary>`nome.dlbuild`'s background-image arena: `PfLattices`
     /// (HK.2).</summary>
@@ -1942,8 +1137,6 @@ public sealed class Document {
             nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), outp);
     }
 
-
-
     /// <summary>How many boxes the tree has.</summary>
     public int BoxCount(nome.Engine e) {
         BoxTree(e);
@@ -1963,230 +1156,6 @@ public sealed class Document {
             nome.Boxtree.BxAt(boxes, box, nome.Boxtree.BfFirst()) + i);
     }
 
-    private int ResolveObjects(nome.Resources res) {
-        string baseUrl = BaseURL();
-        int got = 0;
-        var els = new System.Collections.Generic.List<int>();
-        var urls = new System.Collections.Generic.List<string>();
-        foreach (int el in Elements()) {
-            if (TagName(el) != "object") {
-                continue;
-            }
-            string data = Attr(el, "data");
-            if (data.Length == 0) {
-                // AN `<object>` NAMING NOTHING REPRESENTS NOTHING, and that is
-                // SETTLED rather than unanswered: there is no fetch to wait for.
-                if (!objects.ContainsKey(el)) {
-                    objects[el] = false;
-                }
-                continue;
-            }
-            string[] pair = res.ResolveAgainst(baseUrl, data);
-            if (pair == null) {
-                if (!objects.ContainsKey(el)) {
-                    objects[el] = false;
-                }
-                continue;
-            }
-            els.Add(el);
-            urls.Add(pair[0]);
-        }
-        for (int i = 0; i < els.Count; i++) {
-            int el = els[i];
-            nome.Resources.Outcome outc = res.Get(urls[i]);
-            if (outc.Kind == nome.Resources.DEFERRED) {
-                // NOT YET (SPEC 5.3 rule 8): nothing is recorded either way.
-                deferredCount++;
-                continue;
-            }
-            if (outc.Kind != nome.Resources.FOUND) {
-                if (!objects.ContainsKey(el)) {
-                    objects[el] = false;
-                }
-                continue;
-            }
-            if (!(objects.ContainsKey(el) && objects[el])) {
-                objects[el] = true;
-                got++;
-            }
-        }
-        return got;
-    }
-
-    private int ResolveFonts(nome.Resources res) {
-        int got = 0;
-        foreach (nome.StyleSheet sh in Sheets) {
-            // AND AN UNFETCHED PLACEHOLDER IS SKIPPED, which is a FAST PATH and
-            // not a rule: its arenas are empty, so the walk below finds no rules
-            // and no `@font-face` in it either way.
-            if (!sh.Loaded || sh.Src == null) {
-                continue;
-            }
-            string b = InnerBase(sh);
-            int n = nome.Sheet.RuleCount(sh.Rules);
-            for (int r = 0; r < n; r++) {
-                // AND THE AT-RULE TEST IS A FAST PATH, which a mutation says: the
-                // font-face test below reads the rule's NAME, and only an at-rule
-                // has one -- so `name < 0` already rejects a style rule. The line
-                // stays because the other hosts have it and because reading a
-                // style rule's name at all is a question with no meaning.
-                if (nome.Sheet.RuleAt(sh.Rules, r, nome.Sheet.RfKind())
-                        != nome.Sheet.RkAt()) {
-                    continue;
-                }
-                int name = nome.Sheet.RuleAt(sh.Rules, r, nome.Sheet.RfName());
-                if (name < 0
-                        || nome.Sheet.AtIsFontFace(sh.Src, sh.Toks, name) != 1) {
-                    continue;
-                }
-                nome.Face f = FaceFrom(res, sh, r, b);
-                if (f != null) {
-                    faces.Add(f);
-                    got++;
-                }
-            }
-        }
-        return got;
-    }
-
-    // One `@font-face` rule's face, or null -- the FIRST `src` entry this build
-    // can fetch and read, which is what the list is for.
-    private nome.Face FaceFrom(nome.Resources res, nome.StyleSheet sh, int r,
-                               string b) {
-        int sd = DescriptorOf(sh, r, nome.Sheet.DsSrc());
-        if (sd < 0) {
-            return null;
-        }
-        string family = "";
-        int fd = DescriptorOf(sh, r, nome.Sheet.DsFamily());
-        if (fd >= 0) {
-            family = System.Text.Encoding.UTF8.GetString(
-                DeclText(SheetIndexOf(sh), fd));
-        }
-        var descr = new System.Text.StringBuilder(family);
-        // AND `unicode-range` AS A FIFTH PART (D916).
-        foreach (int which in new[] { nome.Sheet.DsWeight(), nome.Sheet.DsStyle(),
-                                      nome.Sheet.DsStretch(), nome.Sheet.DsUnicodeRange() }) {
-            descr.Append(';');
-            int dd = DescriptorOf(sh, r, which);
-            if (dd >= 0) {
-                descr.Append(System.Text.Encoding.UTF8.GetString(
-                    DeclText(SheetIndexOf(sh), dd)));
-            }
-        }
-        var list = nome.Port.NewCells();
-        int count = nome.Fontface.FfSrc(list, sh.Src, sh.Toks,
-            nome.Sheet.DeclAt(sh.Decls, sd, nome.Sheet.DfValue()),
-            nome.Sheet.DeclAt(sh.Decls, sd, nome.Sheet.DfValueEnd()));
-        for (int i = 0; i < count; i++) {
-            // AND THE `ok` TEST OVERLAPS THE KIND TEST, which is why a mutation
-            // that drops it survives: an entry that did not parse has no KIND
-            // either, so the `url()` test two lines down rejects it as well. Both
-            // stay because `ff-src` answers both questions and a reader should see
-            // the one it is asking.
-            if (nome.Fontface.SrcAt(list, i, nome.Fontface.SfOk()) != 1) {
-                continue;
-            }
-            // A `local()` IS NOT A FETCH AND IS NOT DONE, and skipping it is the
-            // honest answer rather than the convenient one: it names a face the
-            // SYSTEM has, and nome has no system font source yet (P2.23). A page
-            // that writes `local(X), url(y)` gets `y`, which is the fallback it
-            // wrote.
-            if (nome.Fontface.SrcAt(list, i, nome.Fontface.SfKind())
-                    != nome.Fontface.SkUrl()) {
-                continue;
-            }
-            if (!Decodes(nome.Fontface.SrcAt(list, i,
-                                             nome.Fontface.SfFormat()))) {
-                continue;
-            }
-            int t = nome.Fontface.SrcAt(list, i, nome.Fontface.SfAt());
-            if (t < 0) {
-                continue;
-            }
-            int at = nome.Fontface.TextAt(sh.Toks, t);
-            int span = nome.Fontface.TextSpan(sh.Toks, t);
-            if (span <= 0) {
-                continue;
-            }
-            string[] pair = res.ResolveAgainst(b, RefText(sh.Src, at, span));
-            if (pair == null) {
-                continue;
-            }
-            string u = pair[0];
-            // AND THE SHARED-FILE CACHE IS INVISIBLE THROUGH THE CORPUS, which
-            // is an equivalence and not a gap: unwrapping the same bytes twice
-            // answers the same family, units per em, container and length, so two
-            // faces made separately print identically. What would tell them apart
-            // is IDENTITY -- `same_image` asks that of images and nothing asks it
-            // of faces -- or the count of resources the phase loaded, which this
-            // arm does not compare yet. The cache stays because SPEC §5.3 rule 7
-            // is about one file parsed once and not about equal answers.
-            if (faceByURL.ContainsKey(u)) {
-                nome.Face hit = faceByURL[u];
-                if (hit.Kind.Length == 0) {
-                    continue;
-                }
-                // THE FAMILY IS THIS RULE'S AND THE FONT IS SHARED, which is
-                // SPEC §5.3 rule 7 with one exception: two `@font-face` rules may
-                // name one file under two families, so the bytes are shared and
-                // the descriptor is not.
-                var again = new nome.Face();
-                again.Family = family;
-                again.Sfnt = hit.Sfnt;
-                again.Kind = hit.Kind;
-                again.UnitsPerEm = hit.UnitsPerEm;
-                again.Descr = descr.ToString();
-                return again;
-            }
-            nome.Resources.Outcome outc = res.Get(u);
-            // NOT YET (SPEC 5.3 rule 8): nothing goes in imgByURL's font twin, so a
-            // later round asks again.
-            if (outc.Kind == nome.Resources.DEFERRED) {
-                deferredCount++;
-                continue;
-            }
-            if (outc.Kind != nome.Resources.FOUND) {
-                continue;
-            }
-            var f = new nome.Face();
-            f.Family = family;
-            f.Descr = descr.ToString();
-            byte[][] sk = SfntOf(outc.Bytes);
-            f.Sfnt = sk[0];
-            f.Kind = System.Text.Encoding.UTF8.GetString(sk[1]);
-            if (f.Kind.Length > 0) {
-                f.UnitsPerEm = nome.Metrics.UnitsPerEm(f.Sfnt);
-            }
-            faceByURL[u] = f;
-            if (f.Kind.Length == 0) {
-                continue;
-            }
-            return f;
-        }
-        return null;
-    }
-
-    // Which of a rule's declarations is one particular DESCRIPTOR, by name.
-    private int DescriptorOf(nome.StyleSheet sh, int rule, int which) {
-        for (int d = nome.Sheet.RuleAt(sh.Rules, rule,
-                                       nome.Sheet.RfFirstDecl());
-             d >= 0;
-             d = nome.Sheet.DeclAt(sh.Decls, d, nome.Sheet.DfNext())) {
-            int t = nome.Sheet.DeclAt(sh.Decls, d, nome.Sheet.DfName());
-            if (t < 0) {
-                continue;
-            }
-            int at = nome.Port.CellsAt(sh.Toks, t + 1);
-            int end = at + nome.Port.CellsAt(sh.Toks, t + 2);
-            if (nome.Sheet.SpanWord(sh.Src, at, end, nome.Sheet.DsSize(which),
-                                    which) == 1) {
-                return d;
-            }
-        }
-        return -1;
-    }
-
     // Which index a sheet sits at, because `DeclText` takes one -- and a face's
     // family descriptor is read through the same door every declaration is.
     private int SheetIndexOf(nome.StyleSheet sh) {
@@ -2201,63 +1170,6 @@ public sealed class Document {
             }
         }
         return -1;
-    }
-
-    // Whether this build can turn a `format()` code into an sfnt.
-    //
-    // AND AN UNRECOGNISED FORMAT IS SKIPPED RATHER THAN TRIED, which is CSS
-    // Fonts' own rule: a `format()` naming something the engine does not know
-    // makes that source invalid. woff2, collection, embedded and svg land here.
-    private static bool Decodes(int code) {
-        return code == nome.Fontface.FmtNone()
-            || code == nome.Fontface.FmtTruetype()
-            || code == nome.Fontface.FmtOpentype()
-            || code == nome.Fontface.FmtWoff();
-    }
-
-    // The sfnt inside whatever container these bytes are, as `{sfnt, kind}` --
-    // and an empty kind for bytes that are not a font this build reads.
-    //
-    // AN sfnt IS ITS VERSION TAG: `\0\1\0\0` for TrueType outlines, `OTTO` for
-    // CFF ones, `true` for the old Apple spelling. Anything else is not one,
-    // which is the same answer `pngread` gives for bytes that are not a PNG.
-    private static byte[][] SfntOf(byte[] b) {
-        var none = new byte[0];
-        if (b.Length >= 4 && b[0] == 'w' && b[1] == 'O' && b[2] == 'F'
-                && b[3] == 'F') {
-            var src = nome.Port.NewCells();
-            for (int i = 0; i < b.Length; i++) {
-                nome.Port.CellsPush(src, b[i] & 0xff);
-            }
-            var outc = nome.Port.NewCells();
-            if (nome.Woff.WoUnwrap(src, outc, nome.Port.NewCells(),
-                    nome.Port.NewCells(), nome.Port.NewCells(),
-                    nome.Port.NewCells(), nome.Port.NewCells(),
-                    nome.Port.NewCells(), nome.Port.NewCells(),
-                    nome.Port.NewCells(), nome.Port.NewCells(),
-                    nome.Port.NewCells()) != nome.Woff.WoOk()) {
-                return new byte[][] { none, none };
-            }
-            int n = nome.Port.CellsLen(outc);
-            var sfnt = new byte[n];
-            for (int i = 0; i < n; i++) {
-                sfnt[i] = (byte) nome.Port.CellsAt(outc, i);
-            }
-            return new byte[][] { sfnt,
-                System.Text.Encoding.UTF8.GetBytes("woff") };
-        }
-        if (b.Length >= 4) {
-            bool tt = b[0] == 0 && b[1] == 1 && b[2] == 0 && b[3] == 0;
-            bool otto = b[0] == 'O' && b[1] == 'T' && b[2] == 'T'
-                     && b[3] == 'O';
-            bool apple = b[0] == 't' && b[1] == 'r' && b[2] == 'u'
-                      && b[3] == 'e';
-            if (tt || otto || apple) {
-                return new byte[][] { b,
-                    System.Text.Encoding.UTF8.GetBytes("sfnt") };
-            }
-        }
-        return new byte[][] { none, none };
     }
 
     // How many `@font-face` faces the resolve phase filled.
@@ -2281,25 +1193,6 @@ public sealed class Document {
             return new byte[0];
         }
         return faces[i].Sfnt;
-    }
-
-        // What `Href` resolves against, and what a reference written INSIDE the sheet
-    // resolves against. They are different questions -- `css/a.css` names
-    // `b.css`, so the import's href resolves against `css/a.css` while a `url()`
-    // in the fetched `css/b.css` resolves against `css/b.css` -- and both fall
-    // back to the document's base.
-    private string HrefBase(nome.StyleSheet s) {
-        if (s == null || s.Base.Length == 0) {
-            return BaseURL();
-        }
-        return s.Base;
-    }
-
-    internal string InnerBase(nome.StyleSheet s) {
-        if (s == null || s.Url.Length == 0) {
-            return BaseURL();
-        }
-        return s.Url;
     }
 
     // The document's own base, which is `<base href>` resolved against the
@@ -2344,165 +1237,6 @@ public sealed class Document {
             bs[i] = (byte) nome.Port.CellsAt(sink, i);
         }
         return System.Text.Encoding.UTF8.GetString(bs);
-    }
-
-    // Every `@import` in a sheet, as PLACEHOLDERS put in front of it.
-    private int SpliceImports(nome.Resources res, int at, nome.StyleSheet s) {
-        var made = new System.Collections.Generic.List<nome.StyleSheet>();
-        int rules = nome.Sheet.RuleCount(s.Rules);
-        for (int r = 0; r < rules; r++) {
-            if (nome.Sheet.RuleAt(s.Rules, r, nome.Sheet.RfKind())
-                    != nome.Sheet.RkAt()) {
-                continue;
-            }
-            if (nome.Sheet.AtIsImport(s.Src, s.Toks,
-                    nome.Sheet.RuleAt(s.Rules, r, nome.Sheet.RfName())) != 1) {
-                continue;
-            }
-            int t = nome.Sheet.ImportRef(s.Src, s.Toks, s.Rules, r);
-            if (t < 0) {
-                continue;
-            }
-            int span = nome.Sheet.RefSpan(s.Src, s.Toks, t);
-            if (span <= 0) {
-                continue;
-            }
-            // `supports()` IS STATIC, so a false one means the import is never
-            // PERFORMED -- there is nothing to fetch and nothing to keep. A
-            // condition that does not parse invalidates the whole rule, which is
-            // the same action for a different reason.
-            int sat = nome.Sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
-                                            nome.Sheet.IpSupportsAt());
-            if (sat >= 0) {
-                int send = nome.Sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
-                                                 nome.Sheet.IpSupportsEnd());
-                if (SupportsOK(s.Src, s.Toks, sat, send) != 1) {
-                    continue;
-                }
-            }
-            string reference = RefText(s.Src,
-                nome.Sheet.RefAt(s.Src, s.Toks, t), span);
-            // A CYCLE IS IGNORED AND NOT FOLLOWED, which is CSS's own rule: an
-            // `@import` naming a sheet already in the chain this one was reached
-            // through is not performed. `a.css` importing itself is legal CSS to
-            // WRITE.
-            string b = InnerBase(s);
-            string[] pair = res.ResolveAgainst(b, reference);
-            if (pair != null && s.Chain.Contains(pair[0])) {
-                continue;
-            }
-            var made1 = new nome.StyleSheet(new byte[0], s.Origin, s.Ctx,
-                                            false);
-            made1.Tree = s.Tree;
-            made1.Href = reference;
-            made1.Base = b;
-            made1.Layer = ImportLayer(s, r);
-            made1.Media = TokenText(s.Src, s.Toks,
-                nome.Sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
-                                      nome.Sheet.IpMediaAt()),
-                nome.Sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
-                                      nome.Sheet.IpMediaEnd()));
-            made1.Chain.AddRange(s.Chain);
-            if (pair != null) {
-                made1.Chain.Add(pair[0]);
-            }
-            made.Add(made1);
-        }
-        if (made.Count == 0) {
-            return 0;
-        }
-        Sheets.InsertRange(at, made);
-        return made.Count;
-    }
-
-    // The layer an `@import` brings its sheet into: -1 for none, a fresh
-    // anonymous one for `layer`, and the named path for `layer(a.b)`.
-    //
-    // DECLARED IN THE IMPORTING SHEET'S ORIGIN, under the layer the `@import`
-    // itself is in -- which for a top-level `@import` is the sheet's own, and a
-    // sheet that is nobody's import has none.
-    private int ImportLayer(nome.StyleSheet s, int r) {
-        int kind = nome.Sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
-                                         nome.Sheet.IpLayerKind());
-        if (kind == 0) {
-            return -1;
-        }
-        LayerArenas(s.Origin);
-        int parent = s.Layer;
-        if (kind == 1) {
-            return nome.Layers.LyAnon(Lys[s.Origin], LyText[s.Origin], s.Src,
-                                      parent);
-        }
-        int from = nome.Sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
-                                        nome.Sheet.IpLayerAt());
-        int to = nome.Sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
-                                       nome.Sheet.IpLayerEnd());
-        if (from < 0 || to <= from) {
-            // `layer()` WITH NOTHING IN IT IS NOT A LAYER. The grammar wants a
-            // name, so this is a malformed `@import` -- and CSS drops one of
-            // those entirely rather than importing it unlayered.
-            return -2;
-        }
-        return nome.Layers.LyPath(Lys[s.Origin], LyText[s.Origin], s.Src,
-                                  s.Toks, from, to, parent);
-    }
-
-    // An `@import`'s `supports()`: 1, 0, or -1 for one that does not parse.
-    //
-    // TWO GRAMMARS AND NOT ONE. css-cascade writes it
-    // `supports( [ <supports-condition> | <declaration> ] )`, so
-    // `supports(display: flex)` is a BARE declaration where
-    // `@supports (display: flex)` is a parenthesised condition.
-    private static int SupportsOK(byte[] src, nome.Port.Cells toks, int from,
-                                  int to) {
-        int got = nome.Supports.SupportsCondition(nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), src, toks, from, to);
-        if (got >= 0) {
-            return got;
-        }
-        return nome.Supports.DeclValue(nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            src, toks, from, to);
-    }
-
-    // The source a token range covers, or "".
-    private static string TokenText(byte[] src, nome.Port.Cells toks, int from,
-                                    int to) {
-        if (from < 0 || to <= from) {
-            return "";
-        }
-        int start = nome.Port.CellsAt(toks, from + 1);
-        int end = start;
-        for (int i = from; i < to; i += 3) {
-            int e = nome.Port.CellsAt(toks, i + 1)
-                  + nome.Port.CellsAt(toks, i + 2);
-            if (e > end) {
-                end = e;
-            }
-        }
-        return System.Text.Encoding.UTF8.GetString(src, start, end - start)
-                   .Trim();
-    }
-
-    // What a `url()` or a string REFERS TO -- its CSS escapes decoded -- rather
-    // than the bytes as written. CSS Syntax decodes an escape when it tokenises,
-    // so `url(a\.css)` refers to `a.css`.
-    private static string RefText(byte[] src, int from, int span) {
-        if (span <= 0) {
-            return "";
-        }
-        var outc = nome.Port.NewCells();
-        int n = nome.Csstokens.TextDecode(src, from, from + span, outc);
-        var sb = new System.Text.StringBuilder();
-        for (int i = 0; i < n; i++) {
-            sb.Append(char.ConvertFromUtf32(nome.Port.CellsAt(outc, i)));
-        }
-        return sb.ToString();
     }
 
     // THE CASCADE: `nome.cascadeloop` (HK.6) over each sheet, then each `style`
@@ -2607,65 +1341,6 @@ public sealed class Document {
         return Inline[which - Sheets.Count];
     }
 
-    // One declaration's text, in BYTES -- which is what the substitution needs,
-    // since every offset kin gives back is a byte offset.
-    //
-    // AND `df-value` IS A TOKEN INDEX AND NOT A BYTE OFFSET, which is the whole
-    // of this function and cost a debugging session to rediscover: the field
-    // names the first and last TOKEN of the value, so the byte span is the first
-    // token's start to the furthest token's end -- and a synthesized declaration
-    // (a shorthand's longhand, whose value lives in the appended lexicon) has
-    // token indices that look like byte offsets PAST THE END of the blob.
-    // Slicing the source with them read off the end of the array, which is
-    // exactly what the other three hosts do not do.
-    //
-    // AND A TOKEN KIND OF 25 OR MORE IS SKIPPED, because those are the kinds
-    // that carry no source span of their own -- `ct-hash-id`, `ct-integer` and
-    // `ct-unit`, which are FLAGS riding after the token they describe. A mutation
-    // that stops skipping them survives, and the argument is the numbering
-    // itself: a flag's span is either nothing or a sub-range of the token before
-    // it (`px` of `10px`), so it can never push the furthest end past where the
-    // real tokens already put it. The skip stays because the other three hosts
-    // have it and a walk spelled four ways is how a difference hides.
-    internal byte[] DeclText(int which, int decl) {
-        nome.StyleSheet s = SheetAt(which);
-        int from = nome.Sheet.DeclAt(s.Decls, decl, nome.Sheet.DfValue());
-        int to = nome.Sheet.DeclAt(s.Decls, decl, nome.Sheet.DfValueEnd());
-        if (from >= to) {
-            return new byte[0];
-        }
-        // EACH TOKEN'S OWN TEXT, joined by a space where two are not adjacent
-        // (D924); see the Go host's `declText`.
-        var outb = new System.Collections.Generic.List<byte>();
-        int prev = -1;
-        for (int i = from; i < to; i += 3) {
-            if (nome.Port.CellsAt(s.Toks, i) >= 25) {
-                continue;
-            }
-            int st = nome.Port.CellsAt(s.Toks, i + 1);
-            int en = st + nome.Port.CellsAt(s.Toks, i + 2);
-            if (prev >= 0 && st != prev) {
-                outb.Add((byte) ' ');
-            }
-            for (int k = st; k < en; k++) {
-                outb.Add(s.Src[k]);
-            }
-            prev = en;
-        }
-        byte[] all = outb.ToArray();
-        int a = 0;
-        int b = all.Length;
-        while (a < b && Blank(all[a])) {
-            a++;
-        }
-        while (b > a && Blank(all[b - 1])) {
-            b--;
-        }
-        var trimmed = new byte[b - a];
-        System.Array.Copy(all, a, trimmed, 0, b - a);
-        return trimmed;
-    }
-
     private static bool Blank(byte c) {
         return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'
                || c == 0x0b;
@@ -2718,8 +1393,9 @@ public sealed class Document {
     // ON DEMAND, because which pseudo-elements a document has is not a question
     // anything asks until something asks for one: a pass per code per document
     // would be five cascades for the documents that use none.
-    private nome.Port.Cells PseudoStyle(nome.Engine e, string pseudo) {
-        int code = PseudoCode(pseudo);
+    private nome.Port.Cells PseudoStyle(nome.Engine e, string pseudo) { return PseudoStyleCode(e,PseudoCode(pseudo)); }
+
+    private nome.Port.Cells PseudoStyleCode(nome.Engine e,int code) {
         if (code < 0) {
             return null;
         }
@@ -2796,42 +1472,6 @@ public sealed class Document {
             cdt, cw[3], cw[4], PseudoStyle(e, pseudo), PseudoCode(pseudo), el,
             row, outv);
         return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(outv));
-    }
-
-    private string[] PseudoOwn(nome.Engine e, int el, string pseudo, int prop) {
-        nome.Port.Cells st = PseudoStyle(e, pseudo);
-        if (st == null) {
-            return null;
-        }
-        int own = nome.Computed.SvFind(st, nome.Port.NewCells(), el, prop, 0, 1);
-        if (own < 0) {
-            return null;
-        }
-        var outv = nome.Port.NewBytes();
-        if (nome.Substitute.SuPseudoText(Style, StyleIndex, Nodes, Cnames,
-                Ctext, cdt, cw[3], cw[4], st, PseudoCode(pseudo), el, own, 0,
-                outv) == 0 || nome.Port.BytesLen(outv) == 0) {
-            return null;
-        }
-        return new string[] {
-            System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(outv)),
-            InnerBase(SheetAt(
-            nome.Computed.SvAt(st, own, nome.Computed.VfSheet()))) };
-    }
-
-    // That over ONE arena, because a PSEUDO-ELEMENT's cascade is an arena of its
-    // own (D773) and a property no element declares may still be declared on one:
-    // `p::before { background-image: url(x) }` puts nothing in the element arena
-    // at all. D778.
-    private System.Collections.Generic.List<int> UrlPropertiesOf(
-            nome.Port.Cells style) {
-        var outc = nome.Port.NewCells();
-        nome.Substitute.SuUrlProps(style, cdt, cw[3], cw[4], outc);
-        var props = new System.Collections.Generic.List<int>();
-        for (int i = 0; i < nome.Port.CellsLen(outc); i++) {
-            props.Add(nome.Port.CellsAt(outc, i));
-        }
-        return props;
     }
 
         // The computed value of a property on an element, as CSS text -- or the
@@ -3113,7 +1753,7 @@ public sealed class Document {
     // while another was held may depend on it, exactly as a stack of `finally`s
     // does.
     /// How many acquisitions are still outstanding.
-    /// 
+    ///
     /// WORTH EXPOSING because the lifecycle is otherwise invisible from outside:
     /// "every acquisition released by the time the run has ended" (SPEC 2.0.2) is
     /// a claim a gate can only check by asking.

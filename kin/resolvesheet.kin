@@ -1,0 +1,42 @@
+;; Fetched stylesheet preparation is the same pipeline as an authored sheet.
+;; Hosts bind the source and native arena fields; every ordering decision is here.
+(ns nome.resolvesheet
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells bytes-len bytes-push bytes-blob]]
+            [nome.port :refer [cells-len cells-set blob-len]]
+            [nome.resolveplan :refer [rp-copy rp-media]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.sheet :refer [build]]
+            [nome.custom :refer [cp-register cp-scan]]
+            [nome.values :refer [check-sheet]]
+            [nome.shorthand :refer [syn-base syn-text-len syn-byte-at sh-expand]]
+            [nome.conds :refer [cd-mark]]
+            [nome.layers :refer [ly-scan]]
+            [kin.lang :refer [defn return let set while if do comment + < > <= == != and]]))
+
+(defn ^:pub ^I32 rb-build [^Blob src ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
+                          ^:mut ^Cells sels ^:mut ^Cells toks ^:mut ^Cells owner ^:mut ^Cells applies
+                          ^:mut ^Cells cnames ^:mut ^Cells ctext ^:mut ^Cells ly ^:mut ^Cells lytext
+                          ^Cells medium ^Cells ctx ^I32 layer ^Blob media]
+  (css-tokenize toks src)
+  (rp-copy out src 0 (blob-len src))
+  (if (< (syn-base src) 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i (syn-text-len 0)) (do (bytes-push out (syn-byte-at 0 i)) (set i (+ i 1))))))
+  (let [^Blob b (bytes-blob out)]
+    (build rules decls sels (new-cells) (new-cells) (new-cells) b toks)
+    ;; Register descriptors before pruning; then key custom properties,
+    ;; expand shorthands, mark conditions and scan layers in that order.
+    (cp-register cnames ctext rules decls b toks)
+    (check-sheet (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
+                 (new-cells) (new-cells) (new-cells) (new-cells) rules decls b toks)
+    (cp-scan cnames ctext decls rules b toks)
+    (sh-expand rules decls (new-cells) toks b (new-cells) (new-cells) (new-cells)
+               (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
+    (cd-mark applies rules b toks (new-cells) (new-cells) (new-cells) (new-cells)
+             medium ctx (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
+             (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
+    (ly-scan ly lytext owner rules b toks layer))
+  (if (and (> (blob-len media) 0) (!= (rp-media media medium ctx) 1))
+    (let [^:mut ^I32 k 0]
+      (while (< k (cells-len applies)) (do (cells-set applies k 0) (set k (+ k 1))))))
+  (return 0))

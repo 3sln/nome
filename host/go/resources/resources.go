@@ -9,8 +9,8 @@ package resources
 import (
 	"fmt"
 	"nome/dataurl"
-	"nome/limits"
 	"nome/port"
+	"nome/resourcepolicy"
 	"nome/url"
 )
 
@@ -169,7 +169,7 @@ func (r *Resources) Get(reference string) Outcome {
 	// reason `NoResolver` above returns before reaching here: neither is a
 	// fact about the resource. Caching "not yet" would make it permanent,
 	// which is the opposite of what it says. Rule 8.
-	if out.Kind != Deferred {
+	if resourcepolicy.RrCacheable(int32(out.Kind)) == 1 {
 		r.cache[u] = out
 	}
 	return out
@@ -194,23 +194,10 @@ func (r *Resources) ChargeFrom(already int64) { r.bytes = already }
 
 func (r *Resources) charge(o Outcome) Outcome {
 	if o.Kind == Found {
-		n := int64(len(o.Bytes))
-		if n > int64(port.LimitOf(limits.LkResource())) {
-			port.LimitBreach(limits.LkResource(), clamp(n))
-		}
-		r.bytes += n
-		if r.bytes > int64(port.LimitOf(limits.LkBytes())) {
-			port.LimitBreach(limits.LkBytes(), clamp(r.bytes))
-		}
+		r.bytes = resourcepolicy.RrCharge(r.bytes, int64(len(o.Bytes)))
+		resourcepolicy.RrBudget(r.bytes)
 	}
 	return o
-}
-
-func clamp(n int64) int32 {
-	if n > 2147483647 {
-		return 2147483647
-	}
-	return int32(n)
 }
 
 func (r *Resources) decodeData(u string) Outcome {

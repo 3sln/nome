@@ -184,7 +184,7 @@ func EfImageRows(pictures [][]byte, data *port.Cells, rows *port.Cells) int32 {
 	return n
 }
 
-func efUtf8(out *port.Bytes, cp int32) int32 {
+func EfUtf8(out *port.Bytes, cp int32) int32 {
 	if cp < 128 {
 		port.BytesPush(out, cp)
 		return 0
@@ -319,7 +319,7 @@ func EfResolveUrl(base []byte, reference []byte, result *port.Cells) int32 {
 	return port.CellsLen(result)
 }
 
-func efWhite(cp int32) int32 {
+func EfWhite(cp int32) int32 {
 	// Unicode White_Space, matching the reference host's TrimSpace.
 	if ((cp >= 9) && (cp <= 13)) || (cp == 32) || (cp == 133) || (cp == 160) || (cp == 5760) || ((cp >= 8192) && (cp <= 8202)) || (cp == 8232) || (cp == 8233) || (cp == 8239) || (cp == 8287) || (cp == 12288) {
 		return 1
@@ -343,10 +343,10 @@ func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 		if a >= 0 {
 			var from int32 = dom.AttrAt(attrs, a, dom.AfValue())
 			var to int32 = from + dom.AttrAt(attrs, a, dom.AfValueSpan())
-			for (from < to) && (efWhite(port.CellsAt(text, from)) == 1) {
+			for (from < to) && (EfWhite(port.CellsAt(text, from)) == 1) {
 				from += 1
 			}
-			for (to > from) && (efWhite(port.CellsAt(text, to-1)) == 1) {
+			for (to > from) && (EfWhite(port.CellsAt(text, to-1)) == 1) {
 				to -= 1
 			}
 			if (from < to) && (port.CellsAt(text, from) == 35) {
@@ -369,7 +369,7 @@ func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				var u *port.Cells = port.NewCells()
 				var c int32 = from
 				for c < to {
-					efUtf8(ref, port.CellsAt(text, c))
+					EfUtf8(ref, port.CellsAt(text, c))
 					c += 1
 				}
 				var rb []byte = port.BytesBlob(ref)
@@ -422,7 +422,7 @@ func EfBookmarks(boxes *port.Cells, nodes *port.Cells, text *port.Cells, t []byt
 						stringset.SsGather(nodes, text, el, raw)
 						j = 0
 						for j < port.CellsLen(raw) {
-							efUtf8(title, port.CellsAt(raw, j))
+							EfUtf8(title, port.CellsAt(raw, j))
 							j += 1
 						}
 						var tb []byte = port.BytesBlob(title)

@@ -13,7 +13,6 @@ import (
 	"nome/cascade"
 	"nome/cascadeloop"
 	"nome/computed"
-	"nome/conds"
 	"nome/counters"
 	"nome/csstokens"
 	"nome/cssvalues"
@@ -24,21 +23,19 @@ import (
 	"nome/emitloop"
 	"nome/exclusion"
 	"nome/expand"
-	"nome/fontface"
 	"nome/generated"
-	"nome/imageset"
-	"nome/jpeg"
 	"nome/layers"
+	"nome/resolveloop"
+	"nome/resolveplan"
+	"nome/resolvesheet"
 	"nome/substitute"
 	"nome/usedlen"
 	"nome/usedtext"
 	// UNDER A NAME `TextPass`'s `lines` parameter does not shadow.
 	"nome/layoutfill"
 	"nome/media"
-	"nome/metrics"
 	"nome/pagectx"
 	"nome/paintfill"
-	"nome/pngread"
 	"nome/port"
 	"nome/projloop"
 	"nome/propname"
@@ -49,13 +46,11 @@ import (
 	"nome/shorthand"
 	"nome/slots"
 	"nome/srcset"
-	"nome/supports"
 	"nome/textfaces"
 	"nome/textpass"
 	"nome/tree"
 	"nome/url"
 	"nome/values"
-	"nome/woff"
 )
 
 // A Document is stage 1's value: the DOM, the stylesheets, and the cascade's
@@ -804,156 +799,193 @@ func (d *Document) Deferred() int {
 	return d.deferred
 }
 
+// Resolve binds native resources to kin's suspended resolve program (SPEC 5.6).
 func (d *Document) Resolve(e *Engine) int {
-	// PER CALL AND NOT PER DOCUMENT, because the point of the count is to tell
-	// a caller whether to come back -- and a caller that came back would
-	// otherwise be told about the round before.
-	d.deferred = 0
 	res := resources.New(d.baseURL())
-	// THE TOTAL THIS DOCUMENT HAS ALREADY SPENT, carried in -- SPEC 5.5. Every
-	// registry a document builds charges against one budget.
 	res.ChargeFrom(d.resBytes)
 	defer func() { d.resBytes = res.Charged() }()
 	for _, r := range e.cfg.resolvers {
 		res.Resolver(r.scheme, r.fn)
 	}
-	// THE PARSED FORM, KEYED BY THE RESOLVED URL -- SPEC §5.3 rule 7. A
-	// component vocabulary links its stylesheet from every instance, so a
-	// document with four hundred `<x-card>`s reaches the same sheet four
-	// hundred times; caching only the BYTES would make that four hundred
-	// parses of identical bytes producing four hundred identical arenas.
-	// The key is the resolved URL, which is the key rule 4's byte cache
-	// already uses, so the two cannot disagree about what the same resource
-	// is.
-	parsed := map[string]*Sheet{}
-	loaded := 0
-	// A BOUNDED WALK RATHER THAN A RECURSION, because an imported sheet may
-	// import: `a.css` importing `b.css` puts a sheet in the list that has
-	// not been looked at, so the loop starts again rather than ending. The
-	// bound is SHEETS, which is what a cycle of imports would otherwise
-	// grow without limit -- `a.css` importing itself is legal CSS to write.
-	// ONE PASS AND NO ROUNDS, because an import is spliced in FRONT of the
-	// sheet that named it: the walk has not reached those positions yet, so
-	// it meets them next and the nesting unwinds on the way through.
-	for i := 0; i < len(d.sheets); i++ {
-		s := d.sheets[i]
-		if s.Href != "" && !s.Loaded {
-			u, _, ok := res.ResolveAgainst(d.hrefBase(s), s.Href)
-			if !ok {
-				s.Loaded, s.Scanned = true, true
-				continue
-			}
-			if hit, seen := parsed[u]; seen {
-				// THE SAME ARENAS AND NOT A COPY, which is the whole
-				// point: two `<link>`s to one URL are two positions in
-				// the cascade over one parsed sheet. It keeps its own
-				// CHAIN, because the same sheet reached two ways has two
-				// sets of ancestors.
-				copy := *hit
-				copy.Chain = s.Chain
-				copy.Scanned = false
-				copy.URL = u
-				d.sheets[i] = &copy
-				s = &copy
-				loaded++
-			} else if s.Layer == -2 {
-				// A MALFORMED `@import` IS DROPPED, not imported
-				// unlayered: `layer()` with no name is not a layer, and
-				// CSS drops the rule rather than guessing at it.
-				s.Loaded, s.Scanned = true, true
-				continue
-			} else if out := res.Get(u); out.Kind == resources.Found {
-				s.Src = out.Bytes
-				s.URL = u
-				d.buildSheet(e, s)
-				s.Loaded = true
-				parsed[u] = s
-				loaded++
-			} else if out.Kind == resources.Deferred {
-				// NOT YET, so the position is LEFT ALONE -- not loaded, not
-				// scanned, and counted so the caller knows to come back.
-				// SPEC 5.3 rule 8: every other outcome is final, and this
-				// one is a fact about the host rather than the resource.
-				//
-				// UNREACHABLE FROM THIS HOST'S OWN RESOLVERS, because Go can
-				// block: a resolver here waits and answers bytes. It is
-				// written because an embedder MAY answer it and the two
-				// halves must agree about what happens if one does.
-				d.deferred++
-				continue
-			} else {
-				// MARKED LOADED EVEN THOUGH IT IS NOT, so that a fetch
-				// that failed is not tried again. The placeholder stays
-				// empty and contributes nothing.
-				s.Loaded, s.Scanned = true, true
-				continue
-			}
+	st, cache, rows, pending := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
+	cached, names, url := port.NewBytes(), port.NewBytes(), port.NewBytes()
+	base := []byte(d.baseURL())
+	var raw [][]byte
+	var im *Image
+	var face *Face
+	var fetched resources.Outcome
+	resolveloop.RsBegin(st)
+	d.deferred = 0
+	text := func(at, n int32) string { return string(names.V[at : at+n]) }
+	for {
+		cmd := resolveloop.RsNext(st, int32(len(d.sheets)), rows, names, pending, url)
+		if cmd == resolveloop.RsDone() {
+			break
 		}
-		if s.Loaded && !s.Scanned {
-			s.Scanned = true
-			// AND WHAT IT IMPORTS GOES BEFORE IT. CSS says an `@import`'s
-			// rules act as though written where the `@import` is, and an
-			// `@import` may only precede the sheet's other rules -- so the
-			// imported sheet's rules come before every rule of the sheet
-			// that named it, which in this model is a position in the
-			// list.
-			//
-			// AND THE WALK STAYS WHERE IT IS, because what was just put in
-			// front of `i` is what it should look at next.
-			if d.spliceImports(res, i, s) > 0 {
-				i--
+		i := resolveloop.RsAt(st)
+		result, handle := int32(0), int32(0)
+		switch cmd {
+		case resolveloop.RsSheet():
+			sh := d.sheets[i]
+			resolveloop.RsPseudos(st, sh.Rules, sh.Sels)
+			resolveloop.RsSheetInput(st, cache, cached, base, []byte(sh.Href), []byte(sh.Base), rsFlag(sh.Loaded), rsFlag(sh.Scanned), sh.Layer, url)
+			continue
+		case resolveloop.RsFetchSheet(), resolveloop.RsFetchImage(), resolveloop.RsFetchObject(), resolveloop.RsFetchFace():
+			fetched = res.Get(string(url.V))
+			result = int32(fetched.Kind)
+			handle = int32(len(raw))
+			raw = append(raw, fetched.Bytes)
+		case resolveloop.RsBuildSheet():
+			sh := d.sheets[i]
+			sh.Src = fetched.Bytes
+			sh.URL = string(url.V)
+			d.buildSheet(e, sh)
+			sh.Loaded = true
+			resolveloop.RsCacheSheet(st, cache, cached, url.V)
+		case resolveloop.RsCloneSheet():
+			sh := *d.sheets[resolveloop.RsResult(st)]
+			sh.Chain = d.sheets[i].Chain
+			sh.Scanned = false
+			sh.URL = string(url.V)
+			d.sheets[i] = &sh
+		case resolveloop.RsMarkSheet():
+			d.sheets[i].Loaded, d.sheets[i].Scanned = true, true
+		case resolveloop.RsImports():
+			sh := d.sheets[i]
+			sh.Scanned = true
+			d.layerArenas(sh.Origin)
+			ir, it := port.NewCells(), port.NewBytes()
+			chain := make([][]byte, len(sh.Chain))
+			for j, c := range sh.Chain {
+				chain[j] = []byte(c)
 			}
+			n := resolveplan.RpImports(sh.Src, sh.Toks, sh.Rules, []byte(sh.URL), base, chain, sh.Layer, d.lys[sh.Origin], d.lyText[sh.Origin], ir, it)
+			made := make([]*Sheet, n)
+			val := func(k int32) string {
+				at := port.CellsAt(ir, k)
+				span := port.CellsAt(ir, k+1)
+				return string(it.V[at : at+span])
+			}
+			for j := int32(0); j < n; j++ {
+				b := j * resolveplan.RpImportStride()
+				c := append([]string{}, sh.Chain...)
+				if port.CellsAt(ir, b+9) == 1 {
+					c = append(c, val(b+7))
+				}
+				made[j] = &Sheet{Rules: port.NewCells(), Decls: port.NewCells(), Sels: port.NewCells(), Toks: port.NewCells(), Owner: port.NewCells(), Applies: port.NewCells(), Origin: sh.Origin, Ctx: sh.Ctx, Tree: sh.Tree, Href: val(b), Base: val(b + 2), Layer: port.CellsAt(ir, b+4), Media: val(b + 5), Chain: c}
+			}
+			rest := append([]*Sheet{}, d.sheets[i:]...)
+			d.sheets = append(append(d.sheets[:i], made...), rest...)
+			resolveloop.RsImported(st, cache, n)
+			continue
+		case resolveloop.RsCascade():
+			e.cascade(d)
+		case resolveloop.RsPlanImages():
+			els := port.NewCells()
+			for _, el := range d.Elements() {
+				port.CellsPush(els, el)
+			}
+			resolveloop.RsImagePlan(d.Nodes, d.Attrs, d.Text, els, d.medium(), d.lengthContext(), d.cfg.ViewportWidth, d.cfg.DevicePixelRatio, base, rows, names)
+		case resolveloop.RsLookupImage():
+			im = d.imgByURL[string(url.V)]
+			result = rsFlag(im != nil)
+		case resolveloop.RsBatchImages():
+			n := int(port.CellsLen(pending) / resolveloop.RsTaskStride())
+			decoded := port.TaskRun(n, func(j int) any { return decodeImage(raw[port.CellsAt(pending, int32(j)*resolveloop.RsTaskStride()+2)]) })
+			for j := 0; j < n; j++ {
+				b := int32(j) * resolveloop.RsTaskStride()
+				picture := decoded[j].(*Image)
+				picture.Bytes = raw[port.CellsAt(pending, b+2)]
+				d.imgByURL[text(port.CellsAt(pending, b), port.CellsAt(pending, b+1))] = picture
+			}
+		case resolveloop.RsDecodeImage():
+			im = decodeImage(fetched.Bytes)
+			im.Bytes = fetched.Bytes
+			d.imgByURL[string(url.V)] = im
+		case resolveloop.RsAttachImage():
+			b := i * resolveloop.RsWantStride()
+			el := port.CellsAt(rows, b)
+			d.images[el] = im
+			d.imgDensity[el] = port.CellsAt(rows, b+4)
+		case resolveloop.RsAttachCss(), resolveloop.RsAttachCssDensity():
+			b := i * resolveloop.RsWantStride()
+			key := imgKey{port.CellsAt(rows, b), port.CellsAt(rows, b+1), port.CellsAt(rows, b+2), port.CellsAt(rows, b+3)}
+			d.cssImages[key] = im
+			if cmd == resolveloop.RsAttachCssDensity() {
+				d.cssDensity[key] = port.CellsAt(rows, b+4)
+			}
+		case resolveloop.RsPlanCss():
+			els := port.NewCells()
+			for _, el := range d.Elements() {
+				port.CellsPush(els, el)
+			}
+			bases := make([][]byte, len(d.sheets))
+			for j, sh := range d.sheets {
+				bases[j] = []byte(sh.URL)
+			}
+			arena := d.style
+			code := resolveloop.RsCode(st)
+			if code != 0 {
+				arena = d.pseudoStyleCode(e, code)
+			}
+			resolveloop.RsCssPlan(st, d.style, d.styleIndex, d.Nodes, els, d.cnames, d.ctext, d.cdt, d.cw[3], d.cw[4], arena, bases, base, d.cfg.DevicePixelRatio, rows, names)
+		case resolveloop.RsPlanObjects():
+			els := port.NewCells()
+			for _, el := range d.Elements() {
+				port.CellsPush(els, el)
+			}
+			resolveloop.RsObjectPlan(d.Nodes, d.Attrs, d.Text, els, base, rows, names)
+			if d.objects == nil {
+				d.objects = map[int32]bool{}
+			}
+		case resolveloop.RsLookupObject():
+			v, seen := d.objects[port.CellsAt(rows, i*resolveloop.RsWantStride())]
+			result = -1
+			if seen {
+				result = rsFlag(v)
+			}
+		case resolveloop.RsStoreObject():
+			d.objects[port.CellsAt(rows, i*resolveloop.RsWantStride())] = resolveloop.RsResult(st) == 1
+		case resolveloop.RsPlanFonts():
+			sh := d.sheets[i]
+			resolveloop.RsFontPlan(st, rsFlag(sh.Loaded), sh.Src, sh.Toks, sh.Rules, sh.Decls, []byte(sh.URL), base, rows, names)
+		case resolveloop.RsLookupFace():
+			face = d.faceByURL[string(url.V)]
+			result = -1
+			if face != nil {
+				result = rsFlag(face.Kind != "")
+			}
+		case resolveloop.RsDecodeFace():
+			sfnt, kind := port.NewBytes(), port.NewBytes()
+			result = resolveplan.RpFont(fetched.Bytes, sfnt, kind)
+			program := sfnt.V
+			if result == resolveplan.RpFontRaw() {
+				program = fetched.Bytes
+			}
+			face = &Face{Sfnt: program, Kind: string(kind.V), UnitsPerEm: resolveplan.RpEm(program, result)}
+			d.faceByURL[string(url.V)] = face
+		case resolveloop.RsAppendFace():
+			b := i * resolveloop.RsFaceStride()
+			f := *face
+			f.Family = text(port.CellsAt(rows, b+1), port.CellsAt(rows, b+2))
+			f.Descr = text(port.CellsAt(rows, b+3), port.CellsAt(rows, b+4))
+			d.faces = append(d.faces, &f)
 		}
+		resolveloop.RsApply(st, rows, names, pending, result, handle)
+		d.deferred = int(resolveloop.RsDeferred(st))
 	}
-	// AND THE CASCADE BEFORE THE IMAGES, not after. A stage ends with the
-	// document consistent, which is why it runs at all -- but a CSS image
-	// is named by a COMPUTED VALUE, so the walk that finds one needs the
-	// cascade to have already taken the sheets this phase fetched into
-	// account. An image changes no computed value, so nothing has to run
-	// again behind it.
-	if loaded > 0 {
-		e.cascade(d)
-	}
-	loaded += d.resolveImages(res)
-	loaded += d.resolveCSSImages(e, res)
-	loaded += d.resolveObjects(res)
-	loaded += d.resolveFonts(res)
-	// AND THE DISPLAY ARENA IS DROPPED, because what an element REPRESENTS is now
-	// part of it and this phase is what settles that. Nothing cleared this cache
-	// before and nothing needed to: `rp-unsaid` was the only answer, so the arena
-	// did not depend on the phase. It does now, and a cache that outlived the fact
-	// it was computed from would make `Display()` before `Resolve()` permanent.
+	d.deferred = int(resolveloop.RsDeferred(st))
 	d.disp = nil
-	// AND THE BOX TREE WITH IT, for the same reason and one step further on: the
-	// tree is built FROM `disp`, so a cache that outlived the arena it was built
-	// from would outlive the facts underneath it too. An `<object>` whose data
-	// did not arrive becomes an ordinary element HERE, and an ordinary element's
-	// children are visited where a replaced element's are not -- so the very
-	// tree shape changes across this line. A mutation that rebuilt the tree
-	// every time survived until this was found, which is what pointed at it.
 	d.boxBuilt = false
 	d.resolved = true
-	return loaded
+	return int(resolveloop.RsLoaded(st))
 }
 
-// hrefBase is what `s.Href` resolves against, and innerBase is what a
-// reference written INSIDE `s` resolves against. They are different
-// questions -- `css/a.css` names `b.css`, so the import's Href resolves
-// against `css/a.css` while a `url()` in the fetched `css/b.css` resolves
-// against `css/b.css` -- and both fall back to the document's base, which is
-// the right answer for a `<link>` and for an inline `<style>`.
-func (d *Document) hrefBase(s *Sheet) string {
-	if s == nil || s.Base == "" {
-		return d.baseURL()
+func rsFlag(b bool) int32 {
+	if b {
+		return 1
 	}
-	return s.Base
-}
-
-func (d *Document) innerBase(s *Sheet) string {
-	if s == nil || s.URL == "" {
-		return d.baseURL()
-	}
-	return s.URL
+	return 0
 }
 
 // An image's intrinsic metadata: what stage 2 needs to size a replaced
@@ -998,12 +1030,7 @@ func (d *Document) ImageOf(el int32) (int32, int32, bool) {
 // atDensity is a length in image pixels as a length in CSS pixels, rounded
 // to nearest. In sixty-four bits, because a picture's width times a million
 // leaves an i32 at three thousand pixels across.
-func atDensity(px, den int32) int32 {
-	if den <= 0 {
-		return px
-	}
-	return int32((int64(px)*int64(srcset.SsOne()) + int64(den)/2) / int64(den))
-}
+func atDensity(px, den int32) int32 { return resolveplan.RpDensity(px, den) }
 
 // SameImage is whether two elements were given ONE image, which is SPEC
 // §5.3 rule 7's answer and not a comparison of sizes: two separate fetches
@@ -1080,600 +1107,6 @@ func (d *Document) propRow(property string) int32 {
 	return noRow
 }
 
-// resolveCSSImages fetches every image a computed VALUE names.
-//
-// A DIFFERENT WALK FROM `<img>`'s, AND THE SAME PHASE. An `<img src>` is an
-// attribute, so the walk over elements finds it; `background-image:
-// url(cat.png)` is a VALUE, so nothing in the DOM mentions it and the
-// cascade has to have run first.
-//
-// TWO PASSES, BECAUSE THE SECOND ONE IS OVER EVERY ELEMENT. The set of
-// properties that could name an image is tiny and the document decides it:
-// a declaration whose text holds no `url(` and no `var()` can name no image,
-// whoever inherits it. So the first pass reads the DECLARATIONS and collects
-// the properties, and the second asks the resolver for those properties on
-// every element -- which is what makes an inherited `list-style-image` an
-// answer and not a gap.
-//
-// NOT RESTRICTED TO THE PROPERTIES THAT TAKE `<image>`, which would be a
-// second hand-kept table of what the grammar already says, and this project
-// has been bitten three times by those. The phase's job is every REFERENCED
-// URL, so `url()` anywhere is fetched and the header decides what it is: a
-// resource that is not an image has an empty kind, which is already the
-// answer for bytes that are not one.
-func (d *Document) resolveCSSImages(e *Engine, res *resources.Resources) int {
-	got := 0
-	out, info := port.NewBytes(), port.NewCells()
-	for _, prop := range d.urlProperties() {
-		for _, el := range d.Elements() {
-			if substitute.SuValue(d.style, d.styleIndex, d.Nodes, d.cnames,
-				d.ctext, d.cdt, d.cw[3], d.cw[4], el, prop, 0, out, info) == 0 ||
-				len(out.V) == 0 {
-				continue
-			}
-			// WHICH SHEET IT WAS WRITTEN IN is what the reference
-			// resolves against (css-values §4.2), and the winning row is
-			// what says. A value the resolver built out of `var()` is
-			// still attributed to the declaration that read the variable,
-			// which is where the `url()` was actually written unless the
-			// variable itself held it -- and that is the substitution's
-			// own gap, not this walk's.
-			base := d.baseURL()
-			if r := port.CellsAt(info, 1); r >= 0 {
-				base = d.innerBase(
-					d.sheetAt(computed.SvAt(d.style, r, computed.VfSheet())))
-			}
-			got += d.fetchValueImages(res, el, prop, 0, string(out.V), base)
-		}
-	}
-	// AND THE PSEUDO-ELEMENTS THAT GENERATE, which is the other half of the
-	// same phase (D778). `p::before { content: url(pic.png) }` names an image
-	// no element declares and no element inherits, so a walk over the element
-	// arena alone fetched nothing and the box tree had a `content` list with
-	// an image item it had to drop.
-	//
-	// THE THREE THAT CAN HOLD ONE, and the list is not arbitrary: an image
-	// reaches a box through `content` on a `::before` or an `::after`, or
-	// through a `::marker`'s content, and `::first-line` and `::first-letter`
-	// are restricted to properties that take no `<image>`. A fourth arena
-	// cascaded to fetch nothing is three cascades this phase would pay for
-	// every document.
-	for _, name := range []string{"before", "after", "marker"} {
-		code := pseudoCode(name)
-		if !d.declaresPseudo(code) {
-			continue
-		}
-		style := d.pseudoStyle(e, name)
-		if style == nil {
-			continue
-		}
-		for _, prop := range d.urlPropertiesOf(style) {
-			for _, el := range d.Elements() {
-				text, base, ok := d.pseudoOwn(e, el, name, prop)
-				if !ok {
-					continue
-				}
-				got += d.fetchValueImages(res, el, prop, code, text, base)
-			}
-		}
-	}
-	return got
-}
-
-// declaresPseudo is whether any stylesheet has a rule about one particular
-// generated pseudo-element.
-//
-// ASKED BEFORE THE ARENA IS BUILT, because building one is a cascade: which
-// pseudo-elements a document has is not a question anything asks until
-// something asks for one (`pseudoStyle`), and the resolve phase is the one
-// caller that has to ask about all three at once. A document with no
-// `::before` rule anywhere would otherwise pay for three cascades to fetch
-// nothing.
-//
-// A `style` ATTRIBUTE CANNOT NAME ONE, which is why this reads `d.sheets` and
-// not `sheetAt`: an attribute has no selector, so there is nothing in it that
-// could be about a pseudo-element.
-//
-// AND ONLY ONE OF ITS TWO ANSWERS IS A RULE. Saying NO when a rule names one
-// loses an image, which `bb engine` proves red. Saying YES when none does costs
-// a cascade over an arena that ends up empty and changes no answer -- there is
-// nothing to find in it, so `urlPropertiesOf` names no property and the walk
-// fetches nothing. So a mutation that makes this over-eager SURVIVES, and that
-// is the equivalence argument rather than a gap: this is a guard against work,
-// and the work it guards against is invisible from the outside.
-func (d *Document) declaresPseudo(code int32) bool {
-	bounds := port.NewCells()
-	for _, s := range d.sheets {
-		if s == nil || s.Rules == nil {
-			continue
-		}
-		for r := int32(0); r < sheet.RuleCount(s.Rules); r++ {
-			base := sheet.RuleAt(s.Rules, r, sheet.RfSel())
-			span := sheet.RuleAt(s.Rules, r, sheet.RfSelLen())
-			if base < 0 || span <= 0 {
-				continue
-			}
-			stop := base + span
-			for k := int32(0); k < selectors.SelectorCount(s.Sels, base); k++ {
-				at := selectors.SelectorAt(s.Sels, base, k)
-				if at < 0 {
-					continue
-				}
-				if cascade.CcMemberPseudo(s.Sels, bounds, at, stop) == code {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
-// pseudoOwn is what a PSEUDO-ELEMENT declared for itself: the winning
-// declaration's text with every `var()` gone, and the sheet a reference in it
-// resolves against.
-//
-// ITS OWN AND NOT THE INHERITED ONE, which is the bound that keeps the image
-// store from holding the same picture four times over. A pseudo-element
-// inherits from its originating element (D776), so `ul { list-style-image:
-// url(x) }` is already fetched under the element's key -- and `imageOfRow`
-// falls back to that key for exactly this reason. What can only be found here
-// is a declaration the pseudo-element made, which is the case that was
-// missing.
-func (d *Document) pseudoOwn(e *Engine, el int32, pseudo string,
-	prop int32) (string, string, bool) {
-	style := d.pseudoStyle(e, pseudo)
-	if style == nil {
-		return "", "", false
-	}
-	own := computed.SvFind(style, port.NewCells(), el, prop, 0, 1)
-	if own < 0 {
-		return "", "", false
-	}
-	out := port.NewBytes()
-	if substitute.SuPseudoText(d.style, d.styleIndex, d.Nodes, d.cnames,
-		d.ctext, d.cdt, d.cw[3], d.cw[4], style, pseudoCode(pseudo), el, own, 0,
-		out) == 0 || len(out.V) == 0 {
-		return "", "", false
-	}
-	return string(out.V), d.innerBase(
-		d.sheetAt(computed.SvAt(style, own, computed.VfSheet()))), true
-}
-
-// fetchValueImages is every image ONE computed value names, fetched and filed
-// under (element, property, index, pseudo-element).
-//
-// THE WALK AND NOT THE VALUE'S SOURCE, which is why it takes the text and the
-// base rather than finding them: an element's value comes from the resolver
-// and a pseudo-element's from its own arena, and the tokenizing, the
-// `image-set()` step-over and the indexing are the same either way. They were
-// the same before D778 too -- there was only one caller.
-func (d *Document) fetchValueImages(res *resources.Resources, el, prop,
-	code int32, text, base string) int {
-	got := 0
-	src := []byte(text)
-	toks := port.NewCells()
-	csstokens.CssTokenize(toks, src)
-	end := port.CellsLen(toks)
-	n := int32(0)
-	for i := int32(0); i < end; i += 3 {
-		// AN `image-set()` IS ONE IMAGE AND CHOOSES ITSELF,
-		// which is the whole reason it exists: the walk steps
-		// over the whole function rather than into it, so the
-		// urls it did not choose are never fetched. A page that
-		// wrote them as plain urls would have every one.
-		if imageset.IsAt(src, toks, i) == 1 {
-			j := imageset.IsEnd(toks, i, end)
-			if ref, den, ok := d.pickImageSet(src, toks, i, end); ok {
-				if im := d.imageAt(res, base, ref); im != nil {
-					d.cssImages[imgKey{el, prop, n, code}] = im
-					d.cssDensity[imgKey{el, prop, n, code}] = den
-					got++
-				}
-			}
-			n++
-			i = j - 3
-			continue
-		}
-		t := sheet.UrlHere(src, toks, i, end)
-		if t < 0 {
-			continue
-		}
-		at := sheet.RefAt(src, toks, t)
-		span := sheet.RefSpan(src, toks, t)
-		if span > 0 {
-			if im := d.imageAt(res, base, refText(src, at, span)); im != nil {
-				d.cssImages[imgKey{el, prop, n, code}] = im
-				got++
-			}
-		}
-		n++
-		i = t
-	}
-	return got
-}
-
-// urlProperties is every non-custom property some declaration in the
-// document gives a value that could name a URL -- a `url()` outright, or a
-// `var()` that might substitute one.
-//
-// A CUSTOM PROPERTY IS NOT ONE OF THEM. `--bg: url(cat.png)` is a URL
-// nothing has referenced yet; whatever reads it through `var()` is what
-// references it, and the resolver puts the text there, so fetching it here
-// as well would fetch an unused variable's image.
-func (d *Document) urlProperties() []int32 {
-	return d.urlPropertiesOf(d.style)
-}
-
-// urlPropertiesOf is that over ONE arena, because a PSEUDO-ELEMENT's cascade
-// is an arena of its own (D773) and a property no element declares may still
-// be declared on one: `p::before { background-image: url(x) }` puts nothing in
-// the element arena at all, so a walk that only read `d.style` would never
-// name the property and never fetch the image. D778.
-func (d *Document) urlPropertiesOf(style *port.Cells) []int32 {
-	out := port.NewCells()
-	substitute.SuUrlProps(style, d.cdt, d.cw[3], d.cw[4], out)
-	props := make([]int32, port.CellsLen(out))
-	for i := range props {
-		props[i] = port.CellsAt(out, int32(i))
-	}
-	return props
-}
-
-// pickImageSet is which option of an `image-set()` this build takes, and how
-// dense it is.
-//
-// THE `type()` FILTER IS THE HOST'S, because which MIME types can be read is
-// a property of this BUILD -- its decoders -- and kin has none. The options
-// come back with their type spans beside them; what cannot be read is
-// dropped BEFORE choosing, so a page that offers an AVIF first and a PNG
-// second gets the PNG rather than nothing.
-//
-// AND THE CHOICE IS `srcset`'s, which is the point of the row shape: one
-// rule about which picture a device gets, reached through two syntaxes.
-func (d *Document) pickImageSet(src []byte, toks *port.Cells, at, end int32) (string, int32, bool) {
-	out, types := port.NewCells(), port.NewCells()
-	n := imageset.IsParse(out, types, src, toks, at, end)
-	if n == 0 {
-		return "", 0, false
-	}
-	var keep []int32
-	filtered := port.NewCells()
-	for k := int32(0); k < n; k++ {
-		ta := port.CellsAt(types, k*imageset.IsStride()+imageset.IfTypeAt())
-		if ta >= 0 {
-			ts := port.CellsAt(types, k*imageset.IsStride()+imageset.IfTypeSpan())
-			if !readsType(refText(src, ta, ts)) {
-				continue
-			}
-		}
-		for f := int32(0); f < srcset.SsStride(); f++ {
-			port.CellsPush(filtered, srcset.SsAt(out, k, f))
-		}
-		keep = append(keep, k)
-	}
-	if len(keep) == 0 {
-		return "", 0, false
-	}
-	// THE SOURCE SIZE MEANS NOTHING HERE: an `image-set()` has no width
-	// descriptors, so no option needs one.
-	i := srcset.SsPick(filtered, d.cfg.DevicePixelRatio, 0)
-	if i < 0 {
-		return "", 0, false
-	}
-	k := keep[i]
-	u := srcset.SsAt(out, k, srcset.SfUrlAt())
-	span := srcset.SsAt(out, k, srcset.SfUrlSpan())
-	if span <= 0 {
-		return "", 0, false
-	}
-	return refText(src, u, span), srcset.SsAt(out, k, srcset.SfValue()), true
-}
-
-// imageAt fetches one reference and reads its header, once per resolved URL
-// -- SPEC §5.3 rule 7. It answers nil when the reference does not resolve or
-// the fetch fails, which is a different thing from bytes that are not an
-// image: those answer an Image with an empty Kind.
-func (d *Document) imageAt(res *resources.Resources, base, ref string) *Image {
-	u, _, ok := res.ResolveAgainst(base, ref)
-	if !ok {
-		return nil
-	}
-	if hit, seen := d.imgByURL[u]; seen {
-		return hit
-	}
-	out := res.Get(u)
-	// NOT YET (SPEC 5.3 rule 8), so NOTHING IS INTERNED and the deferral is
-	// counted. Interning an absent image would be indistinguishable from an
-	// image that was fetched and is not one, which is a real answer this
-	// document does not have yet.
-	if out.Kind == resources.Deferred {
-		d.deferred++
-		return nil
-	}
-	if out.Kind != resources.Found {
-		return nil
-	}
-	// THE SAME PURE FUNCTION THE TASK PATH USES, so the two cannot disagree
-	// about what a header says -- which is the only reason one of them being
-	// parallel is safe.
-	im := decodeImage(out.Bytes)
-	im.Bytes = out.Bytes
-	d.imgByURL[u] = im
-	return im
-}
-
-// sourceSize is the width a picture will be drawn at, in CSS pixels, which
-// is what turns a `w` descriptor into a density.
-//
-// THE VIEWPORT IS THE DEFAULT AND `sizes` IS THE OVERRIDE. HTML's default
-// source size is `100vw`, so this is the right answer for every `<img>` that
-// carries no `sizes` -- and `sizesValue` is what reads one when it does.
-func (d *Document) sourceSize() int32 {
-	px := d.cfg.ViewportWidth / 64
-	if px <= 0 {
-		return 1
-	}
-	return px
-}
-
-// sourceSetFor is the `srcset` text that applies to an `<img>`, and whether
-// it came from a `<source>` rather than from the element itself.
-//
-// THE `<source>`s COME FIRST AND THE `<img>` IS THE FALLBACK, which is the
-// whole of what `<picture>` is: the first `<source>` before the `<img>` whose
-// `media` matches and whose `type` this build can read provides the source
-// set, and the element's own `srcset` is reached only when none of them did.
-//
-// A `type` THIS BUILD CANNOT READ IS HOW A PAGE SAYS "SKIP ME". The two
-// types are the two readers `imageAt` has, and the pair moves together: a
-// third decoder would add a third here, and a `<source type="image/avif">`
-// would go on being skipped until it did.
-func (d *Document) sourceSetFor(el int32) (string, string, bool) {
-	p := dom.NodeAt(d.Nodes, el, dom.NfParent())
-	if p < 0 || d.tagOf(p) != "picture" {
-		return d.attr(el, "srcset"), d.attr(el, "sizes"), false
-	}
-	for c := dom.NodeAt(d.Nodes, p, dom.NfFirst()); c >= 0 && c != el; c = dom.NodeAt(d.Nodes, c, dom.NfNext()) {
-		if dom.NodeAt(d.Nodes, c, dom.NfKind()) != dom.NkElement() {
-			continue
-		}
-		if d.tagOf(c) != "source" {
-			continue
-		}
-		ss := d.attr(c, "srcset")
-		if strings.TrimSpace(ss) == "" {
-			continue
-		}
-		if t := d.attr(c, "type"); strings.TrimSpace(t) != "" && !readsType(t) {
-			continue
-		}
-		if m := d.attr(c, "media"); strings.TrimSpace(m) != "" && !d.mediaMatches(m) {
-			continue
-		}
-		// AND THE `sizes` COMES WITH IT. It belongs to whichever element
-		// provided the source set, because the two are one statement: a
-		// `<source>` that offers different pictures offers them at a
-		// different width too.
-		return ss, d.attr(c, "sizes"), true
-	}
-	return d.attr(el, "srcset"), d.attr(el, "sizes"), false
-}
-
-// sizesValue is HTML's `sizes` attribute as a width in CSS pixels, or -1
-// when it names none.
-//
-// A LIST OF (CONDITION, LENGTH) AND THE FIRST MATCH WINS, which is the whole
-// of the grammar: `sizes="(max-width: 600px) 480px, 800px"` is two entries
-// and the last one has no condition, so it always matches. An entry whose
-// length does not resolve is skipped rather than ending the list -- which is
-// also what makes `sizes="auto"` harmless here: `auto` is not a length, no
-// entry matches, and the caller falls back to the viewport. It is a lazy
-// loading hint and a print engine loads nothing lazily.
-//
-// A `calc()` GOES THROUGH THE SAME DOOR as a plain length, because
-// `abs-length` is what resolves both -- so `sizes="calc(100vw - 2em)"` costs
-// nothing extra here.
-func (d *Document) sizesValue(text string) int32 {
-	if strings.TrimSpace(text) == "" {
-		return -1
-	}
-	b := []byte(text)
-	toks := port.NewCells()
-	csstokens.CssTokenize(toks, b)
-	n := port.CellsLen(toks)
-	ctx := d.lengthContext()
-	prog, ops, stack := port.NewCells(), port.NewCells(), port.NewCells()
-	from := int32(0)
-	depth := 0
-	for i := int32(0); i <= n; i += 3 {
-		if i < n {
-			switch port.CellsAt(toks, i) {
-			case csstokens.CtFunction(), csstokens.CtLparen():
-				depth++
-				continue
-			case csstokens.CtRparen():
-				if depth > 0 {
-					depth--
-				}
-				continue
-			case csstokens.CtComma():
-				if depth > 0 {
-					continue
-				}
-			default:
-				continue
-			}
-		}
-		// THE SPLIT IS AT A TOP-LEVEL COMMA, and the depth is why: a
-		// `clamp(1px, 2vw, 3px)` holds two commas that separate nothing.
-		at := sizeStart(toks, from, i)
-		if at >= 0 && d.conditionMatches(b, toks, from, at) {
-			if cssvalues.AbsLength(prog, ops, stack, ctx, b, toks, at, i) ==
-				cssvalues.EvLength() {
-				if v := cssvalues.MathValue(stack) / 64; v > 0 {
-					return v
-				}
-			}
-		}
-		from = i + 3
-	}
-	return -1
-}
-
-// sizeStart is where the `<source-size-value>` of one entry begins -- the
-// LAST component value in it -- or -1 when the entry ends in something that
-// cannot be one.
-//
-// BACKWARDS, because the condition in front of it is the variable-length
-// half: `(max-width: 600px) 480px` and `480px` are the same entry with and
-// without a condition, and only the end of it is in a fixed place.
-func sizeStart(toks *port.Cells, from, to int32) int32 {
-	i := to - 3
-	for i >= from {
-		k := port.CellsAt(toks, i)
-		// KIND 25 AND UP IS NOT A COMPONENT VALUE but a note the tokenizer
-		// left about the one in FRONT of it -- a dimension's unit, a
-		// number's integer flag, a hash's id flag -- so `400px` is three
-		// tokens and only the first of them is the value. It is the same
-		// test `declText` makes, and getting it wrong here answered "this
-		// entry ends in something that cannot be a size" for every plain
-		// length, which `calc()` then hid by ending in a `)`.
-		if k != csstokens.CtWhitespace() && k != csstokens.CtComment() &&
-			k < 25 {
-			break
-		}
-		i -= 3
-	}
-	if i < from {
-		return -1
-	}
-	switch port.CellsAt(toks, i) {
-	case csstokens.CtDimension(), csstokens.CtPercentage():
-		return i
-	case csstokens.CtRparen():
-		// A `)` IS EITHER A FUNCTION OR A CONDITION, and they are opposite
-		// answers: `calc(…)` is the size and `(max-width: 600px)` is the
-		// condition with no size after it.
-		depth := 0
-		for j := i; j >= from; j -= 3 {
-			switch port.CellsAt(toks, j) {
-			case csstokens.CtRparen():
-				depth++
-			case csstokens.CtLparen():
-				depth--
-				if depth == 0 {
-					return -1
-				}
-			case csstokens.CtFunction():
-				depth--
-				if depth == 0 {
-					return j
-				}
-			}
-		}
-		return -1
-	case csstokens.CtNumber():
-		// A BARE NUMBER IS NOT A LENGTH, and `sizes="0"` is the one place
-		// CSS would let it be -- `abs-length` answers `ev-number` for it
-		// and the caller refuses it there, so nothing is decided here.
-		return i
-	}
-	return -1
-}
-
-// conditionMatches is whether the media condition in front of a size
-// applies. An EMPTY one always does, which is what the last entry of a
-// `sizes` list is.
-func (d *Document) conditionMatches(b []byte, toks *port.Cells, from, to int32) bool {
-	start, end := int32(-1), int32(-1)
-	for i := from; i < to; i += 3 {
-		k := port.CellsAt(toks, i)
-		if k == csstokens.CtWhitespace() || k == csstokens.CtComment() {
-			continue
-		}
-		if start < 0 {
-			start = port.CellsAt(toks, i+1)
-		}
-		if e := port.CellsAt(toks, i+1) + port.CellsAt(toks, i+2); e > end {
-			end = e
-		}
-	}
-	if start < 0 {
-		return true
-	}
-	return d.mediaMatches(string(b[start:end]))
-}
-
-// readsType is whether a `<source type>` names a picture this build reads.
-func readsType(t string) bool {
-	t = strings.ToLower(strings.TrimSpace(t))
-	if i := strings.IndexByte(t, ';'); i >= 0 {
-		t = strings.TrimSpace(t[:i])
-	}
-	return t == "image/png" || t == "image/jpeg"
-}
-
-// pickSource is HTML's "select an image source" for one `<img>`: which
-// reference to fetch, and how dense the picture it names is.
-func (d *Document) pickSource(el int32) (string, int32) {
-	one := srcset.SsOne()
-	text, sizes, fromSource := d.sourceSetFor(el)
-	src := strings.TrimSpace(d.attr(el, "src"))
-	if strings.TrimSpace(text) == "" {
-		if fromSource {
-			return "", one
-		}
-		return src, one
-	}
-	size := d.sourceSize()
-	if v := d.sizesValue(sizes); v > 0 {
-		size = v
-	}
-	out, work := port.NewCells(), port.NewCells()
-	b := []byte(text)
-	n := srcset.SsParse(out, work, b, 0, int32(len(b)))
-	// AND THE `src` IS A CANDIDATE TOO, at one times -- but only when the
-	// set has no width descriptor and nothing already at one times, which
-	// is HTML's own rule and is what stops `srcset="a 2x"` quietly
-	// preferring `src` on a one-times device. It is APPENDED AS TEXT
-	// because that is the one spelling `ss-parse` will read it back from,
-	// and a `src` with a space in it has no such spelling -- so one is left
-	// out rather than cut in half.
-	if !fromSource && src != "" && len(strings.Fields(src)) == 1 &&
-		!hasOneTimes(out, n) {
-		b = []byte(text + ", " + src)
-		n = srcset.SsParse(out, work, b, 0, int32(len(b)))
-	}
-	if n == 0 {
-		if fromSource {
-			return "", one
-		}
-		return src, one
-	}
-	i := srcset.SsPick(out, d.cfg.DevicePixelRatio, size)
-	if i < 0 {
-		return "", one
-	}
-	at := srcset.SsAt(out, i, srcset.SfUrlAt())
-	span := srcset.SsAt(out, i, srcset.SfUrlSpan())
-	return string(b[at : at+span]), srcset.SsDensityOf(out, i, size)
-}
-
-// hasOneTimes is HTML's test for whether `src` still belongs in the set: a
-// width descriptor anywhere, or a candidate already at one times, and it
-// does not.
-func hasOneTimes(out *port.Cells, n int32) bool {
-	for i := int32(0); i < n; i++ {
-		if srcset.SsAt(out, i, srcset.SfKind()) == srcset.SsWidth() {
-			return true
-		}
-		if srcset.SsAt(out, i, srcset.SfValue()) == srcset.SsOne() {
-			return true
-		}
-	}
-	return false
-}
-
 // A Face is one `@font-face` the resolve phase filled: what the page calls
 // it, the sfnt bytes stage 2 will shape with, and the one number it needs
 // before it can scale any of them.
@@ -1726,589 +1159,11 @@ func (d *Document) FaceBytes(i int) []byte {
 	return d.faces[i].Sfnt
 }
 
-// decodes is whether this build can turn a `format()` code into an sfnt.
-//
-// THE HINT IS FOR PRUNING BEFORE THE FETCH, which is the whole of what
-// `format()` is for: `url(a.woff2) format("woff2")` may be skipped without
-// downloading it. `fontface/format-code` deliberately answers a CODE and
-// leaves this decision to a caller, because what nome can decode is a fact
-// about nome and it moves -- WOFF2 arrives when something decodes Brotli
-// (P2.21b). D221 is that argument; this function is the caller it named.
-func decodes(code int32) bool {
-	switch code {
-	case fontface.FmtNone(), fontface.FmtTruetype(), fontface.FmtOpentype(),
-		fontface.FmtWoff():
-		return true
-	}
-	// AND AN UNRECOGNISED FORMAT IS SKIPPED RATHER THAN TRIED, which is
-	// CSS Fonts' own rule: a `format()` naming something the engine does
-	// not know makes that source invalid. `fmt-unknown` lands here, and so
-	// do woff2, collection, embedded and svg.
-	return false
-}
-
-// sfntOf turns fetched bytes into an sfnt and says which container they came
-// in, or "" for bytes that are not a font this build reads.
-func sfntOf(b []byte) ([]byte, string) {
-	if len(b) >= 4 && b[0] == 'w' && b[1] == 'O' && b[2] == 'F' && b[3] == 'F' {
-		src := port.NewCells()
-		for _, c := range b {
-			port.CellsPush(src, int32(c))
-		}
-		out := port.NewCells()
-		if woff.WoUnwrap(src, out, port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells()) != woff.WoOk() {
-			return nil, ""
-		}
-		n := port.CellsLen(out)
-		sfnt := make([]byte, n)
-		for i := int32(0); i < n; i++ {
-			sfnt[i] = byte(port.CellsAt(out, i))
-		}
-		return sfnt, "woff"
-	}
-	// AN sfnt IS ITS VERSION TAG: `\0\1\0\0` for TrueType outlines,
-	// `OTTO` for CFF ones, `true` for the old Apple spelling. Anything
-	// else is not one, which is the same answer `pngread` gives for bytes
-	// that are not a PNG.
-	if len(b) >= 4 {
-		if b[0] == 0 && b[1] == 1 && b[2] == 0 && b[3] == 0 {
-			return b, "sfnt"
-		}
-		if b[0] == 'O' && b[1] == 'T' && b[2] == 'T' && b[3] == 'O' {
-			return b, "sfnt"
-		}
-		if b[0] == 't' && b[1] == 'r' && b[2] == 'u' && b[3] == 'e' {
-			return b, "sfnt"
-		}
-	}
-	return nil, ""
-}
-
-// descriptorOf is the token index of the named descriptor in an at-rule, or
-// -1. A DESCRIPTOR IS NOT A PROPERTY (D220), so there is no property row to
-// match and the name is compared as a spelled-out word.
-func (s *Sheet) descriptorOf(rule, which int32) int32 {
-	for d := sheet.RuleAt(s.Rules, rule, sheet.RfFirstDecl()); d >= 0; d = sheet.DeclAt(s.Decls, d, sheet.DfNext()) {
-		t := sheet.DeclAt(s.Decls, d, sheet.DfName())
-		if t < 0 {
-			continue
-		}
-		at := port.CellsAt(s.Toks, t+1)
-		end := at + port.CellsAt(s.Toks, t+2)
-		if sheet.SpanWord(s.Src, at, end, sheet.DsSize(which), which) == 1 {
-			return d
-		}
-	}
-	return -1
-}
-
-// resolveFonts fills the font set SPEC §2.1 asks for: every `@font-face` the
-// document declares, with the bytes stage 2 will need, so that stage 2 never
-// has to fetch.
-//
-// THE SOURCES ARE TRIED IN WRITTEN ORDER AND THE FIRST THAT WORKS WINS,
-// which is what the `src` list IS -- a preference order, which is why
-// `fontface` records no rank beside it. A source pruned by `format()` costs
-// no fetch at all, and one that is fetched and turns out not to be a font
-// does not end the list either.
-// resolveObjects fetches every `<object data>` and keeps only WHETHER it
-// arrived. 15.4's condition for an `object` is about what the element
-// REPRESENTS, which is a question about a fetch and not about a decode.
-//
-// AN `<object>` WITH NO `data` NEVER ENTERS THE SET, which is the right answer
-// and not an oversight: an object naming nothing represents nothing.
-func (d *Document) resolveObjects(res *resources.Resources) int {
-	base := d.baseURL()
-	got := 0
-	type want struct {
-		el  int32
-		url string
-	}
-	var plan []want
-	var settled []int32
-	for _, el := range d.Elements() {
-		if d.tagOf(el) != "object" {
-			continue
-		}
-		data := d.Attr(el, "data")
-		if data == "" {
-			// AN `<object>` NAMING NOTHING REPRESENTS NOTHING, and that is
-			// SETTLED rather than unanswered: there is no fetch to wait for.
-			settled = append(settled, el)
-			continue
-		}
-		u, _, ok := res.ResolveAgainst(base, data)
-		if !ok {
-			continue
-		}
-		plan = append(plan, want{el, u})
-	}
-	if d.objects == nil {
-		d.objects = map[int32]bool{}
-	}
-	for _, el := range settled {
-		if _, seen := d.objects[el]; !seen {
-			d.objects[el] = false
-		}
-	}
-	for _, w := range plan {
-		out := res.Get(w.url)
-		if out.Kind == resources.Deferred {
-			// NOT YET (SPEC 5.3 rule 8): nothing is recorded either way, so a
-			// later round asks again and the element stays what it was.
-			d.deferred++
-			continue
-		}
-		if out.Kind != resources.Found {
-			// AND EVERY OTHER OUTCOME IS SETTLED: absent, denied, failed and a
-			// URL that is not one all mean this object represents nothing.
-			if _, seen := d.objects[w.el]; !seen {
-				d.objects[w.el] = false
-			}
-			continue
-		}
-		if !d.objects[w.el] {
-			d.objects[w.el] = true
-			got++
-		}
-	}
-	return got
-}
-
-func (d *Document) resolveFonts(res *resources.Resources) int {
-	got := 0
-	for _, s := range d.sheets {
-		if !s.Loaded || s.Src == nil {
-			continue
-		}
-		base := d.innerBase(s)
-		n := sheet.RuleCount(s.Rules)
-		for r := int32(0); r < n; r++ {
-			if sheet.RuleAt(s.Rules, r, sheet.RfKind()) != sheet.RkAt() {
-				continue
-			}
-			name := sheet.RuleAt(s.Rules, r, sheet.RfName())
-			if name < 0 || sheet.AtIsFontFace(s.Src, s.Toks, name) != 1 {
-				continue
-			}
-			if f := d.faceFrom(res, s, r, base); f != nil {
-				d.faces = append(d.faces, f)
-				got++
-			}
-		}
-	}
-	return got
-}
-
-// faceFrom is one `@font-face` rule filled, or nil when nothing in its `src`
-// could be had.
-func (d *Document) faceFrom(res *resources.Resources, s *Sheet, r int32, base string) *Face {
-	sd := s.descriptorOf(r, sheet.DsSrc())
-	if sd < 0 {
-		return nil
-	}
-	family := ""
-	if fd := s.descriptorOf(r, sheet.DsFamily()); fd >= 0 {
-		family = s.declText(fd)
-	}
-	descr := family
-	// AND ITS `unicode-range` AS A FIFTH PART (D916), which `fp-describe`
-	// does not read and `fp-range-of` does.
-	for _, which := range []int32{sheet.DsWeight(), sheet.DsStyle(), sheet.DsStretch(),
-		sheet.DsUnicodeRange()} {
-		descr += ";"
-		if dd := s.descriptorOf(r, which); dd >= 0 {
-			descr += s.declText(dd)
-		}
-	}
-	list := port.NewCells()
-	count := fontface.FfSrc(list, s.Src, s.Toks,
-		sheet.DeclAt(s.Decls, sd, sheet.DfValue()),
-		sheet.DeclAt(s.Decls, sd, sheet.DfValueEnd()))
-	for i := int32(0); i < count; i++ {
-		if fontface.SrcAt(list, i, fontface.SfOk()) != 1 {
-			continue
-		}
-		// A `local()` IS NOT A FETCH AND IS NOT DONE, and skipping it is
-		// the honest answer rather than the convenient one: it names a
-		// face the SYSTEM has, and nome has no system font source yet
-		// (P2.23). A page that writes `local(X), url(y)` gets `y`, which
-		// is the fallback it wrote.
-		if fontface.SrcAt(list, i, fontface.SfKind()) != fontface.SkUrl() {
-			continue
-		}
-		if !decodes(fontface.SrcAt(list, i, fontface.SfFormat())) {
-			continue
-		}
-		t := fontface.SrcAt(list, i, fontface.SfAt())
-		if t < 0 {
-			continue
-		}
-		at := fontface.TextAt(s.Toks, t)
-		span := fontface.TextSpan(s.Toks, t)
-		if span <= 0 {
-			continue
-		}
-		ref := refText(s.Src, at, span)
-		u, _, ok := res.ResolveAgainst(base, ref)
-		if !ok {
-			continue
-		}
-		if hit, seen := d.faceByURL[u]; seen {
-			if hit.Kind == "" {
-				continue
-			}
-			return &Face{Family: family, Sfnt: hit.Sfnt, Kind: hit.Kind,
-				UnitsPerEm: hit.UnitsPerEm, Descr: descr}
-		}
-		out := res.Get(u)
-		// NOT YET (SPEC 5.3 rule 8): nothing goes in faceByURL, so a later
-		// round asks again.
-		if out.Kind == resources.Deferred {
-			d.deferred++
-			continue
-		}
-		if out.Kind != resources.Found {
-			continue
-		}
-		sfnt, kind := sfntOf(out.Bytes)
-		f := &Face{Family: family, Sfnt: sfnt, Kind: kind, Descr: descr}
-		if kind != "" {
-			f.UnitsPerEm = metrics.UnitsPerEm(sfnt)
-		}
-		d.faceByURL[u] = f
-		if kind == "" {
-			continue
-		}
-		return f
-	}
-	return nil
-}
-
-// resolveImages fetches every `<img src>` and reads its header.
-// Fetches every `<img src>` and reads its header.
-//
-// THE FIRST CALLER OF THE `Task` PORT, and it is three steps because SPEC 6's
-// first rule demands it: a task is a pure function of IMMUTABLE INPUTS to owned
-// output. So the phase splits into what can be a task and what cannot.
-//
-//  1. FETCH, SERIALLY. A resolver is the EMBEDDER'S code and nome does not know
-//     whether it may be called from two goroutines -- the WASM and pod bindings'
-//     resolvers read per-thread tables, and a C one takes a `void *user` nobody
-//     promised was shared. So fetching stays on one goroutine. This is the honest
-//     boundary: the parallelisable part of image resolution is the DECODE, not the
-//     fetch.
-//  2. DECODE, THROUGH THE PORT. `decodeImage` is a pure function of bytes, which is
-//     what rule 1 asks for and what makes it safe to hand to four memory models.
-//  3. PAIR EACH RESULT WITH ITS OWN SUBMISSION, which is rule 3 -- and the pairing
-//     is the WHOLE of rule 3 here. I first wrote that the intern INDEX was what made
-//     the order matter, because rule 7 hands the index out. A mutation said
-//     otherwise: fetching in REVERSE mention order renumbers every image and changes
-//     nothing, because the bundle's rows renumber again by first reference in element
-//     order, on purpose, so a bundle never carries an interning accident. WHAT IS
-//     OBSERVABLE IS WHICH BYTES A DECODED HEADER BELONGS TO.
-//
-// AND THE ORDER OF EVERY ANSWER IS UNCHANGED FROM THE SERIAL VERSION, which is the
-// point: `bb repeat`'s fifth pass runs the corpus under both runners and requires one
-// hash.//
-// AND IT STAYS A CALLER THOUGH THE BENCHMARK SAYS PARALLEL LOSES. `bb bench-tasks`
-// makes the parallel runner twice as slow over 4,096 images, because `pr_find` reaches
-// IHDR on the first chunk and the work per unit is O(1) -- SPEC 6 has image decoding
-// struck off its candidate list now. What this caller is FOR is the gate: serial is
-// the default, so `TaskRun` here is a plain map and costs nothing, and it is the only
-// thing that makes `bb repeat`'s fifth pass ask about real documents.
-func (d *Document) resolveImages(res *resources.Resources) int {
-	base := d.baseURL()
-	// STEP 1a: which elements name what, in document order.
-	type want struct {
-		el  int32
-		den int32
-		url string
-	}
-	var plan []want
-	for _, el := range d.Elements() {
-		if d.tagOf(el) != "img" {
-			continue
-		}
-		ref, den := d.pickSource(el)
-		if ref == "" {
-			continue
-		}
-		// AN `<img src>` IS WRITTEN IN THE DOCUMENT, so it resolves
-		// against the document's base and not against any stylesheet.
-		u, _, ok := res.ResolveAgainst(base, ref)
-		if !ok {
-			continue
-		}
-		plan = append(plan, want{el, den, u})
-	}
-	// STEP 1b: FETCH, serially, the URLs not already interned -- in FIRST-MENTION
-	// order, which is the order the serial version interned them in.
-	type got struct {
-		url   string
-		bytes []byte
-	}
-	var fetch []got
-	for _, w := range plan {
-		if _, seen := d.imgByURL[w.url]; seen {
-			continue
-		}
-		// AND THE SAME URL TWICE IS FETCHED ONCE. A COST GUARD AND NOT A
-		// CORRECTNESS ONE, and a mutation proved which: without it the bytes are
-		// interned twice, the second write wins, and both elements still share one
-		// image -- so the bundle is identical. What it costs is a second copy of a
-		// possibly large image and a second decode task, which no gate can see.
-		dup := false
-		for _, f := range fetch {
-			if f.url == w.url {
-				dup = true
-			}
-		}
-		if dup {
-			continue
-		}
-		out := res.Get(w.url)
-		// NOT YET (SPEC 5.3 rule 8), so NOTHING IS INTERNED and the deferral is
-		// counted. Interning an absent image would be indistinguishable from an
-		// image that was fetched and is not one, which is a real answer this
-		// document does not have yet.
-		if out.Kind == resources.Deferred {
-			d.deferred++
-			continue
-		}
-		if out.Kind != resources.Found {
-			continue
-		}
-		fetch = append(fetch, got{w.url, out.Bytes})
-	}
-	// STEP 2: DECODE, through the port.
-	decoded := port.TaskRun(len(fetch), func(i int) any {
-		return decodeImage(fetch[i].bytes)
-	})
-	// STEP 3: INTERN IN SUBMISSION ORDER.
-	for i, f := range fetch {
-		im := decoded[i].(*Image)
-		im.Bytes = f.bytes
-		d.imgByURL[f.url] = im
-	}
-	n := 0
-	for _, w := range plan {
-		if im, seen := d.imgByURL[w.url]; seen {
-			d.images[w.el] = im
-			d.imgDensity[w.el] = w.den
-			n++
-		}
-	}
-	return n
-}
-
-// What an image's HEADER says: its kind, its width and its height.
-//
-// A FREE FUNCTION AND A PURE ONE, which is what lets it be a task (SPEC 6 rule 1):
-// bytes in, owned answer out, nothing captured and nothing shared. Both the serial
-// `imageAt` and the parallel step in `resolveImages` call it, so the two cannot
-// disagree about what a header says.
-//
-// AND BYTES THAT ARE NOT AN IMAGE ANSWER AN EMPTY KIND rather than nothing, because
-// "fetched and not an image" is a different fact from "not fetched" -- the caller
-// interns the first and counts the second as absent.
-//
-// IT DOES NOT SET `Bytes`, and that is the rule 1 discipline showing through: the
-// task's output is OWNED, and handing it the slice to keep would make two owners of
-// one array. The caller attaches the bytes when it interns.
+// Immutable image task: kin reads the header; the native result owns its fields.
 func decodeImage(b []byte) *Image {
-	im := &Image{}
-	if pngread.PrSignature(b) == 1 {
-		im.Kind = "png"
-		im.Width = pngread.PrWidth(b)
-		im.Height = pngread.PrHeight(b)
-	} else if jpeg.JgStart(b) >= 0 {
-		im.Kind = "jpeg"
-		im.Width = jpeg.JgWidth(b)
-		im.Height = jpeg.JgHeight(b)
-	}
-	return im
-}
-
-// spliceImports puts a placeholder in front of `at` for every `@import` the
-// sheet names, in the order it named them.
-func (d *Document) spliceImports(res *resources.Resources, at int,
-	s *Sheet) int {
-	var made []*Sheet
-	for r := int32(0); r < sheet.RuleCount(s.Rules); r++ {
-		if sheet.RuleAt(s.Rules, r, sheet.RfKind()) != sheet.RkAt() {
-			continue
-		}
-		if sheet.AtIsImport(s.Src, s.Toks, sheet.RuleAt(s.Rules, r, sheet.RfName())) != 1 {
-			continue
-		}
-		t := sheet.ImportRef(s.Src, s.Toks, s.Rules, r)
-		if t < 0 {
-			continue
-		}
-		span := sheet.RefSpan(s.Src, s.Toks, t)
-		if span <= 0 {
-			continue
-		}
-		// `supports()` IS STATIC, so a false one means the import is never
-		// PERFORMED -- there is nothing to fetch and nothing to keep. A
-		// condition that does not parse invalidates the whole rule, which
-		// is the same action for a different reason.
-		if sat := sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
-			sheet.IpSupportsAt()); sat >= 0 {
-			send := sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
-				sheet.IpSupportsEnd())
-			if supportsOK(s.Src, s.Toks, sat, send) != 1 {
-				continue
-			}
-		}
-		start := sheet.RefAt(s.Src, s.Toks, t)
-		ref := refText(s.Src, start, span)
-		// A CYCLE IS IGNORED AND NOT FOLLOWED, which is CSS's own rule: an
-		// `@import` naming a sheet already in the chain this one was
-		// reached through is not performed. `a.css` importing itself is
-		// legal CSS to WRITE, and a bound on how many sheets a document may
-		// have would stop it at the wrong place and for the wrong reason.
-		base := d.innerBase(s)
-		if u, _, ok := res.ResolveAgainst(base, ref); ok && inChain(s.Chain, u) {
-			continue
-		}
-		chain := s.Chain
-		if u, _, ok := res.ResolveAgainst(base, ref); ok {
-			chain = append(append([]string{}, s.Chain...), u)
-		}
-		made = append(made, &Sheet{
-			Rules: port.NewCells(), Decls: port.NewCells(),
-			Sels: port.NewCells(), Toks: port.NewCells(),
-			Owner: port.NewCells(), Applies: port.NewCells(),
-			Origin: s.Origin, Ctx: s.Ctx, Tree: s.Tree,
-			Href:  ref,
-			Base:  base,
-			Layer: d.importLayer(s, r),
-			Media: tokenText(s.Src, s.Toks,
-				sheet.ImportPart(s.Src, s.Toks, s.Rules, r, sheet.IpMediaAt()),
-				sheet.ImportPart(s.Src, s.Toks, s.Rules, r, sheet.IpMediaEnd())),
-			Chain: chain,
-		})
-	}
-	if len(made) == 0 {
-		return 0
-	}
-	rest := append([]*Sheet{}, d.sheets[at:]...)
-	d.sheets = append(append(d.sheets[:at], made...), rest...)
-	return len(made)
-}
-
-// supportsOK answers an `@import`'s `supports()`: 1, 0, or -1 for one that
-// does not parse.
-//
-// TWO GRAMMARS AND NOT ONE. css-cascade writes it
-// `supports( [ <supports-condition> | <declaration> ] )`, so
-// `supports(display: flex)` is a BARE declaration where
-// `@supports (display: flex)` is a parenthesised condition -- and the
-// condition parser refuses the bare form, correctly. So the condition is
-// tried first and a declaration is what "does not parse" means here.
-func supportsOK(src []byte, toks *port.Cells, from, to int32) int32 {
-	if got := supports.SupportsCondition(port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells(), src, toks, from, to); got >= 0 {
-		return got
-	}
-	return supports.DeclValue(port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		src, toks, from, to)
-}
-
-// tokenText is the source a token range covers, or "".
-func tokenText(src []byte, toks *port.Cells, from, to int32) string {
-	if from < 0 || to <= from {
-		return ""
-	}
-	start := port.CellsAt(toks, from+1)
-	end := start
-	for i := from; i < to; i += 3 {
-		if e := port.CellsAt(toks, i+1) + port.CellsAt(toks, i+2); e > end {
-			end = e
-		}
-	}
-	return strings.TrimSpace(string(src[start:end]))
-}
-
-// refText answers what a `url()` or a string REFERS TO -- its CSS escapes
-// decoded -- rather than the bytes as written. CSS Syntax decodes an escape
-// when it tokenises, so `url(a\.css)` refers to `a.css`; slicing the source
-// hands the backslash to the URL parser, which then percent-encodes it. See
-// D556.
-func refText(src []byte, from, span int32) string {
-	if span <= 0 {
-		return ""
-	}
-	out := port.NewCells()
-	n := csstokens.TextDecode(src, from, from+span, out)
-	r := make([]rune, 0, n)
-	for i := int32(0); i < n; i++ {
-		r = append(r, rune(port.CellsAt(out, i)))
-	}
-	return string(r)
-}
-
-func inChain(chain []string, u string) bool {
-	for _, c := range chain {
-		if c == u {
-			return true
-		}
-	}
-	return false
-}
-
-// importLayer is the layer an `@import` brings its sheet into: -1 for none,
-// a fresh anonymous one for `layer`, and the named path for `layer(a.b)`.
-//
-// DECLARED IN THE IMPORTING SHEET'S ORIGIN, under the layer the `@import`
-// itself is in -- which for a top-level `@import` is the sheet's own, and a
-// sheet that is nobody's import has none. That is the whole of what
-// "declares a layer from the importing sheet" means: the name is the
-// importer's to give and the imported rules are inside it without saying so.
-func (d *Document) importLayer(s *Sheet, r int32) int32 {
-	kind := sheet.ImportPart(s.Src, s.Toks, s.Rules, r, sheet.IpLayerKind())
-	if kind == 0 {
-		return -1
-	}
-	d.layerArenas(s.Origin)
-	parent := s.Layer
-	if kind == 1 {
-		return layers.LyAnon(d.lys[s.Origin], d.lyText[s.Origin], s.Src,
-			parent)
-	}
-	from := sheet.ImportPart(s.Src, s.Toks, s.Rules, r, sheet.IpLayerAt())
-	to := sheet.ImportPart(s.Src, s.Toks, s.Rules, r, sheet.IpLayerEnd())
-	if from < 0 || to <= from {
-		// `layer()` WITH NOTHING IN IT IS NOT A LAYER. The grammar wants a
-		// name, so this is a malformed `@import` -- and CSS drops one of
-		// those entirely rather than importing it unlayered.
-		return -2
-	}
-	return layers.LyPath(d.lys[s.Origin], d.lyText[s.Origin], s.Src, s.Toks,
-		from, to, parent)
-}
-
-// mediaMatches asks whether a media query list matches this document's
-// medium. A list that does not parse becomes `not all` -- Media Queries 4
-// says so in those words -- which does not match.
-func (d *Document) mediaMatches(list string) bool {
-	mb := []byte(list)
-	toks := port.NewCells()
-	csstokens.CssTokenize(toks, mb)
-	prog := port.NewCells()
-	media.ParseMedia(prog, port.NewCells(), port.NewCells(), mb, toks, 0,
-		port.CellsLen(toks))
-	return media.Matches(port.NewCells(), prog, d.medium(),
-		d.lengthContext()) == 1
+	info, kind := port.NewCells(), port.NewBytes()
+	resolveplan.RpImage(b, info, kind)
+	return &Image{Width: port.CellsAt(info, 0), Height: port.CellsAt(info, 1), Kind: string(kind.V)}
 }
 
 // layerArenas makes an origin's layer registry if it has none.
@@ -2380,63 +1235,10 @@ func (d *Document) addSheet(e *Engine, src []byte, origin, ctx int32) *Sheet {
 // list -- appending it there would put a linked sheet after every inline one
 // and lose the order the document wrote.
 func (d *Document) buildSheet(e *Engine, s *Sheet) {
-	src := s.Src
-	origin := s.Origin
-	csstokens.CssTokenize(s.Toks, src)
-	// THE LEXICON, AND IT GOES ON AFTER TOKENIZING. `nome.shorthand` needs
-	// bytes for text a shorthand's longhands require and the sheet may not
-	// contain -- `flex: 1` wants `flex-basis: 0%` -- and it gets them by
-	// having the BLOB carry them rather than by growing a token. Appending
-	// cannot move what is already there, so every offset the tokenizer just
-	// wrote is still the byte it was, and nothing tokenizes the bytes that
-	// arrive afterwards. kin owns what they say; this owns the copy.
-	if shorthand.SynBase(src) < 0 {
-		for _, c := range shorthand.SynText {
-			src = append(src, byte(c))
-		}
-		s.Src = src
-	}
-	sheet.Build(s.Rules, s.Decls, s.Sels, port.NewCells(), port.NewCells(),
-		port.NewCells(), src, s.Toks)
-	// `@property` FIRST, BEFORE THE PRUNE, which is the one of these five
-	// that does not want to come after it: a descriptor is not a property,
-	// so the prune drops `syntax`, `initial-value` and `inherits` as unknown
-	// properties -- right for a style rule, and it would leave nothing to
-	// register.
-	custom.CpRegister(d.cnames, d.ctext, s.Rules, s.Decls, src, s.Toks)
-	// THE ORDER OF THESE FOUR IS LOAD-BEARING and each one says why in its
-	// own file: prune first so a dropped declaration never gets a custom key
-	// (D214) nor gets spread over four longhands (D175), then key the custom
-	// properties, then expand the shorthands, then mark the conditions.
-	values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells(),
-		s.Rules, s.Decls, src, s.Toks)
-	custom.CpScan(d.cnames, d.ctext, s.Decls, s.Rules, src, s.Toks)
-	shorthand.ShExpand(s.Rules, s.Decls, port.NewCells(), s.Toks,
-		s.Src, port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells())
-	conds.CdMark(s.Applies, s.Rules, src, s.Toks,
-		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		d.medium(), d.lengthContext(),
-		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells())
-	d.layerArenas(origin)
-	layers.LyScan(d.lys[origin], d.lyText[origin], s.Owner, s.Rules,
-		src, s.Toks, s.Layer)
-	// AN `@import`'s MEDIA LIST IS A MARK AND NOT A PRUNE, which is D216's
-	// rule one level up: the medium is not a property of a SHEET either, so
-	// a sheet whose list does not match is still parsed, still in the list
-	// and still in the cascade's order -- it simply applies nothing. The
-	// same parsed stylesheet asked about a page and a screen is the case
-	// this protects.
-	if s.Media != "" && !d.mediaMatches(s.Media) {
-		for i := int32(0); i < port.CellsLen(s.Applies); i++ {
-			port.CellsSet(s.Applies, i, 0)
-		}
-	}
+	d.layerArenas(s.Origin)
+	out := port.NewBytes()
+	resolvesheet.RbBuild(s.Src, out, s.Rules, s.Decls, s.Sels, s.Toks, s.Owner, s.Applies, d.cnames, d.ctext, d.lys[s.Origin], d.lyText[s.Origin], d.medium(), d.lengthContext(), s.Layer, []byte(s.Media))
+	s.Src = out.V
 }
 
 func (d *Document) medium() *port.Cells {
@@ -2685,7 +1487,10 @@ func pseudoCode(name string) int32 {
 // cascades for the documents that use no pseudo-elements at all. The arena is
 // kept, so the second question about one costs nothing.
 func (d *Document) pseudoStyle(e *Engine, pseudo string) *port.Cells {
-	code := pseudoCode(pseudo)
+	return d.pseudoStyleCode(e, pseudoCode(pseudo))
+}
+
+func (d *Document) pseudoStyleCode(e *Engine, code int32) *port.Cells {
 	if code < 0 {
 		return nil
 	}
@@ -3228,34 +2033,6 @@ func (d *Document) breakValues(out *port.Cells) {
 		port.CellsPush(out, count(el, usedtext.UsWidows()))
 		port.CellsPush(out, usedtext.UtBoxDecorationBreak(t, r, el))
 	}
-}
-
-func (s *Sheet) declText(decl int32) string {
-	from := sheet.DeclAt(s.Decls, decl, sheet.DfValue())
-	to := sheet.DeclAt(s.Decls, decl, sheet.DfValueEnd())
-	if from >= to {
-		return ""
-	}
-	// EACH TOKEN'S OWN TEXT, joined by a space where two are not adjacent in
-	// the source (D924). A longhand a shorthand expanded is a run of COPIED
-	// tokens -- `border-radius: 10px / 20px` gives `border-top-left-radius`
-	// the `10px` and the `20px` with the slash between them left out -- and
-	// one span from the first start to the furthest end read the slash back in.
-	var b strings.Builder
-	prev := int32(-1)
-	for i := from; i < to; i += 3 {
-		if port.CellsAt(s.Toks, i) >= 25 {
-			continue
-		}
-		st := port.CellsAt(s.Toks, i+1)
-		en := st + port.CellsAt(s.Toks, i+2)
-		if prev >= 0 && st != prev {
-			b.WriteByte(' ')
-		}
-		b.Write(s.Src[st:en])
-		prev = en
-	}
-	return strings.TrimSpace(b.String())
 }
 
 // Marshal writes the document as SPEC §9.1's bundle: one self-contained

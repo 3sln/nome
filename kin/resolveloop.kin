@@ -1,0 +1,285 @@
+;; HK.7. A suspended resolve is data. The host executes one named storage,
+;; arena-binding or I/O primitive and feeds its result back with rs-apply.
+(ns nome.resolveloop
+  (:require [nome.lang :refer [I32 Blob Blobs Cells Bytes new-cells new-bytes bytes-at bytes-len bytes-drop bytes-blob blobs-at blobs-len]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
+            [nome.resolveplan :refer [rp-copy rp-url rp-source rp-want rp-value rp-imports rp-attr]]
+            [nome.resolvefont :refer [rf-fonts]]
+            [nome.dom :refer [node-at nf-kind nf-tag nk-element]]
+            [nome.tags :refer [tag-img tag-object]]
+            [nome.substitute :refer [su-url-props su-value su-pseudo-text]]
+            [nome.computed :refer [sv-find sv-at vf-sheet]]
+            [nome.selectors :refer [ps-before ps-after ps-marker selector-count selector-at]]
+            [nome.cascade :refer [cc-member-pseudo]]
+            [nome.sheet :refer [rule-count rule-at rf-sel rf-sel-len]]
+            [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+
+;; State: phase, cursor, pending command, loaded, deferred, sheets loaded,
+;; declared-pseudo mask, CSS arena index, old object state, resource result.
+(defn ^:pub ^I32 rs-done [] (return 0))
+(defn ^:pub ^I32 rs-sheet [] (return 1))
+(defn ^:pub ^I32 rs-fetch-sheet [] (return 2))
+(defn ^:pub ^I32 rs-build-sheet [] (return 3))
+(defn ^:pub ^I32 rs-clone-sheet [] (return 4))
+(defn ^:pub ^I32 rs-mark-sheet [] (return 5))
+(defn ^:pub ^I32 rs-imports [] (return 6))
+(defn ^:pub ^I32 rs-cascade [] (return 7))
+(defn ^:pub ^I32 rs-plan-images [] (return 8))
+(defn ^:pub ^I32 rs-lookup-image [] (return 9))
+(defn ^:pub ^I32 rs-fetch-image [] (return 10))
+(defn ^:pub ^I32 rs-batch-images [] (return 11))
+(defn ^:pub ^I32 rs-attach-image [] (return 12))
+(defn ^:pub ^I32 rs-plan-css [] (return 13))
+(defn ^:pub ^I32 rs-decode-image [] (return 14))
+(defn ^:pub ^I32 rs-attach-css [] (return 15))
+(defn ^:pub ^I32 rs-attach-css-density [] (return 16))
+(defn ^:pub ^I32 rs-plan-objects [] (return 17))
+(defn ^:pub ^I32 rs-lookup-object [] (return 18))
+(defn ^:pub ^I32 rs-fetch-object [] (return 19))
+(defn ^:pub ^I32 rs-store-object [] (return 20))
+(defn ^:pub ^I32 rs-plan-fonts [] (return 21))
+(defn ^:pub ^I32 rs-lookup-face [] (return 22))
+(defn ^:pub ^I32 rs-fetch-face [] (return 23))
+(defn ^:pub ^I32 rs-decode-face [] (return 24))
+(defn ^:pub ^I32 rs-append-face [] (return 25))
+
+(defn ^:pub ^I32 rs-want-stride [] (return 7))
+(defn ^:pub ^I32 rs-face-stride [] (return 9))
+(defn ^:pub ^I32 rs-task-stride [] (return 3))
+
+(defn ^:pub ^I32 rs-begin [^:mut ^Cells st]
+  (let [^:mut ^I32 i 0] (while (< i 10) (do (cells-push st 0) (set i (+ i 1)))))
+  (return 0))
+(defn ^:pub ^I32 rs-at [^Cells st] (return (cells-at st 1)))
+(defn ^:pub ^I32 rs-loaded [^Cells st] (return (cells-at st 3)))
+(defn ^:pub ^I32 rs-deferred [^Cells st] (return (cells-at st 4)))
+(defn ^:pub ^I32 rs-result [^Cells st] (return (cells-at st 9)))
+(defn ^:pub ^I32 rs-code [^Cells st]
+  (if (== (cells-at st 7) 1) (return (ps-before)))
+  (if (== (cells-at st 7) 2) (return (ps-after)))
+  (if (== (cells-at st 7) 3) (return (ps-marker)))
+  (return 0))
+(defn ^I32 rs-command [^:mut ^Cells st ^I32 cmd] (cells-set st 2 cmd) (return cmd))
+(defn ^I32 rs-advance [^:mut ^Cells st]
+  (cells-set st 1 (+ (cells-at st 1) 1)) (cells-set st 2 0) (return 0))
+(defn ^I32 rs-phase [^:mut ^Cells st ^I32 phase]
+  (cells-set st 0 phase) (cells-set st 1 0) (cells-set st 2 0) (return 0))
+(defn ^I32 rs-count [^:mut ^Cells st]
+  (cells-set st 3 (+ (cells-at st 3) 1)) (return 0))
+(defn ^I32 rs-defer [^:mut ^Cells st ^I32 outcome]
+  (if (== outcome 6) (cells-set st 4 (+ (cells-at st 4) 1))) (return 0))
+
+(defn ^:pub ^I32 rs-span [^Bytes text ^I32 at ^I32 n ^:mut ^Bytes out]
+  (bytes-drop out 0) (rp-copy out (bytes-blob text) at n) (return 0))
+(defn ^I32 rs-url-of [^Cells rows ^Bytes text ^I32 i ^I32 stride ^:mut ^Bytes url]
+  (let [^I32 b (* i stride)]
+    (rs-span text (cells-at rows (+ b 5)) (cells-at rows (+ b 6)) url)) (return 0))
+(defn ^I32 rs-same [^Bytes a ^I32 at ^I32 n ^Blob b]
+  (if (!= n (blob-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i n) (do (if (!= (bytes-at a (+ at i)) (blob-u8 b i)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 rs-pseudos [^:mut ^Cells st ^Cells rules ^Cells sels]
+  (let [^Cells bounds (new-cells) ^:mut ^I32 r 0]
+    (while (< r (rule-count rules))
+      (do (let [^I32 base (rule-at rules r (rf-sel)) ^I32 span (rule-at rules r (rf-sel-len))]
+            (if (and (>= base 0) (> span 0))
+              (let [^:mut ^I32 k 0]
+                (while (< k (selector-count sels base))
+                  (do (let [^I32 at (selector-at sels base k)]
+                        (if (>= at 0)
+                          (let [^I32 code (cc-member-pseudo sels bounds at (+ base span)) ^:mut ^I32 flag 0]
+                            (if (== code (ps-before)) (set flag 1)) (if (== code (ps-after)) (set flag 2)) (if (== code (ps-marker)) (set flag 4))
+                            (if (> flag 0)
+                              (if (== (rem (quot (cells-at st 6) flag) 2) 0) (cells-set st 6 (+ (cells-at st 6) flag)))))))
+                      (set k (+ k 1)))))))
+          (set r (+ r 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 rs-sheet-input [^:mut ^Cells st ^Cells cache ^Bytes cached ^Blob docbase ^Blob href ^Blob base ^I32 loaded ^I32 scanned ^I32 layer ^:mut ^Bytes url]
+  (if (and (> (blob-len href) 0) (== loaded 0))
+    (let [^:mut ^I32 ok 0]
+      (bytes-drop url 0)
+      (if (> (blob-len base) 0) (set ok (rp-url base href url)) (set ok (rp-url docbase href url)))
+      (if (== ok 0) (return (rs-command st (rs-mark-sheet))))
+      (let [^:mut ^I32 i 0]
+        (while (< i (cells-len cache))
+          (do (if (== (rs-same cached (cells-at cache (+ i 1)) (cells-at cache (+ i 2)) (bytes-blob url)) 1)
+                (do (cells-set st 9 (cells-at cache i)) (return (rs-command st (rs-clone-sheet)))))
+              (set i (+ i 3)))))
+      (if (== layer -2) (return (rs-command st (rs-mark-sheet))))
+      (return (rs-command st (rs-fetch-sheet)))))
+  (if (and (== loaded 1) (== scanned 0)) (return (rs-command st (rs-imports))))
+  (rs-advance st) (return 0))
+
+(defn ^:pub ^I32 rs-cache-sheet [^:mut ^Cells st ^:mut ^Cells cache ^:mut ^Bytes cached ^Blob url]
+  (cells-push cache (rs-at st)) (cells-push cache (bytes-len cached)) (cells-push cache (blob-len url))
+  (rp-copy cached url 0 (blob-len url)) (return 0))
+
+(defn ^:pub ^I32 rs-imported [^:mut ^Cells st ^:mut ^Cells cache ^I32 n]
+  (if (> n 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i (cells-len cache))
+        (do (if (>= (cells-at cache i) (rs-at st)) (cells-set cache i (+ (cells-at cache i) n))) (set i (+ i 3))))
+      (cells-set st 2 0))
+    (rs-advance st))
+  (return 0))
+
+(defn ^:pub ^I32 rs-image-plan [^Cells nodes ^Cells attrs ^Cells text ^Cells els ^Cells medium ^Cells ctx ^I32 viewport ^I32 dpr ^Blob base ^:mut ^Cells rows ^:mut ^Bytes names]
+  (cells-drop rows 0) (bytes-drop names 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len els))
+      (do (let [^I32 el (cells-at els i)]
+            (if (== (node-at nodes el (nf-tag)) (tag-img))
+              (let [^Bytes ref (new-bytes) ^Bytes url (new-bytes) ^I32 den (rp-source nodes attrs text el medium ctx viewport dpr ref)]
+                (if (> (bytes-len ref) 0)
+                  (if (== (rp-url base (bytes-blob ref) url) 1) (rp-want rows names (bytes-blob url) el -1 0 0 den))))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 rs-css-plan [^Cells st ^Cells style ^Cells index ^Cells nodes ^Cells els ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells arena ^Blobs bases ^Blob base ^I32 dpr ^:mut ^Cells rows ^:mut ^Bytes names]
+  (cells-drop rows 0) (bytes-drop names 0)
+  (let [^Cells props (new-cells) ^Bytes value (new-bytes) ^Cells info (new-cells) ^I32 code (rs-code st) ^:mut ^I32 p 0]
+    (if (== code 0) (su-url-props style cdt cdx cdb props) (su-url-props arena cdt cdx cdb props))
+    (while (< p (cells-len props))
+      (let [^I32 prop (cells-at props p) ^:mut ^I32 i 0]
+        (while (< i (cells-len els))
+          (let [^I32 el (cells-at els i) ^:mut ^I32 row -1 ^:mut ^I32 valid 0]
+            (bytes-drop value 0)
+            (if (== code 0)
+              (do (set valid (su-value style index nodes cnames ctext cdt cdx cdb el prop 0 value info))
+                  (if (== valid 1) (set row (cells-at info 1))))
+              (do (set row (sv-find arena (new-cells) el prop 0 1))
+                  (if (>= row 0) (set valid (su-pseudo-text style index nodes cnames ctext cdt cdx cdb arena code el row 0 value)))))
+            (if (and (== valid 1) (> (bytes-len value) 0))
+              (let [^:mut ^I32 which -1]
+                (if (>= row 0) (if (== code 0) (set which (sv-at style row (vf-sheet))) (set which (sv-at arena row (vf-sheet)))))
+                (if (and (>= which 0) (< which (blobs-len bases)))
+                  (let [^Blob sheetbase (blobs-at bases which)]
+                    (if (> (blob-len sheetbase) 0) (rp-value (bytes-blob value) sheetbase dpr el prop code rows names)
+                      (rp-value (bytes-blob value) base dpr el prop code rows names)))
+                  (rp-value (bytes-blob value) base dpr el prop code rows names))))
+            (set i (+ i 1))))
+        (set p (+ p 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 rs-object-plan [^Cells nodes ^Cells attrs ^Cells text ^Cells els ^Blob base ^:mut ^Cells rows ^:mut ^Bytes names]
+  ;; Binding data attributes uses the same attribute reader as IMG.
+  (cells-drop rows 0) (bytes-drop names 0)
+  (let [^:mut ^I32 pass 0]
+    (while (< pass 2)
+      (let [^:mut ^I32 i 0]
+        (while (< i (cells-len els))
+          (do (let [^I32 el (cells-at els i)]
+                (if (== (node-at nodes el (nf-tag)) (tag-object))
+                  (let [^Bytes data (new-bytes) ^Bytes url (new-bytes)]
+                    (rp-attr nodes attrs text el 5 data)
+                    (if (== (bytes-len data) 0)
+                      (do (if (== pass 0) (rp-want rows names (bytes-blob data) el 0 0 0 0)))
+                      (if (== pass 1) (if (== (rp-url base (bytes-blob data) url) 1) (rp-want rows names (bytes-blob url) el 0 0 0 0)))))))
+              (set i (+ i 1))))
+        (set pass (+ pass 1)))))
+  (return 0))
+
+(defn ^I32 rs-next-css [^:mut ^Cells st]
+  (cells-set st 7 (+ (cells-at st 7) 1))
+  (rs-phase st 5) (return 0))
+
+(defn ^:pub ^I32 rs-next [^:mut ^Cells st ^I32 sheets ^:mut ^Cells rows ^:mut ^Bytes names ^Cells pending ^:mut ^Bytes url]
+  (if (> (cells-at st 2) 0) (return (cells-at st 2)))
+  (while (< (cells-at st 0) 10)
+    (let [^I32 phase (cells-at st 0) ^I32 i (rs-at st) ^I32 n (quot (cells-len rows) 7)]
+      (if (== phase 0)
+        (do (if (< i sheets) (return (rs-command st (rs-sheet))))
+            (rs-phase st 1)
+            (if (> (cells-at st 5) 0) (return (rs-command st (rs-cascade))))))
+      (if (== phase 1) (return (rs-command st (rs-plan-images))))
+      (if (or (== phase 2) (== phase 3) (== phase 6))
+        (do (if (< i n) (do (rs-url-of rows names i 7 url) (return (rs-command st (rs-lookup-image)))))
+            (if (== phase 2) (return (rs-command st (rs-batch-images))))
+            (if (== phase 3) (rs-phase st 5))
+            (if (== phase 6) (rs-next-css st))))
+      (if (== phase 5)
+        (let [^I32 pseudo (cells-at st 7) ^:mut ^I32 flag 1]
+          (if (== pseudo 2) (set flag 2)) (if (== pseudo 3) (set flag 4))
+          (if (>= pseudo 4) (rs-phase st 7)
+            (if (or (== pseudo 0) (== (rem (quot (cells-at st 6) flag) 2) 1)) (return (rs-command st (rs-plan-css))) (rs-next-css st)))))
+      (if (== phase 7) (return (rs-command st (rs-plan-objects))))
+      (if (== phase 8)
+        (do (if (< i n) (do (rs-url-of rows names i 7 url) (return (rs-command st (rs-lookup-object))))) (cells-drop rows 0) (bytes-drop names 0) (rs-phase st 9)))
+      (if (== phase 9)
+        (do (if (< i sheets) (return (rs-command st (rs-plan-fonts))))
+            (rs-phase st 10))))
+    ;; phase 10 is entered only after the font plan has been bound.
+    )
+  (if (== (cells-at st 0) 10)
+    (if (< (rs-at st) (quot (cells-len rows) 9))
+      (do (rs-url-of rows names (rs-at st) 9 url) (return (rs-command st (rs-lookup-face))))))
+  (return 0))
+
+(defn ^:pub ^I32 rs-apply [^:mut ^Cells st ^Cells rows ^Bytes names ^:mut ^Cells pending ^I32 result ^I32 handle]
+  (let [^I32 cmd (cells-at st 2) ^I32 phase (cells-at st 0) ^I32 i (rs-at st)]
+    (cells-set st 2 0)
+    (if (== cmd (rs-fetch-sheet))
+      (do (rs-defer st result)
+          (if (== result 0) (rs-command st (rs-build-sheet))
+            (if (== result 6) (rs-advance st) (rs-command st (rs-mark-sheet))))))
+    (if (or (== cmd (rs-build-sheet)) (== cmd (rs-clone-sheet)))
+      (do (rs-count st) (cells-set st 5 (+ (cells-at st 5) 1))))
+    (if (== cmd (rs-mark-sheet)) (rs-advance st))
+    (if (== cmd (rs-plan-images)) (rs-phase st 2))
+    (if (== cmd (rs-lookup-image))
+      (if (== result 1)
+        (if (== phase 2) (rs-advance st)
+          (if (== phase 3) (rs-command st (rs-attach-image))
+            (if (>= (cells-at rows (+ (* i 7) 4)) 0) (rs-command st (rs-attach-css-density)) (rs-command st (rs-attach-css)))))
+        (if (== phase 3) (rs-advance st)
+          (let [^:mut ^I32 duplicate 0 ^:mut ^I32 p 0 ^Bytes url (new-bytes)]
+            (rs-url-of rows names i 7 url)
+            (while (< p (cells-len pending))
+              (do (if (== (rs-same names (cells-at pending p) (cells-at pending (+ p 1)) (bytes-blob url)) 1) (set duplicate 1)) (set p (+ p 3))))
+            (if (and (== phase 2) (== duplicate 1)) (rs-advance st) (rs-command st (rs-fetch-image)))))))
+    (if (== cmd (rs-fetch-image))
+      (do (rs-defer st result)
+          (if (== result 0)
+            (if (== phase 2)
+              (do (cells-push pending (cells-at rows (+ (* i 7) 5))) (cells-push pending (cells-at rows (+ (* i 7) 6))) (cells-push pending handle) (rs-advance st))
+              (rs-command st (rs-decode-image)))
+            (rs-advance st))))
+    (if (== cmd (rs-batch-images)) (do (cells-drop pending 0) (rs-phase st 3)))
+    (if (== cmd (rs-plan-css)) (rs-phase st 6))
+    (if (== cmd (rs-decode-image))
+      (if (>= (cells-at rows (+ (* i 7) 4)) 0) (rs-command st (rs-attach-css-density)) (rs-command st (rs-attach-css))))
+    (if (or (== cmd (rs-attach-image)) (== cmd (rs-attach-css)) (== cmd (rs-attach-css-density))) (do (rs-count st) (rs-advance st)))
+    (if (== cmd (rs-plan-objects)) (rs-phase st 8))
+    (if (== cmd (rs-lookup-object))
+      (do (cells-set st 8 result)
+          (if (== (cells-at rows (+ (* i 7) 6)) 0)
+            (if (< result 0) (do (cells-set st 9 0) (rs-command st (rs-store-object))) (rs-advance st))
+            (rs-command st (rs-fetch-object)))))
+    (if (== cmd (rs-fetch-object))
+      (do (rs-defer st result)
+          (if (== result 6) (rs-advance st)
+            (if (== result 0)
+              (if (!= (cells-at st 8) 1) (do (rs-count st) (cells-set st 9 1) (rs-command st (rs-store-object))) (rs-advance st))
+              (if (< (cells-at st 8) 0) (do (cells-set st 9 0) (rs-command st (rs-store-object))) (rs-advance st))))))
+    (if (== cmd (rs-store-object)) (rs-advance st))
+    (if (== cmd (rs-plan-fonts)) (rs-advance st))
+    (if (== cmd (rs-lookup-face))
+      (if (< result 0) (rs-command st (rs-fetch-face))
+        (if (== result 0) (rs-advance st) (rs-command st (rs-append-face)))))
+    (if (== cmd (rs-fetch-face))
+      (do (rs-defer st result) (if (== result 0) (rs-command st (rs-decode-face)) (rs-advance st))))
+    (if (== cmd (rs-decode-face)) (if (> result 0) (rs-command st (rs-append-face)) (rs-advance st)))
+    (if (== cmd (rs-append-face))
+      (let [^I32 group (cells-at rows (* i 9))]
+        (rs-count st)
+        (while (and (< (rs-at st) (quot (cells-len rows) 9)) (== (cells-at rows (* (rs-at st) 9)) group)) (rs-advance st)))))
+  (return 0))
+
+(defn ^:pub ^I32 rs-font-plan [^Cells st ^I32 loaded ^Blob src ^Cells toks ^Cells rules ^Cells decls ^Blob sheetbase ^Blob base ^:mut ^Cells rows ^:mut ^Bytes names]
+  (if (== (rs-at st) 0) (do (cells-drop rows 0) (bytes-drop names 0)))
+  (if (== loaded 1)
+    (if (> (blob-len sheetbase) 0) (rf-fonts src toks rules decls sheetbase rows names) (rf-fonts src toks rules decls base rows names)))
+  (return 0))

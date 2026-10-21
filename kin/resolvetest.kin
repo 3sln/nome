@@ -1,0 +1,152 @@
+(ns nome.resolvetest
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-len bytes-at bytes-blob bytes-drop bytes-push]]
+            [nome.test :refer [deftest assert-eq text-blob]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
+            [nome.resourcepolicy :refer [rr-cacheable]]
+            [nome.resolveplan :refer [rp-ref rp-url rp-value rp-source rp-want rp-font rp-font-raw rp-density rp-trim]]
+            [nome.resolveloop :refer [rs-begin rs-next rs-apply rs-sheet-input rs-cache-sheet rs-imported rs-at rs-result rs-loaded rs-deferred rs-fetch-sheet rs-build-sheet rs-clone-sheet rs-mark-sheet rs-cascade rs-plan-images rs-lookup-image rs-fetch-image rs-batch-images rs-attach-image rs-plan-css rs-plan-objects rs-lookup-object rs-fetch-object rs-store-object rs-plan-fonts rs-font-plan rs-lookup-face rs-fetch-face rs-decode-face rs-append-face]]
+            [nome.tree :refer [build]]
+            [nome.dom :refer [node-count node-at nf-tag]]
+            [nome.tags :refer [tag-img]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.cssvalues :refer [ctx-fill]]
+            [kin.lang :refer [defn return let set while if do + - * < > == !=]]))
+
+(defn ^I32 rt-equal [^Bytes got ^I32 at ^I32 n ^Blob want]
+  (if (!= n (blob-len want)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i n) (do (if (!= (bytes-at got (+ at i)) (blob-u8 want i)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+(defn ^I32 rt-img [^Blob src ^Cells nodes ^Cells attrs ^Cells text]
+  (build src nodes attrs text (new-cells) (new-cells) (new-cells) (new-cells))
+  (let [^:mut ^I32 i 0]
+    (while (< i (node-count nodes)) (do (if (== (node-at nodes i (nf-tag)) (tag-img)) (return i)) (set i (+ i 1)))))
+  (return -1))
+(deftest test-resolve-reference-is-decoded-before-url-resolution
+  (let [^Bytes ref (new-bytes) ^Bytes url (new-bytes)]
+    (rp-ref (text-blob "a\\.png") 0 6 ref)
+    (assert-eq (rt-equal ref 0 (bytes-len ref) (text-blob "a.png")) 1 "CSS escape")
+    (assert-eq (rp-url (text-blob "https://e.test/css/a.css") (bytes-blob ref) url) 1 "URL")
+    (assert-eq (rt-equal url 0 (bytes-len url) (text-blob "https://e.test/css/a.png")) 1 "sheet base")))
+
+(deftest test-resolve-invalid-image-set-still-consumes-an-image-position
+  (let [^Cells rows (new-cells) ^Bytes names (new-bytes)]
+    (rp-value (text-blob "image-set(url(x.avif) type('image/avif')),url(a\\.png),image-set(url(b.png) 2x)")
+              (text-blob "https://e.test/") 2000000 7 8 0 rows names)
+    (assert-eq (cells-len rows) 14 "two supported pictures")
+    (assert-eq (cells-at rows 2) 1 "unsupported first choice consumes zero")
+    (assert-eq (cells-at rows 9) 2 "next image-set is one picture")
+    (assert-eq (cells-at rows 4) -1 "plain URL preserves prior density")
+    (assert-eq (cells-at rows 11) 2000000 "image-set density")
+    (assert-eq (rt-equal names (cells-at rows 5) (cells-at rows 6) (text-blob "https://e.test/a.png")) 1 "decoded URL")))
+
+(deftest test-resolve-img-src-is-the-one-times-fallback
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Bytes out (new-bytes)
+        ^I32 el (rt-img (text-blob "<img src='one.png' srcset='two.png 2x'>") nodes attrs text)]
+    (assert-eq (rp-source nodes attrs text el (new-cells) (new-cells) 51200 1000000 out) 1000000 "one times")
+    (assert-eq (rt-equal out 0 (bytes-len out) (text-blob "one.png")) 1 "src joins candidates")
+    (bytes-drop out 0)
+    (assert-eq (rp-source nodes attrs text el (new-cells) (new-cells) 51200 2000000 out) 2000000 "two times")
+    (assert-eq (rt-equal out 0 (bytes-len out) (text-blob "two.png")) 1 "dense source")
+    (assert-eq (rp-density 201 2000000) 101 "intrinsic density rounds nearest")))
+
+(deftest test-resolve-picture-first-supported-source-brings-its-size
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells ctx (new-cells) ^Bytes out (new-bytes)
+        ^I32 el (rt-img (text-blob "<picture><source type='image/avif' srcset='no.avif 400w'><source type='İMAGE/PNG ; x=y' srcset='yes.png 400w' sizes='200px'><img src='fallback.png'></picture>") nodes attrs text)]
+    (ctx-fill ctx 1024 1024 0 0 0 0 51200 38400 0)
+    (assert-eq (rp-source nodes attrs text el (new-cells) ctx 51200 1000000 out) 2000000 "width divided by source size")
+    (assert-eq (rt-equal out 0 (bytes-len out) (text-blob "yes.png")) 1 "unsupported MIME skipped")))
+
+(deftest test-resolve-deferred-sheet-keeps-its-position-retryable
+  (let [^Cells st (new-cells) ^Cells cache (new-cells) ^Bytes cached (new-bytes) ^Bytes url (new-bytes)
+        ^Cells rows (new-cells) ^Bytes names (new-bytes) ^Cells pending (new-cells)]
+    (rs-begin st) (rs-next st 1 rows names pending url)
+    (assert-eq (rs-sheet-input st cache cached (text-blob "https://e.test/") (text-blob "a.css") (text-blob "") 0 0 -1 url) (rs-fetch-sheet) "fetch the unresolved sheet")
+    (rs-apply st rows names pending 6 0)
+    (assert-eq (rs-at st) 1 "this call moves past a deferred position")
+    (assert-eq (rs-deferred st) 1 "caller must retry")
+    (assert-eq (rs-loaded st) 0 "nothing loaded")
+    (assert-eq (rr-cacheable 6) 0 "deferred is never cached")
+    (assert-eq (rr-cacheable 2) 1 "denial is final within a registry")))
+
+(deftest test-resolve-sheet-cache-survives-import-insertion
+  (let [^Cells st (new-cells) ^Cells cache (new-cells) ^Bytes cached (new-bytes) ^Bytes url (new-bytes)]
+    (rs-begin st)
+    (cells-set st 1 2)
+    (rs-cache-sheet st cache cached (text-blob "https://e.test/a.css"))
+    (cells-set st 1 0)
+    (rs-imported st cache 3)
+    (assert-eq (rs-sheet-input st cache cached (text-blob "https://e.test/") (text-blob "a.css") (text-blob "") 0 0 -2 url) (rs-clone-sheet) "parsed hit precedes malformed-layer check")
+    (assert-eq (rs-result st) 5 "inserted imports rebased the parsed handle")))
+
+(deftest test-resolve-image-batch-dedupes-and-ends-its-offset-lifetime
+  (let [^Cells st (new-cells) ^Cells rows (new-cells) ^Bytes names (new-bytes) ^Cells pending (new-cells) ^Bytes url (new-bytes)]
+    (rs-begin st)
+    (assert-eq (rs-next st 0 rows names pending url) (rs-plan-images) "image phase")
+    (rp-want rows names (text-blob "https://e.test/a.png") 7 -1 0 0 1000000)
+    (rp-want rows names (text-blob "https://e.test/a.png") 8 -1 0 0 2000000)
+    (rs-apply st rows names pending 0 0)
+    (rs-next st 0 rows names pending url) (rs-apply st rows names pending 0 0)
+    (assert-eq (rs-next st 0 rows names pending url) (rs-fetch-image) "first URL misses")
+    (rs-apply st rows names pending 0 23)
+    (rs-next st 0 rows names pending url) (rs-apply st rows names pending 0 0)
+    (assert-eq (rs-next st 0 rows names pending url) (rs-batch-images) "duplicate has no second fetch")
+    (assert-eq (cells-len pending) 3 "one decode job")
+    (assert-eq (cells-at pending 2) 23 "raw handle stays paired with submission")
+    (rs-apply st rows names pending 0 0)
+    (assert-eq (cells-len pending) 0 "offsets end before the CSS plan reuses names")
+    (rs-next st 0 rows names pending url) (rs-apply st rows names pending 1 0)
+    (assert-eq (rs-next st 0 rows names pending url) (rs-attach-image) "interned image attaches")
+    (rs-apply st rows names pending 0 0)
+    (assert-eq (rs-loaded st) 1 "attachment contributes to loaded count")))
+
+(deftest test-resolve-cascade-precedes-resource-plans
+  (let [^Cells st (new-cells) ^Cells rows (new-cells) ^Cells cache (new-cells) ^Bytes cached (new-bytes) ^Bytes names (new-bytes) ^Cells pending (new-cells) ^Bytes url (new-bytes)]
+    (rs-begin st) (rs-next st 1 rows names pending url)
+    (rs-sheet-input st cache cached (text-blob "https://e.test/") (text-blob "a.css") (text-blob "") 0 0 -1 url)
+    (rs-apply st rows names pending 0 0)
+    (assert-eq (rs-next st 1 rows names pending url) (rs-build-sheet) "parse fetched bytes")
+    (rs-apply st rows names pending 0 0)
+    (rs-sheet-input st cache cached (text-blob "") (text-blob "") (text-blob "") 1 1 -1 url)
+    (assert-eq (rs-next st 1 rows names pending url) (rs-cascade) "cascade first")
+    (rs-apply st rows names pending 0 0)
+    (assert-eq (rs-next st 1 rows names pending url) (rs-plan-images) "then image source plan")))
+
+(deftest test-resolve-trim-keeps-invalid-utf8-and-trims-unicode-space
+  (let [^Bytes out (new-bytes) ^Bytes raw (new-bytes)]
+    (rp-trim (text-blob "  A ") out)
+    (assert-eq (rt-equal out 0 (bytes-len out) (text-blob "A")) 1 "Unicode White_Space")
+    (bytes-drop out 0)
+    (bytes-push raw 32) (bytes-push raw 224) (bytes-push raw 128) (bytes-push raw 160) (bytes-push raw 32)
+    (rp-trim (bytes-blob raw) out)
+    (assert-eq (bytes-len out) 3 "overlong encoding of space is not whitespace")
+    (assert-eq (bytes-at out 0) 224 "malformed bytes retained")))
+
+(deftest test-resolve-absent-object-preserves-prior-success-and-no-sheet-fonts
+  (let [^Cells st (new-cells) ^Cells rows (new-cells) ^Cells pending (new-cells) ^Bytes names (new-bytes) ^Bytes url (new-bytes)]
+    (rs-begin st)
+    (rs-next st 0 rows names pending url) (rs-apply st rows names pending 0 0)
+    (rs-next st 0 rows names pending url) (rs-apply st rows names pending 0 0)
+    (rs-next st 0 rows names pending url) (rs-apply st rows names pending 0 0)
+    (assert-eq (rs-next st 0 rows names pending url) (rs-plan-objects) "objects follow CSS")
+    (rp-want rows names (text-blob "https://e.test/object") 7 0 0 0 0)
+    (rp-want rows names (text-blob "https://e.test/another") 8 0 0 0 0)
+    (rs-apply st rows names pending 0 0)
+    (assert-eq (rs-next st 0 rows names pending url) (rs-lookup-object) "prior storage state")
+    (rs-apply st rows names pending 1 0)
+    (assert-eq (rs-next st 0 rows names pending url) (rs-fetch-object) "arrival is queried again")
+    (rs-apply st rows names pending 1 0)
+    (assert-eq (rs-next st 0 rows names pending url) (rs-lookup-object) "absence did not overwrite success")
+    (rs-apply st rows names pending -1 0)
+    (rs-next st 0 rows names pending url) (rs-apply st rows names pending 6 0)
+    (assert-eq (rs-next st 0 rows names pending url) 0 "no sheet means no font candidates")
+    (assert-eq (cells-len rows) 0 "object records do not become font records")
+    (assert-eq (rs-loaded st) 0 "no new arrival")
+    (assert-eq (rs-deferred st) 1 "deferred object still needs a later round")))
+
+(deftest test-resolve-unwrapped-font-reuses-its-fetched-program
+  (let [^Bytes out (new-bytes) ^Bytes kind (new-bytes)]
+    (assert-eq (rp-font (text-blob "OTTOprogram") out kind) (rp-font-raw) "the input handle is the font program")
+    (assert-eq (rp-font-raw) 2 "raw-program result discriminator")
+    (assert-eq (bytes-len out) 0 "no duplicate sfnt bytes")
+    (assert-eq (rt-equal kind 0 (bytes-len kind) (text-blob "sfnt")) 1 "container kind remains sfnt")))

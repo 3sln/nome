@@ -1,0 +1,42 @@
+(ns nome.resolvesheettest
+  (:require [nome.lang :refer [I32 Cells Bytes Blob new-cells new-bytes bytes-blob bytes-len]]
+            [nome.test :refer [deftest assert-eq text-blob]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set blob-len]]
+            [nome.resolvesheet :refer [rb-build]]
+            [nome.custom :refer [cn-find cn-inherits cp-key]]
+            [nome.sheet :refer [rule-count rule-at rf-first-decl decl-at df-next]]
+            [nome.media :refer [media-size media-type-slot mc-print]]
+            [nome.shorthand :refer [syn-base syn-text-len]]
+            [kin.lang :refer [defn return let set while do + < >=]]))
+
+(defn ^I32 rbt-medium [^Cells m]
+  (let [^:mut ^I32 i 0]
+    (while (< i (media-size)) (do (cells-push m -1) (set i (+ i 1)))))
+  (cells-set m (media-type-slot) (mc-print)) (return 0))
+
+(defn ^I32 rbt-chain [^Cells rules ^Cells decls ^I32 rule]
+  (let [^:mut ^I32 d (rule-at rules rule (rf-first-decl)) ^:mut ^I32 n 0]
+    (while (>= d 0) (do (set n (+ n 1)) (set d (decl-at decls d (df-next)))))
+    (return n)))
+
+(deftest test-resolve-sheet-registers-before-pruning-and-expands-after-keying
+  (let [^Blob src (text-blob "@property --x{syntax:'<length>';inherits:false;initial-value:7px}p{flex:1;color:bogus}")
+        ^Bytes out (new-bytes) ^Cells rules (new-cells) ^Cells decls (new-cells) ^Cells names (new-cells) ^Cells text (new-cells) ^Cells medium (new-cells)]
+    (rbt-medium medium)
+    (rb-build src out rules decls (new-cells) (new-cells) (new-cells) (new-cells)
+              names text (new-cells) (new-cells) medium (new-cells) -1 (text-blob ""))
+    (let [^I32 key (cp-key (cn-find names text (text-blob "--x") 0 3))]
+      (assert-eq (cn-inherits names key) 0 "registration survives descriptor prune"))
+    (assert-eq (rule-count rules) 3 "synthetic root, registration and style positions remain")
+    (assert-eq (rbt-chain rules decls 2) 3 "three flex longhands, invalid colour dropped")
+    (assert-eq (bytes-len out) (+ (blob-len src) (syn-text-len 0)) "lexicon appended once")
+    (assert-eq (syn-base (bytes-blob out)) (blob-len src) "synthetic token bytes stay in range")))
+
+(deftest test-resolve-sheet-import-media-marks-rather-than-prunes
+  (let [^Cells rules (new-cells) ^Cells applies (new-cells) ^Cells medium (new-cells)]
+    (rbt-medium medium)
+    (rb-build (text-blob "p{color:red}") (new-bytes) rules (new-cells) (new-cells) (new-cells) (new-cells) applies
+              (new-cells) (new-cells) (new-cells) (new-cells) medium (new-cells) -1 (text-blob "not all"))
+    (assert-eq (rule-count rules) 2 "synthetic root and nonmatching style remain parsed")
+    (assert-eq (cells-len applies) 2 "one mark per parsed rule")
+    (assert-eq (cells-at applies 1) 0 "it contributes no style rules")))

@@ -1,0 +1,20 @@
+;; Resource registry policy is independent of the resolve planner and codecs.
+(ns nome.resourcepolicy
+  (:require [nome.lang :refer [I32 I64 i32 i64]]
+            [nome.port :refer [limit-of limit-breach]]
+            [nome.limits :refer [lk-resource lk-bytes]]
+            [kin.lang :refer [defn return let if + > == or]]))
+
+(defn ^I32 rr-clamp [^I64 n]
+  (if (> n 2147483647) (return 2147483647)) (return (i32 n)))
+
+(defn ^:pub ^I64 rr-charge [^I64 total ^I64 n]
+  (if (> n (i64 (limit-of (lk-resource)))) (limit-breach (lk-resource) (rr-clamp n)))
+  (return (+ total n)))
+
+(defn ^:pub ^I32 rr-budget [^I64 total]
+  (if (> total (i64 (limit-of (lk-bytes)))) (limit-breach (lk-bytes) (rr-clamp total)))
+  (return 0))
+
+(defn ^:pub ^I32 rr-cacheable [^I32 outcome]
+  (if (or (== outcome 4) (== outcome 6)) (return 0)) (return 1))

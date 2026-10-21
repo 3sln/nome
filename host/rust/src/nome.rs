@@ -12,20 +12,17 @@
 //! the expansion loop (D190), the expander registry, the stylesheet walk
 //! (D208), and the ports (SPEC §5.2).
 
+use crate::nome::{resolveloop,resolveplan,resolvesheet};
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::nome::annot;
-use crate::nome::xref;
 use crate::nome::generated;
 use crate::nome::bundle;
 use crate::nome::boxtree;
 use crate::nome::breaks;
-use crate::nome::adjoin;
 use crate::nome::blocklayout;
-use crate::nome::clip;
 use crate::nome::paintfill;
-use crate::nome::props;
 use crate::nome::layoutfill;
 use crate::nome::textpass;
 use crate::nome::projloop;
@@ -33,47 +30,22 @@ use crate::nome::emitloop;
 use crate::nome::emitfile;
 use crate::nome::cascadeloop;
 use crate::nome::substitute;
-use crate::nome::border;
-use crate::nome::objectfit;
-use crate::nome::gridtemplate;
-use crate::nome::flexmain;
-use crate::nome::flexcross;
-use crate::nome::positioned;
-use crate::nome::para;
 use crate::nome::pagectx;
-use crate::nome::geom;
 use crate::nome::cascade;
 use crate::nome::computed;
-use crate::nome::contentlist;
-use crate::nome::stringset;
-use crate::nome::display;
-use crate::nome::multicol;
-use crate::nome::pagecol;
-use crate::nome::displaylist;
-use crate::nome::dlbuild;
-use crate::nome::paint;
 use crate::nome::conds;
 use crate::nome::counters;
-use crate::nome::counterstyle;
 use crate::nome::csstokens;
 use crate::nome::cssvalues;
 use crate::nome::exclusion;
 use crate::nome::custom;
 use crate::nome::docurl;
 use crate::nome::dom;
-use crate::nome::styleshare;
 use crate::nome::usedlen;
 use crate::nome::usedtext;
-use crate::nome::fontface;
-use crate::nome::imageset;
 use crate::nome::expand;
-use crate::nome::jpeg;
 use crate::nome::layers;
-use crate::nome::logical;
-use crate::nome::marker;
 use crate::nome::media;
-use crate::nome::metrics;
-use crate::nome::pngread;
 use crate::nome::propname;
 use crate::nome::registry;
 use crate::nome::selectors;
@@ -81,14 +53,10 @@ use crate::nome::sheet;
 use crate::nome::shorthand;
 use crate::nome::slots;
 use crate::nome::srcset;
-use crate::nome::supports;
-use crate::nome::tags;
 use crate::nome::tree;
 use crate::nome::url;
 use crate::nome::ua;
 use crate::nome::values;
-use crate::nome::wm;
-use crate::nome::woff;
 use crate::port;
 use crate::resources;
 
@@ -817,27 +785,14 @@ pub struct Sheet {
     pub url: String,
 }
 
-/// Stage 1's value: the DOM, the stylesheets, and the cascade's answers.
-/// What an image's HEADER says: its kind, its width and its height.
-///
-/// A FREE FUNCTION AND A PURE ONE, which is what lets it be a task (SPEC §6 rule 1):
-/// bytes in, owned answer out, nothing captured and nothing shared. Both the serial
-/// `image_at` and the parallel step in `resolve_images` call it, so the two cannot
-/// disagree about what a header says.
-///
-/// AND BYTES THAT ARE NOT AN IMAGE ANSWER AN EMPTY KIND rather than nothing, because
-/// "fetched and not an image" is a different fact from "not fetched" -- the caller
-/// interns the first and counts the second as absent.
-fn decode_image(bytes: &[u8]) -> (String, i32, i32) {
-    if pngread::pr_signature(bytes) == 1 {
-        ("png".to_string(), pngread::pr_width(bytes), pngread::pr_height(bytes))
-    } else if jpeg::jg_start(bytes) >= 0 {
-        ("jpeg".to_string(), jpeg::jg_width(bytes), jpeg::jg_height(bytes))
-    } else {
-        (String::new(), 0, 0)
-    }
+fn decode_image(bytes:&[u8]) -> (String,i32,i32) {
+    let mut info=port::Cells::new(); let mut kind=Vec::new(); resolveplan::rp_image(bytes,&mut info,&mut kind);
+    (String::from_utf8_lossy(&kind).to_string(),port::cells_at(&info,0),port::cells_at(&info,1))
 }
-
+fn rs_field(text:&Vec<u8>,rows:&port::Cells,k:i32) -> String {
+    let a=port::cells_at(rows,k) as usize; let n=port::cells_at(rows,k+1) as usize;
+    String::from_utf8_lossy(&text[a..a+n]).to_string()
+}
 
 /// What a `Document` is projected ONTO -- SPEC §8: "`Document`, `Projection` and
 /// the medium are values."
@@ -858,18 +813,11 @@ pub struct Medium {
     pub dir: i32,
 }
 
-
-
-
-
-
-
 /// What a medium makes of a `Document` -- SPEC §8's second value, SPEC §2.2's
 /// stage 2.
 ///
 /// IT HOLDS THE STATE THE LOOP SETTLED ON, which is SPEC §2.2.1's vector: the page
 /// of every box in box order, -1 for a box that produced no fragment.
-
 
 /// The paint inputs `emit` builds once for every page (D1060).
 struct PaintInputs {
@@ -1489,8 +1437,6 @@ impl Document {
         false
     }
 
-
-
     /// The document element — `<html>` in an HTML document — which is the
     /// first ELEMENT child of the root, and the root itself when there is
     /// none.
@@ -1553,23 +1499,6 @@ impl Document {
         self.ly_text.push((origin, port::Cells::new()));
         self.ords.push((origin, port::Cells::new()));
         self.lys.len() - 1
-    }
-
-    /// Does a media query list match this document's medium? A list that
-    /// does not parse becomes `not all` — Media Queries 4 says so in those
-    /// words — which does not match.
-    fn media_matches(&mut self, list: &str) -> bool {
-        let mb = list.as_bytes().to_vec();
-        let mut toks = port::Cells::new();
-        csstokens::css_tokenize(&mut toks, &mb);
-        let n = port::cells_len(&mut toks);
-        let mut prog = port::Cells::new();
-        media::parse_media(&mut prog, &mut port::Cells::new(),
-                           &mut port::Cells::new(), &mb, &mut toks, 0, n);
-        let mut medium = self.medium();
-        let mut lctx = self.length_context();
-        media::matches(&mut port::Cells::new(), &mut prog, &mut medium,
-                       &mut lctx) == 1
     }
 
     fn medium(&mut self) -> port::Cells {
@@ -1656,7 +1585,6 @@ impl Document {
         );
         c
     }
-
 
 }
 
@@ -2174,64 +2102,6 @@ pub struct Image {
     pub kind: String,
 }
 
-/// The layer an `@import` brings its sheet into: -1 for none, a fresh
-/// anonymous one for `layer`, the named path for `layer(a.b)`, and -2 for a
-/// `layer()` with nothing in it -- which is a malformed `@import` and is
-/// dropped rather than imported unlayered.
-fn import_layer(d: &mut Document, s: &mut Sheet, r: i32) -> i32 {
-    let src = s.src.clone();
-    let kind = sheet::import_part(&src, &mut s.toks, &mut s.rules, r,
-                                  sheet::ip_layer_kind());
-    if kind == 0 {
-        return -1;
-    }
-    let i = d.ord_for(s.origin);
-    let parent = s.layer;
-    if kind == 1 {
-        return layers::ly_anon(&mut d.lys[i].1, &mut d.ly_text[i].1, &src,
-                               parent);
-    }
-    let from = sheet::import_part(&src, &mut s.toks, &mut s.rules, r,
-                                  sheet::ip_layer_at());
-    let to = sheet::import_part(&src, &mut s.toks, &mut s.rules, r,
-                                sheet::ip_layer_end());
-    if from < 0 || to <= from {
-        return -2;
-    }
-    let (lys, ly_text) = (&mut d.lys, &mut d.ly_text);
-    layers::ly_path(&mut lys[i].1, &mut ly_text[i].1, &src, &mut s.toks,
-                    from, to, parent)
-}
-
-/// Every reference a sheet's `@import` rules name, in the order it named
-/// them.
-fn import_refs(s: &mut Sheet) -> Vec<(i32, String)> {
-    let src = s.src.clone();
-    let mut out = Vec::new();
-    let n = sheet::rule_count(&mut s.rules);
-    for r in 0..n {
-        if sheet::rule_at(&mut s.rules, r, sheet::rf_kind()) != sheet::rk_at() {
-            continue;
-        }
-        let name = sheet::rule_at(&mut s.rules, r, sheet::rf_name());
-        if sheet::at_is_import(&src, &mut s.toks, name) != 1 {
-            continue;
-        }
-        let t = sheet::import_ref(&src, &mut s.toks, &mut s.rules, r);
-        if t < 0 {
-            continue;
-        }
-        let span = sheet::ref_span(&src, &mut s.toks, t);
-        if span <= 0 {
-            continue;
-        }
-        let at = sheet::ref_at(&src, &mut s.toks, t) as usize;
-        out.push((r, String::from_utf8_lossy(&src[at..at + span as usize])
-            .to_string()));
-    }
-    out
-}
-
 /// An empty sheet, which is what a `<link>` holds until the resolve phase
 /// fills it and what `std::mem::replace` leaves behind while it does.
 fn placeholder() -> Sheet {
@@ -2288,64 +2158,6 @@ fn clone_sheet(s: &Sheet) -> Sheet {
     }
 }
 
-/// Where the `<source-size-value>` of one entry begins — the LAST component
-/// value in it — or -1 when the entry ends in something that cannot be one.
-///
-/// BACKWARDS, because the condition in front of it is the variable-length
-/// half. AND KIND 25 AND UP IS NOT A COMPONENT VALUE but a note the
-/// tokenizer left about the one in front of it, so `400px` is three tokens
-/// and only the first is the value.
-fn size_start(toks: &mut port::Cells, from: i32, to: i32) -> i32 {
-    let mut i = to - 3;
-    while i >= from {
-        let k = port::cells_at(toks, i);
-        if k != csstokens::ct_whitespace() && k != csstokens::ct_comment()
-            && k < 25
-        {
-            break;
-        }
-        i -= 3;
-    }
-    if i < from {
-        return -1;
-    }
-    let k = port::cells_at(toks, i);
-    if k == csstokens::ct_dimension() || k == csstokens::ct_percentage() {
-        return i;
-    }
-    if k == csstokens::ct_number() {
-        // A BARE NUMBER IS NOT A LENGTH — `abs_length` answers a number for
-        // it and the caller refuses it there, so nothing is decided here.
-        return i;
-    }
-    if k == csstokens::ct_rparen() {
-        // A `)` IS EITHER A FUNCTION OR A CONDITION, and they are opposite
-        // answers: `calc(…)` is the size and `(max-width: 600px)` is the
-        // condition with no size after it.
-        let mut depth = 0;
-        let mut j = i;
-        while j >= from {
-            let kj = port::cells_at(toks, j);
-            if kj == csstokens::ct_rparen() {
-                depth += 1;
-            } else if kj == csstokens::ct_lparen() {
-                depth -= 1;
-                if depth == 0 {
-                    return -1;
-                }
-            } else if kj == csstokens::ct_function() {
-                depth -= 1;
-                if depth == 0 {
-                    return j;
-                }
-            }
-            j -= 3;
-        }
-        return -1;
-    }
-    -1
-}
-
 /// One `@font-face` the resolve phase filled: what the page calls it, the
 /// sfnt bytes stage 2 will shape with, and the one number it needs before it
 /// can scale any of them.
@@ -2366,101 +2178,7 @@ pub struct Face {
     pub descr: String,
 }
 
-
-/// Whether this build can turn a `format()` code into an sfnt.
-///
-/// THE HINT IS FOR PRUNING BEFORE THE FETCH, which is the whole of what
-/// `format()` is for. `fontface/format-code` answers a CODE and leaves this
-/// to a caller, because what nome can decode is a fact about nome and it
-/// moves — WOFF2 arrives when something decodes Brotli. D221 is that
-/// argument; this function is the caller it named.
-fn decodes(code: i32) -> bool {
-    code == fontface::fmt_none()
-        || code == fontface::fmt_truetype()
-        || code == fontface::fmt_opentype()
-        || code == fontface::fmt_woff()
-}
-
-/// Fetched bytes as an sfnt, and which container they came in — or an empty
-/// kind for bytes that are not a font this build reads.
-fn sfnt_of(b: &[u8]) -> (Vec<u8>, String) {
-    if b.len() >= 4 && b[0] == b'w' && b[1] == b'O' && b[2] == b'F'
-        && b[3] == b'F'
-    {
-        let mut src = port::Cells::new();
-        for c in b {
-            port::cells_push(&mut src, *c as i32);
-        }
-        let mut out = port::Cells::new();
-        let mut a1 = port::Cells::new();
-        let mut a2 = port::Cells::new();
-        let mut a3 = port::Cells::new();
-        let mut a4 = port::Cells::new();
-        let mut a5 = port::Cells::new();
-        let mut a6 = port::Cells::new();
-        let mut a7 = port::Cells::new();
-        let mut a8 = port::Cells::new();
-        let mut a9 = port::Cells::new();
-        let mut a10 = port::Cells::new();
-        if woff::wo_unwrap(&mut src, &mut out, &mut a1, &mut a2, &mut a3,
-                           &mut a4, &mut a5, &mut a6, &mut a7, &mut a8,
-                           &mut a9, &mut a10) != woff::wo_ok()
-        {
-            return (Vec::new(), String::new());
-        }
-        let n = port::cells_len(&mut out);
-        let mut sfnt = Vec::with_capacity(n as usize);
-        for i in 0..n {
-            sfnt.push(port::cells_at(&mut out, i) as u8);
-        }
-        return (sfnt, "woff".to_string());
-    }
-    // AN sfnt IS ITS VERSION TAG: `\0\1\0\0` for TrueType outlines, `OTTO`
-    // for CFF ones, `true` for the old Apple spelling.
-    if b.len() >= 4 {
-        let ok = (b[0] == 0 && b[1] == 1 && b[2] == 0 && b[3] == 0)
-            || &b[0..4] == b"OTTO"
-            || &b[0..4] == b"true";
-        if ok {
-            return (b.to_vec(), "sfnt".to_string());
-        }
-    }
-    (Vec::new(), String::new())
-}
-
-/// A length in image pixels as a length in CSS pixels, rounded to nearest.
-/// In sixty-four bits, because a picture's width times a million leaves an
-/// i32 at three thousand pixels across.
-fn at_density(px: i32, den: i32) -> i32 {
-    if den <= 0 {
-        return px;
-    }
-    (((px as i64) * (srcset::ss_one() as i64) + (den as i64) / 2)
-        / (den as i64)) as i32
-}
-
-/// Whether a `<source type>` names a picture this build reads.
-fn reads_type(t: &str) -> bool {
-    let mut t = t.trim().to_ascii_lowercase();
-    if let Some(i) = t.find(';') {
-        t = t[..i].trim().to_string();
-    }
-    t == "image/png" || t == "image/jpeg"
-}
-
-/// HTML's test for whether `src` still belongs in the set: a width
-/// descriptor anywhere, or a candidate already at one times, and it does not.
-fn has_one_times(out: &mut port::Cells, n: i32) -> bool {
-    for i in 0..n {
-        if srcset::ss_at(out, i, srcset::sf_kind()) == srcset::ss_width() {
-            return true;
-        }
-        if srcset::ss_at(out, i, srcset::sf_value()) == srcset::ss_one() {
-            return true;
-        }
-    }
-    false
-}
+fn at_density(px:i32,den:i32) -> i32 { resolveplan::rp_density(px,den) }
 
 /// HTML's "is this in the space-separated list", ASCII-folded.
 fn has_token(list: &str, want: &str) -> bool {
@@ -2551,141 +2269,10 @@ pub fn add_sheet(d: &mut Document, src: &[u8], origin: i32, ctx: i32) {
 /// every inline one and lose the order the document wrote. The sheet is
 /// taken and given back rather than borrowed, because it lives in the same
 /// `Document` every one of these calls also borrows.
-fn build_sheet(d: &mut Document, mut s: Sheet) -> Sheet {
-    let mut src = s.src.clone();
-    let origin = s.origin;
-    csstokens::css_tokenize(&mut s.toks, &src[..]);
-    // THE LEXICON, AND IT GOES ON AFTER TOKENIZING. `nome.shorthand` needs
-    // bytes for text a shorthand's longhands require and the sheet may not
-    // contain -- `flex: 1` wants `flex-basis: 0%` -- and it gets them by
-    // having the BLOB carry them rather than by growing a token. Appending
-    // cannot move what is already there, so every offset the tokenizer just
-    // wrote is still the byte it was, and nothing tokenizes the bytes that
-    // arrive afterwards. kin owns what they say; this owns the copy.
-    if shorthand::syn_base(&src[..]) < 0 {
-        for c in shorthand::SYN_TEXT.iter() {
-            src.push(*c as u8);
-        }
-        s.src = src.clone();
-    }
-    let src = &src[..];
-    sheet::build(
-        &mut s.rules,
-        &mut s.decls,
-        &mut s.sels,
-        &mut port::Cells::new(),
-        &mut port::Cells::new(),
-        &mut port::Cells::new(),
-        src,
-        &mut s.toks,
-    );
-    // `@property` FIRST, BEFORE THE PRUNE: a descriptor is not a property,
-    // so the prune drops `syntax`, `initial-value` and `inherits` as unknown
-    // properties, and it would leave nothing to register.
-    custom::cp_register(&mut d.cnames, &mut d.ctext, &mut s.rules,
-                        &mut s.decls, src, &mut s.toks);
-    // THE ORDER OF THESE FOUR IS LOAD-BEARING and is the Go half's: prune,
-    // then key the custom properties, then expand the shorthands, then mark
-    // the conditions.
-    values::check_sheet(
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(),
-        &mut s.rules, &mut s.decls, src, &mut s.toks,
-    );
-    custom::cp_scan(&mut d.cnames, &mut d.ctext, &mut s.decls, &mut s.rules,
-                    src, &mut s.toks);
-    shorthand::sh_expand(&mut s.rules, &mut s.decls,
-                         &mut port::Cells::new(), &mut s.toks, src,
-                         &mut port::Cells::new(), &mut port::Cells::new(),
-                         &mut port::Cells::new(), &mut port::Cells::new(),
-                         &mut port::Cells::new(), &mut port::Cells::new(),
-                         &mut port::Cells::new(), &mut port::Cells::new());
-    let mut medium = d.medium();
-    let mut lctx = d.length_context();
-    conds::cd_mark(
-        &mut s.applies, &mut s.rules, src, &mut s.toks,
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut medium, &mut lctx,
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(),
-    );
-    let i = d.ord_for(origin);
-    let outer = s.layer;
-    // THE ARENAS ARE TAKEN APART because `ly_scan` wants two of the
-    // document's fields at once and indexing twice is two overlapping
-    // borrows. The Go half indexes and never has to say so.
-    let (lys, ly_text) = (&mut d.lys, &mut d.ly_text);
-    layers::ly_scan(&mut lys[i].1, &mut ly_text[i].1, &mut s.owner,
-                    &mut s.rules, src, &mut s.toks, outer);
-    // AN `@import`'s MEDIA LIST IS A MARK AND NOT A PRUNE, which is D216's
-    // rule one level up: the medium is not a property of a SHEET either, so
-    // a sheet whose list does not match is still parsed, still in the list
-    // and still in the cascade's order -- it simply applies nothing.
-    if !s.media.is_empty() && !d.media_matches(&s.media.clone()) {
-        let n = port::cells_len(&mut s.applies);
-        for k in 0..n {
-            port::cells_set(&mut s.applies, k, 0);
-        }
-    }
-    s
-}
-
-/// An `@import`'s `supports()`: 1, 0, or -1 for one that does not parse.
-///
-/// TWO GRAMMARS AND NOT ONE. css-cascade writes it
-/// `supports( [ <supports-condition> | <declaration> ] )`, so
-/// `supports(display: flex)` is a BARE declaration where
-/// `@supports (display: flex)` is a parenthesised condition — and the
-/// condition parser refuses the bare form, correctly.
-fn supports_ok(src: &[u8], toks: &mut port::Cells, from: i32, to: i32) -> i32 {
-    let got = supports::supports_condition(
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        src, toks, from, to,
-    );
-    if got >= 0 {
-        return got;
-    }
-    supports::decl_value(
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        &mut port::Cells::new(), &mut port::Cells::new(),
-        src, toks, from, to,
-    )
-}
-
-/// The source a token range covers, or empty.
-fn token_text(src: &[u8], toks: &mut port::Cells, from: i32, to: i32) -> String {
-    if from < 0 || to <= from {
-        return String::new();
-    }
-    let start = port::cells_at(toks, from + 1);
-    let mut end = start;
-    let mut i = from;
-    while i < to {
-        let e = port::cells_at(toks, i + 1) + port::cells_at(toks, i + 2);
-        if e > end {
-            end = e;
-        }
-        i += 3;
-    }
-    String::from_utf8_lossy(&src[start as usize..end as usize])
-        .trim()
-        .to_string()
+fn build_sheet(d:&mut Document,mut s:Sheet) -> Sheet {
+    let o=d.ord_for(s.origin); let mut out=Vec::new(); let mut medium=d.medium(); let mut ctx=d.length_context();
+    resolvesheet::rb_build(&s.src,&mut out,&mut s.rules,&mut s.decls,&mut s.sels,&mut s.toks,&mut s.owner,&mut s.applies,&mut d.cnames,&mut d.ctext,&mut d.lys[o].1,&mut d.ly_text[o].1,&mut medium,&mut ctx,s.layer,s.media.as_bytes());
+    s.src=out; s
 }
 
 impl Engine {
@@ -2841,228 +2428,110 @@ impl Document {
         }
     }
 
-    fn decl_text(&mut self, which: i32, decl: i32) -> String {
-        let s = self.sheet_at(which);
-        let from = sheet::decl_at(&mut s.decls, decl, sheet::df_value());
-        let to = sheet::decl_at(&mut s.decls, decl, sheet::df_value_end());
-        if from >= to {
-            return String::new();
-        }
-        // EACH TOKEN'S OWN TEXT, joined by a space where two are not
-        // adjacent (D924); see the Go host's `declText`.
-        let mut out: Vec<u8> = Vec::new();
-        let mut prev = -1;
-        let mut i = from;
-        while i < to {
-            if port::cells_at(&mut s.toks, i) < 25 {
-                let st = port::cells_at(&mut s.toks, i + 1);
-                let en = st + port::cells_at(&mut s.toks, i + 2);
-                if prev >= 0 && st != prev {
-                    out.push(b' ');
-                }
-                out.extend_from_slice(&s.src[st as usize..en as usize]);
-                prev = en;
-            }
-            i += 3;
-        }
-        String::from_utf8_lossy(&out).trim().to_string()
-    }
-
-    /// THE RESOLVE PHASE, SPEC §2.1's stage between expansion and layout:
-    /// every URL the document references is fetched, and what comes back is
-    /// parsed. `expand` deliberately does none of it.
-    ///
-    /// AND THE CASCADE RUNS AGAIN AT THE END, which is the opposite of what
-    /// `add_sheet` does and is right for the same reason: a STAGE ends with
-    /// the document consistent, and a lone sheet handed to a finished
-    /// document does not.
-    ///
-    /// Answers how many sheets it loaded, so that a caller can tell "nothing
-    /// to do" from "nothing worked".
+    /// Native storage and I/O bindings for kin's suspended resolve program.
     pub fn resolve(&mut self, e: &Engine) -> i32 {
-        // PER CALL AND NOT PER DOCUMENT, because the whole point of the count is
-        // to tell a caller whether to come back -- and a caller that came back
-        // would otherwise be told about the round before.
-        self.deferred = 0;
-        // THE DOCUMENT'S OWN REGISTRY, so a URL fetched in an earlier round is not
-        // fetched again in this one -- SPEC §5.3 rule 4, which is about the RUN.
         self.ensure_resources();
-        let mut res = self.res.take().unwrap();
-        // THE PARSED FORM, KEYED BY THE RESOLVED URL — SPEC §5.3 rule 7. Two
-        // `<link>`s to one URL are two positions in the cascade over ONE
-        // parsed sheet; caching only the bytes would parse identical bytes
-        // twice into identical arenas.
-        //
-        // THE INDEX AND NOT THE SHEET, because a `Sheet` holds arenas and
-        // Rust will not have two owners of them. What is shared is which
-        // slot already holds the parse, and the copy below is of the arenas
-        // rather than of the work.
-        let mut parsed: HashMap<String, usize> = HashMap::new();
-        let mut loaded = 0;
-        // ONE PASS AND NO ROUNDS, because an import is spliced in FRONT of
-        // the sheet that named it: the walk has not reached those positions
-        // yet, so it meets them next and the nesting unwinds on the way
-        // through.
-        let mut i = 0;
-        while i < self.sheets.len() {
-            if !self.sheets[i].href.is_empty() && !self.sheets[i].loaded {
-                let href = self.sheets[i].href.clone();
-                let hb = self.href_base(i);
-                let u = match res.resolve_against(&hb, &href) {
-                    Some((u, _)) => u,
-                    None => {
-                        self.sheets[i].loaded = true;
-                        self.sheets[i].scanned = true;
-                        i += 1;
-                        continue;
-                    }
-                };
-                if let Some(&j) = parsed.get(&u) {
-                    // THE ARENAS ARE COPIED AND THE WORK IS NOT -- D489.
-                    // The chain is the new position's, because the same
-                    // sheet reached two ways has two sets of ancestors.
-                    let chain = self.sheets[i].chain.clone();
-                    let mut copy = clone_sheet(&self.sheets[j]);
-                    copy.chain = chain;
-                    copy.url = u;
-                    self.sheets[i] = copy;
-                    loaded += 1;
-                } else if self.sheets[i].layer == -2 {
-                    // A MALFORMED `@import` IS DROPPED, not imported
-                    // unlayered: `layer()` with no name is not a layer.
-                    self.sheets[i].loaded = true;
-                    self.sheets[i].scanned = true;
-                    i += 1;
-                    continue;
-                } else {
-                    match res.get(&u) {
-                        resources::Outcome::Found(bytes) => {
-                            let mut s = std::mem::replace(&mut self.sheets[i],
-                                                          placeholder());
-                            s.src = bytes;
-                            s.loaded = true;
-                            s.url = u.clone();
-                            let s = build_sheet(self, s);
-                            self.sheets[i] = s;
-                            parsed.insert(u, i);
-                            loaded += 1;
-                        }
-                        // NOT YET, so the position is LEFT ALONE -- not loaded,
-                        // not scanned, and counted so the caller knows to come
-                        // back. SPEC §5.3 rule 8: every other outcome is final
-                        // and this one is a fact about the host.
-                        //
-                        // AND IT IS THE ONE BRANCH THAT DOES NOT ADVANCE `i`
-                        // PAST A DECIDED SHEET, which is what makes a second
-                        // call to `resolve` pick it up: the walk below moves on,
-                        // but the flags it moves on from still say "unloaded".
-                        resources::Outcome::Deferred => {
-                            self.deferred += 1;
-                            i += 1;
-                            continue;
-                        }
-                        _ => {
-                            // MARKED LOADED EVEN THOUGH IT IS NOT, so a fetch
-                            // that failed is not tried again. The placeholder
-                            // stays empty and contributes nothing.
-                            self.sheets[i].loaded = true;
-                            self.sheets[i].scanned = true;
-                            i += 1;
-                            continue;
-                        }
-                    }
+        let mut res=self.res.take().unwrap();
+        let base=self.base_url().into_bytes();
+        let mut st=port::Cells::new(); let mut cache=port::Cells::new();
+        let mut rows=port::Cells::new(); let mut pending=port::Cells::new();
+        let mut cached=Vec::new(); let mut names=Vec::new(); let mut url=Vec::new();
+        let mut raw:Vec<Vec<u8>>=Vec::new(); let mut fetched=Vec::new(); let mut image=0usize;
+        resolveloop::rs_begin(&mut st); self.deferred=0;
+        loop {
+            let cmd=resolveloop::rs_next(&mut st,self.sheets.len() as i32,&mut rows,&mut names,&mut pending,&mut url);
+            if cmd==resolveloop::rs_done() { break; }
+            let i=resolveloop::rs_at(&mut st) as usize;
+            let mut result=0; let mut handle=0;
+            let u=String::from_utf8_lossy(&url).to_string();
+            if cmd==resolveloop::rs_sheet() {
+                let sh=&mut self.sheets[i];
+                resolveloop::rs_pseudos(&mut st,&mut sh.rules,&mut sh.sels);
+                resolveloop::rs_sheet_input(&mut st,&mut cache,&mut cached,&base,sh.href.as_bytes(),sh.base.as_bytes(),sh.loaded as i32,sh.scanned as i32,sh.layer,&mut url);
+                continue;
+            } else if cmd==resolveloop::rs_fetch_sheet() || cmd==resolveloop::rs_fetch_image() || cmd==resolveloop::rs_fetch_object() || cmd==resolveloop::rs_fetch_face() {
+                let outcome=res.get(&u);
+                let (kind,bytes)=match outcome { resources::Outcome::Found(b)=>(0,b),resources::Outcome::Deferred=>(6,Vec::new()),_=>(1,Vec::new()) };
+                fetched=bytes; result=kind; handle=raw.len() as i32; raw.push(fetched.clone());
+            } else if cmd==resolveloop::rs_build_sheet() {
+                let mut sh=std::mem::replace(&mut self.sheets[i],placeholder()); sh.src=fetched.clone(); sh.url=u; sh.loaded=true;
+                self.sheets[i]=build_sheet(self,sh);
+                resolveloop::rs_cache_sheet(&mut st,&mut cache,&mut cached,&url);
+            } else if cmd==resolveloop::rs_clone_sheet() {
+                let mut sh=clone_sheet(&self.sheets[resolveloop::rs_result(&mut st) as usize]); sh.chain=self.sheets[i].chain.clone(); sh.scanned=false; sh.url=u; self.sheets[i]=sh;
+            } else if cmd==resolveloop::rs_mark_sheet() {
+                self.sheets[i].loaded=true; self.sheets[i].scanned=true;
+            } else if cmd==resolveloop::rs_imports() {
+                self.sheets[i].scanned=true;
+                let origin=self.sheets[i].origin; let o=self.ord_for(origin); let sh=&mut self.sheets[i];
+                let mut ir=port::Cells::new(); let mut it=Vec::new();
+                let chain:Vec<&[u8]>=sh.chain.iter().map(|s|s.as_bytes()).collect();
+
+                let n=resolveplan::rp_imports(&sh.src,&mut sh.toks,&mut sh.rules,sh.url.as_bytes(),&base,&chain,sh.layer,&mut self.lys[o].1,&mut self.ly_text[o].1,&mut ir,&mut it);
+                let mut made=Vec::new();
+                for j in 0..n {
+                    let b=j*resolveplan::rp_import_stride(); let mut c=placeholder(); c.origin=sh.origin; c.ctx=sh.ctx; c.tree=sh.tree;
+                    c.href=rs_field(&it,&ir,b); c.base=rs_field(&it,&ir,b+2); c.layer=port::cells_at(&ir,b+4); c.media=rs_field(&it,&ir,b+5);
+                    c.chain=sh.chain.clone(); if port::cells_at(&ir,b+9)==1 { c.chain.push(rs_field(&it,&ir,b+7)); } made.push(c);
                 }
-            }
-            if self.sheets[i].loaded && !self.sheets[i].scanned {
-                self.sheets[i].scanned = true;
-                // AND WHAT IT IMPORTS GOES BEFORE IT, so the walk stays
-                // where it is: what was just put in front of `i` is what it
-                // should look at next.
-                let spliced = self.splice_imports(&mut res, i);
-                if spliced > 0 {
-                    // AND THE PARSE CACHE IS RE-BASED, because `splice_imports`
-                    // INSERTED sheets at `i` and `parsed` holds INDICES: every
-                    // index at or after the insertion point now names a different
-                    // sheet.
-                    //
-                    // THIS WAS A BUG UNTIL `bb repeat` DUMPED THE CORPUS (D812).
-                    // Rule 7's cache hands out the slot that already holds a
-                    // parse, and a stale slot hands out SOME OTHER SHEET'S
-                    // ARENAS -- so a document could be given rules it never
-                    // named. It showed as an import cycle whose bundle carried
-                    // one empty sheet where Go's carried the sheet twice, and
-                    // the values agreed only because the two sheets involved
-                    // held identical rules.
-                    //
-                    // GO IS IMMUNE BY ACCIDENT OF TYPE: its `parsed` maps a URL
-                    // to a `*Sheet`, and a pointer survives an insertion. Ours
-                    // maps to a `usize` because Rust will not have two owners of
-                    // one sheet's arenas -- which is the same reason the copy
-                    // below exists, and the cost of it is this.
-                    for v in parsed.values_mut() {
-                        if *v >= i {
-                            *v += spliced as usize;
-                        }
-                    }
-                    continue;
+                self.sheets.splice(i..i,made); resolveloop::rs_imported(&mut st,&mut cache,n); continue;
+            } else if cmd==resolveloop::rs_cascade() {
+                e.cascade(self);
+            } else if cmd==resolveloop::rs_plan_images() {
+                let mut els=self.rs_elements(); let mut medium=self.medium(); let mut ctx=self.length_context();
+                resolveloop::rs_image_plan(&mut self.nodes,&mut self.attrs,&mut self.text,&mut els,&mut medium,&mut ctx,self.cfg.viewport_width,self.cfg.device_pixel_ratio,&base,&mut rows,&mut names);
+            } else if cmd==resolveloop::rs_lookup_image() {
+                let hit=self.img_by_url.get(&u).copied(); result=hit.is_some() as i32; image=hit.unwrap_or(0);
+            } else if cmd==resolveloop::rs_batch_images() {
+                let n=(port::cells_len(&pending)/resolveloop::rs_task_stride()) as usize;
+                let decoded=port::task_run(n,|j|decode_image(&raw[port::cells_at(&pending,j as i32*resolveloop::rs_task_stride()+2) as usize]));
+                for j in 0..n {
+                    let b=j as i32*resolveloop::rs_task_stride(); let (kind,width,height)=decoded[j].clone(); let ix=self.imgs.len();
+                    self.imgs.push(Image{kind,width,height,bytes:raw[port::cells_at(&pending,b+2) as usize].clone()}); self.img_by_url.insert(rs_field(&names,&pending,b),ix);
                 }
+            } else if cmd==resolveloop::rs_decode_image() {
+                let (kind,width,height)=decode_image(&fetched); image=self.imgs.len(); self.imgs.push(Image{kind,width,height,bytes:fetched.clone()}); self.img_by_url.insert(u,image);
+            } else if cmd==resolveloop::rs_attach_image() {
+                let b=i as i32*resolveloop::rs_want_stride(); self.images.insert(port::cells_at(&rows,b),image); self.img_density.insert(port::cells_at(&rows,b),port::cells_at(&rows,b+4));
+            } else if cmd==resolveloop::rs_attach_css() || cmd==resolveloop::rs_attach_css_density() {
+                let b=i as i32*resolveloop::rs_want_stride(); let k=(port::cells_at(&rows,b),port::cells_at(&rows,b+1),port::cells_at(&rows,b+2),port::cells_at(&rows,b+3));
+                self.css_images.insert(k,image); if cmd==resolveloop::rs_attach_css_density() { self.css_density.insert(k,port::cells_at(&rows,b+4)); }
+            } else if cmd==resolveloop::rs_plan_css() {
+                let code=resolveloop::rs_code(&mut st); let mut els=self.rs_elements();
+                if code!=0 && !self.pstyle.iter().any(|(c,_)|*c==code) { self.pseudo_cascade(code); }
+                let mut empty=port::Cells::new();
+                let arena=if code==0 { &mut empty } else { &mut self.pstyle.iter_mut().find(|(c,_)|*c==code).unwrap().1 };
+                let bases:Vec<&[u8]>=self.sheets.iter().map(|s|s.url.as_bytes()).collect();
+                let [_,_,_,cdx,cdb,_,_,_,_,_,_]=&mut self.cw;
+                resolveloop::rs_css_plan(&mut st,&mut self.style,&mut self.style_index,&mut self.nodes,&mut els,&mut self.cnames,&mut self.ctext,&mut self.cdt,cdx,cdb,arena,&bases,&base,self.cfg.device_pixel_ratio,&mut rows,&mut names);
+            } else if cmd==resolveloop::rs_plan_objects() {
+                let mut els=self.rs_elements(); resolveloop::rs_object_plan(&mut self.nodes,&mut self.attrs,&mut self.text,&mut els,&base,&mut rows,&mut names);
+            } else if cmd==resolveloop::rs_lookup_object() {
+                result=self.objects.get(&port::cells_at(&rows,i as i32*resolveloop::rs_want_stride())).map(|v|*v as i32).unwrap_or(-1);
+            } else if cmd==resolveloop::rs_store_object() {
+                self.objects.insert(port::cells_at(&rows,i as i32*resolveloop::rs_want_stride()),resolveloop::rs_result(&mut st)==1);
+            } else if cmd==resolveloop::rs_plan_fonts() {
+                let sh=&mut self.sheets[i]; resolveloop::rs_font_plan(&mut st,sh.loaded as i32,&sh.src,&mut sh.toks,&mut sh.rules,&mut sh.decls,sh.url.as_bytes(),&base,&mut rows,&mut names);
+            } else if cmd==resolveloop::rs_lookup_face() {
+                result=self.face_by_url.get(&u).map(|f|(!f.kind.is_empty()) as i32).unwrap_or(-1);
+            } else if cmd==resolveloop::rs_decode_face() {
+                let mut sfnt=Vec::new(); let mut kind=Vec::new(); result=resolveplan::rp_font(&fetched,&mut sfnt,&mut kind);
+                let program=if result==resolveplan::rp_font_raw() { fetched.clone() } else { sfnt }; let upem=resolveplan::rp_em(&program,result);
+                self.face_by_url.insert(u,Face{family:String::new(),descr:String::new(),sfnt:program,kind:String::from_utf8_lossy(&kind).to_string(),units_per_em:upem});
+            } else if cmd==resolveloop::rs_append_face() {
+                let b=i as i32*resolveloop::rs_face_stride(); let face=self.face_by_url.get(&u).unwrap();
+                self.faces.push(Face{family:rs_field(&names,&rows,b+1),descr:rs_field(&names,&rows,b+3),sfnt:face.sfnt.clone(),kind:face.kind.clone(),units_per_em:face.units_per_em});
             }
-            i += 1;
+            resolveloop::rs_apply(&mut st,&mut rows,&mut names,&mut pending,result,handle); self.deferred=resolveloop::rs_deferred(&mut st);
         }
-        // AND THE CASCADE BEFORE THE IMAGES, not after. A stage ends with
-        // the document consistent, which is why it runs at all — but a CSS
-        // image is named by a COMPUTED VALUE, so the walk that finds one
-        // needs the cascade to have already taken the sheets this phase
-        // fetched into account. An image changes no computed value.
-        if loaded > 0 {
-            e.cascade(self);
-        }
-        loaded += self.resolve_images(&mut res);
-        loaded += self.resolve_css_images(e, &mut res);
-        loaded += self.resolve_objects(&mut res);
-        loaded += self.resolve_fonts(&mut res);
-        // AND THE DISPLAY ARENA IS DROPPED, because what an element REPRESENTS is
-        // now part of it and this phase is what settles that. Nothing cleared this
-        // cache before and nothing needed to: `rp-unsaid` was the only answer, so
-        // the arena did not depend on the phase. It does now, and a cache that
-        // outlived the fact it was computed from would make `display()` before
-        // `resolve()` permanent.
-        self.disp = None;
-        // AND THE BOX TREE WITH IT: the tree is built FROM `disp`, so a cache
-        // outliving that arena would outlive the facts underneath it. An
-        // `<object>` whose data did not arrive becomes an ORDINARY element here,
-        // and an ordinary element's children are visited where a replaced
-        // element's are not -- so the tree's shape changes across this line.
-        self.boxes = None;
-        self.resolved = true;
-        // AND WRITTEN BACK, so the next round starts where this one stopped -- and
-        // the registry goes back too, cache and all.
-        self.res_bytes = res.charged();
-        self.res = Some(res);
-        loaded
+        self.deferred=resolveloop::rs_deferred(&mut st); self.disp=None; self.boxes=None; self.resolved=true;
+        self.res_bytes=res.charged(); self.res=Some(res); resolveloop::rs_loaded(&mut st)
     }
 
-    /// What `sheets[i].href` resolves against, and what a reference written
-    /// INSIDE that sheet resolves against. They are different questions —
-    /// `css/a.css` names `b.css`, so the import's href resolves against
-    /// `css/a.css` while a `url()` in the fetched `css/b.css` resolves
-    /// against `css/b.css` — and both fall back to the document's base.
-    fn href_base(&mut self, i: usize) -> String {
-        let b = self.sheets[i].base.clone();
-        if b.is_empty() { self.base_url() } else { b }
+    fn rs_elements(&mut self) -> port::Cells {
+        let mut out=port::Cells::new(); for el in self.elements() { port::cells_push(&mut out,el); } out
     }
 
-    fn inner_base(&mut self, i: usize) -> String {
-        if i >= self.sheets.len() {
-            return self.base_url();
-        }
-        let u = self.sheets[i].url.clone();
-        if u.is_empty() { self.base_url() } else { u }
-    }
-
-    /// An element's intrinsic image size, and false when the element is not
-    /// an `<img>`, or its `src` did not resolve, or what came back was not
-    /// an image this build reads.
     /// Obtains something from the provider -- SPEC §2.0.2. `None` when no provider
     /// is registered, which is a component asking for something this embedder does
     /// not supply and is not an error.
@@ -3192,7 +2661,7 @@ impl Document {
     }
 
     /// How many resource bytes this document has charged against SPEC 5.5's total.
-    /// 
+    ///
     /// WORTH EXPOSING for two reasons. An embedder reporting progress or accounting for
     /// a budget wants it, and it is the only way a gate can SEE that the total is the
     /// document's: a bound is enforced by a panic, so a test that the total is carried
@@ -3211,10 +2680,6 @@ impl Document {
         self.deferred
     }
 
-
-
-
-
     pub fn image_of(&mut self, el: i32) -> (i32, i32, bool) {
         // AND DIVIDED BY ITS DENSITY, which is what a `2x` descriptor MEANS:
         // a two-hundred pixel picture offered at `2x` is a hundred CSS
@@ -3228,194 +2693,6 @@ impl Document {
                 (at_density(im.width, den), at_density(im.height, den), true),
             _ => (0, 0, false),
         }
-    }
-
-    /// The width a picture will be drawn at, in CSS pixels, which is what
-    /// turns a `w` descriptor into a density.
-    ///
-    /// THE VIEWPORT IS THE DEFAULT AND `sizes` IS THE OVERRIDE — HTML's
-    /// default source size is `100vw`, so this is the right answer for
-    /// every `<img>` that carries no `sizes`.
-    fn source_size(&mut self) -> i32 {
-        let px = self.cfg.viewport_width / 64;
-        if px <= 0 { 1 } else { px }
-    }
-
-    /// The `srcset` text that applies to an `<img>`, and whether it came
-    /// from a `<source>` rather than from the element itself.
-    ///
-    /// THE `<source>`s COME FIRST AND THE `<img>` IS THE FALLBACK, which is
-    /// the whole of what `<picture>` is. A `type` this build cannot read is
-    /// how a page says "skip me", and the two types are the two readers
-    /// `image_at` has.
-    fn source_set_for(&mut self, el: i32) -> (String, String, bool) {
-        let p = dom::node_at(&mut self.nodes, el, dom::nf_parent());
-        if p < 0 || self.tag_name(p) != "picture" {
-            return (self.attr(el, "srcset"), self.attr(el, "sizes"), false);
-        }
-        let mut c = dom::node_at(&mut self.nodes, p, dom::nf_first());
-        while c >= 0 && c != el {
-            let next = dom::node_at(&mut self.nodes, c, dom::nf_next());
-            let kind = dom::node_at(&mut self.nodes, c, dom::nf_kind());
-            if kind == dom::nk_element() && self.tag_name(c) == "source" {
-                let ss = self.attr(c, "srcset");
-                let t = self.attr(c, "type");
-                let m = self.attr(c, "media");
-                if !ss.trim().is_empty()
-                    && (t.trim().is_empty() || reads_type(&t))
-                    && (m.trim().is_empty() || self.media_matches(&m))
-                {
-                    // AND THE `sizes` COMES WITH IT: it belongs to
-                    // whichever element provided the source set.
-                    let sizes = self.attr(c, "sizes");
-                    return (ss, sizes, true);
-                }
-            }
-            c = next;
-        }
-        (self.attr(el, "srcset"), self.attr(el, "sizes"), false)
-    }
-
-    /// HTML's `sizes` attribute as a width in CSS pixels, or -1 when it
-    /// names none.
-    ///
-    /// A LIST OF (CONDITION, LENGTH) AND THE FIRST MATCH WINS. An entry
-    /// whose length does not resolve is skipped rather than ending the list,
-    /// which is what makes `sizes="auto"` harmless: it is a lazy-loading
-    /// hint and a print engine loads nothing lazily.
-    fn sizes_value(&mut self, text: &str) -> i32 {
-        if text.trim().is_empty() {
-            return -1;
-        }
-        let b = text.as_bytes().to_vec();
-        let mut toks = port::Cells::new();
-        csstokens::css_tokenize(&mut toks, &b);
-        let n = port::cells_len(&mut toks);
-        let mut ctx = self.length_context();
-        let mut prog = port::Cells::new();
-        let mut ops = port::Cells::new();
-        let mut stack = port::Cells::new();
-        let mut from = 0;
-        let mut depth = 0;
-        let mut i = 0;
-        while i <= n {
-            if i < n {
-                let k = port::cells_at(&mut toks, i);
-                if k == csstokens::ct_function() || k == csstokens::ct_lparen() {
-                    depth += 1;
-                    i += 3;
-                    continue;
-                }
-                if k == csstokens::ct_rparen() {
-                    if depth > 0 {
-                        depth -= 1;
-                    }
-                    i += 3;
-                    continue;
-                }
-                // THE SPLIT IS AT A TOP-LEVEL COMMA: a `clamp(1px, 2vw,
-                // 3px)` holds two commas that separate nothing.
-                if k != csstokens::ct_comma() || depth > 0 {
-                    i += 3;
-                    continue;
-                }
-            }
-            let at = size_start(&mut toks, from, i);
-            if at >= 0 && self.condition_matches(&b, &mut toks, from, at) {
-                let sort = cssvalues::abs_length(&mut prog, &mut ops,
-                                                 &mut stack, &mut ctx, &b,
-                                                 &mut toks, at, i);
-                if sort == cssvalues::ev_length() {
-                    let v = cssvalues::math_value(&mut stack) / 64;
-                    if v > 0 {
-                        return v;
-                    }
-                }
-            }
-            from = i + 3;
-            i += 3;
-        }
-        -1
-    }
-
-    /// Whether the media condition in front of a size applies. An EMPTY one
-    /// always does, which is what the last entry of a `sizes` list is.
-    fn condition_matches(&mut self, b: &[u8], toks: &mut port::Cells,
-                         from: i32, to: i32) -> bool {
-        let mut start: i32 = -1;
-        let mut end: i32 = -1;
-        let mut i = from;
-        while i < to {
-            let k = port::cells_at(toks, i);
-            if k != csstokens::ct_whitespace() && k != csstokens::ct_comment() {
-                if start < 0 {
-                    start = port::cells_at(toks, i + 1);
-                }
-                let e = port::cells_at(toks, i + 1)
-                    + port::cells_at(toks, i + 2);
-                if e > end {
-                    end = e;
-                }
-            }
-            i += 3;
-        }
-        if start < 0 {
-            return true;
-        }
-        let text = String::from_utf8_lossy(
-            &b[start as usize..end as usize]).to_string();
-        self.media_matches(&text)
-    }
-
-    /// HTML's "select an image source" for one `<img>`: which reference to
-    /// fetch, and how dense the picture it names is.
-    fn pick_source(&mut self, el: i32) -> (String, i32) {
-        let one = srcset::ss_one();
-        let (text, sizes, from_source) = self.source_set_for(el);
-        let src = self.attr(el, "src").trim().to_string();
-        if text.trim().is_empty() {
-            if from_source {
-                return (String::new(), one);
-            }
-            return (src, one);
-        }
-        let mut size = self.source_size();
-        let named = self.sizes_value(&sizes);
-        if named > 0 {
-            size = named;
-        }
-        let mut out = port::Cells::new();
-        let mut work = port::Cells::new();
-        let mut b = text.clone().into_bytes();
-        let mut n = srcset::ss_parse(&mut out, &mut work, &b, 0,
-                                     b.len() as i32);
-        // AND THE `src` IS A CANDIDATE TOO, at one times — but only when the
-        // set has no width descriptor and nothing already at one times,
-        // which is HTML's own rule. Appended as TEXT because that is the one
-        // spelling `ss_parse` reads it back from, so a `src` with a space in
-        // it is left out rather than cut in half.
-        if !from_source && !src.is_empty()
-            && src.split_whitespace().count() == 1
-            && !has_one_times(&mut out, n)
-        {
-            b = format!("{}, {}", text, src).into_bytes();
-            n = srcset::ss_parse(&mut out, &mut work, &b, 0, b.len() as i32);
-        }
-        if n == 0 {
-            if from_source {
-                return (String::new(), one);
-            }
-            return (src, one);
-        }
-        let i = srcset::ss_pick(&mut out, self.cfg.device_pixel_ratio, size);
-        if i < 0 {
-            return (String::new(), one);
-        }
-        let at = srcset::ss_at(&mut out, i, srcset::sf_url_at());
-        let span = srcset::ss_at(&mut out, i, srcset::sf_url_span());
-        let r = String::from_utf8_lossy(
-            &b[at as usize..(at + span) as usize]).to_string();
-        (r, srcset::ss_density_of(&mut out, i, size))
     }
 
     /// The intrinsic size of the nth image a computed value names —
@@ -3442,60 +2719,6 @@ impl Document {
         }
     }
 
-    /// Which option of an `image-set()` this build takes, and how dense it
-    /// is.
-    ///
-    /// THE `type()` FILTER IS THE HOST'S, because which MIME types can be
-    /// read is a property of this BUILD — its decoders — and kin has none.
-    /// AND THE CHOICE IS `srcset`'s, which is the point of the row shape.
-    fn pick_image_set(&mut self, src: &[u8], toks: &mut port::Cells,
-                      at: i32, end: i32) -> Option<(String, i32)> {
-        let mut out = port::Cells::new();
-        let mut types = port::Cells::new();
-        let n = imageset::is_parse(&mut out, &mut types, src, toks, at, end);
-        if n == 0 {
-            return None;
-        }
-        let mut keep: Vec<i32> = Vec::new();
-        let mut filtered = port::Cells::new();
-        for k in 0..n {
-            let ta = port::cells_at(&mut types,
-                k * imageset::is_stride() + imageset::if_type_at());
-            if ta >= 0 {
-                let ts = port::cells_at(&mut types,
-                    k * imageset::is_stride() + imageset::if_type_span());
-                let t = String::from_utf8_lossy(
-                    &src[ta as usize..(ta + ts) as usize]).to_string();
-                if !reads_type(&t) {
-                    continue;
-                }
-            }
-            for f in 0..srcset::ss_stride() {
-                let v = srcset::ss_at(&mut out, k, f);
-                port::cells_push(&mut filtered, v);
-            }
-            keep.push(k);
-        }
-        if keep.is_empty() {
-            return None;
-        }
-        // THE SOURCE SIZE MEANS NOTHING HERE: an `image-set()` has no width
-        // descriptors, so no option needs one.
-        let i = srcset::ss_pick(&mut filtered, self.cfg.device_pixel_ratio, 0);
-        if i < 0 {
-            return None;
-        }
-        let k = keep[i as usize];
-        let u = srcset::ss_at(&mut out, k, srcset::sf_url_at());
-        let span = srcset::ss_at(&mut out, k, srcset::sf_url_span());
-        if span <= 0 {
-            return None;
-        }
-        let r = String::from_utf8_lossy(
-            &src[u as usize..(u + span) as usize]).to_string();
-        Some((r, srcset::ss_at(&mut out, k, srcset::sf_value())))
-    }
-
     /// A property's row, custom or not, and `i32::MIN` for a name nothing
     /// knows — because a custom property's row is itself negative.
     fn prop_row(&mut self, property: &str) -> i32 {
@@ -3510,45 +2733,6 @@ impl Document {
         }
         let r = propname::property_row(nb, 0, nb.len() as i32);
         if r < 0 { i32::MIN } else { r }
-    }
-
-    /// Fetches one reference and reads its header, once per resolved URL —
-    /// SPEC §5.3 rule 7. None when the reference does not resolve or the
-    /// fetch fails, which is a different thing from bytes that are not an
-    /// image: those answer an Image with an empty kind.
-    fn image_at(&mut self, res: &mut resources::Resources, base: &str,
-                reference: &str) -> Option<usize> {
-        let u = match res.resolve_against(base, reference) {
-            Some((u, _)) => u,
-            None => return None,
-        };
-        if let Some(&hit) = self.img_by_url.get(&u) {
-            return Some(hit);
-        }
-        let bytes = match res.get(&u) {
-            resources::Outcome::Found(b) => b,
-            // NOT YET (SPEC §5.3 rule 8), so NOTHING IS INTERNED and the deferral
-            // is counted. Interning an absent image would be indistinguishable
-            // from an image that was fetched and is not one -- which is a real
-            // answer this document does not have yet.
-            resources::Outcome::Deferred => {
-                self.deferred += 1;
-                return None;
-            }
-            _ => return None,
-        };
-        // THE SAME PURE FUNCTION THE TASK PATH USES, so the two cannot disagree
-        // about what a header says -- which is the only reason one of them being
-        // parallel is safe.
-        let (kind, width, height) = decode_image(&bytes);
-        let im = Image { width, height, bytes, kind };
-        // INTERNED ONCE, and the index is what rule 7 hands out: a second
-        // place naming this URL gets the same number and the bundle carries
-        // the bytes once.
-        let ix = self.imgs.len();
-        self.imgs.push(im);
-        self.img_by_url.insert(u, ix);
-        Some(ix)
     }
 
     /// How many `@font-face` rules the resolve phase filled.
@@ -3568,649 +2752,6 @@ impl Document {
             Some(f) => f.sfnt.clone(),
             None => Vec::new(),
         }
-    }
-
-    /// The token index of the named descriptor in an at-rule, or -1. A
-    /// DESCRIPTOR IS NOT A PROPERTY (D220), so the name is compared as a
-    /// spelled-out word.
-    fn descriptor_of(&mut self, i: usize, rule: i32, which: i32) -> i32 {
-        let src = self.sheets[i].src.clone();
-        let mut d = sheet::rule_at(&mut self.sheets[i].rules, rule,
-                                   sheet::rf_first_decl());
-        while d >= 0 {
-            let next = sheet::decl_at(&mut self.sheets[i].decls, d,
-                                      sheet::df_next());
-            let t = sheet::decl_at(&mut self.sheets[i].decls, d,
-                                   sheet::df_name());
-            if t >= 0 {
-                let at = port::cells_at(&mut self.sheets[i].toks, t + 1);
-                let span = port::cells_at(&mut self.sheets[i].toks, t + 2);
-                if sheet::span_word(&src, at, at + span, sheet::ds_size(which),
-                                    which) == 1 {
-                    return d;
-                }
-            }
-            d = next;
-        }
-        -1
-    }
-
-    /// Fills the font set SPEC §2.1 asks for: every `@font-face` the
-    /// document declares, with the bytes stage 2 will need.
-    /// Fetches every `<object data>`, and keeps only WHETHER it arrived.
-    ///
-    /// §15.4's condition for an `object` is about what the element REPRESENTS,
-    /// and that is a question about a fetch rather than about a decode. So this
-    /// asks the registry and records the elements that got an answer; what the
-    /// bytes were is nobody's question yet.
-    ///
-    /// AN `<object>` WITH NO `data` NEVER ENTERS THE SET, which is the right
-    /// answer and not an oversight: an object naming nothing represents nothing,
-    /// so it is an ordinary element showing its fallback.
-    fn resolve_objects(&mut self, res: &mut resources::Resources) -> i32 {
-        let base = self.base_url();
-        let mut got = 0;
-        // THE SAME TWO-STEP THE IMAGES USE: which elements name what, and then
-        // the fetches. Here the plan is only needed to keep `self` unborrowed
-        // while the resolver runs.
-        let mut plan: Vec<(i32, String)> = Vec::new();
-        let mut settled: Vec<i32> = Vec::new();
-        for el in self.elements() {
-            if self.tag_name(el) != "object" {
-                continue;
-            }
-            let data = self.attr(el, "data");
-            if data.is_empty() {
-                // AN `<object>` NAMING NOTHING REPRESENTS NOTHING, and that is
-                // SETTLED rather than unanswered: there is no fetch to wait for,
-                // so it is an ordinary element showing its fallback at once.
-                settled.push(el);
-                continue;
-            }
-            // AN `<object data>` IS WRITTEN IN THE DOCUMENT, so it resolves
-            // against the document's base like an `<img src>` does.
-            if let Some((u, _)) = res.resolve_against(&base, &data) {
-                plan.push((el, u));
-            }
-        }
-        for el in settled {
-            self.objects.entry(el).or_insert(false);
-        }
-        for (el, u) in plan {
-            match res.get(&u) {
-                resources::Outcome::Found(_) => {
-                    if self.objects.insert(el, true) != Some(true) {
-                        got += 1;
-                    }
-                }
-                // NOT YET (SPEC §5.3 rule 8): nothing is recorded and the
-                // deferral is counted, so a later round asks again. Recording it
-                // either way would settle a fetch that had not finished -- as
-                // absent it would make the fallback permanent, and the element
-                // stays what it was until something definite arrives.
-                resources::Outcome::Deferred => self.deferred += 1,
-                // AND EVERY OTHER OUTCOME IS SETTLED: absent, denied, failed and
-                // a URL that is not one are all "this object represents
-                // nothing", which is what makes its fallback render.
-                _ => {
-                    self.objects.entry(el).or_insert(false);
-                }
-            }
-        }
-        got
-    }
-
-    fn resolve_fonts(&mut self, res: &mut resources::Resources) -> i32 {
-        let mut jobs: Vec<(usize, i32)> = Vec::new();
-        for i in 0..self.sheets.len() {
-            if !self.sheets[i].loaded || self.sheets[i].src.is_empty() {
-                continue;
-            }
-            let src = self.sheets[i].src.clone();
-            let n = sheet::rule_count(&mut self.sheets[i].rules);
-            for r in 0..n {
-                if sheet::rule_at(&mut self.sheets[i].rules, r,
-                                  sheet::rf_kind()) != sheet::rk_at() {
-                    continue;
-                }
-                let name = sheet::rule_at(&mut self.sheets[i].rules, r,
-                                          sheet::rf_name());
-                if name < 0 {
-                    continue;
-                }
-                if sheet::at_is_font_face(&src, &mut self.sheets[i].toks, name)
-                    == 1
-                {
-                    jobs.push((i, r));
-                }
-            }
-        }
-        let mut got = 0;
-        for (i, r) in jobs {
-            let base = self.inner_base(i);
-            if let Some(f) = self.face_from(res, i, r, &base) {
-                self.faces.push(f);
-                got += 1;
-            }
-        }
-        got
-    }
-
-    /// One `@font-face` rule filled, or None when nothing in its `src` could
-    /// be had.
-    ///
-    /// THE SOURCES ARE TRIED IN WRITTEN ORDER AND THE FIRST THAT WORKS WINS,
-    /// which is what the `src` list IS. A source pruned by `format()` costs
-    /// no fetch at all, and one that turns out not to be a font does not end
-    /// the list either.
-    fn face_from(&mut self, res: &mut resources::Resources, i: usize, r: i32,
-                 base: &str) -> Option<Face> {
-        let sd = self.descriptor_of(i, r, sheet::ds_src());
-        if sd < 0 {
-            return None;
-        }
-        let fd = self.descriptor_of(i, r, sheet::ds_family());
-        let family = if fd >= 0 {
-            self.decl_text(i as i32, fd)
-        } else {
-            String::new()
-        };
-        let mut descr = family.clone();
-        // AND `unicode-range` AS A FIFTH PART (D916).
-        for which in [sheet::ds_weight(), sheet::ds_style(), sheet::ds_stretch(),
-                      sheet::ds_unicode_range()] {
-            descr.push(';');
-            let dd = self.descriptor_of(i, r, which);
-            if dd >= 0 {
-                descr.push_str(&self.decl_text(i as i32, dd));
-            }
-        }
-        let src = self.sheets[i].src.clone();
-        let from = sheet::decl_at(&mut self.sheets[i].decls, sd,
-                                  sheet::df_value());
-        let to = sheet::decl_at(&mut self.sheets[i].decls, sd,
-                                sheet::df_value_end());
-        let mut list = port::Cells::new();
-        let count = fontface::ff_src(&mut list, &src,
-                                     &mut self.sheets[i].toks, from, to);
-        for k in 0..count {
-            if fontface::src_at(&mut list, k, fontface::sf_ok()) != 1 {
-                continue;
-            }
-            // A `local()` IS NOT A FETCH AND IS NOT DONE: it names a face
-            // the SYSTEM has, and nome has no system font source yet.
-            if fontface::src_at(&mut list, k, fontface::sf_kind())
-                != fontface::sk_url()
-            {
-                continue;
-            }
-            if !decodes(fontface::src_at(&mut list, k, fontface::sf_format())) {
-                continue;
-            }
-            let t = fontface::src_at(&mut list, k, fontface::sf_at());
-            if t < 0 {
-                continue;
-            }
-            let at = fontface::text_at(&mut self.sheets[i].toks, t);
-            let span = fontface::text_span(&mut self.sheets[i].toks, t);
-            if span <= 0 {
-                continue;
-            }
-            let reference = String::from_utf8_lossy(
-                &src[at as usize..(at + span) as usize]).to_string();
-            let u = match res.resolve_against(base, &reference) {
-                Some((u, _)) => u,
-                None => continue,
-            };
-            if let Some(hit) = self.face_by_url.get(&u) {
-                if hit.kind.is_empty() {
-                    continue;
-                }
-                return Some(Face {
-                    family,
-                    sfnt: hit.sfnt.clone(),
-                    kind: hit.kind.clone(),
-                    units_per_em: hit.units_per_em,
-                    descr,
-                });
-            }
-            let bytes = match res.get(&u) {
-                resources::Outcome::Found(b) => b,
-                // NOT YET (SPEC §5.3 rule 8): nothing goes in `face_by_url`, so the
-                // next round asks again.
-                resources::Outcome::Deferred => {
-                    self.deferred += 1;
-                    continue;
-                }
-                _ => continue,
-            };
-            let (sfnt, kind) = sfnt_of(&bytes);
-            let upem = if kind.is_empty() {
-                0
-            } else {
-                metrics::units_per_em(&sfnt)
-            };
-            self.face_by_url.insert(u, Face {
-                family: String::new(),
-                sfnt: sfnt.clone(),
-                kind: kind.clone(),
-                units_per_em: upem,
-                descr: String::new(),
-            });
-            if kind.is_empty() {
-                continue;
-            }
-            return Some(Face { family, sfnt, kind, units_per_em: upem, descr });
-        }
-        None
-    }
-
-    /// Fetches every `<img src>` and reads its header.
-    /// Fetches every `<img src>` and reads its header.
-    ///
-    /// THE FIRST CALLER OF THE `Task` PORT, and it is three steps because SPEC §6's
-    /// first rule demands it: a task is a pure function of IMMUTABLE INPUTS to owned
-    /// output. So the phase splits into what can be a task and what cannot.
-    ///
-    ///   1. FETCH, SERIALLY. A resolver is the EMBEDDER'S code and nome does not
-    ///      know whether it may be called from two threads -- the WASM and pod
-    ///      bindings' resolvers read thread-local tables, and a C one takes a
-    ///      `void *user` nobody promised was shared. So fetching stays on one
-    ///      thread. This is the honest boundary: the parallelisable part of image
-    ///      resolution is the DECODE, not the fetch.
-    ///   2. DECODE, THROUGH THE PORT. `decode_image` is a pure function of bytes,
-    ///      which is what rule 1 asks for and what makes it safe to hand to four
-    ///      different memory models.
-    ///   3. PAIR EACH RESULT WITH ITS OWN SUBMISSION, which is rule 3 -- and the
-    ///      pairing is the WHOLE of rule 3 here. I first wrote that the intern INDEX
-    ///      was what made the order matter, because rule 7 hands the index out. That
-    ///      is false, and a mutation said so: fetching in REVERSE mention order
-    ///      renumbers every image and changes nothing, because `image_rows`
-    ///      renumbers again by first reference in element order, on purpose, so a
-    ///      bundle never carries an interning accident. WHAT IS OBSERVABLE IS WHICH
-    ///      BYTES A DECODED HEADER BELONGS TO: reading `decoded` by any other index
-    ///      than its submission gives one image another's size, and that is red.
-    ///
-    /// AND THE ORDER OF EVERY ANSWER IS UNCHANGED FROM THE SERIAL VERSION, which is
-    /// the point of the exercise: `bb repeat`'s fifth pass runs the 180-document
-    /// corpus under both runners and requires one hash.    ///
-    /// AND IT STAYS A CALLER THOUGH THE BENCHMARK SAYS PARALLEL LOSES. `bb bench-tasks`
-    /// makes the parallel runner twice as slow over 4,096 images and slower at every
-    /// scale down to eight, because `pr_find` reaches IHDR on the first chunk and the
-    /// work per unit is O(1) -- SPEC §6 has image decoding struck off its candidate
-    /// list now. What this caller is FOR is the gate: serial is the default, so
-    /// `task_run` here is a plain map and costs nothing, and it is the only thing that
-    /// makes `bb repeat`'s fifth pass ask about real documents instead of a harness.
-    /// Deleting it would make that pass vacuous, which is a worse trade than a call
-    /// that is a map.
-    fn resolve_images(&mut self, res: &mut resources::Resources) -> i32 {
-        let base = self.base_url();
-        // STEP 1a: which elements name what, in document order.
-        let mut plan: Vec<(i32, i32, String)> = Vec::new();
-        for el in self.elements() {
-            if self.tag_name(el) != "img" {
-                continue;
-            }
-            let (reference, den) = self.pick_source(el);
-            if reference.is_empty() {
-                continue;
-            }
-            // AN `<img src>` IS WRITTEN IN THE DOCUMENT, so it resolves against the
-            // document's base and not against any stylesheet.
-            if let Some((u, _)) = res.resolve_against(&base, &reference) {
-                plan.push((el, den, u));
-            }
-        }
-        // STEP 1b: FETCH, serially, the URLs not already interned -- in FIRST-MENTION
-        // order, which is the order the serial version interned them in.
-        let mut fetch: Vec<(String, Vec<u8>)> = Vec::new();
-        for (_, _, u) in plan.iter() {
-            if self.img_by_url.contains_key(u) {
-                continue;
-            }
-            // AND THE SAME URL TWICE IS FETCHED ONCE. A COST GUARD AND NOT A
-            // CORRECTNESS ONE, and a mutation proved which: dropping this line
-            // interns the bytes twice, the second `insert` wins, and both elements
-            // still share one image -- so the bundle is identical. What it costs is
-            // a second copy of a possibly large image and a second decode task,
-            // which no gate can see. SPEC §5.3 rule 7 is kept by `img_by_url`
-            // either way.
-            if fetch.iter().any(|(k, _)| k == u) {
-                continue;
-            }
-            match res.get(u) {
-                resources::Outcome::Found(b) => fetch.push((u.clone(), b)),
-                // NOT YET (SPEC §5.3 rule 8): nothing is interned and the deferral
-                // is counted, so a later round asks again.
-                resources::Outcome::Deferred => self.deferred += 1,
-                _ => {}
-            }
-        }
-        // STEP 2: DECODE, through the port.
-        let decoded = port::task_run(fetch.len(), |i| decode_image(&fetch[i].1));
-        // STEP 3: INTERN IN SUBMISSION ORDER.
-        for (i, (u, bytes)) in fetch.into_iter().enumerate() {
-            let (kind, width, height) = decoded[i].clone();
-            let ix = self.imgs.len();
-            self.imgs.push(Image { width, height, bytes, kind });
-            self.img_by_url.insert(u, ix);
-        }
-        let mut got = 0;
-        for (el, den, u) in plan {
-            if let Some(&ix) = self.img_by_url.get(&u) {
-                self.images.insert(el, ix);
-                self.img_density.insert(el, den);
-                got += 1;
-            }
-        }
-        got
-    }
-
-    /// Fetches every image a computed VALUE names.
-    ///
-    /// A DIFFERENT WALK FROM `<img>`'s, AND THE SAME PHASE. An `<img src>`
-    /// is an attribute, so the walk over elements finds it;
-    /// `background-image: url(cat.png)` is a VALUE, so nothing in the DOM
-    /// mentions it and the cascade has to have run first.
-    ///
-    /// TWO PASSES, BECAUSE THE SECOND ONE IS OVER EVERY ELEMENT. The set of
-    /// properties that could name an image is tiny and the document decides
-    /// it; the second pass then asks the resolver for those properties on
-    /// every element, which is what makes an inherited `list-style-image` an
-    /// answer and not a gap.
-    ///
-    /// NOT RESTRICTED TO THE PROPERTIES THAT TAKE `<image>`, which would be
-    /// a second hand-kept table of what the grammar already says. The
-    /// phase's job is every REFERENCED URL, so `url()` anywhere is fetched
-    /// and the header decides what it is.
-    fn resolve_css_images(&mut self, e: &Engine,
-                          res: &mut resources::Resources) -> i32 {
-        let mut got = 0;
-        for prop in self.url_properties() {
-            for el in self.elements() {
-                let mut out: Vec<u8> = Vec::new();
-                let mut info = port::Cells::new();
-                let [_, _, _, cw_dx, cw_db, _, _, _, _, _, _] = &mut self.cw;
-                let ok = substitute::su_value(
-                    &mut self.style, &mut self.style_index, &mut self.nodes,
-                    &mut self.cnames, &mut self.ctext, &mut self.cdt,
-                    cw_dx, cw_db, el, prop, 0, &mut out,
-                    &mut info);
-                if ok == 0 || out.is_empty() {
-                    continue;
-                }
-                // WHICH SHEET IT WAS WRITTEN IN is what the reference
-                // resolves against (css-values §4.2), and the winning row
-                // is what says.
-                let r = port::cells_at(&info, 1);
-                let base = if r >= 0 {
-                    let which = computed::sv_at(&mut self.style, r,
-                                                computed::vf_sheet());
-                    self.inner_base(which as usize)
-                } else {
-                    self.base_url()
-                };
-                let text = String::from_utf8_lossy(&out).into_owned();
-                got += self.fetch_value_images(res, el, prop, 0, &text, &base);
-            }
-        }
-        // AND THE PSEUDO-ELEMENTS THAT GENERATE, which is the other half of
-        // the same phase (D778): `p::before { content: url(pic.png) }` names
-        // an image no element declares and no element inherits, so a walk over
-        // the element arena alone fetched nothing and the box tree had a
-        // `content` list with an image item it had to drop. The Go half's
-        // comments are the argument for the three names and for asking
-        // `declares_pseudo` before building an arena.
-        for name in ["before", "after", "marker"] {
-            let code = pseudo_code(name);
-            if !self.declares_pseudo(code) {
-                continue;
-            }
-            if !self.pstyle.iter().any(|(c, _)| *c == code) {
-                self.pseudo_cascade(code);
-            }
-            for prop in self.url_properties_in(code) {
-                for el in self.elements() {
-                    if let Some((text, base)) = self.pseudo_own(code, el, prop)
-                    {
-                        got += self.fetch_value_images(res, el, prop, code,
-                                                       &text, &base);
-                    }
-                }
-            }
-        }
-        got
-    }
-
-    /// Whether any stylesheet has a rule about one particular generated
-    /// pseudo-element.
-    ///
-    /// ASKED BEFORE THE ARENA IS BUILT, because building one is a cascade and
-    /// the resolve phase is the one caller that has to ask about all three at
-    /// once. A `style` attribute has no selector, so there is nothing in one
-    /// that could be about a pseudo-element.
-    ///
-    /// AND ONLY ONE OF ITS TWO ANSWERS IS A RULE: saying NO when a rule names
-    /// one loses an image, and saying YES when none does costs a cascade over
-    /// an arena that ends up empty. The Go half's comment is the equivalence
-    /// argument, which is why a mutation making this over-eager survives.
-    fn declares_pseudo(&mut self, code: i32) -> bool {
-        let mut bounds = port::Cells::new();
-        for i in 0..self.sheets.len() {
-            let mut sh = std::mem::replace(&mut self.sheets[i], placeholder());
-            let mut found = false;
-            let rules = sheet::rule_count(&mut sh.rules);
-            for r in 0..rules {
-                let base = sheet::rule_at(&mut sh.rules, r, sheet::rf_sel());
-                let span = sheet::rule_at(&mut sh.rules, r,
-                                          sheet::rf_sel_len());
-                if base < 0 || span <= 0 {
-                    continue;
-                }
-                let stop = base + span;
-                let count = selectors::selector_count(&mut sh.sels, base);
-                for k in 0..count {
-                    let at = selectors::selector_at(&mut sh.sels, base, k);
-                    if at < 0 {
-                        continue;
-                    }
-                    if cascade::cc_member_pseudo(&mut sh.sels, &mut bounds, at,
-                                                 stop) == code {
-                        found = true;
-                    }
-                }
-            }
-            self.sheets[i] = sh;
-            if found {
-                return true;
-            }
-        }
-        false
-    }
-
-    /// What a PSEUDO-ELEMENT declared for itself: the winning declaration's
-    /// text with every `var()` gone, and the sheet a reference in it resolves
-    /// against.
-    ///
-    /// ITS OWN AND NOT THE INHERITED ONE, which is the bound that keeps the
-    /// image store from holding the same picture four times over -- the Go
-    /// half's comment is the argument, and `image_of_row` is the fallback it
-    /// pairs with.
-    fn pseudo_own(&mut self, code: i32, el: i32,
-                  prop: i32) -> Option<(String, String)> {
-        let i = self.pstyle.iter().position(|(c, _)| *c == code)?;
-        let mut empty = port::Cells::new();
-        let own = computed::sv_find(&mut self.pstyle[i].1, &mut empty, el, prop,
-                                    0, 1);
-        if own < 0 {
-            return None;
-        }
-        let which = computed::sv_at(&mut self.pstyle[i].1, own,
-                                    computed::vf_sheet());
-        let mut out: Vec<u8> = Vec::new();
-        let [_, _, _, cw_dx, cw_db, _, _, _, _, _, _] = &mut self.cw;
-        let ok = substitute::su_pseudo_text(
-            &mut self.style, &mut self.style_index, &mut self.nodes,
-            &mut self.cnames, &mut self.ctext, &mut self.cdt, cw_dx,
-            cw_db, &mut self.pstyle[i].1, code, el, own, 0, &mut out);
-        if ok == 0 || out.is_empty() {
-            return None;
-        }
-        let base = self.inner_base(which as usize);
-        Some((String::from_utf8_lossy(&out).into_owned(), base))
-    }
-
-    /// Every image ONE computed value names, fetched and filed under
-    /// (element, property, index, pseudo-element).
-    ///
-    /// THE WALK AND NOT THE VALUE'S SOURCE, which is why it takes the text and
-    /// the base rather than finding them: an element's value comes from the
-    /// resolver and a pseudo-element's from its own arena, and the tokenizing,
-    /// the `image-set()` step-over and the indexing are the same either way.
-    fn fetch_value_images(&mut self, res: &mut resources::Resources, el: i32,
-                          prop: i32, code: i32, text: &str,
-                          base: &str) -> i32 {
-        let mut got = 0;
-        let src = text.to_string().into_bytes();
-        let mut toks = port::Cells::new();
-        csstokens::css_tokenize(&mut toks, &src);
-        let end = port::cells_len(&mut toks);
-        let mut n = 0;
-        let mut i = 0;
-        while i < end {
-            // AN `image-set()` IS ONE IMAGE AND CHOOSES ITSELF, so
-            // the walk steps OVER the whole function rather than
-            // into it and the options it did not take are never
-            // fetched.
-            if imageset::is_at(&src, &mut toks, i) == 1 {
-                let j = imageset::is_end(&mut toks, i, end);
-                if let Some((r, den)) =
-                    self.pick_image_set(&src, &mut toks, i, end)
-                {
-                    if let Some(im) = self.image_at(res, base, &r) {
-                        self.css_images.insert((el, prop, n, code), im);
-                        self.css_density.insert((el, prop, n, code), den);
-                        got += 1;
-                    }
-                }
-                n += 1;
-                i = j;
-                continue;
-            }
-            let t = sheet::url_here(&src, &mut toks, i, end);
-            if t < 0 {
-                i += 3;
-                continue;
-            }
-            let at = sheet::ref_at(&src, &mut toks, t);
-            let span = sheet::ref_span(&src, &mut toks, t);
-            if span > 0 {
-                let r = String::from_utf8_lossy(
-                    &src[at as usize..(at + span) as usize]).to_string();
-                if let Some(im) = self.image_at(res, base, &r) {
-                    self.css_images.insert((el, prop, n, code), im);
-                    got += 1;
-                }
-            }
-            n += 1;
-            i = t + 3;
-        }
-        got
-    }
-
-    /// Every non-custom property some declaration in the document gives a
-    /// value that could name a URL — a `url()` outright, or a `var()` that
-    /// might substitute one.
-    ///
-    /// A CUSTOM PROPERTY IS NOT ONE OF THEM. `--bg: url(cat.png)` is a URL
-    /// nothing has referenced yet; whatever reads it through `var()` is what
-    /// references it, and the resolver puts the text there.
-    fn url_properties(&mut self) -> Vec<i32> {
-        let mut out = port::Cells::new();
-        let [_, _, _, cw_dx, cw_db, _, _, _, _, _, _] = &mut self.cw;
-        substitute::su_url_props(&mut self.style, &mut self.cdt, cw_dx,
-                                 cw_db, &mut out);
-        (0..port::cells_len(&out)).map(|i| port::cells_at(&out, i)).collect()
-    }
-
-    /// That over a PSEUDO-ELEMENT's arena (D778).
-    fn url_properties_in(&mut self, code: i32) -> Vec<i32> {
-        let i = match self.pstyle.iter().position(|(c, _)| *c == code) {
-            Some(i) => i,
-            None => return Vec::new(),
-        };
-        let mut out = port::Cells::new();
-        let [_, _, _, cw_dx, cw_db, _, _, _, _, _, _] = &mut self.cw;
-        substitute::su_url_props(&mut self.pstyle[i].1, &mut self.cdt,
-                                 cw_dx, cw_db, &mut out);
-        (0..port::cells_len(&out)).map(|i| port::cells_at(&out, i)).collect()
-    }
-
-    /// Puts a placeholder in front of `at` for every `@import` the sheet
-    /// there names, in the order it named them. Answers how many.
-    ///
-    /// THE SHEET IS TAKEN OUT AND PUT BACK, because reading its rules
-    /// borrows it while declaring a layer borrows the document it lives in.
-    fn splice_imports(&mut self, res: &mut resources::Resources,
-                      at: usize) -> usize {
-        let mut s = std::mem::replace(&mut self.sheets[at], placeholder());
-        let refs = import_refs(&mut s);
-        let mut made: Vec<Sheet> = Vec::new();
-        for (r, reference) in refs {
-            // `supports()` IS STATIC, so a false one means the import is
-            // never PERFORMED -- there is nothing to fetch and nothing to
-            // keep. A condition that does not parse invalidates the whole
-            // rule, which is the same action for a different reason.
-            let src = s.src.clone();
-            let sat = sheet::import_part(&src, &mut s.toks, &mut s.rules, r,
-                                         sheet::ip_supports_at());
-            if sat >= 0 {
-                let send = sheet::import_part(&src, &mut s.toks, &mut s.rules,
-                                              r, sheet::ip_supports_end());
-                if supports_ok(&src, &mut s.toks, sat, send) != 1 {
-                    continue;
-                }
-            }
-            let mat = sheet::import_part(&src, &mut s.toks, &mut s.rules, r,
-                                         sheet::ip_media_at());
-            let mend = sheet::import_part(&src, &mut s.toks, &mut s.rules, r,
-                                          sheet::ip_media_end());
-            let media = token_text(&src, &mut s.toks, mat, mend);
-            let base = {
-                let u = s.url.clone();
-                if u.is_empty() { self.base_url() } else { u }
-            };
-            let u = res.resolve_against(&base, &reference).map(|(u, _)| u);
-            if let Some(ref u) = u {
-                // A CYCLE IS IGNORED AND NOT FOLLOWED, which is CSS's own
-                // rule: an `@import` naming a sheet already in the chain
-                // this one was reached through is not performed.
-                if s.chain.iter().any(|c| c == u) {
-                    continue;
-                }
-            }
-            let mut chain = s.chain.clone();
-            if let Some(u) = u {
-                chain.push(u);
-            }
-            let layer = import_layer(self, &mut s, r);
-            let mut p = placeholder();
-            p.origin = s.origin;
-            p.ctx = s.ctx;
-            p.tree = s.tree;
-            p.href = reference;
-            p.base = base;
-            p.layer = layer;
-            p.media = media;
-            p.chain = chain;
-            made.push(p);
-        }
-        self.sheets[at] = s;
-        let n = made.len();
-        for (k, p) in made.into_iter().enumerate() {
-            self.sheets.insert(at + k, p);
-        }
-        n
     }
 
     /// What a relative reference resolves against: the `<base href>` the
@@ -4450,7 +2991,6 @@ impl Document {
         n
     }
 
-
     pub fn text_pass(&mut self, e: &Engine, facts: &mut port::Cells,
                      model: &mut port::Cells, lines: &mut port::Cells,
                      heights: &mut port::Cells, texts: &mut port::Cells,
@@ -4474,9 +3014,6 @@ impl Document {
         self.boxes = Some((boxes, kids, root));
         measured
     }
-
-
-
 
     /// A pseudo-element's style arena, from the element cascade's matches
     /// (`cw-pseudo`), kept by its code -- the Go half's `pseudoStyle`.
@@ -4556,7 +3093,6 @@ impl Document {
         self.boxes = Some((boxes, kids, root));
         n
     }
-
 
     /// `nome.dlbuild`'s colour arena: `pf_backgrounds` (HK.2).
     pub fn backgrounds(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
@@ -4638,7 +3174,6 @@ impl Document {
         self.boxes = Some((boxes, kids, root));
         n
     }
-
 
     /// How many boxes the tree has.
     pub fn box_count(&mut self, e: &Engine) -> i32 {
@@ -4723,15 +3258,6 @@ impl Document {
         }
         (fdesc, fspan)
     }
-
-
-
-
-
-
-
-
-
 
     /// The winning DECLARATION for a property on one of an element's
     /// pseudo-elements, as it was written -- and "" where nothing won, which is
@@ -4889,7 +3415,6 @@ impl Document {
         let span = annot::comment_len(&mut self.nodes, rc);
         self.str_at(at, span)
     }
-
 
     /// What the document records about THIS element's expansion: 0 for no
     /// annotation, 1 for annotated with no payload, 2 for annotated with one.

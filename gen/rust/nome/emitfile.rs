@@ -174,7 +174,7 @@ pub fn ef_image_rows(pictures: &[&[u8]], mut data: &mut crate::port::Cells, mut 
     }
     return n;
 }
-pub(crate) fn ef_utf8(mut out: &mut Vec<u8>, cp: i32) -> i32 {
+pub fn ef_utf8(mut out: &mut Vec<u8>, cp: i32) -> i32 {
     if cp < 128 {
         crate::port::bytes_push(out, cp);
         return 0;
@@ -303,7 +303,7 @@ pub fn ef_resolve_url(base: &[u8], reference: &[u8], mut result: &mut crate::por
     serialize(result, out, recs, r);
     return crate::port::cells_len(result);
 }
-pub(crate) fn ef_white(cp: i32) -> i32 {
+pub fn ef_white(cp: i32) -> i32 {
     // Unicode White_Space, matching the reference host's TrimSpace.
     if ((cp >= 9) && (cp <= 13)) || (cp == 32) || (cp == 133) || (cp == 160) || (cp == 5760) || ((cp >= 8192) && (cp <= 8202)) || (cp == 8232) || (cp == 8233) || (cp == 8239) || (cp == 8287) || (cp == 12288) {
         return 1;

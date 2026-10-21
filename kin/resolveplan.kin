@@ -1,0 +1,385 @@
+;; HK.7's pure resource plans. Native code binds arenas and opaque resources;
+;; URL choice, source order and decoder selection are engine decisions.
+(ns nome.resolveplan
+  (:require [nome.lang :refer [I32 I64 Blob Blobs Cells Bytes new-cells new-bytes bytes-at bytes-len bytes-drop bytes-push bytes-blob blobs-at blobs-len i32 i64]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
+            [nome.dom :refer [node-at nf-kind nk-element nf-tag nf-parent nf-first nf-next nf-attrs nf-start nf-span utf8-size utf8-cp attr-at af-name af-name-span af-next af-value af-value-span]]
+            [nome.tags :refer [tag-source tag-img tag-object]]
+            [nome.kwtable :refer [kw-index-cells]]
+            [nome.emitfile :refer [ef-resolve-url ef-utf8 ef-white]]
+            [nome.casemap :refer [cm-map cm-lower]]
+            [nome.csstokens :refer [css-tokenize text-decode ct-function ct-lparen ct-rparen ct-comma ct-whitespace ct-comment ct-dimension ct-percentage ct-number]]
+            [nome.srcset :refer [ss-one ss-parse ss-pick ss-density-of ss-at ss-stride ss-width sf-kind sf-value sf-url-at sf-url-span]]
+            [nome.imageset :refer [is-at is-end is-parse is-stride if-type-at if-type-span]]
+            [nome.media :refer [parse-media matches]]
+            [nome.cssvalues :refer [abs-length ev-length math-value]]
+            [nome.sheet :refer [url-here ref-at ref-span rule-count rule-at rf-kind rk-at rf-name rf-first-decl rf-sel rf-sel-len at-is-import import-ref import-part ip-supports-at ip-supports-end ip-layer-kind ip-layer-at ip-layer-end ip-media-at ip-media-end decl-at df-name df-next df-value df-value-end span-word ds-size ds-src ds-family ds-weight ds-style ds-stretch ds-unicode-range at-is-font-face]]
+            [nome.supports :refer [supports-condition decl-value]]
+            [nome.layers :refer [ly-anon ly-path]]
+            [nome.cascadeloop :refer [cw-text-of]]
+            [nome.pngread :refer [pr-signature pr-width pr-height]]
+            [nome.jpeg :refer [jg-start jg-width jg-height]]
+            [nome.metrics :refer [units-per-em]]
+            [nome.woff :refer [wo-unwrap wo-ok]]
+            [kin.lang :refer [defn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+
+(defdata rp-words :emitter kin.lang/flat-array
+  :data [3 4 17 22 6 25 3 28 6 34 5 39 4 43 5 48 4 2 52 9 61 10 1 71 7 115 114 99 115 114 99 115 101 116 115 105 122 101 115 116 121 112 101 109 101 100 105 97 100 97 116 97 105 109 97 103 101 47 112 110 103 105 109 97 103 101 47 106 112 101 103 112 105 99 116 117 114 101]
+  :accessors {^I32 rp-words-at [^I32 rt ^I32 i]})
+
+(defn ^:pub ^I32 rp-copy [^:mut ^Bytes dst ^Blob src ^I32 at ^I32 n]
+  (let [^:mut ^I32 i 0]
+    (while (< i n) (do (bytes-push dst (blob-u8 src (+ at i))) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 rp-cps [^:mut ^Bytes dst ^Cells src ^I32 at ^I32 n]
+  (let [^:mut ^I32 i 0]
+    (while (< i n) (do (ef-utf8 dst (cells-at src (+ at i))) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 rp-word-len [^I32 table ^I32 word]
+  (return (rp-words-at 0 (+ (+ (rp-words-at 0 (+ 1 table)) 2) (* word 2)))))
+(defn ^I32 rp-word-byte [^I32 table ^I32 word ^I32 k]
+  (return (rp-words-at 0 (+ (rp-words-at 0 (+ (+ (rp-words-at 0 (+ 1 table)) 1) (* word 2))) k))))
+
+(defn ^I32 rp-picture [^Cells nodes ^Cells text ^I32 el]
+  (let [^I32 at (node-at nodes el (nf-start)) ^I32 n (node-at nodes el (nf-span)) ^:mut ^I32 i 0]
+    (if (!= n (rp-word-len 2 0)) (return 0))
+    (while (< i n) (do (if (!= (cells-at text (+ at i)) (rp-word-byte 2 0 i)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 rp-attr [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 name ^:mut ^Bytes out]
+  (bytes-drop out 0)
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (do (let [^I32 at (attr-at attrs a (af-name)) ^I32 n (attr-at attrs a (af-name-span))]
+            (if (== n (rp-word-len 0 name))
+              (let [^:mut ^I32 i 0 ^:mut ^I32 same 1]
+                (while (< i n)
+                  (do (if (!= (cells-at text (+ at i)) (rp-word-byte 0 name i)) (set same 0))
+                      (set i (+ i 1))))
+                (if (== same 1)
+                  (do (rp-cps out text (attr-at attrs a (af-value)) (attr-at attrs a (af-value-span))) (return a))))))
+          (set a (attr-at attrs a (af-next))))))
+  (return -1))
+
+(defn ^I32 rp-codepoints [^Blob b ^:mut ^Cells out]
+  ;; text-decode would interpret CSS escapes; attributes are UTF-8, not CSS.
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len b))
+      (let [^I32 c (blob-u8 b i) ^:mut ^I32 cp c ^:mut ^I32 n 1]
+        (if (>= c 192)
+          (do (if (< c 224) (do (set cp (- c 192)) (set n 2))
+                (if (< c 240) (do (set cp (- c 224)) (set n 3)) (do (set cp (- c 240)) (set n 4))))
+              (let [^:mut ^I32 j 1]
+                (while (and (< j n) (< (+ i j) (blob-len b)))
+                  (do (set cp (+ (* cp 64) (- (blob-u8 b (+ i j)) 128))) (set j (+ j 1)))))))
+        (cells-push out cp) (set i (+ i n)))))
+  (return 0))
+
+(defn ^:pub ^I32 rp-trim [^Blob b ^:mut ^Bytes out]
+  ;; Keep the original byte span, including malformed UTF-8. Go TrimSpace
+  ;; treats an invalid sequence as a one-byte non-whitespace RuneError.
+  (let [^I32 n (blob-len b) ^:mut ^I32 i 0 ^:mut ^I32 start -1 ^:mut ^I32 end 0]
+    (while (< i n)
+      (let [^:mut ^I32 width (utf8-size b i n) ^:mut ^I32 cp (utf8-cp b i n)]
+        (if (or (and (== width 3) (or (< cp 2048) (and (>= cp 55296) (<= cp 57343))))
+                (and (== width 4) (or (< cp 65536) (> cp 1114111))))
+          (do (set width 1) (set cp 65533)))
+        (if (== (ef-white cp) 0)
+          (do (if (< start 0) (set start i)) (set end (+ i width))))
+        (set i (+ i width))))
+    (if (>= start 0) (rp-copy out b start (- end start))))
+  (return (bytes-len out)))
+
+(defn ^I32 rp-nonempty [^Bytes text]
+  (let [^Bytes out (new-bytes)] (return (rp-trim (bytes-blob text) out))))
+
+(defn ^:pub ^I32 rp-ref [^Blob src ^I32 at ^I32 n ^:mut ^Bytes out]
+  (if (> n 0)
+    (let [^Cells cps (new-cells) ^I32 count (text-decode src at (+ at n) cps)]
+      (rp-cps out cps 0 count)))
+  (return (bytes-len out)))
+
+(defn ^:pub ^I32 rp-url [^Blob base ^Blob ref ^:mut ^Bytes out]
+  (let [^Cells resolved (new-cells) ^I32 n (ef-resolve-url base ref resolved) ^:mut ^I32 i 0]
+    (if (< n 0) (return 0))
+    (while (< i n) (do (bytes-push out (cells-at resolved i)) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 rp-reads [^Blob b]
+  (let [^Bytes clean (new-bytes) ^:mut ^I32 n 0 ^:mut ^I32 i 0]
+    (rp-trim b clean)
+    (while (and (< n (bytes-len clean)) (!= (bytes-at clean n) 59)) (set n (+ n 1)))
+    (let [^Bytes prefix (new-bytes) ^Bytes trimmed (new-bytes)]
+      (rp-copy prefix (bytes-blob clean) 0 n) (rp-trim (bytes-blob prefix) trimmed)
+      (bytes-drop clean 0) (rp-copy clean (bytes-blob trimmed) 0 (bytes-len trimmed))
+      (set n (bytes-len clean)))
+    (let [^Cells points (new-cells) ^Bytes folded (new-bytes) ^:mut ^I32 f 0]
+      (rp-codepoints (bytes-blob clean) points)
+      (while (< f (cells-len points))
+        (let [^Cells mapped (new-cells)]
+          ;; The first lowercase scalar is the reference host's simple lower
+          ;; mapping (including U+0130); MIME names cannot contain expansions.
+          (cm-map (cm-lower) (cells-at points f) mapped)
+          (ef-utf8 folded (cells-at mapped 0)) (set f (+ f 1))))
+      (bytes-drop clean 0) (rp-copy clean (bytes-blob folded) 0 (bytes-len folded))
+      (set n (bytes-len clean)))
+    (while (< i 2)
+      (do (if (== n (rp-word-len 1 i))
+            (let [^:mut ^I32 k 0 ^:mut ^I32 same 1]
+              (while (< k n)
+                (let [^:mut ^I32 c (bytes-at clean k)]
+                  (if (and (>= c 65) (<= c 90)) (set c (+ c 32)))
+                  (if (!= c (rp-word-byte 1 i k)) (set same 0))
+                  (set k (+ k 1))))
+              (if (== same 1) (return 1))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 rp-media [^Blob b ^Cells medium ^Cells ctx]
+  (let [^Cells toks (new-cells) ^Cells prog (new-cells)]
+    (css-tokenize toks b)
+    (parse-media prog (new-cells) (new-cells) b toks 0 (cells-len toks))
+    (return (matches (new-cells) prog medium ctx))))
+
+(defn ^I32 rp-size-start [^Cells toks ^I32 from ^I32 to]
+  (let [^:mut ^I32 i (- to 3)]
+    (while (and (>= i from) (or (== (cells-at toks i) (ct-whitespace)) (== (cells-at toks i) (ct-comment)) (>= (cells-at toks i) 25))) (set i (- i 3)))
+    (if (< i from) (return -1))
+    (let [^I32 kind (cells-at toks i)]
+      (if (or (== kind (ct-dimension)) (== kind (ct-percentage)) (== kind (ct-number))) (return i))
+      (if (== kind (ct-rparen))
+        (let [^:mut ^I32 depth 0 ^:mut ^I32 j i]
+          (while (>= j from)
+            (do (let [^I32 k (cells-at toks j)]
+                  (if (== k (ct-rparen)) (set depth (+ depth 1)))
+                  (if (or (== k (ct-lparen)) (== k (ct-function)))
+                    (do (set depth (- depth 1))
+                        (if (== depth 0) (do (if (== k (ct-function)) (return j)) (return -1))))))
+                (set j (- j 3))))))))
+  (return -1))
+
+(defn ^I32 rp-condition [^Blob b ^Cells toks ^I32 from ^I32 to ^Cells medium ^Cells ctx]
+  (let [^:mut ^I32 start -1 ^:mut ^I32 end -1 ^:mut ^I32 i from]
+    (while (< i to)
+      (do (let [^I32 k (cells-at toks i)]
+            (if (and (!= k (ct-whitespace)) (!= k (ct-comment)))
+              (do (if (< start 0) (set start (cells-at toks (+ i 1))))
+                  (let [^I32 e (+ (cells-at toks (+ i 1)) (cells-at toks (+ i 2)))] (if (> e end) (set end e))))))
+          (set i (+ i 3))))
+    (if (< start 0) (return 1))
+    (let [^Bytes part (new-bytes)] (rp-copy part b start (- end start)) (return (rp-media (bytes-blob part) medium ctx)))))
+
+(defn ^I32 rp-sizes [^Blob b ^Cells medium ^Cells ctx]
+  (let [^Cells toks (new-cells) ^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells stack (new-cells)
+        ^:mut ^I32 from 0 ^:mut ^I32 depth 0 ^:mut ^I32 i 0]
+    (css-tokenize toks b)
+    (let [^I32 n (cells-len toks)]
+      (while (<= i n)
+        (let [^:mut ^I32 split 1]
+          (if (< i n)
+            (let [^I32 k (cells-at toks i)]
+              (set split 0)
+              (if (or (== k (ct-function)) (== k (ct-lparen))) (set depth (+ depth 1)))
+              (if (and (== k (ct-rparen)) (> depth 0)) (set depth (- depth 1)))
+              (if (and (== k (ct-comma)) (== depth 0)) (set split 1))))
+          (if (== split 1)
+            (let [^I32 at (rp-size-start toks from i)]
+              (if (>= at 0)
+                (if (== (rp-condition b toks from at medium ctx) 1)
+                  (if (== (abs-length prog ops stack ctx b toks at i) (ev-length))
+                    (let [^I32 v (quot (math-value stack) 64)] (if (> v 0) (return v))))))
+              (set from (+ i 3))))
+          (set i (+ i 3))))))
+  (return -1))
+
+(defn ^:pub ^I32 rp-source [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^Cells medium ^Cells ctx ^I32 viewport ^I32 dpr ^:mut ^Bytes out]
+  (let [^Bytes settext (new-bytes) ^Bytes sizes (new-bytes) ^Bytes src (new-bytes)
+        ^Bytes rawsrc (new-bytes) ^:mut ^I32 fromsource 0
+        ^I32 p (node-at nodes el (nf-parent))]
+    (rp-attr nodes attrs text el 1 settext) (rp-attr nodes attrs text el 2 sizes)
+    (if (>= p 0)
+      (if (== (rp-picture nodes text p) 1)
+        (let [^:mut ^I32 c (node-at nodes p (nf-first)) ^:mut ^I32 chosen 0]
+          (while (and (>= c 0) (!= c el) (== chosen 0))
+            (do (if (and (== (node-at nodes c (nf-kind)) (nk-element)) (== (node-at nodes c (nf-tag)) (tag-source)))
+                  (let [^Bytes candidate (new-bytes) ^Bytes typ (new-bytes) ^Bytes med (new-bytes)]
+                    (rp-attr nodes attrs text c 1 candidate) (rp-attr nodes attrs text c 3 typ) (rp-attr nodes attrs text c 4 med)
+                    (if (and (> (rp-nonempty candidate) 0)
+                             (or (== (rp-nonempty typ) 0) (== (rp-reads (bytes-blob typ)) 1))
+                             (or (== (rp-nonempty med) 0) (== (rp-media (bytes-blob med) medium ctx) 1)))
+                      (do (bytes-drop settext 0) (rp-copy settext (bytes-blob candidate) 0 (bytes-len candidate))
+                          (rp-attr nodes attrs text c 2 sizes) (set fromsource 1) (set chosen 1)))))
+                (set c (node-at nodes c (nf-next))))))))
+    (rp-attr nodes attrs text el 0 rawsrc) (rp-trim (bytes-blob rawsrc) src)
+    (if (== (rp-nonempty settext) 0)
+      (do (if (== fromsource 0) (rp-copy out (bytes-blob src) 0 (bytes-len src))) (return (ss-one))))
+    (let [^:mut ^I32 size (quot viewport 64) ^I32 sized (rp-sizes (bytes-blob sizes) medium ctx)
+          ^Cells choices (new-cells) ^Cells work (new-cells) ^:mut ^I32 count 0]
+      (if (<= size 0) (set size 1)) (if (> sized 0) (set size sized))
+      (set count (ss-parse choices work (bytes-blob settext) 0 (bytes-len settext)))
+      (let [^:mut ^I32 add 1 ^:mut ^I32 k 0 ^Cells cps (new-cells)]
+        (rp-codepoints (bytes-blob src) cps)
+        (while (< k (cells-len cps)) (do (if (== (ef-white (cells-at cps k)) 1) (set add 0)) (set k (+ k 1))))
+        (set k 0)
+        (while (< k count)
+          (do (if (or (== (ss-at choices k (sf-kind)) (ss-width)) (== (ss-at choices k (sf-value)) (ss-one))) (set add 0)) (set k (+ k 1))))
+        (if (and (== fromsource 0) (> (bytes-len src) 0) (== add 1))
+          (do (bytes-push settext 44) (bytes-push settext 32) (rp-copy settext (bytes-blob src) 0 (bytes-len src))
+              (set count (ss-parse choices work (bytes-blob settext) 0 (bytes-len settext))))))
+      (if (== count 0) (do (if (== fromsource 0) (rp-copy out (bytes-blob src) 0 (bytes-len src))) (return (ss-one))))
+      (let [^I32 pick (ss-pick choices dpr size)]
+        (if (< pick 0) (return (ss-one)))
+        (rp-copy out (bytes-blob settext) (ss-at choices pick (sf-url-at)) (ss-at choices pick (sf-url-span)))
+        (return (ss-density-of choices pick size))))))
+
+(defn ^I32 rp-image-set [^Blob src ^Cells toks ^I32 at ^I32 end ^I32 dpr ^:mut ^Bytes ref]
+  (let [^Cells options (new-cells) ^Cells types (new-cells) ^Cells filtered (new-cells) ^Cells keep (new-cells)
+        ^I32 n (is-parse options types src toks at end) ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 ta (cells-at types (+ (* i (is-stride)) (if-type-at))) ^:mut ^I32 valid 1]
+        (if (>= ta 0)
+          (let [^Bytes typ (new-bytes)]
+            (rp-ref src ta (cells-at types (+ (* i (is-stride)) (if-type-span))) typ)
+            (set valid (rp-reads (bytes-blob typ)))))
+        (if (== valid 1)
+          (let [^:mut ^I32 f 0]
+            (while (< f (ss-stride)) (do (cells-push filtered (ss-at options i f)) (set f (+ f 1))))
+            (cells-push keep i)))
+        (set i (+ i 1))))
+    (if (== (cells-len keep) 0) (return -1))
+    (let [^I32 picked (ss-pick filtered dpr 0)]
+      (if (< picked 0) (return -1))
+      (let [^I32 k (cells-at keep picked) ^I32 span (ss-at options k (sf-url-span))]
+        (if (<= span 0) (return -1))
+        (rp-ref src (ss-at options k (sf-url-at)) span ref)
+        (return (ss-at options k (sf-value)))))))
+
+;; A resource plan row: element, property (-1 for IMG), item, pseudo,
+;; density (-1 preserves an existing CSS density), URL start and length.
+(defn ^:pub ^I32 rp-want [^:mut ^Cells rows ^:mut ^Bytes text ^Blob url ^I32 el ^I32 prop ^I32 item ^I32 code ^I32 den]
+  (cells-push rows el) (cells-push rows prop) (cells-push rows item) (cells-push rows code) (cells-push rows den)
+  (cells-push rows (bytes-len text)) (cells-push rows (blob-len url))
+  (rp-copy text url 0 (blob-len url)) (return 0))
+
+(defn ^:pub ^I32 rp-value [^Blob src ^Blob base ^I32 dpr ^I32 el ^I32 prop ^I32 code ^:mut ^Cells rows ^:mut ^Bytes text]
+  (let [^Cells toks (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 item 0]
+    (css-tokenize toks src)
+    (let [^I32 end (cells-len toks)]
+      (while (< i end)
+        (let [^Bytes ref (new-bytes) ^:mut ^I32 den -1 ^:mut ^I32 candidate 0 ^:mut ^I32 consumes 0]
+          (if (== (is-at src toks i) 1)
+            (do (set consumes 1) (set den (rp-image-set src toks i end dpr ref))
+                (if (>= den 0) (set candidate 1)) (set i (- (is-end toks i end) 3)))
+            (let [^I32 t (url-here src toks i end)]
+              (if (>= t 0)
+                (do (set consumes 1) (let [^I32 span (ref-span src toks t)]
+                      (if (> span 0) (do (rp-ref src (ref-at src toks t) span ref) (set candidate 1))))
+                    (set i t)))))
+          (if (== candidate 1)
+            (let [^Bytes url (new-bytes)]
+              (if (== (rp-url base (bytes-blob ref) url) 1)
+                (rp-want rows text (bytes-blob url) el prop item code den))))
+          ;; A syntactic image-set or url consumes one image even if invalid.
+          (if (== consumes 1) (set item (+ item 1)))
+          (set i (+ i 3))))))
+  (return 0))
+
+(defn ^:pub ^I32 rp-density [^I32 px ^I32 den]
+  (if (<= den 0) (return px))
+  (return (i32 (quot (+ (* (i64 px) (i64 (ss-one))) (quot (i64 den) 2)) (i64 den)))))
+
+(defn ^:pub ^I32 rp-image [^Blob b ^:mut ^Cells info ^:mut ^Bytes kind]
+  (if (== (pr-signature b) 1)
+    (do (cells-push info (pr-width b)) (cells-push info (pr-height b))
+        (bytes-push kind 112) (bytes-push kind 110) (bytes-push kind 103))
+    (if (>= (jg-start b) 0)
+      (do (cells-push info (jg-width b)) (cells-push info (jg-height b))
+          (bytes-push kind 106) (bytes-push kind 112) (bytes-push kind 101) (bytes-push kind 103))
+      (do (cells-push info 0) (cells-push info 0))))
+  (return 0))
+
+(defn ^:pub ^I32 rp-font-raw [] (return 2))
+
+(defn ^:pub ^I32 rp-font [^Blob b ^:mut ^Bytes out ^:mut ^Bytes kind]
+  (if (< (blob-len b) 4) (return 0))
+  (if (and (== (blob-u8 b 0) 119) (== (blob-u8 b 1) 79) (== (blob-u8 b 2) 70) (== (blob-u8 b 3) 70))
+    (let [^Cells src (new-cells) ^Cells unwrapped (new-cells) ^:mut ^I32 i 0]
+      (while (< i (blob-len b)) (do (cells-push src (blob-u8 b i)) (set i (+ i 1))))
+      (if (!= (wo-unwrap src unwrapped (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)) (wo-ok)) (return 0))
+      (set i 0) (while (< i (cells-len unwrapped)) (do (bytes-push out (cells-at unwrapped i)) (set i (+ i 1))))
+      (bytes-push kind 119) (bytes-push kind 111) (bytes-push kind 102) (bytes-push kind 102)
+      (return 1)))
+  (if (or (and (== (blob-u8 b 0) 0) (== (blob-u8 b 1) 1) (== (blob-u8 b 2) 0) (== (blob-u8 b 3) 0))
+          (and (== (blob-u8 b 0) 79) (== (blob-u8 b 1) 84) (== (blob-u8 b 2) 84) (== (blob-u8 b 3) 79))
+          (and (== (blob-u8 b 0) 116) (== (blob-u8 b 1) 114) (== (blob-u8 b 2) 117) (== (blob-u8 b 3) 101)))
+    (do (bytes-push kind 115) (bytes-push kind 102) (bytes-push kind 110) (bytes-push kind 116) (return (rp-font-raw))))
+  (return 0))
+
+(defn ^:pub ^I32 rp-supports [^Blob src ^Cells toks ^I32 from ^I32 to]
+  (let [^I32 got (supports-condition (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) src toks from to)]
+    (if (>= got 0) (return got)))
+  (return (decl-value (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) src toks from to)))
+
+(defn ^I32 rp-eq [^Blob a ^Blob b]
+  (if (!= (blob-len a) (blob-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len a)) (do (if (!= (blob-u8 a i) (blob-u8 b i)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 rp-token-text [^Blob src ^Cells toks ^I32 from ^I32 to ^:mut ^Bytes out]
+  (if (or (< from 0) (<= to from)) (return 0))
+  (let [^I32 start (cells-at toks (+ from 1)) ^:mut ^I32 end start ^:mut ^I32 i from ^Bytes raw (new-bytes)]
+    (while (< i to) (do (let [^I32 e (+ (cells-at toks (+ i 1)) (cells-at toks (+ i 2)))] (if (> e end) (set end e))) (set i (+ i 3))))
+    (rp-copy raw src start (- end start)) (rp-trim (bytes-blob raw) out))
+  (return 0))
+
+;; Ten cells per imported position: ref span, base span, layer, media span,
+;; resolved chain-tail span and whether the tail exists.
+(defn ^:pub ^I32 rp-import-stride [] (return 10))
+
+(defn ^I32 rp-imports-base [^Blob src ^Cells toks ^Cells rules ^Blob base ^Blobs chain ^I32 parent ^:mut ^Cells ly ^:mut ^Cells lytext ^:mut ^Cells rows ^:mut ^Bytes text]
+  (let [^:mut ^I32 r 0]
+    (while (< r (rule-count rules))
+      (do (if (== (rule-at rules r (rf-kind)) (rk-at))
+            (if (== (at-is-import src toks (rule-at rules r (rf-name))) 1)
+              (let [^I32 t (import-ref src toks rules r) ^:mut ^I32 valid 1]
+                (if (< t 0) (set valid 0))
+                (if (== valid 1) (if (<= (ref-span src toks t) 0) (set valid 0)))
+                (let [^I32 sat (import-part src toks rules r (ip-supports-at))]
+                  (if (>= sat 0)
+                    (let [^I32 send (import-part src toks rules r (ip-supports-end))]
+                      (if (!= (rp-supports src toks sat send) 1) (set valid 0)))))
+                (if (== valid 1)
+                  (let [^Bytes ref (new-bytes) ^Bytes url (new-bytes) ^Bytes med (new-bytes)
+                        ^:mut ^I32 layer -1 ^:mut ^I32 c 0]
+                    (rp-ref src (ref-at src toks t) (ref-span src toks t) ref)
+                    (let [^I32 resolved (rp-url base (bytes-blob ref) url)]
+                      (while (< c (blobs-len chain))
+                        (do (if (and (== resolved 1) (== (rp-eq (bytes-blob url) (blobs-at chain c)) 1)) (set valid 0)) (set c (+ c 1))))
+                      (if (== valid 1)
+                        (do (let [^I32 lk (import-part src toks rules r (ip-layer-kind))]
+                              (if (== lk 1) (set layer (ly-anon ly lytext src parent)))
+                              (if (== lk 2)
+                                (let [^I32 from (import-part src toks rules r (ip-layer-at)) ^I32 to (import-part src toks rules r (ip-layer-end))]
+                                  (if (or (< from 0) (<= to from)) (set layer -2) (set layer (ly-path ly lytext src toks from to parent))))))
+                            (let [^I32 mat (import-part src toks rules r (ip-media-at))
+                                  ^I32 mend (import-part src toks rules r (ip-media-end))]
+                              (rp-token-text src toks mat mend med))
+                            (cells-push rows (bytes-len text)) (cells-push rows (bytes-len ref)) (rp-copy text (bytes-blob ref) 0 (bytes-len ref))
+                            (cells-push rows (bytes-len text)) (cells-push rows (blob-len base)) (rp-copy text base 0 (blob-len base))
+                            (cells-push rows layer)
+                            (cells-push rows (bytes-len text)) (cells-push rows (bytes-len med)) (rp-copy text (bytes-blob med) 0 (bytes-len med))
+                            (cells-push rows (bytes-len text)) (cells-push rows (bytes-len url)) (rp-copy text (bytes-blob url) 0 (bytes-len url))
+                            (cells-push rows resolved)))))))))
+          (set r (+ r 1)))))
+  (return (quot (cells-len rows) 10)))
+
+(defn ^:pub ^I32 rp-em [^Blob sfnt ^I32 valid]
+  (if (== valid 0) (return 0))
+  (return (units-per-em sfnt)))
+
+(defn ^:pub ^I32 rp-imports [^Blob src ^Cells toks ^Cells rules ^Blob sheetbase ^Blob docbase ^Blobs chain ^I32 parent ^:mut ^Cells ly ^:mut ^Cells lytext ^:mut ^Cells rows ^:mut ^Bytes text]
+  (if (> (blob-len sheetbase) 0) (return (rp-imports-base src toks rules sheetbase chain parent ly lytext rows text)))
+  (return (rp-imports-base src toks rules docbase chain parent ly lytext rows text)))

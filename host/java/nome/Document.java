@@ -209,8 +209,6 @@ public final class Document {
         return false;
     }
 
-
-
     public String attr(int el, String name) {
         for (int a = nome.Dom.nodeAt(nodes, el, nome.Dom.nfAttrs()); a >= 0;
              a = nome.Dom.attrAt(attrs, a, nome.Dom.afNext())) {
@@ -307,83 +305,9 @@ public final class Document {
     /// wrote. That phase is slice 3; the split is here so the order is right
     /// when it arrives.
     void buildSheet(nome.StyleSheet s) {
-        nome.Csstokens.cssTokenize(s.toks, s.src);
-        // THE LEXICON, AND IT GOES ON AFTER TOKENIZING. `nome.shorthand` needs
-        // bytes for text a shorthand's longhands require and the sheet may not
-        // contain -- `flex: 1` wants `flex-basis: 0%` -- and it gets them by
-        // having the BLOB carry them. Appending cannot move what is already
-        // there, so every offset the tokenizer just wrote is still the byte it
-        // was, and nothing tokenizes the bytes that arrive afterwards.
-        if (nome.Shorthand.synBase(s.src) < 0) {
-            byte[] grown = new byte[s.src.length + nome.Shorthand.SYN_TEXT.length];
-            System.arraycopy(s.src, 0, grown, 0, s.src.length);
-            for (int i = 0; i < nome.Shorthand.SYN_TEXT.length; i++) {
-                grown[s.src.length + i] = (byte) nome.Shorthand.SYN_TEXT[i];
-            }
-            s.src = grown;
-        }
-        nome.Sheet.build(s.rules, s.decls, s.sels, nome.Port.newCells(),
-                         nome.Port.newCells(), nome.Port.newCells(),
-                         s.src, s.toks);
-        // `@property` FIRST, BEFORE THE PRUNE, which is the one of these five
-        // that does not want to come after it: a descriptor is not a property,
-        // so the prune drops `syntax`, `initial-value` and `inherits` as
-        // unknown properties -- right for a style rule, and it would leave
-        // nothing to register.
-        nome.Custom.cpRegister(cnames, ctext, s.rules, s.decls, s.src, s.toks);
-        // THE ORDER OF THESE FOUR IS LOAD-BEARING and each one says why in its
-        // own file: prune first so a dropped declaration never gets a custom
-        // key (D214) nor gets spread over four longhands (D175), then key the
-        // custom properties, then expand the shorthands, then mark the
-        // conditions.
-        nome.Values.checkSheet(nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), s.rules, s.decls, s.src, s.toks);
-        nome.Custom.cpScan(cnames, ctext, s.decls, s.rules, s.src, s.toks);
-        nome.Shorthand.shExpand(s.rules, s.decls, nome.Port.newCells(), s.toks,
-            s.src, nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
-        // THE MEDIUM AND THE LENGTH CONTEXT SIT IN THE MIDDLE of the arena
-        // list -- `mctx` and `vctx` -- which is the one place in this file
-        // where an argument's POSITION carries meaning a reader cannot see
-        // from the call. Four scratch arenas before them, eleven after.
-        nome.Conds.cdMark(s.applies, s.rules, s.src, s.toks,
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(),
-            medium(), lengthContext(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells());
-        layerArenas(s.origin);
-        nome.Layers.lyScan(lys.get(s.origin), lyText.get(s.origin), s.owner,
-                           s.rules, s.src, s.toks, s.layer);
-        // AN `@import`'s MEDIA LIST IS A MARK AND NOT A PRUNE, which is D216's
-        // rule one level up: the medium is not a property of a SHEET either, so
-        // a sheet whose list does not match is still parsed, still in the list
-        // and still in the cascade's order -- it simply applies nothing. The
-        // same parsed stylesheet asked about a page and a screen is the case
-        // this protects.
-        if (!s.media.isEmpty() && !mediaMatches(s.media)) {
-            for (int i = 0; i < nome.Port.cellsLen(s.applies); i++) {
-                nome.Port.cellsSet(s.applies, i, 0);
-            }
-        }
-    }
-
-    /// Whether a media query LIST matches this document's medium, which is what
-    /// an `@import`'s list is asked.
-    private boolean mediaMatches(String list) {
-        byte[] mb = list.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells toks = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(toks, mb);
-        nome.Port.Cells prog = nome.Port.newCells();
-        nome.Media.parseMedia(prog, nome.Port.newCells(), nome.Port.newCells(),
-                              mb, toks, 0, nome.Port.cellsLen(toks));
-        return nome.Media.matches(nome.Port.newCells(), prog, medium(),
-                                  lengthContext()) == 1;
+        layerArenas(s.origin); nome.Port.Bytes out=nome.Port.newBytes();
+        nome.Resolvesheet.rbBuild(s.src,out,s.rules,s.decls,s.sels,s.toks,s.owner,s.applies,cnames,ctext,lys.get(s.origin),lyText.get(s.origin),medium(),lengthContext(),s.layer,utf8(s.media));
+        s.src=nome.Port.bytesBlob(out);
     }
 
     /// One sheet's bytes, parsed and kept at an origin.
@@ -481,169 +405,103 @@ public final class Document {
         return false;
     }
 
-    // --- THE RESOLVE PHASE (P7.1 slice 3) -----------------------------------
-
-    /// SPEC §2.1's stage between expansion and layout: every URL the document
-    /// references is fetched, and what comes back is parsed. `expand`
-    /// deliberately does none of it -- stage 1 opens nothing and reads nothing
-    /// -- so this is where a `<link rel=stylesheet>` becomes a stylesheet.
-    ///
-    /// AND THE CASCADE RUNS AGAIN AT THE END, which is the opposite of what
-    /// `addSheet` does and is right for the same reason `addSheet` is: a STAGE
-    /// ends with the document consistent, and a lone sheet handed to a finished
-    /// document does not. Resolving is a stage; adding a sheet is an edit.
-    ///
-    /// IT ANSWERS HOW MANY SHEETS IT LOADED, so that a caller can tell "nothing
-    /// to do" from "nothing worked" -- a fetch that fails leaves the
-    /// placeholder empty and the document renders without it, which is the safe
-    /// direction for a print engine and is not something to discover silently.
-    ///
-    /// WHAT IS NOT HERE YET is the images and the faces, which are the other
-    /// half of the phase: `host/java-deferred.txt` names them with the slice
-    /// that brings them. The sheets come first because everything else the
-    /// phase fetches is named by a value the CASCADE decided, and the cascade
-    /// is not final until the sheets are in.
+    // Native bindings for kin's suspended resolve program (SPEC 5.6).
     public int resolve(nome.Engine e) {
-        // PER CALL AND NOT PER DOCUMENT: the point of the count is to tell a
-        // caller whether to come back.
-        deferredCount = 0;
         nome.Resources res = new nome.Resources(baseURL());
-        // THE TOTAL THIS DOCUMENT HAS ALREADY SPENT, carried in -- SPEC 5.5.
-        // Every registry a document builds charges against one budget.
         res.chargeFrom(resBytes);
-        for (int i = 0; i < cfg.resolverScheme.size(); i++) {
-            res.resolver(cfg.resolverScheme.get(i), cfg.resolverFn.get(i));
-        }
-        // THE PARSED FORM, KEYED BY THE RESOLVED URL -- SPEC §5.3 rule 7. A
-        // component vocabulary links its stylesheet from every instance, so a
-        // document with four hundred `<x-card>`s reaches the same sheet four
-        // hundred times; caching only the BYTES would make that four hundred
-        // parses of identical bytes producing four hundred identical arenas.
-        java.util.Map<String, nome.StyleSheet> parsed =
-            new java.util.HashMap<>();
-        int loaded = 0;
-        // A BOUNDED WALK RATHER THAN A RECURSION, because an imported sheet may
-        // import: ONE PASS AND NO ROUNDS, because an import is spliced in FRONT
-        // of the sheet that named it, so the walk has not reached those
-        // positions yet and meets them next.
-        for (int i = 0; i < sheets.size(); i++) {
-            nome.StyleSheet s = sheets.get(i);
-            if (!s.href.isEmpty() && !s.loaded) {
-                String[] pair = res.resolveAgainst(hrefBase(s), s.href);
-                if (pair == null) {
-                    s.loaded = true;
-                    s.scanned = true;
-                    continue;
+        for (int j=0;j<cfg.resolverScheme.size();j++) res.resolver(cfg.resolverScheme.get(j),cfg.resolverFn.get(j));
+        nome.Port.Cells st=nome.Port.newCells(), cache=nome.Port.newCells(), rows=nome.Port.newCells(), pending=nome.Port.newCells();
+        nome.Port.Bytes cached=nome.Port.newBytes(), names=nome.Port.newBytes(), url=nome.Port.newBytes();
+        byte[] base=utf8(baseURL());
+        java.util.List<byte[]> raw=new java.util.ArrayList<>();
+        nome.Image im=null; nome.Face face=null; nome.Resources.Outcome fetched=null;
+        nome.Resolveloop.rsBegin(st); deferredCount=0;
+        try {
+        while (true) {
+            int cmd=nome.Resolveloop.rsNext(st,sheets.size(),rows,names,pending,url);
+            if (cmd==nome.Resolveloop.rsDone()) break;
+            int i=nome.Resolveloop.rsAt(st), result=0, handle=0;
+            String u=rsString(url,0,nome.Port.bytesLen(url));
+            if (cmd==nome.Resolveloop.rsSheet()) {
+                nome.StyleSheet sh=sheets.get(i);
+                nome.Resolveloop.rsPseudos(st,sh.rules,sh.sels);
+                nome.Resolveloop.rsSheetInput(st,cache,cached,base,utf8(sh.href),utf8(sh.base),sh.loaded?1:0,sh.scanned?1:0,sh.layer,url);
+                continue;
+            } else if (cmd==nome.Resolveloop.rsFetchSheet() || cmd==nome.Resolveloop.rsFetchImage() || cmd==nome.Resolveloop.rsFetchObject() || cmd==nome.Resolveloop.rsFetchFace()) {
+                fetched=res.get(u); result=fetched.kind; handle=raw.size(); raw.add(fetched.bytes);
+            } else if (cmd==nome.Resolveloop.rsBuildSheet()) {
+                nome.StyleSheet sh=sheets.get(i); sh.src=fetched.bytes; sh.url=u;
+                buildSheet(sh); sh.loaded=true; nome.Resolveloop.rsCacheSheet(st,cache,cached,nome.Port.bytesBlob(url));
+            } else if (cmd==nome.Resolveloop.rsCloneSheet()) {
+                nome.StyleSheet sh=new nome.StyleSheet(sheets.get(nome.Resolveloop.rsResult(st)));
+                sh.chain.addAll(sheets.get(i).chain); sh.scanned=false; sh.url=u; sheets.set(i,sh);
+            } else if (cmd==nome.Resolveloop.rsMarkSheet()) {
+                sheets.get(i).loaded=true; sheets.get(i).scanned=true;
+            } else if (cmd==nome.Resolveloop.rsImports()) {
+                nome.StyleSheet sh=sheets.get(i); sh.scanned=true; layerArenas(sh.origin);
+                nome.Port.Cells ir=nome.Port.newCells(); nome.Port.Bytes it=nome.Port.newBytes();
+                byte[][] chain=new byte[sh.chain.size()][];
+                for (int j=0;j<chain.length;j++) chain[j]=utf8(sh.chain.get(j));
+
+                int n=nome.Resolveplan.rpImports(sh.src,sh.toks,sh.rules,utf8(sh.url),base,chain,sh.layer,lys.get(sh.origin),lyText.get(sh.origin),ir,it);
+                java.util.List<nome.StyleSheet> made=new java.util.ArrayList<>();
+                for(int j=0;j<n;j++) {
+                    int b=j*nome.Resolveplan.rpImportStride(); nome.StyleSheet c=new nome.StyleSheet(new byte[0],sh.origin,sh.ctx,false);
+                    c.tree=sh.tree; c.href=rsField(it,ir,b); c.base=rsField(it,ir,b+2); c.layer=nome.Port.cellsAt(ir,b+4); c.media=rsField(it,ir,b+5);
+                    c.chain.addAll(sh.chain); if(nome.Port.cellsAt(ir,b+9)==1) c.chain.add(rsField(it,ir,b+7)); made.add(c);
                 }
-                String u = pair[0];
-                nome.StyleSheet hit = parsed.get(u);
-                if (hit != null) {
-                    nome.StyleSheet again = new nome.StyleSheet(hit);
-                    again.chain.addAll(s.chain);
-                    again.scanned = false;
-                    again.url = u;
-                    sheets.set(i, again);
-                    s = again;
-                    loaded++;
-                } else if (s.layer == -2) {
-                    // A MALFORMED `@import` IS DROPPED, not imported
-                    // unlayered: `layer()` with no name is not a layer, and CSS
-                    // drops the rule rather than guessing at it.
-                    s.loaded = true;
-                    s.scanned = true;
-                    continue;
-                } else {
-                    nome.Resources.Outcome out = res.get(u);
-                    if (out.kind == nome.Resources.FOUND) {
-                        s.src = out.bytes;
-                        s.url = u;
-                        buildSheet(s);
-                        s.loaded = true;
-                        parsed.put(u, s);
-                        loaded++;
-                    } else if (out.kind == nome.Resources.DEFERRED) {
-                        // NOT YET, so the position is LEFT ALONE -- not loaded,
-                        // not scanned, and counted so the caller knows to come
-                        // back. SPEC 5.3 rule 8: every other outcome is final,
-                        // and this one is a fact about the host.
-                        //
-                        // UNREACHABLE FROM A RESOLVER THIS HOST WOULD WRITE,
-                        // because Java can block. It is here because an embedder
-                        // MAY answer it and the four halves must agree about
-                        // what happens if one does.
-                        deferredCount++;
-                        continue;
-                    } else {
-                        // MARKED LOADED EVEN THOUGH IT IS NOT, so that a fetch
-                        // that failed is not tried again. The placeholder stays
-                        // empty and contributes nothing.
-                        s.loaded = true;
-                        s.scanned = true;
-                        continue;
-                    }
-                }
+                sheets.addAll(i,made); nome.Resolveloop.rsImported(st,cache,n); continue;
+            } else if (cmd==nome.Resolveloop.rsCascade()) {
+                cascade(e);
+            } else if (cmd==nome.Resolveloop.rsPlanImages()) {
+                nome.Resolveloop.rsImagePlan(nodes,attrs,text,rsElements(),medium(),lengthContext(),cfg.viewportWidth,cfg.devicePixelRatio,base,rows,names);
+            } else if (cmd==nome.Resolveloop.rsLookupImage()) {
+                im=imgByURL.get(u); result=im==null?0:1;
+            } else if (cmd==nome.Resolveloop.rsBatchImages()) {
+                int n=nome.Port.cellsLen(pending)/nome.Resolveloop.rsTaskStride();
+                java.util.List<Object> decoded=nome.Port.taskRun(n,j->decodeImage(raw.get(nome.Port.cellsAt(pending,j*nome.Resolveloop.rsTaskStride()+2))));
+                for(int j=0;j<n;j++) { int b=j*nome.Resolveloop.rsTaskStride(); nome.Image picture=(nome.Image)decoded.get(j); picture.bytes=raw.get(nome.Port.cellsAt(pending,b+2)); imgByURL.put(rsField(names,pending,b),picture); }
+            } else if (cmd==nome.Resolveloop.rsDecodeImage()) {
+                im=decodeImage(fetched.bytes); im.bytes=fetched.bytes; imgByURL.put(u,im);
+            } else if (cmd==nome.Resolveloop.rsAttachImage()) {
+                int b=i*nome.Resolveloop.rsWantStride(); images.put(nome.Port.cellsAt(rows,b),im); imgDensity.put(nome.Port.cellsAt(rows,b),nome.Port.cellsAt(rows,b+4));
+            } else if (cmd==nome.Resolveloop.rsAttachCss() || cmd==nome.Resolveloop.rsAttachCssDensity()) {
+                int b=i*nome.Resolveloop.rsWantStride(); String k=key(nome.Port.cellsAt(rows,b),nome.Port.cellsAt(rows,b+1),nome.Port.cellsAt(rows,b+2),nome.Port.cellsAt(rows,b+3));
+                cssImages.put(k,im); if(cmd==nome.Resolveloop.rsAttachCssDensity()) cssDensity.put(k,nome.Port.cellsAt(rows,b+4));
+            } else if (cmd==nome.Resolveloop.rsPlanCss()) {
+                byte[][] bases=new byte[sheets.size()][]; for(int j=0;j<bases.length;j++) bases[j]=utf8(sheets.get(j).url);
+                int code=nome.Resolveloop.rsCode(st); nome.Port.Cells arena=code==0?style:pseudoStyleCode(e,code);
+                nome.Resolveloop.rsCssPlan(st,style,styleIndex,nodes,rsElements(),cnames,ctext,cdt,cw[3],cw[4],arena,bases,base,cfg.devicePixelRatio,rows,names);
+            } else if (cmd==nome.Resolveloop.rsPlanObjects()) {
+                nome.Resolveloop.rsObjectPlan(nodes,attrs,text,rsElements(),base,rows,names);
+            } else if (cmd==nome.Resolveloop.rsLookupObject()) {
+                Boolean v=objects.get(nome.Port.cellsAt(rows,i*nome.Resolveloop.rsWantStride())); result=v==null?-1:(v?1:0);
+            } else if (cmd==nome.Resolveloop.rsStoreObject()) {
+                objects.put(nome.Port.cellsAt(rows,i*nome.Resolveloop.rsWantStride()),nome.Resolveloop.rsResult(st)==1);
+            } else if (cmd==nome.Resolveloop.rsPlanFonts()) {
+                nome.StyleSheet sh=sheets.get(i); nome.Resolveloop.rsFontPlan(st,sh.loaded?1:0,sh.src==null?new byte[0]:sh.src,sh.toks,sh.rules,sh.decls,utf8(sh.url),base,rows,names);
+            } else if (cmd==nome.Resolveloop.rsLookupFace()) {
+                face=faceByURL.get(u); result=face==null?-1:(face.kind.isEmpty()?0:1);
+            } else if (cmd==nome.Resolveloop.rsDecodeFace()) {
+                nome.Port.Bytes sfnt=nome.Port.newBytes(), kind=nome.Port.newBytes(); result=nome.Resolveplan.rpFont(fetched.bytes,sfnt,kind);
+                face=new nome.Face(); face.sfnt=result==nome.Resolveplan.rpFontRaw()?fetched.bytes:nome.Port.bytesBlob(sfnt); face.kind=rsString(kind,0,nome.Port.bytesLen(kind)); face.unitsPerEm=nome.Resolveplan.rpEm(face.sfnt,result); faceByURL.put(u,face);
+            } else if (cmd==nome.Resolveloop.rsAppendFace()) {
+                int b=i*nome.Resolveloop.rsFaceStride(); nome.Face f=new nome.Face(); f.sfnt=face.sfnt; f.kind=face.kind; f.unitsPerEm=face.unitsPerEm;
+                f.family=rsField(names,rows,b+1); f.descr=rsField(names,rows,b+3); faces.add(f);
             }
-            if (s.loaded && !s.scanned) {
-                s.scanned = true;
-                // AND WHAT IT IMPORTS GOES BEFORE IT. CSS says an `@import`'s
-                // rules act as though written where the `@import` is, so the
-                // imported sheet's rules come before every rule of the sheet
-                // that named it -- which in this model is a position in the
-                // list. AND THE WALK STAYS WHERE IT IS, because what was just
-                // put in front of `i` is what it should look at next.
-                if (spliceImports(res, i, s) > 0) {
-                    i--;
-                }
-            }
+            nome.Resolveloop.rsApply(st,rows,names,pending,result,handle); deferredCount=nome.Resolveloop.rsDeferred(st);
         }
-        // AND THE CASCADE BEFORE THE IMAGES, not after. A stage ends with the
-        // document consistent, which is why it runs at all -- but a CSS image
-        // is named by a COMPUTED VALUE, so the walk that finds one needs the
-        // cascade to have already taken the sheets this phase fetched into
-        // account. An image changes no computed value, so nothing has to run
-        // again behind it.
-        if (loaded > 0) {
-            cascade(e);
-        }
-        loaded += resolveImages(res);
-        loaded += resolveCSSImages(e, res);
-        loaded += resolveObjects(res);
-        loaded += resolveFonts(res);
-        // AND THE DISPLAY ARENA IS DROPPED, because what an element REPRESENTS is
-        // now part of it and this phase is what settles that. Nothing cleared this
-        // cache before and nothing needed to: `rp-unsaid` was the only answer, so
-        // the arena did not depend on the phase. It does now, and a cache that
-        // outlived the fact it was computed from would make `display()` before
-        // `resolve()` permanent.
-        disp = null;
-        // AND THE BOX TREE WITH IT: it is built FROM `disp`, and an `<object>`
-        // whose data did not arrive becomes an ORDINARY element here -- whose
-        // children ARE visited, where a replaced element's are not.
-        boxBuilt = false;
-        resolved = true;
-        // AND WRITTEN BACK, so a later round starts where this one stopped.
-        resBytes = res.charged();
-        return loaded;
+        deferredCount=nome.Resolveloop.rsDeferred(st); disp=null; boxBuilt=false; resolved=true;
+        return nome.Resolveloop.rsLoaded(st);
+        } finally { resBytes=res.charged(); }
     }
 
-    /// What `href` resolves against, and what a reference written INSIDE the
-    /// sheet resolves against. They are different questions -- `css/a.css`
-    /// names `b.css`, so the import's href resolves against `css/a.css` while a
-    /// `url()` in the fetched `css/b.css` resolves against `css/b.css` -- and
-    /// both fall back to the document's base.
-    private String hrefBase(nome.StyleSheet s) {
-        if (s == null || s.base.isEmpty()) {
-            return baseURL();
-        }
-        return s.base;
+    private nome.Port.Cells rsElements() {
+        nome.Port.Cells out=nome.Port.newCells(); for(int el:elements()) nome.Port.cellsPush(out,el); return out;
     }
-
-    String innerBase(nome.StyleSheet s) {
-        if (s == null || s.url.isEmpty()) {
-            return baseURL();
-        }
-        return s.url;
-    }
+    private static byte[] utf8(String s) { return s.getBytes(java.nio.charset.StandardCharsets.UTF_8); }
+    private static String rsString(nome.Port.Bytes text,int at,int n) { return new String(nome.Port.bytesBlob(text),at,n,java.nio.charset.StandardCharsets.UTF_8); }
+    private static String rsField(nome.Port.Bytes text,nome.Port.Cells rows,int k) { return rsString(text,nome.Port.cellsAt(rows,k),nome.Port.cellsAt(rows,k+1)); }
 
     /// The document's base URL: `<base href>` against the config's, which is
     /// `nome.docurl`'s answer and not a string join.
@@ -686,151 +544,6 @@ public final class Document {
             bs[i] = (byte) nome.Port.cellsAt(sink, i);
         }
         return new String(bs, java.nio.charset.StandardCharsets.UTF_8);
-    }
-
-    /// Puts a placeholder in front of `at` for every `@import` the sheet there
-    /// names, in the order it named them. Answers how many.
-    private int spliceImports(nome.Resources res, int at, nome.StyleSheet s) {
-        java.util.List<nome.StyleSheet> made = new java.util.ArrayList<>();
-        int rules = nome.Sheet.ruleCount(s.rules);
-        for (int r = 0; r < rules; r++) {
-            if (nome.Sheet.ruleAt(s.rules, r, nome.Sheet.rfKind())
-                    != nome.Sheet.rkAt()) {
-                continue;
-            }
-            if (nome.Sheet.atIsImport(s.src, s.toks,
-                    nome.Sheet.ruleAt(s.rules, r, nome.Sheet.rfName())) != 1) {
-                continue;
-            }
-            int t = nome.Sheet.importRef(s.src, s.toks, s.rules, r);
-            if (t < 0) {
-                continue;
-            }
-            int span = nome.Sheet.refSpan(s.src, s.toks, t);
-            if (span <= 0) {
-                continue;
-            }
-            // `supports()` IS STATIC, so a false one means the import is never
-            // PERFORMED -- there is nothing to fetch and nothing to keep. A
-            // condition that does not parse invalidates the whole rule, which
-            // is the same action for a different reason.
-            int sat = nome.Sheet.importPart(s.src, s.toks, s.rules, r,
-                                           nome.Sheet.ipSupportsAt());
-            if (sat >= 0) {
-                int send = nome.Sheet.importPart(s.src, s.toks, s.rules, r,
-                                                nome.Sheet.ipSupportsEnd());
-                if (supportsOK(s.src, s.toks, sat, send) != 1) {
-                    continue;
-                }
-            }
-            String ref = refText(s.src, nome.Sheet.refAt(s.src, s.toks, t),
-                                 span);
-            // A CYCLE IS IGNORED AND NOT FOLLOWED, which is CSS's own rule: an
-            // `@import` naming a sheet already in the chain this one was
-            // reached through is not performed. `a.css` importing itself is
-            // legal CSS to WRITE.
-            String base = innerBase(s);
-            String[] pair = res.resolveAgainst(base, ref);
-            if (pair != null && s.chain.contains(pair[0])) {
-                continue;
-            }
-            nome.StyleSheet made1 = new nome.StyleSheet(new byte[0], s.origin,
-                                                        s.ctx, false);
-            made1.tree = s.tree;
-            made1.href = ref;
-            made1.base = base;
-            made1.layer = importLayer(s, r);
-            made1.media = tokenText(s.src, s.toks,
-                nome.Sheet.importPart(s.src, s.toks, s.rules, r,
-                                      nome.Sheet.ipMediaAt()),
-                nome.Sheet.importPart(s.src, s.toks, s.rules, r,
-                                      nome.Sheet.ipMediaEnd()));
-            made1.chain.addAll(s.chain);
-            if (pair != null) {
-                made1.chain.add(pair[0]);
-            }
-            made.add(made1);
-        }
-        if (made.isEmpty()) {
-            return 0;
-        }
-        sheets.addAll(at, made);
-        return made.size();
-    }
-
-    /// The layer an `@import` brings its sheet into: -1 for none, a fresh
-    /// anonymous one for `layer`, and the named path for `layer(a.b)`.
-    ///
-    /// DECLARED IN THE IMPORTING SHEET'S ORIGIN, under the layer the `@import`
-    /// itself is in -- which for a top-level `@import` is the sheet's own, and a
-    /// sheet that is nobody's import has none.
-    private int importLayer(nome.StyleSheet s, int r) {
-        int kind = nome.Sheet.importPart(s.src, s.toks, s.rules, r,
-                                         nome.Sheet.ipLayerKind());
-        if (kind == 0) {
-            return -1;
-        }
-        layerArenas(s.origin);
-        int parent = s.layer;
-        if (kind == 1) {
-            return nome.Layers.lyAnon(lys.get(s.origin), lyText.get(s.origin),
-                                      s.src, parent);
-        }
-        int from = nome.Sheet.importPart(s.src, s.toks, s.rules, r,
-                                         nome.Sheet.ipLayerAt());
-        int to = nome.Sheet.importPart(s.src, s.toks, s.rules, r,
-                                       nome.Sheet.ipLayerEnd());
-        if (from < 0 || to <= from) {
-            // `layer()` WITH NOTHING IN IT IS NOT A LAYER. The grammar wants a
-            // name, so this is a malformed `@import` -- and CSS drops one of
-            // those entirely rather than importing it unlayered.
-            return -2;
-        }
-        return nome.Layers.lyPath(lys.get(s.origin), lyText.get(s.origin),
-                                  s.src, s.toks, from, to, parent);
-    }
-
-    /// An `@import`'s `supports()`: 1, 0, or -1 for one that does not parse.
-    ///
-    /// TWO GRAMMARS AND NOT ONE. css-cascade writes it
-    /// `supports( [ <supports-condition> | <declaration> ] )`, so
-    /// `supports(display: flex)` is a BARE declaration where
-    /// `@supports (display: flex)` is a parenthesised condition -- and the
-    /// condition parser refuses the bare form, correctly.
-    private static int supportsOK(byte[] src, nome.Port.Cells toks, int from,
-                                  int to) {
-        int got = nome.Supports.supportsCondition(nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), src, toks, from, to);
-        if (got >= 0) {
-            return got;
-        }
-        return nome.Supports.declValue(nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            src, toks, from, to);
-    }
-
-    /// The source a token range covers, or "".
-    private static String tokenText(byte[] src, nome.Port.Cells toks, int from,
-                                    int to) {
-        if (from < 0 || to <= from) {
-            return "";
-        }
-        int start = nome.Port.cellsAt(toks, from + 1);
-        int end = start;
-        for (int i = from; i < to; i += 3) {
-            int e = nome.Port.cellsAt(toks, i + 1)
-                  + nome.Port.cellsAt(toks, i + 2);
-            if (e > end) {
-                end = e;
-            }
-        }
-        return new String(src, start, end - start,
-                          java.nio.charset.StandardCharsets.UTF_8).trim();
     }
 
     // --- THE FACES (P7.1 slice 3, the last half) ---------------------------
@@ -918,8 +631,6 @@ public final class Document {
             cfg.rootFontSize, facts, model);
     }
 
-
-
     public int textPass(nome.Engine e, nome.Port.Cells facts,
             nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights,
             nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni,
@@ -981,15 +692,6 @@ public final class Document {
             m.nextRoom, m.mode, m.dir, cfg.rootFontSize, cfg.viewportWidth,
             cfg.viewportHeight);
     }
-
-
-
-
-
-
-
-
-
 
     /** {@code nome.layoutfill}'s {@code wmd} arena (SPEC 5.6): each node's
      * writing mode and direction as the cascade folded with them (D561). */
@@ -1087,8 +789,6 @@ public final class Document {
     /** And the kid arena beside it. */
     nome.Port.Cells boxKidsArena() { return boxKids; }
 
-
-
     /** {@code nome.paintfill}'s {@code imgs} arena (SPEC 5.6): each node's
      * {@code imageOf}, -1 and -1 for none. */
     private nome.Port.Cells imageTable() {
@@ -1181,7 +881,6 @@ public final class Document {
             utLens, imageTable(), out);
     }
 
-
     /** {@code nome.dlbuild}'s colour arena: {@code pfBackgrounds} (HK.2). */
     public int backgrounds(nome.Engine e, nome.Port.Cells out) {
         boxTree(e);
@@ -1191,7 +890,6 @@ public final class Document {
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), out);
     }
-
 
     /** {@code nome.dlbuild}'s image arena: {@code pfImages} (HK.2). */
     public int images(nome.Engine e, nome.Port.Cells out) {
@@ -1222,8 +920,6 @@ public final class Document {
         }
         return im.bytes;
     }
-
-
 
     /** {@code nome.dlbuild}'s background-image arena: {@code pfLattices}
      * (HK.2). */
@@ -1258,8 +954,6 @@ public final class Document {
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), out);
     }
 
-
-
     /** How many boxes the tree has. */
     public int boxCount(nome.Engine e) {
         boxTree(e);
@@ -1279,216 +973,6 @@ public final class Document {
             nome.Boxtree.bxAt(boxes, box, nome.Boxtree.bfFirst()) + i);
     }
 
-    private int resolveObjects(nome.Resources res) {
-        String base = baseURL();
-        int got = 0;
-        java.util.List<Integer> els = new java.util.ArrayList<>();
-        java.util.List<String> urls = new java.util.ArrayList<>();
-        for (int el : elements()) {
-            if (!tagName(el).equals("object")) {
-                continue;
-            }
-            String data = attr(el, "data");
-            if (data.isEmpty()) {
-                // AN `<object>` NAMING NOTHING REPRESENTS NOTHING, and that is
-                // SETTLED rather than unanswered: there is no fetch to wait for.
-                if (!objects.containsKey(el)) {
-                    objects.put(el, Boolean.FALSE);
-                }
-                continue;
-            }
-            String[] pair = res.resolveAgainst(base, data);
-            if (pair == null) {
-                if (!objects.containsKey(el)) {
-                    objects.put(el, Boolean.FALSE);
-                }
-                continue;
-            }
-            els.add(el);
-            urls.add(pair[0]);
-        }
-        for (int i = 0; i < els.size(); i++) {
-            int el = els.get(i);
-            nome.Resources.Outcome out = res.get(urls.get(i));
-            if (out.kind == nome.Resources.DEFERRED) {
-                // NOT YET (SPEC 5.3 rule 8): nothing is recorded either way.
-                deferredCount++;
-                continue;
-            }
-            if (out.kind != nome.Resources.FOUND) {
-                if (!objects.containsKey(el)) {
-                    objects.put(el, Boolean.FALSE);
-                }
-                continue;
-            }
-            if (!Boolean.TRUE.equals(objects.get(el))) {
-                objects.put(el, Boolean.TRUE);
-                got++;
-            }
-        }
-        return got;
-    }
-
-    private int resolveFonts(nome.Resources res) {
-        int got = 0;
-        for (nome.StyleSheet sh : sheets) {
-            // AND AN UNFETCHED PLACEHOLDER IS SKIPPED, which is a FAST PATH and
-            // not a rule: its arenas are empty, so the walk below finds no rules
-            // and no `@font-face` in it either way. A mutation that drops this
-            // line survives for exactly that reason, and the line stays because
-            // the Go half's does -- there `Src` is nil rather than empty, and a
-            // reader that walked it would be reading a sheet that was never
-            // parsed.
-            if (!sh.loaded || sh.src == null) {
-                continue;
-            }
-            String base = innerBase(sh);
-            int n = nome.Sheet.ruleCount(sh.rules);
-            for (int r = 0; r < n; r++) {
-                if (nome.Sheet.ruleAt(sh.rules, r, nome.Sheet.rfKind())
-                        != nome.Sheet.rkAt()) {
-                    continue;
-                }
-                int name = nome.Sheet.ruleAt(sh.rules, r, nome.Sheet.rfName());
-                if (name < 0
-                        || nome.Sheet.atIsFontFace(sh.src, sh.toks, name) != 1) {
-                    continue;
-                }
-                nome.Face f = faceFrom(res, sh, r, base);
-                if (f != null) {
-                    faces.add(f);
-                    got++;
-                }
-            }
-        }
-        return got;
-    }
-
-    /// One `@font-face` rule's face, or null -- the FIRST `src` entry this build
-    /// can fetch and read, which is what the list is for.
-    private nome.Face faceFrom(nome.Resources res, nome.StyleSheet sh, int r,
-                               String base) {
-        int sd = descriptorOf(sh, r, nome.Sheet.dsSrc());
-        if (sd < 0) {
-            return null;
-        }
-        String family = "";
-        int fd = descriptorOf(sh, r, nome.Sheet.dsFamily());
-        if (fd >= 0) {
-            family = new String(declText(sheetIndexOf(sh), fd),
-                                java.nio.charset.StandardCharsets.UTF_8);
-        }
-        StringBuilder descr = new StringBuilder(family);
-        // AND `unicode-range` AS A FIFTH PART (D916).
-        for (int which : new int[] {nome.Sheet.dsWeight(), nome.Sheet.dsStyle(),
-                                    nome.Sheet.dsStretch(), nome.Sheet.dsUnicodeRange()}) {
-            descr.append(';');
-            int dd = descriptorOf(sh, r, which);
-            if (dd >= 0) {
-                descr.append(new String(declText(sheetIndexOf(sh), dd),
-                                        java.nio.charset.StandardCharsets.UTF_8));
-            }
-        }
-        nome.Port.Cells list = nome.Port.newCells();
-        int count = nome.Fontface.ffSrc(list, sh.src, sh.toks,
-            nome.Sheet.declAt(sh.decls, sd, nome.Sheet.dfValue()),
-            nome.Sheet.declAt(sh.decls, sd, nome.Sheet.dfValueEnd()));
-        for (int i = 0; i < count; i++) {
-            if (nome.Fontface.srcAt(list, i, nome.Fontface.sfOk()) != 1) {
-                continue;
-            }
-            // A `local()` IS NOT A FETCH AND IS NOT DONE, and skipping it is the
-            // honest answer rather than the convenient one: it names a face the
-            // SYSTEM has, and nome has no system font source yet (P2.23). A page
-            // that writes `local(X), url(y)` gets `y`, which is the fallback it
-            // wrote.
-            if (nome.Fontface.srcAt(list, i, nome.Fontface.sfKind())
-                    != nome.Fontface.skUrl()) {
-                continue;
-            }
-            if (!decodes(nome.Fontface.srcAt(list, i,
-                                             nome.Fontface.sfFormat()))) {
-                continue;
-            }
-            int t = nome.Fontface.srcAt(list, i, nome.Fontface.sfAt());
-            if (t < 0) {
-                continue;
-            }
-            int at = nome.Fontface.textAt(sh.toks, t);
-            int span = nome.Fontface.textSpan(sh.toks, t);
-            if (span <= 0) {
-                continue;
-            }
-            String[] pair = res.resolveAgainst(base, refText(sh.src, at, span));
-            if (pair == null) {
-                continue;
-            }
-            String u = pair[0];
-            nome.Face hit = faceByURL.get(u);
-            if (hit != null) {
-                if (hit.kind.isEmpty()) {
-                    continue;
-                }
-                // THE FAMILY IS THIS RULE'S AND THE FONT IS SHARED, which is
-                // SPEC §5.3 rule 7 with one exception: two `@font-face` rules
-                // may name one file under two families, so the bytes are shared
-                // and the descriptor is not.
-                nome.Face again = new nome.Face();
-                again.family = family;
-                again.sfnt = hit.sfnt;
-                again.kind = hit.kind;
-                again.unitsPerEm = hit.unitsPerEm;
-                again.descr = descr.toString();
-                return again;
-            }
-            nome.Resources.Outcome out = res.get(u);
-            // NOT YET (SPEC 5.3 rule 8): nothing goes in faceByURL, so a later
-            // round asks again.
-            if (out.kind == nome.Resources.DEFERRED) {
-                deferredCount++;
-                continue;
-            }
-            if (out.kind != nome.Resources.FOUND) {
-                continue;
-            }
-            nome.Face f = new nome.Face();
-            f.family = family;
-            f.descr = descr.toString();
-            byte[][] sk = sfntOf(out.bytes);
-            f.sfnt = sk[0];
-            f.kind = new String(sk[1], java.nio.charset.StandardCharsets.UTF_8);
-            if (!f.kind.isEmpty()) {
-                f.unitsPerEm = nome.Metrics.unitsPerEm(f.sfnt);
-            }
-            faceByURL.put(u, f);
-            if (f.kind.isEmpty()) {
-                continue;
-            }
-            return f;
-        }
-        return null;
-    }
-
-    /// Which of a rule's declarations is one particular DESCRIPTOR, by name.
-    private int descriptorOf(nome.StyleSheet sh, int rule, int which) {
-        for (int d = nome.Sheet.ruleAt(sh.rules, rule,
-                                       nome.Sheet.rfFirstDecl());
-             d >= 0;
-             d = nome.Sheet.declAt(sh.decls, d, nome.Sheet.dfNext())) {
-            int t = nome.Sheet.declAt(sh.decls, d, nome.Sheet.dfName());
-            if (t < 0) {
-                continue;
-            }
-            int at = nome.Port.cellsAt(sh.toks, t + 1);
-            int end = at + nome.Port.cellsAt(sh.toks, t + 2);
-            if (nome.Sheet.spanWord(sh.src, at, end, nome.Sheet.dsSize(which),
-                                    which) == 1) {
-                return d;
-            }
-        }
-        return -1;
-    }
-
     /// Which index a sheet sits at, because `declText` takes one -- and a face's
     /// family descriptor is read through the same door every declaration is.
     private int sheetIndexOf(nome.StyleSheet sh) {
@@ -1503,64 +987,6 @@ public final class Document {
             }
         }
         return -1;
-    }
-
-    /// Whether this build can turn a `format()` code into an sfnt.
-    ///
-    /// AND AN UNRECOGNISED FORMAT IS SKIPPED RATHER THAN TRIED, which is CSS
-    /// Fonts' own rule: a `format()` naming something the engine does not know
-    /// makes that source invalid. woff2, collection, embedded and svg land here.
-    private static boolean decodes(int code) {
-        return code == nome.Fontface.fmtNone()
-            || code == nome.Fontface.fmtTruetype()
-            || code == nome.Fontface.fmtOpentype()
-            || code == nome.Fontface.fmtWoff();
-    }
-
-    /// The sfnt inside whatever container these bytes are, as `{sfnt, kind}` --
-    /// and an empty kind for bytes that are not a font this build reads.
-    ///
-    /// AN sfnt IS ITS VERSION TAG: `\0\1\0\0` for TrueType outlines, `OTTO`
-    /// for CFF ones, `true` for the old Apple spelling. Anything else is not
-    /// one, which is the same answer `pngread` gives for bytes that are not a
-    /// PNG.
-    private static byte[][] sfntOf(byte[] b) {
-        byte[] none = new byte[0];
-        if (b.length >= 4 && b[0] == 'w' && b[1] == 'O' && b[2] == 'F'
-                && b[3] == 'F') {
-            nome.Port.Cells src = nome.Port.newCells();
-            for (int i = 0; i < b.length; i++) {
-                nome.Port.cellsPush(src, b[i] & 0xff);
-            }
-            nome.Port.Cells out = nome.Port.newCells();
-            if (nome.Woff.woUnwrap(src, out, nome.Port.newCells(),
-                    nome.Port.newCells(), nome.Port.newCells(),
-                    nome.Port.newCells(), nome.Port.newCells(),
-                    nome.Port.newCells(), nome.Port.newCells(),
-                    nome.Port.newCells(), nome.Port.newCells(),
-                    nome.Port.newCells()) != nome.Woff.woOk()) {
-                return new byte[][] { none, none };
-            }
-            int n = nome.Port.cellsLen(out);
-            byte[] sfnt = new byte[n];
-            for (int i = 0; i < n; i++) {
-                sfnt[i] = (byte) nome.Port.cellsAt(out, i);
-            }
-            return new byte[][] { sfnt, "woff".getBytes(
-                java.nio.charset.StandardCharsets.UTF_8) };
-        }
-        if (b.length >= 4) {
-            boolean tt = b[0] == 0 && b[1] == 1 && b[2] == 0 && b[3] == 0;
-            boolean otto = b[0] == 'O' && b[1] == 'T' && b[2] == 'T'
-                        && b[3] == 'O';
-            boolean apple = b[0] == 't' && b[1] == 'r' && b[2] == 'u'
-                         && b[3] == 'e';
-            if (tt || otto || apple) {
-                return new byte[][] { b, "sfnt".getBytes(
-                    java.nio.charset.StandardCharsets.UTF_8) };
-            }
-        }
-        return new byte[][] { none, none };
     }
 
     /// How many `@font-face` faces the resolve phase filled.
@@ -1590,392 +1016,12 @@ public final class Document {
 
     /// Every `<img>`'s picture, fetched -- HTML's `select an image source` for
     /// the reference and this phase for the bytes.
-    /**
-     * Fetches every `<img src>` and reads its header.
-     *
-     * THE FIRST CALLER OF THE `Task` PORT, and it is three steps because SPEC 6's
-     * first rule demands it: a task is a pure function of IMMUTABLE INPUTS to owned
-     * output. So the phase splits into what can be a task and what cannot.
-     *
-     * <ol>
-     * <li>FETCH, SERIALLY. A resolver is the EMBEDDER'S code and nome does not know
-     * whether it may be called from two threads -- the WASM and pod bindings'
-     * resolvers read per-thread tables, and a C one takes a `void *user` nobody
-     * promised was shared. So fetching stays on one thread. This is the honest
-     * boundary: the parallelisable part of image resolution is the DECODE, not the
-     * fetch.
-     * <li>DECODE, THROUGH THE PORT. `decodeImage` is a pure function of bytes, which
-     * is what rule 1 asks for and what makes it safe to hand to four memory models.
-     * <li>PAIR EACH RESULT WITH ITS OWN SUBMISSION, which is rule 3 -- and the
-     * pairing is the WHOLE of rule 3 here. I first wrote that the intern INDEX was
-     * what made the order matter, because rule 7 hands the index out. A mutation said
-     * otherwise: fetching in REVERSE mention order renumbers every image and changes
-     * nothing, because the bundle's rows renumber again by first reference in element
-     * order, on purpose. WHAT IS OBSERVABLE IS WHICH BYTES A DECODED HEADER BELONGS
-     * TO.
-     * </ol>
-     *
-     * AND THE ORDER OF EVERY ANSWER IS UNCHANGED FROM THE SERIAL VERSION, which is
-     * the point: `bb repeat`'s fifth pass runs the corpus under both runners and
-     * requires one hash.     *
-     * AND IT STAYS A CALLER THOUGH THE BENCHMARK SAYS PARALLEL LOSES.
-     * `bb bench-tasks` makes the parallel runner twice as slow over 4,096 images,
-     * because `pr_find` reaches IHDR on the first chunk and the work per unit is
-     * O(1) -- SPEC 6 has image decoding struck off its candidate list now. What this
-     * caller is FOR is the gate: serial is the default, so `taskRun` here is a plain
-     * map and costs nothing, and it is the only thing that makes `bb repeat`'s fifth
-     * pass ask about real documents.
-     */
-    private int resolveImages(nome.Resources res) {
-        String base = baseURL();
-        // STEP 1a: which elements name what, in document order.
-        java.util.List<int[]> plan = new java.util.ArrayList<>();
-        java.util.List<String> urls = new java.util.ArrayList<>();
-        for (int el : elements()) {
-            if (!tagName(el).equals("img")) {
-                continue;
-            }
-            String[] pick = pickSource(el);
-            if (pick[0].isEmpty()) {
-                continue;
-            }
-            // AN `<img src>` IS WRITTEN IN THE DOCUMENT, so it resolves against
-            // the document's base and not against any stylesheet.
-            String[] pair = res.resolveAgainst(base, pick[0]);
-            if (pair == null) {
-                continue;
-            }
-            plan.add(new int[] { el, Integer.parseInt(pick[1]) });
-            urls.add(pair[0]);
-        }
-        // STEP 1b: FETCH, serially, the URLs not already interned -- in FIRST-MENTION
-        // order, which is the order the serial version interned them in.
-        java.util.List<String> fetched = new java.util.ArrayList<>();
-        java.util.List<byte[]> bytes = new java.util.ArrayList<>();
-        for (String u : urls) {
-            // AND THE SAME URL TWICE IS FETCHED ONCE -- `fetched.contains`. A COST
-            // GUARD AND NOT A CORRECTNESS ONE, and a mutation proved which: without
-            // it the bytes are interned twice, the second `put` wins, and both
-            // elements still share one image. What it costs is a second copy of a
-            // possibly large image and a second decode task, which no gate sees.
-            if (imgByURL.containsKey(u) || fetched.contains(u)) {
-                continue;
-            }
-            nome.Resources.Outcome out = res.get(u);
-            // NOT YET (SPEC 5.3 rule 8), so NOTHING IS INTERNED and the deferral is
-            // counted. Interning an absent image would be indistinguishable from an
-            // image that was fetched and is not one, which is a real answer this
-            // document does not have yet.
-            if (out.kind == nome.Resources.DEFERRED) {
-                deferredCount++;
-                continue;
-            }
-            if (out.kind != nome.Resources.FOUND) {
-                continue;
-            }
-            fetched.add(u);
-            bytes.add(out.bytes);
-        }
-        // STEP 2: DECODE, through the port.
-        java.util.List<Object> decoded =
-            nome.Port.taskRun(bytes.size(), i -> decodeImage(bytes.get(i)));
-        // STEP 3: INTERN IN SUBMISSION ORDER.
-        for (int i = 0; i < fetched.size(); i++) {
-            nome.Image im = (nome.Image) decoded.get(i);
-            im.bytes = bytes.get(i);
-            imgByURL.put(fetched.get(i), im);
-        }
-        int got = 0;
-        for (int i = 0; i < plan.size(); i++) {
-            nome.Image im = imgByURL.get(urls.get(i));
-            if (im != null) {
-                images.put(plan.get(i)[0], im);
-                imgDensity.put(plan.get(i)[0], plan.get(i)[1]);
-                got++;
-            }
-        }
-        return got;
-    }
 
-    /**
-     * What an image's HEADER says: its kind, its width and its height.
-     *
-     * A STATIC METHOD AND A PURE ONE, which is what lets it be a task (SPEC 6
-     * rule 1): bytes in, owned answer out, nothing captured and nothing shared. Both
-     * the serial `imageAt` and the parallel step in `resolveImages` call it, so the
-     * two cannot disagree about what a header says.
-     *
-     * AND BYTES THAT ARE NOT AN IMAGE ANSWER AN EMPTY KIND rather than null, because
-     * "fetched and not an image" is a different fact from "not fetched" -- the caller
-     * interns the first and counts the second as absent.
-     *
-     * IT DOES NOT SET `bytes`, and that is the rule 1 discipline showing through: the
-     * task's output is OWNED, and handing it the array to keep would make two owners
-     * of one array. The caller attaches the bytes when it interns.
-     */
     private static nome.Image decodeImage(byte[] b) {
-        nome.Image im = new nome.Image();
-        if (nome.Pngread.prSignature(b) == 1) {
-            im.kind = "png";
-            im.width = nome.Pngread.prWidth(b);
-            im.height = nome.Pngread.prHeight(b);
-        } else if (nome.Jpeg.jgStart(b) >= 0) {
-            im.kind = "jpeg";
-            im.width = nome.Jpeg.jgWidth(b);
-            im.height = nome.Jpeg.jgHeight(b);
-        }
-        return im;
+        nome.Port.Cells info=nome.Port.newCells(); nome.Port.Bytes kind=nome.Port.newBytes();
+        nome.Resolveplan.rpImage(b,info,kind); nome.Image im=new nome.Image();
+        im.width=nome.Port.cellsAt(info,0); im.height=nome.Port.cellsAt(info,1); im.kind=rsString(kind,0,nome.Port.bytesLen(kind)); return im;
     }
-
-    /// HTML's "select an image source" for one `<img>`: which reference to
-    /// fetch, and how dense the picture it names is, as `{ref, density}`.
-    private String[] pickSource(int el) {
-        String one = Integer.toString(nome.Srcset.ssOne());
-        String[] set = sourceSetFor(el);
-        String text = set[0];
-        String sizes = set[1];
-        boolean fromSource = set[2].equals("1");
-        String src = attr(el, "src").trim();
-        if (text.trim().isEmpty()) {
-            return new String[] { fromSource ? "" : src, one };
-        }
-        int size = sourceSize();
-        int v = sizesValue(sizes);
-        if (v > 0) {
-            size = v;
-        }
-        nome.Port.Cells out = nome.Port.newCells();
-        nome.Port.Cells work = nome.Port.newCells();
-        byte[] b = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        int n = nome.Srcset.ssParse(out, work, b, 0, b.length);
-        // AND THE `src` IS A CANDIDATE TOO, at one times -- but only when the
-        // set has no width descriptor and nothing already at one times, which is
-        // HTML's own rule and is what stops `srcset="a 2x"` quietly preferring
-        // `src` on a one-times device. It is APPENDED AS TEXT because that is
-        // the one spelling `ss-parse` will read it back from, and a `src` with a
-        // space in it has no such spelling -- so one is left out rather than cut
-        // in half.
-        if (!fromSource && !src.isEmpty() && src.split("\\s+").length == 1
-                && !hasOneTimes(out, n)) {
-            b = (text + ", " + src).getBytes(
-                java.nio.charset.StandardCharsets.UTF_8);
-            n = nome.Srcset.ssParse(out, work, b, 0, b.length);
-        }
-        if (n == 0) {
-            return new String[] { fromSource ? "" : src, one };
-        }
-        int i = nome.Srcset.ssPick(out, cfg.devicePixelRatio, size);
-        if (i < 0) {
-            return new String[] { "", one };
-        }
-        int at = nome.Srcset.ssAt(out, i, nome.Srcset.sfUrlAt());
-        int span = nome.Srcset.ssAt(out, i, nome.Srcset.sfUrlSpan());
-        return new String[] {
-            new String(b, at, span, java.nio.charset.StandardCharsets.UTF_8),
-            Integer.toString(nome.Srcset.ssDensityOf(out, i, size)) };
-    }
-
-    /// Whether a parsed source set already offers a one-times candidate, or a
-    /// WIDTH descriptor -- either of which means HTML does not add `src`.
-    private static boolean hasOneTimes(nome.Port.Cells out, int n) {
-        for (int i = 0; i < n; i++) {
-            if (nome.Srcset.ssAt(out, i, nome.Srcset.sfKind())
-                    == nome.Srcset.ssWidth()) {
-                return true;
-            }
-            if (nome.Srcset.ssAt(out, i, nome.Srcset.sfValue())
-                    == nome.Srcset.ssOne()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /// The source set that applies to this `<img>`, as `{srcset, sizes,
-    /// fromSource}` -- its own, or the first `<source>` of a `<picture>` that
-    /// offers one and whose `type` and `media` both accept.
-    ///
-    /// AND THE `sizes` COMES WITH IT. It belongs to whichever element provided
-    /// the source set, because the two are one statement: a `<source>` that
-    /// offers different pictures offers them at a different width too.
-    private String[] sourceSetFor(int el) {
-        int p = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent());
-        if (p < 0 || !tagName(p).equals("picture")) {
-            return new String[] { attr(el, "srcset"), attr(el, "sizes"), "0" };
-        }
-        for (int c = nome.Dom.nodeAt(nodes, p, nome.Dom.nfFirst());
-             c >= 0 && c != el;
-             c = nome.Dom.nodeAt(nodes, c, nome.Dom.nfNext())) {
-            if (nome.Dom.nodeAt(nodes, c, nome.Dom.nfKind())
-                    != nome.Dom.nkElement()) {
-                continue;
-            }
-            if (!tagName(c).equals("source")) {
-                continue;
-            }
-            String ss = attr(c, "srcset");
-            if (ss.trim().isEmpty()) {
-                continue;
-            }
-            String t = attr(c, "type");
-            if (!t.trim().isEmpty() && !readsType(t)) {
-                continue;
-            }
-            String m = attr(c, "media");
-            if (!m.trim().isEmpty() && !mediaMatches(m)) {
-                continue;
-            }
-            return new String[] { ss, attr(c, "sizes"), "1" };
-        }
-        return new String[] { attr(el, "srcset"), attr(el, "sizes"), "0" };
-    }
-
-    /// The default source size, which is the viewport's width in CSS pixels --
-    /// `100vw`, which is what HTML says a missing `sizes` means.
-    private int sourceSize() {
-        int px = cfg.viewportWidth / 64;
-        return px <= 0 ? 1 : px;
-    }
-
-    /// The first entry of a `sizes` attribute whose condition matches, as a
-    /// length in CSS pixels, and -1 for none.
-    private int sizesValue(String text) {
-        if (text.trim().isEmpty()) {
-            return -1;
-        }
-        byte[] b = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells toks = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(toks, b);
-        int n = nome.Port.cellsLen(toks);
-        nome.Port.Cells ctx = lengthContext();
-        nome.Port.Cells prog = nome.Port.newCells();
-        nome.Port.Cells ops = nome.Port.newCells();
-        nome.Port.Cells stack = nome.Port.newCells();
-        int from = 0;
-        int depth = 0;
-        for (int i = 0; i <= n; i += 3) {
-            if (i < n) {
-                int k = nome.Port.cellsAt(toks, i);
-                if (k == nome.Csstokens.ctFunction()
-                        || k == nome.Csstokens.ctLparen()) {
-                    depth++;
-                    continue;
-                }
-                if (k == nome.Csstokens.ctRparen()) {
-                    if (depth > 0) {
-                        depth--;
-                    }
-                    continue;
-                }
-                if (k != nome.Csstokens.ctComma() || depth > 0) {
-                    continue;
-                }
-            }
-            // THE SPLIT IS AT A TOP-LEVEL COMMA, and the depth is why: a
-            // `clamp(1px, 2vw, 3px)` holds two commas that separate nothing.
-            int at = sizeStart(toks, from, i);
-            if (at >= 0 && conditionMatches(b, toks, from, at)) {
-                if (nome.Cssvalues.absLength(prog, ops, stack, ctx, b, toks, at,
-                                             i) == nome.Cssvalues.evLength()) {
-                    int v = nome.Cssvalues.mathValue(stack) / 64;
-                    if (v > 0) {
-                        return v;
-                    }
-                }
-            }
-            from = i + 3;
-        }
-        return -1;
-    }
-
-    /// Where the SIZE starts in one `sizes` entry, or -1 when the entry ends in
-    /// something that cannot be one.
-    ///
-    /// KIND 25 AND UP IS NOT A COMPONENT VALUE but a note the tokenizer left
-    /// about the one in FRONT of it -- a dimension's unit, a number's integer
-    /// flag, a hash's id flag -- so `400px` is three tokens and only the first
-    /// of them is the value.
-    private static int sizeStart(nome.Port.Cells toks, int from, int to) {
-        int i = to - 3;
-        while (i >= from) {
-            int k = nome.Port.cellsAt(toks, i);
-            if (k != nome.Csstokens.ctWhitespace()
-                    && k != nome.Csstokens.ctComment() && k < 25) {
-                break;
-            }
-            i -= 3;
-        }
-        if (i < from) {
-            return -1;
-        }
-        int k = nome.Port.cellsAt(toks, i);
-        if (k == nome.Csstokens.ctDimension()
-                || k == nome.Csstokens.ctPercentage()) {
-            return i;
-        }
-        if (k == nome.Csstokens.ctRparen()) {
-            // A `)` IS EITHER A FUNCTION OR A CONDITION, and they are opposite
-            // answers: `calc(…)` is the size and `(max-width: 600px)` is the
-            // condition with no size after it.
-            int depth = 0;
-            for (int j = i; j >= from; j -= 3) {
-                int kj = nome.Port.cellsAt(toks, j);
-                if (kj == nome.Csstokens.ctRparen()) {
-                    depth++;
-                } else if (kj == nome.Csstokens.ctLparen()) {
-                    depth--;
-                    if (depth == 0) {
-                        return -1;
-                    }
-                } else if (kj == nome.Csstokens.ctFunction()) {
-                    depth--;
-                    if (depth == 0) {
-                        return j;
-                    }
-                }
-            }
-            return -1;
-        }
-        if (k == nome.Csstokens.ctNumber()) {
-            // A BARE NUMBER IS NOT A LENGTH, and `sizes="0"` is the one place
-            // CSS would let it be -- `abs-length` answers `ev-number` for it and
-            // the caller refuses it there, so nothing is decided here.
-            return i;
-        }
-        return -1;
-    }
-
-    /// Whether the media condition in front of a `sizes` entry's length
-    /// matches. An entry with no condition matches.
-    private boolean conditionMatches(byte[] b, nome.Port.Cells toks, int from,
-                                     int to) {
-        int start = -1;
-        int end = -1;
-        for (int i = from; i < to; i += 3) {
-            int k = nome.Port.cellsAt(toks, i);
-            if (k == nome.Csstokens.ctWhitespace()
-                    || k == nome.Csstokens.ctComment()) {
-                continue;
-            }
-            if (start < 0) {
-                start = nome.Port.cellsAt(toks, i + 1);
-            }
-            int e = nome.Port.cellsAt(toks, i + 1)
-                  + nome.Port.cellsAt(toks, i + 2);
-            if (e > end) {
-                end = e;
-            }
-        }
-        if (start < 0) {
-            return true;
-        }
-        return mediaMatches(new String(b, start, end - start,
-                                       java.nio.charset.StandardCharsets.UTF_8));
-    }
-
-
-
-
 
     public int[] imageOf(int el) {
         nome.Image im = images.get(el);
@@ -2004,351 +1050,11 @@ public final class Document {
         return ia != null && ia == images.get(b);
     }
 
-    // --- THE IMAGES A VALUE NAMES (P7.1 slice 3, second half) --------------
-
-    /// Every image a computed VALUE names, fetched.
-    ///
-    /// TWO PASSES AND NOT ONE, and the reason is INHERITANCE: a declaration
-    /// whose text holds no `url(` and no `var()` can name no image, whoever
-    /// inherits it. So the first pass reads the DECLARATIONS and collects the
-    /// properties, and the second asks the resolver for those properties on
-    /// every element -- which is what makes an inherited `list-style-image` an
-    /// answer and not a gap.
-    ///
-    /// NOT RESTRICTED TO THE PROPERTIES THAT TAKE `<image>`, which would be a
-    /// second hand-kept table of what the grammar already says: the phase's job
-    /// is every REFERENCED URL, so `url()` anywhere is fetched and the header
-    /// decides what it is.
-    ///
-    /// AND THE PSEUDO-ELEMENTS THAT GENERATE ARE THE OTHER HALF (D778).
-    /// `p::before { content: url(pic.png) }` names an image no element declares
-    /// and no element inherits, so a walk over the element arena alone fetched
-    /// nothing and the box tree had a `content` list with an image item it had
-    /// to drop.
-    private int resolveCSSImages(nome.Engine e, nome.Resources res) {
-        int got = 0;
-        nome.Port.Bytes out = nome.Port.newBytes();
-        nome.Port.Cells info = nome.Port.newCells();
-        for (int prop : urlProperties()) {
-            for (int el : elements()) {
-                if (nome.Substitute.suValue(style, styleIndex, nodes, cnames,
-                        ctext, cdt, cw[3], cw[4], el, prop, 0, out, info) == 0
-                        || nome.Port.bytesLen(out) == 0) {
-                    continue;
-                }
-                // WHICH SHEET IT WAS WRITTEN IN is what the reference resolves
-                // against (css-values §4.2), and the winning row is what says.
-                String base = baseURL();
-                int row = nome.Port.cellsAt(info, 1);
-                if (row >= 0) {
-                    base = innerBase(sheetAt(nome.Computed.svAt(style, row,
-                                                 nome.Computed.vfSheet())));
-                }
-                got += fetchValueImages(res, el, prop, 0,
-                                        nome.Port.bytesBlob(out), base);
-            }
-        }
-        // THE THREE THAT CAN HOLD ONE, and the list is not arbitrary: an image
-        // reaches a box through `content` on a `::before` or an `::after`, or
-        // through a `::marker`'s content, and `::first-line` and
-        // `::first-letter` are restricted to properties that take no `<image>`.
-        // A fourth arena cascaded to fetch nothing is three cascades this phase
-        // would pay for every document.
-        for (String name : new String[] {"before", "after", "marker"}) {
-            int code = pseudoCode(name);
-            if (!declaresPseudo(code)) {
-                continue;
-            }
-            nome.Port.Cells st = pseudoStyle(e, name);
-            if (st == null) {
-                continue;
-            }
-            for (int prop : urlPropertiesOf(st)) {
-                for (int el : elements()) {
-                    String[] own = pseudoOwn(e, el, name, prop);
-                    if (own == null) {
-                        continue;
-                    }
-                    got += fetchValueImages(res, el, prop, code,
-                        own[0].getBytes(
-                            java.nio.charset.StandardCharsets.UTF_8),
-                        own[1]);
-                }
-            }
-        }
-        return got;
-    }
-
-    /// Whether any stylesheet has a rule about one particular generated
-    /// pseudo-element.
-    ///
-    /// ASKED BEFORE THE ARENA IS BUILT, because building one is a cascade: a
-    /// document with no `::before` rule anywhere would otherwise pay for three
-    /// cascades to fetch nothing.
-    ///
-    /// A `style` ATTRIBUTE CANNOT NAME ONE, which is why this reads `sheets` and
-    /// not `sheetAt`: an attribute has no selector.
-    ///
-    /// AND ONLY ONE OF ITS TWO ANSWERS IS A RULE. Saying NO when a rule names
-    /// one loses an image. Saying YES when none does costs a cascade over an
-    /// arena that ends up empty and changes no answer -- `urlPropertiesOf` names
-    /// no property in it and the walk fetches nothing. So a mutation that makes
-    /// this over-eager SURVIVES, and that is the equivalence argument rather
-    /// than a gap: it guards against work, and the work is invisible from
-    /// outside.
-    private boolean declaresPseudo(int code) {
-        nome.Port.Cells bounds = nome.Port.newCells();
-        for (nome.StyleSheet sh : sheets) {
-            if (sh == null || sh.rules == null) {
-                continue;
-            }
-            for (int r = 0; r < nome.Sheet.ruleCount(sh.rules); r++) {
-                int base = nome.Sheet.ruleAt(sh.rules, r, nome.Sheet.rfSel());
-                int span = nome.Sheet.ruleAt(sh.rules, r,
-                                             nome.Sheet.rfSelLen());
-                if (base < 0 || span <= 0) {
-                    continue;
-                }
-                int stop = base + span;
-                int n = nome.Selectors.selectorCount(sh.sels, base);
-                for (int k = 0; k < n; k++) {
-                    int at = nome.Selectors.selectorAt(sh.sels, base, k);
-                    if (at < 0) {
-                        continue;
-                    }
-                    if (nome.Cascade.ccMemberPseudo(sh.sels, bounds, at, stop)
-                            == code) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
-    }
-
-    /// What a PSEUDO-ELEMENT declared FOR ITSELF: the winning declaration's
-    /// text with every `var()` gone, and the sheet a reference in it resolves
-    /// against -- or null.
-    ///
-    /// ITS OWN AND NOT THE INHERITED ONE, which is the bound that keeps the
-    /// image store from holding the same picture four times over: a
-    /// pseudo-element inherits from its originating element (D776), so
-    /// `ul { list-style-image: url(x) }` is already fetched under the element's
-    /// key and `gn-has-image` falls back to it.
-    private String[] pseudoOwn(nome.Engine e, int el, String pseudo, int prop) {
-        nome.Port.Cells st = pseudoStyle(e, pseudo);
-        if (st == null) {
-            return null;
-        }
-        int own = nome.Computed.svFind(st, nome.Port.newCells(), el, prop, 0, 1);
-        if (own < 0) {
-            return null;
-        }
-        nome.Port.Bytes out = nome.Port.newBytes();
-        if (nome.Substitute.suPseudoText(style, styleIndex, nodes, cnames,
-                ctext, cdt, cw[3], cw[4], st, pseudoCode(pseudo), el, own, 0,
-                out) == 0 || nome.Port.bytesLen(out) == 0) {
-            return null;
-        }
-        return new String[] { new String(nome.Port.bytesBlob(out),
-            java.nio.charset.StandardCharsets.UTF_8), innerBase(sheetAt(
-            nome.Computed.svAt(st, own, nome.Computed.vfSheet()))) };
-    }
-
-    /// Every non-custom property some declaration in the document gives a value
-    /// that could name a URL -- a `url()` outright, or a `var()` that might
-    /// substitute one.
-    ///
-    /// A CUSTOM PROPERTY IS NOT ONE OF THEM. `--bg: url(cat.png)` is a URL
-    /// nothing has referenced yet; whatever reads it through `var()` is what
-    /// references it, and the resolver puts the text there.
-    private java.util.List<Integer> urlProperties() {
-        return urlPropertiesOf(style);
-    }
-
-    /// That over ONE arena, because a PSEUDO-ELEMENT's cascade is an arena of
-    /// its own (D773) and a property no element declares may still be declared
-    /// on one: `p::before { background-image: url(x) }` puts nothing in the
-    /// element arena at all, so a walk that only read `style` would never name
-    /// the property and never fetch the image. D778.
-    private java.util.List<Integer> urlPropertiesOf(nome.Port.Cells style) {
-        nome.Port.Cells out = nome.Port.newCells();
-        nome.Substitute.suUrlProps(style, cdt, cw[3], cw[4], out);
-        java.util.List<Integer> props = new java.util.ArrayList<>();
-        for (int i = 0; i < nome.Port.cellsLen(out); i++) {
-            props.add(nome.Port.cellsAt(out, i));
-        }
-        return props;
-    }
-
-    /// Every image ONE computed value names, fetched and filed under
-    /// (element, property, index, pseudo-element).
-    private int fetchValueImages(nome.Resources res, int el, int prop, int code,
-                                 byte[] src, String base) {
-        int got = 0;
-        nome.Port.Cells toks = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(toks, src);
-        int end = nome.Port.cellsLen(toks);
-        int n = 0;
-        int i = 0;
-        while (i < end) {
-            // AN `image-set()` IS ONE IMAGE AND CHOOSES ITSELF, which is the
-            // whole reason it exists: the walk steps OVER the whole function
-            // rather than into it, so the urls it did not choose are never
-            // fetched. A page that wrote them as plain urls would have every
-            // one.
-            if (nome.Imageset.isAt(src, toks, i) == 1) {
-                int j = nome.Imageset.isEnd(toks, i, end);
-                String[] pick = pickImageSet(src, toks, i, end);
-                if (pick != null) {
-                    nome.Image im = imageAt(res, base, pick[0]);
-                    if (im != null) {
-                        String k = key(el, prop, n, code);
-                        cssImages.put(k, im);
-                        cssDensity.put(k, Integer.parseInt(pick[1]));
-                        got++;
-                    }
-                }
-                n++;
-                i = j;
-                continue;
-            }
-            int t = nome.Sheet.urlHere(src, toks, i, end);
-            if (t < 0) {
-                i += 3;
-                continue;
-            }
-            int at = nome.Sheet.refAt(src, toks, t);
-            int span = nome.Sheet.refSpan(src, toks, t);
-            if (span > 0) {
-                nome.Image im = imageAt(res, base, refText(src, at, span));
-                if (im != null) {
-                    cssImages.put(key(el, prop, n, code), im);
-                    got++;
-                }
-            }
-            n++;
-            i = t + 3;
-        }
-        return got;
-    }
-
     /// The image store's key, which is four numbers because the question has
     /// four dimensions: the element, the property, WHICH image of that value,
     /// and which PSEUDO-ELEMENT (D778) -- 0 being the element's own.
     private static String key(int el, int prop, int n, int code) {
         return el + ":" + prop + ":" + n + ":" + code;
-    }
-
-    /// Which option of an `image-set()` this build takes, and how dense it is:
-    /// `{url, density}` or null.
-    ///
-    /// THE `type()` FILTER IS THE HOST'S, because which MIME types can be read
-    /// is a property of this BUILD -- its decoders -- and kin has none. What
-    /// cannot be read is dropped BEFORE choosing, so a page that offers an AVIF
-    /// first and a PNG second gets the PNG rather than nothing.
-    private String[] pickImageSet(byte[] src, nome.Port.Cells toks, int at,
-                                  int end) {
-        nome.Port.Cells out = nome.Port.newCells();
-        nome.Port.Cells types = nome.Port.newCells();
-        int n = nome.Imageset.isParse(out, types, src, toks, at, end);
-        if (n == 0) {
-            return null;
-        }
-        java.util.List<Integer> keep = new java.util.ArrayList<>();
-        nome.Port.Cells filtered = nome.Port.newCells();
-        for (int k = 0; k < n; k++) {
-            int ta = nome.Port.cellsAt(types,
-                k * nome.Imageset.isStride() + nome.Imageset.ifTypeAt());
-            if (ta >= 0) {
-                int ts = nome.Port.cellsAt(types,
-                    k * nome.Imageset.isStride() + nome.Imageset.ifTypeSpan());
-                if (!readsType(refText(src, ta, ts))) {
-                    continue;
-                }
-            }
-            for (int f = 0; f < nome.Srcset.ssStride(); f++) {
-                nome.Port.cellsPush(filtered, nome.Srcset.ssAt(out, k, f));
-            }
-            keep.add(k);
-        }
-        if (keep.isEmpty()) {
-            return null;
-        }
-        // THE SOURCE SIZE MEANS NOTHING HERE: an `image-set()` has no width
-        // descriptors, so no option needs one.
-        int i = nome.Srcset.ssPick(filtered, cfg.devicePixelRatio, 0);
-        if (i < 0) {
-            return null;
-        }
-        int k = keep.get(i);
-        int u = nome.Srcset.ssAt(out, k, nome.Srcset.sfUrlAt());
-        int span = nome.Srcset.ssAt(out, k, nome.Srcset.sfUrlSpan());
-        if (span <= 0) {
-            return null;
-        }
-        return new String[] { refText(src, u, span),
-            Integer.toString(nome.Srcset.ssAt(out, k,
-                                              nome.Srcset.sfValue())) };
-    }
-
-    /// Whether this build reads a MIME type, which is what an `image-set()`'s
-    /// `type()` is asked.
-    private static boolean readsType(String t) {
-        String v = t.trim().toLowerCase();
-        int i = v.indexOf(';');
-        if (i >= 0) {
-            v = v.substring(0, i).trim();
-        }
-        return v.equals("image/png") || v.equals("image/jpeg");
-    }
-
-    /// One reference fetched and read, or null -- and the SAME `Image` for the
-    /// same resolved URL, which is SPEC §5.3 rule 7: a document that names one
-    /// picture in forty places holds it once.
-    ///
-    /// AND THE SHARING IS NOT VISIBLE IN AN ANSWER IN THIS ARM, which is worth
-    /// saying rather than leaving to be rediscovered: `Resources` already caches
-    /// by URL, so a second lookup reads the same bytes and the header read is
-    /// deterministic -- two `Image`s made from them hold equal numbers, and
-    /// nothing `image_in` answers can tell them apart. What tells them apart is
-    /// `same_image`, which is rule 7 asked DIRECTLY and is deferred with the
-    /// element's image. So a mutation that drops this cache survives here, and
-    /// the line stays because the Go half's does and a bundle writer that
-    /// serialized one picture twice would grow.
-    ///
-    /// NOTHING HERE DECODES. The header is read for the intrinsic size and the
-    /// bytes are kept as they came, because a decoded surface is a host port's
-    /// (SPEC §5.2) and a bundle carries the ENCODED bytes.
-    private nome.Image imageAt(nome.Resources res, String base, String ref) {
-        String[] pair = res.resolveAgainst(base, ref);
-        if (pair == null) {
-            return null;
-        }
-        String u = pair[0];
-        nome.Image hit = imgByURL.get(u);
-        if (hit != null) {
-            return hit;
-        }
-        nome.Resources.Outcome out = res.get(u);
-        // NOT YET (SPEC 5.3 rule 8), so NOTHING IS INTERNED and the deferral is
-        // counted. Interning an absent image would be indistinguishable from an
-        // image that was fetched and is not one, which is a real answer this
-        // document does not have yet.
-        if (out.kind == nome.Resources.DEFERRED) {
-            deferredCount++;
-            return null;
-        }
-        if (out.kind != nome.Resources.FOUND) {
-            return null;
-        }
-        // THE SAME PURE FUNCTION THE TASK PATH USES, so the two cannot disagree
-        // about what a header says -- which is the only reason one of them being
-        // parallel is safe.
-        nome.Image im = decodeImage(out.bytes);
-        im.bytes = out.bytes;
-        imgByURL.put(u, im);
-        return im;
     }
 
     /// The intrinsic size of the nth image a computed value names --
@@ -2493,33 +1199,7 @@ public final class Document {
     private final nome.Port.Cells pimg = nome.Port.newCells();
     private final nome.Port.Cells gcx = nome.Port.newCells();
 
-    /// A length in image pixels as a length in CSS pixels, rounded to nearest.
-    /// In sixty-four bits, because a picture's width times a million leaves an
-    /// i32 at three thousand pixels across.
-    private static int atDensity(int px, int den) {
-        if (den <= 0) {
-            return px;
-        }
-        long one = nome.Srcset.ssOne();
-        return (int) (((long) px * one + den / 2) / den);
-    }
-
-    /// What a `url()` or a string REFERS TO -- its CSS escapes decoded --
-    /// rather than the bytes as written. CSS Syntax decodes an escape when it
-    /// tokenises, so `url(a\.css)` refers to `a.css`; slicing the source hands
-    /// the backslash to the URL parser, which then percent-encodes it (D556).
-    private static String refText(byte[] src, int from, int span) {
-        if (span <= 0) {
-            return "";
-        }
-        nome.Port.Cells out = nome.Port.newCells();
-        int n = nome.Csstokens.textDecode(src, from, from + span, out);
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < n; i++) {
-            sb.appendCodePoint(nome.Port.cellsAt(out, i));
-        }
-        return sb.toString();
-    }
+    private static int atDensity(int px,int den) { return nome.Resolveplan.rpDensity(px,den); }
 
     /// What an `@media` condition is asked against.
     ///
@@ -2652,8 +1332,6 @@ public final class Document {
         return c;
     }
 
-
-
     /// THE CASCADE: `nome.cascadeloop` (HK.6) over each sheet, then each
     /// `style` attribute -- and what the last cascade made dropped, the
     /// pseudo-elements' arenas with it (D778). The Go half has why.
@@ -2752,43 +1430,6 @@ public final class Document {
             return sheets.get(which);
         }
         return inline.get(which - sheets.size());
-    }
-
-    /// One declaration's text, in BYTES -- which is what the substitution
-    /// needs, since every offset kin gives back is a byte offset.
-    byte[] declText(int which, int decl) {
-        nome.StyleSheet s = sheetAt(which);
-        int from = nome.Sheet.declAt(s.decls, decl, nome.Sheet.dfValue());
-        int to = nome.Sheet.declAt(s.decls, decl, nome.Sheet.dfValueEnd());
-        if (from >= to) {
-            return new byte[0];
-        }
-        // EACH TOKEN'S OWN TEXT, joined by a space where two are not adjacent
-        // (D924); see the Go host's `declText`.
-        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-        int prev = -1;
-        for (int i = from; i < to; i += 3) {
-            if (nome.Port.cellsAt(s.toks, i) >= 25) {
-                continue;
-            }
-            int st = nome.Port.cellsAt(s.toks, i + 1);
-            int en = st + nome.Port.cellsAt(s.toks, i + 2);
-            if (prev >= 0 && st != prev) {
-                out.write(' ');
-            }
-            out.write(s.src, st, en - st);
-            prev = en;
-        }
-        byte[] all = out.toByteArray();
-        int a = 0;
-        int b = all.length;
-        while (a < b && blank(all[a])) {
-            a++;
-        }
-        while (b > a && blank(all[b - 1])) {
-            b--;
-        }
-        return java.util.Arrays.copyOfRange(all, a, b);
     }
 
     private static boolean blank(byte c) {
@@ -2970,7 +1611,7 @@ public final class Document {
     }
 
     /** How many acquisitions are still outstanding.
-     * 
+     *
      * WORTH EXPOSING because the lifecycle is otherwise invisible from outside:
      * "every acquisition released by the time the run has ended" (SPEC 2.0.2) is
      * a claim a gate can only check by asking.
@@ -3103,8 +1744,9 @@ public final class Document {
     /// ON DEMAND, because which pseudo-elements a document has is not a question
     /// anything asks until something asks for one: a pass per code per document
     /// would be five cascades for the documents that use none.
-    private nome.Port.Cells pseudoStyle(nome.Engine e, String pseudo) {
-        int code = pseudoCode(pseudo);
+    private nome.Port.Cells pseudoStyle(nome.Engine e, String pseudo) { return pseudoStyleCode(e,pseudoCode(pseudo)); }
+
+    private nome.Port.Cells pseudoStyleCode(nome.Engine e,int code) {
         if (code < 0) {
             return null;
         }
@@ -3683,7 +2325,7 @@ public final class Document {
 
     /**
      * How many resource bytes this document has charged against SPEC 5.5's total.
-     * 
+     *
      * WORTH EXPOSING for two reasons. An embedder reporting progress or accounting for
      * a budget wants it, and it is the only way a gate can SEE that the total is the
      * document's: a bound is enforced by a panic, so a test that the total is carried

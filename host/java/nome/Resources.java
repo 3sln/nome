@@ -173,30 +173,16 @@ public final class Resources {
         // AND `DEFERRED` IS THE ONE IT DOES NOT KEEP, for the same underlying
         // reason NO_RESOLVER returns before reaching here: neither is a fact
         // about the resource, and caching "not yet" would make it permanent.
-        if (out.kind != DEFERRED) cache.put(url, out);
+        if (Resourcepolicy.rrCacheable(out.kind)==1) cache.put(url, out);
         return out;
     }
 
-    /**
-     * The byte limits of SPEC 5.5, enforced where every byte enters.
-     *
-     * TWO BOUNDS AND NOT ONE. A hundred-megabyte font inside a
-     * sixty-four-megabyte budget should say which RESOURCE was too big, not
-     * that the document was.
-     */
+
     private Outcome charge(Outcome o) {
-        if (o.kind == FOUND) {
-            long n = o.bytes.length;
-            if (n > Port.limitOf(Limits.lkResource())) {
-                Port.limitBreach(Limits.lkResource(), (int) Math.min(n, Integer.MAX_VALUE));
-            }
-            bytes += n;
-            if (bytes > Port.limitOf(Limits.lkBytes())) {
-                Port.limitBreach(Limits.lkBytes(), (int) Math.min(bytes, Integer.MAX_VALUE));
-            }
-        }
+        if (o.kind==FOUND) { bytes=Resourcepolicy.rrCharge(bytes,(long)o.bytes.length); Resourcepolicy.rrBudget(bytes); }
         return o;
     }
+
 
     private Outcome decodeData(String url) {
         Port.Cells out = Port.newCells(), recs = Port.newCells();

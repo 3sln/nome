@@ -158,7 +158,7 @@ public static class Emitfile {
         }
         return n;
     }
-    internal static int EfUtf8(nome.Port.Bytes @out, int cp) {
+    public static int EfUtf8(nome.Port.Bytes @out, int cp) {
         if (cp < 128) {
             nome.Port.BytesPush(@out, cp);
             return 0;
@@ -287,7 +287,7 @@ public static class Emitfile {
         Url.Serialize(result, @out, recs, r);
         return nome.Port.CellsLen(result);
     }
-    internal static int EfWhite(int cp) {
+    public static int EfWhite(int cp) {
         // Unicode White_Space, matching the reference host's TrimSpace.
         if (((cp >= 9) && (cp <= 13)) || (cp == 32) || (cp == 133) || (cp == 160) || (cp == 5760) || ((cp >= 8192) && (cp <= 8202)) || (cp == 8232) || (cp == 8233) || (cp == 8239) || (cp == 8287) || (cp == 12288)) {
             return 1;

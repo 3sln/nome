@@ -199,7 +199,7 @@ impl Resources {
         // underlying reason `NoResolver` is the first: neither is a fact about the
         // resource. Caching "not yet" would make it permanent, which is the
         // opposite of what it says. Rule 8.
-        if !matches!(out, Outcome::NoResolver(_) | Outcome::Deferred) {
+        if crate::nome::resourcepolicy::rr_cacheable(out.kind()) == 1 {
             self.cache.insert(url, out.clone());
         }
         out
@@ -226,20 +226,8 @@ impl Resources {
     /// that the document was -- so the per-resource bound is checked first
     /// and names itself, and the run's total is what a thousand small ones
     /// trip.
-    fn charge(&mut self, out: Outcome) -> Outcome {
-        if let Outcome::Found(ref b) = out {
-            let n = b.len() as i64;
-            if n > crate::port::limit_of(crate::nome::limits::lk_resource()) as i64 {
-                crate::port::limit_breach(crate::nome::limits::lk_resource(),
-                                          n.min(i32::MAX as i64) as i32);
-            }
-            self.bytes += n;
-            if self.bytes > crate::port::limit_of(crate::nome::limits::lk_bytes()) as i64 {
-                crate::port::limit_breach(crate::nome::limits::lk_bytes(),
-                                          self.bytes.min(i32::MAX as i64) as i32);
-            }
-        }
-        out
+    fn charge(&mut self,out:Outcome) -> Outcome {
+        if let Outcome::Found(ref b)=out { self.bytes=crate::nome::resourcepolicy::rr_charge(self.bytes,b.len() as i64); crate::nome::resourcepolicy::rr_budget(self.bytes); } out
     }
 
     fn decode_data(&mut self, u: &str) -> Outcome {

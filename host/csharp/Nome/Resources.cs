@@ -153,32 +153,17 @@ public sealed class Resources {
         // AND `DEFERRED` IS THE ONE IT DOES NOT KEEP, for the same underlying
         // reason NO_RESOLVER returns before reaching here: neither is a fact about
         // the resource, and caching "not yet" would make it permanent.
-        if (outcome.Kind != DEFERRED) {
+        if (Resourcepolicy.RrCacheable(outcome.Kind)==1) {
             cache[url] = outcome;
         }
         return outcome;
     }
 
-    /// <summary>
-    /// The byte limits of SPEC 5.5, enforced where every byte enters.
-    ///
-    /// TWO BOUNDS AND NOT ONE. A hundred-megabyte font inside a
-    /// sixty-four-megabyte budget should say which RESOURCE was too big, not
-    /// that the document was.
-    /// </summary>
     private Outcome Charge(Outcome o) {
-        if (o.Kind == FOUND) {
-            long n = o.Bytes.Length;
-            if (n > Port.LimitOf(Limits.LkResource())) {
-                Port.LimitBreach(Limits.LkResource(), (int)System.Math.Min(n, int.MaxValue));
-            }
-            bytes += n;
-            if (bytes > Port.LimitOf(Limits.LkBytes())) {
-                Port.LimitBreach(Limits.LkBytes(), (int)System.Math.Min(bytes, int.MaxValue));
-            }
-        }
+        if (o.Kind==FOUND) { bytes=Resourcepolicy.RrCharge(bytes,(long)o.Bytes.Length); Resourcepolicy.RrBudget(bytes); }
         return o;
     }
+
 
     private Outcome DecodeData(string url) {
         var outC = Port.NewCells(); var recs = Port.NewCells();

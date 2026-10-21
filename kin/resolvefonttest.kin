@@ -1,0 +1,30 @@
+(ns nome.resolvefonttest
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-at]]
+            [nome.test :refer [deftest assert-eq text-blob]]
+            [nome.port :refer [cells-len cells-at blob-len blob-u8]]
+            [nome.resolvefont :refer [rf-fonts]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.sheet :as sheet]
+            [kin.lang :refer [defn return let set while if do + < !=]]))
+
+(defn ^I32 rt-equal [^Bytes got ^I32 at ^I32 n ^Blob want]
+  (if (!= n (blob-len want)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i n) (do (if (!= (bytes-at got (+ at i)) (blob-u8 want i)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+(defn ^I32 rt-css [^Blob src ^Cells toks ^Cells rules ^Cells decls]
+  (css-tokenize toks src)
+  (sheet/build rules decls (new-cells) (new-cells) (new-cells) (new-cells) src toks)
+  (return 0))
+
+(deftest test-resolve-font-plan-prunes-hints-and-keeps-source-order
+  (let [^Blob src (text-blob "@font-face{font-family:A;src:local(A),url(no.woff2) format('woff2'),url(a\\.ttf) format('truetype'),url(b.ttf);font-weight:700}")
+        ^Cells toks (new-cells) ^Cells rules (new-cells) ^Cells decls (new-cells) ^Cells rows (new-cells) ^Bytes names (new-bytes)]
+    (rt-css src toks rules decls)
+    (rf-fonts src toks rules decls (text-blob "https://e.test/css/a.css") rows names)
+    (assert-eq (cells-len rows) 18 "two fetchable candidates")
+    (assert-eq (cells-at rows 0) (cells-at rows 9) "one font rule")
+    (assert-eq (rt-equal names (cells-at rows 1) (cells-at rows 2) (text-blob "A")) 1 "family")
+    (assert-eq (rt-equal names (cells-at rows 3) (cells-at rows 4) (text-blob "A;700;;;")) 1 "descriptor fields")
+    (assert-eq (rt-equal names (cells-at rows 5) (cells-at rows 6) (text-blob "https://e.test/css/a.ttf")) 1 "first supported source, escaped")
+    (assert-eq (rt-equal names (cells-at rows 14) (cells-at rows 15) (text-blob "https://e.test/css/b.ttf")) 1 "fallback stays after it")))

@@ -132,7 +132,7 @@
         (set i (+ i 1))))
     (return n)))
 
-(defn ^I32 ef-utf8 [^:mut ^Bytes out ^I32 cp]
+(defn ^:pub ^I32 ef-utf8 [^:mut ^Bytes out ^I32 cp]
   (if (< cp 128) (do (bytes-push out cp) (return 0)))
   (if (< cp 2048)
     (bytes-push out (+ 192 (quot cp 64)))
@@ -217,7 +217,7 @@
       (serialize result out recs r)))
   (return (cells-len result)))
 
-(defn ^I32 ef-white [^I32 cp]
+(defn ^:pub ^I32 ef-white [^I32 cp]
   (comment "Unicode White_Space, matching the reference host's TrimSpace.")
   (if (or (and (>= cp 9) (<= cp 13)) (== cp 32) (== cp 133) (== cp 160)
           (== cp 5760) (and (>= cp 8192) (<= cp 8202)) (== cp 8232)
