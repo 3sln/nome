@@ -89,4 +89,58 @@ public static class Footflowtest {
         nome.Port.AssertEq(Footflow.FlInit(boxes, nodes, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.TextBlob(""), rows, facts, records), 0, "no footnote value means no record or extraction");
         nome.Port.AssertEq(Adjoin.AfAt(facts, 0, Adjoin.AfFlow()), 1, "ordinary flow untouched");
     }
+    [Xunit.Fact]
+    public static void TestFootnotePolicyRetreatsOnlyUnacceptedVisibleCalls() {
+        nome.Port.Cells notes = nome.Port.NewCells();
+        nome.Port.Cells called = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells windows = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        int i = 0;
+        Footnote.FnRecord(notes, 1, 2, 3, 1, 0);
+        Footnote.FnBindLine(notes, 0, 0, 1);
+        nome.Port.CellsPush(called, -1);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 30);
+        while (i < 10) {
+            nome.Port.CellsPush(windows, 0);
+            i += 1;
+        }
+        nome.Port.CellsSet(windows, 1, -1);
+        nome.Port.CellsPush(lines, 3);
+        nome.Port.CellsPush(lines, 0);
+        nome.Port.CellsPush(heights, 20);
+        nome.Port.CellsPush(heights, 20);
+        nome.Port.CellsPush(heights, 20);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 60, 200);
+        nome.Port.CellsPush(brk, 0);
+        nome.Port.CellsPush(brk, 0);
+        nome.Port.CellsPush(brk, 0);
+        nome.Port.CellsPush(brk, 1);
+        nome.Port.CellsPush(brk, 1);
+        nome.Port.CellsPush(brk, 0);
+        nome.Port.AssertEq(Footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 50, "line breaks after the lead and one legal line");
+        nome.Port.AssertEq(Footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 45), 45, "an existing earlier cut is never expanded by policy");
+        nome.Port.AssertEq(Footflow.FlPolicyRoom(notes, called, 0, 1, placed, windows, lines, heights, model, brk, 0, 100), 100, "accepted note does not force a policy break");
+        nome.Port.CellsSet(called, 0, 0);
+        nome.Port.AssertEq(Footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 100, "a previously called deferred body does not retreat this page");
+        nome.Port.CellsSet(called, 0, -1);
+        nome.Port.CellsSet(brk, 3, 2);
+        nome.Port.AssertEq(Footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 30, "orphans move the complete remaining paragraph");
+        nome.Port.CellsSet(brk, 3, 1);
+        nome.Port.CellsSet(brk, 4, 3);
+        nome.Port.AssertEq(Footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 30, "widows move the break earlier");
+        nome.Port.CellsSet(notes, 4, 0);
+        nome.Port.AssertEq(Footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 100, "auto permits body deferral without moving the call");
+        nome.Port.CellsSet(notes, 4, 2);
+        nome.Port.AssertEq(Footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 1, 100), 100, "another page's call cannot constrain this page");
+        nome.Port.CellsSet(placed, 4, 0);
+        nome.Port.AssertEq(Footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 100, "an impossible empty-page retreat relaxes for progress");
+    }
 }

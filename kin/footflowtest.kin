@@ -9,8 +9,8 @@
             [nome.display :refer [ot-inline it-flow]]
             [nome.usedtext :refer [ut-slot-count ut-stride ut-at us-float]]
             [nome.adjoin :refer [af-push af-at af-flow af-bfc]]
-            [nome.footnote :refer [fn-record-count fn-record-at]]
-            [nome.footflow :refer [fl-init fl-widths]]
+            [nome.footnote :refer [fn-record fn-bind-line fn-record-count fn-record-at]]
+            [nome.footflow :refer [fl-init fl-widths fl-policy-room]]
             [nome.blocklayout :refer [bm-push bm-at bm-inline-size]]
             [nome.sizing :refer [sz-auto]]
             [kin.lang :refer [defn return let set while if do + - * < ==]]))
@@ -72,3 +72,46 @@
     (assert-eq (fl-init boxes nodes (new-cells) (new-cells) (text-blob "") rows facts records) 0
                "no footnote value means no record or extraction")
     (assert-eq (af-at facts 0 (af-flow)) 1 "ordinary flow untouched")))
+
+(deftest test-footnote-policy-retreats-only-unaccepted-visible-calls
+  (let [^Cells notes (new-cells) ^Cells called (new-cells)
+        ^Cells placed (new-cells) ^Cells windows (new-cells)
+        ^Cells lines (new-cells) ^Cells heights (new-cells)
+        ^Cells model (new-cells) ^Cells brk (new-cells)
+        ^:mut ^I32 i 0]
+    (fn-record notes 1 2 3 1 0) (fn-bind-line notes 0 0 1)
+    (cells-push called -1)
+    (cells-push placed 0) (cells-push placed 0) (cells-push placed 0)
+    (cells-push placed 0) (cells-push placed 30)
+    (while (< i 10) (do (cells-push windows 0) (set i (+ i 1))))
+    (cells-set windows 1 -1)
+    (cells-push lines 3) (cells-push lines 0)
+    (cells-push heights 20) (cells-push heights 20) (cells-push heights 20)
+    (bm-push model 0 0 0 0 0 0 0 0 60 200)
+    (cells-push brk 0) (cells-push brk 0) (cells-push brk 0)
+    (cells-push brk 1) (cells-push brk 1) (cells-push brk 0)
+    (assert-eq (fl-policy-room notes called 0 0 placed windows lines heights model brk 0 100)
+               50 "line breaks after the lead and one legal line")
+    (assert-eq (fl-policy-room notes called 0 0 placed windows lines heights model brk 0 45)
+               45 "an existing earlier cut is never expanded by policy")
+    (assert-eq (fl-policy-room notes called 0 1 placed windows lines heights model brk 0 100)
+               100 "accepted note does not force a policy break")
+    (cells-set called 0 0)
+    (assert-eq (fl-policy-room notes called 0 0 placed windows lines heights model brk 0 100)
+               100 "a previously called deferred body does not retreat this page")
+    (cells-set called 0 -1)
+    (cells-set brk 3 2)
+    (assert-eq (fl-policy-room notes called 0 0 placed windows lines heights model brk 0 100)
+               30 "orphans move the complete remaining paragraph")
+    (cells-set brk 3 1) (cells-set brk 4 3)
+    (assert-eq (fl-policy-room notes called 0 0 placed windows lines heights model brk 0 100)
+               30 "widows move the break earlier")
+    (cells-set notes 4 0)
+    (assert-eq (fl-policy-room notes called 0 0 placed windows lines heights model brk 0 100)
+               100 "auto permits body deferral without moving the call")
+    (cells-set notes 4 2)
+    (assert-eq (fl-policy-room notes called 0 0 placed windows lines heights model brk 1 100)
+               100 "another page's call cannot constrain this page")
+    (cells-set placed 4 0)
+    (assert-eq (fl-policy-room notes called 0 0 placed windows lines heights model brk 0 100)
+               100 "an impossible empty-page retreat relaxes for progress")))

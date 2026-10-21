@@ -2028,7 +2028,7 @@ pub(crate) fn gn_base(style: &mut crate::port::Cells, index: &mut crate::port::C
     // and the `::marker`; then the deferred slots, in tree order. `pb`,
     // `pa` and `pm` are the three pseudo-elements' arenas
     // (`cw-pseudo`). `gcx` gets the resolved counters (empty where the
-    // document names none). Answers how many elements.
+    // document names none). Answers whether footnotes are active.
     crate::port::cells_drop(pgen, 0);
     crate::port::cells_drop(pimg, 0);
     crate::port::cells_drop(gcx, 0);
@@ -2099,7 +2099,7 @@ pub(crate) fn gn_base(style: &mut crate::port::Cells, index: &mut crate::port::C
         p += 1;
     }
     gn_deferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx, notes);
-    return n;
+    return notes;
 }
 pub(crate) fn gn_footnote_pseudo(mut style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, ps: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, el: i32, slot: i32, code: i32, root: i32) -> i32 {
     let value: &mut Vec<u8> = &mut Vec::<u8>::new();
@@ -2195,14 +2195,16 @@ pub fn gn_generate(mut style: &mut crate::port::Cells, mut index: &mut crate::po
     let pb: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pa: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pm: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let call: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let marker: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
     let mut notes: i32 = 0;
     cw_pseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pb, ps_before());
     cw_pseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pa, ps_after());
     cw_pseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pm, ps_marker());
-    gn_base(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx);
+    if gn_base(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx) == 0 {
+        return cw_el_count(cel);
+    }
+    let call: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let marker: &mut crate::port::Cells = &mut crate::port::Cells::new();
     while i < cw_el_count(cel) {
         let el: i32 = cw_el_at(cel, i);
         if gn_active_footnote(nodes, t, rows, el) == 1 {

@@ -128,6 +128,36 @@ public final class Footflow {
         Round.rdTokenRoom(tok, Boxtree.bxCount(boxes), room, 0);
         return Blocklayout.blLayout(frags, links, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), boxes, kids, facts, nome.Port.newCells(), model, nome.Port.newCells(), brk, lines, tok, intr, heights, box, width, usedRoom, -1, Breaks.bkTypePage(), mode, dir);
     }
+    public static int flPolicyRoom(nome.Port.Cells records, nome.Port.Cells called, int from, int count, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, int page, int room) {
+        int i = from + count;
+        int roomLimit = room;
+        while (i < Footnote.fnRecordCount(records)) {
+            if ((nome.Port.cellsAt(called, i) < 0) && (Footnote.fnRecordAt(records, i, 4) > 0)) {
+                int para = Footnote.fnRecordAt(records, i, 7);
+                int line = Footnote.fnRecordAt(records, i, 8);
+                int p = 0;
+                while (p < Round.rdFpCount(placed)) {
+                    if ((Round.rdFpAt(placed, p, Round.rdFpPage()) == page) && (Round.rdFpAt(placed, p, Round.rdFpBox()) == para)) {
+                        int start = Round.rdLwAt(windows, p, Round.rdLwFrom());
+                        int end = Round.rdLwAt(windows, p, Round.rdLwTo());
+                        if ((line >= start) && ((end < 0) || (line < end))) {
+                            int at = Footnote.fnBreakAt(Footnote.fnRecordAt(records, i, 4), 0, line - start, Blocklayout.blLineCount(lines, para) - start, Blocklayout.blBreakAt(brk, para, Blocklayout.blOrphans()), Blocklayout.blBreakAt(brk, para, Blocklayout.blWidows()));
+                            int cut = Round.rdFpAt(placed, p, Round.rdFpBlock());
+                            if (at > 0) {
+                                cut = ((cut + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart())) + Round.rdLwAt(windows, p, Round.rdLwShift())) + Blocklayout.blLinesSpan(heights, Blocklayout.blLineFirst(lines, para), 0, start + at);
+                            }
+                            if (cut > 0) {
+                                roomLimit = Lu.luMin(roomLimit, cut);
+                            }
+                        }
+                    }
+                    p += 1;
+                }
+            }
+            i += 1;
+        }
+        return roomLimit;
+    }
     public static int flUnit(nome.Port.Cells ends, int end, int calls) {
         int i = 0;
         int n = nome.Port.cellsLen(ends) / 2;
@@ -255,6 +285,7 @@ public final class Footflow {
             int count = 0;
             int area = 0;
             int rootfrag = -1;
+            int mainroom = ph;
             if (done == 1) {
                 limit = ph;
             }
@@ -280,6 +311,7 @@ public final class Footflow {
                 int k = Footnote.fnTake(units, costs, from, 0, ph, limit);
                 int want = Footnote.fnCallsThrough(units, k);
                 count = Footnote.fnPlace(costs, from, want, 0, limit);
+                mainroom = flPolicyRoom(records, called, from, count, placed, windows, lines, heights, model, brk, page, ph);
                 nome.Port.cellsDrop(frags, fm);
                 nome.Port.cellsDrop(links, lm);
             } else {
@@ -298,7 +330,7 @@ public final class Footflow {
                 while (retry == 1) {
                     int fm = nome.Port.cellsLen(frags);
                     int lm = nome.Port.cellsLen(links);
-                    int frag = flLayout(frags, links, boxes, kids, facts, model, brk, lines, intr, heights, tokens, root, pw, Lu.luMax(1, ph - area), mode, dir);
+                    int frag = flLayout(frags, links, boxes, kids, facts, model, brk, lines, intr, heights, tokens, root, pw, Lu.luMax(1, Lu.luMin(mainroom, ph - area)), mode, dir);
                     int keep = count;
                     flCopy(pagefrags, trialpages);
                     nome.Port.cellsPush(trialpages, frag);
@@ -316,7 +348,12 @@ public final class Footflow {
                         }
                         i += 1;
                     }
-                    if (keep == count) {
+                    int retreat = flPolicyRoom(records, called, from, count, placed, windows, lines, heights, model, brk, page, mainroom);
+                    if (retreat < mainroom) {
+                        nome.Port.cellsDrop(frags, fm);
+                        nome.Port.cellsDrop(links, lm);
+                        mainroom = retreat;
+                    } else if (keep == count) {
                         rootfrag = frag;
                         retry = 0;
                         done = Fragment.frIsComplete(frags, frag);

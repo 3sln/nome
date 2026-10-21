@@ -1914,7 +1914,7 @@
   (comment "and the `::marker`; then the deferred slots, in tree order. `pb`,")
   (comment "`pa` and `pm` are the three pseudo-elements' arenas")
   (comment "(`cw-pseudo`). `gcx` gets the resolved counters (empty where the")
-  (comment "document names none). Answers how many elements.")
+  (comment "document names none). Answers whether footnotes are active.")
   (cells-drop pgen 0)
   (cells-drop pimg 0)
   (cells-drop gcx 0)
@@ -1981,7 +1981,7 @@
           (set p (+ p 1))))
     (gn-deferred style index nodes cnames ctext cdt cdx cdb cel pb ib pa ia pm
                  im attrs cimg text pgen pimg dfr cnm cno gcx notes)
-    (return n)))
+    (return notes)))
 
 (defn ^I32 gn-footnote-pseudo [^:mut ^Cells style ^Cells index
                                 ^:mut ^Cells nodes ^Cells cnames ^Cells ctext
@@ -2062,31 +2062,34 @@
                               ^Cells cimg ^:mut ^Cells text ^:mut ^Cells pgen
                               ^:mut ^Cells pimg ^:mut ^Cells gcx]
   (let [^Cells pb (new-cells) ^Cells pa (new-cells) ^Cells pm (new-cells)
-        ^Cells call (new-cells) ^Cells marker (new-cells)
         ^:mut ^I32 i 0 ^:mut ^I32 notes 0]
     (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pb (ps-before))
     (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pa (ps-after))
     (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pm (ps-marker))
-    (gn-base style index nodes cnames ctext cdt cdx cdb cel pb pa pm t rows
-             attrs cimg text pgen pimg gcx)
-    (while (< i (cw-el-count cel))
-      (do (let [^I32 el (cw-el-at cel i)]
-            (if (== (gn-active-footnote nodes t rows el) 1)
-              (do (if (== notes 0)
-                    (do (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm call (ps-footnote-call))
-                        (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm marker (ps-footnote-marker))))
-                  (gn-footnote-pseudo style index nodes cnames ctext cdt cdx cdb
-                                      call attrs cimg text pgen pimg gcx el
-                                      (pg-footnote-call) (ps-footnote-call) (cw-doc-el cel))
-                  (gn-footnote-pseudo style index nodes cnames ctext cdt cdx cdb
-                                      marker attrs cimg text pgen pimg gcx el
-                                      (pg-footnote-marker) (ps-footnote-marker) (cw-doc-el cel))
-                  (set notes (+ notes 1)))))
-          (set i (+ i 1))))
-    (if (> notes 0)
-      (do (sv-index style index)
-          (cells-drop rows 0)))
-    (return (cw-el-count cel))))
+    ;; gn-base already checked for active notes while preparing counters.
+    ;; Ordinary documents do not need a second source scan or pseudo arenas.
+    (if (== (gn-base style index nodes cnames ctext cdt cdx cdb cel pb pa pm
+                     t rows attrs cimg text pgen pimg gcx) 0)
+      (return (cw-el-count cel)))
+    (let [^Cells call (new-cells) ^Cells marker (new-cells)]
+      (while (< i (cw-el-count cel))
+        (do (let [^I32 el (cw-el-at cel i)]
+              (if (== (gn-active-footnote nodes t rows el) 1)
+                (do (if (== notes 0)
+                      (do (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm call (ps-footnote-call))
+                          (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm marker (ps-footnote-marker))))
+                    (gn-footnote-pseudo style index nodes cnames ctext cdt cdx cdb
+                                        call attrs cimg text pgen pimg gcx el
+                                        (pg-footnote-call) (ps-footnote-call) (cw-doc-el cel))
+                    (gn-footnote-pseudo style index nodes cnames ctext cdt cdx cdb
+                                        marker attrs cimg text pgen pimg gcx el
+                                        (pg-footnote-marker) (ps-footnote-marker) (cw-doc-el cel))
+                    (set notes (+ notes 1)))))
+            (set i (+ i 1))))
+      (if (> notes 0)
+        (do (sv-index style index)
+            (cells-drop rows 0)))
+      (return (cw-el-count cel)))))
 
 ;; Replaced pictures have one numbering shared by painting and embedding.
 ;; Keep the existing box order; append pictures in running subtrees, which

@@ -975,12 +975,27 @@ footnote reservation. Documents without footnotes retain the ordinary
 projection and pagination path.
 
 This milestone integrates block display and auto policy at a definite area
-width, including a different first-page height. Other policy/display values
-are parsed and retained in the source records, but await production assertions.
+width, including a different first-page height. D1141 adds the policies below;
+inline/compact display remains a later production slice.
 `@footnote` styling/explicit limits and named-page width variation remain later
 slices. Nested notes and notes inside atomic inline, positioned or running
 subtrees retain visible fallback content; collection is inactive there until
 those contexts can supply a page-owned call anchor.
+
+**Footnote policy (D1141).** A fitting body forces no break. If an unaccepted
+body's call is on the candidate page, `line` retreats to the start of its call
+line, earlier where the containing paragraph's widows/orphans require it;
+`block` retreats before the paragraph. A continued paragraph considers the
+unprinted suffix and its actual line window. Auto may defer the body while
+leaving its call on the current page. Already-called queued bodies do not
+force a new policy break on a later page.
+
+Both the reservation count and the policy room can only decrease during a
+candidate-page retry. In particular, removing a reservation because orphan
+backtracking removed its call cannot subsequently restore that call without
+the body. Policy never expands an earlier cut. An impossible retreat before
+all content on an empty page relaxes for progress; oversized content remains
+visible under the fragmentation overflow rules.
 
 * **Fragmentation** — the part a browser treats as an afterthought and a
   document engine cannot: page breaks, `break-before` / `-after` / `-inside`,

@@ -2,6 +2,7 @@
 // source: nome.footflowtest
 
 use crate::nome::adjoin::*;
+use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
@@ -92,4 +93,58 @@ fn test_empty_footnote_collection_is_inactive() {
     af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0);
     crate::port::assert_eq(fl_init(boxes, nodes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &crate::port::text_blob("")[..], rows, facts, records), 0, "no footnote value means no record or extraction");
     crate::port::assert_eq(af_at(facts, 0, af_flow()), 1, "ordinary flow untouched");
+}
+#[test]
+fn test_footnote_policy_retreats_only_unaccepted_visible_calls() {
+    let notes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let called: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let windows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    fn_record(notes, 1, 2, 3, 1, 0);
+    fn_bind_line(notes, 0, 0, 1);
+    crate::port::cells_push(called, -1);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 30);
+    while i < 10 {
+        crate::port::cells_push(windows, 0);
+        i += 1;
+    }
+    crate::port::cells_set(windows, 1, -1);
+    crate::port::cells_push(lines, 3);
+    crate::port::cells_push(lines, 0);
+    crate::port::cells_push(heights, 20);
+    crate::port::cells_push(heights, 20);
+    crate::port::cells_push(heights, 20);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 60, 200);
+    crate::port::cells_push(brk, 0);
+    crate::port::cells_push(brk, 0);
+    crate::port::cells_push(brk, 0);
+    crate::port::cells_push(brk, 1);
+    crate::port::cells_push(brk, 1);
+    crate::port::cells_push(brk, 0);
+    crate::port::assert_eq(fl_policy_room(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 50, "line breaks after the lead and one legal line");
+    crate::port::assert_eq(fl_policy_room(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 45), 45, "an existing earlier cut is never expanded by policy");
+    crate::port::assert_eq(fl_policy_room(notes, called, 0, 1, placed, windows, lines, heights, model, brk, 0, 100), 100, "accepted note does not force a policy break");
+    crate::port::cells_set(called, 0, 0);
+    crate::port::assert_eq(fl_policy_room(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 100, "a previously called deferred body does not retreat this page");
+    crate::port::cells_set(called, 0, -1);
+    crate::port::cells_set(brk, 3, 2);
+    crate::port::assert_eq(fl_policy_room(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 30, "orphans move the complete remaining paragraph");
+    crate::port::cells_set(brk, 3, 1);
+    crate::port::cells_set(brk, 4, 3);
+    crate::port::assert_eq(fl_policy_room(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 30, "widows move the break earlier");
+    crate::port::cells_set(notes, 4, 0);
+    crate::port::assert_eq(fl_policy_room(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 100, "auto permits body deferral without moving the call");
+    crate::port::cells_set(notes, 4, 2);
+    crate::port::assert_eq(fl_policy_room(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 1, 100), 100, "another page's call cannot constrain this page");
+    crate::port::cells_set(placed, 4, 0);
+    crate::port::assert_eq(fl_policy_room(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 100, "an impossible empty-page retreat relaxes for progress");
 }

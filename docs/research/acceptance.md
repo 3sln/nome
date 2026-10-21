@@ -559,3 +559,8 @@ MAE 0.00538246 and ink 0.258169 pass the tightened 0.0065/0.28 allowance.
 All 595 inputs without footnotes remain byte-identical to the pre-change
 driver; the two footnote reports are the only changed inputs out of 597.
 No original Chrome corpus reference was regenerated.
+
+D1141 production policy integration retains self24/24 and stored verify24/24;
+the report's independent-reference scores and tightened allowances are
+unchanged. The repeated pre-change sweep again retains 595 identical PDFs
+without footnotes; only the two footnote reports differ out of 597 inputs.

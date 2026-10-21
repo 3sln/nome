@@ -128,6 +128,36 @@ public static class Footflow {
         Round.RdTokenRoom(tok, Boxtree.BxCount(boxes), room, 0);
         return Blocklayout.BlLayout(frags, links, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), boxes, kids, facts, nome.Port.NewCells(), model, nome.Port.NewCells(), brk, lines, tok, intr, heights, box, width, usedRoom, -1, Breaks.BkTypePage(), mode, dir);
     }
+    public static int FlPolicyRoom(nome.Port.Cells records, nome.Port.Cells called, int from, int count, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, int page, int room) {
+        int i = from + count;
+        int roomLimit = room;
+        while (i < Footnote.FnRecordCount(records)) {
+            if ((nome.Port.CellsAt(called, i) < 0) && (Footnote.FnRecordAt(records, i, 4) > 0)) {
+                int para = Footnote.FnRecordAt(records, i, 7);
+                int line = Footnote.FnRecordAt(records, i, 8);
+                int p = 0;
+                while (p < Round.RdFpCount(placed)) {
+                    if ((Round.RdFpAt(placed, p, Round.RdFpPage()) == page) && (Round.RdFpAt(placed, p, Round.RdFpBox()) == para)) {
+                        int start = Round.RdLwAt(windows, p, Round.RdLwFrom());
+                        int end = Round.RdLwAt(windows, p, Round.RdLwTo());
+                        if ((line >= start) && ((end < 0) || (line < end))) {
+                            int at = Footnote.FnBreakAt(Footnote.FnRecordAt(records, i, 4), 0, line - start, Blocklayout.BlLineCount(lines, para) - start, Blocklayout.BlBreakAt(brk, para, Blocklayout.BlOrphans()), Blocklayout.BlBreakAt(brk, para, Blocklayout.BlWidows()));
+                            int cut = Round.RdFpAt(placed, p, Round.RdFpBlock());
+                            if (at > 0) {
+                                cut = ((cut + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockStart())) + Round.RdLwAt(windows, p, Round.RdLwShift())) + Blocklayout.BlLinesSpan(heights, Blocklayout.BlLineFirst(lines, para), 0, start + at);
+                            }
+                            if (cut > 0) {
+                                roomLimit = Lu.LuMin(roomLimit, cut);
+                            }
+                        }
+                    }
+                    p += 1;
+                }
+            }
+            i += 1;
+        }
+        return roomLimit;
+    }
     internal static int FlUnit(nome.Port.Cells ends, int end, int calls) {
         int i = 0;
         int n = nome.Port.CellsLen(ends) / 2;
@@ -255,6 +285,7 @@ public static class Footflow {
             int count = 0;
             int area = 0;
             int rootfrag = -1;
+            int mainroom = ph;
             if (done == 1) {
                 limit = ph;
             }
@@ -280,6 +311,7 @@ public static class Footflow {
                 int k = Footnote.FnTake(units, costs, from, 0, ph, limit);
                 int want = Footnote.FnCallsThrough(units, k);
                 count = Footnote.FnPlace(costs, from, want, 0, limit);
+                mainroom = FlPolicyRoom(records, called, from, count, placed, windows, lines, heights, model, brk, page, ph);
                 nome.Port.CellsDrop(frags, fm);
                 nome.Port.CellsDrop(links, lm);
             } else {
@@ -298,7 +330,7 @@ public static class Footflow {
                 while (retry == 1) {
                     int fm = nome.Port.CellsLen(frags);
                     int lm = nome.Port.CellsLen(links);
-                    int frag = FlLayout(frags, links, boxes, kids, facts, model, brk, lines, intr, heights, tokens, root, pw, Lu.LuMax(1, ph - area), mode, dir);
+                    int frag = FlLayout(frags, links, boxes, kids, facts, model, brk, lines, intr, heights, tokens, root, pw, Lu.LuMax(1, Lu.LuMin(mainroom, ph - area)), mode, dir);
                     int keep = count;
                     FlCopy(pagefrags, trialpages);
                     nome.Port.CellsPush(trialpages, frag);
@@ -316,7 +348,12 @@ public static class Footflow {
                         }
                         i += 1;
                     }
-                    if (keep == count) {
+                    int retreat = FlPolicyRoom(records, called, from, count, placed, windows, lines, heights, model, brk, page, mainroom);
+                    if (retreat < mainroom) {
+                        nome.Port.CellsDrop(frags, fm);
+                        nome.Port.CellsDrop(links, lm);
+                        mainroom = retreat;
+                    } else if (keep == count) {
                         rootfrag = frag;
                         retry = 0;
                         done = Fragment.FrIsComplete(frags, frag);

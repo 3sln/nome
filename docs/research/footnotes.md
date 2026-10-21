@@ -183,3 +183,70 @@ There is no measurable regression. The requested wrappers also ran:
 and Go 1.9794 wall-s / 2.150 CPU-s (1.9922 / 2.170 before).
 Disk checks remained at 17GiB free. These are ordinary-document measurements;
 this milestone makes no footnote-heavy throughput claim.
+
+## D1141: policy retreats use actual shaped windows
+
+GCPM 3 §2.8 distinguishes auto, line and block policy. The engine fixture uses
+100px pages, a 30px preceding block, a three-line paragraph (20px per line)
+and a 40px note called on its second line. Auto can keep the paragraph on the
+first page and defer the note; line keeps the first legal line on page 0 and
+moves the last two plus the note to page 1; block moves the whole paragraph.
+The following 20px block therefore begins at page 1 y=40px for line, but page
+2 y=0 for block. The call and marker occur on page 1 together for both strict
+policies. An orphans value of 2 or widows value of 3 makes line retreat before
+the whole paragraph. A fitting body forces no policy break.
+
+The initial seven assertions were 2/7 before wiring. An eighth independently
+caught a retry interaction: with the call on the first line and orphans=2,
+reservation reduces the available paragraph room, orphan backtracking removes
+the call, and dropping the reservation must not bring that call back without
+the body. Candidate-page reservation count and policy room now both decrease;
+neither collection nor counters change on a retry. A pure unit law checks
+visibility, page identity, already-called queues, accepted reservations,
+widow/orphan retreats, preserving an earlier cut, and empty-page progress.
+The twelve-note four-host driver now includes both line and block policies.
+
+These expected geometries are derived from GCPM 3 §2.8 and CSS Break 3,
+consistent with the policies documented by WeasyPrint. Chrome's footnote
+fallback cannot check them, and the report's independent manual reference
+checks only the report's fixed geometry/content, not these general policies.
+No licensed renderer or new rendering software was installed.
+
+D1141 validation: eight additional engine assertions pass (full engine
+1355/1355), and 863 unit laws pass on all three native test hosts. All 43
+required/affected gates are green sequentially; acceptance self and stored
+verification each pass 24/24 with unchanged report metrics and allowances.
+The pre-change byte sweep again finds 595 identical ordinary-document PDFs
+and exactly the two intended footnote report changes out of 597 inputs.
+Five targeted mutants are assertion-RED: ignored policy, block treated as
+line, ignored widow limit, ignored orphan limit, and an expanding retry.
+The first, second and last fail rendered engine geometry. The helper-only
+widow mutation leaves rendered output green because native paragraph layout
+also enforces widows; the direct spec-derived policy law fails it, and likewise
+checks the orphan helper contract. All mutations were restored before the
+exact-source full engine/unit rerun. No host code changed in this slice.
+
+An initial seven-pair small-document measurement showed a 1.6% median
+increase, so generation's ordinary-document path was audited before committing.
+Its base pass already found whether any footnote was active. Reusing that
+answer avoids a second source scan and allocation of unused call/marker
+arenas for ordinary documents. A sixth targeted mutant forces the activation
+answer to zero and fails 13 of 16 production assertions. The subsequent
+11-pair small-document check gives min/median CPU seconds 2.1038/2.1804 before
+and 2.1125/2.1783 after, within measurement variance. All gates, byte comparison
+and acceptance verification were rerun on the optimized, restored sources.
+
+Final optimized D1141 measurements, seven alternating/interleaved CPU pairs:
+
+| Workload | Before min / median CPU-s | D1141 min / median CPU-s |
+| --- | ---: | ---: |
+| 200 small documents, Go | 2.1128 / 2.1777 | 2.1125 / 2.1684 |
+| 48-chapter book, Go | 4.2140 / 4.2559 | 4.1955 / 4.2445 |
+
+The requested wrappers also completed: `bb bench-doc 48 3` total 3941.3ms
+best (3941.8ms baseline), `bench/path10x/smalldocs.sh 200` Rust 1.0797 CPU-s,
+Go 1.9652 wall-s / 2.120 CPU-s. Results are flat within measurement variance.
+Disk checks stayed at 16–17GiB. The final optimized tree again passes all 43
+gates, acceptance self24/24, stored verify24/24 and the 595-input ordinary
+PDF byte comparison. The report's independent reference and allowances remain
+unchanged; arbitrary area styling and named-width reflow are still outside it.

@@ -2006,7 +2006,7 @@ public static class Generated {
         // and the `::marker`; then the deferred slots, in tree order. `pb`,
         // `pa` and `pm` are the three pseudo-elements' arenas
         // (`cw-pseudo`). `gcx` gets the resolved counters (empty where the
-        // document names none). Answers how many elements.
+        // document names none). Answers whether footnotes are active.
         nome.Port.CellsDrop(pgen, 0);
         nome.Port.CellsDrop(pimg, 0);
         nome.Port.CellsDrop(gcx, 0);
@@ -2077,7 +2077,7 @@ public static class Generated {
             p += 1;
         }
         GnDeferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx, notes);
-        return n;
+        return notes;
     }
     internal static int GnFootnotePseudo(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells ps, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, int el, int slot, int code, int root) {
         nome.Port.Bytes value = nome.Port.NewBytes();
@@ -2173,14 +2173,16 @@ public static class Generated {
         nome.Port.Cells pb = nome.Port.NewCells();
         nome.Port.Cells pa = nome.Port.NewCells();
         nome.Port.Cells pm = nome.Port.NewCells();
-        nome.Port.Cells call = nome.Port.NewCells();
-        nome.Port.Cells marker = nome.Port.NewCells();
         int i = 0;
         int notes = 0;
         Cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pb, Selectors.PsBefore());
         Cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pa, Selectors.PsAfter());
         Cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pm, Selectors.PsMarker());
-        GnBase(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx);
+        if (GnBase(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx) == 0) {
+            return Cascadeloop.CwElCount(cel);
+        }
+        nome.Port.Cells call = nome.Port.NewCells();
+        nome.Port.Cells marker = nome.Port.NewCells();
         while (i < Cascadeloop.CwElCount(cel)) {
             int el = Cascadeloop.CwElAt(cel, i);
             if (GnActiveFootnote(nodes, t, rows, el) == 1) {

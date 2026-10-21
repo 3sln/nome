@@ -5,6 +5,7 @@ package footflowtest
 
 import (
 	"nome/adjoin"
+	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/display"
 	"nome/dom"
@@ -98,4 +99,58 @@ func TestEmptyFootnoteCollectionIsInactive(t *testing.T) {
 	adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0)
 	port.AssertEq(t, footflow.FlInit(boxes, nodes, port.NewCells(), port.NewCells(), port.TextBlob(""), rows, facts, records), 0, "no footnote value means no record or extraction")
 	port.AssertEq(t, adjoin.AfAt(facts, 0, adjoin.AfFlow()), 1, "ordinary flow untouched")
+}
+
+func TestFootnotePolicyRetreatsOnlyUnacceptedVisibleCalls(t *testing.T) {
+	var notes *port.Cells = port.NewCells()
+	var called *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var windows *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var i int32 = 0
+	footnote.FnRecord(notes, 1, 2, 3, 1, 0)
+	footnote.FnBindLine(notes, 0, 0, 1)
+	port.CellsPush(called, -1)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 30)
+	for i < 10 {
+		port.CellsPush(windows, 0)
+		i += 1
+	}
+	port.CellsSet(windows, 1, -1)
+	port.CellsPush(lines, 3)
+	port.CellsPush(lines, 0)
+	port.CellsPush(heights, 20)
+	port.CellsPush(heights, 20)
+	port.CellsPush(heights, 20)
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 60, 200)
+	port.CellsPush(brk, 0)
+	port.CellsPush(brk, 0)
+	port.CellsPush(brk, 0)
+	port.CellsPush(brk, 1)
+	port.CellsPush(brk, 1)
+	port.CellsPush(brk, 0)
+	port.AssertEq(t, footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 50, "line breaks after the lead and one legal line")
+	port.AssertEq(t, footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 45), 45, "an existing earlier cut is never expanded by policy")
+	port.AssertEq(t, footflow.FlPolicyRoom(notes, called, 0, 1, placed, windows, lines, heights, model, brk, 0, 100), 100, "accepted note does not force a policy break")
+	port.CellsSet(called, 0, 0)
+	port.AssertEq(t, footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 100, "a previously called deferred body does not retreat this page")
+	port.CellsSet(called, 0, -1)
+	port.CellsSet(brk, 3, 2)
+	port.AssertEq(t, footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 30, "orphans move the complete remaining paragraph")
+	port.CellsSet(brk, 3, 1)
+	port.CellsSet(brk, 4, 3)
+	port.AssertEq(t, footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 30, "widows move the break earlier")
+	port.CellsSet(notes, 4, 0)
+	port.AssertEq(t, footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 100, "auto permits body deferral without moving the call")
+	port.CellsSet(notes, 4, 2)
+	port.AssertEq(t, footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 1, 100), 100, "another page's call cannot constrain this page")
+	port.CellsSet(placed, 4, 0)
+	port.AssertEq(t, footflow.FlPolicyRoom(notes, called, 0, 0, placed, windows, lines, heights, model, brk, 0, 100), 100, "an impossible empty-page retreat relaxes for progress")
 }

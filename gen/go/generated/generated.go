@@ -2099,7 +2099,7 @@ func gnBase(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 	// and the `::marker`; then the deferred slots, in tree order. `pb`,
 	// `pa` and `pm` are the three pseudo-elements' arenas
 	// (`cw-pseudo`). `gcx` gets the resolved counters (empty where the
-	// document names none). Answers how many elements.
+	// document names none). Answers whether footnotes are active.
 	port.CellsDrop(pgen, 0)
 	port.CellsDrop(pimg, 0)
 	port.CellsDrop(gcx, 0)
@@ -2170,7 +2170,7 @@ func gnBase(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 		p += 1
 	}
 	GnDeferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx, notes)
-	return n
+	return notes
 }
 
 func gnFootnotePseudo(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, ps *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, el int32, slot int32, code int32, root int32) int32 {
@@ -2268,14 +2268,16 @@ func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 	var pb *port.Cells = port.NewCells()
 	var pa *port.Cells = port.NewCells()
 	var pm *port.Cells = port.NewCells()
-	var call *port.Cells = port.NewCells()
-	var marker *port.Cells = port.NewCells()
 	var i int32 = 0
 	var notes int32 = 0
 	cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pb, selectors.PsBefore())
 	cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pa, selectors.PsAfter())
 	cascadeloop.CwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pm, selectors.PsMarker())
-	gnBase(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx)
+	if gnBase(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx) == 0 {
+		return cascadeloop.CwElCount(cel)
+	}
+	var call *port.Cells = port.NewCells()
+	var marker *port.Cells = port.NewCells()
 	for i < cascadeloop.CwElCount(cel) {
 		var el int32 = cascadeloop.CwElAt(cel, i)
 		if gnActiveFootnote(nodes, t, rows, el) == 1 {

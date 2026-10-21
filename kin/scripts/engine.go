@@ -1394,6 +1394,7 @@ func main() {
 		pr := g.Project(d, nomeapi.Medium{Inline:12800, FirstRoom:first, NextRoom:next, Mode:wm.WmHorizontalTb(), Dir:wm.WmLtr()})
 		fills := map[int32][]string{}
 		digits := map[int32]int{}
+		var onePages []string
 		for page:=int32(0);page<pr.Pages();page++ {
 			tape:=port.NewCells();pr.DisplayList(g,d,page,tape)
 			for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at) {
@@ -1403,11 +1404,11 @@ func main() {
 					fills[col]=append(fills[col],fmt.Sprintf("%d:%d,%d,%d,%d",page,x,y,port.CellsAt(tape,pa+6)-x,port.CellsAt(tape,pa+7)-y))
 				}
 				if displaylist.DlOp(tape,at)==displaylist.DlGlyphs() {
-					for k:=int32(0);k<displaylist.DlGlyphCount(tape,at);k++ { digits[displaylist.DlGlyphId(tape,at,k)]++ }
+					for k:=int32(0);k<displaylist.DlGlyphCount(tape,at);k++ { digits[displaylist.DlGlyphId(tape,at,k)]++; if displaylist.DlGlyphId(tape,at,k)==20 {onePages=append(onePages,fmt.Sprint(page))} }
 				}
 			}
 		}
-		return map[string]string{"pages":fmt.Sprint(pr.Pages()),"notes":strings.Join(fills[-16776961]," "),"tail":strings.Join(fills[-65536]," "),"ones":fmt.Sprint(digits[20]),"twos":fmt.Sprint(digits[21]),"fives":fmt.Sprint(digits[24]),"sevens":fmt.Sprint(digits[26])}
+		return map[string]string{"pages":fmt.Sprint(pr.Pages()),"one-pages":strings.Join(onePages," "),"notes":strings.Join(fills[-16776961]," "),"tail":strings.Join(fills[-65536]," "),"ones":fmt.Sprint(digits[20]),"twos":fmt.Sprint(digits[21]),"fives":fmt.Sprint(digits[24]),"sevens":fmt.Sprint(digits[26])}
 	}
 	footBasic := footGeometry(``, `<p>A<span class=note>N</span>B</p><div class=tail></div>`,6400,6400)
 	check("production footnotes: body at page-area foot",footBasic["notes"],"0:0,5120,12800,1280")
@@ -1435,6 +1436,24 @@ func main() {
 	check("production footnotes: authored counter reset and increment",footReset["fives"]+" "+footReset["sevens"],"2 2")
 	footAbsent := footGeometry(`.c::before{counter-increment:footnote;content:counter(footnote)}`, `<p><span class=c>A</span></p><p><span class=c>B</span></p>`,6400,6400)
 	check("production footnotes: ordinary counter scopes unchanged without footnotes",footAbsent["ones"]+" "+footAbsent["twos"],"2 0")
+	// GCPM 3 2.8 / Break 3: 30px lead + three 20px lines + 40px
+	// note cannot share a page. Line leaves one legal line, block none.
+	policyBody := `<div style="height:30px"></div><p>a<br>b<span class=note>N</span><br>c</p><div class=tail></div>`
+	footAutoPolicy := footGeometry(`.note{height:40px}`,policyBody,6400,6400)
+	check("production footnote policy: auto may leave the call on the previous page",footAutoPolicy["one-pages"],"0 1")
+	footLinePolicy := footGeometry(`.note{height:40px;footnote-policy:line}p{orphans:1;widows:1}`,policyBody,6400,6400)
+	check("production footnote policy: line moves the call with the body",footLinePolicy["one-pages"],"1 1")
+	check("production footnote policy: line keeps one line on the first page",footLinePolicy["tail"],"1:0,2560,12800,1280")
+	footBlockPolicy := footGeometry(`.note{height:40px;footnote-policy:block}p{orphans:1;widows:1}`,policyBody,6400,6400)
+	check("production footnote policy: block moves the complete paragraph",footBlockPolicy["tail"],"2:0,0,12800,1280")
+	footOrphanPolicy := footGeometry(`.note{height:40px;footnote-policy:line}p{orphans:2;widows:1}`,policyBody,6400,6400)
+	check("production footnote policy: line honors orphans by moving the paragraph",footOrphanPolicy["tail"],"2:0,0,12800,1280")
+	footWidowPolicy := footGeometry(`.note{height:40px;footnote-policy:line}p{orphans:1;widows:3}`,policyBody,6400,6400)
+	check("production footnote policy: line honors widows by moving the paragraph",footWidowPolicy["tail"],"2:0,0,12800,1280")
+	footRetryPolicy := footGeometry(`.note{height:40px;footnote-policy:line}p{orphans:2;widows:1}`,`<div style="height:30px"></div><p>a<span class=note>N</span><br>b<br>c</p><div class=tail></div>`,6400,6400)
+	check("production footnote policy: orphan retry cannot bring the unreserved call back",footRetryPolicy["one-pages"]+";"+footRetryPolicy["tail"],"1 1;2:0,0,12800,1280")
+	footFitsPolicy := footGeometry(`.note{footnote-policy:block}`,`<p>a<span class=note>N</span></p><div class=tail></div>`,6400,6400)
+	check("production footnote policy: a fitting note forces no break",footFitsPolicy["tail"],"0:0,1280,12800,1280")
 	// CSS Lists 3 3.5: outside markers do not consume the principal line.
 	// Liberation at 12px: decimal plus suffix = 427+213+213=853 LU;
 	// a bullet plus suffix = 269+213=482 LU. List content starts at 24px.

@@ -15,12 +15,13 @@
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start bm-margin-block-start
                                       bm-margin-block-end bl-layout bl-line-count
-                                      bl-line-first bl-lines-span]]
+                                      bl-line-first bl-lines-span bl-break-at
+                                      bl-orphans bl-widows]]
             [nome.footnote :refer [fn-record fn-record-count fn-record-at fn-bind-line
                                    fn-policy-auto fn-display-block fn-record-stride fn-take
                                    fn-height-through fn-calls-through fn-place
                                    fn-area-height fn-placed-height
-                                   fn-used-max-height]]
+                                   fn-used-max-height fn-break-at]]
             [nome.dlbuild :refer [tx-runs-at tx-lines tx-owner]]
             [nome.fragment :refer [fr-count fr-stride fr-at ff-block-size
                                    fr-complete fr-is-complete fr-box-state]]
@@ -33,7 +34,7 @@
                                 rd-token-pages rd-out-pages]]
             [nome.breaks :refer [bk-type-page]]
             [nome.sizing :refer [sz-auto]]
-            [nome.lu :refer [lu-none lu-max]]
+            [nome.lu :refer [lu-none lu-max lu-min]]
             [nome.limits :refer [lk-pages]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == != and or quot]]))
@@ -149,6 +150,41 @@
                        lines tok intr heights box width used-room -1
                        (bk-type-page) mode dir))))
 
+;; A rejected body under line/block policy retreats the main prefix before
+;; its call. Earlier reservations may then be discarded by the ordinary retry.
+;; Nothing is added back on this page; a zero cut relaxes only for progress.
+(defn ^:pub ^I32 fl-policy-room [^Cells records ^Cells called ^I32 from
+                                 ^I32 count ^Cells placed ^Cells windows
+                                 ^Cells lines ^Cells heights ^Cells model
+                                 ^Cells brk ^I32 page ^I32 room]
+  (let [^:mut ^I32 i (+ from count) ^:mut ^I32 room-limit room]
+    (while (< i (fn-record-count records))
+      (do (if (and (< (cells-at called i) 0) (> (fn-record-at records i 4) 0))
+            (let [^I32 para (fn-record-at records i 7)
+                  ^I32 line (fn-record-at records i 8)
+                  ^:mut ^I32 p 0]
+              (while (< p (rd-fp-count placed))
+                (do (if (and (== (rd-fp-at placed p (rd-fp-page)) page)
+                             (== (rd-fp-at placed p (rd-fp-box)) para))
+                      (let [^I32 start (rd-lw-at windows p (rd-lw-from))
+                            ^I32 end (rd-lw-at windows p (rd-lw-to))]
+                        (if (and (>= line start) (or (< end 0) (< line end)))
+                          (let [^I32 at (fn-break-at (fn-record-at records i 4) 0
+                                                   (- line start)
+                                                   (- (bl-line-count lines para) start)
+                                                   (bl-break-at brk para (bl-orphans))
+                                                   (bl-break-at brk para (bl-widows)))
+                                ^:mut ^I32 cut (rd-fp-at placed p (rd-fp-block))]
+                            (if (> at 0)
+                              (set cut (+ (+ (+ cut (bm-at model para (bm-edges-block-start)))
+                                               (rd-lw-at windows p (rd-lw-shift)))
+                                            (bl-lines-span heights (bl-line-first lines para)
+                                                           0 (+ start at)))))
+                            (if (> cut 0) (set room-limit (lu-min room-limit cut)))))))
+                    (set p (+ p 1))))))
+          (set i (+ i 1))))
+    (return room-limit)))
+
 ;; Sorted absolute unit ends. Equal ends coalesce calls on the same line.
 (defn ^I32 fl-unit [^:mut ^Cells ends ^I32 end ^I32 calls]
   (let [^:mut ^I32 i 0 ^I32 n (quot (cells-len ends) 2)]
@@ -258,7 +294,7 @@
             ^I32 ph (rd-page-room sizes page room)
             ^:mut ^I32 limit (fn-used-max-height (lu-none) ph (- 1 done))
             ^:mut ^I32 count 0 ^:mut ^I32 area 0
-            ^:mut ^I32 rootfrag -1]
+            ^:mut ^I32 rootfrag -1 ^:mut ^I32 mainroom ph]
         (if (== done 1) (set limit ph))
         (cells-drop costs 0)
         (set i 0)
@@ -283,6 +319,8 @@
             (let [^I32 k (fn-take units costs from 0 ph limit)
                   ^I32 want (fn-calls-through units k)]
               (set count (fn-place costs from want 0 limit)))
+            (set mainroom (fl-policy-room records called from count placed
+                                          windows lines heights model brk page ph))
             (cells-drop frags fm) (cells-drop links lm))
           (do (set i from)
               (while (< i n)
@@ -291,15 +329,15 @@
               (set count (fn-place costs from count 0 ph))))
         (set area (fn-area-height 0 (fn-placed-height costs from count) count))
         ;; If widow/orphan backtracking removes a selected call, discard that
-        ;; suffix of reservations. The count only decreases; no collection or
-        ;; counter state changes, and there is no oscillating reservation loop.
+        ;; suffix of reservations. Both the count and policy room only
+        ;; decrease; no collection/counter state changes or oscillation.
         (if (== done 0)
           (let [^:mut ^I32 retry 1]
             (while (== retry 1)
               (let [^I32 fm (cells-len frags) ^I32 lm (cells-len links)
                     ^I32 frag (fl-layout frags links boxes kids facts model brk
                                          lines intr heights tokens root pw
-                                         (lu-max 1 (- ph area)) mode dir)
+                                         (lu-max 1 (lu-min mainroom (- ph area))) mode dir)
                     ^:mut ^I32 keep count]
                 (fl-copy pagefrags trialpages) (cells-push trialpages frag)
                 (rd-placements frags links trialpages sizes width room placed)
@@ -312,21 +350,27 @@
                                                heights model page) 0)
                             (if (> keep i) (set keep i)))))
                       (set i (+ i 1))))
-                (if (== keep count)
-                  (do (set rootfrag frag) (set retry 0)
-                      (set done (fr-is-complete frags frag))
-                      (set i from)
-                      (while (< i n)
-                        (do (if (>= (fl-call-end records i placed windows lines
-                                                 heights model page) 0)
-                              (cells-set called i page))
-                            (set i (+ i 1))))
-                      (let [^I32 mark (quot fm (fr-stride))]
-                        (rd-tokens frags tokens prevmark mark (bx-count boxes))
-                        (set prevmark mark)))
-                  (do (cells-drop frags fm) (cells-drop links lm)
-                      (set count keep)
-                      (set area (fn-area-height 0 (fn-placed-height costs from count) count))))))))
+                (let [^I32 retreat (fl-policy-room records called from count
+                                                   placed windows lines heights
+                                                   model brk page mainroom)]
+                  (if (< retreat mainroom)
+                    (do (cells-drop frags fm) (cells-drop links lm)
+                        (set mainroom retreat))
+                    (if (== keep count)
+                      (do (set rootfrag frag) (set retry 0)
+                          (set done (fr-is-complete frags frag))
+                          (set i from)
+                          (while (< i n)
+                            (do (if (>= (fl-call-end records i placed windows lines
+                                                     heights model page) 0)
+                                  (cells-set called i page))
+                                (set i (+ i 1))))
+                          (let [^I32 mark (quot fm (fr-stride))]
+                            (rd-tokens frags tokens prevmark mark (bx-count boxes))
+                            (set prevmark mark)))
+                      (do (cells-drop frags fm) (cells-drop links lm)
+                          (set count keep)
+                          (set area (fn-area-height 0 (fn-placed-height costs from count) count))))))))))
         (cells-push pagefrags rootfrag)
         (let [^:mut ^I32 y (- ph area) ^:mut ^I32 remaining count
               ^:mut ^I32 partial 0]
