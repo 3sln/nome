@@ -45,7 +45,7 @@
                                 rd-bands-same rd-push-band-digests
                                 rd-propagate-breaks rd-flex-widths
                                 rd-grid-widths rd-shrink-inline-blocks
-                                rd-table-repeat-windows rd-column-rules rd-place-atomics
+                                rd-table-repeat-windows rd-column-rules rd-place-atomics rd-place-atomics-from rd-fp-count
                                 rd-inline-blocks rd-statics rd-fixed rd-place-out
                                 rd-place-out rd-absolute rd-rel-percent
                                 rd-place-shift rd-progression rd-projection-progression]]
@@ -379,7 +379,7 @@
               ^Cells oftok (new-cells)
               ^Cells poi (new-cells)
               ^Cells pob (new-cells)
-              ^I32 used (cells-len pagefrags)]
+              ^I32 used (cells-len pagefrags) ^I32 oof-start (rd-fp-count placed)]
           (rd-statics frags links boxes kids model posn lines heights facts
                       (new-cells) fixed 0)
           (rd-fixed frags links results struts kidbuf oof oftok cands poi pob
@@ -391,7 +391,11 @@
           (rd-absolute frags links results struts kidbuf oof oftok cands poi
                        pob (new-cells) boxes kids facts model flts brk lines
                        intr heights abs posn out inline first-room mode dir)
-          (rd-place-out frags links oof placed)))
+          (rd-place-out frags links oof placed)
+          (comment "Atomic inlines owned by positioned paragraphs acquire their")
+          (comment "placements only after those paragraphs. Earlier owners are")
+          (comment "excluded, so normal-flow image commands remain byte-identical.")
+          (rd-place-atomics-from frags placed atomics boxes model windows oof-start)))
       (comment "AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)")
       (comment "against the containing block's laid-out size.")
       (rd-rel-percent rel relpct boxes kids frags model placed (new-cells))

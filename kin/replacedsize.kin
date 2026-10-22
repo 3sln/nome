@@ -1,0 +1,52 @@
+;; Sparse intrinsic metadata for viewport-dependent replaced sizing. Slot 57 is
+;; shared with other mutually exclusive box kinds; a tagged tail distinguishes
+;; this record from tables and grid tracks. Ordinary model rows stay 64 cells.
+(ns nome.replacedsize
+  (:require [nome.lang :refer [I32 I64 Cells i64]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set]]
+            [nome.tabledata :refer [td-model-stride td-slot]]
+            [nome.sizing :refer [sz-auto sz-is-auto sz-replaced sz-replaced-height]]
+            [nome.background :refer [bg-fit]]
+            [nome.vectorpath :refer [vp-div vp-error]]
+            [kin.lang :refer [defn return let set while if do comment + - * quot < > <= >= == != and or]]))
+(defn ^:pub ^I32 nr-base [^Cells model ^I32 box]
+  (let [^I32 at (+ (* box (td-model-stride)) (td-slot))]
+    (if (or (< at 0) (>= at (cells-len model))) (return -1))
+    (let [^I32 p (cells-at model at)]
+      (if (or (< p 0) (> p (- (cells-len model) 9))) (return -1))
+      (if (== (cells-at model p) -17654) (return p)))) (return -1))
+(defn ^:pub ^I32 nr-put [^:mut ^Cells model ^I32 box ^I32 rw ^I32 rh ^I32 nw ^I32 nh ^I32 wa ^I32 ha ^I32 dw ^I32 dh]
+  (let [^I32 p (cells-len model)]
+    (cells-set model (+ (* box (td-model-stride)) (td-slot)) p)
+    (cells-push model -17654) (cells-push model rw) (cells-push model rh) (cells-push model nw) (cells-push model nh)
+    (cells-push model wa) (cells-push model ha) (cells-push model dw) (cells-push model dh)) (return 0))
+(defn ^:pub ^I32 nr-inline [^:mut ^Cells model ^I32 box ^I32 content ^I32 block-field]
+  (let [^I32 p (nr-base model box)]
+    (if (< p 0) (return 0))
+    (if (== (cells-at model (+ p 6)) 0) (return 0))
+    (let [^I32 rw (cells-at model (+ p 1)) ^I32 rh (cells-at model (+ p 2))
+          ^I32 nh (cells-at model (+ p 4)) ^I32 wa (cells-at model (+ p 5)) ^:mut ^I32 h 0]
+      (if (and (== wa 1) (>= nh 0)) (set h nh)
+        (if (and (> rw 0) (> rh 0)) (set h (vp-div (* (i64 content) (i64 rh)) (i64 rw)))
+          (if (>= nh 0) (set h nh) (set h (cells-at model (+ p 8))))))
+      (if (!= h (vp-error)) (cells-set model (+ (* box (td-model-stride)) block-field) h)))) (return 0))
+(defn ^:pub ^I32 nr-block [^:mut ^Cells model ^I32 box ^I32 block-field ^I32 inline-field]
+  (let [^I32 p (nr-base model box)]
+    (if (< p 0) (return 0))
+    (let [^I32 bw (+ (* box (td-model-stride)) inline-field) ^I32 bh (+ (* box (td-model-stride)) block-field)
+          ^I32 rw (cells-at model (+ p 1)) ^I32 rh (cells-at model (+ p 2))
+          ^I32 nw (cells-at model (+ p 3)) ^I32 nh (cells-at model (+ p 4))
+          ^I32 wa (cells-at model (+ p 5)) ^I32 ha (cells-at model (+ p 6)) ^:mut ^I32 h (cells-at model bh)]
+      (if (and (== ha 0) (== (sz-is-auto h) 1))
+        (do (cells-set model (+ p 6) 1)
+            (if (== wa 1)
+              (let [^:mut ^I32 w (sz-replaced (sz-auto) (sz-auto) nw nh rw rh 0)]
+                (if (and (and (< nw 0) (< nh 0)) (and (> rw 0) (> rh 0)))
+                  (set w (bg-fit rw rh (cells-at model (+ p 7)) (cells-at model (+ p 8)) 0 0)))
+                (set h (sz-replaced-height (sz-auto) (sz-auto) w nh rw rh))
+                (cells-set model bw w) (cells-set model bh h)))))
+      (if (and (== wa 1) (and (== ha 0) (== (sz-is-auto h) 0)))
+        (let [^:mut ^I32 w (cells-at model (+ p 7))]
+          (if (and (> rw 0) (> rh 0)) (set w (vp-div (* (i64 h) (i64 rw)) (i64 rh)))
+            (if (>= nw 0) (set w nw)))
+          (if (!= w (vp-error)) (cells-set model bw w)))))) (return 0))

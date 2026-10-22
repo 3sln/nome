@@ -16,6 +16,7 @@ import (
 	"nome/pdfwrite"
 	"nome/port"
 	"nome/round"
+	"nome/svgimage"
 	"nome/tablepaint"
 	"nome/tagged"
 	"nome/wm"
@@ -304,7 +305,7 @@ func EpGroupKeeps(pairs *port.Cells, nfaces int32, keeps *port.Cells, kspan *por
 	return port.CellsLen(keeps)
 }
 
-func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells) int32 {
+func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells) int32 {
 	// Every page's display list as a content stream: the area moved
 	// right by the left margin ahead of the page's operators (D959),
 	// flipped against the box less the top margin, one entry of
@@ -322,6 +323,7 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 	// that already said whether the glyph was seen -- so the tape is read
 	// BEFORE `pd-ops` and not after it, in the same order.
 	var nfaces int32 = int32(len(faces))
+	var svg int32 = svgimage.SiNeeded(imgrows)
 	var ops *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
@@ -386,6 +388,9 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 				}
 			}
 			at = displaylist.DlNext(tape, at)
+		}
+		if svg == 1 {
+			svgimage.SiVariants(tape, imgbytes, imgrows, svgprepared)
 		}
 		pdfdl.PdTaggedOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), kseen, tags)
 		pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()))

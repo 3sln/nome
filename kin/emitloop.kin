@@ -21,7 +21,8 @@
 ;; them, so the glyphs and alphas are read off each tape as it is made --
 ;; the same tapes, read in the same order, so the same lists.
 (ns nome.emitloop
-  (:require [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len
+  (:require [nome.svgimage :refer [si-variants si-needed]]
+            [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len
                               blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-len blob-u8]]
@@ -317,7 +318,7 @@
                            ^Cells radii ^Cells images ^Cells lattice
                            ^Cells index ^Cells placed ^Cells windows
                            ^Cells frags ^Cells texts ^Cells runs ^I32 mode
-                           ^Cells geo ^I32 prog ^I32 pages ^Cells imgrows
+                           ^Cells geo ^I32 prog ^I32 pages ^:mut ^Cells imgrows ^:mut ^Cells imgbytes ^Cells svgprepared
                            ^I32 bgbase ^Blobs faces
                            ^:mut ^Cells streams ^:mut ^Cells pindex
                            ^:mut ^Cells psizes ^:mut ^Cells patterns
@@ -340,7 +341,7 @@
   (comment "(D1099). A glyph's width is kept in `kseen`, plus one -- the cell")
   (comment "that already said whether the glyph was seen -- so the tape is read")
   (comment "BEFORE `pd-ops` and not after it, in the same order.")
-  (let [^I32 nfaces (blobs-len faces)
+  (let [^I32 nfaces (blobs-len faces) ^I32 svg (si-needed imgrows)
         ^Cells ops (new-cells)
         ^Cells path (new-cells)
         ^Cells quad (new-cells)
@@ -398,6 +399,7 @@
                                         (cells-push pairs id))))))
                               (set g (+ g 1)))))))))
               (set at (dl-next tape at))))
+        (if (== svg 1) (si-variants tape imgbytes imgrows svgprepared))
         (pd-tagged-ops tape (ep-flip geo prog pg) imgrows bgbase pg patterns ops
                 gforms gbytes (ep-page-geo geo prog pg (pcx-geo-area-left))
                 kseen tags)

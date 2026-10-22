@@ -351,6 +351,9 @@ public static class Blocklayout {
             }
             nome.Port.CellsSet(model, row + BmBlockPct(), Sizing.SzAuto());
         }
+        if (BmAt(model, box, BmGridRowtab()) >= 0) {
+            Replacedsize.NrBlock(model, box, BmBlockSize(), BmInlineSize());
+        }
         int brow = box * BmStride();
         int j = 0;
         while (j < 2) {
@@ -844,6 +847,9 @@ public static class Blocklayout {
         }
         if (content < 0) {
             content = 0;
+        }
+        if (BmAt(model, box, BmGridRowtab()) >= 0) {
+            Replacedsize.NrInline(model, box, content, BmBlockSize());
         }
         if (box < nome.Port.CellsLen(@out)) {
             nome.Port.CellsSet(@out, box, content);

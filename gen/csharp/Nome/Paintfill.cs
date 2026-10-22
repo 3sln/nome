@@ -304,8 +304,60 @@ public static class Paintfill {
         }
         return n;
     }
+    public static int PfHasVector(nome.Port.Cells imgs) {
+        int size = nome.Port.CellsLen(imgs);
+        if (size < 2) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(imgs, size - 1) == -17654321) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int PfVector(nome.Port.Cells imgs, int el) {
+        int size = nome.Port.CellsLen(imgs);
+        if (size < 2) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(imgs, size - 1) != -17654321) {
+            return 0;
+        }
+        int at = nome.Port.CellsAt(imgs, size - 2);
+        while (at < (size - 2)) {
+            if (nome.Port.CellsAt(imgs, at) == el) {
+                return 1;
+            }
+            at += 5;
+        }
+        return 0;
+    }
+    public static int PfNatural(nome.Port.Cells imgs, int el, int field) {
+        if (el < 0) {
+            return -1;
+        }
+        int size = nome.Port.CellsLen(imgs);
+        if (size >= 2) {
+            if (nome.Port.CellsAt(imgs, size - 1) == -17654321) {
+                int at = nome.Port.CellsAt(imgs, size - 2);
+                while (at < (size - 2)) {
+                    if (nome.Port.CellsAt(imgs, at) == el) {
+                        return nome.Port.CellsAt(imgs, (at + 1) + field);
+                    }
+                    at += 5;
+                }
+            }
+        }
+        int pos = (el * 2) + (field % 2);
+        if (pos >= nome.Port.CellsLen(imgs)) {
+            return -1;
+        }
+        int v = nome.Port.CellsAt(imgs, pos);
+        if ((field < 2) && (v >= 0)) {
+            return Lu.LuFromPx(v);
+        }
+        return v;
+    }
     public static int PfImageWidth(nome.Port.Cells imgs, int el) {
-        // The natural width of the image node `el` shows, or -1.
         if (el < 0) {
             return -1;
         }
@@ -663,15 +715,15 @@ public static class Paintfill {
                     c += 1;
                 }
             } else {
-                int nw = Lu.LuFromPx(w);
-                int nh = Lu.LuFromPx(PfImageHeight(imgs, el));
+                int nw = PfNatural(imgs, el, 0);
+                int nh = PfNatural(imgs, el, 1);
                 Usedlen.UlBgPositionOf(t, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, Usedtext.UsObjectPosition(), 0, pos);
                 nome.Port.CellsPush(@out, next);
                 next += 1;
                 nome.Port.CellsPush(@out, nw);
                 nome.Port.CellsPush(@out, nh);
-                nome.Port.CellsPush(@out, nw);
-                nome.Port.CellsPush(@out, nh);
+                nome.Port.CellsPush(@out, PfNatural(imgs, el, 2));
+                nome.Port.CellsPush(@out, PfNatural(imgs, el, 3));
                 nome.Port.CellsPush(@out, PfObjectFit(t, rows, el));
                 int c = 0;
                 while (c < 6) {

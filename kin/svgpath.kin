@@ -184,3 +184,8 @@
   (cells-drop p 0)
   (if (== (sp-core b p tolerance) 0) (do (cells-drop p 0) (return 0)))
   (return 1))
+
+;; SVG element policy: render the valid command prefix and report malformed
+;; suffixes to the caller. Unlike sp-parse this never erases complete commands.
+(defn ^:pub ^I32 sp-prefix [^Blob b ^:mut ^Cells p ^I32 tolerance]
+  (cells-drop p 0) (return (sp-core b p tolerance)))

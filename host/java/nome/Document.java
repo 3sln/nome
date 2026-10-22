@@ -463,6 +463,8 @@ public final class Document {
                 for(int j=0;j<n;j++) { int b=j*nome.Resolveloop.rsTaskStride(); nome.Image picture=(nome.Image)decoded.get(j); picture.bytes=raw.get(nome.Port.cellsAt(pending,b+2)); imgByURL.put(rsField(names,pending,b),picture); }
             } else if (cmd==nome.Resolveloop.rsDecodeImage()) {
                 im=decodeImage(fetched.bytes); im.bytes=fetched.bytes; imgByURL.put(u,im);
+            } else if (cmd==nome.Resolveloop.rsDiscoverImage()) {
+                result=nome.Resolveloop.rsDiscoverAsset(im.info,nome.Port.bytesBlob(url));
             } else if (cmd==nome.Resolveloop.rsAttachImage()) {
                 int b=i*nome.Resolveloop.rsWantStride(); images.put(nome.Port.cellsAt(rows,b),im); imgDensity.put(nome.Port.cellsAt(rows,b),nome.Port.cellsAt(rows,b+4));
             } else if (cmd==nome.Resolveloop.rsAttachCss() || cmd==nome.Resolveloop.rsAttachCssDensity()) {
@@ -674,7 +676,7 @@ public final class Document {
     /** SPEC 2.2's loop, {@code pjProject} (HK.4), over this document's tables:
      * the text, the rounds, the settle check and every placement. The Go
      * host's {@code Project} has the rest. */
-    void projectLoop(nome.Port.Cells facts, nome.Port.Cells model,
+    int projectLoop(nome.Port.Cells facts, nome.Port.Cells model,
             nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells frags,
             nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts,
             nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells out,
@@ -685,12 +687,14 @@ public final class Document {
         nome.Port.Cells fspan = nome.Port.newCells();
         byte[] fdesc = faceTable(fspan);
         used();
+        nome.Port.Cells imgs=imageTable();
         nome.Projloop.pjProject(boxes, boxKids, nodes, attrs, text, utText, utRows,
-            utSizes, utLens, wmTable(), imageTable(), faceBlobs(), fdesc, fspan, facts,
+            utSizes, utLens, wmTable(), imgs, faceBlobs(), fdesc, fspan, facts,
             model, brk, shapes, gridNames, gridText, autoBlock, linkRows, frags, placed,
             windows, texts, runs, uni, out, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, style, styleIndex, cnames, ctext, geo, boxRoot, m.inline, m.firstRoom,
             m.nextRoom, m.mode, m.dir, cfg.rootFontSize, cfg.viewportWidth,
             cfg.viewportHeight);
+        return nome.Emitfile.efSvgRequest(imgs);
     }
 
     /** {@code nome.layoutfill}'s {@code wmd} arena (SPEC 5.6): each node's
@@ -713,11 +717,11 @@ public final class Document {
     /** {@code nome.paintfill}'s {@code imgs} arena (SPEC 5.6): each node's
      * {@code imageOf}, -1 and -1 for none. */
     private nome.Port.Cells imageTable() {
-        nome.Port.Cells imgs = nome.Port.newCells();
-        for (int el = 0; el < nome.Dom.nodeCount(nodes); el++) {
-            int[] im = imageOf(el);
-            nome.Port.cellsPush(imgs, im[2] == 1 ? im[0] : -1);
-            nome.Port.cellsPush(imgs, im[2] == 1 ? im[1] : -1);
+        nome.Port.Cells imgs=nome.Port.newCells();
+        nome.Resolveplan.rpNaturalBegin(imgs,nome.Dom.nodeCount(nodes));
+        for (java.util.Map.Entry<Integer,nome.Image> entry:images.entrySet()) {
+            int el=entry.getKey(); nome.Image im=entry.getValue(); if (im==null) continue;
+            nome.Resolveplan.rpNatural(im.info,im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8),imgDensity.getOrDefault(el,0),el,imgs);
         }
         return imgs;
     }
@@ -763,12 +767,15 @@ public final class Document {
         used();
         nome.Port.Cells[] lt = layerTables();
         nome.Emitfile.efPictureKeys(boxes, nodes, utText, utRows, imageTable(), pgen, lt[0], lt[2], keys);
-        byte[][] out = new byte[nome.Port.cellsLen(keys) / 3 * 2][];
-        for (int i = 0; i < out.length / 2; i++) {
+        byte[][] out = new byte[nome.Port.cellsLen(keys) / 3 * 3][];
+        for (int i = 0; i < out.length / 3; i++) {
             int el = nome.Port.cellsAt(keys, i * 3), prop = nome.Port.cellsAt(keys, i * 3 + 1), n = nome.Port.cellsAt(keys, i * 3 + 2);
             nome.Image im = prop < 0 ? images.get(el) : cssImages.get(key(el, prop, n, 0));
-            out[i * 2] = im == null ? new byte[0] : im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            out[i * 2 + 1] = im == null ? new byte[0] : im.bytes;
+            out[i * 3] = im == null ? new byte[0] : im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            out[i * 3 + 1] = im == null ? new byte[0] : im.bytes;
+            nome.Port.Bytes vector=nome.Port.newBytes();
+            if (im!=null) nome.Resolveplan.rpVector(im.info,vector);
+            out[i * 3 + 2]=nome.Port.bytesBlob(vector);
         }
         return out;
     }
@@ -941,7 +948,7 @@ public final class Document {
     private static nome.Image decodeImage(byte[] b) {
         nome.Port.Cells info=nome.Port.newCells(); nome.Port.Bytes kind=nome.Port.newBytes();
         nome.Resolveplan.rpImage(b,info,kind); nome.Image im=new nome.Image();
-        im.width=nome.Port.cellsAt(info,0); im.height=nome.Port.cellsAt(info,1); im.kind=rsString(kind,0,nome.Port.bytesLen(kind)); return im;
+        im.info=info; im.width=nome.Port.cellsAt(info,0); im.height=nome.Port.cellsAt(info,1); im.kind=rsString(kind,0,nome.Port.bytesLen(kind)); return im;
     }
 
     public int[] imageOf(int el) {
@@ -2045,6 +2052,7 @@ public final class Document {
         for (int i = 0; i < b.length; i++) {
             nome.Port.cellsPush(c, b[i] & 0xff);
         }
+        nome.Resolveplan.rpImageHead(im.info,c);
         return c;
     }
 
@@ -2064,6 +2072,7 @@ public final class Document {
         im.width = nome.Port.cellsAt(c, 0);
         im.height = nome.Port.cellsAt(c, 1);
         im.kind = new String(b, java.nio.charset.StandardCharsets.UTF_8);
+        nome.Resolveplan.rpImageUnhead(c,im.info);
         return im;
     }
 

@@ -340,12 +340,17 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
         let poi: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let pob: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let used: i32 = crate::port::cells_len(pagefrags);
+        let oof_start: i32 = rd_fp_count(placed);
         rd_statics(frags, links, boxes, kids, model, posn, lines, heights, facts, &mut crate::port::Cells::new(), fixed, 0);
         rd_fixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, next_room, mode, dir);
         rd_place_out(frags, links, oof, placed);
         rd_statics(frags, links, boxes, kids, model, posn, lines, heights, facts, &mut crate::port::Cells::new(), abs, 1);
         rd_absolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, inline, first_room, mode, dir);
         rd_place_out(frags, links, oof, placed);
+        // Atomic inlines owned by positioned paragraphs acquire their
+        // placements only after those paragraphs. Earlier owners are
+        // excluded, so normal-flow image commands remain byte-identical.
+        rd_place_atomics_from(frags, placed, atomics, boxes, model, windows, oof_start);
     }
     // AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)
     // against the containing block's laid-out size.

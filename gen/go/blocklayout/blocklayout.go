@@ -19,6 +19,7 @@ import (
 	"nome/multicol"
 	"nome/pagecol"
 	"nome/port"
+	"nome/replacedsize"
 	"nome/sizing"
 	"nome/strut"
 	"nome/tabledata"
@@ -444,6 +445,9 @@ func BmResolveBlocks(model *port.Cells, facts *port.Cells, boxes *port.Cells, ki
 			}
 		}
 		port.CellsSet(model, row+BmBlockPct(), sizing.SzAuto())
+	}
+	if BmAt(model, box, BmGridRowtab()) >= 0 {
+		replacedsize.NrBlock(model, box, BmBlockSize(), BmInlineSize())
 	}
 	var brow int32 = box * BmStride()
 	var j int32 = 0
@@ -974,6 +978,9 @@ func BlContentInline(model *port.Cells, boxes *port.Cells, kids *port.Cells, box
 	}
 	if content < 0 {
 		content = 0
+	}
+	if BmAt(model, box, BmGridRowtab()) >= 0 {
+		replacedsize.NrInline(model, box, content, BmBlockSize())
 	}
 	if box < port.CellsLen(out) {
 		port.CellsSet(out, box, content)

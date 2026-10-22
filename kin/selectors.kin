@@ -16,7 +16,7 @@
                                cells-drop cells-set]]
             [nome.dom :refer [nk-element nf-kind nf-start nf-span nf-parent
                               nf-first nf-last nf-next nf-prev nf-attrs
-                              nf-tag nf-ns ns-html nk-shadow node-at attr-at af-name
+                              af-ns nf-tag nf-ns ns-html nk-shadow node-at attr-at af-name
                               af-name-span af-value af-value-span af-next
                               first-child]]
             [nome.slots :refer [slot-of]]
@@ -1639,19 +1639,13 @@
 
 ;; ------------------------------------------------------------- attributes
 
-(defn ^:pub ^I32 find-attr [^Cells nodes ^Cells attrs ^Cells text ^Blob b
-                            ^Cells toks ^I32 el ^I32 t]
-  (comment "The attribute record whose name is the token's text, or -1.")
-  (comment "ASCII case-insensitive, which is right for HTML and would not be")
-  (comment "for XML -- nome parses HTML.")
-  (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+(defn ^:pub ^I32 find-attr [^Cells nodes ^Cells attrs ^Cells text ^Blob b ^Cells toks ^I32 el ^I32 t]
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs)) ^:mut ^I32 fold 0]
+    (if (== (node-at nodes el (nf-ns)) (ns-html)) (set fold 1))
     (while (>= a 0)
-      (do (if (== (text-matches text (attr-at attrs a (af-name))
-                                (attr-at attrs a (af-name-span))
-                                b toks t 1) 1)
-            (return a))
-          (set a (attr-at attrs a (af-next)))))
-    (return -1)))
+      (do (if (== (attr-at attrs a (af-ns)) 0)
+            (if (== (text-matches text (attr-at attrs a (af-name)) (attr-at attrs a (af-name-span)) b toks t fold) 1) (return a)))
+          (set a (attr-at attrs a (af-next))))) (return -1)))
 
 (defn ^I32 word-at [^Cells text ^I32 at ^I32 span ^I32 from]
   (comment "Past a whitespace-separated word starting at `from`.")
@@ -2269,10 +2263,11 @@
                             ^I32 j]
   (let [^:mut ^I32 at (node-at nodes el (nf-attrs))]
     (while (>= at 0)
-      (do (if (== (arena-name-is text (attr-at attrs at (af-name))
+      (do (if (== (attr-at attrs at (af-ns)) 0)
+            (if (== (arena-name-is text (attr-at attrs at (af-name))
                                 (attr-at attrs at (af-name-span))
                                 a c d e f g h j) 1)
-            (return at))
+            (return at)))
           (set at (attr-at attrs at (af-next)))))
     (return -1)))
 
@@ -2665,11 +2660,9 @@
     (if (== op (op-type))
       (do (if (== (ns-allows nodes el (cells-at prog (+ i 2))) 0)
             (return 0))
-          ;; CASE-INSENSITIVE, because nome parses HTML and HTML folds a tag
-          ;; name. An XML document would not, and nome does not parse one.
-          (return (text-matches text (node-at nodes el (nf-start))
-                                (node-at nodes el (nf-span))
-                                b toks (cells-at prog (+ i 1)) 1))))
+          (let [^:mut ^I32 fold 0]
+            (if (== (node-at nodes el (nf-ns)) (ns-html)) (set fold 1))
+            (return (text-matches text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) b toks (cells-at prog (+ i 1)) fold)))))
     (if (== op (op-id))
       (let [^I32 a (find-attr-named nodes attrs text el 105 100 -1 -1 -1 -1 -1 -1)]
         (if (< a 0)

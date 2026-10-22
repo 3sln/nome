@@ -10188,6 +10188,71 @@ func main() {
 		}
 	}
 
+	// D1148 production SVG assertions, independent of the XML/path laws.
+	{
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://svg.example/assets/"
+		calls := 0
+		assets := map[string]string{
+			"logo.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40" viewBox="0 0 80 40"><path fill="#125dcc" d="M0 0H80V40H0Z"/><circle cx="20" cy="20" r="10" fill="white"/></svg>`,
+			"ratio.svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 1"><path d="M0 0H2V1H0Z"/></svg>`,
+			"width.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="80"><rect width="100%" height="100%"/></svg>`,
+			"height.svg": `<svg xmlns="http://www.w3.org/2000/svg" height="40"><rect width="100%" height="100%"/></svg>`,
+			"bare.svg": `<svg xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%"/></svg>`,
+			"a.ttf": string(realFont),
+            "bad.svg": `<svg xmlns="http://www.w3.org/2000/svg"><g></svg>`,
+		}
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			calls++
+			v, found := assets[strings.TrimPrefix(u, cfg.BaseURL)]
+			if found { return resources.Outcome{Kind:resources.Found,Bytes:[]byte(v)} }
+			return resources.Outcome{Kind:resources.Absent}
+		})
+		svgEngine := nomeapi.New(cfg)
+		for _, tc := range []struct{url,want string}{
+			{"logo.svg","80 40 true"}, {"ratio.svg","-1 -1 true"},
+			{"width.svg","80 -1 true"}, {"height.svg","-1 40 true"},
+			{"bare.svg","-1 -1 true"}, {"bad.svg","0 0 false"},
+		} {
+			doc := svgEngine.Expand(`<img id=t src="`+tc.url+`">`); doc.Resolve(svgEngine)
+			w,h,ok := doc.ImageOf(byID(doc,"t"))
+			check("svg: independent intrinsic metadata "+tc.url,fmt.Sprintf("%d %d %v",w,h,ok),tc.want)
+		}
+		markup := `<style>@page{size:300px 200px;margin:0}body{margin:0;color:red}img{display:block;width:80px;height:40px}</style><img src=logo.svg><img src=logo.svg>`
+		calls=0
+		doc := svgEngine.Expand(markup); doc.Resolve(svgEngine)
+		pdf := svgEngine.Emit(svgEngine.Project(doc,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}),doc)
+		plain := readable(pdf)
+		check("svg: repeated logo is one fetch",fmt.Sprint(calls),"1")
+		check("svg: native PDF contains curves",fmt.Sprint(bytes.Contains(plain,[]byte(" c\n"))),"true")
+        check("svg: Form stream dictionary separates PDF names from numbers",fmt.Sprint(regexp.MustCompile(`/Length[0-9]`).Match(pdf)),"false")
+		check("svg: no raster image XObject",fmt.Sprint(len(imagesOf(pdf))),"0")
+		check("svg: equivalent logo variants share one Form",fmt.Sprint(bytes.Count(pdf,[]byte("/Subtype /Form"))),"1")
+		check("svg: each occurrence invokes the Form",fmt.Sprint(bytes.Count(plain,[]byte(" Do\n"))),"2")
+        back, svgErr := nomeapi.Unmarshal(doc.Marshal())
+        check("svg: parsed assets survive a bundle round trip",fmt.Sprint(svgErr==nil),"true")
+        if svgErr==nil {
+            check("svg: bundle round trip retains encoded parsed assets",fmt.Sprint(back.Marshal()==doc.Marshal()),"true")
+        }
+
+        positioned := svgEngine.Render(`<style>`+fontCSS+`body{font:16px A}@page{size:300px 200px;margin:0}body{margin:0}.graphic{position:absolute;left:20px;top:30px;width:80px;height:40px}</style><div class=graphic><img width=80 height=40 src=logo.svg></div>`,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64})
+        check("svg: an inline logo inside a positioned container has a placement",fmt.Sprint(bytes.Count(positioned,[]byte("/Subtype /Form"))),"1")
+
+		for _,tc := range []struct{url,css,want string}{
+			{"ratio.svg","width:80px;height:auto","5120 2560"},
+            {"ratio.svg","width:50%;height:auto","12800 6400"},
+			{"width.svg","width:auto;height:auto","5120 9600"},
+			{"height.svg","width:auto;height:auto","19200 2560"},
+			{"bare.svg","width:auto;height:auto","19200 9600"},
+		} {
+			doc := svgEngine.Expand(`<style>body{margin:0}img{display:block;`+tc.css+`}</style><img src="`+tc.url+`">`);doc.Resolve(svgEngine)
+			pr:=svgEngine.Project(doc,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64});tape:=port.NewCells();pr.DisplayList(svgEngine,doc,0,tape)
+			got:="none"
+			for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at){if displaylist.DlOp(tape,at)==displaylist.DlImage(){got=fmt.Sprint(displaylist.DlImageW(tape,at)," ",displaylist.DlImageH(tape,at));break}}
+			check("svg: replaced sizing "+tc.url,got,tc.want)
+		}
+	}
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

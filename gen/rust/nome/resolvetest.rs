@@ -141,6 +141,7 @@ fn test_resolve_image_batch_dedupes_and_ends_its_offset_lifetime() {
     crate::port::assert_eq(rs_next(st, 0, rows, names, pending, url), rs_attach_image(), "interned image attaches");
     rs_apply(st, rows, names, pending, 0, 0);
     crate::port::assert_eq(rs_loaded(st), 1, "attachment contributes to loaded count");
+    crate::port::assert_eq(rs_next(st, 0, rows, names, pending, url), rs_discover_image(), "SVG dependency policy runs before resolve can advance");
 }
 #[test]
 fn test_resolve_cascade_precedes_resource_plans() {

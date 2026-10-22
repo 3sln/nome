@@ -581,6 +581,8 @@ public sealed class Document {
                 for(int j=0;j<n;j++) { int b=j*nome.Resolveloop.RsTaskStride(); nome.Image picture=(nome.Image)decoded[j]; picture.Bytes=raw[nome.Port.CellsAt(pending,b+2)]; imgByURL[RsField(names,pending,b)]=picture; }
             } else if (cmd==nome.Resolveloop.RsDecodeImage()) {
                 im=DecodeImage(fetched.Bytes); im.Bytes=fetched.Bytes; imgByURL[u]=im;
+            } else if (cmd==nome.Resolveloop.RsDiscoverImage()) {
+                result=nome.Resolveloop.RsDiscoverAsset(im.Info,nome.Port.BytesBlob(url));
             } else if (cmd==nome.Resolveloop.RsAttachImage()) {
                 int b=i*nome.Resolveloop.RsWantStride(); images[nome.Port.CellsAt(rows,b)]=im; imgDensity[nome.Port.CellsAt(rows,b)]=nome.Port.CellsAt(rows,b+4);
             } else if (cmd==nome.Resolveloop.RsAttachCss() || cmd==nome.Resolveloop.RsAttachCssDensity()) {
@@ -651,7 +653,7 @@ public sealed class Document {
 
     private static nome.Image DecodeImage(byte[] b) {
         var info=nome.Port.NewCells(); var kind=nome.Port.NewBytes(); nome.Resolveplan.RpImage(b,info,kind);
-        return new nome.Image { Width=nome.Port.CellsAt(info,0), Height=nome.Port.CellsAt(info,1), Kind=RsString(kind,0,nome.Port.BytesLen(kind)) };
+        return new nome.Image { Info=info, Width=nome.Port.CellsAt(info,0), Height=nome.Port.CellsAt(info,1), Kind=RsString(kind,0,nome.Port.BytesLen(kind)) };
     }
 
     public int[] ImageOf(int el) {
@@ -858,7 +860,7 @@ public sealed class Document {
     /// <summary>SPEC 2.2's loop, `PjProject` (HK.4), over this document's
     /// tables: the text, the rounds, the settle check and every placement.
     /// The Go host's `Project` has the rest.</summary>
-    internal void ProjectLoop(nome.Port.Cells facts, nome.Port.Cells model,
+    internal int ProjectLoop(nome.Port.Cells facts, nome.Port.Cells model,
         nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells frags,
         nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts,
         nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells outp,
@@ -866,12 +868,14 @@ public sealed class Document {
         var fspan = nome.Port.NewCells();
         byte[] fdesc = FaceTable(fspan);
         Used();
+        var imgs=ImageTable();
         nome.Projloop.PjProject(boxes, boxKids, Nodes, Attrs, Text, utText, utRows,
-            utSizes, utLens, WmTable(), ImageTable(), FaceBlobs(), fdesc, fspan, facts,
+            utSizes, utLens, WmTable(), imgs, FaceBlobs(), fdesc, fspan, facts,
             model, brk, shapes, gridNames, gridText, AutoBlock, LinkRows, frags, placed,
             windows, texts, runs, uni, outp, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, Style, StyleIndex, Cnames, Ctext, geo, boxRoot, m.Inline, m.FirstRoom,
             m.NextRoom, m.Mode, m.Dir, Cfg.RootFontSize, Cfg.ViewportWidth,
             Cfg.ViewportHeight);
+        return nome.Emitfile.EfSvgRequest(imgs);
     }
 
     /// <summary>`nome.layoutfill`'s `wmd` arena (SPEC 5.6): each node's
@@ -895,11 +899,10 @@ public sealed class Document {
     /// <summary>`nome.paintfill`'s `imgs` arena (SPEC 5.6): each node's
     /// `ImageOf`, -1 and -1 for none.</summary>
     private nome.Port.Cells ImageTable() {
-        nome.Port.Cells imgs = nome.Port.NewCells();
-        for (int el = 0; el < nome.Dom.NodeCount(Nodes); el++) {
-            int[] im = ImageOf(el);
-            nome.Port.CellsPush(imgs, im[2] == 1 ? im[0] : -1);
-            nome.Port.CellsPush(imgs, im[2] == 1 ? im[1] : -1);
+        var imgs=nome.Port.NewCells(); nome.Resolveplan.RpNaturalBegin(imgs,nome.Dom.NodeCount(Nodes));
+        foreach (var entry in images) {
+            int el=entry.Key; var im=entry.Value; if (im==null) continue;
+            nome.Resolveplan.RpNatural(im.Info,System.Text.Encoding.UTF8.GetBytes(im.Kind),(imgDensity.ContainsKey(el)?imgDensity[el]:0),el,imgs);
         }
         return imgs;
     }
@@ -943,12 +946,14 @@ public sealed class Document {
         Used();
         nome.Port.Cells[] lt = LayerTables();
         nome.Emitfile.EfPictureKeys(boxes, Nodes, utText, utRows, ImageTable(), pgen, lt[0], lt[2], keys);
-        byte[][] output = new byte[nome.Port.CellsLen(keys) / 3 * 2][];
-        for (int i = 0; i < output.Length / 2; i++) {
+        byte[][] output = new byte[nome.Port.CellsLen(keys) / 3 * 3][];
+        for (int i = 0; i < output.Length / 3; i++) {
             int el = nome.Port.CellsAt(keys, i * 3), prop = nome.Port.CellsAt(keys, i * 3 + 1), n = nome.Port.CellsAt(keys, i * 3 + 2);
             nome.Image im = prop < 0 ? (images.ContainsKey(el) ? images[el] : null) : (cssImages.ContainsKey(Key(el, prop, n, 0)) ? cssImages[Key(el, prop, n, 0)] : null);
-            output[i * 2] = im == null ? new byte[0] : System.Text.Encoding.UTF8.GetBytes(im.Kind);
-            output[i * 2 + 1] = im == null ? new byte[0] : im.Bytes;
+            output[i * 3] = im == null ? new byte[0] : System.Text.Encoding.UTF8.GetBytes(im.Kind);
+            output[i * 3 + 1] = im == null ? new byte[0] : im.Bytes;
+            var vector=nome.Port.NewBytes(); if (im!=null) nome.Resolveplan.RpVector(im.Info,vector);
+            output[i * 3 + 2]=nome.Port.BytesBlob(vector);
         }
         return output;
     }
@@ -1989,6 +1994,7 @@ public sealed class Document {
         for (int i = 0; i < b.Length; i++) {
             nome.Port.CellsPush(c, b[i] & 0xff);
         }
+        nome.Resolveplan.RpImageHead(im.Info,c);
         return c;
     }
 
@@ -2008,6 +2014,7 @@ public sealed class Document {
         im.Width = nome.Port.CellsAt(c, 0);
         im.Height = nome.Port.CellsAt(c, 1);
         im.Kind = System.Text.Encoding.UTF8.GetString(b);
+        nome.Resolveplan.RpImageUnhead(c,im.Info);
         return im;
     }
 

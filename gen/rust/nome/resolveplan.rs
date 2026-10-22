@@ -9,12 +9,14 @@ use crate::nome::emitfile::*;
 use crate::nome::imageset::*;
 use crate::nome::jpeg::*;
 use crate::nome::layers::*;
+use crate::nome::lu::*;
 use crate::nome::media::*;
 use crate::nome::metrics::*;
 use crate::nome::pngread::*;
 use crate::nome::sheet::*;
 use crate::nome::srcset::*;
 use crate::nome::supports::*;
+use crate::nome::svgasset::*;
 use crate::nome::tags::*;
 use crate::nome::woff::*;
 
@@ -506,7 +508,7 @@ pub fn rp_value(src: &[u8], base: &[u8], dpr: i32, el: i32, prop: i32, code: i32
     return 0;
 }
 pub fn rp_density(px: i32, den: i32) -> i32 {
-    if den <= 0 {
+    if (px < 0) || (den <= 0) {
         return px;
     }
     return ((((px as i64) * (ss_one() as i64)) + ((den as i64) / 2)) / (den as i64)) as i32;
@@ -525,9 +527,88 @@ pub fn rp_image(b: &[u8], mut info: &mut crate::port::Cells, mut kind: &mut Vec<
         crate::port::bytes_push(kind, 112);
         crate::port::bytes_push(kind, 101);
         crate::port::bytes_push(kind, 103);
+    } else if sa_read(b, info) == 1 {
+        crate::port::bytes_push(kind, 115);
+        crate::port::bytes_push(kind, 118);
+        crate::port::bytes_push(kind, 103);
     } else {
         crate::port::cells_push(info, 0);
         crate::port::cells_push(info, 0);
+    }
+    if crate::port::cells_len(info) == 2 {
+        let iw: i32 = crate::port::cells_at(info, 0);
+        let ih: i32 = crate::port::cells_at(info, 1);
+        crate::port::cells_push(info, lu_from_px(iw));
+        crate::port::cells_push(info, lu_from_px(ih));
+        crate::port::cells_push(info, iw);
+        crate::port::cells_push(info, ih);
+    }
+    return 0;
+}
+pub fn rp_vector(info: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
+    if crate::port::cells_len(info) >= 12 {
+        sa_encode(info, out);
+    }
+    return 0;
+}
+pub fn rp_natural_begin(mut out: &mut crate::port::Cells, count: i32) -> i32 {
+    let mut i: i32 = 0;
+    while i < (count * 2) {
+        crate::port::cells_push(out, -1);
+        i += 1;
+    }
+    return 0;
+}
+pub fn rp_natural(info: &mut crate::port::Cells, kind: &[u8], density: i32, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+    if (crate::port::cells_len(info) < 6) || (crate::port::blob_len(kind) == 0) {
+        return 0;
+    }
+    let w: i32 = crate::port::cells_at(info, 0);
+    let h: i32 = crate::port::cells_at(info, 1);
+    if crate::port::cells_len(info) >= 12 {
+        crate::port::cells_set(out, el * 2, 0);
+        crate::port::cells_set(out, (el * 2) + 1, 0);
+        let mut prefix: i32 = crate::port::cells_len(out);
+        let mut i: i32 = 2;
+        if crate::port::cells_at(out, prefix - 1) == -17654321 {
+            prefix = crate::port::cells_at(out, prefix - 2);
+            crate::port::cells_drop(out, crate::port::cells_len(out) - 2);
+        }
+        crate::port::cells_push(out, el);
+        while i < 6 {
+            let v: i32 = crate::port::cells_at(info, i);
+            if (i < 4) && (v >= 0) {
+                crate::port::cells_push(out, rp_density(v, density));
+            } else {
+                crate::port::cells_push(out, v);
+            }
+            i += 1;
+        }
+        crate::port::cells_push(out, prefix);
+        crate::port::cells_push(out, -17654321);
+    } else {
+        crate::port::cells_set(out, el * 2, rp_density(w, density));
+        crate::port::cells_set(out, (el * 2) + 1, rp_density(h, density));
+    }
+    return 0;
+}
+pub fn rp_image_head(info: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(info) >= 12 {
+        sa_copy(info, 0, crate::port::cells_len(info), out);
+    }
+    return 0;
+}
+pub fn rp_image_unhead(head: &mut crate::port::Cells, mut info: &mut crate::port::Cells) -> i32 {
+    let start: i32 = 3 + crate::port::cells_at(head, 2);
+    if start < crate::port::cells_len(head) {
+        sa_copy(head, start, crate::port::cells_len(head) - start, info);
+    } else {
+        crate::port::cells_push(info, crate::port::cells_at(head, 0));
+        crate::port::cells_push(info, crate::port::cells_at(head, 1));
+        crate::port::cells_push(info, lu_from_px(crate::port::cells_at(head, 0)));
+        crate::port::cells_push(info, lu_from_px(crate::port::cells_at(head, 1)));
+        crate::port::cells_push(info, crate::port::cells_at(head, 0));
+        crate::port::cells_push(info, crate::port::cells_at(head, 1));
     }
     return 0;
 }

@@ -2462,7 +2462,7 @@ pub fn rd_inline_blocks(mut frags: &mut crate::port::Cells, mut links: &mut crat
     }
     return got;
 }
-pub fn rd_place_atomics(mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells) -> i32 {
+pub fn rd_place_atomics_from(mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells, first_owner: i32) -> i32 {
     // An atomic inline's own fragment and placement (D927). Block
     // layout never sees an inline box -- a paragraph is one fragment and
     // its lines are the text stage's -- so an `<img>` on a line had no
@@ -2483,7 +2483,7 @@ pub fn rd_place_atomics(mut frags: &mut crate::port::Cells, mut placed: &mut cra
         let at: i32 = r * rd_atomic_stride();
         let r#box: i32 = crate::port::cells_at(atomics, at);
         let owner: i32 = crate::port::cells_at(atomics, at + 1);
-        let mut p: i32 = 0;
+        let mut p: i32 = first_owner;
         // AN INLINE-BLOCK IS `rd-inline-blocks`' (D944).
         if rd_is_inline_block(boxes, model, r#box) == 1 {
             p = n0;
@@ -2508,6 +2508,9 @@ pub fn rd_place_atomics(mut frags: &mut crate::port::Cells, mut placed: &mut cra
         r += 1;
     }
     return got;
+}
+pub fn rd_place_atomics(mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells) -> i32 {
+    return rd_place_atomics_from(frags, placed, atomics, boxes, model, windows, 0);
 }
 pub fn rd_first_placement(placed: &mut crate::port::Cells, r#box: i32) -> i32 {
     // The first placement of `box`, which is where a link to it lands

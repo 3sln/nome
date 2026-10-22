@@ -351,6 +351,9 @@ public final class Blocklayout {
             }
             nome.Port.cellsSet(model, row + bmBlockPct(), Sizing.szAuto());
         }
+        if (bmAt(model, box, bmGridRowtab()) >= 0) {
+            Replacedsize.nrBlock(model, box, bmBlockSize(), bmInlineSize());
+        }
         int brow = box * bmStride();
         int j = 0;
         while (j < 2) {
@@ -844,6 +847,9 @@ public final class Blocklayout {
         }
         if (content < 0) {
             content = 0;
+        }
+        if (bmAt(model, box, bmGridRowtab()) >= 0) {
+            Replacedsize.nrInline(model, box, content, bmBlockSize());
         }
         if (box < nome.Port.cellsLen(out)) {
             nome.Port.cellsSet(out, box, content);

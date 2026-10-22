@@ -2063,13 +2063,16 @@ func foldIf(c int32, fold int32) int32 {
 }
 
 func FindAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, el int32, t int32) int32 {
-	// The attribute record whose name is the token's text, or -1.
-	// ASCII case-insensitive, which is right for HTML and would not be
-	// for XML -- nome parses HTML.
 	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	var fold int32 = 0
+	if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+		fold = 1
+	}
 	for a >= 0 {
-		if TextMatches(text, dom.AttrAt(attrs, a, dom.AfName()), dom.AttrAt(attrs, a, dom.AfNameSpan()), b, toks, t, 1) == 1 {
-			return a
+		if dom.AttrAt(attrs, a, dom.AfNs()) == 0 {
+			if TextMatches(text, dom.AttrAt(attrs, a, dom.AfName()), dom.AttrAt(attrs, a, dom.AfNameSpan()), b, toks, t, fold) == 1 {
+				return a
+			}
 		}
 		a = dom.AttrAt(attrs, a, dom.AfNext())
 	}
@@ -2852,8 +2855,10 @@ func SubjectPseudo(prog *port.Cells, bounds *port.Cells, at int32, stop int32) i
 func findAttrNamed(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, a int32, c int32, d int32, e int32, f int32, g int32, h int32, j int32) int32 {
 	var at int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
 	for at >= 0 {
-		if arenaNameIs(text, dom.AttrAt(attrs, at, dom.AfName()), dom.AttrAt(attrs, at, dom.AfNameSpan()), a, c, d, e, f, g, h, j) == 1 {
-			return at
+		if dom.AttrAt(attrs, at, dom.AfNs()) == 0 {
+			if arenaNameIs(text, dom.AttrAt(attrs, at, dom.AfName()), dom.AttrAt(attrs, at, dom.AfNameSpan()), a, c, d, e, f, g, h, j) == 1 {
+				return at
+			}
 		}
 		at = dom.AttrAt(attrs, at, dom.AfNext())
 	}
@@ -3322,7 +3327,11 @@ func simpleMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 		if nsAllows(nodes, el, port.CellsAt(prog, i+2)) == 0 {
 			return 0
 		}
-		return TextMatches(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), b, toks, port.CellsAt(prog, i+1), 1)
+		var fold int32 = 0
+		if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+			fold = 1
+		}
+		return TextMatches(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), b, toks, port.CellsAt(prog, i+1), fold)
 	}
 	if op == OpId() {
 		var a int32 = findAttrNamed(nodes, attrs, text, el, 105, 100, -1, -1, -1, -1, -1, -1)

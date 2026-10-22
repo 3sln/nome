@@ -228,6 +228,18 @@ public static class Sizing {
         }
         return SzShrinkToFit(SzFitAvail(avail, marginStart, marginEnd, edgesStart, edgesEnd), minContent, maxContent);
     }
+    internal static int SzRatioFloor(int n, int numerator, int denominator) {
+        // Preserve the existing quotient policy with wide products. SVG
+        // ratios retain source precision and need not fit a small pixel pair.
+        long value = (((long) n) * ((long) numerator)) / ((long) denominator);
+        if (value > ((long) Lu.LuLimit())) {
+            return Lu.LuLimit();
+        }
+        if (value < (((long) 0) - ((long) Lu.LuLimit()))) {
+            return 0 - Lu.LuLimit();
+        }
+        return (int) value;
+    }
     public static int SzReplaced(int size, int height, int nw, int nh, int rw, int rh, int cbIndependent) {
         // §10.3.2's used `width` for a replaced element -- the ladder that
         // §10.3.4, §10.3.6 and §10.3.10 all defer to, in those words:
@@ -262,10 +274,10 @@ public static class Sizing {
         // used value of 'width' is: (used height) * (intrinsic ratio)`
         if (rh > 0) {
             if (SzIsAuto(height) == 0) {
-                return (height * rw) / rh;
+                return SzRatioFloor(height, rw, rh);
             }
             if (nh >= 0) {
-                return (nh * rw) / rh;
+                return SzRatioFloor(nh, rw, rh);
             }
             // `... the element has an intrinsic ratio but no intrinsic
             // height or width, then the used value of 'width' is
@@ -332,7 +344,7 @@ public static class Sizing {
         }
         if (rw > 0) {
             if (SzIsAuto(usedWidth) == 0) {
-                return (usedWidth * rh) / rw;
+                return SzRatioFloor(usedWidth, rh, rw);
             }
         }
         if (nh >= 0) {

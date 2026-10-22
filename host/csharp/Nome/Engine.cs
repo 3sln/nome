@@ -573,9 +573,9 @@ public sealed class Engine {
         nome.Port.Cells uni = nome.Port.NewCells();
         nome.Port.Cells outp = nome.Port.NewCells();
         nome.Port.Cells info = nome.Port.NewCells();
-        d.ProjectLoop(facts, model, brk, shapes, frags, placed, windows, texts, runs,
+        int svgRequest=d.ProjectLoop(facts, model, brk, shapes, frags, placed, windows, texts, runs,
             uni, outp, info, geo, m);
-        return new nome.Projection(outp,
+        var p=new nome.Projection(outp,
             nome.Port.CellsAt(info, nome.Projloop.PjInfoBoxes()),
             nome.Port.CellsAt(info, nome.Projloop.PjInfoPages()),
             nome.Port.CellsAt(info, nome.Projloop.PjInfoRounds()),
@@ -584,6 +584,8 @@ public sealed class Engine {
             nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoAreaHeight()),
             nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoStride() + nome.Pagectx.PcxGeoAreaHeight()), geo,
             nome.Port.CellsAt(info, nome.Projloop.PjInfoProgression()));
+        if (svgRequest==1) p.PrepareSVG(this,d);
+        return p;
     }
 
     /// <summary>SPEC 8's `emit(projection) -> bytes`: a projection as a PDF

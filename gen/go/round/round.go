@@ -2581,7 +2581,7 @@ func RdInlineBlocks(frags *port.Cells, links *port.Cells, results *port.Cells, s
 	return got
 }
 
-func RdPlaceAtomics(frags *port.Cells, placed *port.Cells, atomics *port.Cells, boxes *port.Cells, model *port.Cells, windows *port.Cells) int32 {
+func RdPlaceAtomicsFrom(frags *port.Cells, placed *port.Cells, atomics *port.Cells, boxes *port.Cells, model *port.Cells, windows *port.Cells, firstOwner int32) int32 {
 	// An atomic inline's own fragment and placement (D927). Block
 	// layout never sees an inline box -- a paragraph is one fragment and
 	// its lines are the text stage's -- so an `<img>` on a line had no
@@ -2602,7 +2602,7 @@ func RdPlaceAtomics(frags *port.Cells, placed *port.Cells, atomics *port.Cells, 
 		var at int32 = r * RdAtomicStride()
 		var box int32 = port.CellsAt(atomics, at)
 		var owner int32 = port.CellsAt(atomics, at+1)
-		var p int32 = 0
+		var p int32 = firstOwner
 		// AN INLINE-BLOCK IS `rd-inline-blocks`' (D944).
 		if RdIsInlineBlock(boxes, model, box) == 1 {
 			p = n0
@@ -2627,6 +2627,10 @@ func RdPlaceAtomics(frags *port.Cells, placed *port.Cells, atomics *port.Cells, 
 		r += 1
 	}
 	return got
+}
+
+func RdPlaceAtomics(frags *port.Cells, placed *port.Cells, atomics *port.Cells, boxes *port.Cells, model *port.Cells, windows *port.Cells) int32 {
+	return RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, 0)
 }
 
 func RdFirstPlacement(placed *port.Cells, box int32) int32 {

@@ -83,6 +83,12 @@ public static class Resolveloop {
     public static int RsAppendFace() {
         return 25;
     }
+    public static int RsDiscoverImage() {
+        return 26;
+    }
+    public static int RsDiscoverAsset(nome.Port.Cells info, byte[] @base) {
+        return Svgresolve.SrDiscover(info, 0, @base, 0, nome.Port.NewCells(), nome.Port.NewBytes());
+    }
     public static int RsWantStride() {
         return 7;
     }
@@ -537,6 +543,9 @@ public static class Resolveloop {
         }
         if ((cmd == RsAttachImage()) || (cmd == RsAttachCss()) || (cmd == RsAttachCssDensity())) {
             RsCount(st);
+            RsCommand(st, RsDiscoverImage());
+        }
+        if (cmd == RsDiscoverImage()) {
             RsAdvance(st);
         }
         if (cmd == RsPlanObjects()) {

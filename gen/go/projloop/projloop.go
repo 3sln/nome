@@ -354,12 +354,17 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		var poi *port.Cells = port.NewCells()
 		var pob *port.Cells = port.NewCells()
 		var used int32 = port.CellsLen(pagefrags)
+		var oofStart int32 = round.RdFpCount(placed)
 		round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), fixed, 0)
 		round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, nextRoom, mode, dir)
 		round.RdPlaceOut(frags, links, oof, placed)
 		round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), abs, 1)
 		round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, inline, firstRoom, mode, dir)
 		round.RdPlaceOut(frags, links, oof, placed)
+		// Atomic inlines owned by positioned paragraphs acquire their
+		// placements only after those paragraphs. Earlier owners are
+		// excluded, so normal-flow image commands remain byte-identical.
+		round.RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, oofStart)
 	}
 	// AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)
 	// against the containing block's laid-out size.

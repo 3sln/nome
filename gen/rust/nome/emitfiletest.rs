@@ -14,7 +14,7 @@ fn test_emission_keeps_the_encoded_jpeg_and_its_row_span() {
     let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let row: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::cells_push(data, 77);
-    ef_image_row(&crate::port::text_blob("jpeg")[..], &crate::port::text_blob("encoded")[..], data, row);
+    ef_image_row(&crate::port::text_blob("jpeg")[..], &crate::port::text_blob("encoded")[..], &crate::port::text_blob("")[..], data, row);
     crate::port::assert_eq(crate::port::cells_len(row), pd_image_stride(), "a complete row");
     crate::port::assert_eq(crate::port::cells_at(row, 0), 1, "span starts after previous bytes");
     crate::port::assert_eq(crate::port::cells_at(row, 1), 7, "encoded byte count");
@@ -27,9 +27,9 @@ fn test_emission_keeps_the_encoded_jpeg_and_its_row_span() {
 fn test_unsupported_and_refused_pictures_have_no_resource() {
     let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let row: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    ef_image_row(&crate::port::text_blob("")[..], &crate::port::text_blob("unknown")[..], data, row);
+    ef_image_row(&crate::port::text_blob("")[..], &crate::port::text_blob("unknown")[..], &crate::port::text_blob("")[..], data, row);
     crate::port::assert_eq(crate::port::cells_at(row, 1), 0, "unsupported is not drawable");
-    ef_image_row(&crate::port::text_blob("png")[..], &crate::port::text_blob("bad PNG")[..], data, row);
+    ef_image_row(&crate::port::text_blob("png")[..], &crate::port::text_blob("bad PNG")[..], &crate::port::text_blob("")[..], data, row);
     crate::port::assert_eq(crate::port::cells_at(row, 1), 0, "refused PNG is not drawable");
     crate::port::assert_eq(crate::port::cells_len(data), 0, "neither appends bytes");
 }

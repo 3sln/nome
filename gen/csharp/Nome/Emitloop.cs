@@ -271,7 +271,7 @@ public static class Emitloop {
         }
         return nome.Port.CellsLen(keeps);
     }
-    public static int EpPages(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells tags) {
+    public static int EpPages(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, nome.Port.Cells imgbytes, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells tags) {
         // Every page's display list as a content stream: the area moved
         // right by the left margin ahead of the page's operators (D959),
         // flipped against the box less the top margin, one entry of
@@ -289,6 +289,7 @@ public static class Emitloop {
         // that already said whether the glyph was seen -- so the tape is read
         // BEFORE `pd-ops` and not after it, in the same order.
         int nfaces = (faces).Length;
+        int svg = Svgimage.SiNeeded(imgrows);
         nome.Port.Cells ops = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
@@ -353,6 +354,9 @@ public static class Emitloop {
                     }
                 }
                 at = Displaylist.DlNext(tape, at);
+            }
+            if (svg == 1) {
+                Svgimage.SiVariants(tape, imgbytes, imgrows, svgprepared);
             }
             Pdfdl.PdTaggedOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), kseen, tags);
             Pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()));

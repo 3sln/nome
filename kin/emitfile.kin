@@ -9,7 +9,7 @@
                               attr-at af-name af-name-span af-next af-value af-value-span text-eq]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.generated :refer [gn-picture-list]]
-            [nome.paintfill :refer [pf-bg-pictures]]
+            [nome.paintfill :refer [pf-bg-pictures pf-has-vector]]
             [nome.props :refer [prop-background-image]]
             [nome.usedtext :refer [ut-at ut-integer ut-from ut-to us-bookmark-level us-bookmark-state us-bookmark-label]]
             [nome.kwtable :refer [kw-index kwt-image-kind kwt-bookmark-state]]
@@ -18,12 +18,14 @@
             [nome.bookmark :refer [bo-open bo-closed bo-label]]
             [nome.jpeg :refer [jg-width jg-height jg-components jg-inverted]]
             [nome.pngread :refer [pr-width pr-height pr-depth pr-alpha-depth pr-colour-channels pr-find pr-tag-plte pr-chunk-len]]
-            [nome.pdfdl :refer [pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-font pd-document-body]]
+            [nome.svgimage :refer [si-project]]
+            [nome.svgasset :refer [sa-decode sa-copy]]
+            [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-font pd-document-body]]
             [nome.pdfwrite :refer [pw-begin]]
             [nome.round :refer [rd-place-links rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
             [nome.link :refer [lk-flip lk-goto lk-uri]]
             [nome.url :refer [clean parse field serialize uf-valid]]
-            [nome.emitloop :refer [ep-pages ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
+            [nome.emitloop :refer [ep-tagged-page-tape ep-pages ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
             [nome.footpayload :refer [fpd-links fpd-anchor]]
             [nome.pagectx :refer [pcx-geo-area-left]]
             [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
@@ -49,11 +51,16 @@
           (set i (+ i 1))))
     (return n)))
 
-(defn ^:pub ^I32 ef-image-row [^Blob kind ^Blob b ^:mut ^Cells data ^:mut ^Cells row]
+(defn ^:pub ^I32 ef-image-row [^Blob kind ^Blob b ^Blob vector ^:mut ^Cells data ^:mut ^Cells row]
   (cells-drop row 0)
   (let [^:mut ^I32 i 0]
     (while (< i (pd-image-stride))
       (do (cells-push row 0) (set i (+ i 1)))))
+  (if (> (blob-len vector) 0)
+    (let [^Cells asset (new-cells)]
+      (if (== (sa-decode vector asset) 0) (return 0))
+      (cells-set row 0 (cells-len data)) (cells-set row 1 (cells-len asset))
+      (cells-set row 6 (pd-kind-svg-source)) (sa-copy asset 0 (cells-len asset) data) (return 1)))
   (let [^I32 k (kw-index kind 0 (blob-len kind) (kwt-image-kind))]
     (if (== k 0)
       (do (cells-set row 0 (cells-len data)) (cells-set row 1 (blob-len b))
@@ -105,27 +112,30 @@
 (defn ^:pub ^I32 ef-image-rows [^Blobs pictures ^:mut ^Cells data ^:mut ^Cells rows]
   (comment "A hash table of first rows, collision-checked against both blobs.")
   (comment "Thus aliases share one encoded stream without quadratic scans.")
-  (let [^I32 n (quot (blobs-len pictures) 2) ^I32 slots (+ (* n 2) 1)
+  (let [^I32 n (quot (blobs-len pictures) 3) ^I32 slots (+ (* n 2) 1)
         ^Cells seen (new-cells) ^Cells row (new-cells) ^:mut ^I32 i 0]
     (while (< i slots) (do (cells-push seen -1) (set i (+ i 1))))
     (set i 0)
     (while (< i n)
-      (let [^Blob kind (blobs-at pictures (* i 2))
-            ^Blob b (blobs-at pictures (+ (* i 2) 1))
+      (let [^Blob kind (blobs-at pictures (* i 3))
+            ^Blob b (blobs-at pictures (+ (* i 3) 1))
+            ^Blob vector (blobs-at pictures (+ (* i 3) 2))
             ^I32 kh (ef-blob-hash kind 1)
-            ^:mut ^I32 slot (rem (ef-blob-hash b kh) slots)
+            ^I32 bh (ef-blob-hash b kh)
+            ^:mut ^I32 slot (rem (ef-blob-hash vector bh) slots)
             ^:mut ^I32 match -1 ^:mut ^I32 searching 1]
         (while (== searching 1)
           (let [^I32 had (cells-at seen slot)]
             (if (< had 0)
               (do (cells-set seen slot i) (set searching 0))
-              (let [^Blob hk (blobs-at pictures (* had 2))
-                    ^Blob hb (blobs-at pictures (+ (* had 2) 1))]
-                (if (and (== (ef-blob-eq kind hk) 1) (== (ef-blob-eq b hb) 1))
+              (let [^Blob hk (blobs-at pictures (* had 3))
+                    ^Blob hb (blobs-at pictures (+ (* had 3) 1))
+                    ^Blob hv (blobs-at pictures (+ (* had 3) 2))]
+                (if (and (and (== (ef-blob-eq kind hk) 1) (== (ef-blob-eq b hb) 1)) (== (ef-blob-eq vector hv) 1))
                   (do (set match had) (set searching 0))
                   (set slot (rem (+ slot 1) slots)))))))
         (if (< match 0)
-          (do (ef-image-row kind b data row) (ep-copy row rows))
+          (do (ef-image-row kind b vector data row) (ep-copy row rows))
           (let [^:mut ^I32 j 0]
             (while (< j (pd-image-stride))
               (do (cells-push rows (cells-at rows (+ (* match (pd-image-stride)) j)))
@@ -343,10 +353,22 @@
       (do (cells-drop out 0) (return -1))))
   (return (cells-len out)))
 
+(defn ^:pub ^I32 ef-svg-request [^Cells imgs] (return (pf-has-vector imgs)))
+(defn ^:pub ^I32 ef-svg-project [^Cells steps ^Cells colours ^Cells borders ^Cells radii
+                                 ^Cells paintimages ^Cells lattice ^Cells paintindex ^Cells placed ^Cells windows ^Cells frags
+                                 ^Cells texts ^Cells runs ^I32 mode ^Cells geo ^I32 pages ^Blobs pictures ^Cells tags ^:mut ^Cells prepared]
+  (cells-drop prepared 0)
+  (let [^:mut ^I32 page 0]
+    (while (< page pages)
+      (let [^Cells tape (new-cells)]
+        (ep-tagged-page-tape steps placed windows frags colours borders radii texts runs paintimages lattice page mode
+                            (new-cells) (new-cells) tape paintindex geo tags)
+        (si-project tape pictures prepared) (set page (+ page 1))))) (return 0))
+
 (defn ^:pub ^I32 ef-emit [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex
                           ^Cells placed ^Cells windows ^Cells frags ^Cells texts ^Cells runs
-                          ^I32 mode ^Cells geo ^I32 prog ^I32 pages ^Blobs pictures ^I32 bgbase
+                          ^I32 mode ^Cells geo ^I32 prog ^I32 pages ^Blobs pictures ^Cells svgprepared ^I32 bgbase
                           ^Blobs faces ^Cells uni ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
                           ^Blob t ^Cells rows ^Blob baseurl ^Cells links
                           ^:mut ^Cells tags ^:mut ^Cells out]
@@ -356,7 +378,7 @@
         ^Cells alphas (new-cells) ^Cells keeps (new-cells) ^Cells kspan (new-cells)]
     (ef-image-rows pictures imgbytes images)
     (ep-pages steps colours borders radii paintimages lattice paintindex placed windows
-              frags texts runs mode geo prog pages images bgbase faces streams index sizes
+              frags texts runs mode geo prog pages images imgbytes svgprepared bgbase faces streams index sizes
               patterns gforms gbytes alphas keeps kspan tags)
     (return (ef-file faces keeps kspan uni streams index sizes alphas imgbytes images patterns
                     gforms gbytes boxes nodes attrs text t rows baseurl placed windows links

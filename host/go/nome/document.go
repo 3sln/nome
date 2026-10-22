@@ -900,6 +900,8 @@ func (d *Document) Resolve(e *Engine) int {
 			im = decodeImage(fetched.Bytes)
 			im.Bytes = fetched.Bytes
 			d.imgByURL[string(url.V)] = im
+		case resolveloop.RsDiscoverImage():
+			result = resolveloop.RsDiscoverAsset(im.Info, url.V)
 		case resolveloop.RsAttachImage():
 			b := i * resolveloop.RsWantStride()
 			el := port.CellsAt(rows, b)
@@ -986,27 +988,12 @@ func rsFlag(b bool) int32 {
 	return 0
 }
 
-// An image's intrinsic metadata: what stage 2 needs to size a replaced
-// element, and nothing more.
-//
-// NOT THE PIXELS. SPEC §2.1 wants the resolve phase to leave stage 2 with
-// everything it needs and stage 2 does not need the pixels -- a box is sized
-// from the intrinsic dimensions, and the decode is the painter's (P5.6). So
-// what is fetched is read for its HEADER and kept as two numbers.
+// Image retains encoded input and kin's immutable metadata/source arenas.
 type Image struct {
 	Width, Height int32
-	// Kind: "png" or "jpeg", and "" for bytes neither reader recognised --
-	// which is a fetched resource that is not an image, and is a different
-	// answer from one that was never fetched.
-	Kind string
-	// Bytes: the image as it was fetched, ENCODED. D493 read SPEC §2.1 as
-	// asking the resolve phase for the header and not the pixels, and that
-	// still holds -- nothing here decodes. But SPEC §9.1 asks a bundle to
-	// carry "parsed faces and encoded images", and its first promise is
-	// that a `Document` opens nothing and reads nothing: a document that
-	// kept only the size would have to FETCH again to paint, which is the
-	// thing being self-contained rules out.
-	Bytes []byte
+	Kind          string
+	Bytes         []byte
+	Info          *port.Cells
 }
 
 func (d *Document) ImageOf(el int32) (int32, int32, bool) {
@@ -1161,7 +1148,7 @@ func (d *Document) FaceBytes(i int) []byte {
 func decodeImage(b []byte) *Image {
 	info, kind := port.NewCells(), port.NewBytes()
 	resolveplan.RpImage(b, info, kind)
-	return &Image{Width: port.CellsAt(info, 0), Height: port.CellsAt(info, 1), Kind: string(kind.V)}
+	return &Image{Width: port.CellsAt(info, 0), Height: port.CellsAt(info, 1), Kind: string(kind.V), Info: info}
 }
 
 // layerArenas makes an origin's layer registry if it has none.
@@ -1660,13 +1647,12 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 // `ImageOf`, -1 and -1 for none.
 func (d *Document) imageTable() *port.Cells {
 	imgs := port.NewCells()
-	for el := int32(0); el < dom.NodeCount(d.Nodes); el++ {
-		nw, nh, ok := d.ImageOf(el)
-		if !ok {
-			nw, nh = -1, -1
+	resolveplan.RpNaturalBegin(imgs, dom.NodeCount(d.Nodes))
+	for el, im := range d.images {
+		if im == nil {
+			continue
 		}
-		port.CellsPush(imgs, nw)
-		port.CellsPush(imgs, nh)
+		resolveplan.RpNatural(im.Info, []byte(im.Kind), d.imgDensity[el], el, imgs)
 	}
 	return imgs
 }
@@ -2111,6 +2097,7 @@ func imageHead(im *Image) *port.Cells {
 	for _, by := range []byte(im.Kind) {
 		port.CellsPush(c, int32(by))
 	}
+	resolveplan.RpImageHead(im.Info, c)
 	return c
 }
 
@@ -2126,7 +2113,9 @@ func imageFromHead(c *port.Cells) *Image {
 	for i := int32(0); i < n; i++ {
 		b = append(b, byte(port.CellsAt(c, 3+i)))
 	}
-	return &Image{Width: port.CellsAt(c, 0), Height: port.CellsAt(c, 1),
+	info := port.NewCells()
+	resolveplan.RpImageUnhead(c, info)
+	return &Image{Info: info, Width: port.CellsAt(c, 0), Height: port.CellsAt(c, 1),
 		Kind: string(b)}
 }
 
@@ -2510,50 +2499,26 @@ type Medium struct {
 // of every box in box order, -1 for a box that produced no fragment. That is the
 // whole of what a round answers and the whole of what two rounds are compared on,
 // so it is the whole of what a `Projection` has to carry to be replayable.
+// Projection retains kin arenas; svg contains resolved SVG variants from stage 2.
 type Projection struct {
-	state   *port.Cells
-	boxes   int32
-	pages   int32
-	rounds  int32
-	settled bool
-	// AND THE GEOMETRY, because SPEC 8 says `emit(projection)` and a projection
-	// that could not answer where a fragment landed could not be emitted from.
-	// The state vector is what two ROUNDS are compared on; this is what a
-	// BACKEND needs, and the two are different questions about one answer.
-	//
-	// IT IS THE LAST ROUND'S AND THE STATE IS THE WINNER'S, which today is the
-	// same round and will not always be. `rd-break` is a pure function of the
-	// box tree, the cascade and the page sizes, none of which change between
-	// rounds, so every round in this pipeline produces the same geometry -- and
-	// the day a running header makes one differ is the day this has to keep the
-	// winner's arenas rather than the ones left in hand. `se-winner` is already
-	// asked for the state (D825); this is the other half of that debt.
-	frags  *port.Cells
-	placed *port.Cells
-	// AND EACH PLACEMENT'S LINE WINDOW (D987), `rd-line-windows`: which of a
-	// split paragraph's lines a fragment draws, and how far they move.
-	windows *port.Cells
-	mode    int32
-	// AND THE TEXT, which is the TEXT stage's output rather than a round's: the
-	// runs are positions relative to each box and the index says where each
-	// box's begin. They are the projection's because the stage runs once and
-	// the producer draws them once per page the box reaches.
-	texts *port.Cells
-	runs  *port.Cells
-	// AND WHAT EVERY GLYPH STANDS FOR, the TEXT stage's glyph-and-character
-	// pairs, which `emit` hands to the font's ToUnicode CMap.
-	uni *port.Cells
-	// AND THE MEDIUM'S GEOMETRY, because SPEC §8's `emit(projection) → bytes`
-	// takes no medium: a page's `/MediaBox` is its size, and a projection that
-	// could not answer that could not be emitted from. These three are the
-	// AREA's, after `@page` (D959); `geo` below is the box around it.
+	svg       *port.Cells
+	state     *port.Cells
+	boxes     int32
+	pages     int32
+	rounds    int32
+	settled   bool
+	frags     *port.Cells
+	placed    *port.Cells
+	windows   *port.Cells
+	mode      int32
+	texts     *port.Cells
+	runs      *port.Cells
+	uni       *port.Cells
 	inline    int32
 	firstRoom int32
 	nextRoom  int32
-	// AND THE PAGE BOX AROUND THAT AREA: kin's selected geometry rows,
-	// and the progression that says which row a page number reads.
-	geo  *port.Cells
-	prog int32
+	geo       *port.Cells
+	prog      int32
 }
 
 // pageGeo is one cell of the geometry row a page reads: the first page's, else
@@ -2579,8 +2544,12 @@ func (p *Projection) AreaTop(page int32) int32 {
 }
 
 // PageWidth and PageHeight read each accepted page's logical area dimensions.
-func (p *Projection) PageWidth(page int32) int32 { return emitloop.EpPageInline(p.geo,p.prog,page,p.mode,p.inline) }
-func (p *Projection) PageHeight(page int32) int32 { return emitloop.EpPageRoom(p.geo,p.prog,page,p.mode,p.firstRoom,p.nextRoom) }
+func (p *Projection) PageWidth(page int32) int32 {
+	return emitloop.EpPageInline(p.geo, p.prog, page, p.mode, p.inline)
+}
+func (p *Projection) PageHeight(page int32) int32 {
+	return emitloop.EpPageRoom(p.geo, p.prog, page, p.mode, p.firstRoom, p.nextRoom)
+}
 
 // Boxes is how many boxes the state covers.
 func (p *Projection) Boxes() int32 { return p.boxes }
@@ -2606,7 +2575,6 @@ func (p *Projection) Settled() bool { return p.settled }
 // pages, `rd-placements` says where every fragment landed and knows nothing about
 // what is painted first, and the cascade says what colour -- which no kin module
 // may ask (D208), so the host brings it.
-//
 func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 	tape *port.Cells) int32 {
 	return p.displayListWith(p.paintInputs(e, d), page, tape)
@@ -2660,8 +2628,7 @@ func (p *Projection) PageOf(box int32) int32 {
 // Emit is SPEC §8's `emit(projection) → bytes`: a projection as a PDF file.
 //
 // Emission is kin's (HK.4); hosts bind the requested picture bytes and tables.
-func (e *Engine) Emit(p *Projection, d *Document) []byte {
-	paint := p.paintInputs(e, d)
+func (d *Document) emissionPictures(e *Engine) ([][]byte, int32) {
 	t, r := d.used()
 	bgx, _, bgn := d.layerTables()
 	keys := port.NewCells()
@@ -2674,16 +2641,25 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 			im = d.cssImages[imgKey{el, prop, n, 0}]
 		}
 		if im == nil {
-			pictures = append(pictures, nil, nil)
+			pictures = append(pictures, nil, nil, nil)
 		} else {
-			pictures = append(pictures, []byte(im.Kind), im.Bytes)
+			vector := port.NewBytes()
+			resolveplan.RpVector(im.Info, vector)
+			pictures = append(pictures, []byte(im.Kind), im.Bytes, vector.V)
 		}
 	}
+	return pictures, bgBase
+}
+
+func (e *Engine) Emit(p *Projection, d *Document) []byte {
+	paint := p.paintInputs(e, d)
+	t, r := d.used()
+	pictures, bgBase := d.emissionPictures(e)
 	faces, _, _ := d.faceTable()
 	out := port.NewCells()
 	emitfile.EfEmit(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
-		p.texts, p.runs, p.mode, p.geo, p.prog, p.Pages(), pictures, bgBase, faces,
+		p.texts, p.runs, p.mode, p.geo, p.prog, p.Pages(), pictures, p.svg, bgBase, faces,
 		p.uni, d.boxes, d.Nodes, d.Attrs, d.Text, t, r, []byte(d.baseURL()), d.linkRows, paint.tags, out)
 	file := make([]byte, port.CellsLen(out))
 	for i := range file {
@@ -2733,13 +2709,15 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	frags, placed, windows := port.NewCells(), port.NewCells(), port.NewCells()
 	texts, runs, uni := port.NewCells(), port.NewCells(), port.NewCells()
 	out, info := port.NewCells(), port.NewCells()
+	imgs := d.imageTable()
 	projloop.PjProject(d.boxes, d.boxKids, d.Nodes, d.Attrs, d.Text, t, r, sz, l,
-		d.wmTable(), d.imageTable(), faces, fdesc, fspan, facts, model, brk,
+		d.wmTable(), imgs, faces, fdesc, fspan, facts, model, brk,
 		d.floatShapes(model), names, gtext, d.autoBlock, d.linkRows, frags,
 		placed, windows, texts, runs, uni, out, info, d.cw[8], d.cdt, d.cw[3],
 		d.cw[4], d.pgen, d.pimg, d.gcx, d.style, d.styleIndex, d.cnames, d.ctext, geo, rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize,
 		d.cfg.ViewportWidth, d.cfg.ViewportHeight)
-	return &Projection{
+	p := &Projection{
+		svg:       port.NewCells(),
 		state:     out,
 		boxes:     port.CellsAt(info, projloop.PjInfoBoxes()),
 		frags:     frags,
@@ -2758,4 +2736,16 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		rounds:    port.CellsAt(info, projloop.PjInfoRounds()),
 		settled:   port.CellsAt(info, projloop.PjInfoSettled()) == 1,
 	}
+	if emitfile.EfSvgRequest(imgs) == 1 {
+		p.prepareSVG(e, d)
+	}
+	return p
+}
+
+func (p *Projection) prepareSVG(e *Engine, d *Document) {
+	paint := p.paintInputs(e, d)
+	pictures, _ := d.emissionPictures(e)
+	emitfile.EfSvgProject(paint.steps, paint.colours, paint.borders, paint.radii,
+		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
+		p.texts, p.runs, p.mode, p.geo, p.Pages(), pictures, paint.tags, p.svg)
 }

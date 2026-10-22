@@ -137,6 +137,7 @@ public static class Resolvetest {
         nome.Port.AssertEq(Resolveloop.RsNext(st, 0, rows, names, pending, url), Resolveloop.RsAttachImage(), "interned image attaches");
         Resolveloop.RsApply(st, rows, names, pending, 0, 0);
         nome.Port.AssertEq(Resolveloop.RsLoaded(st), 1, "attachment contributes to loaded count");
+        nome.Port.AssertEq(Resolveloop.RsNext(st, 0, rows, names, pending, url), Resolveloop.RsDiscoverImage(), "SVG dependency policy runs before resolve can advance");
     }
     [Xunit.Fact]
     public static void TestResolveCascadePrecedesResourcePlans() {

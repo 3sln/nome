@@ -380,4 +380,8 @@ public static class Svgpath {
         }
         return 1;
     }
+    public static int SpPrefix(byte[] b, nome.Port.Cells p, int tolerance) {
+        nome.Port.CellsDrop(p, 0);
+        return SpCore(b, p, tolerance);
+    }
 }

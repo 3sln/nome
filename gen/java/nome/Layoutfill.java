@@ -512,10 +512,15 @@ public final class Layoutfill {
         if (nwpx >= 0) {
             if (Usedtext.utHasByte(t, rows, el, Usedtext.usWidth(), 37) == 0) {
                 if (Usedtext.utHasByte(t, rows, el, Usedtext.usHeight(), 37) == 0) {
-                    int nw = Lu.luFromPx(nwpx);
-                    int nh = Lu.luFromPx(Paintfill.pfImageHeight(imgs, el));
-                    int w = Sizing.szReplaced(wv, hv, nw, nh, nw, nh, 1);
-                    hv = Sizing.szReplacedHeight(hv, wv, w, nh, nw, nh);
+                    int nw = Paintfill.pfNatural(imgs, el, 0);
+                    int nh = Paintfill.pfNatural(imgs, el, 1);
+                    int rw = Paintfill.pfNatural(imgs, el, 2);
+                    int rh = Paintfill.pfNatural(imgs, el, 3);
+                    int w = Sizing.szReplaced(wv, hv, nw, nh, rw, rh, 1);
+                    if (((nw < 0) && (nh < 0)) && ((rw > 0) && ((Sizing.szIsAuto(wv) == 1) && (Sizing.szIsAuto(hv) == 1)))) {
+                        w = Background.bgFit(rw, rh, 19200, 9600, 0, 0);
+                    }
+                    hv = Sizing.szReplacedHeight(hv, wv, w, nh, rw, rh);
                     wv = w;
                 }
             }
@@ -767,6 +772,31 @@ public final class Layoutfill {
                 loFactsRow(boxes, nodes, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
             }
             b += 1;
+        }
+        if (Paintfill.pfHasVector(imgs) == 1) {
+            b = 0;
+            while (b < n) {
+                int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+                if (Paintfill.pfVector(imgs, el) == 1) {
+                    if ((Usedtext.utHasByte(t, rows, el, Usedtext.usWidth(), 37) == 1) || (Usedtext.utHasByte(t, rows, el, Usedtext.usHeight(), 37) == 1)) {
+                        int mode = loMode(wmd, el);
+                        int rw = Paintfill.pfNatural(imgs, el, 2);
+                        int rh = Paintfill.pfNatural(imgs, el, 3);
+                        int nw = Paintfill.pfNatural(imgs, el, 0);
+                        int nh = Paintfill.pfNatural(imgs, el, 1);
+                        int wa = Sizing.szIsAuto(Usedlen.ulSize(t, rows, lens, el, Usedlen.ulWidth()));
+                        int ha = Sizing.szIsAuto(Usedlen.ulSize(t, rows, lens, el, Usedlen.ulHeight()));
+                        if (Usedtext.utHasByte(t, rows, el, Usedtext.usWidth(), 37) == 1) {
+                            wa = 0;
+                        }
+                        if (Usedtext.utHasByte(t, rows, el, Usedtext.usHeight(), 37) == 1) {
+                            ha = 0;
+                        }
+                        Replacedsize.nrPut(model, b, Geom.gmInlineSize(rw, rh, mode), Geom.gmBlockSize(rw, rh, mode), Geom.gmInlineSize(nw, nh, mode), Geom.gmBlockSize(nw, nh, mode), Geom.gmInlineSize(wa, ha, mode), Geom.gmBlockSize(wa, ha, mode), Geom.gmInlineSize(19200, 9600, mode), Geom.gmBlockSize(19200, 9600, mode));
+                    }
+                }
+                b += 1;
+            }
         }
         return n;
     }

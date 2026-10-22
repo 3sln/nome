@@ -585,6 +585,8 @@
   (comment "than written as a million images -- the tiling-pattern leaf lifts it.")
   (return 4096))
 
+(defn ^:pub ^I32 pd-kind-svg-source [] (return 3))
+(defn ^:pub ^I32 pd-kind-vector [] (return 4))
 (defn ^:pub ^I32 pd-kind-jpeg [] (return 0))
 (defn ^:pub ^I32 pd-kind-samples [] (return 1))
 (defn ^:pub ^I32 pd-kind-decoded []
@@ -686,6 +688,7 @@
 (defn ^:pub ^I32 pd-drawable [^Cells index ^I32 id]
   (comment "Does this image have an XObject? Only when its bytes are in the")
   (comment "arena -- a length of nought, or a row past the end, is no.")
+  (if (== (pd-image-cell index id 6) (pd-kind-svg-source)) (return 0))
   (if (> (pd-image-cell index id 1) 0)
     (return 1))
   (return 0))
@@ -1916,6 +1919,45 @@
       (pw-close out)
       (return n))))
 
+(defn ^I32 pd-form-scale [^:mut ^Cells out ^I32 size]
+  (comment "256/(3*size): inverse viewport extent in PDF points. Fifteen")
+  (comment "decimal places, rounded half away; each remainder is below 3*size.")
+  (let [^I64 den (* (i64 size) (i64 3)) ^:mut ^I32 whole (i32 (quot (i64 256) den))
+        ^:mut ^I64 remainder (rem (i64 256) den) ^Cells digits (new-cells) ^:mut ^I32 k 0 ^:mut ^I32 count 15]
+    (while (< k 15)
+      (do (set remainder (* remainder (i64 10))) (cells-push digits (i32 (quot remainder den)))
+          (set remainder (rem remainder den)) (set k (+ k 1))))
+    (if (>= (* remainder (i64 2)) den)
+      (do (set k 14)
+          (while (and (>= k 0) (== (cells-at digits k) 9)) (do (cells-set digits k 0) (set k (- k 1))))
+          (if (< k 0) (set whole (+ whole 1))
+            (let [^I32 v (cells-at digits k)] (cells-set digits k (+ v 1))))))
+    (while (and (> count 0) (== (cells-at digits (- count 1)) 0)) (set count (- count 1)))
+    (pw-int out whole)
+    (if (> count 0)
+      (do (cells-push out 46) (set k 0)
+          (while (< k count) (do (cells-push out (+ 48 (cells-at digits k))) (set k (+ k 1))))))) (return 0))
+
+(defn ^I32 pd-vector-form [^Cells images ^I32 id ^Cells tape ^:mut ^Cells out ^:mut ^Cells xref]
+  (let [^Cells body (new-cells) ^I32 w (pd-image-cell images id 2) ^I32 h (pd-image-cell images id 3)]
+    (if (or (<= w 0) (<= h 0)) (return -1))
+    (pd-ops tape h (new-cells) 0 0 (new-cells) body (new-cells) (new-cells) 0 (new-cells))
+    (let [^I32 obj (pw-open out xref)]
+      (pw-dict-open out) (pw-space out) (pd-n-form out) (pw-space out)
+      (pw-array-open out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-space out)
+      (pw-lu out w) (pw-space out) (pw-lu out h) (pw-array-close out) (pw-space out)
+      (comment "Map the viewport's point rectangle onto an image's unit square.")
+      (cells-push out 47) (cells-push out 77) (cells-push out 97) (cells-push out 116)
+      (cells-push out 114) (cells-push out 105) (cells-push out 120) (pw-space out)
+      (pw-array-open out)
+      (pd-form-scale out w)
+      (pw-space out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-space out)
+      (pd-form-scale out h)
+      (pw-space out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-array-close out) (pw-space out)
+      (pd-n-resources out) (pw-dict-open out) (pw-dict-close out) (pw-space out)
+      (pd-n-length out) (pw-space out) (pw-int out (cells-len body)) (pw-space out) (pw-dict-close out) (pw-line out)
+      (pw-stream out body) (pw-close out) (return obj))))
+
 (defn ^I32 pd-xobject [^Cells images ^I32 id ^Cells body ^Cells palette
                        ^Cells mask ^:mut ^Cells none ^:mut ^Cells out
                        ^:mut ^Cells xref]
@@ -1932,6 +1974,7 @@
   (comment "which is what §11.6.5.3 requires of one -- and then the colour,")
   (comment "naming it with `/SMask`. `none` is an arena this empties to be")
   (comment "the mask's absent palette.")
+  (if (== (pd-image-cell images id 6) (pd-kind-vector)) (return (pd-vector-form images id body out xref)))
   (if (!= (pd-image-cell images id 6) (pd-kind-jpeg))
     (let [^:mut ^I32 smask -1
           ^:mut ^I32 predictor (pi-png-predictor)]

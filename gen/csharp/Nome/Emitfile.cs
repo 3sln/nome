@@ -28,12 +28,23 @@ public static class Emitfile {
         }
         return n;
     }
-    public static int EfImageRow(byte[] kind, byte[] b, nome.Port.Cells data, nome.Port.Cells row) {
+    public static int EfImageRow(byte[] kind, byte[] b, byte[] vector, nome.Port.Cells data, nome.Port.Cells row) {
         nome.Port.CellsDrop(row, 0);
         int i = 0;
         while (i < Pdfdl.PdImageStride()) {
             nome.Port.CellsPush(row, 0);
             i += 1;
+        }
+        if (nome.Port.BlobLen(vector) > 0) {
+            nome.Port.Cells asset = nome.Port.NewCells();
+            if (Svgasset.SaDecode(vector, asset) == 0) {
+                return 0;
+            }
+            nome.Port.CellsSet(row, 0, nome.Port.CellsLen(data));
+            nome.Port.CellsSet(row, 1, nome.Port.CellsLen(asset));
+            nome.Port.CellsSet(row, 6, Pdfdl.PdKindSvgSource());
+            Svgasset.SaCopy(asset, 0, nome.Port.CellsLen(asset), data);
+            return 1;
         }
         int k = Kwtable.KwIndex(kind, 0, nome.Port.BlobLen(kind), Kwtable.KwtImageKind());
         if (k == 0) {
@@ -111,7 +122,7 @@ public static class Emitfile {
     public static int EfImageRows(byte[][] pictures, nome.Port.Cells data, nome.Port.Cells rows) {
         // A hash table of first rows, collision-checked against both blobs.
         // Thus aliases share one encoded stream without quadratic scans.
-        int n = (pictures).Length / 2;
+        int n = (pictures).Length / 3;
         int slots = (n * 2) + 1;
         nome.Port.Cells seen = nome.Port.NewCells();
         nome.Port.Cells row = nome.Port.NewCells();
@@ -122,10 +133,12 @@ public static class Emitfile {
         }
         i = 0;
         while (i < n) {
-            byte[] kind = (pictures)[i * 2];
-            byte[] b = (pictures)[(i * 2) + 1];
+            byte[] kind = (pictures)[i * 3];
+            byte[] b = (pictures)[(i * 3) + 1];
+            byte[] vector = (pictures)[(i * 3) + 2];
             int kh = EfBlobHash(kind, 1);
-            int slot = EfBlobHash(b, kh) % slots;
+            int bh = EfBlobHash(b, kh);
+            int slot = EfBlobHash(vector, bh) % slots;
             int match = -1;
             int searching = 1;
             while (searching == 1) {
@@ -134,9 +147,10 @@ public static class Emitfile {
                     nome.Port.CellsSet(seen, slot, i);
                     searching = 0;
                 } else {
-                    byte[] hk = (pictures)[had * 2];
-                    byte[] hb = (pictures)[(had * 2) + 1];
-                    if ((EfBlobEq(kind, hk) == 1) && (EfBlobEq(b, hb) == 1)) {
+                    byte[] hk = (pictures)[had * 3];
+                    byte[] hb = (pictures)[(had * 3) + 1];
+                    byte[] hv = (pictures)[(had * 3) + 2];
+                    if (((EfBlobEq(kind, hk) == 1) && (EfBlobEq(b, hb) == 1)) && (EfBlobEq(vector, hv) == 1)) {
                         match = had;
                         searching = 0;
                     } else {
@@ -145,7 +159,7 @@ public static class Emitfile {
                 }
             }
             if (match < 0) {
-                EfImageRow(kind, b, data, row);
+                EfImageRow(kind, b, vector, data, row);
                 Emitloop.EpCopy(row, rows);
             } else {
                 int j = 0;
@@ -465,7 +479,21 @@ public static class Emitfile {
         }
         return nome.Port.CellsLen(@out);
     }
-    public static int EfEmit(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, int bgbase, byte[][] faces, nome.Port.Cells uni, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells @out) {
+    public static int EfSvgRequest(nome.Port.Cells imgs) {
+        return Paintfill.PfHasVector(imgs);
+    }
+    public static int EfSvgProject(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int pages, byte[][] pictures, nome.Port.Cells tags, nome.Port.Cells prepared) {
+        nome.Port.CellsDrop(prepared, 0);
+        int page = 0;
+        while (page < pages) {
+            nome.Port.Cells tape = nome.Port.NewCells();
+            Emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, nome.Port.NewCells(), nome.Port.NewCells(), tape, paintindex, geo, tags);
+            Svgimage.SiProject(tape, pictures, prepared);
+            page += 1;
+        }
+        return 0;
+    }
+    public static int EfEmit(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells @out) {
         nome.Port.Cells imgbytes = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
         nome.Port.Cells streams = nome.Port.NewCells();
@@ -478,7 +506,7 @@ public static class Emitfile {
         nome.Port.Cells keeps = nome.Port.NewCells();
         nome.Port.Cells kspan = nome.Port.NewCells();
         EfImageRows(pictures, imgbytes, images);
-        Emitloop.EpPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags);
+        Emitloop.EpPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags);
         return EfFile(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, @out);
     }
     public static int EfBgBase(nome.Port.Cells keys) {

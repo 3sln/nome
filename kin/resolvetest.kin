@@ -4,7 +4,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
             [nome.resourcepolicy :refer [rr-cacheable]]
             [nome.resolveplan :refer [rp-ref rp-url rp-value rp-source rp-want rp-font rp-font-raw rp-density rp-trim]]
-            [nome.resolveloop :refer [rs-begin rs-next rs-apply rs-sheet-input rs-cache-sheet rs-imported rs-at rs-result rs-loaded rs-deferred rs-fetch-sheet rs-build-sheet rs-clone-sheet rs-mark-sheet rs-cascade rs-plan-images rs-lookup-image rs-fetch-image rs-batch-images rs-attach-image rs-plan-css rs-plan-objects rs-lookup-object rs-fetch-object rs-store-object rs-plan-fonts rs-font-plan rs-lookup-face rs-fetch-face rs-decode-face rs-append-face]]
+            [nome.resolveloop :refer [rs-begin rs-next rs-apply rs-sheet-input rs-cache-sheet rs-imported rs-at rs-result rs-loaded rs-deferred rs-fetch-sheet rs-build-sheet rs-clone-sheet rs-mark-sheet rs-cascade rs-plan-images rs-lookup-image rs-fetch-image rs-batch-images rs-attach-image rs-discover-image rs-plan-css rs-plan-objects rs-lookup-object rs-fetch-object rs-store-object rs-plan-fonts rs-font-plan rs-lookup-face rs-fetch-face rs-decode-face rs-append-face]]
             [nome.tree :refer [build]]
             [nome.dom :refer [node-count node-at nf-tag]]
             [nome.tags :refer [tag-img]]
@@ -98,7 +98,8 @@
     (rs-next st 0 rows names pending url) (rs-apply st rows names pending 1 0)
     (assert-eq (rs-next st 0 rows names pending url) (rs-attach-image) "interned image attaches")
     (rs-apply st rows names pending 0 0)
-    (assert-eq (rs-loaded st) 1 "attachment contributes to loaded count")))
+    (assert-eq (rs-loaded st) 1 "attachment contributes to loaded count")
+    (assert-eq (rs-next st 0 rows names pending url) (rs-discover-image) "SVG dependency policy runs before resolve can advance")))
 
 (deftest test-resolve-cascade-precedes-resource-plans
   (let [^Cells st (new-cells) ^Cells rows (new-cells) ^Cells cache (new-cells) ^Bytes cached (new-bytes) ^Bytes names (new-bytes) ^Cells pending (new-cells) ^Bytes url (new-bytes)]

@@ -324,12 +324,17 @@ public static class Projloop {
             nome.Port.Cells poi = nome.Port.NewCells();
             nome.Port.Cells pob = nome.Port.NewCells();
             int used = nome.Port.CellsLen(pagefrags);
+            int oofStart = Round.RdFpCount(placed);
             Round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, nome.Port.NewCells(), @fixed, 0);
             Round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, psizes, used, inline, nextRoom, mode, dir);
             Round.RdPlaceOut(frags, links, oof, placed);
             Round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, nome.Port.NewCells(), abs, 1);
             Round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, nome.Port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, @out, inline, firstRoom, mode, dir);
             Round.RdPlaceOut(frags, links, oof, placed);
+            // Atomic inlines owned by positioned paragraphs acquire their
+            // placements only after those paragraphs. Earlier owners are
+            // excluded, so normal-flow image commands remain byte-identical.
+            Round.RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, oofStart);
         }
         // AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)
         // against the containing block's laid-out size.

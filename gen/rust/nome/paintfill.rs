@@ -316,8 +316,60 @@ pub fn pf_radii(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     }
     return n;
 }
+pub fn pf_has_vector(imgs: &mut crate::port::Cells) -> i32 {
+    let size: i32 = crate::port::cells_len(imgs);
+    if size < 2 {
+        return 0;
+    }
+    if crate::port::cells_at(imgs, size - 1) == -17654321 {
+        return 1;
+    }
+    return 0;
+}
+pub fn pf_vector(imgs: &mut crate::port::Cells, el: i32) -> i32 {
+    let size: i32 = crate::port::cells_len(imgs);
+    if size < 2 {
+        return 0;
+    }
+    if crate::port::cells_at(imgs, size - 1) != -17654321 {
+        return 0;
+    }
+    let mut at: i32 = crate::port::cells_at(imgs, size - 2);
+    while at < (size - 2) {
+        if crate::port::cells_at(imgs, at) == el {
+            return 1;
+        }
+        at += 5;
+    }
+    return 0;
+}
+pub fn pf_natural(imgs: &mut crate::port::Cells, el: i32, field: i32) -> i32 {
+    if el < 0 {
+        return -1;
+    }
+    let size: i32 = crate::port::cells_len(imgs);
+    if size >= 2 {
+        if crate::port::cells_at(imgs, size - 1) == -17654321 {
+            let mut at: i32 = crate::port::cells_at(imgs, size - 2);
+            while at < (size - 2) {
+                if crate::port::cells_at(imgs, at) == el {
+                    return crate::port::cells_at(imgs, (at + 1) + field);
+                }
+                at += 5;
+            }
+        }
+    }
+    let pos: i32 = (el * 2) + (field % 2);
+    if pos >= crate::port::cells_len(imgs) {
+        return -1;
+    }
+    let v: i32 = crate::port::cells_at(imgs, pos);
+    if (field < 2) && (v >= 0) {
+        return lu_from_px(v);
+    }
+    return v;
+}
 pub fn pf_image_width(imgs: &mut crate::port::Cells, el: i32) -> i32 {
-    // The natural width of the image node `el` shows, or -1.
     if el < 0 {
         return -1;
     }
@@ -675,15 +727,15 @@ pub fn pf_images(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells,
                 c += 1;
             }
         } else {
-            let nw: i32 = lu_from_px(w);
-            let nh: i32 = lu_from_px(pf_image_height(imgs, el));
+            let nw: i32 = pf_natural(imgs, el, 0);
+            let nh: i32 = pf_natural(imgs, el, 1);
             ul_bg_position_of(t, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, us_object_position(), 0, pos);
             crate::port::cells_push(out, next);
             next += 1;
             crate::port::cells_push(out, nw);
             crate::port::cells_push(out, nh);
-            crate::port::cells_push(out, nw);
-            crate::port::cells_push(out, nh);
+            crate::port::cells_push(out, pf_natural(imgs, el, 2));
+            crate::port::cells_push(out, pf_natural(imgs, el, 3));
             crate::port::cells_push(out, pf_object_fit(t, rows, el));
             let mut c: i32 = 0;
             while c < 6 {

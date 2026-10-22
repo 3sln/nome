@@ -1,0 +1,37 @@
+;; Resolve-phase SVG dependencies. Secure-static image sources never request
+;; external resources. Inline instances may request static external use sources;
+;; fetch identity excludes the fragment, which remains on the immutable source.
+(ns nome.svgresolve
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push bytes-drop]]
+            [nome.port :refer [cells-at cells-len blob-u8 blob-len]]
+            [nome.dom :refer [node-count node-at nf-kind nk-element nf-start nf-span nf-ns]]
+            [nome.svgasset :refer [sa-unpack]]
+            [nome.svgdata :refer [sd-is sd-attr sn-use sn-href]]
+            [nome.resolveplan :refer [rp-url rp-want]]
+            [kin.lang :refer [defn return let set while if do + - < > <= >= == != and or]]))
+(defn ^:pub ^I32 sr-href [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Bytes out]
+  (if (== (sd-attr nodes attrs text el (sn-href) 0 out) 1) (return 1))
+  (return (sd-attr nodes attrs text el (sn-href) 1 out)))
+(defn ^:pub ^I32 sr-fetch [^Blob base ^Blob href ^:mut ^Bytes out]
+  (let [^Bytes absolute (new-bytes) ^:mut ^I32 i 0]
+    (bytes-drop out 0)
+    (if (== (rp-url base href absolute) 0) (return 0))
+    (while (< i (bytes-len absolute))
+      (do (if (== (blob-u8 (bytes-blob absolute) i) 35) (return 1))
+          (bytes-push out (blob-u8 (bytes-blob absolute) i)) (set i (+ i 1))))) (return 1))
+(defn ^:pub ^I32 sr-discover [^Cells asset ^I32 mode ^Blob base ^I32 owner ^:mut ^Cells rows ^:mut ^Bytes names]
+  (if (< (cells-len asset) 12) (return 0))
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells styles (new-cells) ^Cells values (new-cells)
+        ^:mut ^I32 count 0 ^:mut ^I32 el 0]
+    (if (< (sa-unpack asset nodes attrs text styles values) 0) (return 0))
+    (while (< el (node-count nodes))
+      (do (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
+            (if (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-use)) 1)
+              (let [^Bytes href (new-bytes) ^Bytes url (new-bytes)]
+                (sr-href nodes attrs text el href)
+                (if (and (== mode 1) (> (bytes-len href) 0))
+                  (if (!= (blob-u8 (bytes-blob href) 0) 35)
+                    (if (== (sr-fetch base (bytes-blob href) url) 1)
+                      (do (rp-want rows names (bytes-blob url) owner -2 el 0 1000000) (set count (+ count 1)))))))))
+          (set el (+ el 1))))
+    (return count)))

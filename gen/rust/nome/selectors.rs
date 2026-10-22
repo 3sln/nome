@@ -1923,13 +1923,16 @@ pub(crate) fn fold_if(c: i32, fold: i32) -> i32 {
     return lower(c);
 }
 pub fn find_attr(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, el: i32, t: i32) -> i32 {
-    // The attribute record whose name is the token's text, or -1.
-    // ASCII case-insensitive, which is right for HTML and would not be
-    // for XML -- nome parses HTML.
     let mut a: i32 = node_at(nodes, el, nf_attrs());
+    let mut fold: i32 = 0;
+    if node_at(nodes, el, nf_ns()) == ns_html() {
+        fold = 1;
+    }
     while a >= 0 {
-        if text_matches(text, attr_at(attrs, a, af_name()), attr_at(attrs, a, af_name_span()), b, toks, t, 1) == 1 {
-            return a;
+        if attr_at(attrs, a, af_ns()) == 0 {
+            if text_matches(text, attr_at(attrs, a, af_name()), attr_at(attrs, a, af_name_span()), b, toks, t, fold) == 1 {
+                return a;
+            }
         }
         a = attr_at(attrs, a, af_next());
     }
@@ -2677,8 +2680,10 @@ pub fn subject_pseudo(prog: &mut crate::port::Cells, mut bounds: &mut crate::por
 pub(crate) fn find_attr_named(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, a: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32, j: i32) -> i32 {
     let mut at: i32 = node_at(nodes, el, nf_attrs());
     while at >= 0 {
-        if arena_name_is(text, attr_at(attrs, at, af_name()), attr_at(attrs, at, af_name_span()), a, c, d, e, f, g, h, j) == 1 {
-            return at;
+        if attr_at(attrs, at, af_ns()) == 0 {
+            if arena_name_is(text, attr_at(attrs, at, af_name()), attr_at(attrs, at, af_name_span()), a, c, d, e, f, g, h, j) == 1 {
+                return at;
+            }
         }
         at = attr_at(attrs, at, af_next());
     }
@@ -3125,7 +3130,11 @@ pub(crate) fn simple_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::
         if ns_allows(nodes, el, crate::port::cells_at(prog, i + 2)) == 0 {
             return 0;
         }
-        return text_matches(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), b, toks, crate::port::cells_at(prog, i + 1), 1);
+        let mut fold: i32 = 0;
+        if node_at(nodes, el, nf_ns()) == ns_html() {
+            fold = 1;
+        }
+        return text_matches(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), b, toks, crate::port::cells_at(prog, i + 1), fold);
     }
     if op == op_id() {
         let a: i32 = find_attr_named(nodes, attrs, text, el, 105, 100, -1, -1, -1, -1, -1, -1);

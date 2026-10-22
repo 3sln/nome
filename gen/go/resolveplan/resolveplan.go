@@ -12,6 +12,7 @@ import (
 	"nome/imageset"
 	"nome/jpeg"
 	"nome/layers"
+	"nome/lu"
 	"nome/media"
 	"nome/metrics"
 	"nome/pngread"
@@ -19,6 +20,7 @@ import (
 	"nome/sheet"
 	"nome/srcset"
 	"nome/supports"
+	"nome/svgasset"
 	"nome/tags"
 	"nome/woff"
 )
@@ -532,7 +534,7 @@ func RpValue(src []byte, base []byte, dpr int32, el int32, prop int32, code int3
 }
 
 func RpDensity(px int32, den int32) int32 {
-	if den <= 0 {
+	if (px < 0) || (den <= 0) {
 		return px
 	}
 	return int32(((int64(px) * int64(srcset.SsOne())) + (int64(den) / 2)) / int64(den))
@@ -552,9 +554,93 @@ func RpImage(b []byte, info *port.Cells, kind *port.Bytes) int32 {
 		port.BytesPush(kind, 112)
 		port.BytesPush(kind, 101)
 		port.BytesPush(kind, 103)
+	} else if svgasset.SaRead(b, info) == 1 {
+		port.BytesPush(kind, 115)
+		port.BytesPush(kind, 118)
+		port.BytesPush(kind, 103)
 	} else {
 		port.CellsPush(info, 0)
 		port.CellsPush(info, 0)
+	}
+	if port.CellsLen(info) == 2 {
+		var iw int32 = port.CellsAt(info, 0)
+		var ih int32 = port.CellsAt(info, 1)
+		port.CellsPush(info, lu.LuFromPx(iw))
+		port.CellsPush(info, lu.LuFromPx(ih))
+		port.CellsPush(info, iw)
+		port.CellsPush(info, ih)
+	}
+	return 0
+}
+
+func RpVector(info *port.Cells, out *port.Bytes) int32 {
+	if port.CellsLen(info) >= 12 {
+		svgasset.SaEncode(info, out)
+	}
+	return 0
+}
+
+func RpNaturalBegin(out *port.Cells, count int32) int32 {
+	var i int32 = 0
+	for i < (count * 2) {
+		port.CellsPush(out, -1)
+		i += 1
+	}
+	return 0
+}
+
+func RpNatural(info *port.Cells, kind []byte, density int32, el int32, out *port.Cells) int32 {
+	if (port.CellsLen(info) < 6) || (port.BlobLen(kind) == 0) {
+		return 0
+	}
+	var w int32 = port.CellsAt(info, 0)
+	var h int32 = port.CellsAt(info, 1)
+	if port.CellsLen(info) >= 12 {
+		port.CellsSet(out, el*2, 0)
+		port.CellsSet(out, (el*2)+1, 0)
+		var prefix int32 = port.CellsLen(out)
+		var i int32 = 2
+		if port.CellsAt(out, prefix-1) == -17654321 {
+			prefix = port.CellsAt(out, prefix-2)
+			port.CellsDrop(out, port.CellsLen(out)-2)
+		}
+		port.CellsPush(out, el)
+		for i < 6 {
+			var v int32 = port.CellsAt(info, i)
+			if (i < 4) && (v >= 0) {
+				port.CellsPush(out, RpDensity(v, density))
+			} else {
+				port.CellsPush(out, v)
+			}
+			i += 1
+		}
+		port.CellsPush(out, prefix)
+		port.CellsPush(out, -17654321)
+	} else {
+		port.CellsSet(out, el*2, RpDensity(w, density))
+		port.CellsSet(out, (el*2)+1, RpDensity(h, density))
+	}
+	return 0
+}
+
+func RpImageHead(info *port.Cells, out *port.Cells) int32 {
+	if port.CellsLen(info) >= 12 {
+		svgasset.SaCopy(info, 0, port.CellsLen(info), out)
+	}
+	return 0
+}
+
+func RpImageUnhead(head *port.Cells, info *port.Cells) int32 {
+	var start int32 = 3 + port.CellsAt(head, 2)
+	if start < port.CellsLen(head) {
+		svgasset.SaCopy(head, start, port.CellsLen(head)-start, info)
+	} else {
+		port.CellsPush(info, port.CellsAt(head, 0))
+		port.CellsPush(info, port.CellsAt(head, 1))
+		port.CellsPush(info, lu.LuFromPx(port.CellsAt(head, 0)))
+		port.CellsPush(info, lu.LuFromPx(port.CellsAt(head, 1)))
+		port.CellsPush(info, port.CellsAt(head, 0))
+		port.CellsPush(info, port.CellsAt(head, 1))
 	}
 	return 0
 }

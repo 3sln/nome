@@ -512,10 +512,15 @@ public static class Layoutfill {
         if (nwpx >= 0) {
             if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsWidth(), 37) == 0) {
                 if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsHeight(), 37) == 0) {
-                    int nw = Lu.LuFromPx(nwpx);
-                    int nh = Lu.LuFromPx(Paintfill.PfImageHeight(imgs, el));
-                    int w = Sizing.SzReplaced(wv, hv, nw, nh, nw, nh, 1);
-                    hv = Sizing.SzReplacedHeight(hv, wv, w, nh, nw, nh);
+                    int nw = Paintfill.PfNatural(imgs, el, 0);
+                    int nh = Paintfill.PfNatural(imgs, el, 1);
+                    int rw = Paintfill.PfNatural(imgs, el, 2);
+                    int rh = Paintfill.PfNatural(imgs, el, 3);
+                    int w = Sizing.SzReplaced(wv, hv, nw, nh, rw, rh, 1);
+                    if (((nw < 0) && (nh < 0)) && ((rw > 0) && ((Sizing.SzIsAuto(wv) == 1) && (Sizing.SzIsAuto(hv) == 1)))) {
+                        w = Background.BgFit(rw, rh, 19200, 9600, 0, 0);
+                    }
+                    hv = Sizing.SzReplacedHeight(hv, wv, w, nh, rw, rh);
                     wv = w;
                 }
             }
@@ -767,6 +772,31 @@ public static class Layoutfill {
                 LoFactsRow(boxes, nodes, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
             }
             b += 1;
+        }
+        if (Paintfill.PfHasVector(imgs) == 1) {
+            b = 0;
+            while (b < n) {
+                int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+                if (Paintfill.PfVector(imgs, el) == 1) {
+                    if ((Usedtext.UtHasByte(t, rows, el, Usedtext.UsWidth(), 37) == 1) || (Usedtext.UtHasByte(t, rows, el, Usedtext.UsHeight(), 37) == 1)) {
+                        int mode = LoMode(wmd, el);
+                        int rw = Paintfill.PfNatural(imgs, el, 2);
+                        int rh = Paintfill.PfNatural(imgs, el, 3);
+                        int nw = Paintfill.PfNatural(imgs, el, 0);
+                        int nh = Paintfill.PfNatural(imgs, el, 1);
+                        int wa = Sizing.SzIsAuto(Usedlen.UlSize(t, rows, lens, el, Usedlen.UlWidth()));
+                        int ha = Sizing.SzIsAuto(Usedlen.UlSize(t, rows, lens, el, Usedlen.UlHeight()));
+                        if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsWidth(), 37) == 1) {
+                            wa = 0;
+                        }
+                        if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsHeight(), 37) == 1) {
+                            ha = 0;
+                        }
+                        Replacedsize.NrPut(model, b, Geom.GmInlineSize(rw, rh, mode), Geom.GmBlockSize(rw, rh, mode), Geom.GmInlineSize(nw, nh, mode), Geom.GmBlockSize(nw, nh, mode), Geom.GmInlineSize(wa, ha, mode), Geom.GmBlockSize(wa, ha, mode), Geom.GmInlineSize(19200, 9600, mode), Geom.GmBlockSize(19200, 9600, mode));
+                    }
+                }
+                b += 1;
+            }
         }
         return n;
     }

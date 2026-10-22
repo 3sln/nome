@@ -379,3 +379,7 @@ pub fn sp_parse(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32) -> i32
     }
     return 1;
 }
+pub fn sp_prefix(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32) -> i32 {
+    crate::port::cells_drop(p, 0);
+    return sp_core(b, p, tolerance);
+}

@@ -10,7 +10,7 @@ public static class Emitfiletest {
         nome.Port.Cells data = nome.Port.NewCells();
         nome.Port.Cells row = nome.Port.NewCells();
         nome.Port.CellsPush(data, 77);
-        Emitfile.EfImageRow(nome.Port.TextBlob("jpeg"), nome.Port.TextBlob("encoded"), data, row);
+        Emitfile.EfImageRow(nome.Port.TextBlob("jpeg"), nome.Port.TextBlob("encoded"), nome.Port.TextBlob(""), data, row);
         nome.Port.AssertEq(nome.Port.CellsLen(row), Pdfdl.PdImageStride(), "a complete row");
         nome.Port.AssertEq(nome.Port.CellsAt(row, 0), 1, "span starts after previous bytes");
         nome.Port.AssertEq(nome.Port.CellsAt(row, 1), 7, "encoded byte count");
@@ -23,9 +23,9 @@ public static class Emitfiletest {
     public static void TestUnsupportedAndRefusedPicturesHaveNoResource() {
         nome.Port.Cells data = nome.Port.NewCells();
         nome.Port.Cells row = nome.Port.NewCells();
-        Emitfile.EfImageRow(nome.Port.TextBlob(""), nome.Port.TextBlob("unknown"), data, row);
+        Emitfile.EfImageRow(nome.Port.TextBlob(""), nome.Port.TextBlob("unknown"), nome.Port.TextBlob(""), data, row);
         nome.Port.AssertEq(nome.Port.CellsAt(row, 1), 0, "unsupported is not drawable");
-        Emitfile.EfImageRow(nome.Port.TextBlob("png"), nome.Port.TextBlob("bad PNG"), data, row);
+        Emitfile.EfImageRow(nome.Port.TextBlob("png"), nome.Port.TextBlob("bad PNG"), nome.Port.TextBlob(""), data, row);
         nome.Port.AssertEq(nome.Port.CellsAt(row, 1), 0, "refused PNG is not drawable");
         nome.Port.AssertEq(nome.Port.CellsLen(data), 0, "neither appends bytes");
     }

@@ -248,6 +248,19 @@ func SzFloat(avail int32, marginStart int32, marginEnd int32, edgesStart int32, 
 	return SzShrinkToFit(SzFitAvail(avail, marginStart, marginEnd, edgesStart, edgesEnd), minContent, maxContent)
 }
 
+func szRatioFloor(n int32, numerator int32, denominator int32) int32 {
+	// Preserve the existing quotient policy with wide products. SVG
+	// ratios retain source precision and need not fit a small pixel pair.
+	var value int64 = (int64(n) * int64(numerator)) / int64(denominator)
+	if value > int64(lu.LuLimit()) {
+		return lu.LuLimit()
+	}
+	if value < (int64(0) - int64(lu.LuLimit())) {
+		return 0 - lu.LuLimit()
+	}
+	return int32(value)
+}
+
 func SzReplaced(size int32, height int32, nw int32, nh int32, rw int32, rh int32, cbIndependent int32) int32 {
 	// §10.3.2's used `width` for a replaced element -- the ladder that
 	// §10.3.4, §10.3.6 and §10.3.10 all defer to, in those words:
@@ -282,10 +295,10 @@ func SzReplaced(size int32, height int32, nw int32, nh int32, rw int32, rh int32
 	// used value of 'width' is: (used height) * (intrinsic ratio)`
 	if rh > 0 {
 		if SzIsAuto(height) == 0 {
-			return (height * rw) / rh
+			return szRatioFloor(height, rw, rh)
 		}
 		if nh >= 0 {
-			return (nh * rw) / rh
+			return szRatioFloor(nh, rw, rh)
 		}
 		// `... the element has an intrinsic ratio but no intrinsic
 		// height or width, then the used value of 'width' is
@@ -353,7 +366,7 @@ func SzReplacedHeight(height int32, size int32, usedWidth int32, nh int32, rw in
 	}
 	if rw > 0 {
 		if SzIsAuto(usedWidth) == 0 {
-			return (usedWidth * rh) / rw
+			return szRatioFloor(usedWidth, rh, rw)
 		}
 	}
 	if nh >= 0 {

@@ -431,6 +431,12 @@ public final class Pdfdl {
         // than written as a million images -- the tiling-pattern leaf lifts it.
         return 4096;
     }
+    public static int pdKindSvgSource() {
+        return 3;
+    }
+    public static int pdKindVector() {
+        return 4;
+    }
     public static int pdKindJpeg() {
         return 0;
     }
@@ -542,6 +548,9 @@ public final class Pdfdl {
     public static int pdDrawable(nome.Port.Cells index, int id) {
         // Does this image have an XObject? Only when its bytes are in the
         // arena -- a length of nought, or a row past the end, is no.
+        if (pdImageCell(index, id, 6) == pdKindSvgSource()) {
+            return 0;
+        }
         if (pdImageCell(index, id, 1) > 0) {
             return 1;
         }
@@ -2073,6 +2082,108 @@ public final class Pdfdl {
         Pdfwrite.pwClose(out);
         return n;
     }
+    public static int pdFormScale(nome.Port.Cells out, int size) {
+        // 256/(3*size): inverse viewport extent in PDF points. Fifteen
+        // decimal places, rounded half away; each remainder is below 3*size.
+        long den = ((long) size) * ((long) 3);
+        int whole = (int) (((long) 256) / den);
+        long remainder = ((long) 256) % den;
+        nome.Port.Cells digits = nome.Port.newCells();
+        int k = 0;
+        int count = 15;
+        while (k < 15) {
+            remainder *= (long) 10;
+            nome.Port.cellsPush(digits, (int) (remainder / den));
+            remainder = remainder % den;
+            k += 1;
+        }
+        if ((remainder * ((long) 2)) >= den) {
+            k = 14;
+            while ((k >= 0) && (nome.Port.cellsAt(digits, k) == 9)) {
+                nome.Port.cellsSet(digits, k, 0);
+                k -= 1;
+            }
+            if (k < 0) {
+                whole += 1;
+            } else {
+                int v = nome.Port.cellsAt(digits, k);
+                nome.Port.cellsSet(digits, k, v + 1);
+            }
+        }
+        while ((count > 0) && (nome.Port.cellsAt(digits, count - 1) == 0)) {
+            count -= 1;
+        }
+        Pdfwrite.pwInt(out, whole);
+        if (count > 0) {
+            nome.Port.cellsPush(out, 46);
+            k = 0;
+            while (k < count) {
+                nome.Port.cellsPush(out, 48 + nome.Port.cellsAt(digits, k));
+                k += 1;
+            }
+        }
+        return 0;
+    }
+    public static int pdVectorForm(nome.Port.Cells images, int id, nome.Port.Cells tape, nome.Port.Cells out, nome.Port.Cells xref) {
+        nome.Port.Cells body = nome.Port.newCells();
+        int w = pdImageCell(images, id, 2);
+        int h = pdImageCell(images, id, 3);
+        if ((w <= 0) || (h <= 0)) {
+            return -1;
+        }
+        pdOps(tape, h, nome.Port.newCells(), 0, 0, nome.Port.newCells(), body, nome.Port.newCells(), nome.Port.newCells(), 0, nome.Port.newCells());
+        int obj = Pdfwrite.pwOpen(out, xref);
+        Pdfwrite.pwDictOpen(out);
+        Pdfwrite.pwSpace(out);
+        pdNForm(out);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwArrayOpen(out);
+        Pdfwrite.pwInt(out, 0);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwInt(out, 0);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, w);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, h);
+        Pdfwrite.pwArrayClose(out);
+        Pdfwrite.pwSpace(out);
+        // Map the viewport's point rectangle onto an image's unit square.
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 77);
+        nome.Port.cellsPush(out, 97);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 114);
+        nome.Port.cellsPush(out, 105);
+        nome.Port.cellsPush(out, 120);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwArrayOpen(out);
+        pdFormScale(out, w);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwInt(out, 0);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwInt(out, 0);
+        Pdfwrite.pwSpace(out);
+        pdFormScale(out, h);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwInt(out, 0);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwInt(out, 0);
+        Pdfwrite.pwArrayClose(out);
+        Pdfwrite.pwSpace(out);
+        pdNResources(out);
+        Pdfwrite.pwDictOpen(out);
+        Pdfwrite.pwDictClose(out);
+        Pdfwrite.pwSpace(out);
+        pdNLength(out);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwInt(out, nome.Port.cellsLen(body));
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwDictClose(out);
+        Pdfwrite.pwLine(out);
+        Pdfwrite.pwStream(out, body);
+        Pdfwrite.pwClose(out);
+        return obj;
+    }
     public static int pdXobject(nome.Port.Cells images, int id, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells mask, nome.Port.Cells none, nome.Port.Cells out, nome.Port.Cells xref) {
         // One image's XObject by the writer its kind names. Answers the
         // object number, or -1 for one the writer refuses.
@@ -2087,6 +2198,9 @@ public final class Pdfdl {
         // which is what §11.6.5.3 requires of one -- and then the colour,
         // naming it with `/SMask`. `none` is an arena this empties to be
         // the mask's absent palette.
+        if (pdImageCell(images, id, 6) == pdKindVector()) {
+            return pdVectorForm(images, id, body, out, xref);
+        }
         if (pdImageCell(images, id, 6) != pdKindJpeg()) {
             int smask = -1;
             int predictor = Pdfimage.piPngPredictor();

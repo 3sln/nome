@@ -304,8 +304,60 @@ public final class Paintfill {
         }
         return n;
     }
+    public static int pfHasVector(nome.Port.Cells imgs) {
+        int size = nome.Port.cellsLen(imgs);
+        if (size < 2) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(imgs, size - 1) == -17654321) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int pfVector(nome.Port.Cells imgs, int el) {
+        int size = nome.Port.cellsLen(imgs);
+        if (size < 2) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(imgs, size - 1) != -17654321) {
+            return 0;
+        }
+        int at = nome.Port.cellsAt(imgs, size - 2);
+        while (at < (size - 2)) {
+            if (nome.Port.cellsAt(imgs, at) == el) {
+                return 1;
+            }
+            at += 5;
+        }
+        return 0;
+    }
+    public static int pfNatural(nome.Port.Cells imgs, int el, int field) {
+        if (el < 0) {
+            return -1;
+        }
+        int size = nome.Port.cellsLen(imgs);
+        if (size >= 2) {
+            if (nome.Port.cellsAt(imgs, size - 1) == -17654321) {
+                int at = nome.Port.cellsAt(imgs, size - 2);
+                while (at < (size - 2)) {
+                    if (nome.Port.cellsAt(imgs, at) == el) {
+                        return nome.Port.cellsAt(imgs, (at + 1) + field);
+                    }
+                    at += 5;
+                }
+            }
+        }
+        int pos = (el * 2) + (field % 2);
+        if (pos >= nome.Port.cellsLen(imgs)) {
+            return -1;
+        }
+        int v = nome.Port.cellsAt(imgs, pos);
+        if ((field < 2) && (v >= 0)) {
+            return Lu.luFromPx(v);
+        }
+        return v;
+    }
     public static int pfImageWidth(nome.Port.Cells imgs, int el) {
-        // The natural width of the image node `el` shows, or -1.
         if (el < 0) {
             return -1;
         }
@@ -663,15 +715,15 @@ public final class Paintfill {
                     c += 1;
                 }
             } else {
-                int nw = Lu.luFromPx(w);
-                int nh = Lu.luFromPx(pfImageHeight(imgs, el));
+                int nw = pfNatural(imgs, el, 0);
+                int nh = pfNatural(imgs, el, 1);
                 Usedlen.ulBgPositionOf(t, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, Usedtext.usObjectPosition(), 0, pos);
                 nome.Port.cellsPush(out, next);
                 next += 1;
                 nome.Port.cellsPush(out, nw);
                 nome.Port.cellsPush(out, nh);
-                nome.Port.cellsPush(out, nw);
-                nome.Port.cellsPush(out, nh);
+                nome.Port.cellsPush(out, pfNatural(imgs, el, 2));
+                nome.Port.cellsPush(out, pfNatural(imgs, el, 3));
                 nome.Port.cellsPush(out, pfObjectFit(t, rows, el));
                 int c = 0;
                 while (c < 6) {

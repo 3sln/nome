@@ -227,6 +227,18 @@ pub fn sz_float(avail: i32, margin_start: i32, margin_end: i32, edges_start: i32
     }
     return sz_shrink_to_fit(sz_fit_avail(avail, margin_start, margin_end, edges_start, edges_end), min_content, max_content);
 }
+pub(crate) fn sz_ratio_floor(n: i32, numerator: i32, denominator: i32) -> i32 {
+    // Preserve the existing quotient policy with wide products. SVG
+    // ratios retain source precision and need not fit a small pixel pair.
+    let value: i64 = ((n as i64) * (numerator as i64)) / (denominator as i64);
+    if value > (lu_limit() as i64) {
+        return lu_limit();
+    }
+    if value < ((0 as i64) - (lu_limit() as i64)) {
+        return 0 - lu_limit();
+    }
+    return value as i32;
+}
 pub fn sz_replaced(size: i32, height: i32, nw: i32, nh: i32, rw: i32, rh: i32, cb_independent: i32) -> i32 {
     // §10.3.2's used `width` for a replaced element -- the ladder that
     // §10.3.4, §10.3.6 and §10.3.10 all defer to, in those words:
@@ -261,10 +273,10 @@ pub fn sz_replaced(size: i32, height: i32, nw: i32, nh: i32, rw: i32, rh: i32, c
     // used value of 'width' is: (used height) * (intrinsic ratio)`
     if rh > 0 {
         if sz_is_auto(height) == 0 {
-            return (height * rw) / rh;
+            return sz_ratio_floor(height, rw, rh);
         }
         if nh >= 0 {
-            return (nh * rw) / rh;
+            return sz_ratio_floor(nh, rw, rh);
         }
         // `... the element has an intrinsic ratio but no intrinsic
         // height or width, then the used value of 'width' is
@@ -331,7 +343,7 @@ pub fn sz_replaced_height(height: i32, size: i32, used_width: i32, nh: i32, rw: 
     }
     if rw > 0 {
         if sz_is_auto(used_width) == 0 {
-            return (used_width * rh) / rw;
+            return sz_ratio_floor(used_width, rh, rw);
         }
     }
     if nh >= 0 {

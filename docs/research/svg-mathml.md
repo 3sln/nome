@@ -381,3 +381,141 @@ from a before/after directory difference.
 Version queries also pass `MacAppCodeSignClone` explicitly disabled, including
 acceptance and both benchmark entrypoints; the reported pinned version is
 unchanged. Final comparator controls pass after the cleanup/version changes.
+
+## Slice 2 implementation and evidence (D1148)
+
+The production image route now retains immutable SVG source/style arenas in
+kin. `xmlread` handles case-sensitive qualified names, namespace URI identity,
+scoped bindings and duplicate expanded attributes, UTF-8, BOM UTF-16 (including
+surrogates), XML declarations, comments, CDATA and bounded entity expansion.
+It accepts external doctype identifiers without opening them. External and
+parameter entities are refused; internal entities support literal text and
+references, with bounded recursion and output. Markup-valued entity replacement
+is explicitly outside this static reader's subset and is refused. Malformed
+input leaves no partial tree. Limits are 1 MiB encoded input, 8192 nodes,
+128 element nesting levels, 256 internal entities, 16 expansion levels and
+2 Mi codepoints of expanded text.
+
+`svgstyle` reuses the CSS tokenizer, declaration parser and selector matcher.
+Presentation declarations have author origin, zero specificity and source order
+before embedded sheets; style attributes and `!important` retain their cascade
+order. Inheritance and `currentColor` remain instance-independent source facts.
+The supported paint properties are color/fill/stroke, fill-rule, stroke width,
+cap/join/miter/dashes/offset, display/visibility and viewport overflow. Solid
+paints are opaque sRGB. Full inline HTML cascade, namespace-selector syntax,
+custom properties, paint servers and compositing stay on their later slices.
+Foreign type and unprefixed attribute matching now preserves case and attribute
+namespace. Existing folded selector buckets remain conservative candidate
+filters; they never establish a match.
+
+`svgparse`, `svgpaint` and the Slice 1 path modules supply nested SVG viewports,
+all nine preserve-aspect alignments with meet/slice/none, ordered affine
+transforms, rectangles/rounded corners, circles/ellipses, lines, polylines,
+polygons and the complete path grammar. SVG element paths retain their complete
+valid prefix after a malformed suffix; the original transactional `sp-parse`
+contract remains unchanged. Translation and rotation-center operands parse at
+path precision; scale/angle/matrix coefficients retain Q16. Arc budgets are
+pulled through the composed matrix before conversion. Used viewport extents
+are checked before multiplying LU into path units. Form normalization uses
+fifteen rounded decimal places rather than a low-precision binary reciprocal.
+
+Natural width/height and ratio remain independent. Missing dimensions are -1;
+percentage source dimensions are not natural sizes. Image tables keep their
+existing layout on SVG-free documents and add a tagged metadata tail only for
+SVG. A sparse model record carries SVG percentage-sizing dependencies without
+growing every box. Shared replaced-size products use I64 while preserving the
+existing quotient policy. Object fitting and SVG viewport fitting operate at
+their separate boundaries. Resolve's suspended program includes SVG dependency
+policy before advancement; image documents never fetch external references.
+
+`ef-svg-project` resolves viewport-specific tapes during projection. PDF emission
+has no SVG parsing, selector matching, URL resolution or fetching. `svgimage`
+assigns equivalent asset/size variants document-local Forms; occurrence owners
+stay outside those Forms. The encoded source and parsed arenas survive bundle
+round trips. Native hosts only bind storage, arenas and requested I/O.
+
+The initial 15 production assertions against the frozen Slice 1 Go library pass
+3/15. The implementation also exposed a pre-existing layout gap: atomic inline
+images inside positioned paragraphs had no placement because their owners were
+placed later. A second placement pass restricted to newly placed owners repairs
+that join without duplicating ordinary-flow images. A font-backed production
+assertion pins the case. A PDF lexical assertion and the qpdf-backed SVG gate
+pin valid Form stream dictionaries, alongside operator/no-raster/reuse checks.
+
+Twelve new laws take the native suites from 919 to **931 laws each** in
+Go/Rust/C#. The engine suite is **1445/1445**, including twenty new production
+assertions. Five compiled mutants produce assertion RED: XML ampersand decoding,
+viewBox ratio, default viewport alignment, positioned inline placement and Form
+variant reuse. A first placement mutation was a compile failure and is excluded;
+the corrected placement mutation fails its production assertion. Every mutant
+restores in finally; the exact source tree is re-emitted and unit/engine rerun.
+
+The fresh four-host SVG gate produces identical, qpdf-valid logo PDFs: **one
+Form, one Do and zero Image XObjects**, with native m/l/c/f operators. The pinned
+Chrome comparison passes unchanged thresholds: whole-page MAE 0.0026793301 /
+ink difference 0.0113850477, RGB-region MAE 0.0018965183 / ink difference
+0.0037795425, with identical text. The repeated-logo engine case independently
+requires one Form and two invocations. Acceptance self is **36/36**; stored
+verification is **26 PASS / 10 remaining FAIL**, retaining all original 24 passes
+and adding `invoice-svg-logo` and `shipping-svg-code`. References, thresholds and
+text allowances are unchanged.
+
+The current committed inventory has 403 tracked HTML inputs (Slice 1's new
+geometry HTML adds one to its earlier 402-input inventory), seven generated
+books (3/6/12/24/48/96/192 chapters) and 200 small invoices/letters: **610 inputs
+in each of four hosts**. Compared with frozen Slice 1 drivers, all **607
+unaffected inputs are byte-identical**. Exactly three SVG-affected fixtures
+change: invoice-svg-logo, shipping-svg-code and svg-image-contexts. No cross-host
+difference occurs on any of the 610 inputs.
+
+The bundle assertions cover retained encoded and parsed SVG arenas, and the
+asset-level round trip repaints identical commands without XML parsing. A new
+whole-Document replay probe exposed the pre-existing generic Unmarshal gap:
+its cascade arenas are empty, so projecting an unmarshaled document panics
+before reaching SVG. This slice does not claim generic Document replay.
+
+The same Go harness sources compile against frozen Slice 1 and final Slice 2
+libraries. After one warm-up per arm, seven interleaved AB/BA pairs measure
+child user+system CPU, including process startup and GC. The book includes the
+common diagnostic extra Expand; this is whole-process cost, not isolated Emit.
+
+| SVG-free workload | Before CPU min / median (s) | After CPU min / median (s) |
+|---|---:|---:|
+| 200 small invoices/letters, 7 pairs | 2.4308 / 2.4620 | 2.4116 / 2.4554 |
+| 48-chapter book, 7 pairs | 4.2783 / 4.3703 | 4.3910 / 4.4605 |
+| 48-chapter book, 11-pair repeat | 4.2307 / 4.3103 | 4.2446 / 4.3025 |
+
+Small-document median CPU is -0.3%. The first book median was +2.1%, prompting
+the longer repeat; its median is -0.2%, with overlapping ranges. No repeatable
+SVG-free regression is observed. Output totals remain 211 pages / 4412487 bytes
+for the small batch and 18922 elements / 2901953 bytes for the book.
+`bb bench-doc 48 3` also completes, best total 4125.9 ms.
+
+A real `invoice-svg-logo` batch uses 100 independent documents per process,
+identical fixture bytes and fixed clock/entropy. Seven interleaved pairs compare
+new-engine-per-job (cold) with one engine per batch (warm). Median CPU is
+0.7306 s cold / 0.7239 s warm; minima are 0.7103 / 0.7120 s. All 1400 measured
+PDFs share SHA-256
+`abfc4702cad117a833fe9d28e5ea7fa49a4c9eed44974d519e14e30f8356f494` and total
+1652400 bytes per batch. These Slice 2 numbers are the baseline: warm here means
+engine reuse, with no cross-document parsed-asset cache until Slice 3. The cold
+arm includes engine construction; both arms resolve each document independently.
+
+`bench/path10x/smalldocs.sh 200` completes its two one-process native arms and
+all 200 interleaved browser/Go/Rust jobs. Both native batches produce 211 pages
+and 4412487 bytes; Rust reports 1.2045 CPU-s and Go 2.390 child user+system CPU-s
+(2.1635 s in-harness wall time). Standalone timings are informational, not the
+paired regression comparison above. The browser retains the clone-prevention
+flag and its independent HTTP target-close cleanup.
+
+Forty-four distinct required/affected gates pass sequentially, exit zero and no
+FAIL: unit, engine, limits, identity, driver, check, harnesses, vectorpath, paint,
+pdfwrite, pdffont, pdfimage, pdfpage, transform, clip, background, roles, conform,
+settings, embedders, hosts, values, ua, cascade, computed, linebox, positioned,
+tables, objectfit, bidi, shape, script, floats, exclusion, pagecol, multicol,
+fragmentainer, repeat, taskport, acceptance-check, svginput, boxtree, logical and
+absolute. Post-commit drift is the forty-fifth gate, before push. Check and
+positioned harness module lists now include newly reached dependencies. Final
+unit/engine and harness checks run again after documentation and restoration.
+Each native host shrinks overall (201 additions / 237 removals together); all
+new runtime policy is kin. Disk remains above 60 GiB throughout.

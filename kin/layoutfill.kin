@@ -22,7 +22,7 @@
                                un-forces-none un-replaced cn-resource
                                cn-interface cn-text rp-resource rp-nothing
                                rp-unsaid rp-text]]
-            [nome.paintfill :refer [pf-image-width pf-image-height]]
+            [nome.paintfill :refer [pf-image-width pf-image-height pf-natural pf-vector pf-has-vector]]
             [nome.lu :refer [lu-from-px]]
             [nome.geom :refer [gm-block-size gm-inline-size]]
             [nome.adjoin :refer [af-push af-set af-dir af-bfc aj-new-bfc]]
@@ -89,7 +89,9 @@
                                   dp-replaced dp-outer dp-position dp-skips
                                   dp-caption-side lp-inside lp-outside cp-top
                                   cp-bottom]]
-            [nome.sizing :refer [sz-auto sz-replaced sz-replaced-height]]
+            [nome.replacedsize :refer [nr-put]]
+            [nome.background :refer [bg-fit]]
+            [nome.sizing :refer [sz-is-auto sz-auto sz-replaced sz-replaced-height]]
             [nome.wm :refer [wm-physical wm-ltr wm-rtl lg-inline-start
                              lg-inline-end lg-block-start lg-block-end
                              px-top px-right px-bottom px-left wm-used-dir
@@ -564,10 +566,13 @@
     (if (>= nwpx 0)
       (if (== (ut-has-byte t rows el (us-width) 37) 0)
         (if (== (ut-has-byte t rows el (us-height) 37) 0)
-          (let [^I32 nw (lu-from-px nwpx)
-                ^I32 nh (lu-from-px (pf-image-height imgs el))
-                ^I32 w (sz-replaced wv hv nw nh nw nh 1)]
-            (set hv (sz-replaced-height hv wv w nh nw nh))
+          (let [^I32 nw (pf-natural imgs el 0)
+                ^I32 nh (pf-natural imgs el 1)
+                ^I32 rw (pf-natural imgs el 2) ^I32 rh (pf-natural imgs el 3)
+                ^:mut ^I32 w (sz-replaced wv hv nw nh rw rh 1)]
+            (if (and (and (< nw 0) (< nh 0)) (and (> rw 0) (and (== (sz-is-auto wv) 1) (== (sz-is-auto hv) 1))))
+              (set w (bg-fit rw rh 19200 9600 0 0)))
+            (set hv (sz-replaced-height hv wv w nh rw rh))
             (set wv w)))))
     (let [^I32 bsize (gm-block-size wv hv mode)
           ^I32 isize (gm-inline-size wv hv mode)
@@ -776,6 +781,25 @@
               (lo-facts-row boxes nodes present t rows sizes lens imgs wmd names text
                             toks b el isroot root facts model)))
           (set b (+ b 1))))
+    (if (== (pf-has-vector imgs) 1)
+      (do
+        (set b 0)
+        (while (< b n)
+          (do (let [^I32 el (bx-at boxes b (bf-el))]
+                (if (== (pf-vector imgs el) 1)
+                  (if (or (== (ut-has-byte t rows el (us-width) 37) 1) (== (ut-has-byte t rows el (us-height) 37) 1))
+                    (let [^I32 mode (lo-mode wmd el)
+                          ^I32 rw (pf-natural imgs el 2) ^I32 rh (pf-natural imgs el 3)
+                          ^I32 nw (pf-natural imgs el 0) ^I32 nh (pf-natural imgs el 1)
+                          ^:mut ^I32 wa (sz-is-auto (ul-size t rows lens el (ul-width))) ^:mut ^I32 ha (sz-is-auto (ul-size t rows lens el (ul-height)))]
+                      (if (== (ut-has-byte t rows el (us-width) 37) 1) (set wa 0))
+                      (if (== (ut-has-byte t rows el (us-height) 37) 1) (set ha 0))
+                      (nr-put model b (gm-inline-size rw rh mode) (gm-block-size rw rh mode)
+                        (gm-inline-size nw nh mode) (gm-block-size nw nh mode)
+                        (gm-inline-size wa ha mode) (gm-block-size wa ha mode)
+                        (gm-inline-size 19200 9600 mode) (gm-block-size 19200 9600 mode)))))
+              (set b (+ b 1)))))
+      ))
     (return n)))
 
 ;; ---------------------------------------------------------- the display

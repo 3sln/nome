@@ -14,7 +14,7 @@
 (deftest test-emission-keeps-the-encoded-jpeg-and-its-row-span
   (let [^Cells data (new-cells) ^Cells row (new-cells)]
     (cells-push data 77)
-    (ef-image-row (text-blob "jpeg") (text-blob "encoded") data row)
+    (ef-image-row (text-blob "jpeg") (text-blob "encoded") (text-blob "") data row)
     (assert-eq (cells-len row) (pd-image-stride) "a complete row")
     (assert-eq (cells-at row 0) 1 "span starts after previous bytes")
     (assert-eq (cells-at row 1) 7 "encoded byte count")
@@ -25,9 +25,9 @@
 
 (deftest test-unsupported-and-refused-pictures-have-no-resource
   (let [^Cells data (new-cells) ^Cells row (new-cells)]
-    (ef-image-row (text-blob "") (text-blob "unknown") data row)
+    (ef-image-row (text-blob "") (text-blob "unknown") (text-blob "") data row)
     (assert-eq (cells-at row 1) 0 "unsupported is not drawable")
-    (ef-image-row (text-blob "png") (text-blob "bad PNG") data row)
+    (ef-image-row (text-blob "png") (text-blob "bad PNG") (text-blob "") data row)
     (assert-eq (cells-at row 1) 0 "refused PNG is not drawable")
     (assert-eq (cells-len data) 0 "neither appends bytes")))
 

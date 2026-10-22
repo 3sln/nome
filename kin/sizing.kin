@@ -27,9 +27,9 @@
 ;; ignored when the box is over-constrained, and that is the only place
 ;; direction enters.
 (ns nome.sizing
-  (:require [nome.lang :refer [I32 Blob]]
+  (:require [nome.lang :refer [I32 I64 Blob i32 i64]]
             [nome.port :refer [blob-u8 blob-len]]
-            [nome.lu :refer [lu-none lu-clamp lu-add lu-sub lu-div lu-one]]
+            [nome.lu :refer [lu-none lu-clamp lu-add lu-sub lu-div lu-one lu-limit]]
             [nome.wm :refer [wm-ltr]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               and + - * < > <= >= == != quot]]))
@@ -381,6 +381,14 @@
            (sz-fit-avail avail margin-start margin-end edges-start edges-end)
            min-content max-content)))
 
+(defn ^I32 sz-ratio-floor [^I32 n ^I32 numerator ^I32 denominator]
+  (comment "Preserve the existing quotient policy with wide products. SVG")
+  (comment "ratios retain source precision and need not fit a small pixel pair.")
+  (let [^I64 value (quot (* (i64 n) (i64 numerator)) (i64 denominator))]
+    (if (> value (i64 (lu-limit))) (return (lu-limit)))
+    (if (< value (- (i64 0) (i64 (lu-limit)))) (return (- 0 (lu-limit))))
+    (return (i32 value))))
+
 (defn ^:pub ^I32 sz-replaced [^I32 size ^I32 height ^I32 nw ^I32 nh
                               ^I32 rw ^I32 rh ^I32 cb-independent]
   (comment "§10.3.2's used `width` for a replaced element -- the ladder that")
@@ -413,9 +421,9 @@
   (comment "used value of 'width' is: (used height) * (intrinsic ratio)`")
   (if (> rh 0)
     (do (if (== (sz-is-auto height) 0)
-          (return (quot (* height rw) rh)))
+          (return (sz-ratio-floor height rw rh)))
         (if (>= nh 0)
-          (return (quot (* nh rw) rh)))
+          (return (sz-ratio-floor nh rw rh)))
         (comment "`... the element has an intrinsic ratio but no intrinsic")
         (comment "height or width, then the used value of 'width' is")
         (comment "UNDEFINED IN CSS 2.1. However, it is suggested that, if")
@@ -476,7 +484,7 @@
       (return nh)))
   (if (> rw 0)
     (if (== (sz-is-auto used-width) 0)
-      (return (quot (* used-width rh) rw))))
+      (return (sz-ratio-floor used-width rh rw))))
   (if (>= nh 0)
     (return nh))
   (return (* 150 (lu-one))))

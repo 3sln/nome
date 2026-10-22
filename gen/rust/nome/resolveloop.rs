@@ -9,6 +9,7 @@ use crate::nome::resolveplan::*;
 use crate::nome::selectors::*;
 use crate::nome::sheet::*;
 use crate::nome::substitute::*;
+use crate::nome::svgresolve::*;
 use crate::nome::tags::*;
 
 pub fn rs_done() -> i32 {
@@ -88,6 +89,12 @@ pub fn rs_decode_face() -> i32 {
 }
 pub fn rs_append_face() -> i32 {
     return 25;
+}
+pub fn rs_discover_image() -> i32 {
+    return 26;
+}
+pub fn rs_discover_asset(info: &mut crate::port::Cells, base: &[u8]) -> i32 {
+    return sr_discover(info, 0, base, 0, &mut crate::port::Cells::new(), &mut Vec::<u8>::new());
 }
 pub fn rs_want_stride() -> i32 {
     return 7;
@@ -543,6 +550,9 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
     }
     if (cmd == rs_attach_image()) || (cmd == rs_attach_css()) || (cmd == rs_attach_css_density()) {
         rs_count(st);
+        rs_command(st, rs_discover_image());
+    }
+    if cmd == rs_discover_image() {
         rs_advance(st);
     }
     if cmd == rs_plan_objects() {

@@ -7,38 +7,22 @@ package nome;
  * every box in box order, -1 for a box that produced no fragment.
  */
 public final class Projection {
+    private final nome.Port.Cells svg=nome.Port.newCells();
     private final nome.Port.Cells state;
     private final int boxes;
     private final int pages;
     private final int rounds;
     private final boolean settled;
-    /**
-     * AND THE GEOMETRY, because SPEC 8 says `emit(projection)` and a projection
-     * that could not answer where a fragment landed could not be emitted from.
-     * The state vector is what two ROUNDS are compared on; this is what a BACKEND
-     * needs, and the two are different questions about one answer.
-     *
-     * IT IS THE LAST ROUND'S AND THE STATE IS THE WINNER'S, which today is the
-     * same round: `rdBreak` is a pure function of inputs that do not change
-     * between rounds.
-     */
     private final nome.Port.Cells frags;
     private final nome.Port.Cells placed;
-    /** AND EACH PLACEMENT'S LINE WINDOW (D987), `rdLineWindows`. */
     private final nome.Port.Cells windows;
     private final int mode;
-    /** AND THE TEXT, which is the TEXT stage's output rather than a round's. */
     private final nome.Port.Cells texts;
     private final nome.Port.Cells runs;
-    /** AND WHAT EVERY GLYPH STANDS FOR, for the font's ToUnicode CMap. */
     private final nome.Port.Cells uni;
-    /** AND THE MEDIUM'S GEOMETRY: a page's `/MediaBox` is its size, and SPEC 8's
-     * `emit(projection) -> bytes` takes no medium. */
     private final int inlineSize;
     private final int firstRoom;
     private final int nextRoom;
-    /** AND THE PAGE BOX AROUND THAT AREA (D959): three geometry rows, and the
-     * progression that says which a page number reads. */
     private final nome.Port.Cells geo;
     private final int prog;
 
@@ -146,8 +130,14 @@ public final class Projection {
             byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells out) {
         return nome.Emitfile.efEmit(in.steps, in.colours, in.borders, in.radii,
             in.images, in.lattice, in.index, placed, windows, frags, texts, runs,
-            mode, geo, prog, pages, pictures, bgBase, faces, uni, boxes, nodes, attrs, text,
+            mode, geo, prog, pages, pictures, svg, bgBase, faces, uni, boxes, nodes, attrs, text,
             t, rows, baseurl, links, in.tags, out);
+    }
+
+    void prepareSVG(nome.Engine e,nome.Document d) {
+        PaintInputs paint=paintInputs(e,d); nome.Port.Cells keys=nome.Port.newCells(); byte[][] pictures=d.emissionPictures(e,keys);
+        nome.Emitfile.efSvgProject(paint.steps,paint.colours,paint.borders,paint.radii,
+            paint.images,paint.lattice,paint.index,placed,windows,frags,texts,runs,mode,geo,pages,pictures,paint.tags,svg);
     }
 
     /** One page's display list over inputs built once. */

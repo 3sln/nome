@@ -4,6 +4,7 @@
   (:require [nome.lang :refer [I32 Blob Blobs Cells Bytes new-cells new-bytes bytes-at bytes-len bytes-drop bytes-blob blobs-at blobs-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
             [nome.resolveplan :refer [rp-copy rp-url rp-source rp-want rp-value rp-imports rp-attr]]
+            [nome.svgresolve :refer [sr-discover]]
             [nome.resolvefont :refer [rf-fonts]]
             [nome.dom :refer [node-at nf-kind nf-tag nk-element]]
             [nome.tags :refer [tag-img tag-object]]
@@ -42,6 +43,10 @@
 (defn ^:pub ^I32 rs-fetch-face [] (return 23))
 (defn ^:pub ^I32 rs-decode-face [] (return 24))
 (defn ^:pub ^I32 rs-append-face [] (return 25))
+
+(defn ^:pub ^I32 rs-discover-image [] (return 26))
+(defn ^:pub ^I32 rs-discover-asset [^Cells info ^Blob base]
+  (return (sr-discover info 0 base 0 (new-cells) (new-bytes))))
 
 (defn ^:pub ^I32 rs-want-stride [] (return 7))
 (defn ^:pub ^I32 rs-face-stride [] (return 9))
@@ -251,7 +256,8 @@
     (if (== cmd (rs-plan-css)) (rs-phase st 6))
     (if (== cmd (rs-decode-image))
       (if (>= (cells-at rows (+ (* i 7) 4)) 0) (rs-command st (rs-attach-css-density)) (rs-command st (rs-attach-css))))
-    (if (or (== cmd (rs-attach-image)) (== cmd (rs-attach-css)) (== cmd (rs-attach-css-density))) (do (rs-count st) (rs-advance st)))
+    (if (or (== cmd (rs-attach-image)) (== cmd (rs-attach-css)) (== cmd (rs-attach-css-density))) (do (rs-count st) (rs-command st (rs-discover-image))))
+    (if (== cmd (rs-discover-image)) (rs-advance st))
     (if (== cmd (rs-plan-objects)) (rs-phase st 8))
     (if (== cmd (rs-lookup-object))
       (do (cells-set st 8 result)

@@ -1,0 +1,71 @@
+;; Immutable parsed SVG asset. The first six cells are independent intrinsic
+;; metadata: legacy pixel API width/height, natural LU width/height (-1 absent),
+;; ratio numerator/denominator (0 absent). Typed arenas follow twelve header cells.
+(ns nome.svgasset
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob i32 i64]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop blob-u8 blob-len]]
+            [nome.xmlread :refer [xr-read]]
+            [nome.dom :refer [node-at nf-start nf-span nf-ns]]
+            [nome.svgdata :refer [sd-is sd-attr sn-svg sn-width sn-height sn-preserve-aspect-ratio]]
+            [nome.svgparse :refer [sv-attr-length sv-viewbox sv-aspect]]
+            [nome.svgstyle :refer [ss-build]]
+            [nome.vectorpath :refer [vp-error vp-div]]
+            [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^:pub ^I32 sa-copy [^Cells src ^I32 at ^I32 n ^:mut ^Cells out]
+  (let [^:mut ^I32 i 0] (while (< i n) (do (cells-push out (cells-at src (+ at i))) (set i (+ i 1))))) (return 0))
+(defn ^:pub ^I32 sa-pack [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^Cells styles (new-cells) ^Cells values (new-cells) ^Cells box (new-cells) ^Bytes aspect (new-bytes)
+        ^I32 nw (sv-attr-length nodes attrs text root (sn-width) -1 -1)
+        ^I32 nh (sv-attr-length nodes attrs text root (sn-height) -1 -1)
+        ^:mut ^I32 rw 0 ^:mut ^I32 rh 0]
+    (if (or (== nw (vp-error)) (== nh (vp-error))) (return 0))
+    (if (and (> nw 0) (> nh 0)) (do (set rw nw) (set rh nh))
+      (if (== (sv-viewbox nodes attrs text root box) 1)
+        (do (sd-attr nodes attrs text root (sn-preserve-aspect-ratio) 0 aspect)
+            (if (!= (sv-aspect (bytes-blob aspect)) 9) (do (set rw (cells-at box 2)) (set rh (cells-at box 3)))))))
+    (ss-build nodes attrs text root styles values)
+    (cells-drop out 0)
+    (if (>= nw 0) (cells-push out (vp-div (i64 nw) (i64 1024))) (cells-push out -1))
+    (if (>= nh 0) (cells-push out (vp-div (i64 nh) (i64 1024))) (cells-push out -1))
+    (if (>= nw 0) (cells-push out (vp-div (i64 nw) (i64 16))) (cells-push out -1))
+    (if (>= nh 0) (cells-push out (vp-div (i64 nh) (i64 16))) (cells-push out -1))
+    (cells-push out rw) (cells-push out rh) (cells-push out root)
+    (cells-push out (cells-len nodes)) (cells-push out (cells-len attrs)) (cells-push out (cells-len text))
+    (cells-push out (cells-len styles)) (cells-push out (cells-len values))
+    (sa-copy nodes 0 (cells-len nodes) out) (sa-copy attrs 0 (cells-len attrs) out) (sa-copy text 0 (cells-len text) out)
+    (sa-copy styles 0 (cells-len styles) out) (sa-copy values 0 (cells-len values) out)) (return 1))
+(defn ^:pub ^I32 sa-read [^Blob b ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^I32 root (xr-read b nodes attrs text)]
+    (if (< root 0) (return 0))
+    (if (or (!= (node-at nodes root (nf-ns)) 2) (== (sd-is text (node-at nodes root (nf-start)) (node-at nodes root (nf-span)) (sn-svg)) 0)) (return 0))
+    (return (sa-pack nodes attrs text root out))))
+(defn ^:pub ^I32 sa-unpack [^Cells asset ^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^:mut ^Cells styles ^:mut ^Cells values]
+  (if (< (cells-len asset) 12) (return -1))
+  (let [^:mut ^I32 i 7 ^:mut ^I32 at 12]
+    (while (< i 12)
+      (do (if (or (< (cells-at asset i) 0) (> (cells-at asset i) (- (cells-len asset) at))) (return -1))
+          (set at (+ at (cells-at asset i))) (set i (+ i 1))))
+    (if (!= at (cells-len asset)) (return -1)))
+  (cells-drop nodes 0) (cells-drop attrs 0) (cells-drop text 0) (cells-drop styles 0) (cells-drop values 0)
+  (let [^I32 n (cells-at asset 7) ^I32 a (cells-at asset 8) ^I32 t (cells-at asset 9) ^I32 s (cells-at asset 10) ^I32 v (cells-at asset 11)]
+    (sa-copy asset 12 n nodes) (sa-copy asset (+ 12 n) a attrs) (sa-copy asset (+ (+ 12 n) a) t text)
+    (sa-copy asset (+ (+ (+ 12 n) a) t) s styles) (sa-copy asset (+ (+ (+ (+ 12 n) a) t) s) v values))
+  (return (cells-at asset 6)))
+(defn ^:pub ^I32 sa-encode [^Cells asset ^:mut ^Bytes out]
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len asset))
+      (let [^:mut ^I64 v (i64 (cells-at asset i)) ^:mut ^I32 k 0]
+        (if (< v (i64 0)) (set v (+ v (i64 4294967296))))
+        (while (< k 4) (do (bytes-push out (i32 (rem v (i64 256)))) (set v (quot v (i64 256))) (set k (+ k 1))))
+        (set i (+ i 1))))) (return 0))
+(defn ^:pub ^I32 sa-decode [^Blob b ^:mut ^Cells out]
+  (cells-drop out 0)
+  (if (or (> (blob-len b) 16777216) (!= (rem (blob-len b) 4) 0)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len b))
+      (let [^I64 v (+ (+ (i64 (blob-u8 b i)) (* (i64 (blob-u8 b (+ i 1))) (i64 256)))
+                      (+ (* (i64 (blob-u8 b (+ i 2))) (i64 65536)) (* (i64 (blob-u8 b (+ i 3))) (i64 16777216))))]
+        (if (> v (i64 2147483647)) (cells-push out (i32 (- v (i64 4294967296)))) (cells-push out (i32 v)))
+        (set i (+ i 4))))) (return 1))

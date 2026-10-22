@@ -5,6 +5,7 @@ package layoutfill
 
 import (
 	"nome/adjoin"
+	"nome/background"
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/csstokens"
@@ -16,12 +17,12 @@ import (
 	"nome/geom"
 	"nome/gridtemplate"
 	"nome/kwtable"
-	"nome/lu"
 	"nome/multicol"
 	"nome/pagecol"
 	"nome/paintfill"
 	"nome/port"
 	"nome/positioned"
+	"nome/replacedsize"
 	"nome/round"
 	"nome/sizing"
 	"nome/tags"
@@ -557,10 +558,15 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, present *port.Cells, t []b
 	if nwpx >= 0 {
 		if usedtext.UtHasByte(t, rows, el, usedtext.UsWidth(), 37) == 0 {
 			if usedtext.UtHasByte(t, rows, el, usedtext.UsHeight(), 37) == 0 {
-				var nw int32 = lu.LuFromPx(nwpx)
-				var nh int32 = lu.LuFromPx(paintfill.PfImageHeight(imgs, el))
-				var w int32 = sizing.SzReplaced(wv, hv, nw, nh, nw, nh, 1)
-				hv = sizing.SzReplacedHeight(hv, wv, w, nh, nw, nh)
+				var nw int32 = paintfill.PfNatural(imgs, el, 0)
+				var nh int32 = paintfill.PfNatural(imgs, el, 1)
+				var rw int32 = paintfill.PfNatural(imgs, el, 2)
+				var rh int32 = paintfill.PfNatural(imgs, el, 3)
+				var w int32 = sizing.SzReplaced(wv, hv, nw, nh, rw, rh, 1)
+				if ((nw < 0) && (nh < 0)) && ((rw > 0) && ((sizing.SzIsAuto(wv) == 1) && (sizing.SzIsAuto(hv) == 1))) {
+					w = background.BgFit(rw, rh, 19200, 9600, 0, 0)
+				}
+				hv = sizing.SzReplacedHeight(hv, wv, w, nh, rw, rh)
 				wv = w
 			}
 		}
@@ -813,6 +819,31 @@ func LoLayoutFacts(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 			loFactsRow(boxes, nodes, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model)
 		}
 		b += 1
+	}
+	if paintfill.PfHasVector(imgs) == 1 {
+		b = 0
+		for b < n {
+			var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+			if paintfill.PfVector(imgs, el) == 1 {
+				if (usedtext.UtHasByte(t, rows, el, usedtext.UsWidth(), 37) == 1) || (usedtext.UtHasByte(t, rows, el, usedtext.UsHeight(), 37) == 1) {
+					var mode int32 = LoMode(wmd, el)
+					var rw int32 = paintfill.PfNatural(imgs, el, 2)
+					var rh int32 = paintfill.PfNatural(imgs, el, 3)
+					var nw int32 = paintfill.PfNatural(imgs, el, 0)
+					var nh int32 = paintfill.PfNatural(imgs, el, 1)
+					var wa int32 = sizing.SzIsAuto(usedlen.UlSize(t, rows, lens, el, usedlen.UlWidth()))
+					var ha int32 = sizing.SzIsAuto(usedlen.UlSize(t, rows, lens, el, usedlen.UlHeight()))
+					if usedtext.UtHasByte(t, rows, el, usedtext.UsWidth(), 37) == 1 {
+						wa = 0
+					}
+					if usedtext.UtHasByte(t, rows, el, usedtext.UsHeight(), 37) == 1 {
+						ha = 0
+					}
+					replacedsize.NrPut(model, b, geom.GmInlineSize(rw, rh, mode), geom.GmBlockSize(rw, rh, mode), geom.GmInlineSize(nw, nh, mode), geom.GmBlockSize(nw, nh, mode), geom.GmInlineSize(wa, ha, mode), geom.GmBlockSize(wa, ha, mode), geom.GmInlineSize(19200, 9600, mode), geom.GmBlockSize(19200, 9600, mode))
+				}
+			}
+			b += 1
+		}
 	}
 	return n
 }

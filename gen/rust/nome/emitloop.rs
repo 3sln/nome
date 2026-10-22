@@ -12,6 +12,7 @@ use crate::nome::pdfdl::*;
 use crate::nome::pdffont::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::round::*;
+use crate::nome::svgimage::*;
 use crate::nome::tablepaint::*;
 use crate::nome::tagged::*;
 use crate::nome::wm::*;
@@ -282,7 +283,7 @@ pub fn ep_group_keeps(pairs: &mut crate::port::Cells, nfaces: i32, mut keeps: &m
     }
     return crate::port::cells_len(keeps);
 }
-pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, imgrows: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells) -> i32 {
+pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells) -> i32 {
     // Every page's display list as a content stream: the area moved
     // right by the left margin ahead of the page's operators (D959),
     // flipped against the box less the top margin, one entry of
@@ -300,6 +301,7 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
     // that already said whether the glyph was seen -- so the tape is read
     // BEFORE `pd-ops` and not after it, in the same order.
     let nfaces: i32 = (faces).len() as i32;
+    let svg: i32 = si_needed(imgrows);
     let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -364,6 +366,9 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
                 }
             }
             at = dl_next(tape, at);
+        }
+        if svg == 1 {
+            si_variants(tape, imgbytes, imgrows, svgprepared);
         }
         pd_tagged_ops(tape, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, ep_page_geo(geo, prog, pg, pcx_geo_area_left()), kseen, tags);
         pd_shift(shift, ep_page_geo(geo, prog, pg, pcx_geo_area_left()));

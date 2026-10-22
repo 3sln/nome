@@ -493,7 +493,7 @@ public static class Resolveplan {
         return 0;
     }
     public static int RpDensity(int px, int den) {
-        if (den <= 0) {
+        if ((px < 0) || (den <= 0)) {
             return px;
         }
         return (int) (((((long) px) * ((long) Srcset.SsOne())) + (((long) den) / 2)) / ((long) den));
@@ -512,9 +512,88 @@ public static class Resolveplan {
             nome.Port.BytesPush(kind, 112);
             nome.Port.BytesPush(kind, 101);
             nome.Port.BytesPush(kind, 103);
+        } else if (Svgasset.SaRead(b, info) == 1) {
+            nome.Port.BytesPush(kind, 115);
+            nome.Port.BytesPush(kind, 118);
+            nome.Port.BytesPush(kind, 103);
         } else {
             nome.Port.CellsPush(info, 0);
             nome.Port.CellsPush(info, 0);
+        }
+        if (nome.Port.CellsLen(info) == 2) {
+            int iw = nome.Port.CellsAt(info, 0);
+            int ih = nome.Port.CellsAt(info, 1);
+            nome.Port.CellsPush(info, Lu.LuFromPx(iw));
+            nome.Port.CellsPush(info, Lu.LuFromPx(ih));
+            nome.Port.CellsPush(info, iw);
+            nome.Port.CellsPush(info, ih);
+        }
+        return 0;
+    }
+    public static int RpVector(nome.Port.Cells info, nome.Port.Bytes @out) {
+        if (nome.Port.CellsLen(info) >= 12) {
+            Svgasset.SaEncode(info, @out);
+        }
+        return 0;
+    }
+    public static int RpNaturalBegin(nome.Port.Cells @out, int count) {
+        int i = 0;
+        while (i < (count * 2)) {
+            nome.Port.CellsPush(@out, -1);
+            i += 1;
+        }
+        return 0;
+    }
+    public static int RpNatural(nome.Port.Cells info, byte[] kind, int density, int el, nome.Port.Cells @out) {
+        if ((nome.Port.CellsLen(info) < 6) || (nome.Port.BlobLen(kind) == 0)) {
+            return 0;
+        }
+        int w = nome.Port.CellsAt(info, 0);
+        int h = nome.Port.CellsAt(info, 1);
+        if (nome.Port.CellsLen(info) >= 12) {
+            nome.Port.CellsSet(@out, el * 2, 0);
+            nome.Port.CellsSet(@out, (el * 2) + 1, 0);
+            int prefix = nome.Port.CellsLen(@out);
+            int i = 2;
+            if (nome.Port.CellsAt(@out, prefix - 1) == -17654321) {
+                prefix = nome.Port.CellsAt(@out, prefix - 2);
+                nome.Port.CellsDrop(@out, nome.Port.CellsLen(@out) - 2);
+            }
+            nome.Port.CellsPush(@out, el);
+            while (i < 6) {
+                int v = nome.Port.CellsAt(info, i);
+                if ((i < 4) && (v >= 0)) {
+                    nome.Port.CellsPush(@out, RpDensity(v, density));
+                } else {
+                    nome.Port.CellsPush(@out, v);
+                }
+                i += 1;
+            }
+            nome.Port.CellsPush(@out, prefix);
+            nome.Port.CellsPush(@out, -17654321);
+        } else {
+            nome.Port.CellsSet(@out, el * 2, RpDensity(w, density));
+            nome.Port.CellsSet(@out, (el * 2) + 1, RpDensity(h, density));
+        }
+        return 0;
+    }
+    public static int RpImageHead(nome.Port.Cells info, nome.Port.Cells @out) {
+        if (nome.Port.CellsLen(info) >= 12) {
+            Svgasset.SaCopy(info, 0, nome.Port.CellsLen(info), @out);
+        }
+        return 0;
+    }
+    public static int RpImageUnhead(nome.Port.Cells head, nome.Port.Cells info) {
+        int start = 3 + nome.Port.CellsAt(head, 2);
+        if (start < nome.Port.CellsLen(head)) {
+            Svgasset.SaCopy(head, start, nome.Port.CellsLen(head) - start, info);
+        } else {
+            nome.Port.CellsPush(info, nome.Port.CellsAt(head, 0));
+            nome.Port.CellsPush(info, nome.Port.CellsAt(head, 1));
+            nome.Port.CellsPush(info, Lu.LuFromPx(nome.Port.CellsAt(head, 0)));
+            nome.Port.CellsPush(info, Lu.LuFromPx(nome.Port.CellsAt(head, 1)));
+            nome.Port.CellsPush(info, nome.Port.CellsAt(head, 0));
+            nome.Port.CellsPush(info, nome.Port.CellsAt(head, 1));
         }
         return 0;
     }

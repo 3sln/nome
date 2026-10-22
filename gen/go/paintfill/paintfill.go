@@ -330,8 +330,63 @@ func PfRadii(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 	return n
 }
 
+func PfHasVector(imgs *port.Cells) int32 {
+	var size int32 = port.CellsLen(imgs)
+	if size < 2 {
+		return 0
+	}
+	if port.CellsAt(imgs, size-1) == -17654321 {
+		return 1
+	}
+	return 0
+}
+
+func PfVector(imgs *port.Cells, el int32) int32 {
+	var size int32 = port.CellsLen(imgs)
+	if size < 2 {
+		return 0
+	}
+	if port.CellsAt(imgs, size-1) != -17654321 {
+		return 0
+	}
+	var at int32 = port.CellsAt(imgs, size-2)
+	for at < (size - 2) {
+		if port.CellsAt(imgs, at) == el {
+			return 1
+		}
+		at += 5
+	}
+	return 0
+}
+
+func PfNatural(imgs *port.Cells, el int32, field int32) int32 {
+	if el < 0 {
+		return -1
+	}
+	var size int32 = port.CellsLen(imgs)
+	if size >= 2 {
+		if port.CellsAt(imgs, size-1) == -17654321 {
+			var at int32 = port.CellsAt(imgs, size-2)
+			for at < (size - 2) {
+				if port.CellsAt(imgs, at) == el {
+					return port.CellsAt(imgs, (at+1)+field)
+				}
+				at += 5
+			}
+		}
+	}
+	var pos int32 = (el * 2) + (field % 2)
+	if pos >= port.CellsLen(imgs) {
+		return -1
+	}
+	var v int32 = port.CellsAt(imgs, pos)
+	if (field < 2) && (v >= 0) {
+		return lu.LuFromPx(v)
+	}
+	return v
+}
+
 func PfImageWidth(imgs *port.Cells, el int32) int32 {
-	// The natural width of the image node `el` shows, or -1.
 	if el < 0 {
 		return -1
 	}
@@ -701,15 +756,15 @@ func PfImages(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, 
 				c += 1
 			}
 		} else {
-			var nw int32 = lu.LuFromPx(w)
-			var nh int32 = lu.LuFromPx(PfImageHeight(imgs, el))
+			var nw int32 = PfNatural(imgs, el, 0)
+			var nh int32 = PfNatural(imgs, el, 1)
 			usedlen.UlBgPositionOf(t, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, usedtext.UsObjectPosition(), 0, pos)
 			port.CellsPush(out, next)
 			next += 1
 			port.CellsPush(out, nw)
 			port.CellsPush(out, nh)
-			port.CellsPush(out, nw)
-			port.CellsPush(out, nh)
+			port.CellsPush(out, PfNatural(imgs, el, 2))
+			port.CellsPush(out, PfNatural(imgs, el, 3))
 			port.CellsPush(out, PfObjectFit(t, rows, el))
 			var c int32 = 0
 			for c < 6 {

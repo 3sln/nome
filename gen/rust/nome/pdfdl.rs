@@ -446,6 +446,12 @@ pub fn pd_tile_ceiling() -> i32 {
     // than written as a million images -- the tiling-pattern leaf lifts it.
     return 4096;
 }
+pub fn pd_kind_svg_source() -> i32 {
+    return 3;
+}
+pub fn pd_kind_vector() -> i32 {
+    return 4;
+}
 pub fn pd_kind_jpeg() -> i32 {
     return 0;
 }
@@ -557,6 +563,9 @@ pub(crate) fn pd_image_cell(index: &mut crate::port::Cells, id: i32, field: i32)
 pub fn pd_drawable(index: &mut crate::port::Cells, id: i32) -> i32 {
     // Does this image have an XObject? Only when its bytes are in the
     // arena -- a length of nought, or a row past the end, is no.
+    if pd_image_cell(index, id, 6) == pd_kind_svg_source() {
+        return 0;
+    }
     if pd_image_cell(index, id, 1) > 0 {
         return 1;
     }
@@ -2088,6 +2097,108 @@ pub(crate) fn pd_pattern_object(patterns: &mut crate::port::Cells, k: i32, xobje
     pw_close(out);
     return n;
 }
+pub(crate) fn pd_form_scale(mut out: &mut crate::port::Cells, size: i32) -> i32 {
+    // 256/(3*size): inverse viewport extent in PDF points. Fifteen
+    // decimal places, rounded half away; each remainder is below 3*size.
+    let den: i64 = (size as i64) * (3 as i64);
+    let mut whole: i32 = ((256 as i64) / den) as i32;
+    let mut remainder: i64 = (256 as i64) % den;
+    let digits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    let mut count: i32 = 15;
+    while k < 15 {
+        remainder *= 10 as i64;
+        crate::port::cells_push(digits, (remainder / den) as i32);
+        remainder = remainder % den;
+        k += 1;
+    }
+    if (remainder * (2 as i64)) >= den {
+        k = 14;
+        while (k >= 0) && (crate::port::cells_at(digits, k) == 9) {
+            crate::port::cells_set(digits, k, 0);
+            k -= 1;
+        }
+        if k < 0 {
+            whole += 1;
+        } else {
+            let v: i32 = crate::port::cells_at(digits, k);
+            crate::port::cells_set(digits, k, v + 1);
+        }
+    }
+    while (count > 0) && (crate::port::cells_at(digits, count - 1) == 0) {
+        count -= 1;
+    }
+    pw_int(out, whole);
+    if count > 0 {
+        crate::port::cells_push(out, 46);
+        k = 0;
+        while k < count {
+            crate::port::cells_push(out, 48 + crate::port::cells_at(digits, k));
+            k += 1;
+        }
+    }
+    return 0;
+}
+pub(crate) fn pd_vector_form(images: &mut crate::port::Cells, id: i32, tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+    let body: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let w: i32 = pd_image_cell(images, id, 2);
+    let h: i32 = pd_image_cell(images, id, 3);
+    if (w <= 0) || (h <= 0) {
+        return -1;
+    }
+    pd_ops(tape, h, &mut crate::port::Cells::new(), 0, 0, &mut crate::port::Cells::new(), body, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new());
+    let obj: i32 = pw_open(out, xref);
+    pw_dict_open(out);
+    pw_space(out);
+    pd_n_form(out);
+    pw_space(out);
+    pw_array_open(out);
+    pw_int(out, 0);
+    pw_space(out);
+    pw_int(out, 0);
+    pw_space(out);
+    pw_lu(out, w);
+    pw_space(out);
+    pw_lu(out, h);
+    pw_array_close(out);
+    pw_space(out);
+    // Map the viewport's point rectangle onto an image's unit square.
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 77);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 114);
+    crate::port::cells_push(out, 105);
+    crate::port::cells_push(out, 120);
+    pw_space(out);
+    pw_array_open(out);
+    pd_form_scale(out, w);
+    pw_space(out);
+    pw_int(out, 0);
+    pw_space(out);
+    pw_int(out, 0);
+    pw_space(out);
+    pd_form_scale(out, h);
+    pw_space(out);
+    pw_int(out, 0);
+    pw_space(out);
+    pw_int(out, 0);
+    pw_array_close(out);
+    pw_space(out);
+    pd_n_resources(out);
+    pw_dict_open(out);
+    pw_dict_close(out);
+    pw_space(out);
+    pd_n_length(out);
+    pw_space(out);
+    pw_int(out, crate::port::cells_len(body));
+    pw_space(out);
+    pw_dict_close(out);
+    pw_line(out);
+    pw_stream(out, body);
+    pw_close(out);
+    return obj;
+}
 pub(crate) fn pd_xobject(images: &mut crate::port::Cells, id: i32, body: &mut crate::port::Cells, palette: &mut crate::port::Cells, mask: &mut crate::port::Cells, mut none: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
     // One image's XObject by the writer its kind names. Answers the
     // object number, or -1 for one the writer refuses.
@@ -2102,6 +2213,9 @@ pub(crate) fn pd_xobject(images: &mut crate::port::Cells, id: i32, body: &mut cr
     // which is what §11.6.5.3 requires of one -- and then the colour,
     // naming it with `/SMask`. `none` is an arena this empties to be
     // the mask's absent palette.
+    if pd_image_cell(images, id, 6) == pd_kind_vector() {
+        return pd_vector_form(images, id, body, out, xref);
+    }
     if pd_image_cell(images, id, 6) != pd_kind_jpeg() {
         let mut smask: i32 = -1;
         let mut predictor: i32 = pi_png_predictor();

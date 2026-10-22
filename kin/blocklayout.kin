@@ -33,6 +33,7 @@
 ;; resolution, because without floats nothing can force a guess to be wrong.
 (ns nome.blocklayout
   (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.replacedsize :refer [nr-inline nr-block]]
             [nome.tablepage :refer [tp-fragments tp-rows]]
             [nome.tabledata :refer [td-model-stride td-slot td-at td-base
                                     td-head td-foot td-grid td-row td-col td-rs td-cs td-group
@@ -489,6 +490,7 @@
                 (af-set facts box (af-height-zero) 1)
                 (af-set facts box (af-height-zero) 0))))
           (cells-set model (+ row (bm-block-pct)) (sz-auto)))))
+  (if (>= (bm-at model box (bm-grid-rowtab)) 0) (nr-block model box (bm-block-size) (bm-inline-size)))
   (let [^I32 brow (* box (bm-stride))
         ^:mut ^I32 j 0]
     (while (< j 2)
@@ -1003,6 +1005,7 @@
                                             (bm-edges-inline-end))))))
     (if (< content 0)
       (set content 0))
+    (if (>= (bm-at model box (bm-grid-rowtab)) 0) (nr-inline model box content (bm-block-size)))
     (if (< box (cells-len out))
       (cells-set out box content))
     (comment "A MULTI-COLUMN CONTAINER'S KIDS BREAK AT THE COLUMN WIDTH (P4.9")

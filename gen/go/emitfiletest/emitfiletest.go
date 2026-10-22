@@ -19,7 +19,7 @@ func TestEmissionKeepsTheEncodedJpegAndItsRowSpan(t *testing.T) {
 	var data *port.Cells = port.NewCells()
 	var row *port.Cells = port.NewCells()
 	port.CellsPush(data, 77)
-	emitfile.EfImageRow(port.TextBlob("jpeg"), port.TextBlob("encoded"), data, row)
+	emitfile.EfImageRow(port.TextBlob("jpeg"), port.TextBlob("encoded"), port.TextBlob(""), data, row)
 	port.AssertEq(t, port.CellsLen(row), pdfdl.PdImageStride(), "a complete row")
 	port.AssertEq(t, port.CellsAt(row, 0), 1, "span starts after previous bytes")
 	port.AssertEq(t, port.CellsAt(row, 1), 7, "encoded byte count")
@@ -32,9 +32,9 @@ func TestEmissionKeepsTheEncodedJpegAndItsRowSpan(t *testing.T) {
 func TestUnsupportedAndRefusedPicturesHaveNoResource(t *testing.T) {
 	var data *port.Cells = port.NewCells()
 	var row *port.Cells = port.NewCells()
-	emitfile.EfImageRow(port.TextBlob(""), port.TextBlob("unknown"), data, row)
+	emitfile.EfImageRow(port.TextBlob(""), port.TextBlob("unknown"), port.TextBlob(""), data, row)
 	port.AssertEq(t, port.CellsAt(row, 1), 0, "unsupported is not drawable")
-	emitfile.EfImageRow(port.TextBlob("png"), port.TextBlob("bad PNG"), data, row)
+	emitfile.EfImageRow(port.TextBlob("png"), port.TextBlob("bad PNG"), port.TextBlob(""), data, row)
 	port.AssertEq(t, port.CellsAt(row, 1), 0, "refused PNG is not drawable")
 	port.AssertEq(t, port.CellsLen(data), 0, "neither appends bytes")
 }

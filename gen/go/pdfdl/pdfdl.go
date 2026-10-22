@@ -482,6 +482,14 @@ func PdTileCeiling() int32 {
 	return 4096
 }
 
+func PdKindSvgSource() int32 {
+	return 3
+}
+
+func PdKindVector() int32 {
+	return 4
+}
+
 func PdKindJpeg() int32 {
 	return 0
 }
@@ -599,6 +607,9 @@ func pdImageCell(index *port.Cells, id int32, field int32) int32 {
 func PdDrawable(index *port.Cells, id int32) int32 {
 	// Does this image have an XObject? Only when its bytes are in the
 	// arena -- a length of nought, or a row past the end, is no.
+	if pdImageCell(index, id, 6) == PdKindSvgSource() {
+		return 0
+	}
 	if pdImageCell(index, id, 1) > 0 {
 		return 1
 	}
@@ -2191,6 +2202,110 @@ func pdPatternObject(patterns *port.Cells, k int32, xobjects *port.Cells, body *
 	return n
 }
 
+func pdFormScale(out *port.Cells, size int32) int32 {
+	// 256/(3*size): inverse viewport extent in PDF points. Fifteen
+	// decimal places, rounded half away; each remainder is below 3*size.
+	var den int64 = int64(size) * int64(3)
+	var whole int32 = int32(int64(256) / den)
+	var remainder int64 = int64(256) % den
+	var digits *port.Cells = port.NewCells()
+	var k int32 = 0
+	var count int32 = 15
+	for k < 15 {
+		remainder *= int64(10)
+		port.CellsPush(digits, int32(remainder/den))
+		remainder = remainder % den
+		k += 1
+	}
+	if (remainder * int64(2)) >= den {
+		k = 14
+		for (k >= 0) && (port.CellsAt(digits, k) == 9) {
+			port.CellsSet(digits, k, 0)
+			k -= 1
+		}
+		if k < 0 {
+			whole += 1
+		} else {
+			var v int32 = port.CellsAt(digits, k)
+			port.CellsSet(digits, k, v+1)
+		}
+	}
+	for (count > 0) && (port.CellsAt(digits, count-1) == 0) {
+		count -= 1
+	}
+	pdfwrite.PwInt(out, whole)
+	if count > 0 {
+		port.CellsPush(out, 46)
+		k = 0
+		for k < count {
+			port.CellsPush(out, 48+port.CellsAt(digits, k))
+			k += 1
+		}
+	}
+	return 0
+}
+
+func pdVectorForm(images *port.Cells, id int32, tape *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+	var body *port.Cells = port.NewCells()
+	var w int32 = pdImageCell(images, id, 2)
+	var h int32 = pdImageCell(images, id, 3)
+	if (w <= 0) || (h <= 0) {
+		return -1
+	}
+	PdOps(tape, h, port.NewCells(), 0, 0, port.NewCells(), body, port.NewCells(), port.NewCells(), 0, port.NewCells())
+	var obj int32 = pdfwrite.PwOpen(out, xref)
+	pdfwrite.PwDictOpen(out)
+	pdfwrite.PwSpace(out)
+	pdNForm(out)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwArrayOpen(out)
+	pdfwrite.PwInt(out, 0)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwInt(out, 0)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, w)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, h)
+	pdfwrite.PwArrayClose(out)
+	pdfwrite.PwSpace(out)
+	// Map the viewport's point rectangle onto an image's unit square.
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 77)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 114)
+	port.CellsPush(out, 105)
+	port.CellsPush(out, 120)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwArrayOpen(out)
+	pdFormScale(out, w)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwInt(out, 0)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwInt(out, 0)
+	pdfwrite.PwSpace(out)
+	pdFormScale(out, h)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwInt(out, 0)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwInt(out, 0)
+	pdfwrite.PwArrayClose(out)
+	pdfwrite.PwSpace(out)
+	pdNResources(out)
+	pdfwrite.PwDictOpen(out)
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwSpace(out)
+	pdNLength(out)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwInt(out, port.CellsLen(body))
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwLine(out)
+	pdfwrite.PwStream(out, body)
+	pdfwrite.PwClose(out)
+	return obj
+}
+
 func pdXobject(images *port.Cells, id int32, body *port.Cells, palette *port.Cells, mask *port.Cells, none *port.Cells, out *port.Cells, xref *port.Cells) int32 {
 	// One image's XObject by the writer its kind names. Answers the
 	// object number, or -1 for one the writer refuses.
@@ -2205,6 +2320,9 @@ func pdXobject(images *port.Cells, id int32, body *port.Cells, palette *port.Cel
 	// which is what §11.6.5.3 requires of one -- and then the colour,
 	// naming it with `/SMask`. `none` is an arena this empties to be
 	// the mask's absent palette.
+	if pdImageCell(images, id, 6) == PdKindVector() {
+		return pdVectorForm(images, id, body, out, xref)
+	}
 	if pdImageCell(images, id, 6) != PdKindJpeg() {
 		var smask int32 = -1
 		var predictor int32 = pdfimage.PiPngPredictor()

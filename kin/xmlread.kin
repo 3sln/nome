@@ -1,0 +1,349 @@
+;; XML 1.0 static document reader. Bounded UTF-8 / BOM UTF-16, namespace
+;; expansion, literal internal entities, predefined/numeric references. No I/O.
+;; External subsets are ignored; external/parameter entities are never loaded.
+;; A malformed or unsupported entity document is refused transactionally.
+(ns nome.xmlread
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [blob-u8 blob-len cells-at cells-len cells-push cells-set cells-drop]]
+            [nome.dom :refer [new-node new-element append-child add-attr attr-put attr-at node-at node-put
+                              nk-document nk-text nf-ns nf-tag nf-start nf-span nf-parent nf-attrs
+                              af-name af-name-span af-value af-value-span af-next af-ns]]
+            [nome.tags :refer [tag-id]]
+            [nome.svgdata :refer [sd-is sd-eq sd-white sn-svg-uri sn-xlink-uri sn-xml-uri sn-xmlns-uri
+                                  sn-version sn-encoding sn-standalone sn-yes sn-no sn-upper-utf8 sn-utf8 sn-upper-utf16 sn-utf16 sn-system sn-public
+                                  sn-xml sn-xmlns sn-amp sn-lt sn-gt sn-apos sn-quot sn-doctype sn-entity]]
+            [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 xr-char [^Cells s ^I32 at]
+  (if (or (< at 0) (>= at (cells-len s))) (return -1)) (return (cells-at s at)))
+(defn ^I32 xr-valid [^I32 cp]
+  (if (or (or (== cp 9) (== cp 10)) (== cp 13)) (return 1))
+  (if (or (and (>= cp 32) (<= cp 55295))
+          (or (and (>= cp 57344) (<= cp 65533)) (and (>= cp 65536) (<= cp 1114111)))) (return 1))
+  (return 0))
+(defn ^I32 xr-source [^Blob b ^:mut ^Cells s]
+  (if (> (blob-len b) 1048576) (return 0))
+  (let [^:mut ^I32 at 0 ^:mut ^I32 wide 0 ^:mut ^I32 little 0 ^:mut ^I32 cr 0]
+    (if (>= (blob-len b) 2)
+      (do (if (and (== (blob-u8 b 0) 255) (== (blob-u8 b 1) 254)) (do (set wide 1) (set little 1) (set at 2)))
+          (if (and (== (blob-u8 b 0) 254) (== (blob-u8 b 1) 255)) (do (set wide 1) (set at 2)))))
+    (if (>= (blob-len b) 3)
+      (if (and (== (blob-u8 b 0) 239) (== (blob-u8 b 1) 187) (== (blob-u8 b 2) 191)) (set at 3)))
+    (while (< at (blob-len b))
+      (let [^:mut ^I32 cp (blob-u8 b at)]
+        (if (== wide 1)
+          (do (if (>= (+ at 1) (blob-len b)) (return 0))
+              (if (== little 1) (set cp (+ cp (* 256 (blob-u8 b (+ at 1)))))
+                (set cp (+ (* cp 256) (blob-u8 b (+ at 1)))))
+              (set at (+ at 2))
+              (if (and (>= cp 55296) (<= cp 56319))
+                (let [^:mut ^I32 low 0]
+                  (if (>= (+ at 1) (blob-len b)) (return 0))
+                  (if (== little 1) (set low (+ (blob-u8 b at) (* 256 (blob-u8 b (+ at 1)))))
+                    (set low (+ (* 256 (blob-u8 b at)) (blob-u8 b (+ at 1)))))
+                  (if (or (< low 56320) (> low 57343)) (return 0))
+                  (set cp (+ 65536 (+ (* (- cp 55296) 1024) (- low 56320)))) (set at (+ at 2)))))
+          (do (set at (+ at 1))
+              (if (>= cp 128)
+                (let [^:mut ^I32 need 0 ^:mut ^I32 mincp 0]
+                  (if (and (>= cp 194) (<= cp 223)) (do (set need 1) (set mincp 128) (set cp (- cp 192)))
+                    (if (and (>= cp 224) (<= cp 239)) (do (set need 2) (set mincp 2048) (set cp (- cp 224)))
+                      (if (and (>= cp 240) (<= cp 244)) (do (set need 3) (set mincp 65536) (set cp (- cp 240))) (return 0))))
+                  (while (> need 0)
+                    (do (if (>= at (blob-len b)) (return 0))
+                        (let [^I32 c (blob-u8 b at)]
+                          (if (or (< c 128) (> c 191)) (return 0)) (set cp (+ (* cp 64) (- c 128))))
+                        (set at (+ at 1)) (set need (- need 1))))
+                  (if (< cp mincp) (return 0))))))
+        (if (== (xr-valid cp) 0) (return 0))
+        (if (or (!= cp 10) (== cr 0)) (if (== cp 13) (cells-push s 10) (cells-push s cp)))
+        (set cr 0) (if (== cp 13) (set cr 1)))))
+  (return 1))
+(defn ^I32 xr-name-start [^I32 c]
+  (if (or (or (== c 58) (== c 95)) (or (and (>= c 65) (<= c 90)) (and (>= c 97) (<= c 122)))) (return 1))
+  (if (and (>= c 192) (<= c 214)) (return 1))
+  (if (and (>= c 216) (<= c 246)) (return 1))
+  (if (and (>= c 248) (<= c 767)) (return 1))
+  (if (and (>= c 880) (<= c 893)) (return 1))
+  (if (and (>= c 895) (<= c 8191)) (return 1))
+  (if (and (>= c 8204) (<= c 8205)) (return 1))
+  (if (and (>= c 8304) (<= c 8591)) (return 1))
+  (if (and (>= c 11264) (<= c 12271)) (return 1))
+  (if (and (>= c 12289) (<= c 55295)) (return 1))
+  (if (and (>= c 63744) (<= c 64975)) (return 1))
+  (if (and (>= c 65008) (<= c 65533)) (return 1))
+  (if (and (>= c 65536) (<= c 983039)) (return 1))
+  (return 0))
+(defn ^I32 xr-name-char [^I32 c]
+  (if (== (xr-name-start c) 1) (return 1))
+  (if (or (or (== c 45) (== c 46)) (or (or (== c 183) (and (>= c 48) (<= c 57)))
+      (or (and (>= c 768) (<= c 879)) (and (>= c 8255) (<= c 8256))))) (return 1)) (return 0))
+(defn ^I32 xr-name-end [^Cells s ^I32 at]
+  (if (== (xr-name-start (xr-char s at)) 0) (return -1))
+  (let [^:mut ^I32 i (+ at 1)] (while (== (xr-name-char (xr-char s i)) 1) (set i (+ i 1))) (return i)))
+(defn ^I32 xr-gap [^Cells s ^I32 at]
+  (let [^:mut ^I32 i at] (while (== (sd-white (xr-char s i)) 1) (set i (+ i 1))) (return i)))
+(defn ^I32 xr-local [^Cells t ^I32 at ^I32 n]
+  (let [^:mut ^I32 i at ^:mut ^I32 colon -1]
+    (while (< i (+ at n)) (do (if (== (cells-at t i) 58) (do (if (>= colon 0) (return -1)) (set colon i))) (set i (+ i 1))))
+    (if (or (== colon at) (== colon (- (+ at n) 1))) (return -1))
+    (if (>= colon 0) (do (if (== (xr-name-start (xr-char t (+ colon 1))) 0) (return -1)) (return (+ colon 1)))) (return at)))
+(declarefn xr-text)
+(defn ^I32 xr-entity [^Cells s ^I32 at ^I32 end ^Cells entities ^:mut ^Cells text ^I32 attribute ^I32 depth]
+  (if (> depth 16) (return 0))
+  (let [^:mut ^I32 cp -1 ^:mut ^I32 i 0]
+    (if (== (xr-char s at) 35)
+      (let [^:mut ^I32 pos (+ at 1) ^:mut ^I32 radix 10 ^:mut ^I32 digits 0]
+        (if (== (xr-char s pos) 120) (do (set radix 16) (set pos (+ pos 1))))
+        (set cp 0)
+        (while (< pos end)
+          (let [^I32 c (cells-at s pos) ^:mut ^I32 v -1]
+            (if (and (>= c 48) (<= c 57)) (set v (- c 48)))
+            (if (== radix 16)
+              (do (if (and (>= c 97) (<= c 102)) (set v (+ 10 (- c 97))))
+                  (if (and (>= c 65) (<= c 70)) (set v (+ 10 (- c 65))))))
+            (if (or (< v 0) (> cp 1114111)) (return 0))
+            (set cp (+ (* cp radix) v)) (set pos (+ pos 1)) (set digits (+ digits 1))))
+        (if (or (== digits 0) (== (xr-valid cp) 0)) (return 0)))
+      (do (if (== (sd-is s at (- end at) (sn-amp)) 1) (set cp 38))
+          (if (== (sd-is s at (- end at) (sn-lt)) 1) (set cp 60))
+          (if (== (sd-is s at (- end at) (sn-gt)) 1) (set cp 62))
+          (if (== (sd-is s at (- end at) (sn-apos)) 1) (set cp 39))
+          (if (== (sd-is s at (- end at) (sn-quot)) 1) (set cp 34))))
+    (if (>= cp 0) (do (cells-push text cp) (return 1)))
+    (while (< i (cells-len entities))
+      (do (if (== (sd-eq s at (- end at) (cells-at entities i) (cells-at entities (+ i 1))) 1)
+            (return (xr-text s (cells-at entities (+ i 2)) (cells-at entities (+ i 3)) entities text attribute (+ depth 1))))
+          (set i (+ i 4))))) (return 0))
+(defn ^I32 xr-text [^Cells s ^I32 at ^I32 end ^Cells entities ^:mut ^Cells text ^I32 attribute ^I32 depth]
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (do (if (> (cells-len text) 2097152) (return 0))
+          (let [^I32 c (cells-at s i)]
+            (if (== c 38)
+              (let [^I32 start (+ i 1)]
+                (set i start) (while (and (< i end) (!= (cells-at s i) 59)) (set i (+ i 1)))
+                (if (>= i end) (return 0))
+                (if (== (xr-entity s start i entities text attribute depth) 0) (return 0)))
+              (do (if (and (> depth 0) (== c 60)) (return 0))
+                  (if (and (== attribute 1) (== (sd-white c) 1)) (cells-push text 32) (cells-push text c)))))
+          (set i (+ i 1))))) (return 1))
+;; URI interning keeps unknown namespaces distinct and expanded attribute
+;; uniqueness exact; URI identity never depends on a prefix or a hash.
+(defn ^I32 xr-uri [^Cells text ^I32 at ^I32 n ^:mut ^Cells uris]
+  (if (== n 0) (return 0))
+  (if (== (sd-is text at n (sn-svg-uri)) 1) (return 2))
+  (if (== (sd-is text at n (sn-xlink-uri)) 1) (return 4))
+  (if (== (sd-is text at n (sn-xml-uri)) 1) (return 5))
+  (if (== (sd-is text at n (sn-xmlns-uri)) 1) (return 6))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len uris))
+      (do (if (== (sd-eq text at n (cells-at uris i) (cells-at uris (+ i 1))) 1) (return (- -3 (quot i 2)))) (set i (+ i 2))))
+    (cells-push uris at) (cells-push uris n) (return (- -3 (quot i 2)))))
+(defn ^I32 xr-binding [^Cells text ^Cells bindings ^I32 at ^I32 n]
+  (if (== (sd-is text at n (sn-xml)) 1) (return 5))
+  (let [^:mut ^I32 i (- (cells-len bindings) 4)]
+    (while (>= i 0)
+      (do (if (== (sd-eq text at n (cells-at bindings i) (cells-at bindings (+ i 1))) 1) (return (cells-at bindings (+ i 2)))) (set i (- i 4)))))
+  (if (== n 0) (return 0)) (return -1))
+(defn ^I32 xr-quoted-end [^Cells s ^I32 from]
+  (let [^I32 q (xr-char s from) ^:mut ^I32 at (+ from 1)]
+    (if (and (!= q 34) (!= q 39)) (return -1))
+    (while (and (< at (cells-len s)) (!= (xr-char s at) q)) (set at (+ at 1)))
+    (if (>= at (cells-len s)) (return -1)) (return (+ at 1))))
+(defn ^I32 xr-declaration [^Cells s ^I32 from ^I32 end ^I32 wide]
+  (let [^:mut ^I32 at from ^:mut ^I32 last 0]
+    (while (< at end)
+      (let [^I32 name (xr-gap s at) ^:mut ^I32 stop 0 ^:mut ^I32 field 0]
+        (if (== name end) (do (if (> last 0) (return 1)) (return 0)))
+        (if (<= name at) (return 0))
+        (set stop (xr-name-end s name)) (if (< stop 0) (return 0))
+        (if (== (sd-is s name (- stop name) (sn-version)) 1) (set field 1))
+        (if (== (sd-is s name (- stop name) (sn-encoding)) 1) (set field 2))
+        (if (== (sd-is s name (- stop name) (sn-standalone)) 1) (set field 3))
+        (if (or (<= field last) (and (== last 0) (!= field 1))) (return 0))
+        (set at (xr-gap s stop)) (if (!= (xr-char s at) 61) (return 0))
+        (set at (xr-gap s (+ at 1)))
+        (let [^I32 finish (xr-quoted-end s at) ^I32 value (+ at 1)]
+          (if (or (< finish 0) (> finish end)) (return 0))
+          (let [^I32 n (- (- finish value) 1)]
+            (if (== field 1)
+              (if (or (!= n 3) (or (!= (xr-char s value) 49) (or (!= (xr-char s (+ value 1)) 46) (!= (xr-char s (+ value 2)) 48)))) (return 0)))
+            (if (== field 2)
+              (if (and (and (== (sd-is s value n (sn-upper-utf8)) 0) (== (sd-is s value n (sn-utf8)) 0))
+                       (and (== (sd-is s value n (sn-upper-utf16)) 0) (== (sd-is s value n (sn-utf16)) 0))) (return 0)))
+            (if (== field 2)
+              (do (if (or (== (sd-is s value n (sn-upper-utf16)) 1) (== (sd-is s value n (sn-utf16)) 1))
+                    (if (== wide 0) (return 0)))
+                  (if (or (== (sd-is s value n (sn-upper-utf8)) 1) (== (sd-is s value n (sn-utf8)) 1))
+                    (if (== wide 1) (return 0)))))
+            (if (== field 3)
+              (if (and (== (sd-is s value n (sn-yes)) 0) (== (sd-is s value n (sn-no)) 0)) (return 0))))
+          (set at finish) (set last field))))
+    (if (== last 0) (return 0))) (return 1))
+(defn ^I32 xr-doctype [^Cells s ^I32 from ^:mut ^Cells entities]
+  (let [^:mut ^I32 at (xr-gap s from)]
+    (if (<= at from) (return -1))
+    (set at (xr-name-end s at)) (if (< at 0) (return -1))
+    (let [^I32 spaced (xr-gap s at)]
+      (if (> spaced at)
+        (do (set at spaced)
+            (if (or (== (sd-is s at 6 (sn-system)) 1) (== (sd-is s at 6 (sn-public)) 1))
+              (let [^I32 externalPublic (sd-is s at 6 (sn-public)) ^I32 literal (xr-gap s (+ at 6))]
+                (if (<= literal (+ at 6)) (return -1))
+                (set at (xr-quoted-end s literal)) (if (< at 0) (return -1))
+                (if (== externalPublic 1)
+                  (let [^I32 system (xr-gap s at)]
+                    (if (<= system at) (return -1)) (set at (xr-quoted-end s system)) (if (< at 0) (return -1))))
+                (set at (xr-gap s at)))))))
+    (if (== (xr-char s at) 91)
+      (do (set at (xr-gap s (+ at 1)))
+          (while (!= (xr-char s at) 93)
+            (do (if (>= at (cells-len s)) (return -1))
+                (if (and (== (xr-char s at) 60) (and (== (xr-char s (+ at 1)) 33)
+                       (and (== (xr-char s (+ at 2)) 45) (== (xr-char s (+ at 3)) 45))))
+                  (do (set at (+ at 4))
+                      (while (and (< at (cells-len s)) (or (!= (xr-char s at) 45) (!= (xr-char s (+ at 1)) 45))) (set at (+ at 1)))
+                      (if (!= (xr-char s (+ at 2)) 62) (return -1)) (set at (+ at 3)))
+                  (do (if (or (!= (xr-char s at) 60) (or (!= (xr-char s (+ at 1)) 33) (== (sd-is s (+ at 2) 6 (sn-entity)) 0))) (return -1))
+                      (let [^I32 name (xr-gap s (+ at 8)) ^:mut ^I32 stop 0]
+                        (if (<= name (+ at 8)) (return -1)) (set stop (xr-name-end s name)) (if (< stop 0) (return -1))
+                        (let [^I32 nameend stop ^I32 value (xr-gap s stop)]
+                          (if (<= value stop) (return -1))
+                          (set stop (xr-quoted-end s value)) (if (< stop 0) (return -1))
+                          (if (>= (cells-len entities) 1024) (return -1))
+                          (cells-push entities name) (cells-push entities (- nameend name)) (cells-push entities (+ value 1)) (cells-push entities (- stop 1))
+                          (set at (xr-gap s stop)) (if (!= (xr-char s at) 62) (return -1)) (set at (+ at 1))))))
+                (set at (xr-gap s at))))
+          (set at (xr-gap s (+ at 1)))))
+    (if (!= (xr-char s at) 62) (return -1)) (return (+ at 1))))
+(defn ^I32 xr-parse [^Cells s ^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^I32 wide]
+  (let [^Cells stack (new-cells) ^Cells bindings (new-cells) ^Cells uris (new-cells) ^Cells entities (new-cells)
+        ^:mut ^I32 at 0 ^:mut ^I32 root -1 ^:mut ^I32 dtd 0 ^:mut ^I32 declaration 0]
+    (new-node nodes (nk-document) 0 0)
+    (while (< at (cells-len s))
+      (do (if (> (cells-len nodes) 106496) (return -1))
+          (if (!= (cells-at s at) 60)
+            (let [^I32 begin at ^I32 dest (cells-len text)]
+              (while (and (< at (cells-len s)) (!= (cells-at s at) 60))
+                (do (if (and (== (xr-char s at) 93) (== (xr-char s (+ at 1)) 93) (== (xr-char s (+ at 2)) 62)) (return -1))
+                    (set at (+ at 1))))
+              (if (== (cells-len stack) 0)
+                (let [^:mut ^I32 k begin] (while (< k at) (do (if (== (sd-white (cells-at s k)) 0) (return -1)) (set k (+ k 1)))))
+                (do (if (== (xr-text s begin at entities text 0 0) 0) (return -1))
+                    (let [^I32 child (new-node nodes (nk-text) dest (- (cells-len text) dest)) ^I32 parent (cells-at stack (- (cells-len stack) 4))]
+                      (append-child nodes parent child)))))
+            (if (== (xr-char s (+ at 1)) 63)
+              (let [^I32 begin (+ at 2) ^I32 stop (xr-name-end s (+ at 2))]
+                (if (< stop 0) (return -1))
+                (if (== (- stop begin) 3)
+                  (if (and (or (== (xr-char s begin) 120) (== (xr-char s begin) 88))
+                           (and (or (== (xr-char s (+ begin 1)) 109) (== (xr-char s (+ begin 1)) 77))
+                                (or (== (xr-char s (+ begin 2)) 108) (== (xr-char s (+ begin 2)) 76))))
+                    (if (== (sd-is s begin 3 (sn-xml)) 0) (return -1))))
+                (if (== (sd-is s begin (- stop begin) (sn-xml)) 1)
+                  (do (if (or (!= at 0) (== declaration 1)) (return -1)) (set declaration 1)))
+                (set at stop)
+                (if (and (== (sd-white (xr-char s at)) 0) (!= (xr-char s at) 63)) (return -1))
+                (while (and (< at (cells-len s)) (or (!= (xr-char s at) 63) (!= (xr-char s (+ at 1)) 62))) (set at (+ at 1)))
+                (if (>= at (cells-len s)) (return -1))
+                (if (== (sd-is s begin (- stop begin) (sn-xml)) 1) (if (== (xr-declaration s stop at wide) 0) (return -1)))
+                (set at (+ at 2)))
+              (if (== (xr-char s (+ at 1)) 33)
+                (if (and (== (xr-char s (+ at 2)) 45) (== (xr-char s (+ at 3)) 45))
+                  (do (set at (+ at 4))
+                      (while (and (< at (cells-len s)) (or (!= (xr-char s at) 45) (!= (xr-char s (+ at 1)) 45))) (set at (+ at 1)))
+                      (if (!= (xr-char s (+ at 2)) 62) (return -1)) (set at (+ at 3)))
+                  (if (and (== (xr-char s (+ at 2)) 91) (== (xr-char s (+ at 3)) 67) (== (xr-char s (+ at 4)) 68)
+                           (== (xr-char s (+ at 5)) 65) (== (xr-char s (+ at 6)) 84) (== (xr-char s (+ at 7)) 65) (== (xr-char s (+ at 8)) 91))
+                    (let [^I32 dest (cells-len text)]
+                      (if (== (cells-len stack) 0) (return -1)) (set at (+ at 9))
+                      (while (and (< at (cells-len s)) (or (!= (xr-char s at) 93) (!= (xr-char s (+ at 1)) 93) (!= (xr-char s (+ at 2)) 62)))
+                        (do (cells-push text (cells-at s at)) (set at (+ at 1))))
+                      (if (>= at (cells-len s)) (return -1))
+                      (let [^I32 child (new-node nodes (nk-text) dest (- (cells-len text) dest)) ^I32 parent (cells-at stack (- (cells-len stack) 4))]
+                        (append-child nodes parent child)) (set at (+ at 3)))
+                    (if (== (sd-is s (+ at 2) 7 (sn-doctype)) 1)
+                      (do (if (or (>= root 0) (== dtd 1)) (return -1)) (set dtd 1)
+                          (set at (xr-doctype s (+ at 9) entities)) (if (< at 0) (return -1))) (return -1))))
+                (if (== (xr-char s (+ at 1)) 47)
+                  (let [^I32 begin (+ at 2) ^I32 stop (xr-name-end s (+ at 2)) ^I32 base (- (cells-len stack) 4)]
+                    (if (or (< base 0) (< stop 0)) (return -1))
+                    (if (== (sd-eq s begin (- stop begin) (cells-at stack (+ base 1)) (cells-at stack (+ base 2))) 0) (return -1))
+                    (set at (xr-gap s stop)) (if (!= (xr-char s at) 62) (return -1)) (set at (+ at 1))
+                    (cells-drop bindings (cells-at stack (+ base 3))) (cells-drop stack base))
+                  (let [^I32 begin (+ at 1) ^I32 stop (xr-name-end s (+ at 1)) ^I32 oldbindings (cells-len bindings)
+                        ^Cells raw (new-cells) ^:mut ^I32 emptyTag 0]
+                    (if (< stop 0) (return -1)) (set at stop)
+                    (while (and (!= (xr-char s at) 62) (!= (xr-char s at) 47))
+                      (let [^I32 attrname (xr-gap s at)]
+                        (if (<= attrname at) (return -1)) (set at attrname)
+                        (if (and (!= (xr-char s at) 62) (!= (xr-char s at) 47))
+                          (let [^I32 attrend (xr-name-end s at)]
+                            (if (< attrend 0) (return -1)) (set at (xr-gap s attrend))
+                            (if (!= (xr-char s at) 61) (return -1)) (set at (xr-gap s (+ at 1)))
+                            (let [^I32 quote (xr-char s at) ^I32 value (+ at 1) ^I32 dest (cells-len text)]
+                              (if (and (!= quote 34) (!= quote 39)) (return -1)) (set at value)
+                              (while (and (< at (cells-len s)) (!= (cells-at s at) quote))
+                                (do (if (== (cells-at s at) 60) (return -1)) (set at (+ at 1))))
+                              (if (>= at (cells-len s)) (return -1))
+                              (if (== (xr-text s value at entities text 1 0) 0) (return -1))
+                              (cells-push raw attrname) (cells-push raw (- attrend attrname))
+                              (cells-push raw dest) (cells-push raw (- (cells-len text) dest)) (set at (+ at 1)))))))
+                    (if (== (xr-char s at) 47) (do (set emptyTag 1) (set at (+ at 1))))
+                    (if (!= (xr-char s at) 62) (return -1)) (set at (+ at 1))
+                    (let [^:mut ^I32 bindingattr 0]
+                      (while (< bindingattr (cells-len raw))
+                        (let [^I32 name (cells-at raw bindingattr) ^I32 span (cells-at raw (+ bindingattr 1)) ^I32 dest (cells-len text)
+                              ^I32 local (xr-local s name span) ^:mut ^I32 k 0]
+                          (if (< local 0) (return -1))
+                          (while (< k span) (do (cells-push text (cells-at s (+ name k))) (set k (+ k 1))))
+                          (cells-set raw bindingattr dest)
+                          (if (or (== (sd-is text dest span (sn-xmlns)) 1)
+                                  (and (> local name) (== (sd-is s name (- (- local name) 1) (sn-xmlns)) 1)))
+                            (let [^I32 prefix (+ dest (- local name)) ^:mut ^I32 n (- span (- local name))
+                                  ^I32 uri (xr-uri text (cells-at raw (+ bindingattr 2)) (cells-at raw (+ bindingattr 3)) uris)]
+                              (if (== local name) (set n 0))
+                              (if (or (== uri 6) (and (== uri 0) (> n 0))) (return -1))
+                              (if (== (sd-is text prefix n (sn-xmlns)) 1) (return -1))
+                              (if (== (sd-is text prefix n (sn-xml)) 1) (if (!= uri 5) (return -1))
+                                (if (== uri 5) (return -1)))
+                              (cells-push bindings prefix) (cells-push bindings n) (cells-push bindings uri) (cells-push bindings 0)))
+                          (set bindingattr (+ bindingattr 4)))))
+                    (let [^I32 elementLocal (xr-local s begin (- stop begin)) ^I32 elementNameStart (cells-len text) ^:mut ^I32 elementScan begin]
+                      (if (< elementLocal 0) (return -1))
+                      (while (< elementScan stop) (do (cells-push text (cells-at s elementScan)) (set elementScan (+ elementScan 1))))
+                      (let [^:mut ^I32 space 0 ^I32 localdest (+ elementNameStart (- elementLocal begin))]
+                        (if (> elementLocal begin) (set space (xr-binding text bindings elementNameStart (- (- elementLocal begin) 1)))
+                          (set space (xr-binding text bindings elementNameStart 0)))
+                        (if (or (== space -1) (== (sd-is text elementNameStart (- stop begin) (sn-xmlns)) 1)) (return -1))
+                        (let [^I32 el (new-element nodes localdest (- stop elementLocal) (tag-id text localdest (- stop elementLocal)) space) ^:mut ^I32 a 0]
+                          (if (== (cells-len stack) 0)
+                            (do (if (>= root 0) (return -1)) (set root el) (append-child nodes 0 el))
+                            (let [^I32 parent (cells-at stack (- (cells-len stack) 4))] (append-child nodes parent el)))
+                          (while (< a (cells-len raw))
+                            (let [^I32 name (cells-at raw a) ^I32 span (cells-at raw (+ a 1)) ^I32 alocal (xr-local text name span)
+                                  ^:mut ^I32 ans 0 ^:mut ^I32 old (node-at nodes el (nf-attrs))]
+                              (if (== (sd-is text name span (sn-xmlns)) 1) (set ans 3)
+                                (if (> alocal name)
+                                  (do (set ans (xr-binding text bindings name (- (- alocal name) 1)))
+                                      (if (== (sd-is text name (- (- alocal name) 1) (sn-xmlns)) 1) (set ans 3))
+                                      (if (== ans -1) (return -1)) (if (== ans 4) (set ans 1) (if (== ans 5) (set ans 2) (if (== ans 2) (set ans -2))))))))
+                              (while (>= old 0)
+                                (do (if (== (attr-at attrs old (af-ns)) ans)
+                                      (if (== (sd-eq text alocal (- span (- alocal name)) (attr-at attrs old (af-name)) (attr-at attrs old (af-name-span))) 1) (return -1)))
+                                    (set old (attr-at attrs old (af-next)))))
+                              (let [^I32 made (add-attr nodes attrs el alocal (- span (- alocal name)) (cells-at raw (+ a 2)) (cells-at raw (+ a 3)))]
+                                (attr-put attrs made (af-ns) ans)) (set a (+ a 4))))
+                          (if (== emptyTag 0)
+                            (do (if (>= (cells-len stack) 512) (return -1))
+                                (cells-push stack el) (cells-push stack begin) (cells-push stack (- stop begin)) (cells-push stack oldbindings))
+                            (cells-drop bindings oldbindings)))))))))))
+    (if (or (< root 0) (> (cells-len stack) 0)) (return -1)) (return root)))
+(defn ^:pub ^I32 xr-read [^Blob source ^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text]
+  (cells-drop nodes 0) (cells-drop attrs 0) (cells-drop text 0)
+  (let [^Cells s (new-cells) ^:mut ^I32 root -1 ^:mut ^I32 wide 0]
+    (if (>= (blob-len source) 2)
+      (if (or (and (== (blob-u8 source 0) 255) (== (blob-u8 source 1) 254))
+              (and (== (blob-u8 source 0) 254) (== (blob-u8 source 1) 255))) (set wide 1)))
+    (if (== (xr-source source s) 1) (set root (xr-parse s nodes attrs text wide)))
+    (if (< root 0) (do (cells-drop nodes 0) (cells-drop attrs 0) (cells-drop text 0))) (return root)))

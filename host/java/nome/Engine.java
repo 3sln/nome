@@ -436,9 +436,9 @@ public final class Engine {
         nome.Port.Cells uni = nome.Port.newCells();
         nome.Port.Cells out = nome.Port.newCells();
         nome.Port.Cells info = nome.Port.newCells();
-        d.projectLoop(facts, model, brk, shapes, frags, placed, windows, texts, runs,
+        int svgRequest=d.projectLoop(facts, model, brk, shapes, frags, placed, windows, texts, runs,
             uni, out, info, geo, m);
-        return new nome.Projection(out,
+        nome.Projection p=new nome.Projection(out,
             nome.Port.cellsAt(info, nome.Projloop.pjInfoBoxes()),
             nome.Port.cellsAt(info, nome.Projloop.pjInfoPages()),
             nome.Port.cellsAt(info, nome.Projloop.pjInfoRounds()),
@@ -447,6 +447,8 @@ public final class Engine {
             nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoAreaHeight()),
             nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoStride() + nome.Pagectx.pcxGeoAreaHeight()), geo,
             nome.Port.cellsAt(info, nome.Projloop.pjInfoProgression()));
+        if (svgRequest==1) p.prepareSVG(this,d);
+        return p;
     }
 
     /**

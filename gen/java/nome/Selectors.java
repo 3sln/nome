@@ -1921,13 +1921,16 @@ public final class Selectors {
         return lower(c);
     }
     public static int findAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int el, int t) {
-        // The attribute record whose name is the token's text, or -1.
-        // ASCII case-insensitive, which is right for HTML and would not be
-        // for XML -- nome parses HTML.
         int a = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+        int fold = 0;
+        if (Dom.nodeAt(nodes, el, Dom.nfNs()) == Dom.nsHtml()) {
+            fold = 1;
+        }
         while (a >= 0) {
-            if (textMatches(text, Dom.attrAt(attrs, a, Dom.afName()), Dom.attrAt(attrs, a, Dom.afNameSpan()), b, toks, t, 1) == 1) {
-                return a;
+            if (Dom.attrAt(attrs, a, Dom.afNs()) == 0) {
+                if (textMatches(text, Dom.attrAt(attrs, a, Dom.afName()), Dom.attrAt(attrs, a, Dom.afNameSpan()), b, toks, t, fold) == 1) {
+                    return a;
+                }
             }
             a = Dom.attrAt(attrs, a, Dom.afNext());
         }
@@ -2675,8 +2678,10 @@ public final class Selectors {
     public static int findAttrNamed(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int a, int c, int d, int e, int f, int g, int h, int j) {
         int at = Dom.nodeAt(nodes, el, Dom.nfAttrs());
         while (at >= 0) {
-            if (arenaNameIs(text, Dom.attrAt(attrs, at, Dom.afName()), Dom.attrAt(attrs, at, Dom.afNameSpan()), a, c, d, e, f, g, h, j) == 1) {
-                return at;
+            if (Dom.attrAt(attrs, at, Dom.afNs()) == 0) {
+                if (arenaNameIs(text, Dom.attrAt(attrs, at, Dom.afName()), Dom.attrAt(attrs, at, Dom.afNameSpan()), a, c, d, e, f, g, h, j) == 1) {
+                    return at;
+                }
             }
             at = Dom.attrAt(attrs, at, Dom.afNext());
         }
@@ -3123,7 +3128,11 @@ public final class Selectors {
             if (nsAllows(nodes, el, nome.Port.cellsAt(prog, i + 2)) == 0) {
                 return 0;
             }
-            return textMatches(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), b, toks, nome.Port.cellsAt(prog, i + 1), 1);
+            int fold = 0;
+            if (Dom.nodeAt(nodes, el, Dom.nfNs()) == Dom.nsHtml()) {
+                fold = 1;
+            }
+            return textMatches(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), b, toks, nome.Port.cellsAt(prog, i + 1), fold);
         }
         if (op == opId()) {
             int a = findAttrNamed(nodes, attrs, text, el, 105, 100, -1, -1, -1, -1, -1, -1);

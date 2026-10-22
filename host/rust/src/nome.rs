@@ -785,9 +785,9 @@ pub struct Sheet {
     pub url: String,
 }
 
-fn decode_image(bytes:&[u8]) -> (String,i32,i32) {
+fn decode_image(bytes:&[u8]) -> Image {
     let mut info=port::Cells::new(); let mut kind=Vec::new(); resolveplan::rp_image(bytes,&mut info,&mut kind);
-    (String::from_utf8_lossy(&kind).to_string(),port::cells_at(&info,0),port::cells_at(&info,1))
+    Image {kind:String::from_utf8_lossy(&kind).to_string(),width:port::cells_at(&info,0),height:port::cells_at(&info,1),info,bytes:bytes.to_vec()}
 }
 fn rs_field(text:&Vec<u8>,rows:&port::Cells,k:i32) -> String {
     let a=port::cells_at(rows,k) as usize; let n=port::cells_at(rows,k+1) as usize;
@@ -832,42 +832,37 @@ struct PaintInputs {
 }
 
 pub struct Projection {
+    svg: port::Cells,
     state: port::Cells,
     boxes: i32,
     pages: i32,
     rounds: i32,
     settled: bool,
-    /// AND THE GEOMETRY, because SPEC §8 says `emit(projection)` and a projection
-    /// that could not answer where a fragment landed could not be emitted from.
-    /// The state vector is what two ROUNDS are compared on; this is what a BACKEND
-    /// needs, and the two are different questions about one answer.
-    ///
-    /// IT IS THE LAST ROUND'S AND THE STATE IS THE WINNER'S, which today is the
-    /// same round: `rd-break` is a pure function of inputs that do not change
-    /// between rounds. The day a running header makes one differ is the day this
-    /// has to keep the winner's arenas rather than the ones left in hand.
     frags: port::Cells,
     placed: port::Cells,
-    /// AND EACH PLACEMENT'S LINE WINDOW (D987), `rd-line-windows`.
     windows: port::Cells,
     mode: i32,
-    /// AND THE TEXT, which is the TEXT stage's output rather than a round's.
     texts: port::Cells,
     runs: port::Cells,
-    /// AND WHAT EVERY GLYPH STANDS FOR, for the font's ToUnicode CMap.
     uni: port::Cells,
-    /// AND THE MEDIUM'S GEOMETRY, because SPEC §8's `emit(projection) → bytes`
-    /// takes no medium: a page's `/MediaBox` is its size.
     inline: i32,
     first_room: i32,
     next_room: i32,
-    /// AND THE PAGE BOX AROUND THAT AREA (D959): three geometry rows, and the
-    /// progression that says which a page number reads.
     geo: port::Cells,
     prog: i32,
 }
 
 impl Projection {
+    fn prepare_svg(&mut self,e:&Engine,d:&mut Document) {
+        let mut paint=self.paint_inputs(e,d);
+        let (pictures,_)=d.emission_pictures(e);
+        let pb:Vec<&[u8]>=pictures.iter().flat_map(|(kind,bytes,vector)|[kind.as_slice(),bytes.as_slice(),vector.as_slice()]).collect();
+        let pages=self.pages;
+        emitfile::ef_svg_project(&mut paint.steps,&mut paint.colours,&mut paint.borders,&mut paint.radii,
+            &mut paint.images,&mut paint.lattice,&mut paint.index,&mut self.placed,&mut self.windows,&mut self.frags,
+            &mut self.texts,&mut self.runs,self.mode,&mut self.geo,pages,&pb,&mut paint.tags,&mut self.svg);
+    }
+
     /// One cell of a page's geometry row: the first page's, else a left or a
     /// right page's by §3.3's parity.
     fn page_geo(&mut self, page: i32, field: i32) -> i32 {
@@ -1644,30 +1639,18 @@ impl Engine {
     ///
     /// Kin emission; bind the requested immutable pictures and the existing tables.
     pub fn emit(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {
+        let baseurl=d.base_url();
         let mut paint = p.paint_inputs(self, d);
-        let mut imgs = d.image_table();
-        let (mut bgx, _, mut bgn) = d.layer_tables();
-        let baseurl = d.base_url();
-        let (mut boxes, kids, root) = d.boxes.take().unwrap();
-        let mut keys = port::Cells::new();
-        let bg_base = emitfile::ef_picture_keys(&mut boxes, &mut d.nodes, &d.ut_text,
-            &mut d.ut_rows, &mut imgs, d.pgen.get_or_insert_with(port::Cells::new), &mut bgx, &mut bgn, &mut keys);
-        let mut pictures: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-        for i in (0..port::cells_len(&keys)).step_by(3) {
-            let el = port::cells_at(&keys, i);
-            let prop = port::cells_at(&keys, i + 1);
-            let n = port::cells_at(&keys, i + 2);
-            let ix = if prop < 0 { d.images.get(&el) } else { d.css_images.get(&(el, prop, n, 0)) };
-            pictures.push(ix.map(|&j| (d.imgs[j].kind.as_bytes().to_vec(), d.imgs[j].bytes.clone())).unwrap_or_default());
-        }
-        let pb: Vec<&[u8]> = pictures.iter().flat_map(|(kind, bytes)| [kind.as_slice(), bytes.as_slice()]).collect();
+        let (pictures,bg_base)=d.emission_pictures(self);
+        let pb:Vec<&[u8]>=pictures.iter().flat_map(|(kind,bytes,vector)|[kind.as_slice(),bytes.as_slice(),vector.as_slice()]).collect();
+        let (mut boxes,kids,root)=d.boxes.take().unwrap();
         let fb: Vec<&[u8]> = d.faces.iter().map(|f| &f.sfnt[..]).collect();
         let mut out = port::Cells::new();
         let pages = p.pages();
         emitfile::ef_emit(&mut paint.steps, &mut paint.colours, &mut paint.borders,
             &mut paint.radii, &mut paint.images, &mut paint.lattice, &mut paint.index,
             &mut p.placed, &mut p.windows, &mut p.frags, &mut p.texts, &mut p.runs,
-            p.mode, &mut p.geo, p.prog, pages, &pb, bg_base, &fb, &mut p.uni,
+            p.mode, &mut p.geo, p.prog, pages, &pb, &mut p.svg, bg_base, &fb, &mut p.uni,
             &mut boxes, &mut d.nodes, &mut d.attrs, &mut d.text, &d.ut_text, &mut d.ut_rows,
             baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, &mut out);
         d.boxes = Some((boxes, kids, root));
@@ -1724,7 +1707,8 @@ impl Engine {
             d.cfg.root_font_size, d.cfg.viewport_width, d.cfg.viewport_height);
         drop(fb);
         d.boxes = Some((boxes, kids, root_box));
-        Projection {
+        let mut projection=Projection {
+            svg:port::Cells::new(),
             state: out,
             boxes: port::cells_at(&mut info, projloop::pj_info_boxes()),
             pages: port::cells_at(&mut info, projloop::pj_info_pages()),
@@ -1742,7 +1726,9 @@ impl Engine {
             next_room: port::cells_at(&geo, pagectx::pcx_geo_stride() + pagectx::pcx_geo_area_height()),
             geo,
             prog: port::cells_at(&info, projloop::pj_info_progression()),
-        }
+        };
+        if emitfile::ef_svg_request(&mut imgs)==1 { projection.prepare_svg(self,d); }
+        projection
     }
 
     pub fn expand(&self, source: &str) -> Document {
@@ -2077,26 +2063,10 @@ fn take_record(d: &mut Document, prepended: bool) {
     }
 }
 
-/// An image's intrinsic metadata: what stage 2 needs to size a replaced
-/// element, and nothing more.
-///
-/// NOT THE PIXELS. SPEC §2.1 wants the resolve phase to leave stage 2 with
-/// everything it needs, and stage 2 does not need the pixels -- a box is
-/// sized from the intrinsic dimensions and the decode is the painter's.
+/// Encoded input and kin-owned intrinsic/parsed-source arenas.
 #[derive(Clone)]
 pub struct Image {
-    pub width: i32,
-    pub height: i32,
-    /// The image as it was fetched, ENCODED. Nothing here decodes -- SPEC
-    /// §2.1 asks the resolve phase for the header and not the pixels -- but
-    /// §9.1 asks a bundle to carry "encoded images", and its first promise
-    /// is that a `Document` opens nothing: one that kept only the size would
-    /// have to FETCH again to paint. The Go half says the same. D573.
-    pub bytes: Vec<u8>,
-    /// "png" or "jpeg", and empty for bytes neither reader recognised --
-    /// a fetched resource that is not an image, which is a different answer
-    /// from one that was never fetched.
-    pub kind: String,
+    pub width:i32, pub height:i32, pub kind:String, pub bytes:Vec<u8>, pub info:port::Cells,
 }
 
 /// An empty sheet, which is what a `<link>` holds until the resolve phase
@@ -2456,11 +2426,13 @@ impl Document {
                 let n=(port::cells_len(&pending)/resolveloop::rs_task_stride()) as usize;
                 let decoded=port::task_run(n,|j|decode_image(&raw[port::cells_at(&pending,j as i32*resolveloop::rs_task_stride()+2) as usize]));
                 for j in 0..n {
-                    let b=j as i32*resolveloop::rs_task_stride(); let (kind,width,height)=decoded[j].clone(); let ix=self.imgs.len();
-                    self.imgs.push(Image{kind,width,height,bytes:raw[port::cells_at(&pending,b+2) as usize].clone()}); self.img_by_url.insert(rs_field(&names,&pending,b),ix);
+                    let b=j as i32*resolveloop::rs_task_stride(); let ix=self.imgs.len();
+                    self.imgs.push(decoded[j].clone()); self.img_by_url.insert(rs_field(&names,&pending,b),ix);
                 }
             } else if cmd==resolveloop::rs_decode_image() {
-                let (kind,width,height)=decode_image(&fetched); image=self.imgs.len(); self.imgs.push(Image{kind,width,height,bytes:fetched.clone()}); self.img_by_url.insert(u,image);
+                image=self.imgs.len(); self.imgs.push(decode_image(&fetched)); self.img_by_url.insert(u,image);
+            } else if cmd==resolveloop::rs_discover_image() {
+                result=resolveloop::rs_discover_asset(&mut self.imgs[image].info,&url);
             } else if cmd==resolveloop::rs_attach_image() {
                 let b=i as i32*resolveloop::rs_want_stride(); self.images.insert(port::cells_at(&rows,b),image); self.img_density.insert(port::cells_at(&rows,b),port::cells_at(&rows,b+4));
             } else if cmd==resolveloop::rs_attach_css() || cmd==resolveloop::rs_attach_css_density() {
@@ -3007,12 +2979,35 @@ impl Document {
 
     /// `nome.paintfill`'s `imgs` arena (SPEC §5.6): each node's `image_of`,
     /// -1 and -1 for none.
+    fn emission_pictures(&mut self,e:&Engine) -> (Vec<(Vec<u8>,Vec<u8>,Vec<u8>)>,i32) {
+        self.box_tree(e);
+        let mut imgs = self.image_table();
+        let (mut bgx, _, mut bgn) = self.layer_tables();
+        let baseurl = self.base_url();
+        let (mut boxes, kids, root) = self.boxes.take().unwrap();
+        let mut keys = port::Cells::new();
+        let bg_base = emitfile::ef_picture_keys(&mut boxes, &mut self.nodes, &self.ut_text,
+            &mut self.ut_rows, &mut imgs, self.pgen.get_or_insert_with(port::Cells::new), &mut bgx, &mut bgn, &mut keys);
+        let mut pictures: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> = Vec::new();
+        for i in (0..port::cells_len(&keys)).step_by(3) {
+            let el = port::cells_at(&keys, i);
+            let prop = port::cells_at(&keys, i + 1);
+            let n = port::cells_at(&keys, i + 2);
+            let ix = if prop < 0 { self.images.get(&el) } else { self.css_images.get(&(el, prop, n, 0)) };
+            let mut vector=Vec::new();
+            if let Some(&j)=ix { resolveplan::rp_vector(&mut self.imgs[j].info,&mut vector); }
+            pictures.push(ix.map(|&j| (self.imgs[j].kind.as_bytes().to_vec(),self.imgs[j].bytes.clone(),vector)).unwrap_or_default());
+        }
+        self.boxes=Some((boxes,kids,root));
+        (pictures,bg_base)
+    }
+
     fn image_table(&mut self) -> port::Cells {
-        let mut imgs = port::Cells::new();
-        for el in 0..dom::node_count(&mut self.nodes) {
-            let (nw, nh, ok) = self.image_of(el);
-            port::cells_push(&mut imgs, if ok { nw } else { -1 });
-            port::cells_push(&mut imgs, if ok { nh } else { -1 });
+        let mut imgs=port::Cells::new();
+        let count=dom::node_count(&mut self.nodes); resolveplan::rp_natural_begin(&mut imgs,count);
+        for (&el,&ix) in &self.images {
+            let im=&mut self.imgs[ix];
+            resolveplan::rp_natural(&mut im.info,im.kind.as_bytes(),*self.img_density.get(&el).unwrap_or(&0),el,&mut imgs);
         }
         imgs
     }
@@ -3477,6 +3472,7 @@ fn image_head(im: &Image) -> port::Cells {
     for by in im.kind.as_bytes() {
         port::cells_push(&mut c, *by as i32);
     }
+    let mut info=im.info.clone(); resolveplan::rp_image_head(&mut info,&mut c);
     c
 }
 
@@ -3510,7 +3506,9 @@ fn image_from_head(c: &mut port::Cells) -> Option<Image> {
     for i in 0..n {
         b.push(port::cells_at(c, 3 + i) as u8);
     }
+    let mut info=port::Cells::new(); resolveplan::rp_image_unhead(c,&mut info);
     Some(Image {
+        info,
         width: port::cells_at(c, 0),
         height: port::cells_at(c, 1),
         bytes: Vec::new(),

@@ -23,6 +23,8 @@ import (
 	"nome/props"
 	"nome/round"
 	"nome/stringset"
+	"nome/svgasset"
+	"nome/svgimage"
 	"nome/url"
 	"nome/usedtext"
 )
@@ -51,12 +53,23 @@ func EfPictureKeys(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 	return n
 }
 
-func EfImageRow(kind []byte, b []byte, data *port.Cells, row *port.Cells) int32 {
+func EfImageRow(kind []byte, b []byte, vector []byte, data *port.Cells, row *port.Cells) int32 {
 	port.CellsDrop(row, 0)
 	var i int32 = 0
 	for i < pdfdl.PdImageStride() {
 		port.CellsPush(row, 0)
 		i += 1
+	}
+	if port.BlobLen(vector) > 0 {
+		var asset *port.Cells = port.NewCells()
+		if svgasset.SaDecode(vector, asset) == 0 {
+			return 0
+		}
+		port.CellsSet(row, 0, port.CellsLen(data))
+		port.CellsSet(row, 1, port.CellsLen(asset))
+		port.CellsSet(row, 6, pdfdl.PdKindSvgSource())
+		svgasset.SaCopy(asset, 0, port.CellsLen(asset), data)
+		return 1
 	}
 	var k int32 = kwtable.KwIndex(kind, 0, port.BlobLen(kind), kwtable.KwtImageKind())
 	if k == 0 {
@@ -137,7 +150,7 @@ func efBlobEq(a []byte, b []byte) int32 {
 func EfImageRows(pictures [][]byte, data *port.Cells, rows *port.Cells) int32 {
 	// A hash table of first rows, collision-checked against both blobs.
 	// Thus aliases share one encoded stream without quadratic scans.
-	var n int32 = int32(len(pictures)) / 2
+	var n int32 = int32(len(pictures)) / 3
 	var slots int32 = (n * 2) + 1
 	var seen *port.Cells = port.NewCells()
 	var row *port.Cells = port.NewCells()
@@ -148,10 +161,12 @@ func EfImageRows(pictures [][]byte, data *port.Cells, rows *port.Cells) int32 {
 	}
 	i = 0
 	for i < n {
-		var kind []byte = (pictures)[i*2]
-		var b []byte = (pictures)[(i*2)+1]
+		var kind []byte = (pictures)[i*3]
+		var b []byte = (pictures)[(i*3)+1]
+		var vector []byte = (pictures)[(i*3)+2]
 		var kh int32 = efBlobHash(kind, 1)
-		var slot int32 = efBlobHash(b, kh) % slots
+		var bh int32 = efBlobHash(b, kh)
+		var slot int32 = efBlobHash(vector, bh) % slots
 		var match int32 = -1
 		var searching int32 = 1
 		for searching == 1 {
@@ -160,9 +175,10 @@ func EfImageRows(pictures [][]byte, data *port.Cells, rows *port.Cells) int32 {
 				port.CellsSet(seen, slot, i)
 				searching = 0
 			} else {
-				var hk []byte = (pictures)[had*2]
-				var hb []byte = (pictures)[(had*2)+1]
-				if (efBlobEq(kind, hk) == 1) && (efBlobEq(b, hb) == 1) {
+				var hk []byte = (pictures)[had*3]
+				var hb []byte = (pictures)[(had*3)+1]
+				var hv []byte = (pictures)[(had*3)+2]
+				if ((efBlobEq(kind, hk) == 1) && (efBlobEq(b, hb) == 1)) && (efBlobEq(vector, hv) == 1) {
 					match = had
 					searching = 0
 				} else {
@@ -171,7 +187,7 @@ func EfImageRows(pictures [][]byte, data *port.Cells, rows *port.Cells) int32 {
 			}
 		}
 		if match < 0 {
-			EfImageRow(kind, b, data, row)
+			EfImageRow(kind, b, vector, data, row)
 			emitloop.EpCopy(row, rows)
 		} else {
 			var j int32 = 0
@@ -502,7 +518,23 @@ func EfFile(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cell
 	return port.CellsLen(out)
 }
 
-func EfEmit(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells) int32 {
+func EfSvgRequest(imgs *port.Cells) int32 {
+	return paintfill.PfHasVector(imgs)
+}
+
+func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, pages int32, pictures [][]byte, tags *port.Cells, prepared *port.Cells) int32 {
+	port.CellsDrop(prepared, 0)
+	var page int32 = 0
+	for page < pages {
+		var tape *port.Cells = port.NewCells()
+		emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, port.NewCells(), port.NewCells(), tape, paintindex, geo, tags)
+		svgimage.SiProject(tape, pictures, prepared)
+		page += 1
+	}
+	return 0
+}
+
+func EfEmit(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells) int32 {
 	var imgbytes *port.Cells = port.NewCells()
 	var images *port.Cells = port.NewCells()
 	var streams *port.Cells = port.NewCells()
@@ -515,7 +547,7 @@ func EfEmit(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *
 	var keeps *port.Cells = port.NewCells()
 	var kspan *port.Cells = port.NewCells()
 	EfImageRows(pictures, imgbytes, images)
-	emitloop.EpPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags)
+	emitloop.EpPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags)
 	return EfFile(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out)
 }
 

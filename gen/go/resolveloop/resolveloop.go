@@ -13,6 +13,7 @@ import (
 	"nome/selectors"
 	"nome/sheet"
 	"nome/substitute"
+	"nome/svgresolve"
 	"nome/tags"
 )
 
@@ -118,6 +119,14 @@ func RsDecodeFace() int32 {
 
 func RsAppendFace() int32 {
 	return 25
+}
+
+func RsDiscoverImage() int32 {
+	return 26
+}
+
+func RsDiscoverAsset(info *port.Cells, base []byte) int32 {
+	return svgresolve.SrDiscover(info, 0, base, 0, port.NewCells(), port.NewBytes())
 }
 
 func RsWantStride() int32 {
@@ -600,6 +609,9 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 	}
 	if (cmd == RsAttachImage()) || (cmd == RsAttachCss()) || (cmd == RsAttachCssDensity()) {
 		rsCount(st)
+		rsCommand(st, RsDiscoverImage())
+	}
+	if cmd == RsDiscoverImage() {
 		rsAdvance(st)
 	}
 	if cmd == RsPlanObjects() {

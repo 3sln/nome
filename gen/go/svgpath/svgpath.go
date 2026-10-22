@@ -395,3 +395,8 @@ func SpParse(b []byte, p *port.Cells, tolerance int32) int32 {
 	}
 	return 1
 }
+
+func SpPrefix(b []byte, p *port.Cells, tolerance int32) int32 {
+	port.CellsDrop(p, 0)
+	return spCore(b, p, tolerance)
+}

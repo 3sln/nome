@@ -1,0 +1,149 @@
+(ns nome.svgtest
+  (:require [nome.lang :refer [I32 Cells Blob Bytes new-bytes bytes-blob bytes-push bytes-len]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop blob-u8 blob-len]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
+            [nome.svgresolve :refer [sr-discover]]
+            [nome.svgasset :refer [sa-read sa-encode sa-decode]]
+            [nome.svgparse :refer [sv-viewport sv-transform]]
+            [nome.svgpaint :refer [sg-paint]]
+            [nome.svgpath :refer [sp-prefix]]
+            [nome.sizing :refer [sz-auto sz-replaced sz-replaced-height]]
+            [nome.vectorpath :refer [vp-transform]]
+            [nome.displaylist :refer [dl-op dl-next dl-arg dl-curve dl-stroke]]
+            [nome.xmlread :refer [xr-read]]
+            [nome.dom :refer [node-at attr-at nf-ns nf-attrs af-ns af-value af-value-span]]
+            [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(deftest test-svg-xml-is-case-sensitive-and-transactional
+  (let [^Cells n (new-cells) ^Cells a (new-cells) ^Cells txt (new-cells)]
+    (assert-eq (xr-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><g/></svg>") n a txt) 1 "one XML document element")
+    (assert-eq (node-at n 1 (nf-ns)) 2 "default namespace by URI")
+    (assert-eq (xr-read (text-blob "<svg><G></g></svg>") n a txt) -1 "end names match exactly")
+    (assert-eq (cells-len n) 0 "no partial tree on failure")
+    (assert-eq (xr-read (text-blob "<svg/><svg/>") n a txt) -1 "one root")
+    (assert-eq (xr-read (text-blob "<svg a='x' a='y'/>") n a txt) -1 "duplicate attributes")
+    (assert-eq (xr-read (text-blob "<svg a=x/>") n a txt) -1 "quoted attributes")
+    (assert-eq (xr-read (text-blob "<?xml version=bad?><svg/>") n a txt) -1 "well-formed XML declaration")
+    (assert-eq (xr-read (text-blob "<!DOCTYPE svg garbage><svg/>") n a txt) -1 "well-formed doctype")
+    (assert-eq (xr-read (text-blob "<p:svg/>") n a txt) -1 "unbound prefix")
+    (assert-eq (xr-read (text-blob "<svg><!-- bad -- comment --></svg>") n a txt) -1 "no double hyphen inside comments")
+    (assert-eq (xr-read (text-blob "<svg>]]></svg>") n a txt) -1 "CDATA terminator not ordinary text")))
+(deftest test-svg-xml-namespaces-and-entities
+  (let [^Cells n (new-cells) ^Cells a (new-cells) ^Cells txt (new-cells)]
+    (assert-eq (xr-read (text-blob "<?xml version='1.0'?><!DOCTYPE s:svg SYSTEM 'https://never-fetch.invalid/svg.dtd'><s:svg xmlns:s='http://www.w3.org/2000/svg' xmlns:l='http://www.w3.org/1999/xlink' l:href='a&amp;&#x23;&#49;'><![CDATA[<path/>]]><!--ok--></s:svg>") n a txt) 1 "declaration, external subset inert, CDATA and comments")
+    (assert-eq (node-at n 1 (nf-ns)) 2 "prefixed element by URI")
+    (assert-eq (attr-at a 2 (af-ns)) 1 "XLink attribute by URI")
+    (assert-eq (attr-at a 2 (af-value-span)) 4 "decoded entity text")
+    (assert-eq (cells-at txt (+ (attr-at a 2 (af-value)) 1)) 38 "predefined ampersand")
+    (assert-eq (cells-at txt (+ (attr-at a 2 (af-value)) 2)) 35 "numeric fragment sign")
+    (assert-eq (xr-read (text-blob "<!DOCTYPE svg [<!ENTITY brand 'Nome &amp; Co'>]><svg title='&brand;'/>") n a txt) 1 "bounded literal internal entity")
+    (assert-eq (attr-at a 0 (af-value-span)) 9 "recursive predefined expansion")
+    (assert-eq (xr-read (text-blob "<!DOCTYPE svg [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><svg>&x;</svg>") n a txt) -1 "external entity refused without fetching")
+    (assert-eq (xr-read (text-blob "<!DOCTYPE svg [<!ENTITY x '&x;'>]><svg>&x;</svg>") n a txt) -1 "entity cycles bounded")
+    (assert-eq (xr-read (text-blob "<svg xmlns:a='u' xmlns:b='u' a:x='1' b:x='2'/>") n a txt) -1 "duplicate expanded attribute names")
+    (assert-eq (xr-read (text-blob "<svg xmlns:p='u'><p:g xmlns:p='http://www.w3.org/2000/svg'/><p:g/></svg>") n a txt) 1 "scoped namespace rebinding")
+    (assert-eq (node-at n 2 (nf-ns)) 2 "inner SVG namespace")
+    (assert-that (< (node-at n 3 (nf-ns)) 0) "outer foreign namespace restored")))
+(deftest test-svg-intrinsic-width-height-and-ratio-are-independent
+  (let [^Cells asset (new-cells)]
+    (assert-eq (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' width='80' viewBox='0 0 4 3'/>") asset) 1 "SVG source accepted")
+    (assert-eq (cells-at asset 2) 5120 "definite natural width LU")
+    (assert-eq (cells-at asset 3) -1 "height remains absent")
+    (assert-eq (cells-at asset 4) 4096 "ratio from viewBox numerator")
+    (assert-eq (cells-at asset 5) 3072 "ratio from viewBox denominator")
+    (assert-eq (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' width='100%' height='50%'/>") asset) 1 "percentage dimensions accepted")
+    (assert-eq (cells-at asset 2) -1 "percent is not a natural width")
+    (assert-eq (cells-at asset 3) -1 "nor a natural height")
+    (assert-eq (cells-at asset 4) 0 "no invented natural ratio")
+    (assert-eq (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' width='2in' height='36pt'/>") asset) 1 "absolute lengths")
+    (assert-eq (cells-at asset 2) 12288 "two inches at 96px")
+    (assert-eq (cells-at asset 3) 3072 "36pt at 4/3px")
+    (assert-eq (sa-read (text-blob "<svg/>") asset) 0 "SVG namespace required for XML images")))
+(deftest test-svg-viewport-meet-slice-none-and-alignment
+  (let [^Cells n (new-cells) ^Cells a (new-cells) ^Cells txt (new-cells) ^Cells matrix (new-cells) ^Cells bases (new-cells)]
+    (xr-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' viewBox='10 20 100 50'/>") n a txt)
+    (assert-eq (sv-viewport n a txt 1 204800 204800 matrix bases) 1 "default viewport")
+    (assert-eq (cells-at matrix 0) 131072 "meet scale two")
+    (assert-eq (cells-at matrix 4) -20480 "subtract viewBox x")
+    (assert-eq (cells-at matrix 5) 10240 "center leftover height then subtract y")
+    (xr-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' viewBox='10 20 100 50' preserveAspectRatio='xMaxYMin slice'/>") n a txt)
+    (sv-viewport n a txt 1 204800 204800 matrix bases)
+    (assert-eq (cells-at matrix 0) 262144 "slice scale four")
+    (assert-eq (cells-at matrix 4) -245760 "right aligned overflow plus origin")
+    (assert-eq (cells-at matrix 5) -81920 "top alignment")
+    (xr-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' viewBox='10 20 100 50' preserveAspectRatio='none'/>") n a txt)
+    (sv-viewport n a txt 1 204800 204800 matrix bases)
+    (assert-eq (cells-at matrix 0) 131072 "none x scale two")
+    (assert-eq (cells-at matrix 3) 262144 "none y scale four")))
+(deftest test-svg-transform-lists-compose-in-authored-order
+  (let [^Cells matrix (new-cells)]
+    (assert-eq (sv-transform (text-blob "translate(10,20) scale(2,3)") matrix) 1 "comma separated operands")
+    (assert-eq (vp-transform matrix 0 1024 2048 0) 12288 "translate after scale in X")
+    (assert-eq (vp-transform matrix 0 1024 2048 1) 26624 "translate after scale in Y")
+    (assert-eq (sv-transform (text-blob "matrix(1,0,0,-1,4,5)") matrix) 1 "all matrix operands")
+    (assert-eq (vp-transform matrix 0 1024 2048 1) 3072 "reflection retains translation")
+    (assert-eq (sv-transform (text-blob "rotate(90 10 20)") matrix) 1 "rotation around a point")
+    (assert-eq (vp-transform matrix 0 10240 20480 0) 10240 "rotation fixes center X")
+    (assert-eq (vp-transform matrix 0 10240 20480 1) 20480 "rotation fixes center Y")
+    (assert-eq (sv-transform (text-blob "scale(2 garbage)") matrix) 0 "invalid list refused")))
+(deftest test-svg-presentation-sheet-inline-cascade-and-currentcolor
+  (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+    (assert-eq (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20' color='red'><style>:where(rect){fill:blue} #r {fill:currentColor} rect { stroke: green; stroke-width:2 }</style><g color='#125dcc'><rect id='r' width='40' height='20' fill='yellow'/></g></svg>") asset) 1 "XML and embedded CSS")
+    (assert-eq (sg-paint asset 2560 1280 tape) 1 "resolved viewport")
+    (let [^:mut ^I32 at 0 ^:mut ^I32 fill 0 ^:mut ^I32 stroke 0]
+      (while (< at (cells-len tape))
+        (do (if (== (dl-op tape at) (dl-curve)) (set fill (dl-arg tape at 2)))
+            (if (== (dl-op tape at) (dl-stroke)) (set stroke (dl-arg tape at 1)))
+            (set at (dl-next tape at))))
+      (assert-eq fill -15573556 "sheet overrides presentation; currentColor uses inheriting group color")
+      (assert-eq stroke -16744448 "stroke declaration reaches production shape"))))
+(deftest test-svg-parsed-asset-roundtrip-never-reparses-xml
+  (let [^Cells asset (new-cells) ^Cells restored (new-cells) ^Bytes encoded (new-bytes) ^Cells before (new-cells) ^Cells after (new-cells)]
+    (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 20'><rect width='40' height='20'/></svg>") asset)
+    (sa-encode asset encoded)
+    (assert-eq (sa-decode (bytes-blob encoded) restored) 1 "lossless retained source arenas")
+    (sg-paint asset 2560 1280 before) (sg-paint restored 2560 1280 after)
+    (assert-eq (cells-len before) (cells-len after) "identical resolved tape length")
+    (let [^:mut ^I32 i 0] (while (< i (cells-len before)) (do (assert-eq (cells-at before i) (cells-at after i) "identical command and operands") (set i (+ i 1)))))))
+(deftest test-svg-valid-path-prefix-survives-a-malformed-suffix
+  (let [^Cells path (new-cells)]
+    (assert-eq (sp-prefix (text-blob "M0 0L10 10L20 nope") path 16) 0 "malformed suffix observable")
+    (assert-eq (cells-len path) 8 "two complete commands survive")
+    (assert-eq (cells-at path 6) 10240 "line endpoint")))
+(deftest test-svg-xml-bom-utf16-and-illegal-characters
+  (let [^Bytes little (new-bytes) ^Bytes big (new-bytes) ^Blob source (text-blob "<svg xmlns='http://www.w3.org/2000/svg'/>")
+        ^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells txt (new-cells) ^:mut ^I32 i 0]
+    (bytes-push little 255) (bytes-push little 254) (bytes-push big 254) (bytes-push big 255)
+    (while (< i (blob-len source))
+      (do (bytes-push little (blob-u8 source i)) (bytes-push little 0)
+          (bytes-push big 0) (bytes-push big (blob-u8 source i)) (set i (+ i 1))))
+    (assert-eq (xr-read (bytes-blob little) nodes attrs txt) 1 "UTF-16LE BOM")
+    (assert-eq (xr-read (bytes-blob big) nodes attrs txt) 1 "UTF-16BE BOM")
+    (assert-eq (xr-read (text-blob "<svg>&#0;</svg>") nodes attrs txt) -1 "XML NUL reference forbidden")
+    (assert-eq (xr-read (text-blob "<svg>&#xD800;</svg>") nodes attrs txt) -1 "surrogate reference forbidden")))
+(deftest test-svg-image-discovery-observes-secure-static-mode
+  (let [^Cells asset (new-cells) ^Cells rows (new-cells) ^Bytes names (new-bytes)]
+    (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' xmlns:x='http://www.w3.org/1999/xlink'><use x:href='sprite.svg#old' href='icons/sprite.svg#new'/><use href='#local'/></svg>") asset)
+    (assert-eq (sr-discover asset 0 (text-blob "https://e.test/a/logo.svg") 7 rows names) 0 "SVG image forbids external resource loading")
+    (assert-eq (cells-len rows) 0 "no request for image-mode external references")
+    (assert-eq (sr-discover asset 1 (text-blob "https://e.test/a/logo.svg") 7 rows names) 1 "inline mode discovers one external resource")
+    (assert-eq (cells-len rows) 7 "dependency has normal D1125 request stride")
+    (assert-eq (bytes-len names) 33 "canonical fetch URL excludes the fragment and uses SVG 2 href")))
+(defn ^I32 st-first-fill [^Cells tape]
+  (let [^:mut ^I32 at 0]
+    (while (< at (cells-len tape))
+      (do (if (== (dl-op tape at) (dl-curve)) (return (dl-arg tape at 2))) (set at (dl-next tape at))))) (return 0))
+(deftest test-svg-zero-specificity-and-important-order
+  (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+    (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><style>:where(rect){fill:blue}</style><rect width='10' height='10' fill='yellow'/></svg>") asset)
+    (sg-paint asset 640 640 tape)
+    (assert-eq (st-first-fill tape) -16776961 "zero-specificity sheet follows presentation declarations")
+    (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><style>#r{fill:blue}</style><rect id='r' width='10' height='10' fill='yellow' style='fill:green'/></svg>") asset)
+    (sg-paint asset 640 640 tape)
+    (assert-eq (st-first-fill tape) -16744448 "style attribute beats normal ID selector")
+    (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><style>rect{fill:blue!important}</style><rect width='10' height='10' fill='yellow' style='fill:green'/></svg>") asset)
+    (sg-paint asset 640 640 tape)
+    (assert-eq (st-first-fill tape) -16776961 "important sheet beats normal style attribute")))
+
+(deftest test-svg-source-ratios-use-wide-layout-products
+  (assert-eq (sz-replaced (sz-auto) 64000 -1 -1 100000000 50000000 1) 128000 "1000px height times a source precision ratio")
+  (assert-eq (sz-replaced-height (sz-auto) 128000 128000 -1 100000000 50000000) 64000 "height conversion retains ratio precision"))

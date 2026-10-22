@@ -2439,7 +2439,7 @@ public static class Round {
         }
         return got;
     }
-    public static int RdPlaceAtomics(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells windows) {
+    public static int RdPlaceAtomicsFrom(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells windows, int firstOwner) {
         // An atomic inline's own fragment and placement (D927). Block
         // layout never sees an inline box -- a paragraph is one fragment and
         // its lines are the text stage's -- so an `<img>` on a line had no
@@ -2460,7 +2460,7 @@ public static class Round {
             int at = r * RdAtomicStride();
             int box = nome.Port.CellsAt(atomics, at);
             int owner = nome.Port.CellsAt(atomics, at + 1);
-            int p = 0;
+            int p = firstOwner;
             // AN INLINE-BLOCK IS `rd-inline-blocks`' (D944).
             if (RdIsInlineBlock(boxes, model, box) == 1) {
                 p = n0;
@@ -2485,6 +2485,9 @@ public static class Round {
             r += 1;
         }
         return got;
+    }
+    public static int RdPlaceAtomics(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells windows) {
+        return RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, 0);
     }
     public static int RdFirstPlacement(nome.Port.Cells placed, int box) {
         // The first placement of `box`, which is where a link to it lands

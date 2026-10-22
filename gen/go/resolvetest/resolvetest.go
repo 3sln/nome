@@ -148,6 +148,7 @@ func TestResolveImageBatchDedupesAndEndsItsOffsetLifetime(t *testing.T) {
 	port.AssertEq(t, resolveloop.RsNext(st, 0, rows, names, pending, url), resolveloop.RsAttachImage(), "interned image attaches")
 	resolveloop.RsApply(st, rows, names, pending, 0, 0)
 	port.AssertEq(t, resolveloop.RsLoaded(st), 1, "attachment contributes to loaded count")
+	port.AssertEq(t, resolveloop.RsNext(st, 0, rows, names, pending, url), resolveloop.RsDiscoverImage(), "SVG dependency policy runs before resolve can advance")
 }
 
 func TestResolveCascadePrecedesResourcePlans(t *testing.T) {

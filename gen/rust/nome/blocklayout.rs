@@ -15,6 +15,7 @@ use crate::nome::gridtrack::*;
 use crate::nome::lu::*;
 use crate::nome::multicol::*;
 use crate::nome::pagecol::*;
+use crate::nome::replacedsize::*;
 use crate::nome::sizing::*;
 use crate::nome::strut::*;
 use crate::nome::tabledata::*;
@@ -366,6 +367,9 @@ pub fn bm_resolve_blocks(mut model: &mut crate::port::Cells, mut facts: &mut cra
             }
         }
         crate::port::cells_set(model, row + bm_block_pct(), sz_auto());
+    }
+    if bm_at(model, r#box, bm_grid_rowtab()) >= 0 {
+        nr_block(model, r#box, bm_block_size(), bm_inline_size());
     }
     let brow: i32 = r#box * bm_stride();
     let mut j: i32 = 0;
@@ -860,6 +864,9 @@ pub fn bl_content_inline(mut model: &mut crate::port::Cells, boxes: &mut crate::
     }
     if content < 0 {
         content = 0;
+    }
+    if bm_at(model, r#box, bm_grid_rowtab()) >= 0 {
+        nr_inline(model, r#box, content, bm_block_size());
     }
     if r#box < crate::port::cells_len(out) {
         crate::port::cells_set(out, r#box, content);

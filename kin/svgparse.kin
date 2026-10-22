@@ -1,0 +1,145 @@
+;; Static SVG source metadata and viewport/transform decoding. Distances at
+;; 1/1024px, affine coefficients Q16. Missing natural lengths stay absent.
+(ns nome.svgparse
+  (:require [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-len blob-u8]]
+            [nome.dom :refer [node-at nf-start nf-span nf-ns]]
+            [nome.svgdata :refer [sd-is sd-blob-is sd-attr sd-white sn-svg sn-width sn-height sn-view-box sn-preserve-aspect-ratio
+                                  sn-none sn-x-min-y-min sn-x-mid-y-min sn-x-max-y-min sn-x-min-y-mid sn-x-mid-y-mid sn-x-max-y-mid
+                                  sn-x-min-y-max sn-x-mid-y-max sn-x-max-y-max sn-meet sn-slice sn-px sn-pt sn-pc sn-in sn-cm sn-mm sn-q
+                                  sn-translate sn-scale sn-rotate sn-skew-x sn-skew-y sn-matrix]]
+            [nome.lu :refer [lu-root]]
+            [nome.svgpath :refer [sp-number]]
+            [nome.vectorpath :refer [vp-error vp-div vp-mul vp-add vp-compose]]
+            [nome.svggeom :refer [vg-sin vg-cos]]
+            [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+(defn ^:pub ^I32 sv-gap [^Blob b ^I32 from]
+  (let [^:mut ^I32 i from] (while (< i (blob-len b))
+    (do (if (== (sd-white (blob-u8 b i)) 0) (return i)) (set i (+ i 1)))) (return i)))
+(defn ^:pub ^I32 sv-length [^Blob b ^I32 basis ^I32 fallback]
+  (if (== (blob-len b) 0) (return fallback))
+  (let [^Cells cursor (new-cells)]
+    (cells-push cursor 0)
+    (let [^I32 v (sp-number b cursor 1024 0)]
+      (if (== v (vp-error)) (return fallback))
+      (let [^I32 at (cells-at cursor 0) ^:mut ^I32 end (blob-len b)]
+        (while (and (> end at) (== (sd-white (blob-u8 b (- end 1))) 1)) (set end (- end 1)))
+        (if (== at end) (return v))
+        (if (and (== (- end at) 1) (== (blob-u8 b at) 37))
+          (do (if (< basis 0) (return fallback)) (return (vp-div (* (i64 v) (i64 basis)) (i64 102400)))))
+        (if (== (sd-blob-is b at (- end at) (sn-px)) 1) (return v))
+        (if (== (sd-blob-is b at (- end at) (sn-pt)) 1) (return (vp-mul v 4 3)))
+        (if (== (sd-blob-is b at (- end at) (sn-pc)) 1) (return (vp-mul v 16 1)))
+        (if (== (sd-blob-is b at (- end at) (sn-in)) 1) (return (vp-mul v 96 1)))
+        (if (== (sd-blob-is b at (- end at) (sn-cm)) 1) (return (vp-mul v 4800 127)))
+        (if (== (sd-blob-is b at (- end at) (sn-mm)) 1) (return (vp-mul v 480 127)))
+        (if (== (sd-blob-is b at (- end at) (sn-q)) 1) (return (vp-mul v 120 127))))))
+  (return fallback))
+(defn ^:pub ^I32 sv-attr-length [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word ^I32 basis ^I32 fallback]
+  (let [^Bytes value (new-bytes)] (sd-attr nodes attrs text el word 0 value) (return (sv-length (bytes-blob value) basis fallback))))
+(defn ^:pub ^I32 sv-numbers [^Blob b ^I32 scale ^I32 max ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^Cells cursor (new-cells) ^:mut ^I32 comma 0]
+    (cells-push cursor 0)
+    (while (< (sv-gap b (cells-at cursor 0)) (blob-len b))
+      (let [^I32 v (sp-number b cursor scale comma)]
+        (if (or (== v (vp-error)) (>= (cells-len out) max)) (return 0))
+        (cells-push out v) (set comma 1)))) (return 1))
+(defn ^:pub ^I32 sv-viewbox [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Cells out]
+  (let [^Bytes b (new-bytes)]
+    (sd-attr nodes attrs text el (sn-view-box) 0 b)
+    (if (== (sv-numbers (bytes-blob b) 1024 4 out) 0) (return 0))
+    (if (!= (cells-len out) 4) (return 0))
+    (if (or (<= (cells-at out 2) 0) (<= (cells-at out 3) 0)) (return 0))) (return 1))
+(defn ^:pub ^I32 sv-matrix [^:mut ^Cells out ^I32 a ^I32 b ^I32 c ^I32 d ^I32 e ^I32 f]
+  (cells-drop out 0) (cells-push out a) (cells-push out b) (cells-push out c)
+  (cells-push out d) (cells-push out e) (cells-push out f) (return 0))
+(defn ^:pub ^I32 sv-aspect [^Blob b]
+  (comment "alignment 0..8, none=9; slice adds 16. Invalid => xMidYMid meet.")
+  (let [^I32 start (sv-gap b 0) ^:mut ^I32 end 0 ^:mut ^I32 align -1 ^:mut ^I32 i 0]
+    (set end start) (while (and (< end (blob-len b)) (== (sd-white (blob-u8 b end)) 0)) (set end (+ end 1)))
+    (if (== (sd-blob-is b start (- end start) (sn-none)) 1) (return 9))
+    (while (< i 9) (do (if (== (sd-blob-is b start (- end start) (+ (sn-x-min-y-min) i)) 1) (set align i)) (set i (+ i 1))))
+    (if (< align 0) (return 4))
+    (let [^I32 tail (sv-gap b end)]
+      (if (== tail (blob-len b)) (return align))
+      (if (== (sd-blob-is b tail (- (blob-len b) tail) (sn-slice)) 1) (return (+ align 16)))
+      (if (== (sd-blob-is b tail (- (blob-len b) tail) (sn-meet)) 1) (return align))) (return 4)))
+(defn ^:pub ^I32 sv-viewport [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 w ^I32 h ^:mut ^Cells matrix ^:mut ^Cells bases]
+  (cells-drop bases 0)
+  (let [^Cells box (new-cells) ^Bytes aspect (new-bytes)]
+    (if (== (sv-viewbox nodes attrs text el box) 0)
+      (do (cells-push bases w) (cells-push bases h) (sv-matrix matrix 65536 0 0 65536 0 0) (return 1)))
+    (let [^I32 bw (cells-at box 2) ^I32 bh (cells-at box 3)
+          ^:mut ^I32 sx (vp-div (* (i64 w) (i64 65536)) (i64 bw))
+          ^:mut ^I32 sy (vp-div (* (i64 h) (i64 65536)) (i64 bh))
+          ^:mut ^I32 x 0 ^:mut ^I32 y 0]
+      (sd-attr nodes attrs text el (sn-preserve-aspect-ratio) 0 aspect)
+      (let [^I32 align (sv-aspect (bytes-blob aspect))]
+        (if (!= align 9)
+          (do (if (< align 16) (if (< sx sy) (set sy sx) (set sx sy)) (if (> sx sy) (set sy sx) (set sx sy)))
+              (set x (vp-div (* (i64 (- w (vp-mul bw sx 65536))) (i64 (rem (rem align 16) 3))) (i64 2)))
+              (set y (vp-div (* (i64 (- h (vp-mul bh sy 65536))) (i64 (quot (rem align 16) 3))) (i64 2))))))
+      (set x (vp-add x (- 0 (vp-mul (cells-at box 0) sx 65536))))
+      (set y (vp-add y (- 0 (vp-mul (cells-at box 1) sy 65536))))
+      (if (or (or (== sx (vp-error)) (== sy (vp-error))) (or (== x (vp-error)) (== y (vp-error)))) (return 0))
+      (sv-matrix matrix sx 0 0 sy x y) (cells-push bases bw) (cells-push bases bh))) (return 1))
+(defn ^:pub ^I32 sv-transform [^Blob b ^:mut ^Cells out]
+  (sv-matrix out 65536 0 0 65536 0 0)
+  (let [^:mut ^I32 at (sv-gap b 0) ^Cells args (new-cells) ^Cells step (new-cells) ^Cells composed (new-cells)]
+    (while (< at (blob-len b))
+      (let [^I32 start at ^:mut ^I32 n 0 ^:mut ^I32 word -1 ^Cells cursor (new-cells)]
+        (while (and (< at (blob-len b)) (or (and (>= (blob-u8 b at) 65) (<= (blob-u8 b at) 90))
+                                                         (and (>= (blob-u8 b at) 97) (<= (blob-u8 b at) 122)))) (set at (+ at 1)))
+        (set n (- at start))
+        (let [^:mut ^I32 k (sn-translate)]
+          (while (<= k (sn-matrix)) (do (if (== (sd-blob-is b start n k) 1) (set word k)) (set k (+ k 1)))))
+        (if (< word 0) (return 0)) (set at (sv-gap b at))
+        (if (or (>= at (blob-len b)) (!= (blob-u8 b at) 40)) (return 0))
+        (cells-push cursor (+ at 1)) (cells-drop args 0)
+        (while (and (< (sv-gap b (cells-at cursor 0)) (blob-len b)) (!= (blob-u8 b (sv-gap b (cells-at cursor 0))) 41))
+          (let [^:mut ^I32 comma 0]
+            (if (> (cells-len args) 0) (set comma 1))
+            (let [^:mut ^I32 scale 65536]
+              (if (or (== word (sn-translate)) (or (and (== word (sn-matrix)) (>= (cells-len args) 4))
+                          (and (== word (sn-rotate)) (> (cells-len args) 0)))) (set scale 1024))
+              (let [^I32 v (sp-number b cursor scale comma)]
+            (if (or (== v (vp-error)) (>= (cells-len args) 6)) (return 0)) (cells-push args v)))))
+        (set at (sv-gap b (cells-at cursor 0)))
+        (if (or (>= at (blob-len b)) (!= (blob-u8 b at) 41)) (return 0)) (set at (sv-gap b (+ at 1)))
+        (if (and (< at (blob-len b)) (== (blob-u8 b at) 44)) (set at (sv-gap b (+ at 1))))
+        (let [^I32 count (cells-len args) ^I32 a (cells-at args 0) ^:mut ^I32 second 0]
+          (if (> count 1) (set second (cells-at args 1)))
+          (sv-matrix step 65536 0 0 65536 0 0)
+          (if (== word (sn-matrix))
+            (do (if (!= count 6) (return 0))
+                (sv-matrix step a second (cells-at args 2) (cells-at args 3) (cells-at args 4) (cells-at args 5))))
+          (if (== word (sn-translate))
+            (do (if (or (< count 1) (> count 2)) (return 0))
+                (sv-matrix step 65536 0 0 65536 a second)))
+          (if (== word (sn-scale))
+            (do (if (or (< count 1) (> count 2)) (return 0))
+                (if (== count 1) (sv-matrix step a 0 0 a 0 0) (sv-matrix step a 0 0 second 0 0))))
+          (if (== word (sn-rotate))
+            (do (if (and (!= count 1) (!= count 3)) (return 0))
+                (let [^I32 sine (vp-div (i64 (vg-sin a)) (i64 4096)) ^I32 cosine (vp-div (i64 (vg-cos a)) (i64 4096))]
+                  (sv-matrix step cosine sine (- 0 sine) cosine 0 0)
+                  (if (== count 3)
+                    (let [^I32 cx second ^I32 cy (cells-at args 2)]
+                      (cells-set step 4 (- cx (- (vp-mul cosine cx 65536) (vp-mul sine cy 65536))))
+                      (cells-set step 5 (- cy (+ (vp-mul sine cx 65536) (vp-mul cosine cy 65536)))))))))
+          (if (or (== word (sn-skew-x)) (== word (sn-skew-y)))
+            (do (if (!= count 1) (return 0))
+                (let [^I32 cosine (vg-cos a)]
+                  (if (== cosine 0) (return 0))
+                  (let [^:mut ^I32 tangent 0]
+                    (if (> cosine 0) (set tangent (vp-div (* (i64 (vg-sin a)) (i64 65536)) (i64 cosine)))
+                      (set tangent (- 0 (vp-div (* (i64 (vg-sin a)) (i64 65536)) (i64 (- 0 cosine))))))
+                    (if (== tangent (vp-error)) (return 0))
+                    (if (== word (sn-skew-x)) (cells-set step 2 tangent) (cells-set step 1 tangent)))))))
+          (if (== (vp-compose out step composed) 0) (return 0))
+          (cells-drop out 0)
+          (let [^:mut ^I32 mk 0] (while (< mk 6) (do (cells-push out (cells-at composed mk)) (set mk (+ mk 1)))))))) (return 1))
+
+(defn ^:pub ^I32 sv-diagonal [^I32 w ^I32 h]
+  (return (lu-root (quot (+ (* (i64 w) (i64 w)) (* (i64 h) (i64 h))) (i64 2)))))

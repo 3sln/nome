@@ -431,6 +431,12 @@ public static class Pdfdl {
         // than written as a million images -- the tiling-pattern leaf lifts it.
         return 4096;
     }
+    public static int PdKindSvgSource() {
+        return 3;
+    }
+    public static int PdKindVector() {
+        return 4;
+    }
     public static int PdKindJpeg() {
         return 0;
     }
@@ -542,6 +548,9 @@ public static class Pdfdl {
     public static int PdDrawable(nome.Port.Cells index, int id) {
         // Does this image have an XObject? Only when its bytes are in the
         // arena -- a length of nought, or a row past the end, is no.
+        if (PdImageCell(index, id, 6) == PdKindSvgSource()) {
+            return 0;
+        }
         if (PdImageCell(index, id, 1) > 0) {
             return 1;
         }
@@ -2073,6 +2082,108 @@ public static class Pdfdl {
         Pdfwrite.PwClose(@out);
         return n;
     }
+    internal static int PdFormScale(nome.Port.Cells @out, int size) {
+        // 256/(3*size): inverse viewport extent in PDF points. Fifteen
+        // decimal places, rounded half away; each remainder is below 3*size.
+        long den = ((long) size) * ((long) 3);
+        int whole = (int) (((long) 256) / den);
+        long remainder = ((long) 256) % den;
+        nome.Port.Cells digits = nome.Port.NewCells();
+        int k = 0;
+        int count = 15;
+        while (k < 15) {
+            remainder *= (long) 10;
+            nome.Port.CellsPush(digits, (int) (remainder / den));
+            remainder = remainder % den;
+            k += 1;
+        }
+        if ((remainder * ((long) 2)) >= den) {
+            k = 14;
+            while ((k >= 0) && (nome.Port.CellsAt(digits, k) == 9)) {
+                nome.Port.CellsSet(digits, k, 0);
+                k -= 1;
+            }
+            if (k < 0) {
+                whole += 1;
+            } else {
+                int v = nome.Port.CellsAt(digits, k);
+                nome.Port.CellsSet(digits, k, v + 1);
+            }
+        }
+        while ((count > 0) && (nome.Port.CellsAt(digits, count - 1) == 0)) {
+            count -= 1;
+        }
+        Pdfwrite.PwInt(@out, whole);
+        if (count > 0) {
+            nome.Port.CellsPush(@out, 46);
+            k = 0;
+            while (k < count) {
+                nome.Port.CellsPush(@out, 48 + nome.Port.CellsAt(digits, k));
+                k += 1;
+            }
+        }
+        return 0;
+    }
+    internal static int PdVectorForm(nome.Port.Cells images, int id, nome.Port.Cells tape, nome.Port.Cells @out, nome.Port.Cells xref) {
+        nome.Port.Cells body = nome.Port.NewCells();
+        int w = PdImageCell(images, id, 2);
+        int h = PdImageCell(images, id, 3);
+        if ((w <= 0) || (h <= 0)) {
+            return -1;
+        }
+        PdOps(tape, h, nome.Port.NewCells(), 0, 0, nome.Port.NewCells(), body, nome.Port.NewCells(), nome.Port.NewCells(), 0, nome.Port.NewCells());
+        int obj = Pdfwrite.PwOpen(@out, xref);
+        Pdfwrite.PwDictOpen(@out);
+        Pdfwrite.PwSpace(@out);
+        PdNForm(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwArrayOpen(@out);
+        Pdfwrite.PwInt(@out, 0);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwInt(@out, 0);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwLu(@out, w);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwLu(@out, h);
+        Pdfwrite.PwArrayClose(@out);
+        Pdfwrite.PwSpace(@out);
+        // Map the viewport's point rectangle onto an image's unit square.
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 77);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 114);
+        nome.Port.CellsPush(@out, 105);
+        nome.Port.CellsPush(@out, 120);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwArrayOpen(@out);
+        PdFormScale(@out, w);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwInt(@out, 0);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwInt(@out, 0);
+        Pdfwrite.PwSpace(@out);
+        PdFormScale(@out, h);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwInt(@out, 0);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwInt(@out, 0);
+        Pdfwrite.PwArrayClose(@out);
+        Pdfwrite.PwSpace(@out);
+        PdNResources(@out);
+        Pdfwrite.PwDictOpen(@out);
+        Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwSpace(@out);
+        PdNLength(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwInt(@out, nome.Port.CellsLen(body));
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwLine(@out);
+        Pdfwrite.PwStream(@out, body);
+        Pdfwrite.PwClose(@out);
+        return obj;
+    }
     internal static int PdXobject(nome.Port.Cells images, int id, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells mask, nome.Port.Cells none, nome.Port.Cells @out, nome.Port.Cells xref) {
         // One image's XObject by the writer its kind names. Answers the
         // object number, or -1 for one the writer refuses.
@@ -2087,6 +2198,9 @@ public static class Pdfdl {
         // which is what §11.6.5.3 requires of one -- and then the colour,
         // naming it with `/SMask`. `none` is an arena this empties to be
         // the mask's absent palette.
+        if (PdImageCell(images, id, 6) == PdKindVector()) {
+            return PdVectorForm(images, id, body, @out, xref);
+        }
         if (PdImageCell(images, id, 6) != PdKindJpeg()) {
             int smask = -1;
             int predictor = Pdfimage.PiPngPredictor();

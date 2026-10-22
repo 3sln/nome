@@ -6,38 +6,25 @@ namespace nome {
 /// IT HOLDS THE STATE THE LOOP SETTLED ON, which is SPEC 2.2.1's vector: the page
 /// of every box in box order, -1 for a box that produced no fragment.
 public sealed class Projection {
+    private readonly nome.Port.Cells svg=nome.Port.NewCells();
     private readonly nome.Port.Cells state;
     private readonly int boxes;
     private readonly int pages;
     private readonly int rounds;
     private readonly bool settled;
-    /// AND THE GEOMETRY, because SPEC 8 says `emit(projection)` and a projection
-    /// that could not answer where a fragment landed could not be emitted from.
-    /// The state vector is what two ROUNDS are compared on; this is what a
-    /// BACKEND needs, and the two are different questions about one answer.
-    ///
-    /// IT IS THE LAST ROUND'S AND THE STATE IS THE WINNER'S, which today is the
-    /// same round: `RdBreak` is a pure function of inputs that do not change
-    /// between rounds.
     private readonly nome.Port.Cells frags;
     private readonly nome.Port.Cells placed;
-    /// AND EACH PLACEMENT'S LINE WINDOW (D987), `RdLineWindows`.
     private readonly nome.Port.Cells windows;
     private readonly int mode;
-    /// AND THE TEXT, which is the TEXT stage's output rather than a round's.
     private readonly nome.Port.Cells texts;
     private readonly nome.Port.Cells runs;
-    /// AND WHAT EVERY GLYPH STANDS FOR, for the font's ToUnicode CMap.
     private readonly nome.Port.Cells uni;
-    /// AND THE MEDIUM'S GEOMETRY: a page's `/MediaBox` is its size, and SPEC 8's
-    /// `emit(projection) -> bytes` takes no medium.
     private readonly int inlineSize;
     private readonly int firstRoom;
     private readonly int nextRoom;
-    /// AND THE PAGE BOX AROUND THAT AREA (D959): three geometry rows, and the
-    /// progression that says which a page number reads.
     private readonly nome.Port.Cells geo;
     private readonly int prog;
+
 
     internal Projection(nome.Port.Cells state, int boxes, int pages, int rounds,
                         bool settled, nome.Port.Cells frags,
@@ -144,8 +131,14 @@ public sealed class Projection {
             byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells output) {
         return nome.Emitfile.EfEmit(pin.Steps, pin.Colours, pin.Borders, pin.Radii,
             pin.Images, pin.Lattice, pin.Index, placed, windows, frags, texts, runs,
-            mode, geo, prog, pages, pictures, bgBase, faces, uni, boxes, nodes, attrs, text,
+            mode, geo, prog, pages, pictures, svg, bgBase, faces, uni, boxes, nodes, attrs, text,
             t, rows, baseurl, links, pin.Tags, output);
+    }
+
+    internal void PrepareSVG(nome.Engine e,nome.Document d) {
+        var paint=PaintInputsOf(e,d); var keys=nome.Port.NewCells(); var pictures=d.EmissionPictures(e,keys);
+        nome.Emitfile.EfSvgProject(paint.Steps,paint.Colours,paint.Borders,paint.Radii,
+            paint.Images,paint.Lattice,paint.Index,placed,windows,frags,texts,runs,mode,geo,pages,pictures,paint.Tags,svg);
     }
 
     /// <summary>One page's display list over inputs built once.</summary>

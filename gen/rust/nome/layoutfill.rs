@@ -2,6 +2,7 @@
 // source: nome.layoutfill
 
 use crate::nome::adjoin::*;
+use crate::nome::background::*;
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::csstokens::*;
@@ -13,11 +14,11 @@ use crate::nome::flexmain::*;
 use crate::nome::geom::*;
 use crate::nome::gridtemplate::*;
 use crate::nome::kwtable::*;
-use crate::nome::lu::*;
 use crate::nome::multicol::*;
 use crate::nome::pagecol::*;
 use crate::nome::paintfill::*;
 use crate::nome::positioned::*;
+use crate::nome::replacedsize::*;
 use crate::nome::round::*;
 use crate::nome::sizing::*;
 use crate::nome::tags::*;
@@ -532,10 +533,15 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     if nwpx >= 0 {
         if ut_has_byte(t, rows, el, us_width(), 37) == 0 {
             if ut_has_byte(t, rows, el, us_height(), 37) == 0 {
-                let nw: i32 = lu_from_px(nwpx);
-                let nh: i32 = lu_from_px(pf_image_height(imgs, el));
-                let w: i32 = sz_replaced(wv, hv, nw, nh, nw, nh, 1);
-                hv = sz_replaced_height(hv, wv, w, nh, nw, nh);
+                let nw: i32 = pf_natural(imgs, el, 0);
+                let nh: i32 = pf_natural(imgs, el, 1);
+                let rw: i32 = pf_natural(imgs, el, 2);
+                let rh: i32 = pf_natural(imgs, el, 3);
+                let mut w: i32 = sz_replaced(wv, hv, nw, nh, rw, rh, 1);
+                if ((nw < 0) && (nh < 0)) && ((rw > 0) && ((sz_is_auto(wv) == 1) && (sz_is_auto(hv) == 1))) {
+                    w = bg_fit(rw, rh, 19200, 9600, 0, 0);
+                }
+                hv = sz_replaced_height(hv, wv, w, nh, rw, rh);
                 wv = w;
             }
         }
@@ -787,6 +793,31 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
             lo_facts_row(boxes, nodes, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
         }
         b += 1;
+    }
+    if pf_has_vector(imgs) == 1 {
+        b = 0;
+        while b < n {
+            let el: i32 = bx_at(boxes, b, bf_el());
+            if pf_vector(imgs, el) == 1 {
+                if (ut_has_byte(t, rows, el, us_width(), 37) == 1) || (ut_has_byte(t, rows, el, us_height(), 37) == 1) {
+                    let mode: i32 = lo_mode(wmd, el);
+                    let rw: i32 = pf_natural(imgs, el, 2);
+                    let rh: i32 = pf_natural(imgs, el, 3);
+                    let nw: i32 = pf_natural(imgs, el, 0);
+                    let nh: i32 = pf_natural(imgs, el, 1);
+                    let mut wa: i32 = sz_is_auto(ul_size(t, rows, lens, el, ul_width()));
+                    let mut ha: i32 = sz_is_auto(ul_size(t, rows, lens, el, ul_height()));
+                    if ut_has_byte(t, rows, el, us_width(), 37) == 1 {
+                        wa = 0;
+                    }
+                    if ut_has_byte(t, rows, el, us_height(), 37) == 1 {
+                        ha = 0;
+                    }
+                    nr_put(model, b, gm_inline_size(rw, rh, mode), gm_block_size(rw, rh, mode), gm_inline_size(nw, nh, mode), gm_block_size(nw, nh, mode), gm_inline_size(wa, ha, mode), gm_block_size(wa, ha, mode), gm_inline_size(19200, 9600, mode), gm_block_size(19200, 9600, mode));
+                }
+            }
+            b += 1;
+        }
     }
     return n;
 }
